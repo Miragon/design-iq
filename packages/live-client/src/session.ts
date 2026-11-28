@@ -91,6 +91,12 @@ export interface LiveSession {
    *  (close 1009): the session stops reconnecting, since every reconnect would send
    *  the same update again (the document holds it). Returns the unsubscribe */
   onTooLarge(cb: () => void): () => void;
+  /** whether the socket is up (false while it is down: the provider reconnects
+   *  and re-syncs on its own); calls back immediately, returns the unsubscribe */
+  onOnline(cb: (online: boolean) => void): () => void;
+  /** how many of this session's changes the host has not confirmed yet (0: all
+   *  saved in the room); calls back immediately, returns the unsubscribe */
+  onUnsynced(cb: (count: number) => void): () => void;
   /** fires when the document's file was renamed (#208): the Live Host closes
    *  this room right after — reopen the document at `notice.to` (its history
    *  moved along). Returns the unsubscribe. */
@@ -317,6 +323,20 @@ function sessionOn(
       };
       provider.on("close", closed);
       return () => provider.off("close", closed);
+    },
+
+    onOnline(cb: (online: boolean) => void): () => void {
+      const onStatus = ({ status }: { status: WebSocketStatus }) => cb(status === WebSocketStatus.Connected);
+      provider.on("status", onStatus);
+      cb(socket.status === WebSocketStatus.Connected);
+      return () => provider.off("status", onStatus);
+    },
+
+    onUnsynced(cb: (count: number) => void): () => void {
+      const onCount = ({ number }: { number: number }) => cb(number);
+      provider.on("unsyncedChanges", onCount);
+      cb(provider.unsyncedChanges);
+      return () => provider.off("unsyncedChanges", onCount);
     },
 
     onMoved(cb: (notice: MovedNotice) => void): () => void {

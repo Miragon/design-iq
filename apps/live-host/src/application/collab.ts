@@ -22,6 +22,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import {
   AWARENESS_USER_KEY,
   CONTENT_KEY,
+  DOC_TOO_LARGE,
   ELEMENTS_KEY,
   LINEAGE_KEY,
   META_KEY,
@@ -396,7 +397,9 @@ export function makeCollabHooks(deps: CollabDeps) {
         if (verdict === "ours" && connection) historyChecked.add(connection);
       }
       if (!docGuard.admit(documentName, update.length, () => Y.encodeStateAsUpdate(document).length)) {
-        throw new Error(`${documentName}: update rejected — document is at the ${maxDocBytes}B cap`);
+        throw Object.assign(new Error(`${documentName}: update rejected — document is at the ${maxDocBytes}B cap`), {
+          reason: DOC_TOO_LARGE,
+        });
       }
     },
 

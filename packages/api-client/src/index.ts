@@ -20,6 +20,19 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-/** shared TanStack Query defaults: a 401 must surface immediately (→ login),
- *  not be retried, and window focus must not refetch behind the user's back */
-export const queryDefaults = { retry: false, refetchOnWindowFocus: false } as const;
+/**
+ * Retry what may pass on its own: a network failure or a 5xx (a host restarting,
+ * a proxy between deploys), up to three times with TanStack's backoff. Never a
+ * 4xx: a 401 must surface immediately (→ login), a 403 or 404 is an answer.
+ */
+export function retryTransient(failureCount: number, error: unknown): boolean {
+  if (error instanceof ApiError && error.status < 500) return false;
+  return failureCount < 3;
+}
+
+/** shared TanStack Query defaults: transient failures retried (retryTransient),
+ *  and window focus must not refetch behind the user's back */
+export const queryDefaults = { retry: retryTransient, refetchOnWindowFocus: false } as const;
+
+/** a 401: the session is gone, the person has to sign in (again) */
+export const isSignedOut = (error: unknown): boolean => error instanceof ApiError && error.status === 401;

@@ -1,3 +1,5 @@
+import { isSignedOut } from "@designiq/api-client";
+import { Button } from "@designiq/ui-kit/components/button";
 import { Outlet, useRouter } from "@tanstack/react-router";
 import { CircleCheck, CircleX, Info, Loader2, TriangleAlert } from "lucide-react";
 import { type CSSProperties, useEffect } from "react";
@@ -65,10 +67,18 @@ export function RootLayout() {
           <div className="flex items-center justify-center py-24">
             <Loader2 className="text-muted-foreground size-6 animate-spin" />
           </div>
-        ) : me.isError || !me.data ? (
-          <Login />
+        ) : me.data ? (
+          // signed in: a failed refetch (a host restarting, the network changing)
+          // keeps the page; only a 401 is a sign-out
+          isSignedOut(me.error) ? (
+            <Login />
+          ) : (
+            <Outlet />
+          )
+        ) : me.isError && !isSignedOut(me.error) ? (
+          <Unreachable retry={() => void me.refetch()} retrying={me.isFetching} />
         ) : (
-          <Outlet />
+          <Login />
         )}
       </main>
       <Toaster
@@ -77,6 +87,23 @@ export function RootLayout() {
         icons={TOAST_ICONS}
         toastOptions={{ classNames: TOAST_CLASSES }}
       />
+    </div>
+  );
+}
+
+/** the Live Host did not answer (no 401: a restart, a proxy, the network) */
+function Unreachable({ retry, retrying }: { retry: () => void; retrying: boolean }) {
+  return (
+    <div className="mx-auto flex max-w-md flex-col items-center gap-3 px-4 py-24 text-center">
+      <CircleX className="text-muted-foreground size-6" aria-hidden="true" />
+      <h1 className="text-base font-semibold">The Live Host does not answer</h1>
+      <p className="text-muted-foreground text-sm">
+        It may be restarting, or the network is down. Nothing you have open is lost by waiting.
+      </p>
+      <Button variant="outline" onClick={retry} disabled={retrying}>
+        {retrying ? <Loader2 className="size-4 animate-spin" /> : null}
+        Try again
+      </Button>
     </div>
   );
 }

@@ -24,6 +24,7 @@
  * whose cleanup tears the whole live session down (provider, sockets, bindings).
  */
 import {
+  DOC_TOO_LARGE,
   isUnreadableRefusal,
   type MovedNotice,
   type PresenceUser,
@@ -171,6 +172,23 @@ export function LiveEditor({
   const layersRef = useRef<HTMLDivElement>(null);
   const sourcePaneId = useId();
   const [status, setStatus] = useState<EditorStatus>("connecting");
+  // what the unload guard reads: the status, and the changes the room has not confirmed
+  const statusRef = useRef<EditorStatus>("connecting");
+  statusRef.current = status;
+  const unsyncedRef = useRef(0);
+  // closing or reloading the tab while changes are not in the room loses them: ask first
+  useEffect(() => {
+    const guard = (event: BeforeUnloadEvent) => {
+      const now = statusRef.current;
+      // "busy": a reconnect refused at the connection cap, changes may still wait in the tab
+      const shown = now === "live" || now === "reconnecting" || now === "busy";
+      if (!shown || (unsyncedRef.current === 0 && now !== "reconnecting")) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", guard);
+    return () => window.removeEventListener("beforeunload", guard);
+  }, []);
   const [error, setError] = useState<string | null>(null);
   // the view a person chose (lib/editor-view): a notation with the split view
   // opens the way its last document was left, the others on their canvas.
@@ -348,9 +366,6 @@ export function LiveEditor({
       moved = true;
       setMovedTo(notice);
     });
-    // a doc-level CLOSE (e.g. an oversized update rejected server-side) kills
-    // the document WITHOUT a ws reconnect — surfaced, or the session would
-    // just silently stop syncing while looking live
     // the Live Host refused the socket at its connection cap: the provider keeps
     // retrying, and the next sync turns the status back to live
     const offRefused = session.onRefused(() => {
@@ -364,15 +379,37 @@ export function LiveEditor({
           "if it keeps happening, ask your administrator to raise LIVE_MAX_DOC_BYTES.",
       );
     });
+    // a doc-level CLOSE: the room refused this session (a history of another
+    // document, an update past the size limit), or the host closed every room
+    // (a restart, a deploy): then the session rejoins on its own once the host is
+    // back, and the next sync turns it live. Only a close that does not end in a
+    // rejoin asks for a reload, after the changes not yet in the room are named
+    let closedFor: ReturnType<typeof setTimeout> | undefined;
     const offDocClose = session.onDocClose((reason) => {
       if (cancelled || moved) return;
-      setStatus("error");
-      setError(
-        reason === STALE_HISTORY
-          ? "This model was replaced while you were away: it was deleted and created anew, or its history was lost. " +
-              "Reload the page to open the current version. What you changed here meanwhile was not applied."
-          : "The server closed this live document — reload the page to reconnect.",
-      );
+      if (reason === STALE_HISTORY || reason === DOC_TOO_LARGE) {
+        setStatus("error");
+        setError(
+          reason === STALE_HISTORY
+            ? "This model was replaced while you were away: it was deleted and created anew, or its history was lost. " +
+                "Reload the page to open the current version. What you changed here meanwhile was not applied."
+            : "This model reached the Live Host's size limit, so your latest change was not saved. Reload the page " +
+                "to continue; if it keeps happening, ask your administrator to raise LIVE_MAX_DOC_BYTES.",
+        );
+        return;
+      }
+      setStatus((now) => (now === "error" ? now : "reconnecting"));
+      clearTimeout(closedFor);
+      closedFor = setTimeout(() => {
+        if (cancelled || statusRef.current !== "reconnecting") return;
+        setStatus("error");
+        setError(
+          unsyncedRef.current > 0
+            ? "The Live Host closed this document and has not taken it back. Your latest changes are not saved: copy " +
+                "them from the source view, then reload the page."
+            : "The Live Host closed this document and has not taken it back. Reload the page to reconnect.",
+        );
+      }, 30_000);
     });
 
     // Presence fan-out (#115): ONE awareness subscription feeds the Monaco
@@ -609,6 +646,15 @@ export function LiveEditor({
         setSourceMenus(tools?.menus ?? []);
       }
     };
+    // the socket dropped (the network, a host restart, a laptop asleep): the
+    // provider reconnects and re-syncs on its own; meanwhile the editor says so,
+    // and that the changes stay in this tab
+    const offOnline = session.onOnline((online) => {
+      if (!cancelled && !online && attached) setStatus((now) => (now === "error" ? now : "reconnecting"));
+    });
+    const offUnsynced = session.onUnsynced((count) => {
+      unsyncedRef.current = count;
+    });
     const offSynced = session.onSynced(() => {
       if (cancelled) return;
       if (!attached) return void attach();
@@ -634,6 +680,9 @@ export function LiveEditor({
       offDocClose();
       offRefused();
       offTooLarge();
+      offOnline();
+      offUnsynced();
+      clearTimeout(closedFor);
       caretStyles.destroy();
       contentRef.current = null;
       docTextRef.current = null;
