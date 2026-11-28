@@ -20,7 +20,7 @@
  *
  * Run:  pnpm live-host   (HTTP + WebSocket on ONE port, http://localhost:8301)
  */
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { statfs } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,6 +34,8 @@ import type { AppCredentials } from "./adapters/github/app-auth.ts";
 import { createGitHubAppSource } from "./adapters/github/app-source.ts";
 import { createGitHubIssueTracker } from "./adapters/github/issues.ts";
 import { createGitHubProvider } from "./adapters/github/provider.ts";
+import { createGitLabIssueTracker } from "./adapters/gitlab/issues.ts";
+import { createGitLabSource, GITLAB_CONNECTION_REF } from "./adapters/gitlab/source.ts";
 import { SqliteAccessAnswers } from "./adapters/sqlite/access-answers.ts";
 import { SqliteActivityStore } from "./adapters/sqlite/activity-store.ts";
 import { SqliteFavoritesStore } from "./adapters/sqlite/favorites-store.ts";
@@ -70,6 +72,7 @@ import { wsGate } from "./http/ws-gate.ts";
 import { AccessCache } from "./repos/access.ts";
 import { hasContentConfig, loadContentConfig, notAContentRepoReason } from "./repos/content.ts";
 import { RepoRegistry, staticRepoFor } from "./repos/registry.ts";
+import { composeSources, routeTrackers } from "./repos/sources.ts";
 import { localMintFn, remoteMintFn, TokenService } from "./repos/token-minter.ts";
 import { WorkspaceManager } from "./repos/workspaces.ts";
 
@@ -269,7 +272,7 @@ if (MINT_URL && TENANT_INSTALLATION_ID === undefined) {
 // PLATFORM-credentialed provider seam: where connected repos come from.
 // GitHub = App installations; a GitLab source will be an OAuth application +
 // explicit project selection behind the same interface.
-const connectionSource = tokens
+const githubSource = tokens
   ? createGitHubAppSource({
       apiUrl: GH_API,
       tokens,
@@ -284,6 +287,34 @@ const connectionSource = tokens
       tenantInstallationId: TENANT_INSTALLATION_ID,
     })
   : undefined;
+// GitLab (self-managed or gitlab.com, adapters/gitlab/source.ts): its URL and a group
+// access token (or a bot user's personal access token) with scope `api`
+const GITLAB_URL = process.env.GITLAB_URL?.trim();
+const GITLAB_TOKEN = (
+  process.env.GITLAB_TOKEN_FILE ? readFileSync(process.env.GITLAB_TOKEN_FILE, "utf8") : process.env.GITLAB_TOKEN
+)?.trim();
+if (Boolean(GITLAB_URL) !== Boolean(GITLAB_TOKEN)) {
+  throw new Error("GitLab needs both GITLAB_URL and GITLAB_TOKEN (or GITLAB_TOKEN_FILE)");
+}
+const gitlabSource =
+  GITLAB_URL && GITLAB_TOKEN
+    ? createGitLabSource({
+        baseUrl: GITLAB_URL,
+        token: GITLAB_TOKEN,
+        groups: (process.env.GITLAB_GROUPS ?? "")
+          .split(",")
+          .map((g) => g.trim())
+          .filter(Boolean),
+        webhookSecret: process.env.GITLAB_WEBHOOK_SECRET || undefined,
+      })
+    : undefined;
+// both at once: one source routes each repository to its connection (repos/sources.ts)
+const connectionSource =
+  githubSource && gitlabSource
+    ? composeSources(githubSource, [
+        { source: gitlabSource, owns: (ref) => ref === GITLAB_CONNECTION_REF, fixedRefs: [GITLAB_CONNECTION_REF] },
+      ])
+    : (githubSource ?? gitlabSource);
 // the static fallback repo (repos/registry.ts staticRepoFor): GITHUB_REPO when set,
 // the default only where nothing else names repositories or its content is here
 const wsClientAddress = clientAddress(WS.address);
@@ -311,6 +342,8 @@ const workspaces = new WorkspaceManager({
   hostRoot: HOST_CONTENT,
   registry,
   githubBaseUrl: GH_BASE,
+  // a GitLab's repositories clone from the GitLab
+  gitBaseFor: (repo) => connectionSource?.gitBaseUrl?.(repo.installationId),
 });
 // when each repository last changed — the start page's "Updated X ago" (#213):
 // live edits arrive through the collab hooks, default-branch moves through the
@@ -349,7 +382,7 @@ workspaces.hooks = {
 // human attributed — ADR 0001). Constructed iff the platform can mint tokens
 // (same condition family as connectionSource); tokenFor composes registry →
 // TokenService HERE, so the adapter never reads env and stays swappable.
-const issues = tokens
+const githubIssues = tokens
   ? createGitHubIssueTracker({
       apiUrl: GH_API,
       // issue bodies deep-link anchored elements into the web app served here
@@ -363,6 +396,17 @@ const issues = tokens
       },
     })
   : undefined;
+// a GitLab's todos are issues of its projects (adapters/gitlab/issues.ts)
+const gitlabIssues =
+  GITLAB_URL && GITLAB_TOKEN
+    ? createGitLabIssueTracker({ baseUrl: GITLAB_URL, token: GITLAB_TOKEN, publicUrl: PUBLIC_URL })
+    : undefined;
+const issues =
+  githubIssues && gitlabIssues
+    ? routeTrackers((repo) =>
+        registry.get(repo)?.installationId === GITLAB_CONNECTION_REF ? gitlabIssues : githubIssues,
+      )
+    : (githubIssues ?? gitlabIssues);
 
 // ── Authentication mode (ADR 0007): explicit, never inferred ─────────────────
 // `oidc` (default): the IdP is the one login (LIVE_OIDC_*), per-repo
@@ -465,6 +509,9 @@ const oidc =
             `${PUBLIC_URL}/mcp`,
           ],
           loginClaim: process.env.LIVE_OIDC_LOGIN_CLAIM ?? "github_login",
+          // a host that serves github.com and a GitLab: the person's GitLab username, if
+          // the IdP issues it in another claim than their GitHub login
+          gitlabLoginClaim: process.env.LIVE_OIDC_GITLAB_LOGIN_CLAIM || undefined,
           // cell mode: the SaaS audience is a shared fleet value, so THIS is the
           // tenant boundary — a token must carry our installation_id (IdP-injected
           // from the org membership; a cross-tenant token fails auth/wrong-tenant)
@@ -504,8 +551,9 @@ if (!NO_AUTH && (!oidc || !oidcLogin)) {
 if (!NO_AUTH && !connectionSource?.checkUserPermission) {
   throw refuseStart(
     new Error(
-      "LIVE_AUTH=oidc needs a GitHub App connection (GITHUB_APP_ID + private key, or a cell's token mint): " +
-        "per-repo authorization runs on installation tokens (ADR 0001) — an identity-only session can write nothing without it",
+      "LIVE_AUTH=oidc needs a git connection: a GitHub App (GITHUB_APP_ID + private key, or a cell's token mint) " +
+        "or a GitLab (GITLAB_URL + GITLAB_TOKEN). Per-repo authorization runs on the platform's credential (ADR 0001); " +
+        "an identity-only session can write nothing without it",
     ),
   );
 }
@@ -588,6 +636,8 @@ const httpServer = startApi(PORT, {
     return doc ? attendedDocument(doc) : true;
   },
   github,
+  // a GitLab's repositories release as merge requests on the GitLab
+  providerFor: (repo) => connectionSource?.providerFor?.(repo.installationId),
   sessions,
   registry,
   workspaces,
@@ -742,6 +792,17 @@ void (async () => {
     hostContentInPlace: HOST_CONTENT_IN_PLACE,
     dataDir: DATA_DIR,
     repos: registry.list().map((r) => r.fullName),
+    ...(GITLAB_URL
+      ? {
+          gitlab: {
+            url: GITLAB_URL,
+            groups: (process.env.GITLAB_GROUPS ?? "")
+              .split(",")
+              .map((g) => g.trim())
+              .filter(Boolean),
+          },
+        }
+      : {}),
     enumeratesInstallations: Boolean(connectionSource?.canEnumerate),
     localUser: local?.user.login,
     mcp: { readOnly: MCP_READONLY, bpmnEdit: MCP_BPMN_EDIT },

@@ -37,6 +37,8 @@ export interface StartupSettings {
   dataDir: string;
   /** the repositories the registry serves once the boot sync is done */
   repos: readonly string[];
+  /** a GitLab connection (GITLAB_URL), and the groups it is narrowed to */
+  gitlab?: { url: string; groups: readonly string[] };
   enumeratesInstallations: boolean;
   auth: "oidc" | "none";
   /** the local principal's login under LIVE_AUTH=none */
@@ -111,6 +113,13 @@ export function startupReport(settings: StartupSettings): StartupReport {
     `repos     : ${settings.repos.join(", ")}${
       settings.enumeratesInstallations ? "" : "  (static: no connection source, installations not enumerated)"
     }`,
+    ...(settings.gitlab
+      ? [
+          `gitlab    : ${settings.gitlab.url} (group access token${
+            settings.gitlab.groups.length ? `, groups ${settings.gitlab.groups.join(", ")}` : ", every project it sees"
+          })`,
+        ]
+      : []),
     `minting   : ${
       cell.tokenMintUrl
         ? `remote (control plane, tenant ${cell.tenantInstallationId})`

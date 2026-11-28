@@ -108,6 +108,8 @@ export type McpDeps = OverviewDeps &
   ReleaseDeps &
   RoomPresenceDeps & {
     github: GitProvider;
+    /** the release half of a repository's own connection (a GitLab); undefined: github */
+    providerFor?: (repo: ConnectedRepo) => GitProvider | undefined;
     /** issue-tracker seam (model-anchored todos) — absent when the platform has
      * no credentials to act on the tracker; the todo tools then do not register */
     issues?: IssueTracker;
@@ -1558,7 +1560,7 @@ export function createLiveMcpServer(
           title?: string;
         }) => {
           const r = await requireRepo(repo);
-          const provider = opts.github;
+          const provider = opts.providerFor?.(r) ?? opts.github;
           if (processId) {
             const result = await release(opts, session, provider, r, processId);
             console.log(`released ${r.fullName}#${processId} by @${result.by} via mcp → ${result.pr}`);

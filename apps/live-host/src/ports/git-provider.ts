@@ -25,6 +25,9 @@ export interface GitUser {
   /** where the identity came from: "oidc" (the IdP login / a bearer JWT) or
    * "local" (a LIVE_AUTH=none host's principal) */
   provider: string;
+  /** the person's GitLab username, where it differs from `login` (a host that serves
+   *  github.com and a GitLab at once: LIVE_OIDC_GITLAB_LOGIN_CLAIM); absent: `login` */
+  gitlabLogin?: string;
 }
 
 export interface PullRequestRef {

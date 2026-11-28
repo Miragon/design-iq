@@ -196,6 +196,7 @@ export class WorkspaceManager {
   private readonly hostRoot: string;
   private readonly registry: RepoRegistry;
   private readonly gitBase: string;
+  private readonly gitBaseFor?: (repo: ConnectedRepo) => string | undefined;
   private readonly ensured = new Map<string, number>();
   /** single-flight: concurrent ensure() for the same repo share one promise */
   private readonly inflight = new Map<string, Promise<string>>();
@@ -212,12 +213,16 @@ export class WorkspaceManager {
     hostRoot: string;
     registry: RepoRegistry;
     githubBaseUrl: string;
+    /** where a repository's connection clones from (a GitLab's repositories); undefined:
+     *  githubBaseUrl */
+    gitBaseFor?: (repo: ConnectedRepo) => string | undefined;
   }) {
     this.dataDir = args.dataDir;
     this.hostRepo = args.hostRepo.toLowerCase();
     this.hostRoot = args.hostRoot;
     this.registry = args.registry;
     this.gitBase = args.githubBaseUrl.replace(/\/$/, "");
+    this.gitBaseFor = args.gitBaseFor;
   }
 
   isHostRepo(fullName: string): boolean {
@@ -249,7 +254,8 @@ export class WorkspaceManager {
   private cleanUrl(repo: ConnectedRepo): string {
     const override = process.env.LIVE_GIT_URL_OVERRIDE;
     if (override) return `${override.replace(/\/$/, "")}/${repo.fullName}.git`;
-    return `${this.gitBase}/${repo.fullName}.git`;
+    const base = this.gitBaseFor?.(repo)?.replace(/\/$/, "") ?? this.gitBase;
+    return `${base}/${repo.fullName}.git`;
   }
 
   async ensure(repo: ConnectedRepo): Promise<string> {

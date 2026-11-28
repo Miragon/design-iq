@@ -294,10 +294,14 @@ async function publish(
     const releaseToken = instToken ?? "";
     const botAuthored = Boolean(instToken);
     if (!releaseToken && !process.env.LIVE_PUSH_URL_OVERRIDE) {
-      throw new Error(`no app installation token for ${repo.fullName} — releases need the GitHub App connection`);
+      throw new Error(
+        `no platform token for ${repo.fullName} — releases need its git connection (GitHub App or GitLab)`,
+      );
     }
 
-    const email = noreplyEmail(session.user.login, provider.id);
+    // the person as the git host knows them: a GitLab may know them by another name
+    const login = provider.id === "gitlab" ? (session.user.gitlabLogin ?? session.user.login) : session.user.login;
+    const email = noreplyEmail(login, provider.id);
     await runGit([
       "-C",
       worktree,
@@ -309,7 +313,7 @@ async function publish(
       "--author",
       `${session.user.name} <${email}>`, // attribution: the human authored it
       "-m",
-      releaseCommitBody(args.subject, session.user.name, session.user.login, email),
+      releaseCommitBody(args.subject, session.user.name, login, email),
     ]);
     // LIVE_PUSH_URL_OVERRIDE: test/offline escape hatch (stub provider + local bare repo).
     const pushUrl = process.env.LIVE_PUSH_URL_OVERRIDE ?? provider.pushUrl(releaseToken, repo.fullName);
