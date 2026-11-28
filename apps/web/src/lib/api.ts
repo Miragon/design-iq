@@ -82,6 +82,7 @@ export type {
   RepoVisitWire,
   ResolveConflictBody,
   ResolveConflictResult,
+  SyncPreview,
   SyncResult,
   TodoAnchorWire,
   TodoElementWire,
@@ -180,12 +181,13 @@ export const fetchReferences = (repo: string, paths: string[]): Promise<ModelRef
 /** what "Load latest" would discard now (every file, fresh from the host) */
 export const fetchSyncPreview = (repo: string): Promise<SyncPreview> => api(`/api/repos/${repo}/sync`);
 /** hard-reset the repo's workspace onto origin/<default> — discards unreleased live
- *  edits; `expected` is the list the person confirmed (more → 409 sync/changes-moved) */
-export const syncRepo = (repo: string, expected: string[]): Promise<SyncResult> =>
+ *  edits; `token` is the preview the person confirmed (anything changed since → 409
+ *  sync/changes-moved) */
+export const syncRepo = (repo: string, token: string): Promise<SyncResult> =>
   api(`/api/repos/${repo}/sync`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ expected } satisfies SyncBody),
+    body: JSON.stringify({ token } satisfies SyncBody),
   });
 export const releaseProcess = (repo: string, id: string): Promise<ReleaseResult> =>
   api(`/api/repos/${repo}/release/${encodeURIComponent(id)}`, { method: "POST" });

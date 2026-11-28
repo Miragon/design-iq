@@ -8,9 +8,9 @@ import { test } from "node:test";
 
 import { AppError } from "@designiq/http-kit";
 
-import { type SyncDeps, syncRepo } from "../src/application/sync.ts";
+import { type SyncDeps, syncPreview, syncRepo, unstoredPaths } from "../src/application/sync.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
-import { ChangesMovedError } from "../src/repos/workspaces.ts";
+import { ChangesMovedError, NotKeptError } from "../src/repos/workspaces.ts";
 
 const REPO: ConnectedRepo = {
   fullName: "acme/models",
@@ -214,22 +214,86 @@ test("syncRepo: a loaded room nobody is in is retired, its loads held until the 
   assert.deepEqual(events, [`hold:${held}`, `retire:${held}`, "release"]);
 });
 
-test("syncRepo: more to discard than the person confirmed is a 409; the kept ref comes back on success", async () => {
+test("syncRepo: a snapshot other than the one confirmed is a 409; no copy is a 503; the kept ref comes back", async () => {
+  let fail: "copy" | undefined;
   const { deps: d } = deps({
     workspaces: {
       isHostRepo: () => false,
       ensure: async () => "/ws",
       resetToDefault: async (_repo, opts) => {
-        const now = ["processes/order.bpmn", "processes/new.bpmn"];
-        if (opts?.expected && now.some((p) => !opts.expected!.includes(p))) throw new ChangesMovedError(now);
-        return { changed: now, kept: "refs/designiq/discarded/2026-11-28T10-00-00-000Z" };
+        if (opts?.token !== "tree-now") throw new ChangesMovedError(["processes/order.bpmn", "processes/new.bpmn"]);
+        if (fail === "copy") throw new NotKeptError("disk full");
+        return { changed: ["processes/order.bpmn"], kept: "refs/designiq/discarded/2026-11-28T10-00-00-000Z-ab12cd34" };
       },
     },
   });
   await assert.rejects(
-    () => syncRepo(d, REPO, "petra", ["processes/order.bpmn"]),
-    (e: AppError) => e.code === "sync/changes-moved" && e.status === 409 && /processes\/new\.bpmn/.test(e.message),
+    () => syncRepo(d, REPO, "petra", "tree-then"),
+    (e: AppError) => e.code === "sync/changes-moved" && e.status === 409 && !/processes\//.test(e.message),
   );
-  const ok = await syncRepo(d, REPO, "petra", ["processes/new.bpmn", "processes/order.bpmn"]);
-  assert.equal(ok.kept, "refs/designiq/discarded/2026-11-28T10-00-00-000Z");
+  fail = "copy";
+  await assert.rejects(
+    () => syncRepo(d, REPO, "petra", "tree-now"),
+    (e: AppError) => e.code === "sync/not-kept" && e.status === 503 && /nothing was discarded/.test(e.message),
+  );
+  fail = undefined;
+  const ok = await syncRepo(d, REPO, "petra", "tree-now");
+  assert.equal(ok.kept, "refs/designiq/discarded/2026-11-28T10-00-00-000Z-ab12cd34");
+});
+
+test("a change the host could not store is in no file: the confirmation lists it, and its token refuses one that starts failing after", async () => {
+  const held = "acme/models/processes/order.bpmn";
+  const failing = new Set([held]);
+  const tokens: Array<string | undefined> = [];
+  const previews = {
+    attended: () => false,
+    retire: () => undefined,
+    hold: () => () => undefined,
+  };
+  const { deps: d } = deps({
+    liveDocs: () => [held, "acme/models/processes/ship.bpmn", "other/repo/processes/order.bpmn"],
+    previews,
+    unstored: (room) => failing.has(room),
+    workspaces: {
+      isHostRepo: () => false,
+      ensure: async () => "/ws",
+      resetToDefault: async (_repo, opts) => {
+        tokens.push(opts?.token);
+        return { changed: [] };
+      },
+    },
+  });
+  // the checkout has nothing unreleased: without the room, no confirmation would be asked for
+  const unstored = unstoredPaths(d, REPO);
+  assert.deepEqual(unstored, ["processes/order.bpmn"]);
+  const shown = syncPreview({ discard: [], token: "tree-1" }, unstored);
+  assert.deepEqual(shown.discard, ["processes/order.bpmn"]);
+  assert.match(shown.token, /^tree-1:[0-9a-f]{16}$/);
+
+  // a second room starts failing after the person looked: not what they confirmed
+  failing.add("acme/models/processes/ship.bpmn");
+  await assert.rejects(
+    () => syncRepo(d, REPO, "petra", shown.token),
+    (e: AppError) => e.code === "sync/changes-moved" && e.status === 409,
+  );
+  assert.deepEqual(tokens, [], "nothing reset");
+
+  // what they saw: the reset gets the checkout's snapshot alone
+  failing.delete("acme/models/processes/ship.bpmn");
+  await syncRepo(d, REPO, "petra", shown.token);
+  assert.deepEqual(tokens, ["tree-1"]);
+
+  // nothing unstored: the token is the snapshot as before (an older client's too)
+  assert.deepEqual(syncPreview({ discard: ["processes/a.bpmn"], token: "tree-2" }, []), {
+    discard: ["processes/a.bpmn"],
+    token: "tree-2",
+  });
+  failing.clear();
+  await syncRepo(d, REPO, "petra", "tree-2");
+  assert.deepEqual(tokens, ["tree-1", "tree-2"]);
+  // a token that names unstored rooms nobody has any more: refused
+  await assert.rejects(
+    () => syncRepo(d, REPO, "petra", shown.token),
+    (e: AppError) => e.code === "sync/changes-moved",
+  );
 });

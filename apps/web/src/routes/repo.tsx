@@ -60,7 +60,7 @@ import { notationIcon } from "@/components/notation-icon";
 import { ReleaseDialog } from "@/components/release-dialog";
 import { RenameModelDialog } from "@/components/rename-model-dialog";
 import { SyncRepoDialog } from "@/components/sync-repo-dialog";
-import { fetchSyncPreview, type MoveModelsResult } from "@/lib/api";
+import { fetchSyncPreview, type MoveModelsResult, type SyncPreview } from "@/lib/api";
 import { type ModelTarget, modelTarget, useOpenModel } from "@/lib/model-target";
 import {
   useDecisions,
@@ -347,26 +347,33 @@ export function ProcessList() {
 
   // what the reset would discard, fresh from the host when the person asks: the
   // model list here is cached and knows only models, the reset takes every file
-  const [discard, setDiscard] = useState<string[]>([]);
+  const [preview, setPreview] = useState<SyncPreview>({ branch: "", discard: [], token: "" });
+  const discard = preview.discard;
   const [checking, setChecking] = useState(false);
-  const runSync = (expected: string[]) =>
-    sync.mutate(expected, {
+  const runSync = (token: string) =>
+    sync.mutate(token, {
       onSuccess: (result) => {
         setConfirmOpen(false);
         toast.success(
           result.changed.length === 0
             ? `Already up to date with ${result.branch}`
             : `Loaded latest from ${result.branch}: ${result.changed.length} file${result.changed.length === 1 ? "" : "s"} updated`,
+          result.kept
+            ? { description: "A copy of what was discarded is kept in the workspace's git history." }
+            : undefined,
         );
       },
       onError: (e) => {
         // a change landed since the list was shown: show the list again (another
         // 409, open editing sessions, is said like any other refusal)
         if (e instanceof ApiError && e.code === "sync/changes-moved") {
-          void fetchSyncPreview(repo).then((preview) => {
-            setDiscard(preview.discard);
-            setConfirmOpen(true);
-          });
+          fetchSyncPreview(repo).then(
+            (next) => {
+              setPreview(next);
+              setConfirmOpen(true);
+            },
+            (failed: Error) => toast.error(failed.message),
+          );
           return;
         }
         // the dialog shows sync.error inline; the clean (no-dialog) path needs a toast
@@ -378,10 +385,10 @@ export function ProcessList() {
     sync.reset(); // the dialog shows this attempt's error, not the last one's
     setChecking(true);
     try {
-      const preview = await fetchSyncPreview(repo);
-      setDiscard(preview.discard);
-      if (preview.discard.length > 0) setConfirmOpen(true);
-      else runSync([]);
+      const next = await fetchSyncPreview(repo);
+      setPreview(next);
+      if (next.discard.length > 0) setConfirmOpen(true);
+      else runSync(next.token);
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -814,7 +821,7 @@ export function ProcessList() {
           discard={discard}
           pending={sync.isPending}
           error={sync.error}
-          onConfirm={() => runSync(discard)}
+          onConfirm={() => runSync(preview.token)}
           onClose={() => setConfirmOpen(false)}
         />
       )}

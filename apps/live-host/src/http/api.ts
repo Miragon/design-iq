@@ -148,7 +148,7 @@ import {
   renameModel,
 } from "../application/scaffold.ts";
 import type { StoreHealth } from "../application/store-health.ts";
-import { syncRepo } from "../application/sync.ts";
+import { syncPreview, syncRepo, unstoredPaths } from "../application/sync.ts";
 import type { TodoJobs } from "../application/todo-jobs.ts";
 import { closeTodoFor, fileTodo, listOpenTodos, listTodoTypesFor, todoListModel } from "../application/todos.ts";
 import type { WsTicketStore } from "../application/ws-tickets.ts";
@@ -293,6 +293,12 @@ export interface ApiOptions {
 // whitespace-tolerant (`"key": *"value"`), verified before the switch.
 // listProcesses/listRepos (the overview read-models) live in application/overview.ts —
 // ApiOptions structurally satisfies their injected OverviewDeps surface.
+
+/** a room whose latest change the host could not store (application/sync.ts unstored) */
+function unstoredRoom(opts: ApiOptions): ((room: string) => boolean) | undefined {
+  const health = opts.storeHealth;
+  return health ? (room) => health.failure(room) !== undefined : undefined;
+}
 
 /** the loaded rooms nobody is in, as a move or delete handles them
  *  (scaffold.ts PreviewRooms); undefined without a presence read, when every
@@ -939,25 +945,35 @@ export function startApi(port: number, opts: ApiOptions): Server {
           if (req.method === "GET") {
             // what the reset would discard now: the confirmation lists all of it
             await opts.workspaces.ensure(repo);
-            const preview = { branch: repo.defaultBranch, discard: await opts.workspaces.discardPreview(repo) };
+            // and a change the host could not store: in no file, yet the reset retires its room
+            const unstored = unstoredPaths({ liveDocs: opts.liveDocs, unstored: unstoredRoom(opts) }, repo);
+            const preview = {
+              branch: repo.defaultBranch,
+              ...syncPreview(await opts.workspaces.discardPreview(repo), unstored),
+            };
             return send(res, 200, preview satisfies SyncPreview);
           }
           if (req.method !== "POST") return send(res, 405, { error: "method not allowed" });
           // an older client posts no body: no list to check against
           const raw = (await readBody(req, { maxBytes: 1_000_000 })).toString().trim();
-          let body: SyncBody = {};
+          let body: SyncBody | null = {};
           if (raw !== "") {
             try {
-              body = JSON.parse(raw) as SyncBody;
+              body = JSON.parse(raw) as SyncBody | null;
             } catch {
               return send(res, 400, { error: "invalid JSON body" });
             }
           }
-          const expected = Array.isArray(body.expected)
-            ? body.expected.filter((p): p is string => typeof p === "string")
-            : undefined;
+          const token = body?.token;
+          if (token !== undefined && typeof token !== "string")
+            return send(res, 400, { error: "token must be a string" });
           const previews = previewRooms(opts, session.user.name || session.user.login);
-          const result = await syncRepo({ ...opts, previews }, repo, session.user.login, expected);
+          const result = await syncRepo(
+            { ...opts, previews, unstored: unstoredRoom(opts) },
+            repo,
+            session.user.login,
+            token,
+          );
           console.log(
             `synced ${repo.fullName} → origin/${repo.defaultBranch} by @${session.user.login}: ${result.changed.length} file(s) reset`,
           );

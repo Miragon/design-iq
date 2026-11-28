@@ -8,7 +8,16 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -20,7 +29,7 @@ import { LineageStore } from "../src/adapters/sqlite/lineage-store.ts";
 import { restoreUnreleased } from "../src/application/restore-unreleased.ts";
 import { loadContentConfig } from "../src/repos/content.ts";
 import type { ConnectedRepo, RepoRegistry } from "../src/repos/registry.ts";
-import { WorkspaceManager } from "../src/repos/workspaces.ts";
+import { ChangesMovedError, NotKeptError, WorkspaceManager } from "../src/repos/workspaces.ts";
 
 const repo = (fullName: string): ConnectedRepo => ({
   fullName,
@@ -150,6 +159,92 @@ test("resetToDefault: discards dirty edits + untracked files, hard-resets onto o
   );
   assert.equal(existsSync(join(wsDir, "processes", "new.bpmn")), false, "clean removed the untracked file");
   assert.equal(git(wsDir, "status", "--porcelain").toString().trim(), "", "tree is clean after the reset");
+});
+
+test("discardPreview + resetToDefault: only unreleased changes are listed, by their real names; any change since the preview refuses; the copy holds everything (review of H5)", async () => {
+  const bare = bareOrigin();
+  const seed = mkdtempSync(join(tmpdir(), "designiq-seed3-"));
+  git(seed, "clone", bare, ".");
+  writeFileSync(join(seed, "processes", "Rechnungsprüfung.bpmn"), "r1");
+  writeFileSync(join(seed, ".gitignore"), "drafts/\n");
+  mkdirSync(join(seed, "drafts"));
+  writeFileSync(join(seed, "drafts", "plan.md"), "plan v1");
+  git(seed, "add", "-A");
+  git(seed, "add", "-f", "drafts/plan.md"); // tracked, though the ignore rule matches it
+  git(seed, "commit", "-m", "more");
+  git(seed, "push", "origin", "main");
+  const data = mkdtempSync(join(tmpdir(), "designiq-data-"));
+  const wsDir = join(data, "workspaces", "acme", "models");
+  mkdirSync(dirname(wsDir), { recursive: true });
+  git(data, "clone", bare, wsDir);
+  // unreleased here: a file with an umlaut, a tracked file the ignore rule matches
+  writeFileSync(join(wsDir, "processes", "Rechnungsprüfung.bpmn"), "r1-live");
+  writeFileSync(join(wsDir, "drafts", "plan.md"), "plan v1 + two hours of notes");
+  // main moved meanwhile, on another file: no loss, not listed
+  writeFileSync(join(seed, "processes", "order.bpmn"), "v2");
+  git(seed, "commit", "-am", "v2");
+  git(seed, "push", "origin", "main");
+  git(wsDir, "fetch", "origin");
+  const wm = new WorkspaceManager({
+    dataDir: data,
+    hostRepo: "Miragon/design-iq",
+    hostRoot: mkdtempSync(join(tmpdir(), "designiq-host-")),
+    registry: { tokenFor: async () => undefined } as unknown as RepoRegistry,
+    githubBaseUrl: "https://github.com",
+  });
+  const r = repo("acme/models");
+  const shown = await wm.discardPreview(r);
+  assert.deepEqual(shown.discard, ["drafts/plan.md", "processes/Rechnungsprüfung.bpmn"]);
+  assert.match(shown.token, /^[0-9a-f]{40}$/);
+  assert.deepEqual(await wm.discardPreview(r), shown, "the same tree, the same token");
+
+  // a colleague's save to a LISTED file after the preview: the same list, other content
+  writeFileSync(join(wsDir, "processes", "Rechnungsprüfung.bpmn"), "r1-live + a colleague's workshop");
+  await assert.rejects(wm.resetToDefault(r, { token: shown.token, by: "petra" }), ChangesMovedError);
+  assert.equal(
+    readFileSync(join(wsDir, "processes", "Rechnungsprüfung.bpmn"), "utf8"),
+    "r1-live + a colleague's workshop",
+  );
+
+  // a lock a killed host left behind blocks nothing
+  writeFileSync(join(wsDir, ".git", "designiq-discard-1.index.lock"), "");
+  const again = await wm.discardPreview(r);
+  const { changed, kept } = await wm.resetToDefault(r, { token: again.token, by: "petra" });
+  assert.ok(changed.includes("processes/Rechnungsprüfung.bpmn") && changed.includes("processes/order.bpmn"));
+  assert.equal(git(wsDir, "show", `${kept}:drafts/plan.md`).toString(), "plan v1 + two hours of notes");
+  assert.equal(
+    git(wsDir, "show", `${kept}:processes/Rechnungsprüfung.bpmn`).toString(),
+    "r1-live + a colleague's workshop",
+  );
+  assert.equal(readFileSync(join(wsDir, "processes", "order.bpmn"), "utf8"), "v2");
+  assert.deepEqual(
+    readdirSync(join(wsDir, ".git")).filter((f) => f.startsWith("designiq-snapshot")),
+    [],
+  );
+});
+
+test("resetToDefault: no copy, no reset: a git that cannot write the copy leaves every edit in place", async () => {
+  const bare = bareOrigin();
+  const data = mkdtempSync(join(tmpdir(), "designiq-data-"));
+  const wsDir = join(data, "workspaces", "acme", "models");
+  mkdirSync(dirname(wsDir), { recursive: true });
+  git(data, "clone", bare, wsDir);
+  writeFileSync(join(wsDir, "processes", "order.bpmn"), "v1-live");
+  const wm = new WorkspaceManager({
+    dataDir: data,
+    hostRepo: "Miragon/design-iq",
+    hostRoot: mkdtempSync(join(tmpdir(), "designiq-host-")),
+    registry: { tokenFor: async () => undefined } as unknown as RepoRegistry,
+    githubBaseUrl: "https://github.com",
+  });
+  // the object store refuses writes, as on a full or read-only disk
+  chmodSync(join(wsDir, ".git", "objects"), 0o500);
+  try {
+    await assert.rejects(wm.resetToDefault(repo("acme/models"), { by: "petra" }), NotKeptError);
+  } finally {
+    chmodSync(join(wsDir, ".git", "objects"), 0o755);
+  }
+  assert.equal(readFileSync(join(wsDir, "processes", "order.bpmn"), "utf8"), "v1-live");
 });
 
 test("resetToDefault: refuses the in-place host checkout (would wipe the operator's tree)", async () => {

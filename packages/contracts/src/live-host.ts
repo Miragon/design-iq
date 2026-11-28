@@ -525,14 +525,17 @@ export interface SyncResult {
 /** GET /api/repos/:fullName/sync — what "Load latest" would discard now */
 export interface SyncPreview {
   branch: string;
-  /** every repo-relative path the reset would overwrite or remove, sorted */
+  /** every repo-relative path with unreleased changes the reset would discard, sorted */
   discard: string[];
+  /** the snapshot of what it would discard: POST it back to confirm exactly that */
+  token: string;
 }
 
-/** POST /api/repos/:fullName/sync body: the paths the person was shown */
+/** POST /api/repos/:fullName/sync body: what the person was shown */
 export interface SyncBody {
-  /** more would be discarded → 409 sync/changes-moved; absent: no check (older clients) */
-  expected?: string[];
+  /** the preview's token: anything changed since → 409 sync/changes-moved; absent: no
+   *  check (older clients) */
+  token?: string;
 }
 
 /**

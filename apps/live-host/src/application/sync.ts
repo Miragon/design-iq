@@ -24,6 +24,8 @@
  * WorkspaceManager, lineage behind dropLineage). ApiOptions structurally
  * satisfies SyncDeps — the returned shape IS the wire format (SyncResult).
  */
+import { createHash } from "node:crypto";
+
 import { roomPrefix } from "@designiq/contracts/live";
 import type { SyncResult } from "@designiq/contracts/live-host";
 import type { TodoModelRef } from "@designiq/contracts/todo-anchor";
@@ -31,7 +33,7 @@ import { AppError } from "@designiq/http-kit";
 import { byExtension, hasTodos, modelStem } from "@designiq/notations";
 
 import type { ConnectedRepo } from "../repos/registry.ts";
-import { ChangesMovedError } from "../repos/workspaces.ts";
+import { ChangesMovedError, NotKeptError } from "../repos/workspaces.ts";
 import type { PreviewRooms } from "./scaffold.ts";
 
 export interface SyncDeps {
@@ -44,7 +46,7 @@ export interface SyncDeps {
      *  and the ref that keeps them; `expected` refuses more than was confirmed */
     resetToDefault(
       repo: ConnectedRepo,
-      opts?: { expected?: readonly string[]; by?: string },
+      opts?: { token?: string; by?: string },
     ): Promise<{ changed: string[]; kept?: string }>;
     /** the platform's unreleased renames — the reset discards them (#208) */
     renames?(repo: ConnectedRepo): Promise<Array<{ from: string; to: string }>>;
@@ -57,18 +59,59 @@ export interface SyncDeps {
   /** the loaded rooms nobody is in are retired instead of refusing the reset.
    *  Absent: every loaded room refuses */
   previews?: Pick<PreviewRooms, "attended" | "retire" | "hold">;
+  /** the host could not store the room's latest change (StoreHealth.failure): it is
+   *  in the host's memory or in live.db alone, in no file of the checkout */
+  unstored?: (room: string) => boolean;
   /** one room's file was rewritten from the new tree: its lineage takes the file in
    *  at the next open (LineageStore.markFileAuthoritative), never a fresh seed a
    *  client with the old history would merge into twice */
   lineageFollowsFile: (repo: ConnectedRepo, path: string) => void;
 }
 
+/**
+ * The rooms of `repo` the host keeps loaded with a change it could not store
+ * (repo-relative paths, sorted): no file of the checkout holds it, so the
+ * checkout's own list (WorkspaceManager.discardPreview) does not name it, yet
+ * the reset retires the room and the change goes with it.
+ */
+export function unstoredPaths(opts: Pick<SyncDeps, "liveDocs" | "unstored">, repo: ConnectedRepo): string[] {
+  const unstored = opts.unstored;
+  if (!unstored) return [];
+  const prefix = roomPrefix(repo.fullName);
+  return opts
+    .liveDocs()
+    .filter((room) => room.startsWith(prefix) && unstored(room))
+    .map((room) => room.slice(prefix.length))
+    .sort();
+}
+
+/** the token's part for the unstored rooms: none while there are none, so a
+ *  token is the checkout's snapshot alone then, as before */
+const unstoredMark = (paths: readonly string[]): string =>
+  paths.length === 0 ? "" : `:${createHash("sha256").update(JSON.stringify(paths)).digest("hex").slice(0, 16)}`;
+
+/**
+ * What "Load latest" would discard, for the confirmation: the checkout's
+ * unreleased files and the unstored rooms. Its token covers both, so a store
+ * that starts failing after the person looked refuses the reset as a changed
+ * file does.
+ */
+export function syncPreview(
+  checkout: { discard: string[]; token: string },
+  unstored: readonly string[],
+): { discard: string[]; token: string } {
+  return {
+    discard: [...new Set([...checkout.discard, ...unstored])].sort(),
+    token: checkout.token + unstoredMark(unstored),
+  };
+}
+
 export async function syncRepo(
   opts: SyncDeps,
   repo: ConnectedRepo,
   by = "platform",
-  /** the paths the person was shown and confirmed (GET …/sync); undefined: no check */
-  expected?: readonly string[],
+  /** the snapshot the person was shown and confirmed (GET …/sync); undefined: no check */
+  token?: string,
 ): Promise<SyncResult> {
   if (opts.workspaces.isHostRepo(repo.fullName)) {
     throw new AppError(
@@ -87,14 +130,28 @@ export async function syncRepo(
     );
   }
   await opts.workspaces.ensure(repo);
-  if (!previews || loaded.length === 0) return reset(opts, repo, by, expected);
+  // the confirmed token names the unstored rooms the person was shown (syncPreview);
+  // the checkout's snapshot, the part before them, goes on to the reset
+  let tree = token;
+  if (token !== undefined) {
+    const at = token.indexOf(":");
+    tree = at === -1 ? token : token.slice(0, at);
+    if (token.slice(tree.length) !== unstoredMark(unstoredPaths(opts, repo))) {
+      throw new AppError(
+        "sync/changes-moved",
+        "something changed since you were shown what would be discarded: look at the list again",
+        { status: 409, expose: true },
+      );
+    }
+  }
+  if (!previews || loaded.length === 0) return reset(opts, repo, by, tree);
   const release = previews.hold(loaded);
   try {
     for (const room of loaded) {
       previews.retire(room);
       console.log(`load latest ${repo.fullName}: retired ${room}, loaded with nobody in it`);
     }
-    const result = await reset(opts, repo, by, expected);
+    const result = await reset(opts, repo, by, tree);
     // a retired room's change may be in live.db alone (its file refused it), a
     // file the reset did not touch: its lineage takes the file in at the next
     // open too, or that change would come back
@@ -110,12 +167,7 @@ export async function syncRepo(
 }
 
 /** the reset itself, the gates passed */
-async function reset(
-  opts: SyncDeps,
-  repo: ConnectedRepo,
-  by: string,
-  expected: readonly string[] | undefined,
-): Promise<SyncResult> {
+async function reset(opts: SyncDeps, repo: ConnectedRepo, by: string, token: string | undefined): Promise<SyncResult> {
   // the reset brings back every renamed model's OLD file — its todos, which
   // followed the rename, go back with it (read before the reset clears the journal).
   // Only where the reset really restored it: a rename released and merged
@@ -123,15 +175,16 @@ async function reset(
   const renamed = opts.todoJobs ? ((await opts.workspaces.renames?.(repo).catch(() => [])) ?? []) : [];
   let reset: { changed: string[]; kept?: string };
   try {
-    reset = await opts.workspaces.resetToDefault(repo, { expected, by });
+    reset = await opts.workspaces.resetToDefault(repo, { ...(token !== undefined ? { token } : {}), by });
   } catch (e) {
     if (e instanceof ChangesMovedError) {
       throw new AppError(
         "sync/changes-moved",
-        `more would be discarded than you were shown (${e.discard.join(", ")}): look at the list again`,
+        "something changed since you were shown what would be discarded: look at the list again",
         { status: 409, expose: true },
       );
     }
+    if (e instanceof NotKeptError) throw new AppError("sync/not-kept", e.message, { status: 503, expose: true });
     throw e;
   }
   const { changed, kept } = reset;

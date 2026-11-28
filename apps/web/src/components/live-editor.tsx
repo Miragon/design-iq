@@ -317,6 +317,8 @@ export function LiveEditor({
   const contentRef = useRef<Y.Text | null>(null);
   // the document as its file's text, by the room's shape, for Compare/Restore
   const docTextRef = useRef<LiveDocText | null>(null);
+  /** keep what the open document holds for the editor of `room` (lib/carry-over) */
+  const keepStateRef = useRef<((room: string) => void) | null>(null);
   const [diff, setDiff] = useState<{ commit: FileCommitWire; historical: string; current: string } | null>(null);
 
   const todoList = todosQuery.data;
@@ -401,6 +403,7 @@ export function LiveEditor({
     };
     // the model was renamed (#208): the Live Host closes this room right
     // after the notice — the screen follows the document to its new path
+    keepStateRef.current = (room) => keepForRoom(room, carriedState(session.doc));
     let moved: MovedNotice | undefined;
     const offMoved = session.onMoved((notice) => {
       if (cancelled) return;
@@ -796,6 +799,7 @@ export function LiveEditor({
       sourceModel?.dispose();
       // the editor at the new path carries on what this document held
       if (moved) keepForRoom(moved.room, carriedState(session.doc));
+      keepStateRef.current = null;
       session.destroy(); // provider AND socket
     };
     // NOT me.wsToken: a new sign-in signs the open session in again
@@ -1201,8 +1205,12 @@ export function LiveEditor({
           repo={repo}
           model={self}
           onClose={() => setRenameOpen(false)}
-          // the moved notice usually gets here first — both lead to the same page
-          onRenamed={(result) => void openModel(result.path, { replace: true, ignoreBlocker: true })}
+          // the moved notice usually gets here first, both lead to the same page; without
+          // one (the socket was down) what this tab holds goes along all the same
+          onRenamed={(result) => {
+            keepStateRef.current?.(roomName(repo, result.path));
+            void openModel(result.path, { replace: true, ignoreBlocker: true });
+          }}
         />
       )}
       {duplicateOpen && (
