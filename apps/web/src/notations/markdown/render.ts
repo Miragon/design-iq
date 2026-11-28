@@ -35,6 +35,7 @@
  * every reader's address, time and browser, so until then a placeholder names
  * the host. Inline data images need no request and show at once.
  */
+import { repoParams } from "@designiq/contracts/deep-link";
 import { repoImageRoute, repoImageType } from "@designiq/contracts/live";
 import { byExtension } from "@designiq/notations";
 import MarkdownIt, { type Env, type StateCore, type Token } from "markdown-it";
@@ -129,7 +130,7 @@ export function slugify(text: string): string {
 
 /** the in-app route of a model, the file route of src/router.tsx (/r/$owner/$repo/f/$) */
 export function modelRoute(repo: string, path: string, fragment = ""): string {
-  const [owner = "", name = ""] = repo.split("/");
+  const { owner, name } = repoParams(repo);
   const segments = path.split("/").map(encodeURIComponent).join("/");
   const hash = fragment ? `#${encodeURIComponent(fragment)}` : "";
   return `/r/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/f/${segments}${hash}`;

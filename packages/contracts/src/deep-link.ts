@@ -11,11 +11,19 @@
  * as a splat first — mirror of the comment in apps/web/src/router.tsx.
  */
 
-const repoBase = (publicUrl: string, repoFullName: string): string => {
+/** a repository's full name as the web routes' `$owner` and `$repo`: split at the
+ *  FIRST slash, so a GitLab subgroup project ("group/sub/project") is owner "group"
+ *  and repo "sub/project" (one route segment, its slash encoded) */
+export function repoParams(repoFullName: string): { owner: string; name: string } {
   const slash = repoFullName.indexOf("/");
-  const owner = slash === -1 ? repoFullName : repoFullName.slice(0, slash);
-  const repo = slash === -1 ? "" : repoFullName.slice(slash + 1);
-  return `${publicUrl.replace(/\/+$/, "")}/r/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+  return slash === -1
+    ? { owner: repoFullName, name: "" }
+    : { owner: repoFullName.slice(0, slash), name: repoFullName.slice(slash + 1) };
+}
+
+const repoBase = (publicUrl: string, repoFullName: string): string => {
+  const { owner, name } = repoParams(repoFullName);
+  return `${publicUrl.replace(/\/+$/, "")}/r/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
 };
 
 /** the repository overview: `/r/<owner>/<repo>` — the widgets' fallback when

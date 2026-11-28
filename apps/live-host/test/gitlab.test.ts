@@ -141,6 +141,16 @@ test("checkUserPermission: the effective membership; the GitLab username where i
     gitlabLogin: "petra",
   });
   assert.equal(viaClaim, "write");
+  // the GitLab claim is configured and this person has none: no GitLab identity, the
+  // GitHub login (a name anyone picks) is never asked for
+  const noGitLab = await src.checkUserPermission!(ref, "petra", "acme/models", {
+    login: "petra",
+    name: "Somebody",
+    avatarUrl: null,
+    provider: "oidc",
+    gitlabLogin: null,
+  });
+  assert.equal(noGitLab, "none");
   const revoked = createGitLabSource({ baseUrl: base, token: "glpat-revoked" });
   await assert.rejects(revoked.checkUserPermission!(ref, "petra", "acme/models"), DefiniteDenial);
   assert.deepEqual([50, 40, 30, 20, 10, 0].map(permissionOf), ["admin", "maintain", "write", "read", "read", "none"]);
@@ -254,4 +264,47 @@ test("composeSources: each repository to its connection; a failed GitLab listing
     { source: gitlab, owns: (ref) => ref === -1, fixedRefs: [-1] },
   ]);
   await assert.rejects(githubDown.listConnectedRepos(), /down/);
+});
+
+test("registry: a name GitHub and the GitLab both list stays with the connection that has it, also while that one fails (review)", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { RepoRegistry } = await import("../src/repos/registry.ts");
+  const row = (fullName: string, ref: number) => ({
+    fullName,
+    defaultBranch: "main",
+    private: true,
+    avatarUrl: null,
+    connectionRef: ref,
+  });
+  let gitlabUp = true;
+  const composed: RepoConnectionSource = {
+    id: "both",
+    canEnumerate: true,
+    listConnectedRepos: async () => ({
+      repos: [row("acme/models", 42), ...(gitlabUp ? [row("acme/models", -1), row("acme/flows", -1)] : [])],
+      knownRefs: new Set([42, -1]),
+      enumeratedRefs: new Set(gitlabUp ? [42, -1] : [42]),
+      suspendedRefs: new Set(),
+    }),
+    cloneToken: async () => undefined,
+    connectUrl: () => undefined,
+    verifyWebhook: () => undefined,
+  };
+  const db = new DatabaseSync(":memory:");
+  // the GitLab had acme/models first
+  db.exec(`CREATE TABLE repos (full_name TEXT PRIMARY KEY, default_branch TEXT NOT NULL, private INTEGER NOT NULL DEFAULT 1,
+    avatar_url TEXT, installation_id INTEGER, suspended INTEGER NOT NULL DEFAULT 0)`);
+  db.prepare("INSERT INTO repos (full_name, default_branch, installation_id) VALUES ('acme/models', 'main', -1)").run();
+  const registry = new RepoRegistry(db, composed, undefined);
+  await registry.sync();
+  assert.equal(registry.get("acme/models")?.installationId, -1, "the GitLab keeps it");
+  gitlabUp = false;
+  await registry.sync();
+  assert.equal(registry.get("acme/models")?.installationId, -1, "never moved to GitHub while the GitLab fails to list");
+  assert.equal(registry.get("acme/flows")?.installationId, -1, "nor pruned");
+  // a fresh name both list: the first lister (GitHub, the primary) takes it
+  const fresh = new RepoRegistry(new DatabaseSync(":memory:"), composed, undefined);
+  gitlabUp = true;
+  await fresh.sync();
+  assert.equal(fresh.get("acme/models")?.installationId, 42);
 });

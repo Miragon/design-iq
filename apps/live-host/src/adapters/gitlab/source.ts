@@ -140,6 +140,9 @@ export function createGitLabSource(cfg: GitLabSourceConfig): RepoConnectionSourc
 
     async checkUserPermission(connectionRef, username, repo, user?: GitUser) {
       if (connectionRef !== GITLAB_CONNECTION_REF) return "none";
+      // a configured GitLab claim the person lacks is no GitLab identity, never the
+      // login (a GitHub name anyone may pick); only without such a claim is the login GitLab's
+      if (user?.gitlabLogin === null) return "none";
       const login = user?.gitlabLogin ?? username;
       try {
         const id = await userIdOf(login);

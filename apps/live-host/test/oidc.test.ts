@@ -254,5 +254,12 @@ test("gitlabLoginClaim: the GitLab username from its own claim, when the IdP iss
   const id = await both(await token({ claims: { gitlab_username: "p.pilot" } }));
   assert.deepEqual([id.login, id.gitlabLogin], ["petra", "p.pilot"]);
   const without = await both(await token({}));
-  assert.equal(without.gitlabLogin, undefined, "absent: the login is the GitLab one too");
+  assert.equal(without.gitlabLogin, null, "configured and missing: no GitLab identity, never the GitHub login");
+  const notConfigured = makeOidcVerifier({
+    issuer: ISSUER,
+    jwksUrl: `http://127.0.0.1:${port}/jwks`,
+    audience: AUDIENCE,
+    loginClaim: "github_login",
+  });
+  assert.equal((await notConfigured(await token({}))).gitlabLogin, undefined, "no such claim: the login is GitLab's");
 });

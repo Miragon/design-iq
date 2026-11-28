@@ -1,3 +1,4 @@
+import { repoParams } from "@designiq/contracts/deep-link";
 import { movedModelPath } from "@designiq/notations";
 import { Button } from "@designiq/ui-kit/components/button";
 import { getRouteApi, Link, useLocation } from "@tanstack/react-router";
@@ -20,7 +21,7 @@ function Loading() {
 }
 
 function NotFound({ repo, msg }: { repo: string; msg: string }) {
-  const [owner = "", name = ""] = repo.split("/");
+  const { owner, name } = repoParams(repo);
   return (
     <div className="mx-auto max-w-2xl px-6 py-16 text-center">
       <p className="text-muted-foreground text-sm">{msg}</p>

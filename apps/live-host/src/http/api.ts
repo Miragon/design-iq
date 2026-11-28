@@ -249,7 +249,7 @@ export interface ApiOptions {
    * The verifier throws typed AppErrors (401) on every failure; api.ts stays
    * adapter-free, the implementation is injected from server.ts (auth/oidc.ts). */
   oidc?: {
-    verify: (token: string) => Promise<{ login: string; name: string; sub: string; gitlabLogin?: string }>;
+    verify: (token: string) => Promise<{ login: string; name: string; sub: string; gitlabLogin?: string | null }>;
     /** advertised in the RFC-9728 protected-resource metadata */
     issuer: string;
     /** OAuth scopes advertised in the PRM (scopes_supported) and the 401
@@ -403,7 +403,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
           name: id.name,
           avatarUrl: null,
           provider: "oidc",
-          ...(id.gitlabLogin ? { gitlabLogin: id.gitlabLogin } : {}),
+          ...(id.gitlabLogin !== undefined ? { gitlabLogin: id.gitlabLogin } : {}),
         },
         createdAt: Date.now(),
       };
@@ -681,7 +681,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
         // fail closed: signature, issuer, audience, login claim — and in cell
         // mode the tenant gate. A token for ANOTHER tenant is not an error page
         // but a routing problem: the platform's login re-routes to the right cell.
-        let id: { login: string; name: string; sub: string; gitlabLogin?: string };
+        let id: { login: string; name: string; sub: string; gitlabLogin?: string | null };
         try {
           if (!opts.oidc) return send(res, 503, { error: "OIDC login not configured" });
           id = await opts.oidc.verify(accessToken);
@@ -700,7 +700,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
           name: id.name,
           avatarUrl: null,
           provider: "oidc",
-          ...(id.gitlabLogin ? { gitlabLogin: id.gitlabLogin } : {}),
+          ...(id.gitlabLogin !== undefined ? { gitlabLogin: id.gitlabLogin } : {}),
         });
         console.log(`oidc login: @${id.login}`);
         return finishLogin(req, res, session, clearFlow);

@@ -300,7 +300,10 @@ async function publish(
     }
 
     // the person as the git host knows them: a GitLab may know them by another name
-    const login = provider.id === "gitlab" ? (session.user.gitlabLogin ?? session.user.login) : session.user.login;
+    const login =
+      provider.id === "gitlab" && session.user.gitlabLogin !== undefined
+        ? (session.user.gitlabLogin ?? "unknown")
+        : session.user.login;
     const email = noreplyEmail(login, provider.id);
     await runGit([
       "-C",
@@ -317,8 +320,13 @@ async function publish(
     ]);
     // LIVE_PUSH_URL_OVERRIDE: test/offline escape hatch (stub provider + local bare repo).
     const pushUrl = process.env.LIVE_PUSH_URL_OVERRIDE ?? provider.pushUrl(releaseToken, repo.fullName);
+    // the token rides the environment (an auth header), never git's arguments, which
+    // every process of the host can read (/proc/<pid>/cmdline) while the push runs
+    const { url: remote, token: pushToken } = withoutCredentials(pushUrl);
     try {
-      await runGit(["-C", worktree, "push", pushUrl, `${args.branch}:${args.branch}`]);
+      await runGit(["-C", worktree, "push", remote, `${args.branch}:${args.branch}`], {
+        ...(pushToken ? { env: gitEnv(pushToken) } : {}),
+      });
     } catch (e) {
       // the push URL carries a token — it must never reach the client in a 500
       throw new Error(`push failed: ${redactToken((e as Error).message, releaseToken)}`);
@@ -469,4 +477,18 @@ export async function releaseFiles(
       (await decisionImpact(opts, repo, workspace, staged, moveSources(pool))) +
       (await referenceImpact(workspace, staged)),
   });
+}
+
+/** a remote URL without the user and password in it, and the password (the token) */
+export function withoutCredentials(remote: string): { url: string; token: string | undefined } {
+  let parsed: URL;
+  try {
+    parsed = new URL(remote);
+  } catch {
+    return { url: remote, token: undefined }; // a path (a local bare repository in tests)
+  }
+  const token = parsed.password ? decodeURIComponent(parsed.password) : undefined;
+  parsed.username = "";
+  parsed.password = "";
+  return { url: parsed.toString(), token };
 }

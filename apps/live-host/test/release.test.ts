@@ -18,6 +18,7 @@ import {
   releaseFilesSlug,
   releaseFilesSubject,
   releasePrBody,
+  withoutCredentials,
 } from "../src/release.ts";
 
 test("releaseBranch: stamps the branch to the minute (UTC)", () => {
@@ -98,4 +99,13 @@ test("releaseFilesPrBody: lists every shipped file, marks deletions", () => {
   assert.ok(body.includes("- `processes/a.bpmn`"));
   assert.ok(body.includes("- `processes/old.dmn` (deleted)"));
   assert.ok(body.includes("you can approve this PR yourself"));
+});
+
+test("withoutCredentials: the push goes to the clean URL, its token rides the environment", () => {
+  assert.deepEqual(withoutCredentials("https://oauth2:glpat-abc@gitlab.example/acme/models.git"), {
+    url: "https://gitlab.example/acme/models.git",
+    token: "glpat-abc",
+  });
+  assert.deepEqual(withoutCredentials("https://x-access-token:ghs_1@github.com/acme/models.git").token, "ghs_1");
+  assert.deepEqual(withoutCredentials("/tmp/bare.git"), { url: "/tmp/bare.git", token: undefined });
 });

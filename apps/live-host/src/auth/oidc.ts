@@ -54,8 +54,9 @@ export interface VerifiedIdentity {
   login: string;
   name: string;
   sub: string;
-  /** the GitLab username from `gitlabLoginClaim`, when configured and present */
-  gitlabLogin?: string;
+  /** the GitLab username from `gitlabLoginClaim`; null when the claim is configured and
+   *  the token has none (no GitLab identity); absent when no such claim is configured */
+  gitlabLogin?: string | null;
 }
 
 export type OidcVerify = (token: string) => Promise<VerifiedIdentity>;
@@ -116,7 +117,7 @@ export function makeOidcVerifier(cfg: OidcVerifierConfig): OidcVerify {
       login,
       name,
       sub: typeof payload.sub === "string" ? payload.sub : login,
-      ...(typeof gitlab === "string" && gitlab.length > 0 ? { gitlabLogin: gitlab } : {}),
+      ...(cfg.gitlabLoginClaim ? { gitlabLogin: typeof gitlab === "string" && gitlab.length > 0 ? gitlab : null } : {}),
     };
   };
 }

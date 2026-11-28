@@ -4,6 +4,7 @@
  * open editor, plus the two client-side mirrors of server rules they need:
  * the file a model gets under a new id, and where a model opens.
  */
+import { repoParams } from "@designiq/contracts/deep-link";
 import { byExtension, byId, modelStem } from "@designiq/notations";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -64,7 +65,7 @@ export const isReferenceable = (notation: string): boolean => byId(notation) !==
 export function useOpenModel(repo: string) {
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const [owner = "", name = ""] = repo.split("/");
+  const { owner, name } = repoParams(repo);
   /** `ignoreBlocker`: the document itself moved (a rename), the editor follows it; leaving
    *  it is not the person's choice, so the route blocker (components/leave-guard.tsx) stays out */
   return async (

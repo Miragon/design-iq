@@ -30,6 +30,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { repoParams } from "@designiq/contracts/deep-link";
 import { roomName, roomPrefix } from "@designiq/contracts/live";
 import type { ChangedFileWire, DecisionInfo, ModelInfo, ProcessInfo, RepoInfo } from "@designiq/contracts/live-host";
 import { byExtension, NOTATIONS } from "@designiq/notations";
@@ -354,10 +355,9 @@ export async function listRepos(opts: OverviewDeps, session: Session): Promise<R
         console.log(`overview: listing ${repo.fullName} failed (${describeError(e)})`);
       }
     }
-    // fullName is always "<owner>/<name>" (registry contract; GitLab subgroups
-    // keep a slash too) — split() yields ≥1 element, so the fallbacks never fire
-    // at runtime; they exist for noUncheckedIndexedAccess.
-    const [ownerSegment = repo.fullName, nameSegment = repo.fullName] = repo.fullName.split("/");
+    // the web routes' owner and repo: split at the first slash, so a GitLab subgroup
+    // project ("group/sub/project") keeps "sub/project" as its name
+    const { owner: ownerSegment, name: nameSegment } = repoParams(repo.fullName);
     return {
       fullName: repo.fullName,
       owner: ownerSegment,

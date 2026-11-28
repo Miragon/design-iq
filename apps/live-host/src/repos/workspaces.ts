@@ -283,6 +283,31 @@ export class WorkspaceManager {
     const token = await this.registry.tokenFor(repo);
     const url = this.cleanUrl(repo);
 
+    // a checkout of another git host than the repository's connection (a name that
+    // moved from GitHub to a GitLab): never fetched with this connection's token, set
+    // aside and cloned anew
+    if (existsSync(join(dir, ".git"))) {
+      const origin = await runGit(["-C", dir, "remote", "get-url", "origin"]).then(
+        (r) => r.stdout.trim(),
+        () => "",
+      );
+      const hostOf = (remote: string): string | undefined => {
+        try {
+          const u = new URL(remote);
+          return u.protocol === "http:" || u.protocol === "https:" ? u.host.toLowerCase() : undefined;
+        } catch {
+          return undefined;
+        }
+      };
+      const had = hostOf(origin);
+      const wants = hostOf(url);
+      if (had && wants && had !== wants) {
+        const aside = `${dir}.moved-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+        await rename(dir, aside);
+        console.log(`checkout of ${repo.fullName} pointed at ${had}, its connection is ${wants}: kept at ${aside}`);
+      }
+    }
+
     if (existsSync(join(dir, ".git"))) {
       await this.sweepOnce(repo, dir);
       // a restore that never went through (the host died in it, or it failed as

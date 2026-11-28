@@ -557,6 +557,17 @@ if (!NO_AUTH && !connectionSource?.checkUserPermission) {
     ),
   );
 }
+// github.com and a GitLab on one host: whose GitLab username is whose must be said, or a
+// GitHub login (anyone picks their own) would be taken for a GitLab user. Logins that are
+// the same in both name the same claim twice
+if (!NO_AUTH && githubSource && gitlabSource && !process.env.LIVE_OIDC_GITLAB_LOGIN_CLAIM) {
+  throw refuseStart(
+    new Error(
+      "a host with a GitHub App and a GitLab needs LIVE_OIDC_GITLAB_LOGIN_CLAIM: the IdP claim that carries " +
+        "each person's GitLab username (the same as LIVE_OIDC_LOGIN_CLAIM if their logins are the same on both)",
+    ),
+  );
+}
 // every boot gate has passed — only now touch the database irreversibly: a
 // boot refused above leaves live.db as the previous image left it, so a
 // rollback keeps working
