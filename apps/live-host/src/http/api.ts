@@ -145,6 +145,7 @@ import {
   type RenameDeps,
   renameModel,
 } from "../application/scaffold.ts";
+import type { StoreHealth } from "../application/store-health.ts";
 import { syncRepo } from "../application/sync.ts";
 import type { TodoJobs } from "../application/todo-jobs.ts";
 import { closeTodoFor, fileTodo, listOpenTodos, listTodoTypesFor, todoListModel } from "../application/todos.ts";
@@ -199,6 +200,8 @@ export interface ApiOptions {
   /** a room's file was rewritten out of band (sync, a conflict kept as main): its
    *  lineage takes the file in at the next open */
   lineageFollowsFile: (repo: ConnectedRepo, path: string) => void;
+  /** rooms the host could not store (application/store-health.ts): a save answers 503 */
+  storeHealth?: Pick<StoreHealth, "problem">;
   /** re-key a room's Yjs lineage — a moved model keeps its unreleased history */
   renameLineage: (from: string, to: string) => void;
   /** a renamed model's room migration (#208): retire a loaded room (notice

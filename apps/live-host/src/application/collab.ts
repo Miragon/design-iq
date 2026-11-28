@@ -17,7 +17,7 @@
  * (a hook taking a narrower payload accepts Hocuspocus' full one).
  */
 import { existsSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 
 import {
   AWARENESS_USER_KEY,
@@ -55,8 +55,10 @@ import {
 import { growsDocument, syncPayload } from "../domain/sync-message.ts";
 import type { ConnectedRepo } from "../repos/registry.ts";
 import { type AwarenessAnnouncement, tieAnnouncedClients } from "./awareness-ties.ts";
+import { replaceFile } from "./replace-file.ts";
 import type { RepoActivity } from "./repo-activity.ts";
 import type { RoomMigrations } from "./room-migrations.ts";
+import type { StoreHealth } from "./store-health.ts";
 import { modelFileRefusal } from "./workspace-paths.ts";
 
 /** per-message cap for doc-exempt (awareness/stateless) traffic — a real
@@ -97,6 +99,9 @@ export interface CollabDeps {
   /** the connection cap (domain/conn-limit.ts): a connection that signs in leaves
    *  its network address's bucket for its user's. Absent = not counted per user */
   connections?: Pick<ConnectionLimiter, "signIn">;
+  /** which rooms could not be stored (store-health.ts): recorded here, asked by
+   *  a REST/MCP save and /healthz — absent = not recorded */
+  storeHealth?: Pick<StoreHealth, "failed" | "stored">;
 }
 
 /** whether the file at `disk` already reads as `content` through `codec`
@@ -128,6 +133,7 @@ export function makeCollabHooks(deps: CollabDeps) {
     migrations,
     activity,
     connections,
+    storeHealth,
   } = deps;
 
   /** count this connection against `login` from now on; a user holding too many is refused */
@@ -140,6 +146,8 @@ export function makeCollabHooks(deps: CollabDeps) {
 
   /** rooms whose text is no well-formed XML right now, with the reason last logged */
   const notWellFormed = new Map<string, string>();
+  /** the text each loaded room last wrote to (or found in) its file */
+  const written = new Map<string, string>();
 
   /**
    * A file-authoritative lineage meets its file: when the file differs, its content
@@ -342,6 +350,7 @@ export function makeCollabHooks(deps: CollabDeps) {
           const seeded = Y.encodeStateAsUpdate(document);
           if (seeded.length <= maxDocBytes) lineage.saveSeed(documentName, seeded);
           docGuard.load(documentName, seeded.length); // the blob IS the encoded size
+          if (!codec) written.set(documentName, content); // the file holds what the seed read
           console.log(`seeded: ${documentName} (${content.length} chars from workspace)`);
         }
       }
@@ -435,24 +444,35 @@ export function makeCollabHooks(deps: CollabDeps) {
       // renamed away (#208): its state moved to the new room — writing it
       // through would recreate the old file, persisting it the old lineage row
       if (migrations?.isRetired(documentName)) return;
+      // A store that fails throws: Hocuspocus then keeps the document in memory
+      // (and logs), instead of unloading changes that are nowhere else; and the
+      // failure is recorded, so a REST/MCP save answers 503 and /healthz says so
+      // (store-health.ts, review H14, M4)
+      const fail = (reason: string, e?: unknown): never => {
+        storeHealth?.failed(documentName, reason);
+        throw new Error(`${documentName}: not stored: ${reason}`, e === undefined ? undefined : { cause: e });
+      };
       const update = Y.encodeStateAsUpdate(document);
       docGuard.stored(documentName, update.length); // re-anchor the ingest guard's estimate
       if (update.length > maxDocBytes) {
-        // refuse to persist an oversized room — bounds disk + restart-reload memory.
-        // The in-memory doc is left as-is; the cap keeps the DURABLE footprint bounded.
+        // an oversized room never reaches SQLite or the file: the cap keeps the
+        // durable footprint bounded; the document stays in memory, told as a failure
         console.log(`skip persist: ${documentName} is ${update.length}B (> ${maxDocBytes}B cap) — not written`);
-        return;
+        fail(`the document is ${update.length} bytes, over the ${maxDocBytes} byte limit (LIVE_MAX_DOC_BYTES)`);
       }
-      lineage.save(documentName, update);
+      try {
+        lineage.save(documentName, update);
+      } catch (e) {
+        fail(`live.db refused it: ${(e as Error).message.split("\n")[0]}`, e);
+      }
       const codec = codecOf(documentName);
       const content = codec ? codec.encode(readSnapshot(document)) : document.getText(CONTENT_KEY).toString();
       const disk = await resolveRoom(documentName);
       // a structured file that already holds this document, as its codec reads
       // it, keeps its bytes: merely opening or reading a board (a REST read's
       // direct connection always stores on disconnect) must not turn an empty
-      // or otherwise valid but non-canonical file into a changed one. A text
-      // room's write-through is its bytes, written as always
-      if (codec && (await holdsDocument(disk, content, codec))) return;
+      // or otherwise valid but non-canonical file into a changed one
+      if (codec && (await holdsDocument(disk, content, codec))) return void storeHealth?.stored(documentName);
       // an XML model (BPMN, DMN) that is no well-formed XML right now (a merge
       // that crossed, a tag half typed in the source view) is written as it is:
       // the file, the lineage and the workspace's changes stay one state, which
@@ -464,8 +484,20 @@ export function makeCollabHooks(deps: CollabDeps) {
       }
       if (broken === undefined) notWellFormed.delete(documentName);
       else notWellFormed.set(documentName, broken);
-      await writeFile(disk, content);
-      console.log(`write-through: ${documentName} (${content.length} chars)`);
+      // a store that changed nothing (every REST or MCP read stores on disconnect)
+      // leaves the file alone: no write, no reader ever sees it half written
+      if (written.get(documentName) === content) return void storeHealth?.stored(documentName);
+      const onDisk = await readFile(disk, "utf8").catch(() => undefined);
+      if (onDisk !== content) {
+        try {
+          await replaceFile(disk, content);
+        } catch (e) {
+          fail(`the file refused it: ${(e as NodeJS.ErrnoException).code ?? (e as Error).message}`, e);
+        }
+        console.log(`write-through: ${documentName} (${content.length} chars)`);
+      }
+      written.set(documentName, content);
+      storeHealth?.stored(documentName);
     },
 
     // Hocuspocus registers this only AFTER onLoadDocument, and Yjs emits an
@@ -503,6 +535,7 @@ export function makeCollabHooks(deps: CollabDeps) {
       migrations?.forget(documentName);
       docGuard.drop(documentName); // symmetric with load() — the guard map must not grow
       notWellFormed.delete(documentName);
+      written.delete(documentName);
       roomRepos.delete(documentName);
       console.log(`unloaded: ${documentName}`);
     },

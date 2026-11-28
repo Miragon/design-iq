@@ -305,6 +305,29 @@ free = degraded). `200` with `status: "ok"`, or `503` with `status: "degraded"`:
 `sqlite` is `ok` when a test write to `live.db` went through, else SQLite's error, such as
 `attempt to write a readonly database`.
 
+`stores` appears, with `degraded`, while a document could not be stored: `live.db` refused
+its history, its file could not be written (a permission, a full disk), or it grew past
+`LIVE_MAX_DOC_BYTES`. Each entry names the document, the reason and since when. The document
+stays in memory and is stored with its next change once the cause is gone; a REST or MCP
+save into it answers `503` meanwhile instead of claiming success:
+
+```json
+{
+  "status": "degraded",
+  "stores": [
+    {
+      "room": "acme/processes/processes/order.bpmn",
+      "reason": "the file refused it: EACCES",
+      "since": "2026-11-28T09:12:44.000Z"
+    }
+  ]
+}
+```
+
+A document's file is written only when its text changed, and in one step (a temp file
+beside it, renamed over it), so git, a release or the validator never read it half
+written.
+
 Standalone (on-prem) the full detail is public: a single-tenant box has nothing to gate.
 Only in cell mode is the detail reduced to `{ "status": ... }` unless the poller presents
 the cell secret as a bearer token. Point your monitoring at the status code.

@@ -11,7 +11,7 @@
  * unlike the vector it survives doc unload/reseed cycles between read and save.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -36,6 +36,7 @@ import {
   getContent,
   putContent,
 } from "../src/application/content.ts";
+import { StoreHealth } from "../src/application/store-health.ts";
 import { newBpmnXml } from "../src/domain/bpmn-template.ts";
 import { newDmnXml } from "../src/domain/dmn-template.ts";
 import { DocSizeGuard } from "../src/domain/doc-size-guard.ts";
@@ -65,7 +66,9 @@ after(async () => {
 });
 
 /** tmpdir content repo + real Hocuspocus (hooks wired like server.ts) */
-function setup(over: { contentRepo?: boolean; configFile?: string; maxDocBytes?: number } = {}) {
+function setup(
+  over: { contentRepo?: boolean; configFile?: string; maxDocBytes?: number; storeHealth?: StoreHealth } = {},
+) {
   const ws = mkdtempSync(join(tmpdir(), "designiq-content-"));
   mkdirSync(join(ws, "processes"), { recursive: true });
   if (over.contentRepo !== false) {
@@ -86,6 +89,7 @@ function setup(over: { contentRepo?: boolean; configFile?: string; maxDocBytes?:
       workspaces,
       contentConfig: loadContentConfig,
       liveDocs,
+      storeHealth: over.storeHealth,
     }),
   });
   servers.push(hp);
@@ -94,6 +98,7 @@ function setup(over: { contentRepo?: boolean; configFile?: string; maxDocBytes?:
     workspaces,
     openDoc: (room) => hp.hocuspocus.openDirectConnection(room),
     maxDocBytes: over.maxDocBytes ?? 8_000_000,
+    storeHealth: over.storeHealth,
   };
   return { ws, deps, hp, liveDocs, lineage };
 }
@@ -189,6 +194,23 @@ test("putContent with a fresh token writes through to disk BEFORE returning (dis
   // the write-through is complete when the PUT returns — no debounce window
   assert.equal(await readFile(join(ws, PATH), "utf8"), VALID_V2);
   assert.ok(lineage.load(ROOM), "lineage persisted");
+});
+
+test("a save whose room cannot store it answers 503, not 200 (review H14)", async () => {
+  const storeHealth = new StoreHealth();
+  const { ws, deps } = setup({ storeHealth });
+  writeFileSync(join(ws, PATH), VALID);
+  const got = await getContent(deps, REPO, PATH);
+  chmodSync(join(ws, "processes"), 0o555); // the file cannot be replaced
+  try {
+    await assert.rejects(
+      () => putContent(deps, REPO, PATH, { content: VALID_V2, baseVersion: got.baseVersion }),
+      (e: AppError) => e.code === "content/not-stored" && e.status === 503 && /EACCES/.test(e.message),
+    );
+  } finally {
+    chmodSync(join(ws, "processes"), 0o755);
+  }
+  assert.equal(await readFile(join(ws, PATH), "utf8"), VALID, "the file keeps what it had");
 });
 
 test("putContent with a stale token that changes the same lines conflicts and writes NOTHING", async () => {

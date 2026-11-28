@@ -47,6 +47,7 @@ import { LoginCodeStore } from "./application/login-codes.ts";
 import { RepoActivity } from "./application/repo-activity.ts";
 import { RoomMigrations } from "./application/room-migrations.ts";
 import { attendedDocument, peersOfDocument } from "./application/room-presence.ts";
+import { StoreHealth } from "./application/store-health.ts";
 import { TodoJobs } from "./application/todo-jobs.ts";
 import { WsTicketStore } from "./application/ws-tickets.ts";
 import { allowAllAccess, makeLocalPrincipal } from "./auth/none.ts";
@@ -133,6 +134,9 @@ const egress = configureEgress(process.env, DATA_DIR);
 
 const db = new DatabaseSync(join(DATA_DIR, "live.db"));
 const lineage = new LineageStore(db, HOST_REPO);
+// rooms the host could not store (live.db, the file, the size limit): a REST/MCP
+// save answers 503 for them, /healthz reports them (application/store-health.ts)
+const storeHealth = new StoreHealth();
 
 // deep liveness (ADR 0002): a cell that cannot persist edits must fail its Fly
 // health check, not stay "ok". Checks SQLite writability and disk headroom.
@@ -164,6 +168,11 @@ async function deepHealth(): Promise<{ ok: boolean; checks: Record<string, unkno
     } // <5% free
   } catch (e) {
     checks.disk = (e as Error).message.split("\n")[0];
+  }
+  const failing = storeHealth.failures();
+  if (failing.length > 0) {
+    ok = false;
+    checks.stores = failing.map(({ room, reason, since }) => ({ room, reason, since: new Date(since).toISOString() }));
   }
   return { ok, checks };
 }
@@ -493,6 +502,7 @@ const server = new Server({
     // LIVE_AUTH=none: every join is the one local principal, so a per-user bucket
     // would be everyone's; its connections keep counting per address
     connections: local ? undefined : wsLimit,
+    storeHealth,
   }),
 });
 
@@ -530,6 +540,7 @@ const httpServer = startApi(PORT, {
   // conflict kept as main is taken in by its lineage at the next open, as after
   // a catch-up
   dropLineage: (room) => lineage.drop(room),
+  storeHealth,
   lineageFollowsFile: (repo, path) => void followFile(roomName(repo.fullName, path), join(workspaces.dir(repo), path)),
   // a moved model (#182) takes its lineage to the new room
   renameLineage: (from, to) => lineage.rename(from, to),

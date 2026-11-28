@@ -8,7 +8,16 @@
  * never re-seeded on top — the historic every-character-duplicates bug class.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,6 +31,7 @@ import { LineageStore } from "../src/adapters/sqlite/lineage-store.ts";
 import { type Session, SessionStore } from "../src/adapters/sqlite/sessions.ts";
 import { type CollabDeps, makeCollabHooks } from "../src/application/collab.ts";
 import { RoomMigrations } from "../src/application/room-migrations.ts";
+import { StoreHealth } from "../src/application/store-health.ts";
 import { CONNECTION_HEADER, ConnectionLimiter } from "../src/domain/conn-limit.ts";
 import { DocSizeGuard } from "../src/domain/doc-size-guard.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
@@ -415,14 +425,16 @@ test("an XML model that is no well-formed XML right now is written as it is: fil
   assert.equal(stored.getText("content").toString(), await readFile(file, "utf8"));
 });
 
-test("onStoreDocument above the cap skips persist + write-through but still re-anchors the guard", async () => {
+test("onStoreDocument above the cap skips persist + write-through, fails (the doc stays in memory) and still re-anchors the guard", async () => {
   const guard = new DocSizeGuard(10);
-  const { ws, deps, hooks } = setup({ docGuard: guard, maxDocBytes: 10 });
+  const storeHealth = new StoreHealth();
+  const { ws, deps, hooks } = setup({ docGuard: guard, maxDocBytes: 10, storeHealth });
   writeFileSync(join(ws, "processes", "order", "order.bpmn"), "<original/>");
 
   const doc = new Y.Doc();
   doc.getText("content").insert(0, "definitely more than ten bytes of content");
-  await hooks.onStoreDocument({ document: doc, documentName: ROOM });
+  await assert.rejects(() => hooks.onStoreDocument({ document: doc, documentName: ROOM }), /not stored/);
+  assert.match(storeHealth.problem(ROOM) ?? "", /over the 10 byte limit \(LIVE_MAX_DOC_BYTES\)/);
 
   assert.equal(deps.lineage.load(ROOM), undefined, "oversized doc must never reach SQLite");
   assert.equal(
@@ -642,4 +654,57 @@ test("the history check across one connection: until its first step proves it, e
   const known = {};
   await handle(syncMessage(0, Y.encodeStateVector(peer)), known);
   await handle(syncMessage(0, Y.encodeStateVector(old)), known);
+});
+
+// ── storing honestly (review H14, M4, M7, M18) ──────────────────────────────
+
+test("a store that changed nothing leaves the file alone; a change replaces it in one step", async () => {
+  const { ws, hooks } = setup();
+  const file = join(ws, "processes", "order", "order.bpmn");
+  writeFileSync(file, '<bpmn v="1"></bpmn>');
+  const doc = new Y.Doc();
+  await hooks.onLoadDocument({ document: doc, documentName: ROOM });
+  const before = statSync(file);
+  await hooks.onStoreDocument({ document: doc, documentName: ROOM }); // a read's disconnect
+  assert.equal(statSync(file).mtimeMs, before.mtimeMs, "not rewritten");
+  doc.getText("content").insert(0, "<!-- edited -->");
+  await hooks.onStoreDocument({ document: doc, documentName: ROOM });
+  assert.equal(readFileSync(file, "utf8"), '<!-- edited --><bpmn v="1"></bpmn>');
+  assert.notEqual(statSync(file).ino, before.ino, "written beside and renamed over, never truncated in place");
+  assert.ok(!readdirSync(join(ws, "processes", "order")).some((f) => f.endsWith(".tmp")), "no temp file left");
+});
+
+test("a store the file or live.db refuses fails, is recorded, and clears with the next store that works", async () => {
+  const storeHealth = new StoreHealth();
+  const { ws, deps, hooks } = setup({ storeHealth });
+  const dir = join(ws, "processes", "order");
+  writeFileSync(join(dir, "order.bpmn"), '<bpmn v="1"></bpmn>');
+  const doc = new Y.Doc();
+  await hooks.onLoadDocument({ document: doc, documentName: ROOM });
+  doc.getText("content").insert(0, "<!-- edited -->");
+  chmodSync(dir, 0o555); // the file cannot be replaced (a root-owned checkout after a rollback)
+  try {
+    await assert.rejects(() => hooks.onStoreDocument({ document: doc, documentName: ROOM }), /not stored/);
+  } finally {
+    chmodSync(dir, 0o755);
+  }
+  assert.match(storeHealth.problem(ROOM) ?? "", /the file refused it: EACCES/);
+  assert.ok(deps.lineage.load(ROOM), "live.db has the change");
+  await hooks.onStoreDocument({ document: doc, documentName: ROOM });
+  assert.equal(storeHealth.problem(ROOM), undefined);
+
+  const refusing = setup({
+    storeHealth,
+    lineage: Object.assign(new LineageStore(new DatabaseSync(":memory:"), REPO.fullName), {
+      save: () => {
+        throw new Error("database or disk is full");
+      },
+    }),
+  });
+  writeFileSync(join(refusing.ws, "processes", "order", "order.bpmn"), '<bpmn v="1"></bpmn>');
+  const other = new Y.Doc();
+  await refusing.hooks.onLoadDocument({ document: other, documentName: ROOM });
+  other.getText("content").insert(0, "x");
+  await assert.rejects(() => refusing.hooks.onStoreDocument({ document: other, documentName: ROOM }));
+  assert.equal(storeHealth.problem(ROOM), "live.db refused it: database or disk is full");
 });
