@@ -1,9 +1,11 @@
 /**
- * "Load latest from <default branch>" confirmation — shown only when the repo
- * has unreleased live changes the reset would DISCARD (a clean repo syncs
- * without asking). Lists the affected models (processes AND decisions — the
- * reset drops both) so the discard is an informed choice. Mounted on open, so state resets by unmounting; the reset itself
- * (mutation, toast) is owned by the parent (routes/repo.tsx).
+ * "Load latest from <default branch>" confirmation: shown whenever the reset
+ * would discard anything, with every file it would overwrite or remove, as the
+ * host reported it a moment ago (GET …/sync); the reset refuses a longer list
+ * than this one. What it discards stays in the workspace's git under
+ * refs/designiq/discarded/, where an administrator can bring a file back.
+ * Mounted on open, so state resets by unmounting; the reset itself (mutation,
+ * toast) is owned by the parent (routes/repo.tsx).
  */
 import { Badge } from "@designiq/ui-kit/components/badge";
 import { Button } from "@designiq/ui-kit/components/button";
@@ -14,7 +16,7 @@ import { dialogBackdrop, dialogPanel } from "@/components/dialog-shell";
 
 export function SyncRepoDialog({
   branch,
-  dirtyModels,
+  discard,
   pending,
   error,
   onConfirm,
@@ -22,9 +24,8 @@ export function SyncRepoDialog({
 }: {
   /** the default branch the workspace is reset onto */
   branch: string;
-  /** models (processes and decisions) with unreleased live edits the reset
-   *  will discard — keyed by path (names may collide across kinds) */
-  dirtyModels: Array<{ path: string; name: string }>;
+  /** every repo-relative path the reset would overwrite or remove */
+  discard: string[];
   pending: boolean;
   error: Error | null;
   onConfirm: () => void;
@@ -44,18 +45,19 @@ export function SyncRepoDialog({
         <h2 className="text-base font-semibold">Load latest from {branch}?</h2>
         <p className="text-muted-foreground mt-2 text-sm">
           This resets the workspace to <code className="bg-muted rounded-sm px-1">{branch}</code> and{" "}
-          <strong className="text-foreground">discards the unreleased live changes</strong> in{" "}
-          {dirtyModels.length === 1 ? "this model" : `these ${dirtyModels.length} models`}:
+          <strong className="text-foreground">discards the unreleased changes</strong> in{" "}
+          {discard.length === 1 ? "this file" : `these ${discard.length} files`}, everyone's:
         </p>
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          {dirtyModels.map((m) => (
-            <Badge key={m.path} variant="warning" className="max-w-64" title={m.path}>
-              <span className="truncate">{m.name}</span>
+        <div className="mt-2 flex max-h-48 flex-wrap gap-1.5 overflow-y-auto">
+          {discard.map((path) => (
+            <Badge key={path} variant="warning" className="max-w-full" title={path}>
+              <span className="truncate">{path}</span>
             </Badge>
           ))}
         </div>
         <p className="text-muted-foreground mt-2 text-xs">
-          Release them first if you want to keep them. This can't be undone.
+          Release them first if you want to keep them. The Live Host keeps a copy of what it discards in the
+          workspace&apos;s git history, where your administrator can bring a file back.
         </p>
         {error && <p className="text-destructive mt-3 text-sm">{error.message}</p>}
         <div className="mt-6 flex justify-end gap-2">

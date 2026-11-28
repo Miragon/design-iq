@@ -204,6 +204,19 @@ export const UNREADABLE_DOCUMENT = "this host can open without losing content";
  *  losing content (UNREADABLE_DOCUMENT), not that access was denied */
 export const isUnreadableRefusal = (reason: string): boolean => reason.includes(UNREADABLE_DOCUMENT);
 
+/** The words a Live Host refuses a room with when its file is gone: renamed,
+ *  moved or deleted while the room was closed (a tab offline, asleep), so no
+ *  moved notice reached the client. Like UNREADABLE_DOCUMENT it reaches a client
+ *  as its authentication failure's reason: "processes/order.bpmn is no longer in
+ *  this repository: …". */
+export const GONE_DOCUMENT = "is no longer in this repository";
+
+/** the refusal reason for a room whose file `path` is gone */
+export const goneReason = (path: string): string => `${path} ${GONE_DOCUMENT}: it was renamed, moved or deleted`;
+
+/** whether a room's refusal reason says its file is gone (GONE_DOCUMENT), not that access was denied */
+export const isGoneRefusal = (reason: string): boolean => reason.includes(GONE_DOCUMENT);
+
 /** the stateless payload the Live Host broadcasts into the old room */
 export const movedNotice = (repoFullName: string, to: string, by: string): string =>
   JSON.stringify({ type: MOVED_NOTICE, to, room: roomName(repoFullName, to), by });

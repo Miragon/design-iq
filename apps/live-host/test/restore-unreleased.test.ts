@@ -371,7 +371,7 @@ test("Load latest while a restore waits: no edit it discards, and the reset that
   process.env.LIVE_GIT_URL_OVERRIDE = origins;
   let changed: string[];
   try {
-    changed = await wm.resetToDefault(repo("acme/models"));
+    ({ changed } = await wm.resetToDefault(repo("acme/models")));
   } finally {
     if (previous === undefined) delete process.env.LIVE_GIT_URL_OVERRIDE;
     else process.env.LIVE_GIT_URL_OVERRIDE = previous;

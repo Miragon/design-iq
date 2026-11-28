@@ -3,10 +3,13 @@
 /** an API error carrying the HTTP status (so callers can branch on 401/403) */
 export class ApiError extends Error {
   readonly status: number;
-  constructor(message: string, status: number) {
+  /** the host's error code (`sync/changes-moved`), where it sent one */
+  readonly code: string | undefined;
+  constructor(message: string, status: number, code?: string) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -14,8 +17,12 @@ export class ApiError extends Error {
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
   if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new ApiError(body.error ?? `API ${res.status}`, res.status);
+    const body = (await res.json().catch(() => ({}))) as { error?: string; code?: unknown };
+    throw new ApiError(
+      body.error ?? `API ${res.status}`,
+      res.status,
+      typeof body.code === "string" ? body.code : undefined,
+    );
   }
   return res.json() as Promise<T>;
 }

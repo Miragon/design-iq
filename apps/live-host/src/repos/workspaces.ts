@@ -160,6 +160,16 @@ export interface FreshCheckout {
   flag(path: string): Promise<void>;
 }
 
+/** more would be discarded than the person confirmed (resetToDefault's `expected`) */
+export class ChangesMovedError extends Error {
+  readonly discard: string[];
+  constructor(discard: string[]) {
+    super(`the changes "Load latest" would discard changed since they were shown: ${discard.join(", ")}`);
+    this.name = "ChangesMovedError";
+    this.discard = discard;
+  }
+}
+
 export class WorkspaceManager {
   private readonly dataDir: string;
   private readonly hostRepo: string;
@@ -1012,18 +1022,100 @@ export class WorkspaceManager {
    * (application/sync.ts) already rejects the host repo with a 422, this is the
    * defense-in-depth backstop.
    */
-  async resetToDefault(repo: ConnectedRepo): Promise<string[]> {
+  async resetToDefault(
+    repo: ConnectedRepo,
+    opts: {
+      /** the paths the person was shown and confirmed; more would be discarded → ChangesMovedError */
+      expected?: readonly string[];
+      /** who asked, for the kept state's message */
+      by?: string;
+    } = {},
+  ): Promise<{ changed: string[]; kept?: string }> {
     if (this.isHostRepo(repo.fullName)) {
       throw new Error(`refusing to hard-reset the in-place host checkout ${repo.fullName}`);
     }
-    return this.serial(repo, () => this.hardReset(repo));
+    return this.serial(repo, () => this.hardReset(repo, opts));
   }
 
-  private async hardReset(repo: ConnectedRepo): Promise<string[]> {
+  /** what resetToDefault would discard now: the default branch, fetched, against the tree */
+  async discardPreview(repo: ConnectedRepo): Promise<string[]> {
+    if (this.isHostRepo(repo.fullName)) return [];
+    return this.serial(repo, async () => {
+      const dir = this.dir(repo);
+      const token = await this.registry.tokenFor(repo);
+      await runGit(["-C", dir, "fetch", "origin", repo.defaultBranch], { env: gitEnv(token) });
+      return [...(await this.discardable(repo, dir))].sort();
+    });
+  }
+
+  private async hardReset(
+    repo: ConnectedRepo,
+    opts: { expected?: readonly string[]; by?: string },
+  ): Promise<{ changed: string[]; kept?: string }> {
     const dir = this.dir(repo);
     const token = await this.registry.tokenFor(repo);
     await runGit(["-C", dir, "fetch", "origin", repo.defaultBranch], { env: gitEnv(token) });
     await this.noteDefaultBranch(repo, dir);
+    const affected = await this.discardable(repo, dir);
+    // the person confirmed a list: a change made since it was shown (a colleague's
+    // edit, an agent's save) is not theirs to discard without seeing it (review H5)
+    if (opts.expected && [...affected].some((path) => !opts.expected!.includes(path))) {
+      throw new ChangesMovedError([...affected].sort());
+    }
+    // what the reset discards stays reachable: the whole tree, untracked files
+    // included, as a commit under refs/designiq/discarded/
+    const kept = affected.size > 0 ? await this.keepDiscarded(dir, opts.by) : undefined;
+    await runGit(["-C", dir, "reset", "--hard", `origin/${repo.defaultBranch}`]);
+    await runGit(["-C", dir, "clean", "-fd"]);
+    // nothing unreleased is left to conflict, and an open release that merges
+    // later is plain upstream work for the reset tree (the catch-up takes it)
+    await this.writeConflicts(dir, []);
+    await this.writeReleased(dir, new Map());
+    await this.writeState(dir, RENAMES_FILE, undefined);
+    // the tree now matches the ref we just fetched — keep provision()'s 60s
+    // throttle honest so it doesn't immediately re-fetch/reconcile behind us
+    this.ensured.set(repo.fullName, Date.now());
+    // the fetch may have let in a room a restore could not put back yet: it goes
+    // back now, flagged, before anything reads the reset tree
+    await this.retryRestore(repo, dir);
+    return { changed: [...affected], ...(kept ? { kept } : {}) };
+  }
+
+  /** the tree as it stands (untracked files too) as a commit on HEAD under
+   *  refs/designiq/discarded/<time>, through a temporary index: the real index
+   *  and the tree stay untouched. undefined when git refuses (logged) */
+  private async keepDiscarded(dir: string, by: string | undefined): Promise<string | undefined> {
+    const index = join(dir, ".git", `designiq-discard-${process.pid}.index`);
+    const env = {
+      ...gitEnv(undefined),
+      GIT_INDEX_FILE: index,
+      GIT_AUTHOR_NAME: "designIQ",
+      GIT_AUTHOR_EMAIL: "designiq@localhost",
+      GIT_COMMITTER_NAME: "designIQ",
+      GIT_COMMITTER_EMAIL: "designiq@localhost",
+    };
+    try {
+      await runGit(["-C", dir, "add", "-A"], { env });
+      const tree = (await runGit(["-C", dir, "write-tree"], { env })).stdout.trim();
+      const message = `kept before "Load latest"${by ? ` by @${by}` : ""}`;
+      const commit = (
+        await runGit(["-C", dir, "commit-tree", tree, "-p", "HEAD", "-m", message], { env })
+      ).stdout.trim();
+      const ref = `refs/designiq/discarded/${new Date().toISOString().replace(/[:.]/g, "-")}`;
+      await runGit(["-C", dir, "update-ref", ref, commit]);
+      return ref;
+    } catch (e) {
+      console.log(
+        `keeping what "Load latest" discards in ${dir} failed: ${scrub((e as Error).message).split("\n")[0]}`,
+      );
+      return undefined;
+    } finally {
+      await rm(index, { force: true });
+    }
+  }
+
+  /** tracked files that differ from origin and untracked ones: what a reset discards */
+  private async discardable(repo: ConnectedRepo, dir: string): Promise<Set<string>> {
     const affected = new Set<string>();
     // tracked files whose working-tree content (committed or not) differs from
     // origin — exactly what `reset --hard` will overwrite
@@ -1043,20 +1135,7 @@ export class WorkspaceManager {
         if (p && !isReplaceTemp(p) && !waiting.has(p)) affected.add(p); // a leftover temp file is no model
       }
     }
-    await runGit(["-C", dir, "reset", "--hard", `origin/${repo.defaultBranch}`]);
-    await runGit(["-C", dir, "clean", "-fd"]);
-    // nothing unreleased is left to conflict, and an open release that merges
-    // later is plain upstream work for the reset tree (the catch-up takes it)
-    await this.writeConflicts(dir, []);
-    await this.writeReleased(dir, new Map());
-    await this.writeState(dir, RENAMES_FILE, undefined);
-    // the tree now matches the ref we just fetched — keep provision()'s 60s
-    // throttle honest so it doesn't immediately re-fetch/reconcile behind us
-    this.ensured.set(repo.fullName, Date.now());
-    // the fetch may have let in a room a restore could not put back yet: it goes
-    // back now, flagged, before anything reads the reset tree
-    await this.retryRestore(repo, dir);
-    return [...affected];
+    return affected;
   }
 
   /**

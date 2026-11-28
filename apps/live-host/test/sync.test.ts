@@ -10,6 +10,7 @@ import { AppError } from "@designiq/http-kit";
 
 import { type SyncDeps, syncRepo } from "../src/application/sync.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
+import { ChangesMovedError } from "../src/repos/workspaces.ts";
 
 const REPO: ConnectedRepo = {
   fullName: "acme/models",
@@ -33,7 +34,7 @@ function deps(over: Partial<SyncDeps> = {}) {
       },
       resetToDefault: async () => {
         calls.reset++;
-        return ["processes/order.bpmn", "processes/sub/check-credit.bpmn"];
+        return { changed: ["processes/order.bpmn", "processes/sub/check-credit.bpmn"] };
       },
     },
     liveDocs: () => [],
@@ -120,15 +121,17 @@ test("syncRepo: a discarded model rename sends its todos back to the old id; dec
       resetToDefault: async () => {
         order.push("reset");
         // what the reset restores or removes — the merged rename is no change
-        return [
-          "processes/archive/order.bpmn",
-          "processes/billing.bpmn",
-          "processes/credit-limit.dmn",
-          "processes/credit.dmn",
-          "processes/invoice-handling.bpmn",
-          "processes/order.bpmn",
-          "processes/tea.owm",
-        ];
+        return {
+          changed: [
+            "processes/archive/order.bpmn",
+            "processes/billing.bpmn",
+            "processes/credit-limit.dmn",
+            "processes/credit.dmn",
+            "processes/invoice-handling.bpmn",
+            "processes/order.bpmn",
+            "processes/tea.owm",
+          ],
+        };
       },
     },
     todoJobs: {
@@ -170,7 +173,7 @@ test("syncRepo: a loaded room nobody is in is retired, its loads held until the 
       resetToDefault: async () => {
         events.push("reset");
         calls.reset++;
-        return ["processes/order.bpmn"];
+        return { changed: ["processes/order.bpmn"] };
       },
     },
     lineageFollowsFile: (_repo, path) => void events.push(`follows:${path}`),
@@ -209,4 +212,24 @@ test("syncRepo: a loaded room nobody is in is retired, its loads held until the 
   });
   await assert.rejects(syncRepo(failing.deps, REPO), /fetch failed/);
   assert.deepEqual(events, [`hold:${held}`, `retire:${held}`, "release"]);
+});
+
+test("syncRepo: more to discard than the person confirmed is a 409; the kept ref comes back on success", async () => {
+  const { deps: d } = deps({
+    workspaces: {
+      isHostRepo: () => false,
+      ensure: async () => "/ws",
+      resetToDefault: async (_repo, opts) => {
+        const now = ["processes/order.bpmn", "processes/new.bpmn"];
+        if (opts?.expected && now.some((p) => !opts.expected!.includes(p))) throw new ChangesMovedError(now);
+        return { changed: now, kept: "refs/designiq/discarded/2026-11-28T10-00-00-000Z" };
+      },
+    },
+  });
+  await assert.rejects(
+    () => syncRepo(d, REPO, "petra", ["processes/order.bpmn"]),
+    (e: AppError) => e.code === "sync/changes-moved" && e.status === 409 && /processes\/new\.bpmn/.test(e.message),
+  );
+  const ok = await syncRepo(d, REPO, "petra", ["processes/new.bpmn", "processes/order.bpmn"]);
+  assert.equal(ok.kept, "refs/designiq/discarded/2026-11-28T10-00-00-000Z");
 });

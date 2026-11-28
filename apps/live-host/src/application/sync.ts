@@ -31,6 +31,7 @@ import { AppError } from "@designiq/http-kit";
 import { byExtension, hasTodos, modelStem } from "@designiq/notations";
 
 import type { ConnectedRepo } from "../repos/registry.ts";
+import { ChangesMovedError } from "../repos/workspaces.ts";
 import type { PreviewRooms } from "./scaffold.ts";
 
 export interface SyncDeps {
@@ -39,8 +40,12 @@ export interface SyncDeps {
     isHostRepo(fullName: string): boolean;
     /** provision the checkout (clone on first sync) before the reset */
     ensure(repo: ConnectedRepo): Promise<string>;
-    /** fetch + hard-reset onto origin/<defaultBranch>; returns overwritten/removed paths */
-    resetToDefault(repo: ConnectedRepo): Promise<string[]>;
+    /** fetch + hard-reset onto origin/<defaultBranch>: the overwritten/removed paths
+     *  and the ref that keeps them; `expected` refuses more than was confirmed */
+    resetToDefault(
+      repo: ConnectedRepo,
+      opts?: { expected?: readonly string[]; by?: string },
+    ): Promise<{ changed: string[]; kept?: string }>;
     /** the platform's unreleased renames — the reset discards them (#208) */
     renames?(repo: ConnectedRepo): Promise<Array<{ from: string; to: string }>>;
   };
@@ -58,7 +63,13 @@ export interface SyncDeps {
   lineageFollowsFile: (repo: ConnectedRepo, path: string) => void;
 }
 
-export async function syncRepo(opts: SyncDeps, repo: ConnectedRepo, by = "platform"): Promise<SyncResult> {
+export async function syncRepo(
+  opts: SyncDeps,
+  repo: ConnectedRepo,
+  by = "platform",
+  /** the paths the person was shown and confirmed (GET …/sync); undefined: no check */
+  expected?: readonly string[],
+): Promise<SyncResult> {
   if (opts.workspaces.isHostRepo(repo.fullName)) {
     throw new AppError(
       "sync/host-repo",
@@ -76,14 +87,14 @@ export async function syncRepo(opts: SyncDeps, repo: ConnectedRepo, by = "platfo
     );
   }
   await opts.workspaces.ensure(repo);
-  if (!previews || loaded.length === 0) return reset(opts, repo, by);
+  if (!previews || loaded.length === 0) return reset(opts, repo, by, expected);
   const release = previews.hold(loaded);
   try {
     for (const room of loaded) {
       previews.retire(room);
       console.log(`load latest ${repo.fullName}: retired ${room}, loaded with nobody in it`);
     }
-    const result = await reset(opts, repo, by);
+    const result = await reset(opts, repo, by, expected);
     // a retired room's change may be in live.db alone (its file refused it), a
     // file the reset did not touch: its lineage takes the file in at the next
     // open too, or that change would come back
@@ -99,13 +110,31 @@ export async function syncRepo(opts: SyncDeps, repo: ConnectedRepo, by = "platfo
 }
 
 /** the reset itself, the gates passed */
-async function reset(opts: SyncDeps, repo: ConnectedRepo, by: string): Promise<SyncResult> {
+async function reset(
+  opts: SyncDeps,
+  repo: ConnectedRepo,
+  by: string,
+  expected: readonly string[] | undefined,
+): Promise<SyncResult> {
   // the reset brings back every renamed model's OLD file — its todos, which
   // followed the rename, go back with it (read before the reset clears the journal).
   // Only where the reset really restored it: a rename released and merged
   // meanwhile stays, and so do its todos
   const renamed = opts.todoJobs ? ((await opts.workspaces.renames?.(repo).catch(() => [])) ?? []) : [];
-  const changed = await opts.workspaces.resetToDefault(repo);
+  let reset: { changed: string[]; kept?: string };
+  try {
+    reset = await opts.workspaces.resetToDefault(repo, { expected, by });
+  } catch (e) {
+    if (e instanceof ChangesMovedError) {
+      throw new AppError(
+        "sync/changes-moved",
+        `more would be discarded than you were shown (${e.discard.join(", ")}): look at the list again`,
+        { status: 409, expose: true },
+      );
+    }
+    throw e;
+  }
+  const { changed, kept } = reset;
   for (const { from, to } of renamed) {
     const notation = byExtension(from)?.id;
     if (!notation || !hasTodos(notation) || modelStem(from) === modelStem(to) || !changed.includes(from)) continue;
@@ -115,5 +144,5 @@ async function reset(opts: SyncDeps, repo: ConnectedRepo, by: string): Promise<S
   // open, so write-through never resurrects the stale state (as reconcile does via
   // hooks.onReconciled)
   for (const path of changed) opts.lineageFollowsFile(repo, path);
-  return { branch: repo.defaultBranch, changed };
+  return { branch: repo.defaultBranch, changed, ...(kept ? { kept } : {}) };
 }

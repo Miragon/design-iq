@@ -15,7 +15,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 
-import { SESSION_EXPIRED, TOO_MANY_CONNECTIONS, UNREADABLE_DOCUMENT } from "@designiq/contracts/live";
+import { goneReason, SESSION_EXPIRED, TOO_MANY_CONNECTIONS, UNREADABLE_DOCUMENT } from "@designiq/contracts/live";
 
 import {
   CLOSED_ROOM_WAIT_MS,
@@ -158,4 +158,17 @@ test("an ended session is named, with the changes it strands, never as a denied 
   const unreadable = `processes/x.board is not a board ${UNREADABLE_DOCUMENT}: line 3 is no JSON`;
   assert.equal(refusalText(unreadable, 0), unreadable, "the reason itself, no 'access denied' before it");
   assert.equal(refusalText("permission-denied", 0), "Access denied: permission-denied");
+});
+
+test("a file renamed, moved or deleted while the tab was away: named, never 'access denied'", () => {
+  const gone = goneReason("processes/order.bpmn");
+  const nothingTyped = refusalText(gone, 0);
+  assert.equal(nothingTyped, `${gone}. If it was renamed or moved, the repository page lists it under its new path.`);
+  // what was typed here since the host last confirmed it is named, worded at render as the count changes
+  const typed = refusalText(gone, 1);
+  assert.equal(
+    typed,
+    `${gone}. What you changed here since is not saved: copy it from the source view before you leave.`,
+  );
+  assert.doesNotMatch(typed, /denied|Sign in/);
 });

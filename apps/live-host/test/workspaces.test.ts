@@ -133,7 +133,11 @@ test("resetToDefault: discards dirty edits + untracked files, hard-resets onto o
     githubBaseUrl: "https://github.com",
   });
 
-  const affected = await wm.resetToDefault(repo("acme/models"));
+  const { changed: affected, kept } = await wm.resetToDefault(repo("acme/models"), { by: "petra" });
+  assert.match(kept ?? "", /^refs\/designiq\/discarded\//, "what the reset discards is kept as a ref");
+  // the ref holds the discarded tree, untracked file included
+  assert.equal(git(wsDir, "show", `${kept}:processes/order.bpmn`).toString(), "v1-live");
+  assert.equal(git(wsDir, "show", `${kept}:processes/new.bpmn`).toString(), "brand new");
   assert.deepEqual(
     [...affected].sort(),
     ["processes/new.bpmn", "processes/order.bpmn"],
@@ -641,7 +645,7 @@ test("a crash's leftover temp files go at the workspace's first ensure, and a te
     "processes/new.bpmn",
     "processes/order.bpmn",
   ]);
-  assert.deepEqual((await f.wm.resetToDefault(f.repo)).sort(), ["processes/new.bpmn", "processes/order.bpmn"]);
+  assert.deepEqual((await f.wm.resetToDefault(f.repo)).changed.sort(), ["processes/new.bpmn", "processes/order.bpmn"]);
 });
 
 test("the in-place host checkout is swept of leftover temp files too, only in its models folder", async () => {

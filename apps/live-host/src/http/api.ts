@@ -96,6 +96,8 @@ import type {
   ResolveConflictBody,
   ResolveConflictResult,
   RetryTodoJobBody,
+  SyncBody,
+  SyncPreview,
   SyncResult,
   TodoJobWire,
   TodoTypeWire,
@@ -934,9 +936,28 @@ export function startApi(port: number, opts: ApiOptions): Server {
         // the in-place host checkout (422) and repos with open sessions (409); a
         // loaded room nobody is in is retired instead (application/sync.ts).
         if (repoRoute[2] === "sync") {
+          if (req.method === "GET") {
+            // what the reset would discard now: the confirmation lists all of it
+            await opts.workspaces.ensure(repo);
+            const preview = { branch: repo.defaultBranch, discard: await opts.workspaces.discardPreview(repo) };
+            return send(res, 200, preview satisfies SyncPreview);
+          }
           if (req.method !== "POST") return send(res, 405, { error: "method not allowed" });
+          // an older client posts no body: no list to check against
+          const raw = (await readBody(req, { maxBytes: 1_000_000 })).toString().trim();
+          let body: SyncBody = {};
+          if (raw !== "") {
+            try {
+              body = JSON.parse(raw) as SyncBody;
+            } catch {
+              return send(res, 400, { error: "invalid JSON body" });
+            }
+          }
+          const expected = Array.isArray(body.expected)
+            ? body.expected.filter((p): p is string => typeof p === "string")
+            : undefined;
           const previews = previewRooms(opts, session.user.name || session.user.login);
-          const result = await syncRepo({ ...opts, previews }, repo, session.user.login);
+          const result = await syncRepo({ ...opts, previews }, repo, session.user.login, expected);
           console.log(
             `synced ${repo.fullName} → origin/${repo.defaultBranch} by @${session.user.login}: ${result.changed.length} file(s) reset`,
           );

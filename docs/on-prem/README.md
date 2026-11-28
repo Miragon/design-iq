@@ -331,6 +331,22 @@ of the repository, and the log names what it could not restore yet.
 Released state is safe in GitHub regardless; only unreleased live edits depend on
 `live.db` and the workspaces. Frequent, small releases keep that exposure short.
 
+**Discarded edits are kept.** "Load latest" on a repository page resets its checkout onto
+the default branch and discards every unreleased change; the dialog lists the files first,
+and the host refuses when more would go than the person was shown. Before the reset it
+commits what the checkout held, new files included, to a ref of its own in that
+checkout's `.git`, which no fetch, release or push touches:
+
+```bash
+docker compose exec live-host git -C /data/workspaces/<owner>/<repo> for-each-ref refs/designiq/discarded
+docker compose exec live-host git -C /data/workspaces/<owner>/<repo> show <ref>:processes/order.bpmn
+```
+
+The commit names who discarded it. To bring a file back, open it in the editor and paste
+the old text into its source view, or restore it on a branch and release that. The refs
+stay until someone deletes them (`git update-ref -d <ref>`); a fresh clone of the
+repository (a lost checkout) starts without them.
+
 **Per-user rows.** Besides the session, `live.db` keeps two non-credential tables per person
 (ADR 0001 as amended): `favorites` (the repositories someone marked as favorites) and
 `repo_visits` (the repositories they opened last, at most 20, none older than 90 days). Both

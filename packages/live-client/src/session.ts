@@ -63,6 +63,7 @@ export interface AwarenessPeer {
 // awareness payloads are PEER INPUT — the sanitizers live in ./presence.ts
 // (dependency-free: the Live Host reads room presence through them too) and
 // are re-exported here for the session consumers and the tests
+export { type CarriedState, carriedState, carryInto, type CarryOutcome } from "./carry.ts";
 export { sanitizeCanvas, sanitizeUser } from "./presence.ts";
 
 export interface LiveSession {

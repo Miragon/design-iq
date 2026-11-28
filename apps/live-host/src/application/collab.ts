@@ -27,6 +27,7 @@ import {
   CONTENT_KEY,
   DOC_TOO_LARGE,
   ELEMENTS_KEY,
+  goneReason,
   LINEAGE_KEY,
   META_KEY,
   SESSION_EXPIRED,
@@ -413,7 +414,11 @@ export function makeCollabHooks(deps: CollabDeps) {
       // file + lineage instead of seeding a second history from a half state
       await migrations?.settled(documentName);
       const disk = await resolveRoom(documentName);
-      if (!existsSync(disk)) throw new Error(`no such file: ${documentName}`);
+      // renamed, moved or deleted while no one had it open: the client says so
+      // instead of "permission-denied" (the reason is what it receives)
+      if (!existsSync(disk)) {
+        throw Object.assign(new Error(`no such file: ${documentName}`), { reason: goneReason(pathOf(documentName)) });
+      }
       // NB docGuard.load() below must stay AFTER every throw site in this hook: a
       // failed load never fires afterUnloadDocument (no document registered), so a
       // guard entry registered before a throw would leak forever.

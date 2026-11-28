@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { ApiError, isSignedOut, retryTransient } from "@designiq/api-client";
+import { api, ApiError, isSignedOut, retryTransient } from "@designiq/api-client";
 
 test("retryTransient: network failures and 5xx up to three times, never a 4xx", () => {
   assert.equal(retryTransient(0, new TypeError("Failed to fetch")), true);
@@ -22,4 +22,18 @@ test("isSignedOut: only a 401", () => {
   assert.equal(isSignedOut(new ApiError("bad gateway", 502)), false);
   assert.equal(isSignedOut(new TypeError("Failed to fetch")), false);
   assert.equal(isSignedOut(null), false);
+});
+
+test("api: an error carries the host's message, status and code", async (t) => {
+  const reply = (status: number, body: unknown) =>
+    t.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify(body), { status }));
+  reply(409, { error: "more would be discarded than you were shown", code: "sync/changes-moved" });
+  await assert.rejects(api("/api/x"), (e: ApiError) => {
+    assert.equal(e.status, 409);
+    assert.equal(e.code, "sync/changes-moved");
+    assert.match(e.message, /more would be discarded/);
+    return true;
+  });
+  reply(500, { error: "internal error", code: 7 });
+  await assert.rejects(api("/api/x"), (e: ApiError) => e.status === 500 && e.code === undefined);
 });
