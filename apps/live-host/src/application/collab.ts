@@ -19,7 +19,13 @@
 import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 
-import { AWARENESS_USER_KEY, CONTENT_KEY, ELEMENTS_KEY, META_KEY } from "@designiq/contracts/live";
+import {
+  AWARENESS_USER_KEY,
+  CONTENT_KEY,
+  ELEMENTS_KEY,
+  META_KEY,
+  TOO_MANY_CONNECTIONS,
+} from "@designiq/contracts/live";
 import { readSnapshot, reconcileSnapshot } from "@designiq/live-client/structured";
 import { type DocCodec } from "@designiq/notations/codecs";
 import * as Y from "yjs";
@@ -27,6 +33,7 @@ import * as Y from "yjs";
 import type { LineageStore } from "../adapters/sqlite/lineage-store.ts";
 import type { Session } from "../adapters/sqlite/sessions.ts";
 import { isCrossSite } from "../auth/none.ts";
+import { CONNECTION_HEADER, type ConnectionLimiter } from "../domain/conn-limit.ts";
 import type { DocSizeGuard } from "../domain/doc-size-guard.ts";
 import {
   type ContentConfigLookup,
@@ -80,6 +87,9 @@ export interface CollabDeps {
   /** the start page's "Updated X ago" (#213): a real edit in a room marks
    *  its repo as changed (throttled there) — absent = not recorded */
   activity?: Pick<RepoActivity, "liveEdit">;
+  /** the connection cap (domain/conn-limit.ts): a connection that signs in leaves
+   *  its network address's bucket for its user's. Absent = not counted per user */
+  connections?: Pick<ConnectionLimiter, "signIn">;
 }
 
 /** whether the file at `disk` already reads as `content` through `codec`
@@ -110,7 +120,16 @@ export function makeCollabHooks(deps: CollabDeps) {
     wsTickets,
     migrations,
     activity,
+    connections,
   } = deps;
+
+  /** count this connection against `login` from now on; a user holding too many is refused */
+  const signIn = (login: string, requestHeaders: { get(name: string): string | null } | undefined): void => {
+    if (connections && !connections.signIn(requestHeaders?.get(CONNECTION_HEADER), login)) {
+      // the reason reaches the client (permission-denied message): the editor names it
+      throw Object.assign(new Error(`@${login}: too many live connections`), { reason: TOO_MANY_CONNECTIONS });
+    }
+  };
 
   /** room → its repo's fullName, for onChange: it runs on EVERY applied
    *  update, and splitRoom pays a registry read per path segment — resolved
@@ -165,12 +184,16 @@ export function makeCollabHooks(deps: CollabDeps) {
         if (!(await access.canWrite(session, repo))) {
           throw new Error(`@${session.user.login}: no write access to ${repo.fullName}`);
         }
+        signIn(session.user.login, requestHeaders);
         return { user: session.user, documentName };
       }
       // … or a single-use widget ticket (room-bound; write access was checked
       // at mint time, seconds ago — see application/ws-tickets.ts)
       const ticketUser = wsTickets?.redeem(token, documentName);
-      if (ticketUser) return { user: ticketUser, documentName };
+      if (ticketUser) {
+        signIn(ticketUser.login, requestHeaders);
+        return { user: ticketUser, documentName };
+      }
       throw new Error("invalid session — sign in via the web app");
     },
 

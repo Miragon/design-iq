@@ -171,6 +171,7 @@ server {
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $connection_upgrade;
         proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_read_timeout 1h;   # long-lived WebSocket connections
     }
 }
@@ -179,13 +180,37 @@ server {
 `LIVE_PUBLIC_URL` must be the public HTTPS URL: session cookies are only marked `Secure`
 when it starts with `https`, and OAuth callback + webhook URLs derive from it.
 
-One cap to know about: the per-IP WebSocket limit (`LIVE_MAX_WS_PER_IP`, default 40)
-identifies clients by the `Fly-Client-IP` header, falling back to the socket address.
-Behind your proxy that fallback is the **proxy's** address, so all users share one bucket.
-Either set the header at the proxy (`proxy_set_header Fly-Client-IP $remote_addr;`, safe
-since clients can only reach the app through the proxy) or raise the limit. Count two sockets
-for a browser tab with a board open: the board's own and one more that carries every model it
-shows.
+### Connection limits behind a proxy
+
+The Live Host caps WebSocket connections: 400 in all (`LIVE_MAX_WS`), and per network
+address until a connection signs in (`LIVE_MAX_WS_PER_IP`, 40). Once signed in, a
+connection counts against its user instead (`LIVE_MAX_WS_PER_USER`, 40). A whole office
+behind one proxy, NAT or VDI address therefore works: only connections that never sign in
+share the address's 40. A browser tab with a board open holds two connections.
+
+To count those per client rather than per proxy, tell the Live Host which peers are your
+proxies. It then reads the client from `X-Forwarded-For` (the rightmost address that is not
+one of them), and ignores the header from anyone else:
+
+```bash
+# .env: the proxy's address or network, as the Live Host sees it
+LIVE_TRUSTED_PROXIES=172.16.0.0/12
+```
+
+- **Caddy** sets `X-Forwarded-For` itself. With the compose file's Caddy service, the Live
+  Host sees it on the Docker network: `LIVE_TRUSTED_PROXIES=private` covers it. Drop the
+  live-host `ports:` mapping then, so only Caddy reaches the port.
+- **nginx** passes it with the `X-Forwarded-For` line in the `location` block above. Trust
+  the address nginx connects from; a refused connection's log line (`peer …`) shows what
+  the Live Host sees.
+- `LIVE_TRUSTED_PROXIES` takes addresses, ranges (`10.0.0.0/8`) and the words `loopback`,
+  `private` and `all`. Trust only what nothing but the proxy can reach the port from: a
+  trusted peer can name any client address.
+- Coming from the advice to set `Fly-Client-IP` at the proxy: that header now counts only
+  with `LIVE_CLIENT_IP_HEADER=fly-client-ip` and the proxy in `LIVE_TRUSTED_PROXIES`.
+
+A connection refused at a cap is told so: the editor shows "Too many connections,
+retrying…" and keeps trying, and the log names the cap, the address and the peer.
 
 ## Data & backup
 
@@ -254,7 +279,9 @@ to keep the favorites and recently opened repositories it saved as `local:root`.
 route the Live Host's own requests too, not only git's. Put the identity provider
 (`keycloak` with the shipped compose file), `localhost` and `127.0.0.1` on `NO_PROXY`
 first ([corporate-network.md](corporate-network.md)). A host with a GitHub App and no
-`GITHUB_REPO` no longer lists `Miragon/design-iq`.
+`GITHUB_REPO` no longer lists `Miragon/design-iq`. The connection limits no longer read a
+`Fly-Client-IP` header your proxy sets: name the proxy in `LIVE_TRUSTED_PROXIES` instead
+([Connection limits behind a proxy](#connection-limits-behind-a-proxy)).
 
 ## Health
 

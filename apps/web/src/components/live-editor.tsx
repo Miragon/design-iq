@@ -23,7 +23,13 @@
  * imperative — the mounted plugin / Monaco / Yjs live in refs inside one effect
  * whose cleanup tears the whole live session down (provider, sockets, bindings).
  */
-import { isUnreadableRefusal, type MovedNotice, type PresenceUser, roomName } from "@designiq/contracts/live";
+import {
+  isUnreadableRefusal,
+  type MovedNotice,
+  type PresenceUser,
+  roomName,
+  TOO_MANY_CONNECTIONS,
+} from "@designiq/contracts/live";
 import { openLiveSession, openLiveSessionGroup } from "@designiq/live-client";
 import { byExtension, hasTodos as offersTodos, type MediaKind, modelStem } from "@designiq/notations";
 import { docCodecFor } from "@designiq/notations/codecs";
@@ -38,7 +44,7 @@ import type * as Y from "yjs";
 
 import { AssistMenu } from "@/components/assist-menu";
 import { DuplicateModelDialog } from "@/components/duplicate-model-dialog";
-import { EditorToolbar, type ToolbarPanelItem } from "@/components/editor-toolbar";
+import { type EditorStatus, EditorToolbar, type ToolbarPanelItem } from "@/components/editor-toolbar";
 import { HistoryDiffDialog } from "@/components/history-diff-dialog";
 import { HistoryPanel } from "@/components/history-panel";
 import { ReleaseDialog } from "@/components/release-dialog";
@@ -163,7 +169,7 @@ export function LiveEditor({
   const sourceRef = useRef<HTMLDivElement>(null);
   const layersRef = useRef<HTMLDivElement>(null);
   const sourcePaneId = useId();
-  const [status, setStatus] = useState<"connecting" | "slow" | "live" | "error">("connecting");
+  const [status, setStatus] = useState<EditorStatus>("connecting");
   const [error, setError] = useState<string | null>(null);
   // the view a person chose (lib/editor-view): a notation with the split view
   // opens the way its last document was left, the others on their canvas.
@@ -303,7 +309,13 @@ export function LiveEditor({
       onAuthenticationFailed: (reason) => {
         if (cancelled) return;
         // a board on disk its reader would not write back whole is refused as well: say why, not "denied"
-        setError(isUnreadableRefusal(reason) ? reason : `Access denied: ${reason}`);
+        setError(
+          reason === TOO_MANY_CONNECTIONS
+            ? "You have too many live connections open. Close designIQ in other tabs or windows, then reload this page."
+            : isUnreadableRefusal(reason)
+              ? reason
+              : `Access denied: ${reason}`,
+        );
         setStatus("error");
       },
     });
@@ -338,6 +350,11 @@ export function LiveEditor({
     // a doc-level CLOSE (e.g. an oversized update rejected server-side) kills
     // the document WITHOUT a ws reconnect — surfaced, or the session would
     // just silently stop syncing while looking live
+    // the Live Host refused the socket at its connection cap: the provider keeps
+    // retrying, and the next sync turns the status back to live
+    const offRefused = session.onRefused(() => {
+      if (!cancelled) setStatus((now) => (now === "error" ? now : "busy"));
+    });
     const offDocClose = session.onDocClose(() => {
       if (cancelled || moved) return;
       setStatus("error");
@@ -590,7 +607,7 @@ export function LiveEditor({
     // still connecting after 10s → tell the user it's taking a while, keep
     // waiting; a room the host refused or closed meanwhile stays Offline
     const slow = setTimeout(() => {
-      if (!cancelled && !attached) setStatus((now) => (now === "error" ? now : "slow"));
+      if (!cancelled && !attached) setStatus((now) => (now === "error" || now === "busy" ? now : "slow"));
     }, 10_000);
 
     return () => {
@@ -601,6 +618,7 @@ export function LiveEditor({
       offAwareness();
       offMoved();
       offDocClose();
+      offRefused();
       caretStyles.destroy();
       contentRef.current = null;
       docTextRef.current = null;

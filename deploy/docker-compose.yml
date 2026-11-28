@@ -111,7 +111,9 @@ services:
   #
   # LIVE_PUBLIC_URL must then be the https URL (https://design.example.com) —
   # OAuth callbacks, webhooks and Secure cookies derive from it. Drop the
-  # live-host `ports:` mapping when only Caddy should be reachable.
+  # live-host `ports:` mapping when only Caddy should be reachable, and set
+  # LIVE_TRUSTED_PROXIES=private in .env: the connection limits then count per
+  # client (Caddy's X-Forwarded-For), not per Caddy.
   #
   # caddy:
   #   image: caddy:2

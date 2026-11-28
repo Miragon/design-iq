@@ -58,6 +58,8 @@ import { describeError } from "./domain/error-detail.ts";
 import { type StartupConfiguration, startupReport, startupWarningLines } from "./domain/startup-report.ts";
 import { configureEgress } from "./egress.ts";
 import { startApi } from "./http/api.ts";
+import { clientAddress } from "./http/client-address.ts";
+import { wsGate } from "./http/ws-gate.ts";
 import { AccessCache } from "./repos/access.ts";
 import { hasContentConfig, loadContentConfig, notAContentRepoReason } from "./repos/content.ts";
 import { RepoRegistry, staticRepoFor } from "./repos/registry.ts";
@@ -97,6 +99,24 @@ const migrations = new RoomMigrations();
 // oversized doc is never written to SQLite or the workspace file). Env-overridable.
 const MAX_DOC_BYTES = Number(process.env.LIVE_MAX_DOC_BYTES ?? 8_000_000);
 const docGuard = new DocSizeGuard(MAX_DOC_BYTES);
+
+/** a positive whole number from the env, or the fallback when unset; anything else stops the boot */
+function positiveInt(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw.trim() === "") return fallback;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 1) throw new Error(`${name} must be a positive whole number (got "${raw}")`);
+  return n;
+}
+// WebSocket connection ceiling (DoS guard, domain/conn-limit.ts): a global cap; per
+// network address until a connection signs in, then per user, so a whole office
+// behind one proxy or NAT address is no longer one bucket
+const WS_LIMITS = {
+  total: positiveInt("LIVE_MAX_WS", 400),
+  perAddress: positiveInt("LIVE_MAX_WS_PER_IP", 40),
+  perUser: positiveInt("LIVE_MAX_WS_PER_USER", 40),
+};
+const wsLimit = new ConnectionLimiter(WS_LIMITS);
 
 // a data directory this user cannot write stops the boot here, with the fix, not
 // at the first write (src/data-dir.ts)
@@ -223,6 +243,14 @@ const connectionSource = tokens
   : undefined;
 // the static fallback repo (repos/registry.ts staticRepoFor): GITHUB_REPO when set,
 // the default only where nothing else names repositories or its content is here
+// the client address the connection cap counts per (http/client-address.ts): the
+// socket's peer, or a forwarded header from a proxy the operator names. A cell sits
+// behind Fly's edge alone, which sets Fly-Client-IP.
+const wsClientAddress = clientAddress({
+  trustedProxies: process.env.LIVE_TRUSTED_PROXIES ?? (TENANT_INSTALLATION_ID === undefined ? "" : "all"),
+  header:
+    process.env.LIVE_CLIENT_IP_HEADER ?? (TENANT_INSTALLATION_ID === undefined ? "x-forwarded-for" : "fly-client-ip"),
+});
 const STATIC_REPO = staticRepoFor({
   githubRepo: process.env.GITHUB_REPO,
   defaultRepo: HOST_REPO,
@@ -349,6 +377,7 @@ const startupConfiguration: StartupConfiguration = {
   cell: { tenantInstallationId: TENANT_INSTALLATION_ID, tokenMintUrl: MINT_URL, cellSecret: CELL_SECRET },
   retiredGitHubOAuth: { clientId: process.env.GITHUB_CLIENT_ID, clientSecret: process.env.GITHUB_CLIENT_SECRET },
   egress,
+  ws: { ...WS_LIMITS, clientAddress: wsClientAddress.describe, problems: wsClientAddress.problems },
 };
 function refuseStart(error: Error): Error {
   for (const line of startupWarningLines(startupConfiguration)) console.log(line);
@@ -464,6 +493,9 @@ const server = new Server({
     wsTickets,
     migrations,
     activity,
+    // LIVE_AUTH=none: every join is the one local principal, so a per-user bucket
+    // would be everyone's; its connections keep counting per address
+    connections: local ? undefined : wsLimit,
   }),
 });
 
@@ -547,32 +579,20 @@ const httpServer = startApi(PORT, {
   bpmnEdit: MCP_BPMN_EDIT,
 });
 
-// WebSocket connection ceiling (DoS guard): the upgrade path was uncapped, so an
-// anon flood could exhaust the small cell's fds/memory. Global + per-IP caps; behind
-// Fly the real client is Fly-Client-IP, not the proxy socket. Overridable via env.
-const wsLimit = new ConnectionLimiter(
-  Number(process.env.LIVE_MAX_WS ?? 400),
-  Number(process.env.LIVE_MAX_WS_PER_IP ?? 40),
-);
-
 // one port for everything: route WebSocket upgrades into Hocuspocus, so ws
-// shares the API's HTTP server (behind the TLS-terminating proxy: one endpoint on 443)
-httpServer.on("upgrade", (request, socket, head) => {
-  // Fly-Client-IP is set by Fly's edge proxy (the app is reachable only through it);
-  // self-hosted reverse proxies should set the header too (docs/on-prem), else the
-  // socket address makes everyone behind one proxy share a bucket. The GLOBAL cap is
-  // the backstop if that assumption ever breaks; a shared-NAT office shares one bucket.
-  const ip = (request.headers["fly-client-ip"] as string | undefined) ?? request.socket.remoteAddress ?? "unknown";
-  if (!wsLimit.tryAcquire(ip)) {
-    console.log(`ws upgrade refused: at connection cap (active ${wsLimit.active}, ip ${ip})`);
-    socket.destroy();
-    return;
-  }
-  socket.once("close", () => wsLimit.release(ip));
-  (
-    server as unknown as { crossws: { handleUpgrade: (r: unknown, s: unknown, h: unknown) => void } }
-  ).crossws.handleUpgrade(request, socket, head);
-});
+// shares the API's HTTP server (behind the TLS-terminating proxy: one endpoint on 443).
+// The gate (http/ws-gate.ts) counts each upgrade against the cap first.
+httpServer.on(
+  "upgrade",
+  wsGate({
+    limiter: wsLimit,
+    address: wsClientAddress,
+    upgrade: (request, socket, head) =>
+      (
+        server as unknown as { crossws: { handleUpgrade: (r: unknown, s: unknown, h: unknown) => void } }
+      ).crossws.handleUpgrade(request, socket, head),
+  }),
+);
 
 // graceful shutdown: the platform sends SIGINT/SIGTERM on every deploy/stop
 // (Fly, docker stop, compose down) — flush the debounced write-throughs (up to

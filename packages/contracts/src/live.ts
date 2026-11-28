@@ -223,3 +223,13 @@ export const parseMovedNotice = (payload: string): MovedNotice | undefined => {
   if (typeof p.room !== "string" || !p.room.endsWith(`/${p.to}`)) return undefined;
   return { type: MOVED_NOTICE, to: p.to, room: p.room, by: typeof p.by === "string" ? p.by : "" };
 };
+
+/** the reason the Live Host gives when a signed-in user already holds as many live
+ *  connections as one user may (LIVE_MAX_WS_PER_USER): an authentication refusal the
+ *  editor names instead of "access denied" */
+export const TOO_MANY_CONNECTIONS = "too-many-connections";
+
+/** the close code (RFC 6455: Try Again Later) of a WebSocket the Live Host refused at
+ *  its connection cap before sign-in; its close reason says which cap. The client
+ *  keeps retrying, and says why it is not live yet */
+export const CONNECTION_CAP_CLOSE = 1013;

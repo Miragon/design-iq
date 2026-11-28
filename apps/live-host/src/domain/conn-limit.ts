@@ -1,39 +1,104 @@
 /**
- * Concurrent WebSocket connection ceiling for a cell (DoS guard). The Hocuspocus
- * upgrade path had no cap, so an anonymous flood could exhaust fds/memory. A GLOBAL
- * cap bounds the cell; a smaller PER-IP cap stops one client monopolising the fleet
- * slot (behind Fly the real client is the Fly-Client-IP header, not the proxy socket).
+ * Concurrent WebSocket connection ceiling (DoS guard). The Hocuspocus upgrade path had
+ * no cap, so an anonymous flood could exhaust fds/memory. A GLOBAL cap bounds the host.
+ *
+ * Below it, a connection counts against its network address only until it signs in,
+ * then against its user. Counting signed-in connections per address put every user
+ * behind one reverse proxy, one office NAT or one VDI farm into a single bucket of 40
+ * (a browser tab with a board holds two): from about the twentieth person on, nobody
+ * else could join. The per-address cap still stops one client from holding the
+ * host's slots with sockets that never sign in; Hocuspocus closes those after 60 s.
+ *
+ * Each admitted connection gets an id. The upgrade handler hands it to Hocuspocus in
+ * the CONNECTION_HEADER request header (overwriting whatever a client sent), so the
+ * authentication hook can sign that very connection in.
  */
-export class ConnectionLimiter {
-  private total = 0;
-  private readonly perIp = new Map<string, number>();
-  private readonly maxTotal: number;
-  private readonly maxPerIp: number;
 
-  constructor(maxTotal: number, maxPerIp: number) {
-    this.maxTotal = maxTotal;
-    this.maxPerIp = maxPerIp;
+/** the request header carrying a connection's id from the upgrade to onAuthenticate */
+export const CONNECTION_HEADER = "x-designiq-connection";
+
+export interface ConnectionLimits {
+  /** every connection the host holds (LIVE_MAX_WS) */
+  total: number;
+  /** connections from one network address that have not signed in (LIVE_MAX_WS_PER_IP) */
+  perAddress: number;
+  /** connections of one signed-in user (LIVE_MAX_WS_PER_USER) */
+  perUser: number;
+}
+
+export type Admission = { id: string } | { refused: "total" | "address" };
+
+interface Held {
+  address: string;
+  /** the user it signed in as; undefined = it still counts against its address */
+  user?: string;
+}
+
+export class ConnectionLimiter {
+  private readonly limits: ConnectionLimits;
+  private readonly held = new Map<string, Held>();
+  private readonly perAddress = new Map<string, number>();
+  private readonly perUser = new Map<string, number>();
+  private next = 0;
+
+  constructor(limits: ConnectionLimits) {
+    this.limits = limits;
   }
 
-  /** admit a connection from `ip`, or return false if the global or per-IP cap is hit */
-  tryAcquire(ip: string): boolean {
-    if (this.total >= this.maxTotal) return false;
-    const n = this.perIp.get(ip) ?? 0;
-    if (n >= this.maxPerIp) return false;
-    this.total++;
-    this.perIp.set(ip, n + 1);
+  /** admit a connection from `address`, or say which cap it hit */
+  admit(address: string): Admission {
+    if (this.held.size >= this.limits.total) return { refused: "total" };
+    if ((this.perAddress.get(address) ?? 0) >= this.limits.perAddress) return { refused: "address" };
+    const id = String(++this.next);
+    this.held.set(id, { address });
+    bump(this.perAddress, address, 1);
+    return { id };
+  }
+
+  /**
+   * The connection signed in as `user`: it leaves its address's bucket for the user's.
+   * False when the user already holds perUser connections (the connection then keeps
+   * counting against its address until it closes). An unknown id (no header, a
+   * connection already gone) and a second sign-in on the same connection (one socket
+   * carries several rooms) pass.
+   */
+  signIn(id: string | null | undefined, user: string): boolean {
+    const conn = id ? this.held.get(id) : undefined;
+    if (!conn || conn.user !== undefined) return true;
+    if ((this.perUser.get(user) ?? 0) >= this.limits.perUser) return false;
+    bump(this.perAddress, conn.address, -1);
+    bump(this.perUser, user, 1);
+    conn.user = user;
     return true;
   }
 
-  /** release a previously-acquired slot; prunes the per-IP entry at zero (no leak) */
-  release(ip: string): void {
-    if (this.total > 0) this.total--;
-    const n = (this.perIp.get(ip) ?? 1) - 1;
-    if (n <= 0) this.perIp.delete(ip);
-    else this.perIp.set(ip, n);
+  /** the connection closed; releasing an id twice, or one never admitted, is a no-op */
+  release(id: string): void {
+    const conn = this.held.get(id);
+    if (!conn) return;
+    this.held.delete(id);
+    if (conn.user === undefined) bump(this.perAddress, conn.address, -1);
+    else bump(this.perUser, conn.user, -1);
   }
 
   get active(): number {
-    return this.total;
+    return this.held.size;
   }
+
+  /** connections counted against `address` (not signed in) */
+  fromAddress(address: string): number {
+    return this.perAddress.get(address) ?? 0;
+  }
+
+  /** connections counted against `user` (signed in) */
+  ofUser(user: string): number {
+    return this.perUser.get(user) ?? 0;
+  }
+}
+
+/** add `by` to a counter, pruning it at zero (no leak) */
+function bump(counts: Map<string, number>, key: string, by: number): void {
+  const n = (counts.get(key) ?? 0) + by;
+  if (n <= 0) counts.delete(key);
+  else counts.set(key, n);
 }

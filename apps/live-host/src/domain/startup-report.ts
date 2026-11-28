@@ -59,6 +59,8 @@ export interface StartupSettings {
   retiredGitHubOAuth: { clientId?: string; clientSecret?: string };
   mcp: { readOnly: boolean; bpmnEdit: boolean };
   egress?: EgressSummary;
+  /** the WebSocket connection cap and where a client's address comes from */
+  ws?: { total: number; perAddress: number; perUser: number; clientAddress: string; problems: readonly string[] };
 }
 
 /**
@@ -68,7 +70,7 @@ export interface StartupSettings {
  */
 export type StartupConfiguration = Pick<
   StartupSettings,
-  "auth" | "githubApp" | "oidc" | "sessionKey" | "cell" | "retiredGitHubOAuth" | "egress"
+  "auth" | "githubApp" | "oidc" | "sessionKey" | "cell" | "retiredGitHubOAuth" | "egress" | "ws"
 >;
 
 export interface StartupReport {
@@ -119,6 +121,14 @@ export function startupReport(settings: StartupSettings): StartupReport {
         ]
       : []),
     ...egressLines(settings.egress),
+    ...(settings.ws
+      ? [
+          `ws limit  : ${settings.ws.total} connections; ${settings.ws.perAddress} per address until sign-in, ${
+            settings.ws.perUser
+          } per user after${settings.auth === "none" ? " (LIVE_AUTH=none: per address throughout)" : ""}`,
+          `client ip : ${settings.ws.clientAddress}`,
+        ]
+      : []),
     `room name = <owner>/<repo>/<path>, Y.Text field 'content'`,
     ...warnings.map(warningLine),
     RULE,
@@ -193,7 +203,7 @@ function nextModeUp(settings: StartupSettings): string {
 }
 
 function halfConfigured(configuration: StartupConfiguration): string[] {
-  const { githubApp: app, oidc, cell, retiredGitHubOAuth: retired, egress } = configuration;
+  const { githubApp: app, oidc, cell, retiredGitHubOAuth: retired, egress, ws } = configuration;
   const remoteMinting = Boolean(cell.tokenMintUrl && cell.cellSecret);
   const localApp = hasLocalApp(configuration);
   const warnings: string[] = [];
@@ -274,7 +284,7 @@ function halfConfigured(configuration: StartupConfiguration): string[] {
       }, the login is LIVE_OIDC_*`,
     );
   }
-  warnings.push(...(egress?.warnings ?? []));
+  warnings.push(...(egress?.warnings ?? []), ...(ws?.problems ?? []));
   return warnings;
 }
 
