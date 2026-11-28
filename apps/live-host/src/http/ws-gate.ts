@@ -31,9 +31,20 @@ export interface WsGateOptions {
   upgrade: (request: IncomingMessage, socket: Duplex, head: Buffer) => void;
 }
 
+/** how long a refused socket may take to read its close frame before it is destroyed */
+const REFUSAL_GRACE_MS = 2000;
+
 export function wsGate(opts: WsGateOptions): (request: IncomingMessage, socket: Duplex, head: Buffer) => void {
+  let shown = false;
   return (request, socket, head) => {
     const address = opts.address.of(request.socket.remoteAddress, request.headers);
+    if (!shown) {
+      // once per boot: what the cap counts per, so an operator can check LIVE_TRUSTED_PROXIES
+      shown = true;
+      console.log(
+        `ws client address: ${address} (peer ${request.socket.remoteAddress ?? "unknown"}; ${opts.address.describe})`,
+      );
+    }
     const admission = opts.limiter.admit(address);
     if ("refused" in admission) {
       console.log(
@@ -51,15 +62,27 @@ export function wsGate(opts: WsGateOptions): (request: IncomingMessage, socket: 
   };
 }
 
-/** complete the handshake and close at once with 1013 and `reason` (at most 123 bytes) */
+/**
+ * Complete the handshake and close at once with 1013 and `reason` (ASCII, at most 123
+ * bytes). The socket is the gate's to end: after an upgrade Node's HTTP server no
+ * longer reads it, watches it for errors or closes it. So a reset from the client is
+ * swallowed (unhandled, it would stop the process), what the client sends is
+ * discarded, and the socket is destroyed once the client had time to read the frame
+ * (or never needed one), or it would hold its file descriptor outside every cap.
+ */
 export function refuseUpgrade(request: IncomingMessage, socket: Duplex, reason: string): void {
+  socket.on("error", () => socket.destroy());
+  socket.resume();
+  const grace = setTimeout(() => socket.destroy(), REFUSAL_GRACE_MS);
+  grace.unref();
+  socket.once("close", () => clearTimeout(grace));
   const key = request.headers["sec-websocket-key"];
   if (typeof key !== "string" || key.length === 0) {
     socket.end("HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
     return;
   }
   const accept = createHash("sha1").update(`${key}${WS_GUID}`).digest("base64");
-  const text = Buffer.from(reason).subarray(0, 123);
+  const text = Buffer.from(reason.replace(/[^\x20-\x7e]/g, "?"), "ascii").subarray(0, 123);
   const payload = Buffer.alloc(2 + text.length);
   payload.writeUInt16BE(CONNECTION_CAP_CLOSE, 0);
   text.copy(payload, 2);

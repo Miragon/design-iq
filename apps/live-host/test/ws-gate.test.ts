@@ -89,13 +89,103 @@ test("an admitted upgrade carries its own connection id, never the client's", as
   next.destroy();
 });
 
-test("the live client hears the refusal: onRefused with the host's reason, and keeps retrying", async () => {
-  const full = createServer();
-  let attempts = 0;
-  full.on("upgrade", (request, socket) => {
-    attempts++;
-    refuseUpgrade(request, socket, "the Live Host is at its connection limit");
+test("a refused client that resets does not stop the host; the refused socket is closed on the host's side", async () => {
+  const held = await rawUpgrade({});
+  const before = handed.length;
+  // at the cap: refused; the client reads the 101 and resets the connection
+  await new Promise<void>((resolve) => {
+    const req = httpRequest({
+      host: "127.0.0.1",
+      port,
+      headers: {
+        connection: "Upgrade",
+        upgrade: "websocket",
+        "sec-websocket-version": "13",
+        "sec-websocket-key": Buffer.from("fedcba9876543210").toString("base64"),
+      },
+    });
+    req.on("upgrade", (_res, socket) => {
+      socket.resetAndDestroy();
+      resolve();
+    });
+    req.end();
   });
+  // a well-behaved refused client too: the host's socket must close within the grace period
+  const refused = await new Promise<number>((resolve) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/`);
+    ws.addEventListener("close", (e) => resolve(e.code));
+  });
+  assert.equal(refused, CONNECTION_CAP_CLOSE);
+  const connections = (): Promise<number> => new Promise((resolve) => server.getConnections((_e, n) => resolve(n)));
+  const until = Date.now() + 5000;
+  while ((await connections()) > 1 && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
+  assert.equal(await connections(), 1, "only the held connection is left");
+  assert.equal(handed.length, before);
+  held.destroy();
+  for (const h of handed) h.socket.destroy();
+  await new Promise((r) => setTimeout(r, 50));
+});
+
+test("from a trusted proxy, the forwarded client decides the bucket", async () => {
+  const proxied = new ConnectionLimiter({ total: 10, perAddress: 1, perUser: 10 });
+  const gate = createServer();
+  const admitted: Duplex[] = [];
+  gate.on(
+    "upgrade",
+    wsGate({
+      limiter: proxied,
+      address: clientAddress({ trustedProxies: "127.0.0.1", header: "x-forwarded-for" }),
+      // held, never released
+      upgrade: (_request, socket) => {
+        admitted.push(socket);
+        socket.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n");
+      },
+    }),
+  );
+  await new Promise<void>((resolve) => gate.listen(0, "127.0.0.1", resolve));
+  const gatePort = (gate.address() as { port: number }).port;
+  const clients: Duplex[] = [];
+  const through = (client: string): Promise<void> =>
+    new Promise((resolve) => {
+      const req = httpRequest({
+        host: "127.0.0.1",
+        port: gatePort,
+        headers: {
+          connection: "Upgrade",
+          upgrade: "websocket",
+          "sec-websocket-version": "13",
+          "sec-websocket-key": Buffer.from("0123456789abcdef").toString("base64"),
+          "x-forwarded-for": client,
+        },
+      });
+      req.on("upgrade", (_res, socket) => {
+        clients.push(socket);
+        resolve();
+      });
+      req.on("error", () => resolve());
+      req.end();
+    });
+  try {
+    // one connection each for two people behind the proxy; a second one of the first is over its address's cap
+    await through("10.0.0.7");
+    await through("10.0.0.8");
+    await through("10.0.0.7");
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(admitted.length, 2);
+    assert.equal(proxied.fromAddress("10.0.0.7"), 1);
+    assert.equal(proxied.fromAddress("10.0.0.8"), 1);
+    assert.equal(proxied.fromAddress("127.0.0.1"), 0, "the proxy's own address counts for nothing");
+  } finally {
+    for (const socket of [...clients, ...admitted]) socket.destroy();
+    gate.close();
+  }
+});
+
+test("the live client hears the refusal: onRefused with the host's own reason, again on each retry", async () => {
+  const full = createServer();
+  full.on("upgrade", (request, socket) =>
+    refuseUpgrade(request, socket, "too many connections from your network address"),
+  );
   await new Promise<void>((resolve) => full.listen(0, "127.0.0.1", resolve));
   const session = openLiveSession({
     url: `ws://127.0.0.1:${(full.address() as { port: number }).port}`,
@@ -104,13 +194,44 @@ test("the live client hears the refusal: onRefused with the host's reason, and k
     WebSocketPolyfill: NodeWebSocket,
   });
   try {
-    const reason = await new Promise<string>((resolve) => session.onRefused(resolve));
-    assert.equal(reason, "the Live Host is at its connection limit");
-    const until = Date.now() + 5000;
-    while (attempts < 2 && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 50));
-    assert.ok(attempts >= 2, "the provider tries again on its own");
+    // decided on the client's side: the second refusal means the provider retried on its own
+    const reasons = await new Promise<string[]>((resolve) => {
+      const heard: string[] = [];
+      session.onRefused((reason) => {
+        heard.push(reason);
+        if (heard.length === 2) resolve(heard);
+      });
+    });
+    assert.deepEqual(reasons, Array(2).fill("too many connections from your network address"));
   } finally {
     session.destroy();
     full.close();
+  }
+});
+
+test("a dropped connection is no refusal: onRefused stays silent", async () => {
+  const dropping = createServer();
+  let attempts = 0;
+  dropping.on("upgrade", (_request, socket) => {
+    attempts++;
+    socket.destroy();
+  });
+  await new Promise<void>((resolve) => dropping.listen(0, "127.0.0.1", resolve));
+  const session = openLiveSession({
+    url: `ws://127.0.0.1:${(dropping.address() as { port: number }).port}`,
+    room: "acme/models/processes/order.bpmn",
+    token: "t",
+    WebSocketPolyfill: NodeWebSocket,
+  });
+  let refused = 0;
+  session.onRefused(() => refused++);
+  try {
+    const until = Date.now() + 5000;
+    while (attempts < 2 && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+    assert.ok(attempts >= 1);
+    assert.equal(refused, 0);
+  } finally {
+    session.destroy();
+    dropping.close();
   }
 });

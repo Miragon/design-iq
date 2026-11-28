@@ -14,6 +14,8 @@
 import type { IncomingHttpHeaders } from "node:http";
 import { BlockList, isIP } from "node:net";
 
+import type { ConnectionLimits } from "../domain/conn-limit.ts";
+
 export interface ClientAddressConfig {
   /** LIVE_TRUSTED_PROXIES: addresses and ranges, comma-separated, plus the words
    *  loopback, private and all */
@@ -74,16 +76,21 @@ export function clientAddress(cfg: ClientAddressConfig): ClientAddress {
       const socket = normalize(peer ?? "") ?? "unknown";
       if (!isTrusted(socket)) return socket;
       const raw = headers[header];
-      const values = (Array.isArray(raw) ? raw.join(",") : (raw ?? "")).split(",");
-      const hops = values.map((v) => normalize(v)).filter((v): v is string => v !== undefined);
-      if (header === "x-forwarded-for") {
-        for (let i = hops.length - 1; i >= 0; i--) {
-          const hop = hops[i];
-          if (hop !== undefined && !isTrusted(hop)) return hop;
-        }
-        return hops[0] ?? socket;
+      const values = (Array.isArray(raw) ? raw.join(",") : (raw ?? "")).split(",").filter((v) => v.trim() !== "");
+      if (values.length === 0) return socket;
+      if (header !== "x-forwarded-for") return normalize(values[0] ?? "") ?? socket;
+      // from the right: each trusted proxy appended the address it saw. The first
+      // hop that is no trusted proxy is the client; a hop that cannot be read
+      // stops the walk (what stands left of it is the client's own writing); when
+      // every hop is trusted, the nearest one counts, never the leftmost
+      let nearest: string | undefined;
+      for (let i = values.length - 1; i >= 0; i--) {
+        const hop = normalize(values[i] ?? "");
+        if (hop === undefined) return nearest ?? socket;
+        if (!isTrusted(hop)) return hop;
+        nearest ??= hop;
       }
-      return hops[0] ?? socket;
+      return nearest ?? socket;
     },
   };
 }
@@ -116,4 +123,35 @@ function normalize(value: string): string | undefined {
   const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(v);
   if (mapped?.[1]) v = mapped[1];
   return isIP(v) === 0 ? undefined : v.toLowerCase();
+}
+
+/**
+ * The connection cap's settings from the env server.ts hands over: the limits (each
+ * a positive whole number, or the boot stops with the variable's name) and where the
+ * client address comes from. A cell sits behind Fly's edge alone, which sets
+ * Fly-Client-IP; on-prem trusts no peer until the operator names its proxies.
+ */
+export function wsSettings(
+  env: NodeJS.ProcessEnv,
+  cell: boolean,
+): { limits: ConnectionLimits; address: ClientAddressConfig } {
+  return {
+    limits: {
+      total: positiveInt(env, "LIVE_MAX_WS", 400),
+      perAddress: positiveInt(env, "LIVE_MAX_WS_PER_IP", 40),
+      perUser: positiveInt(env, "LIVE_MAX_WS_PER_USER", 40),
+    },
+    address: {
+      trustedProxies: env.LIVE_TRUSTED_PROXIES ?? (cell ? "all" : ""),
+      header: env.LIVE_CLIENT_IP_HEADER || (cell ? "fly-client-ip" : "x-forwarded-for"),
+    },
+  };
+}
+
+function positiveInt(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
+  const raw = env[name];
+  if (raw === undefined || raw.trim() === "") return fallback;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 1) throw new Error(`${name} must be a positive whole number (got "${raw}")`);
+  return n;
 }

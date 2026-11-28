@@ -58,7 +58,7 @@ import { describeError } from "./domain/error-detail.ts";
 import { type StartupConfiguration, startupReport, startupWarningLines } from "./domain/startup-report.ts";
 import { configureEgress } from "./egress.ts";
 import { startApi } from "./http/api.ts";
-import { clientAddress } from "./http/client-address.ts";
+import { clientAddress, wsSettings } from "./http/client-address.ts";
 import { wsGate } from "./http/ws-gate.ts";
 import { AccessCache } from "./repos/access.ts";
 import { hasContentConfig, loadContentConfig, notAContentRepoReason } from "./repos/content.ts";
@@ -100,22 +100,12 @@ const migrations = new RoomMigrations();
 const MAX_DOC_BYTES = Number(process.env.LIVE_MAX_DOC_BYTES ?? 8_000_000);
 const docGuard = new DocSizeGuard(MAX_DOC_BYTES);
 
-/** a positive whole number from the env, or the fallback when unset; anything else stops the boot */
-function positiveInt(name: string, fallback: number): number {
-  const raw = process.env[name];
-  if (raw === undefined || raw.trim() === "") return fallback;
-  const n = Number(raw);
-  if (!Number.isInteger(n) || n < 1) throw new Error(`${name} must be a positive whole number (got "${raw}")`);
-  return n;
-}
 // WebSocket connection ceiling (DoS guard, domain/conn-limit.ts): a global cap; per
 // network address until a connection signs in, then per user, so a whole office
-// behind one proxy or NAT address is no longer one bucket
-const WS_LIMITS = {
-  total: positiveInt("LIVE_MAX_WS", 400),
-  perAddress: positiveInt("LIVE_MAX_WS_PER_IP", 40),
-  perUser: positiveInt("LIVE_MAX_WS_PER_USER", 40),
-};
+// behind one proxy or NAT address is no longer one bucket. The client address comes
+// from a forwarded header only from a proxy the operator names (http/client-address.ts).
+const WS = wsSettings(process.env, Boolean(process.env.TENANT_INSTALLATION_ID));
+const WS_LIMITS = WS.limits;
 const wsLimit = new ConnectionLimiter(WS_LIMITS);
 
 // a data directory this user cannot write stops the boot here, with the fix, not
@@ -243,14 +233,7 @@ const connectionSource = tokens
   : undefined;
 // the static fallback repo (repos/registry.ts staticRepoFor): GITHUB_REPO when set,
 // the default only where nothing else names repositories or its content is here
-// the client address the connection cap counts per (http/client-address.ts): the
-// socket's peer, or a forwarded header from a proxy the operator names. A cell sits
-// behind Fly's edge alone, which sets Fly-Client-IP.
-const wsClientAddress = clientAddress({
-  trustedProxies: process.env.LIVE_TRUSTED_PROXIES ?? (TENANT_INSTALLATION_ID === undefined ? "" : "all"),
-  header:
-    process.env.LIVE_CLIENT_IP_HEADER ?? (TENANT_INSTALLATION_ID === undefined ? "x-forwarded-for" : "fly-client-ip"),
-});
+const wsClientAddress = clientAddress(WS.address);
 const STATIC_REPO = staticRepoFor({
   githubRepo: process.env.GITHUB_REPO,
   defaultRepo: HOST_REPO,

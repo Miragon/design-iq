@@ -386,3 +386,27 @@ test("egress warnings reach the banner and a refused boot alike", () => {
   assert.ok(report.lines.includes(`warning   : ${egress.warnings[0]}`));
   assert.deepEqual(startupWarningLines({ ...recommended(), egress }), [`warning   : ${egress.warnings[0]}`]);
 });
+
+test("the WebSocket limits and where the client address comes from; a bad trusted-proxy entry warns", () => {
+  const ws = {
+    total: 400,
+    perAddress: 40,
+    perUser: 40,
+    clientAddress: "x-forwarded-for from 10.0.0.2, else the socket address",
+    problems: [],
+  };
+  const report = startupReport(recommended({ ws }));
+  assert.equal(
+    line(report.lines, "ws limit"),
+    "ws limit  : 400 connections; 40 per address until sign-in, 40 per user after",
+  );
+  assert.equal(line(report.lines, "client ip"), "client ip : x-forwarded-for from 10.0.0.2, else the socket address");
+  assert.match(
+    line(startupReport(settings({ ws })).lines, "ws limit") ?? "",
+    /\(LIVE_AUTH=none: per address throughout\)$/,
+  );
+  const problem = "LIVE_TRUSTED_PROXIES entry caddy is no address or range (or loopback, private, all): ignored";
+  const bad = { ...ws, problems: [problem] };
+  assert.deepEqual(startupReport(recommended({ ws: bad })).warnings, [problem]);
+  assert.deepEqual(startupWarningLines({ ...recommended(), ws: bad }), [`warning   : ${problem}`]);
+});

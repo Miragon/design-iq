@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { clientAddress } from "../src/http/client-address.ts";
+import { clientAddress, wsSettings } from "../src/http/client-address.ts";
 
 const xff = (value: string) => ({ "x-forwarded-for": value });
 
@@ -25,7 +25,9 @@ test("from a trusted proxy: the rightmost X-Forwarded-For hop that is not a trus
   assert.equal(a.of("172.18.0.4", { "x-forwarded-for": ["10.0.0.1", "10.0.0.2"] }), "10.0.0.2");
   assert.equal(a.of("172.18.0.4", xff("[2001:db8::7]:51000, 10.0.0.5:4431")), "10.0.0.5", "ports and brackets go");
   assert.equal(a.of("172.18.0.4", {}), "172.18.0.4", "no header: the proxy's own address");
-  assert.equal(a.of("172.18.0.4", xff("172.18.0.2")), "172.18.0.2", "every hop trusted: the leftmost");
+  assert.equal(a.of("172.18.0.4", xff("172.18.0.2")), "172.18.0.2", "every hop trusted: the nearest");
+  assert.equal(a.of("172.18.0.4", xff("6.6.6.6, unknown")), "172.18.0.4", "an unreadable hop stops the walk");
+  assert.equal(a.of("172.18.0.4", xff("6.6.6.6, 172.18.0.9, unix:")), "172.18.0.4");
   assert.equal(a.of("172.18.0.4", xff("garbage")), "172.18.0.4");
   assert.equal(a.of("192.0.2.1", xff("10.20.30.40")), "192.0.2.1", "an untrusted peer's header counts for nothing");
   assert.equal(a.describe, "x-forwarded-for from 172.16.0.0/12, 127.0.0.1, else the socket address");
@@ -52,4 +54,37 @@ test("an entry that is no address or range is reported and ignored", () => {
     "LIVE_TRUSTED_PROXIES entry 10.0.0.0/33 is no address or range (or loopback, private, all): ignored",
   ]);
   assert.equal(a.of("10.0.0.1", xff("203.0.113.5")), "203.0.113.5");
+});
+
+test("all behind an appending proxy: the address the nearest proxy saw, never what the client wrote", () => {
+  const all = clientAddress({ trustedProxies: "all", header: "x-forwarded-for" });
+  assert.equal(all.of("172.18.0.5", xff("198.51.100.1, 203.0.113.9")), "203.0.113.9");
+});
+
+test("an intranet client behind an appending nginx: trusting nginx's own address finds the client", () => {
+  const exact = clientAddress({ trustedProxies: "10.0.0.2", header: "x-forwarded-for" });
+  assert.equal(exact.of("10.0.0.2", xff("6.6.6.6, 10.1.2.3")), "10.1.2.3");
+  // nginx replacing the header ($remote_addr) is safe with a range as well
+  const range = clientAddress({ trustedProxies: "private", header: "x-forwarded-for" });
+  assert.equal(range.of("10.0.0.2", xff("10.1.2.3")), "10.1.2.3");
+});
+
+test("wsSettings: the limits and the client address source from the env, cell and on-prem defaults", () => {
+  assert.deepEqual(wsSettings({}, false), {
+    limits: { total: 400, perAddress: 40, perUser: 40 },
+    address: { trustedProxies: "", header: "x-forwarded-for" },
+  });
+  assert.deepEqual(wsSettings({}, true).address, { trustedProxies: "all", header: "fly-client-ip" });
+  const set = wsSettings(
+    { LIVE_MAX_WS: "800", LIVE_MAX_WS_PER_IP: " ", LIVE_MAX_WS_PER_USER: "12", LIVE_TRUSTED_PROXIES: "10.0.0.2" },
+    false,
+  );
+  assert.deepEqual(set.limits, { total: 800, perAddress: 40, perUser: 12 });
+  assert.equal(set.address.trustedProxies, "10.0.0.2");
+  for (const bad of ["0", "-3", "abc", "1.5"]) {
+    assert.throws(
+      () => wsSettings({ LIVE_MAX_WS_PER_USER: bad }, false),
+      new RegExp(`LIVE_MAX_WS_PER_USER must be a positive whole number \\(got "${bad.replace(".", "\\.")}"\\)`),
+    );
+  }
 });
