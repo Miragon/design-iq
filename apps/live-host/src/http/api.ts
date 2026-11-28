@@ -111,6 +111,7 @@ import {
   clearOauthCookie,
   clearPkceCookie,
   COOKIE,
+  cookieName,
   EDITOR_COOKIE,
   editorCookie,
   OAUTH_COOKIE,
@@ -166,8 +167,10 @@ import {
   decodeEditorCookie,
   editorReturnPage,
   editorReturnUri,
+  editorSchemes,
   encodeEditorCookie,
   parseEditorLogin,
+  unlistedScheme,
 } from "./editor-login.ts";
 import { handleMcp } from "./mcp.ts";
 
@@ -379,7 +382,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
     if (opts.local) {
       return isCrossSite((n) => req.headers[n] as string | undefined, opts.publicUrl) ? undefined : opts.local;
     }
-    const sid = readCookie(req.headers.cookie, COOKIE);
+    const sid = readCookie(req.headers.cookie, cookieName(COOKIE, secure));
     const fromCookie = opts.sessions.get(sid);
     if (fromCookie) return fromCookie;
     // headless clients: Authorization: Bearer <session-id or OIDC JWT>
@@ -407,6 +410,18 @@ export function startApi(port: number, opts: ApiOptions): Server {
     const editor = parseEditorLogin(params, opts.editorSchemes);
     if (editor === undefined) return undefined;
     if (editor === null) {
+      const unlisted = unlistedScheme(params, opts.editorSchemes ?? editorSchemes(undefined));
+      if (unlisted !== undefined) {
+        // an editor this host does not know yet: say which, so the operator can add it
+        console.log(`editor sign-in refused: scheme '${unlisted}' is not in the editors' list or LIVE_EDITOR_SCHEMES`);
+        send(res, 400, {
+          error:
+            `this host does not accept sign-ins from the editor scheme '${unlisted}': ` +
+            "ask the operator to add it to LIVE_EDITOR_SCHEMES",
+          code: "auth/editor-scheme",
+        });
+        return null;
+      }
       send(res, 400, { error: "invalid editor sign-in parameters" });
       return null;
     }
@@ -420,7 +435,10 @@ export function startApi(port: number, opts: ApiOptions): Server {
   // one-time-code page and NO session cookie (its session stays separate from
   // any web session); a browser flow the cookie + redirect home.
   const finishLogin = (req: IncomingMessage, res: ServerResponse, session: Session, clearFlow: string[]): void => {
-    const editor = decodeEditorCookie(readCookie(req.headers.cookie, EDITOR_COOKIE), opts.editorSchemes);
+    const editor = decodeEditorCookie(
+      readCookie(req.headers.cookie, cookieName(EDITOR_COOKIE, secure)),
+      opts.editorSchemes,
+    );
     if (editor && opts.loginCodes) {
       const code = opts.loginCodes.issue(session.id, editor.challenge);
       return send(res, 200, editorReturnPage(editorReturnUri(editor, code), session.user.login), {
@@ -501,7 +519,9 @@ export function startApi(port: number, opts: ApiOptions): Server {
       securityHeaders(res, { secure });
 
       // a write in the signed-in person's name from a page of another origin (http/browser-guard.ts)
-      if (crossOriginWrite(req, opts.publicUrl, readCookie(req.headers.cookie, COOKIE) !== undefined)) {
+      if (
+        crossOriginWrite(req, opts.publicUrl, readCookie(req.headers.cookie, cookieName(COOKIE, secure)) !== undefined)
+      ) {
         return send(res, 403, {
           error: "refused: a write with this host's sign-in must come from its own pages",
           code: "auth/cross-origin",
@@ -627,7 +647,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
           !opts.sessions.verifyState(
             url.searchParams.get("state"),
             "oidc",
-            readCookie(req.headers.cookie, OAUTH_COOKIE),
+            readCookie(req.headers.cookie, cookieName(OAUTH_COOKIE, secure)),
           )
         ) {
           return send(res, 400, { error: "invalid OAuth state" }, { "set-cookie": clearFlow });
@@ -642,7 +662,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
           );
         }
         const code = url.searchParams.get("code");
-        const verifier = readCookie(req.headers.cookie, PKCE_COOKIE);
+        const verifier = readCookie(req.headers.cookie, cookieName(PKCE_COOKIE, secure));
         if (!code || !verifier) return send(res, 400, { error: "missing code" }, { "set-cookie": clearFlow });
         const { accessToken } = await opts.oidcLogin.exchangeCode(
           code,
@@ -718,9 +738,11 @@ export function startApi(port: number, opts: ApiOptions): Server {
       if (url.pathname === "/api/logout" && req.method === "POST") {
         // the cookie session — or, for an editor / headless client, the Bearer
         // session id (a JWT bearer or the local principal names no row: a no-op delete)
-        const sid = readCookie(req.headers.cookie, COOKIE) ?? req.headers.authorization?.replace(/^Bearer /, "");
+        const sid =
+          readCookie(req.headers.cookie, cookieName(COOKIE, secure)) ??
+          req.headers.authorization?.replace(/^Bearer /, "");
         if (sid) opts.sessions.delete(sid);
-        return send(res, 200, { ok: true }, { "set-cookie": clearCookie() });
+        return send(res, 200, { ok: true }, { "set-cookie": clearCookie(secure) });
       }
 
       // a person's own view of the repository list (#213, application/favorites.ts).

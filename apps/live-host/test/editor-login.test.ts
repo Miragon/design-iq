@@ -14,6 +14,7 @@ import {
   editorSchemes,
   encodeEditorCookie,
   parseEditorLogin,
+  unlistedScheme,
 } from "../src/http/editor-login.ts";
 
 const NONCE = "abcDEF123_-xyz";
@@ -85,4 +86,11 @@ test("parseEditorLogin: only an editor's scheme is a return target; forks are ad
     parseEditorLogin(new URLSearchParams({ editor: "vscode", editor_state: "abcdefgh12", editor_challenge: "short" })),
     null,
   );
+});
+
+test("unlistedScheme: a well-formed scheme the host does not accept is named, a malformed one is not", () => {
+  const schemes = editorSchemes(undefined);
+  assert.equal(unlistedScheme(new URLSearchParams({ editor: "myfork" }), schemes), "myfork");
+  assert.equal(unlistedScheme(new URLSearchParams({ editor: "antigravity" }), schemes), undefined);
+  assert.equal(unlistedScheme(new URLSearchParams({ editor: "Bad Scheme" }), schemes), undefined);
 });

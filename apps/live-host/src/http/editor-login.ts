@@ -41,15 +41,28 @@ const CHALLENGE_RE = /^[A-Za-z0-9_-]{43}$/;
 export const EDITOR_SCHEMES: readonly string[] = [
   "vscode",
   "vscode-insiders",
+  "vscode-exploration",
   "vscodium",
+  "vscodium-insiders",
   "vscode-oss",
   "code-oss",
   "cursor",
   "windsurf",
+  "windsurf-next",
   "positron",
   "trae",
+  "trae-cn",
   "kiro",
+  "void",
+  "antigravity",
 ];
+
+/** the scheme of a well-formed editor start the host does not accept (not an
+ *  editor's, or not named in LIVE_EDITOR_SCHEMES), for its own answer; undefined otherwise */
+export function unlistedScheme(params: URLSearchParams, schemes: ReadonlySet<string>): string | undefined {
+  const scheme = params.get("editor");
+  return scheme !== null && SCHEME_RE.test(scheme) && !schemes.has(scheme) ? scheme : undefined;
+}
 
 /** schemes a browser opens as a page, a file or script: never a return target */
 const WEB_SCHEMES =

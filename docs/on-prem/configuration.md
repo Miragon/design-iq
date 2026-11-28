@@ -183,8 +183,9 @@ who might send large models at once, or lower `LIVE_MAX_WS_PER_USER`.
 
 `LIVE_EDITOR_SCHEMES` (default: none) adds URI schemes an editor sign-in may return to,
 comma-separated, for a VS Code fork the host does not know. Built in: `vscode`,
-`vscode-insiders`, `vscodium`, `vscode-oss`, `code-oss`, `cursor`, `windsurf`, `positron`,
-`trae`, `kiro`. A web scheme (`http`, `https`, `file`, `javascript` …) is never accepted,
+`vscode-insiders`, `vscode-exploration`, `vscodium`, `vscodium-insiders`, `vscode-oss`,
+`code-oss`, `cursor`, `windsurf`, `windsurf-next`, `positron`, `trae`, `trae-cn`, `kiro`,
+`void`, `antigravity`. A refused scheme is named in the answer and in the log. A web scheme (`http`, `https`, `file`, `javascript` …) is never accepted,
 named or not: the sign-in code would reach a web page.
 
 What the browser may do is fixed, not configured:
@@ -195,8 +196,13 @@ What the browser may do is fixed, not configured:
   token (the VS Code extension, MCP clients, curl) are not affected.
 - **Content Security Policy:** the web app's page runs only its own scripts and cannot be
   framed. Images may come from any https address (avatars).
-- **`LIVE_AUTH=none`:** a request whose `Host` is neither `LIVE_PUBLIC_URL`'s host name nor a
-  loopback name counts as another site (DNS rebinding). It also refuses to start as a cell.
+- **`LIVE_AUTH=none`:** every request, an MCP client's or the editor's too, must address a host
+  name of this host: `LIVE_PUBLIC_URL`'s, `localhost` or a `*.localhost` name, an IP address,
+  or one `LIVE_ALLOWED_HOSTS` names (comma-separated: a compose service name such as
+  `live-host`, `host.docker.internal`, another DNS name, a proxy that rewrites `Host`). Any
+  other counts as another site (DNS rebinding), answered 401, and the host logs the name once.
+  A page of a sibling host of the same site is another site too. `LIVE_AUTH=none` also refuses
+  to start as a cell.
 
 ## Dev/test only: never set in production
 

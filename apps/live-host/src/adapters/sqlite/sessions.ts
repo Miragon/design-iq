@@ -30,6 +30,16 @@ export interface Session {
 // retried. The old cookies expire on their own. Bearer sessions (VS Code, the
 // session-token route) do not ride a cookie and are unaffected.
 export const COOKIE = "designiq_sid";
+
+/**
+ * A cookie's name as the host sets and reads it: over https with the `__Host-`
+ * prefix, which a browser accepts only with Secure, Path=/ and no Domain. A page on
+ * a sibling subdomain can then neither set nor overwrite it (a login CSRF, a
+ * planted session or OAuth state; review of M55). The prefix signs every browser
+ * in once more after the upgrade, like the rename did. Plain http (local
+ * development) keeps the plain names: browsers refuse the prefix without Secure.
+ */
+export const cookieName = (name: string, secure: boolean): string => (secure ? `__Host-${name}` : name);
 const MAX_AGE_MS = 1000 * 60 * 60 * 12; // 12h — a working day; re-grant afterwards
 
 export class SessionStore {
@@ -123,10 +133,10 @@ export class SessionStore {
 /** the browser-binding cookie for the OAuth `state` nonce (login-CSRF fix) */
 export const OAUTH_COOKIE = "designiq_oauth";
 export function oauthCookie(nonce: string, secure: boolean): string {
-  return `${OAUTH_COOKIE}=${nonce}; Path=/; HttpOnly; SameSite=Lax; Max-Age=600${secure ? "; Secure" : ""}`;
+  return `${cookieName(OAUTH_COOKIE, secure)}=${nonce}; Path=/; HttpOnly; SameSite=Lax; Max-Age=600${secure ? "; Secure" : ""}`;
 }
 export function clearOauthCookie(secure: boolean): string {
-  return `${OAUTH_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? "; Secure" : ""}`;
+  return `${cookieName(OAUTH_COOKIE, secure)}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? "; Secure" : ""}`;
 }
 
 /** the PKCE code_verifier for the OIDC browser login — browser-bound (HttpOnly,
@@ -134,10 +144,10 @@ export function clearOauthCookie(secure: boolean): string {
  * the token exchange and clears it */
 export const PKCE_COOKIE = "designiq_pkce";
 export function pkceCookie(verifier: string, secure: boolean): string {
-  return `${PKCE_COOKIE}=${verifier}; Path=/; HttpOnly; SameSite=Lax; Max-Age=600${secure ? "; Secure" : ""}`;
+  return `${cookieName(PKCE_COOKIE, secure)}=${verifier}; Path=/; HttpOnly; SameSite=Lax; Max-Age=600${secure ? "; Secure" : ""}`;
 }
 export function clearPkceCookie(secure: boolean): string {
-  return `${PKCE_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? "; Secure" : ""}`;
+  return `${cookieName(PKCE_COOKIE, secure)}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? "; Secure" : ""}`;
 }
 
 /** the editor sign-in's (scheme, nonce) pair (http/editor-login.ts) —
@@ -145,18 +155,18 @@ export function clearPkceCookie(secure: boolean): string {
  * to land in the editor instead of setting the session cookie, then clears it */
 export const EDITOR_COOKIE = "designiq_editor";
 export function editorCookie(value: string, secure: boolean): string {
-  return `${EDITOR_COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=600${secure ? "; Secure" : ""}`;
+  return `${cookieName(EDITOR_COOKIE, secure)}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=600${secure ? "; Secure" : ""}`;
 }
 export function clearEditorCookie(secure: boolean): string {
-  return `${EDITOR_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? "; Secure" : ""}`;
+  return `${cookieName(EDITOR_COOKIE, secure)}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? "; Secure" : ""}`;
 }
 
 export const readCookie = readCookieKit;
 
 export function sessionCookie(id: string, secure: boolean): string {
-  return `${COOKIE}=${id}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${MAX_AGE_MS / 1000}${secure ? "; Secure" : ""}`;
+  return `${cookieName(COOKIE, secure)}=${id}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${MAX_AGE_MS / 1000}${secure ? "; Secure" : ""}`;
 }
 
-export function clearCookie(): string {
-  return `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
+export function clearCookie(secure = false): string {
+  return `${cookieName(COOKIE, secure)}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? "; Secure" : ""}`;
 }

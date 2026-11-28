@@ -52,7 +52,7 @@ import { attendedDocument, peersOfDocument } from "./application/room-presence.t
 import { StoreHealth } from "./application/store-health.ts";
 import { TodoJobs } from "./application/todo-jobs.ts";
 import { WsTicketStore } from "./application/ws-tickets.ts";
-import { allowAllAccess, makeLocalPrincipal } from "./auth/none.ts";
+import { allowAllAccess, allowHosts, makeLocalPrincipal } from "./auth/none.ts";
 import { makeOidcVerifier } from "./auth/oidc.ts";
 import { makeOidcLogin } from "./auth/oidc-login.ts";
 import { dataDirProblem } from "./data-dir.ts";
@@ -387,6 +387,8 @@ if (process.env.LIVE_DEV_TOKEN) {
   throw new Error("LIVE_DEV_TOKEN was retired (ADR 0007) — run an unauthenticated host with LIVE_AUTH=none");
 }
 const local = NO_AUTH ? makeLocalPrincipal(process.env.LIVE_LOCAL_USER) : undefined;
+// LIVE_AUTH=none: more host names than LIVE_PUBLIC_URL's that clients may address (auth/none.ts)
+allowHosts(process.env.LIVE_ALLOWED_HOSTS);
 
 // the release backend (push URL + PR creation on installation tokens passed per call)
 const github = createGitHubProvider({ baseUrl: GH_BASE, apiUrl: GH_API });
