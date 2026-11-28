@@ -10,6 +10,8 @@
  * The provider represents the GitHub connection; every repo-scoped call takes
  * the target repo ("owner/name") explicitly (multi-repo).
  */
+import { withTimeout } from "@designiq/github-app";
+
 import type { GitProvider, PullRequestRef } from "../../ports/git-provider.ts";
 
 export interface GitHubConfig {
@@ -23,7 +25,7 @@ export function createGitHubProvider(cfg: GitHubConfig = {}): GitProvider {
 
   const rest = async (token: string, path: string, init: RequestInit = {}): Promise<Response> =>
     fetch(`${api}${path}`, {
-      ...init,
+      ...withTimeout(init),
       headers: {
         accept: "application/vnd.github+json",
         authorization: `Bearer ${token}`,

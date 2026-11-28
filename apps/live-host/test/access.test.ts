@@ -161,3 +161,32 @@ test("invalidate(sessionId) discards only that session's in-flight round trips (
   releases[2]?.("write");
   assert.equal(await again, true);
 });
+
+test("a restart during a provider outage: the person's stored answer stands in, if at most a day old (review H20, M22)", async () => {
+  const rows = new Map<string, { ok: boolean; at: number }>();
+  const answers = {
+    get: (user: string, r: string) => rows.get(`${user}|${r.toLowerCase()}`),
+    set: (user: string, r: string, ok: boolean, at: number) => void rows.set(`${user}|${r.toLowerCase()}`, { ok, at }),
+  };
+  // before the restart: the provider answers, the answer is stored per person
+  const before = new AccessCache(
+    fakeSource(async () => "write"),
+    answers,
+  );
+  assert.equal(await before.canWrite(session("petra"), repo()), true);
+  assert.deepEqual([...rows.keys()], ["oidc:petra|acme/processes"]);
+
+  // after it: the provider is down, nothing is in memory
+  const down = fakeSource(async () => {
+    throw new Error("connect ETIMEDOUT");
+  });
+  const after = new AccessCache(down, answers);
+  assert.equal(await after.canWrite({ ...session("petra"), id: "sess-new" }, repo()), true, "the stored answer");
+  assert.equal(await after.canWrite(session("max"), repo()), false, "no answer stored for this person");
+  // a day and more old: no longer trusted
+  rows.set("oidc:petra|acme/processes", { ok: true, at: Date.now() - 25 * 60 * 60_000 });
+  assert.equal(await new AccessCache(down, answers).canWrite(session("petra"), repo()), false);
+  // a stored denial stays one
+  rows.set("oidc:petra|acme/processes", { ok: false, at: Date.now() });
+  assert.equal(await new AccessCache(down, answers).canWrite(session("petra"), repo()), false);
+});

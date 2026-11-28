@@ -44,6 +44,8 @@ import type { ConnectedRepo, RepoRegistry } from "./registry.ts";
 
 /** model blobs can exceed execFile's 1 MB default (large BPMN diagrams) */
 const GIT_OUT_MAX = 16 * 1024 * 1024;
+/** how long the catch-up fetch of ensure() may take: rooms, saves and listings wait for it */
+const CATCH_UP_FETCH_MS = 60_000;
 
 // The host-state names below (and the parking folder in catchUp) are FROZEN:
 // they sit inside the .git of every clone a running installation already has.
@@ -282,12 +284,19 @@ export class WorkspaceManager {
       if ((await this.pendingRestore(dir)) === "all") await this.restore(repo, dir);
       if (Date.now() - (this.ensured.get(repo.fullName) ?? 0) > 60_000) {
         try {
-          await runGit(["-C", dir, "fetch", "origin", repo.defaultBranch], { env: gitEnv(token) });
+          // every room open, save and listing of the repository waits for this catch-up:
+          // a remote that does not answer within a minute is skipped, the tree stays
+          await runGit(["-C", dir, "fetch", "origin", repo.defaultBranch], {
+            env: gitEnv(token),
+            timeoutMs: CATCH_UP_FETCH_MS,
+          });
           this.ensured.set(repo.fullName, Date.now());
           await this.noteDefaultBranch(repo, dir);
           // the catch-up, then the rooms a restore could not put back yet
           await this.reconcile(repo);
         } catch (e) {
+          // and not asked again by every caller: the next try comes with the next interval
+          this.ensured.set(repo.fullName, Date.now());
           console.log(`fetch ${repo.fullName} failed: ${scrub(describeError(e))}`);
           // a room that failed for a passing reason need not wait for the network
           await this.serial(repo, () => this.retryRestore(repo, dir));

@@ -6,7 +6,7 @@
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-import { paginate } from "@designiq/github-app";
+import { GITHUB_TIMEOUT_MS, paginate } from "@designiq/github-app";
 
 import type {
   ConnectionSnapshot,
@@ -131,6 +131,7 @@ export function createGitHubAppSource(args: {
       // token, and returns the EFFECTIVE permission incl. team-derived rights.
       const token = await tokens.mint(connectionRef);
       const res = await fetch(`${api}/repos/${repo}/collaborators/${encodeURIComponent(username)}/permission`, {
+        signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS),
         headers: {
           accept: "application/vnd.github+json",
           authorization: `Bearer ${token}`,

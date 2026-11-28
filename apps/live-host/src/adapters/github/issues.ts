@@ -245,9 +245,22 @@ export function createGitHubIssueTracker(deps: GitHubIssueRowsDeps): IssueTracke
     label: { name: string; color: string; description: string },
   ): Promise<void> {
     const res = await rest(token, `/repos/${repoFullName}/labels`, { method: "POST", body: JSON.stringify(label) });
-    if (res.ok || res.status === 422) {
-      await res.text(); // drain the body either way (undici keep-alive hygiene)
+    if (res.ok) {
+      await res.text(); // drain the body (undici keep-alive hygiene)
       return;
+    }
+    if (res.status === 422) {
+      // only "already exists" is fine: another 422 (a name too long, say) would
+      // otherwise surface later as a todo that cannot be filed (review M36)
+      const text = await res.text();
+      let codes: string[] = [];
+      try {
+        codes = ((JSON.parse(text) as { errors?: Array<{ code?: string }> }).errors ?? []).map((e) => e.code ?? "");
+      } catch {
+        /* no JSON: treated as a refusal below */
+      }
+      if (codes.includes("already_exists")) return;
+      throw new Error(`label '${label.name}' creation in ${repoFullName} refused: 422 ${text.slice(0, 300)}`);
     }
     await raise(res, repoFullName, `label '${label.name}' creation in ${repoFullName}`);
   }

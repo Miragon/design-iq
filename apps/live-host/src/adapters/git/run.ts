@@ -11,13 +11,61 @@ import { promisify } from "node:util";
 
 const exec = promisify(execFile);
 
+/**
+ * How long a git command that talks to a remote may run at most. A remote that
+ * accepts the connection and then stalls held a fetch for good, and every room,
+ * save and release of that repository waited on it until a restart (review H10,
+ * H12). A transfer that slows below 1 KB/s for a minute ends sooner
+ * (GIT_HTTP_LOW_SPEED_*), so a large clone that moves is never cut off by the
+ * stall rule, only by its generous wall clock. Local commands (they write the
+ * index) never get a limit: killed mid-write, they would leave index.lock behind.
+ */
+export const NETWORK_LIMIT_MS: Readonly<Record<string, number>> = {
+  clone: 15 * 60_000,
+  fetch: 5 * 60_000,
+  pull: 5 * 60_000,
+  push: 5 * 60_000,
+  "ls-remote": 60_000,
+};
+
+/** below this many bytes a second for LOW_SPEED_TIME seconds, a transfer ends */
+const LOW_SPEED_LIMIT = "1000";
+const LOW_SPEED_TIME = "60";
+
+/** the git subcommand of `args`, past the global options (-C dir, -c key=value, --flags) */
+export function gitSubcommand(args: readonly string[]): string | undefined {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg === "-C" || arg === "-c") {
+      i++;
+      continue;
+    }
+    if (!arg.startsWith("-")) return arg;
+  }
+  return undefined;
+}
+
 /** `input`: written to git's stdin, which is then closed (hash-object --stdin) */
 export function runGit(
   args: string[],
-  opts?: { cwd?: string; env?: NodeJS.ProcessEnv; maxBuffer?: number; input?: string },
+  opts?: { cwd?: string; env?: NodeJS.ProcessEnv; maxBuffer?: number; timeoutMs?: number; input?: string },
 ): Promise<{ stdout: string; stderr: string }> {
-  const { input, ...options } = opts ?? {};
-  const run = exec("git", args, options);
+  const { timeoutMs, input, ...rest } = opts ?? {};
+  const limit = timeoutMs ?? NETWORK_LIMIT_MS[gitSubcommand(args) ?? ""];
+  const run =
+    limit === undefined
+      ? exec("git", args, rest)
+      : exec("git", args, {
+          ...rest,
+          env: {
+            ...(rest.env ?? process.env),
+            GIT_HTTP_LOW_SPEED_LIMIT: LOW_SPEED_LIMIT,
+            GIT_HTTP_LOW_SPEED_TIME: LOW_SPEED_TIME,
+          },
+          // git removes its lock files on SIGTERM
+          timeout: limit,
+          killSignal: "SIGTERM",
+        });
   if (input !== undefined) {
     // a git that exits before it read everything (EPIPE) fails through its exit
     // code; an unhandled stream error would take the whole host down
