@@ -226,17 +226,38 @@ retrying…" and keeps trying, and the log names the cap, the address and the pe
 
 Everything lives under `/data`:
 
-| Path                              | What                                                                                                          | Backup?                           |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------- | --------------------------------- |
-| `/data/live.db`                   | SQLite: **live document lineages** (unreleased edits, the crown jewels), sessions, repo registry, token cache | **Yes**                           |
-| `/data/workspaces/<owner>/<repo>` | git checkouts of connected repos, cloned on demand                                                            | No, re-cloneable, safe to exclude |
+| Path                                  | What                                                                                                                                                             | Backup?                          |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `/data/live.db` (with `-wal`, `-shm`) | SQLite: **live document lineages** (unreleased edits, the crown jewels), sessions, repo registry, token cache                                                    | **Yes**                          |
+| `/data/workspaces/<owner>/<repo>`     | git checkouts of connected repos: models created, moved, duplicated or deleted since the last release, and the conflict, release and rename lists in each `.git` | **Yes**, together with `live.db` |
 
-Backup: `sqlite3 /data/live.db ".backup /backups/live.db"` (consistent while the server
-runs) or snapshot the whole volume. Restore: restore `/data`, start the container:
-lineages, sessions, and the registry come back; workspaces re-clone as needed.
+`live.db` runs in write-ahead-log mode: a copy of `live.db` alone, without `live.db-wal`,
+misses the latest changes. Two ways to back up while the Live Host runs:
+
+- **A snapshot of the whole volume** (LVM, ZFS, a cloud disk snapshot) catches `live.db`, its
+  `-wal` and `-shm` files and the workspaces at one moment.
+- **A copy from inside the container** (the image has no `sqlite3`):
+
+  ```bash
+  docker compose exec live-host node apps/live-host/src/tools/backup.ts /data/backups/live.db
+  docker compose exec live-host tar -C /data -cf /data/backups/workspaces.tar workspaces
+  ```
+
+  `backup.ts` writes a consistent copy with one `VACUUM INTO` that blocks no edit; without an
+  argument it writes `/data/backups/live-<timestamp>.db`. Move both files off the volume.
+
+Restore: stop the container, put `live.db` back and remove any `live.db-wal` and
+`live.db-shm` next to it, unpack the workspaces, start the container. Lineages, sessions
+and the registry come back, the checkouts with them.
+
+Restored without the workspaces (or after a checkout was deleted), a repository is cloned
+afresh at its next use. Edits in `live.db` that were never released go back into the new
+checkout, and each file where they differ from the default branch lands on the **conflict
+list**: the release refuses it until someone keeps main's version or the workspace's.
+Nothing is overwritten in silence in either direction.
 
 Released state is safe in GitHub regardless; only unreleased live edits depend on
-`live.db`. Frequent, small releases keep that exposure short.
+`live.db` and the workspaces. Frequent, small releases keep that exposure short.
 
 **Per-user rows.** Besides the session, `live.db` keeps two non-credential tables per person
 (ADR 0001 as amended): `favorites` (the repositories someone marked as favorites) and
@@ -245,8 +266,11 @@ are keyed `<provider>:<login>` in lower case, such as `oidc:petra` for an IdP lo
 person's rows (e.g. on a data-subject request):
 
 ```bash
-sqlite3 /data/live.db "DELETE FROM favorites WHERE user = 'oidc:petra'; DELETE FROM repo_visits WHERE user = 'oidc:petra';"
+docker compose exec live-host node apps/live-host/src/tools/forget-user.ts oidc:petra
 ```
+
+It deletes the person's favorites, recently opened repositories and sessions (they are signed
+out). Their edits stay: they are part of the models, attributed in git.
 
 `repo_activity` holds when each repository last changed (a live edit, its default branch),
 the same for everyone, no personal data. With `LIVE_AUTH=none` every request is the one local

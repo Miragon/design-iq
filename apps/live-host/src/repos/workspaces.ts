@@ -84,6 +84,10 @@ export interface WorkspaceHooks {
    *  checkout's refresh): the committer time of its tip, epoch ms — the start
    *  page's "Updated X ago" (#213) */
   onDefaultBranch?: (repo: ConnectedRepo, committedAt: number) => void;
+  /** a fresh clone of a repo whose checkout was gone (a restore without
+   *  /data/workspaces, a deleted checkout): the files whose unreleased edits the
+   *  hook wrote back into the tree, which go on the conflict list */
+  onCloned?: (repo: ConnectedRepo, dir: string) => Promise<string[]>;
 }
 
 export class WorkspaceManager {
@@ -201,6 +205,11 @@ export class WorkspaceManager {
     // a fresh clone has no leftovers, and from here on writes may be in flight
     this.sweeps.set(repo.fullName, Promise.resolve());
     await this.noteDefaultBranch(repo, dir);
+    // live.db may hold unreleased edits of this repo that the lost checkout held
+    // too: back into the tree, and on the conflict list, since nobody can tell
+    // here whether the default branch changed the same files meanwhile (review H11)
+    const restored = (await this.hooks.onCloned?.(repo, dir)) ?? [];
+    if (restored.length > 0) await this.writeConflicts(dir, [...(await this.readConflicts(dir)), ...restored]);
     return dir;
   }
 

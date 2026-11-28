@@ -23,7 +23,6 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { statfs } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
 import { roomName, roomPrefix, storeNotice } from "@designiq/contracts/live";
@@ -38,6 +37,7 @@ import { createGitHubProvider } from "./adapters/github/provider.ts";
 import { SqliteActivityStore } from "./adapters/sqlite/activity-store.ts";
 import { SqliteFavoritesStore } from "./adapters/sqlite/favorites-store.ts";
 import { LineageStore } from "./adapters/sqlite/lineage-store.ts";
+import { openLiveDb } from "./adapters/sqlite/open.ts";
 import { SessionStore } from "./adapters/sqlite/sessions.ts";
 import { SqliteTodoJobStore } from "./adapters/sqlite/todo-job-store.ts";
 import { AgentPresence } from "./application/agent-presence.ts";
@@ -45,6 +45,7 @@ import { makeCollabHooks } from "./application/collab.ts";
 import { lineageFollowsFile } from "./application/lineage-follows-file.ts";
 import { LoginCodeStore } from "./application/login-codes.ts";
 import { RepoActivity } from "./application/repo-activity.ts";
+import { restoreUnreleased } from "./application/restore-unreleased.ts";
 import { RoomMigrations } from "./application/room-migrations.ts";
 import { attendedDocument, peersOfDocument } from "./application/room-presence.ts";
 import { StoreHealth } from "./application/store-health.ts";
@@ -57,6 +58,7 @@ import { dataDirProblem } from "./data-dir.ts";
 import { ConnectionLimiter } from "./domain/conn-limit.ts";
 import { DocSizeGuard } from "./domain/doc-size-guard.ts";
 import { describeError } from "./domain/error-detail.ts";
+import { docCodecForPath } from "./domain/rooms.ts";
 import { type StartupConfiguration, startupReport, startupWarningLines } from "./domain/startup-report.ts";
 import { configureEgress } from "./egress.ts";
 import { startApi } from "./http/api.ts";
@@ -132,7 +134,8 @@ mkdirSync(DATA_DIR, { recursive: true });
 // the first outbound request (src/egress.ts)
 const egress = configureEgress(process.env, DATA_DIR);
 
-const db = new DatabaseSync(join(DATA_DIR, "live.db"));
+// WAL and a short busy timeout: a backup or an operator's query never fails a store
+const db = openLiveDb(join(DATA_DIR, "live.db"));
 const lineage = new LineageStore(db, HOST_REPO);
 // rooms the host could not store (live.db, the file, the size limit): a REST/MCP
 // save answers 503 for them, /healthz reports them, and each stays loaded and is
@@ -331,6 +334,7 @@ workspaces.hooks = {
     console.log(`lineages follow the fetched files in ${repo.fullName}: ${changedPaths.join(", ")}`);
   },
   onDefaultBranch: (repo, committedAt) => activity.defaultBranchAt(repo.fullName, committedAt),
+  onCloned: (repo, dir) => restoreUnreleased(lineage, repo.fullName, dir, docCodecForPath),
 };
 
 // Issue-tracker seam (model-anchored todos): GitHub Issues, acting with the SAME
