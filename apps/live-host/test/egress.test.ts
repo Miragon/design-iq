@@ -17,8 +17,8 @@ import { describeError, PROXY_HINT } from "../src/domain/error-detail.ts";
 import { configureEgress, configureEgressProxy, type EgressOptions, GIT_CA_BUNDLE, maskProxy } from "../src/egress.ts";
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "ca");
-const ACME_ROOT = readFileSync(join(FIXTURES, "acme-root.pem"), "utf8").trim();
-const OTHER_ROOT = readFileSync(join(FIXTURES, "other-root.pem"), "utf8").trim();
+const ACME_ROOT = readFileSync(join(FIXTURES, "acme-root.crt"), "utf8").trim();
+const OTHER_ROOT = readFileSync(join(FIXTURES, "other-root.crt"), "utf8").trim();
 const BROKEN = "-----BEGIN CERTIFICATE-----\nMIIbroken\n-----END CERTIFICATE-----";
 const KEY = "-----BEGIN PRIVATE KEY-----\nMIGHAgEAsecretkeymaterial\n-----END PRIVATE KEY-----";
 
