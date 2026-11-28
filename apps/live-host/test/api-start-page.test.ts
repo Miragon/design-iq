@@ -116,6 +116,7 @@ before(async () => {
     access: { ...access, invalidate: () => {} },
     liveDocs: () => [],
     dropLineage: () => {},
+    lineageFollowsFile: () => {},
     renameLineage: () => {},
     saveLineage: () => {},
     rooms: { retire: () => undefined, hold: () => () => {} },

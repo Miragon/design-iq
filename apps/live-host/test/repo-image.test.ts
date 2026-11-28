@@ -74,6 +74,7 @@ before(async () => {
     access: { canWrite: async (_s, r) => r.fullName !== SECRET.fullName, invalidate: () => {} },
     liveDocs: () => [],
     dropLineage: () => {},
+    lineageFollowsFile: () => {},
     renameLineage: () => {},
     saveLineage: () => {},
     rooms: { retire: () => undefined, hold: () => () => {} },

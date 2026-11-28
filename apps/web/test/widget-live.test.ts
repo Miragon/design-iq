@@ -45,8 +45,8 @@ function fakeSession() {
         disconnected.push(cb);
         return () => {};
       },
-      onDocClose: (cb: () => void) => {
-        closed.push(cb);
+      onDocClose: (cb: (reason: string) => void) => {
+        closed.push(() => cb(""));
         return () => {};
       },
       destroy: () => {

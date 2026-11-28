@@ -44,3 +44,39 @@ export function growsDocument(message: Uint8Array): boolean {
     return true;
   }
 }
+
+/**
+ * The y-protocols payload of a sync message (#H8/M3, the history check in collab.ts):
+ * a client's state vector (sync step 1: the clients and clocks it already holds) or
+ * an update (sync step 2, or a plain update). undefined for any other message, and
+ * for one too short to read. Wire form after the envelope: varUint(syncType: 0 step
+ * 1, 1 step 2, 2 update) then varUint8Array(payload).
+ */
+export function syncPayload(message: Uint8Array): { kind: "state" | "update"; data: Uint8Array } | undefined {
+  try {
+    let pos = 0;
+    const readVarUint = (): number => {
+      let value = 0;
+      let shift = 0;
+      for (;;) {
+        if (pos >= message.length) throw new Error("truncated");
+        const byte = message[pos++]!;
+        value |= (byte & 0x7f) * 2 ** shift;
+        shift += 7;
+        if (byte < 0x80) return value;
+        if (shift > 53) throw new Error("varint too long");
+      }
+    };
+    const nameLength = readVarUint(); // the document name (read first: pos moves)
+    pos += nameLength;
+    const type = readVarUint();
+    if (type !== SYNC && type !== SYNC_REPLY) return undefined;
+    const syncType = readVarUint();
+    if (syncType > 2) return undefined;
+    const length = readVarUint();
+    if (pos + length > message.length) return undefined;
+    return { kind: syncType === 0 ? "state" : "update", data: message.subarray(pos, pos + length) };
+  } catch {
+    return undefined;
+  }
+}

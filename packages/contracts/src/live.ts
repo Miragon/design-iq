@@ -233,3 +233,16 @@ export const TOO_MANY_CONNECTIONS = "too-many-connections";
  *  its connection cap before sign-in; its close reason says which cap. The client
  *  keeps retrying, and says why it is not live yet */
 export const CONNECTION_CAP_CLOSE = 1013;
+
+/** the reason the Live Host closes a room with when a client brings the history of
+ *  another document under the same name: the model was deleted and created anew, or
+ *  its history was lost, while the client was away. Merging that history would put
+ *  the old content into the new document a second time; the client reopens the room
+ *  with an empty document instead */
+export const STALE_HISTORY = "stale-history";
+
+/** the Y.Map the Live Host marks a lineage's start in, with an entry no client ever
+ *  writes or reads: every client that synced with the lineage then shares its
+ *  client, an empty document's too, which the history check (STALE_HISTORY) needs
+ *  to tell it from a client of another document */
+export const LINEAGE_KEY = "lineage";

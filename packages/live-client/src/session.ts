@@ -22,6 +22,7 @@ import {
   parseMovedNotice,
   type PresenceUser,
   roomName,
+  STALE_HISTORY,
 } from "@designiq/contracts/live";
 import { HocuspocusProvider, HocuspocusProviderWebsocket, WebSocketStatus } from "@hocuspocus/provider";
 import type * as Y from "yjs";
@@ -75,11 +76,12 @@ export interface LiveSession {
   onDisconnect(cb: () => void): () => void;
   /** fires when the server closes THIS document over a still-open socket
    *  (doc-level CLOSE message, e.g. after rejecting an oversized update) —
-   *  the provider does NOT re-sync after it; returns the unsubscribe.
+   *  the provider does NOT re-sync after it; the reason is the host's (e.g.
+   *  STALE_HISTORY); returns the unsubscribe.
    *  Plain ws drops never reach this callback (they auto-reconnect and
    *  re-sync — that's onDisconnect's lane), even though the provider
    *  re-emits them on the same underlying "close" event. */
-  onDocClose(cb: () => void): () => void;
+  onDocClose(cb: (reason: string) => void): () => void;
   /** fires when the Live Host refused the socket at its connection cap
    *  (CONNECTION_CAP_CLOSE) with the reason it gave; the provider keeps
    *  retrying, so a later onSynced means the cap made room. Returns the
@@ -262,6 +264,16 @@ function sessionOn(
   };
   provider.on("close", tooLarge);
 
+  // the host refused this session's history (STALE_HISTORY, a doc-level CLOSE
+  // while the socket stays up): whatever it sends for the room again is refused
+  // again, so detached, it sends nothing more: no edit that goes nowhere, no
+  // awareness that piles up on the host until it drops the whole socket, no
+  // rejoin with the refused history. Every other close (a host restart, a room
+  // retired by a rename) keeps the provider, which rejoins on the next socket
+  provider.on("close", ({ event }: { event?: { reason?: string } }) => {
+    if (socket.status === WebSocketStatus.Connected && event?.reason === STALE_HISTORY) provider.detach();
+  });
+
   const session: LiveSession = {
     doc: provider.document,
     content: provider.document.getText(CONTENT_KEY),
@@ -277,15 +289,15 @@ function sessionOn(
       return () => provider.off("disconnect", cb);
     },
 
-    onDocClose(cb: () => void): () => void {
+    onDocClose(cb: (reason: string) => void): () => void {
       // the provider re-emits EVERY ws-level close on "close" too (forwardClose
       // in @hocuspocus/provider 4.x) — after those the socket auto-reconnects
       // and re-syncs, so surfacing them as a dead document is wrong. Gate on
       // the socket status AT the event: a doc-level CLOSE is a received message
       // (socket still Connected), a forwarded ws close runs after the socket's
       // own handler already flipped it to Disconnected.
-      const docClosed = () => {
-        if (socket.status === WebSocketStatus.Connected) cb();
+      const docClosed = ({ event }: { event?: { reason?: string } }) => {
+        if (socket.status === WebSocketStatus.Connected) cb(event?.reason ?? "");
       };
       provider.on("close", docClosed);
       return () => provider.off("close", docClosed);

@@ -36,8 +36,8 @@ export interface ConflictDeps {
   };
   /** repo-qualified document names of live rooms */
   liveDocs: () => string[];
-  /** invalidate one room's Yjs lineage so the next open reseeds from the new tree */
-  dropLineage: (room: string) => void;
+  /** the room's file was replaced by main's: its lineage takes it in at the next open */
+  lineageFollowsFile: (repo: ConnectedRepo, path: string) => void;
 }
 
 export async function resolveConflict(
@@ -62,7 +62,7 @@ export async function resolveConflict(
       );
     }
     await opts.workspaces.takeUpstream(repo, body.path);
-    opts.dropLineage(room);
+    opts.lineageFollowsFile(repo, body.path);
   } else {
     await opts.workspaces.keepWorkspace(repo, body.path);
   }

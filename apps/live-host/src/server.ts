@@ -42,6 +42,7 @@ import { SessionStore } from "./adapters/sqlite/sessions.ts";
 import { SqliteTodoJobStore } from "./adapters/sqlite/todo-job-store.ts";
 import { AgentPresence } from "./application/agent-presence.ts";
 import { makeCollabHooks } from "./application/collab.ts";
+import { lineageFollowsFile } from "./application/lineage-follows-file.ts";
 import { LoginCodeStore } from "./application/login-codes.ts";
 import { RepoActivity } from "./application/repo-activity.ts";
 import { RoomMigrations } from "./application/room-migrations.ts";
@@ -269,19 +270,21 @@ const activity = new RepoActivity({ store: new SqliteActivityStore(db) });
 // a person's favorites and recently opened repositories (#213) — per user,
 // non-credential (ADR 0001 as amended)
 const favorites = new SqliteFavoritesStore(db);
+// a file rewritten out of band: its lineage takes it in at the next open, or ends
+// where the file is gone (application/lineage-follows-file.ts)
+const followFile = lineageFollowsFile(lineage);
 // catch-up safety (#185): never rewrite a file that is open in a live session;
-// after a catch-up, drop the Yjs lineage of the rewritten files so the next
-// open reseeds from the new tree
+// after a catch-up, the lineage of each rewritten file takes the new file in at its
+// next open (collab.ts continueWithFile), so a client that still holds the old
+// history merges into it instead of into a fresh seed
 workspaces.hooks = {
   livePaths: (repo) => {
     const prefix = roomPrefix(repo.fullName);
     return [...liveDocs].filter((d) => d.startsWith(prefix)).map((d) => d.slice(prefix.length));
   },
   onReconciled: (repo, changedPaths) => {
-    for (const path of changedPaths) {
-      lineage.drop(roomName(repo.fullName, path));
-    }
-    console.log(`lineages invalidated for ${repo.fullName}: ${changedPaths.join(", ")}`);
+    for (const path of changedPaths) followFile(roomName(repo.fullName, path), join(workspaces.dir(repo), path));
+    console.log(`lineages follow the fetched files in ${repo.fullName}: ${changedPaths.join(", ")}`);
   },
   onDefaultBranch: (repo, committedAt) => activity.defaultBranchAt(repo.fullName, committedAt),
 };
@@ -522,9 +525,11 @@ const httpServer = startApi(PORT, {
   access,
   local,
   liveDocs: () => [...liveDocs],
-  // sync-to-default invalidates the lineage of every file it reset — same
-  // LineageStore the reconcile hook drops through
+  // a deleted model's history ends; a file rewritten by sync-to-default or a
+  // conflict kept as main is taken in by its lineage at the next open, as after
+  // a catch-up
   dropLineage: (room) => lineage.drop(room),
+  lineageFollowsFile: (repo, path) => void followFile(roomName(repo.fullName, path), join(workspaces.dir(repo), path)),
   // a moved model (#182) takes its lineage to the new room
   renameLineage: (from, to) => lineage.rename(from, to),
   // a renamed OPEN model (#208): its final live state becomes the new room's

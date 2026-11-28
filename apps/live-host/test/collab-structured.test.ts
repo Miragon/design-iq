@@ -165,7 +165,7 @@ test("kill -9 after write-through: lineage LOST, the board reseeds from the edit
   await conn2.disconnect();
 });
 
-test("a stale UNEDITED structured seed re-seeds from the changed file", async () => {
+test("a stale UNEDITED structured seed is continued with the changed file", async () => {
   // the eager-persist scenario: a seed-marked row exists (no client ever
   // edited — built directly, since any store clears the marker), then the
   // workspace file changes out of band before the next open
@@ -179,7 +179,7 @@ test("a stale UNEDITED structured seed re-seeds from the changed file", async ()
   const conn = await openPeer(hp, ROOM);
   await conn.transact((doc: Y.Doc) => {
     const snapshot = readSnapshot(doc);
-    assert.equal(snapshot.meta.title, "Rewritten", "stale structured seed was dropped and re-seeded");
+    assert.equal(snapshot.meta.title, "Rewritten", "the changed file is taken in");
     assert.deepEqual(snapshot.elements, {}, "no duplicated elements from the dead seed");
   });
   await conn.disconnect();
@@ -343,4 +343,47 @@ test("a seed of a valid board in another form is not stale: the next open resume
   });
   await conn.disconnect();
   assert.equal(await readFile(join(ws, BOARD_PATH), "utf8"), valid, "and the file keeps its form");
+});
+
+test("a board rewritten out of band: a client with the old history merges, an element main removed stays removed", async () => {
+  const { ws, hp, lineage } = setup(undefined, { registry: true });
+  writeFileSync(join(ws, BOARD_PATH), board.encode(WORKSHOP));
+  const first = await openPeer(hp, BOARD_ROOM);
+  // a client holds this history (a tab whose socket then drops)
+  const tab = new Y.Doc();
+  await first.transact((doc: Y.Doc) => Y.applyUpdate(tab, Y.encodeStateAsUpdate(doc)));
+  await first.disconnect();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+
+  // main removed the board's element (a catch-up), the lineage follows the file
+  const main = { ...WORKSHOP, elements: {} };
+  writeFileSync(join(ws, BOARD_PATH), board.encode(main));
+  lineage.markFileAuthoritative(BOARD_ROOM);
+
+  const again = await openPeer(hp, BOARD_ROOM);
+  await again.transact((doc: Y.Doc) => {
+    assert.deepEqual(readSnapshot(doc), main, "the file is taken in");
+    Y.applyUpdate(doc, Y.encodeStateAsUpdate(tab)); // the tab's old history merges in
+    assert.deepEqual(readSnapshot(doc), main, "the removed element does not come back");
+  });
+  await again.disconnect();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(await readFile(join(ws, BOARD_PATH), "utf8"), board.encode(main));
+});
+
+test("a board rewritten out of band into a text its reader refuses: the room stays closed, file and lineage untouched", async () => {
+  const { ws, hp, lineage } = setup(undefined, { registry: true });
+  writeFileSync(join(ws, BOARD_PATH), board.encode(WORKSHOP));
+  const first = await openPeer(hp, BOARD_ROOM);
+  await first.disconnect();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  const row = lineage.load(BOARD_ROOM);
+  assert.ok(row);
+
+  const refused = `${board.encode(WORKSHOP)}{"id":"n_a","kind":"node"}\n`;
+  writeFileSync(join(ws, BOARD_PATH), refused);
+  lineage.markFileAuthoritative(BOARD_ROOM);
+  await assert.rejects(() => hp.hocuspocus.openDirectConnection(BOARD_ROOM), UnreadableDocumentError);
+  assert.equal(await readFile(join(ws, BOARD_PATH), "utf8"), refused, "the file keeps every line");
+  assert.deepEqual(lineage.load(BOARD_ROOM), row, "the lineage is not rewritten from a lossy read");
 });

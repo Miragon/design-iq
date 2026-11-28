@@ -37,7 +37,7 @@ function deps(over: Partial<SyncDeps> = {}) {
       },
     },
     liveDocs: () => [],
-    dropLineage: (room) => dropped.push(room),
+    lineageFollowsFile: (repo, path) => dropped.push(`${repo.fullName}/${path}`),
   };
   return { deps: { ...base, ...over } as SyncDeps, calls, dropped };
 }

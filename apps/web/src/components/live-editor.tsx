@@ -28,6 +28,7 @@ import {
   type MovedNotice,
   type PresenceUser,
   roomName,
+  STALE_HISTORY,
   TOO_MANY_CONNECTIONS,
 } from "@designiq/contracts/live";
 import { openLiveSession, openLiveSessionGroup } from "@designiq/live-client";
@@ -363,10 +364,15 @@ export function LiveEditor({
           "if it keeps happening, ask your administrator to raise LIVE_MAX_DOC_BYTES.",
       );
     });
-    const offDocClose = session.onDocClose(() => {
+    const offDocClose = session.onDocClose((reason) => {
       if (cancelled || moved) return;
       setStatus("error");
-      setError("The server closed this live document — reload the page to reconnect.");
+      setError(
+        reason === STALE_HISTORY
+          ? "This model was replaced while you were away: it was deleted and created anew, or its history was lost. " +
+              "Reload the page to open the current version. What you changed here meanwhile was not applied."
+          : "The server closed this live document — reload the page to reconnect.",
+      );
     });
 
     // Presence fan-out (#115): ONE awareness subscription feeds the Monaco
