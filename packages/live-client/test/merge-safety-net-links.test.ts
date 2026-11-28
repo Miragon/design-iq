@@ -19,6 +19,7 @@ import { updateText } from "../src/text-diff.ts";
 import {
   boundsOf,
   bpmnPeerOn,
+  closingTagsOnLastChild,
   hub,
   LINES,
   linesPeerOn,
@@ -32,6 +33,9 @@ import {
   XML,
   xOf,
 } from "./fixtures/safety-net.ts";
+
+// two moves of different tasks break the text only in this layout (canvases write line by line)
+closingTagsOnLastChild();
 
 test("a write that another writer took in is kept by the repair, or its writer is told", async () => {
   // d moves a task twice; r takes in only the first, then r's link stalls; x

@@ -44,7 +44,7 @@ import type {
 } from "@designiq/contracts/live-host";
 import { AppError } from "@designiq/http-kit";
 import { readSnapshot, reconcileSnapshot } from "@designiq/live-client/structured";
-import { updateText } from "@designiq/live-client/text";
+import { mergeTexts, patchText, updateText } from "@designiq/live-client/text";
 import { byExtension } from "@designiq/notations";
 import type { DocCodec } from "@designiq/notations/codecs";
 import { hasRefs } from "@designiq/notations/refs";
@@ -111,6 +111,48 @@ export function baseVersionOf(content: string): string {
   return createHash("sha256").update(content).digest("base64url");
 }
 
+/**
+ * The texts behind recent baseVersions (read, saved, or returned with a conflict),
+ * most recently used last, bounded by their total length. A save against an older
+ * version than the document's needs the text that version stood for, to place its
+ * change into the current document (mergeTexts); the token is only a hash of it.
+ */
+class RecentTexts {
+  private readonly texts = new Map<string, string>();
+  private size = 0;
+  private readonly maxChars: number;
+
+  constructor(maxChars: number) {
+    this.maxChars = maxChars;
+  }
+
+  remember(text: string): void {
+    const version = baseVersionOf(text);
+    const known = this.texts.get(version);
+    if (known !== undefined) {
+      this.texts.delete(version);
+      this.size -= known.length;
+    }
+    if (text.length > this.maxChars) return;
+    this.texts.set(version, text);
+    this.size += text.length;
+    for (const [oldest, old] of this.texts) {
+      if (this.size <= this.maxChars) break;
+      this.texts.delete(oldest);
+      this.size -= old.length;
+    }
+  }
+
+  recall(version: string): string | undefined {
+    return this.texts.get(version);
+  }
+}
+
+/** 32 M characters: a few hundred versions of large models */
+const recent = new RecentTexts(32_000_000);
+/** how often a save is merged into a document that keeps changing under it */
+const MERGE_ROUNDS = 3;
+
 /** the live content of one model file + its concurrency token */
 export async function getContent(opts: ContentDeps, repo: ConnectedRepo, path: string): Promise<ContentWire> {
   const safePath = modelPath(opts.registry, repo, path, "content/invalid-path");
@@ -124,6 +166,7 @@ export async function getContent(opts: ContentDeps, repo: ConnectedRepo, path: s
       const content = codec ? codec.encode(readSnapshot(doc)) : doc.getText(CONTENT_KEY).toString();
       // `xml` is the deprecated alias of `content` (#154) — emitted for one release
       out = { repo: repo.fullName, path: safePath, content, xml: content, baseVersion: baseVersionOf(content) };
+      if (!codec) recent.remember(content);
     });
   });
   if (!out) throw new Error(`read produced no content: ${safePath}`); // unreachable
@@ -157,9 +200,45 @@ export async function putContent(
       { status: 400, expose: true },
     );
   }
-  const { warnings, lintErrors } = await saveGate(opts, repo, safePath, text, body.lint);
-
   const codec = (opts.docCodec ?? docCodecForPath)(safePath);
+  const first = await saveOnce(opts, repo, safePath, text, body.baseVersion, body.lint, codec);
+  if (first.ok || codec) return first;
+  // A save against an older version of a text document: its change goes into the
+  // document as it is now, line by line (mergeTexts), where it touches no lines
+  // changed since. An agent thinks for seconds; with people editing meanwhile, a
+  // whole-document compare refused every save it made (review M6). The merged text
+  // passes the save gate like any save; a merge it refuses stays the conflict.
+  let attempt = { text, baseVersion: body.baseVersion, outcome: first };
+  for (let round = 1; round < MERGE_ROUNDS && !attempt.outcome.ok; round++) {
+    const { conflict } = attempt.outcome;
+    const base = recent.recall(attempt.baseVersion);
+    const hunks = base === undefined ? undefined : mergeTexts(base, conflict.currentContent, attempt.text);
+    if (!hunks) return attempt.outcome;
+    const merged = patchText(conflict.currentContent, hunks);
+    let outcome: PutOutcome;
+    try {
+      outcome = await saveOnce(opts, repo, safePath, merged, conflict.baseVersion, body.lint, codec);
+    } catch (e) {
+      if (e instanceof AppError && e.status < 500) return attempt.outcome; // the gate refuses the merge
+      throw e;
+    }
+    if (outcome.ok) return { ...outcome, result: { ...outcome.result, merged: true } };
+    attempt = { text: merged, baseVersion: conflict.baseVersion, outcome };
+  }
+  return attempt.outcome;
+}
+
+/** one gated compare-and-set of `text` against `baseVersion` (putContent) */
+async function saveOnce(
+  opts: ContentDeps,
+  repo: ConnectedRepo,
+  safePath: string,
+  text: string,
+  baseVersion: string,
+  lint: PutContentRequest["lint"],
+  codec: DocCodec | undefined,
+): Promise<PutOutcome> {
+  const { warnings, lintErrors } = await saveGate(opts, repo, safePath, text, lint);
   // a structured save normalizes: the doc's state after the write is the
   // canonical encoding of the DECODED payload — the returned token must match
   const canonicalNext = codec ? codec.encode(codec.decode(text)) : text;
@@ -174,16 +253,20 @@ export async function putContent(
     previous,
     next: canonicalNext,
   });
+  const remembered = (outcome: PutOutcome): PutOutcome => {
+    if (!codec) recent.remember(outcome.ok ? outcome.next : outcome.conflict.currentContent);
+    return outcome;
+  };
   try {
-    return await saveLive(opts, repo, safePath, text, body.baseVersion, codec, saved);
+    return remembered(await saveLive(opts, repo, safePath, text, baseVersion, codec, saved));
   } catch (e) {
     if (!codec || !(e instanceof AppError) || e.code !== UNREADABLE_MODEL) throw e;
   }
   // the file on disk is one the room refuses to open: this save repairs it,
   // unless that happened meanwhile and the room opens after all
   return (
-    (await saveOverUnreadable(opts, repo, safePath, canonicalNext, body.baseVersion, codec, saved)) ??
-    (await saveLive(opts, repo, safePath, text, body.baseVersion, codec, saved))
+    (await saveOverUnreadable(opts, repo, safePath, canonicalNext, baseVersion, codec, saved)) ??
+    (await saveLive(opts, repo, safePath, text, baseVersion, codec, saved))
   );
 }
 

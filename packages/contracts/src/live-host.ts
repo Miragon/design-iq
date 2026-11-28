@@ -650,6 +650,10 @@ export interface PutContentResultWire {
   /** validator ERROR findings — only present on lint:"warn" saves, where they
    * inform instead of refusing */
   errors?: string[];
+  /** true when the save was made against an older version: its change went into
+   *  the document line by line, beside the edits made since (a 409 only when
+   *  both changed the same lines). baseVersion is the merged document's */
+  merged?: true;
 }
 
 /** PUT 409 — the document changed since the client's read */

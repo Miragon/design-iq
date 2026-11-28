@@ -100,6 +100,7 @@ function setup(over: { contentRepo?: boolean; configFile?: string; maxDocBytes?:
 
 const VALID = newBpmnXml("order", "Order");
 const VALID_V2 = newBpmnXml("order", "Order v2");
+const VALID_V3 = newBpmnXml("order", "Order v3");
 /** the blank-decision template — validator-clean, like its BPMN sibling */
 const VALID_DMN = newDmnXml("price", "Price");
 
@@ -190,7 +191,7 @@ test("putContent with a fresh token writes through to disk BEFORE returning (dis
   assert.ok(lineage.load(ROOM), "lineage persisted");
 });
 
-test("putContent with a stale token conflicts and writes NOTHING", async () => {
+test("putContent with a stale token that changes the same lines conflicts and writes NOTHING", async () => {
   const { ws, deps } = setup();
   writeFileSync(join(ws, PATH), VALID);
 
@@ -198,12 +199,45 @@ test("putContent with a stale token conflicts and writes NOTHING", async () => {
   const first = await putContent(deps, REPO, PATH, { content: VALID_V2, baseVersion: got.baseVersion });
   assert.ok(first.ok);
 
-  // retry with the CONSUMED token → conflict carrying the current content
-  const stale = await putContent(deps, REPO, PATH, { content: VALID, baseVersion: got.baseVersion });
+  // with the CONSUMED token, a name change of its own: the line the first save
+  // changed → conflict carrying the current content
+  const stale = await putContent(deps, REPO, PATH, { content: VALID_V3, baseVersion: got.baseVersion });
   assert.ok(!stale.ok);
   assert.equal(stale.conflict.code, "content/conflict");
   assert.equal(stale.conflict.currentContent, VALID_V2);
   assert.equal(await readFile(join(ws, PATH), "utf8"), VALID_V2, "no write on conflict");
+});
+
+test("a save against an older version merges its lines into the document as it is now (review M6)", async () => {
+  const { ws, deps, hp } = setup();
+  const lines = VALID.split("\n");
+  writeFileSync(join(ws, PATH), VALID);
+  const got = await getContent(deps, REPO, PATH);
+
+  // a person renames the process while the agent thinks
+  const peer = await openPeer(hp, ROOM);
+  await peer.transact((doc) => {
+    const text = doc.getText(CONTENT_KEY);
+    const at = text.toString().indexOf('name="Order"');
+    text.delete(at, 'name="Order"'.length);
+    text.insert(at, 'name="Order intake"');
+  });
+  await peer.disconnect();
+
+  // the agent saves against what it read: a documentation line of its own
+  const close = lines.findIndex((line) => line.includes("</bpmn:process>"));
+  const agent = [...lines.slice(0, close), "    <!-- reviewed by the assistant -->", ...lines.slice(close)].join("\n");
+  const put = await putContent(deps, REPO, PATH, { content: agent, baseVersion: got.baseVersion });
+  assert.ok(put.ok, "no conflict: the two changed different lines");
+  assert.equal(put.result.merged, true);
+  const now = await readFile(join(ws, PATH), "utf8");
+  assert.match(now, /name="Order intake"/, "the person's rename stays");
+  assert.match(now, /reviewed by the assistant/, "and the agent's line goes in");
+  assert.equal(put.result.baseVersion, baseVersionOf(now), "the token names the merged document");
+
+  // a version this host never handed out cannot be merged: the conflict as before
+  const unknown = await putContent(deps, REPO, PATH, { content: agent, baseVersion: baseVersionOf("never read") });
+  assert.ok(!unknown.ok);
 });
 
 test("REGRESSION: a DELETE-ONLY remote edit invalidates the token (a state-vector token would be blind to it)", async () => {
@@ -472,7 +506,7 @@ test("the content wire is notation-neutral: `content` on GET/409, `xml` only as 
 
   // 409: both keys carry the current document (the token is content-derived —
   // `fresh` named VALID_V2, the doc holds VALID again, so it is stale now)
-  const stale = await putContent(deps, REPO, PATH, { content: VALID_V2, baseVersion: fresh.baseVersion });
+  const stale = await putContent(deps, REPO, PATH, { content: VALID_V3, baseVersion: fresh.baseVersion });
   assert.ok(!stale.ok);
   assert.equal(stale.conflict.currentContent, VALID);
   assert.equal(stale.conflict.currentXml, stale.conflict.currentContent, "deprecated alias mirrors currentContent");

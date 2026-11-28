@@ -10,7 +10,15 @@ import { test } from "node:test";
 
 import * as Y from "yjs";
 
-import { diffHunks, diffRegion, mergeLines, patchText, updateText } from "../src/text-diff.ts";
+import {
+  diffHunks,
+  diffRegion,
+  lineDiffHunks,
+  mergeLines,
+  mergeTexts,
+  patchText,
+  updateText,
+} from "../src/text-diff.ts";
 
 /* ── diffRegion ─────────────────────────────────────────────────────────── */
 
@@ -252,4 +260,37 @@ test("updateText: tags the transaction with the given origin", () => {
 test("updateText: a Y.Text without a doc is rejected", () => {
   const detached = new Y.Text("x");
   assert.throws(() => updateText(detached, "y"), /attached to a Y.Doc/);
+});
+
+test("lineDiffHunks: patching gives the next text; a change of lines far apart is that many small hunks", () => {
+  const lines = Array.from({ length: 40 }, (_, i) => `  <task id="T${i}" />`);
+  const prev = `${lines.join("\n")}\n`;
+  const next = `${[...lines.slice(0, 3), '  <task id="New" />', ...lines.slice(3, 37), lines[37]!.replace("T37", "T37b"), ...lines.slice(38)].join("\n")}\n`;
+  const hunks = lineDiffHunks(prev, next);
+  assert.equal(patchText(prev, hunks), next);
+  assert.equal(hunks.length, 2, "one hunk per changed run of lines");
+  assert.ok(
+    hunks.every((h) => h.deleteCount < 30),
+    "no hunk spans from the first change to the last (diffHunks would delete everything between)",
+  );
+  for (const [a, b] of [
+    ["", "x\n"],
+    ["x\n", ""],
+    ["a\nb", "a\nb\n"],
+    ["a\r\nb\r\n", "a\r\nc\r\nb\r\n"],
+    ['{"a":1,"b":2}', '{"a":1,"b":3}'],
+  ] as const) {
+    assert.equal(patchText(a, lineDiffHunks(a, b)), b, JSON.stringify([a, b]));
+  }
+  // one line by one line: the changed characters only
+  assert.deepEqual(lineDiffHunks('{"a":1,"b":2}', '{"a":1,"b":3}'), [{ at: 11, deleteCount: 1, insert: "3" }]);
+});
+
+test("mergeTexts: a change placed into a text that changed elsewhere meanwhile; the same lines changed twice is undefined", () => {
+  const base = "a\nb\nc\nd\n";
+  const current = "a\nB\nc\nd\n";
+  const merged = mergeTexts(base, current, "a\nb\nc\nD\n");
+  assert.ok(merged);
+  assert.equal(patchText(current, merged), "a\nB\nc\nD\n");
+  assert.equal(mergeTexts(base, current, "a\nb2\nc\nd\n"), undefined);
 });

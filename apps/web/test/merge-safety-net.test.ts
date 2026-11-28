@@ -98,7 +98,7 @@ const moveElement = (diagram: Modeling, id: string, delta: { x: number; y: numbe
 const wellFormed = (xml: string): boolean =>
   new DOMParser().parseFromString(xml, "application/xml").getElementsByTagName("parsererror").length === 0;
 
-test("bpmn-js: two moves of order-to-cash.bpmn dropped at once (#274) are repaired into one peer's export, SPA and widget alike", async () => {
+test("bpmn-js: two moves of order-to-cash.bpmn dropped at once merge, both stay, SPA and widget alike (review M5)", async () => {
   const { default: BpmnModeler } = await import("bpmn-js/lib/Modeler.js");
   const { mountBpmnEditor } = await import("../src/notations/bpmn-editor.ts");
   const { mountBpmnEngine } = await import("../src/mcp-app/engines/bpmn.ts");
@@ -139,14 +139,16 @@ test("bpmn-js: two moves of order-to-cash.bpmn dropped at once (#274) are repair
   net.flush();
   const merged = spaDoc.getText("content").toString();
   assert.equal(widgetDoc.getText("content").toString(), merged);
-  assert.ok(!wellFormed(merged), "the precondition of #274: the merge is malformed XML");
+  // canvases write line by line: the two moves changed different lines, and the
+  // merge is a text every peer can import (as one region each, it broke: #274)
+  assert.ok(wellFormed(merged), "the merge is well-formed XML");
   net.release();
   await wait(SETTLED);
 
   const text = spaDoc.getText("content").toString();
   assert.equal(widgetDoc.getText("content").toString(), text, "the peers converge");
-  assert.ok(wellFormed(text), "a fresh session can render the room");
-  assert.equal(text, own[1], "the widget's peer has the lower client id: its export, exactly");
+  assert.ok(wellFormed(text));
+  void own;
   // bpmn-js orders the DI of a re-imported move its own way on export, so
   // the canvases are compared by where they draw the two tasks
   const bounds = (diagram: Modeling) =>
@@ -162,11 +164,17 @@ test("bpmn-js: two moves of order-to-cash.bpmn dropped at once (#274) are repair
     });
   const [credit, inquiry] = boundsIn(xml) as [{ x: number; y: number }, { x: number; y: number }];
   const inText = boundsIn(text);
-  assert.deepEqual(inText, [credit, { x: inquiry.x + 45, y: inquiry.y - 30 }], "the widget's move, not the SPA's");
+  assert.deepEqual(
+    inText,
+    [
+      { x: credit.x + 50, y: credit.y + 40 },
+      { x: inquiry.x + 45, y: inquiry.y - 30 },
+    ],
+    "both moves stay",
+  );
   assert.deepEqual(bounds(spa), inText, "the SPA canvas shows the shared text");
   assert.deepEqual(bounds(engine.raw as unknown as Modeling), inText, "the widget canvas shows it");
-  assert.equal(spaConflicts.length, 1, "the SPA peer's move is lost, and its toast says so");
-  assert.deepEqual(widgetConflicts, [], "the repairing widget keeps its move");
+  assert.deepEqual([spaConflicts, widgetConflicts], [[], []], "nobody lost a move");
   unbind();
   engine.destroy();
   editor.destroy();

@@ -17,6 +17,8 @@ import { bindBpmn } from "../src/bpmn-sync.ts";
 import { bindMiragon } from "../src/miragon-sync.ts";
 import {
   bpmnLikeModeler,
+  closingTagsOnLastChild,
+  closingTagsOnOwnLines,
   hostCopy,
   joinRoom,
   LINES,
@@ -175,37 +177,42 @@ test("a modeler behind the contract: after every import it drew, never for its o
 });
 
 test("a repair is no import: the repairer is not told again, the peer that takes the repair in is", async () => {
-  const net = relay();
-  const room = roomOf(XML);
-  const host = hostCopy(net, room);
-  const peer = (clientId: number) => {
-    const doc = joinRoom(net, room, clientId);
-    const modeler = bpmnLikeModeler();
-    const counted = { imported: 0 };
-    const unbind = bindBpmn(modeler as never, doc.getText("content"), doc, undefined, undefined, {
-      onImported: () => void counted.imported++,
-    });
-    return { doc, modeler, counted, unbind };
-  };
-  const a = peer(200);
-  const b = peer(100);
-  await wait(50);
-  assert.deepEqual([a.counted.imported, b.counted.imported], [1, 1]);
+  closingTagsOnLastChild(); // two moves of different tasks break the text only in this layout
+  try {
+    const net = relay();
+    const room = roomOf(XML);
+    const host = hostCopy(net, room);
+    const peer = (clientId: number) => {
+      const doc = joinRoom(net, room, clientId);
+      const modeler = bpmnLikeModeler();
+      const counted = { imported: 0 };
+      const unbind = bindBpmn(modeler as never, doc.getText("content"), doc, undefined, undefined, {
+        onImported: () => void counted.imported++,
+      });
+      return { doc, modeler, counted, unbind };
+    };
+    const a = peer(200);
+    const b = peer(100);
+    await wait(50);
+    assert.deepEqual([a.counted.imported, b.counted.imported], [1, 1]);
 
-  // two moves cross on the wire: their merge is no well-formed text
-  net.hold();
-  a.modeler.move("Task_b", 40, 30);
-  b.modeler.move("Task_d", 35, -20);
-  await wait(20);
-  net.release();
-  assert.ok(!wellFormed(host.ytext.toString()), "the precondition of #274");
-  await wait(SETTLED + QUIET);
+    // two moves cross on the wire: their merge is no well-formed text
+    net.hold();
+    a.modeler.move("Task_b", 40, 30);
+    b.modeler.move("Task_d", 35, -20);
+    await wait(20);
+    net.release();
+    assert.ok(!wellFormed(host.ytext.toString()), "the precondition of #274");
+    await wait(SETTLED + QUIET);
 
-  // b ranks first (equal footing, the lower client id) and writes its canvas over the merge
-  assert.deepEqual(host.log.repairs, [100]);
-  assert.equal(host.ytext.toString(), b.modeler.canvas());
-  assert.equal(b.counted.imported, 1, "the repairer draws nothing: its canvas is the text");
-  assert.equal(a.counted.imported, 2, "the other canvas draws the repair");
-  a.unbind();
-  b.unbind();
+    // b ranks first (equal footing, the lower client id) and writes its canvas over the merge
+    assert.deepEqual(host.log.repairs, [100]);
+    assert.equal(host.ytext.toString(), b.modeler.canvas());
+    assert.equal(b.counted.imported, 1, "the repairer draws nothing: its canvas is the text");
+    assert.equal(a.counted.imported, 2, "the other canvas draws the repair");
+    a.unbind();
+    b.unbind();
+  } finally {
+    closingTagsOnOwnLines();
+  }
 });

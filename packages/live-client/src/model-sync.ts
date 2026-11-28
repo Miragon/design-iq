@@ -34,7 +34,16 @@ import type { FreeAreaInsets } from "@miragon/modeler-api";
 import * as Y from "yjs";
 
 import { sanitizeUser } from "./presence.ts";
-import { applyHunks, closingBreaksAt, diffHunks, diffRegion, type Hunk, mergeLines, patchText } from "./text-diff.ts";
+import {
+  applyHunks,
+  closingBreaksAt,
+  diffHunks,
+  diffRegion,
+  type Hunk,
+  lineDiffHunks,
+  mergeLines,
+  patchText,
+} from "./text-diff.ts";
 
 /** Shared origin marker: transactions tagged with it are our own canvas edits. */
 export const CANVAS_ORIGIN = "bpm-canvas";
@@ -911,8 +920,9 @@ export function bindModelSync(
     const current = ytext.toString();
 
     if (current === base) {
-      // no concurrent remote change — plain minimal diff
-      writeCanvas(diffHunks(base, next));
+      // no concurrent remote change: the changed lines only (lineDiffHunks), so
+      // an edit of other lines crossing this one on the wire merges with it
+      writeCanvas(lineDiffHunks(base, next));
       lastExport = next;
       foreignChangesHeld = foreignChanges;
       return;

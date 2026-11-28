@@ -250,14 +250,83 @@ export function mergeLines(base: string, current: string, next: string): Hunk[] 
 }
 
 /**
- * Write `next` into `ytext` as a minimal diff (one transaction deleting and
- * inserting only the changed middle, and the closing line breaks apart from
- * it). No-op when the content already matches.
+ * The change `prev` → `next` as one hunk per changed run of lines (the closing
+ * line breaks apart, as in diffHunks), in the order applyHunks writes them.
+ * One hunk from the first to the last changed character (diffHunks) is the
+ * smallest change, but a model edit touches places far apart: a BPMN create
+ * changes the lane's flowNodeRef near the top, the process in the middle and
+ * the diagram at the end, and that one hunk deletes and re-inserts nearly the
+ * whole file. An edit of other lines crossing it (a shape moved meanwhile, a
+ * colleague's create) then lands inside text that is gone: a broken model, or
+ * the edit lost. Line by line, only the changed lines are rewritten and the
+ * crossing edit merges. A hunk that replaces one line by one line is the changed
+ * characters only. Past mergeLines' size bound, the single hunk.
+ */
+export function lineDiffHunks(prev: string, next: string): Hunk[] {
+  const prevBody = closingBreaksAt(prev);
+  const nextBody = closingBreaksAt(next);
+  const body = prev.slice(0, prevBody);
+  const merged = mergeLines(body, body, next.slice(0, nextBody));
+  if (merged === undefined) return diffHunks(prev, next);
+  // a hunk that replaces one line by one line shrinks to the characters that
+  // change: an attribute edited in place, a one-line text (a hand-written JSON
+  // file) keep what they share. A hunk of several lines stays whole lines
+  const oneLine = (text: string): boolean => !text.slice(1).includes("\n");
+  const lines = merged.map((hunk) => {
+    const old = prev.slice(hunk.at, hunk.at + hunk.deleteCount);
+    if (old === "" || hunk.insert === "" || !oneLine(old) || !oneLine(hunk.insert)) return hunk;
+    const region = diffRegion(old, hunk.insert);
+    return {
+      at: hunk.at + region.start,
+      deleteCount: region.endPrev - region.start,
+      insert: hunk.insert.slice(region.start, region.endNext),
+    };
+  });
+  const hunks: Hunk[] = [];
+  const prevClosing = prev.slice(prevBody);
+  const nextClosing = next.slice(nextBody);
+  if (prevClosing !== nextClosing) {
+    const closing = diffRegion(prevClosing, nextClosing);
+    hunks.push({
+      at: prevBody + closing.start,
+      deleteCount: closing.endPrev - closing.start,
+      insert: nextClosing.slice(closing.start, closing.endNext),
+    });
+  }
+  return [...hunks, ...lines];
+}
+
+/**
+ * A three-way merge of whole texts: the change `base` → `next` placed into
+ * `current` (base with changes that arrived meanwhile), as hunks against
+ * `current` (applyHunks), or undefined where the two change the same lines
+ * (mergeLines). The closing line breaks follow `next` only where `current`
+ * left them as `base` had them.
+ */
+export function mergeTexts(base: string, current: string, next: string): Hunk[] | undefined {
+  const baseBody = closingBreaksAt(base);
+  const currentBody = closingBreaksAt(current);
+  const nextBody = closingBreaksAt(next);
+  const body = mergeLines(base.slice(0, baseBody), current.slice(0, currentBody), next.slice(0, nextBody));
+  if (body === undefined) return undefined;
+  const closing: Hunk[] = [];
+  if (base.slice(baseBody) === current.slice(currentBody)) {
+    for (const hunk of diffHunks(base.slice(baseBody), next.slice(nextBody))) {
+      closing.push({ ...hunk, at: currentBody + hunk.at });
+    }
+  }
+  return [...closing, ...body];
+}
+
+/**
+ * Write `next` into `ytext` line by line (lineDiffHunks): one transaction that
+ * rewrites only the changed lines, and the closing line breaks apart from them.
+ * No-op when the content already matches.
  */
 export function updateText(ytext: Y.Text, next: string, origin?: unknown): void {
   const doc = ytext.doc;
   if (!doc) throw new Error("updateText requires a Y.Text attached to a Y.Doc");
   const prev = ytext.toString();
   if (prev === next) return;
-  doc.transact(() => applyHunks(ytext, diffHunks(prev, next)), origin);
+  doc.transact(() => applyHunks(ytext, lineDiffHunks(prev, next)), origin);
 }

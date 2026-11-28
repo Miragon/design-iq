@@ -26,6 +26,7 @@ import {
   boundsOf,
   bpmnLikeModeler,
   bpmnPeer,
+  closingTagsOnLastChild,
   hostCopy,
   joinRoom,
   LINES,
@@ -42,6 +43,9 @@ import {
   XML,
   xOf,
 } from "./fixtures/safety-net.ts";
+
+// two moves of different tasks break the text only in this layout (canvases write line by line)
+closingTagsOnLastChild();
 
 type BpmnPeer = ReturnType<typeof bpmnPeer>;
 
