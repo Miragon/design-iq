@@ -151,6 +151,16 @@ export interface SyncAdapter {
   /** subscribe to local model-change events; returns the unsubscribe */
   observeModel(onChanged: () => void): () => void;
   /**
+   * how many problems a parse of `text` reports that leave the model incomplete
+   * without failing the import (bpmn-moddle: a reference to an element that is
+   * not there, content it cannot read, stray text). Asked only when canvas writes
+   * crossed: line by line, their merge is often a text that parses, and the
+   * canvas would quietly drop what does not fit (an edge whose node one of them
+   * deleted, a rename split by the other's edit). More problems than in the
+   * canvas's last text make it a break the safety net repairs. Absent: no check.
+   */
+  semanticProblems?(text: string): Promise<number>;
+  /**
    * set by an adapter whose modeler keeps the collaborative-modeler contract
    * (@miragon/modeler-api, miragon-sync): the binding then reads a gesture
    * from the modeler, never from the DOM, and writes each canvas edit into
@@ -319,6 +329,25 @@ export function fitDiagram(canvas: FitCanvas, insets?: FitInsets): void {
     width: outer.width / scale,
     height: outer.height / scale,
   });
+}
+
+/** the warnings a modeler's moddle reports for `xml` that leave its model
+ *  incomplete (SyncAdapter.semanticProblems): an unresolved reference, content
+ *  it cannot read, stray text, a duplicate id; a text it cannot parse counts as
+ *  more than any other */
+export async function moddleProblems(
+  moddle: { fromXML(xml: string, root: string): Promise<unknown> },
+  xml: string,
+  root: string,
+): Promise<number> {
+  try {
+    const { warnings } = (await moddle.fromXML(xml, root)) as { warnings?: Array<{ message?: string }> };
+    return (warnings ?? []).filter((w) =>
+      /unresolved reference|unparsable content|unexpected body text|duplicate id/i.test(w.message ?? ""),
+    ).length;
+  } catch {
+    return Number.MAX_SAFE_INTEGER;
+  }
 }
 
 /** XML well-formedness — the looksRenderable gate of the XML notations (bpmn, dmn) */
@@ -572,6 +601,22 @@ export function bindModelSync(
       planRepair(text);
       scheduleImport(OVERLAP_GRACE_MS - sinceOverlap);
       return;
+    }
+    if (adapter.semanticProblems && openWrites().length > 1) {
+      // canvas writes crossed: a merge that parses can still be a model nobody
+      // made. Judged before the import replaces the canvas, like a text that
+      // fails the gate: keep the last good canvas, and the repair is due
+      const [now, before] = await Promise.all([
+        adapter.semanticProblems(text),
+        lastExport === "" ? Promise.resolve(0) : adapter.semanticProblems(lastExport),
+      ]);
+      if (unbound) return;
+      if (ytext.toString() !== text) return void scheduleImport();
+      if (now > before) {
+        notRendered(text);
+        planRepair(text);
+        return;
+      }
     }
     if (gestureActive()) {
       // a gesture has committed nothing yet, so no quiet period covers it; its
@@ -922,7 +967,7 @@ export function bindModelSync(
     if (current === base) {
       // no concurrent remote change: the changed lines only (lineDiffHunks), so
       // an edit of other lines crossing this one on the wire merges with it
-      writeCanvas(lineDiffHunks(base, next));
+      writeCanvas(lineDiffHunks(base, next, { shrink: false }));
       lastExport = next;
       foreignChangesHeld = foreignChanges;
       return;
@@ -942,7 +987,13 @@ export function bindModelSync(
         closing.push({ ...hunk, at: currentBody + hunk.at });
       }
     }
-    const body = locateLocalEdit(base.slice(0, baseBody), current.slice(0, currentBody), next.slice(0, nextBody));
+    // line by line first: the changed lines only, beside the remote change (a
+    // single region located by its context would delete everything between the
+    // edit's ends, and whatever crossed it there was lost); the located region
+    // only where the two changed the same lines (parts of one line)
+    const body =
+      mergeLines(base.slice(0, baseBody), current.slice(0, currentBody), next.slice(0, nextBody)) ??
+      locateLocalEdit(base.slice(0, baseBody), current.slice(0, currentBody), next.slice(0, nextBody));
     const hunks = body && [...closing, ...body];
     const breaksText = (merge: readonly Hunk[]): boolean =>
       merge.length > 0 && !adapter.looksRenderable(patchText(current, merge)) && adapter.looksRenderable(current);

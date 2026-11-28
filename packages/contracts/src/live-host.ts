@@ -633,6 +633,9 @@ export interface PutContentBody {
    * come back on the result instead — the modeler widget's autosave uses this,
    * mirroring the ws path, which has never gated live edits. */
   lint?: "block" | "warn";
+  /** false: a stale baseVersion is answered with the conflict, never merged into
+   *  the newer document (a caller that re-applies its edit itself, edit_process) */
+  merge?: boolean;
 }
 
 /** the PUT body as accepted ON THE WIRE: `content`, or the pre-#154 `xml` alias
@@ -652,7 +655,9 @@ export interface PutContentResultWire {
   errors?: string[];
   /** true when the save was made against an older version: its change went into
    *  the document line by line, beside the edits made since (a 409 only when
-   *  both changed the same lines). baseVersion is the merged document's */
+   *  both changed the same lines). baseVersion then names the text the caller
+   *  sent, so its next save against it is merged again and keeps the edits made
+   *  meanwhile; read the document to continue from the merged state */
   merged?: true;
 }
 

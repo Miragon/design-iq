@@ -214,7 +214,18 @@ function lineHunks(from: readonly number[], to: readonly number[], toLines: read
  * compared with the break before them, so `base`, `current` and `next` are
  * texts without their closing line breaks.
  */
-export function mergeLines(base: string, current: string, next: string): Hunk[] | undefined {
+export function mergeLines(
+  base: string,
+  current: string,
+  next: string,
+  opts: {
+    /** a change both made alike goes in once (a retried save), not as a conflict or twice */
+    sameOnce?: boolean;
+    /** an insertion at either edge of a change of lines the other made is a conflict, as
+     *  in git: the lines around a deleted block are ambiguous anchors (a save's) */
+    edgesClash?: boolean;
+  } = {},
+): Hunk[] | undefined {
   const ids = new Map<string, number>();
   const idsOf = (lines: readonly string[]): number[] =>
     lines.map((line) => {
@@ -236,8 +247,19 @@ export function mergeLines(base: string, current: string, next: string): Hunk[] 
   let shift = 0;
   const clash = (hunk: LineHunk, other: LineHunk): boolean =>
     (hunk.start < other.end && other.start < hunk.end) || (hunk.start === 0 && other.start === 0);
+  const same = (hunk: LineHunk, other: LineHunk): boolean =>
+    hunk.start === other.start &&
+    hunk.end === other.end &&
+    hunk.lines.length === other.lines.length &&
+    hunk.lines.every((line, i) => line === other.lines[i]);
+  const atEdge = (insert: LineHunk, change: LineHunk): boolean =>
+    insert.start === insert.end &&
+    change.end > change.start &&
+    (insert.start === change.start || insert.start === change.end);
   for (const hunk of local) {
+    if (opts.sameOnce && arrived.some((other) => same(hunk, other))) continue;
     if (arrived.some((other) => clash(hunk, other))) return undefined;
+    if (opts.edgesClash && arrived.some((other) => atEdge(hunk, other) || atEdge(other, hunk))) return undefined;
     for (; before < arrived.length && arrived[before]!.end <= hunk.start; before++) {
       const other = arrived[before]!;
       shift += other.lines.length - (other.end - other.start);
@@ -260,9 +282,12 @@ export function mergeLines(base: string, current: string, next: string): Hunk[] 
  * colleague's create) then lands inside text that is gone: a broken model, or
  * the edit lost. Line by line, only the changed lines are rewritten and the
  * crossing edit merges. A hunk that replaces one line by one line is the changed
- * characters only. Past mergeLines' size bound, the single hunk.
+ * characters only, unless `shrink` is false: a canvas writes whole lines, so two
+ * canvases that change one line always delete the same characters, which the
+ * merge safety net sees as the conflict it is (model-sync.ts). Past mergeLines'
+ * size bound, the single hunk.
  */
-export function lineDiffHunks(prev: string, next: string): Hunk[] {
+export function lineDiffHunks(prev: string, next: string, opts: { shrink?: boolean } = {}): Hunk[] {
   const prevBody = closingBreaksAt(prev);
   const nextBody = closingBreaksAt(next);
   const body = prev.slice(0, prevBody);
@@ -274,6 +299,7 @@ export function lineDiffHunks(prev: string, next: string): Hunk[] {
   const oneLine = (text: string): boolean => !text.slice(1).includes("\n");
   const lines = merged.map((hunk) => {
     const old = prev.slice(hunk.at, hunk.at + hunk.deleteCount);
+    if (opts.shrink === false) return hunk;
     if (old === "" || hunk.insert === "" || !oneLine(old) || !oneLine(hunk.insert)) return hunk;
     const region = diffRegion(old, hunk.insert);
     return {
@@ -300,14 +326,18 @@ export function lineDiffHunks(prev: string, next: string): Hunk[] {
  * A three-way merge of whole texts: the change `base` → `next` placed into
  * `current` (base with changes that arrived meanwhile), as hunks against
  * `current` (applyHunks), or undefined where the two change the same lines
- * (mergeLines). The closing line breaks follow `next` only where `current`
+ * (mergeLines) or an insertion sits at the edge of a change the other made. A
+ * change both made alike goes in once. The closing line breaks follow `next` only where `current`
  * left them as `base` had them.
  */
 export function mergeTexts(base: string, current: string, next: string): Hunk[] | undefined {
   const baseBody = closingBreaksAt(base);
   const currentBody = closingBreaksAt(current);
   const nextBody = closingBreaksAt(next);
-  const body = mergeLines(base.slice(0, baseBody), current.slice(0, currentBody), next.slice(0, nextBody));
+  const body = mergeLines(base.slice(0, baseBody), current.slice(0, currentBody), next.slice(0, nextBody), {
+    sameOnce: true,
+    edgesClash: true,
+  });
   if (body === undefined) return undefined;
   const closing: Hunk[] = [];
   if (base.slice(baseBody) === current.slice(currentBody)) {

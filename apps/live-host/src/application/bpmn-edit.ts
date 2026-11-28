@@ -45,7 +45,10 @@ export type Lint = "block" | "warn";
 
 export interface BpmnEditIo {
   read(path: string): Promise<Pick<ContentWire, "path" | "content" | "baseVersion">>;
-  write(path: string, body: { content: string; baseVersion: string; lint?: Lint }): Promise<PutOutcome>;
+  write(
+    path: string,
+    body: { content: string; baseVersion: string; lint?: Lint; merge?: boolean },
+  ): Promise<PutOutcome>;
   /** the save gate's verdict without saving (checkContent) — dry runs and the outline */
   check(path: string, body: { content: string; lint?: Lint }): Promise<SaveCheck>;
   /** the repository's model ids per notation — the link checks of the validator */
@@ -177,6 +180,9 @@ async function changeLive(
         content: edit.xml,
         baseVersion: current.baseVersion,
         lint: options.lint,
+        // the engine re-applies its operations to a newer document itself (or a
+        // pinned call reports it): a line-wise merge must not stand in for that
+        merge: false,
       });
     } catch (e) {
       if (e instanceof AppError && e.code === "content/invalid-model") {

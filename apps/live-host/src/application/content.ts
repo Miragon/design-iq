@@ -202,7 +202,7 @@ export async function putContent(
   }
   const codec = (opts.docCodec ?? docCodecForPath)(safePath);
   const first = await saveOnce(opts, repo, safePath, text, body.baseVersion, body.lint, codec);
-  if (first.ok || codec) return first;
+  if (first.ok || codec || body.merge === false) return first;
   // A save against an older version of a text document: its change goes into the
   // document as it is now, line by line (mergeTexts), where it touches no lines
   // changed since. An agent thinks for seconds; with people editing meanwhile, a
@@ -222,7 +222,13 @@ export async function putContent(
       if (e instanceof AppError && e.status < 500) return attempt.outcome; // the gate refuses the merge
       throw e;
     }
-    if (outcome.ok) return { ...outcome, result: { ...outcome.result, merged: true } };
+    if (outcome.ok) {
+      // the token names the text the caller holds (its own), not the merged one it
+      // has never seen: a next save against it is merged again, and keeps what
+      // the others changed meanwhile instead of writing over it
+      recent.remember(text);
+      return { ...outcome, result: { ...outcome.result, merged: true, baseVersion: baseVersionOf(text) } };
+    }
     attempt = { text: merged, baseVersion: conflict.baseVersion, outcome };
   }
   return attempt.outcome;

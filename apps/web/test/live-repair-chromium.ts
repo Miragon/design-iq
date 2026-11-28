@@ -15,12 +15,14 @@
  * per scenario, and a headless guest session per room that reads the canvas
  * write log and counts the repairs. Each scenario names what it checks:
  *
- *  - drop: two tabs drop moves of different tasks at the same moment; the
- *    merge is malformed, one writer repairs, nobody sees the notice.
- *  - leave: the same, and the writer every peer ranks first closes its tab
- *    before its settle delay ends; the other one repairs.
- *  - blip: one tab's link drops and comes back, then both move a task by
- *    keyboard at the same moment; one repair, one conflict toast.
+ *  - drop: two tabs drop moves of different tasks at the same moment; canvases
+ *    write line by line, so both moves stay, nobody repairs, nobody is told.
+ *    Then both move the SAME task at the same moment: one writer repairs.
+ *  - leave: two tabs move the same task at once, and the writer every peer
+ *    ranks first closes its tab before its settle delay ends; the other one
+ *    repairs.
+ *  - blip: one tab's link drops and comes back, then both move the same task
+ *    by keyboard at the same moment; one repair, one conflict toast.
  *  - notice: a typist leaves half a tag in the source view; the canvas tabs
  *    are told after the notice delay, with Show source; it goes once the
  *    text renders.
@@ -278,16 +280,20 @@ async function typeHalfTag(typist: Page): Promise<void> {
   await typist.keyboard.type('<bpmn:message id="Message_halftyped', { delay: 20 });
 }
 
-/** two writers drop moves at once; returns the moves' starting points */
-async function crossingDrops(a: Page, b: Page): Promise<{ credit: string | null; inquiry: string | null }> {
+/** two writers drop moves at once, of different tasks or of the same one; returns the starting points */
+async function crossingDrops(
+  a: Page,
+  b: Page,
+  sameTask: boolean,
+): Promise<{ credit: string | null; inquiry: string | null }> {
   const before = { credit: await transform(a, CREDIT), inquiry: await transform(a, INQUIRY) };
   await grab(a, CREDIT, 50, 40);
-  await grab(b, INQUIRY, 45, -30);
+  await grab(b, sameTask ? CREDIT : INQUIRY, 45, -30);
   await Promise.all([a.mouse.up(), b.mouse.up()]);
   return before;
 }
 
-/** after a repair: the room renders, both canvases show it, exactly one of the two moves stays */
+/** after a repair of two moves of the same task: the room renders, both canvases show it, the task moved, nothing else did */
 async function repairedOnce(
   scenario: Scenario,
   pages: Page[],
@@ -299,15 +305,24 @@ async function repairedOnce(
   const inquiry = await Promise.all(pages.map((p) => transform(p, INQUIRY)));
   check(scenario, "every canvas shows the same state", new Set(credit).size === 1 && new Set(inquiry).size === 1);
   const kept = { credit: credit[0] !== before.credit, inquiry: inquiry[0] !== before.inquiry };
-  check(scenario, "exactly one move stays", kept.credit !== kept.inquiry, JSON.stringify(kept));
+  check(scenario, "one of the two moves of the task stays", kept.credit && !kept.inquiry, JSON.stringify(kept));
 }
 
 async function drop(): Promise<void> {
   const g = await guest("drop");
   const [a, b] = [await open(await tab(), "drop"), await open(await tab(), "drop")];
-  const before = await crossingDrops(a, b);
-  await a.waitForTimeout(400);
-  check("drop", "precondition: the merge is malformed", !(await wellFormed(a, await content("drop"))));
+  // different tasks: line by line, both moves stay
+  const apart = await crossingDrops(a, b, false);
+  await a.waitForTimeout(4000);
+  check("drop", "moves of different tasks: the merge is well-formed", await wellFormed(a, await content("drop")));
+  check(
+    "drop",
+    "both moves stay",
+    (await transform(a, CREDIT)) !== apart.credit && (await transform(a, INQUIRY)) !== apart.inquiry,
+  );
+  check("drop", "nobody repaired", g.repairs.length === 0, JSON.stringify(g.repairs));
+  // the same task: a conflict, one repair
+  const before = await crossingDrops(a, b, true);
   let noticed = 0;
   for (const until = Date.now() + 9000; Date.now() < until; await a.waitForTimeout(200)) {
     noticed += (await notices(a)) + (await notices(b));
@@ -330,7 +345,7 @@ async function leave(scenario: "leave-early" | "leave-late", closeAfterMs: numbe
   const idA = g.ranked()[0];
   const before = { credit: await transform(b, CREDIT), inquiry: await transform(b, INQUIRY) };
   await grab(a, CREDIT, 50, 40);
-  await grab(b, INQUIRY, 45, -30);
+  await grab(b, CREDIT, 45, -30);
   await Promise.all([a.mouse.up(), b.mouse.up()]);
   const dropped = Date.now();
   let ranked: number[] = [];
@@ -346,11 +361,10 @@ async function leave(scenario: "leave-early" | "leave-late", closeAfterMs: numbe
   const closedAt = Date.now() - dropped;
   await other.waitForTimeout(6000);
   await repairedOnce(scenario, [other], before);
-  const otherMove = other === a ? CREDIT : INQUIRY;
   check(
     scenario,
-    `the remaining writer repaired with its own move (tab closed ${closedAt} ms after the drop)`,
-    (await transform(other, otherMove)) !== (other === a ? before.credit : before.inquiry),
+    `the remaining writer repaired (tab closed ${closedAt} ms after the drop)`,
+    (await transform(other, CREDIT)) !== before.credit,
   );
   check(scenario, "the remaining writer sees no notice", (await notices(other)) === 0);
   const fresh = await tab();
@@ -376,7 +390,7 @@ async function blip(): Promise<void> {
   });
   const b = await open(await tab(context), "blip");
   await a.locator(shape(CREDIT)).first().click();
-  await b.locator(shape(INQUIRY)).first().click();
+  await b.locator(shape(CREDIT)).first().click();
   const before = { credit: await transform(a, CREDIT), inquiry: await transform(a, INQUIRY) };
   const old = link;
   await old?.server.close();

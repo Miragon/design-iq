@@ -233,11 +233,92 @@ test("a save against an older version merges its lines into the document as it i
   const now = await readFile(join(ws, PATH), "utf8");
   assert.match(now, /name="Order intake"/, "the person's rename stays");
   assert.match(now, /reviewed by the assistant/, "and the agent's line goes in");
-  assert.equal(put.result.baseVersion, baseVersionOf(now), "the token names the merged document");
+  assert.equal(put.result.baseVersion, baseVersionOf(agent), "the token names the text the agent holds");
 
   // a version this host never handed out cannot be merged: the conflict as before
   const unknown = await putContent(deps, REPO, PATH, { content: agent, baseVersion: baseVersionOf("never read") });
   assert.ok(!unknown.ok);
+});
+
+test("a stale save merged: a retry inserts once, the token names the caller's text, merge:false keeps the conflict", async () => {
+  const { ws, deps, hp } = setup();
+  writeFileSync(join(ws, PATH), VALID);
+  const got = await getContent(deps, REPO, PATH);
+  const lines = VALID.split("\n");
+  const close = lines.findIndex((line) => line.includes("</bpmn:process>"));
+  const withLine = (text: string, line: string) => {
+    const at = text.split("\n").findIndex((l) => l.includes("</bpmn:process>"));
+    const parts = text.split("\n");
+    return [...parts.slice(0, at), line, ...parts.slice(at)].join("\n");
+  };
+  const agent = withLine(VALID, "    <!-- note A -->");
+  assert.ok(close > 0);
+
+  // the same save twice with the read token (a retry): the line goes in once
+  assert.ok((await putContent(deps, REPO, PATH, { content: agent, baseVersion: got.baseVersion })).ok);
+  const retry = await putContent(deps, REPO, PATH, { content: agent, baseVersion: got.baseVersion });
+  assert.ok(retry.ok);
+  assert.equal((await readFile(join(ws, PATH), "utf8")).match(/note A/g)?.length, 1, "inserted once");
+
+  // a person renames the process; the agent saves its next edit against the token it holds
+  const peer = await openPeer(hp, ROOM);
+  await peer.transact((doc) => {
+    const text = doc.getText(CONTENT_KEY);
+    const at = text.toString().indexOf('name="Order"');
+    text.delete(at, 'name="Order"'.length);
+    text.insert(at, 'name="Order intake"');
+  });
+  await peer.disconnect();
+  const second = withLine(agent, "    <!-- note B -->");
+  const merged = await putContent(deps, REPO, PATH, { content: second, baseVersion: retry.result.baseVersion });
+  assert.ok(merged.ok);
+  assert.equal(merged.result.merged, true);
+  assert.equal(merged.result.baseVersion, baseVersionOf(second), "the token names the text the agent holds");
+  // and once more against that token: the person's rename must survive
+  const third = withLine(second, "    <!-- note C -->");
+  const again = await putContent(deps, REPO, PATH, { content: third, baseVersion: merged.result.baseVersion });
+  assert.ok(again.ok);
+  const now = await readFile(join(ws, PATH), "utf8");
+  assert.match(now, /name="Order intake"/, "the co-editor's rename is not written over");
+  assert.match(now, /note C/);
+
+  // merge:false (edit_process re-applies its operations itself): the conflict as before
+  const refused = await putContent(deps, REPO, PATH, {
+    content: withLine(VALID, "    <!-- note D -->"),
+    baseVersion: got.baseVersion,
+    merge: false,
+  });
+  assert.ok(!refused.ok);
+});
+
+test("a stale save whose insertion sits at the edge of a block a person deleted is a conflict, not a guess", async () => {
+  const { ws, deps, hp } = setup();
+  const base = [
+    "<a>",
+    "  <block1>",
+    "    <x/>",
+    "  </block1>",
+    "  <block2>",
+    "    <y/>",
+    "  </block2>",
+    "</a>",
+    "",
+  ].join("\n");
+  const path = "processes/notes.md";
+  writeFileSync(join(ws, path), base);
+  const got = await getContent(deps, REPO, path);
+  // a person deletes block2
+  const peer = await openPeer(hp, `${REPO.fullName}/${path}`);
+  await peer.transact((doc) => {
+    const text = doc.getText(CONTENT_KEY);
+    const at = text.toString().indexOf("  <block2>");
+    text.delete(at, "  <block2>\n    <y/>\n  </block2>\n".length);
+  });
+  await peer.disconnect();
+  // the agent, on the old text, adds a child at the end of block2
+  const agent = base.replace("    <y/>\n  </block2>", "    <y/>\n    <z/>\n  </block2>");
+  const put = await putContent(deps, REPO, path, { content: agent, baseVersion: got.baseVersion });
+  assert.ok(!put.ok, "a conflict: the anchor of the insertion is gone");
 });
 
 test("REGRESSION: a DELETE-ONLY remote edit invalidates the token (a state-vector token would be blind to it)", async () => {

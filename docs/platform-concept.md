@@ -254,16 +254,18 @@ rules make it sound (all grounded in verified bpmn-js/moddle behavior):
    a text that stays unrenderable goes only once a text renders: a fix that arrives during
    a gesture lifts it when the held import runs.
 4. **Validate merged XML before import** (cheap parse); on the rare interleaved-merge
-   corruption, each canvas keeps showing its last good state, and the Live Host keeps
-   writing the file only while the text is well-formed XML: a broken merge stays in the
-   room and in `live.db` for its repair, the file (what git, a release and the next seed
-   read) keeps its last well-formed state.
+   corruption, each canvas keeps showing its last good state until the repair below heals
+   the text. When canvas writes crossed, a merge that parses is judged too: more
+   unresolved references or unreadable content than in the canvas's last text make it a
+   break the repair takes on (`semanticProblems`).
    **Write line by line.** Canvases and the Live Host's own saves (REST, MCP) write each
    changed run of lines as its own small hunk (`lineDiffHunks`), not one region from the
    first to the last changed character. A BPMN create touches the lane's reference, the
    process and the diagram; as one region it deleted and re-inserted nearly the whole
    file, so any edit that crossed it was lost or broke the text. Line by line, edits of
-   different lines merge as they are; only edits of the same lines still cross.
+   different lines merge as they are; edits of the same lines still cross, and the safety
+   net below repairs them. A canvas writes whole lines, so two edits of one line delete
+   the same characters and are seen as the conflict they are.
    **Repair a merge that canvas writes alone broke** (#274). Two canvas exports that cross
    on the wire, each one large region (bpmn-js reorders lane refs and DI on export, so one
    move rewrites lines 11 to 176 of order-to-cash), merge into a text that keeps both

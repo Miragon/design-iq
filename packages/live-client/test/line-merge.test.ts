@@ -43,21 +43,25 @@ test("two drops of different tasks that cross on the wire: both moves stay, nobo
   b.unbind();
 });
 
-test("an agent's save that crosses a drop on the wire: both stay, the text stays well-formed (H22)", async () => {
+test("an agent's save of lines far apart that crosses a drop between them: both stay, the text stays well-formed (H22)", async () => {
   const net = relay();
   const room = roomOf(XML);
   const host = hostCopy(net, room);
   const a = bpmnPeer(net, room, 200);
   await wait(50);
-  const start = { b: boundsOf(XML, "Task_b")!, e: boundsOf(XML, "Task_e")! };
+  const start = { a: boundsOf(XML, "Task_a")!, c: boundsOf(XML, "Task_c")!, f: boundsOf(XML, "Task_f")! };
 
   net.hold();
-  // the agent places a task anew, a save as the Live Host writes it (updateText)
+  // the agent places Task_a and Task_f anew (lines far apart), a save as the Live
+  // Host writes it; the canvas moves Task_c, whose lines lie between them
   updateText(
     host.ytext,
-    host.ytext.toString().replace('element="Task_b"><bounds x="250"', 'element="Task_b"><bounds x="260"'),
+    host.ytext
+      .toString()
+      .replace('element="Task_a"><bounds x="100"', 'element="Task_a"><bounds x="110"')
+      .replace('element="Task_f"><bounds x="850"', 'element="Task_f"><bounds x="860"'),
   );
-  a.modeler.move("Task_e", 25, 0);
+  a.modeler.move("Task_c", 25, 0);
   await wait(20);
   net.flush();
   net.release();
@@ -65,9 +69,10 @@ test("an agent's save that crosses a drop on the wire: both stay, the text stays
 
   const text = host.ytext.toString();
   assert.ok(wellFormed(text));
-  assert.deepEqual(boundsOf(text, "Task_b"), { x: 260, y: start.b.y }, "the agent's save stays");
-  assert.deepEqual(boundsOf(text, "Task_e"), { x: start.e.x + 25, y: start.e.y }, "and so does the drop");
-  assert.equal(a.modeler.canvas(), text);
+  assert.deepEqual(boundsOf(text, "Task_a"), { x: 110, y: start.a.y }, "the agent's save stays");
+  assert.deepEqual(boundsOf(text, "Task_f"), { x: 860, y: start.f.y });
+  assert.deepEqual(boundsOf(text, "Task_c"), { x: start.c.x + 25, y: start.c.y }, "and so does the drop");
+  assert.equal(a.modeler.canvas(), text, "every element once: the canvas reads the text as it is");
   assert.deepEqual(host.log.repairs, []);
   assert.deepEqual(a.conflicts, []);
   a.unbind();
