@@ -64,6 +64,7 @@ import { type StartupConfiguration, startupReport, startupWarningLines } from ".
 import { configureEgress } from "./egress.ts";
 import { startApi } from "./http/api.ts";
 import { clientAddress, wsSettings } from "./http/client-address.ts";
+import { editorSchemes } from "./http/editor-login.ts";
 import { gracefulShutdown } from "./http/shutdown.ts";
 import { wsGate } from "./http/ws-gate.ts";
 import { AccessCache } from "./repos/access.ts";
@@ -375,6 +376,13 @@ if (AUTH_MODE !== "oidc" && AUTH_MODE !== "none") {
   throw new Error(`LIVE_AUTH must be "oidc" or "none" (got "${AUTH_MODE}")`);
 }
 const NO_AUTH = AUTH_MODE === "none";
+// a cell serves one tenant behind the control plane: without authentication its
+// tenant boundary would be gone (ADR 0007: cells run OIDC only; review L57)
+if (NO_AUTH && (TENANT_INSTALLATION_ID !== undefined || MINT_URL)) {
+  throw new Error(
+    "LIVE_AUTH=none cannot run as a cell (TENANT_INSTALLATION_ID or TOKEN_MINT_URL is set): use LIVE_AUTH=oidc",
+  );
+}
 if (process.env.LIVE_DEV_TOKEN) {
   throw new Error("LIVE_DEV_TOKEN was retired (ADR 0007) — run an unauthenticated host with LIVE_AUTH=none");
 }
@@ -558,6 +566,8 @@ const httpServer = startApi(PORT, {
   githubBaseUrl: GH_BASE,
   wsTickets,
   loginCodes,
+  // an editor sign-in returns to an editor's own scheme only; forks add theirs
+  editorSchemes: editorSchemes(process.env.LIVE_EDITOR_SCHEMES),
   // agent presence: MCP calls show up in the rooms they touch, for co-editors
   // to see — published straight into a LOADED room's awareness (no ws client,
   // no pinned document; an unloaded room has nobody to show it to)

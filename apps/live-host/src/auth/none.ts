@@ -67,6 +67,11 @@ export const allowAllAccess = {
  * a page on another host is as rejected as before.
  */
 export function isCrossSite(header: (name: string) => string | null | undefined, publicUrl?: string): boolean {
+  // DNS rebinding: a page of another site whose name the attacker points at this
+  // machine is same-origin to the browser, so only the Host it addressed tells
+  // (review L66, L74). Ours: the published host name, or a loopback one
+  const host = header("host");
+  if (host && publicUrl && !isOurHost(host, publicUrl)) return true;
   const site = header("sec-fetch-site");
   if (site) return site === "cross-site";
   const origin = header("origin");
@@ -78,4 +83,17 @@ export function isCrossSite(header: (name: string) => string | null | undefined,
   } catch {
     return true; // an unparsable Origin is not ours
   }
+}
+
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
+
+/** whether a Host header names this host: LIVE_PUBLIC_URL's host name, or a loopback one */
+export function isOurHost(host: string, publicUrl: string): boolean {
+  let name: string;
+  try {
+    name = new URL(`http://${host}`).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return LOOPBACK.has(name) || name === new URL(publicUrl).hostname.toLowerCase();
 }

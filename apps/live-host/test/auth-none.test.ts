@@ -138,3 +138,14 @@ test("none mode: a browser request from another site is nobody — the local hos
     assert.equal(me.status, 200, JSON.stringify(headers));
   }
 });
+
+test("isCrossSite: a Host this machine is not published under is another site, even same-origin to the browser (DNS rebinding, review L66, L74)", () => {
+  const h = (headers: Record<string, string>) => (n: string) => headers[n];
+  const pub = "http://designiq.local:8301";
+  // rebinding: evil.example resolves to this machine, the page is same-origin to itself
+  assert.equal(isCrossSite(h({ host: "evil.example:8301", "sec-fetch-site": "same-origin" }), pub), true);
+  assert.equal(isCrossSite(h({ host: "evil.example:8301" }), pub), true);
+  for (const ours of ["designiq.local:8301", "localhost:8301", "127.0.0.1:8080", "[::1]:8301", "DESIGNIQ.local"]) {
+    assert.equal(isCrossSite(h({ host: ours, "sec-fetch-site": "same-origin" }), pub), false, ours);
+  }
+});

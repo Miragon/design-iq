@@ -181,6 +181,23 @@ being refused. A signed-in connection may send messages up to `LIVE_MAX_DOC_BYTE
 the host buffers whole: size the container's memory for `LIVE_MAX_WS_PER_USER` × that per person
 who might send large models at once, or lower `LIVE_MAX_WS_PER_USER`.
 
+`LIVE_EDITOR_SCHEMES` (default: none) adds URI schemes an editor sign-in may return to,
+comma-separated, for a VS Code fork the host does not know. Built in: `vscode`,
+`vscode-insiders`, `vscodium`, `vscode-oss`, `code-oss`, `cursor`, `windsurf`, `positron`,
+`trae`, `kiro`. A web scheme (`http`, `https`, `file`, `javascript` …) is never accepted,
+named or not: the sign-in code would reach a web page.
+
+What the browser may do is fixed, not configured:
+
+- **Cross-origin writes:** a request that changes something and carries the sign-in cookie
+  must come from the host's own pages (Fetch Metadata `Sec-Fetch-Site: same-origin`, or a
+  matching `Origin`). Otherwise the answer is 403 `auth/cross-origin`. Clients with a bearer
+  token (the VS Code extension, MCP clients, curl) are not affected.
+- **Content Security Policy:** the web app's page runs only its own scripts and cannot be
+  framed. Images may come from any https address (avatars).
+- **`LIVE_AUTH=none`:** a request whose `Host` is neither `LIVE_PUBLIC_URL`'s host name nor a
+  loopback name counts as another site (DNS rebinding). It also refuses to start as a cell.
+
 ## Dev/test only: never set in production
 
 | Variable                 | Meaning                                                        |

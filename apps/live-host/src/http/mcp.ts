@@ -79,6 +79,7 @@ import {
 } from "../application/content.ts";
 import { readDecisionTests, runTestsFor, saveTestsFor } from "../application/decision-tests.ts";
 import { findDecisionPath, findModelPath, findProcessPath } from "../application/find-model.ts";
+import { modelPath } from "../application/model-path.ts";
 import {
   decisionUsers,
   listAllModels,
@@ -590,7 +591,9 @@ export function createLiveMcpServer(
   /** ANY notation: a path wins, an id resolves through the registry-wide
    *  discovery (bpmn-first on a shared stem unless `notation` says otherwise) */
   const resolveModelPath = async (repo: ConnectedRepo, a: RefArgs): Promise<string> => {
-    if (a.path) return a.path;
+    // a caller's path names a room (a ticket, the presence of one): checked like a
+    // content path, so it can name no other repository's room (review L77)
+    if (a.path) return modelPath(opts.registry, repo, a.path, "content/invalid-path");
     if (!a.id) throw new Error("provide either `id` or `path`.");
     return findModelPath(opts, repo, a.id, a.notation);
   };

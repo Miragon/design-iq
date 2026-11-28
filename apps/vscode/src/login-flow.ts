@@ -19,10 +19,18 @@ export function hostUrls(configured: string): { http: string; ws: string } {
   return { http, ws: http.replace(/^http(s?):\/\//, "ws$1://") };
 }
 
-export function loginStartUrl(httpBase: string, providerId: string, scheme: string, state: string): string {
+export function loginStartUrl(
+  httpBase: string,
+  providerId: string,
+  scheme: string,
+  state: string,
+  /** S256 of the verifier the exchange sends: the code is redeemed only with it */
+  challenge?: string,
+): string {
   const url = new URL(`${httpBase}/auth/${providerId}`);
   url.searchParams.set("editor", scheme);
   url.searchParams.set("editor_state", state);
+  if (challenge) url.searchParams.set("editor_challenge", challenge);
   return url.toString();
 }
 

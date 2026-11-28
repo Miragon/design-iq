@@ -72,9 +72,22 @@ const ATTRIBUTION_RE = /_Created from the (?:bpmiq|(?i:designiq)) live model by 
 export const closeAttributionLine = (closedBy: string): string =>
   `_Closed from the designIQ live model by @${closedBy}_`;
 
-/** parse the platform author back out of an issue body (null: created by hand) */
+/** every attribution line of `body`; todoBody writes its own LAST, after the author's text */
+const ATTRIBUTIONS = new RegExp(ATTRIBUTION_RE.source, "g");
+
+/** where the platform's attribution line starts in `body`: the last one (the author's
+ *  own text may carry a line that reads like one), -1 for none */
+function attributionAt(body: string): { index: number; length: number; login: string } | undefined {
+  let last: RegExpExecArray | undefined;
+  for (const match of body.matchAll(ATTRIBUTIONS)) last = match;
+  return last ? { index: last.index, length: last[0].length, login: last[1]! } : undefined;
+}
+
+/** parse the platform author back out of an issue body (null: created by hand). The
+ *  last attribution counts: a line in the author's text that reads like one is the
+ *  author's text, never who filed it (review L69, L76) */
 export function parseAuthor(body: string): string | null {
-  return ATTRIBUTION_RE.exec(body)?.[1] ?? null;
+  return attributionAt(body)?.login ?? null;
 }
 
 /** where a line ends for a multiline `^`/`$`: the line terminators */
@@ -106,10 +119,11 @@ export function stripDeepLinks(body: string): string {
  *  (anchor block, element deep links, attribution). A hand-filed issue carries
  *  none of that and comes back whole. */
 export function parseBody(body: string): string {
-  return stripDeepLinks(stripAnchor(body))
-    .replace(ATTRIBUTION_RE, "")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  const text = stripDeepLinks(stripAnchor(body));
+  // only the platform's own (last) attribution goes; one the author wrote stays text
+  const own = attributionAt(text);
+  const withoutOwn = own ? text.slice(0, own.index) + text.slice(own.index + own.length) : text;
+  return withoutOwn.replace(/\n{3,}/g, "\n\n").trim();
 }
 
 /** where a todo's deep links point: the web app served at the live host's public URL */
