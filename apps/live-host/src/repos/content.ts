@@ -20,8 +20,10 @@ export {
   hasContentConfig,
   legacyContentConfigFile,
   loadContentConfig,
+  modelsFolderRefusal,
   notAContentRepoReason,
   type RepoIndex,
   resolveContentConfigFile,
   type ResolvedReference,
+  walkTree,
 } from "@designiq/notations/content";

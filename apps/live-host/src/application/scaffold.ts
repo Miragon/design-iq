@@ -22,7 +22,7 @@
  * exposed to the authenticated caller.
  */
 import { existsSync } from "node:fs";
-import { mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, posix, relative, resolve, sep } from "node:path";
 
 import { CONTENT_KEY, movedNotice, roomName } from "@designiq/contracts/live";
@@ -60,10 +60,12 @@ import {
   discoverModels,
   discoverProcesses,
   loadContentConfig,
+  modelsFolderRefusal,
   notAContentRepoReason,
+  walkTree,
 } from "../repos/content.ts";
 import type { ConnectedRepo } from "../repos/registry.ts";
-import { assertRealInsideWorkspace } from "./workspace-paths.ts";
+import { assertRealInsideWorkspace, modelFileRefusal } from "./workspace-paths.ts";
 
 /** one path segment of a folder: no leading dot (discovery hides dotfiles),
  * no separators/traversal (the leading alnum rules out "." and "..") */
@@ -159,18 +161,10 @@ export async function listFolders(workspace: string): Promise<FolderListWire> {
   const cfg = loadContentConfig(workspace);
   if (!cfg) return { isContentRepo: false, folders: [] };
   const root = processesRoot(workspace, cfg);
-  let entries;
-  try {
-    entries = await readdir(root, { withFileTypes: true, recursive: true });
-  } catch {
-    return { isContentRepo: true, folders: [] };
-  }
-  const folders = entries
-    .filter((e) => e.isDirectory())
-    .map((e) => relative(root, join(e.parentPath, e.name)).split(sep).join("/"))
-    .filter((p) => !p.split("/").some((s) => s.startsWith(".") || s === "node_modules"))
-    .sort();
-  return { isContentRepo: true, folders };
+  // a models folder that links out of the checkout or into .git shows nothing (discoverModels)
+  if (modelsFolderRefusal(workspace, cfg.models)) return { isContentRepo: true, folders: [] };
+  // never through a link: a linked folder is no folder of the models (walkTree)
+  return { isContentRepo: true, folders: (await walkTree(root)).folders };
 }
 
 /** create a folder under the processes root; returns the normalized path */
@@ -491,6 +485,8 @@ export async function moveModels(
     for (const from of files) {
       const to = repoPath(workspace, join(targetDir, basename(from)));
       if (to === from) continue; // already there
+      assertModelFile(workspace, cfg, from, "move/unsafe-path");
+      assertModelFile(workspace, cfg, to, "move/unsafe-path");
       if (live.has(room(from))) {
         if (!deps.previews || deps.previews.attended(room(from))) {
           throw new AppError("move/live-session", `'${from}' is open in a live editing session — close it first`, {
@@ -591,6 +587,15 @@ async function journal(
   } catch (e) {
     console.log(`rename journal of ${repo.fullName} not updated: ${(e as Error).message}`);
   }
+}
+
+/** refuse to move, rename or delete `file` (repo-relative) when it is a link or leads
+ *  out of the workspace or models folder (modelFileRefusal, the guard of every
+ *  model read and write): discovery lists regular files only, but a sidecar or a
+ *  target path is no discovered model, and a folder on the way may be a link */
+function assertModelFile(workspace: string, cfg: ContentConfig, file: string, code: string): void {
+  const why = modelFileRefusal(resolve(workspace, file), workspace, cfg.models);
+  if (why) throw new AppError(code, `${file} ${why}`, { status: 400, expose: true });
 }
 
 /** a model file plus the files that travel with it — a decision's tests sidecar */
@@ -737,7 +742,11 @@ export async function renameModel(
   const id = newModelId(models, model, body.name, "rename/model-exists");
   const live = new Set(deps.liveDocs());
   const plan = companions(workspace, model).map((from) => ({ from, to: pathUnderId(model, from, id) }));
-  for (const { to } of plan) assertFree(repo, workspace, to, live, "rename/target-exists");
+  for (const { from, to } of plan) {
+    assertModelFile(workspace, cfg, from, "rename/unsafe-path");
+    assertModelFile(workspace, cfg, to, "rename/unsafe-path");
+    assertFree(repo, workspace, to, live, "rename/target-exists");
+  }
 
   // who points at the model — read BEFORE the files move (the index reads the
   // tree). A board names it by path: only the paths that follow the model
@@ -836,7 +845,11 @@ export async function duplicateModel(
   const model = knownModel(repo, models, body.path, "duplicate/unknown-model");
   const id = newModelId(models, model, body.name, "duplicate/model-exists");
   const plan = companions(workspace, model).map((from) => ({ from, to: pathUnderId(model, from, id) }));
-  for (const { to } of plan) assertFree(repo, workspace, to, new Set(), "duplicate/target-exists");
+  for (const { from, to } of plan) {
+    assertModelFile(workspace, cfg, from, "duplicate/unsafe-path");
+    assertModelFile(workspace, cfg, to, "duplicate/unsafe-path");
+    assertFree(repo, workspace, to, new Set(), "duplicate/target-exists");
+  }
 
   // read everything first — a failed read must not leave half a copy behind
   const contents = await Promise.all(plan.map(({ from }) => deps.readContent(from)));
@@ -914,6 +927,8 @@ export async function deleteModels(
   const previewed = new Set<string>();
   for (const path of requested) {
     for (const file of companions(workspace, knownModel(repo, models, path, "delete/unknown-model"))) {
+      // checked for every file before any goes: all or nothing
+      assertModelFile(workspace, cfg, file, "delete/unsafe-path");
       const room = roomName(repo.fullName, file);
       if (live.has(room)) {
         if (!deps.previews || deps.previews.attended(room)) {

@@ -23,9 +23,9 @@
  * Node-only (fs + yaml) — imported via the "@designiq/notations/content" subpath,
  * NEVER from the browser-safe package index.
  */
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { readdir } from "node:fs/promises";
-import { join, posix, relative } from "node:path";
+import { isAbsolute, join, posix, relative, sep } from "node:path";
 
 import { parse as parseYaml } from "yaml";
 
@@ -196,6 +196,69 @@ export interface DiscoveredModel {
 }
 
 /**
+ * Why the models folder `folder` (repo-relative) of the checkout at `root` is
+ * not read, or undefined when it may be: it lies inside the real checkout and
+ * in no .git folder. A link to another folder of the same checkout is fine; a
+ * link out of it, committed by anyone who may push to the repository (another
+ * repository's checkout next to it, the host's file system), would list,
+ * index, validate and, through the Live Host, move and delete files no
+ * permission on this repository covers. A missing folder is no refusal: it
+ * has nothing to read.
+ */
+export function modelsFolderRefusal(root: string, folder: string): string | undefined {
+  let realRoot: string;
+  let real: string;
+  try {
+    realRoot = realpathSync(root);
+    real = realpathSync(join(root, folder));
+  } catch {
+    return undefined;
+  }
+  const rel = relative(realRoot, real);
+  if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return "leaves the repository through a symlink";
+  if (rel.split(sep).includes(".git")) return "leads into .git through a symlink";
+  return undefined;
+}
+
+/** a path segment no walk enters or lists: hidden ones (.git) and node_modules */
+const skipped = (name: string): boolean => name.startsWith(".") || name === "node_modules";
+
+/**
+ * Every regular file and folder below `dir` (paths relative to it, "/"-separated,
+ * sorted), never through a link: a linked folder is not entered, a linked file not
+ * listed. readdir's own recursive mode follows linked folders on Node 26 (the
+ * Live Host's image), out of the checkout or round in a loop until memory runs
+ * out. Hidden segments and node_modules are left out, as discovery always did.
+ * A missing `dir`, or one that is a file, has nothing below it.
+ */
+export async function walkTree(dir: string): Promise<{ files: string[]; folders: string[] }> {
+  const files: string[] = [];
+  const folders: string[] = [];
+  const pending: string[] = [""];
+  while (pending.length > 0) {
+    const rel = pending.pop()!;
+    let entries;
+    try {
+      entries = await readdir(rel === "" ? dir : join(dir, rel), { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const e of entries) {
+      if (skipped(e.name)) continue;
+      const path = rel === "" ? e.name : `${rel}/${e.name}`;
+      if (e.isDirectory()) {
+        folders.push(path);
+        pending.push(path);
+      } else if (e.isFile()) files.push(path);
+    }
+  }
+  return { files: files.sort(), folders: folders.sort() };
+}
+
+/** refusals already logged, once per checkout and folder: a listing runs often */
+const loggedRefusals = new Set<string>();
+
+/**
  * Every file with a registered notation extension under the configured folder
  * (recursive, sorted by path). The id is the file stem (modelStem) so it stays
  * a single URL segment; ids are unique PER NOTATION (order.bpmn and order.dmn
@@ -205,19 +268,18 @@ export interface DiscoveredModel {
  */
 export async function discoverModels(root: string, cfg: ContentConfig): Promise<DiscoveredModel[]> {
   const dir = join(root, cfg.models);
-  // missing folder or a config that names a FILE (ENOTDIR) is "no files",
-  // never a crash — the config is plausibly mid-edit in a live session
-  let entries;
-  try {
-    entries = await readdir(dir, { withFileTypes: true, recursive: true });
-  } catch {
+  const refused = modelsFolderRefusal(root, cfg.models);
+  if (refused) {
+    const key = `${root}\0${cfg.models}`;
+    if (!loggedRefusals.has(key)) {
+      loggedRefusals.add(key);
+      console.log(`content: the models folder '${cfg.models}' ${refused}; no models listed (${root})`);
+    }
     return [];
   }
-  const paths = entries
-    .filter((e) => e.isFile())
-    .map((e) => join(cfg.models, relative(dir, join(e.parentPath, e.name))))
-    .filter((p) => !p.split("/").some((s) => s.startsWith(".") || s === "node_modules"))
-    .sort();
+  // missing folder or a config that names a FILE (ENOTDIR) is "no files",
+  // never a crash — the config is plausibly mid-edit in a live session
+  const paths = (await walkTree(dir)).files.map((p) => join(cfg.models, p)).sort();
   const out: DiscoveredModel[] = [];
   const seen = new Map<string, string>();
   for (const path of paths) {

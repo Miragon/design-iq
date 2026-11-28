@@ -5,7 +5,7 @@
  * normalization are pinned here (the canonical copy; live-host re-exports it).
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -21,8 +21,10 @@ import {
   hasContentConfig,
   legacyContentConfigFile,
   loadContentConfig,
+  modelsFolderRefusal,
   notAContentRepoReason,
   resolveContentConfigFile,
+  walkTree,
 } from "../content.ts";
 
 const ws = (): string => mkdtempSync(join(tmpdir(), "designiq-content-"));
@@ -277,6 +279,58 @@ test("discoverModels: every registry notation, id = modelStem, per-notation name
     { id: "tea-shop", path: "models/tea-shop.owm", notation: "wardley" },
     { id: "teams", path: "models/teams.tt", notation: "team-topology" },
   ]);
+});
+
+test("discoverModels: a models folder that links out of the checkout or into .git lists nothing (review H1, H18, L63)", async () => {
+  // a checkout next to another repository's, and the host's file system around both
+  const parent = mkdtempSync(join(tmpdir(), "designiq-links-"));
+  const w = join(parent, "acme", "models");
+  const other = join(parent, "acme", "other", "processes");
+  mkdirSync(join(w, "inside"), { recursive: true });
+  mkdirSync(join(w, ".git", "hooks"), { recursive: true });
+  mkdirSync(other, { recursive: true });
+  writeFileSync(join(other, "secret.md"), "another repository's model");
+  writeFileSync(join(w, "inside", "order.bpmn"), "<b/>");
+  writeFileSync(join(w, ".git", "hooks", "notes.md"), "a file in .git");
+  symlinkSync(other, join(w, "out"));
+  symlinkSync("/usr", join(w, "host"));
+  symlinkSync(join(w, ".git", "hooks"), join(w, "git"));
+  symlinkSync("inside", join(w, "alias"));
+  for (const folder of ["out", "host", "git"]) {
+    assert.deepEqual(await discoverModels(w, cfg(folder)), [], folder);
+    assert.ok(modelsFolderRefusal(w, folder), folder);
+  }
+  assert.match(modelsFolderRefusal(w, "out") ?? "", /leaves the repository/);
+  assert.match(modelsFolderRefusal(w, "git") ?? "", /leads into \.git/);
+  // a link to a folder of the same checkout is a models folder like any other
+  assert.equal(modelsFolderRefusal(w, "alias"), undefined);
+  assert.deepEqual(await discoverModels(w, cfg("alias")), [
+    { id: "order", path: "alias/order.bpmn", notation: "bpmn" },
+  ]);
+  // so is the checkout itself and a folder that does not exist yet
+  assert.equal(modelsFolderRefusal(w, "."), undefined);
+  assert.equal(modelsFolderRefusal(w, "missing"), undefined);
+});
+
+test("discoverModels: no linked folder below the models folder is entered, no linked file listed, a link loop ends (review of H1)", async () => {
+  const parent = mkdtempSync(join(tmpdir(), "designiq-nested-"));
+  const w = join(parent, "acme", "models");
+  const other = join(parent, "acme", "other", "processes");
+  mkdirSync(join(w, "processes", "sub"), { recursive: true });
+  mkdirSync(other, { recursive: true });
+  writeFileSync(join(other, "payroll-secret.bpmn"), "<b/>");
+  writeFileSync(join(w, "processes", "order.bpmn"), "<b/>");
+  writeFileSync(join(w, "processes", "sub", "credit.dmn"), "<d/>");
+  symlinkSync(other, join(w, "processes", "linked"));
+  // two links back to the folder itself: readdir's recursive mode on Node 26 walks these without end
+  symlinkSync(".", join(w, "processes", "a"));
+  symlinkSync(".", join(w, "processes", "b"));
+  symlinkSync("order.bpmn", join(w, "processes", "alias.bpmn"));
+  assert.deepEqual(await discoverModels(w, cfg("processes")), [
+    { id: "order", path: "processes/order.bpmn", notation: "bpmn" },
+    { id: "credit", path: "processes/sub/credit.dmn", notation: "dmn" },
+  ]);
+  assert.deepEqual(await walkTree(join(w, "processes")), { files: ["order.bpmn", "sub/credit.dmn"], folders: ["sub"] });
 });
 
 test("discoverModels: a duplicate stem is skipped per notation, not globally", async () => {

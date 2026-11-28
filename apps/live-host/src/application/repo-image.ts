@@ -16,7 +16,7 @@
  * access to the repository can read every file of it anyway.
  */
 import { realpathSync, statSync } from "node:fs";
-import { resolve, sep } from "node:path";
+import { relative, resolve, sep } from "node:path";
 
 import { REPO_IMAGE_MAX_BYTES, repoImageType } from "@designiq/contracts/live";
 import { AppError } from "@designiq/http-kit";
@@ -65,7 +65,14 @@ export async function locateRepoImage(
   } catch {
     throw notFound;
   }
-  if (!diskPath.startsWith(realpathSync(workspace) + sep)) throw invalid(`${path} leaves the repository (symlink)`);
+  const realWorkspace = realpathSync(workspace);
+  if (!diskPath.startsWith(realWorkspace + sep)) throw invalid(`${path} leaves the repository (symlink)`);
+  // where a link leads counts as much as its name: no .git (config, objects), no
+  // hidden or node_modules file, and an image there as well
+  const target = relative(realWorkspace, diskPath).split(sep);
+  if (target.some((s) => s.startsWith(".") || s === "node_modules") || repoImageType(target.join("/")) !== type) {
+    throw invalid(`${path} leads to a file the Live Host does not serve (symlink)`);
+  }
   const stats = statSync(diskPath);
   if (!stats.isFile()) throw notFound;
   if (stats.size > REPO_IMAGE_MAX_BYTES) {

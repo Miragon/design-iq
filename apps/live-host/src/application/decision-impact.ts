@@ -14,6 +14,7 @@
  * section shrinks or disappears. A release must never fail because its
  * commentary could not be produced.
  */
+import { lstatSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -98,7 +99,12 @@ async function one(
   }
   if (findings.length > 5) lines.push(`- …and ${findings.length - 5} more finding(s)`);
 
-  const suiteRaw = await readFile(join(workspace, testsPathFor(path)), "utf8").catch(() => undefined);
+  // the sidecar as a regular file of the checkout only: a link would put whatever it
+  // points at into the release PR's text
+  const sidecar = join(workspace, testsPathFor(path));
+  const suiteRaw = lstatSync(sidecar, { throwIfNoEntry: false })?.isFile()
+    ? await readFile(sidecar, "utf8").catch(() => undefined)
+    : undefined;
   if (suiteRaw === undefined) {
     lines.push(`- no test cases (\`${testsPathFor(path)}\`) — nothing pins this decision's behaviour`);
     return lines.join("\n");
