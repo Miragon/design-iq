@@ -38,6 +38,8 @@ import {
   boundsOf,
   bpmnLikeModeler,
   bpmnPeerOn,
+  closingTagsOnLastChild,
+  closingTagsOnOwnLines,
   hostCopy,
   joinRoom,
   LINES,
@@ -470,51 +472,57 @@ test("a text broken while a gesture runs is reported as before; the notice goes 
 });
 
 test("the merge safety net (#274) repairs as before while a gesture runs, on the repairing canvas and on the one it overwrites", async () => {
-  for (const gestureOn of ["repairer", "loser"] as const) {
-    const net = relay();
-    const state = roomOf(XML);
-    const shared = hostCopy(net, state);
-    const peers = [100, 200].map((clientId) => {
-      const doc = joinRoom(net, state, clientId);
-      const modeler = bpmnLikeModeler();
-      const host = canvasHost();
-      const conflicts: string[] = [];
-      const unbind = bindBpmn(
-        modeler as never,
-        doc.getText("content"),
-        doc,
-        (message) => conflicts.push(message),
-        undefined,
-        { canvasHost: host.element },
-      );
-      return { modeler, host, conflicts, unbind, own: "" };
-    });
-    const [repairer, loser] = peers as [(typeof peers)[0], (typeof peers)[0]];
-    const holding = gestureOn === "repairer" ? repairer : loser;
-    await wait(50);
+  closingTagsOnLastChild(); // two moves of different tasks break the text only in this layout
+  try {
+    for (const gestureOn of ["repairer", "loser"] as const) {
+      const net = relay();
+      const state = roomOf(XML);
+      const shared = hostCopy(net, state);
+      const peers = [100, 200].map((clientId) => {
+        const doc = joinRoom(net, state, clientId);
+        const modeler = bpmnLikeModeler();
+        const host = canvasHost();
+        const conflicts: string[] = [];
+        const unbind = bindBpmn(
+          modeler as never,
+          doc.getText("content"),
+          doc,
+          (message) => conflicts.push(message),
+          undefined,
+          { canvasHost: host.element },
+        );
+        return { modeler, host, conflicts, unbind, own: "" };
+      });
+      const [repairer, loser] = peers as [(typeof peers)[0], (typeof peers)[0]];
+      const holding = gestureOn === "repairer" ? repairer : loser;
+      await wait(50);
 
-    net.hold();
-    repairer.modeler.move("Task_b", 40, 30);
-    loser.modeler.move("Task_d", 35, -20);
-    await wait(20);
-    repairer.own = repairer.modeler.canvas();
-    holding.host.press();
-    net.release();
-    assert.ok(!wellFormed(shared.ytext.toString()), `${gestureOn}: the crossing drops broke the merge`);
-    await wait(SETTLED);
+      net.hold();
+      repairer.modeler.move("Task_b", 40, 30);
+      loser.modeler.move("Task_d", 35, -20);
+      await wait(20);
+      repairer.own = repairer.modeler.canvas();
+      holding.host.press();
+      net.release();
+      assert.ok(!wellFormed(shared.ytext.toString()), `${gestureOn}: the crossing drops broke the merge`);
+      await wait(SETTLED);
 
-    assert.deepEqual(shared.log.repairs, [100], `${gestureOn}: one repair, by the first-ranked writer`);
-    assert.equal(shared.ytext.toString(), repairer.own, `${gestureOn}: its export`);
-    assert.equal(loser.conflicts.length, 1, `${gestureOn}: the overwritten writer is told`);
-    assert.deepEqual(repairer.conflicts, [], gestureOn);
-    if (gestureOn === "loser") {
-      assert.notEqual(loser.modeler.canvas(), repairer.own, "the loser's canvas waits for its gesture to end");
-      loser.host.release();
-      await wait(QUIET);
+      assert.deepEqual(shared.log.repairs, [100], `${gestureOn}: one repair, by the first-ranked writer`);
+      assert.equal(shared.ytext.toString(), repairer.own, `${gestureOn}: its export`);
+      assert.equal(loser.conflicts.length, 1, `${gestureOn}: the overwritten writer is told`);
+      assert.deepEqual(repairer.conflicts, [], gestureOn);
+      if (gestureOn === "loser") {
+        assert.notEqual(loser.modeler.canvas(), repairer.own, "the loser's canvas waits for its gesture to end");
+        loser.host.release();
+        await wait(QUIET);
+      }
+      for (const peer of peers)
+        assert.equal(peer.modeler.canvas(), repairer.own, `${gestureOn}: both canvases show it`);
+      assert.deepEqual(boundsOf(shared.ytext.toString(), "Task_b"), { x: 290, y: 110 }, gestureOn);
+      holding.host.release();
+      for (const peer of peers) peer.unbind();
     }
-    for (const peer of peers) assert.equal(peer.modeler.canvas(), repairer.own, `${gestureOn}: both canvases show it`);
-    assert.deepEqual(boundsOf(shared.ytext.toString(), "Task_b"), { x: 290, y: 110 }, gestureOn);
-    holding.host.release();
-    for (const peer of peers) peer.unbind();
+  } finally {
+    closingTagsOnOwnLines();
   }
 });

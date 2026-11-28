@@ -1379,8 +1379,8 @@ export function createLiveMcpServer(
       title: "Save BPMN XML",
       description:
         "Validate and save complete BPMN XML into the LIVE document (co-editors see it immediately). " +
-        "baseVersion (from get_bpmn_xml) is REQUIRED; a stale one returns {conflict:true, currentContent} " +
-        "instead of overwriting — re-derive your edit against currentContent and retry.",
+        "baseVersion (from get_bpmn_xml) is REQUIRED; a stale one is merged line by line ({merged:true}) " +
+        "when the changes since touch other lines, else returns {conflict:true, currentContent} — re-derive your edit against currentContent and retry.",
       ref: processRef,
       payloadKey: "xml",
       payloadDoc: "the complete BPMN XML (must include a full BPMNDI section)",
@@ -1405,8 +1405,8 @@ export function createLiveMcpServer(
       title: "Save DMN XML",
       description:
         "Validate and save complete DMN XML into the LIVE document (co-editors see it immediately). " +
-        "baseVersion (from get_dmn_xml) is REQUIRED; a stale one returns {conflict:true, currentContent} " +
-        "instead of overwriting — re-derive your edit against currentContent and retry. Keep the DMNDI " +
+        "baseVersion (from get_dmn_xml) is REQUIRED; a stale one is merged line by line ({merged:true}) " +
+        "when the changes since touch other lines, else returns {conflict:true, currentContent} — re-derive your edit against currentContent and retry. Keep the DMNDI " +
         "section complete or the visual editor breaks. Structural validation runs here; for the " +
         "logic run analyze_decision / run_decision_tests before saving.",
       ref: decisionRef,
@@ -1462,8 +1462,9 @@ export function createLiveMcpServer(
         "assoc_<annotation id>, constructor) and the other rejections validate_model lists. A board text the " +
         "board's reader refuses (validate_model lists what) is refused whatever `lint` says; a save over a " +
         "board file the host cannot open repairs it (its conflict answer carries the file's text). " +
-        "baseVersion (from get_model_content) is REQUIRED; a stale one returns {conflict:true, " +
-        "currentContent} instead of overwriting — re-derive your edit against currentContent and retry. " +
+        "baseVersion (from get_model_content) is REQUIRED; a stale one is merged line by line ({merged:true}) " +
+        "when the changes since touch other lines (not for a board), else returns {conflict:true, " +
+        "currentContent} — re-derive your edit against currentContent and retry. " +
         "For BPMN and DMN, save_bpmn_xml / save_dmn_xml do the same.",
       ref: modelRef,
       payloadKey: "content",

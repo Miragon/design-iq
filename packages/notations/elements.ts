@@ -69,6 +69,12 @@ function drawnBpmnIds(diagrams: unknown): Set<string> {
   return drawn;
 }
 
+/** why `text` is no well-formed XML document, or undefined when it is one */
+export function xmlProblem(text: string): string | undefined {
+  const verdict = XMLValidator.validate(text);
+  return verdict === true ? undefined : `not well-formed XML: ${verdict.err.msg} (line ${verdict.err.line})`;
+}
+
 function bpmnElements(raw: string): ModelElement[] {
   const wellFormed = XMLValidator.validate(raw);
   if (wellFormed !== true) throw new Error(`not well-formed XML: ${wellFormed.err.msg}`);

@@ -27,7 +27,9 @@ import {
   TOO_MANY_CONNECTIONS,
 } from "@designiq/contracts/live";
 import { readSnapshot, reconcileSnapshot } from "@designiq/live-client/structured";
+import { byExtension } from "@designiq/notations";
 import { type DocCodec } from "@designiq/notations/codecs";
+import { xmlProblem } from "@designiq/notations/elements";
 import * as Y from "yjs";
 
 import type { LineageStore } from "../adapters/sqlite/lineage-store.ts";
@@ -130,6 +132,9 @@ export function makeCollabHooks(deps: CollabDeps) {
       throw Object.assign(new Error(`@${login}: too many live connections`), { reason: TOO_MANY_CONNECTIONS });
     }
   };
+
+  /** rooms whose text is no well-formed XML right now, with the reason last logged */
+  const notWellFormed = new Map<string, string>();
 
   /** room → its repo's fullName, for onChange: it runs on EVERY applied
    *  update, and splitRoom pays a registry read per path segment — resolved
@@ -369,6 +374,17 @@ export function makeCollabHooks(deps: CollabDeps) {
       // or otherwise valid but non-canonical file into a changed one. A text
       // room's write-through is its bytes, written as always
       if (codec && (await holdsDocument(disk, content, codec))) return;
+      // an XML model (BPMN, DMN) that is no well-formed XML right now (a merge
+      // that crossed, a tag half typed in the source view) is written as it is:
+      // the file, the lineage and the workspace's changes stay one state, which
+      // the catch-up and "Load latest" rely on. The log says so once per state;
+      // the canvases' repair or the next edit heals it, the release refuses it
+      const broken = byExtension(documentName)?.mediaKind === "xml" ? xmlProblem(content) : undefined;
+      if (broken !== undefined && notWellFormed.get(documentName) !== broken) {
+        console.log(`WARN: ${documentName} is written while it is no well-formed XML (${broken})`);
+      }
+      if (broken === undefined) notWellFormed.delete(documentName);
+      else notWellFormed.set(documentName, broken);
       await writeFile(disk, content);
       console.log(`write-through: ${documentName} (${content.length} chars)`);
     },
@@ -407,6 +423,7 @@ export function makeCollabHooks(deps: CollabDeps) {
       liveDocs.delete(documentName);
       migrations?.forget(documentName);
       docGuard.drop(documentName); // symmetric with load() — the guard map must not grow
+      notWellFormed.delete(documentName);
       roomRepos.delete(documentName);
       console.log(`unloaded: ${documentName}`);
     },

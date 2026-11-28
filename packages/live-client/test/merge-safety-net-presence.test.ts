@@ -28,6 +28,7 @@ import {
   bpmnLikeModeler,
   bpmnPeer,
   bpmnPeerOn,
+  closingTagsOnLastChild,
   hostCopy,
   type Hub,
   hub,
@@ -40,6 +41,9 @@ import {
   wellFormed,
   XML,
 } from "./fixtures/safety-net.ts";
+
+// two moves of different tasks break the text only in this layout (canvases write line by line)
+closingTagsOnLastChild();
 
 const NOTICE = "The shared text cannot be rendered. Your canvas shows the last good state.";
 

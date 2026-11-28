@@ -86,7 +86,11 @@ const editorContext = (doc: Y.Doc, conflicts: string[]): EditorContext =>
 
 interface Modeling {
   get(name: "elementRegistry"): { get(id: string): unknown };
-  get(name: "modeling"): { moveElements(elements: unknown[], delta: { x: number; y: number }): void };
+  get(name: "modeling"): {
+    moveElements(elements: unknown[], delta: { x: number; y: number }): void;
+    removeElements(elements: unknown[]): void;
+    connect(source: unknown, target: unknown, attrs: { type: string }): unknown;
+  };
 }
 
 const moveElement = (diagram: Modeling, id: string, delta: { x: number; y: number }): void => {
@@ -98,7 +102,7 @@ const moveElement = (diagram: Modeling, id: string, delta: { x: number; y: numbe
 const wellFormed = (xml: string): boolean =>
   new DOMParser().parseFromString(xml, "application/xml").getElementsByTagName("parsererror").length === 0;
 
-test("bpmn-js: two moves of order-to-cash.bpmn dropped at once (#274) are repaired into one peer's export, SPA and widget alike", async () => {
+test("bpmn-js: two moves of order-to-cash.bpmn dropped at once merge, both stay, SPA and widget alike (review M5)", async () => {
   const { default: BpmnModeler } = await import("bpmn-js/lib/Modeler.js");
   const { mountBpmnEditor } = await import("../src/notations/bpmn-editor.ts");
   const { mountBpmnEngine } = await import("../src/mcp-app/engines/bpmn.ts");
@@ -139,14 +143,16 @@ test("bpmn-js: two moves of order-to-cash.bpmn dropped at once (#274) are repair
   net.flush();
   const merged = spaDoc.getText("content").toString();
   assert.equal(widgetDoc.getText("content").toString(), merged);
-  assert.ok(!wellFormed(merged), "the precondition of #274: the merge is malformed XML");
+  // canvases write line by line: the two moves changed different lines, and the
+  // merge is a text every peer can import (as one region each, it broke: #274)
+  assert.ok(wellFormed(merged), "the merge is well-formed XML");
   net.release();
   await wait(SETTLED);
 
   const text = spaDoc.getText("content").toString();
   assert.equal(widgetDoc.getText("content").toString(), text, "the peers converge");
-  assert.ok(wellFormed(text), "a fresh session can render the room");
-  assert.equal(text, own[1], "the widget's peer has the lower client id: its export, exactly");
+  assert.ok(wellFormed(text));
+  void own;
   // bpmn-js orders the DI of a re-imported move its own way on export, so
   // the canvases are compared by where they draw the two tasks
   const bounds = (diagram: Modeling) =>
@@ -162,14 +168,109 @@ test("bpmn-js: two moves of order-to-cash.bpmn dropped at once (#274) are repair
     });
   const [credit, inquiry] = boundsIn(xml) as [{ x: number; y: number }, { x: number; y: number }];
   const inText = boundsIn(text);
-  assert.deepEqual(inText, [credit, { x: inquiry.x + 45, y: inquiry.y - 30 }], "the widget's move, not the SPA's");
+  assert.deepEqual(
+    inText,
+    [
+      { x: credit.x + 50, y: credit.y + 40 },
+      { x: inquiry.x + 45, y: inquiry.y - 30 },
+    ],
+    "both moves stay",
+  );
   assert.deepEqual(bounds(spa), inText, "the SPA canvas shows the shared text");
   assert.deepEqual(bounds(engine.raw as unknown as Modeling), inText, "the widget canvas shows it");
-  assert.equal(spaConflicts.length, 1, "the SPA peer's move is lost, and its toast says so");
-  assert.deepEqual(widgetConflicts, [], "the repairing widget keeps its move");
+  assert.deepEqual([spaConflicts, widgetConflicts], [[], []], "nobody lost a move");
   unbind();
   engine.destroy();
   editor.destroy();
+});
+
+test("bpmn-js: two moves of the SAME task of order-to-cash.bpmn at once are a conflict: one repair, one toast, every id once (#274)", async () => {
+  const { default: BpmnModeler } = await import("bpmn-js/lib/Modeler.js");
+  const { bindBpmn } = await import("@designiq/live-client/bpmn-sync");
+  const xml = readFileSync(
+    new URL("../../../process-documentation/processes/order-to-cash.bpmn", import.meta.url),
+    "utf8",
+  );
+  const { net, docs } = room(xml, [200, 100]);
+  const conflicts: string[][] = [[], []];
+  const modelers = docs.map((doc, i) => {
+    const modeler = new BpmnModeler({ container: host("bpmn-canvas") }) as unknown as Modeling;
+    const unbind = bindBpmn(modeler as never, doc.getText("content"), doc, (message: string) =>
+      conflicts[i]!.push(message),
+    );
+    return { modeler, unbind };
+  });
+  await wait(400);
+  net.hold();
+  moveElement(modelers[0]!.modeler, "Task_check_credit", { x: 50, y: 40 });
+  moveElement(modelers[1]!.modeler, "Task_check_credit", { x: -30, y: 25 });
+  await wait(200);
+  net.flush();
+  net.release();
+  await wait(SETTLED);
+
+  const text = docs[0]!.getText("content").toString();
+  assert.equal(docs[1]!.getText("content").toString(), text, "the peers converge");
+  assert.ok(wellFormed(text));
+  const ids = [...text.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(
+    ids.filter((id, i) => ids.indexOf(id) !== i),
+    [],
+    "every id once",
+  );
+  assert.deepEqual(
+    conflicts.map((c) => c.length).sort(),
+    [0, 1],
+    "the peer whose move is lost is told, once; the repairer keeps its move",
+  );
+  for (const { unbind } of modelers) unbind();
+});
+
+test("bpmn-js: one peer deletes a task while the other connects to it: a merge that parses but dangles is repaired (review T2)", async () => {
+  const { default: BpmnModeler } = await import("bpmn-js/lib/Modeler.js");
+  const { bindBpmn } = await import("@designiq/live-client/bpmn-sync");
+  const xml = readFileSync(
+    new URL("../../../process-documentation/processes/order-to-cash.bpmn", import.meta.url),
+    "utf8",
+  );
+  const { net, docs } = room(xml, [200, 100]);
+  const conflicts: string[][] = [[], []];
+  const modelers = docs.map((doc, i) => {
+    const modeler = new BpmnModeler({ container: host("bpmn-canvas") }) as unknown as Modeling;
+    const unbind = bindBpmn(modeler as never, doc.getText("content"), doc, (message: string) =>
+      conflicts[i]!.push(message),
+    );
+    return { modeler, unbind };
+  });
+  await wait(400);
+  const el = (diagram: Modeling, id: string) => diagram.get("elementRegistry").get(id);
+  net.hold();
+  modelers[0]!.modeler.get("modeling").removeElements([el(modelers[0]!.modeler, "Task_validate_order")]);
+  modelers[1]!.modeler
+    .get("modeling")
+    .connect(el(modelers[1]!.modeler, "Task_fulfill_order"), el(modelers[1]!.modeler, "Task_validate_order"), {
+      type: "bpmn:SequenceFlow",
+    });
+  await wait(200);
+  net.flush();
+  net.release();
+  await wait(SETTLED);
+
+  const text = docs[0]!.getText("content").toString();
+  assert.equal(docs[1]!.getText("content").toString(), text, "the peers converge");
+  const fresh = new BpmnModeler({ container: host("bpmn-canvas") }) as unknown as {
+    importXML(xml: string): Promise<{ warnings?: Array<{ message: string }> }>;
+  };
+  const { warnings = [] } = await fresh.importXML(text);
+  assert.deepEqual(
+    warnings
+      .map((w) => w.message)
+      .filter((m) => /unresolved reference|unparsable content|unexpected body text/.test(m)),
+    [],
+    "no edge whose node is gone, no stray content",
+  );
+  assert.deepEqual(conflicts.map((c) => c.length).sort(), [0, 1], "the peer whose edit is lost is told, once");
+  for (const { unbind } of modelers) unbind();
 });
 
 test("the JSON notations: both peers' first edits of a hand-written file at once are repaired into one peer's export", async () => {

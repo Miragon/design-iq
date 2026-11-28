@@ -254,7 +254,18 @@ rules make it sound (all grounded in verified bpmn-js/moddle behavior):
    a text that stays unrenderable goes only once a text renders: a fix that arrives during
    a gesture lifts it when the held import runs.
 4. **Validate merged XML before import** (cheap parse); on the rare interleaved-merge
-   corruption, fall back to the last-good snapshot the Live Host keeps anyway.
+   corruption, each canvas keeps showing its last good state until the repair below heals
+   the text. When canvas writes crossed, a merge that parses is judged too: more
+   unresolved references or unreadable content than in the canvas's last text make it a
+   break the repair takes on (`semanticProblems`).
+   **Write line by line.** Canvases and the Live Host's own saves (REST, MCP) write each
+   changed run of lines as its own small hunk (`lineDiffHunks`), not one region from the
+   first to the last changed character. A BPMN create touches the lane's reference, the
+   process and the diagram; as one region it deleted and re-inserted nearly the whole
+   file, so any edit that crossed it was lost or broke the text. Line by line, edits of
+   different lines merge as they are; edits of the same lines still cross, and the safety
+   net below repairs them. A canvas writes whole lines, so two edits of one line delete
+   the same characters and are seen as the conflict they are.
    **Repair a merge that canvas writes alone broke** (#274). Two canvas exports that cross
    on the wire, each one large region (bpmn-js reorders lane refs and DI on export, so one
    move rewrites lines 11 to 176 of order-to-cash), merge into a text that keeps both
@@ -338,8 +349,11 @@ rules make it sound (all grounded in verified bpmn-js/moddle behavior):
 
 Accepted v1 costs (the honest trade-offs): local undo history resets when remote changes
 arrive (diagram-js clears the command stack on re-import), and remote keystrokes on
-properties cost a full export/re-import round trip on peers. Both are fine at 2–5 concurrent
-modelers per file. UX mitigations: per-element remote-change highlighting, and an optional
+properties cost a full export/re-import round trip on peers. Measured with real bpmn-js
+canvases at one action every few seconds per person, edits of different elements merge;
+two people moving or editing the same element at the same moment is a conflict one of
+them is told about. Workshops with many active modelers in one file stay a load to test
+before a pilot, not a promise. UX mitigations: per-element remote-change highlighting, and an optional
 **soft element-lock** via awareness ("Dominik is editing this task") — advisory, not
 enforced. v2 option if scale demands it: operation-level sync via `commandStack` events into
 a Y.Map model — the building blocks exist, the engineering is substantial, and it can be

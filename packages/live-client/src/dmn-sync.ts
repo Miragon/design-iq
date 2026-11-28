@@ -19,6 +19,7 @@ import {
   type FitCanvas,
   fitDiagram,
   looksWellFormedXml,
+  moddleProblems,
   NOT_WELL_FORMED_XML,
   type SyncOptions,
 } from "./model-sync.ts";
@@ -55,6 +56,8 @@ interface DmnModelerLike {
   off(event: string, cb: (event: never) => void): void;
   importXML(xml: string): Promise<unknown>;
   saveXML(options: { format: boolean }): Promise<{ xml?: string }>;
+  /** dmn-js's moddle (its Manager's), for the parse a crossing is judged by */
+  _moddle?: { fromXML(xml: string, root: string): Promise<unknown> };
 }
 
 export function bindDmn(
@@ -108,6 +111,9 @@ export function bindDmn(
       exportText: async () => (await modeler.saveXML({ format: true })).xml,
       looksRenderable: looksWellFormedXml,
       unrenderableReason: NOT_WELL_FORMED_XML,
+      ...(modeler._moddle
+        ? { semanticProblems: (xml: string) => moddleProblems(modeler._moddle!, xml, "dmn:Definitions") }
+        : {}),
 
       beforeImport(isFirstImport) {
         let viewbox: DrdViewbox | undefined;

@@ -76,8 +76,9 @@ says what to listen for and what a good model of that notation looks like.
 - **A designIQ Live Host is connected** (its tools start with `list_repos`): read, change
   and check every model through it and follow the instructions it sends. Changes appear
   at once for everyone who has the model open, so a wrong edit is seen by the whole room.
-  A save that reports a conflict means someone changed the model meanwhile: read it again
-  and apply your change to the new state.
+  A save against an older read goes in when it changes other lines than the people did
+  meanwhile (the result says `merged: true`); a save that reports a conflict means someone
+  changed the same lines: read it again and apply your change to the new state.
 - **No Live Host, a checkout only**: edit the files and run
   `npx @miragon/design-iq-validator --root .` after every change. This fits preparing and
   wrapping up. During a live session nobody sees your edits until they are committed, so

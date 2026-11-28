@@ -26,6 +26,7 @@ import {
   boundsOf,
   bpmnLikeModeler,
   bpmnPeer,
+  closingTagsOnLastChild,
   hostCopy,
   joinRoom,
   LINES,
@@ -42,6 +43,9 @@ import {
   XML,
   xOf,
 } from "./fixtures/safety-net.ts";
+
+// two moves of different tasks break the text only in this layout (canvases write line by line)
+closingTagsOnLastChild();
 
 type BpmnPeer = ReturnType<typeof bpmnPeer>;
 
@@ -473,7 +477,8 @@ test("a parser that reads a garbled merge anyway: crossing edits of one element 
     const text = host.ytext.toString();
     for (const peer of [a, b]) assert.equal(peer.modeler.canvas(), text, `${name}: each canvas shows the shared text`);
     if (name === "the same element") {
-      assert.match(merged, /^Task_c \d{4} 100$/m, "the merge kept both replacements");
+      // a canvas writes whole lines: each peer replaced the element's line, both new lines stand
+      assert.equal(merged.match(/^Task_c /gm)?.length, 2, "the merge kept both replacements");
       assert.equal(text, b.own, "repaired into one writer's export");
       assert.deepEqual(host.log.repairs, [100]);
       assert.deepEqual([a.conflicts.length, b.conflicts.length], [1, 0]);

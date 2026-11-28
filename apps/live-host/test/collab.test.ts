@@ -341,10 +341,24 @@ test("onStoreDocument under the cap persists lineage + writes through to the fil
   writeFileSync(join(ws, "processes", "order", "order.bpmn"), "<stale/>");
 
   const doc = new Y.Doc();
-  doc.getText("content").insert(0, "<bpmn v2/>");
+  doc.getText("content").insert(0, '<bpmn v="2"/>');
   await hooks.onStoreDocument({ document: doc, documentName: ROOM });
   assert.ok(deps.lineage.load(ROOM), "lineage persisted");
-  assert.equal(await readFile(join(ws, "processes", "order", "order.bpmn"), "utf8"), "<bpmn v2/>");
+  assert.equal(await readFile(join(ws, "processes", "order", "order.bpmn"), "utf8"), '<bpmn v="2"/>');
+});
+
+test("an XML model that is no well-formed XML right now is written as it is: file, lineage and changes stay one state", async () => {
+  const { ws, deps, hooks } = setup();
+  const file = join(ws, "processes", "order", "order.bpmn");
+  writeFileSync(file, '<bpmn v="1"></bpmn>');
+  const doc = new Y.Doc();
+  const text = doc.getText("content");
+  text.insert(0, '<bpmn v="2"></bpmn><bpmn v="3"></bpmn>5');
+  await hooks.onStoreDocument({ document: doc, documentName: ROOM });
+  assert.equal(await readFile(file, "utf8"), '<bpmn v="2"></bpmn><bpmn v="3"></bpmn>5');
+  const stored = new Y.Doc();
+  Y.applyUpdate(stored, deps.lineage.load(ROOM)!);
+  assert.equal(stored.getText("content").toString(), await readFile(file, "utf8"));
 });
 
 test("onStoreDocument above the cap skips persist + write-through but still re-anchors the guard", async () => {

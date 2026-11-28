@@ -30,7 +30,8 @@ import { updateText } from "../src/text-diff.ts";
   }
 };
 
-const BASE = `<definitions><decision id="A" name="Alpha"/><decision id="B" name="Beta"/></definitions>`;
+// formatted like dmn-js's export: a canvas writes whole lines (lineDiffHunks)
+const BASE = `<definitions>\n  <decision id="A" name="Alpha"/>\n  <decision id="B" name="Beta"/>\n</definitions>\n`;
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function makeFakeViewer() {
@@ -144,7 +145,7 @@ test("edits from a viewer created after binding (view switch) sync as minimal di
   await wait(100);
 
   assert.ok(ytext.toString().includes("Beta-CELL"), "table edit must land in the shared text");
-  // minimal diff, not replace-all: the write keeps the unchanged prefix
+  // the changed line only, not replace-all: the write keeps the unchanged lines before it
   assert.ok(deltas.length > 0, "edit must write to ytext");
   assert.ok(
     deltas.every((d) => typeof d[0]?.retain === "number" && (d[0].retain as number) > 0),

@@ -304,18 +304,21 @@ function bpmnLike(order: readonly string[], bounds: ReadonlyMap<string, Bounds>)
     '  <process id="Process_1">',
     '    <laneSet id="LaneSet_1">',
     '      <lane id="Lane_1" name="Sales">',
-    ...order.map((id) => `        <flowNodeRef>${id}</flowNodeRef>`),
-    "      </lane>",
+    ...order.map(
+      (id, i) => `        <flowNodeRef>${id}</flowNodeRef>${tight && i === order.length - 1 ? "</lane>" : ""}`,
+    ),
+    ...(tight ? [] : ["      </lane>"]),
     "    </laneSet>",
     ...[...order].sort().map((id) => `    <task id="${id}" name="Handle ${id.slice(5)}" />`),
     "  </process>",
     '  <diagram id="Diagram_1">',
     '    <plane id="Plane_1" element="Process_1">',
-    ...order.map((id) => {
+    ...order.map((id, i) => {
       const { x, y } = bounds.get(id)!;
-      return `      <shape id="${id}_di" element="${id}"><bounds x="${x}" y="${y}" width="100" height="80" /></shape>`;
+      const close = tight && i === order.length - 1 ? "</plane>" : "";
+      return `      <shape id="${id}_di" element="${id}"><bounds x="${x}" y="${y}" width="100" height="80" /></shape>${close}`;
     }),
-    "    </plane>",
+    ...(tight ? [] : ["    </plane>"]),
     "  </diagram>",
     "</definitions>",
     "",
@@ -323,7 +326,29 @@ function bpmnLike(order: readonly string[], bounds: ReadonlyMap<string, Bounds>)
 }
 
 export const TASKS = ["Task_a", "Task_b", "Task_c", "Task_d", "Task_e", "Task_f"];
-export const XML = bpmnLike(TASKS, new Map(TASKS.map((id, index) => [id, { x: 100 + index * 150, y: 80 }])));
+const START = new Map(TASKS.map((id, index) => [id, { x: 100 + index * 150, y: 80 }]));
+/** the closing tags of the lane and the plane on their last child's line */
+let tight = false;
+export let XML = bpmnLike(TASKS, START);
+
+/**
+ * The layout in which two moves of different tasks break the text: canvases now
+ * write line by line, and with the closing tags on lines of their own two such
+ * moves merge cleanly. With the lane's and the plane's closing tag on the line of
+ * their last child, every move rewrites that line (the moved task goes last), and
+ * two crossing moves leave it twice: the break the merge safety net (#274) exists
+ * for. A test file that pins the safety net calls this once, at its top.
+ */
+export function closingTagsOnLastChild(): void {
+  tight = true;
+  XML = bpmnLike(TASKS, START);
+}
+
+/** back to the closing tags on lines of their own (after closingTagsOnLastChild in one test) */
+export function closingTagsOnOwnLines(): void {
+  tight = false;
+  XML = bpmnLike(TASKS, START);
+}
 
 function parseBpmnLike(xml: string): { order: string[]; bounds: Map<string, Bounds> } {
   const order = [...xml.matchAll(/<flowNodeRef>([^<]+)<\/flowNodeRef>/g)].map((m) => m[1]!);

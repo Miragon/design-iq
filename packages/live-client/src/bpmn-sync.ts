@@ -10,6 +10,7 @@ import {
   bindModelSync,
   keepDiagramViewbox,
   looksWellFormedXml,
+  moddleProblems,
   NOT_WELL_FORMED_XML,
   type SyncOptions,
 } from "./model-sync.ts";
@@ -39,6 +40,7 @@ export function bindBpmn(
       exportText: async () => (await modeler.saveXML({ format: true })).xml,
       looksRenderable: looksWellFormedXml,
       unrenderableReason: NOT_WELL_FORMED_XML,
+      semanticProblems: (xml) => moddleProblems(modeler.get("moddle"), xml, "bpmn:Definitions"),
 
       beforeImport: keepDiagramViewbox(modeler, sync?.fitInsets),
 
