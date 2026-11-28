@@ -77,17 +77,36 @@ export function parseAuthor(body: string): string | null {
   return ATTRIBUTION_RE.exec(body)?.[1] ?? null;
 }
 
-/** one 📍 deep-link line as todoBody writes it (below) — greedy on purpose:
- *  the link text carries the RAW element name (which may contain `]`) and
- *  encodeURIComponent leaves parentheses in the URL unescaped */
-const DEEP_LINK_RE = /^📍 \[.*\]\(.*\)$/gm;
+/** where a line ends for a multiline `^`/`$`: the line terminators */
+const LINE_BREAK = /(\r\n?|[\n\u2028\u2029])/;
+
+/**
+ * Whether `line` is one 📍 deep-link line as todoBody writes it (below): the
+ * line /^📍 \[.*\]\(.*\)$/ reads, greedy on purpose (the link text carries
+ * the RAW element name, which may contain `]`, and encodeURIComponent leaves
+ * parentheses in the URL unescaped). As a pattern over the whole body it took
+ * quadratic time on a line of many `](` without a closing `)`: an issue body is
+ * anyone's text, up to 65 536 characters, read at every todo listing (review M58).
+ */
+const isDeepLinkLine = (line: string): boolean => {
+  if (!line.startsWith("📍 [") || !line.endsWith(")")) return false;
+  const close = line.indexOf("](", "📍 [".length);
+  return close !== -1 && close <= line.length - 3;
+};
+
+/** `body` without its deep-link lines (their text only: the line breaks stay, as the pattern left them) */
+export function stripDeepLinks(body: string): string {
+  return body
+    .split(LINE_BREAK)
+    .map((part, i) => (i % 2 === 0 && isDeepLinkLine(part) ? "" : part))
+    .join("");
+}
 
 /** the AUTHOR's text: the stored body minus everything todoBody added around it
  *  (anchor block, element deep links, attribution). A hand-filed issue carries
  *  none of that and comes back whole. */
 export function parseBody(body: string): string {
-  return stripAnchor(body)
-    .replace(DEEP_LINK_RE, "")
+  return stripDeepLinks(stripAnchor(body))
     .replace(ATTRIBUTION_RE, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();

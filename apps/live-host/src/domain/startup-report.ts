@@ -60,7 +60,14 @@ export interface StartupSettings {
   mcp: { readOnly: boolean; bpmnEdit: boolean };
   egress?: EgressSummary;
   /** the WebSocket connection cap and where a client's address comes from */
-  ws?: { total: number; perAddress: number; perUser: number; clientAddress: string; problems: readonly string[] };
+  ws?: {
+    total: number;
+    perAddress: number;
+    perUser: number;
+    pending?: number;
+    clientAddress: string;
+    problems: readonly string[];
+  };
 }
 
 /**
@@ -125,7 +132,13 @@ export function startupReport(settings: StartupSettings): StartupReport {
       ? [
           `ws limit  : ${settings.ws.total} connections; ${settings.ws.perAddress} per address until sign-in, ${
             settings.ws.perUser
-          } per user after${settings.auth === "none" ? " (LIVE_AUTH=none: per address throughout)" : ""}`,
+          } per user after${
+            settings.auth === "none"
+              ? " (LIVE_AUTH=none: per address throughout)"
+              : settings.ws.pending !== undefined
+                ? `; ${settings.ws.pending} waiting to sign in, for 15 s at most`
+                : ""
+          }`,
           `client ip : ${settings.ws.clientAddress}`,
         ]
       : []),

@@ -355,6 +355,14 @@ export function LiveEditor({
     const offRefused = session.onRefused(() => {
       if (!cancelled) setStatus((now) => (now === "error" ? now : "busy"));
     });
+    const offTooLarge = session.onTooLarge(() => {
+      if (cancelled) return;
+      setStatus("error");
+      setError(
+        "Your last change is larger than the Live Host accepts, so it was not saved. Reload the page to continue; " +
+          "if it keeps happening, ask your administrator to raise LIVE_MAX_DOC_BYTES.",
+      );
+    });
     const offDocClose = session.onDocClose(() => {
       if (cancelled || moved) return;
       setStatus("error");
@@ -619,6 +627,7 @@ export function LiveEditor({
       offMoved();
       offDocClose();
       offRefused();
+      offTooLarge();
       caretStyles.destroy();
       contentRef.current = null;
       docTextRef.current = null;

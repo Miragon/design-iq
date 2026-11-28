@@ -83,7 +83,20 @@ function requireConfig(repo: ConnectedRepo, workspace: string): ContentConfig {
 
 /** parse + validate a processes-root-relative folder path into its segments */
 function folderSegments(input: string): string[] {
-  const trimmed = input.trim().replace(/^\/+|\/+$/g, "");
+  // a path past this length is no folder of a repository; the cap keeps every step
+  // below linear on whatever a caller sends (review of M16)
+  if (input.length > 1024) {
+    throw new AppError("scaffold/invalid-folder", "folder path longer than 1024 characters", {
+      status: 400,
+      expose: true,
+    });
+  }
+  let start = 0;
+  let end = input.trim().length;
+  const text = input.trim();
+  while (start < end && text[start] === "/") start++;
+  while (end > start && text[end - 1] === "/") end--;
+  const trimmed = text.slice(start, end);
   if (trimmed === "") return [];
   const segments = trimmed.split("/");
   for (const segment of segments) {

@@ -22,6 +22,7 @@ const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const REASONS = {
   total: "the Live Host is at its connection limit",
   address: "too many connections from your network address",
+  pending: "the Live Host is at its limit of connections waiting to sign in",
 } as const;
 
 export interface WsGateOptions {
@@ -29,13 +30,23 @@ export interface WsGateOptions {
   address: ClientAddress;
   /** hands an admitted upgrade to the WebSocket server (Hocuspocus's crossws) */
   upgrade: (request: IncomingMessage, socket: Duplex, head: Buffer) => void;
+  /** a connection that has not signed in this long after its upgrade is ended;
+   *  undefined: never (LIVE_AUTH=none, where no connection signs in) */
+  signInWithinMs?: number;
+  /** what a connection may send before it signs in; past it, it is ended */
+  unsignedBytes?: number;
 }
+
+/** how often a waiting connection's bytes are looked at */
+const UNSIGNED_CHECK_MS = 250;
 
 /** how long a refused socket may take to read its close frame before it is destroyed */
 const REFUSAL_GRACE_MS = 2000;
 
 export function wsGate(opts: WsGateOptions): (request: IncomingMessage, socket: Duplex, head: Buffer) => void {
   let shown = false;
+  /** the admitted sockets by connection id: an eviction ends one */
+  const sockets = new Map<string, Duplex>();
   return (request, socket, head) => {
     const address = opts.address.of(request.socket.remoteAddress, request.headers);
     if (!shown) {
@@ -48,7 +59,8 @@ export function wsGate(opts: WsGateOptions): (request: IncomingMessage, socket: 
     const admission = opts.limiter.admit(address);
     if ("refused" in admission) {
       console.log(
-        `ws upgrade refused: ${admission.refused === "total" ? "host" : "address"} at its connection cap ` +
+        `ws upgrade refused: ${admission.refused === "address" ? "address" : "host"} at its ` +
+          `${admission.refused === "pending" ? "cap of connections waiting to sign in" : "connection cap"} ` +
           `(active ${opts.limiter.active}, address ${address}, peer ${request.socket.remoteAddress ?? "unknown"})`,
       );
       refuseUpgrade(request, socket, REASONS[admission.refused]);
@@ -57,7 +69,41 @@ export function wsGate(opts: WsGateOptions): (request: IncomingMessage, socket: 
     // the connection's id for onAuthenticate, which signs it in (moves it from the
     // address's bucket to the user's); whatever a client sent in this header is gone
     request.headers[CONNECTION_HEADER] = admission.id;
-    socket.once("close", () => opts.limiter.release(admission.id));
+    if (admission.evict !== undefined) {
+      console.log(`ws connection ended: it waited to sign in and made room for one from ${address}`);
+      sockets.get(admission.evict)?.destroy();
+      sockets.delete(admission.evict);
+    }
+    sockets.set(admission.id, socket);
+    socket.once("close", () => {
+      sockets.delete(admission.id);
+      opts.limiter.release(admission.id);
+    });
+    if (opts.signInWithinMs !== undefined) {
+      // a client sends its token right after the socket opens; one that does not
+      // only holds a slot (and pongs every ping, so Hocuspocus never times it out)
+      const deadline = setTimeout(() => {
+        if (opts.limiter.signedIn(admission.id)) return;
+        console.log(`ws connection ended: no sign-in within ${opts.signInWithinMs} ms (address ${address})`);
+        socket.destroy();
+      }, opts.signInWithinMs);
+      deadline.unref();
+      socket.once("close", () => clearTimeout(deadline));
+      // and what it may send meanwhile: frames up to the document limit are buffered
+      // whole, before anyone looks at them (review of H2)
+      const budget = opts.unsignedBytes;
+      if (budget !== undefined && "bytesRead" in socket) {
+        const watch = setInterval(() => {
+          if (opts.limiter.signedIn(admission.id)) return clearInterval(watch);
+          if ((socket as unknown as { bytesRead: number }).bytesRead <= budget) return;
+          clearInterval(watch);
+          console.log(`ws connection ended: more than ${budget} bytes before a sign-in (address ${address})`);
+          socket.destroy();
+        }, UNSIGNED_CHECK_MS);
+        watch.unref();
+        socket.once("close", () => clearInterval(watch));
+      }
+    }
     opts.upgrade(request, socket, head);
   };
 }

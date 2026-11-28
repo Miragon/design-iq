@@ -79,7 +79,7 @@ after(async () => {
 });
 
 /** a Live Host on a tmpdir content repo, its ws rooms behind the real hooks, renames wired as server.ts wires them */
-async function liveHost() {
+async function liveHost(opts: { maxPayload?: number } = {}) {
   const workspace = mkdtempSync(join(tmpdir(), "designiq-group-"));
   mkdirSync(join(workspace, "processes"));
   writeFileSync(join(workspace, CONTENT_CONFIG_FILE), "models: processes\n");
@@ -90,6 +90,7 @@ async function liveHost() {
   const server = new Server({
     port: 0,
     quiet: true,
+    ...(opts.maxPayload !== undefined ? { websocketOptions: { maxPayload: opts.maxPayload } } : {}),
     ...makeCollabHooks({
       lineage,
       docGuard: new DocSizeGuard(8_000_000),
@@ -340,4 +341,21 @@ test("the group's destroy ends every session and the socket; it is safe twice, a
   await until("the socket is closed", () => sockets[0]?.readyState === WebSocket.CLOSED);
   assert.throws(() => models.open(ORDER), /destroyed/);
   assert.equal(sockets.length, 1, "no socket opened again");
+});
+
+test("a message past the host's frame limit ends the socket once: no reconnect loop, onTooLarge says so (review of H2)", async () => {
+  const host = await liveHost({ maxPayload: 64 * 1024 });
+  const { group: models } = group(host.url);
+  const order = models.open(ORDER);
+  const credit = models.open(CREDIT);
+  await Promise.all([order.whenSynced(), credit.whenSynced()]);
+  let tooLarge = 0;
+  let creditDrops = 0;
+  order.onTooLarge(() => tooLarge++);
+  credit.onDisconnect(() => creditDrops++);
+  order.content.insert(order.content.length, "x".repeat(200 * 1024));
+  await until("the host ends the socket", () => tooLarge === 1);
+  await new Promise((resolve) => setTimeout(resolve, 3000));
+  assert.equal(tooLarge, 1, "once, not once a second");
+  assert.ok(creditDrops <= 1, `the other room dropped ${creditDrops} times`);
 });

@@ -28,8 +28,16 @@ export function parseFileLog(raw: string): FileCommitWire[] {
       authoredAt: fields[2] ?? "",
       subject: fields[3] ?? "",
       // a 0x1f inside the body splits it — rejoin, drop git's trailing newlines
-      body: fields.slice(4).join("\x1f").replace(/\n+$/, ""),
+      body: withoutTrailingBreaks(fields.slice(4).join("\x1f")),
     });
   }
   return out;
+}
+
+/** `text` without its trailing line breaks; `/\n+$/` was quadratic on a commit body of
+ *  many line breaks and one character after them */
+function withoutTrailingBreaks(text: string): string {
+  let end = text.length;
+  while (end > 0 && text[end - 1] === "\n") end--;
+  return text.slice(0, end);
 }

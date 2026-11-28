@@ -235,3 +235,52 @@ test("a dropped connection is no refusal: onRefused stays silent", async () => {
     dropping.close();
   }
 });
+
+test("a connection that does not sign in within its deadline is ended; one that signs in stays (review M39)", async () => {
+  const waiting = new ConnectionLimiter({ total: 10, perAddress: 10, perUser: 10 });
+  const held: Duplex[] = [];
+  const gated = createServer();
+  gated.on(
+    "upgrade",
+    wsGate({
+      limiter: waiting,
+      address: clientAddress({ trustedProxies: "", header: "x-forwarded-for" }),
+      upgrade: (request, socket) => {
+        held.push(socket);
+        // the sign-in, as onAuthenticate does it, for the client that says who it is
+        if (request.headers["x-test-user"]) waiting.signIn(request.headers[CONNECTION_HEADER] as string, "petra");
+        socket.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n");
+      },
+      signInWithinMs: 200,
+    }),
+  );
+  await new Promise<void>((resolve) => gated.listen(0, "127.0.0.1", resolve));
+  const gatedPort = (gated.address() as { port: number }).port;
+  const open = (headers: Record<string, string>) =>
+    new Promise<Duplex>((resolve, reject) => {
+      const req = httpRequest({
+        host: "127.0.0.1",
+        port: gatedPort,
+        headers: { connection: "Upgrade", upgrade: "websocket", "sec-websocket-version": "13", ...headers },
+      });
+      req.on("upgrade", (_res, socket) => resolve(socket));
+      req.on("error", reject);
+      req.end();
+    });
+  try {
+    const stranger = await open({ "sec-websocket-key": "a2V5LW9uZS0xMjM0NTY3OA==" });
+    const member = await open({ "sec-websocket-key": "a2V5LXR3by0xMjM0NTY3OA==", "x-test-user": "petra" });
+    const strangerClosed = new Promise<void>((resolve) => stranger.once("close", () => resolve()));
+    let memberClosed = false;
+    member.once("close", () => (memberClosed = true));
+    await strangerClosed;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(memberClosed, false, "the signed-in connection stays");
+    assert.equal(waiting.active, 1, "the stranger's slot is free again");
+    assert.equal(waiting.pending, 0);
+    member.destroy();
+  } finally {
+    for (const socket of held) socket.destroy();
+    gated.close();
+  }
+});

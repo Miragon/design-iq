@@ -552,22 +552,6 @@ const STORM_POINTS = /\[\s*(\[[^[\]]*\](?:\s*,\s*\[[^[\]]*\])+)\s*\]/;
 /** ids the canvas keeps for the board itself: an explicit `(id …)` naming one gets a new id */
 const STORM_ENGINE_ID = /^(?:event-storming-root$|__implicitroot)/;
 
-/**
- * The first `needle` outside a quote, as the DSL finds a comment marker: an
- * apostrophe opens and closes a quote, so `Don't // stop` is no comment.
- */
-function stormIndexOutsideQuotes(line: string, needle: string): number {
-  let inQuote = false;
-  for (let i = 0; i + needle.length <= line.length; i++) {
-    if (line[i] === "'") {
-      inQuote = !inQuote;
-      continue;
-    }
-    if (!inQuote && line.startsWith(needle, i)) return i;
-  }
-  return -1;
-}
-
 /** a line without its `//` comment, which a URL's `://` does not start */
 function stormWithoutLineComment(line: string): string {
   let inQuote = false;
@@ -576,6 +560,45 @@ function stormWithoutLineComment(line: string): string {
     else if (!inQuote && line[i] === "/" && line[i + 1] === "/" && line[i - 1] !== ":") return line.slice(0, i);
   }
   return line;
+}
+
+/**
+ * `line` without its block comments outside quotes, each one a space, in one pass;
+ * `open`: a comment starts and does not end on this line. Rebuilding the line and
+ * searching it again from its start per comment was quadratic on `/**\/` repeated
+ * (review of H3).
+ */
+export function stormStripBlockComments(line: string): { kept: string; open: boolean } {
+  let kept = "";
+  let from = 0;
+  let inQuote = false;
+  for (let i = 0; i + 1 < line.length; i++) {
+    if (line[i] === "'") {
+      inQuote = !inQuote;
+      continue;
+    }
+    if (inQuote || line[i] !== "/" || line[i + 1] !== "*") continue;
+    const close = line.indexOf("*/", i + 2);
+    if (close < 0) return { kept: kept + line.slice(from, i), open: true };
+    kept += `${line.slice(from, i)} `;
+    from = close + 2;
+    i = close + 1;
+  }
+  return { kept: kept + line.slice(from), open: false };
+}
+
+/** `text` with every parenthesised part a space, as `/\([^)]*\)/g` replaced them, in
+ *  one pass: with no `)` after a `(`, no later `(` has one either */
+export function stormWithoutParens(text: string): string {
+  let out = "";
+  let from = 0;
+  for (let open = text.indexOf("("); open !== -1; open = text.indexOf("(", from)) {
+    const close = text.indexOf(")", open + 1);
+    if (close === -1) break;
+    out += `${text.slice(from, open)} `;
+    from = close + 1;
+  }
+  return out + text.slice(from);
 }
 
 /** the board's lines without their comments, cut the way the DSL cuts them */
@@ -590,18 +613,9 @@ function stormCodeLines(raw: string): string[] {
       working = working.slice(close + 2);
       inBlockComment = false;
     }
-    let open = stormIndexOutsideQuotes(working, "/*");
-    while (open >= 0) {
-      const close = working.indexOf("*/", open + 2);
-      if (close < 0) {
-        working = working.slice(0, open);
-        inBlockComment = true;
-        break;
-      }
-      working = `${working.slice(0, open)} ${working.slice(close + 2)}`;
-      open = stormIndexOutsideQuotes(working, "/*");
-    }
-    lines.push(stormWithoutLineComment(working).trim());
+    const { kept, open } = stormStripBlockComments(working);
+    if (open) inBlockComment = true;
+    lines.push(stormWithoutLineComment(kept).trim());
   }
   return lines;
 }
@@ -632,7 +646,7 @@ function stormSuffixes(text: string): { host?: string; id?: string; color?: stri
   }
   const id = /\(\s*id\s+([A-Za-z0-9_-]+)\s*\)/i.exec(rest)?.[1];
   const color = /\(\s*color\s+(#[0-9a-fA-F]{3,8}|[a-zA-Z][\w-]*)\s*\)/i.exec(rest)?.[1];
-  return { host, id, color, rest: rest.replace(/\([^)]*\)/g, " ") };
+  return { host, id, color, rest: stormWithoutParens(rest) };
 }
 
 function extractEventStorming(raw: string): ModelGraph {

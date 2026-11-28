@@ -77,3 +77,43 @@ test("release frees whichever bucket the connection is in, once, and prunes at z
   assert.equal(l.active, 0);
   idOf(l.admit("x"));
 });
+
+test("connections waiting to sign in have a host-wide budget: changing addresses cannot fill the host (review M39, M62)", () => {
+  const l = new ConnectionLimiter({ total: 100, perAddress: 2, perUser: 10, pending: 3 });
+  // an attacker rotating through addresses (a /64 of IPv6), never signing in
+  const waiting = ["a", "b", "c"].map((address) => idOf(l.admit(address)));
+  assert.deepEqual(l.admit("d"), { refused: "pending" });
+  assert.equal(l.pending, 3);
+  // a sign-in frees its waiting slot for the next person
+  assert.ok(l.signIn(waiting[0], "petra"));
+  assert.equal(l.pending, 2);
+  assert.equal(l.signedIn(waiting[0]!), true);
+  assert.equal(l.signedIn(waiting[1]!), false);
+  const next = idOf(l.admit("e"));
+  // a release frees it too, signed in or not, once
+  l.release(next);
+  l.release(next);
+  assert.equal(l.pending, 2);
+  l.release(waiting[0]!);
+  assert.equal(l.pending, 2, "a signed-in connection was no longer waiting");
+  assert.equal(l.signedIn("gone"), true, "an id no longer held has nothing to end");
+});
+
+test("a full pending budget pushes out the oldest waiting socket of the busiest address, never a fresh one (review of M39)", () => {
+  let now = 0;
+  const l = new ConnectionLimiter({ total: 100, perAddress: 40, perUser: 10, pending: 4 }, () => now);
+  // an attacker parks three sockets from one address, someone else waits with one
+  const parked = ["evil", "evil", "evil"].map((a) => idOf(l.admit(a)));
+  const other = idOf(l.admit("office"));
+  // a moment later nobody waited long enough: refused as before
+  assert.deepEqual(l.admit("newcomer"), { refused: "pending" });
+  now = 2000;
+  const admitted = l.admit("newcomer");
+  assert.ok("id" in admitted && admitted.evict === parked[0], "the attacker's oldest goes, not the office's");
+  assert.equal(l.pending, 4);
+  assert.equal(l.fromAddress("evil"), 2);
+  assert.equal(l.signedIn(other), false, "the office's socket still waits");
+  // the evicted socket's own close later releases nothing twice
+  l.release(parked[0]!);
+  assert.equal(l.pending, 4);
+});

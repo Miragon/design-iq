@@ -25,6 +25,7 @@ import {
   parseBody,
   rateLimitWait,
   retargetBody,
+  stripDeepLinks,
   todoBody,
 } from "../src/adapters/github/issues.ts";
 import { TrackerRateLimited } from "../src/ports/issue-tracker.ts";
@@ -657,4 +658,19 @@ test("listTodoTypes: concurrent callers share one read, and a failed read is not
   const [a, b] = await Promise.all([counted.listTodoTypes(TEMPLATED_REPO), counted.listTodoTypes(TEMPLATED_REPO)]);
   assert.deepEqual(a, b);
   assert.equal(reads, 2, "one failed read, then ONE read for both callers");
+});
+
+test("stripDeepLinks: the lines the deep-link pattern removed, in linear time over anyone's issue text (review M58)", () => {
+  const DEEP_LINK_RE = /^📍 \[.*\]\(.*\)$/gm;
+  const pieces = ["📍 [", "📍", " ", "[", "]", "(", ")", "](", "a", "\n", "\r\n", "\r", "\u2028", "📍 [x](y)\n"];
+  let seed = 9;
+  const next = (n: number): number => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), seed % n);
+  for (let i = 0; i < 50_000; i++) {
+    let body = "";
+    for (let n = next(14); n > 0; n--) body += pieces[next(pieces.length)];
+    assert.equal(stripDeepLinks(body), body.replace(DEEP_LINK_RE, ""), JSON.stringify(body));
+  }
+  const started = performance.now();
+  stripDeepLinks("📍 [" + "](".repeat(32_000));
+  assert.ok(performance.now() - started < 100, "linear");
 });

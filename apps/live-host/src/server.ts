@@ -105,7 +105,10 @@ const docGuard = new DocSizeGuard(MAX_DOC_BYTES);
 // behind one proxy or NAT address is no longer one bucket. The client address comes
 // from a forwarded header only from a proxy the operator names (http/client-address.ts).
 const WS = wsSettings(process.env, Boolean(process.env.TENANT_INSTALLATION_ID));
-const WS_LIMITS = WS.limits;
+// LIVE_AUTH=none: no connection signs in, so none waits for it either
+const WS_LIMITS = process.env.LIVE_AUTH === "none" ? { ...WS.limits, pending: WS.limits.total } : WS.limits;
+/** how long a connection may take to sign in (send a valid token) after its upgrade */
+const WS_SIGN_IN_MS = 15_000;
 const wsLimit = new ConnectionLimiter(WS_LIMITS);
 
 // a data directory this user cannot write stops the boot here, with the fix, not
@@ -461,6 +464,13 @@ const server = new Server({
   // no `port`: Hocuspocus does NOT open its own listener — we attach its
   // WebSocket upgrade to the single HTTP server below (one port for HTTP + ws,
   // so everything rides Fly's TLS on 443; see docs/multi-repo-architecture.md).
+  // ws buffers a whole frame before anyone looks at it, up to 100 MiB by default,
+  // before a sign-in too: a frame may carry a whole document (the sync of a client
+  // that edited offline) and a little more, no further
+  websocketOptions: { maxPayload: MAX_DOC_BYTES + 1024 * 1024 },
+  // what Hocuspocus queues for a document a connection has not signed in to: a sign-in,
+  // a sync step and awareness are a few kilobytes
+  maxUnauthenticatedQueueSize: 1024 * 1024,
   ...makeCollabHooks({
     lineage,
     docGuard,
@@ -574,6 +584,9 @@ httpServer.on(
       (
         server as unknown as { crossws: { handleUpgrade: (r: unknown, s: unknown, h: unknown) => void } }
       ).crossws.handleUpgrade(request, socket, head),
+    // with LIVE_AUTH=none no connection signs in, and none is a stranger
+    signInWithinMs: local ? undefined : WS_SIGN_IN_MS,
+    unsignedBytes: local ? undefined : 2 * 1024 * 1024,
   }),
 );
 
