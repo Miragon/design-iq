@@ -37,7 +37,7 @@ export interface ConflictDeps {
   /** repo-qualified document names of live rooms */
   liveDocs: () => string[];
   /** the room's file was replaced by main's: its lineage takes it in at the next open */
-  lineageFollowsFile: (room: string) => void;
+  lineageFollowsFile: (repo: ConnectedRepo, path: string) => void;
 }
 
 export async function resolveConflict(
@@ -62,7 +62,7 @@ export async function resolveConflict(
       );
     }
     await opts.workspaces.takeUpstream(repo, body.path);
-    opts.lineageFollowsFile(room);
+    opts.lineageFollowsFile(repo, body.path);
   } else {
     await opts.workspaces.keepWorkspace(repo, body.path);
   }

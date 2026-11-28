@@ -23,6 +23,7 @@ import {
   AWARENESS_USER_KEY,
   CONTENT_KEY,
   ELEMENTS_KEY,
+  LINEAGE_KEY,
   META_KEY,
   STALE_HISTORY,
   TOO_MANY_CONNECTIONS,
@@ -322,6 +323,10 @@ export function makeCollabHooks(deps: CollabDeps) {
           if (refused !== undefined) throw new UnreadableDocumentError(pathOf(documentName), refused);
           if (codec) reconcileSnapshot(document, codec.decode(content));
           else document.getText(CONTENT_KEY).insert(0, content);
+          // the lineage's mark, written by this seed: every client that syncs with
+          // it shares this client, also where the file was empty and the seed
+          // inserted nothing (the history check in beforeHandleMessage)
+          document.getMap(LINEAGE_KEY).set("seeded", true);
           // Persist the seed EAGERLY, not only via the debounced onStoreDocument
           // (2s/10s): a host dying inside that window loses the row while every
           // connected client still holds the seed's history — the next start

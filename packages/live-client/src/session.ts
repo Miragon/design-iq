@@ -263,6 +263,15 @@ function sessionOn(
   };
   provider.on("close", tooLarge);
 
+  // a doc-level CLOSE (the socket stays up): the host closed this room for the
+  // session, a refused history or a rejected update, and Hocuspocus never syncs
+  // it again on this socket. Detached, the provider sends nothing more for it:
+  // no edit that goes nowhere, no awareness that piles up on the host until it
+  // drops the whole socket, no rejoin with the refused history
+  provider.on("close", () => {
+    if (socket.status === WebSocketStatus.Connected) provider.detach();
+  });
+
   const session: LiveSession = {
     doc: provider.document,
     content: provider.document.getText(CONTENT_KEY),

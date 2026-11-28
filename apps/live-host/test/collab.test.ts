@@ -571,3 +571,48 @@ test("beforeHandleMessage refuses a client that brings the history of another do
   await handle(syncMessage(2, Y.encodeStateAsUpdate(peer, Y.encodeStateVector(room))));
   assert.equal(room.getText("content").toString(), "<bpmn new/>\n", "the hook only judges, Hocuspocus applies");
 });
+
+test("the history check across one connection: until its first step proves it, every sync message is judged", async () => {
+  const { ws, hooks } = setup();
+  writeFileSync(join(ws, "processes", "order", "order.bpmn"), "<bpmn new/>\n");
+  const room = new Y.Doc();
+  await hooks.onLoadDocument({ document: room, documentName: ROOM });
+  const oldRoom = new Y.Doc();
+  oldRoom.getText("content").insert(0, "<bpmn deleted/>\n");
+  const old = new Y.Doc();
+  Y.applyUpdate(old, Y.encodeStateAsUpdate(oldRoom));
+  const handle = (update: Uint8Array, connection: object) =>
+    hooks.beforeHandleMessage({ documentName: ROOM, document: room, update, connection });
+
+  // one connection: an update that cannot tell (a new client typing on its own) passes,
+  // and its first step afterwards still gets judged
+  const stranger = {};
+  const own = new Y.Doc();
+  own.getText("content").insert(0, "x");
+  await handle(syncMessage(2, Y.encodeStateAsUpdate(own)), stranger);
+  const refused = await handle(syncMessage(0, Y.encodeStateVector(old)), stranger).catch((e: unknown) => e);
+  assert.equal((refused as { reason?: string }).reason, STALE_HISTORY);
+
+  // an update queued offline that only deletes the old document's text
+  const before = Y.encodeStateVector(old);
+  old.getText("content").delete(0, 3);
+  const deletes = await handle(syncMessage(2, Y.encodeStateAsUpdate(old, before)), {}).catch((e: unknown) => e);
+  assert.equal(
+    (deletes as { reason?: string }).reason,
+    STALE_HISTORY,
+    "the delete set names the old document's client",
+  );
+
+  // a legitimate client's offline edits that build on its own earlier ones, in one update
+  const peer = new Y.Doc();
+  Y.applyUpdate(peer, Y.encodeStateAsUpdate(room));
+  const since = Y.encodeStateVector(peer);
+  peer.getText("content").insert(0, "first ");
+  peer.getText("content").insert(6, "second ");
+  await handle(syncMessage(2, Y.encodeStateAsUpdate(peer, since)), {});
+
+  // proven once, a connection is not judged again
+  const known = {};
+  await handle(syncMessage(0, Y.encodeStateVector(peer)), known);
+  await handle(syncMessage(0, Y.encodeStateVector(old)), known);
+});

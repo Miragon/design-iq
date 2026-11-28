@@ -16,7 +16,7 @@
  * WorkspaceManager, lineage behind dropLineage). ApiOptions structurally
  * satisfies SyncDeps — the returned shape IS the wire format (SyncResult).
  */
-import { roomName, roomPrefix } from "@designiq/contracts/live";
+import { roomPrefix } from "@designiq/contracts/live";
 import type { SyncResult } from "@designiq/contracts/live-host";
 import type { TodoModelRef } from "@designiq/contracts/todo-anchor";
 import { AppError } from "@designiq/http-kit";
@@ -43,7 +43,7 @@ export interface SyncDeps {
   /** one room's file was rewritten from the new tree: its lineage takes the file in
    *  at the next open (LineageStore.markFileAuthoritative), never a fresh seed a
    *  client with the old history would merge into twice */
-  lineageFollowsFile: (room: string) => void;
+  lineageFollowsFile: (repo: ConnectedRepo, path: string) => void;
 }
 
 export async function syncRepo(opts: SyncDeps, repo: ConnectedRepo, by = "platform"): Promise<SyncResult> {
@@ -76,6 +76,6 @@ export async function syncRepo(opts: SyncDeps, repo: ConnectedRepo, by = "platfo
   // every file the reset changed: its lineage takes the fetched file in at the next
   // open, so write-through never resurrects the stale state (as reconcile does via
   // hooks.onReconciled)
-  for (const path of changed) opts.lineageFollowsFile(roomName(repo.fullName, path));
+  for (const path of changed) opts.lineageFollowsFile(repo, path);
   return { branch: repo.defaultBranch, changed };
 }

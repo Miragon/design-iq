@@ -240,3 +240,9 @@ export const CONNECTION_CAP_CLOSE = 1013;
  *  the old content into the new document a second time; the client reopens the room
  *  with an empty document instead */
 export const STALE_HISTORY = "stale-history";
+
+/** the Y.Map the Live Host marks a lineage's start in, with an entry no client ever
+ *  writes or reads: every client that synced with the lineage then shares its
+ *  client, an empty document's too, which the history check (STALE_HISTORY) needs
+ *  to tell it from a client of another document */
+export const LINEAGE_KEY = "lineage";

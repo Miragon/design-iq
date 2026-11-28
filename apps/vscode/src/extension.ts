@@ -24,7 +24,7 @@
  * change (structured-room.ts). A write is refused with the web app's link,
  * where a board is edited.
  */
-import { isUnreadableRefusal, type MovedNotice, type PresenceUser } from "@designiq/contracts/live";
+import { isUnreadableRefusal, type MovedNotice, type PresenceUser, STALE_HISTORY } from "@designiq/contracts/live";
 import type { Me, ModelInfo, RepoInfo } from "@designiq/contracts/live-host";
 import { type LiveSession, openLiveSession } from "@designiq/live-client";
 import { updateText } from "@designiq/live-client/text";
@@ -69,6 +69,9 @@ interface LiveDeps {
   /** the document was renamed on the host (#208) — its room is closed; the
    *  document now lives in `notice.room` */
   onMoved(room: string, notice: MovedNotice): void;
+  /** the host closed the room for this session (e.g. STALE_HISTORY: the model was
+   *  replaced while VS Code was away); its edits since are not applied */
+  onClosed(room: string, reason: string): void;
   /** the web app's editor of a room's file */
   webLink(room: string): string;
   /** a document of a structured room was opened: VS Code shows it read-only */
@@ -132,6 +135,17 @@ class LiveFileSystem implements vscode.FileSystemProvider {
       session.destroy();
       this.emitter.fire([{ type: vscode.FileChangeType.Deleted, uri }]);
       this.deps.onMoved(name, notice);
+    });
+    // the host closed this room for the session (a history of another document,
+    // a rejected update): the session sends nothing more, so forget it, or every
+    // later edit and save would go nowhere; the next open starts afresh
+    session.onDocClose((reason) => {
+      if (this.docs.get(name)?.session !== session) return;
+      this.docs.delete(name);
+      this.detach(name);
+      session.destroy();
+      this.emitter.fire([{ type: vscode.FileChangeType.Changed, uri }]);
+      this.deps.onClosed(name, reason);
     });
     try {
       await session.whenSynced(10_000);
@@ -331,6 +345,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         .then((choice) => {
           if (choice) void vscode.commands.executeCommand("designiq.login");
         });
+    },
+    onClosed: (room, reason) => {
+      const file = room.split("/").pop() ?? room;
+      void vscode.window.showErrorMessage(
+        plainText(
+          reason === STALE_HISTORY
+            ? `designIQ: ${file} was replaced while VS Code was away (deleted and created anew, or its history was lost). Reopen it to continue with the current version; what you changed meanwhile was not applied.`
+            : `designIQ: the Live Host closed ${file} (${reason || "no reason given"}). Reopen it to continue.`,
+        ),
+      );
     },
     onMoved: (room, notice) => {
       const from = room.split("/").pop() ?? room;

@@ -32,7 +32,7 @@ function deps(over: Partial<ConflictDeps> = {}) {
       keepWorkspace: async (_repo, path) => void calls.push(`workspace:${path}`),
     },
     liveDocs: () => [],
-    lineageFollowsFile: (room) => dropped.push(room),
+    lineageFollowsFile: (repo, path) => dropped.push(`${repo.fullName}/${path}`),
   };
   return { deps: { ...base, ...over }, calls, dropped };
 }
