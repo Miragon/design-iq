@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { growsDocument } from "../src/domain/sync-message.ts";
+import { growsDocument, syncPayload } from "../src/domain/sync-message.ts";
 
 function varUint(value: number): number[] {
   const bytes: number[] = [];
@@ -61,4 +61,16 @@ test("malformed input counts conservatively as document growth", () => {
   // 50 zero bytes decode as name "" + type Sync — the guard keeps seeing
   // the byte flood the old collab test sends (backwards compatible)
   assert.equal(growsDocument(new Uint8Array(50)), true);
+});
+
+test("syncPayload: a client's state vector (step 1) or an update (step 2, update); nothing else", () => {
+  const envelope = (type: number, ...rest: number[]): Uint8Array =>
+    Uint8Array.from([3, 0x61, 0x2f, 0x62, type, ...rest]);
+  assert.deepEqual(syncPayload(envelope(0, 0, 2, 7, 9)), { kind: "state", data: Uint8Array.from([7, 9]) });
+  assert.deepEqual(syncPayload(envelope(0, 1, 1, 5)), { kind: "update", data: Uint8Array.from([5]) });
+  assert.deepEqual(syncPayload(envelope(4, 2, 1, 5)), { kind: "update", data: Uint8Array.from([5]) }, "a sync reply");
+  assert.equal(syncPayload(envelope(1, 0, 2, 7, 9)), undefined, "awareness");
+  assert.equal(syncPayload(envelope(0, 3, 1, 5)), undefined, "no sync type of y-protocols");
+  assert.equal(syncPayload(envelope(0, 0, 9, 7)), undefined, "shorter than it says");
+  assert.equal(syncPayload(Uint8Array.from([0x80])), undefined, "truncated");
 });

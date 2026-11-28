@@ -40,8 +40,10 @@ export interface SyncDeps {
   todoJobs?: { move(repo: string, from: TodoModelRef, to: { model: string; file: string }, by: string): unknown };
   /** repo-qualified document names of live rooms — a non-empty match blocks the reset */
   liveDocs: () => string[];
-  /** invalidate one room's Yjs lineage so the next open reseeds from the new tree */
-  dropLineage: (room: string) => void;
+  /** one room's file was rewritten from the new tree: its lineage takes the file in
+   *  at the next open (LineageStore.markFileAuthoritative), never a fresh seed a
+   *  client with the old history would merge into twice */
+  lineageFollowsFile: (room: string) => void;
 }
 
 export async function syncRepo(opts: SyncDeps, repo: ConnectedRepo, by = "platform"): Promise<SyncResult> {
@@ -71,9 +73,9 @@ export async function syncRepo(opts: SyncDeps, repo: ConnectedRepo, by = "platfo
     if (!notation || !hasTodos(notation) || modelStem(from) === modelStem(to) || !changed.includes(from)) continue;
     opts.todoJobs?.move(repo.fullName, { notation, id: modelStem(to) }, { model: modelStem(from), file: from }, by);
   }
-  // drop the lineage of every file the reset changed so the next open reseeds
-  // from the fetched tree instead of write-through resurrecting the stale state
-  // (the same invalidation reconcile does via hooks.onReconciled)
-  for (const path of changed) opts.dropLineage(roomName(repo.fullName, path));
+  // every file the reset changed: its lineage takes the fetched file in at the next
+  // open, so write-through never resurrects the stale state (as reconcile does via
+  // hooks.onReconciled)
+  for (const path of changed) opts.lineageFollowsFile(roomName(repo.fullName, path));
   return { branch: repo.defaultBranch, changed };
 }

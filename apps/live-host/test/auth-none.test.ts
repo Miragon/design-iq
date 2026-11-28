@@ -76,6 +76,7 @@ before(async () => {
     local: makeLocalPrincipal("petra"),
     liveDocs: () => [],
     dropLineage: () => {},
+    lineageFollowsFile: () => {},
     renameLineage: () => {},
     saveLineage: () => {},
     rooms: { retire: () => undefined, hold: () => () => {} },

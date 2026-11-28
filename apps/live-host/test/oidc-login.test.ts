@@ -107,6 +107,7 @@ function boot(
     access: { canWrite: async () => true } as unknown as ApiOptions["access"],
     liveDocs: () => [],
     dropLineage: () => {},
+    lineageFollowsFile: () => {},
     renameLineage: () => {},
     saveLineage: () => {},
     rooms: { retire: () => undefined, hold: () => () => {} },

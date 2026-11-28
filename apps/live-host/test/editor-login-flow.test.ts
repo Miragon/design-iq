@@ -53,6 +53,7 @@ const baseOpts = (): ApiOptions => ({
   access: { canWrite: async () => true, invalidate: () => {} },
   liveDocs: () => [],
   dropLineage: () => {},
+  lineageFollowsFile: () => {},
   renameLineage: () => {},
   saveLineage: () => {},
   rooms: { retire: () => undefined, hold: () => () => {} },

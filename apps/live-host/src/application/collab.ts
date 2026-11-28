@@ -24,9 +24,11 @@ import {
   CONTENT_KEY,
   ELEMENTS_KEY,
   META_KEY,
+  STALE_HISTORY,
   TOO_MANY_CONNECTIONS,
 } from "@designiq/contracts/live";
 import { readSnapshot, reconcileSnapshot } from "@designiq/live-client/structured";
+import { updateText } from "@designiq/live-client/text";
 import { byExtension } from "@designiq/notations";
 import { type DocCodec } from "@designiq/notations/codecs";
 import { xmlProblem } from "@designiq/notations/elements";
@@ -47,7 +49,7 @@ import {
   UnreadableDocumentError,
   type WorkspaceEnsure,
 } from "../domain/rooms.ts";
-import { growsDocument } from "../domain/sync-message.ts";
+import { growsDocument, syncPayload } from "../domain/sync-message.ts";
 import type { ConnectedRepo } from "../repos/registry.ts";
 import { type AwarenessAnnouncement, tieAnnouncedClients } from "./awareness-ties.ts";
 import type { RepoActivity } from "./repo-activity.ts";
@@ -59,7 +61,7 @@ import { modelFileRefusal } from "./workspace-paths.ts";
 export const MAX_EPHEMERAL_BYTES = 64_000;
 
 export interface CollabDeps {
-  lineage: Pick<LineageStore, "load" | "save" | "saveSeed" | "isSeed" | "drop">;
+  lineage: Pick<LineageStore, "load" | "save" | "saveSeed" | "isSeed">;
   docGuard: DocSizeGuard;
   maxDocBytes: number;
   sessions: { get(id: string | undefined): Session | undefined };
@@ -136,6 +138,74 @@ export function makeCollabHooks(deps: CollabDeps) {
   /** rooms whose text is no well-formed XML right now, with the reason last logged */
   const notWellFormed = new Map<string, string>();
 
+  /**
+   * A file-authoritative lineage meets its file: when the file differs, its content
+   * goes into the document as an edit of this lineage (the smallest text change, or
+   * a structured document's element-wise reconcile) and the row is stored again,
+   * still file-authoritative. A structured file its strict reader refuses closes
+   * the room, as a seed from it would.
+   */
+  const continueWithFile = async (document: Y.Doc, documentName: string, disk: string): Promise<void> => {
+    const codec = codecOf(documentName);
+    const onDisk = await readFile(disk, "utf8");
+    if (codec) {
+      const refused = codec.check?.(onDisk);
+      if (refused !== undefined) throw new UnreadableDocumentError(pathOf(documentName), refused);
+      // a valid file in another form (an empty board, other key order) is the same document
+      if (codec.encode(readSnapshot(document)) === codec.encode(codec.decode(onDisk))) return;
+      reconcileSnapshot(document, codec.decode(onDisk));
+    } else {
+      const text = document.getText(CONTENT_KEY);
+      if (text.toString() === onDisk) return;
+      updateText(text, onDisk);
+    }
+    const continued = Y.encodeStateAsUpdate(document);
+    if (continued.length <= maxDocBytes) lineage.saveSeed(documentName, continued);
+    console.log(`lineage continued: ${documentName} (took in the workspace file, changed since the last store)`);
+  };
+
+  /** connections whose first sync step showed a history of this room's document */
+  const historyChecked = new WeakSet<object>();
+
+  /**
+   * Whose history a client's sync message carries. "ours": its state vector shares a
+   * client with the room's document (every client that ever synced with this
+   * lineage holds the seed's) or is empty (a fresh client). "foreign": it shares
+   * none, or an update builds on items of a client the room has never seen. A room
+   * with an empty document cannot tell ("unknown"), and nothing in it could be
+   * doubled either.
+   */
+  const historyOf = (document: Y.Doc, message: Uint8Array): "ours" | "foreign" | "unknown" => {
+    try {
+      return historyIn(document, message);
+    } catch {
+      return "unknown"; // a message Yjs cannot read: Hocuspocus refuses it on its own
+    }
+  };
+  const historyIn = (document: Y.Doc, message: Uint8Array): "ours" | "foreign" | "unknown" => {
+    const payload = syncPayload(message);
+    if (!payload) return "unknown";
+    const room = Y.decodeStateVector(Y.encodeStateVector(document));
+    if (payload.kind === "state") {
+      const client = Y.decodeStateVector(payload.data);
+      if (client.size === 0 || room.size === 0) return "ours";
+      for (const id of client.keys()) if (room.has(id)) return "ours";
+      return "foreign";
+    }
+    if (room.size === 0) return "unknown";
+    // an update sent before the first sync step (queued while the client was
+    // offline): its items may only build on the room's clients or its own
+    const { structs, ds } = Y.decodeUpdate(payload.data);
+    const own = new Set(structs.map((struct) => struct.id.client));
+    const known = (id: unknown): boolean => !(id instanceof Y.ID) || room.has(id.client) || own.has(id.client);
+    for (const struct of structs) {
+      const item = struct as { origin?: unknown; rightOrigin?: unknown; parent?: unknown };
+      if (!known(item.origin) || !known(item.rightOrigin) || !known(item.parent)) return "foreign";
+    }
+    for (const client of ds.clients.keys()) if (!room.has(client) && !own.has(client)) return "foreign";
+    return "unknown";
+  };
+
   /** room → its repo's fullName, for onChange: it runs on EVERY applied
    *  update, and splitRoom pays a registry read per path segment — resolved
    *  once per loaded room, dropped on unload (the map stays bounded) */
@@ -211,42 +281,25 @@ export function makeCollabHooks(deps: CollabDeps) {
       // NB docGuard.load() below must stay AFTER every throw site in this hook: a
       // failed load never fires afterUnloadDocument (no document registered), so a
       // guard entry registered before a throw would leak forever.
-      let stored = lineage.load(documentName);
-      if (stored && lineage.isSeed(documentName)) {
-        // A seed-marked row was written by the eager persist below and NO client
-        // ever edited it (the first real store clears the marker). If the
-        // workspace file has since changed out of band — git pull / editor on the
-        // in-place host checkout, a reconcile racing this load — the row is a
-        // stale snapshot of a dead file state: drop it and seed freshly from the
-        // file, exactly as if the row never existed. A row WITH edits is never
-        // dropped here — the client history it anchors exists nowhere else.
-        const seedDoc = new Y.Doc();
-        Y.applyUpdate(seedDoc, new Uint8Array(stored));
-        const codec = codecOf(documentName);
-        const seedContent = codec ? codec.encode(readSnapshot(seedDoc)) : seedDoc.getText(CONTENT_KEY).toString();
-        seedDoc.destroy();
-        const onDisk = await readFile(disk, "utf8");
-        // a structured file is compared as its codec reads it: a valid file in
-        // another form (an empty board, other key order) is the same document,
-        // not a changed one. A file the strict reader refuses always counts as
-        // changed, so the seed below refuses it instead of resuming a seed
-        const current = codec && codec.check?.(onDisk) === undefined ? codec.encode(codec.decode(onDisk)) : onDisk;
-        if (seedContent !== current) {
-          lineage.drop(documentName);
-          stored = undefined;
-          console.log(`stale seed dropped: ${documentName} (workspace file changed since the seed)`);
-        }
-      }
+      const stored = lineage.load(documentName);
       if (stored) {
         // resume the persisted lineage — never re-seed on top of it
         Y.applyUpdate(document, new Uint8Array(stored));
-        docGuard.load(documentName, stored.length); // the blob IS the encoded size
-        if (stored.length > maxDocBytes) {
+        if (lineage.isSeed(documentName)) {
+          // A file-authoritative row (a seed no client edited since, or a file
+          // rewritten out of band: a catch-up, "Load latest", a conflict kept as
+          // main). If the file now differs, the lineage takes it in as an edit and
+          // goes on. Dropping it and seeding afresh let any client that still held
+          // the old history (a tab asleep, a dropped socket) merge that history
+          // into the new seed: the whole model twice, on disk too (review H8, H13).
+          await continueWithFile(document, documentName, disk);
+        }
+        const bytes = Y.encodeStateAsUpdate(document).length;
+        docGuard.load(documentName, bytes);
+        if (bytes > maxDocBytes) {
           // pre-cap legacy blob: every edit session on it will be rejected at ingest.
           // Recovery: delete the row (reseeds from the workspace file) or raise the cap.
-          console.log(
-            `WARN: ${documentName} restored at ${stored.length}B (> ${maxDocBytes}B cap) — ws edits will be refused`,
-          );
+          console.log(`WARN: ${documentName} restored at ${bytes}B (> ${maxDocBytes}B cap) — ws edits will be refused`);
         }
         const size = codecOf(documentName)
           ? `${document.getMap(ELEMENTS_KEY).size} elements`
@@ -273,8 +326,8 @@ export function makeCollabHooks(deps: CollabDeps) {
           // (2s/10s): a host dying inside that window loses the row while every
           // connected client still holds the seed's history — the next start
           // seeds AGAIN and Yjs merges both inserts, duplicating every character
-          // (#103). Seed-marked, so the stale-seed check above may replace it if
-          // the file changes before any client edit. Same cap rule as
+          // (#103). Seed-marked: if the file changes before any client edit, the
+          // next load continues this lineage with it. Same cap rule as
           // onStoreDocument: an over-cap doc never reaches SQLite, so the
           // durable footprint stays bounded.
           const seeded = Y.encodeStateAsUpdate(document);
@@ -304,10 +357,13 @@ export function makeCollabHooks(deps: CollabDeps) {
       documentName,
       document,
       update,
+      connection,
     }: {
       documentName: string;
       document: Y.Doc;
       update: Uint8Array;
+      /** the client's connection to this room (absent in unit tests: checked each time) */
+      connection?: object;
     }) {
       // awareness/ping/stateless traffic is never applied to the doc — with
       // live cursors (#115) it is CONSTANT, and counting it would both bloat
@@ -321,6 +377,18 @@ export function makeCollabHooks(deps: CollabDeps) {
           throw new Error(`${documentName}: ephemeral message rejected — ${update.length}B > ${MAX_EPHEMERAL_BYTES}B`);
         }
         return;
+      }
+      // a client that brings the history of ANOTHER document under this name (the
+      // model was deleted and created anew, or its lineage was lost, while the
+      // client was away) would merge the old content into this one a second time.
+      // Checked until the client's first sync step said what it holds
+      if (!connection || !historyChecked.has(connection)) {
+        const verdict = historyOf(document, update);
+        if (verdict === "foreign") {
+          console.log(`${documentName}: a client brought the history of another document under this name — closed`);
+          throw Object.assign(new Error(`${documentName}: history of another document`), { reason: STALE_HISTORY });
+        }
+        if (verdict === "ours" && connection) historyChecked.add(connection);
       }
       if (!docGuard.admit(documentName, update.length, () => Y.encodeStateAsUpdate(document).length)) {
         throw new Error(`${documentName}: update rejected — document is at the ${maxDocBytes}B cap`);

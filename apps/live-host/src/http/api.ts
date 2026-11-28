@@ -196,6 +196,9 @@ export interface ApiOptions {
   liveDocs: () => string[];
   /** invalidate a room's Yjs lineage — sync-to-default drops the reset files' lineage */
   dropLineage: (room: string) => void;
+  /** a room's file was rewritten out of band (sync, a conflict kept as main): its
+   *  lineage takes the file in at the next open */
+  lineageFollowsFile: (room: string) => void;
   /** re-key a room's Yjs lineage — a moved model keeps its unreleased history */
   renameLineage: (from: string, to: string) => void;
   /** a renamed model's room migration (#208): retire a loaded room (notice

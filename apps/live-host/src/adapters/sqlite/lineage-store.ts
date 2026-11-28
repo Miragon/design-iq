@@ -9,12 +9,14 @@
  * column (#103) is additive, backfilled as 0 (= treated as edited, never
  * dropped: the pre-#103 restore semantics).
  *
- * `seed = 1` marks a row as a PURE SEED: written by onLoadDocument's eager
- * persist, cleared by the first real store. The distinction matters because a
- * pure seed is replaceable (the workspace file it mirrors is authoritative —
- * if the file changed out of band, the row may be dropped and re-seeded), while
- * a row with edits anchors client history that exists nowhere else and must
- * NEVER be dropped in favour of the file. The flag lives IN the documents row
+ * `seed = 1` marks a row whose WORKSPACE FILE IS AUTHORITATIVE: written by
+ * onLoadDocument's eager persist, set again when the file was rewritten out of
+ * band (a catch-up, "Load latest", a conflict kept as main: markFileAuthoritative),
+ * cleared by the first real store. If the file differs from such a row at the next
+ * load, the lineage takes the file in as an edit and goes on; it is never dropped,
+ * since a client that still holds its history would merge that history into a
+ * fresh seed and every character would stand twice. A row with edits (seed = 0)
+ * anchors client history that exists nowhere else: it is resumed as it is. The flag lives IN the documents row
  * so every mutation is ONE autocommitted statement — a crash can never leave
  * flag and state out of sync (with a separate marker table, a host dying
  * between the two statements of the first real store left the edited row still
@@ -29,6 +31,7 @@ export class LineageStore {
   private readonly saveSeedState: StatementSync;
   private readonly isSeedState: StatementSync;
   private readonly dropState: StatementSync;
+  private readonly markState: StatementSync;
   private readonly renameState: StatementSync;
 
   constructor(db: DatabaseSync, hostRepo: string) {
@@ -61,6 +64,7 @@ export class LineageStore {
     );
     this.isSeedState = db.prepare("SELECT seed FROM documents WHERE name = ?");
     this.dropState = db.prepare("DELETE FROM documents WHERE name = ?");
+    this.markState = db.prepare("UPDATE documents SET seed = 1 WHERE name = ?");
     // OR REPLACE: a stale row under the new name (a file that once lived
     // there) gives way in the SAME statement — never a half-moved state
     this.renameState = db.prepare("UPDATE OR REPLACE documents SET name = ? WHERE name = ?");
@@ -88,6 +92,14 @@ export class LineageStore {
     return Number(row?.seed ?? 0) === 1;
   }
 
+  /** the room's file was rewritten out of band: the next load takes it in as an
+   *  edit of this lineage (no row: nothing to do, the next load seeds) */
+  markFileAuthoritative(name: string): void {
+    this.markState.run(name);
+  }
+
+  /** the room's history ends (its file was deleted): a file created later under
+   *  the name is another document, with a lineage of its own */
   drop(name: string): void {
     this.dropState.run(name);
   }

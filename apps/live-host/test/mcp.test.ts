@@ -1575,6 +1575,7 @@ function apiOpts(d: McpDeps, sessions = new SessionStore(new DatabaseSync(":memo
     access: d.access as ApiOptions["access"],
     liveDocs: () => [],
     dropLineage: () => {},
+    lineageFollowsFile: () => {},
     renameLineage: () => {},
     saveLineage: () => {},
     rooms: { retire: () => undefined, hold: () => () => {} },

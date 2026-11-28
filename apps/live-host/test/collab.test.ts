@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 
-import { TOO_MANY_CONNECTIONS } from "@designiq/contracts/live";
+import { STALE_HISTORY, TOO_MANY_CONNECTIONS } from "@designiq/contracts/live";
 import * as Y from "yjs";
 
 import { LineageStore } from "../src/adapters/sqlite/lineage-store.ts";
@@ -187,7 +187,7 @@ test("onLoadDocument: the seed is persisted EAGERLY — a host death before the 
   assert.equal(server2.getText("content").toString(), content, "content must not grow on reconnect");
 });
 
-test("onLoadDocument: a never-edited seed row is REPLACED when the workspace file changed out of band (no stale pinning)", async () => {
+test("onLoadDocument: a never-edited seed row is CONTINUED with the workspace file when it changed out of band (no stale pinning)", async () => {
   // in-place host checkout: no reconcile/reset path ever drops lineage there, so
   // without the stale-seed check a view-only open would pin the file's content
   // in live.db forever and the next edit would overwrite out-of-band updates
@@ -205,6 +205,33 @@ test("onLoadDocument: a never-edited seed row is REPLACED when the workspace fil
   const doc = new Y.Doc();
   await hooks.onLoadDocument({ document: doc, documentName: ROOM });
   assert.equal(doc.getText("content").toString(), "<bpmn v2 out-of-band/>", "the fresh file wins over a pure seed");
+});
+
+test("a client that still holds the old history merges into a continued lineage without doubling (review H8, H13)", async () => {
+  const lineage = new LineageStore(new DatabaseSync(":memory:"), REPO.fullName);
+  const { ws, hooks } = setup({ lineage });
+  const file = join(ws, "processes", "order", "order.bpmn");
+  writeFileSync(file, "<bpmn v1/>\n");
+  const first = new Y.Doc();
+  await hooks.onLoadDocument({ document: first, documentName: ROOM });
+  first.getText("content").insert(0, "<!-- edited -->\n");
+  await hooks.onStoreDocument({ document: first, documentName: ROOM }); // an edited row, seed flag gone
+  // a tab holds this history and goes to sleep; the room unloads
+  const tab = new Y.Doc();
+  Y.applyUpdate(tab, Y.encodeStateAsUpdate(first));
+  await hooks.afterUnloadDocument({ documentName: ROOM });
+
+  // a catch-up takes main's version of the file (server.ts onReconciled)
+  writeFileSync(file, "<bpmn v2 from main/>\n");
+  lineage.markFileAuthoritative(ROOM);
+
+  const reopened = new Y.Doc();
+  await hooks.onLoadDocument({ document: reopened, documentName: ROOM });
+  assert.equal(reopened.getText("content").toString(), "<bpmn v2 from main/>\n");
+  // the tab wakes up and syncs its old history in
+  Y.applyUpdate(reopened, Y.encodeStateAsUpdate(tab));
+  assert.equal(reopened.getText("content").toString(), "<bpmn v2 from main/>\n", "nothing stands twice");
+  assert.ok(lineage.isSeed(ROOM), "still the file's: the next out-of-band change is taken in too");
 });
 
 test("onLoadDocument: an EDITED row wins over an out-of-band file change (client history is irreplaceable)", async () => {
@@ -485,4 +512,62 @@ test("a HELD room's load waits for its migration — no seed from a file that is
   const doc = await loading;
   assert.equal(doc.getText("content").toString(), "<bpmn migrated/>");
   assert.ok(deps.liveDocs.has(ROOM));
+});
+
+// ── a client's history and the room's lineage (review M3) ────────────────────
+
+const varUint = (n: number): number[] => {
+  const out: number[] = [];
+  while (n > 0x7f) {
+    out.push((n & 0x7f) | 0x80);
+    n = Math.floor(n / 128);
+  }
+  out.push(n);
+  return out;
+};
+/** a Hocuspocus sync message: room, type Sync, the y-protocols sync type and payload */
+const syncMessage = (syncType: 0 | 1 | 2, payload: Uint8Array): Uint8Array => {
+  const name = Buffer.from(ROOM);
+  return Uint8Array.from([
+    ...varUint(name.length),
+    ...name,
+    ...varUint(0),
+    ...varUint(syncType),
+    ...varUint(payload.length),
+    ...payload,
+  ]);
+};
+
+test("beforeHandleMessage refuses a client that brings the history of another document under the room's name", async () => {
+  const { ws, hooks } = setup();
+  const file = join(ws, "processes", "order", "order.bpmn");
+  // the model a tab once held (seeded by the host back then): deleted, then
+  // created anew under the same name
+  const oldRoom = new Y.Doc();
+  oldRoom.getText("content").insert(0, "<bpmn deleted/>\n");
+  const old = new Y.Doc();
+  Y.applyUpdate(old, Y.encodeStateAsUpdate(oldRoom));
+  writeFileSync(file, "<bpmn new/>\n");
+  const room = new Y.Doc();
+  await hooks.onLoadDocument({ document: room, documentName: ROOM });
+  const handle = (update: Uint8Array, connection: object = {}) =>
+    hooks.beforeHandleMessage({ documentName: ROOM, document: room, update, connection });
+
+  // its first sync step names no client the room knows
+  const refused = await handle(syncMessage(0, Y.encodeStateVector(old))).catch((e: unknown) => e);
+  assert.equal((refused as { reason?: string }).reason, STALE_HISTORY);
+  // an edit it queued while away builds on the deleted model's items
+  const before = Y.encodeStateVector(old);
+  old.getText("content").insert(6, " offline");
+  const queued = await handle(syncMessage(2, Y.encodeStateAsUpdate(old, before))).catch((e: unknown) => e);
+  assert.equal((queued as { reason?: string }).reason, STALE_HISTORY);
+
+  // a fresh client and one that holds this room's history pass
+  await handle(syncMessage(0, Y.encodeStateVector(new Y.Doc())));
+  const peer = new Y.Doc();
+  Y.applyUpdate(peer, Y.encodeStateAsUpdate(room));
+  peer.getText("content").insert(0, "x");
+  await handle(syncMessage(0, Y.encodeStateVector(peer)));
+  await handle(syncMessage(2, Y.encodeStateAsUpdate(peer, Y.encodeStateVector(room))));
+  assert.equal(room.getText("content").toString(), "<bpmn new/>\n", "the hook only judges, Hocuspocus applies");
 });
