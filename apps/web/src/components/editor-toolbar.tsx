@@ -92,7 +92,9 @@ import { addTodoTitle } from "@/lib/todo-view";
 import type { ModelerMenu, ModelerMenuEntry, ModelerMenuIcon } from "@/mcp-app/core/menu-model";
 import type { CanvasViewLabel, EditorToolbarAction, SourceMenu } from "@/notations/registry";
 
-export type EditorStatus = "connecting" | "slow" | "live" | "error";
+/** "busy": the Live Host refused the connection at its connection cap and the
+ *  client keeps retrying */
+export type EditorStatus = "connecting" | "slow" | "busy" | "live" | "error";
 
 /** a panel toggle — the shell's own (Todos, History) and the notation
  *  plugin's (Notes, Checks) render identically on purpose, whether they sit
@@ -535,11 +537,23 @@ function CountChip({ children, active = false }: { children: ReactNode; active?:
  *  case is a dot + one word, the deviations get the words they need. Colour is
  *  never the only signal — every state keeps its label and its title. */
 function ConnectionState({ status }: { status: EditorStatus }) {
-  if (status === "connecting" || status === "slow") {
+  if (status === "connecting" || status === "slow" || status === "busy") {
     return (
-      <span className="text-muted-foreground flex shrink-0 items-center gap-1.5 text-xs" role="status">
+      <span
+        className="text-muted-foreground flex shrink-0 items-center gap-1.5 text-xs"
+        role="status"
+        title={
+          status === "busy"
+            ? "The Live Host is at its connection limit. designIQ keeps trying; closing designIQ in other tabs frees connections."
+            : undefined
+        }
+      >
         <Loader2 className="size-3 animate-spin" />
-        {status === "slow" ? "Still connecting…" : "Connecting…"}
+        {status === "busy"
+          ? "Too many connections, retrying…"
+          : status === "slow"
+            ? "Still connecting…"
+            : "Connecting…"}
       </span>
     );
   }

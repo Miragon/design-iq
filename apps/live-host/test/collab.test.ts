@@ -15,12 +15,14 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 
+import { TOO_MANY_CONNECTIONS } from "@designiq/contracts/live";
 import * as Y from "yjs";
 
 import { LineageStore } from "../src/adapters/sqlite/lineage-store.ts";
 import type { Session } from "../src/adapters/sqlite/sessions.ts";
 import { type CollabDeps, makeCollabHooks } from "../src/application/collab.ts";
 import { RoomMigrations } from "../src/application/room-migrations.ts";
+import { CONNECTION_HEADER, ConnectionLimiter } from "../src/domain/conn-limit.ts";
 import { DocSizeGuard } from "../src/domain/doc-size-guard.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
 
@@ -72,6 +74,24 @@ test("onAuthenticate: session with write access passes, without is refused", asy
     access: { canWrite: async () => false },
   });
   await assert.rejects(() => denied.hooks.onAuthenticate({ token: s.id, documentName: ROOM }), /no write access/);
+});
+
+test("onAuthenticate signs the connection in to its user's bucket; a user at the cap is refused by name", async () => {
+  const s = session();
+  const limiter = new ConnectionLimiter({ total: 10, perAddress: 5, perUser: 1 });
+  const { hooks } = setup({ sessions: { get: (id) => (id === s.id ? s : undefined) }, connections: limiter });
+  const join = async (address: string) => {
+    const admitted = limiter.admit(address);
+    assert.ok("id" in admitted);
+    const requestHeaders = new Headers({ [CONNECTION_HEADER]: admitted.id });
+    return hooks.onAuthenticate({ token: s.id, documentName: ROOM, requestHeaders });
+  };
+  await join("10.0.0.7");
+  assert.equal(limiter.fromAddress("10.0.0.7"), 0, "signed in: no longer counted against the office's address");
+  assert.equal(limiter.ofUser("petra"), 1);
+  const refused = await join("10.0.0.7").catch((e: unknown) => e);
+  assert.equal((refused as { reason?: string }).reason, TOO_MANY_CONNECTIONS);
+  assert.equal(limiter.fromAddress("10.0.0.7"), 1, "the refused one counts against its address until it closes");
 });
 
 test("onAuthenticate: an unknown token is invalid; LIVE_AUTH=none makes every join the local principal", async () => {

@@ -171,6 +171,7 @@ server {
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $connection_upgrade;
         proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_read_timeout 1h;   # long-lived WebSocket connections
     }
 }
@@ -179,13 +180,47 @@ server {
 `LIVE_PUBLIC_URL` must be the public HTTPS URL: session cookies are only marked `Secure`
 when it starts with `https`, and OAuth callback + webhook URLs derive from it.
 
-One cap to know about: the per-IP WebSocket limit (`LIVE_MAX_WS_PER_IP`, default 40)
-identifies clients by the `Fly-Client-IP` header, falling back to the socket address.
-Behind your proxy that fallback is the **proxy's** address, so all users share one bucket.
-Either set the header at the proxy (`proxy_set_header Fly-Client-IP $remote_addr;`, safe
-since clients can only reach the app through the proxy) or raise the limit. Count two sockets
-for a browser tab with a board open: the board's own and one more that carries every model it
-shows.
+### Connection limits behind a proxy
+
+The Live Host caps WebSocket connections: 400 in all (`LIVE_MAX_WS`), and per network
+address until a connection signs in (`LIVE_MAX_WS_PER_IP`, 40). Once signed in, a
+connection counts against its user instead (`LIVE_MAX_WS_PER_USER`, 40). A whole office
+behind one proxy, NAT or VDI address therefore works: only connections that have not signed
+in yet share the address's 40. A browser tab with a board open holds two connections. Under
+`LIVE_AUTH=none` every connection counts per address throughout: behind a proxy, set
+`LIVE_TRUSTED_PROXIES` below or raise `LIVE_MAX_WS_PER_IP`.
+
+To count those per client rather than per proxy, tell the Live Host which peers are your
+proxies. From them it reads the client from `X-Forwarded-For`, and it ignores the header from
+anyone else:
+
+```bash
+# .env: the proxy's own address, as the Live Host sees it
+LIVE_TRUSTED_PROXIES=172.18.0.2
+```
+
+- **Name only the proxies' own addresses.** Every address in `X-Forwarded-For` that falls
+  in the trusted list is read as a proxy, so a range that also holds clients (your office
+  network, `private`) lets a client in it put any address in front of its own. A range or
+  `private` is safe only behind a proxy that replaces the header instead of appending to it.
+- **Caddy** replaces `X-Forwarded-For` with the address it saw. With the compose file's Caddy
+  service, the Live Host sees it on the Docker network: `LIVE_TRUSTED_PROXIES=private` works.
+  Drop the live-host `ports:` mapping then, so nothing but Caddy reaches the port.
+- **nginx** replaces it with the `X-Forwarded-For $remote_addr` line in the `location` block
+  above. When nginx runs on the Docker host and reaches a published port, the Live Host sees
+  the Docker bridge gateway (`172.17.0.1` for `docker run`, the compose network's `.1`) and
+  not `127.0.0.1`. Trust that address, and publish the port on the loopback only
+  (`"127.0.0.1:8301:8080"`), so no other machine reaches it past nginx.
+- Behind several proxies (a load balancer in front of nginx), list each of their addresses.
+- `LIVE_TRUSTED_PROXIES` takes addresses, ranges (`10.0.0.0/8`) and the words `loopback`,
+  `private` and `all`. The log's first `ws client address:` line shows the address the Live
+  Host counted and the peer it came from, so you can check the setting.
+- Coming from the advice to set `Fly-Client-IP` at the proxy: name the proxy in
+  `LIVE_TRUSTED_PROXIES` and either replace `X-Forwarded-For` as above or keep your
+  `Fly-Client-IP` line and set `LIVE_CLIENT_IP_HEADER=fly-client-ip`.
+
+A connection refused at a cap is told so: the editor shows "Too many connections,
+retrying…" and keeps trying, and the log names the cap, the address and the peer.
 
 ## Data & backup
 
@@ -254,7 +289,9 @@ to keep the favorites and recently opened repositories it saved as `local:root`.
 route the Live Host's own requests too, not only git's. Put the identity provider
 (`keycloak` with the shipped compose file), `localhost` and `127.0.0.1` on `NO_PROXY`
 first ([corporate-network.md](corporate-network.md)). A host with a GitHub App and no
-`GITHUB_REPO` no longer lists `Miragon/design-iq`.
+`GITHUB_REPO` no longer lists `Miragon/design-iq`. The connection limits no longer read a
+`Fly-Client-IP` header your proxy sets: name the proxy in `LIVE_TRUSTED_PROXIES` instead
+([Connection limits behind a proxy](#connection-limits-behind-a-proxy)).
 
 ## Health
 

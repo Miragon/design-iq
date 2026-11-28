@@ -16,6 +16,7 @@ import {
   AWARENESS_CANVAS_KEY,
   AWARENESS_USER_KEY,
   type CanvasPresence,
+  CONNECTION_CAP_CLOSE,
   CONTENT_KEY,
   type MovedNotice,
   parseMovedNotice,
@@ -79,6 +80,11 @@ export interface LiveSession {
    *  re-sync — that's onDisconnect's lane), even though the provider
    *  re-emits them on the same underlying "close" event. */
   onDocClose(cb: () => void): () => void;
+  /** fires when the Live Host refused the socket at its connection cap
+   *  (CONNECTION_CAP_CLOSE) with the reason it gave; the provider keeps
+   *  retrying, so a later onSynced means the cap made room. Returns the
+   *  unsubscribe */
+  onRefused(cb: (reason: string) => void): () => void;
   /** fires when the document's file was renamed (#208): the Live Host closes
    *  this room right after — reopen the document at `notice.to` (its history
    *  moved along). Returns the unsubscribe. */
@@ -269,6 +275,14 @@ function sessionOn(
       };
       provider.on("close", docClosed);
       return () => provider.off("close", docClosed);
+    },
+
+    onRefused(cb: (reason: string) => void): () => void {
+      const refused = ({ event }: { event?: { code?: number; reason?: string } }) => {
+        if (event?.code === CONNECTION_CAP_CLOSE) cb(event.reason || "the Live Host is at its connection limit");
+      };
+      provider.on("close", refused);
+      return () => provider.off("close", refused);
     },
 
     onMoved(cb: (notice: MovedNotice) => void): () => void {
