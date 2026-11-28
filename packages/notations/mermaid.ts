@@ -164,12 +164,36 @@ const LISTED_BY_LOWER_CASE = new Map(MERMAID_DIAGRAM_TYPES.map((type) => [type.t
 /** mermaid's cleanupText: line breaks to \n, tag attributes single-quoted;
  *  the line structure stays, so the source lines can be matched against it */
 function cleanup(source: string): string {
-  return source
-    .replace(/\r\n?/g, "\n")
-    .replace(
-      /<(\w+)([^>]*)>/g,
-      (_tag, name: string, attrs: string) => `<${name}${attrs.replace(/="([^"]*)"/g, "='$1'")}>`,
-    );
+  return requoteTags(source.replace(/\r\n?/g, "\n"));
+}
+
+const isWordChar = (c: string | undefined): boolean => c !== undefined && /[A-Za-z0-9_]/.test(c);
+
+/**
+ * What mermaid's `/<(\w+)([^>]*)>/g` replace does in cleanupText (each tag's
+ * attribute values single-quoted), in one pass: as a pattern, every `<` with no
+ * `>` after it scanned to the end of the text, quadratic on `<a<a<a…` (review of
+ * H3). A tag runs from its name to the next `>`; with no `>` after it, no later
+ * tag has one either, and the scan ends.
+ */
+export function requoteTags(text: string): string {
+  let out = "";
+  let from = 0;
+  let at = text.indexOf("<");
+  while (at !== -1) {
+    let nameEnd = at + 1;
+    while (isWordChar(text[nameEnd])) nameEnd++;
+    if (nameEnd === at + 1) {
+      at = text.indexOf("<", at + 1);
+      continue;
+    }
+    const close = text.indexOf(">", nameEnd);
+    if (close === -1) break;
+    out += text.slice(from, nameEnd) + text.slice(nameEnd, close).replace(/="([^"]*)"/g, "='$1'") + ">";
+    from = close + 1;
+    at = text.indexOf("<", from);
+  }
+  return out + text.slice(from);
 }
 
 /** the first line that is neither blank nor a bare `%%` comment (mermaid's
@@ -270,6 +294,10 @@ export function stripCommentLines(text: string): string {
 /** past this many line breaks in one run of whitespace, mermaid's own comment
  *  pattern takes seconds (it is quadratic in the run); no diagram needs it */
 const MAX_BLANK_RUN = 1000;
+/** breaks times length of one run of whitespace: what mermaid's comment pattern pays */
+const MAX_RUN_COST = 2_000_000;
+/** `<word` with no `>` after them, or `%%{` with no `}%%`: each costs mermaid a scan to the end */
+const MAX_UNCLOSED = 100;
 
 /**
  * Why mermaid itself (the library, in a browser) should not be handed `source`,
@@ -284,20 +312,44 @@ export function mermaidSourceHazard(source: string): { line: number; message: st
   if (text.startsWith("---", indentEnd) && frontMatterLength(text) === 0) {
     return { line: 1, message: "The front matter has no closing `---` line." };
   }
+  // past mermaid's maxTextSize (the web app keeps the default) it draws nothing anyway
+  if (source.length > MAX_TEXT_SIZE) {
+    return { line: 1, message: `Longer than the ${MAX_TEXT_SIZE} characters a diagram may have. Split it.` };
+  }
+  // its comment pattern scans from every line start through the run of whitespace
+  // after it: the cost is the breaks of a run times its length (a multiline `^`
+  // starts after every JavaScript line terminator)
   let breaks = 0;
+  let runStart = 0;
   let line = 1;
   /** the line after the run's first break: its first blank line */
   let firstBlank = 1;
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (c === "\n") line++;
-    if (!isSpace(c)) breaks = 0;
-    else if (c === "\n") {
+    if (!isSpace(c)) {
+      breaks = 0;
+      continue;
+    }
+    if (breaks === 0) runStart = i;
+    if (isLineBreak(c)) {
       if (++breaks === 1) firstBlank = line;
-      if (breaks > MAX_BLANK_RUN) {
-        return { line: firstBlank, message: `More than ${MAX_BLANK_RUN} blank lines in a row. Remove them.` };
+      if (breaks > MAX_BLANK_RUN || breaks * (i - runStart) > MAX_RUN_COST) {
+        return { line: firstBlank, message: `Too many blank lines in a row. Remove them.` };
       }
     }
+  }
+  // its tag pattern scans from every `<word` with no `>` after it to the end, and
+  // its directive pattern from every `%%{` with no `}%%` after it
+  const lastClose = text.lastIndexOf(">");
+  const openTags = (text.slice(lastClose + 1).match(/<[A-Za-z0-9_]/g) ?? []).length;
+  const lastDirectiveEnd = text.lastIndexOf("}%%");
+  const openDirectives = (text.slice(lastDirectiveEnd + 1).match(/%%\{/g) ?? []).length;
+  if (openTags > MAX_UNCLOSED || openDirectives > MAX_UNCLOSED) {
+    return {
+      line: 1,
+      message: openTags > MAX_UNCLOSED ? "Too many `<` without a closing `>`." : "Too many `%%{` without `}%%`.",
+    };
   }
   return undefined;
 }
@@ -363,15 +415,31 @@ export function mermaidSourceLine(source: string, codeLine: number): number {
     return Math.min(line, sourceLines.length - 1) + 1;
   }
   const codeLines = code.split("\n");
+  // where each trimmed text stands in the source, ascending: a code line finds its
+  // source line by a search, not a walk to the end (quadratic on lines a directive
+  // rewrote, which match no source line; review of H3)
+  const linesOf = new Map<string, number[]>();
+  sourceLines.forEach((text, i) => (linesOf.get(text) ?? linesOf.set(text, []).get(text)!).push(i));
+  /** the first line at or after `from` whose text is `text`, or -1 */
+  const firstAt = (text: string, from: number): number => {
+    const lines = linesOf.get(text);
+    if (!lines) return -1;
+    let lo = 0;
+    let hi = lines.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (lines[mid]! < from) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo < lines.length ? lines[lo]! : -1;
+  };
   // the code starts after the front matter (the match ends on its last line
   // break): a YAML line must never be taken for a line of the diagram
   let next = frontMatterLines;
   let at = next;
   for (let i = 0; i < Math.min(codeLine, codeLines.length); i++) {
-    const lineText = codeLines[i]!.trim();
-    let k = next;
-    while (k < sourceLines.length && sourceLines[k] !== lineText) k++;
-    at = k < sourceLines.length ? k : next;
+    const k = firstAt(codeLines[i]!.trim(), next);
+    at = k !== -1 ? k : next;
     next = at + 1;
   }
   return Math.min(at, sourceLines.length - 1) + 1;

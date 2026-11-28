@@ -133,7 +133,17 @@ export function checkBpmnXml(
   const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const stickyCount = raw.match(new RegExp(`<${escaped}:sticky[\\s/>]`, "g"))?.length ?? 0;
   if (stickyCount > 0) {
-    const questions = raw.match(new RegExp(`<${escaped}:sticky[^>]*\\bkind="question"`, "g"))?.length ?? 0;
+    // each sticky start tag up to its own `>`, read once: a pattern from every start to
+    // `kind=` backtracked quadratically through a comment full of `<prefix:sticky`
+    let questions = 0;
+    const tag = `<${prefix}:sticky`;
+    for (let at = raw.indexOf(tag); at !== -1; at = raw.indexOf(tag, at + tag.length)) {
+      if (!/[\s/]/.test(raw[at + tag.length] ?? "")) continue;
+      const close = raw.indexOf(">", at);
+      if (close === -1) break;
+      if (/\bkind="question"/.test(raw.slice(at, close))) questions++;
+      at = close - tag.length;
+    }
     warn(
       "bpmn/workshop-residue",
       `open discussion: ${stickyCount} ${stickyCount === 1 ? "sticky remains" : "stickies remain"}` +

@@ -31,10 +31,18 @@ export interface ConnectionLimits {
   pending?: number;
 }
 
-export type Admission = { id: string } | { refused: "total" | "address" | "pending" };
+/** admitted (`evict`: a connection that waited to sign in and makes room for this one, to
+ *  end now), or which cap refused it */
+export type Admission = { id: string; evict?: string } | { refused: "total" | "address" | "pending" };
+
+/** how long a connection waits before a newcomer may push it out of a full pending budget:
+ *  a real client signs in within milliseconds */
+export const EVICTABLE_AFTER_MS = 1000;
 
 interface Held {
   address: string;
+  /** when it was admitted */
+  at: number;
   /** the user it signed in as; undefined = it still counts against its address */
   user?: string;
 }
@@ -47,21 +55,48 @@ export class ConnectionLimiter {
   /** admitted, not signed in */
   private unsigned = 0;
   private next = 0;
+  private readonly now: () => number;
 
-  constructor(limits: ConnectionLimits) {
+  constructor(limits: ConnectionLimits, now: () => number = Date.now) {
     this.limits = limits;
+    this.now = now;
   }
 
-  /** admit a connection from `address`, or say which cap it hit */
+  /**
+   * Admit a connection from `address`, or say which cap it hit. A full pending budget
+   * does not refuse: a few addresses that park sockets which never sign in would
+   * otherwise keep everyone else out (review of M39). The newcomer takes the place of
+   * the oldest waiting connection of the address that holds the most waiting ones, if
+   * that one has waited a moment; the caller ends it (`evict`).
+   */
   admit(address: string): Admission {
-    if (this.held.size >= this.limits.total) return { refused: "total" };
     if ((this.perAddress.get(address) ?? 0) >= this.limits.perAddress) return { refused: "address" };
-    if (this.unsigned >= (this.limits.pending ?? this.limits.total)) return { refused: "pending" };
+    const pendingFull = this.unsigned >= (this.limits.pending ?? this.limits.total);
+    const evict = pendingFull ? this.oldestWaitingOfBusiestAddress() : undefined;
+    if (evict === undefined) {
+      if (this.held.size >= this.limits.total) return { refused: "total" };
+      if (pendingFull) return { refused: "pending" };
+    } else this.release(evict);
     const id = String(++this.next);
-    this.held.set(id, { address });
+    this.held.set(id, { address, at: this.now() });
     bump(this.perAddress, address, 1);
     this.unsigned++;
-    return { id };
+    return evict !== undefined ? { id, evict } : { id };
+  }
+
+  /** the connection to push out of a full pending budget, or undefined when none waited long enough */
+  private oldestWaitingOfBusiestAddress(): string | undefined {
+    let busiest: string | undefined;
+    for (const [address, count] of this.perAddress) {
+      if (busiest === undefined || count > (this.perAddress.get(busiest) ?? 0)) busiest = address;
+    }
+    for (const [id, conn] of this.held) {
+      // held keeps admission order: the first match is the oldest
+      if (conn.user === undefined && conn.address === busiest) {
+        return this.now() - conn.at >= EVICTABLE_AFTER_MS ? id : undefined;
+      }
+    }
+    return undefined;
   }
 
   /**

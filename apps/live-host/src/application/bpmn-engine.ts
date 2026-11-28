@@ -58,15 +58,26 @@ export interface EngineLimits {
   timeoutMs: number;
   /** calls waiting behind the running one */
   queue: number;
+  /** calls one caller may have queued or running: one person's heavy models must not
+   *  hold the engine for everyone (review of M59) */
+  perOwner: number;
 }
 
-const DEFAULT_LIMITS: EngineLimits = { timeoutMs: 20_000, queue: 16 };
+const DEFAULT_LIMITS: EngineLimits = { timeoutMs: 20_000, queue: 16, perOwner: 2 };
 
 interface Pending {
   task: EngineTask;
+  /** who asked (a login), for the per-caller share; undefined: the host itself */
+  owner: string | undefined;
   resolve: (value: unknown) => void;
   reject: (error: unknown) => void;
 }
+
+const invalidInput = (why: string): AppError =>
+  new AppError("bpmn-engine/invalid-input", `the BPMN engine cannot take this input: ${why}`, {
+    status: 400,
+    expose: true,
+  });
 
 export class BpmnEngine {
   private worker: Worker | undefined;
@@ -75,13 +86,15 @@ export class BpmnEngine {
   private readonly waiting: Pending[] = [];
   private running: (Pending & { id: number; timer: ReturnType<typeof setTimeout> }) | undefined;
   private next = 0;
+  /** the owner served last: the next call goes to someone else when someone else waits */
+  private lastOwner: string | undefined;
   private readonly limits: EngineLimits;
 
   constructor(limits: Partial<EngineLimits> = {}) {
     this.limits = { ...DEFAULT_LIMITS, ...limits };
   }
 
-  run<K extends EngineTask["kind"]>(task: Extract<EngineTask, { kind: K }>): Promise<Results[K]> {
+  run<K extends EngineTask["kind"]>(task: Extract<EngineTask, { kind: K }>, owner?: string): Promise<Results[K]> {
     if (this.waiting.length >= this.limits.queue) {
       return Promise.reject(
         new AppError("bpmn-engine/busy", "the BPMN engine is busy with other calls: try again in a moment", {
@@ -90,8 +103,27 @@ export class BpmnEngine {
         }),
       );
     }
+    if (owner !== undefined) {
+      const held = this.waiting.filter((p) => p.owner === owner).length + (this.running?.owner === owner ? 1 : 0);
+      if (held >= this.limits.perOwner) {
+        return Promise.reject(
+          new AppError(
+            "bpmn-engine/busy-caller",
+            `the BPMN engine is still working on ${held} of your calls: wait for them before sending more`,
+            { status: 429, expose: true },
+          ),
+        );
+      }
+    }
+    // what cannot cross the thread fails here, for this caller only: a value nested
+    // thousands deep made postMessage throw out of pump() and stop the host (review)
+    try {
+      structuredClone(task);
+    } catch (e) {
+      return Promise.reject(invalidInput(e instanceof RangeError ? "it is nested too deep" : String(e)));
+    }
     return new Promise<Results[K]>((resolve, reject) => {
-      this.waiting.push({ task, resolve: resolve as (value: unknown) => void, reject });
+      this.waiting.push({ task, owner, resolve: resolve as (value: unknown) => void, reject });
       this.pump();
     });
   }
@@ -139,7 +171,10 @@ export class BpmnEngine {
     }
     if (!this.ready) return;
     const worker = this.worker;
-    const pending = this.waiting.shift()!;
+    // round robin: someone other than the caller served last goes first, if anyone waits
+    const turn = this.waiting.findIndex((p) => p.owner === undefined || p.owner !== this.lastOwner);
+    const pending = this.waiting.splice(turn === -1 ? 0 : turn, 1)[0]!;
+    this.lastOwner = pending.owner;
     const id = ++this.next;
     const timer = setTimeout(() => {
       if (this.running?.id !== id) return;
@@ -156,7 +191,15 @@ export class BpmnEngine {
       this.pump();
     }, this.limits.timeoutMs);
     this.running = { ...pending, id, timer };
-    worker.postMessage({ id, task: pending.task });
+    try {
+      worker.postMessage({ id, task: pending.task });
+    } catch (e) {
+      // never out of pump(): it runs from a worker's event, where a throw ends the host
+      clearTimeout(timer);
+      this.running = undefined;
+      pending.reject(invalidInput(e instanceof Error ? e.message : String(e)));
+      this.pump();
+    }
   }
 
   private settle(reply: Exclude<EngineReply, { ready: true }>): void {

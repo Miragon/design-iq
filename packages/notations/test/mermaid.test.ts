@@ -16,6 +16,7 @@ import {
   mermaidHeader,
   mermaidSourceHazard,
   mermaidSourceLine,
+  requoteTags,
   stripCommentLines,
 } from "../mermaid.ts";
 
@@ -212,6 +213,39 @@ test("mermaidSourceHazard: an unclosed front matter and a long run of blank line
   });
   assert.deepEqual(mermaidSourceHazard("flowchart LR\n  a --> b\n" + " \n".repeat(1001) + "b --> c\n"), {
     line: 3,
-    message: "More than 1000 blank lines in a row. Remove them.",
+    message: "Too many blank lines in a row. Remove them.",
   });
+  // the other line terminators count too, and a long run of few breaks
+  assert.ok(mermaidSourceHazard("flowchart LR\n" + "\u2028".repeat(1001)));
+  assert.ok(mermaidSourceHazard("flowchart LR\n" + ("\n" + " ".repeat(400)).repeat(100)), "few breaks, a long run");
+  assert.equal(mermaidSourceHazard("flowchart LR\n" + "\n".repeat(20) + "  a --> b\n"), undefined);
+  // past mermaid's own size limit, and many unclosed tags or directives
+  assert.ok(mermaidSourceHazard("flowchart LR\n" + "a".repeat(50_001)));
+  assert.ok(mermaidSourceHazard("flowchart LR\n  a[" + "<a".repeat(101) + "]"));
+  assert.equal(mermaidSourceHazard("flowchart LR\n  a[" + "<b>x</b>".repeat(500) + "]"), undefined);
+  assert.ok(mermaidSourceHazard("%%{".repeat(101) + "\nflowchart LR"));
+});
+
+test("requoteTags: mermaid's tag pattern replace, in linear time (review of H3)", () => {
+  const TAG = /<(\w+)([^>]*)>/g;
+  const reference = (text: string): string =>
+    text.replace(TAG, (_tag, name: string, attrs: string) => `<${name}${attrs.replace(/="([^"]*)"/g, "='$1'")}>`);
+  const pieces = ["<", ">", "a", "b_1", " ", '="', '"', "=", "<a", 'x="y"', "\n", "é", "<1"];
+  let seed = 13;
+  const next = (n: number): number => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), seed % n);
+  for (let i = 0; i < 50_000; i++) {
+    let text = "";
+    for (let n = next(14); n > 0; n--) text += pieces[next(pieces.length)];
+    assert.equal(requoteTags(text), reference(text), JSON.stringify(text));
+  }
+  const started = performance.now();
+  requoteTags("<a".repeat(200_000));
+  assert.ok(performance.now() - started < 200, "linear");
+});
+
+test("mermaidSourceLine: many lines a directive rewrote stay linear (review of H3)", () => {
+  const source = "%%{!} %%{a}%%\n".repeat(40_000) + "flowchart LR\n  a --> b\n";
+  const started = performance.now();
+  mermaidHeader(source);
+  assert.ok(performance.now() - started < 1000, `${Math.round(performance.now() - started)} ms`);
 });

@@ -98,3 +98,22 @@ test("connections waiting to sign in have a host-wide budget: changing addresses
   assert.equal(l.pending, 2, "a signed-in connection was no longer waiting");
   assert.equal(l.signedIn("gone"), true, "an id no longer held has nothing to end");
 });
+
+test("a full pending budget pushes out the oldest waiting socket of the busiest address, never a fresh one (review of M39)", () => {
+  let now = 0;
+  const l = new ConnectionLimiter({ total: 100, perAddress: 40, perUser: 10, pending: 4 }, () => now);
+  // an attacker parks three sockets from one address, someone else waits with one
+  const parked = ["evil", "evil", "evil"].map((a) => idOf(l.admit(a)));
+  const other = idOf(l.admit("office"));
+  // a moment later nobody waited long enough: refused as before
+  assert.deepEqual(l.admit("newcomer"), { refused: "pending" });
+  now = 2000;
+  const admitted = l.admit("newcomer");
+  assert.ok("id" in admitted && admitted.evict === parked[0], "the attacker's oldest goes, not the office's");
+  assert.equal(l.pending, 4);
+  assert.equal(l.fromAddress("evil"), 2);
+  assert.equal(l.signedIn(other), false, "the office's socket still waits");
+  // the evicted socket's own close later releases nothing twice
+  l.release(parked[0]!);
+  assert.equal(l.pending, 4);
+});

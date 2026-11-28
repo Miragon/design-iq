@@ -138,3 +138,24 @@ test("checkModel: other notations run the baseline, non-models are undefined", (
   // an explicit notation id outranks the path: an unknown one checks nothing, it never passes
   assert.equal(checkModel("{ broken", { path: "teams/t.tt", notation: "nope" }), undefined);
 });
+
+test("checkModel: stickies are counted in linear time, a comment full of sticky tags included (review of H3)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const xml = readFileSync(
+    new URL("../../../process-documentation/processes/order-to-cash.bpmn", import.meta.url),
+    "utf8",
+  );
+  const sticky = '<bpmiq:sticky id="s1" kind="question" text="Who signs?" />';
+  const withSticky = xml.replace("</bpmn:process>", `${sticky}</bpmn:process>`);
+  const residue = checkModel(withSticky, { path: "processes/order-to-cash.bpmn", notation: "bpmn" })?.find(
+    (f) => f.ruleId === "bpmn/workshop-residue",
+  );
+  assert.match(residue?.message ?? "", /1 sticky remains \(1 open question\)/);
+  const hostile = withSticky.replace(
+    "</bpmn:definitions>",
+    `<!-- ${"<bpmiq:sticky ".repeat(20_000)} --></bpmn:definitions>`,
+  );
+  const started = performance.now();
+  checkModel(hostile, { path: "processes/order-to-cash.bpmn", notation: "bpmn" });
+  assert.ok(performance.now() - started < 1500, `${Math.round(performance.now() - started)} ms`);
+});

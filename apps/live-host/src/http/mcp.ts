@@ -825,7 +825,7 @@ export function createLiveMcpServer(
       },
       safe(async ({ repo, id, path, ...view }: { repo: string; id?: string; path?: string } & OutlineRequest) => {
         const r = await requireRepo(repo);
-        return ok(await outlineProcess(bpmnIo(r), await bpmnPath(r, id, path), view));
+        return ok(await outlineProcess(bpmnIo(r), await bpmnPath(r, id, path), view, session.user.login));
       }),
     );
 
@@ -855,7 +855,10 @@ export function createLiveMcpServer(
           ...change
         }: { repo: string; id?: string; path?: string; ops: unknown[] } & ChangeOptions) => {
           const r = await requireRepo(repo);
-          const out = await editProcess(bpmnIo(r), await bpmnPath(r, id, path), ops, change);
+          const out = await editProcess(bpmnIo(r), await bpmnPath(r, id, path), ops, {
+            ...change,
+            owner: session.user.login,
+          });
           if (out.ok && out.written) {
             console.log(`process edited: ${r.fullName}/${out.path} by @${session.user.login} via mcp`);
           }
@@ -898,6 +901,7 @@ export function createLiveMcpServer(
             dryRun,
             lint,
             baseVersion,
+            owner: session.user.login,
           });
           if (out.ok && out.written) {
             console.log(
@@ -1072,7 +1076,7 @@ export function createLiveMcpServer(
       const file = path ?? "<bpmn>";
       const findings = [
         ...(checkModel(xml, { path: file, notation: "bpmn", ...refs }) ?? []),
-        ...(await engineFindings(xml, file)),
+        ...(await engineFindings(xml, file, session.user.login)),
       ];
       return ok({ ok: !findings.some((f) => f.severity === "ERROR"), findings });
     }),

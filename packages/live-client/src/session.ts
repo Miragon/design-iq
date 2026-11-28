@@ -85,6 +85,10 @@ export interface LiveSession {
    *  retrying, so a later onSynced means the cap made room. Returns the
    *  unsubscribe */
   onRefused(cb: (reason: string) => void): () => void;
+  /** fires when the Live Host ended the socket for a message past its size limit
+   *  (close 1009): the session stops reconnecting, since every reconnect would send
+   *  the same update again (the document holds it). Returns the unsubscribe */
+  onTooLarge(cb: () => void): () => void;
   /** fires when the document's file was renamed (#208): the Live Host closes
    *  this room right after — reopen the document at `notice.to` (its history
    *  moved along). Returns the unsubscribe. */
@@ -137,6 +141,9 @@ function keepPresenceAcrossReconnects(provider: HocuspocusProvider): void {
     if (awareness && own) awareness.setLocalState(own);
   });
 }
+
+/** the WebSocket close code for a message past the receiver's size limit */
+const MESSAGE_TOO_BIG = 1009;
 
 const openSocket = (opts: Pick<LiveSessionOptions, "url" | "WebSocketPolyfill">): HocuspocusProviderWebsocket =>
   new HocuspocusProviderWebsocket({
@@ -247,6 +254,13 @@ function sessionOn(
     throw err;
   }
   keepPresenceAcrossReconnects(provider);
+  // a message past the host's size limit: ws ends the whole socket (1009), and a
+  // reconnect would send the same update again, about once a second for good, taking
+  // the socket's other rooms (a board's models) down each time. Stop here
+  const tooLarge = ({ event }: { event?: { code?: number } }) => {
+    if (event?.code === MESSAGE_TOO_BIG) socket.disconnect();
+  };
+  provider.on("close", tooLarge);
 
   const session: LiveSession = {
     doc: provider.document,
@@ -283,6 +297,14 @@ function sessionOn(
       };
       provider.on("close", refused);
       return () => provider.off("close", refused);
+    },
+
+    onTooLarge(cb: () => void): () => void {
+      const closed = ({ event }: { event?: { code?: number } }) => {
+        if (event?.code === MESSAGE_TOO_BIG) cb();
+      };
+      provider.on("close", closed);
+      return () => provider.off("close", closed);
     },
 
     onMoved(cb: (notice: MovedNotice) => void): () => void {

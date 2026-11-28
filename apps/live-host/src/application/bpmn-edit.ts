@@ -62,6 +62,8 @@ export interface ChangeOptions {
   lint?: Lint;
   /** apply only to this version of the document: a newer one is a conflict, never re-applied */
   baseVersion?: string;
+  /** who asked (a login): the engine's share per caller (bpmn-engine.ts) */
+  owner?: string;
 }
 
 /** what a change did — the engine's report, never the XML */
@@ -248,7 +250,8 @@ export function editProcess(
     io,
     path,
     "edit",
-    (xml, validator) => engine(() => bpmnEngine().run({ kind: "apply", xml, ops: ops as Operation[], validator })),
+    (xml, validator) =>
+      engine(() => bpmnEngine().run({ kind: "apply", xml, ops: ops as Operation[], validator }, options.owner)),
     options,
   );
 }
@@ -277,7 +280,7 @@ export function layoutProcess(
     io,
     path,
     "layout",
-    (xml, validator) => bpmnEngine().run({ kind: "apply", xml, ops: layoutOps(request), validator }),
+    (xml, validator) => bpmnEngine().run({ kind: "apply", xml, ops: layoutOps(request), validator }, options.owner),
     options,
   );
 }
@@ -315,7 +318,12 @@ export interface OutlineWire {
 }
 
 /** the model as text (bpmn-cli's `show`, or `find`): no XML, no geometry */
-export async function outlineProcess(io: BpmnEditIo, path: string, request: OutlineRequest): Promise<OutlineWire> {
+export async function outlineProcess(
+  io: BpmnEditIo,
+  path: string,
+  request: OutlineRequest,
+  owner?: string,
+): Promise<OutlineWire> {
   const views = (["around", "element", "scope", "find"] as const).filter((k) => request[k] !== undefined);
   if (views.length > 1) throw usage(`\`${views.join("` and `")}\` exclude each other: pick one view`);
   if (request.depth !== undefined && request.around === undefined) throw usage("`depth` goes only with `around`");
@@ -323,20 +331,23 @@ export async function outlineProcess(io: BpmnEditIo, path: string, request: Outl
   const outline =
     request.find !== undefined
       ? findLines(
-          await engine(() => bpmnEngine().run({ kind: "find", xml: current.content, text: request.find! })),
+          await engine(() => bpmnEngine().run({ kind: "find", xml: current.content, text: request.find! }, owner)),
           request.find,
         )
       : await engine(async () => {
-          const shown = await bpmnEngine().run({
-            kind: "show",
-            xml: current.content,
-            options: {
-              ...(request.element !== undefined ? { id: request.element } : {}),
-              ...(request.around !== undefined ? { around: request.around } : {}),
-              ...(request.depth !== undefined ? { depth: request.depth } : {}),
-              ...(request.scope !== undefined ? { in: request.scope } : {}),
+          const shown = await bpmnEngine().run(
+            {
+              kind: "show",
+              xml: current.content,
+              options: {
+                ...(request.element !== undefined ? { id: request.element } : {}),
+                ...(request.around !== undefined ? { around: request.around } : {}),
+                ...(request.depth !== undefined ? { depth: request.depth } : {}),
+                ...(request.scope !== undefined ? { in: request.scope } : {}),
+              },
             },
-          });
+            owner,
+          );
           return toolWords(shown.text);
         });
   const gate = await io.check(current.path, { content: current.content, lint: "warn" });
@@ -423,10 +434,10 @@ export function designIqValidator(
 }
 
 /** the engine's own checks (Camunda, lint, layout) as platform findings; none for XML it cannot read */
-export async function engineFindings(xml: string, file: string): Promise<PlatformFinding[]> {
+export async function engineFindings(xml: string, file: string, owner?: string): Promise<PlatformFinding[]> {
   let report;
   try {
-    report = await bpmnEngine().run({ kind: "validate", xml });
+    report = await bpmnEngine().run({ kind: "validate", xml }, owner);
   } catch (e) {
     if (e instanceof BpmnError) return [];
     throw e;

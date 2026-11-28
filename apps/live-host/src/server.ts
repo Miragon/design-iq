@@ -468,6 +468,9 @@ const server = new Server({
   // before a sign-in too: a frame may carry a whole document (the sync of a client
   // that edited offline) and a little more, no further
   websocketOptions: { maxPayload: MAX_DOC_BYTES + 1024 * 1024 },
+  // what Hocuspocus queues for a document a connection has not signed in to: a sign-in,
+  // a sync step and awareness are a few kilobytes
+  maxUnauthenticatedQueueSize: 1024 * 1024,
   ...makeCollabHooks({
     lineage,
     docGuard,
@@ -583,6 +586,7 @@ httpServer.on(
       ).crossws.handleUpgrade(request, socket, head),
     // with LIVE_AUTH=none no connection signs in, and none is a stranger
     signInWithinMs: local ? undefined : WS_SIGN_IN_MS,
+    unsignedBytes: local ? undefined : 2 * 1024 * 1024,
   }),
 );
 

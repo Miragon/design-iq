@@ -175,6 +175,12 @@ Walkthrough: [corporate-network.md](corporate-network.md).
 | `LIVE_CLIENT_IP_HEADER` | `x-forwarded-for` (cell: `fly-client-ip`)                 | The header a trusted proxy names the client in. For `X-Forwarded-For`, the rightmost address that is not a trusted proxy.                                                                                                                                                                                                      |
 | `LIVE_SHUTDOWN_MS`      | `25000`                                                   | Graceful-shutdown budget: on SIGTERM/SIGINT the server flushes debounced write-throughs, hard-exiting after this many ms. Keep it below the container runtime's kill timeout (compose sets `stop_grace_period: 30s`).                                                                                                          |
 
+A connection that has not signed in may send at most 2 MiB; a newcomer pushes out the oldest
+waiting connection of the address that holds the most waiting ones (after a second) instead of
+being refused. A signed-in connection may send messages up to `LIVE_MAX_DOC_BYTES` + 1 MiB, which
+the host buffers whole: size the container's memory for `LIVE_MAX_WS_PER_USER` × that per person
+who might send large models at once, or lower `LIVE_MAX_WS_PER_USER`.
+
 ## Dev/test only: never set in production
 
 | Variable                 | Meaning                                                        |
