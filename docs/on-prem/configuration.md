@@ -39,19 +39,19 @@ warning   : GITHUB_WEBHOOK_SECRET is missing: POST /webhook/github answers 503, 
 ──────────────────────────────────────────────────
 ```
 
-| Warned about                                        | When                                     | What stays off                                       |
-| --------------------------------------------------- | ---------------------------------------- | ---------------------------------------------------- |
-| `GITHUB_APP_ID` and the app private key             | one without the other                    | the GitHub App connection (single-repo mode)         |
-| `GITHUB_WEBHOOK_SECRET`                             | the App is connected, the secret missing | webhooks (`503`): changes arrive on Refresh only     |
-| `GITHUB_APP_SLUG`                                   | the App is connected, the slug missing   | the overview's "Add repository" button               |
-| `LIVE_OIDC_AUTHORIZE_URL` and `LIVE_OIDC_TOKEN_URL` | one without the other                    | skipping discovery: the other endpoint still uses it |
-| `SESSION_ENC_KEY`                                   | `LIVE_AUTH=oidc` without it              | logins in flight surviving a restart                 |
-| `LIVE_OIDC_*`                                       | set under `LIVE_AUTH=none`               | all of them: a host without auth has no login        |
-| `CELL_SECRET` and `TOKEN_MINT_URL`                  | the secret without the URL               | remote token minting                                 |
-| `TENANT_INSTALLATION_ID`                            | no token mint and no App key             | every repository                                     |
-| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`          | either one set                           | retired by ADR 0007, not read: remove them           |
-| `HTTPS_PROXY`, `HTTP_PROXY`                         | only `HTTP_PROXY`, or no URL             | the proxy for https requests                         |
-| `NODE_EXTRA_CA_CERTS`                               | unreadable, or no certificate in it      | the internal CA, for Node and git                    |
+| Warned about                                         | When                                                                                           | What stays off                                          |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `GITHUB_APP_ID` and the app private key              | one without the other                                                                          | the GitHub App connection (single-repo mode)            |
+| `GITHUB_WEBHOOK_SECRET`                              | the App is connected, the secret missing                                                       | webhooks (`503`): changes arrive on Refresh only        |
+| `GITHUB_APP_SLUG`                                    | the App is connected, the slug missing                                                         | the overview's "Add repository" button                  |
+| `LIVE_OIDC_AUTHORIZE_URL` and `LIVE_OIDC_TOKEN_URL`  | one without the other                                                                          | skipping discovery: the other endpoint still uses it    |
+| `SESSION_ENC_KEY`                                    | `LIVE_AUTH=oidc` without it                                                                    | logins in flight surviving a restart                    |
+| `LIVE_OIDC_*`                                        | set under `LIVE_AUTH=none`                                                                     | all of them: a host without auth has no login           |
+| `CELL_SECRET` and `TOKEN_MINT_URL`                   | the secret without the URL                                                                     | remote token minting                                    |
+| `TENANT_INSTALLATION_ID`                             | no token mint and no App key                                                                   | every repository                                        |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`           | either one set                                                                                 | retired by ADR 0007, not read: remove them              |
+| `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, `ALL_PROXY` | only `HTTP_PROXY` or `ALL_PROXY`, no URL, both spellings differ, a range or `*.` in `NO_PROXY` | the same route for the Live Host and git                |
+| `NODE_EXTRA_CA_CERTS`                                | unreadable, a certificate in it that cannot be read                                            | the internal CA (or that certificate), for Node and git |
 
 ## Core
 
@@ -150,13 +150,13 @@ and vice versa.
 
 Walkthrough: [corporate-network.md](corporate-network.md).
 
-| Variable              | Default | Meaning                                                                                                                                                                                                                                |
-| --------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `HTTPS_PROXY`         | none    | Egress proxy for https requests, `http://[user:password@]host:port`. The Live Host routes its own requests through it (GitHub API, token minting, the identity provider); git reads it itself. Lower case `https_proxy` works as well. |
-| `HTTP_PROXY`          | none    | The same for plain `http://` targets only.                                                                                                                                                                                             |
-| `NO_PROXY`            | none    | Hosts reached directly, comma-separated: names, domain suffixes (`.acme.internal`), IP addresses. Put an identity provider inside the network here, with the shipped compose file `keycloak`.                                          |
-| `NODE_EXTRA_CA_CERTS` | none    | PEM file with the internal CA certificate(s), mounted into the container. Node adds them to the public roots; for git the Live Host writes the public roots plus these into `/data/ca-bundle.pem`. Set in the container's environment. |
-| `GIT_SSL_CAINFO`      | none    | git's own CA bundle, used as it is. Set it only to give git a different bundle than the one built from `NODE_EXTRA_CA_CERTS`.                                                                                                          |
+| Variable              | Default | Meaning                                                                                                                                                                                                                                                                                                                      |
+| --------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `HTTPS_PROXY`         | none    | Egress proxy for https requests, `http://[user:password@]host:port` (reserved characters percent-encoded; no scheme counts as `http://`). The Live Host routes its own requests through it (GitHub API, token minting, the identity provider); git reads it itself. Lower case `https_proxy` wins over it when both are set. |
+| `HTTP_PROXY`          | none    | Proxy for plain `http://` targets. Set alone, the Live Host's own https requests use it too but git's do not: set `HTTPS_PROXY`.                                                                                                                                                                                             |
+| `NO_PROXY`            | none    | Hosts reached directly, comma-separated: names, domain suffixes (`.acme.internal`), single IP addresses. Ranges (`10.0.0.0/8`) work for git only, `*.` wildcards for the Live Host only. Put every internal host here, with the shipped compose file `keycloak`, `localhost` and `127.0.0.1`.                                |
+| `NODE_EXTRA_CA_CERTS` | none    | PEM file with the internal CA certificate(s), mounted into the container. Node adds them to the public roots; for git the Live Host writes the public roots plus these into `/data/ca-bundle.pem` (servers and an `https://` proxy). Set in the container's environment.                                                     |
+| `GIT_SSL_CAINFO`      | none    | git's own CA bundle, used as it is. Set it only to give git a different bundle than the one built from `NODE_EXTRA_CA_CERTS`.                                                                                                                                                                                                |
 
 ## Security & limits
 

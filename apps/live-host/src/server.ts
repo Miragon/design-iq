@@ -60,7 +60,7 @@ import { configureEgress } from "./egress.ts";
 import { startApi } from "./http/api.ts";
 import { AccessCache } from "./repos/access.ts";
 import { hasContentConfig, loadContentConfig, notAContentRepoReason } from "./repos/content.ts";
-import { RepoRegistry } from "./repos/registry.ts";
+import { RepoRegistry, staticRepoFor } from "./repos/registry.ts";
 import { localMintFn, remoteMintFn, TokenService } from "./repos/token-minter.ts";
 import { WorkspaceManager } from "./repos/workspaces.ts";
 
@@ -74,19 +74,13 @@ const PORT = Number(process.env.PORT ?? 8301);
 // URL (`${PUBLIC_URL}/mcp` audiences, deep links, OAuth redirect URIs)
 const PUBLIC_URL = (process.env.LIVE_PUBLIC_URL ?? `http://localhost:${PORT}`).replace(/\/+$/, "");
 /** the content repo served in place for local dev (registry fallback) */
-const HOST_REPO = process.env.GITHUB_REPO ?? "Miragon/design-iq";
+const HOST_REPO = process.env.GITHUB_REPO || "Miragon/design-iq";
 /** the design-iq monorepo root: apps/live-host/src → ../../.. */
 const MONO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 /** local host checkout served without a clone — its root designiq.yml names the content */
 const HOST_CONTENT = process.env.LIVE_HOST_CONTENT_DIR ?? MONO_ROOT;
-// An explicit LIVE_HOST_CONTENT_DIR that is NOT a content repo is silently
-// ignored (workspaces.isHostRepo), and GITHUB_REPO gets cloned instead — say so,
-// or an empty bind mount looks like the mount simply had no effect.
-if (process.env.LIVE_HOST_CONTENT_DIR && !hasContentConfig(HOST_CONTENT)) {
-  console.log(
-    `${notAContentRepoReason(`LIVE_HOST_CONTENT_DIR=${HOST_CONTENT}`)} — serving ${HOST_REPO} from a clone instead`,
-  );
-}
+/** the host repo can be served from HOST_CONTENT in place, without a clone */
+const HOST_CONTENT_IN_PLACE = hasContentConfig(HOST_CONTENT);
 /** built web app served on the same port */
 const WEB_DIST = resolve(MONO_ROOT, "apps", "web", "dist");
 /** host-owned state (Yjs lineages, sessions, registry, workspace clones) */
@@ -227,15 +221,25 @@ const connectionSource = tokens
       tenantInstallationId: TENANT_INSTALLATION_ID,
     })
   : undefined;
-// the static fallback repo is a single-tenant/local-dev convenience: GITHUB_REPO when
-// the operator names one, else the default only where nothing else names repositories
-// (no App to enumerate). An App host used to register Miragon/design-iq as well, a
-// repository nobody there can open. In a cell the tenant's installation alone
-// defines the set.
-const STATIC_REPO =
-  TENANT_INSTALLATION_ID === undefined && (process.env.GITHUB_REPO || !connectionSource?.canEnumerate)
-    ? HOST_REPO
-    : undefined;
+// the static fallback repo (repos/registry.ts staticRepoFor): GITHUB_REPO when set,
+// the default only where nothing else names repositories or its content is here
+const STATIC_REPO = staticRepoFor({
+  githubRepo: process.env.GITHUB_REPO,
+  defaultRepo: HOST_REPO,
+  cell: TENANT_INSTALLATION_ID !== undefined,
+  appEnumerates: Boolean(connectionSource?.canEnumerate),
+  contentInPlace: HOST_CONTENT_IN_PLACE,
+});
+// An explicit LIVE_HOST_CONTENT_DIR that is NOT a content repo is silently
+// ignored (workspaces.isHostRepo): say so, or an empty bind mount looks like the
+// mount simply had no effect.
+if (process.env.LIVE_HOST_CONTENT_DIR && !HOST_CONTENT_IN_PLACE) {
+  console.log(
+    `${notAContentRepoReason(`LIVE_HOST_CONTENT_DIR=${HOST_CONTENT}`)}: ${
+      STATIC_REPO ? `serving ${STATIC_REPO} from a clone instead` : "not served"
+    }`,
+  );
+}
 const registry = new RepoRegistry(db, connectionSource, STATIC_REPO);
 const workspaces = new WorkspaceManager({
   dataDir: DATA_DIR,
@@ -620,7 +624,7 @@ void (async () => {
     publicUrl: PUBLIC_URL,
     hostRepo: STATIC_REPO,
     hostContentDir: HOST_CONTENT,
-    hostContentInPlace: hasContentConfig(HOST_CONTENT),
+    hostContentInPlace: HOST_CONTENT_IN_PLACE,
     dataDir: DATA_DIR,
     repos: registry.list().map((r) => r.fullName),
     enumeratesInstallations: Boolean(connectionSource?.canEnumerate),

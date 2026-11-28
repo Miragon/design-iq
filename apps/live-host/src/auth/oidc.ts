@@ -43,6 +43,8 @@ export interface OidcVerifierConfig {
    * tenant A replayed at cell B fails here (the claim is IdP-injected from the
    * org membership, not client-influencable). Empty/absent → not enforced. */
   requiredClaims?: Record<string, string>;
+  /** how long one JWKS fetch may take (jose's default: 5 s) */
+  jwksTimeoutMs?: number;
 }
 
 export interface VerifiedIdentity {
@@ -72,7 +74,10 @@ export function expandAudienceTwins(audience: string | string[]): string[] {
 export function makeOidcVerifier(cfg: OidcVerifierConfig): OidcVerify {
   // created ONCE — jose caches the fetched keys (incl. kid rotation) internally,
   // so per-request verification costs one signature check, no network
-  const jwks = createRemoteJWKSet(new URL(cfg.jwksUrl));
+  const jwks = createRemoteJWKSet(
+    new URL(cfg.jwksUrl),
+    cfg.jwksTimeoutMs === undefined ? undefined : { timeoutDuration: cfg.jwksTimeoutMs },
+  );
   const audience = expandAudienceTwins(cfg.audience);
   return async (token) => {
     let payload: Record<string, unknown>;

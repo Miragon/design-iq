@@ -16,7 +16,12 @@ import { createServer } from "node:http";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { configureEgressProxy } from "../egress.ts";
 import { brandPage, SUCCESS_ICON } from "../http/brand-page.ts";
+
+// behind an egress proxy the manifest exchange with GitHub takes HTTPS_PROXY like the
+// Live Host does (docs/on-prem/corporate-network.md)
+for (const warning of configureEgressProxy(process.env).warnings) console.log(`warning: ${warning}`);
 
 const REPO = process.env.GITHUB_REPO;
 if (!REPO || !REPO.includes("/")) {

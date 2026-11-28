@@ -249,6 +249,13 @@ A bind mount under Docker Desktop on macOS needs nothing. A `LIVE_AUTH=none` hos
 without `LIVE_LOCAL_USER` now acts as `node` instead of `root`; set `LIVE_LOCAL_USER=root`
 to keep the favorites and recently opened repositories it saved as `local:root`.
 
+**Coming from 5.17 or older:** proxy variables in the container's environment
+(`HTTPS_PROXY`, `HTTP_PROXY`, also those Docker adds from its own proxy configuration) now
+route the Live Host's own requests too, not only git's. Put the identity provider
+(`keycloak` with the shipped compose file), `localhost` and `127.0.0.1` on `NO_PROXY`
+first ([corporate-network.md](corporate-network.md)). A host with a GitHub App and no
+`GITHUB_REPO` no longer lists `Miragon/design-iq`.
+
 ## Health
 
 `GET /healthz`: liveness plus a deep check: SQLite writability and disk headroom (<5 %

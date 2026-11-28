@@ -9,7 +9,7 @@ import { test } from "node:test";
 
 import { AppError } from "@designiq/http-kit";
 
-import { describeError, NETWORK_HINT, TLS_HINT } from "../src/domain/error-detail.ts";
+import { describeError, NETWORK_HINT, PROXY_HINT, TLS_HINT } from "../src/domain/error-detail.ts";
 
 const withCode = (message: string, code: string): Error => Object.assign(new Error(message), { code });
 
@@ -52,7 +52,7 @@ test("a failed git: the fatal line, not the command line, also behind a caller's
     "Cloning into '/data/x'...\nfatal: unable to access 'https://github.com/acme/processes/': Could not resolve proxy: proxy.acme.internal\n";
   assert.equal(
     describeError(new Error(proxy)),
-    `clone acme/processes failed: fatal: unable to access 'https://github.com/acme/processes/': Could not resolve proxy: proxy.acme.internal [${NETWORK_HINT}]`,
+    `clone acme/processes failed: fatal: unable to access 'https://github.com/acme/processes/': Could not resolve proxy: proxy.acme.internal [${PROXY_HINT}]`,
   );
 });
 
@@ -74,4 +74,33 @@ test("a real refused connection: fetch's own error reads as unreachable", async 
   const line = describeError(error);
   assert.match(line, /^fetch failed \(.*ECONNREFUSED/);
   assert.ok(line.endsWith(`[${NETWORK_HINT}]`), line);
+});
+
+test("a host with several addresses: the AggregateError's errors, not its empty message", () => {
+  const each = (address: string): Error => withCode(`connect ECONNREFUSED ${address}:443`, "ECONNREFUSED");
+  const all = Object.assign(new AggregateError([each("::1"), each("127.0.0.1")], ""), { code: "ECONNREFUSED" });
+  assert.equal(
+    describeError(new TypeError("fetch failed", { cause: all })),
+    `fetch failed (connect ECONNREFUSED ::1:443, connect ECONNREFUSED 127.0.0.1:443) [${NETWORK_HINT}]`,
+  );
+});
+
+test("timeouts read as unreachable: jose's JWKS timeout, an aborted fetch", () => {
+  assert.equal(describeError(withCode("request timed out", "ERR_JWKS_TIMEOUT")), `request timed out [${NETWORK_HINT}]`);
+  const aborted = new DOMException("The operation was aborted due to timeout", "TimeoutError");
+  assert.equal(describeError(aborted), `The operation was aborted due to timeout [${NETWORK_HINT}]`);
+});
+
+test("the proxy refusing: Node's tunnel error and git's CONNECT line get the proxy hint", () => {
+  const node = new TypeError("fetch failed", {
+    cause: withCode("Proxy response (407) !== 200 when HTTP Tunneling", "UND_ERR_ABORTED"),
+  });
+  assert.ok(describeError(node).endsWith(`[${PROXY_HINT}]`));
+  const git = new Error(
+    "Command failed: git fetch origin main\nfatal: unable to access 'https://github.com/a/b/': CONNECT tunnel failed, response 407\n",
+  );
+  assert.equal(
+    describeError(git),
+    `fatal: unable to access 'https://github.com/a/b/': CONNECT tunnel failed, response 407 [${PROXY_HINT}]`,
+  );
 });

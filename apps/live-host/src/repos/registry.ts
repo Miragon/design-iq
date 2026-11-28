@@ -38,6 +38,27 @@ const epochMs = (iso: string | null | undefined): number | null => {
   return Number.isNaN(ms) ? null : ms;
 };
 
+/**
+ * The static fallback repository a host registers, or none. It is a single-tenant and
+ * local-dev convenience: GITHUB_REPO when the operator names one; else the default
+ * only where nothing else names repositories (no App to enumerate) or where its
+ * content is served in place (a dev checkout, LIVE_HOST_CONTENT_DIR). An App host in
+ * the image used to register Miragon/design-iq as well, a repository nobody there
+ * can open. In a cell the tenant's installation alone defines the set.
+ */
+export function staticRepoFor(host: {
+  /** GITHUB_REPO; empty counts as unset */
+  githubRepo: string | undefined;
+  defaultRepo: string;
+  cell: boolean;
+  appEnumerates: boolean;
+  contentInPlace: boolean;
+}): string | undefined {
+  if (host.cell) return undefined;
+  if (host.githubRepo) return host.githubRepo;
+  return !host.appEnumerates || host.contentInPlace ? host.defaultRepo : undefined;
+}
+
 export class RepoRegistry {
   private readonly db: DatabaseSync;
   private readonly source: RepoConnectionSource | undefined;

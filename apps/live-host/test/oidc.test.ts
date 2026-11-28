@@ -8,12 +8,14 @@
  */
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
+import { createServer as createNetServer } from "node:net";
 import { after, before, test } from "node:test";
 
 import { AppError } from "@designiq/http-kit";
-import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import { errors as joseErrors, exportJWK, generateKeyPair, SignJWT } from "jose";
 
 import { expandAudienceTwins, makeOidcVerifier, type OidcVerify } from "../src/auth/oidc.ts";
+import { describeError } from "../src/domain/error-detail.ts";
 
 const ISSUER = "https://idp.example";
 const AUDIENCE = "https://live.example";
@@ -123,6 +125,27 @@ test("a JWKS the host cannot fetch is a 502 with its cause, never a 401 verdict 
   await unreachable(await jwksAnswering(200, "<html>blocked by the proxy</html>", "text/html"));
   await unreachable(await jwksAnswering(404, "not found"));
   await unreachable(await jwksAnswering(200, JSON.stringify({ hello: "world" })));
+});
+
+test("a JWKS that never answers times out into the same 502, its cause the timeout", async () => {
+  // accepts the connection and stays silent: a firewall that drops, a proxy that hangs
+  const silent = createNetServer(() => undefined);
+  await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
+  after(() => silent.close());
+  const port = (silent.address() as { port: number }).port;
+  const verifySilent = makeOidcVerifier({
+    issuer: ISSUER,
+    jwksUrl: `http://127.0.0.1:${port}/jwks`,
+    audience: AUDIENCE,
+    loginClaim: "github_login",
+    jwksTimeoutMs: 200,
+  });
+  const e = await verifySilent(await token({})).catch((error: unknown) => error);
+  assert.ok(e instanceof AppError, `expected AppError, got ${String(e)}`);
+  assert.equal(e.status, 502);
+  assert.equal(e.code, "auth/idp-unreachable");
+  assert.ok(e.cause instanceof joseErrors.JWKSTimeout, "the timeout travels on as the cause");
+  assert.match(describeError(e), /ERR_JWKS_TIMEOUT: request timed out.*\[the host is unreachable/);
 });
 
 test("a key set without the token's key is a verdict on the token: 401", async () => {

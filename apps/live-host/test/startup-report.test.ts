@@ -341,7 +341,7 @@ test("egress: direct by default; a proxy with its NO_PROXY; the extra CA and git
       egress: {
         proxy: "http://***@proxy.acme.example:3128",
         noProxy: "keycloak,.acme.internal",
-        extraCa: { path: "/certs/acme-root.pem", certificates: 1 },
+        extraCa: { path: "/certs/acme-root.pem", certificates: 1, trustedBy: "node-and-git" },
         gitCaBundle: "/data/ca-bundle.pem",
         warnings: [],
       },
@@ -354,6 +354,22 @@ test("egress: direct by default; a proxy with its NO_PROXY; the extra CA and git
   assert.equal(
     line(corporate.lines, "extra CA"),
     "extra CA  : /certs/acme-root.pem (1 certificate), for Node and git (git: /data/ca-bundle.pem)",
+  );
+  const partial = startupReport(
+    recommended({
+      egress: {
+        proxy: "http://proxy:3128",
+        proxyFor: "node",
+        extraCa: { path: "/certs/acme-root.pem", certificates: 2, trustedBy: "git" },
+        gitCaBundle: "/data/ca-bundle.pem",
+        warnings: [],
+      },
+    }),
+  );
+  assert.equal(line(partial.lines, "egress"), "egress    : proxy http://proxy:3128, for Node only, git goes direct");
+  assert.equal(
+    line(partial.lines, "extra CA"),
+    "extra CA  : /certs/acme-root.pem (2 certificates), for git only (git: /data/ca-bundle.pem)",
   );
   const gitOnly = startupReport(recommended({ egress: { gitCaBundle: "/certs/bundle.pem", warnings: [] } }));
   assert.equal(line(gitOnly.lines, "git CA"), "git CA    : /certs/bundle.pem (GIT_SSL_CAINFO)");

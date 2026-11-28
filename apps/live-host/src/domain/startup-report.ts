@@ -16,8 +16,10 @@ export type OperatingMode = "no-auth-single-repo" | "no-auth-github-app" | "oidc
 export interface EgressSummary {
   /** the proxy https requests take, credentials masked; undefined = direct */
   proxy?: string;
+  /** who takes the proxy: both, or only the Live Host's own requests (only HTTP_PROXY set) */
+  proxyFor?: "node-and-git" | "node";
   noProxy?: string;
-  extraCa?: { path: string; certificates: number };
+  extraCa?: { path: string; certificates: number; trustedBy: "node-and-git" | "git" };
   /** the CA bundle git verifies with */
   gitCaBundle?: string;
   warnings: readonly string[];
@@ -131,14 +133,16 @@ export function startupWarningLines(configuration: StartupConfiguration): string
 
 /** how requests leave the host: direct or through a proxy, and the CA git and Node add */
 function egressLines(egress: EgressSummary | undefined): string[] {
+  const who = (scope: "node-and-git" | "node" | "git" | undefined): string =>
+    scope === "node" ? "for Node only, git goes direct" : scope === "git" ? "for git only" : "for Node and git";
   const route = egress?.proxy
-    ? `egress    : proxy ${egress.proxy}${egress.noProxy ? ` (NO_PROXY: ${egress.noProxy})` : ""}, for Node and git`
+    ? `egress    : proxy ${egress.proxy}${egress.noProxy ? ` (NO_PROXY: ${egress.noProxy})` : ""}, ${who(egress.proxyFor)}`
     : "egress    : direct (no HTTPS_PROXY)";
   const ca = egress?.extraCa
     ? [
         `extra CA  : ${egress.extraCa.path} (${egress.extraCa.certificates} certificate${
           egress.extraCa.certificates === 1 ? "" : "s"
-        }), for Node and git${egress.gitCaBundle ? ` (git: ${egress.gitCaBundle})` : ""}`,
+        }), ${who(egress.extraCa.trustedBy)}${egress.gitCaBundle ? ` (git: ${egress.gitCaBundle})` : ""}`,
       ]
     : egress?.gitCaBundle
       ? [`git CA    : ${egress.gitCaBundle} (GIT_SSL_CAINFO)`]

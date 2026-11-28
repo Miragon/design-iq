@@ -23,6 +23,8 @@ const TLS_TEXT =
   /SSL certificate problem|server certificate verification failed|certificate signer not trusted|self[- ]signed certificate|unable to get local issuer certificate/i;
 
 const NETWORK_CODES = new Set([
+  "ERR_JWKS_TIMEOUT",
+  "UND_ERR_HEADERS_TIMEOUT",
   "ENOTFOUND",
   "EAI_AGAIN",
   "ECONNREFUSED",
@@ -33,13 +35,18 @@ const NETWORK_CODES = new Set([
   "UND_ERR_CONNECT_TIMEOUT",
   "UND_ERR_SOCKET",
 ]);
-const NETWORK_TEXT =
-  /Could not resolve (host|proxy)|Failed to connect to|Connection timed out|Connection refused|Proxy CONNECT aborted|Received HTTP code \d+ from proxy/i;
+const NETWORK_TEXT = /Could not resolve host|Failed to connect to|Connection timed out|Connection refused|timed out/i;
+
+/** the proxy itself refused or is unreachable: git's and Node's wording */
+const PROXY_TEXT =
+  /CONNECT tunnel failed|Proxy response \(\d+\)|Received HTTP code \d+ from proxy|Could not resolve proxy|Proxy CONNECT aborted|Failed to connect to [^ ]+ port \d+ via proxy/i;
 
 export const TLS_HINT =
   "the server's certificate is not trusted: add the issuing CA with NODE_EXTRA_CA_CERTS (Node and git both use it)";
 export const NETWORK_HINT =
-  "the host is unreachable: behind an egress proxy, set HTTPS_PROXY (and NO_PROXY for internal hosts)";
+  "the host is unreachable: check the egress route; behind a proxy, HTTPS_PROXY, and NO_PROXY for internal hosts";
+export const PROXY_HINT =
+  "the egress proxy refused the connection or is unreachable: check HTTPS_PROXY (host, credentials) and the proxy's allowlist (407: credentials, 403: the target host)";
 
 /** "message (cause; cause) [hint]": the error, its cause chain, and the setting that likely fixes it */
 export function describeError(e: unknown): string {
@@ -52,6 +59,15 @@ export function describeError(e: unknown): string {
     text += `\n${message}`;
     const code = codeOf(current);
     if (code) codes.push(code);
+    // a timeout's DOMException carries its kind in the name, not the code
+    if (current instanceof Error && current.name === "TimeoutError") codes.push("ETIMEDOUT");
+    // a host with several addresses (IPv4 and IPv6, an IdP's many A records): one
+    // error per address, the AggregateError around them without a message
+    for (const sub of subErrors(current)) {
+      const subCode = codeOf(sub);
+      if (subCode) codes.push(subCode);
+      text += `\n${messageOf(sub)}`;
+    }
     // a cause's code ("UNABLE_TO_GET_ISSUER_CERT_LOCALLY") is often the clearer half;
     // the error's own code is an application code the caller logs elsewhere
     const piece = depth > 0 && code && !message.includes(code) ? `${code}: ${message}` : message;
@@ -65,8 +81,14 @@ export function describeError(e: unknown): string {
 
 function hintFor(codes: readonly string[], text: string): string | undefined {
   if (codes.some((c) => TLS_CODES.has(c)) || TLS_TEXT.test(text)) return TLS_HINT;
+  if (PROXY_TEXT.test(text)) return PROXY_HINT;
   if (codes.some((c) => NETWORK_CODES.has(c)) || NETWORK_TEXT.test(text)) return NETWORK_HINT;
   return undefined;
+}
+
+function subErrors(e: unknown): unknown[] {
+  const errors = typeof e === "object" && e !== null ? (e as { errors?: unknown }).errors : undefined;
+  return Array.isArray(errors) ? errors.slice(0, 4) : [];
 }
 
 function codeOf(e: unknown): string | undefined {
@@ -78,7 +100,10 @@ function codeOf(e: unknown): string | undefined {
  *  stderr) the line that says why: the last "fatal:"/"error:" line, else the last line,
  *  behind whatever a caller put before "Command failed:" */
 function messageOf(e: unknown): string {
-  const message = e instanceof Error ? e.message : String(e);
+  const own = e instanceof Error ? e.message : String(e);
+  // an AggregateError says nothing itself: its errors do ("connect ECONNREFUSED ::1:443, …")
+  const message =
+    own === "" && subErrors(e).length > 0 ? [...new Set(subErrors(e).map((sub) => messageOf(sub)))].join(", ") : own;
   const lines = message
     .split("\n")
     .map((l) => l.trim())

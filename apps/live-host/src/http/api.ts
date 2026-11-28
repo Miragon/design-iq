@@ -1171,10 +1171,15 @@ export function startApi(port: number, opts: ApiOptions): Server {
       // write): on a full/readonly disk the 500 path must degrade to anonymous,
       // not double-fault into an unhandled rejection that kills the process.
       let authed = false;
-      try {
-        authed = Boolean(await sessionOf(req));
-      } catch {
-        /* degraded storage or a failing JWT re-verify — treat as anonymous */
+      // an auth/* error came from verifying this very request's credential: asking
+      // again verifies it again (an IdP that is down costs a second JWKS timeout)
+      // and cannot answer differently
+      if (!(e instanceof AppError && e.code.startsWith("auth/"))) {
+        try {
+          authed = Boolean(await sessionOf(req));
+        } catch {
+          /* degraded storage or a failing JWT re-verify — treat as anonymous */
+        }
       }
       // typed AppErrors (release gates: 409/422/404; JWT verify: 401) carry
       // their own status + machine code; plain Errors map to the 500 body.

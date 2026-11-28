@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 
 import type { AppCredentials } from "../src/adapters/github/app-auth.ts";
 import { createGitHubAppSource, effectivePermission } from "../src/adapters/github/app-source.ts";
-import { RepoRegistry } from "../src/repos/registry.ts";
+import { RepoRegistry, staticRepoFor } from "../src/repos/registry.ts";
 import { localMintFn, TokenService } from "../src/repos/token-minter.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -112,6 +112,22 @@ test("a static entry no longer configured leaves the registry; an App's rows sta
     appOnly.list().map((r) => r.fullName),
     ["acme/processes"],
   );
+});
+
+test("staticRepoFor: GITHUB_REPO when set, the default only without an App or with its content here, never in a cell", () => {
+  const host = {
+    githubRepo: undefined,
+    defaultRepo: "Miragon/design-iq",
+    cell: false,
+    appEnumerates: true,
+    contentInPlace: false,
+  };
+  assert.equal(staticRepoFor(host), undefined, "an App host in the image: the installations name the repos");
+  assert.equal(staticRepoFor({ ...host, githubRepo: "acme/content" }), "acme/content");
+  assert.equal(staticRepoFor({ ...host, githubRepo: "" }), undefined, "an empty GITHUB_REPO counts as unset");
+  assert.equal(staticRepoFor({ ...host, appEnumerates: false }), "Miragon/design-iq", "single-repo mode");
+  assert.equal(staticRepoFor({ ...host, contentInPlace: true }), "Miragon/design-iq", "a dev checkout served in place");
+  assert.equal(staticRepoFor({ ...host, cell: true, githubRepo: "acme/content", appEnumerates: false }), undefined);
 });
 
 test("cell mode (tenantInstallationId) sees ONLY that tenant's repos", async () => {
