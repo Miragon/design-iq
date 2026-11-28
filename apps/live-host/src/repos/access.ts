@@ -26,7 +26,12 @@
  */
 import type { Session } from "../adapters/sqlite/sessions.ts";
 import { describeError } from "../domain/error-detail.ts";
-import { permissionGrantsWrite, type RepoConnectionSource, type RepoPermission } from "../ports/connection-source.ts";
+import {
+  DefiniteDenial,
+  permissionGrantsWrite,
+  type RepoConnectionSource,
+  type RepoPermission,
+} from "../ports/connection-source.ts";
 import type { ConnectedRepo } from "./registry.ts";
 
 const TTL_MS = 5 * 60_000;
@@ -98,6 +103,18 @@ export class AccessCache {
       }
       return ok;
     } catch (e) {
+      // the provider said no for good (the installation is gone): neither this session's
+      // last answer nor the stored one may stand in, and the no is what is kept
+      if (e instanceof DefiniteDenial) {
+        console.log(`app-side access check ${repo.fullName} for @${session.user.login}: ${e.message} — denied`);
+        remember(false);
+        try {
+          this.answers?.set(personOf(session), repo.fullName, false, Date.now());
+        } catch {
+          /* the denial holds in memory */
+        }
+        return false;
+      }
       const stored = hit ? undefined : this.storedAnswer(session, repo);
       console.log(
         `app-side access check ${repo.fullName} for @${session.user.login} errored ` +

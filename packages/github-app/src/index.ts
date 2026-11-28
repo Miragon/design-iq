@@ -139,7 +139,10 @@ export interface MintedToken {
 /** Mint a 1h installation token for ONE installation (POST …/access_tokens). */
 export async function mintInstallationToken(key: AppKey, api: GitHubApi, installationId: number): Promise<MintedToken> {
   const res = await appRest(key, api, `/app/installations/${installationId}/access_tokens`, { method: "POST" });
-  if (!res.ok) throw new Error(`installation token for ${installationId} failed: ${res.status} ${await res.text()}`);
+  if (!res.ok) {
+    // typed, so a caller tells a deleted installation (404) or revoked app (401) from an outage
+    throw new GitHubHttpError(`installation token for ${installationId} failed`, res.status, await res.text());
+  }
   const body = (await res.json()) as { token: string; expires_at: string };
   return { token: body.token, expiresAt: Date.parse(body.expires_at) };
 }
@@ -176,9 +179,9 @@ export async function paginate(api: GitHubApi, firstPath: string, auth: Paginate
   let url: string | null = `${api.apiUrl}${firstPath}`;
   for (let page = 1; url; page++) {
     if (page > MAX_PAGES) {
-      // a listing that long is no installation's repositories: stop, and say so
-      console.warn(`${firstPath}: more than ${MAX_PAGES} pages, the rest is left out`);
-      break;
+      // a listing that long is cut, never taken as complete: a caller that prunes by
+      // the listing (the registry) would disconnect every repository past the cut
+      throw new GitHubHttpError(firstPath, 0, `more than ${MAX_PAGES} pages: the listing is not complete`);
     }
     const res: Response = await fetch(
       url,

@@ -1082,7 +1082,12 @@ export class WorkspaceManager {
   ): Promise<{ changed: string[]; kept?: string }> {
     const dir = this.dir(repo);
     const token = await this.registry.tokenFor(repo);
-    await runGit(["-C", dir, "fetch", "origin", repo.defaultBranch], { env: gitEnv(token) });
+    // held in serial(): every room open of the repository waits behind it, so a remote
+    // that does not answer within the catch-up's minute fails the reset, readably
+    await runGit(["-C", dir, "fetch", "origin", repo.defaultBranch], {
+      env: gitEnv(token),
+      timeoutMs: CATCH_UP_FETCH_MS,
+    });
     await this.noteDefaultBranch(repo, dir);
     // what the reset rewrites (main's changes too): their lineages take the files in
     const affected = await this.discardable(repo, dir);

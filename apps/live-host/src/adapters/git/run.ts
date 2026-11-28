@@ -6,7 +6,7 @@
  * argv — so a token never appears in a process listing or an error's command
  * line. `scrub()` is the matching defence in depth for error MESSAGES.
  */
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 
 const exec = promisify(execFile);
@@ -45,6 +45,9 @@ export function gitSubcommand(args: readonly string[]): string | undefined {
   return undefined;
 }
 
+/** after SIGTERM, how long a git process group may take to go before SIGKILL */
+const KILL_GRACE_MS = 5000;
+
 /** `input`: written to git's stdin, which is then closed (hash-object --stdin) */
 export function runGit(
   args: string[],
@@ -52,27 +55,97 @@ export function runGit(
 ): Promise<{ stdout: string; stderr: string }> {
   const { timeoutMs, input, ...rest } = opts ?? {};
   const limit = timeoutMs ?? NETWORK_LIMIT_MS[gitSubcommand(args) ?? ""];
-  const run =
-    limit === undefined
-      ? exec("git", args, rest)
-      : exec("git", args, {
-          ...rest,
-          env: {
-            ...(rest.env ?? process.env),
-            GIT_HTTP_LOW_SPEED_LIMIT: LOW_SPEED_LIMIT,
-            GIT_HTTP_LOW_SPEED_TIME: LOW_SPEED_TIME,
-          },
-          // git removes its lock files on SIGTERM
-          timeout: limit,
-          killSignal: "SIGTERM",
-        });
-  if (input !== undefined) {
-    // a git that exits before it read everything (EPIPE) fails through its exit
-    // code; an unhandled stream error would take the whole host down
-    run.child.stdin?.on("error", () => undefined);
-    run.child.stdin?.end(input);
+  if (limit === undefined) {
+    const run = exec("git", args, rest);
+    if (input !== undefined) {
+      // a git that exits before it read everything (EPIPE) fails through its exit
+      // code; an unhandled stream error would take the whole host down
+      run.child.stdin?.on("error", () => undefined);
+      run.child.stdin?.end(input);
+    }
+    return run;
   }
-  return run;
+  return runLimited(args, {
+    ...rest,
+    ...(input !== undefined ? { input } : {}),
+    env: {
+      ...(rest.env ?? process.env),
+      GIT_HTTP_LOW_SPEED_LIMIT: LOW_SPEED_LIMIT,
+      GIT_HTTP_LOW_SPEED_TIME: LOW_SPEED_TIME,
+    },
+    limit,
+  });
+}
+
+/**
+ * A git command with a wall clock, in a process group of its own: at the limit the
+ * whole group gets SIGTERM (git removes its lock files on it), then SIGKILL. execFile's
+ * own timeout signals only the `git` it started, and its remote helpers (remote-http,
+ * send-pack, index-pack) went on: a push past its limit still landed after it was
+ * reported failed, and each helper ended as a zombie under the image's node (review
+ * of H10). Fails like execFile: "Command failed: git …" with stderr, `killed` set.
+ */
+function runLimited(
+  args: string[],
+  opts: { cwd?: string; env: NodeJS.ProcessEnv; maxBuffer?: number; limit: number; input?: string },
+): Promise<{ stdout: string; stderr: string }> {
+  const maxBuffer = opts.maxBuffer ?? 1024 * 1024;
+  return new Promise((resolve, reject) => {
+    const child = spawn("git", args, {
+      cwd: opts.cwd,
+      env: opts.env,
+      detached: true,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    // stdin: the input, or closed at once (git reads nothing from a terminal here)
+    child.stdin.on("error", () => undefined);
+    child.stdin.end(opts.input);
+    let stdout = "";
+    let stderr = "";
+    let killed = false;
+    const killGroup = (signal: NodeJS.Signals) => {
+      try {
+        if (child.pid !== undefined) process.kill(-child.pid, signal);
+      } catch {
+        /* the group is gone already */
+      }
+    };
+    const stop = () => {
+      killed = true;
+      killGroup("SIGTERM");
+      setTimeout(() => killGroup("SIGKILL"), KILL_GRACE_MS).unref();
+    };
+    const timer = setTimeout(stop, opts.limit);
+    const collect = (append: (chunk: string) => void) => (chunk: Buffer) => {
+      append(chunk.toString("utf8"));
+      if (stdout.length + stderr.length > maxBuffer && !killed) stop();
+    };
+    child.stdout.on(
+      "data",
+      collect((c) => (stdout += c)),
+    );
+    child.stderr.on(
+      "data",
+      collect((c) => (stderr += c)),
+    );
+    child.on("error", (e) => {
+      clearTimeout(timer);
+      reject(e);
+    });
+    child.on("close", (code, signal) => {
+      clearTimeout(timer);
+      if (code === 0 && !killed) return resolve({ stdout, stderr });
+      reject(
+        Object.assign(new Error(`Command failed: git ${args.join(" ")}\n${stderr}`), {
+          code,
+          signal,
+          killed,
+          stdout,
+          stderr,
+        }),
+      );
+    });
+  });
 }
 
 /** git env carrying the token as an auth header — not in argv, not in config

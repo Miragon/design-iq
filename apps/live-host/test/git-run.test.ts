@@ -38,6 +38,13 @@ test("a remote that accepts the connection and never answers: the fetch ends at 
       }),
     );
     assert.ok(Date.now() - started < 10_000, `ended after ${Date.now() - started} ms`);
+    // the whole process group went, the remote helpers included (review of H10)
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const { execFileSync } = await import("node:child_process");
+    const left = execFileSync("ps", ["-eo", "args"], { encoding: "utf8" })
+      .split("\n")
+      .filter((line) => line.includes(`127.0.0.1:${port}/acme/models.git`));
+    assert.deepEqual(left, [], "no git process of the stopped fetch is left");
   } finally {
     for (const socket of held) socket.destroy();
     server.close();
