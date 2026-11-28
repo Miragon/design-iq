@@ -12,8 +12,10 @@ const PEM = "-----BEGIN RSA PRIVATE KEY-----\nMIIEsecretpemkeymaterial\n-----END
 function settings(overrides: Partial<StartupSettings> = {}): StartupSettings {
   return {
     port: 8301,
+    publicUrl: "http://localhost:8301",
     hostRepo: "acme/processes",
     hostContentDir: "/srv/content",
+    hostContentInPlace: true,
     dataDir: "/data",
     repos: ["acme/processes"],
     enumeratesInstallations: false,
@@ -311,4 +313,60 @@ test("no secret value reaches the banner, in any mode or half-configured state",
       assert.ok(!banner.includes(value), `the banner holds a secret value:\n${banner}`);
     }
   }
+});
+
+test("the endpoint is the public URL, with the port the host listens on", () => {
+  const report = startupReport(recommended({ publicUrl: "https://designiq.acme.example", port: 8080 }));
+  assert.equal(
+    line(report.lines, "endpoint"),
+    "endpoint  : https://designiq.acme.example  (HTTP + WebSocket, one port; listening on port 8080)",
+  );
+});
+
+test("an App host without GITHUB_REPO names no host repository; a cloned one says so", () => {
+  const none = startupReport(recommended({ hostRepo: undefined, repos: ["acme/processes"] }));
+  assert.equal(line(none.lines, "host repo"), "host repo : none, the GitHub App's installations name the repositories");
+  const cloned = startupReport(recommended({ hostContentInPlace: false }));
+  assert.equal(line(cloned.lines, "host repo"), "host repo : acme/processes (cloned)");
+  assert.equal(
+    line(startupReport(settings()).lines, "host repo"),
+    "host repo : acme/processes (local content: /srv/content)",
+  );
+});
+
+test("egress: direct by default; a proxy with its NO_PROXY; the extra CA and git's bundle", () => {
+  assert.equal(line(startupReport(recommended()).lines, "egress"), "egress    : direct (no HTTPS_PROXY)");
+  const corporate = startupReport(
+    recommended({
+      egress: {
+        proxy: "http://***@proxy.acme.example:3128",
+        noProxy: "keycloak,.acme.internal",
+        extraCa: { path: "/certs/acme-root.pem", certificates: 1 },
+        gitCaBundle: "/data/ca-bundle.pem",
+        warnings: [],
+      },
+    }),
+  );
+  assert.equal(
+    line(corporate.lines, "egress"),
+    "egress    : proxy http://***@proxy.acme.example:3128 (NO_PROXY: keycloak,.acme.internal), for Node and git",
+  );
+  assert.equal(
+    line(corporate.lines, "extra CA"),
+    "extra CA  : /certs/acme-root.pem (1 certificate), for Node and git (git: /data/ca-bundle.pem)",
+  );
+  const gitOnly = startupReport(recommended({ egress: { gitCaBundle: "/certs/bundle.pem", warnings: [] } }));
+  assert.equal(line(gitOnly.lines, "git CA"), "git CA    : /certs/bundle.pem (GIT_SSL_CAINFO)");
+});
+
+test("egress warnings reach the banner and a refused boot alike", () => {
+  const egress = {
+    warnings: [
+      "NODE_EXTRA_CA_CERTS=/certs/missing.pem cannot be read (ENOENT): Node and git trust only the public CAs",
+    ],
+  };
+  const report = startupReport(recommended({ egress }));
+  assert.deepEqual(report.warnings, egress.warnings);
+  assert.ok(report.lines.includes(`warning   : ${egress.warnings[0]}`));
+  assert.deepEqual(startupWarningLines({ ...recommended(), egress }), [`warning   : ${egress.warnings[0]}`]);
 });

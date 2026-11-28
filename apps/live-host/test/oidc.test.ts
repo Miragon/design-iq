@@ -85,6 +85,55 @@ test("expired / wrong audience / wrong issuer / bad signature → distinct 401 c
   assert.equal(await codeOf(verify("not-a-jwt")), "auth/invalid-token");
 });
 
+/** a URL nothing listens on: a port that was free a moment ago */
+async function deadUrl(): Promise<string> {
+  const probe = createServer();
+  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
+  const { port } = probe.address() as { port: number };
+  await new Promise((resolve) => probe.close(resolve));
+  return `http://127.0.0.1:${port}/jwks`;
+}
+
+/** a JWKS endpoint answering with the given status and body */
+async function jwksAnswering(status: number, body: string, type = "application/json"): Promise<string> {
+  const server = createServer((_req, res) => {
+    res.writeHead(status, { "content-type": type });
+    res.end(body);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  after(() => server.close());
+  return `http://127.0.0.1:${(server.address() as { port: number }).port}/jwks`;
+}
+
+const verifierAt = (jwksUrl: string): OidcVerify =>
+  makeOidcVerifier({ issuer: ISSUER, jwksUrl, audience: AUDIENCE, loginClaim: "github_login" });
+
+test("a JWKS the host cannot fetch is a 502 with its cause, never a 401 verdict on the token", async () => {
+  const unreachable = async (jwksUrl: string): Promise<AppError> => {
+    const e = await verifierAt(jwksUrl)(await token({})).catch((error: unknown) => error);
+    assert.ok(e instanceof AppError, `expected AppError, got ${String(e)}`);
+    assert.equal(e.code, "auth/idp-unreachable");
+    assert.equal(e.status, 502, "no 401: an MCP client would answer it with a fresh OAuth round");
+    assert.ok(e.cause, "the cause travels on for the log");
+    return e;
+  };
+  // refused (behind a proxy the host does not use, a DNS miss, an untrusted CA alike)
+  assert.ok((await unreachable(await deadUrl())).cause instanceof TypeError, "fetch's own network error");
+  // a proxy's block page or a wrong URL: an HTML page, a 404, JSON that is no key set
+  await unreachable(await jwksAnswering(200, "<html>blocked by the proxy</html>", "text/html"));
+  await unreachable(await jwksAnswering(404, "not found"));
+  await unreachable(await jwksAnswering(200, JSON.stringify({ hello: "world" })));
+});
+
+test("a key set without the token's key is a verdict on the token: 401", async () => {
+  const e = await verifierAt(await jwksAnswering(200, JSON.stringify({ keys: [] })))(await token({})).catch(
+    (error: unknown) => error,
+  );
+  assert.ok(e instanceof AppError);
+  assert.equal(e.status, 401);
+  assert.equal(e.code, "auth/invalid-token");
+});
+
 test("expandAudienceTwins: each audience gains its trailing-slash twin, exact literals only", () => {
   assert.deepEqual(expandAudienceTwins("https://h").sort(), ["https://h", "https://h/"]);
   assert.deepEqual(expandAudienceTwins("https://h/mcp").sort(), ["https://h/mcp", "https://h/mcp/"]);

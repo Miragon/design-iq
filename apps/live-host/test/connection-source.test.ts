@@ -14,7 +14,7 @@ import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import type { AppCredentials } from "../src/adapters/github/app-auth.ts";
-import { createGitHubAppSource } from "../src/adapters/github/app-source.ts";
+import { createGitHubAppSource, effectivePermission } from "../src/adapters/github/app-source.ts";
 import { RepoRegistry } from "../src/repos/registry.ts";
 import { localMintFn, TokenService } from "../src/repos/token-minter.ts";
 
@@ -91,6 +91,29 @@ test("registry sync stores every GitHub repository's numeric id and last push (#
   assert.notEqual(rows[0]?.providerId, rows[1]?.providerId);
 });
 
+test("a static entry no longer configured leaves the registry; an App's rows stay", () => {
+  const db = new DatabaseSync(":memory:");
+  new RepoRegistry(db, undefined, "acme/old-content");
+  db.prepare(
+    "INSERT INTO repos (full_name, default_branch, installation_id) VALUES ('acme/processes', 'main', 1)",
+  ).run();
+  // GITHUB_REPO changed: the old static row goes, the new one comes, the App's stays
+  const renamed = new RepoRegistry(db, undefined, "acme/new-content");
+  assert.deepEqual(
+    renamed.list().map((r) => [r.fullName, r.installationId]),
+    [
+      ["acme/new-content", null],
+      ["acme/processes", 1],
+    ],
+  );
+  // an App host without GITHUB_REPO carries no static entry at all
+  const appOnly = new RepoRegistry(db, src(), undefined);
+  assert.deepEqual(
+    appOnly.list().map((r) => r.fullName),
+    ["acme/processes"],
+  );
+});
+
 test("cell mode (tenantInstallationId) sees ONLY that tenant's repos", async () => {
   const source = src({ appSlug: "designiq-live-host", tenantInstallationId: 2 });
   const snap = await source.listConnectedRepos();
@@ -102,6 +125,33 @@ test("cell mode (tenantInstallationId) sees ONLY that tenant's repos", async () 
 test("cell mode with an unknown installation fails loudly (not silently empty)", async () => {
   const source = src({ tenantInstallationId: 999 });
   await assert.rejects(() => source.listConnectedRepos(), /installation 999 → 404/);
+});
+
+test("a custom repository role counts with its base permission, a built-in role by its name", async () => {
+  const source = src();
+  try {
+    // an organization's own role on top of write (GitHub Enterprise Cloud): it used to
+    // read as "none", so every writer with one was locked out
+    await control({ permission: "write", roleName: "content-editor" });
+    assert.equal(await source.checkUserPermission?.(1, "carol", "acme/processes"), "write");
+    await control({ permission: "read", roleName: "auditor" });
+    assert.equal(await source.checkUserPermission?.(1, "carol", "acme/processes"), "read");
+    await control({ permission: "write", roleName: "maintain" });
+    assert.equal(await source.checkUserPermission?.(1, "carol", "acme/processes"), "maintain");
+  } finally {
+    await control({ permission: "write", roleName: null });
+  }
+});
+
+test("effectivePermission: built-in roles by name, triage as read, custom roles by base, nothing else", () => {
+  assert.equal(effectivePermission({ permission: "admin", role_name: "admin" }), "admin");
+  assert.equal(effectivePermission({ permission: "write", role_name: "maintain" }), "maintain");
+  assert.equal(effectivePermission({ permission: "read", role_name: "triage" }), "read");
+  assert.equal(effectivePermission({ permission: "write", role_name: "Content-Editor" }), "write");
+  assert.equal(effectivePermission({ permission: "none", role_name: "custom" }), "none");
+  assert.equal(effectivePermission({ permission: "write" }), "write");
+  assert.equal(effectivePermission({ permission: "superuser" }), "none");
+  assert.equal(effectivePermission({}), "none");
 });
 
 test("cloneToken is installation-scoped", async () => {

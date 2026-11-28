@@ -23,6 +23,7 @@
  * ask for the same key meanwhile.
  */
 import type { Session } from "../adapters/sqlite/sessions.ts";
+import { describeError } from "../domain/error-detail.ts";
 import { permissionGrantsWrite, type RepoConnectionSource, type RepoPermission } from "../ports/connection-source.ts";
 import type { ConnectedRepo } from "./registry.ts";
 
@@ -79,7 +80,7 @@ export class AccessCache {
     } catch (e) {
       console.log(
         `app-side access check ${repo.fullName} for @${session.user.login} errored ` +
-          `(${(e as Error).message.split("\n")[0]}) — ${hit ? "reusing last known answer" : "denying, not cached"}`,
+          `(${describeError(e)}) — ${hit ? "reusing last known answer" : "denying, not cached"}`,
       );
       return hit?.ok ?? false;
     }

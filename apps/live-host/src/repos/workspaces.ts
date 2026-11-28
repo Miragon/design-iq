@@ -34,6 +34,7 @@ import {
   releasedAfter,
   type UpstreamChange,
 } from "../domain/catch-up.ts";
+import { describeError } from "../domain/error-detail.ts";
 import { FILE_LOG_FORMAT, parseFileLog } from "../domain/file-history.ts";
 import { hasContentConfig } from "./content.ts";
 import type { ConnectedRepo, RepoRegistry } from "./registry.ts";
@@ -174,7 +175,7 @@ export class WorkspaceManager {
           await this.noteDefaultBranch(repo, dir);
           await this.reconcile(repo);
         } catch (e) {
-          console.log(`fetch ${repo.fullName} failed: ${scrub((e as Error).message).split("\n")[0]}`);
+          console.log(`fetch ${repo.fullName} failed: ${scrub(describeError(e))}`);
         }
       } else {
         await this.tails.get(repo.fullName)?.catch(() => undefined);
@@ -290,7 +291,7 @@ export class WorkspaceManager {
     try {
       await runGit(["-C", dir, "merge", "--ff-only", "-q", to]);
     } catch (e) {
-      console.log(`reconcile ${repo.fullName}: fast-forward failed (${scrub((e as Error).message).split("\n")[0]})`);
+      console.log(`reconcile ${repo.fullName}: fast-forward failed (${scrub(describeError(e))})`);
       return;
     } finally {
       for (const [i, path] of parked.entries()) {
@@ -820,7 +821,7 @@ export class WorkspaceManager {
       await runGit(["-C", this.checkoutDir(repo), "fetch", "origin", repo.defaultBranch], { env: gitEnv(token) });
       await this.noteDefaultBranch(repo, this.checkoutDir(repo));
     } catch (e) {
-      console.log(`history fetch ${repo.fullName}: ${scrub((e as Error).message).split("\n")[0]}`);
+      console.log(`history fetch ${repo.fullName}: ${scrub(describeError(e))}`);
     }
   }
 

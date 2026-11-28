@@ -7,7 +7,8 @@
  *   LIVE_PUSH_URL_OVERRIDE=<file:///path/to/bare.git> pnpm start
  *
  * Control endpoint (tests): POST /_control {"permission":"read"|"write"}
- * simulates a user with/without repo access; {"addIssue":…} seeds tracker rows
+ * simulates a user with/without repo access, {"roleName":"content-editor"} an
+ * organization's custom repository role on top of it (null: the built-in role); {"addIssue":…} seeds tracker rows
  * (incl. PR-shaped ones) and {"issuesForbidden":true} simulates an app missing
  * the Issues permission, {"rateLimitWrites":N} makes the next N issue PATCHes
  * a secondary rate limit, {"addFile":…} seeds a file on the default branch
@@ -19,6 +20,8 @@ import { createServer, type ServerResponse } from "node:http";
 const PORT = Number(process.env.STUB_PORT ?? 8399);
 
 let permission = "write";
+/** an organization's custom repository role; undefined = the built-in role named like `permission` */
+let roleName: string | undefined;
 let lastManifest: { redirect_url?: string; setup_url?: string } | undefined;
 let installationRepos: string[] = ["acme/bpm-processes"];
 const pulls: unknown[] = [];
@@ -158,7 +161,7 @@ createServer(async (req, res) => {
   // collaborator permission (ADR 0001 authz via installation token)
   const permReq = url.pathname.match(/^\/repos\/[^/]+\/[^/]+\/collaborators\/([^/]+)\/permission$/);
   if (permReq && req.method === "GET") {
-    return json(res, 200, { permission, role_name: permission, user: { login: permReq[1] } });
+    return json(res, 200, { permission, role_name: roleName ?? permission, user: { login: permReq[1] } });
   }
 
   if (/^\/repos\/[^/]+\/[^/]+$/.test(url.pathname)) {
@@ -278,6 +281,7 @@ createServer(async (req, res) => {
   if (url.pathname === "/_control" && req.method === "POST") {
     const ctl = JSON.parse(body) as {
       permission?: string;
+      roleName?: string | null;
       addRepo?: string;
       repos?: string[];
       setInstallation?: { id: number; repos: string[]; account?: string; suspended?: boolean };
@@ -301,6 +305,7 @@ createServer(async (req, res) => {
       set.add(ctl.addLabel.name);
     }
     if (ctl.permission) permission = ctl.permission;
+    if (ctl.roleName !== undefined) roleName = ctl.roleName ?? undefined;
     if (typeof ctl.rateLimitWrites === "number") rateLimitedWrites = ctl.rateLimitWrites;
     if (ctl.addIssue) addIssue(ctl.addIssue.repo, ctl.addIssue);
     if (typeof ctl.issuesForbidden === "boolean") issuesForbidden = ctl.issuesForbidden;

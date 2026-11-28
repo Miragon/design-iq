@@ -18,6 +18,7 @@ Companion documents:
 - [github-app-setup.md](github-app-setup.md): registering your GitHub App (do this first)
 - [idp-quickstart.md](idp-quickstart.md): the login, with a ready-made Keycloak realm and how
   to bring your own identity provider
+- [corporate-network.md](corporate-network.md): an egress proxy and an internal CA
 
 ## Prerequisites
 
@@ -32,6 +33,8 @@ Companion documents:
   you; the install-redirect fallback covers repo connection).
 - Outbound HTTPS (443) to `github.com` and `api.github.com` (or your GHE hosts) for the
   API and for git clone/fetch/push. No SSH access is needed; all git traffic is HTTPS.
+  Behind an egress proxy or with an internal CA, see
+  [corporate-network.md](corporate-network.md): one setting each covers the Live Host and git.
 
 ## The image
 

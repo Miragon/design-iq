@@ -150,6 +150,7 @@ import type { TodoJobs } from "../application/todo-jobs.ts";
 import { closeTodoFor, fileTodo, listOpenTodos, listTodoTypesFor, todoListModel } from "../application/todos.ts";
 import type { WsTicketStore } from "../application/ws-tickets.ts";
 import { isCrossSite } from "../auth/none.ts";
+import { describeError } from "../domain/error-detail.ts";
 import type { RepoConnectionSource } from "../ports/connection-source.ts";
 import type { GitProvider } from "../ports/git-provider.ts";
 import type { IssueTracker } from "../ports/issue-tracker.ts";
@@ -541,9 +542,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
         });
       }
       if (url.pathname === "/setup/installed") {
-        await opts.registry
-          .requestSync()
-          .catch((e) => console.log(`post-install sync failed: ${(e as Error).message}`));
+        await opts.registry.requestSync().catch((e) => console.log(`post-install sync failed: ${describeError(e)}`));
         opts.access.invalidate();
         // ?connected=1 makes the overview force a fresh sync via the session-
         // gated refresh path (guarantees the just-added repo shows even if this
@@ -562,7 +561,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
           opts.registry
             .requestSync()
             .then(() => opts.access.invalidate())
-            .catch((e) => console.log(`webhook sync failed: ${(e as Error).message}`));
+            .catch((e) => console.log(`webhook sync failed: ${describeError(e)}`));
         }
         return send(res, 202, { ok: true });
       }
@@ -725,9 +724,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
         if (url.searchParams.has("refresh")) {
           // session-gated explicit refresh → force a real sync (bypass the 10s
           // coalesce) so a repo just added on GitHub appears now
-          await opts.registry
-            .requestSync(true)
-            .catch((e) => console.log(`refresh sync failed: ${(e as Error).message}`));
+          await opts.registry.requestSync(true).catch((e) => console.log(`refresh sync failed: ${describeError(e)}`));
           // re-check THIS session's permissions only — everyone else's cached
           // answers stay warm (webhooks still invalidate globally, #212)
           opts.access.invalidate(session.id);
@@ -1167,8 +1164,9 @@ export function startApi(port: number, opts: ApiOptions): Server {
       // always log the full detail server-side; return it only to an authenticated
       // session (release conflicts etc. are actionable for the user), never to an
       // anonymous caller (fs paths / GitHub API bodies are operator information)
-      const message = e instanceof Error ? e.message : String(e);
-      console.log(`500 on ${req.method} ${url.pathname}: ${message.split("\n")[0]}`);
+      // the status the caller gets, and the cause chain with it: a fetch that failed
+      // behind a proxy or on an internal CA says so (domain/error-detail.ts)
+      console.log(`${errorBody(e).status} on ${req.method} ${url.pathname}: ${describeError(e)}`);
       // sessionOf can itself throw (an expired-cookie lookup DELETEs — a SQLite
       // write): on a full/readonly disk the 500 path must degrade to anonymous,
       // not double-fault into an unhandled rejection that kills the process.

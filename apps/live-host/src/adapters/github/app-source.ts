@@ -141,8 +141,7 @@ export function createGitHubAppSource(args: {
       if (res.status === 404) return "none";
       if (!res.ok) throw new Error(`permission check ${repo}/${username} → ${res.status} ${await res.text()}`);
       const body = (await res.json()) as { permission?: string; role_name?: string };
-      const p = (body.role_name ?? body.permission ?? "none").toLowerCase();
-      return (["admin", "maintain", "write", "read"].includes(p) ? p : "none") as RepoPermission;
+      return effectivePermission(body);
     },
 
     connectUrl() {
@@ -165,4 +164,21 @@ export function createGitHubAppSource(args: {
       };
     },
   };
+}
+
+const ROLES: ReadonlySet<string> = new Set(["admin", "maintain", "write", "read"]);
+
+/**
+ * GitHub's collaborator permission as a RepoPermission. `role_name` names the role:
+ * one of the five built-in ones, or an organization's custom role ("content-editor").
+ * `permission` is the base level every role maps to (admin, write, read, none;
+ * maintain counts as write, triage as read). A custom role is read through its base
+ * level, or a writer with one was refused as "none".
+ */
+export function effectivePermission(body: { permission?: string; role_name?: string }): RepoPermission {
+  const role = body.role_name?.toLowerCase();
+  if (role && ROLES.has(role)) return role as RepoPermission;
+  if (role === "triage") return "read";
+  const base = body.permission?.toLowerCase();
+  return base && ROLES.has(base) ? (base as RepoPermission) : "none";
 }

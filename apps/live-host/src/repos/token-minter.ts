@@ -24,6 +24,7 @@ import { mintInstallationToken } from "@designiq/github-app";
 
 import { type AppCredentials, githubApi } from "../adapters/github/app-auth.ts";
 import { makeCipher } from "../domain/crypt.ts";
+import { describeError } from "../domain/error-detail.ts";
 
 export interface MintedToken {
   token: string;
@@ -135,7 +136,7 @@ export class TokenService {
       // serve a persisted token only while it is comfortably valid (>1 min left)
       if (stored && stored.expiresAt - Date.now() > 60_000) {
         console.log(
-          `token mint for ${installationId} failed (${(e as Error).message.split("\n")[0]}) — ` +
+          `token mint for ${installationId} failed (${describeError(e)}) — ` +
             `serving persisted token (valid ~${Math.round((stored.expiresAt - Date.now()) / 60_000)} min)`,
         );
         this.mem.set(installationId, stored);

@@ -45,6 +45,7 @@ import { gitEnv, runGit } from "./adapters/git/run.ts";
 import type { Session } from "./adapters/sqlite/sessions.ts";
 import { decisionImpact } from "./application/decision-impact.ts";
 import { referenceImpact } from "./application/reference-impact.ts";
+import { describeError } from "./domain/error-detail.ts";
 import type { RepoConnectionSource } from "./ports/connection-source.ts";
 import type { GitProvider } from "./ports/git-provider.ts";
 import { type ContentConfig, discoverProcesses, loadContentConfig, notAContentRepoReason } from "./repos/content.ts";
@@ -218,7 +219,7 @@ async function publish(
     // release merged seconds ago must not read as an upstream change of its
     // own files. A failed catch-up leaves HEAD behind: the guard below still holds.
     await opts.workspaces.reconcile?.(repo).catch((e: unknown) => {
-      console.log(`release ${repo.fullName}: catch-up failed (${(e as Error).message.split("\n")[0]})`);
+      console.log(`release ${repo.fullName}: catch-up failed (${describeError(e)})`);
     });
 
     // conflict guard: files changed upstream while the workspace held

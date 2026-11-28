@@ -60,6 +60,17 @@ export class RepoRegistry {
     const cols = new Set((db.prepare("PRAGMA table_info(repos)").all() as Array<{ name: string }>).map((c) => c.name));
     if (!cols.has("provider_id")) db.exec("ALTER TABLE repos ADD COLUMN provider_id INTEGER");
     if (!cols.has("pushed_at")) db.exec("ALTER TABLE repos ADD COLUMN pushed_at INTEGER");
+    // a static entry an earlier boot registered under another name (GITHUB_REPO
+    // changed, or the default an App host used to register) is no repository of
+    // this host any more: no sync prunes it, since only a static row has no
+    // installation, so it would stay listed and denied forever
+    const stale = db
+      .prepare("SELECT full_name FROM repos WHERE installation_id IS NULL AND full_name IS NOT ?")
+      .all(staticRepo ?? null) as Array<{ full_name: string }>;
+    for (const { full_name } of stale) {
+      db.prepare("DELETE FROM repos WHERE full_name = ?").run(full_name);
+      console.log(`repo disconnected: ${full_name} (static entry, no longer configured)`);
+    }
     if (staticRepo) {
       // fallback entry so a credential-less instance keeps serving its own repo
       this.db

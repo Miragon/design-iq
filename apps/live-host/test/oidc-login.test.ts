@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 
+import { AppError } from "@designiq/http-kit";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 
 import { SessionStore } from "../src/adapters/sqlite/sessions.ts";
@@ -287,6 +288,24 @@ test("discovery is fetched lazily once and never re-fetched; explicit endpoints 
   const url = await explicit.authorizeUrl("http://x/cb", "s", "ch");
   assert.ok(url.startsWith(`${idpBase}/authorize`));
   assert.equal(discoveryHits, before + 1, "explicit endpoints → no discovery fetch");
+});
+
+test("an unreachable token endpoint is a 502 auth/idp-unreachable with its cause, not a 500", async () => {
+  const probe = createServer();
+  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
+  const { port } = probe.address() as { port: number };
+  await new Promise((resolve) => probe.close(resolve));
+  const login = makeOidcLogin({
+    issuer: idpBase,
+    clientId: "c",
+    authorizeUrl: `${idpBase}/authorize`,
+    tokenUrl: `http://127.0.0.1:${port}/token`,
+  });
+  const e = await login.exchangeCode("good", "http://x/cb", "v").catch((error: unknown) => error);
+  assert.ok(e instanceof AppError, `expected AppError, got ${String(e)}`);
+  assert.equal(e.code, "auth/idp-unreachable");
+  assert.equal(e.status, 502);
+  assert.ok(e.cause instanceof TypeError);
 });
 
 test("a confidential client sends its secret in the token request", async () => {
