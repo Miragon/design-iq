@@ -282,3 +282,22 @@ test("an empty model: a tab that edits offline while a colleague edits online is
   );
   assert.deepEqual(away.closes, []);
 });
+
+test("a room the host closes for another reason (a restart) keeps the tab's provider: it rejoins on the next socket", async () => {
+  const path = "processes/restart.bpmn";
+  const room = `${REPO.fullName}/${path}`;
+  const { server, url } = await liveHost(path, '<definitions id="restart" />\n');
+  const t = tab(url, room);
+  await until("first sync", () => t.syncs() > 0);
+  // the shutdown closes every room (server.ts), then the socket goes
+  server.hocuspocus.closeConnections();
+  await until("told", () => t.closes.length === 1);
+  assert.notEqual(t.closes[0], STALE_HISTORY);
+  t.sleep();
+  t.wake();
+  await until("rejoined", () => t.syncs() > 1);
+  updateText(t.session.content, '<definitions id="restart" v="after" />\n');
+  await until("the edit reached the room", () =>
+    (server.hocuspocus.documents.get(room)?.getText("content").toString() ?? "").includes("after"),
+  );
+});

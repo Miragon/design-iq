@@ -22,6 +22,7 @@ import {
   parseMovedNotice,
   type PresenceUser,
   roomName,
+  STALE_HISTORY,
 } from "@designiq/contracts/live";
 import { HocuspocusProvider, HocuspocusProviderWebsocket, WebSocketStatus } from "@hocuspocus/provider";
 import type * as Y from "yjs";
@@ -263,13 +264,14 @@ function sessionOn(
   };
   provider.on("close", tooLarge);
 
-  // a doc-level CLOSE (the socket stays up): the host closed this room for the
-  // session, a refused history or a rejected update, and Hocuspocus never syncs
-  // it again on this socket. Detached, the provider sends nothing more for it:
-  // no edit that goes nowhere, no awareness that piles up on the host until it
-  // drops the whole socket, no rejoin with the refused history
-  provider.on("close", () => {
-    if (socket.status === WebSocketStatus.Connected) provider.detach();
+  // the host refused this session's history (STALE_HISTORY, a doc-level CLOSE
+  // while the socket stays up): whatever it sends for the room again is refused
+  // again, so detached, it sends nothing more: no edit that goes nowhere, no
+  // awareness that piles up on the host until it drops the whole socket, no
+  // rejoin with the refused history. Every other close (a host restart, a room
+  // retired by a rename) keeps the provider, which rejoins on the next socket
+  provider.on("close", ({ event }: { event?: { reason?: string } }) => {
+    if (socket.status === WebSocketStatus.Connected && event?.reason === STALE_HISTORY) provider.detach();
   });
 
   const session: LiveSession = {
