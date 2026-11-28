@@ -91,10 +91,12 @@ export const MERMAID_DIAGRAM_TYPES: readonly string[] = [
   "agentflow-beta",
 ];
 
-// mermaid's own patterns (src/diagram-api/regexes.ts, src/diagram-api/comments.ts)
-const FRONT_MATTER = /^([^\S\n\r]*)-{3}\s*[\n\r](.*?)[\n\r]\1-{3}\s*[\n\r]+/s;
+// mermaid's own patterns (src/diagram-api/regexes.ts, src/diagram-api/comments.ts);
+// its front matter pattern, /^([^\S\n\r]*)-{3}\s*[\n\r](.*?)[\n\r]\1-{3}\s*[\n\r]+/s, is
+// read by frontMatterLength below in linear time
 const DIRECTIVE = /%{2}{\s*(?:(\w+)\s*:|(\w+))\s*(?:(\w+)|((?:(?!}%{2}).|\r?\n)*))?\s*(?:}%{2})?/gi;
-const COMMENT_LINE = /^\s*%%(?!{)[^\n]+\n?/gm;
+// and its comment lines, /^\s*%%(?!{)[^\n]+\n?/gm, by stripCommentLines: as a pattern it
+// backtracks quadratically over blank lines
 
 /**
  * The diagram types whose parser reads the comment lines too: their db sets
@@ -176,13 +178,137 @@ function headerIndex(lines: readonly string[]): number {
   return lines.findIndex((l) => l.trim() !== "" && !l.trim().startsWith("%%"));
 }
 
+const isSpace = (c: string | undefined): boolean => c !== undefined && /\s/.test(c);
+
+/**
+ * The length of the front matter mermaid's pattern (above) finds at the start of
+ * `text`, 0 for none. The pattern itself backtracks quadratically over a `---`
+ * followed by many line breaks and no closing `---`: 80 KB of them held a host's
+ * event loop for seconds (review H3). This reads the same match in one pass.
+ * `text` has `\n` line breaks only (cleanup).
+ *
+ * The opening: an indent (whitespace but line breaks), `---`, then a run of
+ * whitespace with a line break in it; the content starts after one of those
+ * breaks, the last first. The closing: a line break, the same indent, `---`, a
+ * run of whitespace with a line break in it, the match ending after its last
+ * break; the first closing at or after the content's start wins.
+ */
+export function frontMatterLength(text: string): number {
+  let indentEnd = 0;
+  while (indentEnd < text.length && text[indentEnd] !== "\n" && isSpace(text[indentEnd])) indentEnd++;
+  const indent = text.slice(0, indentEnd);
+  if (!text.startsWith("---", indentEnd)) return 0;
+  let runEnd = indentEnd + 3;
+  while (runEnd < text.length && isSpace(text[runEnd])) runEnd++;
+  // where the content may start: after a line break of the opening run
+  const starts: number[] = [];
+  for (let i = indentEnd + 3; i < runEnd; i++) if (text[i] === "\n") starts.push(i + 1);
+  if (starts.length === 0) return 0;
+  /** where a closing at the line break `at` ends the match, or -1 */
+  const closingEnd = (at: number): number => {
+    const dashes = at + 1 + indent.length;
+    if (!text.startsWith(indent, at + 1) || !text.startsWith("---", dashes)) return -1;
+    let end = -1;
+    for (let i = dashes + 3; i < text.length && isSpace(text[i]); i++) if (text[i] === "\n") end = i + 1;
+    return end;
+  };
+  // the first closing at or after the last start
+  const last = starts.at(-1)!;
+  for (let at = text.indexOf("\n", last); at !== -1; at = text.indexOf("\n", at + 1)) {
+    const end = closingEnd(at);
+    if (end !== -1) return end;
+  }
+  // none: an earlier start reaches only a closing whose break lies in the opening
+  // run, the one right before its indent and the `---` that ends the run
+  const inRun = runEnd - 1 - indent.length;
+  if (inRun >= starts[0]! && inRun < last && text[inRun] === "\n") return Math.max(closingEnd(inRun), 0);
+  return 0;
+}
+
+/** where JavaScript's multiline `^` matches: after these */
+const isLineBreak = (c: string | undefined): boolean => c === "\n" || c === "\r" || c === "\u2028" || c === "\u2029";
+
+/**
+ * `text` without its comment lines, as mermaid's pattern (above) removes them
+ * with `replace`, in one pass: from the start of a line, a run of whitespace
+ * (blank lines too), `%%` not followed by `{`, the rest of the line (at least one
+ * character) and its line break. A start whose run leads to no comment fails for
+ * every other start in the same run, so the scan goes on after it.
+ */
+export function stripCommentLines(text: string): string {
+  let out = "";
+  let kept = 0;
+  let p = 0;
+  while (p <= text.length) {
+    if (p > 0 && !isLineBreak(text[p - 1])) {
+      // the next line start
+      let next = p;
+      while (next < text.length && !isLineBreak(text[next])) next++;
+      if (next >= text.length) break;
+      p = next + 1;
+      continue;
+    }
+    let q = p;
+    while (q < text.length && isSpace(text[q])) q++;
+    if (text.startsWith("%%", q) && q + 2 < text.length && text[q + 2] !== "{" && text[q + 2] !== "\n") {
+      let end = q + 2;
+      while (end < text.length && text[end] !== "\n") end++;
+      if (text[end] === "\n") end++;
+      out += text.slice(kept, p);
+      kept = end;
+      if (end === p) break;
+      p = end;
+      continue;
+    }
+    // no comment from here: neither from a later start inside this run
+    if (q >= text.length) break;
+    p = q + 1;
+  }
+  return out + text.slice(kept);
+}
+
+/** past this many line breaks in one run of whitespace, mermaid's own comment
+ *  pattern takes seconds (it is quadratic in the run); no diagram needs it */
+const MAX_BLANK_RUN = 1000;
+
+/**
+ * Why mermaid itself (the library, in a browser) should not be handed `source`,
+ * or undefined: its own front matter and comment patterns are quadratic in a
+ * `---` with no closing one and in a long run of blank lines. An unclosed front
+ * matter mermaid fails on anyway; the line is 1-based in the source.
+ */
+export function mermaidSourceHazard(source: string): { line: number; message: string } | undefined {
+  const text = cleanup(source);
+  let indentEnd = 0;
+  while (indentEnd < text.length && text[indentEnd] !== "\n" && isSpace(text[indentEnd])) indentEnd++;
+  if (text.startsWith("---", indentEnd) && frontMatterLength(text) === 0) {
+    return { line: 1, message: "The front matter has no closing `---` line." };
+  }
+  let breaks = 0;
+  let line = 1;
+  /** the line after the run's first break: its first blank line */
+  let firstBlank = 1;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === "\n") line++;
+    if (!isSpace(c)) breaks = 0;
+    else if (c === "\n") {
+      if (++breaks === 1) firstBlank = line;
+      if (breaks > MAX_BLANK_RUN) {
+        return { line: firstBlank, message: `More than ${MAX_BLANK_RUN} blank lines in a row. Remove them.` };
+      }
+    }
+  }
+  return undefined;
+}
+
 /** mermaid's preprocess (src/preprocess.ts), step by step */
 function preprocess(source: string) {
   const text = cleanup(source);
-  const frontMatter = FRONT_MATTER.exec(text)?.[0] ?? "";
+  const frontMatter = text.slice(0, frontMatterLength(text));
   const body = text.slice(frontMatter.length);
   const withComments = body.replace(DIRECTIVE, "");
-  const cleaned = withComments.replace(COMMENT_LINE, "").trimStart();
+  const cleaned = stripCommentLines(withComments).trimStart();
   const cleanedLines = cleaned.split("\n");
   const header = cleanedLines[headerIndex(cleanedLines)]?.trim() ?? "";
   const keepsComments = KEEPS_COMMENTS.test(header) && withComments.length <= MAX_TEXT_SIZE;

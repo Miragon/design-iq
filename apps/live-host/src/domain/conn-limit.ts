@@ -7,7 +7,10 @@
  * behind one reverse proxy, one office NAT or one VDI farm into a single bucket of 40
  * (a browser tab with a board holds two): from about the twentieth person on, nobody
  * else could join. The per-address cap still stops one client from holding the
- * host's slots with sockets that never sign in; Hocuspocus closes those after 60 s.
+ * host's slots with sockets that never sign in. Those have a budget of their own
+ * (`pending`, host-wide), so addresses that change (a /64 of IPv6) cannot fill the
+ * host's slots either, and the upgrade gate ends a socket that has not signed in
+ * within its deadline (http/ws-gate.ts): a client answers pings, so idle is no sign.
  *
  * Each admitted connection gets an id. The upgrade handler hands it to Hocuspocus in
  * the CONNECTION_HEADER request header (overwriting whatever a client sent), so the
@@ -24,9 +27,11 @@ export interface ConnectionLimits {
   perAddress: number;
   /** connections of one signed-in user (LIVE_MAX_WS_PER_USER) */
   perUser: number;
+  /** connections, host-wide, that have not signed in yet (LIVE_MAX_WS_PENDING); absent: `total` */
+  pending?: number;
 }
 
-export type Admission = { id: string } | { refused: "total" | "address" };
+export type Admission = { id: string } | { refused: "total" | "address" | "pending" };
 
 interface Held {
   address: string;
@@ -39,6 +44,8 @@ export class ConnectionLimiter {
   private readonly held = new Map<string, Held>();
   private readonly perAddress = new Map<string, number>();
   private readonly perUser = new Map<string, number>();
+  /** admitted, not signed in */
+  private unsigned = 0;
   private next = 0;
 
   constructor(limits: ConnectionLimits) {
@@ -49,9 +56,11 @@ export class ConnectionLimiter {
   admit(address: string): Admission {
     if (this.held.size >= this.limits.total) return { refused: "total" };
     if ((this.perAddress.get(address) ?? 0) >= this.limits.perAddress) return { refused: "address" };
+    if (this.unsigned >= (this.limits.pending ?? this.limits.total)) return { refused: "pending" };
     const id = String(++this.next);
     this.held.set(id, { address });
     bump(this.perAddress, address, 1);
+    this.unsigned++;
     return { id };
   }
 
@@ -69,7 +78,14 @@ export class ConnectionLimiter {
     bump(this.perAddress, conn.address, -1);
     bump(this.perUser, user, 1);
     conn.user = user;
+    this.unsigned--;
     return true;
+  }
+
+  /** whether the connection signed in (an id no longer held counts as signed in: nothing to end) */
+  signedIn(id: string): boolean {
+    const conn = this.held.get(id);
+    return !conn || conn.user !== undefined;
   }
 
   /** the connection closed; releasing an id twice, or one never admitted, is a no-op */
@@ -77,12 +93,19 @@ export class ConnectionLimiter {
     const conn = this.held.get(id);
     if (!conn) return;
     this.held.delete(id);
-    if (conn.user === undefined) bump(this.perAddress, conn.address, -1);
-    else bump(this.perUser, conn.user, -1);
+    if (conn.user === undefined) {
+      bump(this.perAddress, conn.address, -1);
+      this.unsigned--;
+    } else bump(this.perUser, conn.user, -1);
   }
 
   get active(): number {
     return this.held.size;
+  }
+
+  /** connections that have not signed in */
+  get pending(): number {
+    return this.unsigned;
   }
 
   /** connections counted against `address` (not signed in) */

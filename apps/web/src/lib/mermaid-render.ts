@@ -15,7 +15,13 @@
  * The rest is pure (config, ids, error wording) and runs under node --test:
  * mermaid itself needs a DOM to measure text.
  */
-import { mermaidCode, mermaidFrontMatterLines, mermaidHeader, mermaidSourceLine } from "@designiq/notations/mermaid";
+import {
+  mermaidCode,
+  mermaidFrontMatterLines,
+  mermaidHeader,
+  mermaidSourceHazard,
+  mermaidSourceLine,
+} from "@designiq/notations/mermaid";
 import { ALIASES, CD, FONT_SANS } from "@designiq/ui-kit/lib/tokens";
 import type { Mermaid, MermaidConfig } from "mermaid";
 
@@ -645,6 +651,9 @@ export function loadMermaid(): Promise<Mermaid> {
  * concurrent calls neither interleave nor collide.
  */
 export async function renderMermaid(source: string, idPrefix: string): Promise<MermaidRenderResult> {
+  // what mermaid's own patterns would take seconds on (review H3): not handed over
+  const hazard = mermaidSourceHazard(source);
+  if (hazard) return { error: hazard };
   const refused = diagramImageRefusal(source);
   if (refused) return { error: refused };
   const mermaid = await loadMermaid();

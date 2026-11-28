@@ -20,26 +20,26 @@
 import type { ContentWire, PutContentResultWire } from "@designiq/contracts/live-host";
 import { AppError } from "@designiq/http-kit";
 import {
-  applyToXml,
   BpmnError,
   type Change,
-  type EditOptions,
   type EditResult,
   type Finding,
   type FindResult,
-  findXml,
   type FormatResult,
   kindsJson,
   type Operation,
   OPS_SCHEMA,
-  showXml,
-  validateXml,
   type Validator,
   type ValidatorFinding,
 } from "@miragon/bpmn-cli";
 import { checkModel, type Finding as PlatformFinding } from "@miragon/design-iq-validator";
 
+import { BpmnEngine, type ValidatorContext } from "./bpmn-engine.ts";
 import type { PutOutcome, SaveCheck } from "./content.ts";
+
+/** the engine's worker thread, started with the first call (bpmn-engine.ts) */
+let shared: BpmnEngine | undefined;
+const bpmnEngine = (): BpmnEngine => (shared ??= new BpmnEngine());
 
 export type Lint = "block" | "warn";
 
@@ -116,7 +116,7 @@ async function changeLive(
   io: BpmnEditIo,
   path: string,
   tool: Tool,
-  compute: (xml: string, engine: EditOptions) => Promise<EditResult>,
+  compute: (xml: string, validator: ValidatorContext) => Promise<EditResult>,
   options: ChangeOptions,
 ): Promise<BpmnEditResult> {
   const modelIds = await io.modelIds();
@@ -232,10 +232,9 @@ function engineOptions(
   current: { path: string; content: string },
   modelIds: ReadonlyMap<string, ReadonlySet<string>> | undefined,
   options: ChangeOptions,
-): EditOptions {
-  return {
-    validators: [designIqValidator(current.path, modelIds, options.lint ?? "block")],
-  };
+): ValidatorContext {
+  // design-iq's validator is built in the engine's worker from these (bpmn-engine-worker.ts)
+  return { path: current.path, modelIds, lint: options.lint ?? "block" };
 }
 
 /** `ops`: bpmn-cli's batch (an array of {op, …}); checked by the engine */
@@ -249,7 +248,7 @@ export function editProcess(
     io,
     path,
     "edit",
-    (xml, engineOpts) => engine(() => applyToXml(xml, ops as Operation[], engineOpts)),
+    (xml, validator) => engine(() => bpmnEngine().run({ kind: "apply", xml, ops: ops as Operation[], validator })),
     options,
   );
 }
@@ -274,7 +273,13 @@ export function layoutProcess(
   if (request.mode === "tidy" && (request.expand?.length || request.collapse?.length)) {
     throw usage("`expand` and `collapse` redraw the diagram: use them with mode 'redraw'");
   }
-  return changeLive(io, path, "layout", (xml, engineOpts) => applyToXml(xml, layoutOps(request), engineOpts), options);
+  return changeLive(
+    io,
+    path,
+    "layout",
+    (xml, validator) => bpmnEngine().run({ kind: "apply", xml, ops: layoutOps(request), validator }),
+    options,
+  );
 }
 
 function layoutOps(request: LayoutRequest): Operation[] {
@@ -317,13 +322,20 @@ export async function outlineProcess(io: BpmnEditIo, path: string, request: Outl
   const current = await io.read(path);
   const outline =
     request.find !== undefined
-      ? findLines(await engine(() => findXml(current.content, { text: request.find! })), request.find)
+      ? findLines(
+          await engine(() => bpmnEngine().run({ kind: "find", xml: current.content, text: request.find! })),
+          request.find,
+        )
       : await engine(async () => {
-          const shown = await showXml(current.content, {
-            ...(request.element !== undefined ? { id: request.element } : {}),
-            ...(request.around !== undefined ? { around: request.around } : {}),
-            ...(request.depth !== undefined ? { depth: request.depth } : {}),
-            ...(request.scope !== undefined ? { in: request.scope } : {}),
+          const shown = await bpmnEngine().run({
+            kind: "show",
+            xml: current.content,
+            options: {
+              ...(request.element !== undefined ? { id: request.element } : {}),
+              ...(request.around !== undefined ? { around: request.around } : {}),
+              ...(request.depth !== undefined ? { depth: request.depth } : {}),
+              ...(request.scope !== undefined ? { in: request.scope } : {}),
+            },
           });
           return toolWords(shown.text);
         });
@@ -414,7 +426,7 @@ export function designIqValidator(
 export async function engineFindings(xml: string, file: string): Promise<PlatformFinding[]> {
   let report;
   try {
-    report = await validateXml(xml);
+    report = await bpmnEngine().run({ kind: "validate", xml });
   } catch (e) {
     if (e instanceof BpmnError) return [];
     throw e;

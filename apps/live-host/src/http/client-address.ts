@@ -140,6 +140,12 @@ export function wsSettings(
       total: positiveInt(env, "LIVE_MAX_WS", 400),
       perAddress: positiveInt(env, "LIVE_MAX_WS_PER_IP", 40),
       perUser: positiveInt(env, "LIVE_MAX_WS_PER_USER", 40),
+      // a quarter of the slots, at least one address's worth, may wait for a sign-in
+      pending: positiveInt(
+        env,
+        "LIVE_MAX_WS_PENDING",
+        Math.max(positiveInt(env, "LIVE_MAX_WS_PER_IP", 40), Math.floor(positiveInt(env, "LIVE_MAX_WS", 400) / 4)),
+      ),
     },
     address: {
       trustedProxies: env.LIVE_TRUSTED_PROXIES ?? (cell ? "all" : ""),

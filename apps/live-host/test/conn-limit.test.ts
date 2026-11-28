@@ -77,3 +77,24 @@ test("release frees whichever bucket the connection is in, once, and prunes at z
   assert.equal(l.active, 0);
   idOf(l.admit("x"));
 });
+
+test("connections waiting to sign in have a host-wide budget: changing addresses cannot fill the host (review M39, M62)", () => {
+  const l = new ConnectionLimiter({ total: 100, perAddress: 2, perUser: 10, pending: 3 });
+  // an attacker rotating through addresses (a /64 of IPv6), never signing in
+  const waiting = ["a", "b", "c"].map((address) => idOf(l.admit(address)));
+  assert.deepEqual(l.admit("d"), { refused: "pending" });
+  assert.equal(l.pending, 3);
+  // a sign-in frees its waiting slot for the next person
+  assert.ok(l.signIn(waiting[0], "petra"));
+  assert.equal(l.pending, 2);
+  assert.equal(l.signedIn(waiting[0]!), true);
+  assert.equal(l.signedIn(waiting[1]!), false);
+  const next = idOf(l.admit("e"));
+  // a release frees it too, signed in or not, once
+  l.release(next);
+  l.release(next);
+  assert.equal(l.pending, 2);
+  l.release(waiting[0]!);
+  assert.equal(l.pending, 2, "a signed-in connection was no longer waiting");
+  assert.equal(l.signedIn("gone"), true, "an id no longer held has nothing to end");
+});

@@ -22,6 +22,7 @@ const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const REASONS = {
   total: "the Live Host is at its connection limit",
   address: "too many connections from your network address",
+  pending: "the Live Host is at its limit of connections waiting to sign in",
 } as const;
 
 export interface WsGateOptions {
@@ -29,6 +30,9 @@ export interface WsGateOptions {
   address: ClientAddress;
   /** hands an admitted upgrade to the WebSocket server (Hocuspocus's crossws) */
   upgrade: (request: IncomingMessage, socket: Duplex, head: Buffer) => void;
+  /** a connection that has not signed in this long after its upgrade is ended;
+   *  undefined: never (LIVE_AUTH=none, where no connection signs in) */
+  signInWithinMs?: number;
 }
 
 /** how long a refused socket may take to read its close frame before it is destroyed */
@@ -48,7 +52,8 @@ export function wsGate(opts: WsGateOptions): (request: IncomingMessage, socket: 
     const admission = opts.limiter.admit(address);
     if ("refused" in admission) {
       console.log(
-        `ws upgrade refused: ${admission.refused === "total" ? "host" : "address"} at its connection cap ` +
+        `ws upgrade refused: ${admission.refused === "address" ? "address" : "host"} at its ` +
+          `${admission.refused === "pending" ? "cap of connections waiting to sign in" : "connection cap"} ` +
           `(active ${opts.limiter.active}, address ${address}, peer ${request.socket.remoteAddress ?? "unknown"})`,
       );
       refuseUpgrade(request, socket, REASONS[admission.refused]);
@@ -58,6 +63,17 @@ export function wsGate(opts: WsGateOptions): (request: IncomingMessage, socket: 
     // address's bucket to the user's); whatever a client sent in this header is gone
     request.headers[CONNECTION_HEADER] = admission.id;
     socket.once("close", () => opts.limiter.release(admission.id));
+    if (opts.signInWithinMs !== undefined) {
+      // a client sends its token right after the socket opens; one that does not
+      // only holds a slot (and pongs every ping, so Hocuspocus never times it out)
+      const deadline = setTimeout(() => {
+        if (opts.limiter.signedIn(admission.id)) return;
+        console.log(`ws connection ended: no sign-in within ${opts.signInWithinMs} ms (address ${address})`);
+        socket.destroy();
+      }, opts.signInWithinMs);
+      deadline.unref();
+      socket.once("close", () => clearTimeout(deadline));
+    }
     opts.upgrade(request, socket, head);
   };
 }

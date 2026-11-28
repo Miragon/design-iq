@@ -9,11 +9,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  frontMatterLength,
   MERMAID_DIAGRAM_TYPES,
   mermaidCode,
   mermaidFrontMatterLines,
   mermaidHeader,
+  mermaidSourceHazard,
   mermaidSourceLine,
+  stripCommentLines,
 } from "../mermaid.ts";
 
 const FRONT_MATTER = '---\ntitle: "Order Flow"\nconfig:\n  look: classic\n---\n';
@@ -163,4 +166,52 @@ test("MERMAID_DIAGRAM_TYPES: unique header keywords, the common ones present", (
   }
   for (const t of MERMAID_DIAGRAM_TYPES) assert.match(t, /^[A-Za-z][\w-]*$/, t);
   for (const t of MERMAID_DIAGRAM_TYPES) assert.equal(mermaidHeader(`${t}\n`)?.diagramType, t, t);
+});
+
+test("frontMatterLength: the match of mermaid's own front matter pattern, in linear time (review H3)", () => {
+  const MERMAID_PATTERN = /^([^\S\n\r]*)-{3}\s*[\n\r](.*?)[\n\r]\1-{3}\s*[\n\r]+/s;
+  const pieces = ["-", "-", "\n", "\n", " ", "\t", " ", "a", "---", "\n---", " ---\n", "\n  ---\n"];
+  let seed = 11;
+  const next = (n: number): number => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), seed % n);
+  for (let i = 0; i < 50_000; i++) {
+    let text = "";
+    for (let n = next(16); n > 0; n--) text += pieces[next(pieces.length)];
+    assert.equal(frontMatterLength(text), MERMAID_PATTERN.exec(text)?.[0].length ?? 0, JSON.stringify(text));
+  }
+  // what held a host for seconds: an opening `---` and no closing one
+  for (const text of ["---" + "\n".repeat(200_000) + "x", "---\n" + "a\n".repeat(100_000)]) {
+    const started = performance.now();
+    assert.equal(frontMatterLength(text), 0);
+    assert.ok(performance.now() - started < 200, "linear");
+  }
+  assert.equal(frontMatterLength("---\ntitle: Order\n---\nflowchart LR\n"), "---\ntitle: Order\n---\n".length);
+});
+
+test("stripCommentLines: what mermaid's comment pattern removes, in linear time (review H3)", () => {
+  const COMMENT_LINE = /^\s*%%(?!{)[^\n]+\n?/gm;
+  const pieces = ["%%", "%", "{", "\n", "\n", " ", "\t", " ", "\r", "a", "%% c\n", "  %%x", "\n\n"];
+  let seed = 5;
+  const next = (n: number): number => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), seed % n);
+  for (let i = 0; i < 50_000; i++) {
+    let text = "";
+    for (let n = next(16); n > 0; n--) text += pieces[next(pieces.length)];
+    assert.equal(stripCommentLines(text), text.replace(COMMENT_LINE, ""), JSON.stringify(text));
+  }
+  const started = performance.now();
+  stripCommentLines("\n".repeat(200_000));
+  stripCommentLines(" \n".repeat(200_000));
+  assert.ok(performance.now() - started < 200, "linear");
+});
+
+test("mermaidSourceHazard: an unclosed front matter and a long run of blank lines are not handed to mermaid (review H3)", () => {
+  assert.equal(mermaidSourceHazard(FLOW), undefined);
+  assert.equal(mermaidSourceHazard("flowchart LR\n" + "\n".repeat(999) + "a --> b\n"), undefined);
+  assert.deepEqual(mermaidSourceHazard("---\ntitle: x\nflowchart LR\n" + "\n".repeat(50_000)), {
+    line: 1,
+    message: "The front matter has no closing `---` line.",
+  });
+  assert.deepEqual(mermaidSourceHazard("flowchart LR\n  a --> b\n" + " \n".repeat(1001) + "b --> c\n"), {
+    line: 3,
+    message: "More than 1000 blank lines in a row. Remove them.",
+  });
 });
