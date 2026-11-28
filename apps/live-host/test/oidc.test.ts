@@ -8,12 +8,14 @@
  */
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
+import { createServer as createNetServer } from "node:net";
 import { after, before, test } from "node:test";
 
 import { AppError } from "@designiq/http-kit";
-import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import { errors as joseErrors, exportJWK, generateKeyPair, SignJWT } from "jose";
 
 import { expandAudienceTwins, makeOidcVerifier, type OidcVerify } from "../src/auth/oidc.ts";
+import { describeError } from "../src/domain/error-detail.ts";
 
 const ISSUER = "https://idp.example";
 const AUDIENCE = "https://live.example";
@@ -83,6 +85,76 @@ test("expired / wrong audience / wrong issuer / bad signature → distinct 401 c
   assert.equal(await codeOf(verify(await token({ issuer: "https://rogue.example" }))), "auth/wrong-issuer");
   assert.equal(await codeOf(verify(await token({ key: rogueKey }))), "auth/invalid-token");
   assert.equal(await codeOf(verify("not-a-jwt")), "auth/invalid-token");
+});
+
+/** a URL nothing listens on: a port that was free a moment ago */
+async function deadUrl(): Promise<string> {
+  const probe = createServer();
+  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
+  const { port } = probe.address() as { port: number };
+  await new Promise((resolve) => probe.close(resolve));
+  return `http://127.0.0.1:${port}/jwks`;
+}
+
+/** a JWKS endpoint answering with the given status and body */
+async function jwksAnswering(status: number, body: string, type = "application/json"): Promise<string> {
+  const server = createServer((_req, res) => {
+    res.writeHead(status, { "content-type": type });
+    res.end(body);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  after(() => server.close());
+  return `http://127.0.0.1:${(server.address() as { port: number }).port}/jwks`;
+}
+
+const verifierAt = (jwksUrl: string): OidcVerify =>
+  makeOidcVerifier({ issuer: ISSUER, jwksUrl, audience: AUDIENCE, loginClaim: "github_login" });
+
+test("a JWKS the host cannot fetch is a 502 with its cause, never a 401 verdict on the token", async () => {
+  const unreachable = async (jwksUrl: string): Promise<AppError> => {
+    const e = await verifierAt(jwksUrl)(await token({})).catch((error: unknown) => error);
+    assert.ok(e instanceof AppError, `expected AppError, got ${String(e)}`);
+    assert.equal(e.code, "auth/idp-unreachable");
+    assert.equal(e.status, 502, "no 401: an MCP client would answer it with a fresh OAuth round");
+    assert.ok(e.cause, "the cause travels on for the log");
+    return e;
+  };
+  // refused (behind a proxy the host does not use, a DNS miss, an untrusted CA alike)
+  assert.ok((await unreachable(await deadUrl())).cause instanceof TypeError, "fetch's own network error");
+  // a proxy's block page or a wrong URL: an HTML page, a 404, JSON that is no key set
+  await unreachable(await jwksAnswering(200, "<html>blocked by the proxy</html>", "text/html"));
+  await unreachable(await jwksAnswering(404, "not found"));
+  await unreachable(await jwksAnswering(200, JSON.stringify({ hello: "world" })));
+});
+
+test("a JWKS that never answers times out into the same 502, its cause the timeout", async () => {
+  // accepts the connection and stays silent: a firewall that drops, a proxy that hangs
+  const silent = createNetServer(() => undefined);
+  await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
+  after(() => silent.close());
+  const port = (silent.address() as { port: number }).port;
+  const verifySilent = makeOidcVerifier({
+    issuer: ISSUER,
+    jwksUrl: `http://127.0.0.1:${port}/jwks`,
+    audience: AUDIENCE,
+    loginClaim: "github_login",
+    jwksTimeoutMs: 200,
+  });
+  const e = await verifySilent(await token({})).catch((error: unknown) => error);
+  assert.ok(e instanceof AppError, `expected AppError, got ${String(e)}`);
+  assert.equal(e.status, 502);
+  assert.equal(e.code, "auth/idp-unreachable");
+  assert.ok(e.cause instanceof joseErrors.JWKSTimeout, "the timeout travels on as the cause");
+  assert.match(describeError(e), /ERR_JWKS_TIMEOUT: request timed out.*\[the host is unreachable/);
+});
+
+test("a key set without the token's key is a verdict on the token: 401", async () => {
+  const e = await verifierAt(await jwksAnswering(200, JSON.stringify({ keys: [] })))(await token({})).catch(
+    (error: unknown) => error,
+  );
+  assert.ok(e instanceof AppError);
+  assert.equal(e.status, 401);
+  assert.equal(e.code, "auth/invalid-token");
 });
 
 test("expandAudienceTwins: each audience gains its trailing-slash twin, exact literals only", () => {

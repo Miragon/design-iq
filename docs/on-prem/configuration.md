@@ -26,29 +26,32 @@ warnings print just before the error, since one of them is often the reason.
 Live Host ready (single port)
 mode      : no auth (LIVE_AUTH=none), GitHub App
 next mode : OIDC + GitHub App, missing LIVE_OIDC_ISSUER, LIVE_OIDC_JWKS_URL and LIVE_OIDC_CLIENT_ID; then set LIVE_AUTH=oidc
-host repo : acme/processes (local content: /app)
+host repo : acme/processes (cloned)
 data dir  : /data
-endpoint  : http://localhost:8080  (HTTP + WebSocket, one port)
+endpoint  : https://design.example.com  (HTTP + WebSocket, one port; listening on port 8080)
 repos     : acme/processes, acme/architecture
 minting   : local (app key)
 auth      : NONE (LIVE_AUTH=none): every request is @petra, every repository writable; local evaluation or a trusted network only
 mcp       : POST /mcp
+egress    : direct (no HTTPS_PROXY)
 room name = <owner>/<repo>/<path>, Y.Text field 'content'
 warning   : GITHUB_WEBHOOK_SECRET is missing: POST /webhook/github answers 503, so installation changes show up only after Refresh or a restart
 ──────────────────────────────────────────────────
 ```
 
-| Warned about                                        | When                                     | What stays off                                       |
-| --------------------------------------------------- | ---------------------------------------- | ---------------------------------------------------- |
-| `GITHUB_APP_ID` and the app private key             | one without the other                    | the GitHub App connection (single-repo mode)         |
-| `GITHUB_WEBHOOK_SECRET`                             | the App is connected, the secret missing | webhooks (`503`): changes arrive on Refresh only     |
-| `GITHUB_APP_SLUG`                                   | the App is connected, the slug missing   | the overview's "Add repository" button               |
-| `LIVE_OIDC_AUTHORIZE_URL` and `LIVE_OIDC_TOKEN_URL` | one without the other                    | skipping discovery: the other endpoint still uses it |
-| `SESSION_ENC_KEY`                                   | `LIVE_AUTH=oidc` without it              | logins in flight surviving a restart                 |
-| `LIVE_OIDC_*`                                       | set under `LIVE_AUTH=none`               | all of them: a host without auth has no login        |
-| `CELL_SECRET` and `TOKEN_MINT_URL`                  | the secret without the URL               | remote token minting                                 |
-| `TENANT_INSTALLATION_ID`                            | no token mint and no App key             | every repository                                     |
-| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`          | either one set                           | retired by ADR 0007, not read: remove them           |
+| Warned about                                         | When                                                                                           | What stays off                                          |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `GITHUB_APP_ID` and the app private key              | one without the other                                                                          | the GitHub App connection (single-repo mode)            |
+| `GITHUB_WEBHOOK_SECRET`                              | the App is connected, the secret missing                                                       | webhooks (`503`): changes arrive on Refresh only        |
+| `GITHUB_APP_SLUG`                                    | the App is connected, the slug missing                                                         | the overview's "Add repository" button                  |
+| `LIVE_OIDC_AUTHORIZE_URL` and `LIVE_OIDC_TOKEN_URL`  | one without the other                                                                          | skipping discovery: the other endpoint still uses it    |
+| `SESSION_ENC_KEY`                                    | `LIVE_AUTH=oidc` without it                                                                    | logins in flight surviving a restart                    |
+| `LIVE_OIDC_*`                                        | set under `LIVE_AUTH=none`                                                                     | all of them: a host without auth has no login           |
+| `CELL_SECRET` and `TOKEN_MINT_URL`                   | the secret without the URL                                                                     | remote token minting                                    |
+| `TENANT_INSTALLATION_ID`                             | no token mint and no App key                                                                   | every repository                                        |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`           | either one set                                                                                 | retired by ADR 0007, not read: remove them              |
+| `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, `ALL_PROXY` | only `HTTP_PROXY` or `ALL_PROXY`, no URL, both spellings differ, a range or `*.` in `NO_PROXY` | the same route for the Live Host and git                |
+| `NODE_EXTRA_CA_CERTS`                                | unreadable, a certificate in it that cannot be read                                            | the internal CA (or that certificate), for Node and git |
 
 ## Core
 
@@ -59,7 +62,7 @@ warning   : GITHUB_WEBHOOK_SECRET is missing: POST /webhook/github answers 503, 
 | `LIVE_DATA_DIR`         | `<repo>/.live` (image: `/data`) | Host-owned state: `live.db` (Yjs lineages, sessions, repo registry, token cache) + `workspaces/` (cloned repos). Mount a volume here.                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `LIVE_AUTH`             | `oidc`                          | **The authentication mode ([ADR 0007](../adr/0007-idp-only-login-and-no-auth-mode.md)).** `oidc`: the identity provider is the one login. It requires the `LIVE_OIDC_*` block below **and** a GitHub App connection (per-repo authorization runs on installation tokens); the server refuses to start without either. `none`: **no authentication**. Every request, WebSocket join and MCP call is the local principal and every registered repository is writable. Local evaluation or a trusted single-team network only. Never inferred from missing configuration. |
 | `LIVE_LOCAL_USER`       | the OS user name                | `LIVE_AUTH=none` only: the login of the local principal. Release commits and todos are attributed to it, so use your GitHub login. In a container the OS fallback is `root`/`node`: set it.                                                                                                                                                                                                                                                                                                                                                                            |
-| `GITHUB_REPO`           | `Miragon/design-iq`             | Static fallback repository (`<owner>/<repo>`) registered when the GitHub App cannot enumerate installations (the single-repo mode). Set it to your own content repo; in app mode the installations take over.                                                                                                                                                                                                                                                                                                                                                          |
+| `GITHUB_REPO`           | `Miragon/design-iq`             | Static repository (`<owner>/<repo>`) the host serves without an App: the single-repo mode. Registered when set, and with its default only on a host whose GitHub App cannot enumerate installations. With an App, leave it unset and the installations name the repositories. A static entry an earlier start registered under another name leaves the registry at the next start.                                                                                                                                                                                     |
 | `BASE_BRANCH`           | `main`                          | Default branch recorded for the static fallback repo (release PRs target the repo's default branch).                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `LIVE_HOST_CONTENT_DIR` | `<repo>` (the checkout root)    | Serve a local content checkout in place of cloning `GITHUB_REPO`. Takes effect only when the directory has a root `designiq.yml` (or legacy `bpmiq.yml`). Dev mode; not for production.                                                                                                                                                                                                                                                                                                                                                                                |
 
@@ -142,6 +145,18 @@ and vice versa.
 | ----------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
 | `GITHUB_BASE_URL` | `https://github.com`     | Web base: login, install picker, git clone URLs, and a document's links to its models on GitHub, which open in designIQ. |
 | `GITHUB_API_URL`  | `https://api.github.com` | REST API base.                                                                                                           |
+
+## Corporate network
+
+Walkthrough: [corporate-network.md](corporate-network.md).
+
+| Variable              | Default | Meaning                                                                                                                                                                                                                                                                                                                      |
+| --------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `HTTPS_PROXY`         | none    | Egress proxy for https requests, `http://[user:password@]host:port` (reserved characters percent-encoded; no scheme counts as `http://`). The Live Host routes its own requests through it (GitHub API, token minting, the identity provider); git reads it itself. Lower case `https_proxy` wins over it when both are set. |
+| `HTTP_PROXY`          | none    | Proxy for plain `http://` targets. Set alone, the Live Host's own https requests use it too but git's do not: set `HTTPS_PROXY`.                                                                                                                                                                                             |
+| `NO_PROXY`            | none    | Hosts reached directly, comma-separated: names, domain suffixes (`.acme.internal`), single IP addresses. Ranges (`10.0.0.0/8`) work for git only, `*.` wildcards for the Live Host only. Put every internal host here, with the shipped compose file `keycloak`, `localhost` and `127.0.0.1`.                                |
+| `NODE_EXTRA_CA_CERTS` | none    | PEM file with the internal CA certificate(s), mounted into the container. Node adds them to the public roots; for git the Live Host writes the public roots plus these into `/data/ca-bundle.pem` (servers and an `https://` proxy). Set in the container's environment.                                                     |
+| `GIT_SSL_CAINFO`      | none    | git's own CA bundle, used as it is. Set it only to give git a different bundle than the one built from `NODE_EXTRA_CA_CERTS`.                                                                                                                                                                                                |
 
 ## Security & limits
 

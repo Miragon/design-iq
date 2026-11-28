@@ -38,6 +38,27 @@ const epochMs = (iso: string | null | undefined): number | null => {
   return Number.isNaN(ms) ? null : ms;
 };
 
+/**
+ * The static fallback repository a host registers, or none. It is a single-tenant and
+ * local-dev convenience: GITHUB_REPO when the operator names one; else the default
+ * only where nothing else names repositories (no App to enumerate) or where its
+ * content is served in place (a dev checkout, LIVE_HOST_CONTENT_DIR). An App host in
+ * the image used to register Miragon/design-iq as well, a repository nobody there
+ * can open. In a cell the tenant's installation alone defines the set.
+ */
+export function staticRepoFor(host: {
+  /** GITHUB_REPO; empty counts as unset */
+  githubRepo: string | undefined;
+  defaultRepo: string;
+  cell: boolean;
+  appEnumerates: boolean;
+  contentInPlace: boolean;
+}): string | undefined {
+  if (host.cell) return undefined;
+  if (host.githubRepo) return host.githubRepo;
+  return !host.appEnumerates || host.contentInPlace ? host.defaultRepo : undefined;
+}
+
 export class RepoRegistry {
   private readonly db: DatabaseSync;
   private readonly source: RepoConnectionSource | undefined;
@@ -60,6 +81,17 @@ export class RepoRegistry {
     const cols = new Set((db.prepare("PRAGMA table_info(repos)").all() as Array<{ name: string }>).map((c) => c.name));
     if (!cols.has("provider_id")) db.exec("ALTER TABLE repos ADD COLUMN provider_id INTEGER");
     if (!cols.has("pushed_at")) db.exec("ALTER TABLE repos ADD COLUMN pushed_at INTEGER");
+    // a static entry an earlier boot registered under another name (GITHUB_REPO
+    // changed, or the default an App host used to register) is no repository of
+    // this host any more: no sync prunes it, since only a static row has no
+    // installation, so it would stay listed and denied forever
+    const stale = db
+      .prepare("SELECT full_name FROM repos WHERE installation_id IS NULL AND full_name IS NOT ?")
+      .all(staticRepo ?? null) as Array<{ full_name: string }>;
+    for (const { full_name } of stale) {
+      db.prepare("DELETE FROM repos WHERE full_name = ?").run(full_name);
+      console.log(`repo disconnected: ${full_name} (static entry, no longer configured)`);
+    }
     if (staticRepo) {
       // fallback entry so a credential-less instance keeps serving its own repo
       this.db

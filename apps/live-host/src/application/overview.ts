@@ -33,6 +33,7 @@ import { deriveProcess } from "@designiq/notations/derive";
 import { extractModelGraph } from "@designiq/notations/extract";
 
 import type { Session } from "../adapters/sqlite/sessions.ts";
+import { describeError } from "../domain/error-detail.ts";
 import { discoverDecisions, discoverModels, discoverProcesses, loadContentConfig } from "../repos/content.ts";
 import type { ConnectedRepo } from "../repos/registry.ts";
 import { type FavoritesStore, personalView } from "./favorites.ts";
@@ -338,7 +339,7 @@ export async function listRepos(opts: OverviewDeps, session: Session): Promise<R
         modelCounts = countByNotation(models);
         dirtyCount = models.filter((m) => changed.has(m.path)).length;
       } catch (e) {
-        console.log(`overview: listing ${repo.fullName} failed (${(e as Error).message.split("\n")[0]})`);
+        console.log(`overview: listing ${repo.fullName} failed (${describeError(e)})`);
       }
     }
     // fullName is always "<owner>/<name>" (registry contract; GitLab subgroups

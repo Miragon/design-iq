@@ -28,6 +28,10 @@ services:
       # A ./data written by an older image (those ran as root) is handed over once:
       #   docker compose run --rm --user root live-host chown -R 1000:1000 /data
       - ./data:/data
+      # an internal CA for the IdP or GitHub Enterprise: mount it and name it in
+      # NODE_EXTRA_CA_CERTS (.env); Node and git both trust it then
+      # (docs/on-prem/corporate-network.md)
+      # - ./certs/company-root.pem:/certs/company-root.pem:ro
     restart: unless-stopped
     # Graceful shutdown MUST outlast the in-process hard exit (LIVE_SHUTDOWN_MS,
     # default 25s): on SIGTERM the server flushes the debounced write-throughs

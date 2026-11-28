@@ -116,11 +116,22 @@ export function makeOidcLogin(cfg: OidcLoginConfig): OidcLogin {
         code_verifier: codeVerifier,
       });
       if (cfg.clientSecret) body.set("client_secret", cfg.clientSecret);
-      const res = await fetch(token, {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
-        body: body.toString(),
-      });
+      let res: Response;
+      try {
+        res = await fetch(token, {
+          method: "POST",
+          headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+          body: body.toString(),
+        });
+      } catch (e) {
+        // the IdP's token endpoint is unreachable (a proxy, an internal CA, DNS):
+        // the host's problem, not the user's, and the cause goes to the log
+        throw new AppError(
+          "auth/idp-unreachable",
+          "the identity provider could not be reached to complete the sign-in",
+          { status: 502, expose: true, cause: e },
+        );
+      }
       if (!res.ok) {
         // a reloaded callback (used code) or an expired code lands here — a
         // user-facing 401 with a fresh-login hint, never a raw 500. The IdP's

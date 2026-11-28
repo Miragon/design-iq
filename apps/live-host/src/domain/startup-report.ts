@@ -12,10 +12,28 @@
 /** the mode names of docs/on-prem (README "Operating modes", configuration.md) */
 export type OperatingMode = "no-auth-single-repo" | "no-auth-github-app" | "oidc-github-app" | "cell";
 
+/** outbound traffic as server.ts configured it (src/egress.ts): proxy and internal CA */
+export interface EgressSummary {
+  /** the proxy https requests take, credentials masked; undefined = direct */
+  proxy?: string;
+  /** who takes the proxy: both, or only the Live Host's own requests (only HTTP_PROXY set) */
+  proxyFor?: "node-and-git" | "node";
+  noProxy?: string;
+  extraCa?: { path: string; certificates: number; trustedBy: "node-and-git" | "git" };
+  /** the CA bundle git verifies with */
+  gitCaBundle?: string;
+  warnings: readonly string[];
+}
+
 export interface StartupSettings {
   port: number;
-  hostRepo: string;
+  /** LIVE_PUBLIC_URL: where users and AI clients reach the host */
+  publicUrl: string;
+  /** the static fallback repository the registry carries; undefined = only the App's installations */
+  hostRepo?: string;
   hostContentDir: string;
+  /** the host repository is served from hostContentDir in place, not from a clone */
+  hostContentInPlace: boolean;
   dataDir: string;
   /** the repositories the registry serves once the boot sync is done */
   repos: readonly string[];
@@ -40,6 +58,7 @@ export interface StartupSettings {
   cell: { tenantInstallationId?: number; tokenMintUrl?: string; cellSecret?: string };
   retiredGitHubOAuth: { clientId?: string; clientSecret?: string };
   mcp: { readOnly: boolean; bpmnEdit: boolean };
+  egress?: EgressSummary;
 }
 
 /**
@@ -49,7 +68,7 @@ export interface StartupSettings {
  */
 export type StartupConfiguration = Pick<
   StartupSettings,
-  "auth" | "githubApp" | "oidc" | "sessionKey" | "cell" | "retiredGitHubOAuth"
+  "auth" | "githubApp" | "oidc" | "sessionKey" | "cell" | "retiredGitHubOAuth" | "egress"
 >;
 
 export interface StartupReport {
@@ -73,9 +92,13 @@ export function startupReport(settings: StartupSettings): StartupReport {
     "Live Host ready (single port)",
     `mode      : ${modeLabel(mode, settings)}`,
     ...(next ? [`next mode : ${next}`] : []),
-    `host repo : ${settings.hostRepo} (local content: ${settings.hostContentDir})`,
+    settings.hostRepo
+      ? `host repo : ${settings.hostRepo} (${
+          settings.hostContentInPlace ? `local content: ${settings.hostContentDir}` : "cloned"
+        })`
+      : "host repo : none, the GitHub App's installations name the repositories",
     `data dir  : ${settings.dataDir}`,
-    `endpoint  : http://localhost:${settings.port}  (HTTP + WebSocket, one port)`,
+    `endpoint  : ${settings.publicUrl}  (HTTP + WebSocket, one port; listening on port ${settings.port})`,
     `repos     : ${settings.repos.join(", ")}${
       settings.enumeratesInstallations ? "" : "  (static: no connection source, installations not enumerated)"
     }`,
@@ -95,6 +118,7 @@ export function startupReport(settings: StartupSettings): StartupReport {
           `mcp       : + semantic BPMN tools (LIVE_MCP_BPMN_EDIT=1, ADR 0009)${mcp.readOnly ? ", read-only: the outline only" : ""}`,
         ]
       : []),
+    ...egressLines(settings.egress),
     `room name = <owner>/<repo>/<path>, Y.Text field 'content'`,
     ...warnings.map(warningLine),
     RULE,
@@ -105,6 +129,25 @@ export function startupReport(settings: StartupSettings): StartupReport {
 /** the banner's warning lines alone, for a boot a gate refuses before the banner */
 export function startupWarningLines(configuration: StartupConfiguration): string[] {
   return halfConfigured(configuration).map(warningLine);
+}
+
+/** how requests leave the host: direct or through a proxy, and the CA git and Node add */
+function egressLines(egress: EgressSummary | undefined): string[] {
+  const who = (scope: "node-and-git" | "node" | "git" | undefined): string =>
+    scope === "node" ? "for Node only, git goes direct" : scope === "git" ? "for git only" : "for Node and git";
+  const route = egress?.proxy
+    ? `egress    : proxy ${egress.proxy}${egress.noProxy ? ` (NO_PROXY: ${egress.noProxy})` : ""}, ${who(egress.proxyFor)}`
+    : "egress    : direct (no HTTPS_PROXY)";
+  const ca = egress?.extraCa
+    ? [
+        `extra CA  : ${egress.extraCa.path} (${egress.extraCa.certificates} certificate${
+          egress.extraCa.certificates === 1 ? "" : "s"
+        }), ${who(egress.extraCa.trustedBy)}${egress.gitCaBundle ? ` (git: ${egress.gitCaBundle})` : ""}`,
+      ]
+    : egress?.gitCaBundle
+      ? [`git CA    : ${egress.gitCaBundle} (GIT_SSL_CAINFO)`]
+      : [];
+  return [route, ...ca];
 }
 
 function warningLine(warning: string): string {
@@ -124,7 +167,7 @@ function operatingMode(settings: StartupSettings, localApp: boolean): OperatingM
 function modeLabel(mode: OperatingMode, settings: StartupSettings): string {
   switch (mode) {
     case "no-auth-single-repo":
-      return `no auth (LIVE_AUTH=none), single repo (${settings.hostRepo})`;
+      return `no auth (LIVE_AUTH=none), single repo (${settings.hostRepo ?? "none"})`;
     case "no-auth-github-app":
       return "no auth (LIVE_AUTH=none), GitHub App";
     case "oidc-github-app":
@@ -150,7 +193,7 @@ function nextModeUp(settings: StartupSettings): string {
 }
 
 function halfConfigured(configuration: StartupConfiguration): string[] {
-  const { githubApp: app, oidc, cell, retiredGitHubOAuth: retired } = configuration;
+  const { githubApp: app, oidc, cell, retiredGitHubOAuth: retired, egress } = configuration;
   const remoteMinting = Boolean(cell.tokenMintUrl && cell.cellSecret);
   const localApp = hasLocalApp(configuration);
   const warnings: string[] = [];
@@ -231,6 +274,7 @@ function halfConfigured(configuration: StartupConfiguration): string[] {
       }, the login is LIVE_OIDC_*`,
     );
   }
+  warnings.push(...(egress?.warnings ?? []));
   return warnings;
 }
 

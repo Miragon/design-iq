@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 
+import { AppError } from "@designiq/http-kit";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 
 import { SessionStore } from "../src/adapters/sqlite/sessions.ts";
@@ -91,7 +92,10 @@ before(async () => {
 });
 
 /** boot startApi with the OIDC login against the stub IdP; cellMode adds the tenant gate */
-function boot(cellMode: boolean): { base: string; sessions: SessionStore } {
+function boot(
+  cellMode: boolean,
+  idpAt: { jwksUrl?: string; tokenUrl?: string } = {},
+): { base: string; sessions: SessionStore } {
   const sessions = new SessionStore(new DatabaseSync(":memory:"));
   const opts: ApiOptions = {
     webDist: mkdtempSync(join(tmpdir(), "designiq-webdist-")),
@@ -114,13 +118,17 @@ function boot(cellMode: boolean): { base: string; sessions: SessionStore } {
       issuer: idpBase,
       verify: makeOidcVerifier({
         issuer: idpBase,
-        jwksUrl: `${idpBase}/jwks`,
+        jwksUrl: idpAt.jwksUrl ?? `${idpBase}/jwks`,
         audience: AUDIENCE,
         loginClaim: "github_login",
         requiredClaims: cellMode ? { installation_id: "42" } : undefined,
       }),
     },
-    oidcLogin: makeOidcLogin({ issuer: idpBase, clientId: "client-1" }),
+    oidcLogin: makeOidcLogin({
+      issuer: idpBase,
+      clientId: "client-1",
+      ...(idpAt.tokenUrl ? { authorizeUrl: `${idpBase}/authorize`, tokenUrl: idpAt.tokenUrl } : {}),
+    }),
   };
   const httpServer = startApi(0, opts);
   servers.push(httpServer);
@@ -287,6 +295,65 @@ test("discovery is fetched lazily once and never re-fetched; explicit endpoints 
   const url = await explicit.authorizeUrl("http://x/cb", "s", "ch");
   assert.ok(url.startsWith(`${idpBase}/authorize`));
   assert.equal(discoveryHits, before + 1, "explicit endpoints → no discovery fetch");
+});
+
+test("an unreachable token endpoint is a 502 auth/idp-unreachable with its cause, not a 500", async () => {
+  const probe = createServer();
+  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
+  const { port } = probe.address() as { port: number };
+  await new Promise((resolve) => probe.close(resolve));
+  const login = makeOidcLogin({
+    issuer: idpBase,
+    clientId: "c",
+    authorizeUrl: `${idpBase}/authorize`,
+    tokenUrl: `http://127.0.0.1:${port}/token`,
+  });
+  const e = await login.exchangeCode("good", "http://x/cb", "v").catch((error: unknown) => error);
+  assert.ok(e instanceof AppError, `expected AppError, got ${String(e)}`);
+  assert.equal(e.code, "auth/idp-unreachable");
+  assert.equal(e.status, 502);
+  assert.ok(e.cause instanceof TypeError);
+});
+
+test("over HTTP, an IdP the host cannot reach is a 502 without a login challenge", async () => {
+  const probe = createServer();
+  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
+  const dead = `http://127.0.0.1:${(probe.address() as { port: number }).port}`;
+  await new Promise((resolve) => probe.close(resolve));
+  const { base } = boot(false, { jwksUrl: `${dead}/jwks`, tokenUrl: `${dead}/token` });
+  const bearer = await new SignJWT({ github_login: "petra" })
+    .setProtectedHeader({ alg: "RS256", kid: "login-key" })
+    .setIssuer(idpBase)
+    .setAudience(AUDIENCE)
+    .setExpirationTime("5m")
+    .sign(privateKey);
+  for (const [method, path] of [
+    ["POST", "/mcp"],
+    ["GET", "/api/me"],
+  ] as const) {
+    const res = await fetch(`${base}${path}`, {
+      method,
+      headers: {
+        authorization: `Bearer ${bearer}`,
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: method === "POST" ? JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) : undefined,
+    });
+    assert.equal(res.status, 502, `${method} ${path}`);
+    assert.equal(((await res.json()) as { code?: string }).code, "auth/idp-unreachable");
+    // a 401 with a resource_metadata challenge would send an MCP client into a new OAuth round
+    assert.equal(res.headers.get("www-authenticate"), null, `${method} ${path}: no challenge`);
+  }
+  // the sign-in's code exchange against the same dead IdP
+  const { state, nonce, verifier } = await startLogin(base);
+  const res = await callback(
+    base,
+    `code=good&state=${encodeURIComponent(state)}`,
+    `designiq_oauth=${nonce}; designiq_pkce=${verifier}`,
+  );
+  assert.equal(res.status, 502);
+  assert.equal(((await res.json()) as { code?: string }).code, "auth/idp-unreachable");
 });
 
 test("a confidential client sends its secret in the token request", async () => {

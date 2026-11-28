@@ -28,6 +28,7 @@
 import type { TodoJobWire } from "@designiq/contracts/live-host";
 import type { TodoModelRef } from "@designiq/contracts/todo-anchor";
 
+import { describeError } from "../domain/error-detail.ts";
 import { type IssueTracker, type TodoTarget, TrackerRateLimited } from "../ports/issue-tracker.ts";
 
 export type TodoJobKind = TodoJobWire["kind"];
@@ -221,7 +222,7 @@ export class TodoJobs {
     try {
       ids = (await issues.listTodos(repo, fromOf(job.spec))).map((t) => t.id);
     } catch (e) {
-      console.log(`todo ${job.spec.kind} ${repo} ${from}: listing failed — ${(e as Error).message}`);
+      console.log(`todo ${job.spec.kind} ${repo} ${from}: listing failed — ${describeError(e)}`);
       job.total = Math.max(job.total, 0);
       job.failed = 1;
       return this.finish(job, "failed");

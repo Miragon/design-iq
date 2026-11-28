@@ -54,11 +54,13 @@ import { makeOidcLogin } from "./auth/oidc-login.ts";
 import { dataDirProblem } from "./data-dir.ts";
 import { ConnectionLimiter } from "./domain/conn-limit.ts";
 import { DocSizeGuard } from "./domain/doc-size-guard.ts";
+import { describeError } from "./domain/error-detail.ts";
 import { type StartupConfiguration, startupReport, startupWarningLines } from "./domain/startup-report.ts";
+import { configureEgress } from "./egress.ts";
 import { startApi } from "./http/api.ts";
 import { AccessCache } from "./repos/access.ts";
 import { hasContentConfig, loadContentConfig, notAContentRepoReason } from "./repos/content.ts";
-import { RepoRegistry } from "./repos/registry.ts";
+import { RepoRegistry, staticRepoFor } from "./repos/registry.ts";
 import { localMintFn, remoteMintFn, TokenService } from "./repos/token-minter.ts";
 import { WorkspaceManager } from "./repos/workspaces.ts";
 
@@ -72,19 +74,13 @@ const PORT = Number(process.env.PORT ?? 8301);
 // URL (`${PUBLIC_URL}/mcp` audiences, deep links, OAuth redirect URIs)
 const PUBLIC_URL = (process.env.LIVE_PUBLIC_URL ?? `http://localhost:${PORT}`).replace(/\/+$/, "");
 /** the content repo served in place for local dev (registry fallback) */
-const HOST_REPO = process.env.GITHUB_REPO ?? "Miragon/design-iq";
+const HOST_REPO = process.env.GITHUB_REPO || "Miragon/design-iq";
 /** the design-iq monorepo root: apps/live-host/src → ../../.. */
 const MONO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 /** local host checkout served without a clone — its root designiq.yml names the content */
 const HOST_CONTENT = process.env.LIVE_HOST_CONTENT_DIR ?? MONO_ROOT;
-// An explicit LIVE_HOST_CONTENT_DIR that is NOT a content repo is silently
-// ignored (workspaces.isHostRepo), and GITHUB_REPO gets cloned instead — say so,
-// or an empty bind mount looks like the mount simply had no effect.
-if (process.env.LIVE_HOST_CONTENT_DIR && !hasContentConfig(HOST_CONTENT)) {
-  console.log(
-    `${notAContentRepoReason(`LIVE_HOST_CONTENT_DIR=${HOST_CONTENT}`)} — serving ${HOST_REPO} from a clone instead`,
-  );
-}
+/** the host repo can be served from HOST_CONTENT in place, without a clone */
+const HOST_CONTENT_IN_PLACE = hasContentConfig(HOST_CONTENT);
 /** built web app served on the same port */
 const WEB_DIST = resolve(MONO_ROOT, "apps", "web", "dist");
 /** host-owned state (Yjs lineages, sessions, registry, workspace clones) */
@@ -114,6 +110,12 @@ if (dataDirRefusal) {
 // reconnecting clients merge their old history into a freshly seeded doc and
 // every character duplicates (observed live — see apps/live-host/README.md).
 mkdirSync(DATA_DIR, { recursive: true });
+
+// a corporate network: HTTPS_PROXY / NO_PROXY for Node's own requests too (git reads
+// them itself), and NODE_EXTRA_CA_CERTS for git too (Node reads it itself), before
+// the first outbound request (src/egress.ts)
+const egress = configureEgress(process.env, DATA_DIR);
+
 const db = new DatabaseSync(join(DATA_DIR, "live.db"));
 const lineage = new LineageStore(db, HOST_REPO);
 
@@ -219,9 +221,26 @@ const connectionSource = tokens
       tenantInstallationId: TENANT_INSTALLATION_ID,
     })
   : undefined;
-// the static fallback repo (GITHUB_REPO) is a single-tenant/local-dev convenience;
-// in a cell the connected set is defined solely by the tenant's installation
-const registry = new RepoRegistry(db, connectionSource, TENANT_INSTALLATION_ID ? undefined : HOST_REPO);
+// the static fallback repo (repos/registry.ts staticRepoFor): GITHUB_REPO when set,
+// the default only where nothing else names repositories or its content is here
+const STATIC_REPO = staticRepoFor({
+  githubRepo: process.env.GITHUB_REPO,
+  defaultRepo: HOST_REPO,
+  cell: TENANT_INSTALLATION_ID !== undefined,
+  appEnumerates: Boolean(connectionSource?.canEnumerate),
+  contentInPlace: HOST_CONTENT_IN_PLACE,
+});
+// An explicit LIVE_HOST_CONTENT_DIR that is NOT a content repo is silently
+// ignored (workspaces.isHostRepo): say so, or an empty bind mount looks like the
+// mount simply had no effect.
+if (process.env.LIVE_HOST_CONTENT_DIR && !HOST_CONTENT_IN_PLACE) {
+  console.log(
+    `${notAContentRepoReason(`LIVE_HOST_CONTENT_DIR=${HOST_CONTENT}`)}: ${
+      STATIC_REPO ? `serving ${STATIC_REPO} from a clone instead` : "not served"
+    }`,
+  );
+}
+const registry = new RepoRegistry(db, connectionSource, STATIC_REPO);
 const workspaces = new WorkspaceManager({
   dataDir: DATA_DIR,
   hostRepo: HOST_REPO,
@@ -329,6 +348,7 @@ const startupConfiguration: StartupConfiguration = {
   sessionKey: SESSION_ENC_KEY,
   cell: { tenantInstallationId: TENANT_INSTALLATION_ID, tokenMintUrl: MINT_URL, cellSecret: CELL_SECRET },
   retiredGitHubOAuth: { clientId: process.env.GITHUB_CLIENT_ID, clientSecret: process.env.GITHUB_CLIENT_SECRET },
+  egress,
 };
 function refuseStart(error: Error): Error {
   for (const line of startupWarningLines(startupConfiguration)) console.log(line);
@@ -591,7 +611,7 @@ for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
 void (async () => {
   // seed the registry from the connection source (local app key OR remote mint)
   if (connectionSource?.canEnumerate) {
-    await registry.sync().catch((e) => console.log(`registry sync failed: ${(e as Error).message}`));
+    await registry.sync().catch((e) => console.log(`registry sync failed: ${describeError(e)}`));
     // the sync may have given the static fallback repo its installation — a
     // denial cached against the not-yet-synced row must not outlive it
     access.invalidate();
@@ -601,8 +621,10 @@ void (async () => {
   const report = startupReport({
     ...startupConfiguration,
     port: PORT,
-    hostRepo: HOST_REPO,
+    publicUrl: PUBLIC_URL,
+    hostRepo: STATIC_REPO,
     hostContentDir: HOST_CONTENT,
+    hostContentInPlace: HOST_CONTENT_IN_PLACE,
     dataDir: DATA_DIR,
     repos: registry.list().map((r) => r.fullName),
     enumeratesInstallations: Boolean(connectionSource?.canEnumerate),

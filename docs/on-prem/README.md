@@ -18,6 +18,7 @@ Companion documents:
 - [github-app-setup.md](github-app-setup.md): registering your GitHub App (do this first)
 - [idp-quickstart.md](idp-quickstart.md): the login, with a ready-made Keycloak realm and how
   to bring your own identity provider
+- [corporate-network.md](corporate-network.md): an egress proxy and an internal CA
 
 ## Prerequisites
 
@@ -32,6 +33,8 @@ Companion documents:
   you; the install-redirect fallback covers repo connection).
 - Outbound HTTPS (443) to `github.com` and `api.github.com` (or your GHE hosts) for the
   API and for git clone/fetch/push. No SSH access is needed; all git traffic is HTTPS.
+  Behind an egress proxy or with an internal CA, see
+  [corporate-network.md](corporate-network.md): one setting each covers the Live Host and git.
 
 ## The image
 
@@ -245,6 +248,13 @@ on any other, run the same `chown` once as root, in a one-off Job or an init con
 A bind mount under Docker Desktop on macOS needs nothing. A `LIVE_AUTH=none` host
 without `LIVE_LOCAL_USER` now acts as `node` instead of `root`; set `LIVE_LOCAL_USER=root`
 to keep the favorites and recently opened repositories it saved as `local:root`.
+
+**Coming from 5.17 or older:** proxy variables in the container's environment
+(`HTTPS_PROXY`, `HTTP_PROXY`, also those Docker adds from its own proxy configuration) now
+route the Live Host's own requests too, not only git's. Put the identity provider
+(`keycloak` with the shipped compose file), `localhost` and `127.0.0.1` on `NO_PROXY`
+first ([corporate-network.md](corporate-network.md)). A host with a GitHub App and no
+`GITHUB_REPO` no longer lists `Miragon/design-iq`.
 
 ## Health
 

@@ -43,6 +43,8 @@ export interface OidcVerifierConfig {
    * tenant A replayed at cell B fails here (the claim is IdP-injected from the
    * org membership, not client-influencable). Empty/absent → not enforced. */
   requiredClaims?: Record<string, string>;
+  /** how long one JWKS fetch may take (jose's default: 5 s) */
+  jwksTimeoutMs?: number;
 }
 
 export interface VerifiedIdentity {
@@ -72,7 +74,10 @@ export function expandAudienceTwins(audience: string | string[]): string[] {
 export function makeOidcVerifier(cfg: OidcVerifierConfig): OidcVerify {
   // created ONCE — jose caches the fetched keys (incl. kid rotation) internally,
   // so per-request verification costs one signature check, no network
-  const jwks = createRemoteJWKSet(new URL(cfg.jwksUrl));
+  const jwks = createRemoteJWKSet(
+    new URL(cfg.jwksUrl),
+    cfg.jwksTimeoutMs === undefined ? undefined : { timeoutDuration: cfg.jwksTimeoutMs },
+  );
   const audience = expandAudienceTwins(cfg.audience);
   return async (token) => {
     let payload: Record<string, unknown>;
@@ -106,8 +111,17 @@ export function makeOidcVerifier(cfg: OidcVerifierConfig): OidcVerify {
 
 /** distinct 401 codes for the actionable failures; everything else (bad
  *  signature, JWKS miss, malformed token) stays generic — verifier internals
- *  are not caller information */
+ *  are not caller information. A JWKS the host cannot FETCH is no verdict on the
+ *  token: a 502, so the cause reaches the log and an MCP client does not answer a
+ *  401 challenge with a fresh OAuth round that fails the same way. */
 function mapJoseError(e: unknown): AppError {
+  if (jwksUnreachable(e)) {
+    return new AppError(
+      "auth/idp-unreachable",
+      "the identity provider's signing keys (JWKS) could not be fetched, so the token could not be checked",
+      { status: 502, expose: true, cause: e },
+    );
+  }
   if (e instanceof joseErrors.JWTExpired) {
     return new AppError("auth/token-expired", "bearer token expired", { status: 401, expose: true, cause: e });
   }
@@ -128,4 +142,22 @@ function mapJoseError(e: unknown): AppError {
     }
   }
   return new AppError("auth/invalid-token", "invalid bearer token", { status: 401, expose: true, cause: e });
+}
+
+/**
+ * The JWKS could not be fetched, which says nothing about the token: a network
+ * failure (fetch's TypeError, its cause the DNS miss, refused connection or
+ * untrusted certificate), a timeout, or a JWKS response that is no key set (an
+ * error page, a proxy's login page). jose throws its bare JOSEError for the last
+ * two; every subclass (JWKSNoMatchingKey, JWSSignatureVerificationFailed, …) is
+ * a verdict on the token and stays a 401.
+ */
+function jwksUnreachable(e: unknown): boolean {
+  // fetch rejects with a TypeError for every network failure; an abort is a DOMException
+  if (!(e instanceof joseErrors.JOSEError)) {
+    return e instanceof TypeError || (e instanceof Error && (e.name === "AbortError" || e.name === "TimeoutError"));
+  }
+  return (
+    e instanceof joseErrors.JWKSTimeout || e instanceof joseErrors.JWKSInvalid || e.constructor === joseErrors.JOSEError
+  );
 }
