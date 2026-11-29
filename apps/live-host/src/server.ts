@@ -531,6 +531,12 @@ const OIDC_LOGOUT = process.env.LIVE_OIDC_LOGOUT || "local";
 if (OIDC_LOGOUT !== "local" && OIDC_LOGOUT !== "idp") {
   throw new Error(`LIVE_OIDC_LOGOUT must be "idp" or "local" (got "${OIDC_LOGOUT}")`);
 }
+// the browser goes there after a sign-out: a URL it cannot open would fail every sign-out
+// with a 500 after the session had already ended
+const OIDC_LOGOUT_URL = process.env.LIVE_OIDC_LOGOUT_URL || undefined;
+if (OIDC_LOGOUT_URL !== undefined && !/^https?:$/.test(URL.parse(OIDC_LOGOUT_URL)?.protocol ?? "")) {
+  throw new Error(`LIVE_OIDC_LOGOUT_URL must be an absolute http(s) URL (got "${OIDC_LOGOUT_URL}")`);
+}
 // Interactive browser SSO on the same identity contract: LIVE_OIDC_CLIENT_ID
 // switches the web login to the IdP's hosted flow (code + PKCE; auth/oidc-login.ts).
 // No secret → public client. Needs the resource-server config above — the flow's
@@ -546,7 +552,7 @@ const oidcLogin = ((): ReturnType<typeof makeOidcLogin> | undefined => {
     tokenUrl: OIDC_TOKEN_URL,
     label: process.env.LIVE_OIDC_LOGIN_LABEL,
     logout: OIDC_LOGOUT,
-    endSessionUrl: process.env.LIVE_OIDC_LOGOUT_URL || undefined,
+    endSessionUrl: OIDC_LOGOUT_URL,
   });
 })();
 // oidc mode has two prerequisites, checked at boot: the IdP (browser login AND

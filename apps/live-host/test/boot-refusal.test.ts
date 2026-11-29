@@ -76,3 +76,22 @@ test("LIVE_OIDC_LOGOUT takes idp or local; anything else refuses the boot, namin
   assert.equal(boot.status, 1, `the boot was not refused:\n${boot.stdout}\n${boot.stderr}`);
   assert.match(boot.stderr, /LIVE_OIDC_LOGOUT must be "idp" or "local" \(got "always"\)/);
 });
+
+test("LIVE_OIDC_LOGOUT_URL that is no absolute http(s) URL refuses the boot, not every sign-out", (t) => {
+  const dataDir = mkdtempSync(join(tmpdir(), "live-host-boot-refusal-"));
+  t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+  const boot = spawnSync(process.execPath, [SERVER], {
+    encoding: "utf8",
+    timeout: 60_000,
+    env: {
+      PATH: process.env.PATH,
+      LIVE_DATA_DIR: dataDir,
+      PORT: "0",
+      LIVE_AUTH: "oidc",
+      LIVE_OIDC_LOGOUT: "idp",
+      LIVE_OIDC_LOGOUT_URL: "keycloak/logout",
+    },
+  });
+  assert.equal(boot.status, 1, `the boot was not refused:\n${boot.stdout}\n${boot.stderr}`);
+  assert.match(boot.stderr, /LIVE_OIDC_LOGOUT_URL must be an absolute http\(s\) URL \(got "keycloak\/logout"\)/);
+});
