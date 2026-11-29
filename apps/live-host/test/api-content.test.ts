@@ -7,6 +7,7 @@
  * of sessionOf (synthetic session, cookie precedence, typed 401s).
  */
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -252,7 +253,9 @@ test("REST and MCP writes ask for the session at every request: an ended session
   // the working day is over: twelve hours since the sign-in
   const aged = sessions.create({ login: "demo", name: "demo", avatarUrl: null, provider: "github" });
   assert.equal((await initialize({ authorization: `Bearer ${aged.id}` })).status, 200, "valid: MCP answers");
-  sessionsDb.prepare("UPDATE sessions SET created_at = ? WHERE id = ?").run(Date.now() - 13 * 3_600_000, aged.id);
+  // live.db keeps a session by the SHA-256 of its id (adapters/sqlite/sessions.ts)
+  const agedRow = createHash("sha256").update(aged.id).digest("hex");
+  sessionsDb.prepare("UPDATE sessions SET created_at = ? WHERE id = ?").run(Date.now() - 13 * 3_600_000, agedRow);
   // signed out (an editor's Logout sends its Bearer session)
   const out = sessions.create({ login: "demo", name: "demo", avatarUrl: null, provider: "github" });
   const logout = await fetch(`${base}/api/logout`, { method: "POST", headers: { authorization: `Bearer ${out.id}` } });

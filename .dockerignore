@@ -19,3 +19,5 @@ apps/vscode/out
 apps/beluga/out
 apps/beluga/dist
 apps/beluga/release
+# tests and their fixtures: no image runs them (apps/live-host/test/dockerfile.test.ts)
+**/test

@@ -32,7 +32,10 @@
   "publishConfig": {
     "access": "public",
     "exports": {
-      ".": "./dist/validate.js"
+      ".": {
+        "types": "./dist/validate.d.ts",
+        "default": "./dist/validate.js"
+      }
     },
     "bin": {
       "designiq-validate": "dist/cli.js"

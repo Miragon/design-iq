@@ -17,11 +17,18 @@
  *   1  the first numbered schema: documents (with seed), meta, sessions (identity
  *      only), repos, installation_tokens, todo_jobs (with notation), favorites,
  *      repo_visits, repo_activity, access_answers, health
+ *   2  no credential at rest (review L60, L80): sessions keep the SHA-256 of their id,
+ *      never the id; installation_tokens holds a token only encrypted, so a host
+ *      without CELL_TOKEN_KEY or CELL_SECRET (every on-prem host) keeps none and has
+ *      no such table any more. Readable from 1: no column or table an older image
+ *      needs went, and the older image runs on it. It finds none of the sessions
+ *      (everyone signs in again) and stores the ids and tokens it makes as they are,
+ *      which the next boot of a schema-2 host takes out again (migrate.ts).
  */
 import type { DatabaseSync } from "node:sqlite";
 
 /** the schema this Live Host migrates live.db to */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 /** the oldest schema a Live Host must know to run on a live.db of SCHEMA_VERSION */
 export const READABLE_FROM = 1;
 

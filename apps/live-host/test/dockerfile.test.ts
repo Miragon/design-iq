@@ -28,6 +28,14 @@ test("the runtime stage hands /data to the uid:gid it runs as", () => {
   assert.match(runtimeStage, /^ENV .*LIVE_DATA_DIR=\/data/m);
 });
 
+test("the runtime stage starts under tini as a subreaper, which reaps also where another init is PID 1 (Fly)", () => {
+  const entrypoints = [...runtimeStage.matchAll(/^ENTRYPOINT\s+(.+?)\s*$/gm)].map((match) => match[1]);
+  assert.equal(entrypoints.length, 1, `one ENTRYPOINT in the runtime stage, found ${entrypoints.length}`);
+  // without -s, tini under Fly's init warns at every start ("not running as PID 1 and isn't
+  // registered as a child subreaper") and reaps nothing; scripts/smoke-live-host-image.sh runs it so
+  assert.deepEqual(JSON.parse(entrypoints[0]!), ["/usr/bin/tini", "-s", "--"]);
+});
+
 test("the runtime stage lets git work in checkouts that are not its user's", () => {
   const trust = runtimeStage.indexOf("\nRUN git config --system --add safe.directory '*'\n");
   assert.ok(trust > 0, "git config --system --add safe.directory '*' in the runtime stage");
@@ -52,12 +60,19 @@ const rootManifest = JSON.parse(repoFile("package.json")) as {
 };
 const [pmName, pmVersion] = rootManifest.packageManager.split("@") as [string, string];
 
-test("every stage of both images builds FROM a base image pinned by digest, one digest per image", () => {
+test("every stage of both images builds FROM a base image pinned by digest, one digest per image, or an earlier stage", () => {
   for (const path of IMAGES) {
-    const froms = [...repoFile(path).matchAll(/^FROM\s+(\S+)/gm)].map((match) => match[1]!);
-    assert.ok(froms.length >= 2, `${path}: a build and a runtime stage`);
-    for (const from of froms) assert.match(from, /^[\w./-]+:[\w.-]+@sha256:[0-9a-f]{64}$/, `${path}: FROM ${from}`);
-    assert.equal(new Set(froms).size, 1, `${path}: both stages on the same base`);
+    const stages: string[] = [];
+    const bases: string[] = [];
+    for (const [, from, name] of repoFile(path).matchAll(/^FROM\s+(\S+)(?:\s+AS\s+(\S+))?/gim)) {
+      if (!stages.includes(from!)) {
+        assert.match(from!, /^[\w./-]+:[\w.-]+@sha256:[0-9a-f]{64}$/, `${path}: FROM ${from}`);
+        bases.push(from!);
+      }
+      if (name) stages.push(name);
+    }
+    assert.ok(bases.length >= 2, `${path}: a build and a runtime stage on the base image`);
+    assert.equal(new Set(bases).size, 1, `${path}: every stage on the same base`);
   }
 });
 
@@ -80,7 +95,8 @@ test("both images install pnpm at exactly the version of package.json's packageM
     const installs = [...dockerfile.matchAll(/^RUN .*\b(npm|corepack)\b.*$/gm)].map((match) => match[0]);
     assert.deepEqual(installs, [`RUN npm install --global pnpm@${pmVersion}`], path);
     assert.ok(buildStage!.includes(installs[0]!), `${path}: in the build stage`);
-    for (const stage of rest) assert.doesNotMatch(stage, /\b(corepack|pnpm@|npm install)\b/, `${path}: runtime stage`);
+    for (const stage of rest)
+      assert.doesNotMatch(stage, /\b(corepack (enable|prepare|install)|pnpm@|npm install)\b/, `${path}: runtime stage`);
     assert.doesNotMatch(dockerfile, /@latest\b/, path);
   }
 });
@@ -171,4 +187,85 @@ test("npx and npm still run in the monorepo, in process-documentation/ where the
   } finally {
     rmSync(cache, { recursive: true, force: true });
   }
+});
+
+// ── what the images hold (review M21, M40, M49) ──────────────────────────────
+//
+// The runtime used to copy the build stage's whole node_modules: every dependency of the
+// monorepo, dev tools included (Vite, Playwright, ESLint, TypeScript, Monaco, Mermaid, 1 GB of
+// 1016 packages), and apps/live-host/test, in an image of 1.83 GB. Scanners (Trivy, Grype)
+// report what those tools carry, which held up security reviews of an image that never runs
+// them. Now the production dependencies of the server are installed in a stage of their own
+// and are all the runtime takes of an install, in both images; the live-host build stage gives
+// its runtime the web app's bundle alone. scripts/smoke-live-host-image.sh checks the built
+// live-host image for the same.
+
+const stagesOf = (dockerfile: string) =>
+  dockerfile
+    .split(/^(?=FROM\s)/m)
+    .filter((stage) => stage.startsWith("FROM"))
+    .map((stage) => ({ name: /^FROM\s+\S+(?:\s+AS\s+(\S+))?/i.exec(stage)?.[1], text: stage }));
+const runtimeOf = (path: string) => stagesOf(repoFile(path)).at(-1)?.text ?? "";
+
+/** each image: the package its server runs from, what its runtime takes of other stages and
+ *  what else it copies from the build context */
+const SERVERS = [
+  {
+    path: "apps/live-host/Dockerfile",
+    entry: "@designiq/live-host",
+    fromStages: ["build /app/apps/web/dist", "runtime-deps /app"],
+    content: [],
+  },
+  {
+    path: "Dockerfile",
+    entry: "@miragon/design-iq-mcp",
+    fromStages: ["runtime-deps /app"],
+    content: ["COPY process-documentation ./process-documentation"],
+  },
+];
+
+test("the runtime stage of both images takes the production install, and of a build the web app's bundle alone", () => {
+  for (const { path, fromStages, content } of SERVERS) {
+    const runtime = runtimeOf(path);
+    const copies = [...runtime.matchAll(/^COPY\s+--from=(\S+)\s+(\S+)/gm)].map((m) => `${m[1]} ${m[2]}`);
+    assert.deepEqual(copies.sort(), fromStages, path);
+    // every other COPY takes a package's sources from the build context, which holds no
+    // node_modules, or the example content the MCP server serves
+    for (const [line] of runtime.matchAll(/^COPY\s+(?!--from=).*$/gm))
+      if (!content.includes(line))
+        assert.match(line, /^COPY (apps|packages)\/[\w-]+ \.\/(apps|packages)\/[\w-]+$/, `${path}: ${line}`);
+  }
+});
+
+test("the runtime's dependencies are the production install of the server, which runs no script", () => {
+  for (const { path, entry } of SERVERS) {
+    const deps = stagesOf(repoFile(path)).find((stage) => stage.name === "runtime-deps");
+    assert.ok(deps, `${path}: a stage runtime-deps`);
+    const installs = [...deps.text.matchAll(/^RUN pnpm install (.*?)(?:\s+\\)?$/gm)].map((m) => m[1]);
+    assert.deepEqual(installs, [`--frozen-lockfile --prod --ignore-scripts --filter "${entry}..."`], path);
+    // only manifests: no source, so nothing but what they name gets installed
+    for (const [line] of deps.text.matchAll(/^COPY\s.*$/gm))
+      assert.match(line, /^COPY ((apps|packages)\/[\w-]+\/package\.json \.\/(apps|packages)\/[\w-]+\/)$/, line);
+    // the lockfile names every package of the monorepo, the dev tools too: a scanner reads it
+    assert.match(deps.text, /&& rm -r pnpm-workspace\.yaml pnpm-lock\.yaml \.npmrc patches\n/, path);
+  }
+});
+
+test("the runtime stage of both images drops the npm of node:26-slim and takes Debian's fixes, as root", () => {
+  // npm 11 bundles undici and brace-expansion, which Trivy reports with six fixable HIGHs in
+  // an image that never runs npm; libzstd1 had a fix Debian published after the base image
+  for (const path of IMAGES) {
+    const runtime = runtimeOf(path);
+    const drop = runtime.indexOf(
+      "&& rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack\n",
+    );
+    assert.ok(drop > 0, `${path}: the runtime stage removes npm, npx and corepack`);
+    assert.match(runtime, /^RUN apt-get update \\\n {2}&& apt-get upgrade -y --no-install-recommends \\$/m, path);
+    assert.ok(drop < runtime.lastIndexOf("\nUSER "), `${path}: before USER`);
+  }
+});
+
+test("the build context holds no node_modules and no tests", () => {
+  const ignored = repoFile(".dockerignore").split("\n");
+  for (const entry of ["**/node_modules", "**/test"]) assert.ok(ignored.includes(entry), entry);
 });

@@ -10,8 +10,9 @@ export default defineConfig({
   platform: "node",
   // "type": "module" package — emit dist/server.js + dist/http.js, not .mjs
   fixedExtension: false,
-  // no consumers import types from the server — ship runtime JS only
-  dts: false,
+  // both entries are programs with nothing to import, yet a TypeScript consumer that
+  // starts one by import (`import "@miragon/design-iq-mcp/http"`) needs a declaration
+  dts: true,
   // @designiq/notations, @designiq/contracts, @designiq/http-kit and @designiq/mcp-kit are
   // workspace-only (never published) — inline them into the bundle; every
   // other dependency stays external and installs from npm (fast-xml-parser,

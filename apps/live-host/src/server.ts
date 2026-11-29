@@ -41,8 +41,9 @@ import { SqliteActivityStore } from "./adapters/sqlite/activity-store.ts";
 import { SqliteFavoritesStore } from "./adapters/sqlite/favorites-store.ts";
 import { lockDataDir } from "./adapters/sqlite/instance-lock.ts";
 import { LineageStore } from "./adapters/sqlite/lineage-store.ts";
+import { migrateLiveDb } from "./adapters/sqlite/migrate.ts";
 import { openLiveDb } from "./adapters/sqlite/open.ts";
-import { checkSchema, recordSchema } from "./adapters/sqlite/schema.ts";
+import { checkSchema } from "./adapters/sqlite/schema.ts";
 import { SessionStore } from "./adapters/sqlite/sessions.ts";
 import { SqliteTodoJobStore } from "./adapters/sqlite/todo-job-store.ts";
 import { AgentPresence } from "./application/agent-presence.ts";
@@ -629,10 +630,10 @@ if (!NO_AUTH && githubSource && gitlabSource && !process.env.LIVE_OIDC_GITLAB_LO
 }
 // every boot gate has passed — only now touch the database irreversibly: a
 // boot refused above leaves live.db as the previous image left it, so a
-// rollback keeps working
-sessions.migrate();
+// rollback keeps working. Each store's migration, live.db rewritten once when one
+// took a credential out, the schema recorded (adapters/sqlite/migrate.ts)
 {
-  const recorded = recordSchema(db);
+  const recorded = migrateLiveDb(db, [sessions, tokens]);
   console.log(
     recorded.from === recorded.to
       ? `live.db schema ${recorded.to}${schema.version > recorded.to ? " (written by a newer Live Host, readable by this one)" : ""}`

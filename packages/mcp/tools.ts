@@ -43,6 +43,9 @@ import { extractModelGraph, type ModelGraph } from "@designiq/notations/extract"
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
+// the package's own version for serverInfo (it said 0.2.0 at 5.17.0): the build inlines it
+import manifest from "./package.json" with { type: "json" };
+
 /** The content root the environment names — undefined when it names none. Read
  * under two names: DESIGNIQ_CONTENT_ROOT wins, BPM_CONTENT_ROOT keeps working. // legacy-name-ok
  * An EMPTY new name must not shadow a set old one (compose passes "" for an
@@ -303,7 +306,7 @@ export function createMcpServer(
     fail(`Unknown process '${id}'. Available: ${(await processes()).map((p) => p.id).join(", ") || "(none)"}.`);
 
   const server = new McpServer(
-    { name: "designiq-mcp", title: "designIQ model repository (read-only)", version: "0.2.0" },
+    { name: "designiq-mcp", title: "designIQ model repository (read-only)", version: manifest.version },
     { instructions: readOnlyInstructions({ todos: todos !== undefined }) },
   );
 

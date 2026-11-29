@@ -10,8 +10,9 @@ export default defineConfig({
   platform: "node",
   // "type": "module" package — emit dist/validate.js, not .mjs
   fixedExtension: false,
-  // no consumers import types from the CLI — ship runtime JS only
-  dts: false,
+  // the library entry is typed (dist/validate.d.ts, @designiq/notations' types inlined
+  // like its code): validate.ts documents its use as a library (review L53)
+  dts: true,
   // @designiq/notations is workspace-only (never published) — inline it into the
   // bundle; every other dependency stays external and installs from npm.
   deps: { alwaysBundle: [/^@designiq\/notations/] },

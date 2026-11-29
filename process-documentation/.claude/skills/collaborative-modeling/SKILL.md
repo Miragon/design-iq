@@ -80,7 +80,7 @@ says what to listen for and what a good model of that notation looks like.
   meanwhile (the result says `merged: true`); a save that reports a conflict means someone
   changed the same lines: read it again and apply your change to the new state.
 - **No Live Host, a checkout only**: edit the files and run
-  `npx @miragon/design-iq-validator --root .` after every change. This fits preparing and
+  `npx @miragon/design-iq-validator@5 --root .` after every change. This fits preparing and <!-- x-release-please-major -->
   wrapping up. During a live session nobody sees your edits until they are committed, so
   assist as with a read-only host (next point).
 - **A read-only Live Host** (no `save_model_content` among its tools), **or no Live Host

@@ -25,8 +25,8 @@ Companion documents:
 - A GitHub organization (or GitHub Enterprise) holding your content repositories, each a
   root `designiq.yml` naming the folder its models live in.
 - An OIDC identity provider, the one login ([ADR 0007](../adr/0007-idp-only-login-and-no-auth-mode.md)).
-  None yet? The compose file ships a Keycloak with a ready realm
-  ([idp-quickstart.md](idp-quickstart.md)); evaluating without any login is `LIVE_AUTH=none`.
+  None yet? The compose file ships a Keycloak with a ready realm for an evaluation on one
+  computer ([idp-quickstart.md](idp-quickstart.md)); evaluating without any login is `LIVE_AUTH=none`.
 - Docker with the compose plugin.
 - A **public HTTPS URL** for the instance: the OAuth callback and webhook URLs derive from
   `LIVE_PUBLIC_URL`. A localhost evaluation works without one (webhooks simply can't reach
@@ -58,7 +58,10 @@ it: an upgrade is a change of that line, never a `pull` that brings whatever is 
 `.env.example` names the release it came with.
 
 Container facts: listens on `PORT=8080`, state under `LIVE_DATA_DIR=/data` (mount a
-volume there), ships `git` + CA certificates for cloning connected repos. It runs as the
+volume there), ships `git` + CA certificates for cloning connected repos. Besides the base
+image it holds the Live Host's sources, their production dependencies (about 100 MB) and the
+built web app: no build tool, package manager, test or dev dependency for a scanner to report.
+Its Debian packages carry the fixes published since the base image was built. It runs as the
 unprivileged user **`1000:1000`** (uid:gid, the base image's `node`), set by number so
 Kubernetes' `runAsNonRoot` accepts it. `/data` must belong to that user:
 
@@ -100,7 +103,8 @@ host name, from `instance.json`). The lock goes with the process however it ends
 1. Register your GitHub App: [github-app-setup.md](github-app-setup.md). You come back
    with an app id, slug, private key, and webhook secret.
 2. Decide on the identity provider ([idp-quickstart.md](idp-quickstart.md)): the shipped
-   Keycloak (a compose profile, its `LIVE_OIDC_*` values are in `.env.example`) or your
+   Keycloak for an evaluation (a compose profile in dev mode with demo users, its
+   `LIVE_OIDC_*` values and `KEYCLOAK_ADMIN_PASSWORD` are in `.env.example`) or your
    own, via the `LIVE_OIDC_*` block in
    [configuration.md](configuration.md#oidc-token-auth-mcp--headless--browser-sso).
    Evaluating without an IdP: `LIVE_AUTH=none`, see the operating modes below.
@@ -255,8 +259,25 @@ Everything lives under `/data`:
 
 | Path                                  | What                                                                                                                                                             | Backup?                          |
 | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| `/data/live.db` (with `-wal`, `-shm`) | SQLite: **live document lineages** (unreleased edits, the crown jewels), sessions, repo registry, token cache                                                    | **Yes**                          |
+| `/data/live.db` (with `-wal`, `-shm`) | SQLite: **live document lineages** (unreleased edits, the crown jewels), sessions, repo registry, the last access answers                                        | **Yes**                          |
 | `/data/workspaces/<owner>/<repo>`     | git checkouts of connected repos: models created, moved, duplicated or deleted since the last release, and the conflict, release and rename lists in each `.git` | **Yes**, together with `live.db` |
+
+A copy of `live.db` holds no credential that works: a session is stored as the SHA-256 of its
+id, so the value in the table signs nobody in, and the GitHub App's installation tokens stay in
+the Live Host's memory (a restart mints a fresh one). Only a hosted cell keeps its last token
+there, encrypted with `CELL_TOKEN_KEY` or `CELL_SECRET`, which live in its environment.
+Earlier versions kept session ids and tokens as they were: the first start after the upgrade
+takes them out of the tables and rewrites the file (one `VACUUM`, a few seconds for a large
+`live.db`), so no copy taken after that rewrite holds their bytes either. The rewrite needs
+free space at least the size of `live.db` beside it. A start stopped before its rewrite
+finished, one whose rewrite failed or one without that room (a `warn` line says so, with the
+bytes the rewrite needs) leaves a note in `live.db`, and every start after it rewrites the
+file until one succeeds; a copy taken in between can still hold a session id that signs in. An earlier version started
+on it again stores them as they are until a newer one starts again ([Rolling back](#rolling-back)). The secrets of an
+installation are in `.env` and the files it names (the App's private key, the webhook secret,
+`SESSION_ENC_KEY`): keep them readable for their owner only (`chmod 600 .env`). A backup still
+holds everything not yet released and who works on what, so keep it as safe as the
+repositories.
 
 No read or write of the Live Host follows a link a content repository holds out of its
 checkout or into its `.git`: a models folder that is such a link lists no models (the
@@ -482,8 +503,11 @@ live.db is at schema 3 and needs a Live Host that knows schema 2 or newer; this 
 Roll back over such a release with the backup of step 2: stop the Live Host, restore
 `live.db` and the workspaces as in [Data & backup](#data--backup) (edits made since the
 backup are lost), set the previous `DESIGNIQ_VERSION`, start. Releases older than the
-schema version check nothing and fail at their first write instead; roll back to them only
-with the backup taken before the upgrade. Rolling back to 5.13.3 or older runs as root
+schema version (5.17 and older) read neither number: on a migration they cannot run on they
+fail at their first write instead of refusing to start, so roll back to them over such a
+release only with the backup taken before the upgrade. Schema 2, which keeps no credential
+at rest (below), is no such migration: the release before it and 5.17 or older start on it,
+without the backup. Rolling back to 5.13.3 or older runs as root
 again: the files it writes belong to root, and the next upgrade needs the `chown` below once
 more.
 
@@ -514,6 +538,24 @@ data directory refuses to start ([One Live Host per data directory](#one-live-ho
 Each log line now starts with its time and level ([Logs](#logs)); a log parser that read
 the bare message needs the new format or `LIVE_LOG_FORMAT=json`. A stop that could not store
 a document exits with `1`.
+
+Also coming from 5.17 or older: the first start migrates `live.db` to schema 2, which keeps
+no credential at rest. A session is stored by the SHA-256 of its id (the hash itself signs
+nobody out), and an installation token only by a hosted cell, encrypted; the file is
+rewritten once (one `VACUUM`, a few seconds for a large `live.db`), so no copy taken after
+that rewrite holds what was taken out; a first start stopped before its rewrite leaves it to
+the next start ([Data & backup](#data--backup)). The rewrite needs free space at least the
+size of `live.db` on its volume (`stat -c %s /data/live.db` against `df -k /data`); with less,
+the start skips it with a `warn` line that names the bytes it needs, and every start tries it
+again: grow the volume or free the space before the upgrade. A host served over `https`
+signs every browser in once more all the same: its session cookie is now
+`__Host-designiq_sid`, which a page on a sibling subdomain can neither set nor overwrite, and
+the cookie of 5.17 or older is no longer read. A bearer session (VS Code, the session-token
+route) is kept, and plain `http` keeps the cookie's name. Schema 2 is readable from
+schema 1: a rollback to the release before, or to 5.17 or older, starts on this `live.db`
+without the backup, but finds none of the sessions, so everyone signs in again, and it keeps
+the session ids it hands out and the installation tokens it mints in `live.db` as they are
+until a newer release starts again and takes them out.
 
 Also coming from 5.17 or older: proxy variables in the container's environment
 (`HTTPS_PROXY`, `HTTP_PROXY`, also those Docker adds from its own proxy configuration) now

@@ -127,18 +127,42 @@ is a WARN, `board/nested-board`: the canvas cannot show it.
 
 ## Usage
 
+<!-- x-release-please-start-major -->
+
 ```sh
 # validate the content repo in the current directory
-npx @miragon/design-iq-validator --root .
+npx @miragon/design-iq-validator@5 --root .
 
 # validate a single process
-npx @miragon/design-iq-validator --root . order-to-cash
+npx @miragon/design-iq-validator@5 --root . order-to-cash
+
+# one JSON object with every finding and its rule id, for a script or CI annotations
+npx @miragon/design-iq-validator@5 --root . --format json
 ```
+
+<!-- x-release-please-end -->
+
+`--format json` prints one object instead of the lines: `ok`, the counts of `errors` and
+`warnings`, what was `checked`, and `findings`, each with its `severity`, `ruleId`, `file` and
+`message`. The exit code is the same in both formats: 0 without errors, 1 with errors, 2 for
+wrong usage. `--help` prints the usage, `--version` the version.
+
+As a library, the package exports `checkBpmnXml`, `checkDmnXml`, `checkModel` and their
+`Finding` type, with declarations for TypeScript (`dist/validate.d.ts`).
 
 `--root` points at any checkout that follows the content contract (a root `designiq.yml` naming
 the models folder — `models:`, legacy alias `processes:`). A repo that still carries the legacy
 file name `bpmiq.yml` validates unchanged, plus one `[WARN]` that suggests the rename
 (`git mv bpmiq.yml designiq.yml`); the exit code is not affected.
+
+## Versions
+
+The validator is released together with designIQ and carries its version: one release for the
+platform, the plugin's skills and both npm packages, so a skill and the validator it runs come
+from the same commit. Pin the major in a script or CI, as the skills do
+(`npx @miragon/design-iq-validator@5`): the exact version of a release can be named in the <!-- x-release-please-major -->
+plugin before npm has published it. Within a major, a check that fails content an earlier
+release passed arrives as a `WARN` first and becomes an `ERROR` with the next major.
 
 ## Part of designIQ
 

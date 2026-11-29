@@ -1029,12 +1029,91 @@ function danglingMessage(ref: ModelRef, ctx: CheckContext): string {
 
 // ── CLI (invoked by src/cli.ts — the dedicated bin entry) ───────────────────────
 
-export async function runCli(): Promise<void> {
+export const CLI_USAGE = `Usage: designiq-validate [--root <dir>] [--format text|json] [<model-id>]
+
+Validates a designIQ content repository: the checkout at --root (default: the
+current directory), whose root designiq.yml names the models folder. Reads the
+checkout as data and runs none of its code.
+
+  <model-id>       check one model only (its file stem)
+  --root <dir>     the checkout to validate
+  --format json    one JSON object on stdout: { ok, errors, warnings, checked,
+                   findings: [{ severity, ruleId, file, message }] }
+  --help, -h       this text
+  --version, -v    the validator's version
+
+Exit code: 0 no errors (warnings allowed), 1 errors found, 2 wrong usage.`;
+
+/** what --format json prints: the run as one object, each finding with its rule id */
+export interface CliReport {
+  ok: boolean;
+  root: string;
+  errors: number;
+  warnings: number;
+  checked: { processes: number; decisions: number; others: number };
+  findings: Finding[];
+}
+
+/** the CLI's options, out of argv (which keeps the rest: the model id) */
+function cliOptions(argv: string[]): { format: "text" | "json"; help: boolean; version: boolean } {
+  const opts = { format: "text" as "text" | "json", help: false, version: false };
+  for (let i = 0; i < argv.length;) {
+    const arg = argv[i]!;
+    if (arg === "--help" || arg === "-h") opts.help = true;
+    else if (arg === "--version" || arg === "-v") opts.version = true;
+    else if (arg === "--format" || arg.startsWith("--format=")) {
+      const value = arg === "--format" ? argv[i + 1] : arg.slice("--format=".length);
+      if (value !== "text" && value !== "json") {
+        console.error(`--format takes text or json, got ${value === undefined ? "nothing" : `'${value}'`}`);
+        process.exit(2);
+      }
+      opts.format = value;
+      argv.splice(i, arg === "--format" ? 2 : 1);
+      continue;
+    } else if (arg.startsWith("-") && arg !== "--root") {
+      console.error(`unknown option '${arg}'\n\n${CLI_USAGE}`);
+      process.exit(2);
+    } else {
+      i += arg === "--root" ? 2 : 1;
+      continue;
+    }
+    argv.splice(i, 1);
+  }
+  return opts;
+}
+
+export async function runCli(meta: { version?: string } = {}): Promise<void> {
   const argv = process.argv.slice(2);
+  const { format, help, version } = cliOptions(argv);
+  if (help) {
+    console.log(CLI_USAGE);
+    process.exit(0);
+  }
+  if (version) {
+    console.log(meta.version ?? "unknown");
+    process.exit(0);
+  }
   /** content root: the checkout being validated (defaults to the cwd) */
   const ROOT = cliRoot(argv);
   /** optional single-model filter (a model file stem) */
   const only = argv[0];
+  /** in --format json, a run that cannot check anything still answers with one object */
+  const refuse = (ruleId: string, file: string, message: string, text: string[]): never => {
+    if (format === "json") {
+      const report: CliReport = {
+        ok: false,
+        root: ROOT,
+        errors: 1,
+        warnings: 0,
+        checked: { processes: 0, decisions: 0, others: 0 },
+        findings: [{ severity: "ERROR", ruleId, file, message }],
+      };
+      console.log(JSON.stringify(report, null, 2));
+    } else {
+      for (const line of text) console.error(line);
+    }
+    process.exit(1);
+  };
 
   const rel = (p: string): string => (p.startsWith("/") ? relative(ROOT, p) : p);
 
@@ -1048,9 +1127,11 @@ export async function runCli(): Promise<void> {
   } = await import("@designiq/notations/content");
   const cfg = loadContentConfig(ROOT);
   if (!cfg) {
-    console.error(notContentRepoError(ROOT));
-    console.error("\n1 error(s), 0 warning(s) — FAIL (0 model(s) checked)");
-    process.exit(1);
+    const line = notContentRepoError(ROOT);
+    return refuse("content/not-a-content-repo", ".", line.slice(`[ERROR] ${ROOT}: `.length), [
+      line,
+      "\n1 error(s), 0 warning(s) — FAIL (0 model(s) checked)",
+    ]);
   }
 
   const { models, duplicates } = await scanModels(ROOT, cfg);
@@ -1062,8 +1143,8 @@ export async function runCli(): Promise<void> {
   const others = only ? allOthers.filter((m) => m.id === only) : allOthers;
   if (only && processes.length === 0 && decisions.length === 0 && others.length === 0) {
     const available = models.map((m) => m.id).join(", ") || "(none)";
-    console.error(`[ERROR] unknown model '${only}'. Available: ${available}`);
-    process.exit(1);
+    const message = `unknown model '${only}'. Available: ${available}`;
+    return refuse("content/unknown-model", only, message, [`[ERROR] ${message}`]);
   }
 
   const modelIds = new Map<string, Set<string>>();
@@ -1129,11 +1210,24 @@ export async function runCli(): Promise<void> {
     findings.push(...(checkModel(readFileSync(abs, "utf8"), ctx) ?? []));
   }
 
-  for (const f of findings.sort((a, b) => a.file.localeCompare(b.file))) {
-    console.log(`[${f.severity}] ${f.file}: ${f.message}`);
-  }
+  findings.sort((a, b) => a.file.localeCompare(b.file));
   const errorCount = findings.filter((f) => f.severity === "ERROR").length;
   const warnCount = findings.length - errorCount;
+  if (format === "json") {
+    const report: CliReport = {
+      ok: errorCount === 0,
+      root: ROOT,
+      errors: errorCount,
+      warnings: warnCount,
+      checked: { processes: processes.length, decisions: decisions.length, others: others.length },
+      findings: findings.map(({ severity, ruleId, file, message }) => ({ severity, ruleId, file, message })),
+    };
+    console.log(JSON.stringify(report, null, 2));
+    process.exit(errorCount === 0 ? 0 : 1);
+  }
+  for (const f of findings) {
+    console.log(`[${f.severity}] ${f.file}: ${f.message}`);
+  }
   const verdict = errorCount === 0 ? "OK" : "FAIL";
   const checked = [
     `${processes.length} process(es)`,

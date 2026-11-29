@@ -44,14 +44,19 @@ Or register it in an MCP client config (e.g. `.mcp.json`):
 ```
 
 The content root can also be set via `DESIGNIQ_CONTENT_ROOT`. A Streamable-HTTP entry point
-ships as `@miragon/design-iq-mcp/http` (`PORT`, optional `MCP_TOKEN` bearer auth).
+ships as `@miragon/design-iq-mcp/http` (`PORT`, default 8080). It binds `127.0.0.1` and then
+answers only requests that name the loopback as their host, so a web page cannot reach it by
+DNS rebinding. On another address (`MCP_HOST=0.0.0.0`) it starts only with `MCP_TOKEN`, which
+clients send as `Authorization: Bearer <token>`, or with `MCP_PUBLIC=1` for content meant to be
+public. With the todo tracker below it requires `MCP_TOKEN` wherever it listens.
 
 ## Todos (opt-in)
 
 The designIQ platform files model-anchored work items ("todos") as issues in the content repo's
 own tracker. The `list_todos` tool exposes the open ones (id, URL, title, parsed anchor,
 assignees) with an optional per-process filter — but it only registers when BOTH env vars are
-set, so the zero-auth default above stays untouched (no credentials → the tool does not exist):
+set (no credentials → the tool does not exist). Over HTTP the server then requires `MCP_TOKEN`:
+the tool asks the tracker with this token for whoever calls it:
 
 ```sh
 DESIGNIQ_TODOS_REPO=owner/name   # the tracker repo on GitHub

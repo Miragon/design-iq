@@ -6,7 +6,7 @@
  * process IS a .bpmn, its view is DERIVED from the BPMN.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -111,6 +111,24 @@ test("registration: the ten read-only tools are exposed (no rich-layout tools)",
     "which_processes_use",
     "who_owns",
   ]);
+});
+
+test("serverInfo names the package's own version, not a number of its own (review L53)", async () => {
+  const s = createMcpServer(slimRepo());
+  const [ct, st] = InMemoryTransport.createLinkedPair();
+  const c = new Client({ name: "mcp-test", version: "0" });
+  await Promise.all([s.connect(st), c.connect(ct)]);
+  try {
+    const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
+      version: string;
+    };
+    assert.deepEqual(
+      { name: c.getServerVersion()?.name, version: c.getServerVersion()?.version },
+      { name: "designiq-mcp", version },
+    );
+  } finally {
+    await c.close();
+  }
 });
 
 test("instructions: present with a title, and every tool they name is registered — with and without list_todos", async () => {

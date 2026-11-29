@@ -8,6 +8,7 @@
  * never re-seeded on top — the historic every-character-duplicates bug class.
  */
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   mkdirSync,
@@ -122,7 +123,9 @@ test("onAuthenticate: an ended session is refused as SESSION_EXPIRED, a missing 
   const sessions = new SessionStore(db);
   const fresh = sessions.create({ login: "petra", name: "petra", avatarUrl: null, provider: "oidc" });
   const ended = sessions.create({ login: "ida", name: "ida", avatarUrl: null, provider: "oidc" });
-  db.prepare("UPDATE sessions SET created_at = ? WHERE id = ?").run(Date.now() - 13 * 60 * 60 * 1000, ended.id);
+  // live.db keeps a session by the SHA-256 of its id (adapters/sqlite/sessions.ts)
+  const endedRow = createHash("sha256").update(ended.id).digest("hex");
+  db.prepare("UPDATE sessions SET created_at = ? WHERE id = ?").run(Date.now() - 13 * 60 * 60 * 1000, endedRow);
   const { hooks } = setup({ sessions });
   assert.equal((await hooks.onAuthenticate({ token: fresh.id, documentName: ROOM })).user.login, "petra");
   /** the reason Hocuspocus sends the client: the error's own, else "permission-denied" */

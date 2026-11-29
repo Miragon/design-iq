@@ -6,8 +6,12 @@
  * A session is IDENTITY-ONLY (ADR 0001, completed by ADR 0007): no provider
  * credential is stored anywhere — per-repo authorization runs app-side on the
  * App's installation token, releases are bot-authored with human attribution.
+ *
+ * The id itself is a bearer credential for 12 hours, so live.db keeps its SHA-256
+ * only: a copy of live.db (a backup, a volume snapshot) names every session but
+ * signs nobody in (review L80). A random 192-bit id needs no salt or slow hash.
  */
-import { createHmac, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
 // shared primitives — identical wire formats, so states/cookies minted before
@@ -45,6 +49,10 @@ export const COOKIE = "designiq_sid";
 export const cookieName = (name: string, secure: boolean): string => (secure ? `__Host-${name}` : name);
 const MAX_AGE_MS = 1000 * 60 * 60 * 12; // 12h — a working day; re-grant afterwards
 
+/** what live.db keeps of a session id: its SHA-256, hex */
+const stored = (id: string): string => createHash("sha256").update(id).digest("hex");
+const STORED = /^[0-9a-f]{64}$/;
+
 export class SessionStore {
   /** HMAC key for the OAuth `state`. DERIVED from a persistent secret when one is
    * configured (domain-separated "live-host:oauth-state") so a restart/redeploy
@@ -72,18 +80,46 @@ export class SessionStore {
    * credentials they held are gone from disk for good. Irreversible, hence a
    * separate step: server.ts runs it only after every boot gate has passed, so
    * a refused boot (wrong env) leaves the database exactly as the previous
-   * image left it. Reads work either way (explicit columns); `create` needs it.
+   * image left it. Reads work on either column set (explicit columns), but find a
+   * session an earlier version stored only after it, which keeps its id as its hash;
+   * `create` needs it too. server.ts serves no request before it has run.
+   * Returns what it took out (undefined: nothing), for which the boot then rewrites
+   * live.db once, so its bytes leave the file too (adapters/sqlite/migrate.ts).
    */
-  migrate(): void {
+  migrate(): string | undefined {
     const cols = new Set(
       (this.db.prepare("PRAGMA table_info(sessions)").all() as Array<{ name: string }>).map((c) => c.name),
     );
+    let dropped = 0;
     for (const legacy of ["provider_token", "refresh_token", "token_expires_at"]) {
       if (cols.has(legacy)) {
         this.db.exec(`ALTER TABLE sessions DROP COLUMN ${legacy}`);
+        dropped++;
         console.log(`sessions: dropped the pre-0007 column ${legacy} (no credential is stored any more)`);
       }
     }
+    // the ids an earlier version stored as they are: each takes the place of its hash, so
+    // whoever is signed in stays signed in. An older image started on this live.db finds
+    // none of them and signs everyone in again.
+    const raw = (this.db.prepare("SELECT id FROM sessions").all() as Array<{ id: string }>)
+      .map((row) => row.id)
+      .filter((id) => !STORED.test(id));
+    if (raw.length > 0) {
+      const rekey = this.db.prepare("UPDATE sessions SET id = ? WHERE id = ?");
+      // a savepoint: all or none, also inside the boot's transaction (migrate.ts), which
+      // commits the rekey together with its note that the file still holds the ids
+      this.db.exec("SAVEPOINT rekey");
+      try {
+        for (const id of raw) rekey.run(stored(id), id);
+        this.db.exec("RELEASE rekey");
+      } catch (e) {
+        this.db.exec("ROLLBACK TO rekey");
+        this.db.exec("RELEASE rekey");
+        throw e;
+      }
+      console.log(`sessions: ${raw.length} session id(s) now kept as their hash (a copy of live.db signs nobody in)`);
+    }
+    return dropped > 0 || raw.length > 0 ? "the session ids and grants an earlier version stored" : undefined;
   }
 
   /** mint a session for an authenticated identity — the IdP login, or any
@@ -93,24 +129,24 @@ export class SessionStore {
     const createdAt = Date.now();
     this.db
       .prepare("INSERT INTO sessions (id, user, created_at) VALUES (?, ?, ?)")
-      .run(id, JSON.stringify(user), createdAt);
+      .run(stored(id), JSON.stringify(user), createdAt);
     return { id, user, createdAt };
   }
 
   get(id: string | undefined): Session | undefined {
     if (!id) return undefined;
-    const row = this.db.prepare("SELECT id, user, created_at FROM sessions WHERE id = ?").get(id) as
-      { id: string; user: string; created_at: number } | undefined;
+    const row = this.db.prepare("SELECT user, created_at FROM sessions WHERE id = ?").get(stored(id)) as
+      { user: string; created_at: number } | undefined;
     if (!row) return undefined;
     if (Date.now() - row.created_at > MAX_AGE_MS) {
       this.delete(id);
       return undefined;
     }
-    return { id: row.id, user: JSON.parse(row.user), createdAt: row.created_at };
+    return { id, user: JSON.parse(row.user), createdAt: row.created_at };
   }
 
   delete(id: string): void {
-    this.db.prepare("DELETE FROM sessions WHERE id = ?").run(id);
+    this.db.prepare("DELETE FROM sessions WHERE id = ?").run(stored(id));
   }
 
   /**

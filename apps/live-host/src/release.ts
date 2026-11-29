@@ -201,11 +201,22 @@ async function publish(
   args: PublishArgs,
 ): Promise<ReleaseResult> {
   // the credential for the whole release: fetch, push, PR — the app
-  // installation token (bot-authored → the human can approve their own release)
-  const instToken =
-    repo.installationId !== null
-      ? await opts.connectionSource?.cloneToken(repo.installationId).catch(() => undefined)
-      : undefined;
+  // installation token (bot-authored → the human can approve their own release).
+  // A mint that fails ends the release here, naming why: swallowed, it sent the
+  // fetch out without a credential, and a private repository answered with
+  // "could not read Username" (review L59).
+  let instToken: string | undefined;
+  if (repo.installationId !== null && opts.connectionSource) {
+    try {
+      instToken = await opts.connectionSource.cloneToken(repo.installationId);
+    } catch (e) {
+      throw new AppError(
+        "release/no-credential",
+        `no token for ${repo.fullName} from its git connection, so nothing was released: ${describeError(e)}`,
+        { status: 502, cause: e },
+      );
+    }
+  }
   const worktree = await mkdtemp(join(tmpdir(), "designiq-release-"));
   try {
     // authenticated like every WorkspaceManager fetch (gitEnv → http.extraHeader):

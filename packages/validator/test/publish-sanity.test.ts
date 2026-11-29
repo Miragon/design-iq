@@ -9,6 +9,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { after, before, test } from "node:test";
@@ -164,3 +165,67 @@ for (const { bin, source, error } of BROKEN_BINS) {
     assert.match(output, new RegExp(`::error::designiq-validate ${error.source}`));
   });
 }
+
+// ── what the tarball offers a TypeScript consumer (review L53) ─────────────────
+//
+// validate.ts documents its use as a library, yet the package shipped no declaration: a consumer
+// under `strict` got TS7016 and every import implicitly `any`. The tarball pnpm packs (with
+// publishConfig applied) is unpacked beside its declared dependencies, and a consumer that
+// imports the library is type-checked against it.
+
+test("the packed library carries its types: a strict consumer type-checks against the tarball", () => {
+  const cwd = checkoutWith(realBuild);
+  const tarballs = mkdtempSync(join(scratch, "tarball-"));
+  const pack = spawnSync("pnpm", ["--filter", "./packages/validator", "pack", "--pack-destination", tarballs], {
+    cwd,
+    encoding: "utf8",
+  });
+  assert.equal(pack.status, 0, pack.stdout + pack.stderr);
+  const consumer = mkdtempSync(join(scratch, "consumer-"));
+  const installed = join(consumer, "node_modules/@miragon/design-iq-validator");
+  mkdirSync(installed, { recursive: true });
+  const untar = spawnSync("tar", [
+    "-xzf",
+    join(tarballs, readdirSync(tarballs)[0]!),
+    "-C",
+    installed,
+    "--strip-components=1",
+  ]);
+  assert.equal(untar.status, 0, String(untar.stderr));
+  const manifest = JSON.parse(readFileSync(join(installed, "package.json"), "utf8")) as {
+    version: string;
+    exports: Record<string, { types?: string; default?: string }>;
+    dependencies: Record<string, string>;
+  };
+  assert.deepEqual(manifest.exports["."], { types: "./dist/validate.d.ts", default: "./dist/validate.js" });
+  for (const dependency of Object.keys(manifest.dependencies)) {
+    mkdirSync(dirname(join(consumer, "node_modules", dependency)), { recursive: true });
+    symlinkSync(join(PACKAGE, "node_modules", dependency), join(consumer, "node_modules", dependency));
+  }
+  writeFileSync(join(consumer, "package.json"), JSON.stringify({ type: "module" }));
+  writeFileSync(
+    join(consumer, "consumer.ts"),
+    [
+      'import { checkBpmnXml, type Finding } from "@miragon/design-iq-validator";',
+      'const findings: Finding[] = checkBpmnXml("<a/>").findings;',
+      'export const rule: string = findings[0]?.ruleId ?? "none";',
+      "",
+    ].join("\n"),
+  );
+  // the TypeScript this package resolves, wherever it is installed: in this repository the root's,
+  // in a workspace that vendors the repository (bpm-iq-cloud's vendor/bpmiq) the vendoring root's,
+  // where the vendored root has no node_modules of its own
+  const tsc = spawnSync(
+    process.execPath,
+    [
+      createRequire(join(PACKAGE, "package.json")).resolve("typescript/bin/tsc"),
+      ...["--noEmit", "--strict", "--module", "nodenext", "--moduleResolution", "nodenext"],
+      "consumer.ts",
+    ],
+    { cwd: consumer, encoding: "utf8" },
+  );
+  assert.equal(tsc.status, 0, tsc.stdout + tsc.stderr);
+  // and the bin names the version it was packed as
+  const bin = spawnSync(process.execPath, [join(installed, "dist/cli.js"), "--version"], { encoding: "utf8" });
+  assert.equal(bin.stdout.trim(), manifest.version, bin.stderr);
+});

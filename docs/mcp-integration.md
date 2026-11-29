@@ -178,14 +178,27 @@ A deployed instance of the read-only server serves its tools at `POST /mcp` over
 Streamable HTTP. It is stateless, so no session management is needed:
 
 ```sh
-# Claude Code
-claude mcp add --transport http designiq-content https://<app>/mcp
+# Claude Code, with the server's MCP_TOKEN (see below)
+claude mcp add --transport http designiq-content https://<app>/mcp \
+  --header "Authorization: Bearer <token>"
 
-# any HTTP MCP client: point it at https://<app>/mcp
+# any HTTP MCP client: point it at https://<app>/mcp and send that header
 ```
 
-The MCP endpoint is public by default; to require auth, set `MCP_TOKEN=<token>`, and clients must
-then send `Authorization: Bearer <token>`. Local development: `PORT=8080 node packages/mcp/http.ts`.
+Who may call it is decided before it listens (`packages/mcp/http-access.ts`):
+
+- **On this computer** (the default, `MCP_HOST=127.0.0.1`): no token needed, and only requests
+  that name `localhost`, `127.0.0.1` or `[::1]` as their host are answered. A web page that
+  points its own DNS name at 127.0.0.1 (DNS rebinding) gets a 403. Local development:
+  `PORT=8080 node packages/mcp/http.ts`.
+- **On the network** (`MCP_HOST=0.0.0.0`, as the image in the root `Dockerfile` sets): the
+  server starts only with `MCP_TOKEN=<token>`, and clients must send
+  `Authorization: Bearer <token>`. Without it the server refuses to start, since it would give
+  the content repo to anyone who reaches it. Content meant to be public (the bundled example)
+  can be served without a token with `MCP_PUBLIC=1`.
+- **With the todo tracker** (`DESIGNIQ_TODOS_REPO` + `DESIGNIQ_TODOS_TOKEN`): `MCP_TOKEN` is
+  required wherever the server listens, since `list_todos` asks the tracker with the server's
+  own token.
 
 ## Live Host MCP endpoint (`apps/live-host`)
 

@@ -1,7 +1,9 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "types": ["node"]
+    "types": ["node"],
+    // the package's own version (a JSON import the build inlines)
+    "resolveJsonModule": true
   },
   "include": ["*.ts", "test"]
 }
