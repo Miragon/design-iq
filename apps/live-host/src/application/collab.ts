@@ -101,6 +101,10 @@ export interface CollabDeps {
   publicUrl?: string;
   /** repo-qualified document names of live rooms (shared with reconcile + API) */
   liveDocs: Set<string>;
+  /** a room's load is past its ensure, the catch-up that ensure ran included: from
+   *  here until it is in liveDocs it reads and seeds from its file, which no catch-up
+   *  may rewrite under it (review L16). Absent: not told */
+  reading?: (documentName: string) => void;
   /** single-use ws tickets minted by the MCP-App widget's mint_ws_ticket tool
    * (application/ws-tickets.ts); absent: the ticket path is off. `by`: the
    * session that minted it, which the connection lasts no longer than */
@@ -223,6 +227,7 @@ export function makeCollabHooks(deps: CollabDeps) {
     local,
     publicUrl,
     liveDocs,
+    reading,
     wsTickets,
     migrations,
     activity,
@@ -675,6 +680,9 @@ export function makeCollabHooks(deps: CollabDeps) {
       // file + lineage instead of seeding a second history from a half state
       await migrations?.settled(documentName);
       const disk = await resolveRoom(documentName);
+      // past its own ensure: a catch-up counts the room as open from here on, not
+      // before, so the one its ensure ran brought main's version of its file first
+      reading?.(documentName);
       // renamed, moved or deleted while no one had it open: the client says so
       // instead of "permission-denied" (the reason is what it receives)
       if (!existsSync(disk)) {

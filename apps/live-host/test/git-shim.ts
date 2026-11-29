@@ -6,7 +6,7 @@
  * tests one after another (node:test's default within a file).
  */
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -29,5 +29,6 @@ export async function withGitShim<T>(
     return await fn(() => readFileSync(log, "utf8").split("\n").filter(Boolean));
   } finally {
     process.env.PATH = before;
+    rmSync(dir, { recursive: true, force: true });
   }
 }

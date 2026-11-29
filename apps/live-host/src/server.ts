@@ -132,6 +132,9 @@ const DATA_DIR = process.env.LIVE_DATA_DIR ?? join(MONO_ROOT, ".live");
 const GH_BASE = process.env.GITHUB_BASE_URL ?? "https://github.com";
 const GH_API = process.env.GITHUB_API_URL ?? "https://api.github.com";
 const liveDocs = new Set<string>();
+// the rooms whose load is past its ensure, by that load (Hocuspocus' promise of it):
+// they read and seed from their file until they are in liveDocs (review L16)
+const reading = new Map<string, unknown>();
 // renames of OPEN models (#208): retired rooms never persist again, a renamed
 // document's new room waits for its migration (application/room-migrations.ts)
 const migrations = new RoomMigrations();
@@ -423,9 +426,13 @@ const followFile = lineageFollowsFile(lineage);
 workspaces.hooks = {
   livePaths: (repo) => {
     const prefix = roomPrefix(repo.fullName);
-    // a room still loading counts as open: it may have read its file already, and a
-    // file rewritten under it would be written back over at its first store (review L16)
-    const rooms = new Set([...liveDocs, ...server.hocuspocus.loadingDocuments.keys()]);
+    // a room still loading counts as open once its load is past its ensure: it may have
+    // read its file already, and a file rewritten under it would be written back over at
+    // its first store (review L16). Not before: the catch-up its own ensure runs brings
+    // main's version of its file first, instead of leaving it waiting with the old one
+    const loading = server.hocuspocus.loadingDocuments;
+    for (const [room, load] of reading) if (loading.get(room) !== load) reading.delete(room);
+    const rooms = new Set([...liveDocs, ...reading.keys()]);
     return [...rooms].filter((d) => d.startsWith(prefix)).map((d) => d.slice(prefix.length));
   },
   onReconciled: (repo, changedPaths) => {
@@ -739,6 +746,10 @@ const server = new Server({
     local: local?.user,
     publicUrl: PUBLIC_URL,
     liveDocs,
+    reading: (room) => {
+      const load = server.hocuspocus.loadingDocuments.get(room);
+      if (load) reading.set(room, load);
+    },
     wsTickets,
     migrations,
     activity,

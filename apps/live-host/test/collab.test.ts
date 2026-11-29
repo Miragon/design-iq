@@ -212,6 +212,30 @@ test("onLoadDocument: no lineage → seeds once from the workspace file", async 
   assert.equal(doc.getText("content").toString(), "<bpmn from disk/>");
 });
 
+test("onLoadDocument: the room says it reads its file only once its own ensure is done, so that ensure's catch-up brings main's version first (review L16)", async () => {
+  const order: string[] = [];
+  let ws = "";
+  const s = setup({
+    workspaces: {
+      ensure: async () => {
+        order.push("ensure");
+        // the catch-up this ensure runs writes main's version of the file
+        writeFileSync(join(ws, "processes", "order", "order.bpmn"), "<bpmn from main/>");
+        return ws;
+      },
+    },
+    reading: (room) => void order.push(`reading ${room}`),
+  });
+  ws = s.ws;
+  writeFileSync(join(ws, "processes", "order", "order.bpmn"), "<bpmn before the catch-up/>");
+
+  const doc = new Y.Doc();
+  await s.hooks.onLoadDocument({ document: doc, documentName: ROOM });
+  assert.deepEqual(order.slice(-2), ["ensure", `reading ${ROOM}`], "told after its ensure, never before");
+  assert.equal(order.filter((o) => o.startsWith("reading")).length, 1);
+  assert.equal(doc.getText("content").toString(), "<bpmn from main/>");
+});
+
 test("onLoadDocument: the seed is persisted EAGERLY — a host death before the debounced store must not re-seed (#103)", async () => {
   const { ws, deps, hooks } = setup();
   const content = "<bpmn from disk/>";
