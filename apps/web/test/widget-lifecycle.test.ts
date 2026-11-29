@@ -13,6 +13,7 @@ import {
   type LifecycleDeps,
   type LifecycleTiming,
   LoadError,
+  LOSSY_TOAST,
   type SyncState,
   UNRENDERABLE_TOAST,
 } from "../src/mcp-app/core/lifecycle.ts";
@@ -1027,6 +1028,34 @@ test("live: a room text that stays unrenderable is a keyed warning toast that op
   live.hooks?.onDead();
   await tick(TIMING.autosaveMs * 2);
   assert.deepEqual(chrome.dismissed, [UNRENDERABLE_TOAST, UNRENDERABLE_TOAST]);
+});
+
+test("live: a room text the canvas cannot hold whole is a keyed warning toast that opens designIQ, gone once it imports whole or live ends (review H17)", async () => {
+  const NOTICE = "The diagram cannot show all of this model, and saving from it would drop 'A'.";
+  let opened = 0;
+  const live = fakeLive({ handle: true, snapshot: "v1" });
+  const { lc, bridge, chrome } = setup({
+    live,
+    openInDesignIQ: { available: () => true, run: () => void opened++ },
+  });
+  await lc.load({ repo: REPO, id: "a" });
+  live.hooks?.onLossy?.(NOTICE);
+  const toast = chrome.toasts.at(-1);
+  assert.deepEqual(
+    { ...toast, action: toast?.action?.label },
+    { tone: "warning", title: NOTICE, key: LOSSY_TOAST, action: "Open in designIQ" },
+  );
+  toast?.action?.run();
+  assert.equal(opened, 1, "the full editor shows the text and its source view");
+  live.hooks?.onLossy?.(null);
+  assert.deepEqual(chrome.dismissed, [LOSSY_TOAST]);
+  // live ends while the notice is up: it goes with the session that reported it
+  live.hooks?.onLossy?.(NOTICE);
+  bridge.onLoad(async () => ({ path: "processes/a.bpmn", content: "v1", baseVersion: "b7" }));
+  live.next = { handle: false };
+  live.hooks?.onDead();
+  await tick(TIMING.autosaveMs * 2);
+  assert.deepEqual(chrome.dismissed, [LOSSY_TOAST, LOSSY_TOAST]);
 });
 
 test("live dead: reconnecting → live again (byte-equal), → paused (diverged, then the resolution toasts)", async () => {

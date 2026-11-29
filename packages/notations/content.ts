@@ -255,32 +255,48 @@ export async function walkTree(dir: string): Promise<{ files: string[]; folders:
   return { files: files.sort(), folders: folders.sort() };
 }
 
-/** refusals already logged, once per checkout and folder: a listing runs often */
-const loggedRefusals = new Set<string>();
+/** a model file whose notation and stem another file of the models folder has first */
+export interface DuplicateModel {
+  /** the file left out of the listing */
+  path: string;
+  notation: string;
+  /** the stem both files have */
+  id: string;
+  /** the file listed under that id: the first of the two by path */
+  kept: string;
+}
+
+/** what a scan of the models folder finds (scanModels) */
+export interface ModelScan {
+  /** every listed model, sorted by path, one per notation and id */
+  models: DiscoveredModel[];
+  /** the files a model listed first shadows: they are in no listing */
+  duplicates: DuplicateModel[];
+  /** why the models folder is not read (modelsFolderRefusal); nothing is listed then */
+  refused?: string;
+}
 
 /**
  * Every file with a registered notation extension under the configured folder
- * (recursive, sorted by path). The id is the file stem (modelStem) so it stays
- * a single URL segment; ids are unique PER NOTATION (order.bpmn and order.dmn
- * are legal separate namespaces) — a second same-notation file with the same
- * stem elsewhere in the tree is skipped + logged rather than shadowing the
- * first.
+ * (recursive, sorted by path), and what keeps a file out of that list. The id
+ * is the file stem (modelStem) so it stays a single URL segment; ids are
+ * unique PER NOTATION (order.bpmn and order.dmn are legal separate
+ * namespaces). A second same-notation file with the same stem elsewhere in
+ * the tree is no model of its own: the first by path is listed, the other one
+ * comes back in `duplicates`, and the caller decides how to say so (the
+ * validator reports an ERROR, the Live Host shows it in the repository
+ * overview). Library code: nothing is written to stdout, which carries the
+ * MCP server's stdio protocol.
  */
-export async function discoverModels(root: string, cfg: ContentConfig): Promise<DiscoveredModel[]> {
+export async function scanModels(root: string, cfg: ContentConfig): Promise<ModelScan> {
   const dir = join(root, cfg.models);
   const refused = modelsFolderRefusal(root, cfg.models);
-  if (refused) {
-    const key = `${root}\0${cfg.models}`;
-    if (!loggedRefusals.has(key)) {
-      loggedRefusals.add(key);
-      console.log(`content: the models folder '${cfg.models}' ${refused}; no models listed (${root})`);
-    }
-    return [];
-  }
+  if (refused) return { models: [], duplicates: [], refused };
   // missing folder or a config that names a FILE (ENOTDIR) is "no files",
   // never a crash — the config is plausibly mid-edit in a live session
   const paths = (await walkTree(dir)).files.map((p) => join(cfg.models, p)).sort();
-  const out: DiscoveredModel[] = [];
+  const models: DiscoveredModel[] = [];
+  const duplicates: DuplicateModel[] = [];
   const seen = new Map<string, string>();
   for (const path of paths) {
     const notation = byExtension(path);
@@ -289,13 +305,18 @@ export async function discoverModels(root: string, cfg: ContentConfig): Promise<
     const key = `${notation.id}/${id}`; // notation ids never contain "/"
     const first = seen.get(key);
     if (first) {
-      console.log(`content: duplicate ${notation.id} id '${id}' (${path}) — keeping ${first}`);
+      duplicates.push({ path, notation: notation.id, id, kept: first });
       continue;
     }
     seen.set(key, path);
-    out.push({ id, path, notation: notation.id });
+    models.push({ id, path, notation: notation.id });
   }
-  return out;
+  return { models, duplicates };
+}
+
+/** the models scanModels lists: a duplicate stem or a refused folder leaves files out silently */
+export async function discoverModels(root: string, cfg: ContentConfig): Promise<DiscoveredModel[]> {
+  return (await scanModels(root, cfg)).models;
 }
 
 /** a Reference with its source attached and its target resolved (or not) */

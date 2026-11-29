@@ -399,6 +399,50 @@ test("a fresh clone whose models folder is gone: a room outside the folder waits
   assert.deepEqual(marker(dir), { retry: ["acme/models/docs/notes.md"] });
 });
 
+test("a fresh clone: a room whose model main moved to another folder is not written back at its old path (review of #440, M11)", async () => {
+  const { origins, upstream, push } = origin({
+    "designiq.yml": "models: processes\n",
+    "processes/order.md": "v1",
+    "processes/notes.md": "n1",
+  });
+  const lineage = new LineageStore(new DatabaseSync(":memory:"), "acme/models");
+  // an unreleased edit of each, stored before the backup
+  lineage.save("acme/models/processes/order.md", textState("v1 with an unreleased edit"));
+  lineage.save("acme/models/processes/notes.md", textState("n1 with an unreleased edit"));
+  // after the backup, main moves order.md into a folder (a move keeps the id)
+  mkdirSync(join(upstream, "processes", "sales"), { recursive: true });
+  renameSync(join(upstream, "processes/order.md"), join(upstream, "processes/sales/order.md"));
+  push("moved after the backup");
+
+  const logged: string[] = [];
+  const log = console.log;
+  console.log = (...args: unknown[]) => void logged.push(args.join(" "));
+  let dir: string;
+  let conflicts: string[];
+  try {
+    const { make, ensure } = host(origins, { lineage, registry: registryOf("acme/models") });
+    const wm = make();
+    dir = await ensure(wm);
+    conflicts = await wm.conflicts(repo("acme/models"));
+  } finally {
+    console.log = log;
+  }
+  assert.equal(existsSync(join(dir, "processes/order.md")), false, "no second order.md beside main's");
+  assert.equal(readFileSync(join(dir, "processes/sales/order.md"), "utf8"), "v1", "main's moved model as main has it");
+  assert.equal(readFileSync(join(dir, "processes/notes.md"), "utf8"), "n1 with an unreleased edit", "the others go on");
+  assert.deepEqual(conflicts, ["processes/notes.md"]);
+  assert.ok(
+    logged.some((line) =>
+      line.includes(
+        "acme/models/processes/order.md: not restored into the fresh checkout, left in live.db: main has this markdown model at processes/sales/order.md now",
+      ),
+    ),
+    logged.join("\n"),
+  );
+  assert.equal(lineage.isSeed("acme/models/processes/order.md"), false, "the row stays in live.db as it is");
+  assert.equal(marker(dir), undefined, "skipped for good, not tried again");
+});
+
 test("a fresh clone: the rows of a repository whose name extends this one are left to it", async () => {
   // models at the root: acme/models/nested/processes/x.md would be a path of acme/models
   const { origins } = origin({ "designiq.yml": "models: .\n", "order.md": "v1" });

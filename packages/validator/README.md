@@ -18,6 +18,26 @@ A models folder that is a link out of the checkout, or into its `.git` folder, i
 (`content/models-folder-link`) and no file in it is read: a link to another folder of the same
 checkout is a models folder like any other.
 
+A model's id is its file stem, one per notation. A second file of the same notation and stem in
+another folder (`sales/onboarding.bpmn` beside `hr/onboarding.bpmn`) is in no listing of designIQ:
+nothing opens or links it. It is an ERROR (`content/duplicate-id`) on that file which names the one
+designIQ lists, and the file is checked like every model. A `.bpmn` and a `.dmn` may share a stem.
+
+## BPMN and DMN
+
+Every id of a BPMN or DMN element stands once in its file, its diagram included: shapes, edges,
+planes and diagrams, and a DMN table's rules, entries, inputs and outputs share one id space with
+the model. bpmn-js and dmn-js keep the first element of an id and drop the others with the next
+save, so a second one is an ERROR (`bpmn/ids`, `dmn/ids`) that names the elements, e.g.
+`id 'Task_check' is used by 2 elements (userTask, task)`. An id an extension element carries (a
+Camunda form field) is no id of the model and is not counted. A `BPMNShape` or `DMNShape` without
+`dc:Bounds` is an ERROR (`bpmn/di`, `dmn/di`): the canvas cannot draw it, and bpmn-js drops the
+shape and the edges at it with its next save. An edge without waypoints passes: bpmn-js keeps it.
+
+Every namespace prefix a tag or an attribute uses must be declared on that element or above it
+(`bpmn/xml`, `dmn/xml`). Only the names count: a prefix in a comment, a CDATA section or a text
+(a payload example in a documentation, `<inv:Invoice inv:id="1"/>`) is no use of one.
+
 A BPMN model whose only flow node is one none start event, with no sequence flow or message flow,
 is a fresh draft: designIQ creates every new BPMN model that way, so its start event is not
 reported as a dead end. With a second flow node anywhere in the model (in another pool too), a

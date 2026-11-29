@@ -23,6 +23,7 @@ import {
   NOT_WELL_FORMED_XML,
   type SyncOptions,
 } from "./model-sync.ts";
+import { xmlLosses } from "./xml-losses.ts";
 
 export type { SyncOptions } from "./model-sync.ts";
 
@@ -111,6 +112,8 @@ export function bindDmn(
       exportText: async () => (await modeler.saveXML({ format: true })).xml,
       looksRenderable: looksWellFormedXml,
       unrenderableReason: NOT_WELL_FORMED_XML,
+      // what bpmn-js / dmn-js could not read of the text would be gone after a canvas edit (review H17)
+      exportLosses: xmlLosses,
       ...(modeler._moddle
         ? { semanticProblems: (xml: string) => moddleProblems(modeler._moddle!, xml, "dmn:Definitions") }
         : {}),

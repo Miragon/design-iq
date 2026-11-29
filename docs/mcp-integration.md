@@ -452,6 +452,18 @@ carries the static findings and, when a decision has no cases at all, says so pl
 It degrades quietly (new decision, no suite, no git access): a release never fails
 because its commentary could not be produced.
 
+### The release PR says what the validator finds
+
+A save over MCP or REST passes the validator; an edit in the web editor or the VS Code
+extension does not, as live edits are never gated. So every release PR carries a
+**Validation** section: the same check `pnpm validate` runs, over each model the release
+ships, with each file's ERROR and WARN findings in a text block (bounded in size). It
+warns and never blocks: whether to merge a model with errors is the reviewer's call. The
+release dialog shows the same findings per changed file (`problems` on `GET
+/api/repos/:owner/:repo/changes`), and the editor shows a Problems indicator for the open
+model, read from `GET /api/repos/:owner/:repo/problems?path=<model path>` (the findings
+of the live document).
+
 ### Todos: work items in your own tracker
 
 `list_todos` / `create_todo` / `close_todo` speak to the **IssueTracker port**

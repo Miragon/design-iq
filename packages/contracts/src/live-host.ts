@@ -105,6 +105,41 @@ export interface ModelInfo {
   folder: string;
   dirty: boolean;
   liveSessions: number;
+  /** other files of the models folder with this model's notation and id (its
+   *  file stem): no listing shows them, nothing opens or links them, and the
+   *  validator fails on each (content/duplicate-id). Absent when there are
+   *  none, and from older servers */
+  duplicates?: string[];
+}
+
+/** one finding of the platform validator (@miragon/design-iq-validator), without the file it is about */
+export interface ModelFindingWire {
+  severity: "ERROR" | "WARN";
+  /** the rule family, e.g. "bpmn/ids", "bpmn/flow", "refs/dangling" */
+  ruleId: string;
+  message: string;
+}
+
+/**
+ * The platform validator's verdict on one model (review M20): the same check
+ * a REST or MCP save passes, reported where a person's edits are never gated
+ * (the editor, the release dialog). It warns, nothing refuses.
+ */
+export interface ModelProblemsWire {
+  /** how many ERROR and WARN findings the model has in all */
+  errors: number;
+  warnings: number;
+  /** the findings, ERRORs first, the first MODEL_PROBLEMS_SHOWN of them */
+  findings: ModelFindingWire[];
+}
+
+/** how many findings a ModelProblemsWire carries at most: a list to read, not a log */
+export const MODEL_PROBLEMS_SHOWN = 20;
+
+/** GET /api/repos/:fullName/problems?path=: the LIVE document's problems, what the editor's Problems indicator shows */
+export interface ModelProblemsResultWire extends ModelProblemsWire {
+  /** the content-relative model path, as the content routes name it */
+  path: string;
 }
 
 /**
@@ -408,6 +443,11 @@ export interface ChangedFileWire {
   /** an ADDED file that a rename or move in the platform gave this path (#208)
    *  — the deleted file it came from; absent for everything else */
   renamedFrom?: string;
+  /** the platform validator's findings of the file as a release would ship it
+   *  (review M20): the release dialog warns with them, never refuses. Absent
+   *  for a file without findings, a deleted file, a file that is no model,
+   *  and from older servers */
+  problems?: ModelProblemsWire;
 }
 
 /** the slice of a changed file the move/rename pairing reads */

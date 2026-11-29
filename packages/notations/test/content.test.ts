@@ -24,6 +24,7 @@ import {
   modelsFolderRefusal,
   notAContentRepoReason,
   resolveContentConfigFile,
+  scanModels,
   walkTree,
 } from "../content.ts";
 
@@ -344,4 +345,42 @@ test("discoverModels: a duplicate stem is skipped per notation, not globally", a
     { id: "order", path: "models/a/order.bpmn", notation: "bpmn" },
     { id: "order", path: "models/b/order.dmn", notation: "dmn" },
   ]);
+});
+
+test("scanModels: a duplicate stem comes back with the file listed instead, and nothing reaches stdout (review M11)", async () => {
+  const w = ws();
+  mkdirSync(join(w, "models", "hr"), { recursive: true });
+  mkdirSync(join(w, "models", "sales"), { recursive: true });
+  writeFileSync(join(w, "models", "hr", "onboarding.bpmn"), "<b/>");
+  writeFileSync(join(w, "models", "sales", "onboarding.bpmn"), "<b/>");
+  writeFileSync(join(w, "models", "sales", "onboarding.dmn"), "<d/>");
+  const outside = mkdtempSync(join(tmpdir(), "designiq-outside-"));
+  symlinkSync(outside, join(w, "linked"));
+  // the MCP server speaks JSON-RPC on stdout: a library line there breaks its clients
+  // (the test runner's own protocol shares this process's stdout, so the console is what is watched)
+  const written: string[] = [];
+  const { log, info } = console;
+  console.log = console.info = (...args: unknown[]) => void written.push(args.join(" "));
+  try {
+    assert.deepEqual(await scanModels(w, cfg("models")), {
+      models: [
+        { id: "onboarding", path: "models/hr/onboarding.bpmn", notation: "bpmn" },
+        { id: "onboarding", path: "models/sales/onboarding.dmn", notation: "dmn" },
+      ],
+      duplicates: [
+        { path: "models/sales/onboarding.bpmn", notation: "bpmn", id: "onboarding", kept: "models/hr/onboarding.bpmn" },
+      ],
+    });
+    assert.deepEqual(await scanModels(w, cfg("linked")), {
+      models: [],
+      duplicates: [],
+      refused: "leaves the repository through a symlink",
+    });
+    await discoverModels(w, cfg("models"));
+    await discoverModels(w, cfg("linked"));
+  } finally {
+    console.log = log;
+    console.info = info;
+  }
+  assert.deepEqual(written, []);
 });

@@ -25,6 +25,13 @@
  *     that path goes back unflagged: no change of main's can be lost there, and
  *     one main makes later meets it in the catch-up
  *
+ * One case is no unreleased edit at all: a room whose path the new tree has no
+ * file at, while main has a model of the same notation and id (file stem) at
+ * another path. Main moved the model there since (a move keeps the id, and
+ * scaffold refuses an id the folder has, so a re-add cannot be deliberate):
+ * written back, the model would be in the tree twice and only one of the two
+ * listed (review of #440, M11). It is logged and left in live.db.
+ *
  * A board compares in its codec's reading, as the write-through does (collab.ts
  * holdsDocument). Every room passes the gates of a room's load first. One that
  * belongs to another repository (a GitLab project nested under this one has
@@ -42,12 +49,14 @@ import { dirname, resolve } from "node:path";
 
 import { CONTENT_KEY, roomPrefix } from "@designiq/contracts/live";
 import { readSnapshot } from "@designiq/live-client/structured";
+import { byExtension, modelStem } from "@designiq/notations";
 import type { DocCodec } from "@designiq/notations/codecs";
 import * as Y from "yjs";
 
 import type { LineageStore } from "../adapters/sqlite/lineage-store.ts";
 import { describeError } from "../domain/error-detail.ts";
 import { type ContentConfigLookup, outsideModelsFolder, type RegistryLookup, splitRoom } from "../domain/rooms.ts";
+import { scanModels } from "../repos/content.ts";
 import type { ConnectedRepo } from "../repos/registry.ts";
 import type { FreshCheckout } from "../repos/workspaces.ts";
 import { lineageFollowsFile } from "./lineage-follows-file.ts";
@@ -87,6 +96,11 @@ export async function restoreUnreleased(
   const outcome: RestoreOutcome = { restored: [], pending: [] };
   if (rooms.length === 0) return outcome;
   const modelsFolder = deps.contentConfig(dir)?.processes;
+  // the models the tree has before anything is written back: main's, in a fresh clone
+  const tree =
+    modelsFolder === undefined ? undefined : await scanModels(dir, { models: modelsFolder, processes: modelsFolder });
+  const listed = new Map<string, string>();
+  for (const m of [...(tree?.models ?? []), ...(tree?.duplicates ?? [])]) listed.set(`${m.notation}/${m.id}`, m.path);
   const followFile = lineageFollowsFile(deps.lineage);
   const released: string[] = [];
   const flagged: string[] = [];
@@ -94,7 +108,7 @@ export async function restoreUnreleased(
   const blocked = new Map<string, string[]>();
   for (const room of rooms) {
     try {
-      const done = await restoreRoom(deps, repo, checkout, modelsFolder, room);
+      const done = await restoreRoom(deps, repo, checkout, modelsFolder, listed, room);
       if (done.kind === "restored") {
         outcome.restored.push(done.path);
         if (done.flagged) flagged.push(done.path);
@@ -153,6 +167,8 @@ async function restoreRoom(
   repo: ConnectedRepo,
   checkout: FreshCheckout,
   modelsFolder: string | undefined,
+  /** notation/id → the path the tree has that model at, before any write */
+  listed: ReadonlyMap<string, string>,
   room: string,
 ): Promise<RoomOutcome> {
   const { dir } = checkout;
@@ -211,6 +227,16 @@ async function restoreRoom(
     return { kind: "restored", path, flagged: true };
   }
   if (main.version && main.present) return { kind: "released", path, disk };
+  // main moved the model to another folder since: no edit of anyone's, and a
+  // second file of its notation and id would shadow one of the two
+  const notation = byExtension(path)?.id;
+  const elsewhere = notation && onDisk === undefined ? listed.get(`${notation}/${modelStem(path)}`) : undefined;
+  if (elsewhere !== undefined && elsewhere !== path) {
+    throw new Refused(
+      `main has this ${notation} model at ${elsewhere} now (moved there): written back here, the model would be ` +
+        "in the tree twice and only one of the two listed",
+    );
+  }
   // flag FIRST: once the file holds the edit, only this list remembers that main
   // may have changed it meanwhile. A path main never had needs none
   const flagged = main.known || onDisk !== undefined;

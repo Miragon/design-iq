@@ -55,6 +55,18 @@ const CONFLICT_MESSAGE =
 const REPAIRED_MESSAGE =
   "Your recent canvas edits crossed a colleague's at the same moment and could not be merged. The model now shows their version.";
 const UNRENDERABLE_MESSAGE = "The shared text cannot be rendered. Your canvas shows the last good state.";
+/** at most this many of the losses a lossy text has are named: a message, not an inventory */
+const NAMED_LOSSES = 5;
+
+/** the text holds what the canvas cannot show (SyncAdapter.exportLosses): what saving from it would drop */
+export function lossyMessage(lost: readonly string[]): string {
+  const named = lost.slice(0, NAMED_LOSSES).join(", ");
+  const more = lost.length > NAMED_LOSSES ? ` and ${lost.length - NAMED_LOSSES} more` : "";
+  return (
+    `The diagram cannot show all of this model, and saving from it would drop ${named}${more}. ` +
+    "Edits on the diagram are not saved until the source is fixed."
+  );
+}
 
 /** how long the repairing writer waits for further crossing writes before it writes */
 const REPAIR_SETTLE_MS = 500;
@@ -150,6 +162,16 @@ export interface SyncAdapter {
   beforeImport(isFirstImport: boolean): () => void;
   /** subscribe to local model-change events; returns the unsubscribe */
   observeModel(onChanged: () => void): () => void;
+  /**
+   * What an export of the model right after importing `text` leaves out of it
+   * (review H17), each named for a message (the XML adapters compare the two
+   * texts: xml-losses.ts). Non-empty: the modeler could not read all of the
+   * text (an id twice, an element where the schema has none, a shape it
+   * cannot draw), so the canvas does not write while it shows that text: a
+   * canvas edit would save the model without what it left out. The edit is
+   * undone and SyncOptions.onLossy says why. Absent: no check.
+   */
+  exportLosses?(text: string, exported: string): string[];
   /**
    * how many problems a parse of `text` reports that leave the model incomplete
    * without failing the import (bpmn-moddle: a reference to an element that is
@@ -261,6 +283,15 @@ export interface SyncOptions {
    * to show until the callback fires again with null, once a text renders
    */
   onUnrenderable?: (message: string | null) => void;
+  /**
+   * the shared text holds what this canvas cannot show, and an export of the
+   * canvas would leave it out (SyncAdapter.exportLosses, review H17): the
+   * canvas writes nothing into the text and undoes a canvas edit. The message
+   * names what saving from the canvas would drop, to show while the canvas
+   * shows that text (offer the source view, where it can be fixed); null once
+   * a text imports whole
+   */
+  onLossy?: (message: string | null) => void;
   /**
    * the element the canvas is mounted in, for an editor without the
    * contract's interaction surface (bpmn-js, dmn-js). While a gesture runs on
@@ -509,6 +540,10 @@ export function bindModelSync(
   let unrenderableSince: number | undefined;
   let unrenderableTimer: ReturnType<typeof setTimeout> | undefined;
   let unrenderableTold = false;
+  /** what an export would leave out of the text the canvas imported last (SyncAdapter.exportLosses) */
+  let lossy: string[] = [];
+  /** a canvas edit while the text is lossy was undone: the next import draws the text again, unchanged as it is */
+  let undoEdit = false;
 
   // a document that never rendered has no fallback view — surface that once
   const reportFirstImportFailure = (message: string): void => {
@@ -550,6 +585,34 @@ export function bindModelSync(
     }
   }
 
+  /**
+   * Right after the import of `text`, while `importing` still holds the canvas
+   * edits back: what an export would leave out of it. Told once each time it
+   * changes; an export that fails counts as nothing left out (a canvas write
+   * would fail the same way).
+   */
+  async function checkLosses(text: string): Promise<void> {
+    if (!adapter.exportLosses) return;
+    let lost: string[] = [];
+    try {
+      const exported = await adapter.exportText();
+      if (exported !== undefined) lost = adapter.exportLosses(text, exported);
+    } catch (err) {
+      console.warn("[designiq] export after import failed", err);
+    }
+    if (unbound || lost.join("\n") === lossy.join("\n")) return;
+    lossy = lost;
+    sync.onLossy?.(lost.length > 0 ? lossyMessage(lost) : null);
+  }
+
+  /** a canvas edit while the canvas shows a text it cannot hold whole: not written, the canvas draws the text again */
+  function undoLossyEdit(): void {
+    pendingLocalExport = false;
+    undoEdit = true;
+    lastLocalEdit = 0;
+    scheduleImport(0);
+  }
+
   /** the text rendered, or is this canvas's own export */
   function rendered(): void {
     clearTimeout(unrenderableTimer);
@@ -579,7 +642,7 @@ export function bindModelSync(
       return;
     }
     const text = ytext.toString();
-    if (text === lastExport) {
+    if (text === lastExport && !undoEdit) {
       rendered();
       // both empty = a 0-byte document, not an echo — there is nothing to render
       if (text === "") reportFirstImportFailure("the document is empty");
@@ -650,6 +713,9 @@ export function bindModelSync(
       lastExport = text;
       matched(closure, foreign);
       importErrorReported = false;
+      undoEdit = false;
+      await checkLosses(text);
+      if (unbound) return;
       rendered();
       imported();
     } catch (err) {
@@ -884,7 +950,8 @@ export function bindModelSync(
    */
   function planRepair(broken: string): void {
     if (repairingWriter() !== writer()) return;
-    if (lastExport === "" || foreignChanges !== foreignChangesHeld) return standDown();
+    // a canvas that cannot hold its text whole would write its losses over the break
+    if (lastExport === "" || foreignChanges !== foreignChangesHeld || lossy.length > 0) return standDown();
     const log = logState();
     clearTimeout(repairTimer);
     repairTimer = setTimeout(() => void repair(broken, log), REPAIR_SETTLE_MS);
@@ -895,6 +962,7 @@ export function bindModelSync(
       !unbound &&
       !importing &&
       ytext.toString() === broken &&
+      lossy.length === 0 &&
       logState() === log &&
       foreignChanges === foreignChangesHeld &&
       repairingWriter() === writer();
@@ -915,6 +983,8 @@ export function bindModelSync(
 
   const onModelChanged = async (): Promise<void> => {
     if (unbound) return;
+    // the canvas shows a text it cannot hold whole: an edit of it is never written
+    if (lossy.length > 0 && !importing) return undoLossyEdit();
     if (contract) {
       // in the text before the change listener returns, also while an import
       // waits for this action to finish (L1, 1.6): the canvas still holds the

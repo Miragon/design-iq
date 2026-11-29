@@ -6,7 +6,7 @@
  * consumes.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -531,13 +531,93 @@ test("listChanges: the release pool row carries live sessions and the catch-up c
       conflicts: async () => ["processes/rabatt.dmn", "README.md"], // out-of-pool flags never invent rows
     },
   };
+  // the fixture's files are no models the validator reads (review M20: the dialog warns with that)
+  const problem = (ruleId: string, message: string) => ({
+    errors: 1,
+    warnings: 0,
+    findings: [{ severity: "ERROR", ruleId, message }],
+  });
   assert.deepEqual(await listChanges(deps, REPO, base.ws), [
-    { path: "processes/order.bpmn", status: "modified", liveSessions: 2, conflict: false },
-    { path: "processes/rabatt.dmn", status: "modified", liveSessions: 0, conflict: true },
+    {
+      path: "processes/order.bpmn",
+      status: "modified",
+      liveSessions: 2,
+      conflict: false,
+      problems: problem("bpmn/structure", "no <bpmn:process> element"),
+    },
+    {
+      path: "processes/rabatt.dmn",
+      status: "modified",
+      liveSessions: 0,
+      conflict: true,
+      problems: problem("dmn/structure", "no <decision> element"),
+    },
   ]);
   // a workspace surface without the catch-up (fakes, older wiring) reports no conflicts
   const rows = await listChanges(base.deps, REPO, base.ws);
   assert.equal(rows[0]?.conflict, false);
+});
+
+test("listChanges: each changed model carries the validator's findings of the file a release ships; a clean, deleted or non-model file none (review M20)", async () => {
+  const base = setup();
+  const example = (name: string): string =>
+    readFileSync(new URL(`../../../process-documentation/processes/${name}`, import.meta.url), "utf8");
+  const valid = example("credit-limit-check.dmn");
+  writeFileSync(join(base.ws, "processes", "rabatt.dmn"), valid);
+  const rule = /\s*<rule id="Rule_blocked_customer">[\s\S]*?<\/rule>/.exec(valid)?.[0] ?? "";
+  assert.ok(rule);
+  writeFileSync(join(base.ws, "processes", "copied.dmn"), valid.replace(rule, rule + rule));
+  const deps: OverviewDeps = {
+    ...base.deps,
+    workspaces: {
+      ...base.deps.workspaces,
+      changedFiles: async () => [
+        { path: "processes/cases.tests.yaml", status: "modified" as const },
+        { path: "processes/copied.dmn", status: "added" as const },
+        { path: "processes/gone.bpmn", status: "deleted" as const },
+        { path: "processes/rabatt.dmn", status: "modified" as const },
+      ],
+    },
+  };
+  const rows = await listChanges(deps, REPO, base.ws);
+  assert.deepEqual(
+    rows.map((r) => [r.path, r.problems?.errors ?? 0, r.problems?.warnings ?? 0]),
+    [
+      ["processes/cases.tests.yaml", 0, 0],
+      ["processes/copied.dmn", 5, 0],
+      ["processes/gone.bpmn", 0, 0],
+      ["processes/rabatt.dmn", 0, 0],
+    ],
+  );
+  const copied = rows.find((r) => r.path === "processes/copied.dmn");
+  assert.equal(copied?.problems?.findings[0]?.ruleId, "dmn/ids");
+  assert.match(copied?.problems?.findings[0]?.message ?? "", /'Rule_blocked_customer' is used by 2 elements/);
+  assert.ok(
+    rows.every((r) => r.path === "processes/copied.dmn" || !("problems" in r)),
+    "no empty problems on the wire",
+  );
+});
+
+// ── duplicate stems ─────────────────────────────────────────────────────────
+
+test("listAllModels: a model another file shadows names it in duplicates (review M11)", async () => {
+  const { deps } = setup();
+  const ws = mkdtempSync(join(tmpdir(), "designiq-overview-dup-"));
+  writeFileSync(join(ws, "designiq.yml"), "models: processes\n");
+  mkdirSync(join(ws, "processes", "hr"), { recursive: true });
+  mkdirSync(join(ws, "processes", "sales"), { recursive: true });
+  writeFileSync(join(ws, "processes", "hr", "onboarding.bpmn"), "<bpmn/>");
+  writeFileSync(join(ws, "processes", "sales", "onboarding.bpmn"), "<bpmn/>");
+  writeFileSync(join(ws, "processes", "sales", "onboarding.md"), "# its own id space");
+  const rows = await listAllModels(deps, REPO, ws);
+  assert.deepEqual(
+    rows.map((r) => [r.path, r.duplicates]),
+    [
+      ["processes/hr/onboarding.bpmn", ["processes/sales/onboarding.bpmn"]],
+      ["processes/sales/onboarding.md", undefined],
+    ],
+  );
+  assert.ok(!("duplicates" in (rows[1] ?? {})), "absent, not empty, where there are none");
 });
 
 // ── a board's previews: loaded rooms nobody is in ───────────────────────────

@@ -39,6 +39,15 @@ test("bpmn rule families", () => {
   </process>
 </definitions>`;
   assert.equal(ruleOf(checkBpmnXml(laned).findings, /not assigned to any lane/), "bpmn/lanes");
+  // review H17: one id twice, a shape without bounds
+  const twice = laned.replace('<task id="T"/>', '<task id="T"/><task id="T"/>');
+  assert.equal(ruleOf(checkBpmnXml(twice).findings, /is used by 2 elements/), "bpmn/ids");
+  const unbounded = `<?xml version="1.0"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI">
+  <process id="p"><startEvent id="S"/></process>
+  <bpmndi:BPMNDiagram id="D"><bpmndi:BPMNPlane id="P" bpmnElement="p"><bpmndi:BPMNShape id="S_di" bpmnElement="S"/></bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
+</definitions>`;
+  assert.equal(ruleOf(checkBpmnXml(unbounded).findings, /has no dc:Bounds/), "bpmn/di");
 });
 
 test("dmn rule families", () => {
@@ -60,6 +69,8 @@ test("dmn rule families", () => {
   assert.equal(ruleOf(findings, /input entries, expected/), "dmn/rules");
   assert.equal(ruleOf(findings, /requires 'missing'/), "dmn/requirements");
   assert.equal(ruleOf(findings, /no DMNDI section/), "dmn/di");
+  const twice = dmn.replace('<output id="o1"/>', '<output id="i1"/>');
+  assert.equal(ruleOf(checkDmnXml(twice).findings, /is used by 2 elements/), "dmn/ids");
 });
 
 test("baseline rule family", () => {

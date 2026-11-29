@@ -43,6 +43,7 @@
  *   POST /api/repos/:owner/:repo/release/:id     → release AS THE USER (repo write required)
  *   GET  /api/repos/:owner/:repo/content?path=   → current LIVE model content + baseVersion (repo write required)
  *   PUT  /api/repos/:owner/:repo/content?path=   → validate + CAS-save into the live doc (repo write required)
+ *   GET  /api/repos/:owner/:repo/problems?path=  → the validator's findings of the live doc (repo write required)
  *   GET  /api/repos/:owner/:repo/image?path=     → a repository image for the Markdown view (repo write required)
  *   POST /mcp                                    → MCP endpoint (stateless Streamable HTTP; session id / OIDC JWT / none-mode principal)
  *   GET  /.well-known/oauth-protected-resource(/mcp) → RFC-9728 PRM, per resource (only when OIDC is configured)
@@ -82,6 +83,7 @@ import type {
   FolderWire,
   Me,
   ModelInfo,
+  ModelProblemsResultWire,
   ModelReferencesWire,
   MoveModelsBody,
   MoveModelsResult,
@@ -126,7 +128,7 @@ import {
 import type { AgentPresence } from "../application/agent-presence.ts";
 import { authorizeRepo } from "../application/authz.ts";
 import { resolveConflict } from "../application/conflicts.ts";
-import { type DirectDoc, editContent, getContent, putContent } from "../application/content.ts";
+import { type DirectDoc, editContent, getContent, modelProblems, putContent } from "../application/content.ts";
 import { addFavorite, type FavoritesStore, recordVisit, removeFavorite } from "../application/favorites.ts";
 import { fileAtCommit, fileHistory } from "../application/history.ts";
 import type { LoginCodeStore } from "../application/login-codes.ts";
@@ -822,11 +824,12 @@ export function startApi(port: number, opts: ApiOptions): Server {
       // "content". A repo literally NAMED "<owner>/history" therefore cannot
       // address /content over REST (the URL is claimed by history/content) —
       // accepted keyword-collision edge; MCP tools and ws rooms are unaffected.
-      // `image` is guarded the same way against "release/<id>": a process
-      // named "image" keeps its release route, so a repo literally named
-      // "<owner>/release" cannot address /image over REST.
+      // `image` and `problems` are guarded the same way against
+      // "release/<id>": a process named "image" or "problems" keeps its
+      // release route, so a repo literally named "<owner>/release" cannot
+      // address /image or /problems over REST.
       const repoRoute = url.pathname.match(
-        /^\/api\/repos\/(.+)\/(processes|decisions|models|folders|move|rename|duplicate|delete|references|changes|conflicts|sync|history(?:\/content)?|todos(?:\/([0-9A-Za-z-]+)\/close)?|todo-jobs(?:\/retry)?|todo-types|release(?:\/([^/]+))?|(?<!\/release\/)image|(?<!\/history\/)content)$/,
+        /^\/api\/repos\/(.+)\/(processes|decisions|models|folders|move|rename|duplicate|delete|references|changes|conflicts|sync|history(?:\/content)?|todos(?:\/([0-9A-Za-z-]+)\/close)?|todo-jobs(?:\/retry)?|todo-types|release(?:\/([^/]+))?|(?<!\/release\/)image|(?<!\/history\/)content|(?<!\/release\/)problems)$/,
       );
       if (repoRoute) {
         const session = await sessionOf(req);
@@ -1063,6 +1066,14 @@ export function startApi(port: number, opts: ApiOptions): Server {
             return send(res, 200, out.result satisfies PutContentResultWire);
           }
           return send(res, 405, { error: "method not allowed" });
+        }
+        // the validator's findings of the LIVE document: the editor's Problems
+        // indicator (review M20), as live edits are never gated
+        if (repoRoute[2] === "problems") {
+          if (req.method !== "GET") return send(res, 405, { error: "method not allowed" });
+          const path = url.searchParams.get("path") ?? "";
+          if (!path) return send(res, 400, { error: "missing ?path=<content-relative model path>" });
+          return send(res, 200, (await modelProblems(opts, repo, path)) satisfies ModelProblemsResultWire);
         }
         // a repository image of a Markdown document (application/repo-image.ts);
         // ?path is repo-relative. A missing image is an ordinary answer for a

@@ -44,6 +44,7 @@ import { modelStem, processIdFromName } from "@designiq/notations";
 import { gitEnv, runGit } from "./adapters/git/run.ts";
 import type { Session } from "./adapters/sqlite/sessions.ts";
 import { decisionImpact } from "./application/decision-impact.ts";
+import { validationSection } from "./application/model-problems.ts";
 import { referenceImpact } from "./application/reference-impact.ts";
 import { describeError } from "./domain/error-detail.ts";
 import type { RepoConnectionSource } from "./ports/connection-source.ts";
@@ -407,6 +408,7 @@ export async function release(
     prTitle: `release(${id}): publish live model state`,
     prBody: async (botAuthored, staged) =>
       releasePrBody(id, repo.fullName, session.user.login, botAuthored) +
+      (await validationSection(workspace, staged)) +
       (await decisionImpact(opts, repo, workspace, staged, moveSources(changed))) +
       (await referenceImpact(workspace, staged)),
   });
@@ -473,6 +475,8 @@ export async function releaseFiles(
         session.user.login,
         botAuthored,
       ) +
+      // what the validator says about the models it ships: live edits are never gated (review M20)
+      (await validationSection(workspace, staged)) +
       // a moved decision is compared against its old path, not reported new
       (await decisionImpact(opts, repo, workspace, staged, moveSources(pool))) +
       (await referenceImpact(workspace, staged)),

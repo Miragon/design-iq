@@ -185,8 +185,12 @@ export function openModel(context: EmbeddedEditorContext, deps: OpenModelDeps): 
     close();
   };
 
+  /** the model's text holds what its canvas cannot show (review H17): its canvas saves nothing meanwhile */
+  let lossy: string | null = null;
   const childContext = (linked: LiveSession): EditorContext => {
     const { fitInsets } = product;
+    // a new binding starts from a text it has not judged yet
+    lossy = null;
     return {
       ytext: linked.content,
       doc: linked.doc,
@@ -207,11 +211,21 @@ export function openModel(context: EmbeddedEditorContext, deps: OpenModelDeps): 
           if (message !== null) state.show("invalid", message);
           else if (state.current() === "invalid") state.show(drawn ? "ready" : "loading");
         },
+        // told before onImported of the same import, which keeps saying it
+        onLossy: (message) => {
+          if (ended || closeAfterMount) return;
+          lossy = message;
+          if (message !== null) state.show("invalid", message);
+          else if (state.current() === "invalid") state.show(drawn ? "ready" : "loading");
+        },
         onImported: () => {
           // an editor that draws inside its mount, after its room was closed, is destroyed once
           // it is there: the node says it failed, not that it is ready
           if (ended || closeAfterMount) return;
-          if (state.current() !== "gone") state.show("ready");
+          if (state.current() !== "gone") {
+            if (lossy === null) state.show("ready");
+            else state.show("invalid", lossy);
+          }
           if (drawn) return;
           drawn = true;
           element.dataset.modelDrawn = "true";

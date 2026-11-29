@@ -58,6 +58,14 @@ const xml = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: "@_", 
  *  byte-identical copy — that is how the two BPMN walks drifted) */
 export const parseXml = (raw: string): Record<string, any> => xml.parse(raw) as Record<string, any>;
 
+const qualifiedXml = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: "@_" });
+
+/** the same parse with every tag and attribute name as written (`bpmn:task`,
+ *  `@_xmlns:bpmn`): what a check of the names and their namespaces reads.
+ *  Comments and processing instructions are not in it, and CDATA and text
+ *  are only text */
+export const parseXmlQualified = (raw: string): Record<string, any> => qualifiedXml.parse(raw) as Record<string, any>;
+
 export const asArray = <T>(v: T | T[] | undefined): T[] => (v === undefined ? [] : Array.isArray(v) ? v : [v]);
 
 /**

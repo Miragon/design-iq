@@ -1,6 +1,6 @@
 import { queryDefaults } from "@designiq/api-client";
 import { anchorModel } from "@designiq/contracts/todo-anchor";
-import { QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 
@@ -28,6 +28,7 @@ import {
   fetchFolders,
   fetchMe,
   fetchModels,
+  fetchProblems,
   fetchProcesses,
   fetchReferences,
   fetchRepos,
@@ -236,6 +237,22 @@ function useCreateModel<TBody, TInfo extends { id: string; path?: string }>(
 
 /** the release dialog's selection pool — refetched on every open (the shared
  *  workspace moves under live edits, a 30s-stale list would mislead) */
+/**
+ * The validator's findings of the live model at `path` (review M20): asked
+ * again whenever `revision` moves (the editor bumps it once the edits pause).
+ * The last answer stays on screen while the next one loads.
+ */
+export function useModelProblems(repo: string, path: string, revision: number, enabled: boolean) {
+  return useQuery({
+    queryKey: ["problems", repo, path, revision],
+    queryFn: () => fetchProblems(repo, path),
+    enabled,
+    placeholderData: keepPreviousData,
+    staleTime: Infinity,
+    retry: false,
+  });
+}
+
 export function useChanges(repo: string, enabled: boolean) {
   return useQuery({
     queryKey: ["changes", repo],

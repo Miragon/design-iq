@@ -123,6 +123,9 @@ export interface LiveHooks {
   /** the room's text has stayed unrenderable while the canvas shows its last
    *  good state (model-sync rule 4, #296); null once a text renders */
   onUnrenderable?(message: string | null): void;
+  /** the room's text holds what the canvas cannot show, so the canvas saves
+   *  nothing (model-sync onLossy, review H17); null once a text imports whole */
+  onLossy?(message: string | null): void;
   /** runs after sync, before the first Yjs import replaces the canvas — flush
    *  unsaved state through the bridge here; false aborts the upgrade */
   beforeBind(): Promise<boolean>;
@@ -379,6 +382,8 @@ export const FLUSH_POLL_MS = 100;
 export const RETRY_MS = [5000, 15_000, 60_000];
 /** the key of the notice that the room's text does not render */
 export const UNRENDERABLE_TOAST = "unrenderable";
+/** the key of the notice that the room's text holds what the canvas cannot show */
+export const LOSSY_TOAST = "lossy";
 
 interface SaveOptions {
   /** replay an EARLIER serialization ("Overwrite anyway") */
@@ -435,8 +440,17 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
 
   /** the notice that the room's text does not render is up */
   let unrenderable = false;
+  /** the notice that the room's text holds what the canvas cannot show is up */
+  let lossy = false;
+  function clearLossy(): void {
+    if (!lossy) return;
+    lossy = false;
+    chrome.dismissToast(LOSSY_TOAST);
+  }
   /** the room's text renders again, or the live session that reported it ended */
   function clearUnrenderable(): void {
+    // the live session that reported a lossy text ended with it (the import of a whole text clears it too)
+    clearLossy();
     if (!unrenderable) return;
     unrenderable = false;
     chrome.dismissToast(UNRENDERABLE_TOAST);
@@ -719,6 +733,19 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
           tone: "warning",
           title: msg,
           key: UNRENDERABLE_TOAST,
+          ...(open?.available() ? { action: { label: "Open in designIQ", run: () => open.run() } } : {}),
+        });
+      },
+      onLossy: (msg) => {
+        if (!isCurrent()) return;
+        if (msg === null) return clearLossy();
+        lossy = true;
+        // the widget has no text view: the full editor shows the text as it is
+        const open = deps.openInDesignIQ;
+        chrome.toast({
+          tone: "warning",
+          title: msg,
+          key: LOSSY_TOAST,
           ...(open?.available() ? { action: { label: "Open in designIQ", run: () => open.run() } } : {}),
         });
       },

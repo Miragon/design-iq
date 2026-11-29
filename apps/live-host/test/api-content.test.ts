@@ -13,7 +13,12 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 
-import type { ContentConflictWire, ContentWire, PutContentResultWire } from "@designiq/contracts/live-host";
+import type {
+  ContentConflictWire,
+  ContentWire,
+  ModelProblemsResultWire,
+  PutContentResultWire,
+} from "@designiq/contracts/live-host";
 import { AppError } from "@designiq/http-kit";
 import { Server as HocuspocusServer } from "@hocuspocus/server";
 
@@ -232,4 +237,40 @@ test("content PUT writes through to the workspace file before responding", async
   // find the workspace file through a fresh GET (same doc) AND the disk
   const again = await get(`/api/repos/acme/order-history/content?path=${PATH}`);
   assert.equal(((await again.json()) as ContentWire).content, VALID_V2);
+});
+
+test("GET problems: the validator's findings of the LIVE document, what a save with lint warn let through (review M20)", async () => {
+  const path = `/api/repos/acme/models/problems?path=${encodeURIComponent(PATH)}`;
+  const read = async (): Promise<ModelProblemsResultWire> => {
+    const r = await get(path);
+    assert.equal(r.status, 200);
+    return (await r.json()) as ModelProblemsResultWire;
+  };
+  const current = (await (await get(`/api/repos/acme/models/content?path=${PATH}`)).json()) as ContentWire;
+  // the start event's shape a second time, under the same id: what a copied block brings
+  const broken = current.content.replace(
+    "</bpmndi:BPMNPlane>",
+    '<bpmndi:BPMNShape id="startEvent_start_di" bpmnElement="startEvent_start"><dc:Bounds x="1" y="1" width="36" height="36" /></bpmndi:BPMNShape>\n    </bpmndi:BPMNPlane>',
+  );
+  const saved = await put(`/api/repos/acme/models/content?path=${PATH}`, {
+    content: broken,
+    baseVersion: current.baseVersion,
+    lint: "warn",
+  });
+  assert.equal(saved.status, 200);
+  const problems = await read();
+  assert.equal(problems.path, PATH);
+  assert.equal(problems.errors, 1);
+  assert.equal(problems.warnings, 0);
+  assert.deepEqual(
+    problems.findings.map((f) => [f.severity, f.ruleId]),
+    [["ERROR", "bpmn/ids"]],
+  );
+  assert.match(problems.findings[0]?.message ?? "", /'startEvent_start_di' is used by 2 elements/);
+
+  // no path is a 400
+  assert.equal((await get("/api/repos/acme/models/problems")).status, 400);
+  const back = (await (await get(`/api/repos/acme/models/content?path=${PATH}`)).json()) as ContentWire;
+  await put(`/api/repos/acme/models/content?path=${PATH}`, { content: current.content, baseVersion: back.baseVersion });
+  assert.deepEqual(await read(), { path: PATH, errors: 0, warnings: 0, findings: [] });
 });
