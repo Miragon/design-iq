@@ -26,7 +26,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { parseAllDocuments } from "yaml";
+import { parse } from "yaml";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 
@@ -34,8 +34,7 @@ interface Lockfile {
   importers: Record<string, { dependencies?: Record<string, { version: string }> }>;
   snapshots: Record<string, { dependencies?: Record<string, string> }>;
 }
-// the lockfile proper is pnpm-lock.yaml's last document: the first pins pnpm itself (devEngines)
-const lock = parseAllDocuments(read("../../../pnpm-lock.yaml")).at(-1)!.toJS() as Lockfile;
+const lock = parse(read("../../../pnpm-lock.yaml")) as Lockfile;
 
 /** "0.7.1(zod@4.6.7)" → "0.7.1": a lockfile version without its peer suffix */
 const bare = (version: string | undefined): string | undefined => version?.replace(/\(.*$/, "");

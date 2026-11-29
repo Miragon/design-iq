@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 # designIQ Live Host — the collaborative modeling server (Hocuspocus sync + REST API +
 # web app + /mcp on ONE port). Multi-repo: connected repos are cloned on demand, so the
 # runtime needs git. Build context = the monorepo root (pnpm workspace).

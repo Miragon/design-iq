@@ -6,13 +6,11 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-
-import { parseAllDocuments } from "yaml";
 
 const dockerfile = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "Dockerfile"), "utf8");
 const runtimeStage = dockerfile.slice(dockerfile.lastIndexOf("\nFROM "));
@@ -39,17 +37,17 @@ test("the runtime stage lets git work in checkouts that are not its user's", () 
 // ── what the image builds from (both images of the repository) ───────────────
 //
 // Nothing unpinned runs in a build: the base image is named by digest (a tag can be moved under
-// us; Dependabot raises the digest with the tag), and pnpm is installed at exactly the version
-// package.json names. It used to be `corepack@latest`, plus a root preinstall `npx only-allow
-// pnpm` that fetched the latest only-allow at every install, outside the lockfile; whatever
-// they did to node_modules went into the published image.
+// us; Dependabot raises the digest with the tag), the Dockerfile frontend is the one built into
+// the BuildKit that runs the build (release.yml pins that BuildKit by digest), and pnpm is
+// installed at exactly the version package.json names. It used to be `corepack@latest`, plus a
+// root preinstall `npx only-allow pnpm` that fetched the latest only-allow at every install,
+// outside the lockfile; whatever they did to node_modules went into the published image.
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const repoFile = (path: string): string => readFileSync(join(REPO, path), "utf8");
 const IMAGES = ["apps/live-host/Dockerfile", "Dockerfile"];
 const rootManifest = JSON.parse(repoFile("package.json")) as {
   packageManager: string;
-  devEngines?: { packageManager?: { name: string; version: string; onFail?: string } };
   scripts: Record<string, string>;
 };
 const [pmName, pmVersion] = rootManifest.packageManager.split("@") as [string, string];
@@ -61,6 +59,17 @@ test("every stage of both images builds FROM a base image pinned by digest, one 
     for (const from of froms) assert.match(from, /^[\w./-]+:[\w.-]+@sha256:[0-9a-f]{64}$/, `${path}: FROM ${from}`);
     assert.equal(new Set(froms).size, 1, `${path}: both stages on the same base`);
   }
+});
+
+test("both images build with the Dockerfile frontend of the BuildKit that runs them, not one pulled by tag", () => {
+  // `# syntax=docker/dockerfile:1` makes BuildKit resolve that tag on every build and run whatever
+  // image it names as the frontend, in the job that pushes and attests the release
+  for (const path of IMAGES)
+    for (const [directive, frontend = ""] of repoFile(path).matchAll(/^#\s*syntax\s*=\s*(\S*)/gim))
+      assert.match(frontend, /^[^@\s]+@sha256:[0-9a-f]{64}$/, `${path}: ${directive} (drop it, or pin it by digest)`);
+  // the build argument that names a frontend just the same
+  for (const path of [".github/workflows/release.yml", ".github/workflows/validate.yml"])
+    assert.doesNotMatch(repoFile(path), /BUILDKIT_SYNTAX/, path);
 });
 
 test("both images install pnpm at exactly the version of package.json's packageManager, the runtime none", () => {
@@ -76,33 +85,90 @@ test("both images install pnpm at exactly the version of package.json's packageM
   }
 });
 
-test("no install runs code from outside the lockfile: no root preinstall, and npm is refused by devEngines", () => {
-  assert.equal(rootManifest.scripts.preinstall, undefined);
-  assert.deepEqual(rootManifest.devEngines?.packageManager, { name: "pnpm", version: pmVersion, onFail: "error" });
-  // pnpm keeps its own integrity in the lockfile once devEngines names it (pnpm-lock.yaml's
-  // first document); it refuses a packageManager field that disagrees with devEngines
-  const envLockfile = parseAllDocuments(repoFile("pnpm-lock.yaml"))[0]!.toJS() as {
-    importers: { ".": { packageManagerDependencies?: Record<string, { version: string }> } };
-  };
-  assert.equal(envLockfile.importers["."].packageManagerDependencies?.pnpm?.version, pmVersion);
+// ── pnpm only, and npm still runs ────────────────────────────────────────────
+//
+// The root preinstall refuses every package manager but pnpm with a line of node and nothing it
+// fetches. It is no devEngines.packageManager with onFail error: npm checks devEngines on every
+// command, so that refused npx and npm exec in the whole monorepo too, the skills' `npx
+// @miragon/design-iq-validator` in process-documentation/, the Chromium checks' `npx -p
+// playwright` (apps/web/README.md) and the Playwright MCP server of .claude/settings.json.
+
+const preinstall = rootManifest.scripts.preinstall ?? "<no preinstall>";
+
+/** npm as a developer starts it: none of the npm_* variables of the pnpm that runs this test */
+function npm(bin: "npm" | "npx", args: string[], cwd: string, cache: string) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^npm_/i.test(name)));
+  return spawnSync(bin, args, {
+    cwd,
+    encoding: "utf8",
+    env: {
+      ...env,
+      PATH: `${dirname(process.execPath)}${delimiter}${process.env.PATH ?? ""}`,
+      npm_config_cache: cache,
+      npm_config_logs_max: "0",
+      npm_config_update_notifier: "false",
+    },
+  });
+}
+
+test("the root preinstall runs a line of node and fetches nothing", () => {
+  assert.match(preinstall, /^node -e "[^"]+"$/);
+  assert.doesNotMatch(preinstall, /\b(npx|dlx|exec|require|import)\b/);
 });
 
-test("npm refuses to install the workspace (devEngines.packageManager, onFail error)", () => {
-  const dir = mkdtempSync(join(tmpdir(), "designiq-devengines-"));
-  try {
-    writeFileSync(join(dir, "package.json"), repoFile("package.json"));
-    const npm = spawnSync("npm", ["install", "--dry-run", "--offline", "--ignore-scripts", "--logs-max=0"], {
-      cwd: dir,
+test("the root preinstall lets pnpm through and refuses npm, yarn and bun", () => {
+  const guard = (agent: string | undefined) => {
+    const { npm_config_user_agent: _, ...env } = process.env;
+    return spawnSync("sh", ["-c", preinstall], {
       encoding: "utf8",
-      env: {
-        ...process.env,
-        PATH: `${dirname(process.execPath)}${delimiter}${process.env.PATH ?? ""}`,
-        npm_config_cache: join(dir, ".npm"),
-      },
+      env: agent === undefined ? env : { ...env, npm_config_user_agent: agent },
     });
-    assert.notEqual(npm.status, 0, npm.stdout);
-    assert.match(npm.stderr, /EBADDEVENGINES/);
+  };
+  assert.equal(guard(`pnpm/${pmVersion} npm/? node/v26.0.0 linux x64`).status, 0);
+  // pnpm install --frozen-lockfile (CI, both images) runs the root's scripts without a user
+  // agent; every other package manager names itself in it
+  assert.equal(guard(undefined).status, 0);
+  for (const agent of [
+    "npm/11.6.2 node/v26.0.0 linux x64 workspaces/false",
+    "yarn/1.22.22 npm/? node/v26.0.0",
+    "bun/1.3.0",
+  ]) {
+    const run = guard(agent);
+    assert.equal(run.status, 1, agent);
+    assert.match(run.stderr, /designIQ installs with pnpm only/, agent);
+  }
+});
+
+test("npm install refuses the workspace", () => {
+  const dir = mkdtempSync(join(tmpdir(), "designiq-only-pnpm-"));
+  try {
+    // the root manifest without its dependencies: npm then has nothing to fetch before the preinstall
+    const { devDependencies: _, ...manifest } = JSON.parse(repoFile("package.json")) as Record<string, unknown>;
+    writeFileSync(join(dir, "package.json"), JSON.stringify(manifest));
+    const run = npm("npm", ["install", "--offline", "--no-audit", "--no-fund"], dir, join(dir, ".npm"));
+    assert.notEqual(run.status, 0, run.stdout);
+    assert.match(run.stderr, /designIQ installs with pnpm only/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("npx and npm still run in the monorepo, in process-documentation/ where the skills run the validator", () => {
+  const cache = mkdtempSync(join(tmpdir(), "designiq-npx-"));
+  try {
+    const where = join(REPO, "process-documentation");
+    const npx = npm(
+      "npx",
+      ["--offline", "--yes", "--", "node", "-e", "process.stdout.write(process.cwd())"],
+      where,
+      cache,
+    );
+    assert.equal(npx.status, 0, npx.stderr);
+    assert.equal(npx.stdout, realpathSync(where));
+    const name = npm("npm", ["pkg", "get", "name"], where, cache);
+    assert.equal(name.status, 0, name.stderr);
+    assert.equal(name.stdout.trim(), '"designiq"');
+  } finally {
+    rmSync(cache, { recursive: true, force: true });
   }
 });

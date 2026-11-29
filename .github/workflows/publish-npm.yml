@@ -114,7 +114,9 @@ jobs:
           name: npm-${{ inputs.package }}
           path: ${{ runner.temp }}/package/*.tgz
           if-no-files-found: error
-          retention-days: 1
+          # the publish job may wait 30 days for the reviewers of the environment npm, and a
+          # re-run of it takes this very artifact: it outlives that wait by a day
+          retention-days: 31
 
   publish:
     name: Publish to npm

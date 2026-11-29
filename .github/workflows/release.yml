@@ -2,12 +2,18 @@ name: Release (GHCR image)
 
 # The ONE live-host artifact (ADR 0004): on-prem installs, the bpm-live Fly app (legacy-name-ok: its real name)
 # and every SaaS cell run this exact image.
-#   push to main   → ghcr.io/miragon/designiq-live-host:sha-<full-sha> + :edge
-#   tag v*         → additionally :vX.Y.Z and :vX.Y, and :latest for a stable vX.Y.Z
+#   tag v*         → ghcr.io/miragon/designiq-live-host:sha-<full-sha>, :vX.Y.Z and :vX.Y,
+#                    and :latest for a stable vX.Y.Z
+#   push to main   → ghcr.io/miragon/designiq-live-host-edge:sha-<full-sha> + :edge
 # The v* tag is cut by release-please (single whole-repo release; see
 # release-please.yml). The sha- tag uses the FULL commit sha so a submodule pin
 # maps to its image deterministically (`git rev-parse HEAD`, no short-sha
 # ambiguity).
+#
+# Main's builds go to a package of their own. GHCR grants write per package, not per tag, so
+# a credential that pushes :edge into the release package could as well overwrite :latest and
+# every :vX.Y.Z, and a push to main needs no second person. Only the environment release holds
+# a credential for designiq-live-host, behind its reviewers; edge holds one for -edge alone.
 #
 # Order: the commit must be on main, the image must boot (scripts/smoke-live-host-image.sh),
 # only then is it pushed, with an SBOM, and its provenance attested. No build cache: any job
@@ -26,14 +32,17 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  IMAGE: ghcr.io/miragon/designiq-live-host
+  # what on-prem installs pull: releases only, pushed in the environment release
+  RELEASE_IMAGE: ghcr.io/miragon/designiq-live-host
+  # main's builds, pushed in the environment edge
+  EDGE_IMAGE: ghcr.io/miragon/designiq-live-host-edge
 
 jobs:
   live-host-image:
     name: Build, boot, push and attest the live-host image
     runs-on: ubuntu-latest
-    # Protection rules (reviewers, the refs that may deploy) and a push credential of its own
-    # live on these environments: release for a tag, edge for main.
+    # Protection rules (reviewers, the refs that may deploy) and a push credential for its own
+    # package live on these environments: release for a tag, edge for main.
     environment: ${{ github.ref_type == 'tag' && 'release' || 'edge' }}
     permissions:
       contents: read # the commit and main's history
@@ -50,13 +59,19 @@ jobs:
 
       # A tag runs this workflow as its commit has it, so a v* tag on a commit main does not
       # contain (a branch nobody reviewed) would otherwise publish that commit as :latest.
-      # latest moves only for a stable release, never for a pre-release such as v6.0.0-rc.1.
-      - name: Is the commit on main, and is it a stable release?
+      # A tag goes to the release package, main to the edge package; latest moves only for a
+      # stable release, never for a pre-release such as v6.0.0-rc.1.
+      - name: Is the commit on main, which package, and is it a stable release?
         id: ref
         run: |
           if ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main; then
             echo "::error::$GITHUB_REF_NAME ($GITHUB_SHA) is not on main: only a commit of main is released"
             exit 1
+          fi
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            echo "image=$RELEASE_IMAGE" >> "$GITHUB_OUTPUT"
+          else
+            echo "image=$EDGE_IMAGE" >> "$GITHUB_OUTPUT"
           fi
           if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "stable=true" >> "$GITHUB_OUTPUT"
@@ -89,15 +104,15 @@ jobs:
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
-          # GHCR_PUSH_TOKEN: a push credential that exists only as a secret of the environment,
-          # for when the package no longer lets this repository's workflows write. Until then
-          # the job's own token pushes.
+          # GHCR_PUSH_TOKEN: a push credential that exists only as a secret of the environment and
+          # writes only its package, for when the packages no longer let this repository's
+          # workflows write. Until then the job's own token pushes.
           username: ${{ vars.GHCR_PUSH_USER || github.actor }}
           password: ${{ secrets.GHCR_PUSH_TOKEN || secrets.GITHUB_TOKEN }}
       - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         id: meta
         with:
-          images: ${{ env.IMAGE }}
+          images: ${{ steps.ref.outputs.image }}
           flavor: latest=false
           tags: |
             type=sha,format=long,prefix=sha-
@@ -119,9 +134,9 @@ jobs:
           # the SBOM (SPDX) as an attestation of the image; its scanner pinned like BuildKit
           sbom: generator=docker/buildkit-syft-scanner:1.12.1@sha256:873a7458c3c8ac8e32c7b796c10e1600b07b963d2aa000a72a2d97aaaa2d6315
       # signed (Sigstore) build provenance for the pushed digest, stored with the repository
-      # and next to the image: gh attestation verify oci://<image>:<tag> --repo Miragon/design-iq
+      # and next to the image (SECURITY.md: how to verify it)
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-name: ${{ env.IMAGE }}
+          subject-name: ${{ steps.ref.outputs.image }}
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true

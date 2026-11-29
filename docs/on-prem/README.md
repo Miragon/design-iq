@@ -47,8 +47,11 @@ serves on-prem installs and Miragon's hosted cells).
 | ---------------- | ---------------------------------------------- |
 | `latest`         | latest release; pin `vX.Y.Z` for production    |
 | `vX.Y.Z`         | a specific release                             |
-| `edge`           | latest `main` build                            |
-| `sha-<full-sha>` | exact commit build (full sha, for pin-mapping) |
+| `sha-<full-sha>` | a release's commit (full sha, for pin-mapping) |
+
+Every push to `main` is built into a package of its own,
+`ghcr.io/miragon/designiq-live-host-edge` (`edge` for the newest, `sha-<full-sha>` for each
+commit): what pushes it cannot write a release.
 
 The compose file takes the tag from `DESIGNIQ_VERSION` in `.env` (default `latest`).
 

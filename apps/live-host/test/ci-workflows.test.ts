@@ -8,7 +8,9 @@
  *   for the permissions it needs, not all the App has.
  * - release.yml releases only a commit of main, boots the image before anything is pushed, builds
  *   without the Actions cache any job on main can write, moves `latest` only for a stable vX.Y.Z,
- *   and pushes an SBOM and a signed provenance attestation with the image.
+ *   pushes main's builds to a package of their own, so the credential of the environment edge
+ *   cannot write a release, and pushes an SBOM and a signed provenance attestation with the
+ *   image, which SECURITY.md verifies against the workflow and the tag that released it.
  * - validate.yml runs the tests on the Node major of the image, the published packages on the Node
  *   their engines promise, boots the image for a change that reaches it, and reports the check the
  *   ruleset of main requires (validate) on every pull request, after every gate.
@@ -36,6 +38,7 @@ interface Step {
 }
 interface Job {
   name?: string;
+  "runs-on"?: string;
   if?: string;
   needs?: string | string[];
   environment?: string;
@@ -45,6 +48,7 @@ interface Job {
 }
 interface Workflow {
   permissions?: Record<string, string>;
+  env?: Record<string, string>;
   jobs: Record<string, Job>;
 }
 
@@ -246,7 +250,7 @@ test("release.yml: the pushed image carries an SBOM and a signed provenance atte
   assert.match(String(pushed.with?.sbom), /^generator=[^@\s]+@sha256:[0-9a-f]{64}$/);
   const attest = releaseSteps.find((step) => uses(step, "actions/attest-build-provenance"));
   assert.deepEqual(attest?.with, {
-    "subject-name": "${{ env.IMAGE }}",
+    "subject-name": "${{ steps.ref.outputs.image }}",
     "subject-digest": "${{ steps.push.outputs.digest }}",
     "push-to-registry": true,
   });
@@ -260,21 +264,53 @@ test("release.yml: the emulator and BuildKit, which run privileged in the job, a
   assert.match(String(buildx?.with?.["driver-opts"]), /^image=[^@\s]+@sha256:[0-9a-f]{64}$/);
 });
 
-function releaseRef(ref: string, type: "branch" | "tag", commitSha: string) {
-  return runStep(gate(), clone, { GITHUB_SHA: commitSha, GITHUB_REF_NAME: ref, GITHUB_REF_TYPE: type });
-}
+// the packages: a release in the one on-prem installs pull, main's builds in one of their own
+const RELEASE_IMAGE = "ghcr.io/miragon/designiq-live-host";
+const EDGE_IMAGE = "ghcr.io/miragon/designiq-live-host-edge";
 
-test("release.yml's ref step: a push to main is released, not as a stable release", () => {
-  const run = releaseRef("main", "branch", sha.b);
-  assert.equal(run.status, 0, run.log);
-  assert.deepEqual(run.outputs, { stable: "false" });
+test("release.yml: main's builds go to a package of their own, so the credential of edge cannot write a release", () => {
+  // GHCR grants write per package, not per tag: whatever pushes :edge into the release package
+  // can overwrite :latest and every :vX.Y.Z as well, and a push to main needs no second person
+  assert.deepEqual(release.env, { RELEASE_IMAGE, EDGE_IMAGE });
+  assert.match(
+    readFileSync(join(REPO, "deploy/docker-compose.yml"), "utf8"),
+    /image: ghcr\.io\/miragon\/designiq-live-host:/,
+  );
+  // the environment with the reviewers is the one whose run pushes the release package
+  assert.equal(imageJob.environment, "${{ github.ref_type == 'tag' && 'release' || 'edge' }}");
+  const meta = releaseSteps.find((step) => uses(step, "docker/metadata-action"));
+  const attest = releaseSteps.find((step) => uses(step, "actions/attest-build-provenance"));
+  assert.equal(meta?.with?.images, "${{ steps.ref.outputs.image }}");
+  assert.equal(attest?.with?.["subject-name"], "${{ steps.ref.outputs.image }}");
+  // no step names a package of its own: every push and attestation goes where the ref step says
+  for (const step of releaseSteps.filter((s) => s !== gate()))
+    assert.doesNotMatch(
+      JSON.stringify(step.with ?? {}),
+      /ghcr\.io\/|env\.(RELEASE|EDGE)_IMAGE/,
+      step.name ?? step.uses ?? "",
+    );
 });
 
-test("release.yml's ref step: a vX.Y.Z tag on a commit of main is a stable release", () => {
+function releaseRef(ref: string, type: "branch" | "tag", commitSha: string) {
+  return runStep(gate(), clone, {
+    ...release.env,
+    GITHUB_SHA: commitSha,
+    GITHUB_REF_NAME: ref,
+    GITHUB_REF_TYPE: type,
+  });
+}
+
+test("release.yml's ref step: a push to main goes to the edge package, not as a stable release", () => {
+  const run = releaseRef("main", "branch", sha.b);
+  assert.equal(run.status, 0, run.log);
+  assert.deepEqual(run.outputs, { image: EDGE_IMAGE, stable: "false" });
+});
+
+test("release.yml's ref step: a vX.Y.Z tag on a commit of main is a stable release of the release package", () => {
   for (const commitSha of [sha.a, sha.b]) {
     const run = releaseRef("v5.18.0", "tag", commitSha);
     assert.equal(run.status, 0, run.log);
-    assert.deepEqual(run.outputs, { stable: "true" });
+    assert.deepEqual(run.outputs, { image: RELEASE_IMAGE, stable: "true" });
   }
 });
 
@@ -282,7 +318,7 @@ test("release.yml's ref step: a pre-release tag is released, without latest", ()
   for (const tag of ["v6.0.0-rc.1", "v6.0.0-beta", "v6.0"]) {
     const run = releaseRef(tag, "tag", sha.b);
     assert.equal(run.status, 0, run.log);
-    assert.deepEqual(run.outputs, { stable: "false" }, tag);
+    assert.deepEqual(run.outputs, { image: RELEASE_IMAGE, stable: "false" }, tag);
   }
 });
 
@@ -291,6 +327,29 @@ test("release.yml's ref step: a tag on a commit main does not contain is refused
   assert.equal(run.status, 1, run.log);
   assert.match(run.log, /::error::v5\.18\.1 \([0-9a-f]+\) is not on main/);
   assert.deepEqual(run.outputs, {});
+});
+
+// ── SECURITY.md ───────────────────────────────────────────────────────────────
+
+test("SECURITY.md verifies a release image against the workflow and the tag that released it", () => {
+  // --repo alone accepts an attestation any workflow of the repository signed, on any branch
+  const security = readFileSync(join(REPO, "SECURITY.md"), "utf8").replace(/ \\\n\s*/g, " ");
+  const commands = security.match(/^gh attestation verify .+$/gm) ?? [];
+  assert.equal(commands.length, 1, "one verify command");
+  const args = commands[0]!.split(/\s+/).slice(3);
+  const flag = (name: string): string | undefined => args[args.indexOf(name) + 1];
+  const [image, tag] = /^oci:\/\/([^:]+):(\S+)$/.exec(args[0]!)?.slice(1) ?? [];
+  assert.equal(image, RELEASE_IMAGE);
+  assert.equal(tag, "vX.Y.Z");
+  assert.equal(flag("--repo"), "Miragon/design-iq");
+  assert.equal(flag("--signer-workflow"), "Miragon/design-iq/.github/workflows/release.yml");
+  assert.ok(
+    releaseSteps.some((step) => uses(step, "actions/attest-build-provenance")),
+    "release.yml signs it",
+  );
+  assert.equal(flag("--source-ref"), `refs/tags/${tag}`);
+  assert.ok(args.includes("--deny-self-hosted-runners"));
+  assert.equal(imageJob["runs-on"], "ubuntu-latest", "a runner GitHub hosts");
 });
 
 // ── validate.yml ──────────────────────────────────────────────────────────────

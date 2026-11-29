@@ -89,6 +89,14 @@ test("the tarball travels under the package's own name: release-please publishes
   assert.equal(upload?.with?.["if-no-files-found"], "error");
 });
 
+test("the tarball outlives the wait for the reviewers of the environment npm (30 days at most)", () => {
+  // an approval after the artifact expired fails the download, and a re-run of the publish job
+  // takes the same expired artifact; without retention-days the repository's default holds
+  const upload = build.steps?.find((step) => step.uses?.startsWith("actions/upload-artifact@"));
+  const days = upload?.with?.["retention-days"];
+  if (days !== undefined) assert.ok(Number(days) > 30, `retention-days: ${String(days)}`);
+});
+
 test("no run step expands an input or an output into its script (they arrive as environment variables)", () => {
   for (const job of [build, publish])
     for (const step of job.steps ?? []) assert.doesNotMatch(step.run ?? "", /\$\{\{/, step.name ?? step.run ?? "");

@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 # MCP server (Streamable HTTP) image. Runtime = packages/mcp/http.ts serving
 # POST /mcp over the bundled example content (process-documentation). Build
 # context = the monorepo root (pnpm workspace).

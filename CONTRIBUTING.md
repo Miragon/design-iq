@@ -14,9 +14,10 @@ If you've found a bug or have an idea, please [open an issue](https://github.com
 ## Toolchain
 
 **pnpm only.** `pnpm install`, `pnpm --filter <pkg> …`, never `npm`/`yarn`. The root
-`package.json` names pnpm in `devEngines.packageManager`, so npm refuses to install
-(`EBADDEVENGINES`), and pnpm refuses a `packageManager` version that disagrees with it. Raise
-the version in `packageManager`, `devEngines` and both Dockerfiles together
+`preinstall` (a line of node, nothing it downloads) fails an install that npm, yarn or bun
+runs, and pnpm switches to the version `packageManager` names. npm and npx themselves keep
+working in the repository, so do not name pnpm in `devEngines`: npm checks it on every command
+and would refuse `npx` too. Raise the version in `packageManager` and both Dockerfiles together
 (`apps/live-host/test/dockerfile.test.ts` holds them to each other), then run `pnpm install`.
 
 ## Dev setup
