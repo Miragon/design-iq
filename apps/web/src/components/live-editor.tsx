@@ -103,9 +103,11 @@ import {
 } from "@/lib/queries";
 import { createRemoteCaretStyles } from "@/lib/remote-carets";
 import { layoutBesideSidePanels, sidePanelRoom } from "@/lib/side-panel-room";
+import { bindSourceUndo } from "@/lib/source-undo";
 import { clampRatio, DEFAULT_RATIO, ratioBounds } from "@/lib/split-ratio";
 import type { TodoCanvas } from "@/lib/todo-canvas";
 import { editorChanges, type UnconfirmedSource } from "@/lib/unconfirmed-changes";
+import { undoNotices } from "@/lib/undo-notice";
 import type { ModelerMenu } from "@/mcp-app/core/menu-model";
 import {
   type AttachedSource,
@@ -130,6 +132,9 @@ function monacoLanguage(docPath: string): string {
 const SOURCE_REST_MS = 300;
 /** how long the edits rest before the Problems indicator asks the Live Host again */
 const PROBLEMS_SETTLE_MS = 1000;
+/** past the Live Host's write-through of a room (Hocuspocus's 2 s debounce): an edit
+ *  is in the model's file by then, and the listing says the model has unreleased changes */
+const STORED_SETTLE_MS = 3000;
 
 const upperFirst = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -529,6 +534,7 @@ export function LiveEditor({
     let sourceTools: AttachedSource | undefined;
     let offSourceLayout: (() => void) | undefined;
     let offSourceFollow: (() => void) | undefined;
+    let sourceUndo: ReturnType<typeof bindSourceUndo> | undefined;
     let offPresence: (() => void) | undefined;
 
     // Attach the editor ENGINES when the doc syncs — even if that takes longer
@@ -583,6 +589,8 @@ export function LiveEditor({
               onLossy: (message) => {
                 if (!cancelled) setLossy(message);
               },
+              // the undo keys reach back across a peer's change, and say so (review M71)
+              undo: undoNotices(toast, noun),
             },
             onBadgeClick: (elementId) => {
               setTodoFilter(elementId);
@@ -726,6 +734,9 @@ export function LiveEditor({
             new Set([sourceEditor]),
             session.awareness ?? undefined,
           );
+          // the person's own typing alone, where it is now: Monaco's history would
+          // replay it by offsets a peer's change moved (review M71)
+          sourceUndo = bindSourceUndo(sourceEditor, ytext, monacoBinding, monaco);
         }
       }
       offPresence = session.onPresence(setPresence);
@@ -847,6 +858,7 @@ export function LiveEditor({
             ),
       );
       sourceTools?.dispose();
+      sourceUndo?.dispose();
       monacoBinding?.destroy();
       offSourceFollow?.();
       offSourceLayout?.();
@@ -922,6 +934,26 @@ export function LiveEditor({
   const takenIds = new Set((models.data ?? []).filter((m) => m.notation === self.notation).map((m) => m.id));
   const openModel = useOpenModel(repo);
   const qc = useQueryClient();
+  // whether the model has changes no release shipped (review L91): the listing
+  // says so once the host wrote an edit through to the file, so a model the
+  // listing still has as released asks again once the edits pause
+  const unreleased = listed?.dirty;
+  useEffect(() => {
+    if (!liveDoc || status !== "live" || unreleased !== false) return undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onUpdate = (): void => {
+      clearTimeout(timer);
+      timer = setTimeout(
+        () => void qc.invalidateQueries({ queryKey: ["models", repo], exact: true }),
+        STORED_SETTLE_MS,
+      );
+    };
+    liveDoc.on("update", onUpdate);
+    return () => {
+      clearTimeout(timer);
+      liveDoc.off("update", onUpdate);
+    };
+  }, [liveDoc, status, unreleased, qc, repo]);
   const knownModels = models.data;
   // the mounted editor's model paths follow the list
   useEffect(() => showModelsRef.current(knownModels), [knownModels]);
@@ -1130,12 +1162,14 @@ export function LiveEditor({
     <div className="flex h-full flex-col">
       <EditorToolbar
         repo={repo}
-        title={processId || fileName}
-        subtitle={!isBpmn && processId ? fileName : undefined}
+        // every notation alike (review L93): the model's id, its file beside it
+        title={modelStem(docPath)}
+        subtitle={fileName}
         backDir={backDir}
         notationLabel={notation && !isBpmn ? notation.label : undefined}
         status={toolbarStatus}
         notStored={notStored}
+        unreleased={unreleased}
         problems={
           <ProblemsIndicator
             problems={problems.data}
@@ -1187,7 +1221,11 @@ export function LiveEditor({
         menuTriggerRef={menuTriggerRef}
         canvas={canvasFocus}
       />
-      {banner && <div className="bg-destructive-soft text-destructive border-b px-4 py-2 text-sm">{banner}</div>}
+      {banner && (
+        <div role="alert" className="bg-destructive-soft text-destructive border-b px-4 py-2 text-sm">
+          {banner}
+        </div>
+      )}
       <div
         ref={layersRef}
         className="relative min-h-0 flex-1"

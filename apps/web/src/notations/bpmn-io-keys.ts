@@ -48,13 +48,24 @@ export function bpmnIoFitInsets(room: BpmnIoCanvasRoom): Insets {
   };
 }
 
+/**
+ * Where the first import puts the diagram (SyncOptions.fitInsets, review
+ * L94): where ⇧1 puts it, clear of the palette and of the cards at the top.
+ * A plain fit-viewport put the DRD's decision under its name card, whose
+ * drill-down icon was then the only way into the decision table, and
+ * covered. Read when the fit runs, after the import drew the card.
+ */
+export function bpmnIoFirstFit(container: HTMLElement, ctx: Pick<EditorContext, "sidePanels">): () => Insets {
+  return () => bpmnIoFitInsets(canvasRoomIn(container, ctx.sidePanels?.covered() ?? 0));
+}
+
 /** a box over the canvas, undefined while it is not laid out (hidden, or a view not shown) */
 function shownBox(container: HTMLElement, selector: string): DOMRect | undefined {
   const box = container.querySelector(selector)?.getBoundingClientRect();
   return box && box.width > 0 && box.height > 0 ? box : undefined;
 }
 
-function canvasRoomIn(container: HTMLElement, coveredRight: number): BpmnIoCanvasRoom {
+export function canvasRoomIn(container: HTMLElement, coveredRight: number): BpmnIoCanvasRoom {
   const frame = container.getBoundingClientRect();
   const palette = shownBox(container, ".djs-palette");
   const cards = [".bjs-breadcrumbs", ".dmn-definitions"].flatMap((selector) => shownBox(container, selector) ?? []);

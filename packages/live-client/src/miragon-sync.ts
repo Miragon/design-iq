@@ -39,7 +39,7 @@ import type * as Y from "yjs";
 
 import { bindModelSync, type SyncOptions } from "./model-sync.ts";
 
-export type { SyncOptions } from "./model-sync.ts";
+export type { SyncOptions, UndoOptions } from "./model-sync.ts";
 
 /** the one pre-gate (L7 above), which the widget's own import applies too */
 export const isBlank = (text: string): boolean => text.trim() === "";

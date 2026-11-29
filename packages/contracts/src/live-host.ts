@@ -174,6 +174,54 @@ export interface FolderWire {
 }
 
 /**
+ * PATCH /api/repos/:fullName/folders: give a folder a new name in the same
+ * parent folder, with everything in it. A model keeps its file stem (its id),
+ * so links between models keep resolving; the boards that show a model in it
+ * follow its new path. 409 while a file in it is open in a live session, and
+ * nothing moves then; a board's preview of one moves along. Nothing is
+ * committed: the release ships the renames.
+ */
+export interface RenameFolderBody {
+  /** processes-root-relative path of the folder */
+  path: string;
+  /** its new name: one folder name, no "/" */
+  name: string;
+}
+
+export interface RenameFolderResult {
+  /** the folder's new path, processes-root-relative */
+  path: string;
+  /** every file that moved, repo-relative */
+  moved: Array<{ from: string; to: string }>;
+  /** models whose paths to a model in the folder now name its new path (a board) */
+  updatedReferences: string[];
+  /** models that still name the old path (the validator warns); empty when every one followed */
+  failedReferences: string[];
+}
+
+/**
+ * DELETE /api/repos/:fullName/folders?path=<folder>[&closeTodos=true]: delete
+ * a folder with everything in it. 409 while a file in it is open in a live
+ * session, and nothing goes then. The deletion ships with the next release;
+ * a file that was never released is gone for good.
+ */
+export interface DeleteFolderBody {
+  /** processes-root-relative path of the folder */
+  path: string;
+  /** also close the open todos of every model in it (in the background) */
+  closeTodos?: boolean;
+}
+
+export interface DeleteFolderResult {
+  /** the deleted folder, processes-root-relative */
+  path: string;
+  /** every file that was deleted, repo-relative */
+  deleted: string[];
+  /** the todo-closing jobs `closeTodos` started */
+  todoJobs?: TodoJobWire[];
+}
+
+/**
  * POST /api/repos/:fullName/move — move model files into another folder under
  * the processes root. A model keeps its file stem (= its id), so calledElement
  * / calledDecision links keep resolving; a decision's `<stem>.tests.yaml`

@@ -8,7 +8,7 @@
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -17,8 +17,11 @@ import { after, before, test } from "node:test";
 import type {
   ContentConflictWire,
   ContentWire,
+  DeleteFolderResult,
+  FolderListWire,
   ModelProblemsResultWire,
   PutContentResultWire,
+  RenameFolderResult,
 } from "@designiq/contracts/live-host";
 import { AppError } from "@designiq/http-kit";
 import { Server as HocuspocusServer } from "@hocuspocus/server";
@@ -49,6 +52,8 @@ const VALID = newBpmnXml("order", "Order");
 const VALID_V2 = newBpmnXml("order", "Order v2");
 
 let base = "";
+/** the workspace of each repo, by full name */
+const workspaces = new Map<string, string>();
 let sessions: SessionStore;
 /** the sessions' database: a test ages a session there, as twelve hours would */
 const sessionsDb = new DatabaseSync(":memory:");
@@ -66,7 +71,6 @@ after(async () => {
 });
 
 before(async () => {
-  const workspaces = new Map<string, string>();
   for (const r of REPOS) {
     const ws = mkdtempSync(join(tmpdir(), "designiq-api-"));
     mkdirSync(join(ws, "processes"), { recursive: true });
@@ -380,4 +384,39 @@ test("each request has an id (the client's X-Request-Id when it is a plain token
     new RegExp(` INFO  401 auth/token-expired on GET /api/me: bearer token expired \\[req ${id}\\]$`),
   );
   assert.ok(!lines.some(([, line]) => / 500 on /.test(line)));
+});
+
+test("a folder over HTTP (review L98): created with its keeper, renamed with PATCH, deleted with DELETE", async () => {
+  const send = (method: string, path: string, body?: unknown) =>
+    fetch(`${base}${path}`, {
+      method,
+      headers: { ...AUTH, "content-type": "application/json" },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  const ws = workspaces.get("acme/models") ?? "";
+  assert.equal((await send("POST", "/api/repos/acme/models/folders", { path: "sales" })).status, 201);
+  assert.deepEqual(readdirSync(join(ws, "processes", "sales")), [".gitkeep"]);
+  writeFileSync(join(ws, "processes", "sales", "quote.bpmn"), newBpmnXml("quote", "Quote"));
+
+  const renamed = await send("PATCH", "/api/repos/acme/models/folders", { path: "sales", name: "deals" });
+  assert.equal(renamed.status, 200);
+  const result = (await renamed.json()) as RenameFolderResult;
+  assert.equal(result.path, "deals");
+  assert.deepEqual(result.moved, [
+    { from: "processes/sales/.gitkeep", to: "processes/deals/.gitkeep" },
+    { from: "processes/sales/quote.bpmn", to: "processes/deals/quote.bpmn" },
+  ]);
+  const list = (await (await get("/api/repos/acme/models/folders")).json()) as FolderListWire;
+  assert.deepEqual(list.folders, ["deals"]);
+  assert.equal((await send("PATCH", "/api/repos/acme/models/folders", { path: "deals" })).status, 400, "no name");
+
+  assert.equal((await send("DELETE", "/api/repos/acme/models/folders")).status, 400, "no path");
+  assert.equal((await send("DELETE", "/api/repos/acme/models/folders?path=nope")).status, 404);
+  const deleted = await send("DELETE", "/api/repos/acme/models/folders?path=deals");
+  assert.equal(deleted.status, 200);
+  assert.deepEqual(((await deleted.json()) as DeleteFolderResult).deleted, [
+    "processes/deals/.gitkeep",
+    "processes/deals/quote.bpmn",
+  ]);
+  assert.equal(existsSync(join(ws, "processes", "deals")), false);
 });

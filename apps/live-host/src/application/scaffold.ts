@@ -4,7 +4,10 @@
  *   listFolders    — every folder under the repo's designiq.yml processes root
  *                    (recursive, includes EMPTY ones — a just-created folder
  *                    must survive a reload before its first process exists)
- *   createFolder   — mkdir under the processes root
+ *   createFolder   — mkdir under the processes root, with a .gitkeep in it
+ *   renameFolder:    a folder gets a new name, everything in it along; the
+ *                    boards that show a model in it follow its new path
+ *   deleteFolder:    a folder goes with everything in it
  *   createProcess  — write a fresh, validator-clean BPMN file (domain/bpmn-template)
  *   createDecision — write a fresh DMN file (domain/dmn-template)
  *   moveModels     — move model files into another folder (#182); the boards
@@ -28,13 +31,15 @@
  * reports a file a move took away. What follows (the rename journal, the
  * references, the todos) runs after the chain is free again: it opens rooms.
  */
-import { existsSync } from "node:fs";
-import { link, mkdir, rename, rm, unlink, writeFile } from "node:fs/promises";
+import { existsSync, lstatSync } from "node:fs";
+import { link, mkdir, readdir, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join, posix, relative, resolve, sep } from "node:path";
 
 import { CONTENT_KEY, movedNotice, roomName } from "@designiq/contracts/live";
 import type {
   DecisionInfo,
+  DeleteFolderBody,
+  DeleteFolderResult,
   DeleteModelsBody,
   DeleteModelsResult,
   DuplicateModelBody,
@@ -44,6 +49,8 @@ import type {
   MoveModelsBody,
   MoveModelsResult,
   ProcessInfo,
+  RenameFolderBody,
+  RenameFolderResult,
   RenameModelBody,
   RenameModelResult,
   TodoJobWire,
@@ -217,7 +224,15 @@ export async function listFolders(workspace: string): Promise<FolderListWire> {
   return { isContentRepo: true, folders: (await walkTree(root)).folders, modelsFolder };
 }
 
-/** create a folder under the processes root; returns the normalized path */
+/**
+ * The file that keeps a folder nobody has put a model into yet: git tracks
+ * files, never a folder, so without it a new folder would reach no release,
+ * and Load latest (git clean) would remove it without a word. A dotfile:
+ * discovery and the validator skip it, and so does the folder listing's count.
+ */
+export const FOLDER_KEEPER = ".gitkeep";
+
+/** create a folder under the processes root, with its keeper; returns the normalized path */
 export async function createFolder(repo: ConnectedRepo, workspace: string, path: string): Promise<string> {
   const cfg = requireConfig(repo, workspace);
   const segments = folderSegments(path);
@@ -234,7 +249,10 @@ export async function createFolder(repo: ConnectedRepo, workspace: string, path:
       expose: true,
     });
   }
-  await writeGuarded(`folder '${segments.join("/")}'`, () => mkdir(target, { recursive: true }));
+  await writeGuarded(`folder '${segments.join("/")}'`, async () => {
+    await mkdir(target, { recursive: true });
+    await writeFile(join(target, FOLDER_KEEPER), "", { flag: "wx" });
+  });
   return segments.join("/");
 }
 
@@ -1153,4 +1171,255 @@ export async function deleteModels(
     }
   }
   return { deleted: files, ...(todoJobs.length > 0 ? { todoJobs } : {}) };
+}
+
+/** the most files a folder rename or delete takes: a folder past it is a git job */
+const MAX_FOLDER_FILES = 1000;
+
+/** a folder of the models, as a rename or a delete finds it: its paths and every file in it */
+interface FoundFolder {
+  /** processes-root-relative, normalized */
+  path: string;
+  /** absolute */
+  abs: string;
+  /** repo-relative, forward slashes */
+  repoPath: string;
+  /** every file in it, its subfolders' too, dotfiles included: repo-relative, sorted */
+  files: string[];
+}
+
+/** every file under `dir` (absolute), dotfiles included; a link is a file here (never followed) */
+async function filesIn(dir: string, workspace: string, out: string[] = []): Promise<string[]> {
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const abs = join(dir, entry.name);
+    if (entry.isDirectory()) await filesIn(abs, workspace, out);
+    else out.push(repoPath(workspace, abs));
+    if (out.length > MAX_FOLDER_FILES) {
+      throw new AppError(
+        "folder/too-many",
+        `the folder holds more than ${MAX_FOLDER_FILES} files: reorganise it in the repository itself`,
+        { status: 400, expose: true },
+      );
+    }
+  }
+  return out;
+}
+
+/** the folder at `path` (processes-root-relative), checked like every write: a real folder inside the models */
+async function existingFolder(repo: ConnectedRepo, workspace: string, path: string): Promise<FoundFolder> {
+  const cfg = requireConfig(repo, workspace);
+  const segments = folderSegments(path);
+  if (segments.length === 0) {
+    throw new AppError("folder/invalid", "name a folder inside the models folder, not the models folder itself", {
+      status: 400,
+      expose: true,
+    });
+  }
+  const root = processesRoot(workspace, cfg);
+  if (modelsFolderRefusal(workspace, cfg.models)) {
+    throw new AppError("folder/unknown", `no folder '${segments.join("/")}' in ${repo.fullName}`, {
+      status: 404,
+      expose: true,
+    });
+  }
+  const abs = resolve(root, ...segments);
+  assertInsideRoot(abs, root, `folder '${path}'`);
+  assertRealInsideWorkspace(abs, workspace, `folder '${path}'`, "scaffold/outside-processes-root");
+  // a link is never a folder of the models (walkTree lists none), and a file is none either
+  const stat = lstatSync(abs, { throwIfNoEntry: false });
+  if (!stat?.isDirectory()) {
+    throw new AppError("folder/unknown", `no folder '${segments.join("/")}' in ${repo.fullName}`, {
+      status: 404,
+      expose: true,
+    });
+  }
+  return {
+    path: segments.join("/"),
+    abs,
+    repoPath: repoPath(workspace, abs),
+    files: (await filesIn(abs, workspace)).sort(),
+  };
+}
+
+/**
+ * The rooms loaded for files in `folder`: a room a person is in refuses the
+ * whole operation (409, nothing changes), as it refuses a move or a delete of
+ * its model; a room only a board previews goes along (PreviewRooms). Returns
+ * the repo-relative paths of the previewed ones.
+ */
+function previewedIn(
+  repo: ConnectedRepo,
+  folder: FoundFolder,
+  liveDocs: string[],
+  previews: Pick<PreviewRooms, "attended"> | undefined,
+  code: string,
+): Set<string> {
+  const prefix = roomName(repo.fullName, `${folder.repoPath}/`);
+  const previewed = new Set<string>();
+  for (const room of liveDocs) {
+    if (!room.startsWith(prefix)) continue;
+    const path = room.slice(repo.fullName.length + 1);
+    if (!previews || previews.attended(room)) {
+      throw new AppError(code, `'${path}' is open in a live editing session: close it first`, {
+        status: 409,
+        expose: true,
+      });
+    }
+    previewed.add(path);
+  }
+  return previewed;
+}
+
+/**
+ * Rename a folder of the models (same parent folder, a new name): the folder
+ * moves whole, with everything in it, its subfolders included. A model keeps
+ * its file stem (its id), so the links between models keep resolving, as in
+ * a move; every board that shows a model in it by its path follows the new
+ * one (followsByPath), the boards in the folder included, at their new path.
+ *
+ * Every file's room is checked first: a file a person has open refuses the
+ * rename (409) and nothing moves, as a move refuses it; a room a board only
+ * previews moves along, its peers told the new path, its final state the new
+ * file and lineage. Each file's lineage follows it, and the renames are
+ * journaled, so the release ships them as renames. Nothing is committed.
+ */
+export async function renameFolder(
+  repo: ConnectedRepo,
+  workspace: string,
+  body: RenameFolderBody,
+  deps: MoveDeps,
+): Promise<RenameFolderResult> {
+  const cfg = requireConfig(repo, workspace);
+  const folder = await existingFolder(repo, workspace, body.path);
+  const name = folderSegments(body.name);
+  if (name.length !== 1) {
+    throw new AppError("folder/invalid", "a folder's new name is one name, without '/'", { status: 400, expose: true });
+  }
+  const parent = folder.path.includes("/") ? folder.path.slice(0, folder.path.lastIndexOf("/")) : "";
+  const path = parent ? `${parent}/${name[0]}` : (name[0] ?? "");
+  if (path === folder.path) {
+    return { path, moved: [], updatedReferences: [], failedReferences: [] };
+  }
+  const root = processesRoot(workspace, cfg);
+  const target = resolve(root, ...path.split("/"));
+  assertInsideRoot(target, root, `folder '${path}'`);
+  assertRealInsideWorkspace(target, workspace, `folder '${path}'`, "scaffold/outside-processes-root");
+  // a name that differs in case alone is the same folder on a case-insensitive disk
+  if (existsSync(target) && path.toLowerCase() !== folder.path.toLowerCase()) {
+    throw new AppError("folder/exists", `'${path}' already exists`, { status: 409, expose: true });
+  }
+  const newPath = repoPath(workspace, target);
+  const to = (file: string): string => `${newPath}${file.slice(folder.repoPath.length)}`;
+  const room = (file: string): string => roomName(repo.fullName, file);
+  const plan = folder.files.map((from) => ({ from, to: to(from) }));
+  const live = deps.liveDocs();
+  const previewed = previewedIn(repo, folder, live, deps.previews, "folder/live-session");
+  // a document still loaded under a new name (a file just moved away from there,
+  // unloading) would be served to the next editor instead of the moved one
+  const closing = live.find((r) => r.startsWith(roomName(repo.fullName, `${newPath}/`)));
+  if (closing) {
+    throw new AppError(
+      "folder/exists",
+      `'${closing.slice(repo.fullName.length + 1)}' is still closing in a live session: try again in a moment`,
+      { status: 409, expose: true },
+    );
+  }
+
+  // who shows a model in the folder by its path, read BEFORE it moves (the index reads the tree)
+  const followers = new Map<string, Map<string, string>>();
+  if (deps.editContent && plan.length > 0) {
+    const index = await buildRepoIndex(workspace, cfg);
+    for (const { from, to: moved } of plan) {
+      for (const ref of index.incoming(from)) {
+        if (ref.to.path === undefined || ref.to.path === moved) continue;
+        if (!followsByPath(workspace, cfg, from, ref.to.path)) continue;
+        const moves = followers.get(ref.from.path) ?? new Map<string, string>();
+        followers.set(ref.from.path, moves.set(ref.to.path, moved));
+      }
+    }
+  }
+
+  const previews = deps.previews;
+  // a previewed room's peers head for the new path at once: its load waits
+  // until the file and its lineage are in place (the rename's hold)
+  const release = previews && previewed.size > 0 ? previews.hold([...previewed].map((f) => room(to(f)))) : () => {};
+  try {
+    // retired BEFORE the move: from here on the old rooms never write through again
+    const states = new Map<string, Uint8Array>();
+    for (const file of previewed) {
+      const state = previews?.retire(room(file), movedNotice(repo.fullName, to(file), previews.by));
+      if (state) states.set(file, state);
+    }
+    try {
+      await writeGuarded(`folder '${path}'`, () => rename(folder.abs, target));
+    } catch (e) {
+      // the retired rooms no longer persist: what they held stays under the OLD names, where the files still are
+      for (const [file, state] of states) previews?.saveLineage(room(file), state);
+      throw e;
+    }
+    for (const { from, to: moved } of plan) deps.renameLineage(room(from), room(moved));
+    for (const [file, state] of states) {
+      // the live state may be ahead of the last write-through (debounce)
+      await writeFile(resolve(workspace, to(file)), contentOf(state, to(file)));
+      previews?.saveLineage(room(to(file)), state);
+    }
+  } finally {
+    release();
+  }
+  await journal(deps.recordRenames, repo, plan);
+
+  const updatedReferences: string[] = [];
+  const failedReferences: string[] = [];
+  for (const [follower, moves] of followers) {
+    // a board in the folder is rewritten at its new path
+    const at = follower.startsWith(`${folder.repoPath}/`) ? to(follower) : follower;
+    const notation = byExtension(at)?.id ?? "";
+    try {
+      await deps.editContent?.(at, (content) => retargetMovedPaths(notation, content, moves));
+      updatedReferences.push(at);
+    } catch (e) {
+      console.log(`folder rename in ${repo.fullName}: the paths in ${at} not updated: ${(e as Error).message}`);
+      failedReferences.push(at);
+    }
+  }
+  return { path, moved: plan, updatedReferences, failedReferences };
+}
+
+/**
+ * Delete a folder of the models with everything in it, its subfolders
+ * included. Every file's room is checked first: a file a person has open
+ * refuses the delete (409) and nothing goes, as deleteModels refuses it; a
+ * room a board only previews is retired with its file. Each file's lineage
+ * goes; asked for, the open todos of its models are closed in the
+ * background. Nothing is committed: the deletion ships with the next
+ * release, and a file that was never released is gone for good.
+ */
+export async function deleteFolder(
+  repo: ConnectedRepo,
+  workspace: string,
+  body: DeleteFolderBody,
+  deps: DeleteDeps,
+): Promise<DeleteFolderResult> {
+  const cfg = requireConfig(repo, workspace);
+  const folder = await existingFolder(repo, workspace, body.path);
+  const previewed = previewedIn(repo, folder, deps.liveDocs(), deps.previews, "folder/live-session");
+  // its models, read before they go: their todos may be closed along
+  const models = new Set((await discoverModels(workspace, cfg)).map((m) => m.path));
+  // a retired room never stores again: an edit still in flight would otherwise write a file back
+  for (const file of previewed) deps.previews?.retire(roomName(repo.fullName, file));
+  await rm(folder.abs, { recursive: true, force: true });
+  for (const file of folder.files) deps.dropLineage(roomName(repo.fullName, file));
+  const todoJobs: TodoJobWire[] = [];
+  if (body.closeTodos && deps.todos) {
+    for (const file of folder.files) {
+      const notation = byExtension(file)?.id;
+      if (!models.has(file) || !notation || !hasTodos(notation)) continue;
+      try {
+        todoJobs.push(deps.todos.close({ notation, id: modelStem(file) }));
+      } catch (e) {
+        console.log(`delete ${file}: todos not closed: ${(e as Error).message}`);
+      }
+    }
+  }
+  return { path: folder.path, deleted: folder.files, ...(todoJobs.length > 0 ? { todoJobs } : {}) };
 }

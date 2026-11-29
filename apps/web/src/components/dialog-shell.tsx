@@ -1,22 +1,28 @@
 /**
- * The shell of the model dialogs (rename, duplicate, move, delete — #208–#210):
+ * The shell of the app's form dialogs (create a model or a folder, rename,
+ * duplicate, move and delete a model or a folder, Load latest; #208 to #210):
  * dimmed backdrop, a centered form panel, header + blurb, right-aligned footer.
- * Escape and a backdrop click close it — never while the action runs (an
+ * Escape and a backdrop click close it, never while the action runs (an
  * unmounted dialog would drop the mutation's onSuccess). Mounted on open, so
- * state resets by unmounting (create-dialog convention). Its backdrop, panel
- * and field classes are every dialog's — the create, release, sync and todo
- * dialogs keep their own markup, not their own look.
+ * state resets by unmounting. Its backdrop, panel and field classes are every
+ * dialog's: the release, todo and leave dialogs keep their own markup inside
+ * ModalDialog, not their own look.
  *
- * ModalDialog is the modal frame of this shell and of the release, todo and
- * history diff dialogs: a native <dialog> shown with showModal(), so the page
- * behind it is inert. A Tab, a click or a key from it reaches neither the
- * editor's toolbar nor its source nor its canvas, where a key would edit the
- * shared document under an open dialog (guide §8: the focus stays in the
- * dialog and goes back afterwards).
+ * ModalDialog is the one modal frame of the app, of this shell and of the
+ * release, todo, leave and history diff dialogs: a native <dialog> shown with
+ * showModal(), so the page behind it is inert. A Tab, a click or a key from
+ * it reaches neither the page behind (the overview's selection bar, the
+ * editor's toolbar, its source or its canvas, where a key would edit the
+ * shared document under an open dialog) nor the page's own Escape handling
+ * (guide §8: the focus stays in the dialog and goes back afterwards).
  */
 import { Button } from "@designiq/ui-kit/components/button";
 import { cn } from "@designiq/ui-kit/lib/utils";
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef } from "react";
+
+/** whether a modal dialog of the app is open: a page's own Escape handling
+ *  (the overview's selection) leaves the key to the dialog then */
+export const modalDialogOpen = (doc: Document = document): boolean => doc.querySelector("dialog[open]") !== null;
 
 /** every dialog's backdrop (CI §8): --cd-schwarz dimmed, the page softly blurred behind it */
 export const dialogBackdrop = "bg-overlay fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-sm";
@@ -40,9 +46,10 @@ const modalBackdrop = cn(
  * A modal dialog named by `labelledBy`. It takes the focus as it opens: the
  * element marked `data-autofocus`, else the dialog itself (React's autoFocus
  * would run while the <dialog> is still closed, and the browser's own choice
- * is whatever control comes first). As it closes the browser gives the focus
- * back to the element that had it before. `onDismiss` runs on Escape and on a
- * click on the backdrop; the parent closes the dialog by unmounting it.
+ * is whatever control comes first). As it closes the focus goes back to the
+ * element that had it before (the browser's own rule, made sure of here).
+ * `onDismiss` runs on Escape and on a click on the backdrop; the parent closes
+ * the dialog by unmounting it.
  */
 export function ModalDialog({
   labelledBy,
@@ -54,12 +61,29 @@ export function ModalDialog({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  // the latest onDismiss, read when the key comes: the listener is added once.
+  // One added anew on every render (a parent passes a new function each time)
+  // would miss the Escape whose own handling re-renders the parent first
+  const dismissRef = useRef(onDismiss);
+  useLayoutEffect(() => {
+    dismissRef.current = onDismiss;
+  });
   useLayoutEffect(() => {
     const dialog = ref.current;
     if (!dialog) return undefined;
+    const opener = dialog.ownerDocument.activeElement;
     dialog.showModal();
     (dialog.querySelector<HTMLElement>("[data-autofocus]") ?? dialog).focus();
-    return () => dialog.close();
+    return () => {
+      dialog.close();
+      // the browser gives the focus back to the element that had it; where it
+      // did not (an engine without that, the element gone and back), the dialog does
+      const now = dialog.ownerDocument.activeElement;
+      const lost = now === null || now === dialog.ownerDocument.body || dialog.contains(now);
+      if (lost && opener instanceof HTMLElement && opener.isConnected && opener !== dialog.ownerDocument.body) {
+        opener.focus();
+      }
+    };
   }, []);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -67,11 +91,11 @@ export function ModalDialog({
       // the browser's own Escape would close the dialog behind React's back,
       // also while the action runs, when onDismiss keeps it open
       event.preventDefault();
-      onDismiss();
+      dismissRef.current();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onDismiss]);
+  }, []);
 
   return (
     <dialog
@@ -81,11 +105,11 @@ export function ModalDialog({
       aria-labelledby={labelledBy}
       className={modalBackdrop}
       onClick={(event) => {
-        if (event.target === event.currentTarget) onDismiss();
+        if (event.target === event.currentTarget) dismissRef.current();
       }}
       onCancel={(event) => {
         event.preventDefault();
-        onDismiss();
+        dismissRef.current();
       }}
     >
       {children}

@@ -16,7 +16,7 @@ import {
 } from "./model-sync.ts";
 import { xmlLosses } from "./xml-losses.ts";
 
-export type { SyncOptions } from "./model-sync.ts";
+export type { SyncOptions, UndoOptions } from "./model-sync.ts";
 
 interface ModelerLike {
   get(service: string): any;

@@ -71,6 +71,7 @@ export function AssistMenu({
   notation,
   selection,
   variant = "toolbar",
+  rowName,
 }: {
   /** repository full name, "owner/name" */
   repo: string;
@@ -81,6 +82,8 @@ export function AssistMenu({
   selection?: TodoElementWire[];
   /** "row" = compact icon trigger for an overview table row */
   variant?: "toolbar" | "row";
+  /** the row's model as its trigger's name says it: every row has one (review L100) */
+  rowName?: string;
 }) {
   const cfg = useConfig();
   // same-origin by construction — the config round trip only makes it explicit
@@ -116,6 +119,7 @@ export function AssistMenu({
             size="icon"
             className="size-7"
             title="Analyse with AI"
+            aria-label={rowName ? `Analyse ${rowName} with AI` : "Analyse with AI"}
             onClick={(e) => e.stopPropagation()}
           >
             <MessageSquareText />

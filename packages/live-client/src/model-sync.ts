@@ -23,6 +23,15 @@
  *     (a model a board only shows: nobody edits there), and a canvas whose
  *     text stays unrenderable says so (#296): nothing else heals such a text
  *
+ * An import replaces the canvas and starts the modeler's undo history afresh,
+ * so after a peer's change Cmd/Ctrl+Z found nothing to undo (review M71). The
+ * binding keeps what a re-import took off that history, the person's own
+ * canvas edits since the import before it, as one step; once the modeler's
+ * own history has nothing left, the key takes such a step back in the text,
+ * merged with what peers changed meanwhile like any canvas edit, and refused
+ * where a peer changed the same lines or the merge would break the model
+ * (SyncOptions.undo).
+ *
  * What differs per notation (how change events are observed, how the view
  * state survives a re-import, what "renderable" means pre-import) lives in a
  * SyncAdapter; bpmn-sync, dmn-sync and miragon-sync (ONE adapter for every
@@ -310,6 +319,58 @@ export interface SyncOptions {
    * writes what the canvas already shows
    */
   onImported?: () => void;
+  /**
+   * the person's undo across a peer's change (review M71): an import of a
+   * peer's change replaces the canvas and erases the modeler's undo history.
+   * Absent: the binding keeps no history of its own
+   */
+  undo?: UndoOptions;
+}
+
+/** SyncOptions.undo */
+export interface UndoOptions {
+  /**
+   * the element whose Cmd/Ctrl+Z, Cmd/Ctrl+Shift+Z and Cmd/Ctrl+Y the
+   * binding hears (the canvas host): a key the modeler's own history did
+   * nothing with takes back the person's edits from before a peer's change,
+   * a step per change, or brings one back. Not in a text field (a label
+   * editor, a table cell), which undoes its own typing. Absent: the keys stay
+   * the modeler's alone
+   */
+  host?: Element;
+  /**
+   * an import of a peer's change took edits of this person's off the
+   * modeler's history: the keys take them back as one step now. `by` names
+   * the peers the change came from, as their presence announces them (empty
+   * when none does: an agent, a client without a name)
+   */
+  onReset?: (by: string[]) => void;
+  /** an undo or redo of such a step that the shared text cannot take now: the message says why */
+  onRefused?: (message: string) => void;
+}
+
+/** the most steps of the person's own a binding keeps for undo (each holds two texts of the document) */
+const UNDO_STEPS = 10;
+/** an undo step whose lines a peer changed since: the text keeps their change */
+const UNDO_CONFLICT_MESSAGE =
+  "Your earlier edit cannot be undone: a colleague has changed the same part of the model since.";
+/** an undo step whose merge would break the model (a reference to what it removes, a broken text) */
+const UNDO_BREAKS_MESSAGE =
+  "Your earlier edit cannot be undone: a colleague's change builds on it, and taking it back would break the model.";
+
+/** a canvas edit as the undo after a re-import takes it back: the canvas's text before and after it */
+interface UndoStep {
+  from: string;
+  to: string;
+}
+
+/** a key aimed at a text field (a label editor, a table cell): its own undo, never the canvas's */
+function inTextField(target: EventTarget | null): boolean {
+  const element = target as { closest?: (selector: string) => Element | null } | null;
+  return (
+    typeof element?.closest === "function" &&
+    element.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]') !== null
+  );
 }
 
 /** px covered along each edge of a canvas: @miragon/modeler-api's FreeAreaInsets, the free area of the contract */
@@ -403,6 +464,35 @@ export function keepDiagramViewbox(
       else fitDiagram(canvas, fitInsets?.());
     };
   };
+}
+
+/**
+ * A local edit `base` → `next` merged into `current`, which changed since
+ * `base` (remote edits landed), as hunks against `current`; undefined where
+ * the two changed the same lines. The line breaks that close the text are no
+ * part of the change region (diffHunks): the export adds the one an older
+ * file lacks, and peers making their first edit at once would otherwise each
+ * replace the whole tail. They change only where the remote edits left them
+ * as they were. Line by line first: the changed lines only, beside the remote
+ * change (a single region located by its context would delete everything
+ * between the edit's ends, and whatever crossed it there was lost); the
+ * located region only where the two changed the same lines (parts of one
+ * line). A canvas edit merges this way, and so does an undo step.
+ */
+function mergedEdit(base: string, current: string, next: string): Hunk[] | undefined {
+  const baseBody = closingBreaksAt(base);
+  const nextBody = closingBreaksAt(next);
+  const currentBody = closingBreaksAt(current);
+  const closing: Hunk[] = [];
+  if (base.slice(baseBody) === current.slice(currentBody)) {
+    for (const hunk of diffHunks(base.slice(baseBody), next.slice(nextBody))) {
+      closing.push({ ...hunk, at: currentBody + hunk.at });
+    }
+  }
+  const body =
+    mergeLines(base.slice(0, baseBody), current.slice(0, currentBody), next.slice(0, nextBody)) ??
+    locateLocalEdit(base.slice(0, baseBody), current.slice(0, currentBody), next.slice(0, nextBody));
+  return body && [...closing, ...body];
 }
 
 /**
@@ -536,6 +626,16 @@ export function bindModelSync(
   let lossy: string[] = [];
   /** a canvas edit while the text is lossy was undone: the next import draws the text again, unchanged as it is */
   let undoEdit = false;
+  /** the text the canvas imported last: what the modeler's undo history starts from */
+  let importedText: string | undefined;
+  /** the person's canvas edits re-imports took off the modeler's history, newest last (SyncOptions.undo) */
+  const undoSteps: UndoStep[] = [];
+  /** such steps taken back, newest last: the redo key brings them back until the next edit */
+  const redoSteps: UndoStep[] = [];
+  /** the clients whose changes to the text arrived since the last import */
+  const changedBy = new Set<number>();
+  /** model change events, counted: an undo key none follows found nothing in the modeler's history */
+  let modelChanges = 0;
 
   // a document that never rendered has no fallback view — surface that once
   const reportFirstImportFailure = (message: string): void => {
@@ -702,6 +802,9 @@ export function bindModelSync(
       // an import that settles after the unbind may meet a destroyed modeler
       if (unbound) return;
       restoreView();
+      // the modeler's history starts afresh: the edits the canvas made since
+      // the import before stay undoable as one step (SyncOptions.undo)
+      historyReset(text);
       lastExport = text;
       matched(closure, foreign);
       importErrorReported = false;
@@ -729,6 +832,60 @@ export function bindModelSync(
         scheduleImport(0);
       }
     }
+  }
+
+  /** the import of `text` erased the modeler's undo history: keep the person's edits since the import before as a step */
+  function historyReset(text: string): void {
+    const before = importedText;
+    importedText = text;
+    const peers = [...changedBy];
+    changedBy.clear();
+    if (!sync.undo || before === undefined || lastExport === before) return;
+    undoSteps.push({ from: before, to: lastExport });
+    if (undoSteps.length > UNDO_STEPS) undoSteps.shift();
+    if (peers.length > 0) sync.undo.onReset?.(peerNames(peers));
+  }
+
+  /** the names the peers' presence announces, each once */
+  function peerNames(clients: number[]): string[] {
+    const states = sync.awareness?.getStates?.();
+    const names = clients.map((client) => {
+      const state = states?.get(client) as { user?: unknown } | null | undefined;
+      return sanitizeUser(state?.user)?.name;
+    });
+    return [...new Set(names.filter((name): name is string => typeof name === "string" && name !== ""))];
+  }
+
+  /**
+   * Takes a step back (undo) or forward again (redo) in the text: the step's
+   * own change, `base` to `next`, merged with what peers changed since, as a
+   * canvas edit is (mergedEdit), and only where the merge keeps the model as
+   * whole as it is (the gate, and the notation's parse where it has one). The
+   * import that follows draws it. Refused, the step is gone and the person
+   * told why.
+   */
+  async function takeStep(redo: boolean): Promise<void> {
+    const step = (redo ? redoSteps : undoSteps).pop();
+    if (!step || unbound) return;
+    const [base, next] = redo ? [step.from, step.to] : [step.to, step.from];
+    const current = ytext.toString();
+    const hunks = current === base ? lineDiffHunks(base, next, { shrink: false }) : mergedEdit(base, current, next);
+    if (!hunks) return void sync.undo?.onRefused?.(UNDO_CONFLICT_MESSAGE);
+    const patched = patchText(current, hunks);
+    let breaks = !adapter.looksRenderable(patched) && adapter.looksRenderable(current);
+    if (!breaks && adapter.semanticProblems) {
+      const [after, now] = await Promise.all([adapter.semanticProblems(patched), adapter.semanticProblems(current)]);
+      if (unbound) return;
+      // a peer's change landed while the parse ran: the step waits for the next key
+      if (ytext.toString() !== current) return void (redo ? redoSteps : undoSteps).push(step);
+      breaks = after > now;
+    }
+    if (breaks) return void sync.undo?.onRefused?.(UNDO_BREAKS_MESSAGE);
+    if (hunks.length > 0) writeCanvas(hunks);
+    (redo ? undoSteps : redoSteps).push(step);
+    // the canvas draws it at once: no quiet period waits for an edit of its own
+    lastLocalEdit = 0;
+    scheduleImport(0);
   }
 
   const scheduleImport = (delay = 350): void => {
@@ -782,6 +939,11 @@ export function bindModelSync(
 
   const observer = (event: Y.YTextEvent, tx: Y.Transaction): void => {
     if (tx.origin === CANVAS_ORIGIN) return;
+    if (!tx.local) {
+      for (const [client, after] of tx.afterState) {
+        if (client !== doc.clientID && after !== (tx.beforeState.get(client) ?? 0)) changedBy.add(client);
+      }
+    }
     const deletedChars = event.delta.reduce((sum, op) => sum + (op.delete ?? 0), 0);
     const canvasWrites = canvasWritesIn(tx, deletedChars);
     if (!canvasWrites) {
@@ -1006,7 +1168,32 @@ export function bindModelSync(
     if (unbound || !text || text === lastExport) return;
     applyLocalEdit(text);
   };
-  const unobserveModel = adapter.observeModel(() => void onModelChanged());
+  const unobserveModel = adapter.observeModel(() => {
+    modelChanges++;
+    void onModelChanged();
+  });
+
+  // the undo and redo keys on the canvas: once the modeler's own history did
+  // nothing with one (no change event by the next task), a step the
+  // re-imports kept is taken back or brought back (SyncOptions.undo). Heard
+  // in the window's capture phase, ahead of every handler of the modeler's
+  // (diagram-js binds its keys inside the host, a renderer may bind them on
+  // the document): the change count is read before the modeler acts
+  const undoHost = sync.undo ? sync.undo.host : undefined;
+  const undoKeys: EventTarget | undefined = undoHost?.ownerDocument?.defaultView ?? undoHost;
+  const onUndoKey = (event: Event): void => {
+    const key = event as KeyboardEvent;
+    if (undoKeys !== undoHost && !undoHost?.contains(key.target as Node | null)) return;
+    if (!(key.metaKey || key.ctrlKey) || key.altKey || inTextField(key.target)) return;
+    const letter = key.key.toLowerCase();
+    if (letter !== "z" && letter !== "y") return;
+    const redo = letter === "y" || key.shiftKey;
+    const seen = modelChanges;
+    setTimeout(() => {
+      if (!unbound && modelChanges === seen) void takeStep(redo);
+    }, 0);
+  };
+  undoKeys?.addEventListener("keydown", onUndoKey, true);
 
   /**
    * Rule 2, merge-aware: export the canvas edit as a diff against the canvas's
@@ -1025,6 +1212,8 @@ export function bindModelSync(
   function applyLocalEdit(next: string): void {
     const base = lastExport;
     const current = ytext.toString();
+    // a new edit of the person's: a step taken back stays back
+    redoSteps.length = 0;
 
     if (current === base) {
       // no concurrent remote change: the changed lines only (lineDiffHunks), so
@@ -1035,28 +1224,8 @@ export function bindModelSync(
       return;
     }
 
-    // remote edits landed since our last sync — merge if the edits are apart.
-    // The line breaks that close the text are no part of the change region
-    // (diffHunks): the export adds the one an older file lacks, and peers
-    // making their first edit at once would otherwise each replace the whole
-    // tail. They change only where the remote edits left them as they were.
-    const baseBody = closingBreaksAt(base);
-    const nextBody = closingBreaksAt(next);
-    const currentBody = closingBreaksAt(current);
-    const closing: Hunk[] = [];
-    if (base.slice(baseBody) === current.slice(currentBody)) {
-      for (const hunk of diffHunks(base.slice(baseBody), next.slice(nextBody))) {
-        closing.push({ ...hunk, at: currentBody + hunk.at });
-      }
-    }
-    // line by line first: the changed lines only, beside the remote change (a
-    // single region located by its context would delete everything between the
-    // edit's ends, and whatever crossed it there was lost); the located region
-    // only where the two changed the same lines (parts of one line)
-    const body =
-      mergeLines(base.slice(0, baseBody), current.slice(0, currentBody), next.slice(0, nextBody)) ??
-      locateLocalEdit(base.slice(0, baseBody), current.slice(0, currentBody), next.slice(0, nextBody));
-    const hunks = body && [...closing, ...body];
+    // remote edits landed since our last sync: merge if the edits are apart
+    const hunks = mergedEdit(base, current, next);
     const breaksText = (merge: readonly Hunk[]): boolean =>
       merge.length > 0 && !adapter.looksRenderable(patchText(current, merge)) && adapter.looksRenderable(current);
     if (hunks && !breaksText(hunks)) {
@@ -1083,6 +1252,7 @@ export function bindModelSync(
 
   return () => {
     unbound = true;
+    undoKeys?.removeEventListener("keydown", onUndoKey, true);
     ytext.unobserve(observer);
     writes.unobserve(onWrites);
     sync.awareness?.off("change", onPresence);

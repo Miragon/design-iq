@@ -347,9 +347,15 @@ rules make it sound (all grounded in verified bpmn-js/moddle behavior):
      since the repairer's canvas last matched the text, an older writer's lost edit can go
      without a toast.
 
-Accepted v1 costs (the honest trade-offs): local undo history resets when remote changes
-arrive (diagram-js clears the command stack on re-import), and remote keystrokes on
-properties cost a full export/re-import round trip on peers. Measured with real bpmn-js
+Accepted v1 costs (the honest trade-offs): the modeler's own undo history resets when
+remote changes arrive (diagram-js clears the command stack on re-import). The binding keeps
+what a re-import took off it, the person's own canvas edits since the import before, as one
+step: once the modeler's history has nothing left, Cmd/Ctrl+Z takes such a step back in the
+text, merged with the peers' changes like any canvas edit, and refuses with a toast where a
+peer changed the same lines or the merge would break the model; the person is told whose
+change reset the history (`SyncOptions.undo`). The source view's undo is a Y.UndoManager over
+the person's own typing, so a peer's change never shifts what it takes back. Remote
+keystrokes on properties cost a full export/re-import round trip on peers. Measured with real bpmn-js
 canvases at one action every few seconds per person, edits of different elements merge;
 two people moving or editing the same element at the same moment is a conflict one of
 them is told about. Workshops with many active modelers in one file stay a load to test
