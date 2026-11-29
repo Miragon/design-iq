@@ -389,3 +389,43 @@ test("Escape reaches a dialog whose parent a page's own Escape handler re-render
   await settle();
   assert.deepEqual(closed, ["close"], "the dialog heard the Escape the page re-rendered on");
 });
+
+test("the focus goes back to an opener that the commit closing the dialog makes reachable again (guide §8)", async () => {
+  /**
+   * The overview's selection bar stays mounted, inert, under an open dialog,
+   * and its Delete… opens one. React runs the closing dialog's cleanup before
+   * it takes `inert` off the bar in that same commit, so the opener refuses
+   * the focus there. jsdom ignores `inert`: a disabled button refuses it as
+   * the inert one does in a browser.
+   */
+  function Page() {
+    const [open, setOpen] = useState(false);
+    return createElement(
+      "div",
+      null,
+      open &&
+        createElement(DialogShell, {
+          title: "Delete models?",
+          pending: false,
+          destructive: true,
+          submitLabel: "Delete",
+          pendingLabel: "Deleting…",
+          onSubmit: noop,
+          onClose: () => setOpen(false),
+        }),
+      createElement("button", { id: "opener", disabled: open, onClick: () => setOpen(true) }, "Delete…"),
+    );
+  }
+  const host = render(createElement(Page));
+  const opener = host.querySelector<HTMLButtonElement>("#opener")!;
+  opener.focus();
+  opener.click();
+  await settle();
+  const dialog = host.querySelector("dialog");
+  assert.ok(dialog, "the dialog is open");
+  assert.equal(focusedName(), "button#[Cancel]", "on Cancel");
+  dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  await settle();
+  assert.equal(host.querySelector("dialog") === null, true, "Escape closed it");
+  assert.equal(focusedName(), "button#opener[Delete…]", "back on the button that opened it");
+});

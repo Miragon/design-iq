@@ -80,15 +80,21 @@ export function ModalDialog({
     const opener = dialog.ownerDocument.activeElement;
     dialog.showModal();
     (dialog.querySelector<HTMLElement>("[data-autofocus]") ?? dialog).focus();
-    return () => {
-      dialog.close();
-      // the browser gives the focus back to the element that had it; where it
-      // did not (an engine without that, the element gone and back), the dialog does
+    const giveBack = (): void => {
       const now = dialog.ownerDocument.activeElement;
       const lost = now === null || now === dialog.ownerDocument.body || dialog.contains(now);
       if (lost && opener instanceof HTMLElement && opener.isConnected && opener !== dialog.ownerDocument.body) {
         opener.focus();
       }
+    };
+    return () => {
+      dialog.close();
+      // the browser gives the focus back to the element that had it; where it
+      // did not (an engine without that, the element gone and back), the dialog does
+      giveBack();
+      // once more after this commit: an opener the same commit makes reachable
+      // again (the overview's selection bar, inert under the dialog) refused it
+      queueMicrotask(giveBack);
     };
   }, []);
   useEffect(() => {
