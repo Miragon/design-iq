@@ -178,10 +178,11 @@ A deployed instance of the read-only server serves its tools at `POST /mcp` over
 Streamable HTTP. It is stateless, so no session management is needed:
 
 ```sh
-# Claude Code
-claude mcp add --transport http designiq-content https://<app>/mcp
+# Claude Code, with the server's MCP_TOKEN (see below)
+claude mcp add --transport http designiq-content https://<app>/mcp \
+  --header "Authorization: Bearer <token>"
 
-# any HTTP MCP client: point it at https://<app>/mcp
+# any HTTP MCP client: point it at https://<app>/mcp and send that header
 ```
 
 Who may call it is decided before it listens (`packages/mcp/http-access.ts`):

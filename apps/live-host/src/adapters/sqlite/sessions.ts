@@ -81,7 +81,9 @@ export class SessionStore {
    * credentials they held are gone from disk for good. Irreversible, hence a
    * separate step: server.ts runs it only after every boot gate has passed, so
    * a refused boot (wrong env) leaves the database exactly as the previous
-   * image left it. Reads work either way (explicit columns); `create` needs it.
+   * image left it. Reads work on either column set (explicit columns), but find a
+   * session an earlier version stored only after it, which keeps its id as its hash;
+   * `create` needs it too. server.ts serves no request before it has run.
    * When it took a credential out, live.db is rewritten, so its bytes leave the file too.
    */
   migrate(): void {
