@@ -1,17 +1,20 @@
 /**
  * What a release, the start page and the Todos panel say when something
- * cannot work (review M70, L86, L95, L96), rendered with React under jsdom
+ * cannot work (review M70, L27, L86, L95, L96), rendered with React under jsdom
  * (test/component-dom.ts):
  *
  * - Release → PR: a pool that failed to load says why, with Try again, never
- *   "No changes"; a refusal of the Live Host's two gates against a silent
- *   revert is worded by its code, its files listed; on a host without a git
- *   connection the dialog says so before a file is picked, and cannot submit;
+ *   "No changes", and so does one that failed to load again, over the pool
+ *   kept from before, with no release until it loads; a refusal of the Live
+ *   Host's two gates against a silent revert is worded by its code, its files
+ *   listed; on a host without a git connection the dialog says so before a
+ *   file is picked, and cannot submit;
  * - the start page's list that failed says why, with Try again; its AI button
  *   says what it is for and opens a dialog with the MCP server URL, the
  *   command for Claude Code and what signing in takes on this host;
  * - the Todos panel on a host without an issue tracker says why, and asks
- *   nothing.
+ *   nothing; a todo move whose progress cannot be loaded is said as such,
+ *   and a refusal ends the asking.
  */
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
@@ -70,12 +73,16 @@ afterEach(async () => {
   await settle();
 });
 
-/** `element` in the document with a query client of its own */
-async function render(element: ReturnType<typeof createElement>): Promise<HTMLElement> {
+/** `element` in the document with a query client of its own; `seed` fills its cache first */
+async function render(
+  element: ReturnType<typeof createElement>,
+  seed?: (client: InstanceType<typeof QueryClient>) => void,
+): Promise<HTMLElement> {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  seed?.(client);
   flushSync(() => root.render(createElement(QueryClientProvider, { client }, element)));
   await settle(80);
   cleanups.push(() => {
@@ -98,6 +105,37 @@ test("Release → PR: a pool that failed to load says why, with Try again, never
   assert.match(textOf(dialog), /git status failed in the workspace/);
   assert.doesNotMatch(textOf(dialog), /No changes to release/);
   assert.ok([...dialog.querySelectorAll("button")].some((b) => b.textContent?.includes("Try again")));
+});
+
+test("Release → PR: a pool that failed to load again is said so, never shown as the current one", async () => {
+  const order = { path: "processes/order.bpmn", status: "modified", liveSessions: 0 };
+  // the dialog opened before showed a pool; this time the host fails to answer
+  for (const cached of [[], [order]]) {
+    answers = {
+      "/api/config": config(),
+      "/api/repos/acme/models/changes": { status: 500, body: { error: "git status failed in the workspace" } },
+    };
+    const host = await render(
+      createElement(ReleaseDialog, { repo: "acme/models", preselect: [order.path], onClose: noop }),
+      (client) => client.setQueryData(["changes", "acme/models"], cached),
+    );
+    const dialog = host.querySelector("dialog")!;
+    const what = `a cached pool of ${cached.length}`;
+    assert.match(textOf(dialog.querySelector('[role="alert"]') ?? dialog), /git status failed in the workspace/, what);
+    assert.doesNotMatch(textOf(dialog), /No changes to release/, `${what}: no empty pool`);
+    const submit = dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    assert.equal(submit.disabled, true, `${what}: nothing released from a pool that may be out of date`);
+    if (cached.length > 0) {
+      assert.match(textOf(dialog), /The changes could not be loaded again/, what);
+      assert.match(textOf(dialog), /processes\/order\.bpmn/, `${what}: what it loaded before stays in view`);
+    }
+    // the host answers again: Try again loads the pool and Release is back
+    answers["/api/repos/acme/models/changes"] = { status: 200, body: [order] };
+    [...dialog.querySelectorAll("button")].find((b) => b.textContent?.includes("Try again"))?.click();
+    await settle(80);
+    assert.ok(!dialog.querySelector('[role="alert"]'), `${what}: the error is gone`);
+    assert.equal(submit.disabled, false, `${what}: Release is back`);
+  }
 });
 
 test("Release → PR: a refusal of the gates is worded by its code, its files listed (review L86)", async () => {
@@ -219,4 +257,46 @@ test("the Todos panel on a host without an issue tracker says why and asks nothi
   );
   assert.match(textOf(host), /Todos are off on this Live Host/);
   assert.deepEqual(asked, [], "no todo jobs asked for");
+});
+
+test("the Todos panel says why a todo move cannot be followed, and stops asking after a refusal (review L27)", async () => {
+  const move = {
+    id: "move:bpmn:order",
+    kind: "move",
+    notation: "bpmn",
+    from: "order",
+    to: "order-to-cash",
+    state: "running",
+    total: 3,
+    done: 1,
+    failed: 0,
+  };
+  answers = {
+    "/api/repos/acme/models/todo-jobs": {
+      status: 403,
+      body: { error: "@ada: no write access to acme/models", code: "repo/no-write-access" },
+    },
+  };
+  const jobsAsked = (): number => asked.filter((p) => p === "/api/repos/acme/models/todo-jobs").length;
+  // the panel was open while the move ran; then the access ends
+  const host = await render(
+    createElement(TodoPanel, {
+      repo: "acme/models",
+      model: { notation: "bpmn", id: "order-to-cash" },
+      noun: "process",
+      todos: [],
+      isLoading: false,
+      error: null,
+      filterElementId: null,
+      onClearFilter: noop,
+      onClose: noop,
+    }),
+    (client) => client.setQueryData(["todo-jobs", "acme/models"], [move]),
+  );
+  assert.equal(jobsAsked(), 1, "asked on opening");
+  assert.match(textOf(host), /How far the todos of 'order' have moved here could not be loaded/);
+  assert.match(textOf(host), /@ada: no write access to acme\/models/, "the host's reason");
+  assert.doesNotMatch(textOf(host), /Moving the todos of 'order' here/, "no progress that stopped being true");
+  await settle(1300);
+  assert.equal(jobsAsked(), 1, "not asked every second after the refusal");
 });

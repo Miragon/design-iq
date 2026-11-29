@@ -529,6 +529,10 @@ export function ProcessList() {
     features,
     data: rows,
     columns,
+    // a row is its model, not its place: the polled list (LIVE_LIST) gains and
+    // loses models as others work, and a row keyed by its index would mount
+    // its cells anew, closing an open menu and dropping the focus
+    getRowId: (m) => m.path,
     state: { sorting },
     onSortingChange: setSorting,
   });

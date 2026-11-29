@@ -8,7 +8,9 @@
  *   New and Release; a list that fails alone says the list is incomplete;
  * - a folder the address names that no list knows is said as such;
  * - folder rows show their path on the files' base;
- * - the repository's lists follow what others change while the page is open;
+ * - the repository's lists follow what others change while the page is open,
+ *   and a model that lands earlier in the list leaves the rows after it (an
+ *   open menu, the focus) alone;
  * - a model the address names that is not in the repository (renamed,
  *   deleted, a typo) is said as such, after the list was loaded anew once,
  *   and no editor opens on it; a list that failed says why;
@@ -252,6 +254,28 @@ test("the repository's lists follow what others change while the page is open", 
     assert.equal(observer?.options.refetchOnWindowFocus, true, `${list}: read again on focus`);
   }
   assert.ok(LIVE_LIST.refetchInterval <= 60_000, "within a minute");
+});
+
+test("a model that lands earlier in the list leaves the rows after it alone: their menus and focus stay", async () => {
+  answers = base();
+  const models = answers["/api/repos/acme/models/models"]!.body as Array<Record<string, unknown>>;
+  const wardley = (id: string) => ({ ...models[1], id, name: id, path: `processes/${id}.wmap`, folder: "" });
+  answers["/api/repos/acme/models/models"] = ok([models[0], wardley("tea")]);
+  const { host, client } = await mount("/r/acme/models");
+  const more = (path: string) =>
+    document.getElementById(`model-row:${path}`)?.querySelector<HTMLButtonElement>('button[aria-label="More actions"]');
+  const button = more("processes/tea.wmap");
+  assert.ok(button, "the row's menu button");
+  button.focus();
+  // DOM nodes are compared to a boolean: a failing assert.equal would print the whole jsdom tree
+  assert.ok(document.activeElement === button, "focused");
+  // a colleague (or an assistant) creates a map while the list is open: the next poll brings it in before tea
+  client.setQueryData(["models", "acme/models"], [models[0], wardley("aaa"), wardley("tea")]);
+  await settle(60);
+  assert.ok(host.textContent?.includes("aaa"), "the new model is listed");
+  assert.ok(button.isConnected, "the row's cells were kept, not mounted anew");
+  assert.ok(more("processes/tea.wmap") === button, "the row shows the same button");
+  assert.ok(document.activeElement === button, "the focus stays where the person left it");
 });
 
 test("a model the address names that is not in the repository is said as such, and no editor opens", async () => {

@@ -12,7 +12,8 @@
  * background, one tracker change at a time: the panel lists them all along
  * (the server merges the ones still under the old id) and says how far the
  * move is — or, when the tracker refused some, which old id still holds
- * them, with a Retry.
+ * them, with a Retry. When the progress cannot be loaded (review L27), the
+ * panel says why instead of the last progress it had.
  */
 import { Badge } from "@designiq/ui-kit/components/badge";
 import { Button } from "@designiq/ui-kit/components/button";
@@ -22,7 +23,7 @@ import { Check, CircleAlert, ExternalLink, ListTodo, Loader2 } from "lucide-reac
 import { SidePanel } from "@/components/side-panel";
 import type { TodoModelRef, TodoWire } from "@/lib/api";
 import { useCloseTodo, useRetryTodoJob, useTodoJobs } from "@/lib/queries";
-import { todoCount } from "@/lib/todo-jobs";
+import { refused, todoCount } from "@/lib/todo-jobs";
 import {
   closeInTrackerTitle,
   elementLabel,
@@ -109,6 +110,21 @@ function IncomingTodos({ repo, model }: { repo: string; model: TodoModelRef }) {
     (j) => j.kind === "move" && j.notation === model.notation && j.to === model.id && j.state !== "done",
   );
   if (incoming.length === 0) return null;
+  // the last answer stays in the cache through a failure: the progress it
+  // shows has stopped being true, so the panel says why instead
+  if (jobs.isError) {
+    const from = [...new Set(incoming.map((j) => `'${j.from}'`))].join(", ");
+    return (
+      <div className="flex items-start gap-2 border-b px-3 py-2 text-xs" role="status">
+        <CircleAlert className="text-warning mt-px size-3.5 shrink-0" aria-hidden="true" />
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <p>How far the todos of {from} have moved here could not be loaded.</p>
+          <p className="text-muted-foreground break-words">{jobs.error.message}</p>
+          {!refused(jobs.error) && <p className="text-muted-foreground">It is asked again in a moment.</p>}
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="space-y-1.5 border-b px-3 py-2 text-xs" role="status">
       {incoming.map((j) =>

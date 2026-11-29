@@ -13,10 +13,13 @@
  * to the sign-in), a 403 (the access is gone) or a 404; on a sign-out
  * (stopTodoJobs); and after MAX_FAILURES failures in a row, asking again
  * after a pause that doubles up to MAX_DELAY_MS meanwhile, so a host that is
- * down is not asked every two seconds for good.
+ * down is not asked every two seconds for good. A 403 or 404 after its
+ * progress was shown says so in the toast's place.
+ *
+ * The Todos panel's own asks follow the same rules (todoJobsInterval).
  */
 import { ApiError } from "@designiq/api-client";
-import type { QueryClient } from "@tanstack/react-query";
+import type { QueryClient, QueryState } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import { fetchTodoJobs, retryTodoJob, type TodoJobWire } from "@/lib/api";
@@ -34,7 +37,33 @@ export const MAX_FAILURES = 8;
 export const retryDelay = (failures: number): number => Math.min(FIRST_DELAY_MS * 2 ** (failures - 1), MAX_DELAY_MS);
 
 /** an answer, not a failure: asking again changes nothing */
-const refused = (e: unknown): boolean => e instanceof ApiError && [401, 403, 404].includes(e.status);
+export const refused = (e: unknown): boolean => e instanceof ApiError && [401, 403, 404].includes(e.status);
+
+const runs = (job: TodoJobWire): boolean => job.state === "queued" || job.state === "running";
+
+/**
+ * How often the Todos panel asks for the jobs (lib/queries.ts todoJobsQuery,
+ * review L27): every POLL_MS while the last answer has a job that runs; never
+ * after a refusal; after a failure only once it has failed for as long again,
+ * at least FIRST_DELAY_MS and at most MAX_DELAY_MS, so the pause doubles with
+ * every failure in a row like the follower's. The query keeps the last answer
+ * through a failure, which alone would keep asking every second for good.
+ */
+export function todoJobsInterval(query: {
+  state: Pick<QueryState<TodoJobWire[]>, "data" | "error" | "status" | "dataUpdatedAt" | "errorUpdatedAt">;
+}): number | false {
+  const { data, error, status, dataUpdatedAt, errorUpdatedAt } = query.state;
+  if (!data?.some(runs)) return false;
+  if (status !== "error") return POLL_MS;
+  if (refused(error)) return false;
+  return Math.min(Math.max(errorUpdatedAt - dataUpdatedAt, FIRST_DELAY_MS), MAX_DELAY_MS);
+}
+
+/** the words of a toast whose job can no longer be followed: the host's refusal, as a sentence */
+const lostWords = (e: ApiError, repo: string): string =>
+  e.code === "repo/no-write-access"
+    ? `You no longer have write access to ${repo}, so this page cannot show how the job goes on.`
+    : `${e.message}${e.message.endsWith(".") ? "" : "."} This page cannot show how the job goes on.`;
 
 /** rough seconds per todo: a move is one tracker write, a close two — plus
  *  GitHub's second between writes (REST best practices) */
@@ -104,6 +133,17 @@ export function followTodoJob(repo: string, job: TodoJobWire, qc: QueryClient, e
     } catch (e) {
       if (mine !== generation) return;
       failures += 1;
+      // a 401 hands the page to the sign-in; a 403 or 404 after the progress
+      // was shown says why it stops, in the progress toast's place
+      if (refused(e) && shown && e instanceof ApiError && e.status !== 401) {
+        following.delete(key);
+        toast.error(`Lost track of the todos of '${job.from}'`, {
+          id: toastId,
+          description: lostWords(e, repo),
+          duration: 8000,
+        });
+        return;
+      }
       if (refused(e)) return stop();
       if (failures >= MAX_FAILURES) {
         following.delete(key);

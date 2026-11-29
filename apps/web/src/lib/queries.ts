@@ -6,6 +6,7 @@ import {
   MutationCache,
   QueryCache,
   QueryClient,
+  queryOptions,
   useMutation,
   useQuery,
   useQueryClient,
@@ -73,7 +74,7 @@ import {
   readRepoSnapshot,
 } from "@/lib/repos-snapshot";
 import { navigation, signOut } from "@/lib/sign-out";
-import { followTodoJob, stopTodoJobs } from "@/lib/todo-jobs";
+import { followTodoJob, stopTodoJobs, todoJobsInterval } from "@/lib/todo-jobs";
 import { editorChanges } from "@/lib/unconfirmed-changes";
 
 /**
@@ -545,17 +546,20 @@ export function useDeleteModels(repo: string) {
   });
 }
 
-/** background todo work of a repo (#208/#210) — polled every second while a
- *  job runs, so the Todos panel shows its progress */
-export function useTodoJobs(repo: string, enabled = true) {
-  return useQuery({
+/** background todo work of a repo (#208/#210): polled every second while a
+ *  job runs, so the Todos panel shows its progress; after a failure later
+ *  each time, after a refusal no more (todoJobsInterval, review L27) */
+export const todoJobsQuery = (repo: string, enabled = true) =>
+  queryOptions({
     queryKey: ["todo-jobs", repo],
     queryFn: () => fetchTodoJobs(repo),
     enabled: enabled && repo.length > 0,
     staleTime: 0,
-    refetchInterval: (query) =>
-      query.state.data?.some((j) => j.state === "queued" || j.state === "running") ? 1000 : false,
+    refetchInterval: todoJobsInterval,
   });
+
+export function useTodoJobs(repo: string, enabled = true) {
+  return useQuery(todoJobsQuery(repo, enabled));
 }
 
 /** run a failed todo job again — and follow it like the first run */

@@ -17,9 +17,12 @@
  * badge (review M20: edits in the editor are never gated): the dialog warns,
  * it never refuses, and the pull request lists the same findings.
  * A pool that failed to load says why, with Try again, never "No changes"
- * (review M70); a release the Live Host refused is worded by its code, the
- * files it names listed (review L86); on a host without a git connection the
- * dialog says up front that it opens no pull request (review L95).
+ * (review M70), and so does one that failed to load again: the pool the
+ * cache kept from before stays in view under the reason, an empty one does
+ * not, and nothing is released from it until it loads. A release the Live
+ * Host refused is worded by its code, the files it names listed (review
+ * L86); on a host without a git connection the dialog says up front that it
+ * opens no pull request (review L95).
  * Mounted on open, so state resets by unmounting (create-dialog convention).
  */
 import { moveUnits } from "@designiq/contracts/live-host";
@@ -98,6 +101,10 @@ export function ReleaseDialog({
   };
 
   const pool = useMemo(() => changes.data ?? [], [changes.data]);
+  // the pool shown may be the one an earlier load left in the cache: when
+  // loading it again failed, it is not offered as the current one
+  const loadFailed = changes.isError;
+  const retryChanges = () => void changes.refetch();
   const units = useMemo(() => moveUnits(pool), [pool]);
   const oldNames = new Set(pool.filter(isRename).map((c) => c.renamedFrom));
   const unitOf = (path: string) => units.get(path) ?? [path];
@@ -141,7 +148,7 @@ export function ReleaseDialog({
   // mid-release) — this callback only closes the dialog
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (files.length === 0 || release.isPending) return;
+    if (files.length === 0 || release.isPending || loadFailed) return;
     release.mutate({ files, ...(title.trim() ? { title: title.trim() } : {}) }, { onSuccess: () => onClose() });
   };
 
@@ -163,14 +170,29 @@ export function ReleaseDialog({
           </p>
         )}
 
+        {loadFailed && pool.length > 0 && (
+          <LoadErrorCard
+            compact
+            className="mt-3"
+            text={{
+              title: "The changes could not be loaded again",
+              ...(changes.error.message ? { reason: changes.error.message } : {}),
+              hint: "The list below is what was loaded last and may be out of date. Release waits until it loads.",
+            }}
+            onRetry={retryChanges}
+            retrying={changes.isFetching}
+          />
+        )}
+
         {changes.isLoading ? (
           <p className="text-muted-foreground mt-4 text-sm">Loading changes…</p>
-        ) : changes.isError && !changes.data ? (
-          // a pool that failed to load is no empty pool
+        ) : loadFailed && pool.length === 0 ? (
+          // a pool that failed to load is no empty pool, nor is an empty one
+          // from before that failed to load again
           <LoadErrorCard
             className="mt-4"
             text={loadErrorText(changes.error, { what: "The changes", repo })}
-            onRetry={() => void changes.refetch()}
+            onRetry={retryChanges}
             retrying={changes.isFetching}
           />
         ) : pool.length === 0 ? (
@@ -275,7 +297,7 @@ export function ReleaseDialog({
           <Button type="button" variant="outline" size="sm" onClick={onClose} disabled={release.isPending}>
             Cancel
           </Button>
-          <Button type="submit" size="sm" disabled={!releases || release.isPending || files.length === 0}>
+          <Button type="submit" size="sm" disabled={!releases || release.isPending || loadFailed || files.length === 0}>
             {release.isPending ? "Creating PR…" : `Release ${files.length} file${files.length === 1 ? "" : "s"} → PR`}
           </Button>
         </div>
