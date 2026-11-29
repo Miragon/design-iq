@@ -20,6 +20,7 @@ import type {
   FileAtCommitWire,
   FileCommitWire,
   FolderListWire,
+  FolderUsageWire,
   FolderWire,
   LogoutResult,
   Me,
@@ -73,6 +74,7 @@ export type {
   FileAtCommitWire,
   FileCommitWire,
   FolderListWire,
+  FolderUsageWire,
   FolderWire,
   Me,
   ModelFindingWire,
@@ -155,6 +157,9 @@ export const createDecision = (repo: string, body: CreateDecisionBody): Promise<
   });
 /** folders under the repo's processes root (recursive, includes empty ones) */
 export const fetchFolders = (repo: string): Promise<FolderListWire> => api(`/api/repos/${repo}/folders`);
+/** what a rename or a delete of a folder touches beyond its models (the boards that show an image in it) */
+export const fetchFolderUsage = (repo: string, path: string): Promise<FolderUsageWire> =>
+  api(`/api/repos/${repo}/folders?path=${encodeURIComponent(path)}`);
 export const createFolder = (repo: string, body: CreateFolderBody): Promise<FolderWire> =>
   api(`/api/repos/${repo}/folders`, {
     method: "POST",

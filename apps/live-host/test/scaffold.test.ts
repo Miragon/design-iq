@@ -37,6 +37,7 @@ import {
   deleteFolder,
   deleteModels,
   duplicateModel,
+  folderUsage,
   listFolders,
   type MoveDeps,
   moveModels,
@@ -82,21 +83,30 @@ test("listFolders: every folder under the processes root, empty ones included", 
   mkdirSync(join(ws, "processes", "orders", "archive"), { recursive: true }); // empty nested
   mkdirSync(join(ws, "processes", ".hidden")); // dot → invisible
   mkdirSync(join(ws, "processes", "node_modules")); // noise → invisible
+  // what a folder holds beside its models is listed apart (review L98); hidden files are not
+  writeFileSync(join(ws, "processes", "orders", "logo.png"), "png");
+  writeFileSync(join(ws, "processes", "orders", ".gitkeep"), "");
   assert.deepEqual(await listFolders(ws), {
     isContentRepo: true,
     folders: ["orders", "orders/archive", "subprocesses"],
     // the folders' base: a listing shows them on the files' repo-relative paths
     modelsFolder: "processes",
+    otherFiles: ["orders/logo.png"],
   });
 });
 
 test("listFolders: no designiq.yml → not a content repo; missing folder still is one", async () => {
   const empty = mkdtempSync(join(tmpdir(), "designiq-scaffold-empty-"));
-  assert.deepEqual(await listFolders(empty), { isContentRepo: false, folders: [] });
+  assert.deepEqual(await listFolders(empty), { isContentRepo: false, folders: [], otherFiles: [] });
   // a designiq.yml whose processes folder does not exist yet is still a content
   // repo — an empty tree, not a missing config (create would just mkdir it)
   writeFileSync(join(empty, "designiq.yml"), "processes: not-there\n");
-  assert.deepEqual(await listFolders(empty), { isContentRepo: true, folders: [], modelsFolder: "not-there" });
+  assert.deepEqual(await listFolders(empty), {
+    isContentRepo: true,
+    folders: [],
+    otherFiles: [],
+    modelsFolder: "not-there",
+  });
   // models at the repository root
   writeFileSync(join(empty, "designiq.yml"), "models: .\n");
   assert.equal((await listFolders(empty)).modelsFolder, ".");
@@ -115,6 +125,7 @@ test("createFolder: creates (nested) and normalizes the path", async () => {
     isContentRepo: true,
     folders: ["orders", "orders/archive", "subprocesses"],
     modelsFolder: "processes",
+    otherFiles: [],
   });
 });
 
@@ -809,7 +820,7 @@ test("listFolders and every model operation: a models folder linked out of the c
   writeFileSync(join(other, "private", "salaries.md"), "another repository");
   writeFileSync(join(ws, "designiq.yml"), "processes: linked\n");
   symlinkSync(other, join(ws, "linked"));
-  assert.deepEqual(await listFolders(ws), { isContentRepo: true, folders: [], modelsFolder: "linked" });
+  assert.deepEqual(await listFolders(ws), { isContentRepo: true, folders: [], otherFiles: [], modelsFolder: "linked" });
   await assert.rejects(
     () =>
       deleteModels(REPO, ws, { paths: ["linked/private/salaries.md"] }, { liveDocs: () => [], dropLineage: () => {} }),
@@ -1627,6 +1638,59 @@ test("renameFolder: the same name changes nothing; a bad name, a taken one, the 
     rejectsWith("scaffold/outside-processes-root", 400),
   );
   assert.ok(existsSync(join(ws, "processes", "sales", "quote.bpmn")), "nothing moved");
+});
+
+/** a board's image nodes, by the file each shows */
+const shownImages = (text: string): string[] =>
+  Object.values(boardCodec.decode(text).elements)
+    .filter((e) => e.type === "image")
+    .map((e) => String(e.file));
+
+/** a board that shows `model` and the image `image` (an image node names a repository file by path, as a model node does) */
+const boardWithImage = (model: string, image: string): string =>
+  boardCodec.encode({
+    meta: { title: "Wall", version: 1 },
+    elements: {
+      n_model: { kind: "node", type: "model", file: model, x: 0, y: 0, width: 280, height: 200, z: "a" },
+      n_logo: { kind: "node", type: "image", file: image, x: 300, y: 0, width: 120, height: 80, z: "b" },
+    },
+  });
+
+test("renameFolder: the boards that show an image in the folder follow its new path, the board moved along with it too (review L98)", async () => {
+  const ws = workspace();
+  mkdirSync(join(ws, "processes", "sales"), { recursive: true });
+  writeFileSync(join(ws, "processes", "sales", "quote.bpmn"), "<bpmn/>");
+  writeFileSync(join(ws, "processes", "sales", "logo.png"), "png");
+  // a board in the folder and one outside it, each showing the quote and the logo
+  writeFileSync(
+    join(ws, "processes", "sales", "sales.board"),
+    boardWithImage("processes/sales/quote.bpmn", "processes/sales/logo.png"),
+  );
+  writeFileSync(
+    join(ws, "processes", "overview.board"),
+    boardWithImage("processes/sales/quote.bpmn", "processes/sales/logo.png"),
+  );
+  // an image on another board, outside the folder: it stays as it is
+  writeFileSync(join(ws, "processes", "elsewhere.board"), boardWithImage("processes/order.bpmn", "assets/logo.png"));
+
+  assert.deepEqual(await folderUsage(REPO, ws, "sales"), {
+    path: "sales",
+    files: ["processes/sales/logo.png", "processes/sales/quote.bpmn", "processes/sales/sales.board"],
+    imageBoards: ["processes/overview.board"],
+  });
+  assert.deepEqual((await listFolders(ws)).otherFiles, ["sales/logo.png"], "the listing counts what is no model");
+
+  const { deps, edited } = boardMoveDeps(ws);
+  const out = await renameFolder(REPO, ws, { path: "sales", name: "clients" }, deps);
+  assert.deepEqual(out.updatedReferences.sort(), ["processes/clients/sales.board", "processes/overview.board"]);
+  assert.deepEqual(edited.sort(), ["processes/clients/sales.board", "processes/overview.board"]);
+  for (const board of [join(ws, "processes", "overview.board"), join(ws, "processes", "clients", "sales.board")]) {
+    const text = readFileSync(board, "utf8");
+    assert.deepEqual(shownFiles(text), ["processes/clients/quote.bpmn"]);
+    assert.deepEqual(shownImages(text), ["processes/clients/logo.png"], "the image node follows too");
+  }
+  assert.deepEqual(shownImages(readFileSync(join(ws, "processes", "elsewhere.board"), "utf8")), ["assets/logo.png"]);
+  await assert.rejects(() => folderUsage(REPO, ws, "sales"), rejectsWith("folder/unknown", 404));
 });
 
 test("deleteFolder: everything in it goes, each file's lineage with it, and its models' todos close only when asked", async () => {

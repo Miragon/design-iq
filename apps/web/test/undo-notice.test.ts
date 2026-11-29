@@ -19,8 +19,9 @@ function toasts() {
   return { toast, shown };
 }
 
-test("the peers are named as their presence announces them", () => {
-  assert.equal(whoChanged([]), "A colleague");
+test("the peers are named as their presence announces them, an agent too; nobody is named where none is known", () => {
+  assert.equal(whoChanged([]), undefined);
+  assert.equal(whoChanged(["AI · Ada"]), "AI · Ada");
   assert.equal(whoChanged(["Bea"]), "Bea");
   assert.equal(whoChanged(["Bea", "Carl"]), "Bea and Carl");
   assert.equal(whoChanged(["Bea", "Carl", "Dora"]), "Bea, Carl and Dora");
@@ -40,7 +41,7 @@ test("a reset is said once, and again only after a quiet minute; a refusal alway
   notices.onReset([]);
   notices.onRefused("Your earlier edit cannot be undone: a colleague has changed the same part of the model since.");
   assert.deepEqual(shown.slice(1), [
-    ["info", "A colleague changed this process", "undo-history"],
+    ["info", "This process was changed", "undo-history"],
     [
       "warning",
       "Your earlier edit cannot be undone: a colleague has changed the same part of the model since.",

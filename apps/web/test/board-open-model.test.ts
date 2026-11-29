@@ -24,7 +24,9 @@ import {
   STALE_HISTORY,
   TOO_MANY_CONNECTIONS,
 } from "@designiq/contracts/live";
-import { type LiveSession, type MovedNotice, SyncTimeoutError } from "@designiq/live-client";
+import { type LiveSession, type MovedNotice, type PeerAwareness, SyncTimeoutError } from "@designiq/live-client";
+import { bindBpmn } from "@designiq/live-client/bpmn-sync";
+import { updateText } from "@designiq/live-client/text";
 import type { EmbeddedEditorContext } from "@miragon/board-renderer";
 import { JSDOM } from "jsdom";
 import * as Y from "yjs";
@@ -91,13 +93,13 @@ interface FakeSession {
   spun: boolean;
 }
 
-/** the shell's linked files over fake sessions: one Y.Doc each, a sync the test settles */
-function linkedFiles(log: Log) {
+/** the shell's linked files over fake sessions: one Y.Doc each (`room`'s where given), a sync the test settles */
+function linkedFiles(log: Log, room?: { doc: Y.Doc; awareness: PeerAwareness }) {
   const sessions: FakeSession[] = [];
   const files: LinkedFiles = {
     open(path) {
       log.push(`open ${path}`);
-      const doc = new Y.Doc();
+      const doc = room?.doc ?? new Y.Doc();
       const moved = new Set<(notice: MovedNotice) => void>();
       const closed = new Set<(reason: string) => void>();
       const syncs = new Set<() => void>();
@@ -165,7 +167,7 @@ function linkedFiles(log: Log) {
         session: {
           doc,
           content: doc.getText("content"),
-          awareness: null,
+          awareness: room?.awareness ?? null,
           onMoved(listener: (notice: MovedNotice) => void) {
             moved.add(listener);
             return () => void moved.delete(listener);
@@ -1162,4 +1164,127 @@ test("the host opens an editor for a shown notation and none for a board, a docu
   const without = createBoardHost({ ...ctx, linkedFiles: undefined }, (id) => plugins[id]);
   assert.equal(without.models?.open(nodeContext("processes/order.bpmn").context), undefined);
   without.destroy();
+});
+
+/** one task per line: a canvas writes whole lines */
+const processText = (names: Record<string, string>): string =>
+  [
+    '<definitions id="D">',
+    ...Object.entries(names).map(([id, name]) => `  <task id="${id}" name="${name}" />`),
+    "</definitions>",
+    "",
+  ].join("\n");
+
+/**
+ * The product editor as bpmn-editor.ts mounts it, on a fake bpmn-js canvas: bound with the
+ * context's sync, its undo keys heard on the editor's host; every import erases the canvas's own
+ * history, as bpmn-js's does, and its own undo key acts on the host
+ */
+function canvasProduct() {
+  const canvases: Array<{ edit(next: string): void; host: HTMLElement }> = [];
+  const mount: ProductMount = {
+    canvasClassName: "bpmn-canvas",
+    async mount(host, ctx) {
+      let xml = "";
+      let history: string[] = [];
+      const listeners: Array<() => void> = [];
+      const changed = (): void => {
+        for (const listener of [...listeners]) listener();
+      };
+      const modeler = {
+        get: () => ({ viewbox: () => ({ x: 0, y: 0, width: 100, height: 100 }), zoom: () => undefined }),
+        on: (_event: string, listener: () => void) => void listeners.push(listener),
+        off: (_event: string, listener: () => void) => void listeners.splice(listeners.indexOf(listener), 1),
+        importXML: async (next: string) => {
+          xml = next;
+          history = [];
+        },
+        saveXML: async () => ({ xml }),
+      };
+      const unbind = bindBpmn(modeler as never, ctx.ytext, ctx.doc, undefined, undefined, {
+        ...ctx.sync,
+        ...(ctx.sync?.undo ? { undo: { ...ctx.sync.undo, host } } : {}),
+      });
+      host.addEventListener("keydown", (event) => {
+        if (event.key.toLowerCase() !== "z" || event.shiftKey) return;
+        const previous = history.pop();
+        if (previous === undefined) return;
+        xml = previous;
+        changed();
+      });
+      canvases.push({
+        host,
+        edit(next) {
+          history.push(xml);
+          xml = next;
+          changed();
+        },
+      });
+      return { destroy: unbind } satisfies MountedEditor;
+    },
+  };
+  return { mount, canvases };
+}
+
+test("a model edited on a board takes back the person's edit across a colleague's change, and says whose it was", async () => {
+  (globalThis as { DOMParser?: unknown }).DOMParser ??= window.DOMParser;
+  const path = "processes/order.bpmn";
+  // the person's board and a colleague's show the same process: two clients of its room
+  const mine = new Y.Doc();
+  const peer = new Y.Doc();
+  mine.on("update", (update: Uint8Array, origin: unknown) => {
+    if (origin !== "wire") Y.applyUpdate(peer, update, "wire");
+  });
+  peer.on("update", (update: Uint8Array, origin: unknown) => {
+    if (origin !== "wire") Y.applyUpdate(mine, update, "wire");
+  });
+  mine.getText("content").insert(0, processText({ A: "Alpha", B: "Beta" }));
+  const awareness: PeerAwareness = {
+    on: () => undefined,
+    off: () => undefined,
+    getStates: () => new Map([[peer.clientID, { user: { name: "Bea", color: "#0b6bcb" } }]]),
+  };
+  const log: Log = [];
+  const linked = linkedFiles(log, { doc: mine, awareness });
+  const models = modelDirectory([path]);
+  const editors = canvasProduct();
+  const told: Array<[string, string[]]> = [];
+  const deps: OpenModelDeps = {
+    ctx: {
+      repo: "acme/models",
+      onSyncError: () => undefined,
+      models: models.dir,
+      visibility: boardVisibility().visibility,
+      undoNotices: (noun) => ({ onReset: (by) => void told.push([noun, by]) }),
+    },
+    linkedFiles: linked.files,
+    product: editors.mount,
+    paths: modelPathsOf(models.dir, SHOWN),
+    texts: createModelTexts(),
+  };
+  const node = nodeContext(path);
+  const editor = openModel(node.context, deps);
+  await flush();
+  linked.sessions[0]?.synced.resolve();
+  await new Promise((resolve) => setTimeout(resolve, 700)); // the first import
+  node.arm(true);
+  const canvas = editors.canvases[0];
+  assert.ok(canvas);
+
+  canvas.edit(processText({ A: "Alpha (mine)", B: "Beta" }));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  updateText(peer.getText("content"), processText({ A: "Alpha (mine)", B: "Beta (Bea)" }));
+  await new Promise((resolve) => setTimeout(resolve, 1000)); // the node's canvas takes it in: its history starts afresh
+  assert.deepEqual(told, [["process", ["Bea"]]], "the toast names the colleague and the model, not the board");
+
+  // Ctrl+Z on the node's canvas
+  const target = document.createElement("div");
+  canvas.host.append(target);
+  target.dispatchEvent(new window.KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(mine.getText("content").toString(), processText({ A: "Alpha", B: "Beta (Bea)" }));
+  assert.equal(peer.getText("content").toString(), mine.getText("content").toString(), "the colleague's board has it");
+
+  editor.destroy();
+  await editor.closed;
 });

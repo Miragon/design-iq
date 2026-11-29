@@ -53,8 +53,40 @@ globalThis.scrollTo = () => {};
 // jsdom lays nothing out: scrolling a row into view is a no-op here
 Element.prototype.scrollIntoView ??= () => {};
 
-/** what the Live Host answers: a content repo with a folder holding a process, a process and a map at the root */
-function answer(path: string): unknown {
+/** the folder of the models the Live Host has now: a rename changes it */
+const live = { folder: "sales" };
+/** requests that change something, as "METHOD path" */
+const changes: string[] = [];
+
+/**
+ * What the Live Host answers: a content repo with a folder holding a process and
+ * a logo a board outside it shows, a process and a map at the root
+ */
+function answer(path: string, method = "GET", search = new URLSearchParams()): unknown {
+  if (path.endsWith("/folders") && method === "PATCH") {
+    changes.push(`PATCH ${path}`);
+    live.folder = "deals";
+    return {
+      path: "deals",
+      moved: [{ from: "models/sales/quote.bpmn", to: "models/deals/quote.bpmn" }],
+      updatedReferences: ["models/overview.board"],
+      failedReferences: [],
+    };
+  }
+  if (path.endsWith("/folders") && search.has("path")) {
+    return {
+      path: search.get("path"),
+      files: [`models/${live.folder}/logo.png`, `models/${live.folder}/quote.bpmn`],
+      imageBoards: ["models/overview.board"],
+    };
+  }
+  if (path.endsWith("/sync")) {
+    if (method === "POST") {
+      changes.push(`POST ${path}`);
+      return { branch: "main", changed: ["models/order.bpmn"] };
+    }
+    return { branch: "main", discard: ["models/order.bpmn"], token: "t1" };
+  }
   if (path === "/api/config") return { providers: [], auth: "none", installUrl: null, mcpUrl: "" };
   if (path === "/api/me")
     return { user: { login: "ada", name: "Ada", avatarUrl: null, provider: "local" }, wsToken: "" };
@@ -62,12 +94,21 @@ function answer(path: string): unknown {
     return [{ fullName: "acme/models", owner: "acme", name: "models", defaultBranch: "main", favorite: false }];
   }
   if (path.startsWith("/api/me/recent/")) return { fullName: path.slice(15), lastOpenedAt: new Date(0).toISOString() };
-  if (path.endsWith("/folders")) return { isContentRepo: true, folders: ["sales"] };
+  if (path.endsWith("/folders")) {
+    return { isContentRepo: true, folders: [live.folder], otherFiles: [`${live.folder}/logo.png`] };
+  }
   const row = { repo: "acme/models", dirty: false, liveSessions: 0 };
   if (path.endsWith("/processes")) {
     return [
       { ...row, id: "order", name: "order", bpmn: "models/order.bpmn", models: [], folder: "" },
-      { ...row, id: "quote", name: "quote", bpmn: "models/sales/quote.bpmn", models: [], folder: "sales" },
+      {
+        ...row,
+        id: "quote",
+        name: "quote",
+        bpmn: `models/${live.folder}/quote.bpmn`,
+        models: [],
+        folder: live.folder,
+      },
     ];
   }
   if (path.endsWith("/decisions")) return [];
@@ -79,9 +120,12 @@ function answer(path: string): unknown {
   return undefined;
 }
 const realFetch = globalThis.fetch;
-globalThis.fetch = (async (input: RequestInfo | URL) => {
-  const path = new URL(String(input instanceof Request ? input.url : input), "http://localhost/").pathname;
-  const body = answer(path);
+globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const url = new URL(String(input instanceof Request ? input.url : input), "http://localhost/");
+  // a reset takes a moment: the page shows it running (its button busy) before it ends
+  if (init?.method === "POST" && url.pathname.endsWith("/sync")) await settle(100);
+  const body = answer(url.pathname, init?.method ?? "GET", url.searchParams);
+  const path = url.pathname;
   return body === undefined
     ? new Response(JSON.stringify({ error: `no ${path}` }), { status: 404 })
     : new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
@@ -93,6 +137,8 @@ after(() => {
 const cleanups: Array<() => void> = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) cleanup();
+  live.folder = "sales";
+  changes.length = 0;
   await settle();
 });
 
@@ -106,7 +152,10 @@ async function mount(location = "/r/acme/models") {
     createRoute({ getParentRoute: () => rootRoute, path: "/r/$owner/$repo/f/$", component: editor }),
   ]);
   const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [location] }) });
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  // no garbage collection timers (five minutes by default, a mutation's too): they keep node running
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { gcTime: Infinity } },
+  });
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -216,14 +265,14 @@ test("with models selected, Escape closes the New menu's dialog first and keeps 
   assert.equal(document.getElementById(dialog.getAttribute("aria-labelledby") ?? "")?.textContent, "New folder");
   assert.equal(focused(), "input#folder-name[]", "on its name field");
   assert.equal(
-    host.querySelector('[role="toolbar"][aria-label="Selected models"]'),
-    null,
-    "no selection bar behind it",
+    host.querySelector('[role="toolbar"][aria-label="Selected models"]')?.hasAttribute("inert"),
+    true,
+    "the selection bar behind it is out of reach",
   );
 
   escape();
   await settle();
-  assert.equal(document.querySelector("dialog[open]"), null, "the first Escape closes the dialog");
+  assert.equal(document.querySelector("dialog[open]") === null, true, "the first Escape closes the dialog");
   assert.equal(select.checked, true, "and leaves the selection");
   assert.equal(focused(), "button[New]", "the focus is back on New");
 
@@ -252,6 +301,100 @@ test("a folder row's ⋯ menu renames and deletes the folder, naming what goes a
   assert.equal(focused(), "button[Cancel]", "a destructive dialog opens on Cancel");
   escape();
   await settle();
+});
+
+test("a folder row says what it holds beside its models; its dialogs name those files and the boards that show one (review L98)", async () => {
+  const host = await mount();
+  await until(() => host.textContent?.includes("1 other file"));
+  assert.match(host.textContent ?? "", /Folder · 1 model, 1 other file/);
+
+  await choose(button(host, "More actions for folder sales"), "Rename");
+  let dialog = document.querySelector("dialog[open]");
+  assert.ok(dialog, "Rename folder");
+  await until(() => document.querySelector("dialog[open]")?.textContent?.includes("overview.board"));
+  assert.match(dialog.textContent ?? "", /other file, logo\.png, moves along/);
+  assert.match(dialog.textContent ?? "", /images on overview\.board follow the new path/);
+  escape();
+  await settle();
+
+  await choose(button(host, "More actions for folder sales"), "Delete");
+  dialog = document.querySelector("dialog[open]");
+  assert.ok(dialog, "Delete folder");
+  assert.match(
+    dialog.querySelector('[aria-label="Other files that are deleted"]')?.textContent ?? "",
+    /sales\/logo\.png/,
+  );
+  await until(() => document.querySelector("dialog[open]")?.textContent?.includes("overview.board"));
+  const described = (dialog.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id));
+  assert.ok(
+    described.some((part) =>
+      /overview\.board, shows an image from it, which will be missing/.test(part?.textContent ?? ""),
+    ),
+    "what the delete breaks describes the dialog",
+  );
+  escape();
+  await settle();
+});
+
+test("a row's ⋯ menu, the selection bar and a menu closed by Escape give the focus back to their button (guide §8)", async () => {
+  const host = await mount();
+  // a dialog of a model row's ⋯ menu
+  await choose(button(host, "More actions for order.bpmn"), "Rename");
+  assert.ok(document.querySelector("dialog[open]"), "Rename model");
+  escape();
+  await settle();
+  assert.equal(focused(), "button[More actions for order.bpmn]", "back on the row's ⋯ button");
+
+  // a menu closed by Escape
+  pointer(button(host, "New"), "pointerdown");
+  await settle();
+  assert.ok(document.querySelector('[role="menu"]'), "the New menu is open");
+  escape();
+  await settle(60);
+  assert.equal(document.querySelector('[role="menu"]') === null, true, "Escape closes it");
+  assert.equal(focused(), "button[New]", "back on New");
+
+  // a dialog of the selection bar, which stays (out of reach) under it
+  host.querySelector<HTMLInputElement>('input[aria-label="Select order.bpmn"]')?.click();
+  await settle();
+  const remove = button(host, "Delete…");
+  remove.focus();
+  remove.click();
+  await settle();
+  assert.ok(document.querySelector("dialog[open]"), "Delete model");
+  escape();
+  await settle();
+  assert.equal(focused(), "button[Delete…]", "back on the bar's Delete…");
+});
+
+test("after Load latest, and after a folder's rename, the focus is on the button that opened the dialog, or on the renamed row's", async () => {
+  const host = await mount();
+  const loadLatest = button(host, "Load latest from main");
+  loadLatest.focus();
+  loadLatest.click();
+  await until(() => document.querySelector("dialog[open]"));
+  const dialog = document.querySelector("dialog[open]");
+  assert.ok(dialog, "Load latest");
+  dialog.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click();
+  await settle();
+  dialog.querySelector<HTMLButtonElement>('button[type="submit"]')?.click();
+  await until(() => document.querySelector("dialog[open]") === null);
+  assert.deepEqual(changes, ["POST /api/repos/acme/models/sync"]);
+  assert.equal(focused(), "button[Load latest from main]", "back on Load latest");
+
+  await choose(button(host, "More actions for folder sales"), "Rename");
+  const rename = document.querySelector("dialog[open]");
+  assert.ok(rename, "Rename folder");
+  const field = rename.querySelector<HTMLInputElement>("#folder-rename-name");
+  assert.ok(field);
+  // React reads a field's value through its own setter: the native one, then the input event
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, "deals");
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  await settle();
+  rename.querySelector<HTMLButtonElement>('button[type="submit"]')?.click();
+  await until(() => focused() === "button[More actions for folder deals]");
+  assert.deepEqual(changes.slice(1), ["PATCH /api/repos/acme/models/folders"]);
+  assert.equal(focused(), "button[More actions for folder deals]", "on the renamed folder's ⋯ button");
 });
 
 test("the header's actions wrap below the title on a narrow screen, and the file and type columns hide there", async () => {

@@ -5,6 +5,8 @@
  * person's earlier edits as one step the undo key takes back. The person is
  * told once, whose change it was and what the key does now; a quiet minute
  * later they are told again, never a toast per peer edit in a busy workshop.
+ * An AI client's change is named after the agent (the binding names it); a
+ * change nobody can be named for is said without a name.
  * An undo the text cannot take is said with its reason. DOM-free: the toasts
  * come in (sonner's `toast`), so node --test runs it.
  */
@@ -19,10 +21,14 @@ export interface NoticeToasts {
 /** a reset is said again only after this long without one */
 export const RESET_QUIET_MS = 60_000;
 
-/** "Bea", "Bea and Carl", "Bea, Carl and Dora"; "A colleague" when no peer announced a name */
-export function whoChanged(by: readonly string[]): string {
-  if (by.length === 0) return "A colleague";
-  if (by.length === 1) return by[0] ?? "A colleague";
+/**
+ * "Bea", "Bea and Carl", "Bea, Carl and Dora"; undefined when nobody can be
+ * named (a client without a name, a writer that left): the notice then names
+ * nobody rather than "a colleague", who may have been an AI client
+ */
+export function whoChanged(by: readonly string[]): string | undefined {
+  if (by.length === 0) return undefined;
+  if (by.length === 1) return by[0];
   return `${by.slice(0, -1).join(", ")} and ${by.at(-1)}`;
 }
 
@@ -39,7 +45,8 @@ export function undoNotices(
       const quiet = at - lastReset >= RESET_QUIET_MS;
       lastReset = at;
       if (!quiet) return;
-      toasts(`${whoChanged(by)} changed this ${noun}`, {
+      const who = whoChanged(by);
+      toasts(who ? `${who} changed this ${noun}` : `This ${noun} was changed`, {
         id: "undo-history",
         description:
           "Undo takes back your edits from before that change in one step, where they did not change the same part.",

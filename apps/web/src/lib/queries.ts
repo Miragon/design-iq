@@ -38,6 +38,7 @@ import {
   fetchDecisions,
   fetchFileHistory,
   fetchFolders,
+  fetchFolderUsage,
   fetchMe,
   fetchModels,
   fetchProblems,
@@ -390,6 +391,16 @@ export function useFolders(repo: string, { live = false }: ListOptions = {}) {
     queryFn: () => fetchFolders(repo),
     enabled: repo.length > 0,
     ...(live ? LIVE_LIST : {}),
+  });
+}
+
+/** what a rename or a delete of the folder touches beyond its models, asked as its dialog opens */
+export function useFolderUsage(repo: string, path: string) {
+  return useQuery({
+    queryKey: ["folder-usage", repo, path],
+    queryFn: () => fetchFolderUsage(repo, path),
+    enabled: repo.length > 0 && path.length > 0,
+    staleTime: 0,
   });
 }
 

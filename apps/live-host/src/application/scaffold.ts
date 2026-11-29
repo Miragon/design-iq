@@ -5,8 +5,11 @@
  *                    (recursive, includes EMPTY ones — a just-created folder
  *                    must survive a reload before its first process exists)
  *   createFolder   — mkdir under the processes root, with a .gitkeep in it
+ *   folderUsage:     what outside a folder shows a file in it, before a
+ *                    rename or a delete (a board's image nodes)
  *   renameFolder:    a folder gets a new name, everything in it along; the
- *                    boards that show a model in it follow its new path
+ *                    boards that show a model or an image in it follow its
+ *                    new path
  *   deleteFolder:    a folder goes with everything in it
  *   createProcess  — write a fresh, validator-clean BPMN file (domain/bpmn-template)
  *   createDecision — write a fresh DMN file (domain/dmn-template)
@@ -32,7 +35,7 @@
  * references, the todos) runs after the chain is free again: it opens rooms.
  */
 import { existsSync, lstatSync } from "node:fs";
-import { link, mkdir, readdir, rename, rm, unlink, writeFile } from "node:fs/promises";
+import { link, mkdir, readdir, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join, posix, relative, resolve, sep } from "node:path";
 
 import { CONTENT_KEY, movedNotice, roomName } from "@designiq/contracts/live";
@@ -45,6 +48,7 @@ import type {
   DuplicateModelBody,
   DuplicateModelResult,
   FolderListWire,
+  FolderUsageWire,
   ModelInfo,
   MoveModelsBody,
   MoveModelsResult,
@@ -60,7 +64,7 @@ import { testsPathFor } from "@designiq/decisions/tests";
 import { AppError } from "@designiq/http-kit";
 import { readSnapshot } from "@designiq/live-client/structured";
 import { byExtension, byId, hasTodos, modelStem, processIdFromName } from "@designiq/notations";
-import { retargetMovedPaths, retargetRefs } from "@designiq/notations/retarget";
+import { boardFiles, retargetMovedFiles, retargetMovedPaths, retargetRefs } from "@designiq/notations/retarget";
 import { newBpmnXml, newDmnXml, templateFor } from "@designiq/notations/templates";
 import * as Y from "yjs";
 
@@ -215,13 +219,18 @@ function raced(e: unknown, what: string, code: string): unknown {
  */
 export async function listFolders(workspace: string): Promise<FolderListWire> {
   const cfg = loadContentConfig(workspace);
-  if (!cfg) return { isContentRepo: false, folders: [] };
+  if (!cfg) return { isContentRepo: false, folders: [], otherFiles: [] };
   const root = processesRoot(workspace, cfg);
   // a models folder that links out of the checkout or into .git shows nothing (discoverModels)
   const modelsFolder = cfg.processes;
-  if (modelsFolderRefusal(workspace, cfg.models)) return { isContentRepo: true, folders: [], modelsFolder };
+  if (modelsFolderRefusal(workspace, cfg.models)) {
+    return { isContentRepo: true, folders: [], otherFiles: [], modelsFolder };
+  }
   // never through a link: a linked folder is no folder of the models (walkTree)
-  return { isContentRepo: true, folders: (await walkTree(root)).folders, modelsFolder };
+  const tree = await walkTree(root);
+  // what a folder holds beside its models (a board's images): a rename moves it, a delete removes it
+  const otherFiles = tree.files.filter((file) => byExtension(file) === undefined);
+  return { isContentRepo: true, folders: tree.folders, otherFiles, modelsFolder };
 }
 
 /**
@@ -1270,12 +1279,49 @@ function previewedIn(
   return previewed;
 }
 
+/** every board of the models folder and the files it shows by path (boardFiles), read from the tree */
+async function boardsShowing(
+  workspace: string,
+  cfg: ContentConfig,
+): Promise<Map<string, ReturnType<typeof boardFiles>>> {
+  const boards = new Map<string, ReturnType<typeof boardFiles>>();
+  for (const model of await discoverModels(workspace, cfg)) {
+    if (model.notation !== "board") continue;
+    try {
+      boards.set(model.path, boardFiles(await readFile(resolve(workspace, model.path), "utf8")));
+    } catch (e) {
+      console.log(`board ${model.path} not read: ${(e as Error).message}`);
+    }
+  }
+  return boards;
+}
+
+/**
+ * What outside a folder shows a file in it, before a rename or a delete: the
+ * boards whose image nodes name an image in it (review L98). A rename
+ * rewrites them to the new path; after a delete they show nothing there. The
+ * boards that show a model in it are its references (GET /references), as for
+ * a model; the boards in the folder go along.
+ */
+export async function folderUsage(repo: ConnectedRepo, workspace: string, path: string): Promise<FolderUsageWire> {
+  const cfg = requireConfig(repo, workspace);
+  const folder = await existingFolder(repo, workspace, path);
+  const files = new Set(folder.files);
+  const imageBoards: string[] = [];
+  for (const [board, shown] of await boardsShowing(workspace, cfg)) {
+    if (board.startsWith(`${folder.repoPath}/`)) continue;
+    if (shown.images.some((image) => files.has(image))) imageBoards.push(board);
+  }
+  return { path: folder.path, files: folder.files, imageBoards: imageBoards.sort() };
+}
+
 /**
  * Rename a folder of the models (same parent folder, a new name): the folder
  * moves whole, with everything in it, its subfolders included. A model keeps
  * its file stem (its id), so the links between models keep resolving, as in
  * a move; every board that shows a model in it by its path follows the new
- * one (followsByPath), the boards in the folder included, at their new path.
+ * one (followsByPath), the boards in the folder included, at their new path,
+ * and so does every board that shows an image in it (review L98).
  *
  * Every file's room is checked first: a file a person has open refuses the
  * rename (409) and nothing moves, as a move refuses it; a room a board only
@@ -1325,16 +1371,28 @@ export async function renameFolder(
     );
   }
 
-  // who shows a model in the folder by its path, read BEFORE it moves (the index reads the tree)
+  // who shows a file in the folder by its path, read BEFORE it moves (the index and the boards
+  // read the tree): a model by the index's references, which also follow a stale path of it
   const followers = new Map<string, Map<string, string>>();
+  const follow = (board: string, from: string, moved: string): void => {
+    const moves = followers.get(board) ?? new Map<string, string>();
+    followers.set(board, moves.set(from, moved));
+  };
   if (deps.editContent && plan.length > 0) {
     const index = await buildRepoIndex(workspace, cfg);
     for (const { from, to: moved } of plan) {
       for (const ref of index.incoming(from)) {
         if (ref.to.path === undefined || ref.to.path === moved) continue;
         if (!followsByPath(workspace, cfg, from, ref.to.path)) continue;
-        const moves = followers.get(ref.from.path) ?? new Map<string, string>();
-        followers.set(ref.from.path, moves.set(ref.to.path, moved));
+        follow(ref.from.path, ref.to.path, moved);
+      }
+    }
+    // an image by every board's image nodes, which no reference names (review L98)
+    const moves = new Map(plan.map(({ from, to: moved }) => [from, moved]));
+    for (const [board, shown] of await boardsShowing(workspace, cfg)) {
+      for (const file of shown.images) {
+        const moved = moves.get(file);
+        if (moved !== undefined) follow(board, file, moved);
       }
     }
   }
@@ -1375,7 +1433,7 @@ export async function renameFolder(
     const at = follower.startsWith(`${folder.repoPath}/`) ? to(follower) : follower;
     const notation = byExtension(at)?.id ?? "";
     try {
-      await deps.editContent?.(at, (content) => retargetMovedPaths(notation, content, moves));
+      await deps.editContent?.(at, (content) => retargetMovedFiles(notation, content, moves));
       updatedReferences.push(at);
     } catch (e) {
       console.log(`folder rename in ${repo.fullName}: the paths in ${at} not updated: ${(e as Error).message}`);

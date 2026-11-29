@@ -7,7 +7,7 @@
  * names it among what it would discard. Mounted on open, so state resets by
  * unmounting.
  */
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { DialogShell, fieldClass } from "@/components/dialog-shell";
 import { useCreateFolder } from "@/lib/queries";
@@ -21,6 +21,26 @@ export const validFolderName = (name: string): boolean =>
 
 /** the hint under a folder name field the host would refuse */
 export const FOLDER_NAME_HINT = 'Use letters, digits, "-", "_" or "." (not leading), no spaces or slashes.';
+
+/**
+ * The hint under a folder name field: a polite live region, said as it
+ * appears (the submit button is disabled meanwhile, which says nothing of
+ * why), and the field's description while the name is invalid
+ * (folderNameField)
+ */
+export function FolderNameHint({ id, invalid }: { id: string; invalid: boolean }) {
+  return (
+    <p id={id} className="text-muted-foreground mt-1.5 text-xs empty:hidden" aria-live="polite">
+      {invalid ? FOLDER_NAME_HINT : null}
+    </p>
+  );
+}
+
+/** what a folder name field says about its name to assistive technology: invalid, and why */
+export const folderNameField = (hintId: string, invalid: boolean) => ({
+  "aria-invalid": invalid || undefined,
+  "aria-describedby": invalid ? hintId : undefined,
+});
 
 export function CreateFolderDialog({
   repo,
@@ -38,6 +58,8 @@ export function CreateFolderDialog({
   const create = useCreateFolder(repo);
   const trimmed = name.trim();
   const valid = validFolderName(trimmed);
+  const invalid = trimmed.length > 0 && !valid;
+  const hintId = useId();
 
   return (
     <DialogShell
@@ -76,8 +98,9 @@ export function CreateFolderDialog({
         placeholder="e.g. sales"
         data-autofocus
         required
+        {...folderNameField(hintId, invalid)}
       />
-      {trimmed.length > 0 && !valid && <p className="text-muted-foreground mt-1.5 text-xs">{FOLDER_NAME_HINT}</p>}
+      <FolderNameHint id={hintId} invalid={invalid} />
     </DialogShell>
   );
 }

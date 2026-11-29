@@ -20,6 +20,7 @@ import { test } from "node:test";
 import * as Y from "yjs";
 
 import { bindBpmn } from "../src/bpmn-sync.ts";
+import { bindDmn } from "../src/dmn-sync.ts";
 import type { PeerAwareness } from "../src/model-sync.ts";
 import { updateText } from "../src/text-diff.ts";
 
@@ -100,8 +101,12 @@ function pressUndo(host: EventTarget, shift = false): void {
   host.dispatchEvent(Object.assign(new Event("keydown"), { key: shift ? "Z" : "z", ctrlKey: true, shiftKey: shift }));
 }
 
-/** the person's client and a peer's, synced update by update; the peer announces itself as Bea */
-function room(base = BASE) {
+/**
+ * the person's client and a peer's, synced update by update; the peer
+ * announces itself as Bea, unless `states` says who is in the room (the
+ * peer's client id is handed in)
+ */
+function room(base = BASE, states?: (peer: number) => Map<number, unknown>) {
   const mine = new Y.Doc();
   const peer = new Y.Doc();
   mine.on("update", (update: Uint8Array, origin: unknown) => {
@@ -114,7 +119,7 @@ function room(base = BASE) {
   const awareness: PeerAwareness = {
     on: () => undefined,
     off: () => undefined,
-    getStates: () => new Map([[peer.clientID, { user: { name: "Bea", color: "#0b6bcb" } }]]),
+    getStates: () => states?.(peer.clientID) ?? new Map([[peer.clientID, { user: { name: "Bea", color: "#0b6bcb" } }]]),
   };
   const host = new EventTarget();
   const canvas = fakeCanvas(host, base);
@@ -259,4 +264,126 @@ test("the person's own edits alone tell nobody anything: no peer, no notice", as
   await wait(700);
   assert.deepEqual(r.resets, []);
   r.unbind();
+});
+
+test("a change the Live Host wrote (an AI client over MCP) is named after the agents in the room, never 'a colleague'", async () => {
+  // the writer has no presence of its own: the room's document writes for the
+  // agent, whose presence a lease of its own publishes (agent-presence.ts)
+  const lease = 424242;
+  const r = room(BASE, () => new Map([[lease, { user: { name: "AI · Ada", color: "#0b6bcb", kind: "agent" } }]]));
+  await wait(700);
+  r.canvas.edit(model({ A: "Alpha (mine)", B: "Beta", C: "Gamma" }));
+  await wait(50);
+  r.peerEdit(model({ A: "Alpha (mine)", B: "Beta", C: "Gamma (AI)" }));
+  await wait(1000);
+  assert.deepEqual(r.resets, [["AI · Ada"]]);
+  r.unbind();
+
+  // a writer nobody can be named for (no agent present, a peer without a name): nobody is named
+  const unnamed = room(BASE, (peer) => new Map([[peer, { user: undefined }]]));
+  await wait(700);
+  unnamed.canvas.edit(model({ A: "Alpha (mine)", B: "Beta", C: "Gamma" }));
+  await wait(50);
+  unnamed.peerEdit(model({ A: "Alpha (mine)", B: "Beta", C: "Gamma (someone)" }));
+  await wait(1000);
+  assert.deepEqual(unnamed.resets, [[]]);
+  unnamed.unbind();
+});
+
+/**
+ * A dmn-js modeler on its decision table: every import erases the table's
+ * command stack, an edit of a cell is a command, and the table's keyboard,
+ * bound on its container ahead of the cells, undoes the stack, never the
+ * cell's typing (dmn-js-decision-table's Keyboard)
+ */
+function fakeDecisionTable(host: EventTarget, initial: string) {
+  let xml = initial;
+  let history: string[] = [];
+  const listeners: Array<() => void> = [];
+  const viewer = {
+    get: () => undefined,
+    on: (_event: string, listener: () => void) => void listeners.push(listener),
+    off: (_event: string, listener: () => void) => {
+      const at = listeners.indexOf(listener);
+      if (at >= 0) listeners.splice(at, 1);
+    },
+  };
+  const changed = (): void => {
+    for (const listener of [...listeners]) listener();
+  };
+  return {
+    xml: () => xml,
+    edit(next: string): void {
+      history.push(xml);
+      xml = next;
+      changed();
+    },
+    listen(): void {
+      host.addEventListener("keydown", (event) => {
+        const key = event as Event & { key: string; shiftKey?: boolean };
+        if (key.key.toLowerCase() !== "z" || key.shiftKey) return;
+        const previous = history.pop();
+        if (previous === undefined) return;
+        xml = previous;
+        changed();
+      });
+    },
+    getActiveView: () => ({ type: "decisionTable" }),
+    getActiveViewer: () => viewer,
+    getViews: () => [{ type: "decisionTable" }],
+    open: async () => undefined,
+    on: () => undefined,
+    off: () => undefined,
+    importXML: async (next: string) => {
+      xml = next;
+      history = [];
+    },
+    saveXML: async () => ({ xml }),
+  };
+}
+
+test("Ctrl+Z in a decision table's cell reaches back across a peer's change, as on the DRD", async () => {
+  const mine = new Y.Doc();
+  const peer = new Y.Doc();
+  mine.on("update", (update: Uint8Array, origin: unknown) => {
+    if (origin !== "wire") Y.applyUpdate(peer, update, "wire");
+  });
+  peer.on("update", (update: Uint8Array, origin: unknown) => {
+    if (origin !== "wire") Y.applyUpdate(mine, update, "wire");
+  });
+  mine.getText("content").insert(0, BASE);
+  const host = new EventTarget();
+  const table = fakeDecisionTable(host, BASE);
+  const resets: string[][] = [];
+  const unbind = bindDmn(table as never, mine.getText("content"), mine, undefined, undefined, {
+    awareness: {
+      on: () => undefined,
+      off: () => undefined,
+      getStates: () => new Map([[peer.clientID, { user: { name: "Bea", color: "#0b6bcb" } }]]),
+    },
+    undo: { host: host as unknown as Element, onReset: (by) => resets.push(by) },
+  });
+  table.listen();
+  await wait(700);
+  table.edit(model({ A: "Alpha (mine)", B: "Beta", C: "Gamma" }));
+  await wait(50);
+  updateText(peer.getText("content"), model({ A: "Alpha (mine)", B: "Beta", C: "Gamma (Bea)" }));
+  await wait(1000);
+  assert.deepEqual(resets, [["Bea"]]);
+
+  // the key comes from a cell: contenteditable, inside the table's container
+  const cell = Object.assign(new EventTarget(), {
+    closest: (selector: string) =>
+      selector.includes('[contenteditable="true"]') || selector.includes(".dmn-decision-table-container") ? {} : null,
+  });
+  const key = Object.assign(new Event("keydown"), { key: "z", ctrlKey: true });
+  Object.defineProperty(key, "target", { value: cell });
+  host.dispatchEvent(key);
+  await wait(100);
+  assert.equal(
+    mine.getText("content").toString(),
+    model({ A: "Alpha", B: "Beta", C: "Gamma (Bea)" }),
+    "the edit from before the peer's change goes, the peer's stays",
+  );
+  unbind();
 });

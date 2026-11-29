@@ -3,23 +3,26 @@
  * models, and a typo in its name stayed until someone cleaned up in git. Both
  * are DialogShells (the app's one modal dialog) that say what happens before
  * it happens. A rename moves everything in the folder along: the models keep
- * their ids, so their links keep resolving, and the boards that show one by
- * its path follow. A delete takes everything in the folder: it names the
- * models that go, what links to them from outside, the unreleased changes
- * that are lost, and offers to close their todos, as the model delete does.
- * A model in the folder open in a live session blocks both (the host refuses
- * too, and nothing changes then), so the dialog says which one instead of
- * failing on submit.
+ * their ids, so their links keep resolving, and the boards that show one, or
+ * an image in it, by its path follow. A delete takes everything in the
+ * folder: it names the models and the other files that go (a board's
+ * images), what links to them from outside, the boards whose images go
+ * missing, the unreleased changes that are lost, and offers to close their
+ * todos, as the model delete does. A model in the folder open in a live
+ * session blocks both (the host refuses too, and nothing changes then), so
+ * the dialog says which one instead of failing on submit. What the delete
+ * breaks describes its dialog, which opens on Cancel; the name field's hint
+ * says why a name is refused (FolderNameHint).
  */
 import type { DeleteFolderResult, RenameFolderResult } from "@designiq/contracts/live-host";
 import { hasTodos } from "@designiq/notations";
-import { CircleAlert, Link2, Link2Off, ListTodo, PencilLine } from "lucide-react";
-import { useState } from "react";
+import { CircleAlert, Files, ImageIcon, ImageOff, Link2, Link2Off, ListTodo, PencilLine } from "lucide-react";
+import { useId, useState } from "react";
 
-import { FOLDER_NAME_HINT, validFolderName } from "@/components/create-folder-dialog";
+import { folderNameField, FolderNameHint, validFolderName } from "@/components/create-folder-dialog";
 import { Consequence, DialogShell, fieldClass } from "@/components/dialog-shell";
 import { isReferenceable, type ModelTarget } from "@/lib/model-target";
-import { useDeleteFolder, useReferences, useRenameFolder, useTodos } from "@/lib/queries";
+import { useDeleteFolder, useFolderUsage, useReferences, useRenameFolder, useTodos } from "@/lib/queries";
 import { todoCount, todoJobEstimate } from "@/lib/todo-jobs";
 
 /** a folder row as its dialogs see it */
@@ -30,10 +33,18 @@ export interface FolderTarget {
   name: string;
   /** the models in it, its subfolders' too */
   models: ModelTarget[];
+  /** the other files in it, its subfolders' too (an image a board shows, a decision's
+   *  tests): processes-root-relative, as the folder listing names them */
+  otherFiles: string[];
 }
 
 const fileName = (path: string): string => path.split("/").pop() ?? path;
 const ids = (models: ModelTarget[]): string => models.map((m) => m.id).join(", ");
+/** the file names of `paths`, the first three of a longer list and how many more */
+function fileNames(paths: readonly string[]): string {
+  const names = paths.slice(0, 3).map(fileName).join(", ");
+  return paths.length > 3 ? `${names} and ${paths.length - 3} more` : names;
+}
 
 /** the models a person has open: they block a rename or a delete of the folder */
 function OpenModels({ open, action }: { open: ModelTarget[]; action: string }) {
@@ -59,10 +70,15 @@ export function RenameFolderDialog({
 }) {
   const [name, setName] = useState(folder.name);
   const rename = useRenameFolder(repo);
+  const usage = useFolderUsage(repo, folder.path);
   const trimmed = name.trim();
   const valid = validFolderName(trimmed);
+  const invalid = trimmed.length > 0 && !valid;
+  const hintId = useId();
   const parent = folder.path.includes("/") ? folder.path.slice(0, folder.path.lastIndexOf("/") + 1) : "";
   const open = folder.models.filter((m) => m.liveSessions > 0);
+  const others = folder.otherFiles;
+  const imageBoards = usage.data?.imageBoards ?? [];
 
   return (
     <DialogShell
@@ -90,20 +106,18 @@ export function RenameFolderDialog({
         onChange={(e) => setName(e.target.value)}
         data-autofocus
         required
+        {...folderNameField(hintId, invalid)}
       />
-      <p className="text-muted-foreground mt-1.5 text-xs">
-        {trimmed.length > 0 && !valid ? (
-          FOLDER_NAME_HINT
-        ) : (
-          <>
-            Becomes{" "}
-            <code className="bg-muted rounded-sm px-1">
-              {parent}
-              {trimmed || folder.name}/
-            </code>
-          </>
-        )}
-      </p>
+      <FolderNameHint id={hintId} invalid={invalid} />
+      {!invalid && (
+        <p className="text-muted-foreground mt-1.5 text-xs">
+          Becomes{" "}
+          <code className="bg-muted rounded-sm px-1">
+            {parent}
+            {trimmed || folder.name}/
+          </code>
+        </p>
+      )}
       <ul className="mt-3 space-y-1.5" aria-label="What the rename does">
         <OpenModels open={open} action="renaming" />
         {folder.models.length > 0 && (
@@ -113,6 +127,17 @@ export function RenameFolderDialog({
               : `Its ${folder.models.length} models keep their ids`}
             , so links to {folder.models.length === 1 ? "it" : "them"} keep working; a board that shows one follows the
             new path.
+          </Consequence>
+        )}
+        {others.length > 0 && (
+          <Consequence icon={Files}>
+            {others.length === 1 ? "Its other file, " : `Its ${others.length} other files, `}
+            <span className="font-mono">{fileNames(others)}</span>, {others.length === 1 ? "moves" : "move"} along.
+          </Consequence>
+        )}
+        {imageBoards.length > 0 && (
+          <Consequence icon={ImageIcon}>
+            The images on <span className="font-mono">{fileNames(imageBoards)}</span> follow the new path.
           </Consequence>
         )}
       </ul>
@@ -132,7 +157,10 @@ export function DeleteFolderDialog({
   onDeleted: (result: DeleteFolderResult) => void;
 }) {
   const remove = useDeleteFolder(repo);
-  const { models } = folder;
+  const usage = useFolderUsage(repo, folder.path);
+  const breaksId = useId();
+  const { models, otherFiles } = folder;
+  const imageBoards = usage.data?.imageBoards ?? [];
   const referenced = models.filter((m) => isReferenceable(m.notation)).map((m) => m.path);
   const references = useReferences(repo, referenced, referenced.length > 0);
   // links from models that go along are no loss
@@ -166,7 +194,9 @@ export function DeleteFolderDialog({
       pendingLabel="Deleting…"
       submitDisabled={open.length > 0}
       destructive
-      wide={models.length > 0}
+      wide={models.length > 0 || otherFiles.length > 0}
+      // what the delete breaks describes the dialog: it opens on Cancel, whose name says nothing of it
+      describedBy={breaksId}
       onSubmit={() =>
         remove.mutate(
           { path: folder.path, ...(closeTodos && orphaned > 0 ? { closeTodos } : {}) },
@@ -175,7 +205,7 @@ export function DeleteFolderDialog({
       }
       onClose={onClose}
     >
-      {models.length > 0 ? (
+      {models.length > 0 && (
         <ul
           className="bg-muted/40 mt-3 max-h-48 min-h-0 overflow-y-auto rounded-md border px-3 py-2 text-xs"
           aria-label="Models that are deleted"
@@ -186,11 +216,34 @@ export function DeleteFolderDialog({
             </li>
           ))}
         </ul>
-      ) : (
-        <p className="text-muted-foreground mt-3 text-sm">It holds no model.</p>
       )}
-      <ul className="mt-3 space-y-1.5" aria-label="What the deletion breaks">
+      {otherFiles.length > 0 && (
+        <ul
+          className="bg-muted/40 mt-3 max-h-32 min-h-0 overflow-y-auto rounded-md border px-3 py-2 text-xs"
+          aria-label="Other files that are deleted"
+        >
+          {otherFiles.map((file) => (
+            <li key={file} className="min-w-0 truncate py-0.5 font-mono" title={file}>
+              {file}
+            </li>
+          ))}
+        </ul>
+      )}
+      {models.length === 0 && otherFiles.length === 0 && (
+        <p className="text-muted-foreground mt-3 text-sm">It is empty.</p>
+      )}
+      <ul id={breaksId} className="mt-3 space-y-1.5" aria-label="What the deletion breaks">
         <OpenModels open={open} action="deleting" />
+        {usage.isLoading && otherFiles.length > 0 && (
+          <Consequence icon={ImageOff}>Checking which boards show an image from it…</Consequence>
+        )}
+        {imageBoards.length > 0 && (
+          <Consequence icon={ImageOff} tone="warning">
+            {imageBoards.length === 1 ? "The board " : `${imageBoards.length} boards, `}
+            <span className="font-mono">{fileNames(imageBoards)}</span>
+            {imageBoards.length === 1 ? ", shows" : ", show"} an image from it, which will be missing there.
+          </Consequence>
+        )}
         {references.isLoading ? (
           <Consequence icon={Link2Off}>Checking which models link to it…</Consequence>
         ) : (

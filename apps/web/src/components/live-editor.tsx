@@ -645,6 +645,8 @@ export function LiveEditor({
             },
             // throws once this effect's cleanup ran (lib/linked-files.ts)
             linkedFiles: linked.files,
+            // a model a board shows tells of its undo as its page does (review M71)
+            undoNotices: (about) => undoNotices(toast, about),
           });
           editor = await mounting;
         } catch (e) {
@@ -735,8 +737,9 @@ export function LiveEditor({
             session.awareness ?? undefined,
           );
           // the person's own typing alone, where it is now: Monaco's history would
-          // replay it by offsets a peer's change moved (review M71)
-          sourceUndo = bindSourceUndo(sourceEditor, ytext, monacoBinding, monaco);
+          // replay it by offsets a peer's change moved (review M71). A step whose
+          // part of the text another writer changed is refused, and says so
+          sourceUndo = bindSourceUndo(sourceEditor, ytext, monacoBinding, monaco, undoNotices(toast, noun));
         }
       }
       offPresence = session.onPresence(setPresence);

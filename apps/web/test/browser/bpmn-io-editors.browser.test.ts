@@ -10,7 +10,10 @@
  *    stack, Cmd/Ctrl+Z on the canvas still takes the person's edit back, and
  *    only theirs: the peer's change stays. The person is told whose change it was;
  *  - review L93: BPMN's ⋯ menu brings Export as PNG and SVG and Keyboard
- *    shortcuts…, which opens the modeler shell's dialog with bpmn-js's keys.
+ *    shortcuts…, which opens the modeler shell's dialog with bpmn-js's keys;
+ *  - review M71 in the decision table: its cells take Cmd/Ctrl+Z for the
+ *    table's command stack, which a re-import empties as bpmn-js's. After a
+ *    peer's change the key in a cell still takes the person's edit back.
  */
 import "bpmn-js/dist/assets/diagram-js.css";
 import "bpmn-js/dist/assets/bpmn-js.css";
@@ -24,6 +27,7 @@ import "../../src/index.css";
 
 import { CONTENT_KEY } from "@designiq/contracts/live";
 import type { PeerAwareness } from "@designiq/live-client";
+import { updateText } from "@designiq/live-client/text";
 import { afterEach, expect, test } from "vitest";
 import { userEvent } from "vitest/browser";
 import * as Y from "yjs";
@@ -101,7 +105,7 @@ test(
 );
 
 /** two clients of one room, synced update by update; the peer announces itself as Bea */
-function room(): { mine: Y.Doc; peer: Y.Doc; awareness: PeerAwareness } {
+function room(text = order): { mine: Y.Doc; peer: Y.Doc; awareness: PeerAwareness } {
   const mine = new Y.Doc();
   const peer = new Y.Doc();
   mine.on("update", (update: Uint8Array, origin: unknown) => {
@@ -110,7 +114,7 @@ function room(): { mine: Y.Doc; peer: Y.Doc; awareness: PeerAwareness } {
   peer.on("update", (update: Uint8Array, origin: unknown) => {
     if (origin !== "wire") Y.applyUpdate(mine, update, "wire");
   });
-  mine.getText(CONTENT_KEY).insert(0, order);
+  mine.getText(CONTENT_KEY).insert(0, text);
   const awareness: PeerAwareness = {
     on: () => undefined,
     off: () => undefined,
@@ -167,6 +171,57 @@ test(
     expect(text).toContain("Fulfill it (Bea)");
     expect(peer.getText(CONTENT_KEY).toString()).toBe(text);
     await until(() => task(containers[0]!, "Task_validate_order").textContent?.includes("Check the order") === false);
+    expect(refused).toEqual([]);
+  },
+  CASE_MS,
+);
+
+test(
+  "after a peer's change Ctrl+Z in a decision table's cell takes back the person's edit, and only theirs",
+  async () => {
+    const { mine, peer, awareness } = room(credit);
+    const resets: string[][] = [];
+    const refused: string[] = [];
+    const container = host();
+    container.className = "dmn-canvas";
+    const editor = await mountDmnEditor(
+      container,
+      context(mine, "processes/credit-limit-check.dmn", {
+        sync: {
+          awareness,
+          undo: { onReset: (by) => resets.push(by), onRefused: (message) => refused.push(message) },
+        },
+      }),
+    );
+    mounted.push({ editor, container });
+    await until(() => container.querySelector(".drill-down-overlay") !== null);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await userEvent.click(container.querySelector(".drill-down-overlay")!);
+    await until(() => container.querySelector(".tjs-table") !== null);
+
+    // the person rewrites the first rule's annotation in its cell
+    const cell = (row: string) =>
+      container.querySelector<HTMLElement>(`td.annotation[data-row-id="${row}"] [contenteditable="true"]`)!;
+    const text = () => mine.getText(CONTENT_KEY).toString();
+    await userEvent.click(cell("Rule_blocked_customer"));
+    await userEvent.keyboard("{Control>}a{/Control}Never serve a blocked customer.");
+    await until(() => text().includes("Never serve a blocked customer."));
+
+    // a peer's change of another rule: the table takes it in, its command stack starts afresh
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    const theirs = peer.getText(CONTENT_KEY);
+    updateText(theirs, theirs.toString().replace("Everything else goes to a human.", "Everything else goes to Bea."));
+    await until(() => resets.length > 0);
+    await until(() => cell("Rule_manual_review")?.textContent?.includes("goes to Bea") === true);
+    expect(resets).toEqual([["Bea"]]);
+
+    // Ctrl+Z in a cell of the table
+    await userEvent.click(cell("Rule_small_order"));
+    await userEvent.keyboard("{Control>}z{/Control}");
+    await until(() => !text().includes("Never serve a blocked customer."));
+    expect(text()).toContain("A blocked customer is never served, whatever the order looks like.");
+    expect(text()).toContain("Everything else goes to Bea.");
+    expect(peer.getText(CONTENT_KEY).toString()).toBe(text());
     expect(refused).toEqual([]);
   },
   CASE_MS,

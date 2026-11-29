@@ -24,6 +24,7 @@
  *   POST /api/repos/:owner/:repo/decisions       → create a decision from the blank template (repo write required)
  *   POST /api/repos/:owner/:repo/models          → create a model of any template-capable notation (repo write required)
  *   GET  /api/repos/:owner/:repo/folders         → folders under the processes root (repo write required)
+ *   GET  /api/repos/:owner/:repo/folders?path=…  → what a rename or delete of a folder touches (repo write required)
  *   POST /api/repos/:owner/:repo/folders         → create a folder   (repo write required)
  *   PATCH /api/repos/:owner/:repo/folders        → rename a folder, everything in it along (repo write required)
  *   DELETE /api/repos/:owner/:repo/folders?path=… → delete a folder with everything in it (repo write required)
@@ -84,6 +85,7 @@ import type {
   FileAtCommitWire,
   FileCommitWire,
   FolderListWire,
+  FolderUsageWire,
   FolderWire,
   LogoutResult,
   Me,
@@ -160,6 +162,7 @@ import {
   deleteFolder,
   deleteModels,
   duplicateModel,
+  folderUsage,
   listFolders,
   moveModels,
   type PreviewRooms,
@@ -995,6 +998,12 @@ export function startApi(port: number, opts: ApiOptions): Server {
             return send(res, 200, result satisfies DeleteFolderResult);
           }
           if (req.method !== "GET") return send(res, 405, { error: "method not allowed" });
+          // one folder: the files a rename moves and a delete removes, and the boards outside it that show one
+          const folder = url.searchParams.get("path");
+          if (folder !== null) {
+            if (folder.trim().length === 0) return send(res, 400, { error: "path must be a non-empty string" });
+            return send(res, 200, (await folderUsage(repo, workspace, folder)) satisfies FolderUsageWire);
+          }
           return send(res, 200, (await listFolders(workspace)) satisfies FolderListWire);
         }
         // move model files into another folder (#182) — a workspace write like

@@ -190,6 +190,15 @@ export interface SyncAdapter {
    * the text before the modeler's change listener returns
    */
   contract?: ContractModeler;
+  /**
+   * the parts of the modeler whose undo keys its own history takes even in a
+   * text field (a CSS selector): dmn-js's decision table and literal
+   * expression bind Cmd/Ctrl+Z on their container and undo their command
+   * stack, never the field's typing. A key in a field there is the modeler's,
+   * and, where its history had nothing, the binding's (SyncOptions.undo).
+   * Absent: every text field undoes its own typing
+   */
+  undoKeysIn?: string;
 }
 
 /** contract 1.5's interaction surface: whether the user holds a gesture on the canvas */
@@ -341,8 +350,11 @@ export interface UndoOptions {
   /**
    * an import of a peer's change took edits of this person's off the
    * modeler's history: the keys take them back as one step now. `by` names
-   * the peers the change came from, as their presence announces them (empty
-   * when none does: an agent, a client without a name)
+   * the peers the change came from, as their presence announces them. A
+   * change the Live Host wrote (an AI client over MCP, whose presence is
+   * published apart from its writes) is named after the agents present in
+   * the room. Empty when nobody can be named: a client without a name, a
+   * writer that left
    */
   onReset?: (by: string[]) => void;
   /** an undo or redo of such a step that the shared text cannot take now: the message says why */
@@ -364,13 +376,17 @@ interface UndoStep {
   to: string;
 }
 
-/** a key aimed at a text field (a label editor, a table cell): its own undo, never the canvas's */
-function inTextField(target: EventTarget | null): boolean {
+/**
+ * a key aimed at a text field (a label editor, an input): its own undo, never
+ * the canvas's. Not in a part whose modeler takes the undo keys from its
+ * fields itself (SyncAdapter.undoKeysIn: a dmn-js decision table's cells):
+ * the field never undoes there, the modeler's history does
+ */
+function inTextField(target: EventTarget | null, undoKeysIn: string | undefined): boolean {
   const element = target as { closest?: (selector: string) => Element | null } | null;
-  return (
-    typeof element?.closest === "function" &&
-    element.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]') !== null
-  );
+  if (typeof element?.closest !== "function") return false;
+  if (element.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]') === null) return false;
+  return undoKeysIn === undefined || element.closest(undoKeysIn) === null;
 }
 
 /** px covered along each edge of a canvas: @miragon/modeler-api's FreeAreaInsets, the free area of the contract */
@@ -846,13 +862,28 @@ export function bindModelSync(
     if (peers.length > 0) sync.undo.onReset?.(peerNames(peers));
   }
 
-  /** the names the peers' presence announces, each once */
+  /**
+   * The names the peers' presence announces, each once. A writer with no
+   * presence at all is the Live Host's own document (an AI client's write
+   * over MCP, a save, a restore) or a peer that left: the agents present in
+   * the room stand for it, as an agent's presence is published apart from
+   * its writes (agent-presence.ts of the Live Host). None present: nobody is
+   * named for it
+   */
   function peerNames(clients: number[]): string[] {
     const states = sync.awareness?.getStates?.();
-    const names = clients.map((client) => {
+    const names: Array<string | undefined> = [];
+    for (const client of clients) {
       const state = states?.get(client) as { user?: unknown } | null | undefined;
-      return sanitizeUser(state?.user)?.name;
-    });
+      if (state !== undefined && state !== null) {
+        names.push(sanitizeUser(state.user)?.name);
+        continue;
+      }
+      for (const other of states?.values() ?? []) {
+        const user = sanitizeUser((other as { user?: unknown } | null)?.user);
+        if (user?.kind === "agent") names.push(user.name);
+      }
+    }
     return [...new Set(names.filter((name): name is string => typeof name === "string" && name !== ""))];
   }
 
@@ -1184,7 +1215,7 @@ export function bindModelSync(
   const onUndoKey = (event: Event): void => {
     const key = event as KeyboardEvent;
     if (undoKeys !== undoHost && !undoHost?.contains(key.target as Node | null)) return;
-    if (!(key.metaKey || key.ctrlKey) || key.altKey || inTextField(key.target)) return;
+    if (!(key.metaKey || key.ctrlKey) || key.altKey || inTextField(key.target, adapter.undoKeysIn)) return;
     const letter = key.key.toLowerCase();
     if (letter !== "z" && letter !== "y") return;
     const redo = letter === "y" || key.shiftKey;

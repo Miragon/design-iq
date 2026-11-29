@@ -11,6 +11,9 @@
  *    there. Table/expression views manage their own scroll state.
  *  - importXML re-opens the previously active view (dmn-js Manager behavior),
  *    so remote re-imports keep the user's current view.
+ *  - the decision table and the literal expression take Cmd/Ctrl+Z in their
+ *    cells for their command stack (SyncAdapter.undoKeysIn): after a peer's
+ *    change the undo keys there reach back as on the DRD.
  */
 import type * as Y from "yjs";
 
@@ -114,6 +117,10 @@ export function bindDmn(
       unrenderableReason: NOT_WELL_FORMED_XML,
       // what bpmn-js / dmn-js could not read of the text would be gone after a canvas edit (review H17)
       exportLosses: xmlLosses,
+      // the decision table and the literal expression bind the undo keys on
+      // their container, ahead of their cells, and undo their own command
+      // stack: a cell never undoes its typing itself (review M71)
+      undoKeysIn: ".dmn-decision-table-container, .dmn-literal-expression-container",
       ...(modeler._moddle
         ? { semanticProblems: (xml: string) => moddleProblems(modeler._moddle!, xml, "dmn:Definitions") }
         : {}),

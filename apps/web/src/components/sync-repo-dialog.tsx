@@ -35,6 +35,8 @@ export function SyncRepoDialog({
 }) {
   const [confirmed, setConfirmed] = useState(false);
   const checkId = useId();
+  // what the reset does is the dialog's description: it opens on Cancel, whose name says nothing of it
+  const consequenceId = useId();
   const files = discard.length === 1 ? "this file" : `these ${discard.length} files`;
 
   return (
@@ -46,10 +48,11 @@ export function SyncRepoDialog({
       submitLabel="Discard & load latest"
       pendingLabel="Loading…"
       submitDisabled={!confirmed}
+      describedBy={consequenceId}
       onClose={onClose}
       onSubmit={onConfirm}
     >
-      <p className="text-muted-foreground mt-2 text-sm">
+      <p id={consequenceId} className="text-muted-foreground mt-2 text-sm">
         This resets the workspace to <code className="bg-muted rounded-sm px-1">{branch}</code> and{" "}
         <strong className="text-foreground">discards the unreleased changes</strong> in {files}, everyone&apos;s:
       </p>

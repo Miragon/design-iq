@@ -263,6 +263,61 @@ test("New folder says how an empty folder reaches Git", () => {
   assert.match(host.querySelector("dialog")?.textContent ?? "", /\.gitkeep.*next release/);
 });
 
+/** what describes a dialog (aria-describedby), as a screen reader reads it after the title */
+const description = (dialog: Element): string =>
+  (dialog.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .filter(Boolean)
+    .map((id) => document.getElementById(id)?.textContent ?? `(no #${id})`)
+    .join(" ");
+
+test("a dialog is described by its blurb, and Load latest by what it discards (review M74, L101)", () => {
+  const folder = render(
+    createElement(CreateFolderDialog, { repo: "acme/models", parent: "", onClose: noop, onCreated: noop }),
+  );
+  assert.match(description(folder.querySelector("dialog")!), /^Created at the root of the models folder\..*\.gitkeep/);
+  for (const cleanup of cleanups.splice(0)) cleanup();
+
+  const sync = render(
+    createElement(SyncRepoDialog, {
+      branch: "main",
+      discard: ["models/order.bpmn"],
+      pending: false,
+      error: null,
+      onConfirm: noop,
+      onClose: noop,
+    }),
+  );
+  // it opens on Cancel, whose name says nothing of what the dialog does
+  assert.match(
+    description(sync.querySelector("dialog")!),
+    /resets the workspace to main and discards the unreleased changes in this file/,
+  );
+});
+
+test("a folder name the host would refuse is marked invalid, and the hint saying why is its description, said as it appears", async () => {
+  const host = render(
+    createElement(CreateFolderDialog, { repo: "acme/models", parent: "", onClose: noop, onCreated: noop }),
+  );
+  const field = host.querySelector<HTMLInputElement>("#folder-name")!;
+  assert.equal(field.getAttribute("aria-invalid"), null);
+  assert.equal(field.getAttribute("aria-describedby"), null);
+  const set = (value: string): void => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  set("two words");
+  await settle();
+  assert.equal(field.getAttribute("aria-invalid"), "true");
+  const hint = document.getElementById(field.getAttribute("aria-describedby") ?? "");
+  assert.match(hint?.textContent ?? "", /no spaces or slashes/);
+  assert.equal(hint?.getAttribute("aria-live"), "polite", "a live region: said as it appears");
+  set("sales");
+  await settle();
+  assert.equal(field.getAttribute("aria-invalid"), null);
+  assert.equal(hint?.textContent, "", "the hint goes with the invalid name");
+});
+
 test("Load latest is a destructive modal dialog: it names the files, opens on Cancel and acts only once the person ticked the discard", async () => {
   const confirmed: string[] = [];
   const host = render(

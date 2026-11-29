@@ -43,7 +43,10 @@ const modalBackdrop = cn(
 );
 
 /**
- * A modal dialog named by `labelledBy`. It takes the focus as it opens: the
+ * A modal dialog named by `labelledBy` and described by `describedBy` (the
+ * ids of what it says happens, which a screen reader reads after the name:
+ * a destructive dialog opens on Cancel, whose name alone says nothing of
+ * it). It takes the focus as it opens: the
  * element marked `data-autofocus`, else the dialog itself (React's autoFocus
  * would run while the <dialog> is still closed, and the browser's own choice
  * is whatever control comes first). As it closes the focus goes back to the
@@ -53,10 +56,13 @@ const modalBackdrop = cn(
  */
 export function ModalDialog({
   labelledBy,
+  describedBy,
   onDismiss,
   children,
 }: {
   labelledBy: string;
+  /** space-separated ids; absent or empty: no description */
+  describedBy?: string;
   onDismiss: () => void;
   children: ReactNode;
 }) {
@@ -103,6 +109,7 @@ export function ModalDialog({
       tabIndex={-1}
       aria-modal="true"
       aria-labelledby={labelledBy}
+      aria-describedby={describedBy || undefined}
       className={modalBackdrop}
       onClick={(event) => {
         if (event.target === event.currentTarget) dismissRef.current();
@@ -120,6 +127,7 @@ export function ModalDialog({
 export function DialogShell({
   title,
   blurb,
+  describedBy,
   pending,
   error,
   submitLabel,
@@ -132,7 +140,10 @@ export function DialogShell({
   children,
 }: {
   title: ReactNode;
+  /** a line under the title: what the dialog does. It describes the dialog */
   blurb?: ReactNode;
+  /** ids of more of what describes the dialog (what an action discards or breaks), after the blurb */
+  describedBy?: string;
   pending: boolean;
   error?: Error | null;
   submitLabel: string;
@@ -146,12 +157,14 @@ export function DialogShell({
   children?: ReactNode;
 }) {
   const titleId = useId();
+  const blurbId = useId();
   const close = () => {
     if (!pending) onClose();
   };
+  const description = [blurb ? blurbId : undefined, describedBy].filter(Boolean).join(" ");
 
   return (
-    <ModalDialog labelledBy={titleId} onDismiss={close}>
+    <ModalDialog labelledBy={titleId} describedBy={description} onDismiss={close}>
       <form
         className={cn(dialogPanel, "flex max-h-[85vh] flex-col", wide ? "max-w-lg" : "max-w-md")}
         onSubmit={(e) => {
@@ -162,7 +175,11 @@ export function DialogShell({
         <h2 id={titleId} className="text-base font-semibold">
           {title}
         </h2>
-        {blurb && <p className="text-muted-foreground mt-1.5 text-xs">{blurb}</p>}
+        {blurb && (
+          <p id={blurbId} className="text-muted-foreground mt-1.5 text-xs">
+            {blurb}
+          </p>
+        )}
         {children}
         {error && (
           <p className="text-destructive mt-3 text-sm" role="alert">

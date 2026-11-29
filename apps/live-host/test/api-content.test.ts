@@ -19,6 +19,7 @@ import type {
   ContentWire,
   DeleteFolderResult,
   FolderListWire,
+  FolderUsageWire,
   ModelProblemsResultWire,
   PutContentResultWire,
   RenameFolderResult,
@@ -409,6 +410,16 @@ test("a folder over HTTP (review L98): created with its keeper, renamed with PAT
   const list = (await (await get("/api/repos/acme/models/folders")).json()) as FolderListWire;
   assert.deepEqual(list.folders, ["deals"]);
   assert.equal((await send("PATCH", "/api/repos/acme/models/folders", { path: "deals" })).status, 400, "no name");
+  // what a rename or a delete touches, asked before either: every file in it
+  const usage = await get("/api/repos/acme/models/folders?path=deals");
+  assert.equal(usage.status, 200);
+  assert.deepEqual((await usage.json()) as FolderUsageWire, {
+    path: "deals",
+    files: ["processes/deals/.gitkeep", "processes/deals/quote.bpmn"],
+    imageBoards: [],
+  });
+  assert.equal((await get("/api/repos/acme/models/folders?path=nope")).status, 404);
+  assert.equal((await get("/api/repos/acme/models/folders?path=")).status, 400);
 
   assert.equal((await send("DELETE", "/api/repos/acme/models/folders")).status, 400, "no path");
   assert.equal((await send("DELETE", "/api/repos/acme/models/folders?path=nope")).status, 404);
