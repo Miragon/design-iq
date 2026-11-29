@@ -562,8 +562,26 @@ test("liveSessions: a room a board holds only as a preview is no live session of
   const [repo] = await listRepos(deps, session("s1"));
   assert.equal(repo?.liveSessions, 1, "the repo counts the rooms people are in");
   assert.ok(asked.includes("acme/models/processes/order.bpmn"), "asked of the loaded rooms");
-  // the release pool keeps counting every LOADED room: it gates "use main's version",
-  // which must not rewrite a file under a loaded room (its next store would undo it)
+  // the release pool counts the rooms people are in, too: "use main's version"
+  // retires a loaded room nobody is in (application/conflicts.ts)
   const changes = await listChanges(deps, REPO, base.ws);
-  assert.equal(changes.find((c) => c.path === "processes/order.bpmn")?.liveSessions, 2);
+  assert.equal(changes.find((c) => c.path === "processes/order.bpmn")?.liveSessions, 0);
+});
+
+test("a model whose room the host could not store is dirty: Load latest asks first and lists it", async () => {
+  const base = setup();
+  const failing = new Set(["acme/models/processes/sub/check-credit.bpmn"]);
+  const deps: OverviewDeps = {
+    ...base.deps,
+    storeHealth: {
+      failure: (room) =>
+        failing.has(room) ? { reason: "live.db refused it: disk I/O error", since: 0, inLiveDb: false } : undefined,
+    },
+  };
+  const rows = await listAllModels(deps, REPO, base.ws);
+  assert.equal(rows.find((m) => m.path === "processes/sub/check-credit.bpmn")?.dirty, true, "its change is in no file");
+  assert.equal(rows.find((m) => m.path === "processes/order.bpmn")?.dirty, true, "its file changed");
+  assert.equal(rows.find((m) => m.path === "processes/strategy.owm")?.dirty, false);
+  const [repo] = await listRepos(deps, session("s1"));
+  assert.equal(repo?.dirtyCount, 2);
 });

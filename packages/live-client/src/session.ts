@@ -20,9 +20,11 @@ import {
   CONTENT_KEY,
   type MovedNotice,
   parseMovedNotice,
+  parseStoreNotice,
   type PresenceUser,
   roomName,
   STALE_HISTORY,
+  type StoreNotice,
 } from "@designiq/contracts/live";
 import { HocuspocusProvider, HocuspocusProviderWebsocket, WebSocketStatus } from "@hocuspocus/provider";
 import type * as Y from "yjs";
@@ -33,7 +35,7 @@ import { sanitizeCanvas, sanitizeUser } from "./presence.ts";
 export type { FitInsets, PeerAwareness, SyncOptions } from "./model-sync.ts";
 
 // re-exported so session consumers don't need a second import for the contract
-export { type CanvasPresence, CONTENT_KEY, type MovedNotice, type PresenceUser, roomName };
+export { type CanvasPresence, CONTENT_KEY, type MovedNotice, type PresenceUser, roomName, type StoreNotice };
 
 export interface LiveSessionOptions {
   /** WebSocket URL of the Live Host */
@@ -114,6 +116,12 @@ export interface LiveSession {
    *  this room right after — reopen the document at `notice.to` (its history
    *  moved along). Returns the unsubscribe. */
   onMoved(cb: (notice: MovedNotice) => void): () => void;
+  /** fires when the Live Host could not store the room's latest changes, and
+   *  again once a store worked (`notice.stored`): an unsynced count of 0 says
+   *  the room has every change, not that the host stored it. A session that
+   *  lost its connection hears it anew after it rejoins. Returns the
+   *  unsubscribe. */
+  onStoreState(cb: (notice: StoreNotice) => void): () => void;
   /** promise form — resolves on first sync, rejects on auth failure or timeout */
   whenSynced(timeoutMs?: number): Promise<void>;
   /** announce who this client is in the room's roster; null takes the
@@ -425,6 +433,15 @@ function sessionOn(
     onMoved(cb: (notice: MovedNotice) => void): () => void {
       const onStateless = ({ payload }: { payload: string }) => {
         const notice = parseMovedNotice(payload);
+        if (notice) cb(notice);
+      };
+      provider.on("stateless", onStateless);
+      return () => provider.off("stateless", onStateless);
+    },
+
+    onStoreState(cb: (notice: StoreNotice) => void): () => void {
+      const onStateless = ({ payload }: { payload: string }) => {
+        const notice = parseStoreNotice(payload);
         if (notice) cb(notice);
       };
       provider.on("stateless", onStateless);

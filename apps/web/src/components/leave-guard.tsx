@@ -38,8 +38,8 @@ export function LeaveGuard() {
           Leave with unsaved changes?
         </h2>
         <p className="text-muted-foreground mt-1.5 text-sm">
-          Some of your changes have not reached the Live Host yet. They are kept while this page stays open and sync
-          once the connection is back. If you leave now, they are lost.
+          Some of your changes are not saved yet: they have not reached the Live Host, or it could not store them. They
+          are kept while this page stays open. If you leave now, they may be lost.
         </p>
         <div className="mt-6 flex justify-end gap-2">
           {/* leaving destroys the changes: the dialog opens on Stay (guide §8) */}

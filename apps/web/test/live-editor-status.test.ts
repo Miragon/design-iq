@@ -147,3 +147,18 @@ test("a sync ends a refusal's banner, the first one too: a room refused before i
   assert.ok(again.includes("refusal null"));
   assert.ok(again.includes("error null"));
 });
+
+test("the host's notice that it could not store the room turns Live into Not saved; closing such a tab asks first", () => {
+  const toolbar = readFileSync(fileURLToPath(new URL("../src/components/editor-toolbar.tsx", import.meta.url)), "utf8");
+  // the room has every change (unsynced 0), and the host says it could not store them, or stored them again
+  assert.match(source, /session\.onStoreState\(\(notice\) => \{[\s\S]*?notice\.stored \? null :/);
+  // a drop forgets it: the host says it again once the client is back
+  assert.match(source, /if \(!online\) \{[\s\S]*?setNotStored\(null\);/);
+  // the tab's guard and the route blocker count a change the host keeps in memory alone
+  // as held (lib/connection-state editorHolds, test/connection-state.test.ts)
+  assert.match(source, /inMemoryOnly: notStoredRef\.current !== null && !notStoredRef\.current\.inLiveDb,/);
+  assert.match(source, /\[toolbarStatus, notStored\]/, "the registry hears a store notice as it comes");
+  assert.match(source, /notStored=\{notStored\}/);
+  assert.match(toolbar, /if \(live && notStored\)/, "said instead of Live");
+  assert.match(toolbar, /notStored\.inLiveDb \? "Not written to file" : "Not saved"/);
+});

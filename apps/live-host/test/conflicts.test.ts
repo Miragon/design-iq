@@ -78,3 +78,41 @@ test("resolveConflict: taking main's version of a file open in a live session is
   await resolveConflict(d, REPO, { path: "processes/order.bpmn", keep: "workspace" });
   assert.deepEqual(calls, ["workspace:processes/order.bpmn"]);
 });
+
+test("resolveConflict: main's version over a loaded room nobody is in retires it first, its loads held meanwhile", async () => {
+  const events: string[] = [];
+  const room = "acme/models/processes/order.bpmn";
+  const {
+    deps: d,
+    calls,
+    dropped,
+  } = deps({
+    liveDocs: () => [room],
+    previews: {
+      attended: () => false, // a room kept loaded while its store fails, or a board's preview
+      retire: (r) => {
+        events.push(`retire:${r}`);
+        return undefined;
+      },
+      hold: (rooms) => {
+        events.push(`hold:${rooms.join(",")}`);
+        return () => void events.push("release");
+      },
+    },
+  });
+  await resolveConflict(d, REPO, { path: "processes/order.bpmn", keep: "main" });
+  assert.deepEqual(events, [`hold:${room}`, `retire:${room}`, "release"]);
+  assert.deepEqual(calls, ["main:processes/order.bpmn"]);
+  assert.deepEqual(dropped, [room]);
+
+  // a person in it: refused as before
+  const open = deps({
+    liveDocs: () => [room],
+    previews: { attended: () => true, retire: () => undefined, hold: () => () => undefined },
+  });
+  await assert.rejects(
+    resolveConflict(open.deps, REPO, { path: "processes/order.bpmn", keep: "main" }),
+    rejectsWith("conflict/live-session", 409),
+  );
+  assert.deepEqual(open.calls, []);
+});

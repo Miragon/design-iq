@@ -87,17 +87,22 @@ export interface ContentDeps {
   docCodec?: (path: string) => DocCodec | undefined;
   /** which rooms could not be stored (application/store-health.ts): a save asks
    *  after its store and answers 503 instead of a 200 for a change that is gone */
-  storeHealth?: Pick<StoreHealth, "problem">;
+  storeHealth?: Pick<StoreHealth, "failure">;
 }
 
 /** a write's change reached the live document; throws when the room could not
- *  store it (live.db, the file, the size limit): the caller must not hear 200 */
+ *  store it (live.db, the file, the size limit): the caller must not hear 200,
+ *  and hears what is kept of the change meanwhile (store-health.ts) */
 function assertStored(opts: ContentDeps, repo: ConnectedRepo, safePath: string): void {
-  const problem = opts.storeHealth?.problem(roomName(repo.fullName, safePath));
-  if (problem === undefined) return;
+  const failure = opts.storeHealth?.failure(roomName(repo.fullName, safePath));
+  if (failure === undefined) return;
+  const kept = failure.inLiveDb
+    ? "the Live Host's database has the change, but the file does not, so a release does not contain it yet"
+    : "the change is only in the Live Host's memory and is lost if the host stops or crashes before a store works";
   throw new AppError(
     "content/not-stored",
-    `the change reached the live document but the Live Host could not store it (${problem}); it is kept in memory only. Tell your administrator`,
+    `the change reached the live document but the Live Host could not store it (${failure.reason}): ${kept}. ` +
+      "The host keeps the document loaded and retries the store until it works. Tell your administrator",
     { status: 503, expose: true },
   );
 }

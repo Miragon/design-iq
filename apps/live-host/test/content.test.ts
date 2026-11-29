@@ -58,16 +58,28 @@ const ROOM = `${REPO.fullName}/${PATH}`;
 // the suite passes but the node:test process never exits
 const servers: Server[] = [];
 after(async () => {
-  await Promise.all(servers.map((s) => s.destroy()));
   // WATCHDOG: Hocuspocus can leave a poisoned debounce/save-mutex handle behind
   // after its async-unload race (docs: content.ts roomQueues) — a PASSED suite
-  // must never hang the runner on it. unref'd: a clean exit ignores it.
-  setTimeout(() => process.exit(), 2000).unref();
+  // must never hang the runner on it, and a destroy() that waits for a document
+  // that never unloads must not hide the failed test. unref'd: a clean exit
+  // ignores it.
+  setTimeout(() => process.exit(), 5000).unref();
+  await Promise.all(servers.map((s) => s.destroy()));
 });
 
-/** tmpdir content repo + real Hocuspocus (hooks wired like server.ts) */
+/** tmpdir content repo + real Hocuspocus (hooks wired like server.ts); `retrying`:
+ *  a StoreHealth that stores a failed room again, as server.ts wires it, after
+ *  20 ms (or the ms given); `refuse.on`: live.db refuses every lineage save
+ *  meanwhile (a full disk) */
 function setup(
-  over: { contentRepo?: boolean; configFile?: string; maxDocBytes?: number; storeHealth?: StoreHealth } = {},
+  over: {
+    contentRepo?: boolean;
+    configFile?: string;
+    maxDocBytes?: number;
+    storeHealth?: StoreHealth;
+    retrying?: true | number;
+    refuse?: { on: boolean };
+  } = {},
 ) {
   const ws = mkdtempSync(join(tmpdir(), "designiq-content-"));
   mkdirSync(join(ws, "processes"), { recursive: true });
@@ -76,9 +88,26 @@ function setup(
   }
   const liveDocs = new Set<string>();
   const lineage = new LineageStore(new DatabaseSync(":memory:"), REPO.fullName);
+  const refuse = over.refuse;
+  if (refuse) {
+    const save = lineage.save.bind(lineage);
+    lineage.save = (room, state) => {
+      if (refuse.on) throw new Error("database or disk is full");
+      save(room, state);
+    };
+  }
   const registry = { get: (n: string) => (n.toLowerCase() === REPO.fullName ? REPO : undefined) };
   const workspaces = { ensure: async () => ws };
-  const hp = new Server({
+  const storeHealth =
+    over.storeHealth ??
+    (over.retrying
+      ? new StoreHealth({
+          retry: (room) => storeAgain(hp, room),
+          firstRetryMs: over.retrying === true ? 20 : over.retrying,
+          maxRetryMs: over.retrying === true ? 40 : over.retrying,
+        })
+      : undefined);
+  const hp: Server = new Server({
     ...makeCollabHooks({
       lineage,
       docGuard: new DocSizeGuard(8_000_000),
@@ -89,7 +118,7 @@ function setup(
       workspaces,
       contentConfig: loadContentConfig,
       liveDocs,
-      storeHealth: over.storeHealth,
+      storeHealth,
     }),
   });
   servers.push(hp);
@@ -98,9 +127,35 @@ function setup(
     workspaces,
     openDoc: (room) => hp.hocuspocus.openDirectConnection(room),
     maxDocBytes: over.maxDocBytes ?? 8_000_000,
-    storeHealth: over.storeHealth,
+    storeHealth,
   };
-  return { ws, deps, hp, liveDocs, lineage };
+  return { ws, deps, hp, liveDocs, lineage, storeHealth };
+}
+
+/** server.ts storeAgain: run Hocuspocus' store of a loaded room now */
+async function storeAgain(hp: Server, room: string): Promise<boolean> {
+  const document = hp.hocuspocus.documents.get(room);
+  if (!document) return false;
+  await hp.hocuspocus.storeDocumentHooks(
+    document,
+    {
+      instance: hp.hocuspocus,
+      clientsCount: document.getConnectionsCount(),
+      document,
+      documentName: room,
+      lastContext: {},
+      lastTransactionOrigin: { source: "local" },
+    },
+    true,
+  );
+  return true;
+}
+
+/** wait until `done` holds (a retry runs on a timer), at most 3 s */
+async function until(done: () => boolean, what: string): Promise<void> {
+  for (const started = Date.now(); !done(); await new Promise((r) => setTimeout(r, 10))) {
+    if (Date.now() - started > 3000) throw new Error(`timed out waiting until ${what}`);
+  }
 }
 
 const VALID = newBpmnXml("order", "Order");
@@ -196,21 +251,93 @@ test("putContent with a fresh token writes through to disk BEFORE returning (dis
   assert.ok(lineage.load(ROOM), "lineage persisted");
 });
 
-test("a save whose room cannot store it answers 503, not 200 (review H14)", async () => {
-  const storeHealth = new StoreHealth();
-  const { ws, deps } = setup({ storeHealth });
+test("a save whose room cannot store it answers 503, not 200 (review H14); a retry writes the file", async () => {
+  const { ws, deps, hp, storeHealth } = setup({ retrying: true });
   writeFileSync(join(ws, PATH), VALID);
   const got = await getContent(deps, REPO, PATH);
   chmodSync(join(ws, "processes"), 0o555); // the file cannot be replaced
   try {
     await assert.rejects(
       () => putContent(deps, REPO, PATH, { content: VALID_V2, baseVersion: got.baseVersion }),
-      (e: AppError) => e.code === "content/not-stored" && e.status === 503 && /EACCES/.test(e.message),
+      (e: AppError) =>
+        e.code === "content/not-stored" &&
+        e.status === 503 &&
+        /EACCES/.test(e.message) &&
+        /database has the change, but the file does not/.test(e.message),
     );
+    assert.equal(await readFile(join(ws, PATH), "utf8"), VALID, "the file keeps what it had");
+    assert.ok(hp.hocuspocus.documents.has(ROOM), "the room stays loaded while its store fails");
   } finally {
     chmodSync(join(ws, "processes"), 0o755);
   }
-  assert.equal(await readFile(join(ws, PATH), "utf8"), VALID, "the file keeps what it had");
+  await until(() => !hp.hocuspocus.documents.has(ROOM), "the retry stored it and the room unloaded");
+  assert.equal(await readFile(join(ws, PATH), "utf8"), VALID_V2, "the retry wrote the file");
+  assert.deepEqual(storeHealth?.failures(), []);
+});
+
+test("a save live.db refuses keeps its document loaded, and a retry stores it once live.db takes it again", async () => {
+  const refuse = { on: false };
+  const { ws, deps, hp, liveDocs, lineage, storeHealth } = setup({ retrying: true, refuse });
+  writeFileSync(join(ws, PATH), VALID);
+  const got = await getContent(deps, REPO, PATH);
+  refuse.on = true; // a full disk under live.db
+  await assert.rejects(
+    () => putContent(deps, REPO, PATH, { content: VALID_V2, baseVersion: got.baseVersion }),
+    (e: AppError) =>
+      e.code === "content/not-stored" &&
+      e.status === 503 &&
+      /live\.db refused it: database or disk is full/.test(e.message) &&
+      /only in the Live Host's memory/.test(e.message),
+  );
+  // the direct connection's disconnect would have unloaded it: the change was in
+  // neither live.db nor the file, and gone with the room
+  assert.ok(hp.hocuspocus.documents.has(ROOM), "the room stays loaded");
+  assert.ok(liveDocs.has(ROOM));
+  await new Promise((r) => setTimeout(r, 100)); // retries in vain meanwhile
+  assert.ok(hp.hocuspocus.documents.has(ROOM), "still loaded while live.db refuses");
+  assert.equal(await readFile(join(ws, PATH), "utf8"), VALID);
+  refuse.on = false; // the disk has room again
+  await until(() => !hp.hocuspocus.documents.has(ROOM), "the retry stored it and the room unloaded");
+  assert.deepEqual(storeHealth?.failures(), []);
+  assert.equal(await readFile(join(ws, PATH), "utf8"), VALID_V2, "the file has the change");
+  const stored = new Y.Doc();
+  Y.applyUpdate(stored, lineage.load(ROOM)!);
+  assert.equal(stored.getText(CONTENT_KEY).toString(), VALID_V2, "live.db has the change");
+  assert.equal(liveDocs.has(ROOM), false);
+});
+
+test("a shutdown tries a failing room once more, then gives it up so server.destroy() does not hang", async () => {
+  const refuse = { on: false };
+  const { ws, deps, hp, storeHealth } = setup({ retrying: true, refuse });
+  writeFileSync(join(ws, PATH), VALID);
+  const got = await getContent(deps, REPO, PATH);
+  refuse.on = true;
+  await assert.rejects(() => putContent(deps, REPO, PATH, { content: VALID_V2, baseVersion: got.baseVersion }));
+  assert.ok(hp.hocuspocus.documents.has(ROOM));
+  const lost = await storeHealth!.lastTry(); // server.ts, on SIGTERM
+  assert.deepEqual(
+    lost.map(({ room, inLiveDb }) => ({ room, inLiveDb })),
+    [{ room: ROOM, inLiveDb: false }],
+  );
+  const destroyed = await Promise.race([
+    hp.destroy().then(() => "destroyed"),
+    new Promise((r) => setTimeout(() => r("still waiting"), 2000)),
+  ]);
+  assert.equal(destroyed, "destroyed", "nothing is held any more");
+  assert.equal(hp.hocuspocus.documents.size, 0);
+});
+
+test("a shutdown's last try stores a failing room whose cause is gone", async () => {
+  const refuse = { on: false };
+  const { ws, deps, hp, storeHealth } = setup({ retrying: 60_000, refuse }); // no scheduled retry gets in first
+  writeFileSync(join(ws, PATH), VALID);
+  const got = await getContent(deps, REPO, PATH);
+  refuse.on = true;
+  await assert.rejects(() => putContent(deps, REPO, PATH, { content: VALID_V2, baseVersion: got.baseVersion }));
+  refuse.on = false; // the admin freed the disk, then restarts the host
+  assert.deepEqual(await storeHealth!.lastTry(), []);
+  assert.equal(await readFile(join(ws, PATH), "utf8"), VALID_V2);
+  await hp.destroy();
 });
 
 test("putContent with a stale token that changes the same lines conflicts and writes NOTHING", async () => {

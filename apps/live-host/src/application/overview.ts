@@ -15,7 +15,11 @@
  * A live session is a room a PERSON may have open (room-presence.ts
  * attendedDocument): a room a board holds only as a preview of a model it
  * shows is loaded, yet nobody is in it, so the model and repo rows do not
- * count it. listChanges counts every loaded room (see there).
+ * count it, here and in listChanges.
+ *
+ * A model whose room the host could not store (store-health.ts) is dirty too:
+ * the change it holds is in no file, and "Load latest" would discard it, so
+ * the web client asks first and lists it.
  *
  * Pure orchestration over injected surfaces: the dirty check goes through
  * WorkspaceManager.changedPaths (the git subprocess lives behind that seam,
@@ -38,6 +42,7 @@ import { discoverDecisions, discoverModels, discoverProcesses, loadContentConfig
 import type { ConnectedRepo } from "../repos/registry.ts";
 import { type FavoritesStore, personalView } from "./favorites.ts";
 import type { RepoActivity } from "./repo-activity.ts";
+import type { StoreHealth } from "./store-health.ts";
 
 export interface OverviewDeps {
   registry: { list(): ConnectedRepo[] };
@@ -70,7 +75,14 @@ export interface OverviewDeps {
   /** when each repo last changed (application/repo-activity.ts) — absent:
    *  the rows carry no `lastChangeAt` */
   activity?: Pick<RepoActivity, "view">;
+  /** the rooms the host could not store (application/store-health.ts): such a
+   *  model is dirty. Absent: dirty means its file changed */
+  storeHealth?: Pick<StoreHealth, "failure">;
 }
+
+/** whether the model's room holds a change the host could not store */
+const unstored = (opts: OverviewDeps, repo: ConnectedRepo, path: string): boolean =>
+  opts.storeHealth?.failure(roomName(repo.fullName, path)) !== undefined;
 
 /** the loaded rooms a person has open: the live sessions of the model and
  *  repo rows (a board's preview of a model is loaded, and nobody is in it) */
@@ -118,7 +130,7 @@ async function listModels(
       id: m.id,
       path: m.path,
       folder: rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "",
-      dirty: changed.has(m.path),
+      dirty: changed.has(m.path) || unstored(opts, repo, m.path),
       // a model is exactly one file — its room is the exact match
       liveSessions: live.filter((d) => d === roomName(repo.fullName, m.path)).length,
     };
@@ -229,10 +241,10 @@ export async function decisionUsers(workspace: string, decisionId: string): Prom
  * colleague currently has open, so the release dialog can warn before
  * shipping somebody's work in progress; conflict marks files the default
  * branch changed meanwhile, which the release refuses until resolved.
- * Here liveSessions counts every LOADED room, a board's preview included: it
- * also gates "use main's version" (application/conflicts.ts), which must not
- * rewrite a file under any loaded room (its next store would put the old
- * state back).
+ * liveSessions also gates "use main's version" in the web client: it counts the
+ * rooms a person may be in, which the server refuses it for; a loaded room
+ * nobody is in (a board's preview, a room kept loaded while its store fails)
+ * is retired by it instead (application/conflicts.ts).
  */
 export async function listChanges(
   opts: OverviewDeps,
@@ -241,7 +253,7 @@ export async function listChanges(
 ): Promise<ChangedFileWire[]> {
   const cfg = loadContentConfig(workspace);
   if (!cfg) return [];
-  const live = opts.liveDocs();
+  const live = openRooms(opts);
   const conflicts = new Set((await opts.workspaces.conflicts?.(repo)) ?? []);
   return (await opts.workspaces.changedFiles(repo, cfg.processes)).map((c) => ({
     ...c,
@@ -337,7 +349,7 @@ export async function listRepos(opts: OverviewDeps, session: Session): Promise<R
         decisionCount = decs.length;
         modelCount = models.length;
         modelCounts = countByNotation(models);
-        dirtyCount = models.filter((m) => changed.has(m.path)).length;
+        dirtyCount = models.filter((m) => changed.has(m.path) || unstored(opts, repo, m.path)).length;
       } catch (e) {
         console.log(`overview: listing ${repo.fullName} failed (${describeError(e)})`);
       }

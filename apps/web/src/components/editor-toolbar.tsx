@@ -76,6 +76,7 @@ import {
   MessageSquareText,
   Pencil,
   Shapes,
+  TriangleAlert,
 } from "lucide-react";
 import { type ComponentType, type ReactNode, type RefObject, useEffect, useReducer, useRef, useState } from "react";
 
@@ -95,6 +96,14 @@ import type { CanvasViewLabel, EditorToolbarAction, SourceMenu } from "@/notatio
 
 // the connection state's own module says what each status means
 export type { EditorStatus };
+
+/** the Live Host's last store of the room failed (@designiq/contracts/live
+ *  StoreNotice): why, and whether live.db has the change (only the file lacks
+ *  it) or the host's memory alone */
+export interface NotStored {
+  reason: string;
+  inLiveDb: boolean;
+}
 
 /** a panel toggle — the shell's own (Todos, History) and the notation
  *  plugin's (Notes, Checks) render identically on purpose, whether they sit
@@ -121,6 +130,7 @@ export function EditorToolbar({
   backDir,
   notationLabel,
   status,
+  notStored,
   presence,
   modeActions,
   sourceMenus = [],
@@ -148,6 +158,8 @@ export function EditorToolbar({
   backDir?: string;
   notationLabel?: string;
   status: EditorStatus;
+  /** a live room the host could not store: said instead of "Live" */
+  notStored?: NotStored | null;
   presence: PresenceUser[];
   /** document modes contributed by the mounted editor engine */
   modeActions: EditorToolbarAction[];
@@ -252,7 +264,7 @@ export function EditorToolbar({
             {notationLabel}
           </Badge>
         ) : null}
-        <ConnectionState status={status} />
+        <ConnectionState status={status} notStored={notStored} />
         {modeActions.map((action) => (
           <ModeAction key={action.id} action={action} canvas={canvas} />
         ))}
@@ -536,7 +548,7 @@ function CountChip({ children, active = false }: { children: ReactNode; active?:
 /** Sync state as a quiet status line, not a permanent green badge: the happy
  *  case is a dot + one word, the deviations get the words they need. Colour is
  *  never the only signal — every state keeps its label and its title. */
-function ConnectionState({ status }: { status: EditorStatus }) {
+function ConnectionState({ status, notStored }: { status: EditorStatus; notStored?: NotStored | null }) {
   if (status === "connecting" || status === "slow" || status === "busy" || status === "reconnecting") {
     return (
       <span
@@ -562,6 +574,26 @@ function ConnectionState({ status }: { status: EditorStatus }) {
     );
   }
   const live = status === "live";
+  // the room has every change (the unsynced count is 0), and the host could not store it
+  if (live && notStored) {
+    const why = notStored.reason ? ` (${notStored.reason})` : "";
+    return (
+      <span
+        role="status"
+        title={
+          notStored.inLiveDb
+            ? `The Live Host stored your changes but could not write them to the model's file${why}, so a release ` +
+              "does not contain them yet. It keeps trying; tell your administrator if this stays."
+            : `The Live Host could not store your latest changes${why}. It keeps them in memory and keeps trying. ` +
+              "Keep this tab open until this says Live again: the tab holds your changes too."
+        }
+        className="text-destructive flex shrink-0 items-center gap-1.5 text-xs"
+      >
+        <TriangleAlert className="size-3" aria-hidden="true" />
+        {notStored.inLiveDb ? "Not written to file" : "Not saved"}
+      </span>
+    );
+  }
   return (
     <span
       role="status"

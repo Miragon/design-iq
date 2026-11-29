@@ -27,8 +27,9 @@
 export const SERVICE_RESTART = 1012;
 
 export interface ShutdownDeps {
-  /** flush and close every live document (Hocuspocus Server.destroy) */
-  flush(): Promise<void>;
+  /** flush and close every live document (Hocuspocus Server.destroy); `givenUp`
+   *  names the rooms whose store still failed at the last try */
+  flush(): Promise<{ givenUp?: readonly string[] } | void>;
   /** close every WebSocket client with `code` and `reason`; `force` cuts them without the closing handshake */
   closeSockets(code: number, reason: string, force: boolean): void;
   /** stop listening; `closed` runs once every connection has ended */
@@ -69,7 +70,14 @@ export function gracefulShutdown(deps: ShutdownDeps): (signal: string) => void {
     });
     void deps
       .flush()
-      .then(() => deps.log(`flush complete: live documents persisted in ${Date.now() - startedAt}ms`))
+      .then((flushed) => {
+        const lost = flushed?.givenUp ?? [];
+        deps.log(
+          lost.length === 0
+            ? `flush complete: live documents persisted in ${Date.now() - startedAt}ms`
+            : `flush complete in ${Date.now() - startedAt}ms, except ${lost.length} document(s) given up: ${lost.join(", ")}`,
+        );
+      })
       .catch((e: unknown) => deps.log(`shutdown flush failed: ${e instanceof Error ? e.message : String(e)}`))
       .finally(() => {
         // the documents are on disk: the clients may go, and come back to the next host

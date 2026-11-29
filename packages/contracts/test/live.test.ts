@@ -11,12 +11,15 @@ import {
   MOVED_NOTICE,
   movedNotice,
   parseMovedNotice,
+  parseStoreNotice,
   PRESENCE_COLORS,
   presenceColor,
   REPO_IMAGE_TYPES,
   repoImageRoute,
   repoImageType,
   SESSION_EXPIRED,
+  STORE_NOTICE,
+  storeNotice,
   UNREADABLE_DOCUMENT,
 } from "../src/live.ts";
 
@@ -120,6 +123,32 @@ test("MOVED_NOTICE is frozen: a client built before any product rename still fol
   // … and a notice in the old spelling is still a notice
   const legacy = JSON.stringify({ type: frozen, to: "p/x.bpmn", room: "acme/models/p/x.bpmn", by: "Petra" });
   assert.equal(parseMovedNotice(legacy)?.to, "p/x.bpmn");
+});
+
+test("storeNotice: a failure and a store that worked round-trip; anything else is no notice", () => {
+  assert.deepEqual(parseStoreNotice(storeNotice({ reason: "live.db refused it: disk I/O error", inLiveDb: false })), {
+    type: STORE_NOTICE,
+    stored: false,
+    reason: "live.db refused it: disk I/O error",
+    inLiveDb: false,
+  });
+  assert.equal(
+    parseStoreNotice(storeNotice({ reason: "the file refused it: EACCES", inLiveDb: true }))?.inLiveDb,
+    true,
+  );
+  assert.deepEqual(parseStoreNotice(storeNotice()), { type: STORE_NOTICE, stored: true });
+  for (const payload of [
+    "not json",
+    "null",
+    JSON.stringify({ type: "other", stored: false }),
+    JSON.stringify({ type: STORE_NOTICE }),
+    JSON.stringify({ type: STORE_NOTICE, stored: "no" }),
+    movedNotice("acme/models", "processes/o2c.bpmn", "Petra"),
+  ]) {
+    assert.equal(parseStoreNotice(payload), undefined, payload);
+  }
+  // a moved notice is no store notice, and the other way round
+  assert.equal(parseMovedNotice(storeNotice()), undefined);
 });
 
 test("repository images (#290): image types only, by extension, on the one route the Live Host serves", () => {

@@ -26,7 +26,7 @@ import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
-import { roomName, roomPrefix } from "@designiq/contracts/live";
+import { roomName, roomPrefix, storeNotice } from "@designiq/contracts/live";
 import { loadPrivateKey } from "@designiq/github-app";
 import { Server } from "@hocuspocus/server";
 import * as Y from "yjs";
@@ -135,8 +135,37 @@ const egress = configureEgress(process.env, DATA_DIR);
 const db = new DatabaseSync(join(DATA_DIR, "live.db"));
 const lineage = new LineageStore(db, HOST_REPO);
 // rooms the host could not store (live.db, the file, the size limit): a REST/MCP
-// save answers 503 for them, /healthz reports them (application/store-health.ts)
-const storeHealth = new StoreHealth();
+// save answers 503 for them, /healthz reports them, and each stays loaded and is
+// stored again on a backoff until a store works (application/store-health.ts)
+const storeHealth = new StoreHealth({
+  retry: (room) => storeAgain(room),
+  // the room's editors hear when its store starts failing and when it works
+  // again: their unsynced count is 0 as soon as the room has a change, stored or
+  // not (a client that joins meanwhile hears it in collab.ts connected)
+  notify: (room, failure) => server.hocuspocus.documents.get(room)?.broadcastStateless(storeNotice(failure)),
+});
+
+/** run Hocuspocus' store of a loaded room now, as its debounced store would: the
+ *  retry of a store that failed. The outcome reaches storeHealth through the
+ *  store hook (collab.ts); false when the room is not loaded */
+async function storeAgain(room: string): Promise<boolean> {
+  const hocuspocus = server.hocuspocus;
+  const document = hocuspocus.documents.get(room);
+  if (!document) return false;
+  await hocuspocus.storeDocumentHooks(
+    document,
+    {
+      instance: hocuspocus,
+      clientsCount: document.getConnectionsCount(),
+      document,
+      documentName: room,
+      lastContext: {},
+      lastTransactionOrigin: { source: "local" },
+    },
+    true,
+  );
+  return true;
+}
 
 // deep liveness (ADR 0002): a cell that cannot persist edits must fail its Fly
 // health check, not stay "ok". Checks SQLite writability and disk headroom.
@@ -172,7 +201,12 @@ async function deepHealth(): Promise<{ ok: boolean; checks: Record<string, unkno
   const failing = storeHealth.failures();
   if (failing.length > 0) {
     ok = false;
-    checks.stores = failing.map(({ room, reason, since }) => ({ room, reason, since: new Date(since).toISOString() }));
+    checks.stores = failing.map(({ room, reason, since, inLiveDb }) => ({
+      room,
+      reason,
+      since: new Date(since).toISOString(),
+      inLiveDb,
+    }));
   }
   return { ok, checks };
 }
@@ -538,12 +572,18 @@ const httpServer = startApi(PORT, {
   liveDocs: () => [...liveDocs],
   // a deleted model's history ends; a file rewritten by sync-to-default or a
   // conflict kept as main is taken in by its lineage at the next open, as after
-  // a catch-up
-  dropLineage: (room) => lineage.drop(room),
+  // a catch-up. A deleted model's room is gone: no store of it is owed any more
+  dropLineage: (room) => {
+    lineage.drop(room);
+    storeHealth.forget(room);
+  },
   storeHealth,
   lineageFollowsFile: (repo, path) => void followFile(roomName(repo.fullName, path), join(workspaces.dir(repo), path)),
-  // a moved model (#182) takes its lineage to the new room
-  renameLineage: (from, to) => lineage.rename(from, to),
+  // a moved model (#182) takes its lineage to the new room; the old room is gone
+  renameLineage: (from, to) => {
+    lineage.rename(from, to);
+    storeHealth.forget(from);
+  },
   // a renamed OPEN model (#208): its final live state becomes the new room's
   saveLineage: (room, state) => lineage.save(room, state),
   rooms: {
@@ -555,9 +595,17 @@ const httpServer = startApi(PORT, {
       const doc = server.hocuspocus.documents.get(room);
       if (!doc) return undefined;
       migrations.retire(room);
+      // its state moves to the new room or goes with the deleted file: a store
+      // that failed is no longer owed, and the room no longer stays loaded for it
+      storeHealth.forget(room);
+      const unattended = doc.getConnectionsCount() === 0;
       if (notice !== undefined) doc.broadcastStateless(notice);
       server.hocuspocus.closeConnections(room);
-      return Y.encodeStateAsUpdate(doc);
+      const state = Y.encodeStateAsUpdate(doc);
+      // a room nobody is connected to (kept loaded while its store failed) has
+      // no disconnect left to unload it
+      if (unattended) void server.hocuspocus.unloadDocument(doc);
+      return state;
     },
     hold: (rooms) => migrations.hold(rooms),
   },
@@ -622,7 +670,23 @@ httpServer.on(
 // than being SIGKILLed mid-flush. A host with many open docs does one SQLite
 // write + one file write per doc, so give it real room.
 const shutdown = gracefulShutdown({
-  flush: () => server.destroy(),
+  flush: async () => {
+    // a room whose last store failed stays loaded and is retried on a backoff
+    // (application/store-health.ts): it gets one more try now, and a room whose
+    // store still fails is given up (collab.ts logs each by name). Nothing is
+    // held from here on, so server.destroy(), which waits for every document to
+    // unload, is not kept waiting for them until the hard exit
+    const failing = storeHealth.failures().length;
+    if (failing > 0) console.log(`shutdown: one more try for ${failing} document(s) whose store failed`);
+    const lost = await storeHealth.lastTry();
+    // a document given up that nobody is connected to has no disconnect left to unload it
+    for (const { room } of lost) {
+      const document = server.hocuspocus.documents.get(room);
+      if (document) await server.hocuspocus.unloadDocument(document);
+    }
+    await server.destroy();
+    return { givenUp: storeHealth.abandoned().map(({ room }) => room) };
+  },
   closeSockets: (code, reason, force) =>
     (
       server as unknown as { crossws: { closeAll(code?: number, data?: string, force?: boolean): void } }

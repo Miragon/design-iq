@@ -24,7 +24,13 @@
  * change (structured-room.ts). A write is refused with the web app's link,
  * where a board is edited.
  */
-import { isUnreadableRefusal, type MovedNotice, type PresenceUser, STALE_HISTORY } from "@designiq/contracts/live";
+import {
+  isUnreadableRefusal,
+  type MovedNotice,
+  type PresenceUser,
+  STALE_HISTORY,
+  type StoreNotice,
+} from "@designiq/contracts/live";
 import type { Me, ModelInfo, RepoInfo } from "@designiq/contracts/live-host";
 import { type LiveSession, openLiveSession } from "@designiq/live-client";
 import { updateText } from "@designiq/live-client/text";
@@ -72,6 +78,9 @@ interface LiveDeps {
   /** the host closed the room for this session (e.g. STALE_HISTORY: the model was
    *  replaced while VS Code was away); its edits since are not applied */
   onClosed(room: string, reason: string): void;
+  /** the host could not store the room's latest changes, or (stored) stores
+   *  them again: VS Code keeps a live document clean, so it says so here */
+  onStoreState(room: string, notice: StoreNotice): void;
   /** the web app's editor of a room's file */
   webLink(room: string): string;
   /** a document of a structured room was opened: VS Code shows it read-only */
@@ -135,6 +144,10 @@ class LiveFileSystem implements vscode.FileSystemProvider {
       session.destroy();
       this.emitter.fire([{ type: vscode.FileChangeType.Deleted, uri }]);
       this.deps.onMoved(name, notice);
+    });
+    // the host could not store this room's changes (its document stays clean)
+    session.onStoreState((notice) => {
+      if (this.docs.get(name)?.session === session) this.deps.onStoreState(name, notice);
     });
     // the host closed this room for the session (a history of another document,
     // a rejected update): the session sends nothing more, so forget it, or every
@@ -327,6 +340,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const knownRepos = new Set<string>();
   /** the rooms whose read-only notice was shown since activation */
   const toldReadOnly = new Set<string>();
+  /** the rooms whose store the host said fails, until it says it works again */
+  const notStored = new Set<string>();
   const webLink = (room: string) => webEditorLink(hostUrls(serverUrl()).http, room, knownRepos);
 
   const fsProvider = new LiveFileSystem({
@@ -351,6 +366,27 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           reason === STALE_HISTORY
             ? `designIQ: ${file} was replaced while VS Code was away (deleted and created anew, or its history was lost). Reopen it to continue with the current version; what you changed meanwhile was not applied.`
             : `designIQ: the Live Host closed ${file} (${reason || "no reason given"}). Reopen it to continue.`,
+        ),
+      );
+    },
+    // the host tells when a room's store starts failing (again to a client that joins
+    // meanwhile) and when it works again: one message each way
+    onStoreState: (room, notice) => {
+      const file = room.split("/").pop() ?? room;
+      if (notice.stored) {
+        if (notStored.delete(room))
+          void vscode.window.showInformationMessage(plainText(`designIQ: ${file} is stored again.`));
+        return;
+      }
+      // a reconnect hears it again: told once until it is stored
+      if (notStored.has(room)) return;
+      notStored.add(room);
+      const why = notice.reason ? ` (${notice.reason})` : "";
+      void vscode.window.showWarningMessage(
+        plainText(
+          notice.inLiveDb
+            ? `designIQ: the Live Host stored your changes to ${file} but could not write them to its file${why}. It keeps trying.`
+            : `designIQ: the Live Host could not store your latest changes to ${file}${why}. It keeps them in memory and keeps trying; keep ${file} open until it says it is stored again.`,
         ),
       );
     },
