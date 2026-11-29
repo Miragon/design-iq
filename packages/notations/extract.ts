@@ -67,7 +67,8 @@ const qualifiedXml = new XMLParser({ ignoreAttributes: false, attributeNamePrefi
  *  `@_xmlns:bpmn`): what a check of the names and their namespaces reads.
  *  Comments, the XML declaration and processing instructions are not in it,
  *  and CDATA and text are only text */
-export const parseXmlQualified = (raw: string): Record<string, any> => qualifiedXml.parse(raw) as Record<string, any>;
+export const parseXmlQualified = (raw: string): Record<string, unknown> =>
+  qualifiedXml.parse(raw) as Record<string, unknown>;
 
 export const asArray = <T>(v: T | T[] | undefined): T[] => (v === undefined ? [] : Array.isArray(v) ? v : [v]);
 
