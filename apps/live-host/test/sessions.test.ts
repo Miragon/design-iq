@@ -6,10 +6,18 @@
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 
-import { clearCookie, COOKIE, cookieName, sessionCookie, SessionStore } from "../src/adapters/sqlite/sessions.ts";
+import {
+  clearCookie,
+  COOKIE,
+  cookieName,
+  readCookie,
+  sessionCookie,
+  SessionStore,
+} from "../src/adapters/sqlite/sessions.ts";
 
 const user = { login: "petra", name: "Petra", avatarUrl: null, provider: "oidc" };
 const columns = (db: DatabaseSync): string[] =>
@@ -61,6 +69,20 @@ test("cookies carry the __Host- prefix over https only (review of M55)", () => {
   assert.match(sessionCookie("abc", true), /^__Host-designiq_sid=abc; Path=\/; .*Secure$/);
   assert.doesNotMatch(sessionCookie("abc", true), /Domain=/);
   assert.match(clearCookie(true), /^__Host-designiq_sid=; .*Secure$/);
+});
+
+test("over https the cookie of 5.17 or older signs nobody in, and the upgrade notes say so", () => {
+  // what 5.17 and older set, over https too: the plain name
+  const earlier = "designiq_sid=abc";
+  assert.equal(readCookie(earlier, cookieName(COOKIE, true)), undefined, "an https host reads only the prefixed name");
+  assert.equal(readCookie(earlier, cookieName(COOKIE, false)), "abc", "a plain http host reads it as before");
+  const readme = readFileSync(new URL("../../../docs/on-prem/README.md", import.meta.url), "utf8");
+  const start = readme.indexOf("Also coming from 5.17 or older: the first start migrates");
+  assert.ok(start >= 0, "docs/on-prem/README.md has the note on schema 2");
+  const note = readme.slice(start, readme.indexOf("\n\n", start)).replace(/\s+/g, " ");
+  assert.match(note, /`https` signs every browser in once more/);
+  assert.match(note, /`__Host-designiq_sid`/);
+  assert.doesNotMatch(note, /nobody is signed out/, "the hash alone signs nobody out, the cookie's prefix does");
 });
 
 test("sweep: sessions past their working day are deleted, also those nobody looks up again (review L39)", () => {

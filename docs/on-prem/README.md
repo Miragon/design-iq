@@ -540,14 +540,18 @@ the bare message needs the new format or `LIVE_LOG_FORMAT=json`. A stop that cou
 a document exits with `1`.
 
 Also coming from 5.17 or older: the first start migrates `live.db` to schema 2, which keeps
-no credential at rest. A session is stored by the SHA-256 of its id (nobody is signed out by
-the upgrade), and an installation token only by a hosted cell, encrypted; the file is
+no credential at rest. A session is stored by the SHA-256 of its id (the hash itself signs
+nobody out), and an installation token only by a hosted cell, encrypted; the file is
 rewritten once (one `VACUUM`, a few seconds for a large `live.db`), so no copy taken after
 that rewrite holds what was taken out; a first start stopped before its rewrite leaves it to
 the next start ([Data & backup](#data--backup)). The rewrite needs free space at least the
 size of `live.db` on its volume (`stat -c %s /data/live.db` against `df -k /data`); with less,
 the start skips it with a `warn` line that names the bytes it needs, and every start tries it
-again: grow the volume or free the space before the upgrade. Schema 2 is readable from
+again: grow the volume or free the space before the upgrade. A host served over `https`
+signs every browser in once more all the same: its session cookie is now
+`__Host-designiq_sid`, which a page on a sibling subdomain can neither set nor overwrite, and
+the cookie of 5.17 or older is no longer read. A bearer session (VS Code, the session-token
+route) is kept, and plain `http` keeps the cookie's name. Schema 2 is readable from
 schema 1: a rollback to the release before, or to 5.17 or older, starts on this `live.db`
 without the backup, but finds none of the sessions, so everyone signs in again, and it keeps
 the session ids it hands out and the installation tokens it mints in `live.db` as they are
