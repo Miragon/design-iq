@@ -11,7 +11,11 @@
  *   while the host was down is confirmed and reaches the file;
  * - tabs closed just before the signal leave no connection open, so the HTTP
  *   server closes at once while their rooms still store: the host exits only
- *   once the flush is done, and every edit the host confirmed is in its file.
+ *   once the flush is done, and every edit the host confirmed is in its file;
+ * - a host that dies without its shutdown (SIGKILL) right after it confirmed
+ *   an edit comes back without it: the session counts that edit as not saved
+ *   until its rejoin brings it back, so the editor asks before the tab goes.
+ *   Nothing typed, or typed long before the drop: nothing held.
  */
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
@@ -22,7 +26,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { type LiveSession, openLiveSession } from "@designiq/live-client";
+import { type LiveSession, openLiveSession, STORE_WINDOW_MS } from "@designiq/live-client";
 import { updateText } from "@designiq/live-client/text";
 import WebSocket from "ws";
 
@@ -200,4 +204,78 @@ test("SIGTERM right after the last tabs closed: the host exits once their rooms 
     host.log.some((line) => line.startsWith("flush complete")),
     `the flush ran to its end:\n${host.log.slice(-5).join("\n")}`,
   );
+});
+
+test("SIGKILL right after the host confirmed an edit: the session holds it until the rejoin brings it back", async (t) => {
+  const content = mkdtempSync(join(tmpdir(), "designiq-restart-content-"));
+  const data = mkdtempSync(join(tmpdir(), "designiq-restart-data-"));
+  t.after(() => {
+    rmSync(content, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true });
+  });
+  mkdirSync(join(content, "processes"));
+  writeFileSync(join(content, "designiq.yml"), "models: processes\n");
+  writeFileSync(join(content, "processes", "crash.bpmn"), '<definitions id="crash" />\n');
+  const onDisk = (): string => readFileSync(join(content, "processes", "crash.bpmn"), "utf8");
+  const port = await freePort();
+  const hosts: ChildProcess[] = [];
+  t.after(() => {
+    for (const child of hosts) child.kill("SIGKILL");
+  });
+  const start = async (): Promise<ChildProcess> => {
+    const { child } = await liveHost(port, content, data);
+    hosts.push(child);
+    return child;
+  };
+  const crash = async (child: ChildProcess): Promise<void> => {
+    const exited = new Promise((resolve) => child.once("exit", resolve));
+    child.kill("SIGKILL");
+    await exited;
+  };
+
+  let host = await start();
+  const session = openLiveSession({
+    url: `ws://127.0.0.1:${port}`,
+    room: "acme/models/processes/crash.bpmn",
+    token: "local",
+    WebSocketPolyfill: WebSocket,
+  });
+  t.after(() => session.destroy());
+  let syncs = 0;
+  let unsynced = -1;
+  let online = false;
+  session.onSynced(() => syncs++);
+  session.onOnline((up) => (online = up));
+  session.onUnsynced((count) => (unsynced = count));
+  await until("first sync", () => syncs === 1 && unsynced === 0);
+
+  // nothing typed: a host that dies leaves nothing in the tab that it does not have
+  await crash(host);
+  await until("the socket dropped", () => !online);
+  assert.equal(unsynced, 0, "nothing typed, nothing held");
+  host = await start();
+  await until("rejoined", () => syncs === 2 && unsynced === 0);
+
+  // typed, confirmed, and the host dies before its debounced store: only the tab has the edit now
+  updateText(session.content, '<definitions id="crash" v="confirmed, not stored" />\n');
+  await until("the host confirmed the edit", () => unsynced === 0);
+  await crash(host);
+  await until("the socket dropped", () => !online);
+  assert.doesNotMatch(onDisk(), /confirmed, not stored/, "the host died before it stored the edit");
+  assert.ok(unsynced > 0, "the edit the dead host had confirmed is the tab's again: leaving now would lose it");
+  host = await start();
+  await until("rejoined, and the next host confirmed the edit", () => syncs === 3 && unsynced === 0);
+
+  // typed long before the drop: the host had stored it, a dropped socket holds nothing
+  updateText(session.content, '<definitions id="crash" v="stored long ago" />\n');
+  await until("the host confirmed the second edit", () => unsynced === 0);
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + STORE_WINDOW_MS });
+  try {
+    host.kill("SIGTERM");
+    await until("the socket dropped", () => !online);
+  } finally {
+    t.mock.timers.reset();
+  }
+  assert.equal(unsynced, 0, "confirmed longer ago than the host takes to store it: nothing held");
+  assert.match(onDisk(), /stored long ago/);
 });

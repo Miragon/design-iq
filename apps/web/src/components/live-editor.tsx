@@ -699,13 +699,16 @@ export function LiveEditor({
     const offSynced = session.onSynced(() => {
       if (cancelled) return;
       closedRoom.synced();
+      // the room took this session: a refusal before is over, the first sync's
+      // too (a room refused before it was shown, then signed in again with a
+      // new sign-in: reauthenticateRef)
+      setRefusal(null);
       if (!attached) return void attach();
       // a RE-sync means the doc provably came back (transient ws drop, or a
       // server restart after a doc close) — an error banner must not outlive
       // a live session
       setStatus("live");
       setError(null);
-      setRefusal(null);
     });
     // still connecting after 10s → tell the user it's taking a while, keep
     // waiting; a room the host refused or closed meanwhile stays Offline

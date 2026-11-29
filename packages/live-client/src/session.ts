@@ -99,7 +99,10 @@ export interface LiveSession {
   /** how many of this session's changes the host has not confirmed yet (0: every
    *  change this client made is in the room); calls back immediately, returns the
    *  unsubscribe. Only this client's own changes count: a rejoin the host refuses,
-   *  with nothing changed since the host confirmed the last one, reads 0 */
+   *  with nothing changed since the host confirmed the last one, reads 0. A change
+   *  the host confirmed within STORE_WINDOW_MS before the socket dropped counts
+   *  again until the rejoin's sync: the host holds it in memory until its
+   *  debounced store, and one that died meanwhile (a crash, an OOM kill) lost it */
   onUnsynced(cb: (count: number) => void): () => void;
   /** sign in to the room again with the token as it is now (the getter's new value),
    *  over the socket as it is: for a session the host refused (an ended session,
@@ -162,6 +165,16 @@ function keepPresenceAcrossReconnects(provider: HocuspocusProvider): void {
 
 /** the WebSocket close code for a message past the receiver's size limit */
 const MESSAGE_TOO_BIG = 1009;
+
+/**
+ * How long the Live Host may hold a change it confirmed in memory only: it
+ * confirms a change once applied, and stores the document debounced
+ * (Hocuspocus: 2 s after the last change, at the latest 10 s after the first
+ * one not stored), then writes it. A host that dies meanwhile without its
+ * graceful shutdown (an OOM kill, kill -9, a lost machine) comes back without
+ * those changes, and the tab is the only one that has them.
+ */
+export const STORE_WINDOW_MS = 15_000;
 
 const openSocket = (opts: Pick<LiveSessionOptions, "url" | "WebSocketPolyfill">): HocuspocusProviderWebsocket =>
   new HocuspocusProviderWebsocket({
@@ -311,6 +324,8 @@ function sessionOn(
   // provider's count back at 0); without one nothing is unconfirmed. The provider
   // counts a change before this listener sees it (its own listener is the first)
   let edited = false;
+  /** when the host last confirmed every change this client had made */
+  let confirmedAt = Number.NEGATIVE_INFINITY;
   const unconfirmedListeners = new Set<(count: number) => void>();
   const unconfirmed = (): number => (edited ? Math.max(provider.unsyncedChanges, 1) : 0);
   const reportUnconfirmed = (): void => {
@@ -324,7 +339,20 @@ function sessionOn(
   };
   provider.document.on("update", onLocalUpdate);
   provider.on("unsyncedChanges", ({ number }: { number: number }) => {
-    if (number === 0) edited = false;
+    if (number === 0 && edited) {
+      edited = false;
+      confirmedAt = Date.now();
+    }
+    reportUnconfirmed();
+  });
+  // the socket dropped before the host could have stored what it confirmed last
+  // (STORE_WINDOW_MS): the host may be gone with it, so those changes are the
+  // tab's until the rejoin's sync confirms them again. Long after the last
+  // confirmation, or with nothing changed, a dropped socket holds nothing
+  provider.on("status", ({ status }: { status: WebSocketStatus }) => {
+    if (status !== WebSocketStatus.Disconnected || edited) return;
+    if (Date.now() - confirmedAt >= STORE_WINDOW_MS) return;
+    edited = true;
     reportUnconfirmed();
   });
 

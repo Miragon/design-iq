@@ -108,3 +108,42 @@ test("an ended session is a sign-out, and a new sign-in reaches the open session
   assert.match(source, /token,\n/, "the session signs in with the token getter");
   assert.match(source, /if \(me\.wsToken !== firstToken\.current\) reauthenticateRef\.current\(\);/);
 });
+
+test("a sync ends a refusal's banner, the first one too: a room refused before it was shown, then signed in again", () => {
+  // the room's syncs as the source handles them, run here with stand-ins
+  const body = /session\.onSynced\(\(\) => \{([\s\S]*?)\n {4}\}\);/.exec(source)?.[1];
+  assert.ok(body, "live-editor.tsx follows the room's syncs");
+  const sync = (attached: boolean): string[] => {
+    const calls: string[] = [];
+    const handler = new Function(
+      "cancelled",
+      "closedRoom",
+      "attached",
+      "attach",
+      "setStatus",
+      "setError",
+      "setRefusal",
+      body,
+    ) as (...args: unknown[]) => void;
+    handler(
+      false,
+      { synced: () => calls.push("watch ended") },
+      attached,
+      () => calls.push("attach"),
+      (status: unknown) => calls.push(`status ${String(status)}`),
+      (error: unknown) => calls.push(`error ${String(error)}`),
+      (reason: unknown) => calls.push(`refusal ${String(reason)}`),
+    );
+    return calls;
+  };
+  // an ended session refused the room before it synced (a stale token, or an editor
+  // opened under the session-ended banner); reauthenticate signed it in, and this
+  // first sync shows the room: the banner saying the session ended must go with it
+  const first = sync(false);
+  assert.ok(first.includes("attach"), "the first sync shows the room");
+  assert.ok(first.includes("refusal null"), `the refusal's banner goes: ${first.join(", ")}`);
+  const again = sync(true);
+  assert.ok(again.includes("status live"));
+  assert.ok(again.includes("refusal null"));
+  assert.ok(again.includes("error null"));
+});

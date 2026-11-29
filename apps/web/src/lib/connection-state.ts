@@ -43,9 +43,11 @@ export interface EditorSyncState {
  * ("sending", the host answers in a moment), or held in the tab in every other
  * state, Reconnecting and the refusals and closes behind Offline included. The
  * counts decide, whatever the status: the live client counts a change made
- * while the socket is down from the moment it is made (LiveSession.onUnsynced),
- * so a host restart or a network blip with nothing typed holds nothing, and
- * leaving then is not asked about.
+ * while the socket is down from the moment it is made, and one the host
+ * confirmed shortly before the socket dropped until the rejoin's sync (the host
+ * may have died before it stored it: LiveSession.onUnsynced). So a host restart
+ * or a network blip with nothing typed holds nothing, and leaving then is not
+ * asked about.
  */
 export function editorHolds(state: EditorSyncState): Unconfirmed {
   if (!state.attached) return "none";
