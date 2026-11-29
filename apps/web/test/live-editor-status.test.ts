@@ -13,7 +13,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-type Status = "connecting" | "slow" | "busy" | "live" | "error";
+type Status = "connecting" | "slow" | "busy" | "reconnecting" | "live" | "error";
 
 const source = readFileSync(fileURLToPath(new URL("../src/components/live-editor.tsx", import.meta.url)), "utf8");
 
@@ -54,6 +54,96 @@ test("a refusal at the connection cap reads busy, but never over Offline", () =>
   assert.equal(refused("error"), "error");
 });
 
-test("a user over the per-user cap is told to close other tabs, not that access was denied", () => {
-  assert.match(source, /reason === TOO_MANY_CONNECTIONS\s*\?\s*"You have too many live connections open\./);
+test("a refused room's banner comes from refusalText (lib/connection-state.ts, pinned by test/connection-state.test.ts)", () => {
+  assert.match(source, /onAuthenticationFailed: \(reason\) => \{[\s\S]*?setRefusal\(reason\);/);
+  // worded at render, so the changes typed after the refusal are named too
+  assert.match(source, /const banner = refusal !== null \? refusalText\(refusal, holdsUnsaved \? 1 : 0\) : error;/);
+});
+
+/** an updater the source passes to setStatus inside `handler` (a regex on its body) */
+function updaterIn(handler: RegExp, what: string): (now: Status) => Status {
+  const body = handler.exec(source)?.[1];
+  assert.ok(body, what);
+  const update = /setStatus\((\(now\) => [^;]*?)\);/.exec(body);
+  assert.ok(update?.[1], `${what}: an updater`);
+  return new Function(`return ${update[1]};`)() as (now: Status) => Status;
+}
+
+test("a dropped connection reads Reconnecting, never over Offline, and stops the closed room's timer", () => {
+  const handler = /session\.onOnline\(\(online\) => \{([\s\S]*?)\n {4}\}\);/.exec(source)?.[1];
+  assert.ok(handler, "live-editor.tsx follows the socket");
+  const offline = updaterIn(/session\.onOnline\(\(online\) => \{([\s\S]*?)\n {4}\}\);/, "the drop's update");
+  assert.equal(offline("live"), "reconnecting");
+  assert.equal(offline("error"), "error");
+  assert.match(handler, /if \(!online && attached\)/, "only once the room was shown, and only on a drop");
+  // a drop after a close is a restart: the rejoin follows (lib/connection-state watchClosedRoom)
+  assert.match(handler, /closedRoom\.online\(online\);/);
+});
+
+test("a room closed for a restart reads Reconnecting; a refused history or the size limit is Offline with its reason", () => {
+  const closed = updaterIn(
+    /session\.onDocClose\(\(reason\) => \{([\s\S]*?)\n {4}\}\);/,
+    "live-editor.tsx handles a closed room",
+  );
+  assert.equal(closed("live"), "reconnecting");
+  assert.equal(closed("error"), "error");
+  assert.match(source, /reason === STALE_HISTORY \|\| reason === DOC_TOO_LARGE/);
+  const body = /session\.onDocClose\(\(reason\) => \{([\s\S]*?)\n {4}\}\);/.exec(source)?.[1] ?? "";
+  assert.match(body, /closedRoom\.closed\(\);/, "the close arms the closed room's watch");
+  assert.match(source, /closedRoom\.synced\(\);/, "a sync ends it");
+});
+
+test("the editor registers what it holds for the unload guard, the route blocker and the sign-out", () => {
+  // lib/unconfirmed-changes.ts and lib/connection-state.ts editorHolds, pinned by their own tests
+  assert.match(source, /editorChanges\.register\(\(\) =>\s*editorHolds\(\{/);
+  assert.match(source, /linkedUnsynced: linked\.state\(\)\.unsynced/, "a board's models count too");
+  assert.match(source, /changes\.release\(\);/, "and leaves it as it unmounts");
+  assert.doesNotMatch(source, /addEventListener\("beforeunload"/, "one guard for the whole tab, in routes/root.tsx");
+  assert.match(source, /status=\{toolbarStatus\}/, "the toolbar reads the linked socket too");
+});
+
+test("an ended session is a sign-out, and a new sign-in reaches the open session instead of a new one", () => {
+  assert.match(source, /if \(reason === SESSION_EXPIRED\) void qc\.invalidateQueries\(\{ queryKey: \["me"\] \}\);/);
+  assert.match(source, /\}, \[repo, docPath\]\);/, "the session effect does not follow me.wsToken");
+  assert.match(source, /token,\n/, "the session signs in with the token getter");
+  assert.match(source, /if \(me\.wsToken !== firstToken\.current\) reauthenticateRef\.current\(\);/);
+});
+
+test("a sync ends a refusal's banner, the first one too: a room refused before it was shown, then signed in again", () => {
+  // the room's syncs as the source handles them, run here with stand-ins
+  const body = /session\.onSynced\(\(\) => \{([\s\S]*?)\n {4}\}\);/.exec(source)?.[1];
+  assert.ok(body, "live-editor.tsx follows the room's syncs");
+  const sync = (attached: boolean): string[] => {
+    const calls: string[] = [];
+    const handler = new Function(
+      "cancelled",
+      "closedRoom",
+      "attached",
+      "attach",
+      "setStatus",
+      "setError",
+      "setRefusal",
+      body,
+    ) as (...args: unknown[]) => void;
+    handler(
+      false,
+      { synced: () => calls.push("watch ended") },
+      attached,
+      () => calls.push("attach"),
+      (status: unknown) => calls.push(`status ${String(status)}`),
+      (error: unknown) => calls.push(`error ${String(error)}`),
+      (reason: unknown) => calls.push(`refusal ${String(reason)}`),
+    );
+    return calls;
+  };
+  // an ended session refused the room before it synced (a stale token, or an editor
+  // opened under the session-ended banner); reauthenticate signed it in, and this
+  // first sync shows the room: the banner saying the session ended must go with it
+  const first = sync(false);
+  assert.ok(first.includes("attach"), "the first sync shows the room");
+  assert.ok(first.includes("refusal null"), `the refusal's banner goes: ${first.join(", ")}`);
+  const again = sync(true);
+  assert.ok(again.includes("status live"));
+  assert.ok(again.includes("refusal null"));
+  assert.ok(again.includes("error null"));
 });

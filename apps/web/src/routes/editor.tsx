@@ -46,7 +46,8 @@ export function ProcessEditorScreen() {
   if (!me.data) return null;
   // distinguish a fetch failure from a real "no BPMN model" — with retry:false,
   // data is also undefined when the query errored (don't mislabel a 500/network error)
-  if (processes.isError) return <NotFound repo={repo} msg={(processes.error as Error).message} />;
+  // a failed REFETCH keeps the editor (the list it found stays valid)
+  if (processes.isLoadingError) return <NotFound repo={repo} msg={(processes.error as Error).message} />;
   const proc = processes.data?.find((p) => p.id === processId);
   if (!proc) return <NotFound repo={repo} msg={`Process '${processId}' has no BPMN model.`} />;
   return (

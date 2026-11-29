@@ -15,11 +15,11 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 
-import { STALE_HISTORY, TOO_MANY_CONNECTIONS } from "@designiq/contracts/live";
+import { SESSION_EXPIRED, STALE_HISTORY, TOO_MANY_CONNECTIONS } from "@designiq/contracts/live";
 import * as Y from "yjs";
 
 import { LineageStore } from "../src/adapters/sqlite/lineage-store.ts";
-import type { Session } from "../src/adapters/sqlite/sessions.ts";
+import { type Session, SessionStore } from "../src/adapters/sqlite/sessions.ts";
 import { type CollabDeps, makeCollabHooks } from "../src/application/collab.ts";
 import { RoomMigrations } from "../src/application/room-migrations.ts";
 import { CONNECTION_HEADER, ConnectionLimiter } from "../src/domain/conn-limit.ts";
@@ -92,6 +92,33 @@ test("onAuthenticate signs the connection in to its user's bucket; a user at the
   const refused = await join("10.0.0.7").catch((e: unknown) => e);
   assert.equal((refused as { reason?: string }).reason, TOO_MANY_CONNECTIONS);
   assert.equal(limiter.fromAddress("10.0.0.7"), 1, "the refused one counts against its address until it closes");
+});
+
+test("onAuthenticate: an ended session is refused as SESSION_EXPIRED, a missing right as a denied access", async () => {
+  // a real session store: a session lasts a working day from its sign-in, never extended
+  const db = new DatabaseSync(":memory:");
+  const sessions = new SessionStore(db);
+  const fresh = sessions.create({ login: "petra", name: "petra", avatarUrl: null, provider: "oidc" });
+  const ended = sessions.create({ login: "ida", name: "ida", avatarUrl: null, provider: "oidc" });
+  db.prepare("UPDATE sessions SET created_at = ? WHERE id = ?").run(Date.now() - 13 * 60 * 60 * 1000, ended.id);
+  const { hooks } = setup({ sessions });
+  assert.equal((await hooks.onAuthenticate({ token: fresh.id, documentName: ROOM })).user.login, "petra");
+  /** the reason Hocuspocus sends the client: the error's own, else "permission-denied" */
+  const reasonSent = async (join: Promise<unknown>): Promise<string> => {
+    const error = await join.then(
+      () => assert.fail("the join was not refused"),
+      (e: unknown) => e as { reason?: string },
+    );
+    return error.reason ?? "permission-denied";
+  };
+  assert.equal(await reasonSent(hooks.onAuthenticate({ token: ended.id, documentName: ROOM })), SESSION_EXPIRED);
+  assert.equal(await reasonSent(hooks.onAuthenticate({ token: "never-issued", documentName: ROOM })), SESSION_EXPIRED);
+  const revoked = setup({ sessions, access: { canWrite: async () => false } });
+  assert.equal(
+    await reasonSent(revoked.hooks.onAuthenticate({ token: fresh.id, documentName: ROOM })),
+    "permission-denied",
+    "a right revoked is no reason to sign in again",
+  );
 });
 
 test("onAuthenticate: an unknown token is invalid; LIVE_AUTH=none makes every join the local principal", async () => {

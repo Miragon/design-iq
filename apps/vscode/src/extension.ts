@@ -38,7 +38,7 @@ import { LEGACY_SECTION, legacyCopies } from "./legacy-settings.ts";
 import { LiveBinding } from "./live-binding.ts";
 import { hostUrls } from "./login-flow.ts";
 import { modelItems, modelUri, repoItems } from "./model-picker.ts";
-import { plainText, unreadableNotice } from "./notice-text.ts";
+import { plainText, refusalNotice, unreadableNotice } from "./notice-text.ts";
 import { SCHEME } from "./scheme.ts";
 import { followStructured, structuredCodec, structuredNoun, structuredText, webEditorLink } from "./structured-room.ts";
 
@@ -340,11 +340,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         void vscode.window.showErrorMessage(`designIQ: ${unreadableNotice(room, reason)}`);
         return;
       }
-      void vscode.window
-        .showErrorMessage(plainText(`designIQ: access to ${room} denied (${reason}).`), "Sign in")
-        .then((choice) => {
-          if (choice) void vscode.commands.executeCommand("designiq.login");
-        });
+      void vscode.window.showErrorMessage(refusalNotice(room, reason), "Sign in").then((choice) => {
+        if (choice) void vscode.commands.executeCommand("designiq.login");
+      });
     },
     onClosed: (room, reason) => {
       const file = room.split("/").pop() ?? room;

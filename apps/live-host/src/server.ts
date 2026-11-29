@@ -60,6 +60,7 @@ import { type StartupConfiguration, startupReport, startupWarningLines } from ".
 import { configureEgress } from "./egress.ts";
 import { startApi } from "./http/api.ts";
 import { clientAddress, wsSettings } from "./http/client-address.ts";
+import { gracefulShutdown } from "./http/shutdown.ts";
 import { wsGate } from "./http/ws-gate.ts";
 import { AccessCache } from "./repos/access.ts";
 import { hasContentConfig, loadContentConfig, notAContentRepoReason } from "./repos/content.ts";
@@ -595,9 +596,10 @@ httpServer.on(
   }),
 );
 
-// graceful shutdown: the platform sends SIGINT/SIGTERM on every deploy/stop
-// (Fly, docker stop, compose down) — flush the debounced write-throughs (up to
-// 10s of edits) instead of tearing them off mid-flight. SIGHUP is in the list
+// graceful shutdown (http/shutdown.ts): the platform sends SIGINT/SIGTERM on every
+// deploy/stop (Fly, docker stop, compose down) — flush the debounced write-throughs
+// (up to 10s of edits) instead of tearing them off mid-flight, then end the sockets
+// so every client reconnects to the next host at once. SIGHUP is in the list
 // because Node's default action for it is a flush-less terminate: a closed
 // terminal, a dropped SSH session or `docker kill -s HUP` would otherwise lose
 // up to 10s of edits and any not-yet-persisted seed (#103). Server.listen() is
@@ -608,26 +610,19 @@ httpServer.on(
 // compose stop_grace_period — 30s in both references) so we exit cleanly rather
 // than being SIGKILLed mid-flush. A host with many open docs does one SQLite
 // write + one file write per doc, so give it real room.
-const SHUTDOWN_HARD_EXIT_MS = Number(process.env.LIVE_SHUTDOWN_MS ?? 25_000);
-let shuttingDown = false;
-for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
-  process.on(signal, () => {
-    if (shuttingDown) return;
-    shuttingDown = true;
-    console.log(`${signal} — flushing live documents, closing sockets`);
-    const startedAt = Date.now();
-    const hardExit = setTimeout(() => {
-      console.log(`shutdown: hard exit after ${SHUTDOWN_HARD_EXIT_MS}ms — flush may be incomplete`);
-      process.exit(0);
-    }, SHUTDOWN_HARD_EXIT_MS);
-    hardExit.unref();
-    void server
-      .destroy()
-      .then(() => console.log(`flush complete: live documents persisted in ${Date.now() - startedAt}ms`))
-      .catch((e) => console.log(`shutdown flush failed: ${(e as Error).message}`))
-      .finally(() => httpServer.close(() => process.exit(0)));
-  });
-}
+const shutdown = gracefulShutdown({
+  flush: () => server.destroy(),
+  closeSockets: (code, reason, force) =>
+    (
+      server as unknown as { crossws: { closeAll(code?: number, data?: string, force?: boolean): void } }
+    ).crossws.closeAll(code, reason, force),
+  closeHttp: (closed) => httpServer.close(closed),
+  closeIdle: () => httpServer.closeIdleConnections(),
+  exit: (code) => process.exit(code),
+  log: (line) => console.log(line),
+  hardExitMs: Number(process.env.LIVE_SHUTDOWN_MS ?? 25_000),
+});
+for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, () => shutdown(signal));
 
 void (async () => {
   // seed the registry from the connection source (local app key OR remote mint)

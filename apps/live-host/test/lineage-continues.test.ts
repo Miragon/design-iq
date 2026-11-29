@@ -301,3 +301,24 @@ test("a room the host closes for another reason (a restart) keeps the tab's prov
     (server.hocuspocus.documents.get(room)?.getText("content").toString() ?? "").includes("after"),
   );
 });
+
+test("the live session tells when the socket is down and how many changes the room has not confirmed", async () => {
+  const path = "processes/status.bpmn";
+  const room = `${REPO.fullName}/${path}`;
+  const { server, url } = await liveHost(path, '<definitions id="status" />\n');
+  const t = tab(url, room);
+  const online: boolean[] = [];
+  let unsynced = -1;
+  t.session.onOnline((up) => online.push(up));
+  t.session.onUnsynced((count) => (unsynced = count));
+  await until("first sync", () => t.syncs() > 0 && unsynced === 0);
+  t.sleep();
+  await until("told it is offline", () => online.at(-1) === false);
+  updateText(t.session.content, '<definitions id="status" v="offline" />\n');
+  assert.ok(unsynced > 0, "an edit while offline is not confirmed");
+  t.wake();
+  await until("online again and confirmed", () => online.at(-1) === true && unsynced === 0);
+  await until("in the room", () =>
+    (server.hocuspocus.documents.get(room)?.getText("content").toString() ?? "").includes("offline"),
+  );
+});

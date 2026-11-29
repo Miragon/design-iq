@@ -67,7 +67,7 @@ import { followTodoJob } from "@/lib/todo-jobs";
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      ...queryDefaults, // retry: false — a 401 must surface immediately (→ login), not be retried
+      ...queryDefaults, // transient failures retried; a 401 surfaces immediately (→ login)
       staleTime: 30_000,
     },
   },

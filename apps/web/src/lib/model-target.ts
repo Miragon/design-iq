@@ -65,7 +65,12 @@ export function useOpenModel(repo: string) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [owner = "", name = ""] = repo.split("/");
-  return async (path: string, opts: { replace?: boolean; hash?: string; element?: string } = {}): Promise<void> => {
+  /** `ignoreBlocker`: the document itself moved (a rename), the editor follows it; leaving
+   *  it is not the person's choice, so the route blocker (components/leave-guard.tsx) stays out */
+  return async (
+    path: string,
+    opts: { replace?: boolean; hash?: string; element?: string; ignoreBlocker?: boolean } = {},
+  ): Promise<void> => {
     const search = opts.element ? { element: opts.element } : {};
     if (byExtension(path)?.id === "bpmn") {
       const id = modelStem(path);
@@ -79,6 +84,7 @@ export function useOpenModel(repo: string) {
           search,
           hash: opts.hash,
           replace: opts.replace,
+          ignoreBlocker: opts.ignoreBlocker,
         });
         return;
       }
@@ -89,6 +95,7 @@ export function useOpenModel(repo: string) {
       search,
       hash: opts.hash,
       replace: opts.replace,
+      ignoreBlocker: opts.ignoreBlocker,
     });
   };
 }

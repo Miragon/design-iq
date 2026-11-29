@@ -246,3 +246,14 @@ export const STALE_HISTORY = "stale-history";
  *  client, an empty document's too, which the history check (STALE_HISTORY) needs
  *  to tell it from a client of another document */
 export const LINEAGE_KEY = "lineage";
+
+/** the reason the Live Host closes a room for a session whose update would push the
+ *  document past its size limit (LIVE_MAX_DOC_BYTES): that update was not applied */
+export const DOC_TOO_LARGE = "doc-too-large";
+
+/** the reason the Live Host refuses a room with when the token is no session it
+ *  knows: the session ended (a session lasts a working day from its sign-in) or was
+ *  signed out, and it is no widget ticket either. Told apart from a denied access
+ *  ("permission-denied", a revoked right), so a client asks the person to sign in
+ *  again instead of saying access was denied. Pinned by test/live.test.ts */
+export const SESSION_EXPIRED = "session-expired";

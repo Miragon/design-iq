@@ -16,6 +16,7 @@ import {
   REPO_IMAGE_TYPES,
   repoImageRoute,
   repoImageType,
+  SESSION_EXPIRED,
   UNREADABLE_DOCUMENT,
 } from "../src/live.ts";
 
@@ -144,4 +145,11 @@ test("isUnreadableRefusal: a board the host would not open whole is told from a 
   for (const denied of ["permission-denied", "token expired", "no access to acme/models", ""]) {
     assert.equal(isUnreadableRefusal(denied), false, denied);
   }
+});
+
+test("SESSION_EXPIRED: a frozen wire value, never read as a denied access or an unreadable file", () => {
+  // the Live Host sends it, the web editor and VS Code match on it: clients deploy apart from the host
+  assert.equal(SESSION_EXPIRED, "session-expired");
+  assert.notEqual(SESSION_EXPIRED, "permission-denied");
+  assert.equal(isUnreadableRefusal(SESSION_EXPIRED), false);
 });

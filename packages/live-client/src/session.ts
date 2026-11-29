@@ -40,7 +40,9 @@ export interface LiveSessionOptions {
   url: string;
   /** room name — build it with roomName(repoFullName, repoRelativePath) */
   room: string;
-  token: string;
+  /** the credential, or a getter read at every sign-in (a reconnect, reauthenticate):
+   *  a client whose person signs in again hands the new one to the session it has */
+  token: string | (() => string);
   /** Node consumers pass the `ws` implementation; browsers omit it */
   WebSocketPolyfill?: unknown;
   onAuthenticationFailed?: (reason: string) => void;
@@ -91,6 +93,23 @@ export interface LiveSession {
    *  (close 1009): the session stops reconnecting, since every reconnect would send
    *  the same update again (the document holds it). Returns the unsubscribe */
   onTooLarge(cb: () => void): () => void;
+  /** whether the socket is up (false while it is down: the provider reconnects
+   *  and re-syncs on its own); calls back immediately, returns the unsubscribe */
+  onOnline(cb: (online: boolean) => void): () => void;
+  /** how many of this session's changes the host has not confirmed yet (0: every
+   *  change this client made is in the room); calls back immediately, returns the
+   *  unsubscribe. Only this client's own changes count: a rejoin the host refuses,
+   *  with nothing changed since the host confirmed the last one, reads 0. A change
+   *  the host confirmed within STORE_WINDOW_MS before the socket dropped counts
+   *  again until the rejoin's sync: the host holds it in memory until its
+   *  debounced store, and one that died meanwhile (a crash, an OOM kill) lost it */
+  onUnsynced(cb: (count: number) => void): () => void;
+  /** sign in to the room again with the token as it is now (the getter's new value),
+   *  over the socket as it is: for a session the host refused (an ended session,
+   *  SESSION_EXPIRED) while its socket stayed up. The next sync turns it live and
+   *  carries what was changed meanwhile. Nothing happens while the socket is down
+   *  (its reconnect signs in with the new token anyway) or the room is not refused */
+  reauthenticate(): void;
   /** fires when the document's file was renamed (#208): the Live Host closes
    *  this room right after — reopen the document at `notice.to` (its history
    *  moved along). Returns the unsubscribe. */
@@ -147,6 +166,16 @@ function keepPresenceAcrossReconnects(provider: HocuspocusProvider): void {
 /** the WebSocket close code for a message past the receiver's size limit */
 const MESSAGE_TOO_BIG = 1009;
 
+/**
+ * How long the Live Host may hold a change it confirmed in memory only: it
+ * confirms a change once applied, and stores the document debounced
+ * (Hocuspocus: 2 s after the last change, at the latest 10 s after the first
+ * one not stored), then writes it. A host that dies meanwhile without its
+ * graceful shutdown (an OOM kill, kill -9, a lost machine) comes back without
+ * those changes, and the tab is the only one that has them.
+ */
+export const STORE_WINDOW_MS = 15_000;
+
 const openSocket = (opts: Pick<LiveSessionOptions, "url" | "WebSocketPolyfill">): HocuspocusProviderWebsocket =>
   new HocuspocusProviderWebsocket({
     url: opts.url,
@@ -178,6 +207,8 @@ export interface LiveSessionGroup {
    *  document alone and leaves the socket to the others. Throws once the
    *  group was destroyed */
   open(room: string, options?: Pick<LiveSessionOptions, "onAuthenticationFailed">): LiveSession;
+  /** every open session the host refused signs in again (LiveSession.reauthenticate) */
+  reauthenticate(): void;
   /** tears down every session still open AND the socket. Safe to call twice */
   destroy(): void;
 }
@@ -198,6 +229,9 @@ export function openLiveSessionGroup(opts: LiveSessionGroupOptions): LiveSession
       });
       open.add(session);
       return session;
+    },
+    reauthenticate() {
+      for (const session of open) session.reauthenticate();
     },
     destroy() {
       if (destroyed) return;
@@ -231,6 +265,8 @@ function sessionOn(
   shared: { sessionAwareness?: boolean } = {},
 ): LiveSession {
   let authFailure: string | null = null;
+  /** a reauthenticate() whose answer has not come yet: a second one would sign in twice */
+  let signingIn = false;
   let closed = false;
   const provider = new HocuspocusProvider({
     websocketProvider: socket,
@@ -239,7 +275,13 @@ function sessionOn(
     sessionAwareness: shared.sessionAwareness === true,
     onAuthenticationFailed: ({ reason }) => {
       authFailure = reason;
+      signingIn = false;
       opts.onAuthenticationFailed?.(reason);
+    },
+    // a later sign-in (reauthenticate, a reconnect) took: the refusal is over
+    onAuthenticated: () => {
+      authFailure = null;
+      signingIn = false;
     },
   });
   try {
@@ -272,6 +314,46 @@ function sessionOn(
   // retired by a rename) keeps the provider, which rejoins on the next socket
   provider.on("close", ({ event }: { event?: { reason?: string } }) => {
     if (socket.status === WebSocketStatus.Connected && event?.reason === STALE_HISTORY) provider.detach();
+  });
+
+  // what this client changed and the host has not confirmed yet. The provider counts
+  // from 1 again on every (re)connect, before it sends a single change (startSync),
+  // and a refused rejoin never takes that 1 back: an editor would say forever that
+  // changes are not saved, and ask before every reload. A change counts from the
+  // moment it is made until the host has confirmed every change sent (the
+  // provider's count back at 0); without one nothing is unconfirmed. The provider
+  // counts a change before this listener sees it (its own listener is the first)
+  let edited = false;
+  /** when the host last confirmed every change this client had made */
+  let confirmedAt = Number.NEGATIVE_INFINITY;
+  const unconfirmedListeners = new Set<(count: number) => void>();
+  const unconfirmed = (): number => (edited ? Math.max(provider.unsyncedChanges, 1) : 0);
+  const reportUnconfirmed = (): void => {
+    const count = unconfirmed();
+    for (const cb of [...unconfirmedListeners]) cb(count);
+  };
+  const onLocalUpdate = (_update: Uint8Array, origin: unknown): void => {
+    if (origin === provider) return; // the host's, applied by the provider
+    edited = true;
+    reportUnconfirmed();
+  };
+  provider.document.on("update", onLocalUpdate);
+  provider.on("unsyncedChanges", ({ number }: { number: number }) => {
+    if (number === 0 && edited) {
+      edited = false;
+      confirmedAt = Date.now();
+    }
+    reportUnconfirmed();
+  });
+  // the socket dropped before the host could have stored what it confirmed last
+  // (STORE_WINDOW_MS): the host may be gone with it, so those changes are the
+  // tab's until the rejoin's sync confirms them again. Long after the last
+  // confirmation, or with nothing changed, a dropped socket holds nothing
+  provider.on("status", ({ status }: { status: WebSocketStatus }) => {
+    if (status !== WebSocketStatus.Disconnected || edited) return;
+    if (Date.now() - confirmedAt >= STORE_WINDOW_MS) return;
+    edited = true;
+    reportUnconfirmed();
   });
 
   const session: LiveSession = {
@@ -317,6 +399,27 @@ function sessionOn(
       };
       provider.on("close", closed);
       return () => provider.off("close", closed);
+    },
+
+    onOnline(cb: (online: boolean) => void): () => void {
+      const onStatus = ({ status }: { status: WebSocketStatus }) => cb(status === WebSocketStatus.Connected);
+      provider.on("status", onStatus);
+      cb(socket.status === WebSocketStatus.Connected);
+      return () => provider.off("status", onStatus);
+    },
+
+    onUnsynced(cb: (count: number) => void): () => void {
+      unconfirmedListeners.add(cb);
+      cb(unconfirmed());
+      return () => unconfirmedListeners.delete(cb);
+    },
+
+    reauthenticate(): void {
+      if (closed || signingIn || authFailure === null || socket.status !== WebSocketStatus.Connected) return;
+      signingIn = true;
+      // as the provider signs in on a new socket: the token, then the sync (the host
+      // holds the sync until the sign-in passed); a refusal arrives as before
+      void provider.sendToken().then(() => provider.startSync());
     },
 
     onMoved(cb: (notice: MovedNotice) => void): () => void {
@@ -405,6 +508,9 @@ function sessionOn(
     destroy(): void {
       if (closed) return;
       closed = true;
+      // the document may outlive the session (an editor still bound to it): it reports nothing any more
+      provider.document.off("update", onLocalUpdate);
+      unconfirmedListeners.clear();
       try {
         provider.destroy();
       } finally {

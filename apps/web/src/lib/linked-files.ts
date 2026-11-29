@@ -17,6 +17,12 @@
  * - A linked file that moves (its room's notice) makes the shell load its
  *   model list again (onMoved): the board opens the model at its new path,
  *   which open() takes only once the list has it.
+ * - What the linked files hold that the Live Host has not confirmed, and
+ *   whether their socket dropped after it was up (state, onState): the
+ *   editor's unload guard and route blocker count a board's models too, and
+ *   it reads Reconnecting while their socket is down. Two sockets reconnect
+ *   apart, each on its own backoff: the editor's own room may be live again
+ *   while the edits made in a model on the board still wait for theirs.
  * - close(): the editor is closing. open() refuses from then on, or a late
  *   open would leave a second socket nobody ends. The socket itself ends
  *   only once the editor let go of its sessions (MountedEditor.unmounted): a
@@ -49,9 +55,25 @@ export interface LinkedFilesOptions {
   onMoved?(notice: MovedNotice): void;
 }
 
+/** what the linked files hold (ShellLinkedFiles.state) */
+export interface LinkedState {
+  /** the changes made in them that the host has not confirmed yet */
+  readonly unsynced: number;
+  /** their socket dropped after it was up, while a file is open: the provider
+   *  reconnects, and the changes made meanwhile wait in the tab */
+  readonly offline: boolean;
+}
+
 export interface ShellLinkedFiles {
   /** what the mounted editor gets (EditorContext.linkedFiles) */
   readonly files: LinkedFiles;
+  /** what the linked files open now hold */
+  state(): LinkedState;
+  /** called back whenever state() may have changed; returns the unsubscribe */
+  onState(listener: () => void): () => void;
+  /** every linked file the host refused signs in again with the token as it is
+   *  now (a new sign-in: LiveSessionGroup.reauthenticate) */
+  reauthenticate(): void;
   /** the editor is closing: open() refuses from now on, and the socket ends
    *  once `released` settled (MountedEditor.unmounted), at once without it */
   close(released?: Promise<unknown>): void;
@@ -68,6 +90,14 @@ export function linkedFileRefusal(path: string, listed: ReadonlySet<string> | un
 export function linkedFiles(options: LinkedFilesOptions): ShellLinkedFiles {
   let group: LiveSessionGroup | undefined;
   let closed = false;
+  /** each open session's changes the host has not confirmed, and whether its socket is up */
+  const held = new Set<{ unsynced: number; online: boolean }>();
+  /** the socket was up once: a socket still connecting for the first time has dropped nothing */
+  let wasUp = false;
+  const listeners = new Set<() => void>();
+  const notify = (): void => {
+    for (const listener of [...listeners]) listener();
+  };
   return {
     files: {
       open(path) {
@@ -79,9 +109,50 @@ export function linkedFiles(options: LinkedFilesOptions): ShellLinkedFiles {
         // the board follows the notice itself (it relocates the node); the list has to catch up
         const { onMoved } = options;
         if (onMoved) session.onMoved((notice) => onMoved(notice));
-        return session;
+        const entry = { unsynced: 0, online: false };
+        held.add(entry);
+        const offUnsynced = session.onUnsynced((count) => {
+          entry.unsynced = count;
+          notify();
+        });
+        const offOnline = session.onOnline((up) => {
+          entry.online = up;
+          if (up) wasUp = true;
+          notify();
+        });
+        // whoever opened it destroys it: from then on it holds nothing here
+        let open = true;
+        return {
+          ...session,
+          destroy() {
+            if (open) {
+              open = false;
+              offUnsynced();
+              offOnline();
+              held.delete(entry);
+              notify();
+            }
+            session.destroy();
+          },
+        };
       },
       present: (session, present) => session.setUser(present ? options.user : null),
+    },
+    state() {
+      let unsynced = 0;
+      let offline = false;
+      for (const entry of held) {
+        unsynced += entry.unsynced;
+        if (wasUp && !entry.online) offline = true;
+      }
+      return { unsynced, offline };
+    },
+    onState(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    reauthenticate() {
+      group?.reauthenticate();
     },
     close(released) {
       closed = true;

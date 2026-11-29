@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { isUnreadableRefusal, UNREADABLE_DOCUMENT } from "@designiq/contracts/live";
+import { isUnreadableRefusal, SESSION_EXPIRED, UNREADABLE_DOCUMENT } from "@designiq/contracts/live";
 import { docCodecFor } from "@designiq/notations/codecs";
 
-import { plainText, unreadableNotice } from "../../notice-text.ts";
+import { plainText, refusalNotice, unreadableNotice } from "../../notice-text.ts";
 
 /** VS Code's legacy link syntax in an extension's notifications, progress
  *  titles and input prompts, copied from microsoft/vscode
@@ -143,4 +143,18 @@ test("plainText: a progress title whose icons VS Code strips first carries no li
     [],
     "and plainText still holds where no icons are stripped",
   );
+});
+
+test("refusalNotice: an ended session asks for a sign-in by name, any other refusal is a denied access", () => {
+  const room = "acme/models/processes/order.bpmn";
+  assert.equal(
+    refusalNotice(room, SESSION_EXPIRED),
+    "designIQ: your session ended. Sign in again to keep editing acme/models/processes/order.bpmn.",
+  );
+  assert.equal(
+    refusalNotice(room, "permission-denied"),
+    "designIQ: access to acme/models/processes/order.bpmn denied (permission-denied).",
+  );
+  // the host's reason and the room stay plain text
+  assert.equal(linksIn(refusalNotice("[x](command:workbench.action.terminal.new)", "[y](command:z)")).length, 0);
 });
