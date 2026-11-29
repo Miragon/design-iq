@@ -9,6 +9,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { after, before, test } from "node:test";
@@ -211,10 +212,13 @@ test("the packed library carries its types: a strict consumer type-checks agains
       "",
     ].join("\n"),
   );
+  // the TypeScript this package resolves, wherever it is installed: in this repository the root's,
+  // in a workspace that vendors the repository (bpm-iq-cloud's vendor/bpmiq) the vendoring root's,
+  // where the vendored root has no node_modules of its own
   const tsc = spawnSync(
     process.execPath,
     [
-      join(REPO, "node_modules/typescript/bin/tsc"),
+      createRequire(join(PACKAGE, "package.json")).resolve("typescript/bin/tsc"),
       ...["--noEmit", "--strict", "--module", "nodenext", "--moduleResolution", "nodenext"],
       "consumer.ts",
     ],
