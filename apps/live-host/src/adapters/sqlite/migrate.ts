@@ -14,15 +14,16 @@
  * 2. While that note is there, live.db is rewritten once for all of it (scrub.ts), so no
  *    copy of the file taken afterwards holds its bytes, and the note goes only once the
  *    rewrite succeeded. A boot that dies between the steps and the rewrite (a kill, a
- *    crash) or whose rewrite fails (a full disk) leaves the note, and the next boot
- *    rewrites the file though its steps find nothing left to take out: the steps cannot
- *    see what is only in the file's free space, the note can.
+ *    crash), whose rewrite fails (a full disk) or that does not start it (less room
+ *    beside live.db than the rewrite takes) leaves the note, and the next boot rewrites
+ *    the file though its steps find nothing left to take out: the steps cannot see what
+ *    is only in the file's free space, the note can.
  * 3. The schema the steps left is recorded (schema.ts).
  */
 import type { DatabaseSync } from "node:sqlite";
 
 import { recordSchema } from "./schema.ts";
-import { scrubLiveDb } from "./scrub.ts";
+import { type FreeBytes, scrubLiveDb } from "./scrub.ts";
 
 /** a store's migration of live.db: what credential it took out of the file, if any */
 export interface LiveDbMigration {
@@ -53,8 +54,15 @@ function pendingOf(db: DatabaseSync): string[] {
   return [row.value];
 }
 
-/** run every step (an absent one is skipped), rewrite the file once while one took a credential out, record the schema */
-export function migrateLiveDb(db: DatabaseSync, steps: ReadonlyArray<LiveDbMigration | undefined>): MigrationResult {
+/**
+ * run every step (an absent one is skipped), rewrite the file once while one took a credential out, record the schema;
+ * `freeBytes` reads the room left beside live.db (default: the file system's own figure)
+ */
+export function migrateLiveDb(
+  db: DatabaseSync,
+  steps: ReadonlyArray<LiveDbMigration | undefined>,
+  options: { freeBytes?: FreeBytes } = {},
+): MigrationResult {
   const takenOut: string[] = [];
   let pending: string[];
   db.exec("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)");
@@ -81,7 +89,7 @@ export function migrateLiveDb(db: DatabaseSync, steps: ReadonlyArray<LiveDbMigra
     db.exec("ROLLBACK");
     throw e;
   }
-  if (pending.length > 0 && scrubLiveDb(db, pending.join(", and "))) {
+  if (pending.length > 0 && scrubLiveDb(db, pending.join(", and "), options.freeBytes)) {
     // the note names what was taken out, never a credential: its own bytes may stay
     db.prepare("DELETE FROM meta WHERE key = ?").run(PENDING_KEY);
   }

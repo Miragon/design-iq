@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -162,8 +162,11 @@ test("a boot with nothing to take out leaves live.db as it is", () => {
 
 const moduleUrl = (path: string): string => JSON.stringify(new URL(path, import.meta.url).href);
 
-/** the boot of this version on `path`, in server.ts's order, until migrateLiveDb has run */
-function boot(path: string, during?: (sql: string) => void) {
+/**
+ * the boot of this version on `path`, in server.ts's order, until migrateLiveDb has run; `freeBytes` stands for
+ * the room left on live.db's volume
+ */
+function boot(path: string, during?: (sql: string, db: DatabaseSync) => void, freeBytes?: (dir: string) => number) {
   const db = openLiveDb(path);
   const tokens = new TokenService(async () => ({ token: "ghs_fresh", expiresAt: Date.now() + hour }), { db });
   const sessions = new SessionStore(db);
@@ -173,14 +176,14 @@ function boot(path: string, during?: (sql: string) => void) {
       const value = Reflect.get(target, key) as unknown;
       if (key === "exec") {
         return (sql: string) => {
-          during?.(sql);
+          during?.(sql, target);
           return target.exec(sql);
         };
       }
       return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
     },
   });
-  const result = migrateLiveDb(watched, [sessions, tokens]);
+  const result = migrateLiveDb(watched, [sessions, tokens], { freeBytes });
   return { db, sessions, tokens, result };
 }
 
@@ -277,6 +280,108 @@ test("a rewrite that fails (a full disk) is tried again at every start until one
     assert.deepEqual(noted, [true, true], "until then live.db kept the note");
     assert.equal(note(next.db), undefined);
     for (const id of signedIn) assert.equal(next.sessions.get(id)?.user.login, "petra");
+    next.tokens.stop();
+    next.db.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/** live.db's WAL, as the volume counts it */
+const walBytes = (path: string): number => (existsSync(`${path}-wal`) ? statSync(`${path}-wal`).size : 0);
+
+test("a volume with less room left than the rewrite takes is not rewritten: the start says what it needs, the next with room rewrites", () => {
+  const dir = mkdtempSync(join(tmpdir(), "designiq-scrub-"));
+  try {
+    const path = join(dir, "live.db");
+    const { signedIn } = earlierHost(path);
+    const size = statSync(path).size;
+    const run: string[] = [];
+    const warned: string[] = [];
+    const warn = console.warn;
+    console.warn = (line: string) => void warned.push(line);
+    let short: ReturnType<typeof boot>;
+    try {
+      // half of live.db's size left on the volume: the rewrite's copy of the pages in the WAL would fill it
+      short = boot(
+        path,
+        (sql) => void run.push(sql),
+        () => Math.floor(size / 2),
+      );
+    } finally {
+      console.warn = warn;
+    }
+    assert.ok(!run.includes("VACUUM"), "no rewrite started");
+    assert.equal(warned.length, 1);
+    assert.match(
+      warned[0]!,
+      /could not be rewritten \(the rewrite needs \d+ bytes \(\d+ MB\) free beside live\.db in .+, \d+ bytes \(\d+ MB\) are; free that much or grow the volume\).*the next start rewrites it again/,
+    );
+    assert.ok(Number(/needs (\d+) bytes/.exec(warned[0]!)?.[1]) > size, "it needs more than live.db's size");
+    assert.notEqual(note(short.db), undefined, "live.db keeps the note");
+    for (const id of signedIn) assert.equal(short.sessions.get(id)?.user.login, "petra", "nobody was signed out");
+    short.tokens.stop();
+    short.db.close();
+
+    const next = boot(path);
+    assert.deepEqual(
+      signedIn.filter((id) => fileBytes(path).includes(id)),
+      [],
+      "rewritten at the start that had the room",
+    );
+    assert.equal(note(next.db), undefined);
+    next.tokens.stop();
+    next.db.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a rewrite that fails part way into a full disk gives back the room it took in the WAL", () => {
+  const dir = mkdtempSync(join(tmpdir(), "designiq-scrub-"));
+  try {
+    const path = join(dir, "live.db");
+    const { signedIn } = earlierHost(path);
+    let atStart = -1;
+    let atFailure = -1;
+    const warned: string[] = [];
+    const warn = console.warn;
+    console.warn = (line: string) => void warned.push(line);
+    let failed: ReturnType<typeof boot>;
+    try {
+      failed = boot(path, (sql, db) => {
+        if (sql !== "VACUUM") return;
+        atStart = walBytes(path);
+        // what a VACUUM that runs into a full disk leaves: part of its copy of the pages in the WAL, never committed
+        db.exec("PRAGMA cache_size = 50");
+        db.exec("BEGIN");
+        db.exec("CREATE TABLE copy (b BLOB)");
+        const page = db.prepare("INSERT INTO copy VALUES (?)");
+        for (let i = 0; i < 2000; i++) page.run(randomBytes(1000));
+        db.exec("ROLLBACK");
+        db.exec("PRAGMA cache_size = -2000");
+        atFailure = walBytes(path);
+        throw new Error("database or disk is full");
+      });
+    } finally {
+      console.warn = warn;
+    }
+    assert.equal(atStart, 0, "the steps' pages were in live.db before the rewrite began: nothing committed in the WAL");
+    assert.ok(atFailure > 1_000_000, `the failed rewrite took room in the WAL: ${atFailure} bytes`);
+    // only recording the schema wrote to it since
+    assert.ok(walBytes(path) < 64 * 1024, `and gave it back: the WAL has ${walBytes(path)} bytes`);
+    assert.equal(warned.length, 1);
+    assert.match(warned[0]!, /could not be rewritten \(database or disk is full\)/);
+    assert.notEqual(note(failed.db), undefined, "live.db keeps the note");
+    failed.tokens.stop();
+    failed.db.close();
+
+    const next = boot(path);
+    assert.deepEqual(
+      signedIn.filter((id) => fileBytes(path).includes(id)),
+      [],
+      "rewritten at the next start",
+    );
     next.tokens.stop();
     next.db.close();
   } finally {
