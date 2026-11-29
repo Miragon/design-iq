@@ -91,7 +91,8 @@ export function RootLayout() {
   }, [restorable, router]);
   return (
     <div className="flex h-full flex-col">
-      <AppHeader me={me.data} />
+      {/* signed out, the login in the page's place: nobody's avatar (a 401 keeps the last data) */}
+      <AppHeader me={signedOut && !keepEditor ? undefined : me.data} />
       <main className="min-h-0 flex-1">
         {me.isLoading ? (
           <div className="flex items-center justify-center py-24">

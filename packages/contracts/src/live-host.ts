@@ -387,6 +387,15 @@ export interface Me {
   wsToken: string;
 }
 
+/** POST /api/logout: the session ended, and its open live connections with it */
+export interface LogoutResult {
+  ok: true;
+  /** a browser's next stop: the identity provider's end-session page, which ends its
+   *  session too and returns to the host (LIVE_OIDC_LOGOUT=idp). Absent: the IdP's
+   *  session stays, and the start page is next */
+  redirect?: string;
+}
+
 /** POST /auth/exchange — an editor (the VS Code extension) turns the one-time
  *  code its sign-in URI handler received into its session (response: Me; 401
  *  for an unknown, used or expired code). See EDITOR_EXTENSION_ID in ./live.ts. */

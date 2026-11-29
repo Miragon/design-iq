@@ -3,7 +3,8 @@
  * server.ts so it is unit-testable (server.ts opens a listener on import).
  *
  *   onAuthenticate   → session (from OAuth login) + PER-REPO write permission
- *                      for the room being joined (AccessCache)
+ *                      for the room being joined (AccessCache); the grant the
+ *                      connection lasts as long as (live-grants.ts)
  *   onLoadDocument   → restore Yjs lineage from SQLite, else seed from the
  *                      repo's workspace tree (persisting the seed eagerly — #103);
  *                      a structured file its codec's strict reader refuses is
@@ -11,7 +12,10 @@
  *   onStoreDocument  → persist lineage + debounced write-through to the tree;
  *                      a store that fails is recorded (store-health.ts)
  *   beforeUnloadDocument → a room whose last store failed stays loaded
- *   connected        → a client joining a room whose store fails hears so
+ *   connected        → a client joining a room whose store fails hears so;
+ *                      the connection ends with its grant from now on
+ *   beforeHandleMessage → nothing from a connection whose grant ended (a
+ *                      sign-out, the session's end, a right taken away)
  *   onChange         → the repo's last live edit (repo-activity.ts, #213)
  *
  * Every dependency is injected (no module state); the hook parameter types are
@@ -60,6 +64,7 @@ import {
 import { growsDocument, syncPayload } from "../domain/sync-message.ts";
 import type { ConnectedRepo } from "../repos/registry.ts";
 import { type AwarenessAnnouncement, tieAnnouncedClients } from "./awareness-ties.ts";
+import { ConnectionEnded, type GrantedConnection, type LiveGrant, type LiveGrants } from "./live-grants.ts";
 import { replaceFile } from "./replace-file.ts";
 import type { RepoActivity } from "./repo-activity.ts";
 import type { RoomMigrations } from "./room-migrations.ts";
@@ -88,8 +93,15 @@ export interface CollabDeps {
   /** repo-qualified document names of live rooms (shared with reconcile + API) */
   liveDocs: Set<string>;
   /** single-use ws tickets minted by the MCP-App widget's mint_ws_ticket tool
-   * (application/ws-tickets.ts) — absent = the ticket path is off */
-  wsTickets?: { redeem(ticket: string, room: string): { login: string; provider: string } | undefined };
+   * (application/ws-tickets.ts); absent: the ticket path is off. `by`: the
+   * session that minted it, which the connection lasts no longer than */
+  wsTickets?: {
+    redeem(ticket: string, room: string): { login: string; provider: string; by?: Session } | undefined;
+  };
+  /** what admitted each open connection (live-grants.ts): it ends once its session
+   *  ended or its right was taken away. Absent (LIVE_AUTH=none): it lasts as long
+   *  as its socket */
+  grants?: Pick<LiveGrants, "ofSession" | "ofTicket" | "refusal" | "track">;
   /** the STRUCTURED lane's codec per room path (epic #118 step 8) — defaults
    * to the registry resolution (domain/rooms.ts docCodecForPath: the board's
    * codec for a .board, undefined for every text notation); tests inject
@@ -139,6 +151,12 @@ class StaysLoaded extends Error {
   }
 }
 
+/** the grant onAuthenticate put into a connection's context (Hocuspocus types it unknown) */
+const grantOf = (context: unknown): LiveGrant | undefined =>
+  typeof context === "object" && context !== null && "grant" in context
+    ? (context as { grant: LiveGrant }).grant
+    : undefined;
+
 /** whether the file at `disk` already reads as `content` through `codec`
  *  (false when it cannot be read: the write-through then recreates it) */
 async function holdsDocument(disk: string, content: string, codec: DocCodec): Promise<boolean> {
@@ -169,6 +187,7 @@ export function makeCollabHooks(deps: CollabDeps) {
     activity,
     connections,
     storeHealth,
+    grants,
   } = deps;
 
   /** count this connection against `login` from now on; a user holding too many is refused */
@@ -394,15 +413,27 @@ export function makeCollabHooks(deps: CollabDeps) {
         if (!(await access.canWrite(session, repo))) {
           throw new Error(`@${session.user.login}: no write access to ${repo.fullName}`);
         }
+        // the connection lasts as long as the session and its right (beforeHandleMessage,
+        // connected); a sign-out while the right was asked refuses the join
+        const grant = grants?.ofSession(session, repo.fullName, documentName);
+        if (grants && !grant) {
+          throw Object.assign(new Error("the session ended while its join was checked"), { reason: SESSION_EXPIRED });
+        }
         signIn(session.user.login, requestHeaders);
-        return { user: session.user, documentName };
+        return { user: session.user, documentName, ...(grant ? { grant } : {}) };
       }
       // … or a single-use widget ticket (room-bound; write access was checked
       // at mint time, seconds ago — see application/ws-tickets.ts)
-      const ticketUser = wsTickets?.redeem(token, documentName);
-      if (ticketUser) {
+      const ticket = wsTickets?.redeem(token, documentName);
+      if (ticket) {
+        const { by, ...ticketUser } = ticket;
+        // it lasts as long as the session that minted it, which may have ended since
+        const grant = by && grants ? grants.ofTicket(by, repo.fullName, documentName) : undefined;
+        if (by && grants && !grant) {
+          throw Object.assign(new Error("the session that minted this ticket ended"), { reason: SESSION_EXPIRED });
+        }
         signIn(ticketUser.login, requestHeaders);
-        return { user: ticketUser, documentName };
+        return { user: ticketUser, documentName, ...(grant ? { grant } : {}) };
       }
       // no session (it ended or was signed out) and no ticket: its own reason, not
       // "permission-denied", so the editor asks the person to sign in again
@@ -506,13 +537,24 @@ export function makeCollabHooks(deps: CollabDeps) {
       document,
       update,
       connection,
+      context,
     }: {
       documentName: string;
       document: Y.Doc;
       update: Uint8Array;
       /** the client's connection to this room (absent in unit tests: checked each time) */
       connection?: object;
+      /** what onAuthenticate returned, with the connection's grant */
+      context?: unknown;
     }) {
+      const grows = growsDocument(update);
+      // a connection whose session ended (a sign-out, its end, its row gone) or whose
+      // right was taken away: nothing more lands, and the client hears why
+      // (live-grants.ts ends the connection; the socket stays). A message that
+      // arrives before the join completed tracks its connection (Hocuspocus' own)
+      const grant = grantOf(context);
+      const ended = grant && grants?.refusal(grant, grows, connection as GrantedConnection | undefined);
+      if (ended !== undefined) throw new ConnectionEnded(documentName, ended);
       // awareness/ping/stateless traffic is never applied to the doc — with
       // live cursors (#115) it is CONSTANT, and counting it would both bloat
       // the guard's estimate and kill at-cap sessions on a pointer move. It
@@ -520,7 +562,7 @@ export function makeCollabHooks(deps: CollabDeps) {
       // server retains the last state per client, so an unbounded payload
       // would be a memory/amplification vector. A real cursor+selection state
       // is < 2 KB; 64 KB is generous headroom, not a workaround target.
-      if (!growsDocument(update)) {
+      if (!grows) {
         if (update.length > MAX_EPHEMERAL_BYTES) {
           throw new Error(`${documentName}: ephemeral message rejected — ${update.length}B > ${MAX_EPHEMERAL_BYTES}B`);
         }
@@ -618,14 +660,23 @@ export function makeCollabHooks(deps: CollabDeps) {
 
     // a client that joins while the room's store fails hears so at once (the
     // others heard it when it started, server.ts StoreHealth notify): its
-    // unsynced count says only that the room has its changes. Never throws
+    // unsynced count says only that the room has its changes. From now on the
+    // connection ends with its grant (live-grants.ts). Never throws
     async connected({
       documentName,
       connection,
+      context,
     }: {
       documentName: string;
-      connection: { sendStateless(payload: string): void };
+      connection: GrantedConnection & { sendStateless(payload: string): void };
+      /** what onAuthenticate returned, with the connection's grant */
+      context?: unknown;
     }) {
+      const grant = grantOf(context);
+      if (grant && grants) {
+        grants.track(connection, grant);
+        if (grant.ended !== undefined) return; // ended before it joined: it hears nothing more
+      }
       const failure = storeHealth?.failure(documentName);
       if (!failure) return;
       try {

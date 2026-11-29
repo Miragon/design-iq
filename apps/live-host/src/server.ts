@@ -46,6 +46,7 @@ import { SqliteTodoJobStore } from "./adapters/sqlite/todo-job-store.ts";
 import { AgentPresence } from "./application/agent-presence.ts";
 import { makeCollabHooks } from "./application/collab.ts";
 import { lineageFollowsFile } from "./application/lineage-follows-file.ts";
+import { LiveGrants } from "./application/live-grants.ts";
 import { LoginCodeStore } from "./application/login-codes.ts";
 import { RepoActivity } from "./application/repo-activity.ts";
 import { restoreUnreleased } from "./application/restore-unreleased.ts";
@@ -441,6 +442,10 @@ const github = createGitHubProvider({ baseUrl: GH_BASE, apiUrl: GH_API });
 // the provider's last answers outlive a restart: a GitHub outage then does not lock
 // everyone out (repos/access.ts)
 const access = NO_AUTH ? allowAllAccess : new AccessCache(connectionSource, new SqliteAccessAnswers(db));
+// an open room connection lasts as long as its session and its write right: a sign-out,
+// the session's end or a right taken away ends it (application/live-grants.ts)
+const grants = access instanceof AccessCache ? new LiveGrants({ sessions, access, registry }) : undefined;
+grants?.start();
 
 // rooms ("<repo-full-name>/<path>") → repo + on-disk path: splitRoom / toDiskPath
 // live in ./repos/rooms.ts (pure + unit-tested). They take the registry/workspace
@@ -520,6 +525,18 @@ const oidc =
         }),
       }
     : undefined;
+// a sign-out ends the IdP's session too only when asked (RP-initiated logout,
+// auth/oidc-login.ts): at Entra ID it signs the person out of every Microsoft app
+const OIDC_LOGOUT = process.env.LIVE_OIDC_LOGOUT || "local";
+if (OIDC_LOGOUT !== "local" && OIDC_LOGOUT !== "idp") {
+  throw new Error(`LIVE_OIDC_LOGOUT must be "idp" or "local" (got "${OIDC_LOGOUT}")`);
+}
+// the browser goes there after a sign-out: a URL it cannot open would fail every sign-out
+// with a 500 after the session had already ended
+const OIDC_LOGOUT_URL = process.env.LIVE_OIDC_LOGOUT_URL || undefined;
+if (OIDC_LOGOUT_URL !== undefined && !/^https?:$/.test(URL.parse(OIDC_LOGOUT_URL)?.protocol ?? "")) {
+  throw new Error(`LIVE_OIDC_LOGOUT_URL must be an absolute http(s) URL (got "${OIDC_LOGOUT_URL}")`);
+}
 // Interactive browser SSO on the same identity contract: LIVE_OIDC_CLIENT_ID
 // switches the web login to the IdP's hosted flow (code + PKCE; auth/oidc-login.ts).
 // No secret → public client. Needs the resource-server config above — the flow's
@@ -534,6 +551,8 @@ const oidcLogin = ((): ReturnType<typeof makeOidcLogin> | undefined => {
     authorizeUrl: OIDC_AUTHORIZE_URL,
     tokenUrl: OIDC_TOKEN_URL,
     label: process.env.LIVE_OIDC_LOGIN_LABEL,
+    logout: OIDC_LOGOUT,
+    endSessionUrl: OIDC_LOGOUT_URL,
   });
 })();
 // oidc mode has two prerequisites, checked at boot: the IdP (browser login AND
@@ -618,6 +637,7 @@ const server = new Server({
     // would be everyone's; its connections keep counting per address
     connections: local ? undefined : wsLimit,
     storeHealth,
+    grants,
   }),
 });
 
@@ -650,6 +670,8 @@ const httpServer = startApi(PORT, {
   // a GitLab's repositories release as merge requests on the GitLab
   providerFor: (repo) => connectionSource?.providerFor?.(repo.installationId),
   sessions,
+  // a sign-out ends the session's open room connections
+  endSession: grants && ((id) => grants.endSession(id)),
   registry,
   workspaces,
   access,

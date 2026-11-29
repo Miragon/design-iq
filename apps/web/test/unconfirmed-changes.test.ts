@@ -107,3 +107,17 @@ test("closing or reloading the tab asks while anything is unconfirmed, in any st
   assert.equal(win.count(), 0);
   assert.equal(win.unload(), false);
 });
+
+test("a logout anyway leaves what the mounted editors hold: no second question; an editor mounted later counts", () => {
+  const changes = unconfirmedChanges();
+  changes.register(() => "held");
+  assert.equal(changes.state(), "held");
+  let heard = 0;
+  changes.subscribe(() => heard++);
+  changes.abandon();
+  assert.equal(changes.state(), "none");
+  assert.equal(heard, 1, "the guards read it again");
+  assert.equal(changes.mounted(), true, "still mounted until the page goes");
+  changes.register(() => "sending");
+  assert.equal(changes.state(), "sending");
+});

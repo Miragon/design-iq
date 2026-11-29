@@ -75,6 +75,15 @@ repositories set `github_login` on your own Keycloak user to your real GitHub lo
 Try `nobody` / `nobody`: Keycloak signs them in, the Live Host refuses the callback with
 `auth/missing-claim`: a person without a verified git-provider login gets no session.
 
+**Logout**, run from source as above, ends the designIQ session, not Keycloak's: **Sign in
+with Keycloak** right after asks for no password. On a shared device, set
+`LIVE_OIDC_LOGOUT=idp`: the Logout then goes on to Keycloak's sign-out (one confirmation)
+and back. In containers, the `.env.example` block of step 2 sets it already, with
+`LIVE_OIDC_LOGOUT_URL=http://localhost:8080/realms/designiq/protocol/openid-connect/logout`
+(the Live Host cannot read the discovery document at the browser's address): there Logout
+ends Keycloak's session too. Comment both lines out for a Logout that leaves it
+([Sign-out](configuration.md#sign-out-session-end-and-revoked-access)).
+
 ## 4. Connect an MCP client
 
 ```bash
@@ -109,11 +118,18 @@ This path is configuration; the automated verification below covers the local us
 
 ## 6. Beyond localhost
 
-- Realm: Clients → `designiq-web` → redirect URI and web origin = your `LIVE_PUBLIC_URL`;
-  `designiq-mcp` → the callbacks of the MCP clients you allow.
+- Realm: Clients → `designiq-web` → _Valid redirect URIs_ `<LIVE_PUBLIC_URL>/auth/oidc/callback`,
+  _Web origins_ `<LIVE_PUBLIC_URL>` and _Valid post logout redirect URIs_ `<LIVE_PUBLIC_URL>/`,
+  each in place of its `http://localhost:8301` entry. Without the last one Keycloak refuses
+  the sign-out of `LIVE_OIDC_LOGOUT=idp` (_Invalid redirect uri_) and its session stays: the
+  next person at a shared computer is signed in as the one before. `designiq-mcp` → the
+  callbacks of the MCP clients you allow.
 - Compose: `KEYCLOAK_PUBLIC_URL` (the issuer origin every token carries) and
-  `KEYCLOAK_ADMIN_PASSWORD` in `.env`; `LIVE_OIDC_ISSUER` / `LIVE_OIDC_AUTHORIZE_URL`
+  `KEYCLOAK_ADMIN_PASSWORD` in `.env`; `LIVE_OIDC_ISSUER`, `LIVE_OIDC_AUTHORIZE_URL` and
+  `LIVE_OIDC_LOGOUT_URL` (`<KEYCLOAK_PUBLIC_URL>/realms/designiq/protocol/openid-connect/logout`)
   follow it.
+- Sign out once after the move: Keycloak asks to confirm and you are back at the start page;
+  **Sign in with Keycloak** then asks for the password again.
 - Keycloak itself: a database, TLS and `start`, as in Keycloak's own production guide. The realm
   export is yours to keep; nothing in it is specific to dev mode.
 

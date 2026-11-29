@@ -606,7 +606,11 @@ authorization applies per call exactly like agent calls.
 
 The widget edits **live**: it first tries the same Hocuspocus/Yjs session the web
 editor uses (a single-use, room-bound ws ticket from `mint_ws_ticket`, 60s TTL; see
-ADR 0005's 2026-08-04 amendment). With that session, edits sync instantly in both directions,
+ADR 0005's 2026-08-04 amendment). The connection a ticket admits ends with the session that
+minted it (a sign-out, its end) or when the minting bearer token expires. The widget then mints
+a new ticket with the client's current token and signs the same live session in again, which
+sends what it held meanwhile; only when no ticket can be minted does it load the model again
+over the bridge. With that session, edits sync instantly in both directions,
 co-editors included. If the host sandbox blocks the socket (claude.ai's
 `connectDomains` enforcement is partially buggy), it degrades to **autosave over the
 bridge**: a debounced `save_model_content` with `lint:"warn"`, where validator findings

@@ -24,7 +24,7 @@
       "webOrigins": ["http://localhost:8301"],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "+"
+        "post.logout.redirect.uris": "+##http://localhost:8301/"
       },
       "protocolMappers": [
         {

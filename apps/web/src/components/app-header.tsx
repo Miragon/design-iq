@@ -10,7 +10,10 @@ import {
 } from "@designiq/ui-kit/components/dropdown-menu";
 import { Link, useParams } from "@tanstack/react-router";
 import { LogOut } from "lucide-react";
+import { useRef, useState } from "react";
+import { toast } from "sonner";
 
+import { UnsavedChangesDialog } from "@/components/leave-guard";
 import { MiragonComet } from "@/components/miragon-comet";
 import type { Me } from "@/lib/api";
 import { useConfig, useLogout } from "@/lib/queries";
@@ -18,7 +21,16 @@ import { useConfig, useLogout } from "@/lib/queries";
 const LOGO_CLASS = `flex items-center gap-2.5 rounded-sm ${focusRing}`;
 
 export function AppHeader({ me }: { me?: Me }) {
-  const logout = useLogout();
+  // an editor holding changes the Live Host has not confirmed: the sign-out asks first
+  const [asking, setAsking] = useState<((signOut: boolean) => void) | undefined>(undefined);
+  const logout = useLogout(() => new Promise<boolean>((resolve) => setAsking(() => resolve)));
+  const answer = (signOut: boolean): void => {
+    asking?.(signOut);
+    setAsking(undefined);
+  };
+  // the menu closing on Logout hands the focus back to its trigger: not while the
+  // question takes it (the dialog's Stay), nor on a page about to go
+  const loggingOut = useRef(false);
   // a LIVE_AUTH=none host has nothing to sign out of (ADR 0007)
   const canLogout = useConfig().data?.auth !== "none";
   // inside a repository, home is that repository, not the list of all of them
@@ -71,7 +83,13 @@ export function AppHeader({ me }: { me?: Me }) {
               </Avatar>
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="min-w-48">
+          <DropdownMenuContent
+            align="end"
+            className="min-w-48"
+            onCloseAutoFocus={(event) => {
+              if (loggingOut.current) event.preventDefault();
+            }}
+          >
             <DropdownMenuLabel className="flex flex-col">
               {me.user.name && me.user.name !== me.user.login && <span>{me.user.name}</span>}
               <span className="text-muted-foreground text-xs font-normal">@{me.user.login}</span>
@@ -79,13 +97,34 @@ export function AppHeader({ me }: { me?: Me }) {
             {canLogout && (
               <>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={() => logout.mutate()}>
+                <DropdownMenuItem
+                  disabled={logout.isPending}
+                  onSelect={() => {
+                    loggingOut.current = true;
+                    logout.mutate(undefined, {
+                      onError: () =>
+                        toast.error("Logout did not go through", {
+                          description: "The Live Host did not answer. Try again.",
+                        }),
+                      onSettled: () => (loggingOut.current = false),
+                    });
+                  }}
+                >
                   <LogOut /> Logout
                 </DropdownMenuItem>
               </>
             )}
           </DropdownMenuContent>
         </DropdownMenu>
+      )}
+      {asking && (
+        <UnsavedChangesDialog
+          title="Log out with unsaved changes?"
+          consequence="If you log out now, they are lost."
+          leave="Log out anyway"
+          onStay={() => answer(false)}
+          onLeave={() => answer(true)}
+        />
       )}
     </header>
   );

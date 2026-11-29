@@ -20,6 +20,9 @@ export interface Session {
   id: string;
   user: GitUser;
   createdAt: number;
+  /** a session that is not stored here (a bearer JWT's, http/api.ts): valid until
+   *  then, its `exp`. A stored one ends MAX_AGE_MS after its creation (get) */
+  expiresAt?: number;
 }
 
 // The four cookie names in this file were renamed with the product (Release B)

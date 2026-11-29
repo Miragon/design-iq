@@ -59,6 +59,9 @@ const session = (login = "petra"): Session => ({
   createdAt: Date.now(),
 });
 
+/** a joined connection as the room hooks use it (Hocuspocus' Connection) */
+const joined = () => ({ messageAddress: ROOM, send: () => {}, close: () => {}, onClose: () => {} });
+
 /** a tmpdir workspace + fully-injected deps; overrides mirror server.ts wiring */
 function setup(over: Partial<CollabDeps> = {}) {
   const ws = mkdtempSync(join(tmpdir(), "designiq-collab-"));
@@ -869,7 +872,7 @@ test("a client that joins a room whose store fails hears so at once; one joining
   const storeHealth = new StoreHealth({ log: () => undefined });
   const { hooks } = setup({ storeHealth });
   const sent: string[] = [];
-  const connection = { sendStateless: (payload: string) => void sent.push(payload) };
+  const connection = { ...joined(), sendStateless: (payload: string) => void sent.push(payload) };
   await hooks.connected({ documentName: ROOM, connection });
   assert.deepEqual(sent, []);
   storeHealth.failed(ROOM, "the file refused it: EACCES", true);
@@ -882,6 +885,7 @@ test("a client that joins a room whose store fails hears so at once; one joining
   await hooks.connected({
     documentName: ROOM,
     connection: {
+      ...joined(),
       sendStateless: () => {
         throw new Error("closed");
       },

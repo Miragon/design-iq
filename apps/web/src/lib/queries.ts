@@ -63,7 +63,9 @@ import {
   persistRepoSnapshots,
   readRepoSnapshot,
 } from "@/lib/repos-snapshot";
+import { navigation, signOut } from "@/lib/sign-out";
 import { followTodoJob } from "@/lib/todo-jobs";
+import { editorChanges } from "@/lib/unconfirmed-changes";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -594,13 +596,21 @@ export function useCloseTodo(repo: string) {
   });
 }
 
-export function useLogout() {
+/** the header's Logout (lib/sign-out.ts): `confirm` asks whether to sign out with
+ *  changes that are not saved. After the sign-out the page goes away whole */
+export function useLogout(confirm: () => Promise<boolean>) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: logout,
-    onSuccess: () => {
-      clearRepoSnapshot(); // the next person at this browser must not see this account's repos
-      qc.clear();
-    },
+    mutationFn: () =>
+      signOut({
+        changes: editorChanges,
+        confirm,
+        logout,
+        forget: () => {
+          clearRepoSnapshot(); // the next person at this browser must not see this account's repos
+          qc.clear();
+        },
+        navigate: (url) => navigation.assign(url),
+      }),
   });
 }

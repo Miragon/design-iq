@@ -16,10 +16,20 @@
  * reconnect re-sends a consumed token and can never re-authenticate; the
  * caller must re-mint a ticket or fall back to autosave.
  *
+ * The host ends a ticket's room with what minted it: the MCP client's bearer
+ * token at its expiry (minutes to an hour), a stored session at its sign-out.
+ * Such an end (SESSION_EXPIRED over a socket that stays) is no death: the
+ * widget mints a fresh ticket over the bridge, with the client's current
+ * token, and signs the SAME session in again (reauthenticate), whose document
+ * holds what the host refused meanwhile and sends it. Only a mint that fails
+ * (the identity can no longer get a token) or a fresh ticket refused again is
+ * the death, so the cut-off holds for whoever cannot sign in any more.
+ *
  * Moved from mcp-app/live.ts (#156): the App became an injected mint(), the
  * session opener is injectable (the node --test suite fakes the socket), and
  * the one bpmn-specific line — bindBpmn — became the engine's bindLive.
  */
+import { SESSION_EXPIRED } from "@designiq/contracts/live";
 import { type AwarenessPeer, openLiveSession } from "@designiq/live-client";
 
 import type { PresenceSurface, RemotePresence } from "../../lib/presence-canvas.ts";
@@ -51,6 +61,7 @@ export type LiveSessionLike = Pick<
   | "setUser"
   | "setCanvasPresence"
   | "onAwarenessStates"
+  | "reauthenticate"
 >;
 
 export interface LiveDeps {
@@ -105,16 +116,38 @@ export async function tryLive(
       if (established) die();
       else if (upgrading) brokenDuringUpgrade = true;
     }
+    /** the ticket the session signs in with: a renewal's is the next sign-in's */
+    let current = ticket;
+    /** a fresh ticket is being minted, or signs in: a refusal now is the death */
+    let renewing = false;
+    // the host ended the room with the token that minted the ticket: mint a fresh
+    // one with the client's current token, then sign the same session in again
+    function renew(): void {
+      renewing = true;
+      deps.mint().then(
+        (fresh) => {
+          if (dead) return; // dropped or torn down meanwhile
+          current = fresh;
+          session.reauthenticate();
+        },
+        () => die(),
+      );
+    }
     const session = open({
       url: ticket.url,
       room: ticket.room,
-      token: ticket.ticket,
-      onAuthenticationFailed: () => {
-        if (established) {
-          die();
+      // read at every sign-in: a renewal signs in with its fresh ticket
+      token: () => current.ticket,
+      onAuthenticationFailed: (reason) => {
+        if (!established) {
+          finish(undefined);
           return;
         }
-        finish(undefined);
+        if (reason === SESSION_EXPIRED && !renewing && !dead) {
+          renew();
+          return;
+        }
+        die();
       },
     });
     // presence: the web roster shows who is in the room, and a widget user
@@ -142,6 +175,7 @@ export async function tryLive(
     }
 
     session.onSynced(() => {
+      renewing = false; // signed in again (a renewal): the next end renews again
       if (settled || upgrading) return;
       upgrading = true;
       // sync arrived, the ws works — don't let the flush (bridge save
