@@ -79,6 +79,21 @@ export interface GitHubApi {
   userAgent: string;
 }
 
+/**
+ * How long one GitHub REST request may take. Without a limit, a GitHub that
+ * accepts a connection and never answers held a permission check, a mint or a
+ * release for undici's five minutes (review H10, M36); a caller's own `signal`
+ * wins. Exported for the callers that build their own request.
+ */
+export const GITHUB_TIMEOUT_MS = 20_000;
+
+/** at most this many pages a paginate walk follows (100 entries each) */
+export const MAX_PAGES = 100;
+
+/** `init` with the request time limit, unless the caller brought a signal */
+export const withTimeout = (init: RequestInit = {}): RequestInit =>
+  init.signal ? init : { ...init, signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS) };
+
 /** the GitHub REST preamble — ONE definition of the media type + bearer +
  *  per-app user-agent trio (it was hand-written at seven call sites once;
  *  adding e.g. x-github-api-version is now one edit) */
@@ -97,7 +112,7 @@ function ghHeaders(bearer: string, api: GitHubApi): Record<string, string> {
  */
 export async function appRest(key: AppKey, api: GitHubApi, path: string, init: RequestInit = {}): Promise<Response> {
   return fetch(`${api.apiUrl}${path}`, {
-    ...init,
+    ...withTimeout(init),
     headers: { ...ghHeaders(appJwt(key), api), ...(init.headers ?? {}) },
   });
 }
@@ -110,7 +125,7 @@ export async function tokenRest(
   init: RequestInit = {},
 ): Promise<Response> {
   return fetch(`${api.apiUrl}${path}`, {
-    ...init,
+    ...withTimeout(init),
     headers: { ...ghHeaders(token, api), ...(init.headers ?? {}) },
   });
 }
@@ -124,7 +139,10 @@ export interface MintedToken {
 /** Mint a 1h installation token for ONE installation (POST …/access_tokens). */
 export async function mintInstallationToken(key: AppKey, api: GitHubApi, installationId: number): Promise<MintedToken> {
   const res = await appRest(key, api, `/app/installations/${installationId}/access_tokens`, { method: "POST" });
-  if (!res.ok) throw new Error(`installation token for ${installationId} failed: ${res.status} ${await res.text()}`);
+  if (!res.ok) {
+    // typed, so a caller tells a deleted installation (404) or revoked app (401) from an outage
+    throw new GitHubHttpError(`installation token for ${installationId} failed`, res.status, await res.text());
+  }
   const body = (await res.json()) as { token: string; expires_at: string };
   return { token: body.token, expiresAt: Date.parse(body.expires_at) };
 }
@@ -159,10 +177,16 @@ export class GitHubHttpError extends Error {
 export async function paginate(api: GitHubApi, firstPath: string, auth: PaginateAuth): Promise<unknown[]> {
   const out: unknown[] = [];
   let url: string | null = `${api.apiUrl}${firstPath}`;
-  while (url) {
-    const res: Response = await fetch(url, {
-      headers: ghHeaders("token" in auth ? auth.token : appJwt(auth.key), api),
-    });
+  for (let page = 1; url; page++) {
+    if (page > MAX_PAGES) {
+      // a listing that long is cut, never taken as complete: a caller that prunes by
+      // the listing (the registry) would disconnect every repository past the cut
+      throw new GitHubHttpError(firstPath, 0, `more than ${MAX_PAGES} pages: the listing is not complete`);
+    }
+    const res: Response = await fetch(
+      url,
+      withTimeout({ headers: ghHeaders("token" in auth ? auth.token : appJwt(auth.key), api) }),
+    );
     if (!res.ok) throw new GitHubHttpError(firstPath, res.status, await res.text());
     const body = await res.json();
     // e.g. /installation/repositories wraps the array; /app/installations is bare

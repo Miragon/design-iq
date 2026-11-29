@@ -6,13 +6,14 @@
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-import { paginate } from "@designiq/github-app";
+import { GITHUB_TIMEOUT_MS, GitHubHttpError, paginate } from "@designiq/github-app";
 
-import type {
-  ConnectionSnapshot,
-  RepoConnectionSource,
-  RepoPermission,
-  SourceRepo,
+import {
+  type ConnectionSnapshot,
+  DefiniteDenial,
+  type RepoConnectionSource,
+  type RepoPermission,
+  type SourceRepo,
 } from "../../ports/connection-source.ts";
 import type { TokenService } from "../../repos/token-minter.ts";
 import { type AppCredentials, appRest, githubApi } from "./app-auth.ts";
@@ -129,8 +130,18 @@ export function createGitHubAppSource(args: {
       // GET /repos/{owner}/{repo}/collaborators/{username}/permission works with
       // Metadata (read) — the mandatory baseline permission — via the installation
       // token, and returns the EFFECTIVE permission incl. team-derived rights.
-      const token = await tokens.mint(connectionRef);
+      let token: string;
+      try {
+        token = await tokens.mint(connectionRef);
+      } catch (e) {
+        // the installation is gone (404) or the app's key revoked (401): a no, not an outage
+        if (e instanceof GitHubHttpError && (e.status === 404 || e.status === 401)) {
+          throw new DefiniteDenial(`installation ${connectionRef}: ${e.message.split("\n")[0]}`);
+        }
+        throw e;
+      }
       const res = await fetch(`${api}/repos/${repo}/collaborators/${encodeURIComponent(username)}/permission`, {
+        signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS),
         headers: {
           accept: "application/vnd.github+json",
           authorization: `Bearer ${token}`,
@@ -139,6 +150,11 @@ export function createGitHubAppSource(args: {
       });
       // 404 = user is not a collaborator / app not installed on this repo → no access
       if (res.status === 404) return "none";
+      // a revoked token, or a refusal that is no rate limit: a no for good
+      const rateLimited = res.headers.get("x-ratelimit-remaining") === "0" || res.headers.has("retry-after");
+      if (res.status === 401 || (res.status === 403 && !rateLimited)) {
+        throw new DefiniteDenial(`permission check ${repo}/${username} → ${res.status} ${await res.text()}`);
+      }
       if (!res.ok) throw new Error(`permission check ${repo}/${username} → ${res.status} ${await res.text()}`);
       const body = (await res.json()) as { permission?: string; role_name?: string };
       return effectivePermission(body);

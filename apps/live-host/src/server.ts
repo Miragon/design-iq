@@ -34,6 +34,7 @@ import type { AppCredentials } from "./adapters/github/app-auth.ts";
 import { createGitHubAppSource } from "./adapters/github/app-source.ts";
 import { createGitHubIssueTracker } from "./adapters/github/issues.ts";
 import { createGitHubProvider } from "./adapters/github/provider.ts";
+import { SqliteAccessAnswers } from "./adapters/sqlite/access-answers.ts";
 import { SqliteActivityStore } from "./adapters/sqlite/activity-store.ts";
 import { SqliteFavoritesStore } from "./adapters/sqlite/favorites-store.ts";
 import { LineageStore } from "./adapters/sqlite/lineage-store.ts";
@@ -383,7 +384,9 @@ const local = NO_AUTH ? makeLocalPrincipal(process.env.LIVE_LOCAL_USER) : undefi
 const github = createGitHubProvider({ baseUrl: GH_BASE, apiUrl: GH_API });
 // authz = the app-side installation-token check (ADR 0001, no user token — the
 // only path since ADR 0007). none mode: everything the registry knows is writable.
-const access = NO_AUTH ? allowAllAccess : new AccessCache(connectionSource);
+// the provider's last answers outlive a restart: a GitHub outage then does not lock
+// everyone out (repos/access.ts)
+const access = NO_AUTH ? allowAllAccess : new AccessCache(connectionSource, new SqliteAccessAnswers(db));
 
 // rooms ("<repo-full-name>/<path>") → repo + on-disk path: splitRoom / toDiskPath
 // live in ./repos/rooms.ts (pure + unit-tested). They take the registry/workspace

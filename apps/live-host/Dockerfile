@@ -46,7 +46,7 @@ ENV NODE_ENV=production PORT=8080 LIVE_DATA_DIR=/data
 WORKDIR /app
 # git: clone/fetch/worktree of connected repos at runtime; ca-certs for HTTPS
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends git ca-certificates \
+  && apt-get install -y --no-install-recommends git ca-certificates tini \
   && rm -rf /var/lib/apt/lists/*
 # the built workspace the server needs (pnpm symlinks stay valid — root store +
 # the two packages that reference it). Intentionally NOT process-documentation:
@@ -78,4 +78,7 @@ EXPOSE 8080
 # node:26-slim's `node` user, by number: Kubernetes' runAsNonRoot can only verify a
 # numeric USER. The code under /app stays root's, read-only to the server.
 USER 1000:1000
+# tini as PID 1 reaps what git leaves behind (a remote helper of a command stopped at its
+# time limit) and passes SIGTERM on to node, whose shutdown flushes the live documents
+ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["node", "apps/live-host/src/server.ts"]

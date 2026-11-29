@@ -16,7 +16,9 @@
  * Two failure modes are kept apart:
  *   - the provider SAYS no   → deny, cache the denial
  *   - the check ERRORS       → fall back to the last known answer, never cache
- *     (a provider blip must not lock users out for 5 min)
+ *     (a provider blip must not lock users out for 5 min): this session's, else
+ *     the person's last one in live.db (AccessAnswers) if at most a day old, so
+ *     a restart during a provider outage does not lock everyone out
  *
  * Concurrent checks for the same (session, repo) share ONE provider round
  * trip: the overview checks its repos in parallel (#212), and a room join may
@@ -24,21 +26,39 @@
  */
 import type { Session } from "../adapters/sqlite/sessions.ts";
 import { describeError } from "../domain/error-detail.ts";
-import { permissionGrantsWrite, type RepoConnectionSource, type RepoPermission } from "../ports/connection-source.ts";
+import {
+  DefiniteDenial,
+  permissionGrantsWrite,
+  type RepoConnectionSource,
+  type RepoPermission,
+} from "../ports/connection-source.ts";
 import type { ConnectedRepo } from "./registry.ts";
 
 const TTL_MS = 5 * 60_000;
+/** how old a stored answer may be to stand in for a provider that cannot answer */
+export const ANSWER_MAX_AGE_MS = 24 * 60 * 60_000;
+
+/** the provider's last answer per person and repository, kept across restarts */
+export interface AccessAnswers {
+  get(user: string, repo: string): { ok: boolean; at: number } | undefined;
+  set(user: string, repo: string, ok: boolean, at: number): void;
+}
+
+/** a person across sessions and restarts: `<provider>:<login>`, lowercased */
+const personOf = (session: Session): string => `${session.user.provider}:${session.user.login}`.toLowerCase();
 
 export class AccessCache {
   private readonly source?: RepoConnectionSource;
+  private readonly answers?: AccessAnswers;
   private readonly cache = new Map<string, { ok: boolean; at: number }>();
   /** invalidate() drops the entries it covers — a round trip that straddled it
    *  answers its callers but must not repopulate the cache with a
    *  pre-invalidation answer; everyone else's still lands */
   private readonly inflight = new Map<string, Promise<boolean>>();
 
-  constructor(source?: RepoConnectionSource) {
+  constructor(source?: RepoConnectionSource, answers?: AccessAnswers) {
     this.source = source;
+    this.answers = answers;
   }
 
   async canWrite(session: Session, repo: ConnectedRepo): Promise<boolean> {
@@ -76,13 +96,48 @@ export class AccessCache {
     try {
       const ok = permissionGrantsWrite(await pending);
       remember(ok);
+      try {
+        this.answers?.set(personOf(session), repo.fullName, ok, Date.now());
+      } catch (e) {
+        console.log(`access answer for ${repo.fullName} not stored: ${(e as Error).message}`);
+      }
       return ok;
     } catch (e) {
+      // the provider said no for good (the installation is gone): neither this session's
+      // last answer nor the stored one may stand in, and the no is what is kept
+      if (e instanceof DefiniteDenial) {
+        console.log(`app-side access check ${repo.fullName} for @${session.user.login}: ${e.message} — denied`);
+        remember(false);
+        try {
+          this.answers?.set(personOf(session), repo.fullName, false, Date.now());
+        } catch {
+          /* the denial holds in memory */
+        }
+        return false;
+      }
+      const stored = hit ? undefined : this.storedAnswer(session, repo);
       console.log(
         `app-side access check ${repo.fullName} for @${session.user.login} errored ` +
-          `(${describeError(e)}) — ${hit ? "reusing last known answer" : "denying, not cached"}`,
+          `(${describeError(e)}) — ${
+            hit
+              ? "reusing last known answer"
+              : stored
+                ? `reusing the stored answer from ${new Date(stored.at).toISOString()}`
+                : "denying, not cached"
+          }`,
       );
+      if (!hit && stored) return stored.ok;
       return hit?.ok ?? false;
+    }
+  }
+
+  /** the person's stored answer, if young enough to stand in */
+  private storedAnswer(session: Session, repo: ConnectedRepo): { ok: boolean; at: number } | undefined {
+    try {
+      const stored = this.answers?.get(personOf(session), repo.fullName);
+      return stored && Date.now() - stored.at <= ANSWER_MAX_AGE_MS ? stored : undefined;
+    } catch {
+      return undefined;
     }
   }
 

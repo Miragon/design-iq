@@ -364,8 +364,13 @@ person's rows (e.g. on a data-subject request):
 docker compose exec live-host node apps/live-host/src/tools/forget-user.ts oidc:petra
 ```
 
-It deletes the person's favorites, recently opened repositories and sessions (they are signed
-out). Their edits stay: they are part of the models, attributed in git.
+It deletes the person's favorites, recently opened repositories, stored access answers and
+sessions (they are signed out). Their edits stay: they are part of the models, attributed in git.
+
+`access_answers` keeps, per person and repository, the provider's last answer to "may write"
+with its time. It is read only when the provider cannot answer (an outage, a rate limit) and
+no fresher answer is in memory, and only if it is at most a day old: a restart during a GitHub
+outage then does not lock everyone out.
 
 `repo_activity` holds when each repository last changed (a live edit, its default branch),
 the same for everyone, no personal data. With `LIVE_AUTH=none` every request is the one local

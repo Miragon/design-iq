@@ -1,6 +1,7 @@
 /**
  * Delete one person's rows from live.db (a data-subject request): their sessions,
- * favorites and recently opened repositories. The key is `<provider>:<login>` in
+ * favorites, recently opened repositories and the provider's last answers about
+ * their access. The key is `<provider>:<login>` in
  * lower case, as the Live Host stores it, e.g. `oidc:petra`. Run it inside the
  * container (the image has no sqlite3):
  *
@@ -31,7 +32,7 @@ const tables = new Set(
   ),
 );
 const deleted: Record<string, number> = {};
-for (const table of ["favorites", "repo_visits"]) {
+for (const table of ["favorites", "repo_visits", "access_answers"]) {
   if (tables.has(table)) deleted[table] = Number(db.prepare(`DELETE FROM ${table} WHERE user = ?`).run(key).changes);
 }
 if (tables.has("sessions")) {

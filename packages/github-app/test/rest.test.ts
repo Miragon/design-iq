@@ -12,11 +12,14 @@ import { after, before, beforeEach, test } from "node:test";
 import {
   type AppKey,
   appRest,
+  GITHUB_TIMEOUT_MS,
   type GitHubApi,
   GitHubHttpError,
+  MAX_PAGES,
   mintInstallationToken,
   paginate,
   tokenRest,
+  withTimeout,
 } from "../src/index.ts";
 import { StubServer } from "./stub-server.ts";
 
@@ -103,7 +106,13 @@ test("mintInstallationToken: POSTs …/access_tokens, converts expires_at → ep
 
 test("mintInstallationToken: non-ok → throws with status + body text", async () => {
   stub.reply({ status: 502, body: "upstream sad" });
-  await assert.rejects(() => mintInstallationToken(KEY, api(), 9), /installation token for 9 failed: 502 upstream sad/);
+  await assert.rejects(
+    () => mintInstallationToken(KEY, api(), 9),
+    (e: unknown) =>
+      e instanceof GitHubHttpError &&
+      e.status === 502 &&
+      /installation token for 9 failed → 502 upstream sad/.test(e.message),
+  );
 });
 
 // ── paginate ────────────────────────────────────────────────────────────────
@@ -156,4 +165,22 @@ test("paginate: non-ok → throws GitHubHttpError with the first path + status +
       // still read it (logs) see no change
       /\/things → 500 nope/.test(e.message),
   );
+});
+
+test("paginate: a Link that never ends fails after MAX_PAGES, never passes for complete (review M36)", async () => {
+  const page = { body: [{ id: 1 }], headers: { link: `<${stub.url}/again>; rel="next"` } };
+  stub.reply(...Array.from({ length: MAX_PAGES + 5 }, () => page));
+  await assert.rejects(
+    () => paginate(api(), "/installation/repositories", { token: "inst-token" }),
+    (e: unknown) => e instanceof GitHubHttpError && /not complete/.test(e.message),
+  );
+  assert.equal(stub.requests.length, MAX_PAGES);
+});
+
+test("withTimeout: every request gets a time limit unless the caller brought a signal (review H10)", () => {
+  assert.ok(withTimeout().signal instanceof AbortSignal);
+  assert.ok(withTimeout({ method: "POST" }).signal instanceof AbortSignal);
+  const own = new AbortController().signal;
+  assert.equal(withTimeout({ signal: own }).signal, own);
+  assert.ok(GITHUB_TIMEOUT_MS >= 10_000 && GITHUB_TIMEOUT_MS <= 60_000);
 });

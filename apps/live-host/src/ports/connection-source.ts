@@ -45,6 +45,15 @@ export interface WebhookVerdict {
   membershipChanged: boolean;
 }
 
+/** the provider answered "no" for good (the installation is gone, the app's access
+ *  revoked), as opposed to not answering: no earlier answer may stand in for it */
+export class DefiniteDenial extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "DefiniteDenial";
+  }
+}
+
 /** a user's effective permission on a repo (GitHub's collaborator-permission levels) */
 export type RepoPermission = "admin" | "maintain" | "write" | "read" | "none";
 const WRITE_LEVELS: ReadonlySet<RepoPermission> = new Set(["admin", "maintain", "write"]);
