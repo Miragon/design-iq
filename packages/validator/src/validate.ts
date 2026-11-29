@@ -677,8 +677,9 @@ export function checkBpmnXml(
  * requirements that point at elements which exist.
  *
  * Deliberately NOT here: FEEL semantics, hit-policy reachability, dead wiring.
- * Those need the FEEL engine and live in @designiq/decisions (`analyze_decision`),
- * which would drag a browser-side dependency into this CLI.
+ * Those need the FEEL engine and live in @designiq/decisions (`analyze_decision`).
+ * The CLI runs them with `--decisions` (decisionGateOf), loaded on demand, so
+ * neither this library nor a run without the flag loads the engine.
  */
 export function checkDmnXml(raw: string, opts: { file?: string } = {}): { findings: Finding[] } {
   const file = opts.file ?? "<dmn>";

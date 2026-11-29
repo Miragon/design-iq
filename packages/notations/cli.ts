@@ -1,8 +1,8 @@
 /**
  * The content-repo CLI bootstrap — the `--root <dir>` contract every platform
- * CLI speaks (validator, decisions check, MCP stdio server). It existed as
- * three line-for-line copies; `pnpm validate` chains two of them in one gate,
- * so a drift in `--root` semantics would half-break the gate.
+ * CLI speaks (the validator, its decision gate `--decisions` included, and the
+ * MCP stdio server). It existed as line-for-line copies, and a drift in
+ * `--root` semantics would let the CLIs read different checkouts.
  *
  * Node-only (process.exit/console), like ./content — never exported through
  * the browser-safe index.
@@ -14,7 +14,7 @@ import { CONTENT_CONFIG_NAMES, resolveContentConfigFile } from "./content.ts";
 /**
  * Parse `--root <dir>` out of argv (MUTATES argv, exactly like every caller
  * did — the remaining args are positional filters). Missing directory
- * argument → exit 2, the historical contract of all three CLIs.
+ * argument → exit 2, the historical contract of every CLI.
  */
 export function cliRoot(argv: string[], opts: { defaultRoot?: string } = {}): string {
   const rootFlag = argv.indexOf("--root");
