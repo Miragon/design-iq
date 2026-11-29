@@ -18,6 +18,7 @@ import * as Y from "yjs";
 
 import { LineageStore } from "../src/adapters/sqlite/lineage-store.ts";
 import { restoreUnreleased } from "../src/application/restore-unreleased.ts";
+import { loadContentConfig } from "../src/repos/content.ts";
 import type { ConnectedRepo, RepoRegistry } from "../src/repos/registry.ts";
 import { WorkspaceManager } from "../src/repos/workspaces.ts";
 
@@ -659,7 +660,7 @@ test("the in-place host checkout is swept of leftover temp files too, only in it
   assert.equal(readFileSync(join(hostRoot, "processes", "order.bpmn"), "utf8"), "v1");
 });
 
-test("a fresh clone while live.db holds unreleased edits: written back into the tree, and on the conflict list (review H11)", async () => {
+test("a fresh clone while live.db holds unreleased edits: written back into the tree, on the conflict list where main had the file (review H11)", async () => {
   const bare = bareOrigin();
   const data = mkdtempSync(join(tmpdir(), "designiq-data-"));
   const lineage = new LineageStore(new DatabaseSync(":memory:"), "acme/models");
@@ -682,7 +683,11 @@ test("a fresh clone while live.db holds unreleased edits: written back into the 
     registry: { tokenFor: async () => undefined } as unknown as RepoRegistry,
     githubBaseUrl: "https://github.com",
   });
-  wm.hooks = { onCloned: (r, dir) => restoreUnreleased(lineage, r.fullName, dir, () => undefined) };
+  const registry = { get: (name: string) => (name === "acme/models" ? repo("acme/models") : undefined) };
+  wm.hooks = {
+    onCloned: (r, checkout) =>
+      restoreUnreleased({ lineage, registry, contentConfig: loadContentConfig, codecOf: () => undefined }, r, checkout),
+  };
   const prev = process.env.LIVE_GIT_URL_OVERRIDE;
   const origins = mkdtempSync(join(tmpdir(), "designiq-origins-"));
   process.env.LIVE_GIT_URL_OVERRIDE = origins; // <override>/<owner>/<name>.git
@@ -694,7 +699,8 @@ test("a fresh clone while live.db holds unreleased edits: written back into the 
     assert.equal(readFileSync(join(dir, "processes", "order.bpmn"), "utf8"), "v1 with an unreleased edit");
     assert.equal(readFileSync(join(dir, "processes", "new.bpmn"), "utf8"), "created here, never released");
     assert.equal(existsSync(join(dir, "processes", "seeded.bpmn")), false);
-    assert.deepEqual(await wm.conflicts(repo("acme/models")), ["processes/new.bpmn", "processes/order.bpmn"]);
+    // main never had new.bpmn: no change of main's to lose there
+    assert.deepEqual(await wm.conflicts(repo("acme/models")), ["processes/order.bpmn"]);
   } finally {
     if (prev === undefined) delete process.env.LIVE_GIT_URL_OVERRIDE;
     else process.env.LIVE_GIT_URL_OVERRIDE = prev;

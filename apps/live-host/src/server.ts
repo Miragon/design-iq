@@ -334,7 +334,12 @@ workspaces.hooks = {
     console.log(`lineages follow the fetched files in ${repo.fullName}: ${changedPaths.join(", ")}`);
   },
   onDefaultBranch: (repo, committedAt) => activity.defaultBranchAt(repo.fullName, committedAt),
-  onCloned: (repo, dir) => restoreUnreleased(lineage, repo.fullName, dir, docCodecForPath),
+  onCloned: (repo, checkout) =>
+    restoreUnreleased(
+      { lineage, registry, contentConfig: loadContentConfig, codecOf: docCodecForPath },
+      repo,
+      checkout,
+    ),
 };
 
 // Issue-tracker seam (model-anchored todos): GitHub Issues, acting with the SAME

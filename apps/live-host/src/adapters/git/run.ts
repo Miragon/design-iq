@@ -11,11 +11,20 @@ import { promisify } from "node:util";
 
 const exec = promisify(execFile);
 
+/** `input`: written to git's stdin, which is then closed (hash-object --stdin) */
 export function runGit(
   args: string[],
-  opts?: { cwd?: string; env?: NodeJS.ProcessEnv; maxBuffer?: number },
+  opts?: { cwd?: string; env?: NodeJS.ProcessEnv; maxBuffer?: number; input?: string },
 ): Promise<{ stdout: string; stderr: string }> {
-  return exec("git", args, opts ?? {});
+  const { input, ...options } = opts ?? {};
+  const run = exec("git", args, options);
+  if (input !== undefined) {
+    // a git that exits before it read everything (EPIPE) fails through its exit
+    // code; an unhandled stream error would take the whole host down
+    run.child.stdin?.on("error", () => undefined);
+    run.child.stdin?.end(input);
+  }
+  return run;
 }
 
 /** git env carrying the token as an auth header — not in argv, not in config

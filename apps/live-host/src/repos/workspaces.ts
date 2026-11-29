@@ -18,9 +18,10 @@
  * `<override>/<owner>/<name>.git` instead of the provider URL.
  */
 import { existsSync, lstatSync } from "node:fs";
-import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, rmdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
+import { roomName, roomPrefix } from "@designiq/contracts/live";
 import type { FileCommitWire } from "@designiq/contracts/live-host";
 
 import { gitEnv, runGit, scrub } from "../adapters/git/run.ts";
@@ -63,11 +64,48 @@ const RELEASED_FILE = "bpmiq-released.json"; // legacy-name-ok: state inside exi
  *  conflict list; stale pairs simply stop matching the changes. */
 const RENAMES_FILE = "bpmiq-renames.json"; // legacy-name-ok: state inside existing clones
 
+/** a fresh clone whose restore (hooks.onCloned) has not gone through yet: put
+ *  into the clone's .git before the checkout takes its place, removed once the
+ *  restore went through every room. `{}` = the whole restore is still to run,
+ *  `{ retry: [rooms] }` = the rooms it could not put back yet (a failure, or a
+ *  room the tree keeps out for now), tried again whenever the tree changed */
+const RESTORE_FILE = "designiq-restore-pending.json";
+
+/** where a clone is made before it moves into its place, under workspaces/ (one
+ *  file system, so the move is one rename); no owner name starts with a dot */
+const PARTIAL_DIR = ".partial";
+
+/** how many earlier versions of a file FreshCheckout.onDefault reads to compare
+ *  them in a codec's reading (the exact text is found by its blob id alone) */
+const VERSIONS_READ_MAX = 50;
+
 /** path → blobs, oldest first (null = a shipped deletion) */
 type ReleasedLists = Map<string, Array<string | null>>;
 
 /** paths per git invocation — keeps argv far below ARG_MAX */
 const ARGV_CHUNK = 200;
+
+/** `read`, or undefined where it fails with one of `codes`: a folder on the way
+ *  that is a file (ENOTDIR) means the path is not there, as a flagged path whose
+ *  restore found a file where its folder belongs */
+const absentOn = <T>(codes: string[], read: () => T): T | undefined => {
+  try {
+    return read();
+  } catch (e) {
+    if (codes.includes((e as NodeJS.ErrnoException).code ?? "")) return undefined;
+    throw e;
+  }
+};
+
+/** remove a folder if it is empty: false where it is not (or is not there) */
+const removedIfEmpty = async (folder: string): Promise<boolean> => {
+  try {
+    await rmdir(folder);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 const chunks = <T>(items: T[]): T[][] =>
   Array.from({ length: Math.ceil(items.length / ARGV_CHUNK) }, (_, i) =>
@@ -85,9 +123,41 @@ export interface WorkspaceHooks {
    *  page's "Updated X ago" (#213) */
   onDefaultBranch?: (repo: ConnectedRepo, committedAt: number) => void;
   /** a fresh clone of a repo whose checkout was gone (a restore without
-   *  /data/workspaces, a deleted checkout): the files whose unreleased edits the
-   *  hook wrote back into the tree, which go on the conflict list */
-  onCloned?: (repo: ConnectedRepo, dir: string) => Promise<string[]>;
+   *  /data/workspaces, a deleted checkout): live.db's unreleased edits of it go
+   *  back into the tree (application/restore-unreleased.ts). Answers the rooms
+   *  it could not put back yet (a failure, or a room the tree keeps out for now:
+   *  no usable designiq.yml, outside the models folder, behind a link), tried
+   *  again after every fetch and reset, before anything reads the new tree; a
+   *  throw fails the ensure, and the next ensure runs the restore again */
+  onCloned?: (repo: ConnectedRepo, checkout: FreshCheckout) => Promise<{ pending: string[] }>;
+}
+
+/** what the default branch knows of a path and a text (FreshCheckout.onDefault) */
+export interface PathOnDefault {
+  /** main has had a file at the path: its history there is not empty */
+  known: boolean;
+  /** main has a file at the path now */
+  present: boolean;
+  /** the text is main's file at the path now */
+  current: boolean;
+  /** the text is a version the path had there, the current one included */
+  version: boolean;
+}
+
+/** what hooks.onCloned gets to put a lost checkout's unreleased edits back */
+export interface FreshCheckout {
+  /** the checkout root */
+  readonly dir: string;
+  /** the rooms a resumed restore tries again; undefined: every room it finds */
+  readonly retry?: ReadonlySet<string>;
+  /** where `text` stands in the history `path` has on the default branch: its
+   *  blob id (git hash-object --stdin) against origin's file and the blobs of the
+   *  path's history there, which also knows a file main renamed or deleted
+   *  since. With `same`, also a version that reads alike (a board in its codec's
+   *  reading) */
+  onDefault(path: string, text: string, same?: (version: string) => boolean): Promise<PathOnDefault>;
+  /** put `path` on the conflict list now, before its file is written */
+  flag(path: string): Promise<void>;
 }
 
 export class WorkspaceManager {
@@ -179,14 +249,20 @@ export class WorkspaceManager {
 
     if (existsSync(join(dir, ".git"))) {
       await this.sweepOnce(repo, dir);
+      // a restore that never went through (the host died in it, or it failed as
+      // a whole): before anything reads the checkout, at every ensure until it does
+      if ((await this.pendingRestore(dir)) === "all") await this.restore(repo, dir);
       if (Date.now() - (this.ensured.get(repo.fullName) ?? 0) > 60_000) {
         try {
           await runGit(["-C", dir, "fetch", "origin", repo.defaultBranch], { env: gitEnv(token) });
           this.ensured.set(repo.fullName, Date.now());
           await this.noteDefaultBranch(repo, dir);
+          // the catch-up, then the rooms a restore could not put back yet
           await this.reconcile(repo);
         } catch (e) {
           console.log(`fetch ${repo.fullName} failed: ${scrub(describeError(e))}`);
+          // a room that failed for a passing reason need not wait for the network
+          await this.serial(repo, () => this.retryRestore(repo, dir));
         }
       } else {
         await this.tails.get(repo.fullName)?.catch(() => undefined);
@@ -196,11 +272,23 @@ export class WorkspaceManager {
 
     await mkdir(dirname(dir), { recursive: true });
     console.log(`cloning ${repo.fullName} → ${dir}`);
+    // cloned beside its place and moved in whole, the restore marker already in
+    // its .git: a host that dies mid-clone leaves no half checkout that passes
+    // for one, and one that dies before the restore went through runs it again
+    const partial = join(this.dataDir, "workspaces", PARTIAL_DIR, ...repo.fullName.split("/"));
+    await rm(partial, { recursive: true, force: true });
+    await mkdir(dirname(partial), { recursive: true });
     try {
-      await runGit(["clone", "--branch", repo.defaultBranch, url, dir], { env: gitEnv(token) });
+      await runGit(["clone", "--branch", repo.defaultBranch, url, partial], { env: gitEnv(token) });
     } catch (e) {
+      await rm(partial, { recursive: true, force: true }).catch(() => undefined);
       throw new Error(`clone ${repo.fullName} failed: ${scrub((e as Error).message)}`);
     }
+    if (this.hooks.onCloned) await this.writeState(partial, RESTORE_FILE, {});
+    await rename(partial, dir);
+    // the folders the clone was made in, where no other clone is under way
+    let folder = dirname(partial);
+    while (folder !== join(this.dataDir, "workspaces") && (await removedIfEmpty(folder))) folder = dirname(folder);
     this.ensured.set(repo.fullName, Date.now());
     // a fresh clone has no leftovers, and from here on writes may be in flight
     this.sweeps.set(repo.fullName, Promise.resolve());
@@ -208,9 +296,129 @@ export class WorkspaceManager {
     // live.db may hold unreleased edits of this repo that the lost checkout held
     // too: back into the tree, and on the conflict list, since nobody can tell
     // here whether the default branch changed the same files meanwhile (review H11)
-    const restored = (await this.hooks.onCloned?.(repo, dir)) ?? [];
-    if (restored.length > 0) await this.writeConflicts(dir, [...(await this.readConflicts(dir)), ...restored]);
+    await this.restore(repo, dir);
     return dir;
+  }
+
+  /** the restore marker: undefined = none, "all" = a restore that never went
+   *  through, else the rooms to try again */
+  private async pendingRestore(dir: string): Promise<"all" | string[] | undefined> {
+    if (!existsSync(join(dir, ".git", RESTORE_FILE))) return undefined;
+    const retry = ((await this.readState(dir, RESTORE_FILE)) as { retry?: unknown } | null | undefined)?.retry;
+    return Array.isArray(retry) ? retry.filter((r): r is string => typeof r === "string") : "all";
+  }
+
+  /**
+   * Run hooks.onCloned, the restore of a fresh clone, under the restore marker
+   * (in the per-repo chain of index-writing operations).
+   */
+  private restore(repo: ConnectedRepo, dir: string): Promise<void> {
+    return this.serial(repo, () => this.runRestore(repo, dir));
+  }
+
+  /**
+   * The restore marker goes once the restore went through every room. The rooms
+   * it could not put back yet stay in it, and so do those of a resumed restore
+   * that are open in a live session: their lineage was resumed and stores over
+   * the file, they wait until the room closed. A restore that throws keeps the
+   * marker as it is. `retry`: the rooms to try again, undefined = every room.
+   * Runs inside serial().
+   */
+  private async runRestore(repo: ConnectedRepo, dir: string, retry?: string[]): Promise<void> {
+    const hook = this.hooks.onCloned;
+    if (!hook) return this.writeState(dir, RESTORE_FILE, undefined);
+    const live = new Set((this.hooks.livePaths?.(repo) ?? []).map((p) => roomName(repo.fullName, p)));
+    const later = (retry ?? []).filter((room) => live.has(room));
+    const { pending } = await hook(repo, {
+      dir,
+      retry: retry && new Set(retry.filter((room) => !live.has(room))),
+      onDefault: (path, text, same) => this.pathOnDefault(repo, dir, path, text, same),
+      flag: async (path) => this.writeConflicts(dir, [...(await this.readConflicts(dir)), path]),
+    });
+    const left = [...new Set([...pending, ...later])].sort();
+    await this.writeState(dir, RESTORE_FILE, left.length > 0 ? { retry: left } : undefined);
+  }
+
+  /**
+   * The rooms a restore could not put back yet (the marker's retry list), tried
+   * again once the tree may have changed under them (a fetch and its catch-up, a
+   * reset), before anything reads the new tree: the commit that brings a usable
+   * designiq.yml, a models folder that holds them or a folder that is no longer
+   * a link finds them here, flagged and written back, instead of a room's load
+   * resuming their lineage as it is over main's newer file. Runs inside serial().
+   */
+  private async retryRestore(repo: ConnectedRepo, dir: string): Promise<void> {
+    const pending = await this.pendingRestore(dir);
+    if (!Array.isArray(pending)) return;
+    await this.runRestore(repo, dir, pending).catch((e) =>
+      console.log(`restore ${repo.fullName}: failed again: ${scrub(describeError(e))}`),
+    );
+  }
+
+  /** the paths of the rooms on the restore marker's retry list: their lineages
+   *  are the restore's, which no catch-up or reset follows to main's file */
+  private async pendingPaths(repo: ConnectedRepo, dir: string): Promise<Set<string>> {
+    const pending = await this.pendingRestore(dir);
+    const prefix = roomPrefix(repo.fullName);
+    const rooms = Array.isArray(pending) ? pending.filter((room) => room.startsWith(prefix)) : [];
+    return new Set(rooms.map((room) => room.slice(prefix.length)));
+  }
+
+  /** FreshCheckout.onDefault: the blob id `git add` would give `text` at `path`,
+   *  against origin's file at the path and both sides of every change the
+   *  default branch made to it (a merge as the change it brought to the branch) */
+  private async pathOnDefault(
+    repo: ConnectedRepo,
+    dir: string,
+    path: string,
+    text: string,
+    same?: (version: string) => boolean,
+  ): Promise<PathOnDefault> {
+    const ref = `origin/${repo.defaultBranch}`;
+    const { stdout: hashed } = await runGit(["-C", dir, "hash-object", "--stdin", `--path=${path}`], {
+      input: text,
+    });
+    const id = hashed.trim();
+    const now = (await this.treeEntries(dir, ref, [path])).get(path)?.blob;
+    const { stdout: log } = await runGit(
+      [
+        "-C",
+        dir,
+        "--literal-pathspecs",
+        "log",
+        "--format=",
+        "--raw",
+        "--no-abbrev",
+        "--no-renames",
+        "--diff-merges=first-parent",
+        ref,
+        "--",
+        path,
+      ],
+      { maxBuffer: GIT_OUT_MAX },
+    );
+    const versions = new Set<string>(); // newest first
+    for (const line of log.split("\n")) {
+      if (!line.startsWith(":")) continue;
+      const [, , before, after] = (line.slice(1).split("\t")[0] ?? "").split(" ");
+      for (const blob of [after, before]) if (blob && !/^0+$/.test(blob)) versions.add(blob);
+    }
+    const reads = async (blob: string): Promise<boolean> => {
+      if (blob === id) return true;
+      if (!same) return false;
+      const { stdout } = await runGit(["-C", dir, "cat-file", "blob", blob], { maxBuffer: GIT_OUT_MAX });
+      return same(stdout);
+    };
+    const present = now !== undefined;
+    const current = present && (await reads(now));
+    let version = current || versions.has(id);
+    for (const blob of same && !version ? [...versions].slice(0, VERSIONS_READ_MAX) : []) {
+      if (blob !== now && (await reads(blob))) {
+        version = true;
+        break;
+      }
+    }
+    return { known: present || versions.size > 0, present, current, version };
   }
 
   /**
@@ -302,14 +510,16 @@ export class WorkspaceManager {
    * a file it would rewrite is open in a live session — write-through would
    * put the editor's stale state right back. Rewritten files get their Yjs
    * lineage invalidated (hooks.onReconciled) so the next open reseeds from the
-   * new tree. The in-place host checkout is never touched: it is the
-   * operator's own working tree.
+   * new tree, except a room a fresh clone's restore could not put back yet: it
+   * is tried again right after the catch-up (retryRestore). The in-place host
+   * checkout is never touched: it is the operator's own working tree.
    */
   async reconcile(repo: ConnectedRepo): Promise<void> {
     if (this.isHostRepo(repo.fullName)) return;
     const dir = this.dir(repo);
     await this.serial(repo, async () => {
       await this.catchUp(repo, dir);
+      await this.retryRestore(repo, dir);
       await this.pruneConflicts(repo, dir);
     });
   }
@@ -366,7 +576,12 @@ export class WorkspaceManager {
       `reconciled ${repo.fullName}: ${from.slice(0, 7)} → ${to.slice(0, 7)} ` +
         `(${taken.length} file(s) updated, ${conflicts.length} conflict(s))`,
     );
-    if (taken.length > 0) this.hooks.onReconciled?.(repo, taken);
+    // a room a restore could not put back yet keeps its lineage as it is: the
+    // restore tried right after this catch-up writes it back over the new file,
+    // flagged; followed now, the lineage would take main's file in over its edits
+    const waiting = await this.pendingPaths(repo, dir);
+    const follow = taken.filter((path) => !waiting.has(path));
+    if (follow.length > 0) this.hooks.onReconciled?.(repo, follow);
   }
 
   /** every file the default branch changed between two commits, with the
@@ -402,7 +617,7 @@ export class WorkspaceManager {
     const out = new Map<string, string>();
     const files: string[] = [];
     for (const path of paths) {
-      const st = lstatSync(join(dir, path), { throwIfNoEntry: false });
+      const st = absentOn(["ENOTDIR"], () => lstatSync(join(dir, path), { throwIfNoEntry: false }));
       if (st?.isFile()) files.push(path);
       else if (st) out.set(path, "(not a regular file)"); // never equals an object id
     }
@@ -787,6 +1002,9 @@ export class WorkspaceManager {
    * paths the reset will overwrite or remove (tracked diffs vs origin PLUS
    * untracked files git clean will delete) so their Yjs lineage can be dropped,
    * then `reset --hard` + `clean -fd`. Returns those repo-root-relative paths.
+   * A room a fresh clone's restore could not put back yet was never an edit of
+   * this tree, so nobody chose to discard it: it stays the restore's, tried
+   * again right after the reset (retryRestore).
    *
    * REFUSES the in-place host checkout: a `reset --hard` there would wipe the
    * operator's own working tree (the whole monorepo, not just models). Only
@@ -816,10 +1034,13 @@ export class WorkspaceManager {
     const { stdout: untracked } = await runGit(["-C", dir, "ls-files", "--others", "--exclude-standard"], {
       maxBuffer: GIT_OUT_MAX,
     });
+    // a room a restore could not put back yet is no edit of this tree: the reset
+    // never saw it, so its lineage is not the caller's to follow to main's file
+    const waiting = await this.pendingPaths(repo, dir);
     for (const list of [diff, untracked]) {
       for (const line of list.split("\n")) {
         const p = line.trim();
-        if (p && !isReplaceTemp(p)) affected.add(p); // a leftover temp file is no model
+        if (p && !isReplaceTemp(p) && !waiting.has(p)) affected.add(p); // a leftover temp file is no model
       }
     }
     await runGit(["-C", dir, "reset", "--hard", `origin/${repo.defaultBranch}`]);
@@ -832,6 +1053,9 @@ export class WorkspaceManager {
     // the tree now matches the ref we just fetched — keep provision()'s 60s
     // throttle honest so it doesn't immediately re-fetch/reconcile behind us
     this.ensured.set(repo.fullName, Date.now());
+    // the fetch may have let in a room a restore could not put back yet: it goes
+    // back now, flagged, before anything reads the reset tree
+    await this.retryRestore(repo, dir);
     return [...affected];
   }
 
