@@ -13,7 +13,7 @@ import {
   serializeTestSuite,
   testsPathFor,
 } from "../tests.ts";
-import { FRISTEN, RABATT, VERSAND, view } from "./fixtures.ts";
+import { FRISTEN, KENNUNGEN, RABATT, VERSAND, view } from "./fixtures.ts";
 
 const SUITE = `decision: rabatt
 cases:
@@ -203,5 +203,25 @@ test("a hand-written expectation of a date is the date as YAML writes it", () =>
       ["Falsches Datum", "fail", [`decision 'frist': expected "2024-03-02", got "2024-03-01"`]],
       ["Dauer", "pass", []],
     ],
+  );
+});
+
+// ── a quoted number in a case is the string it spells (the review of M10) ─────
+
+test("a case's quoted postal or customer number is a string: it passes as the model reads it", () => {
+  const suite = parseTestSuite(`cases:
+  - name: Dresden
+    given: { plz: "01067", postleitzahl: "01067", kundennummer: "004711", postalCode: "80331" }
+    expect:
+      decisions:
+        ort: { value: Dresden }
+        leitregion: { value: Ost }
+        kennung: { value: Kundennummer 004711 }
+        zone: { value: south }
+`);
+  const outcome = runDecisionTests(view(KENNUNGEN), suite);
+  assert.deepEqual(
+    outcome.cases.map((c) => [c.name, c.status, c.failures]),
+    [["Dresden", "pass", []]],
   );
 });

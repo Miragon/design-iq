@@ -26,6 +26,7 @@ interface Step {
   with?: Record<string, unknown>;
 }
 interface Job {
+  if?: string;
   needs?: string | string[];
   environment?: string;
   permissions?: Record<string, string>;
@@ -35,6 +36,7 @@ interface Job {
   with?: Record<string, unknown>;
 }
 interface Workflow {
+  on?: Record<string, unknown>;
   permissions?: Record<string, string>;
   jobs: Record<string, Job>;
 }
@@ -108,6 +110,26 @@ test("release-please grants the publish jobs what publish-npm.yml needs, nothing
   );
   assert.deepEqual(callers.map((job) => job.with?.package).sort(), ["mcp", "validator"]);
   for (const caller of callers) assert.deepEqual(caller.permissions, { contents: "read", "id-token": "write" });
+});
+
+test("the starter is mirrored once npm has the validator it runs, never from main ahead of it", () => {
+  // its CLAUDE.md, README and skills run `npx @miragon/design-iq-validator@5` with this release's
+  // flags: mirrored on a push to main, a flag main documents before npm has it fails every run
+  const sync = read("sync-starter.yml");
+  assert.deepEqual(Object.keys(sync.on ?? {}).sort(), ["workflow_call", "workflow_dispatch"], "no push mirrors it");
+  const releasePlease = read("release-please.yml");
+  const callers = Object.values(releasePlease.jobs).filter(
+    (job) => job.uses === "./.github/workflows/sync-starter.yml",
+  );
+  assert.equal(callers.length, 1, "release-please mirrors it with a release");
+  const caller = callers[0]!;
+  assert.ok([caller.needs].flat().includes("publish-validator"), "after the validator is published");
+  assert.equal(caller.if, releasePlease.jobs["publish-validator"]?.if, "only when a release was cut");
+  assert.equal(releasePlease.jobs["publish-validator"]?.with?.package, "validator");
+  // by hand, only a release tag: a dispatch on main would put the starter ahead again
+  const guard = sync.jobs.sync?.steps?.[0];
+  assert.equal(guard?.if, "github.event_name == 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/v')");
+  assert.match(guard?.run ?? "", /exit 1/);
 });
 
 // The publish step with a stand-in npm: it publishes the downloaded tarball unless the version is

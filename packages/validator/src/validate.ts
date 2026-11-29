@@ -20,8 +20,8 @@
 // Live Host's, the MCP server's): bpmn-moddle, dmn-moddle and moddle-xml type no main entry
 // eslint-disable-next-line @typescript-eslint/triple-slash-reference -- an import cannot carry ambient modules
 /// <reference path="./moddle.d.ts" />
-import { readFileSync } from "node:fs";
-import { posix, resolve } from "node:path";
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import { isAbsolute, posix, relative, resolve, sep } from "node:path";
 
 import { byExtension, byId, movedModelPath } from "@designiq/notations";
 import { kindOf } from "@designiq/notations/bpmn-kinds";
@@ -1208,6 +1208,24 @@ async function loadDecisionGate() {
 }
 
 /**
+ * Why the test file `file` of a decision in the checkout at `root` is not
+ * read, or undefined when it may be (or does not exist: lstat throws ENOENT).
+ * No link in a content repo leads out of it (walkTree lists no linked model,
+ * the Live Host writes no tests through one): a link at the path, a dangling
+ * one included, is no test file, and neither is a file a linked folder puts
+ * outside the checkout. Read, its text would come back in the error a file
+ * that is no YAML gets, in the log of the CI that runs the gate.
+ */
+function testsRefusal(root: string, file: string): string | undefined {
+  if (!lstatSync(file).isFile()) return "is no regular file (a symlink?): the test cases are not read through it";
+  const rel = relative(realpathSync(root), realpathSync(file));
+  if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+    return "lies outside the repository through a symlink: the test cases are not read through it";
+  }
+  return undefined;
+}
+
+/**
  * The decision gate (--decisions) of the .dmn at `path`: its FEEL analysis
  * and the test cases next to it (@designiq/decisions/gate, the computation
  * the Live Host and the DMN editor run). Loaded on demand: the FEEL engine is
@@ -1219,18 +1237,20 @@ async function decisionGateOf(
   dmn: string,
 ): Promise<{ findings: Finding[]; cases: number; failedCases: number }> {
   const { checkDecision, testsPathFor } = await (gateModules ??= loadDecisionGate());
+  const testsPath = testsPathFor(path);
+  const invalid = (message: string) => ({
+    findings: [{ severity: "ERROR" as const, ruleId: "decision/tests-invalid", file: testsPath, message }],
+    cases: 0,
+    failedCases: 0,
+  });
   let tests: string | undefined;
   try {
-    tests = readFileSync(resolve(root, testsPathFor(path)), "utf8");
+    const file = resolve(root, testsPath);
+    const refused = testsRefusal(root, file);
+    if (refused) return invalid(refused);
+    tests = readFileSync(file, "utf8");
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT") {
-      const file = testsPathFor(path);
-      return {
-        findings: [{ severity: "ERROR", ruleId: "decision/tests-invalid", file, message: errorText(e) }],
-        cases: 0,
-        failedCases: 0,
-      };
-    }
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") return invalid(errorText(e));
   }
   try {
     return checkDecision(path, dmn, tests);

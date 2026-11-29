@@ -26,34 +26,55 @@ export const FREE_INPUT_PREFIX = "free:";
 
 /**
  * The typeRef of a variable whose type the model does not say: an InputData
- * without a typeRef or with dmn-js's default "Any", a free variable no column
- * reads directly (`amount * quantity`, a literal expression). A simulation
- * gives such a variable the type of the value it is handed (typeRefOfValue).
+ * without a typeRef or with dmn-js's default "Any", a free variable read only
+ * in an expression (`amount * quantity`, a literal expression), unless a
+ * typed column reads it directly. A simulation gives such a variable the
+ * type of the value it is handed (typeRefOfValue).
  */
 export const ANY_TYPE = "Any";
 
 /** whether a typeRef declares no type (ANY_TYPE, or nothing) */
 export const isUntyped = (typeRef: string): boolean => typeRef.trim() === "" || typeRef.trim().toLowerCase() === "any";
 
-/** a number as a form or a scenario may spell it: `100`, `-4.5`, `.5`, `1e3` */
-const NUMERIC = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
-
 /**
  * The type a value of an untyped variable is evaluated as: a number or a
- * boolean stays one, and so does a text that spells one (`"100"`, `"true"`:
- * what a form field holds), everything else is a string. Without it the
- * engine read every untyped value as a string, and FEEL arithmetic on a
- * string is null: `orderValue * 0.1` gave no result for 100 (review M10).
+ * boolean stays one, and anything else is a string, a string that spells a
+ * number included. A scenario states a value as JSON does and a test case as
+ * YAML does, so `"01067"` is a postal code there and 100 a number: a postal,
+ * customer or article number keeps its leading zeros, its comparison with a
+ * string and its string functions. Before, every untyped value was read as a
+ * string, and FEEL arithmetic on a string is null: `orderValue * 0.1` gave
+ * no result for 100 (review M10). Form text is no JSON: a form states its
+ * value with valueOfText.
  */
 export function typeRefOfValue(value: unknown): string {
   if (typeof value === "number") return "number";
   if (typeof value === "boolean") return "boolean";
-  if (typeof value === "string") {
-    const text = value.trim();
-    if (NUMERIC.test(text)) return "number";
-    if (text === "true" || text === "false") return "boolean";
-  }
   return "string";
+}
+
+/** a number as JSON and FEEL write one: no sign but a minus, no leading zero, no exponent */
+const PLAIN_NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/;
+
+/**
+ * The value a form field states for a variable the model does not type
+ * (isUntyped). A field holds text, where a scenario's JSON and a test case's
+ * YAML say what a value is, so the SPA's Checks panel and the MCP-App widget
+ * read it here: a number as JSON writes one (`100`, `-4.5`, `0.25`) is that
+ * number, `true` and `false` are booleans, a text in double quotes is the
+ * string between them (`"80331"`), and any other text is the string as
+ * typed, so `01067`, `1e3` and an integer beyond what a number holds exactly
+ * keep their digits.
+ */
+export function valueOfText(text: string): RawValue {
+  const value = text.trim();
+  if (PLAIN_NUMBER.test(value)) {
+    const number = Number(value);
+    if (value.includes(".") || Number.isSafeInteger(number)) return number;
+  }
+  if (value === "true" || value === "false") return value === "true";
+  if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) return value.slice(1, -1);
+  return text;
 }
 
 /** one value a simulation/test case must supply */
@@ -62,7 +83,8 @@ export interface DecisionVariable {
   name: string;
   /** InputData id, or "free:<name>" for a synthesized one */
   id: string;
-  /** the declared type; ANY_TYPE where the model declares none (isUntyped) */
+  /** the declared type, or a column's that reads it directly; ANY_TYPE where
+   *  the model declares none (isUntyped) */
   typeRef: string;
   /** "inputData" = modelled in the DRD, "free" = only read by a table column */
   source: "inputData" | "free";
@@ -158,21 +180,38 @@ export function decisionVariables(view: DerivedDecision): DecisionVariable[] {
         if (!existing.usedBy.includes(decision.id)) existing.usedBy.push(decision.id);
         continue;
       }
-      // the type of the column that reads it directly; a variable read only
-      // in an expression (`amount * quantity`, a literal expression) has none
-      // the model states: the decision's own typeRef is that of its RESULT
+      // the type of a column that reads it directly; a variable read only in
+      // an expression (`amount * quantity`, a literal expression) has none the
+      // model states: the decision's own typeRef is that of its RESULT
       // (`if kundentyp = "stamm" then 10 else 0` reads a string, yields a number)
-      const column = decision.inputs.find((i) => variableOf(i.expression) === name);
       free.set(name, {
         name,
         id: `${FREE_INPUT_PREFIX}${name}`,
-        typeRef: column && !isUntyped(column.typeRef) ? column.typeRef : ANY_TYPE,
+        typeRef: typedColumnReading(view, name)?.typeRef ?? ANY_TYPE,
         source: "free",
         usedBy: [decision.id],
       });
     }
   }
+  // an InputData the model does not type (dmn-js gives every new one "Any")
+  // is read as a column that reads it directly declares, as a free variable
+  // is: in a string column, "01067" a form holds is a postal code, not 1067
+  for (const variable of out) {
+    if (!isUntyped(variable.typeRef)) continue;
+    const column = typedColumnReading(view, variable.name);
+    if (column) variable.typeRef = column.typeRef;
+  }
   return [...out, ...free.values()];
+}
+
+/** the first column of the DMN that reads `name` directly (variableOf) and declares a type */
+function typedColumnReading(view: DerivedDecision, name: string): { typeRef: string } | undefined {
+  for (const decision of view.decisions) {
+    for (const input of decision.inputs) {
+      if (variableOf(input.expression) === name && !isUntyped(input.typeRef)) return input;
+    }
+  }
+  return undefined;
 }
 
 /** the distinct FEEL string literals a column tests against — the value set a

@@ -172,12 +172,15 @@ pull request. For every `.dmn` it reports what needs the FEEL engine, as rules o
 
 - the analysis of the decision (`decision/<check>`): FEEL that does not parse
   (`decision/feel-syntax`, an ERROR, since an engine reads a broken rule as one that did not
-  match), a rule an earlier one shadows, a requirement whose result nothing reads, a cycle;
+  match), a number with an exponent (`decision/feel-exponent`, an ERROR: FEEL has none, and
+  the engine reads `1e2` as 1), a rule an earlier one shadows, a requirement whose result
+  nothing reads, a cycle;
 - its test cases, `<decision>.tests.yaml` next to it: a failing case is an ERROR
   (`decision/test-failed`) that names the case and both values, a case without an expectation
   a WARN with the value it gives today (`decision/test-pending`), and so are a rule no case
   decides (`decision/uncovered-rule`) and a decision without a test file (`decision/no-tests`).
-  A test file that is no suite is an ERROR (`decision/tests-invalid`).
+  A test file that is no suite is an ERROR (`decision/tests-invalid`), and so is one that is a
+  link: no link leads out of a content repository, so the gate reads no file through one.
 
 The summary counts the cases run (`7 decision test case(s) run`), and `--format json` carries
 them as `decisionCases: { run, failed }`. The gate is the computation the Live Host's decision

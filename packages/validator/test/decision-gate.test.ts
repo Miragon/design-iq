@@ -8,7 +8,7 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
@@ -78,6 +78,33 @@ test("--format json carries the cases and the decision rule ids, and stays one J
     [["ERROR", "decision/test-failed", "processes/credit-limit-check.tests.yaml"]],
   );
   assert.equal(JSON.parse(run("--root", EXAMPLE, "--format", "json").stdout).decisionCases, undefined);
+});
+
+test("a test file that is a link is not read: no file outside the checkout is printed", () => {
+  const root = example();
+  const outside = mkdtempSync(join(tmpdir(), "designiq-gate-outside-"));
+  writeFileSync(join(outside, "secrets.yaml"), "password: hunter2: oops\n");
+  const tests = join(root, "processes/credit-limit-check.tests.yaml");
+  rmSync(tests);
+  symlinkSync(join(outside, "secrets.yaml"), tests);
+  const r = run("--root", root, "--decisions");
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(
+    r.stdout,
+    /^\[ERROR\] processes\/credit-limit-check\.tests\.yaml: is no regular file \(a symlink\?\): the test cases are not read through it$/m,
+  );
+  assert.doesNotMatch(r.stdout + r.stderr, /hunter2/);
+  // a dangling link is no test file either: it says so rather than "no test cases"
+  rmSync(join(outside, "secrets.yaml"));
+  const dangling = run("--root", root, "--decisions", "--format", "json");
+  assert.deepEqual(
+    (JSON.parse(dangling.stdout) as CliReport).findings
+      .filter((f) => f.ruleId.startsWith("decision/"))
+      .map((f) => [f.severity, f.ruleId, f.file]),
+    [["ERROR", "decision/tests-invalid", "processes/credit-limit-check.tests.yaml"]],
+  );
+  rmSync(outside, { recursive: true, force: true });
+  rmSync(root, { recursive: true, force: true });
 });
 
 test("the usage names the flag", () => {

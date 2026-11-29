@@ -76,8 +76,9 @@ matched: under `FIRST` a shadowed rule can match in every case without ever deci
 anything.
 
 A result is plain data (`plainValue`): a date, a time, a date and time or a duration is its
-ISO text (`2024-03-01`, `P1DT2H`), a number has no binary noise (`0.1 + 0.2` is `0.3`), and an
-expectation is compared the same way. So a recorded result is the value the next run gives,
+ISO text (`2024-03-01`, `P1DT2H`), a number has no binary noise (`0.1 + 0.2` is `0.3`) but
+every digit it has beyond it (`1234567.123456789` stays as it is), and an expectation is
+compared the same way. So a recorded result is the value the next run gives,
 and `value: 2024-03-01` in YAML expects that date.
 
 ## The gate in CI
@@ -101,10 +102,17 @@ engine itself (evaluating against an empty context reports every unresolved name
 in as synthetic inputs, so such a table simulates exactly like a fully modelled DRD — and
 `decisionVariables()` doubles as the list a test case has to fill in.
 
-A free variable takes the type of the column that reads it directly. One read only in an
-expression (`amount * quantity`, a literal expression) has no type the model states, nor
-has an `InputData` of type `Any` (dmn-js's default) or of none: their type is `Any`, and a
-simulation reads the value it is given as what it is (`typeRefOfValue`). A number or a
-boolean stays one, and so does a text that spells one (`"100"`, what a form field holds);
-anything else is a string. Before, such a value was read as a string, and FEEL arithmetic on
+A free variable, and an `InputData` of type `Any` (dmn-js's default) or of none, takes the
+type of a typed column that reads it directly. One read only in an expression
+(`amount * quantity`, a literal expression) has no type the model states: its type is `Any`,
+and a simulation reads the value it is given as what it is (`typeRefOfValue`). A number or a
+boolean stays one, and a string stays a string, one that spells a number included: a scenario
+and a test case say what a value is, as JSON and YAML do, so `"01067"` is a postal code and
+keeps its leading zero, its string comparisons and its string functions, while `100` is a
+number to compute with. Before, every such value was read as a string, and FEEL arithmetic on
 a string is null.
+
+A form field holds text alone, so the SPA's Checks panel and the MCP-App widget read the text
+for a variable of no type with `valueOfText`: a number as JSON writes it (`100`, `-4.5`) is
+that number, `true` and `false` are booleans, a text in double quotes is the string in them
+(`"80331"`), and any other text is the string as typed (`01067`).

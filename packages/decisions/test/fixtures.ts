@@ -202,3 +202,40 @@ export const UEBERTRAG = `<?xml version="1.0" encoding="UTF-8"?>
     <literalExpression id="L2"><text>Übertrag * 2</text></literalExpression>
   </decision>
 </definitions>`;
+
+/**
+ * Identifiers that spell a number and are strings all the same: a postal code
+ * of an InputData of type Any read by a string column, and free variables
+ * read only in an expression (a substring, a concatenation, starts with())
+ */
+export const KENNUNGEN = `<?xml version="1.0" encoding="UTF-8"?>
+<definitions ${DMN_NS} id="Definitions_kennungen" name="Kennungen">
+  <inputData id="InputData_plz" name="PLZ"><variable id="v0" name="plz" typeRef="Any" /></inputData>
+  <decision id="ort" name="Ort">
+    <variable id="v1" name="ort" typeRef="string" />
+    <informationRequirement id="ir1"><requiredInput href="#InputData_plz" /></informationRequirement>
+    <decisionTable id="DT_ort" hitPolicy="FIRST">
+      <input id="Input_plz" label="PLZ"><inputExpression id="IE_plz" typeRef="string"><text>plz</text></inputExpression></input>
+      <output id="Output_ort" name="ort" typeRef="string" />
+      <rule id="Rule_dresden"><inputEntry id="o1"><text>"01067"</text></inputEntry><outputEntry id="o2"><text>"Dresden"</text></outputEntry></rule>
+      <rule id="Rule_ort_sonst"><inputEntry id="o3"><text>-</text></inputEntry><outputEntry id="o4"><text>"sonst"</text></outputEntry></rule>
+    </decisionTable>
+  </decision>
+  <decision id="leitregion" name="Leitregion">
+    <variable id="v2" name="leitregion" typeRef="string" />
+    <decisionTable id="DT_leitregion" hitPolicy="FIRST">
+      <input id="Input_zone" label="Leitzone"><inputExpression id="IE_zone" typeRef="string"><text>substring(postleitzahl, 1, 1)</text></inputExpression></input>
+      <output id="Output_leitregion" name="leitregion" typeRef="string" />
+      <rule id="Rule_ost"><inputEntry id="l1"><text>"0"</text></inputEntry><outputEntry id="l2"><text>"Ost"</text></outputEntry></rule>
+      <rule id="Rule_leitregion_sonst"><inputEntry id="l3"><text>-</text></inputEntry><outputEntry id="l4"><text>"sonst"</text></outputEntry></rule>
+    </decisionTable>
+  </decision>
+  <decision id="kennung" name="Kennung">
+    <variable id="v3" name="kennung" typeRef="string" />
+    <literalExpression id="L1"><text>"Kundennummer " + kundennummer</text></literalExpression>
+  </decision>
+  <decision id="zone" name="Zone">
+    <variable id="v4" name="zone" typeRef="string" />
+    <literalExpression id="L2"><text>if starts with(postalCode, "8") then "south" else "north"</text></literalExpression>
+  </decision>
+</definitions>`;

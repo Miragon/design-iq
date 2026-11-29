@@ -4,6 +4,8 @@ name: Release Please
 # The bump propagates in lockstep to validator, mcp and live-host (extra-files
 # in release-please-config.json). On merge:
 #   - validator + mcp are published to npm (publish jobs below)
+#   - once the validator is on npm, process-documentation/ is mirrored to the
+#     starter template (sync-starter.yml), which runs it by that version
 #   - the vX.Y.Z tag triggers release.yml to build the GHCR live-host image
 #
 # Authenticates with a GitHub App token, NOT GITHUB_TOKEN: the default token
@@ -65,3 +67,14 @@ jobs:
     uses: ./.github/workflows/publish-npm.yml
     with:
       package: mcp
+
+  # the starter runs the validator npm has (npx @miragon/design-iq-validator@5): it gets
+  # what this release documents once that release is published, never ahead of it
+  sync-starter:
+    needs: [release-please, publish-validator]
+    if: ${{ needs.release-please.outputs.released == 'true' }}
+    permissions:
+      contents: read # sync-starter.yml checks the repository out
+    uses: ./.github/workflows/sync-starter.yml
+    secrets:
+      RELEASE_PLEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}

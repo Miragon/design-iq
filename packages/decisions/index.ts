@@ -37,9 +37,11 @@ export {
   decisionVariables,
   FREE_INPUT_PREFIX,
   freeVariablesOf,
+  isUntyped,
   type RawValue,
   toDecisionModel,
   toDrdModel,
+  valueOfText,
   variableOf,
 } from "./model.ts";
 export { type DecisionOutcome, type Scenario, simulateDecision, type SimulationResult } from "./simulate.ts";

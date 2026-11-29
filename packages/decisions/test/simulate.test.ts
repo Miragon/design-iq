@@ -9,9 +9,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { decisionVariables, freeVariablesOf, typeRefOfValue, variableOf } from "../model.ts";
+import { plainValue } from "../engine.ts";
+import { decisionVariables, freeVariablesOf, typeRefOfValue, valueOfText, variableOf } from "../model.ts";
 import { simulateDecision } from "../simulate.ts";
-import { ANY_INPUTS, FREIGABE, GESAMT, PROVISION, PRUEFUNG, RABATT, VERSAND, view } from "./fixtures.ts";
+import { ANY_INPUTS, FREIGABE, GESAMT, KENNUNGEN, PROVISION, PRUEFUNG, RABATT, VERSAND, view } from "./fixtures.ts";
 
 test("free variables: a table without InputData still declares what it needs", () => {
   const variables = decisionVariables(view(RABATT));
@@ -159,7 +160,8 @@ test("a free variable no column reads directly is untyped (Any), not a string", 
 test("a literal expression computes with an untyped variable as the value it is given", () => {
   const decision = view(PROVISION);
   assert.equal(simulateDecision(decision, { orderValue: 100 }).decisions[0]?.value, 10);
-  assert.equal(simulateDecision(decision, { orderValue: "100" }).decisions[0]?.value, 10, "a form field's text");
+  assert.equal(simulateDecision(decision, { orderValue: valueOfText("100") }).decisions[0]?.value, 10, "a form's 100");
+  assert.equal(simulateDecision(decision, { orderValue: "100" }).decisions[0]?.value, null, "a string has no product");
   assert.equal(simulateDecision(decision, { orderValue: "viel" }).decisions[0]?.value, null, "no number, no product");
 });
 
@@ -168,24 +170,92 @@ test("a column computing from free variables (amount * quantity) matches on the 
   assert.deepEqual(big.decisions[0]?.reportedRules, ["Rule_gross"]);
   assert.equal(big.decisions[0]?.value, "gross");
   assert.deepEqual(big.decisions[0]?.inputs, { Total: 2000 });
-  const small = simulateDecision(view(GESAMT), { amount: "4.5", quantity: "2" });
+  const small = simulateDecision(view(GESAMT), { amount: valueOfText("4.5"), quantity: valueOfText("2") });
   assert.equal(small.decisions[0]?.value, "klein");
 });
 
 test("modelled InputData of type Any, or of none, is read as the value it is given", () => {
   const decision = view(ANY_INPUTS);
   assert.equal(simulateDecision(decision, { preis: 2.5, menge: 4, express: false }).decisions[0]?.value, 10);
-  assert.equal(simulateDecision(decision, { preis: "2.5", menge: "4", express: "true" }).decisions[0]?.value, 15);
+  const form = { preis: valueOfText("2.5"), menge: valueOfText("4"), express: valueOfText("true") };
+  assert.equal(simulateDecision(decision, form).decisions[0]?.value, 15);
 });
 
-test("typeRefOfValue: numbers and booleans, also as text; everything else a string", () => {
+test("typeRefOfValue: a number and a boolean are one; a string is a string, one that spells a number too", () => {
   assert.equal(typeRefOfValue(3), "number");
   assert.equal(typeRefOfValue(false), "boolean");
-  for (const text of ["100", " -4.5 ", ".5", "1e3", "+2"]) assert.equal(typeRefOfValue(text), "number", text);
-  assert.equal(typeRefOfValue("true"), "boolean");
-  for (const text of ["stamm", "0x10", "1_000", "", "1.2.3", "Infinity"])
+  for (const text of ["100", "01067", " -4.5 ", "1e3", "true", "stamm", ""])
     assert.equal(typeRefOfValue(text), "string", text);
   assert.equal(typeRefOfValue(null), "string");
+});
+
+// ── a string that spells a number is a string (the review of M10) ─────────────
+
+const IDENTIFIERS = { plz: "01067", postleitzahl: "01067", kundennummer: "004711", postalCode: "80331" };
+
+test("a postal code or a customer number stays the string a scenario gives", () => {
+  const decision = view(KENNUNGEN);
+  assert.deepEqual(
+    decisionVariables(decision).map((v) => [v.name, v.source, v.typeRef]),
+    [
+      ["plz", "inputData", "string"],
+      ["postleitzahl", "free", "Any"],
+      ["kundennummer", "free", "Any"],
+      ["postalCode", "free", "Any"],
+    ],
+    "an InputData of type Any takes the type of the string column that reads it",
+  );
+  const result = simulateDecision(decision, IDENTIFIERS);
+  assert.deepEqual(
+    result.decisions.map((d) => [d.id, d.value]),
+    [
+      ["ort", "Dresden"],
+      ["leitregion", "Ost"],
+      ["kennung", "Kundennummer 004711"],
+      ["zone", "south"],
+    ],
+  );
+  assert.deepEqual(result.decisions[0]?.inputs, { PLZ: "01067" }, "the column saw the leading zero");
+  // a number stays a number where nothing types it: starts with() reads no number
+  assert.equal(simulateDecision(decision, { postalCode: 80331 }).decisions.at(-1)?.value, "north");
+});
+
+test("valueOfText: a form's text as a number, a boolean or the string it spells", () => {
+  for (const [text, value] of [
+    ["100", 100],
+    [" -4.5 ", -4.5],
+    ["0.25", 0.25],
+    ["0", 0],
+    ["true", true],
+    ["false", false],
+    ['"80331"', "80331"],
+    ['""', ""],
+    ["01067", "01067"],
+    ["004711", "004711"],
+    ["1e3", "1e3"],
+    [".5", ".5"],
+    ["+2", "+2"],
+    ["12345678901234567890", "12345678901234567890"],
+    ["stamm", "stamm"],
+    ["", ""],
+  ] as const)
+    assert.equal(valueOfText(text), value, text);
+  // the form's text for KENNUNGEN: a quoted postal code is the string
+  const zone = simulateDecision(view(KENNUNGEN), { postalCode: valueOfText('"80331"') });
+  assert.equal(zone.decisions.at(-1)?.value, "south");
+});
+
+// ── plain data keeps the digits a number has beyond binary noise ───────────────
+
+test("plainValue strips binary noise, never a digit a number has", () => {
+  assert.equal(plainValue(0.1 + 0.2), 0.3);
+  assert.equal(plainValue(4.35 * 100), 435);
+  for (const value of [1234567.123456789, 12345678901234.56, 0.1234567890123456, 123456789012.3456, 2.675])
+    assert.equal(plainValue(value), value, String(value));
+  const echo = simulateDecision(view(RABATT), { kundentyp: "stamm", bestellwert: 1234567.123456789 });
+  assert.deepEqual(echo.decisions[0]?.inputs, { Kundentyp: "stamm", Bestellwert: 1234567.123456789 });
+  const literal = PROVISION.replace("orderValue * 0.1", "12345678901234.56");
+  assert.equal(simulateDecision(view(literal), {}).decisions[0]?.value, 12345678901234.56);
 });
 
 test("a string variable compared in an expression stays a string", () => {
