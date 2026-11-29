@@ -236,6 +236,34 @@ test("a dropped connection is no refusal: onRefused stays silent", async () => {
   }
 });
 
+test("a session destroyed while its socket still connects ends quietly: no error nobody hears", async () => {
+  // the host never answers the upgrade, so the client's socket stays connecting
+  const silent = createServer();
+  const held: Duplex[] = [];
+  silent.on("upgrade", (_request, socket) => held.push(socket));
+  await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
+  const session = openLiveSession({
+    url: `ws://127.0.0.1:${(silent.address() as { port: number }).port}`,
+    room: "acme/models/processes/order.bpmn",
+    token: "t",
+    WebSocketPolyfill: NodeWebSocket,
+  });
+  try {
+    const until = Date.now() + 5000;
+    while (held.length === 0 && Date.now() < until) await new Promise((r) => setTimeout(r, 20));
+    assert.equal(held.length, 1);
+    session.destroy();
+    // `ws` reports the aborted handshake on the next tick; unheard, it is an uncaughtException
+    // that fails this test
+    await new Promise((r) => setTimeout(r, 50));
+  } finally {
+    // a failed assertion above must not leave the session retrying: it would hold the run open
+    session.destroy();
+    for (const socket of held) socket.destroy();
+    silent.close();
+  }
+});
+
 test("a connection that does not sign in within its deadline is ended; one that signs in stays (review M39)", async () => {
   const waiting = new ConnectionLimiter({ total: 10, perAddress: 10, perUser: 10 });
   const held: Duplex[] = [];

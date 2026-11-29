@@ -185,12 +185,34 @@ const MESSAGE_TOO_BIG = 1009;
  */
 export const STORE_WINDOW_MS = 15_000;
 
+type ListenedSocket = new (...args: never[]) => { addEventListener?: (type: "error", listener: () => void) => void };
+
+/**
+ * Every socket of a Node polyfill keeps one error listener of its own. The provider takes
+ * its listeners off a socket before it closes it, and `ws` reports closing a socket that
+ * still connects as an error event ("WebSocket was closed before the connection was
+ * established"). An error event no listener hears is thrown, so a session destroyed while
+ * it (re)connects raised an uncaughtException in the VS Code extension host. A browser
+ * WebSocket throws nothing over an unheard error. While the provider's own listeners are
+ * on, they hear every error as before.
+ */
+const errorsHeard = (Polyfill: unknown): unknown => {
+  if (typeof Polyfill !== "function") return Polyfill;
+  const Base = Polyfill as ListenedSocket;
+  return class extends Base {
+    constructor(...args: never[]) {
+      super(...args);
+      this.addEventListener?.("error", () => {});
+    }
+  };
+};
+
 const openSocket = (opts: Pick<LiveSessionOptions, "url" | "WebSocketPolyfill">): HocuspocusProviderWebsocket =>
   new HocuspocusProviderWebsocket({
     url: opts.url,
     // only forward the polyfill when given — an explicit `undefined` would
     // override the provider's own browser-WebSocket default
-    ...(opts.WebSocketPolyfill !== undefined ? { WebSocketPolyfill: opts.WebSocketPolyfill } : {}),
+    ...(opts.WebSocketPolyfill !== undefined ? { WebSocketPolyfill: errorsHeard(opts.WebSocketPolyfill) } : {}),
   });
 
 export function openLiveSession(opts: LiveSessionOptions): LiveSession {
