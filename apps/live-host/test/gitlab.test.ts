@@ -15,16 +15,19 @@ import {
   unescapeQuickActions,
 } from "../src/adapters/gitlab/issue-templates.ts";
 import { createGitLabIssueTracker } from "../src/adapters/gitlab/issues.ts";
-import { createGitLabProvider } from "../src/adapters/gitlab/provider.ts";
+import { createGitLabProvider, gitlabReason } from "../src/adapters/gitlab/provider.ts";
 import { createGitLabSource, GITLAB_CONNECTION_REF, permissionOf } from "../src/adapters/gitlab/source.ts";
 import { parseBody, todoBody } from "../src/domain/todo-body.ts";
 import { DefiniteDenial, type RepoConnectionSource } from "../src/ports/connection-source.ts";
+import { GitHostError } from "../src/ports/git-provider.ts";
 import { composeSources } from "../src/repos/sources.ts";
 
 const TOKEN = "glpat-test";
 const requests: Array<{ method: string; url: string; body: string; token: string }> = [];
 const issues: Array<Record<string, unknown>> = [];
 let base = "";
+/** what the next merge request POST answers (absent: it is opened) */
+let mrAnswer: { status: number; body: unknown; headers?: Record<string, string> } | undefined;
 
 /** the issue templates of acme/models as GitLab's templates API serves them: the
  *  project's own on the first page, a group template of the same name on the second */
@@ -177,7 +180,12 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       : reply(res, 404, { message: "404 Not found" });
   }
   if (path === "/projects/acme%2Fmodels/merge_requests" && req.method === "POST") {
+    if (mrAnswer) return reply(res, mrAnswer.status, mrAnswer.body, mrAnswer.headers);
     return reply(res, 201, { iid: 7, web_url: `${base}/acme/models/-/merge_requests/7` });
+  }
+  if (path === "/projects/acme%2Fmodels/merge_requests" && req.method === "GET") {
+    const open = url.searchParams.get("state") === "opened" && url.searchParams.get("source_branch") === "release/x";
+    return reply(res, 200, open ? [{ iid: 8, web_url: `${base}/acme/models/-/merge_requests/8` }] : []);
   }
   if (path === "/projects/acme%2Fmodels/issues" && req.method === "POST") {
     const input = JSON.parse(body) as { title: string; description: string; labels: string };
@@ -318,6 +326,39 @@ test("provider: the push URL carries the token as oauth2's password; a release i
     description: "B",
     remove_source_branch: true,
   });
+});
+
+test("provider: a refused merge request is a GitHostError with GitLab's reason, a rate limit with its wait; an open one is found by its branch (review M69)", async () => {
+  const provider = createGitLabProvider({ baseUrl: base });
+  const pr = { branch: "release/x", base: "main", title: "T", body: "B" };
+  mrAnswer = {
+    status: 409,
+    body: { message: ["Another open merge request already exists for this source branch: !8"] },
+  };
+  await assert.rejects(
+    provider.createPullRequest(TOKEN, "acme/models", pr),
+    (e) =>
+      e instanceof GitHostError &&
+      e.host === "GitLab" &&
+      e.status === 409 &&
+      e.reason === "Another open merge request already exists for this source branch: !8",
+  );
+  mrAnswer = { status: 429, body: { message: "Retry later" }, headers: { "retry-after": "30" } };
+  await assert.rejects(
+    provider.createPullRequest(TOKEN, "acme/models", pr),
+    (e) => e instanceof GitHostError && e.status === 429 && e.retryAfterMs === 30_000,
+  );
+  mrAnswer = undefined;
+  assert.deepEqual(await provider.findPullRequest?.(TOKEN, "acme/models", "release/x"), {
+    url: `${base}/acme/models/-/merge_requests/8`,
+    number: 8,
+  });
+  assert.equal(await provider.findPullRequest?.(TOKEN, "acme/models", "release/y"), undefined);
+  assert.equal(
+    gitlabReason('{"message":{"source_branch":["is invalid"]}}'),
+    "source_branch is invalid",
+    "a field's messages name the field",
+  );
 });
 
 test("issue tracker: a todo is an issue labelled todo and by model, read back with its anchor and author", async () => {

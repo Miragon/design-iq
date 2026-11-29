@@ -286,8 +286,8 @@ test("a client that still holds the old history merges into a continued lineage 
   assert.ok(lineage.isSeed(ROOM), "still the file's: the next out-of-band change is taken in too");
 });
 
-test("onLoadDocument: an EDITED row wins over an out-of-band file change (client history is irreplaceable)", async () => {
-  const { ws, hooks } = setup();
+test("onLoadDocument: an EDITED row takes a file changed outside designIQ in as an edit, never writes over it (review L30)", async () => {
+  const { ws, deps, hooks } = setup();
   const file = join(ws, "processes", "order", "order.bpmn");
   writeFileSync(file, "<bpmn v1/>");
 
@@ -296,12 +296,66 @@ test("onLoadDocument: an EDITED row wins over an out-of-band file change (client
   doc.getText("content").insert(0, "edited: ");
   await hooks.onStoreDocument({ document: doc, documentName: ROOM }); // clears the seed marker
   await hooks.afterUnloadDocument({ documentName: ROOM });
+  const tab = Y.encodeStateAsUpdate(doc); // a tab that still holds this history
 
-  writeFileSync(file, "<bpmn v2 out-of-band/>");
+  writeFileSync(file, "edited: <bpmn v2 out-of-band/>"); // the host was down, someone changed the file
 
   const reopened = new Y.Doc();
   await hooks.onLoadDocument({ document: reopened, documentName: ROOM });
-  assert.equal(reopened.getText("content").toString(), "edited: <bpmn v1/>", "edited lineage is never dropped");
+  assert.equal(reopened.getText("content").toString(), "edited: <bpmn v2 out-of-band/>", "the file's change is in");
+  await hooks.onStoreDocument({ document: reopened, documentName: ROOM });
+  assert.equal(readFileSync(file, "utf8"), "edited: <bpmn v2 out-of-band/>", "and stays in the file");
+  // the history went on: the old tab merges without doubling anything
+  Y.applyUpdate(reopened, tab);
+  assert.equal(reopened.getText("content").toString(), "edited: <bpmn v2 out-of-band/>");
+  assert.ok(deps.lineage.load(ROOM));
+});
+
+test("onLoadDocument: an EDITED row whose file did not change since its store is resumed as it is (a stop between the two)", async () => {
+  const { ws, deps, hooks } = setup();
+  const file = join(ws, "processes", "order", "order.bpmn");
+  writeFileSync(file, "<bpmn v1/>");
+  const doc = new Y.Doc();
+  await hooks.onLoadDocument({ document: doc, documentName: ROOM });
+  doc.getText("content").insert(0, "edited: ");
+  await hooks.onStoreDocument({ document: doc, documentName: ROOM });
+  await hooks.afterUnloadDocument({ documentName: ROOM });
+  // the host stopped after live.db took the next change, before the file did
+  doc.getText("content").insert(0, "more ");
+  deps.lineage.save(ROOM, Y.encodeStateAsUpdate(doc));
+
+  const reopened = new Y.Doc();
+  await hooks.onLoadDocument({ document: reopened, documentName: ROOM });
+  assert.equal(reopened.getText("content").toString(), "more edited: <bpmn v1/>", "client history is irreplaceable");
+});
+
+test("a file changed outside designIQ while its room is open: taken in when the room did not change, said when both did (review L30)", async () => {
+  const { ws, hooks } = setup();
+  const file = join(ws, "processes", "order", "order.bpmn");
+  writeFileSync(file, "<bpmn v1/>");
+  const doc = new Y.Doc();
+  await hooks.onLoadDocument({ document: doc, documentName: ROOM });
+  writeFileSync(file, "<bpmn v1 pulled/>"); // a git pull in the in-place checkout
+  await hooks.onStoreDocument({ document: doc, documentName: ROOM }); // a REST read's disconnect
+  assert.equal(doc.getText("content").toString(), "<bpmn v1 pulled/>", "the open model shows it");
+  assert.equal(readFileSync(file, "utf8"), "<bpmn v1 pulled/>");
+
+  writeFileSync(file, "<bpmn v2 outside/>");
+  doc.getText("content").insert(0, "x");
+  const lines: string[] = [];
+  const log = console.log;
+  console.log = (...args: unknown[]) => void lines.push(args.map(String).join(" "));
+  try {
+    await hooks.onStoreDocument({ document: doc, documentName: ROOM });
+  } finally {
+    console.log = log;
+  }
+  assert.ok(
+    lines.some((l) =>
+      /^WARN: .*order\.bpmn was changed outside designIQ while it was open and changed in the model too/.test(l),
+    ),
+    lines.join("\n"),
+  );
 });
 
 test("onLoadDocument: an over-cap workspace file is seeded but never persisted (durable footprint stays bounded)", async () => {

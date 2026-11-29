@@ -24,11 +24,15 @@
  *      needs went, and the older image runs on it. It finds none of the sessions
  *      (everyone signs in again) and stores the ids and tokens it makes as they are,
  *      which the next boot of a schema-2 host takes out again (migrate.ts).
+ *   3  documents.written (review L30): the hash of the text each room last wrote to its
+ *      file, so a file changed outside designIQ is taken in at the room's next load
+ *      instead of written over. Additive, readable from 1: an older host leaves the
+ *      column alone, and a hash it left stale only makes the next load compare the file.
  */
 import type { DatabaseSync } from "node:sqlite";
 
 /** the schema this Live Host migrates live.db to */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 /** the oldest schema a Live Host must know to run on a live.db of SCHEMA_VERSION */
 export const READABLE_FROM = 1;
 

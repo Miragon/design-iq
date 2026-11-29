@@ -53,7 +53,7 @@ export interface SyncDeps {
      *  and the ref that keeps them; `expected` refuses more than was confirmed */
     resetToDefault(
       repo: ConnectedRepo,
-      opts?: { token?: string; by?: string },
+      opts?: { token?: string; by?: string; check?: () => void },
     ): Promise<{ changed: string[]; kept?: string }>;
     /** the platform's unreleased renames — the reset discards them (#208) */
     renames?(repo: ConnectedRepo): Promise<Array<{ from: string; to: string }>>;
@@ -191,7 +191,23 @@ export async function syncRepo(
       );
     }
   }
-  if (!previews || loaded.length === 0) return reset(opts, repo, by, tree);
+  // asked again right before the reset, after its fetch (review L20): a person who
+  // opened a model of the repository meanwhile refuses it as one did before
+  const check = (): void => {
+    const opened = opts
+      .liveDocs()
+      .filter((d) => d.startsWith(roomPrefix(repo.fullName)) && !loaded.includes(d))
+      .filter((room) => !previews || previews.attended(room));
+    if (opened.length > 0) {
+      throw new AppError(
+        "sync/live-sessions",
+        `${repo.fullName} has open editing sessions: someone opened a model while the latest state was fetched. ` +
+          "Close it, then load the latest state again",
+        { status: 409, expose: true },
+      );
+    }
+  };
+  if (!previews || loaded.length === 0) return reset(opts, repo, by, tree, check);
   const release = previews.hold(loaded);
   /** the retired rooms whose state live.db did not take */
   const unkept: string[] = [];
@@ -218,7 +234,7 @@ export async function syncRepo(
         console.log(`load latest ${repo.fullName}: retired ${room}, loaded with nobody in it`);
         if (!keepRetired(opts, previews, room, state)) unkept.push(room);
       }
-      result = await reset(opts, repo, by, tree);
+      result = await reset(opts, repo, by, tree, check);
     } catch (e) {
       // the files are main's (the cleanup after the reset failed): the retired rooms
       // follow them as after a reset that went through
@@ -267,7 +283,13 @@ class IncompleteSync extends AppError {
 }
 
 /** the reset itself, the gates passed */
-async function reset(opts: SyncDeps, repo: ConnectedRepo, by: string, token: string | undefined): Promise<SyncResult> {
+async function reset(
+  opts: SyncDeps,
+  repo: ConnectedRepo,
+  by: string,
+  token: string | undefined,
+  check: () => void,
+): Promise<SyncResult> {
   // the reset brings back every renamed model's OLD file — its todos, which
   // followed the rename, go back with it (read before the reset clears the journal).
   // Only where the reset really restored it: a rename released and merged
@@ -275,7 +297,7 @@ async function reset(opts: SyncDeps, repo: ConnectedRepo, by: string, token: str
   const renamed = opts.todoJobs ? ((await opts.workspaces.renames?.(repo).catch(() => [])) ?? []) : [];
   let reset: { changed: string[]; kept?: string };
   try {
-    reset = await opts.workspaces.resetToDefault(repo, { ...(token !== undefined ? { token } : {}), by });
+    reset = await opts.workspaces.resetToDefault(repo, { ...(token !== undefined ? { token } : {}), by, check });
   } catch (e) {
     if (e instanceof ResetIncompleteError) {
       // `git reset --hard` went through: the files are main's, so their lineages follow

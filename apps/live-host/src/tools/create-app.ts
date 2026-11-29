@@ -57,6 +57,9 @@ const manifest = JSON.stringify({
     "designIQ Live Host — collaborative modeling and architecture with AI, where every model is a file in the repository and a release becomes a pull request in the name of the releasing user.",
   public: false,
   default_permissions: { contents: "write", pull_requests: "write", issues: "write", metadata: "read" },
+  // a repository renamed, transferred or given another default branch: the Live Host
+  // follows it at once (installation events are delivered without asking)
+  default_events: ["repository"],
   ...(webhookUrl ? { hook_attributes: { url: webhookUrl, active: false } } : {}),
 });
 

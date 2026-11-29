@@ -42,6 +42,7 @@ import { lockDataDir } from "./adapters/sqlite/instance-lock.ts";
 import { LineageStore } from "./adapters/sqlite/lineage-store.ts";
 import { migrateLiveDb } from "./adapters/sqlite/migrate.ts";
 import { openLiveDb } from "./adapters/sqlite/open.ts";
+import { moveRepoRows } from "./adapters/sqlite/repo-rename.ts";
 import { checkSchema } from "./adapters/sqlite/schema.ts";
 import { SessionStore } from "./adapters/sqlite/sessions.ts";
 import { SqliteTodoJobStore } from "./adapters/sqlite/todo-job-store.ts";
@@ -51,6 +52,7 @@ import { lineageFollowsFile } from "./application/lineage-follows-file.ts";
 import { LiveGrants } from "./application/live-grants.ts";
 import { LoginCodeStore } from "./application/login-codes.ts";
 import { RepoActivity } from "./application/repo-activity.ts";
+import { followRename } from "./application/repo-renamed.ts";
 import { restoreUnreleased } from "./application/restore-unreleased.ts";
 import { retireRoom, RoomMigrations, storePending } from "./application/room-migrations.ts";
 import { attendedDocument, peersOfDocument } from "./application/room-presence.ts";
@@ -420,7 +422,10 @@ const followFile = lineageFollowsFile(lineage);
 workspaces.hooks = {
   livePaths: (repo) => {
     const prefix = roomPrefix(repo.fullName);
-    return [...liveDocs].filter((d) => d.startsWith(prefix)).map((d) => d.slice(prefix.length));
+    // a room still loading counts as open: it may have read its file already, and a
+    // file rewritten under it would be written back over at its first store (review L16)
+    const rooms = new Set([...liveDocs, ...server.hocuspocus.loadingDocuments.keys()]);
+    return [...rooms].filter((d) => d.startsWith(prefix)).map((d) => d.slice(prefix.length));
   },
   onReconciled: (repo, changedPaths) => {
     for (const path of changedPaths) followFile(roomName(repo.fullName, path), join(workspaces.dir(repo), path));
@@ -433,7 +438,28 @@ workspaces.hooks = {
       repo,
       checkout,
     ),
+  // a deletion released and merged: the todos its delete asked to close close now,
+  // not when it was deleted in the workspace (review L15)
+  onDeletedOnDefault: (repo, closes) => {
+    for (const c of closes) {
+      todoJobs?.close(repo.fullName, { notation: c.notation, id: c.id }, c.by);
+      console.log(`${repo.fullName}: ${c.path} is deleted on ${repo.defaultBranch}, its todos close`);
+    }
+  },
 };
+// a repository renamed or moved on its git host keeps its unreleased work: the
+// checkout, lineages and rows follow the new name (application/repo-renamed.ts)
+registry.renamed = (from, to) =>
+  followRename(
+    {
+      liveDocs: () => [...liveDocs],
+      workspaces,
+      moveRows: (a, b) => moveRepoRows(db, a, b),
+      forgetAccess: () => access.invalidate(),
+    },
+    from,
+    to,
+  );
 
 // Issue-tracker seam (model-anchored todos): GitHub Issues, acting with the SAME
 // per-repo installation-token path the connection source uses (bot-authored,
@@ -758,6 +784,19 @@ const httpServer = startApi(PORT, {
     storeHealth.forget(room);
   },
   storeHealth,
+  // GET …/changes and a release read the files as the editors have them: each loaded
+  // room of the repository whose debounced store is still to come (up to 10 s behind
+  // the editors) is stored now (review L17, L26)
+  flush: async (repo) => {
+    const prefix = roomPrefix(repo.fullName);
+    const { debouncer } = server.hocuspocus;
+    const due = [...liveDocs].filter(
+      (room) =>
+        room.startsWith(prefix) &&
+        (debouncer.isDebounced(`onStoreDocument-${room}`) || debouncer.isCurrentlyExecuting(`onStoreDocument-${room}`)),
+    );
+    await Promise.all(due.map((room) => storeAgain(room)));
+  },
   lineageFollowsFile: (repo, path) => void followFile(roomName(repo.fullName, path), join(workspaces.dir(repo), path)),
   // a moved model (#182) takes its lineage to the new room; the old room is gone
   renameLineage: (from, to) => {

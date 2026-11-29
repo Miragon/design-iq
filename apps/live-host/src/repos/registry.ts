@@ -11,6 +11,13 @@
  * Persisted in SQLite so the overview works across restarts even when the
  * provider is briefly unreachable. Deletions only happen for connections that
  * were FULLY enumerated — a transient listing failure never disconnects a repo.
+ *
+ * A repository is known by its full name, and by the provider's rename-stable id
+ * (providerId) once a sync saw it: a listed repository whose id a row of another
+ * name carries was renamed, transferred or moved (review M9). The row takes the
+ * new name once `renamed` (application/repo-renamed.ts) moved everything the host
+ * keeps under the old one; while that waits (a model of it is open) the old row
+ * stays as it is, and the sync is tried again a minute later.
  */
 import type { DatabaseSync } from "node:sqlite";
 
@@ -59,11 +66,18 @@ export function staticRepoFor(host: {
   return !host.appEnumerates || host.contentInPlace ? host.defaultRepo : undefined;
 }
 
+/** how long a rename that waits for its open models waits before the next sync tries it */
+const RENAME_RETRY_MS = 60_000;
+
 export class RepoRegistry {
   private readonly db: DatabaseSync;
   private readonly source: RepoConnectionSource | undefined;
   private lastSyncAt = 0;
   private inFlight: Promise<void> | null = null;
+  private retry: ReturnType<typeof setTimeout> | undefined;
+  /** a repository renamed on its git host (same providerId, another name): move what
+   *  the host keeps under `from` to `to`; a throw keeps the old name for now */
+  renamed?: (from: ConnectedRepo, to: string) => Promise<void>;
 
   constructor(db: DatabaseSync, source: RepoConnectionSource | undefined, staticRepo: string | undefined) {
     this.db = db;
@@ -181,6 +195,41 @@ export class RepoRegistry {
       chosen.set(name, r);
     }
     const seen = new Set<string>();
+    // renamed, transferred or moved: a listed repository whose rename-stable id a row
+    // of another name has, that name no longer listed (review M9)
+    const listed = new Set(snapshot.repos.map((r) => r.fullName.toLowerCase()));
+    let waiting = false;
+    for (const r of [...chosen.values()]) {
+      const rows = this.list();
+      if (r.providerId === undefined || rows.some((row) => row.fullName === r.fullName)) continue;
+      const from = rows.find(
+        (row) =>
+          row.providerId === r.providerId &&
+          row.installationId !== null &&
+          connectionOf(row.installationId) === connectionOf(r.connectionRef) &&
+          // the old name is no longer listed, or only its case changed
+          (!listed.has(row.fullName.toLowerCase()) || row.fullName.toLowerCase() === r.fullName.toLowerCase()),
+      );
+      if (!from) continue;
+      try {
+        await this.renamed?.(from, r.fullName);
+        this.db.prepare("UPDATE repos SET full_name = ? WHERE full_name = ?").run(r.fullName, from.fullName);
+        console.log(`repo renamed: ${from.fullName} → ${r.fullName} (the same repository on its git host)`);
+      } catch (e) {
+        // the old name stays connected as it is, the new one waits with it
+        chosen.delete(r.fullName.toLowerCase());
+        seen.add(`${from.fullName.toLowerCase()}|${connectionOf(from.installationId)}`);
+        waiting = true;
+        console.log(`repo renamed: ${from.fullName} → ${r.fullName} waits: ${(e as Error).message.split("\n")[0]}`);
+      }
+    }
+    if (waiting && !this.retry) {
+      this.retry = setTimeout(() => {
+        this.retry = undefined;
+        this.requestSync(true).catch((e: unknown) => console.log(`registry sync failed: ${(e as Error).message}`));
+      }, RENAME_RETRY_MS);
+      this.retry.unref?.();
+    }
     for (const r of chosen.values()) {
       seen.add(`${r.fullName.toLowerCase()}|${connectionOf(r.connectionRef)}`);
       this.db

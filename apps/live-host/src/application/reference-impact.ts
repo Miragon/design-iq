@@ -9,7 +9,7 @@
  * Degrades quietly: no config, no refs, unreadable files → empty string. A
  * release must never fail because its commentary could not be produced.
  */
-import type { ModelReferencesWire } from "@designiq/contracts/live-host";
+import { type ModelReferencesWire, moveSources } from "@designiq/contracts/live-host";
 import { byExtension, modelStem } from "@designiq/notations";
 
 import { buildRepoIndex, loadContentConfig } from "../repos/content.ts";
@@ -65,4 +65,57 @@ export async function referenceImpact(workspace: string, files: string[]): Promi
   } catch {
     return "";
   }
+}
+
+/**
+ * The models a release leaves pointing at nothing on the default branch (review
+ * L14): a rename or move this release ships rewrote their reference to the model's
+ * new id or path in the workspace, but that change of theirs is not in the release.
+ * On `branch` they still name the old one, which the release removes. A rename
+ * breaks a reference by id (calledElement, decisionRef, a board's node), a move only
+ * one by path (a board's node). Read from what `onMain` gives for the caller on the
+ * default branch: a caller that never named the old model there is left alone.
+ * One English line per caller, for the release's result and its PR body.
+ */
+export async function strandedReferences(
+  workspace: string,
+  pool: ReadonlyArray<{ path: string; status: "modified" | "added" | "deleted"; renamedFrom?: string }>,
+  shipped: readonly string[],
+  onMain: (path: string) => Promise<string | null>,
+  branch: string,
+): Promise<string[]> {
+  try {
+    const cfg = loadContentConfig(workspace);
+    if (!cfg) return [];
+    const ships = new Set(shipped);
+    const changed = new Set(pool.map((c) => c.path));
+    const moves = [...moveSources(pool)].filter(([to, from]) => ships.has(to) && ships.has(from));
+    if (moves.length === 0) return [];
+    const index = await buildRepoIndex(workspace, cfg);
+    const lines: string[] = [];
+    for (const [to, from] of moves) {
+      const renamed = modelStem(to) !== modelStem(from);
+      const old = renamed ? modelStem(from) : from;
+      const callers = [...new Set(index.incoming(to).map((r) => r.from.path))].filter(
+        (caller) => caller !== to && changed.has(caller) && !ships.has(caller),
+      );
+      for (const caller of callers.sort()) {
+        const main = await onMain(caller);
+        if (main === null || !main.includes(old)) continue;
+        lines.push(
+          `${caller} still names ${old} on ${branch}: its change to ${renamed ? modelStem(to) : to} is not in this ` +
+            `release, so once it merges, that reference points nowhere. Release ${caller} with it.`,
+        );
+      }
+    }
+    return lines;
+  } catch {
+    return [];
+  }
+}
+
+/** the PR body's section for strandedReferences, empty without any */
+export function strandedSection(lines: readonly string[]): string {
+  if (lines.length === 0) return "";
+  return `\n\n### Not in this release\n\n${lines.map((l) => `- ${l}`).join("\n")}`;
 }

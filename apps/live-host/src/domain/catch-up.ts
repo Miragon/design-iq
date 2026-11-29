@@ -8,24 +8,26 @@
  * file's release list (every blob a still-open release shipped). So per file
  * there are four versions — HEAD (what the workspace last caught up to),
  * upstream (origin/<default>), the index (the BASE local edits build on: HEAD,
- * or the released blob) and the working tree — plus that list, and git's own
- * fast-forward already keeps every file it may keep. This module only answers
- * the cases git would refuse, by setting the index entry git needs to see:
+ * or the released blob) and the working tree — plus that list:
  *
  *   converged  the working tree already IS upstream (the merged release) —
  *              index := upstream, nothing is written
  *   keep       upstream reached a state the local version builds on: the index
  *              holds it (released, merged, edited on) or one of the file's
  *              open releases (an earlier release merged while a later one is
- *              still open) — index := upstream, the fast-forward keeps the
- *              working tree as it is
+ *              still open) — index := upstream, the working tree stays
+ *              as it is
  *   take       no local edit and no release mark (working tree == index ==
- *              HEAD) — the fast-forward writes upstream's content
+ *              HEAD) — the catch-up writes upstream's content
  *   conflict   local edits on an older base AND upstream changed the file
  *              (outside the platform, or the release PR was altered before
- *              the merge) — the local version stays, index := upstream so git
- *              lets the fast-forward pass, and the file is flagged: releasing
+ *              the merge) — the local version stays, index := upstream (the
+ *              base it now differs from), and the file is flagged: releasing
  *              it now would silently revert upstream's change
+ *
+ * The catch-up (repos/workspaces.ts) writes the working tree and the index per
+ * file as decided, then moves HEAD: no fast-forward, so a default branch whose
+ * history was rewritten catches up the same way (review M8).
  */
 
 /** one file the default branch changed between the workspace HEAD and origin —
@@ -64,19 +66,11 @@ export function catchUpAction(c: UpstreamChange): CatchUpAction {
   return "conflict";
 }
 
-/** the index entry to write before the fast-forward: an entry, null =
+/** the index entry to write before HEAD moves: an entry, null =
  *  remove it, undefined = leave the index as it is */
 export function indexTarget(c: UpstreamChange, action: CatchUpAction): IndexEntry | null | undefined {
   if (action === "take" || c.index === c.upstream) return undefined;
   return c.upstream && c.upstreamMode ? { mode: c.upstreamMode, blob: c.upstream } : null;
-}
-
-/** a local file at a path upstream deletes, which the index no longer tracks
- *  once prepared: git refuses to fast-forward "over" it, so the catch-up parks
- *  it inside .git meanwhile. Keyed on that state, not on the action — a retry
- *  after a failed fast-forward finds the entry already gone and reads "keep". */
-export function parks(c: UpstreamChange, action: CatchUpAction): boolean {
-  return action !== "take" && c.upstream === null && c.tree !== null;
 }
 
 /** what stays of the file's release list after the catch-up: the releases

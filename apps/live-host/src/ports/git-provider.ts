@@ -36,6 +36,31 @@ export interface PullRequestRef {
   number: number;
 }
 
+/**
+ * The git host refused a request of the release, or did not answer (review M69):
+ * what a person reads to know what to do. `status` 0 = no answer (the network);
+ * `retryAfterMs` = a rate limit, and how long the host asked to wait.
+ */
+export class GitHostError extends Error {
+  /** "GitHub", "GitLab" */
+  readonly host: string;
+  readonly status: number;
+  readonly retryAfterMs: number | undefined;
+  /** the host's own words, short (its message, the field errors it names) */
+  readonly reason: string;
+  constructor(host: string, status: number, reason: string, retryAfterMs?: number, cause?: unknown) {
+    super(
+      `${host} ${status === 0 ? "did not answer" : `answered ${status}`}: ${reason}`,
+      cause ? { cause } : undefined,
+    );
+    this.name = "GitHostError";
+    this.host = host;
+    this.status = status;
+    this.reason = reason;
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+
 export interface GitProvider {
   /** provider id ("github", "gitlab") */
   readonly id: string;
@@ -62,4 +87,9 @@ export interface GitProvider {
       body: string;
     },
   ): Promise<PullRequestRef>;
+
+  /** The OPEN pull/merge request from `branch`, if there is one: a release whose
+   *  request was opened while its answer got lost finds it here instead of opening
+   *  a second one (review M69). Optional: without it, a failed request is a failure. */
+  findPullRequest?(token: string, repo: string, branch: string): Promise<PullRequestRef | undefined>;
 }

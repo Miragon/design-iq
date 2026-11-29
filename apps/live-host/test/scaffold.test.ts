@@ -5,7 +5,16 @@
  * the release/sync test conventions.
  */
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -1299,4 +1308,138 @@ test("deleteModels: a room only a board previews is retired with its file; one a
   assert.deepEqual(spy.retired, [[order, undefined]]);
   assert.ok(!existsSync(join(ws, "processes", "order.bpmn")));
   assert.deepEqual(dropped, [order]);
+});
+
+// ── the repository's chain (review L12) ────────────────────────────────────
+
+/** a chain like WorkspaceManager.withRepo's: each op after the one before */
+function chain() {
+  let tail: Promise<unknown> = Promise.resolve();
+  return <T>(op: () => Promise<T>): Promise<T> => {
+    const next = tail.catch(() => undefined).then(op);
+    tail = next;
+    return next;
+  };
+}
+
+test("renameModel: two renames onto one name at once: one wins, the other is a 409, no model is written over", async () => {
+  const ws = workspace();
+  writeFileSync(join(ws, "processes", "conc-one.bpmn"), '<process id="conc-one"/>');
+  writeFileSync(join(ws, "processes", "conc-two.bpmn"), '<process id="conc-two"/>');
+  const serial = chain();
+  const spy = renameDeps();
+  const outcomes = await Promise.allSettled([
+    renameModel(REPO, ws, { path: "processes/conc-one.bpmn", name: "conc same" }, "Petra", {
+      ...spy.deps(ws),
+      serial,
+    }),
+    renameModel(REPO, ws, { path: "processes/conc-two.bpmn", name: "conc same" }, "Max", {
+      ...spy.deps(ws),
+      serial,
+    }),
+  ]);
+  assert.equal(outcomes.filter((o) => o.status === "fulfilled").length, 1, "one rename went through");
+  const refused = outcomes.find((o) => o.status === "rejected") as PromiseRejectedResult;
+  assert.ok(refused.reason instanceof AppError && refused.reason.status === 409, String(refused.reason));
+  const left = ["conc-one", "conc-two"].filter((stem) => existsSync(join(ws, "processes", `${stem}.bpmn`)));
+  assert.equal(left.length, 1, "the other model is still where it was");
+  assert.match(readFileSync(join(ws, "processes", "conc-same.bpmn"), "utf8"), /conc-(one|two)/);
+});
+
+test("renameModel: without a chain, a target that appears meanwhile is never written over (no-replace rename)", async () => {
+  const ws = workspace();
+  const spy = renameDeps();
+  const deps: RenameDeps = {
+    ...spy.deps(ws),
+    // a colleague's file lands under the new name right while the rename runs
+    rooms: {
+      ...spy.deps(ws).rooms,
+      hold: (rooms) => {
+        writeFileSync(join(ws, "processes", "subprocesses", "credit-check.bpmn"), "<colleague/>");
+        return spy.deps(ws).rooms.hold(rooms);
+      },
+    },
+  };
+  await assert.rejects(
+    renameModel(REPO, ws, { path: "processes/subprocesses/check-credit.bpmn", name: "Credit Check" }, "Petra", deps),
+    rejectsWith("rename/raced", 409),
+  );
+  assert.equal(readFileSync(join(ws, "processes", "subprocesses", "credit-check.bpmn"), "utf8"), "<colleague/>");
+  assert.ok(existsSync(join(ws, "processes", "subprocesses", "check-credit.bpmn")), "the model stays put");
+});
+
+test("moveModels + deleteModels at once: a moved file is never reported deleted", async () => {
+  const ws = workspace();
+  writeFileSync(join(ws, "processes", "pq-one.bpmn"), "<one/>");
+  writeFileSync(join(ws, "processes", "pq-two.bpmn"), "<two/>");
+  const serial = chain();
+  const [moved, deleted] = await Promise.allSettled([
+    moveModels(
+      REPO,
+      ws,
+      { paths: ["processes/pq-one.bpmn", "processes/pq-two.bpmn"], folder: "pqf" },
+      {
+        ...moveDeps().deps,
+        serial,
+      },
+    ),
+    deleteModels(REPO, ws, { paths: ["processes/pq-two.bpmn"] }, { liveDocs: () => [], dropLineage: () => {}, serial }),
+  ]);
+  assert.equal(moved.status, "fulfilled");
+  assert.equal(deleted.status, "rejected", "the delete ran after the move: pq-two is no model there any more");
+  assert.ok(existsSync(join(ws, "processes", "pqf", "pq-two.bpmn")), "and the moved file is still there");
+});
+
+test("moveModels: a move cut off part way journals what moved, then says so", async () => {
+  const ws = workspace();
+  writeFileSync(join(ws, "processes", "m-one.bpmn"), "<one/>");
+  writeFileSync(join(ws, "processes", "m-two.bpmn"), "<two/>");
+  const journaled: Array<{ from: string; to: string }> = [];
+  const deps: MoveDeps = {
+    liveDocs: () => [],
+    renameLineage: (from) => {
+      // the second file goes away under the move (out of band)
+      if (from.endsWith("m-one.bpmn")) rmSync(join(ws, "processes", "m-two.bpmn"));
+    },
+    recordRenames: async (pairs) => void journaled.push(...pairs),
+  };
+  await assert.rejects(
+    moveModels(REPO, ws, { paths: ["processes/m-one.bpmn", "processes/m-two.bpmn"], folder: "dest" }, deps),
+    rejectsWith("move/raced", 409),
+  );
+  assert.deepEqual(journaled, [{ from: "processes/m-one.bpmn", to: "processes/dest/m-one.bpmn" }]);
+});
+
+test("deleteModels: closeTodos with closeTodosOnMerge records them for the merge, closes nothing now (review L15)", async () => {
+  const ws = workspace();
+  const closedNow: TodoModelRef[] = [];
+  const recorded: Array<{ path: string } & TodoModelRef> = [];
+  const out = await deleteModels(
+    REPO,
+    ws,
+    { paths: ["processes/order.bpmn"], closeTodos: true },
+    {
+      liveDocs: () => [],
+      dropLineage: () => {},
+      todos: {
+        close: (from) => {
+          closedNow.push(from);
+          return {
+            id: "x",
+            kind: "close",
+            notation: from.notation,
+            from: from.id,
+            total: -1,
+            done: 0,
+            failed: 0,
+            state: "queued",
+          };
+        },
+      },
+      closeTodosOnMerge: async (closes) => void recorded.push(...closes),
+    },
+  );
+  assert.deepEqual(out, { deleted: ["processes/order.bpmn"] });
+  assert.deepEqual(closedNow, []);
+  assert.deepEqual(recorded, [{ path: "processes/order.bpmn", notation: "bpmn", id: "order" }]);
 });

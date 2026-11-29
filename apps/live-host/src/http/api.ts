@@ -231,6 +231,9 @@ export interface ApiOptions {
    *  checks what the checkout holds, an edit of the last seconds included
    *  (application/sync.ts flushStores). Absent: nothing is flushed */
   flushStores?: (rooms: string[]) => Promise<void>;
+  /** store a repository's loaded rooms now and wait for it: GET …/changes and a
+   *  release read the files as the editors have them (review L17, L26) */
+  flush?: (repo: ConnectedRepo) => Promise<void>;
   /** re-key a room's Yjs lineage — a moved model keeps its unreleased history */
   renameLineage: (from: string, to: string) => void;
   /** a renamed model's room migration (#208): retire a loaded room (notice
@@ -982,6 +985,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
             recordRenames: (pairs) => opts.workspaces.recordRenames(repo, pairs),
             editContent: (path, edit) => editContent(opts, repo, path, edit),
             previews: previewRooms(opts, session.user.name || session.user.login),
+            serial: (op) => opts.workspaces.withRepo(repo, () => op()),
           });
           for (const m of result.moved) {
             console.log(`moved in ${repo.fullName} by @${session.user.login}: ${m.from} → ${m.to}`);
@@ -1010,6 +1014,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
             todos: opts.todoJobs && {
               move: (from, to) => opts.todoJobs!.move(repo.fullName, from, to, session.user.login),
             },
+            serial: (op) => opts.workspaces.withRepo(repo, () => op()),
           });
           for (const m of result.renamed) {
             console.log(`renamed in ${repo.fullName} by @${session.user.login}: ${m.from} → ${m.to}`);
@@ -1051,6 +1056,16 @@ export function startApi(port: number, opts: ApiOptions): Server {
             ...opts,
             previews: previewRooms(opts, session.user.name || session.user.login),
             todos: opts.todoJobs && { close: (from) => opts.todoJobs!.close(repo.fullName, from, session.user.login) },
+            // closed once the deletion is on the default branch, where the host sees it get there
+            closeTodosOnMerge:
+              opts.todoJobs && !opts.workspaces.isHostRepo(repo.fullName)
+                ? (closes) =>
+                    opts.workspaces.recordTodoCloses(
+                      repo,
+                      closes.map((c) => ({ ...c, by: session.user.login })),
+                    )
+                : undefined,
+            serial: (op) => opts.workspaces.withRepo(repo, () => op()),
           });
           for (const path of result.deleted) {
             console.log(`deleted in ${repo.fullName} by @${session.user.login}: ${path}`);
@@ -1257,6 +1272,8 @@ export function startApi(port: number, opts: ApiOptions): Server {
         if (repoRoute[2] === "changes") {
           if (req.method !== "GET") return send(res, 405, { error: "method not allowed" });
           const workspace = await opts.workspaces.ensure(repo);
+          // a model edited a second ago is in the pool, as the editors have it
+          await opts.flush?.(repo).catch((e: unknown) => console.log(`changes ${repo.fullName}: ${describeError(e)}`));
           return send(res, 200, (await listChanges(opts, repo, workspace)) satisfies ChangedFileWire[]);
         }
         // resolve a catch-up conflict (#185): take main's version of ONE file, or

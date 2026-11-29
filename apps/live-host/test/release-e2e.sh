@@ -26,6 +26,15 @@
 #       only the new edits (no upstream-guard 409), upstream work on untouched
 #       files arrives, and a file changed on both sides is flagged, refused,
 #       and resolvable either way
+#   H   renaming a process: callers, todos and the release follow (#208); a
+#       release of the rename alone names the caller it leaves behind (L14)
+#   I   a pull request the host refuses: a rate limit is a 429 that says when to
+#       try again, a refusal names GitHub's reason, no branch is left behind, no
+#       internal path reaches the client, and the retry goes through (M69)
+#   J   main's history rewritten (a commit force-pushed away): the workspace
+#       drops it too, never ships it again, and the operator is told (M8)
+#   K   the repository renamed on GitHub (same id, new name): the registry, the
+#       checkout and the unreleased edits follow the new name (M9)
 #
 # Run: bash test/release-e2e.sh   (or: pnpm --filter @designiq/live-host test)
 set -u
@@ -144,7 +153,7 @@ git -C "$FOREIGN" -c user.name=col -c user.email=c@test commit -qam "upstream tw
 git -C "$FOREIGN" push -q origin main
 edit "$WS1/processes/two-pool/two-pool.bpmn" 'name="Review offer"' 'name="Review final offer"'
 R=$(release "$PORT_A" acme/bpm-processes two-pool)
-echo "$R" | grep -q "upstream geändert" && ok "A4: upstream guard blocks silent revert" || bad "A4: expected upstream guard, got: $R"
+echo "$R" | grep -q "changed on main" && ok "A4: upstream guard blocks silent revert (in English)" || bad "A4: expected upstream guard, got: $R"
 
 # ═══ Case B: monorepo-shaped repo ═══
 start_host "acme/monorepo" "$E2E/data2" "$PORT_B"
@@ -250,7 +259,7 @@ echo "$R" | grep -q "not changed" && ok "E: unchanged file refused (409)" || bad
 # a file that moved UPSTREAM is in the pool but the guard must block it
 R=$(curl -s --max-time 60 -X POST -H "Content-Type: application/json" \
   -d '{"files":["processes/two-pool/two-pool.bpmn"]}' "http://localhost:$PORT_A/api/repos/acme/bpm-processes/release")
-echo "$R" | grep -q "upstream geändert" && ok "E: upstream guard blocks per selected file" || bad "E: expected upstream guard, got: $R"
+echo "$R" | grep -q "changed on main" && ok "E: upstream guard blocks per selected file" || bad "E: expected upstream guard, got: $R"
 
 # release a SELECTION: the new dmn + the deletion, NOT the modified bpmn
 R=$(curl -s --max-time 60 -X POST -H "Content-Type: application/json" \
@@ -399,6 +408,64 @@ echo "$R" | grep -q '"pr"' && ok "H: renamed process released → PR" || bad "H:
 HBRANCH=$(git -C "$E2E/origin/acme/bpm-processes.git" branch | grep release/rename-invoice-handling | tail -1 | tr -d ' *')
 HSHIP=$(git -C "$E2E/origin/acme/bpm-processes.git" show -M --name-status --format= "$HBRANCH")
 echo "$HSHIP" | grep -qE "^R[0-9]+	$OLD_IH	$RENAMED\$" && ok "H: one half selected → the commit is a git rename" || bad "H: expected a rename: $HSHIP"
+echo "$R" | grep -q "$OTC still names invoice-handling on main" \
+  && ok "H: the release names the caller it leaves naming the old id on main (L14)" || bad "H: no warning about the caller: $R"
+BODY=$(curl -s "http://localhost:$STUB_PORT/_control" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const p=JSON.parse(s).pulls;process.stdout.write(p[p.length-1]?.body??"")})')
+echo "$BODY" | grep -q "### Not in this release" && ok "H: so does the PR body" || bad "H: no 'Not in this release' section: $BODY"
+
+# ═══ Case I: a pull request the host refuses (M69) ═══
+control() { curl -s -X POST -d "$1" "http://localhost:$STUB_PORT/_control" >/dev/null; }
+origin_branches() { git -C "$E2E/origin/acme/bpm-processes.git" branch --format='%(refname:short)'; }
+edit "$WS1/$TP" 'name="Review final offer v2"' 'name="Review final offer v3"'
+control '{"failPulls":{"count":1,"status":403,"message":"You have exceeded a secondary rate limit.","retryAfter":120}}'
+R=$(release_files "$TP" "Rate limited")
+echo "$R" | grep -q '"code": *"release/rate-limited"' && ok "I: a rate limit is release/rate-limited" || bad "I: expected release/rate-limited, got: $R"
+echo "$R" | grep -q "nothing was released. Try again in about 2 minutes." && ok "I: it says when to try again" || bad "I: no wait named: $R"
+origin_branches | grep -q "release/rate-limited" && bad "I: the pushed branch was left behind" || ok "I: no branch left behind"
+control '{"failPulls":{"count":1,"status":422,"message":"Validation Failed"}}'
+R=$(release_files "$TP" "Refused")
+echo "$R" | grep -q "GitHub refused to open the pull request (422: Validation Failed), so nothing was released" \
+  && ok "I: a refusal names GitHub's reason" || bad "I: unexpected refusal text: $R"
+echo "$R" | grep -qE "Command failed|$E2E|/workspaces/" && bad "I: an internal path reached the client: $R" || ok "I: no internal path in the answer"
+origin_branches | grep -q "release/refused" && bad "I: the refused branch was left behind" || ok "I: the refused branch is gone too"
+R=$(release_files "$TP" "After the limit")
+echo "$R" | grep -q '"pr"' && ok "I: the retry opens the pull request" || bad "I: retry failed: $R"
+[ "$(origin_branches | grep -c '^release/after-the-limit')" = "1" ] && ok "I: one branch for the release that went through" || bad "I: branches: $(origin_branches)"
+
+# ═══ Case J: main's history rewritten (M8) ═══
+probe() { # $1=name: a new process released on its own (every release fetches and catches up first)
+  curl -s --max-time 60 -X POST -H "Content-Type: application/json" -d "{\"name\":\"$1\"}" "$API/processes" >/dev/null
+  release_files "processes/$1.bpmn" "$1"
+}
+git -C "$FOREIGN" pull -q --ff-only origin main
+BEFORE=$(git -C "$FOREIGN" rev-parse HEAD)
+printf '# Overview\n\nB ACCIDENTAL\n' > "$FOREIGN/$DOC"
+git -C "$FOREIGN" -c user.name=col -c user.email=c@test commit -qam "accidental"
+git -C "$FOREIGN" push -q origin main
+R=$(probe probe-one)
+grep -q "B ACCIDENTAL" "$WS1/$DOC" && ok "J: the accidental commit reached the workspace" || bad "J: not caught up: $R"
+git -C "$FOREIGN" reset -q --hard "$BEFORE"
+git -C "$FOREIGN" push -q --force origin main
+R=$(probe probe-two)
+echo "$R" | grep -q '"pr"' && ok "J: a release after the force-push goes through (no stuck catch-up)" || bad "J: release failed: $R"
+grep -q "B ACCIDENTAL" "$WS1/$DOC" && bad "J: the removed content stayed in the workspace" || ok "J: the removed content left the workspace"
+CH=$(curl -s --max-time 60 "$CHANGES")
+echo "$CH" | grep -q "$DOC" && bad "J: the removed content is a change to release: $CH" || ok "J: nothing left a release could bring back"
+grep -q "WARN: acme/bpm-processes: the history of main was rewritten" "$E2E/host-$PORT_A.log" \
+  && ok "J: the operator is told" || bad "J: no WARN line in the host log"
+
+# ═══ Case K: the repository renamed on GitHub (M9) ═══
+edit "$WS1/$TP" 'name="Review final offer v3"' 'name="Review final offer v4"'
+mv "$E2E/origin/acme/bpm-processes.git" "$E2E/origin/acme/process-models.git"
+control '{"rename":{"from":"acme/bpm-processes","to":"acme/process-models"}}'
+REPOS=$(curl -s --max-time 60 "http://localhost:$PORT_A/api/repos?refresh=1")
+echo "$REPOS" | grep -q '"acme/process-models"' && ok "K: the new name is connected" || bad "K: not listed: $REPOS"
+echo "$REPOS" | grep -q '"acme/bpm-processes"' && bad "K: the old name is still connected: $REPOS" || ok "K: the old name is gone, not doubled"
+WSK="$E2E/data1/workspaces/acme/process-models"
+[ -d "$WSK/.git" ] && [ ! -e "$WS1" ] && ok "K: the checkout moved with it" || bad "K: checkout not moved"
+CH=$(curl -s --max-time 60 "http://localhost:$PORT_A/api/repos/acme/process-models/changes")
+echo "$CH" | grep -q "\"path\": *\"$TP\"" && ok "K: the unreleased edit is listed under the new name" || bad "K: unreleased edit lost: $CH"
+grep -q "acme/bpm-processes is acme/process-models now" "$E2E/host-$PORT_A.log" && ok "K: the host says so" || bad "K: no log line"
 
 echo; echo "── $PASS passed, $FAIL failed ──"
 exit "$FAIL"

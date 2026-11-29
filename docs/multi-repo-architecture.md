@@ -25,12 +25,16 @@
 >   refreshes transparently and invalidates the session on a dead grant.
 > - **Repo identity is multi-segment**: rooms, API routes and web routes match
 >   the repo as the longest registry prefix, so GitLab subgroup paths
->   (`group/sub/project`) are representable end to end. Still open for GitLab:
->   repo RENAMES change the identity key (rooms, SQLite lineage PKs, workspace
->   dirs). Migration path when it bites: introduce an opaque registry key
->   (`gh_<id>`/`gl_<id>`), make `fullName` a display attribute, migrate
->   `documents.name` once (`UPDATE … SET name = replace(...)`), and redirect
->   old client deep links at the API layer.
+>   (`group/sub/project`) are representable end to end. A repository renamed,
+>   transferred or moved on GitHub or a GitLab is recognized at the next sync by
+>   the provider's rename-stable id (`providerId`: GitHub's repository id,
+>   GitLab's project id): before the registry takes the new name, the checkout
+>   moves to it, `documents.name` and the other per-repo rows in `live.db` follow
+>   (`apps/live-host/src/application/repo-renamed.ts`), and the next fetch goes to
+>   the new name. While a model of the repository is open the move waits, the old
+>   name stays connected, and the sync is tried again a minute later. GitHub's
+>   `repository` webhook event starts that sync at once. Old client deep links are
+>   not redirected.
 > - Uninstalled connections now prune their repos (previously they stayed
 >   connected forever); transient listing failures still never prune.
 >
@@ -109,7 +113,7 @@ Nothing today records where the app is installed; `/setup/installed` discards
 - `BASE_BRANCH` becomes per-repo (`repository.default_branch` from the registry).
 - **Catch-up with the default branch, per file (#185).** After every fetch (at most
   every 60 s, driven by requests — and right after the fetch of every release) the
-  workspace fast-forwards onto `origin/<branch>` without touching anyone's unreleased
+  workspace catches up with `origin/<branch>` without touching anyone's unreleased
   edits: files nobody edited take upstream's version, edited files upstream did not
   touch stay as they are. A release marks what it shipped in the workspace's git
   index, so once its PR merges the released state is no change anymore and only
@@ -119,15 +123,25 @@ Nothing today records where the app is installed; `/setup/installed` discards
   or a PR altered before its merge) keeps its local version and is flagged as a
   conflict (`.git/bpmiq-conflicts.json`): the release refuses it (409
   `release/conflict`) until someone takes main's version or deliberately keeps the
-  workspace's (`POST /api/repos/:owner/:repo/conflicts`). The catch-up only waits
-  while a file it would rewrite is open in a live session. The decision per file is
+  workspace's (`POST /api/repos/:owner/:repo/conflicts`). A file it would rewrite
+  that is open in a live session waits on its own: main's version goes into the
+  index, the editor's stays in the working tree until nobody has the file open, every
+  other file catches up, and the release refuses the waiting file meanwhile; edited in
+  that editor, it becomes a conflict once closed (`.git/designiq-upstream-pending.json`).
+  The catch-up writes each file and its index entry itself and then moves `HEAD`, so
+  a default branch whose history was rewritten (a force-push, a dropped commit,
+  another default branch) catches up the same way: unedited files take the new
+  version, edited ones are flagged, and the log says `WARN: … the history of <branch>
+was rewritten`. The fetches, the catch-up, a release's git steps and the file
+  operations of a rename, move or delete run one after another per repository
+  (`WorkspaceManager.withRepo`). The decision per file is
   `apps/live-host/src/domain/catch-up.ts`; the in-place host checkout never catches up.
   _As built (the board):_ an open board keeps a live room of every model it shows, also
-  while nobody edits that model there, so the catch-up of those files waits until the
-  board is closed, and "use main's version" refuses them meanwhile (both ask whether a
-  room is loaded, not whether a person is in it). The model and repo listings count only
-  rooms a person is in, and a move or a delete of such a model takes the board's room
-  along (`apps/live-host/src/application/scaffold.ts`, `PreviewRooms`).
+  while nobody edits that model there, so those files wait until the board is closed,
+  and "use main's version" refuses them meanwhile (both ask whether a room is loaded,
+  not whether a person is in it). The model and repo listings count only rooms a person
+  is in, and a move or a delete of such a model takes the board's room along
+  (`apps/live-host/src/application/scaffold.ts`, `PreviewRooms`).
 
 ### D. Repo-namespaced collaboration protocol (client/server lockstep)
 

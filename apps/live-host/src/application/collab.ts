@@ -26,6 +26,7 @@
  * with fake payloads while server.ts spreads them into `new Server({...})`
  * (a hook taking a narrower payload accepts Hocuspocus' full one).
  */
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 
@@ -81,7 +82,10 @@ import { modelFileRefusal } from "./workspace-paths.ts";
 export const MAX_EPHEMERAL_BYTES = 64_000;
 
 export interface CollabDeps {
-  lineage: Pick<LineageStore, "load" | "save" | "saveSeed" | "isSeed">;
+  lineage: Pick<LineageStore, "load" | "save" | "saveSeed" | "isSeed"> &
+    // the hash of the text each room last wrote to its file (review L30); absent: no
+    // file is checked for a change made outside designIQ
+    Partial<Pick<LineageStore, "written" | "markWritten">>;
   docGuard: DocSizeGuard;
   maxDocBytes: number;
   sessions: { get(id: string | undefined): Session | undefined };
@@ -167,6 +171,9 @@ const grantOf = (context: unknown): LiveGrant | undefined =>
     ? (context as { grant: LiveGrant }).grant
     : undefined;
 
+/** a text's mark in live.db (LineageStore.written) */
+const textHash = (text: string): string => createHash("sha256").update(text).digest("hex");
+
 /** whether the file at `disk` already reads as `content` through `codec`
  *  (false when it cannot be read: the write-through then recreates it) */
 async function holdsDocument(disk: string, content: string, codec: DocCodec): Promise<boolean> {
@@ -250,25 +257,47 @@ export function makeCollabHooks(deps: CollabDeps) {
    * goes into the document as an edit of this lineage (the smallest text change, or
    * a structured document's element-wise reconcile) and the row is stored again,
    * still file-authoritative. A structured file its strict reader refuses closes
-   * the room, as a seed from it would.
+   * the room, as a seed from it would. False when the file said nothing new.
    */
-  const continueWithFile = async (document: Y.Doc, documentName: string, disk: string): Promise<void> => {
+  const continueWithFile = async (document: Y.Doc, documentName: string, disk: string): Promise<boolean> => {
     const codec = codecOf(documentName);
     const onDisk = await readFile(disk, "utf8");
     if (codec) {
       const refused = codec.check?.(onDisk);
       if (refused !== undefined) throw new UnreadableDocumentError(pathOf(documentName), refused);
       // a valid file in another form (an empty board, other key order) is the same document
-      if (codec.encode(readSnapshot(document)) === codec.encode(codec.decode(onDisk))) return;
+      if (codec.encode(readSnapshot(document)) === codec.encode(codec.decode(onDisk))) return false;
       reconcileSnapshot(document, codec.decode(onDisk));
     } else {
       const text = document.getText(CONTENT_KEY);
-      if (text.toString() === onDisk) return;
+      if (text.toString() === onDisk) return false;
       updateText(text, onDisk);
     }
     const continued = Y.encodeStateAsUpdate(document);
     if (continued.length <= maxDocBytes) lineage.saveSeed(documentName, continued);
+    lineage.markWritten?.(documentName, textHash(onDisk));
     console.log(`lineage continued: ${documentName} (took in the workspace file, changed since the last store)`);
+    return true;
+  };
+
+  /**
+   * A file changed outside designIQ (review L30: an operator's edit in the workspace,
+   * a pull in the in-place checkout) under a lineage with edits: the file no longer
+   * hashes to what the room last wrote there. Its text goes into the document as an
+   * edit, as for a file-authoritative row, instead of the next store writing the
+   * lineage's state back over it without a word. A row without a hash (written by an
+   * older host) is not checked. A file that hashes otherwise but says the same (the
+   * lineage got ahead of its file when a host stopped between the two) changes nothing.
+   */
+  const takeInOutside = async (document: Y.Doc, documentName: string, disk: string): Promise<void> => {
+    const mark = lineage.written?.(documentName);
+    if (mark === undefined) return;
+    const onDisk = await readFile(disk, "utf8").catch(() => undefined);
+    if (onDisk === undefined || textHash(onDisk) === mark) return;
+    if (await continueWithFile(document, documentName, disk)) {
+      console.log(`WARN: ${documentName} was changed outside designIQ since its last store: taken into the model`);
+    }
+    lineage.markWritten?.(documentName, textHash(onDisk));
   };
 
   /** connections whose first sync step showed a history of this room's document */
@@ -422,10 +451,25 @@ export function makeCollabHooks(deps: CollabDeps) {
     }
     if (broken === undefined) notWellFormed.delete(documentName);
     else notWellFormed.set(documentName, broken);
+    const last = written.get(documentName);
+    const onDisk = await readFile(disk, "utf8").catch(() => undefined);
+    // the file changed outside designIQ while the room is loaded (review L30)
+    if (last !== undefined && onDisk !== undefined && onDisk !== last && onDisk !== content) {
+      if (content === last) {
+        // nothing changed in the room since: the file's version goes into it, as an edit
+        await continueWithFile(document, documentName, disk);
+        written.set(documentName, onDisk);
+        console.log(`WARN: ${documentName} was changed outside designIQ while it was open: taken into the model`);
+        return;
+      }
+      console.log(
+        `WARN: ${documentName} was changed outside designIQ while it was open and changed in the model too: ` +
+          "the model's version replaces the file's",
+      );
+    }
     // a store that changed nothing (every REST or MCP read stores on disconnect)
     // leaves the file alone: no write, no reader ever sees it half written
-    if (written.get(documentName) === content) return;
-    const onDisk = await readFile(disk, "utf8").catch(() => undefined);
+    if (last === content) return;
     if (onDisk !== content) {
       try {
         await replaceFile(disk, content);
@@ -436,6 +480,7 @@ export function makeCollabHooks(deps: CollabDeps) {
       console.log(`write-through: ${documentName} (${content.length} chars)`);
     }
     written.set(documentName, content);
+    lineage.markWritten?.(documentName, textHash(content));
   };
 
   /**
@@ -661,6 +706,9 @@ export function makeCollabHooks(deps: CollabDeps) {
             // the old history (a tab asleep, a dropped socket) merge that history
             // into the new seed: the whole model twice, on disk too (review H8, H13).
             await continueWithFile(document, documentName, disk);
+          } else {
+            // an edited row's file changed outside designIQ meanwhile (review L30)
+            await takeInOutside(document, documentName, disk);
           }
         }
         const bytes = Y.encodeStateAsUpdate(document).length;
@@ -704,7 +752,10 @@ export function makeCollabHooks(deps: CollabDeps) {
           // onStoreDocument: an over-cap doc never reaches SQLite, so the
           // durable footprint stays bounded.
           const seeded = Y.encodeStateAsUpdate(document);
-          if (seeded.length <= maxDocBytes) lineage.saveSeed(documentName, seeded);
+          if (seeded.length <= maxDocBytes) {
+            lineage.saveSeed(documentName, seeded);
+            lineage.markWritten?.(documentName, textHash(content));
+          }
           docGuard.load(documentName, seeded.length); // the blob IS the encoded size
           if (!codec) written.set(documentName, content); // the file holds what the seed read
           console.log(`seeded: ${documentName} (${content.length} chars from workspace)`);

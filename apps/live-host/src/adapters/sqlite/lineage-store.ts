@@ -22,6 +22,11 @@
  * between the two statements of the first real store left the edited row still
  * seed-marked, and the next load dropped irreplaceable client history —
  * adversarial review, major).
+ *
+ * `written` (schema 3, review L30) is the SHA-256 of the text the room last wrote
+ * to its file or found there: a file that no longer hashes to it at the next load
+ * was changed outside designIQ, and the lineage takes it in instead of writing its
+ * own state back over it. NULL where nothing was written since (older rows).
  */
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 
@@ -35,6 +40,8 @@ export class LineageStore {
   private readonly editedState: StatementSync;
   private readonly renameState: StatementSync;
   private readonly roomsState: StatementSync;
+  private readonly writtenState: StatementSync;
+  private readonly markWrittenState: StatementSync;
 
   constructor(db: DatabaseSync, hostRepo: string) {
     db.exec(
@@ -46,6 +53,7 @@ export class LineageStore {
     if (!cols.some((c) => c.name === "seed")) {
       db.exec("ALTER TABLE documents ADD COLUMN seed INTEGER NOT NULL DEFAULT 0");
     }
+    if (!cols.some((c) => c.name === "written")) db.exec("ALTER TABLE documents ADD COLUMN written TEXT");
     // ONE-TIME migration: pre-multi-repo rows used bare repo-relative paths — they
     // all belonged to the host repo; prefix once so their lineage survives. Guarded
     // by a flag so it NEVER runs twice: re-running would re-prefix legitimate
@@ -74,6 +82,19 @@ export class LineageStore {
     // there) gives way in the SAME statement — never a half-moved state
     this.renameState = db.prepare("UPDATE OR REPLACE documents SET name = ? WHERE name = ?");
     this.roomsState = db.prepare("SELECT name, seed FROM documents ORDER BY name");
+    this.writtenState = db.prepare("SELECT written FROM documents WHERE name = ?");
+    this.markWrittenState = db.prepare("UPDATE documents SET written = ? WHERE name = ?");
+  }
+
+  /** the hash of the text the room last wrote to its file or found there (undefined: none known) */
+  written(name: string): string | undefined {
+    const row = this.writtenState.get(name) as { written?: string | null } | undefined;
+    return row?.written ?? undefined;
+  }
+
+  /** the room's file holds the text of this hash now (no row: nothing to note) */
+  markWritten(name: string, hash: string): void {
+    this.markWrittenState.run(hash, name);
   }
 
   /** the persisted Yjs update blob for a room, or undefined if never stored */

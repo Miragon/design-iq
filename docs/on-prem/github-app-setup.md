@@ -60,15 +60,15 @@ Org → **Settings → Developer settings → GitHub Apps → New GitHub App** (
 mirror the manifest in
 [`apps/live-host/src/tools/create-app.ts`](https://github.com/Miragon/design-iq/blob/main/apps/live-host/src/tools/create-app.ts)):
 
-| Field                                                      | Value                                                                                                                      |
-| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Name / Homepage URL                                        | e.g. `designIQ <org>` (app names are unique across GitHub) / `https://<host>`                                              |
-| **Request user authorization (OAuth) during installation** | **unchecked**: sign-in happens at the identity provider, not through the app                                               |
-| Setup URL                                                  | `https://<host>/setup/installed`, with **Redirect on update** checked                                                      |
-| Webhook                                                    | Active, URL `https://<host>/webhook/github`, generate + note a webhook secret                                              |
-| Repository permissions                                     | **Contents: Read and write** · **Pull requests: Read and write** · **Issues: Read and write** · Metadata: Read (mandatory) |
-| Subscribe to events                                        | Installation target events suffice; the server reacts to `installation` and `installation_repositories`                    |
-| Where can this app be installed?                           | _Only on this account_ (the app stays private to your org)                                                                 |
+| Field                                                      | Value                                                                                                                                       |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Name / Homepage URL                                        | e.g. `designIQ <org>` (app names are unique across GitHub) / `https://<host>`                                                               |
+| **Request user authorization (OAuth) during installation** | **unchecked**: sign-in happens at the identity provider, not through the app                                                                |
+| Setup URL                                                  | `https://<host>/setup/installed`, with **Redirect on update** checked                                                                       |
+| Webhook                                                    | Active, URL `https://<host>/webhook/github`, generate + note a webhook secret                                                               |
+| Repository permissions                                     | **Contents: Read and write** · **Pull requests: Read and write** · **Issues: Read and write** · Metadata: Read (mandatory)                  |
+| Subscribe to events                                        | **Repository** (installation events come without asking); the server reacts to `installation`, `installation_repositories` and `repository` |
+| Where can this app be installed?                           | _Only on this account_ (the app stays private to your org)                                                                                  |
 
 > **Apps registered before the todo feature:** add **Issues: Read and write** in the app's
 > permission settings. GitHub then asks each org that already installed the app to **approve
@@ -97,7 +97,11 @@ write permission on it; connecting more repos later is the same picker, no serve
 `POST /webhook/github` is verified with `GITHUB_WEBHOOK_SECRET` (HMAC SHA-256, fail
 closed: unverifiable requests are refused). `installation` and `installation_repositories`
 events resync the connected-repo set, so adding/removing repos on GitHub shows up without
-user action. It is a freshness mechanism, not a correctness requirement: the post-install
+user action. `repository` events (a repository renamed, transferred, given another default
+branch) resync it too: a renamed repository keeps its unreleased edits, its checkout and its
+history under the new name, recognized by its repository id. An App registered before this
+event was listed: app settings → Permissions & events → Subscribe to events → check
+_Repository_; without it, a rename is followed at the next refresh or restart instead. It is a freshness mechanism, not a correctness requirement: the post-install
 redirect (`/setup/installed`) triggers the same sync when a user connects a repo, and
 workspace checkouts fetch upstream on access (at most every 60 s), so a localhost
 evaluation without a reachable webhook still works.

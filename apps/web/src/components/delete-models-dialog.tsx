@@ -6,8 +6,9 @@
  * blocks the delete (the server refuses it too — all or nothing), so the
  * dialog says which one instead of failing on submit. A deleted model's
  * open todos would point at nothing: the dialog counts them and offers to
- * close them along (in the background — the tracker takes one change at a
- * time); unticked, they stay open in the tracker.
+ * close them along, once the deletion is released and merged (until then a
+ * "Load latest" can still undo it, and they stay open with it); unticked, they
+ * stay open in the tracker.
  */
 import type { DeleteModelsResult } from "@designiq/contracts/live-host";
 import { hasTodos } from "@designiq/notations";
@@ -17,7 +18,7 @@ import { useState } from "react";
 import { Consequence, DialogShell } from "@/components/dialog-shell";
 import { isReferenceable, type ModelTarget, nounOf } from "@/lib/model-target";
 import { useDeleteModels, useReferences, useTodos } from "@/lib/queries";
-import { todoCount, todoJobEstimate } from "@/lib/todo-jobs";
+import { todoCount } from "@/lib/todo-jobs";
 
 const fileName = (path: string): string => path.split("/").pop() ?? path;
 const names = (models: ModelTarget[]): string => models.map((m) => m.id).join(", ");
@@ -52,7 +53,6 @@ export function DeleteModelsDialog({
     (t) => t.anchor && withTodos.has(`${t.anchor.notation}:${t.anchor.model}`),
   ).length;
   const [closeTodos, setCloseTodos] = useState(false);
-  const estimate = todoJobEstimate(orphaned, "close");
   const open = models.filter((m) => m.liveSessions > 0);
   const dirty = models.filter((m) => m.dirty);
   const single = models.length === 1 ? models[0] : undefined;
@@ -129,7 +129,7 @@ export function DeleteModelsDialog({
                 Close {orphaned === 1 ? "it" : "them"} in the tracker too
                 <span className="text-muted-foreground">
                   {" "}
-                  — in the background{estimate ? `, ${estimate}` : ""}; unticked, they stay open
+                  once the released deletion is merged; unticked, they stay open
                 </span>
               </span>
             </label>

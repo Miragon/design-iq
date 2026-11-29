@@ -195,6 +195,10 @@ test("webhook verification: valid HMAC authentic, bad signature rejected, no sec
   const nonMembership = withSecret.verifyWebhook({ "x-hub-signature-256": good, "x-github-event": "push" }, body);
   assert.equal(nonMembership?.membershipChanged, false);
 
+  // a repository renamed, transferred or given another default branch resyncs (review M9)
+  const renamed = withSecret.verifyWebhook({ "x-hub-signature-256": good, "x-github-event": "repository" }, body);
+  assert.equal(renamed?.membershipChanged, true);
+
   const noSecret = src();
   assert.equal(noSecret.verifyWebhook({ "x-github-event": "installation" }, body), undefined);
 });
