@@ -288,8 +288,9 @@ export interface ApiOptions {
   mcpReadOnly?: boolean;
   /** register the semantic BPMN tools of ADR 0009 on /mcp (LIVE_MCP_BPMN_EDIT=1) */
   bpmnEdit?: boolean;
-  /** true once a shutdown began (http/shutdown.ts): every request is answered 503 with
-   *  Retry-After, so none starts a write while the documents flush. Absent: never */
+  /** true once a shutdown began (http/shutdown.ts): every request but a sign-out is
+   *  answered 503 with Retry-After, so none starts a write while the documents flush.
+   *  Absent: never */
   closing?: () => boolean;
   /** where a line a caller without a session causes goes (a bearer refused, a 4xx
    *  before any sign-in, an editor scheme nobody listed): anyone can cause as many as
@@ -559,8 +560,11 @@ export function startApi(port: number, opts: ApiOptions): Server {
       securityHeaders(res, { secure });
 
       // the host is shutting down: what still arrives on an open connection is sent on
-      // to the next host by the client's retry, and starts no write here meanwhile
-      if (opts.closing?.()) {
+      // to the next host by the client's retry, and starts no write here meanwhile. A
+      // sign-out still goes through: it deletes one session row (live.db stays open
+      // until every connection is gone) and ends that session's rooms, and a person who
+      // signs out at a shared computer during a restart must not stay signed in
+      if (opts.closing?.() && !(url.pathname === "/api/logout" && req.method === "POST")) {
         return send(
           res,
           503,
@@ -807,6 +811,9 @@ export function startApi(port: number, opts: ApiOptions): Server {
         const redirect = fromCookie ? await opts.oidcLogin?.endSessionUrl?.(`${opts.publicUrl}/`) : undefined;
         return send(res, 200, { ok: true, ...(redirect ? { redirect } : {}) } satisfies LogoutResult, {
           "set-cookie": clearCookie(secure),
+          // a sign-out during a shutdown: its connection ends with the answer, so the
+          // host does not wait for its keep-alive timeout to exit
+          ...(opts.closing?.() ? { connection: "close" } : {}),
         });
       }
 

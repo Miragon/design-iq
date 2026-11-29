@@ -560,12 +560,12 @@ the permission before you restart, and watch for the entry to clear.
 
 A stop otherwise takes about a second with editors open: the host refuses what still
 arrives on an open connection (`503` with `Retry-After: 5`, `/healthz` included, and every
-WebSocket upgrade), stores every open document, ends the editors' sockets (they reconnect
-to the next host on their own), closes `live.db` and exits with `0` and the line
-`shutdown complete in <n>ms`. Only what still hangs after `LIVE_SHUTDOWN_MS` (25 s) meets the
-hard exit, whose line says whether the documents were stored by then
-(`... before the flush finished: documents may not be stored`, exit code `1`) or only a
-request was still running (`... the flush had finished`).
+WebSocket upgrade; only a sign-out still goes through), stores every open document, ends
+the editors' sockets (they reconnect to the next host on their own), closes `live.db` and
+exits with `0` and the line `shutdown complete in <n>ms`. Only what still hangs after
+`LIVE_SHUTDOWN_MS` (25 s) meets the hard exit, whose line says whether the documents were
+stored by then (`... before the flush finished: documents may not be stored`, exit code
+`1`) or only a request was still running (`... the flush had finished`).
 
 ```json
 {

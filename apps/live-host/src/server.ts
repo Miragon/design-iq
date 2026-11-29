@@ -63,7 +63,7 @@ import { makeOidcLogin } from "./auth/oidc-login.ts";
 import { dataDirProblem } from "./data-dir.ts";
 import { ConnectionLimiter } from "./domain/conn-limit.ts";
 import { DocSizeGuard } from "./domain/doc-size-guard.ts";
-import { MAX_TIMER_MS, oneOf, onOff, wholeNumber } from "./domain/env-values.ts";
+import { httpUrl, MAX_TIMER_MS, oneOf, onOff, wholeNumber } from "./domain/env-values.ts";
 import { describeError } from "./domain/error-detail.ts";
 import { LogThrottle } from "./domain/log-throttle.ts";
 import { orphanedData } from "./domain/orphaned-data.ts";
@@ -146,6 +146,12 @@ const MCP_READONLY = onOff(process.env, "LIVE_MCP_READONLY");
 // the semantic BPMN tools (ADR 0009: get_process_outline, edit_process,
 // layout_process on @miragon/bpmn-cli), opt-in until the A/B gate is run
 const MCP_BPMN_EDIT = onOff(process.env, "LIVE_MCP_BPMN_EDIT");
+// a sign-out ends the IdP's session too only when asked (RP-initiated logout,
+// auth/oidc-login.ts): at Entra ID it signs the person out of every Microsoft app
+const OIDC_LOGOUT = oneOf(process.env, "LIVE_OIDC_LOGOUT", ["local", "idp"] as const, "local");
+// the browser goes there after a sign-out: a URL it cannot open would fail every sign-out
+// with a 500 after the session had already ended
+const OIDC_LOGOUT_URL = httpUrl(process.env, "LIVE_OIDC_LOGOUT_URL");
 const docGuard = new DocSizeGuard(MAX_DOC_BYTES);
 
 // WebSocket connection ceiling (DoS guard, domain/conn-limit.ts): a global cap; per
@@ -490,7 +496,8 @@ const access = NO_AUTH ? allowAllAccess : new AccessCache(connectionSource, new 
 // an open room connection lasts as long as its session and its write right: a sign-out,
 // the session's end or a right taken away ends it (application/live-grants.ts)
 const grants = access instanceof AccessCache ? new LiveGrants({ sessions, access, registry }) : undefined;
-grants?.start();
+// its sweep's timer is unref'd and stopped at the shutdown's release, before live.db closes
+const stopGrants = grants?.start();
 
 // rooms ("<repo-full-name>/<path>") → repo + on-disk path: splitRoom / toDiskPath
 // live in ./repos/rooms.ts (pure + unit-tested). They take the registry/workspace
@@ -570,18 +577,6 @@ const oidc =
         }),
       }
     : undefined;
-// a sign-out ends the IdP's session too only when asked (RP-initiated logout,
-// auth/oidc-login.ts): at Entra ID it signs the person out of every Microsoft app
-const OIDC_LOGOUT = process.env.LIVE_OIDC_LOGOUT || "local";
-if (OIDC_LOGOUT !== "local" && OIDC_LOGOUT !== "idp") {
-  throw new Error(`LIVE_OIDC_LOGOUT must be "idp" or "local" (got "${OIDC_LOGOUT}")`);
-}
-// the browser goes there after a sign-out: a URL it cannot open would fail every sign-out
-// with a 500 after the session had already ended
-const OIDC_LOGOUT_URL = process.env.LIVE_OIDC_LOGOUT_URL || undefined;
-if (OIDC_LOGOUT_URL !== undefined && !/^https?:$/.test(URL.parse(OIDC_LOGOUT_URL)?.protocol ?? "")) {
-  throw new Error(`LIVE_OIDC_LOGOUT_URL must be an absolute http(s) URL (got "${OIDC_LOGOUT_URL}")`);
-}
 // Interactive browser SSO on the same identity contract: LIVE_OIDC_CLIENT_ID
 // switches the web login to the IdP's hosted flow (code + PKCE; auth/oidc-login.ts).
 // No secret → public client. Needs the resource-server config above — the flow's
@@ -645,11 +640,17 @@ sessions.migrate();
   );
 }
 // sessions last a working day; a browser never sends an expired cookie again, so
-// the store sweeps them (at boot and every hour), not only when one is looked up
+// the store sweeps them (at boot and every hour), not only when one is looked up.
+// The open room connections of a session swept here end with it at once, not only at
+// the next check of live-grants.ts (which reads each session again every 30 s)
 sessions.sweep();
 setInterval(() => {
   try {
-    sessions.sweep();
+    if (sessions.sweep() > 0) {
+      grants
+        ?.check((grant) => grant.sessionId !== undefined)
+        .catch((e: unknown) => console.log(`live connections not checked again: ${describeError(e)}`));
+    }
   } catch (e) {
     console.log(`session sweep failed: ${describeError(e)}`);
   }
@@ -879,6 +880,7 @@ const shutdown = gracefulShutdown({
   // live.db first (its last connection folds the -wal file in), then the instance lock
   release: () => {
     tokens?.stop();
+    stopGrants?.();
     // what the throttle held back in the last window too: no later flush tells it
     strangers.flush(true);
     db.close();

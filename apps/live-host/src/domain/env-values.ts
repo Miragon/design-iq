@@ -67,3 +67,13 @@ export function oneOf<T extends string>(env: Env, name: string, choices: readonl
   if (choice === undefined) throw new EnvValueError(name, env[name] ?? "", `one of ${choices.join(", ")}`);
   return choice;
 }
+
+/** an absolute http(s) URL; unset or empty is undefined */
+export function httpUrl(env: Env, name: string): string | undefined {
+  const raw = given(env, name);
+  if (raw === undefined) return undefined;
+  if (!/^https?:$/.test(URL.parse(raw)?.protocol ?? "")) {
+    throw new EnvValueError(name, env[name] ?? "", "an absolute http(s) URL");
+  }
+  return raw;
+}

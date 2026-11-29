@@ -77,7 +77,7 @@ test("LIVE_OIDC_LOGOUT takes idp or local; anything else refuses the boot, namin
     env: { PATH: process.env.PATH, LIVE_DATA_DIR: dataDir, PORT: "0", LIVE_AUTH: "oidc", LIVE_OIDC_LOGOUT: "always" },
   });
   assert.equal(boot.status, 1, `the boot was not refused:\n${boot.stdout}\n${boot.stderr}`);
-  assert.match(boot.stderr, /LIVE_OIDC_LOGOUT must be "idp" or "local" \(got "always"\)/);
+  assert.match(boot.stderr, /LIVE_OIDC_LOGOUT must be one of local, idp \(got "always"\)/);
 });
 
 test("LIVE_OIDC_LOGOUT_URL that is no absolute http(s) URL refuses the boot, not every sign-out", (t) => {

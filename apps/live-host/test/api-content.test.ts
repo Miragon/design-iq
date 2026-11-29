@@ -317,7 +317,7 @@ test("GET problems: the validator's findings of the LIVE document, what a save w
   assert.deepEqual(await read(), { path: PATH, errors: 0, warnings: 0, findings: [] });
 });
 
-test("once a shutdown began, every request is answered 503 with Retry-After: no write starts while the documents flush", async (t) => {
+test("once a shutdown began, every request but a sign-out is answered 503 with Retry-After: no write starts while the documents flush", async (t) => {
   closing = true;
   t.after(() => (closing = false));
   const saved = await put(`/api/repos/acme/models/content?path=${encodeURIComponent(PATH)}`, {
@@ -332,6 +332,20 @@ test("once a shutdown began, every request is answered 503 with Retry-After: no 
     code: "host/restarting",
   });
   assert.equal((await get("/healthz")).status, 503, "a probe hears it too");
+  // a sign-out still goes through: whoever signs out at a shared computer during a
+  // restart is signed out, and the next person cannot go on under their name
+  const leaving = sessions.create({ login: "demo", name: "demo", avatarUrl: null, provider: "github" });
+  const logout = await fetch(`${base}/api/logout`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${leaving.id}` },
+  });
+  assert.equal(logout.status, 200);
+  assert.equal(
+    logout.headers.get("connection"),
+    "close",
+    "its connection ends with the answer: the exit waits for none",
+  );
+  assert.equal(sessions.get(leaving.id), undefined, "its session ended");
 });
 
 test("each request has an id (the client's X-Request-Id when it is a plain token), echoed, on every line logged for it; a 4xx is no server error", async (t) => {

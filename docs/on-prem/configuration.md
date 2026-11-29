@@ -164,7 +164,8 @@ refused, a connection that only reads ends within 30 seconds. A right taken away
 the host learns it: at once on a webhook it receives (an installation's repositories, a
 GitLab membership), else when its cached answer expires after 5 minutes. A GitHub or GitLab
 that cannot answer ends no connection; only a definite no does. No restart is needed to end
-a stored session's connections.
+a stored session's connections, and a sign-out goes through while the host stops too, when
+it answers every other request with `503`.
 
 designIQ ends only what it stores. Two things outlive a sign-out and `forget-user.ts`:
 

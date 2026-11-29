@@ -335,6 +335,22 @@ test("a session that ends while its connection is open: the next edit is refused
   assert.equal(host.grants.size, 0);
 });
 
+test("a session the hourly sweep deletes ends its open connections at the check that follows (server.ts)", async () => {
+  const host = await liveHost(model("swept"));
+  const reader = host.signIn(BOB);
+  const bob = open(host.url, ROOM("swept"), () => reader.id);
+  await until("synced", () => bob.heard.syncs === 1);
+
+  // past its working day: the sweep deletes the row, then the connections of stored
+  // sessions are checked again, as server.ts does after a sweep that deleted any
+  host.age(reader);
+  assert.equal(host.store.sweep(), 1, "the sweep deleted the ended session");
+  await host.grants.check((grant) => grant.sessionId !== undefined);
+  await until("the reader is ended", () => bob.heard.refusals.length === 1);
+  assert.deepEqual(bob.heard.refusals, [SESSION_EXPIRED]);
+  assert.equal(host.grants.size, 0);
+});
+
 test("a right taken away ends the connection; a provider that cannot answer ends nothing", async () => {
   const host = await liveHost(model("rights"));
   const s = host.signIn();

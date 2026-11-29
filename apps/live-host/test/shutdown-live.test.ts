@@ -130,6 +130,10 @@ test("SIGTERM under an open editor: a request or upgrade still arriving is refus
     port,
     "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n",
   );
+  // the host reads both heads before the signal: a connection whose first bytes it has
+  // not read yet is idle, and the shutdown's server.close() ends idle connections at
+  // once (Node 26 handled the signal before the bytes nearly every time)
+  await new Promise((resolve) => setTimeout(resolve, 200));
   const exited = new Promise<number | null>((resolve) => host.child.once("exit", resolve));
   const sigterm = Date.now();
   host.child.kill("SIGTERM");

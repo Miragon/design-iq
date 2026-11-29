@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { EnvValueError, oneOf, onOff, wholeNumber } from "../src/domain/env-values.ts";
+import { EnvValueError, httpUrl, oneOf, onOff, wholeNumber } from "../src/domain/env-values.ts";
 
 test("whole numbers: unset or empty is the default, digits are the number, anything else stops the boot by name", () => {
   assert.equal(wholeNumber({}, "LIVE_SHUTDOWN_MS", 25_000), 25_000);
@@ -45,4 +45,16 @@ test("choices: any case, unset is the default, another value stops the boot", ()
   assert.throws(() => oneOf({ LIVE_LOG_FORMAT: "xml" }, "LIVE_LOG_FORMAT", ["text", "json"], "text"), {
     message: 'LIVE_LOG_FORMAT must be one of text, json (got "xml")',
   });
+});
+
+test("URLs: an absolute http(s) URL, unset is none; anything a browser cannot open stops the boot", () => {
+  assert.equal(httpUrl({}, "LIVE_OIDC_LOGOUT_URL"), undefined);
+  assert.equal(httpUrl({ LIVE_OIDC_LOGOUT_URL: " " }, "LIVE_OIDC_LOGOUT_URL"), undefined);
+  const url = "https://login.example.com/realms/designiq/protocol/openid-connect/logout";
+  assert.equal(httpUrl({ LIVE_OIDC_LOGOUT_URL: url }, "LIVE_OIDC_LOGOUT_URL"), url);
+  for (const bad of ["keycloak/logout", "ftp://login.example.com/logout", "javascript:alert(1)"]) {
+    assert.throws(() => httpUrl({ LIVE_OIDC_LOGOUT_URL: bad }, "LIVE_OIDC_LOGOUT_URL"), {
+      message: `LIVE_OIDC_LOGOUT_URL must be an absolute http(s) URL (got "${bad}")`,
+    });
+  }
 });
