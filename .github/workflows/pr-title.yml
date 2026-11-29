@@ -4,12 +4,17 @@ on:
   pull_request:
     types: [opened, edited, synchronize, reopened]
 
-permissions:
-  pull-requests: read
+# No permissions by default: the job asks for what it needs.
+permissions: {}
 
 jobs:
-  validate:
+  pr-title:
+    # not "validate": the ruleset of main requires a check of that name, and two jobs of
+    # that name would make it ambiguous which one holds the merge (validate.yml's does)
+    name: PR title
     runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read # the title of the pull request
     steps:
       - uses: amannn/action-semantic-pull-request@2252a14e810aa9b85c2d560bd7070c802206ecf6 # v6.1.2
         env:

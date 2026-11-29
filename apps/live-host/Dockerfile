@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 # designIQ Live Host — the collaborative modeling server (Hocuspocus sync + REST API +
 # web app + /mcp on ONE port). Multi-repo: connected repos are cloned on demand, so the
 # runtime needs git. Build context = the monorepo root (pnpm workspace).
@@ -6,10 +5,13 @@
 # Published as ghcr.io/miragon/designiq-live-host by .github/workflows/release.yml —
 # the same image serves on-prem installs and Miragon's hosted cells (ADR 0004).
 
-FROM node:26-slim AS build
-# Node 26 no longer bundles Corepack — install it explicitly (pnpm version stays
-# pinned by the root package.json "packageManager" field).
-RUN npm install -g corepack@latest && corepack enable
+# Both stages by digest: a tag can be moved under us. Dependabot (docker) raises
+# the digest with the tag, in both FROM lines at once.
+FROM node:26-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS build
+# pnpm at exactly the version of the root package.json's "packageManager": Node 26
+# no longer bundles Corepack, and an unpinned install would run whatever version
+# was published last (test/dockerfile.test.ts holds the two together)
+RUN npm install --global pnpm@11.1.3
 WORKDIR /app
 # workspace manifests first (better layer caching for installs)
 COPY pnpm-workspace.yaml pnpm-lock.yaml package.json .npmrc ./
@@ -37,7 +39,7 @@ RUN pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm --filter @designiq/web build
 
-FROM node:26-slim
+FROM node:26-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5
 LABEL org.opencontainers.image.title="designIQ Live Host" \
   org.opencontainers.image.description="Collaborative modeling and architecture with AI — live, Git-native, with every model a file in your repo." \
   org.opencontainers.image.source="https://github.com/Miragon/design-iq" \

@@ -42,5 +42,23 @@ The areas we most want reports on:
 
 ## Supported versions
 
-Pre-1.0: only the **latest minor** receives security fixes. Track
-`ghcr.io/miragon/designiq-live-host:latest` or the newest `vX.Y.Z` tag.
+Pre-1.0: only the **latest minor** receives security fixes. Track the newest `vX.Y.Z` tag of
+`ghcr.io/miragon/designiq-live-host`. `latest` is a convenience: it names the stable `vX.Y.Z`
+pushed last (a re-run of an older release moves it back), so pin a `vX.Y.Z` or its digest in
+production. Builds of `main` (`edge` and their `sha-<full-sha>`) go to
+`ghcr.io/miragon/designiq-live-host-edge`, never to the release package.
+
+Each image is pushed with an SBOM and a signed build provenance attestation, which names the
+commit, the workflow and the ref it was built from. Verify a release before you run it:
+
+```bash
+gh attestation verify oci://ghcr.io/miragon/designiq-live-host:vX.Y.Z \
+  --repo Miragon/design-iq \
+  --signer-workflow Miragon/design-iq/.github/workflows/release.yml \
+  --source-ref refs/tags/vX.Y.Z \
+  --deny-self-hosted-runners
+```
+
+`--repo` alone accepts an attestation that any workflow of the repository signed, on any
+branch. `--signer-workflow` and `--source-ref` accept only the release workflow's run for that
+very tag, which makes it a release for as long as only release-please may create `v*` tags.

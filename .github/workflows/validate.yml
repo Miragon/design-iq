@@ -5,6 +5,10 @@ on:
   push:
     branches: [main]
 
+# No permissions by default: each job asks for what it needs. A job without a block
+# of its own would get the repository's default token, which may write.
+permissions: {}
+
 jobs:
   pin-check:
     runs-on: ubuntu-latest
@@ -12,16 +16,24 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: Miragon/pin-npm-dependencies@3f7f02fa2454cdd2cdb65df19b081c0d77d301a5 # v1.2.2
 
-  validate:
+  checks:
+    name: Checks (Node 26)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      # the Node major the live-host image runs on (apps/live-host/Dockerfile)
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
       - name: Brand assets unchanged since brand-assets.mjs copied them (.miragon/brand-assets.yaml)
         run: sha256sum -c .miragon/brand-assets.sha256
@@ -44,7 +56,7 @@ jobs:
       # lockfile and in every package.json that pins it), the code that mounts one (the
       # board's host in apps/web/src/notations/board) or a dependency of apps/web, which
       # pins the renderers' peers (React Flow for the board), the Vite plugins its config
-      # loads and the suite's own runner. In this job, so the required check holds it.
+      # loads and the suite's own runner. In this job, so the required check (validate) holds it.
       - name: Does the change move a Miragon renderer, the code that mounts one or the suite's runner?
         id: miragon
         env:
@@ -90,6 +102,101 @@ jobs:
             echo "::error::stale pre-monorepo path references found (collab/ or integrations/mcp)"
             exit 1
           fi
+
+  # The packages npm installs on a user's machine (@miragon/design-iq-validator, which the
+  # content repo's skills run through npx, and @miragon/design-iq-mcp) promise Node 22 in
+  # their engines, while everything above runs on 26.
+  packages-node-22:
+    name: Published packages (Node 22)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Tests of the validator and the MCP server (the validator's packed bin included)
+        run: pnpm --filter @miragon/design-iq-validator --filter @miragon/design-iq-mcp test
+
+  # An image can build green and still die at boot (#87): build it as release.yml does and
+  # start it. Only for a pull request whose change reaches the image; release.yml boots
+  # every image of main and of a tag before it pushes one.
+  image:
+    name: Live Host image boots
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Does the change reach the image?
+        id: reach
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # .github is in .dockerignore; the docs, the example content, deploy/, Beluga and
+          # the extension (but its package.json, which the build stage installs with) and
+          # the Markdown at the root are in no stage that reaches the runtime
+          reaches() {
+            case "$1" in
+              .github/workflows/validate.yml | apps/vscode/package.json) return 0 ;;
+              .github/* | docs/* | process-documentation/* | deploy/* | apps/beluga/* | apps/vscode/*) return 1 ;;
+              */*) return 0 ;;
+              *.md) return 1 ;;
+              *) return 0 ;;
+            esac
+          }
+          run=false
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            echo "a push: release.yml boots this commit's image before it pushes one"
+          elif ! git fetch --no-tags --depth=1 origin "$BASE_SHA"; then
+            run=true
+          else
+            while IFS= read -r file; do
+              if reaches "$file"; then
+                run=true
+                echo "reaches the image: $file"
+                break
+              fi
+            # --no-renames: a file moved out of the image (into docs/, say) is named by its old path too
+            done < <(git diff --name-only --no-renames "$BASE_SHA" HEAD)
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      - name: Build the live-host image
+        if: steps.reach.outputs.run == 'true'
+        run: docker build --file apps/live-host/Dockerfile --tag designiq-live-host:smoke .
+      - name: Boot it with LIVE_AUTH=none, then ask for /healthz, the web app and the API
+        if: steps.reach.outputs.run == 'true'
+        run: scripts/smoke-live-host-image.sh designiq-live-host:smoke
+
+  # The check the ruleset of main requires. It passes when every gate above passed, so they
+  # run side by side and still hold a merge. A gate that has nothing to do for a change
+  # skips its steps, never its job, so this check reports on every pull request.
+  validate:
+    if: always()
+    needs: [checks, packages-node-22, image]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Every gate passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          for result in $RESULTS; do
+            if [ "$result" != success ]; then
+              echo "::error::not every gate passed ($RESULTS)"
+              echo "$NEEDS"
+              exit 1
+            fi
+          done
 
   brand:
     name: Brand (brand-lint)

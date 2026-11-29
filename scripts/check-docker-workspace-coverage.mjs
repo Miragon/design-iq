@@ -4,9 +4,10 @@
  *
  * A missing COPY does not fail `docker build` — the pnpm symlink ships and
  * dangles, so the image boots into ERR_MODULE_NOT_FOUND (three prior hits:
- * live-client twice — 84ecac8, a4c6564 — and decisions, #87). This check is
- * static because only booting the container would catch it dynamically, and
- * booting needs runtime config CI does not have.
+ * live-client twice in 84ecac8 and a4c6564, and decisions, #87). CI now boots the
+ * live-host image too (scripts/smoke-live-host-image.sh), on a pull request that
+ * changes what goes into it and before release.yml pushes one. This check stays:
+ * it covers the MCP image as well, takes no Docker, and names the missing COPY.
  *
  * For every image below: walk the app's workspace dependencies transitively
  * (dependencies + devDependencies — raw-.ts images import devDep workspace

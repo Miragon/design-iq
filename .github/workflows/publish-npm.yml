@@ -17,28 +17,50 @@ on:
         required: true
         type: string
 
-permissions:
-  contents: read
-  id-token: write
+# No permissions by default. The build job installs, builds, checks and packs the package
+# with the repository's code and dependencies, and cannot mint an OIDC token. The publish
+# job runs none of that code: it takes the packed tarball and is the only one that can
+# mint the token npm trusts (trusted publishing, behind the environment npm).
+permissions: {}
 
 jobs:
-  publish:
+  build:
+    name: Build, check and pack the package
     runs-on: ubuntu-latest
-    environment: npm
     permissions:
       contents: read
-      id-token: write
+    env:
+      PACKAGE: ${{ inputs.package }}
+    outputs:
+      name: ${{ steps.pack.outputs.name }}
+      version: ${{ steps.pack.outputs.version }}
     steps:
+      # what release-please merged; a dispatch from another branch publishes nothing
+      - name: Only main is published
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::$GITHUB_REF is not main: only main is published to npm"
+          exit 1
+      - name: Which package
+        run: |
+          case "$PACKAGE" in
+            validator | mcp) ;;
+            *)
+              echo "::error::unknown package '$PACKAGE' (validator | mcp)"
+              exit 1
+              ;;
+          esac
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      # no cache: any job on main can write the Actions cache, a release builds without it
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          cache: pnpm
-          registry-url: https://registry.npmjs.org
       - run: pnpm install --frozen-lockfile
       - name: Build (tsdown → dist/)
-        run: pnpm --filter ./packages/${{ inputs.package }} build
+        run: pnpm --filter "./packages/$PACKAGE" build
       # designiq-validate as npm installs it (#282): unpacked from the tarball beside only its
       # declared dependencies, started through its shebang. Run with `node` in the workspace, a bin
       # without a shebang or one importing an undeclared or workspace-only package still works, yet
@@ -79,12 +101,48 @@ jobs:
       - name: Sanity-run the built MCP server (must boot, then exit 0 on stdin EOF)
         if: inputs.package == 'mcp'
         run: timeout 30 node packages/mcp/dist/server.js --root process-documentation < /dev/null
-      - name: Publish with provenance (skip if version already on the registry)
+      - name: Pack (the tarball the publish job publishes as it is)
+        id: pack
         run: |
-          name="$(node -p "require('./packages/${{ inputs.package }}/package.json').name")"
-          version="$(node -p "require('./packages/${{ inputs.package }}/package.json').version")"
-          if npm view "$name@$version" version > /dev/null 2>&1; then
-            echo "$name@$version already published — skipping"
+          out="$RUNNER_TEMP/package"
+          mkdir -p "$out"
+          pnpm --filter "./packages/$PACKAGE" pack --pack-destination "$out" > /dev/null
+          echo "name=$(node -p "require('./packages/$PACKAGE/package.json').name")" >> "$GITHUB_OUTPUT"
+          echo "version=$(node -p "require('./packages/$PACKAGE/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-${{ inputs.package }}
+          path: ${{ runner.temp }}/package/*.tgz
+          if-no-files-found: error
+          # the publish job may wait 30 days for the reviewers of the environment npm, and a
+          # re-run of it takes this very artifact: it outlives that wait by a day
+          retention-days: 31
+
+  publish:
+    name: Publish to npm
+    needs: build
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      id-token: write # trusted publishing and the provenance statement
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-${{ inputs.package }}
+          path: package
+      # npm >= 11.5.1 for trusted publishing: Node 26 brings it
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          registry-url: https://registry.npmjs.org
+      - name: Publish with provenance (skip if version already on the registry)
+        env:
+          NAME: ${{ needs.build.outputs.name }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          if npm view "$NAME@$VERSION" version > /dev/null 2>&1; then
+            echo "$NAME@$VERSION already published, skipping"
           else
-            pnpm --filter "$name" publish --access public --no-git-checks --provenance
+            # ./: npm reads a bare a/b as a GitHub repository
+            npm publish ./package/*.tgz --access public --provenance
           fi

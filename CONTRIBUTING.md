@@ -13,9 +13,12 @@ If you've found a bug or have an idea, please [open an issue](https://github.com
 
 ## Toolchain
 
-**pnpm only.** `pnpm install`, `pnpm --filter <pkg> …` — never `npm`/`yarn`. The
-`preinstall` hook (`only-allow pnpm`) enforces this; if install fails immediately, you used
-the wrong package manager.
+**pnpm only.** `pnpm install`, `pnpm --filter <pkg> …`, never `npm`/`yarn`. The root
+`preinstall` (a line of node, nothing it downloads) fails an install that npm, yarn or bun
+runs, and pnpm switches to the version `packageManager` names. npm and npx themselves keep
+working in the repository, so do not name pnpm in `devEngines`: npm checks it on every command
+and would refuse `npx` too. Raise the version in `packageManager` and both Dockerfiles together
+(`apps/live-host/test/dockerfile.test.ts` holds them to each other), then run `pnpm install`.
 
 ## Dev setup
 
@@ -40,6 +43,15 @@ pnpm build          # SPAs + extension bundle
 A PR is expected green on all seven. If you edit **content** — the models under
 `process-documentation/` — `pnpm validate` must pass before you finish; incomplete BPMNDI, a
 dangling `callActivity` or a failing decision test are caught here (hard rule 1 in `CLAUDE.md`).
+
+CI runs these on Node 26, the Node of the live-host image, and the validator's and the MCP
+server's tests on Node 22 as well, the oldest Node their `engines` promise. For a change that
+reaches the image it also builds the image and boots it:
+
+```bash
+docker build --file apps/live-host/Dockerfile --tag designiq-live-host:smoke .
+scripts/smoke-live-host-image.sh designiq-live-host:smoke
+```
 
 For a change that moves a Miragon package, the code that mounts one or a dependency of apps/web,
 CI also runs `pnpm --filter @designiq/web test:browser`: the modeler contract's conformance kit

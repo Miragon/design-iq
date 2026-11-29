@@ -5,7 +5,8 @@ name: Sync starter
 # process-documentation/ IS the content-repo contract: a root designiq.yml + .bpmn
 # files, plus the .claude/skills toolset that travels with a content repo.
 # Requires the release-please GitHub App installed on the starter repo with
-# Contents write (and Workflows write if the template later ships workflows).
+# Contents write (and Workflows write if the template later ships workflows, then
+# also requested below as permission-workflows).
 
 on:
   push:
@@ -15,8 +16,8 @@ on:
       - ".github/workflows/sync-starter.yml"
   workflow_dispatch:
 
-permissions:
-  contents: read
+# No permissions by default: the job asks for what it needs.
+permissions: {}
 
 concurrency:
   group: sync-starter
@@ -26,8 +27,14 @@ jobs:
   sync:
     name: Push process-documentation/ to the starter repo
     runs-on: ubuntu-latest
+    # the environment that holds the release-please App's key once it is an environment secret
+    environment: release-please
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - id: app-token
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
@@ -36,12 +43,16 @@ jobs:
           private-key: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}
           owner: Miragon
           repositories: process-documentation-starter
+          # the mirror pushes files, none under .github/workflows (that would need
+          # permission-workflows: write): the App's other permissions stay out of this token
+          permission-contents: write
 
+      # the push below goes out with this checkout's credentials, so they stay in .git/config
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Miragon/process-documentation-starter
           token: ${{ steps.app-token.outputs.token }}
-          path: starter-repo
+          path: starter-repo # zizmor: ignore[artipacked]
 
       - name: Mirror the content repo into the starter template
         run: rsync -a --delete --exclude ".git" process-documentation/ starter-repo/
