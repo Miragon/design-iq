@@ -510,7 +510,9 @@ An upgrade is a change of `DESIGNIQ_VERSION` in `.env`, never a `pull` of whatev
 A browser tab that stays open across the upgrade still runs the release before. It reconnects
 and edits on, and it notices the new release within minutes, as soon as it comes back into
 view or when it needs a part of the app it has not loaded yet: it then offers **Reload**,
-which waits until the changes on their way reached the Live Host. A part of the release before
+which waits until the tab is connected again and its changes reached the Live Host, including
+what was typed while the host restarted. Changes that cannot get there within 20 seconds are
+the person's call: the tab asks before it reloads without them. A part of the release before
 that is gone (another notation's editor, a panel) answers 404, and the tab offers the reload
 in its place instead of a broken editor.
 

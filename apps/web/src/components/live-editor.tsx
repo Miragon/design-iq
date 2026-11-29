@@ -403,16 +403,22 @@ export function LiveEditor({
     });
     let attached = false;
     // what leaving the editor now would lose (lib/connection-state editorHolds), for
-    // the unload guard, the route blocker and the sign-out (lib/unconfirmed-changes)
-    const changes = editorChanges.register(() =>
-      editorHolds({
-        attached,
-        status: shownRef.current,
-        unsynced: unsyncedRef.current,
-        linkedUnsynced: linked.state().unsynced,
-        // the host keeps them in its memory alone: a restart loses them there, this tab would bring them back
-        inMemoryOnly: notStoredRef.current !== null && !notStoredRef.current.inLiveDb,
-      }),
+    // the unload guard, the route blocker, the sign-out and the reload for a new
+    // version (lib/unconfirmed-changes), which hurries the reconnect of its sockets
+    const changes = editorChanges.register(
+      () =>
+        editorHolds({
+          attached,
+          status: shownRef.current,
+          unsynced: unsyncedRef.current,
+          linkedUnsynced: linked.state().unsynced,
+          // the host keeps them in its memory alone: a restart loses them there, this tab would bring them back
+          inMemoryOnly: notStoredRef.current !== null && !notStoredRef.current.inLiveDb,
+        }),
+      () => {
+        session.reconnect();
+        linked.reconnect();
+      },
     );
     changesRef.current = changes;
     const offLinked = linked.onState(() => {

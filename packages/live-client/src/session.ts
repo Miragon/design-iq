@@ -132,6 +132,12 @@ export interface LiveSession {
    *  carries what was changed meanwhile. Nothing happens while the socket is down
    *  (its reconnect signs in with the new token anyway) or the room is not refused */
   reauthenticate(): void;
+  /** the socket is down and waits for the provider's next attempt, whose wait
+   *  grows to 30 s while the host is away: try now (someone knows the host is
+   *  back, the page asked it). Nothing happens while the socket is up or an
+   *  attempt is under way, nor once the session or its socket ended. A session
+   *  of a group shares its socket with the others: they try with it */
+  reconnect(): void;
   /** fires when the document's file was renamed (#208): the Live Host closes
    *  this room right after — reopen the document at `notice.to` (its history
    *  moved along). Returns the unsubscribe. */
@@ -227,6 +233,17 @@ const errorsHeard = (Polyfill: unknown): unknown => {
   };
 };
 
+/**
+ * A socket that is down tries again now instead of after the provider's
+ * backoff (LiveSession.reconnect). Between two attempts it reads Disconnected;
+ * connect() then starts the attempts over, the first at once. An attempt under
+ * way is left to finish, and a socket that was told to stop (destroyed, or
+ * ended for a message past the host's limit) stays down.
+ */
+const reconnectNow = (socket: HocuspocusProviderWebsocket): void => {
+  if (socket.status === WebSocketStatus.Disconnected && socket.shouldConnect) void socket.connect();
+};
+
 const openSocket = (opts: Pick<LiveSessionOptions, "url" | "WebSocketPolyfill">): HocuspocusProviderWebsocket =>
   new HocuspocusProviderWebsocket({
     url: opts.url,
@@ -260,6 +277,8 @@ export interface LiveSessionGroup {
   open(room: string, options?: Pick<LiveSessionOptions, "onAuthenticationFailed">): LiveSession;
   /** every open session the host refused signs in again (LiveSession.reauthenticate) */
   reauthenticate(): void;
+  /** the socket is down: it tries again now (LiveSession.reconnect) */
+  reconnect(): void;
   /** tears down every session still open AND the socket. Safe to call twice */
   destroy(): void;
 }
@@ -283,6 +302,9 @@ export function openLiveSessionGroup(opts: LiveSessionGroupOptions): LiveSession
     },
     reauthenticate() {
       for (const session of open) session.reauthenticate();
+    },
+    reconnect() {
+      if (!destroyed) reconnectNow(socket);
     },
     destroy() {
       if (destroyed) return;
@@ -482,6 +504,10 @@ function sessionOn(
       // as the provider signs in on a new socket: the token, then the sync (the host
       // holds the sync until the sign-in passed); a refusal arrives as before
       void provider.sendToken().then(() => provider.startSync());
+    },
+
+    reconnect(): void {
+      if (!closed) reconnectNow(socket);
     },
 
     onMoved(cb: (notice: MovedNotice) => void): () => void {

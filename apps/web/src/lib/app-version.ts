@@ -116,25 +116,60 @@ export function watchVersion(opts: {
   return { check, stop };
 }
 
-/** how long a reload waits for changes on their way to the Live Host */
-export const RELOAD_WAIT_MS = 5000;
+/**
+ * How long a reload waits for the changes the mounted editors hold to reach the
+ * Live Host before it asks. Right after a deploy the tab is mostly still
+ * reconnecting: the host answers the version check before the socket is back,
+ * which the reload hurries (UnconfirmedChanges.reconnect); a reconnect, its
+ * sign-in and the sync take a second or two, and a host that is still warming
+ * up gets the provider's next attempts.
+ */
+export const RELOAD_WAIT_MS = 20_000;
+
+/** whether nothing is unconfirmed any more within `withinMs`: true as soon as it is */
+function savedWithin(changes: Pick<UnconfirmedChanges, "state" | "subscribe">, withinMs: number): Promise<boolean> {
+  if (changes.state() === "none") return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const finish = (saved: boolean): void => {
+      clearTimeout(timer);
+      off();
+      resolve(saved);
+    };
+    const off = changes.subscribe(() => {
+      if (changes.state() === "none") finish(true);
+    });
+    const timer = setTimeout(() => finish(changes.state() === "none"), withinMs);
+  });
+}
 
 /**
- * Reload the page for the build the host serves, once the mounted editors'
- * changes on their way reached the Live Host (lib/unconfirmed-changes). What
- * only this tab holds (the socket is down) is no reason to wait: the reload
- * goes ahead and the browser asks first (guardUnload), as on any reload.
+ * Reload the page for the build the host serves, once every change the
+ * mounted editors hold reached the Live Host (lib/unconfirmed-changes): the
+ * ones on their way, and the ones held while the socket is down, which is what
+ * a tab has right after a deploy (the version check is plain HTTP and answers
+ * before the socket is back). The reload hurries the reconnect meanwhile.
+ * What is still not saved at the end is the person's call (`confirm`): Stay
+ * keeps the page, Reload anyway drops the changes, and the browser does not ask
+ * a second time. Resolves to whether the page reloads.
  */
 export async function reloadWhenSaved(deps: {
-  changes: Pick<UnconfirmedChanges, "state" | "unconfirmedAfter">;
+  changes: Pick<UnconfirmedChanges, "state" | "subscribe" | "reconnect" | "abandon">;
   /** says the reload waits for the changes */
   waiting(): void;
+  /** asks whether to reload with changes that are not saved: true reloads */
+  confirm(): Promise<boolean>;
   reload(): void;
   waitMs?: number;
-}): Promise<void> {
-  if (deps.changes.state() === "sending") {
+}): Promise<boolean> {
+  if (deps.changes.state() !== "none") {
     deps.waiting();
-    await deps.changes.unconfirmedAfter(deps.waitMs ?? RELOAD_WAIT_MS);
+    deps.changes.reconnect();
+    if (!(await savedWithin(deps.changes, deps.waitMs ?? RELOAD_WAIT_MS))) {
+      if (!(await deps.confirm())) return false;
+      // the person chose to drop them: the browser's own question would be a second one
+      deps.changes.abandon();
+    }
   }
   deps.reload();
+  return true;
 }

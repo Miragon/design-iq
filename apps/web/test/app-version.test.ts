@@ -11,8 +11,11 @@
  *   failed); the first other build calls back once and the asking stops; a
  *   failed ask says nothing; asks that meet share one request;
  * - the browsers' words for a chunk that could not load are recognized;
- * - the reload waits for changes on their way to the host, never for the ones
- *   only this tab holds (the browser asks about those).
+ * - the reload waits for every change the tab holds to reach the host: those
+ *   on their way, and those held while the socket is down (right after a
+ *   deploy the host answers the version check before the socket is back),
+ *   whose reconnect it hurries; what is still not saved at the end is the
+ *   person's call, and Reload anyway leaves the browser nothing to ask.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -157,30 +160,58 @@ test("the browsers' words for a chunk that could not load", () => {
   }
 });
 
-test("the reload waits for changes on their way, never for the ones only this tab holds", async () => {
-  const run = async (holds: Unconfirmed, confirmAfterMs?: number) => {
+test("the reload waits for the changes the tab holds, on their way or held while the socket is down", async () => {
+  const run = async (holds: Unconfirmed, savedAfterMs?: number, answer?: boolean) => {
     const changes = unconfirmedChanges();
     let now: Unconfirmed = holds;
-    const source = changes.register(() => now);
     const steps: string[] = [];
-    if (confirmAfterMs !== undefined) {
+    const source = changes.register(
+      () => now,
+      () => void steps.push("reconnect"),
+    );
+    if (savedAfterMs !== undefined) {
       setTimeout(() => {
         now = "none";
-        steps.push("confirmed");
+        steps.push("saved");
         source.changed();
-      }, confirmAfterMs);
+      }, savedAfterMs);
     }
-    await reloadWhenSaved({
+    const reloads = await reloadWhenSaved({
       changes,
       waiting: () => void steps.push("waiting"),
+      confirm: async () => {
+        steps.push("asked");
+        return answer ?? false;
+      },
       reload: () => void steps.push("reload"),
       waitMs: 200,
     });
-    return steps;
+    return { steps, reloads, after: changes.state() };
   };
-  assert.deepEqual(await run("none"), ["reload"]);
-  assert.deepEqual(await run("sending", 20), ["waiting", "confirmed", "reload"]);
-  // not confirmed within the wait: the reload goes ahead, the browser asks (guardUnload)
-  assert.deepEqual(await run("sending"), ["waiting", "reload"]);
-  assert.deepEqual(await run("held"), ["reload"]);
+  assert.deepEqual(await run("none"), { steps: ["reload"], reloads: true, after: "none" });
+  assert.deepEqual(await run("sending", 20), {
+    steps: ["waiting", "reconnect", "saved", "reload"],
+    reloads: true,
+    after: "none",
+  });
+  // held while the socket is down (a deploy restarted the host): the reconnect is
+  // hurried, and the reload comes once they reached the host, never before
+  assert.deepEqual(await run("held", 50), {
+    steps: ["waiting", "reconnect", "saved", "reload"],
+    reloads: true,
+    after: "none",
+  });
+  // still not saved when the wait is over: the person is asked; Stay keeps the page
+  assert.deepEqual(await run("held"), { steps: ["waiting", "reconnect", "asked"], reloads: false, after: "held" });
+  assert.deepEqual(await run("sending"), {
+    steps: ["waiting", "reconnect", "asked"],
+    reloads: false,
+    after: "sending",
+  });
+  // Reload anyway: they are dropped, so the browser's unload guard does not ask a second time
+  assert.deepEqual(await run("held", undefined, true), {
+    steps: ["waiting", "reconnect", "asked", "reload"],
+    reloads: true,
+    after: "none",
+  });
 });

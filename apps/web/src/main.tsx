@@ -20,6 +20,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
 
+import { ReloadGuard } from "@/components/reload-guard";
 import { startVersionWatch } from "@/lib/new-version";
 import { queryClient } from "@/lib/queries";
 import { router } from "@/router";
@@ -33,6 +34,8 @@ if (location.hash.startsWith("#/")) {
 createRoot(document.getElementById("root")!).render(
   <QueryClientProvider client={queryClient}>
     <RouterProvider router={router} />
+    {/* the reload for a new version asks before it drops changes (lib/new-version.ts) */}
+    <ReloadGuard />
   </QueryClientProvider>,
 );
 

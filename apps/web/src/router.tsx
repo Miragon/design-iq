@@ -1,6 +1,7 @@
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent } from "@tanstack/react-router";
 
 import { EditorLoadError } from "@/components/editor-load-error";
+import { EDITOR_PENDING_MIN_MS, EDITOR_PENDING_MS, EditorPending } from "@/components/editor-pending";
 import type { ShowFilter, SortOrder } from "@/lib/repo-list";
 import { Overview } from "@/routes/overview";
 import { ProcessList } from "@/routes/repo";
@@ -45,15 +46,22 @@ const elementSearch = (search: Record<string, unknown>): { element?: string } =>
 });
 // the editor loads with its own chunk (Monaco, y-monaco, the shell; ADR 0006):
 // the start page and a repository's page never carry it. A link to an editor
-// fetches it on hover (defaultPreload); a tab of an older build whose chunk is
-// gone reloads once, then shows EditorLoadError
+// fetches it on hover (defaultPreload); while it is still on its way the page
+// says so (EditorPending) instead of keeping the page left behind; a tab of an
+// older build whose chunk is gone reloads once, then shows EditorLoadError
 const editorScreen = () => import("@/routes/editor");
+const editorLoad = {
+  pendingComponent: EditorPending,
+  pendingMs: EDITOR_PENDING_MS,
+  pendingMinMs: EDITOR_PENDING_MIN_MS,
+  errorComponent: EditorLoadError,
+};
 const processEditorRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/r/$owner/$repo/p/$processId",
   validateSearch: elementSearch,
   component: lazyRouteComponent(editorScreen, "ProcessEditorScreen"),
-  errorComponent: EditorLoadError,
+  ...editorLoad,
 });
 const fileEditorRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -61,7 +69,7 @@ const fileEditorRoute = createRoute({
   // the same deep link into a model of any other notation (a Wardley component, …)
   validateSearch: elementSearch,
   component: lazyRouteComponent(editorScreen, "FileEditorScreen"),
-  errorComponent: EditorLoadError,
+  ...editorLoad,
 });
 
 const routeTree = rootRoute.addChildren([overviewRoute, repoRoute, processEditorRoute, fileEditorRoute]);

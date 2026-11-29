@@ -107,9 +107,12 @@ test("a room closed for a restart reads Reconnecting; a refused history or the s
   assert.match(source, /closedRoom\.synced\(\);/, "a sync ends it");
 });
 
-test("the editor registers what it holds for the unload guard, the route blocker and the sign-out", () => {
+test("the editor registers what it holds for the unload guard, the route blocker, the sign-out and the reload", () => {
   // lib/unconfirmed-changes.ts and lib/connection-state.ts editorHolds, pinned by their own tests
-  assert.match(source, /editorChanges\.register\(\(\) =>\s*editorHolds\(\{/);
+  assert.match(source, /editorChanges\.register\(\s*\(\) =>\s*editorHolds\(\{/);
+  // a reload for a new version waits for what it holds: the socket of its own room
+  // and the one of a board's models try again at once (lib/new-version.ts)
+  assert.match(source, /\(\) => \{\s*session\.reconnect\(\);\s*linked\.reconnect\(\);\s*\},\s*\);/);
   assert.match(source, /linkedUnsynced: linked\.state\(\)\.unsynced/, "a board's models count too");
   assert.match(source, /changes\.release\(\);/, "and leaves it as it unmounts");
   assert.doesNotMatch(source, /addEventListener\("beforeunload"/, "one guard for the whole tab, in routes/root.tsx");

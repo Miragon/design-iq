@@ -7,7 +7,12 @@
  *   the reload; before, the failed import reached the editor route's boundary
  *   and took the editor down with its live session. Any other error still goes
  *   to the boundary above;
- * - the editor routes themselves load lazily (router.tsx): when their chunk
+ * - the diagram diff of the history dialog whose chunk is gone: the dialog
+ *   says so itself, with a Reload, and drops its Diagram toggle; the notice
+ *   sat behind the modal dialog, out of reach;
+ * - the editor routes themselves load lazily (router.tsx): while their chunk
+ *   is on its way the page says the editor opens (EditorPending) instead of
+ *   keeping the list it left, unchanged, for seconds; when their chunk
  *   cannot load even after lazyRouteComponent's one reload, EditorLoadError
  *   says so and offers the reload, instead of an error trace; any other error
  *   shows as before;
@@ -28,6 +33,18 @@ registerHooks({
     return nextResolve(specifier, { ...context, conditions: ["browser", ...context.conditions] });
   },
 });
+// monaco-editor needs a browser to load; the history dialog touches it only in the text view's effect
+const MONACO_STUB = [
+  "const anything = () => new Proxy({}, { get: () => () => ({ setModel() {}, dispose() {} }) });",
+  "export const editor = anything();",
+  "export const languages = anything();",
+].join("\n");
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier !== "monaco-editor") return nextResolve(specifier, context);
+    return { url: `data:text/javascript,${encodeURIComponent(MONACO_STUB)}`, shortCircuit: true };
+  },
+});
 
 const { Component, createElement, lazy } = await import("react");
 const { createRoot } = await import("react-dom/client");
@@ -37,6 +54,7 @@ const { createMemoryHistory, createRootRoute, createRoute, createRouter, lazyRou
 const { toast } = await import("sonner");
 const { LazyPart } = await import("../src/components/lazy-part.tsx");
 const { EditorLoadError } = await import("../src/components/editor-load-error.tsx");
+const { HistoryDiffDialog } = await import("../src/components/history-diff-dialog.tsx");
 const { router: appRouter } = await import("../src/router.tsx");
 
 const settle = (ms = 30): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -143,6 +161,45 @@ test("any other error in the part goes on to the boundary above, as before", asy
   assert.equal(notice(), undefined, "no reload offered for it");
 });
 
+test("the diagram diff whose chunk is gone: the dialog says so itself, with the reload, and shows the text diff", async () => {
+  const error = console.error;
+  console.error = () => {};
+  cleanups.push(() => {
+    console.error = error;
+  });
+  const Diff = lazy(() => Promise.reject(GONE("bpmn-diff-OLD.js")));
+  const host = render(
+    createElement(HistoryDiffDialog, {
+      commit: {
+        sha: "0123456789abcdef",
+        subject: "Rename the task",
+        body: "",
+        author: "Ada",
+        authoredAt: "2026-11-01",
+      },
+      historical: "<definitions/>",
+      current: "<definitions />",
+      language: "xml",
+      diagramDiff: { component: Diff as never, legend: [] },
+      restorePending: false,
+      onRestore: () => {},
+      onClose: () => {},
+    }),
+  );
+  // the page behind a modal dialog is out of reach (the notice too): the dialog has to say it
+  await until("the dialog's own note", () => host.querySelector('dialog [role="alert"]') !== null);
+  const note = host.querySelector('dialog [role="alert"]')!;
+  assert.match(note.textContent ?? "", /The diagram diff could not load/);
+  assert.match(note.textContent ?? "", /updated since this tab opened/);
+  assert.ok(
+    [...note.querySelectorAll("button")].some((b) => b.textContent === "Reload"),
+    "the reload, inside the dialog",
+  );
+  const toggles = [...host.querySelectorAll("button")].map((b) => b.textContent);
+  assert.ok(!toggles.includes("Diagram"), "no toggle back to a view that cannot load");
+  assert.ok(!toggles.includes("XML"), "the text diff is the one view");
+});
+
 test("the editor routes load lazily and show EditorLoadError when they fail", () => {
   for (const path of ["/r/$owner/$repo/p/$processId", "/r/$owner/$repo/f/$"]) {
     const route = Object.values(appRouter.routesById).find((r) => r.fullPath === path);
@@ -150,6 +207,47 @@ test("the editor routes load lazily and show EditorLoadError when they fail", ()
     assert.equal(typeof (route.options.component as { preload?: unknown }).preload, "function", `${path} is lazy`);
     assert.equal(route.options.errorComponent, EditorLoadError, path);
   }
+});
+
+test("an editor whose chunk is still on its way: within a moment the page says the editor opens, not the list it left", async () => {
+  const appRoute = Object.values(appRouter.routesById).find((r) => r.fullPath === "/r/$owner/$repo/f/$");
+  const { pendingComponent, pendingMs, pendingMinMs, errorComponent } = appRoute!.options;
+  // the router's own default waits a second, and shows nothing without a pending view
+  assert.ok(typeof pendingMs === "number" && pendingMs <= 300, "the page says it within a moment");
+  let arrive!: () => void;
+  const chunk = new Promise<void>((resolve) => (arrive = resolve));
+  const rootRoute = createRootRoute();
+  const routeTree = rootRoute.addChildren([
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/r/$owner/$repo",
+      component: () => createElement("p", { "data-list": "" }, "the list"),
+    }),
+    // the app's editor route as router.tsx makes it, its chunk on a slow line
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/r/$owner/$repo/f/$",
+      component: lazyRouteComponent(async () => {
+        await chunk;
+        return { FileEditorScreen: () => createElement("p", { "data-editor": "" }, "the editor") };
+      }, "FileEditorScreen"),
+      pendingComponent,
+      pendingMs,
+      pendingMinMs,
+      errorComponent,
+    }),
+  ]);
+  const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: ["/r/acme/models"] }) });
+  const host = render(createElement(RouterProvider, { router } as never));
+  await until("the list", () => host.querySelector("[data-list]") !== null);
+  router.history.push("/r/acme/models/f/processes/order.bpmn");
+  await until("the page says the editor opens", () => host.querySelector('[role="status"]') !== null);
+  assert.equal(host.querySelector("[data-list]"), null, "the list it left is gone");
+  assert.equal(host.querySelector('[role="status"]')?.getAttribute("aria-busy"), "true");
+  assert.match(host.querySelector('[role="status"]')?.textContent ?? "", /Opening the editor/);
+  arrive();
+  await until("the editor", () => host.querySelector("[data-editor]") !== null);
+  assert.equal(host.querySelector('[role="status"]'), null, "the editor in its place");
 });
 
 async function mountEditorRoute(importer: () => Promise<Record<string, unknown>>) {
