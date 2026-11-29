@@ -257,6 +257,8 @@ test("a session destroyed while its socket still connects ends quietly: no error
     // that fails this test
     await new Promise((r) => setTimeout(r, 50));
   } finally {
+    // a failed assertion above must not leave the session retrying: it would hold the run open
+    session.destroy();
     for (const socket of held) socket.destroy();
     silent.close();
   }
