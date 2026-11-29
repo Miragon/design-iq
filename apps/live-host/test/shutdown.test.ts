@@ -79,15 +79,15 @@ test("nothing connected at the signal: the HTTP server closes at once, the exit 
   assert.ok(events.indexOf("flushed") < events.indexOf("exit 0"));
 });
 
-test("a flush that fails still ends the sockets; the hard exit stays the last word", async (t) => {
+test("a flush that fails still ends the sockets; the hard exit stays the last word, with exit code 1", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { deps, events } = fakes(() => Promise.reject(new Error("disk full")));
   gracefulShutdown(deps)("SIGTERM");
   await new Promise((resolve) => setImmediate(resolve));
   assert.ok(events.includes(`sockets ${SERVICE_RESTART} Service Restart`));
-  assert.ok(!events.includes("exit 0"), "a connection still open: no exit yet");
+  assert.ok(!events.some((e) => e.startsWith("exit")), "a connection still open: no exit yet");
   t.mock.timers.tick(25_000);
-  assert.equal(events.at(-1), "exit 0", "the hard exit, below the platform's kill timeout");
+  assert.equal(events.at(-1), "exit 1", "the hard exit, below the platform's kill timeout: the flush failed");
 });
 
 test("the closing line names the documents whose store still failed at the last try", async () => {
@@ -111,4 +111,67 @@ test("the closing line names the documents whose store still failed at the last 
   gracefulShutdown(deps([]))("SIGTERM");
   await new Promise((resolve) => setImmediate(resolve));
   assert.match(lines.at(-1) ?? "", /^flush complete: live documents persisted in \d+ms$/);
+});
+
+test("the exit code says whether everything was stored: 0 when nothing was given up, 1 when a document was", async () => {
+  const run = async (givenUp: readonly string[], failed = false) => {
+    const events: string[] = [];
+    let closed!: () => void;
+    const deps: ShutdownDeps = {
+      flush: () => Promise.resolve({ givenUp }),
+      closeSockets: () => undefined,
+      closeHttp: (done) => (closed = done),
+      closeIdle: () => undefined,
+      onClosing: () => void events.push("closing"),
+      release: () => void events.push("released"),
+      exit: (code) => void events.push(`exit ${code}`),
+      log: (line) => void events.push(line),
+      hardExitMs: 25_000,
+    };
+    gracefulShutdown(deps)("SIGTERM", failed);
+    closed();
+    await new Promise((resolve) => setImmediate(resolve));
+    return events;
+  };
+  const clean = await run([]);
+  assert.equal(clean[0], "closing", "requests and upgrades are refused before anything closes");
+  assert.deepEqual(
+    clean.slice(-3).map((e) => e.replace(/\d+ms/, "Nms")),
+    ["released", "shutdown complete in Nms", "exit 0"],
+  );
+  const lost = await run(["acme/models/processes/order.bpmn"]);
+  assert.equal(lost.at(-1), "exit 1", "a document given up is a shutdown that lost something");
+  assert.ok(lost.includes("released"), "live.db and the instance lock close also then");
+  const crash = await run([], true);
+  assert.equal(crash.at(-1), "exit 1", "a crash's shutdown (an unhandled rejection) exits 1 whatever the flush did");
+});
+
+test("the hard exit says what hangs: a request after the flush keeps the flush's code, an unfinished flush is 1", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const lines: string[] = [];
+  const codes: number[] = [];
+  const deps = (flush: () => Promise<void>): ShutdownDeps => ({
+    flush,
+    closeSockets: () => undefined,
+    closeHttp: () => undefined, // a request still running: the HTTP server never closes
+    closeIdle: () => undefined,
+    exit: (code) => void codes.push(code),
+    log: (line) => void lines.push(line),
+    hardExitMs: 25_000,
+  });
+  gracefulShutdown(deps(() => Promise.resolve()))("SIGTERM");
+  await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(25_000);
+  assert.deepEqual(codes, [0], "the documents were stored: a request left running is no loss of theirs");
+  assert.match(
+    lines.at(-1) ?? "",
+    /hard exit after 25000ms with a request or socket still open; the flush had finished/,
+  );
+  assert.ok(!lines.some((line) => line.includes("may not be stored")), "no false alarm after a finished flush");
+
+  lines.length = 0;
+  gracefulShutdown(deps(() => new Promise<void>(() => undefined)))("SIGTERM");
+  t.mock.timers.tick(25_000);
+  assert.deepEqual(codes, [0, 1]);
+  assert.match(lines.at(-1) ?? "", /hard exit after 25000ms before the flush finished: documents may not be stored/);
 });

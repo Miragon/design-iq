@@ -37,6 +37,7 @@ import { SESSION_EXPIRED } from "@designiq/contracts/live";
 import { OutgoingMessage } from "@hocuspocus/server";
 
 import type { Session } from "../adapters/sqlite/sessions.ts";
+import { expectedEnd } from "../log.ts";
 import type { ConnectedRepo } from "../repos/registry.ts";
 
 /** the reason a connection whose write right was taken away ends with: a refused join's */
@@ -98,7 +99,9 @@ export interface LiveGrantsDeps {
 /**
  * Thrown by beforeHandleMessage for a message of an ended connection: it is not
  * applied. Hocuspocus logs it in one line (no message for its hook log, a short
- * stack) and closes the room on the socket, which end() did already.
+ * stack) and closes the room on the socket, which end() did already. That line is
+ * an `info` one (src/log.ts expectedEnd): a session's end or a bearer's expiry is
+ * no failure of the host, and operators alert on `error` lines.
  */
 export class ConnectionEnded extends Error {
   readonly reason: string;
@@ -109,6 +112,7 @@ export class ConnectionEnded extends Error {
     this.reason = reason;
     this.code = CLOSE_CODE[reason] ?? 4403;
     this.stack = `ConnectionEnded: ${room}: ${reason}`;
+    expectedEnd(this);
   }
 }
 

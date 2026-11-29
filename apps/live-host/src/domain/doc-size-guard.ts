@@ -20,10 +20,16 @@
  * store-debounce window of in-flight bytes (admit runs before apply, the store
  * encode may miss the last messages) — the cap is "≈max", non-compounding.
  */
+/** the share of the cap a room's own history must fill for a change refused at the cap
+ *  to renew its lineage (blocked): below it, the change is what is large */
+export const RENEW_AT_SHARE = 0.9;
+
 export class DocSizeGuard {
   private readonly max: number;
   private readonly measureCooldownMs: number;
   private readonly sizes = new Map<string, { base: number; pending: number; measuredAt: number }>();
+  /** the rooms whose next load renews their lineage (blocked), kept over the unload */
+  private readonly renewals = new Set<string>();
 
   constructor(maxBytes: number, measureCooldownMs = 5_000) {
     this.max = maxBytes;
@@ -68,6 +74,45 @@ export class DocSizeGuard {
     if (s.base + updateBytes > this.max) return false; // rejected — doc unchanged
     s.pending = updateBytes;
     return true;
+  }
+
+  /**
+   * Admit or refuse a change of a direct connection (a REST or MCP write: no ws
+   * message, so beforeHandleMessage never sees it, review M38). `bound` is at least
+   * what the change adds to the document's encoded size (Infinity: not known). While
+   * the estimate plus the bound stays under the cap the change is admitted on it; past
+   * it, `sizeWith` (the exact size the document would have with the change) decides
+   * and re-anchors the estimate. No cooldown: a write is no stream of messages, and its
+   * refusal is final (413). A room the guard does not track is measured. false = the
+   * change must NOT be applied.
+   */
+  admitChange(name: string, bound: number, sizeWith: () => number): boolean {
+    const s = this.sizes.get(name);
+    if (s && s.base + s.pending + bound <= this.max) {
+      s.pending += bound;
+      return true;
+    }
+    const size = sizeWith();
+    if (size > this.max) return false;
+    this.sizes.set(name, { base: size, pending: 0, measuredAt: s?.measuredAt ?? 0 });
+    return true;
+  }
+
+  /**
+   * The cap refused a change in `name` (a ws edit, a REST or MCP write), and the room is
+   * `size` bytes now. When its own history fills RENEW_AT_SHARE of the cap or more, no
+   * edit gets in any more: its next load renews the lineage (collab.ts renewLineage),
+   * and true says so. A lineage below that is resumed at its load as it is (review M38).
+   */
+  blocked(name: string, size: number): boolean {
+    if (size < this.max * RENEW_AT_SHARE) return false;
+    this.renewals.add(name);
+    return true;
+  }
+
+  /** whether the cap blocked `name` since its last load (blocked): asked once, at its load */
+  renewsAtLoad(name: string): boolean {
+    return this.renewals.delete(name);
   }
 
   /** current tracked rooms (introspection/tests) */

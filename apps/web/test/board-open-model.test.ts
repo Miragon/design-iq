@@ -15,7 +15,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 
-import { movedNotice, parseMovedNotice } from "@designiq/contracts/live";
+import { HISTORY_RENEWED, movedNotice, parseMovedNotice, STALE_HISTORY } from "@designiq/contracts/live";
 import type { LiveSession, MovedNotice } from "@designiq/live-client";
 import type { EmbeddedEditorContext } from "@miragon/board-renderer";
 import { JSDOM } from "jsdom";
@@ -63,7 +63,12 @@ interface FakeSession {
   user: unknown;
   canvas: unknown;
   moved(to: string): void;
-  docClosed(): void;
+  /** the host closes the room over the open socket; a restart's reason by default */
+  docClosed(reason?: string): void;
+  /** the session synced (again) */
+  resynced(): void;
+  /** the socket dropped or came back */
+  online(up: boolean): void;
 }
 
 /** the shell's linked files over fake sessions: one Y.Doc each, a sync the test settles */
@@ -74,7 +79,9 @@ function linkedFiles(log: Log) {
       log.push(`open ${path}`);
       const doc = new Y.Doc();
       const moved = new Set<(notice: MovedNotice) => void>();
-      const closed = new Set<() => void>();
+      const closed = new Set<(reason: string) => void>();
+      const syncs = new Set<() => void>();
+      const onlines = new Set<(up: boolean) => void>();
       const fake: FakeSession = {
         path,
         synced: deferred(),
@@ -84,8 +91,14 @@ function linkedFiles(log: Log) {
         moved: (to) => {
           for (const listener of [...moved]) listener(parseMovedNotice(movedNotice("acme/models", to, "Grace"))!);
         },
-        docClosed: () => {
-          for (const listener of [...closed]) listener();
+        docClosed: (reason = "Reset Connection") => {
+          for (const listener of [...closed]) listener(reason);
+        },
+        resynced: () => {
+          for (const listener of [...syncs]) listener();
+        },
+        online: (up) => {
+          for (const listener of [...onlines]) listener(up);
         },
         session: {
           doc,
@@ -95,9 +108,18 @@ function linkedFiles(log: Log) {
             moved.add(listener);
             return () => void moved.delete(listener);
           },
-          onDocClose(listener: () => void) {
+          onDocClose(listener: (reason: string) => void) {
             closed.add(listener);
             return () => void closed.delete(listener);
+          },
+          onSynced(listener: () => void) {
+            syncs.add(listener);
+            return () => void syncs.delete(listener);
+          },
+          onOnline(listener: (up: boolean) => void) {
+            onlines.add(listener);
+            listener(true);
+            return () => void onlines.delete(listener);
           },
           whenSynced: () => fake.synced.promise,
           setCanvasPresence(canvas: unknown) {
@@ -250,6 +272,7 @@ function setup(
   listed: readonly string[] | undefined,
   productOpts: Parameters<typeof product>[1] = {},
   server?: () => readonly string[],
+  closedRoomWaitMs?: number,
 ) {
   const log: Log = [];
   const linked = linkedFiles(log);
@@ -269,6 +292,7 @@ function setup(
     paths: modelPathsOf(models.dir, SHOWN),
     texts: createModelTexts(),
     log: (line) => void log.push(`log ${line}`),
+    ...(closedRoomWaitMs !== undefined ? { closedRoomWaitMs } : {}),
   };
   const node = nodeContext(path);
   const editor = openModel(node.context, deps);
@@ -684,11 +708,43 @@ test("a node says when its file could not be opened or shown, and asks again whe
   ctx.sync?.onUnrenderable?.(null);
   assert.equal(stateOf(node.element).state, "ready");
 
-  // the Live Host closes the room: said, and the editor and the session go
+  // a restart closes the room before it ends the socket (review M23): the node loads, its editor
+  // and its session stay, and the rejoin's sync makes it ready again
   linked.sessions[1]?.docClosed();
-  assert.equal(stateOf(node.element).state, "failed");
+  assert.deepEqual(stateOf(node.element), { state: "loading", text: MODEL_STATE_TEXT.loading });
+  assert.equal(log.at(-1), `mount ${path}`, "nothing is destroyed: what the editor holds rejoins with it");
+  linked.sessions[1]?.online(false);
+  linked.sessions[1]?.online(true);
+  linked.sessions[1]?.resynced();
+  assert.equal(stateOf(node.element).state, "ready");
+  assert.equal(node.element.dataset.modelDrawn, "true");
+
+  // a close nothing brings back: said, and the editor and the session go
+  linked.sessions[1]?.docClosed(HISTORY_RENEWED);
+  assert.deepEqual(stateOf(node.element), {
+    state: "failed",
+    text: `${MODEL_STATE_TEXT.failed} The Live Host renewed its history while this board was away. Reload the page.`,
+  });
   assert.deepEqual(log.slice(-2), [`destroy editor ${path}`, `destroy session ${path}`]);
   assert.equal(node.element.dataset.modelDrawn, undefined);
+});
+
+test("a room closed over a socket that stays up and never taken back: the node fails after the wait", async () => {
+  const path = "processes/order.bpmn";
+  const { log, linked, editors, node } = setup(path, [path], {}, undefined, 20);
+  await flush();
+  linked.sessions[0]?.synced.resolve();
+  await flush();
+  editors.editors[0]?.ctx.sync?.onImported?.();
+  assert.equal(stateOf(node.element).state, "ready");
+  linked.sessions[0]?.docClosed();
+  assert.equal(stateOf(node.element).state, "loading");
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.deepEqual(stateOf(node.element), {
+    state: "failed",
+    text: `${MODEL_STATE_TEXT.failed} The Live Host closed it and has not taken it back. Reload the page.`,
+  });
+  assert.deepEqual(log.slice(-2), [`destroy editor ${path}`, `destroy session ${path}`]);
 });
 
 test("a room closed while its editor mounts: the node says it failed, whatever the editor draws meanwhile", async () => {
@@ -698,13 +754,13 @@ test("a room closed while its editor mounts: the node says it failed, whatever t
   linked.sessions[0]?.synced.resolve();
   await flush();
   assert.deepEqual(log, [`open ${path}`, `mount ${path}`]);
-  linked.sessions[0]?.docClosed();
+  linked.sessions[0]?.docClosed(STALE_HISTORY);
   const failed = {
     state: "failed",
-    text: `${MODEL_STATE_TEXT.failed} the Live Host closed this model's live document`,
+    text: `${MODEL_STATE_TEXT.failed} It was replaced while this board was away. Reload the page.`,
   };
   assert.deepEqual(stateOf(node.element), failed);
-  await assert.rejects(editor.ready, /closed this model's live document/);
+  await assert.rejects(editor.ready, /replaced while this board was away/);
   // the editor's first import finishes inside its mount (a Miragon editor's import awaits nothing)
   const ctx = editors.editors[0]?.ctx;
   assert.ok(ctx);

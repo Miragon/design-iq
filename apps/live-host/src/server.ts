@@ -39,8 +39,10 @@ import { createGitLabSource, GITLAB_CONNECTION_REF } from "./adapters/gitlab/sou
 import { SqliteAccessAnswers } from "./adapters/sqlite/access-answers.ts";
 import { SqliteActivityStore } from "./adapters/sqlite/activity-store.ts";
 import { SqliteFavoritesStore } from "./adapters/sqlite/favorites-store.ts";
+import { lockDataDir } from "./adapters/sqlite/instance-lock.ts";
 import { LineageStore } from "./adapters/sqlite/lineage-store.ts";
 import { openLiveDb } from "./adapters/sqlite/open.ts";
+import { checkSchema, recordSchema } from "./adapters/sqlite/schema.ts";
 import { SessionStore } from "./adapters/sqlite/sessions.ts";
 import { SqliteTodoJobStore } from "./adapters/sqlite/todo-job-store.ts";
 import { AgentPresence } from "./application/agent-presence.ts";
@@ -61,7 +63,10 @@ import { makeOidcLogin } from "./auth/oidc-login.ts";
 import { dataDirProblem } from "./data-dir.ts";
 import { ConnectionLimiter } from "./domain/conn-limit.ts";
 import { DocSizeGuard } from "./domain/doc-size-guard.ts";
+import { httpUrl, MAX_TIMER_MS, oneOf, onOff, wholeNumber } from "./domain/env-values.ts";
 import { describeError } from "./domain/error-detail.ts";
+import { LogThrottle } from "./domain/log-throttle.ts";
+import { orphanedData } from "./domain/orphaned-data.ts";
 import { docCodecForPath } from "./domain/rooms.ts";
 import { type StartupConfiguration, startupReport, startupWarningLines } from "./domain/startup-report.ts";
 import { configureEgress } from "./egress.ts";
@@ -70,6 +75,7 @@ import { clientAddress, wsSettings } from "./http/client-address.ts";
 import { editorSchemes } from "./http/editor-login.ts";
 import { gracefulShutdown } from "./http/shutdown.ts";
 import { wsGate } from "./http/ws-gate.ts";
+import { asHost, bounded, installLogger, LOG_FORMATS, LOG_LEVELS } from "./log.ts";
 import { AccessCache } from "./repos/access.ts";
 import { hasContentConfig, loadContentConfig, notAContentRepoReason } from "./repos/content.ts";
 import { RepoRegistry, staticRepoFor } from "./repos/registry.ts";
@@ -81,8 +87,30 @@ import { WorkspaceManager } from "./repos/workspaces.ts";
 const ENV_FILE = resolve(dirname(fileURLToPath(import.meta.url)), "..", ".env");
 if (existsSync(ENV_FILE)) process.loadEnvFile(ENV_FILE);
 
+// lines a stranger can cause (a refused sign-in, upgrade or bearer, what ws and
+// Hocuspocus log of a connection's bytes before it signs in): a few a minute each, the
+// rest counted (domain/log-throttle.ts, review M51). What it writes is the host's
+const strangers = new LogThrottle({ limit: 20, windowMs: 60_000, write: (line) => asHost(() => console.log(line)) });
+setInterval(() => strangers.flush(), 60_000).unref();
+
+// every line console.* writes from here on: a time, a level, one line per entry with
+// a client's values escaped, JSON lines on request, a stranger's line throttled (src/log.ts)
+installLogger({
+  format: oneOf(process.env, "LIVE_LOG_FORMAT", LOG_FORMATS, "text"),
+  level: oneOf(process.env, "LIVE_LOG_LEVEL", LOG_LEVELS, "info"),
+  stranger: (line) => strangers.line("lines of ws connections not signed in", `ws connection not signed in: ${line}`),
+});
+/** this Live Host's release, for the messages that name it */
+const HOST_VERSION = (
+  JSON.parse(readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "..", "package.json"), "utf8")) as {
+    version?: string;
+  }
+).version;
+
+// numbers and switches are read strictly: a value that is no number of its kind stops
+// the boot with its name (domain/env-values.ts); NaN used to switch the limit off
 // ONE port for HTTP + WebSocket (Fly maps 443 → this internal port)
-const PORT = Number(process.env.PORT ?? 8301);
+const PORT = wholeNumber(process.env, "PORT", 8301, { min: 0, max: 65_535 });
 // normalized ONCE: a trailing slash in the env would leak into every derived
 // URL (`${PUBLIC_URL}/mcp` audiences, deep links, OAuth redirect URIs)
 const PUBLIC_URL = (process.env.LIVE_PUBLIC_URL ?? `http://localhost:${PORT}`).replace(/\/+$/, "");
@@ -108,7 +136,22 @@ const migrations = new RoomMigrations();
 // that would push the doc past the cap is rejected in beforeHandleMessage — bounds
 // in-memory growth, a CRDT can't be shrunk after the fact) and at PERSIST (an
 // oversized doc is never written to SQLite or the workspace file). Env-overridable.
-const MAX_DOC_BYTES = Number(process.env.LIVE_MAX_DOC_BYTES ?? 8_000_000);
+const MAX_DOC_BYTES = wholeNumber(process.env, "LIVE_MAX_DOC_BYTES", 8_000_000);
+/** the shutdown's hard exit (http/shutdown.ts), below the platform's kill timeout; a
+ *  timer's delay, so at most MAX_TIMER_MS: a longer one fired after 1 ms and cut the flush off */
+const SHUTDOWN_MS = wholeNumber(process.env, "LIVE_SHUTDOWN_MS", 25_000, { max: MAX_TIMER_MS });
+/** how long a Live Host waits for another one on its data directory to stop */
+const INSTANCE_WAIT_MS = wholeNumber(process.env, "LIVE_INSTANCE_WAIT_MS", 30_000, { min: 0, max: MAX_TIMER_MS });
+const MCP_READONLY = onOff(process.env, "LIVE_MCP_READONLY");
+// the semantic BPMN tools (ADR 0009: get_process_outline, edit_process,
+// layout_process on @miragon/bpmn-cli), opt-in until the A/B gate is run
+const MCP_BPMN_EDIT = onOff(process.env, "LIVE_MCP_BPMN_EDIT");
+// a sign-out ends the IdP's session too only when asked (RP-initiated logout,
+// auth/oidc-login.ts): at Entra ID it signs the person out of every Microsoft app
+const OIDC_LOGOUT = oneOf(process.env, "LIVE_OIDC_LOGOUT", ["local", "idp"] as const, "local");
+// the browser goes there after a sign-out: a URL it cannot open would fail every sign-out
+// with a 500 after the session had already ended
+const OIDC_LOGOUT_URL = httpUrl(process.env, "LIVE_OIDC_LOGOUT_URL");
 const docGuard = new DocSizeGuard(MAX_DOC_BYTES);
 
 // WebSocket connection ceiling (DoS guard, domain/conn-limit.ts): a global cap; per
@@ -126,7 +169,8 @@ const wsLimit = new ConnectionLimiter(WS_LIMITS);
 // at the first write (src/data-dir.ts)
 const dataDirRefusal = dataDirProblem(DATA_DIR);
 if (dataDirRefusal) {
-  console.error(dataDirRefusal);
+  // one entry per line: the commands it names stay copyable
+  for (const line of dataDirRefusal.split("\n")) console.error(line);
   process.exit(1);
 }
 
@@ -135,6 +179,10 @@ if (dataDirRefusal) {
 // every character duplicates (observed live — see apps/live-host/README.md).
 mkdirSync(DATA_DIR, { recursive: true });
 
+// one Live Host per data directory: a second one waits for the first to stop, then
+// refuses to start (adapters/sqlite/instance-lock.ts)
+const instanceLock = await lockDataDir(DATA_DIR, { waitMs: INSTANCE_WAIT_MS, log: (line) => console.log(line) });
+
 // a corporate network: HTTPS_PROXY / NO_PROXY for Node's own requests too (git reads
 // them itself), and NODE_EXTRA_CA_CERTS for git too (Node reads it itself), before
 // the first outbound request (src/egress.ts)
@@ -142,6 +190,9 @@ const egress = configureEgress(process.env, DATA_DIR);
 
 // WAL and a short busy timeout: a backup or an operator's query never fails a store
 const db = openLiveDb(join(DATA_DIR, "live.db"));
+// a live.db a newer Live Host migrated beyond what this one can run on stops the boot
+// here, before anything writes to it (adapters/sqlite/schema.ts)
+const schema = checkSchema(db, HOST_VERSION);
 const lineage = new LineageStore(db, HOST_REPO);
 // rooms the host could not store (live.db, the file, the size limit): a REST/MCP
 // save answers 503 for them, /healthz reports them, and each stays loaded and is
@@ -445,7 +496,8 @@ const access = NO_AUTH ? allowAllAccess : new AccessCache(connectionSource, new 
 // an open room connection lasts as long as its session and its write right: a sign-out,
 // the session's end or a right taken away ends it (application/live-grants.ts)
 const grants = access instanceof AccessCache ? new LiveGrants({ sessions, access, registry }) : undefined;
-grants?.start();
+// its sweep's timer is unref'd and stopped at the shutdown's release, before live.db closes
+const stopGrants = grants?.start();
 
 // rooms ("<repo-full-name>/<path>") → repo + on-disk path: splitRoom / toDiskPath
 // live in ./repos/rooms.ts (pure + unit-tested). They take the registry/workspace
@@ -525,18 +577,6 @@ const oidc =
         }),
       }
     : undefined;
-// a sign-out ends the IdP's session too only when asked (RP-initiated logout,
-// auth/oidc-login.ts): at Entra ID it signs the person out of every Microsoft app
-const OIDC_LOGOUT = process.env.LIVE_OIDC_LOGOUT || "local";
-if (OIDC_LOGOUT !== "local" && OIDC_LOGOUT !== "idp") {
-  throw new Error(`LIVE_OIDC_LOGOUT must be "idp" or "local" (got "${OIDC_LOGOUT}")`);
-}
-// the browser goes there after a sign-out: a URL it cannot open would fail every sign-out
-// with a 500 after the session had already ended
-const OIDC_LOGOUT_URL = process.env.LIVE_OIDC_LOGOUT_URL || undefined;
-if (OIDC_LOGOUT_URL !== undefined && !/^https?:$/.test(URL.parse(OIDC_LOGOUT_URL)?.protocol ?? "")) {
-  throw new Error(`LIVE_OIDC_LOGOUT_URL must be an absolute http(s) URL (got "${OIDC_LOGOUT_URL}")`);
-}
 // Interactive browser SSO on the same identity contract: LIVE_OIDC_CLIENT_ID
 // switches the web login to the IdP's hosted flow (code + PKCE; auth/oidc-login.ts).
 // No secret → public client. Needs the resource-server config above — the flow's
@@ -591,14 +631,36 @@ if (!NO_AUTH && githubSource && gitlabSource && !process.env.LIVE_OIDC_GITLAB_LO
 // boot refused above leaves live.db as the previous image left it, so a
 // rollback keeps working
 sessions.migrate();
+{
+  const recorded = recordSchema(db);
+  console.log(
+    recorded.from === recorded.to
+      ? `live.db schema ${recorded.to}${schema.version > recorded.to ? " (written by a newer Live Host, readable by this one)" : ""}`
+      : `live.db schema ${recorded.from} → ${recorded.to}`,
+  );
+}
+// sessions last a working day; a browser never sends an expired cookie again, so
+// the store sweeps them (at boot and every hour), not only when one is looked up.
+// The open room connections of a session swept here end with it at once, not only at
+// the next check of live-grants.ts (which reads each session again every 30 s)
+sessions.sweep();
+setInterval(() => {
+  try {
+    if (sessions.sweep() > 0) {
+      grants
+        ?.check((grant) => grant.sessionId !== undefined)
+        .catch((e: unknown) => console.log(`live connections not checked again: ${describeError(e)}`));
+    }
+  } catch (e) {
+    console.log(`session sweep failed: ${describeError(e)}`);
+  }
+  // and the access answers of the sessions that ended with them (repos/access.ts)
+  if (access instanceof AccessCache) access.sweep();
+}, 3_600_000).unref();
 // background todo work (#208/#210): a renamed process's todos follow it, a
 // deleted one's close on request — one tracker write at a time, persisted
 // until done so a restart resumes it (resumed below, once the registry synced)
 const todoJobs = issues ? new TodoJobs({ issues, store: new SqliteTodoJobStore(db) }) : undefined;
-const MCP_READONLY = process.env.LIVE_MCP_READONLY === "1";
-// the semantic BPMN tools (ADR 0009: get_process_outline, edit_process,
-// layout_process on @miragon/bpmn-cli) — opt-in until the A/B gate is run
-const MCP_BPMN_EDIT = process.env.LIVE_MCP_BPMN_EDIT === "1";
 
 // single-use ws tickets for the MCP-App widget's live connection — minted by
 // /mcp (mint_ws_ticket), redeemed in onAuthenticate (application/ws-tickets.ts)
@@ -606,6 +668,9 @@ const wsTickets = new WsTicketStore();
 // single-use sign-in codes for EDITOR logins (the VS Code extension) — issued by
 // the login callback, redeemed by POST /auth/exchange (application/login-codes.ts)
 const loginCodes = new LoginCodeStore();
+
+/** set by the shutdown: from then on a request or an upgrade is refused (http/shutdown.ts) */
+let closing = false;
 
 const server = new Server({
   // no `port`: Hocuspocus does NOT open its own listener — we attach its
@@ -638,6 +703,8 @@ const server = new Server({
     connections: local ? undefined : wsLimit,
     storeHealth,
     grants,
+    refused: (room, why) =>
+      strangers.line("refused ws sign-ins", `ws sign-in refused: ${bounded(room, 300)}: ${bounded(why, 300)}`),
   }),
 });
 
@@ -738,10 +805,14 @@ const httpServer = startApi(PORT, {
   // server-side, per-request-authorized (no ws client, no second data path)
   openDoc: (room) => server.hocuspocus.openDirectConnection(room),
   maxDocBytes: MAX_DOC_BYTES,
+  // ... and measure their writes against the same cap and guard as a ws edit
+  docGuard,
   oidc,
   oidcLogin,
   mcpReadOnly: MCP_READONLY,
   bpmnEdit: MCP_BPMN_EDIT,
+  closing: () => closing,
+  strangerLine: (line) => strangers.line("refused requests of callers not signed in", line),
 });
 
 // one port for everything: route WebSocket upgrades into Hocuspocus, so ws
@@ -759,6 +830,8 @@ httpServer.on(
     // with LIVE_AUTH=none no connection signs in, and none is a stranger
     signInWithinMs: local ? undefined : WS_SIGN_IN_MS,
     unsignedBytes: local ? undefined : 2 * 1024 * 1024,
+    closing: () => closing,
+    log: (line) => strangers.line("refused or ended ws connections", line),
   }),
 );
 
@@ -784,7 +857,7 @@ const shutdown = gracefulShutdown({
     // held from here on, so server.destroy(), which waits for every document to
     // unload, is not kept waiting for them until the hard exit
     const failing = storeHealth.failures().length;
-    if (failing > 0) console.log(`shutdown: one more try for ${failing} document(s) whose store failed`);
+    if (failing > 0) console.warn(`shutdown: one more try for ${failing} document(s) whose store failed`);
     const lost = await storeHealth.lastTry();
     // a document given up that nobody is connected to has no disconnect left to unload it
     for (const { room } of lost) {
@@ -800,11 +873,35 @@ const shutdown = gracefulShutdown({
     ).crossws.closeAll(code, reason, force),
   closeHttp: (closed) => httpServer.close(closed),
   closeIdle: () => httpServer.closeIdleConnections(),
+  onClosing: () => {
+    closing = true;
+  },
+  // every store is done and every connection gone: what the host holds open closes,
+  // live.db first (its last connection folds the -wal file in), then the instance lock
+  release: () => {
+    tokens?.stop();
+    stopGrants?.();
+    // what the throttle held back in the last window too: no later flush tells it
+    strangers.flush(true);
+    db.close();
+    instanceLock.release();
+  },
   exit: (code) => process.exit(code),
-  log: (line) => console.log(line),
-  hardExitMs: Number(process.env.LIVE_SHUTDOWN_MS ?? 25_000),
+  // its lines through the log, a loss as an error line (http/shutdown.ts)
+  hardExitMs: SHUTDOWN_MS,
 });
 for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, () => shutdown(signal));
+// an error nothing caught (a background job's, a library's): Node would end the
+// process on the spot, without the flush, and up to 10 s of edits with it. It is
+// logged, and the host shuts down as on SIGTERM, with exit code 1 (review L19)
+process.on("unhandledRejection", (reason) => {
+  console.error("unhandled rejection, shutting down:", reason);
+  shutdown("unhandled rejection", true);
+});
+process.on("uncaughtException", (error) => {
+  console.error("uncaught exception, shutting down:", error);
+  shutdown("uncaught exception", true);
+});
 
 void (async () => {
   // seed the registry from the connection source (local app key OR remote mint)
@@ -841,6 +938,20 @@ void (async () => {
     mcp: { readOnly: MCP_READONLY, bpmnEdit: MCP_BPMN_EDIT },
   });
   for (const line of report.lines) console.log(line);
+  // data of repositories no longer connected stays until an operator removes it:
+  // it may hold unreleased edits, and a repository connected again picks it up
+  // (domain/orphaned-data.ts; docs/on-prem/README.md, Data & backup)
+  try {
+    for (const line of orphanedData({
+      connected: registry.list().map((r) => r.fullName),
+      checkouts: workspaces.checkouts(),
+      rooms: lineage.rooms(),
+      workspacesDir: join(DATA_DIR, "workspaces"),
+    }))
+      console.log(line);
+  } catch (e) {
+    console.log(`the data of repositories no longer connected could not be listed: ${describeError(e)}`);
+  }
   // checkouts made by an earlier boot: record where their default branch
   // stands, so "Updated X ago" has a signal before the next fetch (#213) —
   // one local git process per existing checkout, never at listing time

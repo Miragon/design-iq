@@ -1,0 +1,179 @@
+/**
+ * One Live Host per data directory (adapters/sqlite/instance-lock.ts, review M30,
+ * M33): a second process on the same data waits a moment for the first to stop,
+ * then refuses to start and names the holder; a holder that died (kill -9) blocks
+ * nothing, the kernel drops its lock with it. With the real server (src/server.ts)
+ * spawned twice on one data directory too.
+ */
+import assert from "node:assert/strict";
+import { type ChildProcess, spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { DataDirTaken, lockDataDir } from "../src/adapters/sqlite/instance-lock.ts";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const SERVER = join(HERE, "..", "src", "server.ts");
+const LOCK_MODULE = join(HERE, "..", "src", "adapters", "sqlite", "instance-lock.ts");
+
+test("a second holder is refused at once with waitMs 0, naming the first; released, the data is free", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "designiq-lock-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const first = await lockDataDir(dir, { waitMs: 0, log: () => undefined });
+  await assert.rejects(
+    () => lockDataDir(dir, { waitMs: 0, log: () => undefined }),
+    (e: unknown) =>
+      e instanceof DataDirTaken &&
+      e.message.startsWith(`another Live Host is running on ${dir} (process ${process.pid} on `) &&
+      e.message.includes("One Live Host per data directory"),
+  );
+  first.release();
+  const second = await lockDataDir(dir, { waitMs: 0, log: () => undefined });
+  second.release();
+});
+
+test("a second Live Host waits for the first to stop (a restart that overlaps), then takes over", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "designiq-lock-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const first = await lockDataDir(dir, { waitMs: 0, log: () => undefined });
+  const lines: string[] = [];
+  setTimeout(() => first.release(), 300);
+  const started = Date.now();
+  const second = await lockDataDir(dir, { waitMs: 5_000, pollMs: 50, log: (line) => void lines.push(line) });
+  assert.ok(Date.now() - started >= 250);
+  assert.match(lines[0] ?? "", /another Live Host runs on .* waiting up to 5s for it to stop/);
+  assert.match(lines[1] ?? "", /the other Live Host stopped/);
+  second.release();
+  // and one that does not stop: refused once the wait is over
+  const holder = await lockDataDir(dir, { waitMs: 0, log: () => undefined });
+  t.after(() => holder.release());
+  await assert.rejects(
+    () => lockDataDir(dir, { waitMs: 200, pollMs: 50, log: () => undefined }),
+    /did not stop within 200ms/,
+  );
+});
+
+/** a process that takes the lock and holds it until it is killed */
+function holderProcess(dir: string): Promise<ChildProcess> {
+  const child = spawn(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `const { lockDataDir } = await import(${JSON.stringify(LOCK_MODULE)});
+       await lockDataDir(${JSON.stringify(dir)}, { waitMs: 0, log: () => undefined });
+       console.log("holding");
+       setInterval(() => undefined, 1000);`,
+    ],
+    { stdio: ["ignore", "pipe", "inherit"] },
+  );
+  return new Promise((resolve, reject) => {
+    child.stdout!.on("data", (chunk: Buffer) => chunk.toString().includes("holding") && resolve(child));
+    child.once("exit", (code) => reject(new Error(`the holder exited (${code})`)));
+  });
+}
+
+test("across processes: held by another process it is refused; that process killed with -9, it is free at once", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "designiq-lock-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const holder = await holderProcess(dir);
+  t.after(() => holder.kill("SIGKILL"));
+  await assert.rejects(
+    () => lockDataDir(dir, { waitMs: 0, log: () => undefined }),
+    (e: unknown) => e instanceof DataDirTaken && e.message.includes(`(process ${holder.pid} on `),
+  );
+  const gone = new Promise((resolve) => holder.once("exit", resolve));
+  holder.kill("SIGKILL");
+  await gone;
+  const started = Date.now();
+  const lock = await lockDataDir(dir, { waitMs: 0, log: () => undefined });
+  assert.ok(Date.now() - started < 1000, "no stale lock to wait out");
+  lock.release();
+});
+
+async function freePort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as { port: number };
+  await new Promise((resolve) => server.close(resolve));
+  return port;
+}
+
+/** the real Live Host, LIVE_AUTH=none, on `data`: resolves once it is ready or has exited */
+function liveHost(port: number, content: string, data: string, env: Record<string, string> = {}) {
+  const log: string[] = [];
+  const child = spawn(process.execPath, [SERVER], {
+    stdio: ["ignore", "pipe", "pipe"],
+    env: {
+      PATH: process.env.PATH,
+      PORT: String(port),
+      LIVE_AUTH: "none",
+      LIVE_HOST_CONTENT_DIR: content,
+      LIVE_DATA_DIR: data,
+      LIVE_PUBLIC_URL: `http://127.0.0.1:${port}`,
+      GITHUB_REPO: "acme/models",
+      // empty instead of unset: a developer's apps/live-host/.env never fills in what is already set
+      GITHUB_APP_ID: "",
+      GITHUB_CLIENT_ID: "",
+      GITHUB_CLIENT_SECRET: "",
+      TOKEN_MINT_URL: "",
+      TENANT_INSTALLATION_ID: "",
+      LIVE_OIDC_ISSUER: "",
+      LIVE_OIDC_JWKS_URL: "",
+      LIVE_OIDC_CLIENT_ID: "",
+      ...env,
+    },
+  });
+  const outcome = new Promise<{ ready: boolean; code: number | null }>((resolve) => {
+    const take = (chunk: Buffer): void => {
+      for (const line of chunk.toString().split("\n")) if (line.trim()) log.push(line.trim());
+      if (log.some((line) => line.includes("Live Host ready"))) resolve({ ready: true, code: null });
+    };
+    child.stdout!.on("data", take);
+    child.stderr!.on("data", take);
+    child.once("exit", (code) => resolve({ ready: false, code }));
+  });
+  return { child, log, outcome };
+}
+
+test("the real server: a second Live Host on the same data directory does not start; after a kill -9 the next one does", async (t) => {
+  const content = mkdtempSync(join(tmpdir(), "designiq-lock-content-"));
+  const data = mkdtempSync(join(tmpdir(), "designiq-lock-data-"));
+  t.after(() => {
+    rmSync(content, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true });
+  });
+  mkdirSync(join(content, "processes"));
+  writeFileSync(join(content, "designiq.yml"), "models: processes\n");
+  writeFileSync(join(content, "processes", "a.bpmn"), '<definitions id="a" />\n');
+
+  const first = liveHost(await freePort(), content, data);
+  t.after(() => first.child.kill("SIGKILL"));
+  assert.equal((await first.outcome).ready, true, first.log.join("\n"));
+
+  const second = liveHost(await freePort(), content, data, { LIVE_INSTANCE_WAIT_MS: "1000" });
+  t.after(() => second.child.kill("SIGKILL"));
+  const refused = await second.outcome;
+  assert.equal(refused.ready, false, second.log.join("\n"));
+  assert.equal(refused.code, 1);
+  const said = second.log.join("\n");
+  assert.match(said, /instance lock: another Live Host runs on .* waiting up to 1s for it to stop/);
+  assert.match(
+    said,
+    new RegExp(`another Live Host is running on ${data} \\(process ${first.child.pid} on .*did not stop within 1s`),
+  );
+
+  const died = new Promise((resolve) => first.child.once("exit", resolve));
+  first.child.kill("SIGKILL");
+  await died;
+  const started = Date.now();
+  const third = liveHost(await freePort(), content, data, { LIVE_INSTANCE_WAIT_MS: "0" });
+  t.after(() => third.child.kill("SIGKILL"));
+  assert.equal((await third.outcome).ready, true, third.log.join("\n"));
+  assert.ok(Date.now() - started < 15_000);
+  assert.ok(!third.log.some((line) => line.includes("instance lock")), "nothing to wait for after a kill -9");
+});

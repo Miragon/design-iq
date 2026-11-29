@@ -87,7 +87,7 @@ test("a room closed for a restart reads Reconnecting; a refused history or the s
   );
   assert.equal(closed("live"), "reconnecting");
   assert.equal(closed("error"), "error");
-  assert.match(source, /reason === STALE_HISTORY \|\| reason === DOC_TOO_LARGE/);
+  assert.match(source, /reason === STALE_HISTORY \|\| reason === HISTORY_RENEWED \|\| reason === DOC_TOO_LARGE/);
   const body = /session\.onDocClose\(\(reason\) => \{([\s\S]*?)\n {4}\}\);/.exec(source)?.[1] ?? "";
   assert.match(body, /closedRoom\.closed\(\);/, "the close arms the closed room's watch");
   assert.match(source, /closedRoom\.synced\(\);/, "a sync ends it");

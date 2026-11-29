@@ -3,18 +3,27 @@
 #   cp .env.example .env    # fill in LIVE_PUBLIC_URL + your GitHub credentials
 #   docker compose up -d
 #
+# The release it runs is pinned: DESIGNIQ_VERSION in .env (.env.example carries the
+# current one). An upgrade is a deliberate change of that line, after a backup
+# (docs/on-prem/README.md, Upgrades); there is no `latest` that moves on its own.
+#
+# One Live Host per data directory: do not scale the live-host service. A second
+# one on the same ./data waits LIVE_INSTANCE_WAIT_MS for the first to stop, then
+# refuses to start.
+#
 # The image serves HTTP API + web app + WebSocket sync on ONE port (8080
 # in-container). ghcr.io/miragon/designiq-live-host is the same artifact Miragon's
 # hosted cells run.
 
 services:
   live-host:
-    # DESIGNIQ_VERSION wins; BPMIQ_VERSION stays read so a pin in an existing .env never drifts to latest (legacy-name-ok)
-    image: ghcr.io/miragon/designiq-live-host:${DESIGNIQ_VERSION:-${BPMIQ_VERSION:-latest}} # legacy-name-ok: BPMIQ_VERSION only
+    # DESIGNIQ_VERSION wins; BPMIQ_VERSION stays read so a pin in an existing .env keeps working (legacy-name-ok).
+    # Neither set: compose refuses to start instead of pulling whatever is newest
+    image: ghcr.io/miragon/designiq-live-host:${DESIGNIQ_VERSION:-${BPMIQ_VERSION:?set DESIGNIQ_VERSION in .env to the release to run (vX.Y.Z, .env.example names the current one)}} # legacy-name-ok: BPMIQ_VERSION only
     env_file:
       - path: .env
-        required: false # `--profile keycloak up -d keycloak` must work before one exists;
-        # without a .env the Live Host itself refuses to boot (no login configured) — write it first
+        required: false # the Live Host itself refuses to boot without one (no login configured);
+        # compose needs DESIGNIQ_VERSION from it for every service, `--profile keycloak up -d keycloak` too
     ports:
       # host 8301 → container 8080 (the image pins PORT=8080; HTTP + ws share it)
       - "8301:8080"
@@ -36,8 +45,16 @@ services:
     # Graceful shutdown MUST outlast the in-process hard exit (LIVE_SHUTDOWN_MS,
     # default 25s): on SIGTERM the server flushes the debounced write-throughs
     # (up to ~10s of pending edits per open doc) to SQLite and the workspace
-    # tree — a shorter grace period SIGKILLs mid-flush and loses edits.
+    # tree; a shorter grace period SIGKILLs mid-flush and loses edits. A stop
+    # usually takes about a second; its exit code is 1 when a document could not
+    # be stored (the log names it).
     stop_grace_period: 30s
+    # the log rotates: at most 5 files of 10 MB (it shares the disk with ./data)
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     healthcheck:
       # the image ships NO curl/wget — probe /healthz with node's global fetch
       # (200 ok / 503 degraded: SQLite unwritable or disk critically low)
@@ -78,6 +95,7 @@ services:
     volumes:
       - ./keycloak/realm-designiq.json:/opt/keycloak/data/import/realm-designiq.json:ro
     restart: unless-stopped
+    logging: *logging
     healthcheck:
       # no curl in the image — bash's /dev/tcp against the management port
       test:
@@ -92,7 +110,7 @@ services:
   # for shape.
   #
   # mcp:
-  #   image: ghcr.io/miragon/designiq-mcp:${DESIGNIQ_VERSION:-${BPMIQ_VERSION:-latest}} # legacy-name-ok: BPMIQ_VERSION only
+  #   image: ghcr.io/miragon/designiq-mcp:${DESIGNIQ_VERSION:?set DESIGNIQ_VERSION in .env}
   #   environment:
   #     DESIGNIQ_CONTENT_ROOT: /content # content-repo checkout mounted below
   #     # MCP_TOKEN: change-me     # optional — MCP clients must then send "Authorization: Bearer <token>"

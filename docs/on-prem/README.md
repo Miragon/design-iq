@@ -45,7 +45,7 @@ serves on-prem installs and Miragon's hosted cells).
 
 | Tag              | Meaning                                        |
 | ---------------- | ---------------------------------------------- |
-| `latest`         | latest release; pin `vX.Y.Z` for production    |
+| `latest`         | latest release; evaluation only, it moves      |
 | `vX.Y.Z`         | a specific release                             |
 | `sha-<full-sha>` | a release's commit (full sha, for pin-mapping) |
 
@@ -53,7 +53,9 @@ Every push to `main` is built into a package of its own,
 `ghcr.io/miragon/designiq-live-host-edge` (`edge` for the newest, `sha-<full-sha>` for each
 commit): what pushes it cannot write a release.
 
-The compose file takes the tag from `DESIGNIQ_VERSION` in `.env` (default `latest`).
+The compose file takes the tag from `DESIGNIQ_VERSION` in `.env` and does not start without
+it: an upgrade is a change of that line, never a `pull` that brings whatever is newest.
+`.env.example` names the release it came with.
 
 Container facts: listens on `PORT=8080`, state under `LIVE_DATA_DIR=/data` (mount a
 volume there), ships `git` + CA certificates for cloning connected repos. It runs as the
@@ -74,6 +76,25 @@ it runs as and the command that fixes it. On Linux, a content checkout you bind-
 (`LIVE_HOST_CONTENT_DIR`) must be writable for `1000:1000` as well; Docker Desktop on macOS
 needs nothing. git works in the clones and the checkout whoever owns them.
 
+### One Live Host per data directory
+
+The open documents, the queue of each checkout's git operations and the model histories it
+writes back live in the Live Host's process. Two processes on one data directory would keep
+two copies of each open model: people in one model on the two hosts would not see each
+other, and each host would write its copy over the other's. The Live Host therefore holds a
+lock on `/data` (`instance.lock`) while it runs. A second one waits `LIVE_INSTANCE_WAIT_MS`
+(30 s) for the first to stop, then refuses to start and names the holder (its process and
+host name, from `instance.json`). The lock goes with the process however it ends, a
+`kill -9` included: nothing is left behind to clear.
+
+- **Docker Compose:** do not scale the `live-host` service. `docker compose up -d` stops the
+  old container before it starts the new one.
+- **Kubernetes:** `replicas: 1` and `strategy: type: Recreate` (or a StatefulSet), with a
+  `ReadWriteOnce` volume. The default rolling update starts the new pod before the old one
+  stops: the new one waits, is never ready, and the update does not finish.
+- **No network file system** (NFS, SMB) for `/data`: SQLite's write-ahead log and its locks
+  need a local file system.
+
 ## Quickstart (compose)
 
 1. Register your GitHub App: [github-app-setup.md](github-app-setup.md). You come back
@@ -88,7 +109,7 @@ needs nothing. git works in the clones and the checkout whoever owns them.
 
    ```bash
    cd deploy
-   cp .env.example .env        # fill in LIVE_PUBLIC_URL + the GitHub App values
+   cp .env.example .env        # fill in LIVE_PUBLIC_URL + the GitHub App values; it names the release (DESIGNIQ_VERSION)
    mkdir -p data && sudo chown 1000:1000 data   # Linux only: ./data belongs to the Live Host's user
    docker compose up -d
    ```
@@ -97,7 +118,9 @@ needs nothing. git works in the clones and the checkout whoever owns them.
    annotated env template is [`deploy/.env.example`](https://github.com/Miragon/design-iq/blob/main/deploy/.env.example). It sets
    `stop_grace_period: 30s` so the graceful-shutdown flush (`LIVE_SHUTDOWN_MS`, 25 s) can
    persist debounced write-throughs before the container is killed. Keep that headroom if
-   you write your own unit files.
+   you write your own unit files. A stop with open editors takes about a second; its exit
+   code is `1` when a document could not be stored (see [Health](#health)). The log rotates
+   (`json-file`, 5 files of 10 MB): it shares the disk with `./data`.
 
 4. Put your reverse proxy in front (below), open `https://<your-host>`, sign in at your
    identity provider, connect repositories via GitHub's install picker. Done.
@@ -106,7 +129,8 @@ Plain `docker run` works too:
 
 ```bash
 docker run -d --name designiq -p 8080:8080 -v designiq-data:/data \
-  --env-file .env --stop-timeout 30 ghcr.io/miragon/designiq-live-host:latest
+  --env-file .env --stop-timeout 30 --log-opt max-size=10m --log-opt max-file=5 \
+  ghcr.io/miragon/designiq-live-host:vX.Y.Z
 ```
 
 ## Operating modes
@@ -249,8 +273,8 @@ misses the latest changes. Two ways to back up while the Live Host runs:
 - **A copy from inside the container** (the image has no `sqlite3`):
 
   ```bash
-  docker compose exec live-host mkdir -p /data/backups
-  docker compose exec live-host tar -C /data -cf /data/backups/workspaces.tar workspaces
+  docker compose exec live-host mkdir -p /data/backups /data/workspaces
+  docker compose exec live-host tar -C /data --exclude='.git/*.lock' -cf /data/backups/workspaces.tar workspaces
   docker compose exec live-host node apps/live-host/src/tools/backup.ts /data/backups/live.db
   docker compose exec live-host sh -c 'cd /data/backups && sha256sum live.db workspaces.tar > SHA256SUMS'
   docker compose cp live-host:/data/backups/. ./backups/
@@ -267,7 +291,12 @@ misses the latest changes. Two ways to back up while the Live Host runs:
   `./backups` next to the compose file) and clear the folder for the next run. `SHA256SUMS`
   holds the checksums of both files as the container wrote them; the restore checks them
   before it removes anything, since a file cut short on its way (an interrupted copy, a full
-  disk) still unpacks or copies without an error.
+  disk) still unpacks or copies without an error. The first line also creates the
+  workspaces folder, which a fresh installation has before its first repository is
+  cloned. The archive leaves out the lock files git holds in a checkout's `.git` while it
+  writes (`index.lock` and the like): restored, such a lock would stop every git command in
+  the checkout. A lock a killed Live Host left behind goes when the next one first uses the
+  repository.
 
 Restore the way you backed up. The two ways differ in the `-wal` file, and mixing them loses
 edits.
@@ -369,11 +398,43 @@ docker compose exec live-host node apps/live-host/src/tools/forget-user.ts oidc:
 
 It deletes the person's favorites, recently opened repositories, stored access answers and
 sessions (they are signed out). Their edits stay: they are part of the models, attributed in git.
+A session lasts a working day (12 hours); the Live Host deletes the expired ones at its start
+and every hour, so no login and name stays in `live.db` longer than that after the last
+sign-in.
 
 `access_answers` keeps, per person and repository, the provider's last answer to "may write"
 with its time. It is read only when the provider cannot answer (an outage, a rate limit) and
 no fresher answer is in memory, and only if it is at most a day old: a restart during a GitHub
 outage then does not lock everyone out.
+
+**Repositories no longer connected.** When a repository leaves the host (the GitHub App
+uninstalled or the repository taken off the installation, a project out of `GITLAB_GROUPS`),
+the Live Host forgets it, but keeps its checkout under `/data/workspaces` and its model
+histories in `live.db`: they may hold edits nobody released, which are nowhere else, and a
+repository connected again (an App installed anew after a mistake) goes on with them. It
+never deletes them by itself. Every start names each such repository and what it holds:
+
+```text
+acme/old-models is no longer connected, its data stays: 3 model history(ies) in live.db with edits that may not be released, a checkout in /data/workspaces/acme/old-models. ...
+```
+
+To remove it (an offboarding, a data-subject request), release or save what you need first,
+then run the tool, first without `--yes` to see what would go:
+
+```bash
+docker compose exec live-host node apps/live-host/src/tools/forget-repo.ts acme/old-models
+docker compose exec live-host node apps/live-host/src/tools/forget-repo.ts acme/old-models --yes
+```
+
+It deletes the repository's model histories, its rows in the other tables (favorites, recently
+opened, last activity, access answers, todo jobs) and its checkout, and refuses a repository
+that is still connected. It removes one repository and nothing of another: it refuses a name
+that holds a connected repository or another repository's checkout (a GitLab group such as
+`grp/sub` of `grp/sub/project`) and a path inside a repository. Where no checkout is left to
+tell which part of a model's name is its repository (a restore without the workspaces
+archive), the start names the model histories themselves (`... belong to no connected
+repository and no checkout tells which: grp/sub/gone/processes/b.bpmn`); run the tool with
+the repository's full name.
 
 `repo_activity` holds when each repository last changed (a live edit, its default branch),
 the same for everyone, no personal data. With `LIVE_AUTH=none` every request is the one local
@@ -382,15 +443,49 @@ principal, so favorites and recently opened repositories are **shared host-wide*
 
 ## Upgrades
 
-```bash
-docker compose pull && docker compose up -d
+An upgrade is a change of `DESIGNIQ_VERSION` in `.env`, never a `pull` of whatever is newest:
+
+1. Read the release notes of every release between yours and the new one, and the
+   "Coming from" notes below. A release can ask for a step of yours (5.14.0 needed a
+   `chown` of the data directory before its first start).
+2. Back up `live.db` and the workspaces ([Data & backup](#data--backup)), and keep the
+   backup until the new release has run for a while: it is the way back.
+3. Set the new release and recreate:
+
+   ```bash
+   sed -i 's/^DESIGNIQ_VERSION=.*/DESIGNIQ_VERSION=vX.Y.Z/' .env
+   docker compose pull && docker compose up -d
+   ```
+
+   SIGTERM triggers the graceful flush, `/data` carries the state across.
+
+4. Watch the start: `docker compose logs -f live-host` until `Live Host ready`, then
+   `/healthz`. A boot that is refused names why and what to do.
+
+Releases are semver-tagged. Coming from 4.x: [upgrading-to-5.md](../upgrading-to-5.md). The
+image name changed with the rename to designIQ, so `pull` alone does not reach 5.0.
+
+### Rolling back
+
+`live.db` records its schema (`PRAGMA user_version`) and the oldest schema a Live Host must
+know to run on it. Most migrations only add tables or columns, which the release before
+still runs on: then rolling back is setting the previous `DESIGNIQ_VERSION` and
+`docker compose up -d`, and the edits made under the newer release stay. A release whose
+migration the older one cannot run on (a column dropped, a table rebuilt) says so in its
+notes; the older image then refuses to start on that `live.db` and names both schema numbers,
+before it writes anything:
+
+```text
+live.db is at schema 3 and needs a Live Host that knows schema 2 or newer; this one (5.17.1) knows schema 1. ...
 ```
 
-Pull the new tag and recreate. SIGTERM triggers the graceful flush, `/data` carries the
-state across. Releases are semver-tagged; breaking changes (env, data layout) are called
-out in the release notes. For production, pin `vX.Y.Z` and move deliberately. Coming from
-4.x: [upgrading-to-5.md](../upgrading-to-5.md). The image name changed with the rename to
-designIQ, so `pull` alone does not reach 5.0.
+Roll back over such a release with the backup of step 2: stop the Live Host, restore
+`live.db` and the workspaces as in [Data & backup](#data--backup) (edits made since the
+backup are lost), set the previous `DESIGNIQ_VERSION`, start. Releases older than the
+schema version check nothing and fail at their first write instead; roll back to them only
+with the backup taken before the upgrade. Rolling back to 5.13.3 or older runs as root
+again: the files it writes belong to root, and the next upgrade needs the `chown` below once
+more.
 
 **Coming from 5.13.3 or older:** those images ran as root, so the volume or Linux bind
 mount they wrote belongs to root, and the Live Host, which now runs as `1000:1000`, refuses
@@ -411,7 +506,16 @@ A bind mount under Docker Desktop on macOS needs nothing. A `LIVE_AUTH=none` hos
 without `LIVE_LOCAL_USER` now acts as `node` instead of `root`; set `LIVE_LOCAL_USER=root`
 to keep the favorites and recently opened repositories it saved as `local:root`.
 
-**Coming from 5.17 or older:** proxy variables in the container's environment
+**Coming from 5.17 or older:** `DESIGNIQ_VERSION` is required: without it in `.env`, compose
+refuses to start instead of pulling `latest` (copy the line from `.env.example`). A number or
+switch the Live Host cannot read (`LIVE_SHUTDOWN_MS=25s`, `LIVE_MCP_READONLY=yes please`) now
+stops the boot by name instead of switching its limit off. A second Live Host on the same
+data directory refuses to start ([One Live Host per data directory](#one-live-host-per-data-directory)).
+Each log line now starts with its time and level ([Logs](#logs)); a log parser that read
+the bare message needs the new format or `LIVE_LOG_FORMAT=json`. A stop that could not store
+a document exits with `1`.
+
+Also coming from 5.17 or older: proxy variables in the container's environment
 (`HTTPS_PROXY`, `HTTP_PROXY`, also those Docker adds from its own proxy configuration) now
 route the Live Host's own requests too, not only git's. Put the identity provider
 (`keycloak` with the shipped compose file), `localhost` and `127.0.0.1` on `NO_PROXY`
@@ -450,9 +554,18 @@ store works; then the entry goes. What is kept until then:
 
 On a stop (`SIGTERM`, `SIGINT`, `SIGHUP`) the host stores each such document once more and
 gives up on those that still fail, each named in the log (`shutdown: gave up on <document>`)
-and again in the closing line (`flush complete ..., except N document(s) given up`). A
-change that was only in memory is then lost. Free the disk or fix the permission before
-you restart, and watch for the entry to clear.
+and again in the closing line (`flush complete ..., except N document(s) given up`), and
+exits with code `1`. A change that was only in memory is then lost. Free the disk or fix
+the permission before you restart, and watch for the entry to clear.
+
+A stop otherwise takes about a second with editors open: the host refuses what still
+arrives on an open connection (`503` with `Retry-After: 5`, `/healthz` included, and every
+WebSocket upgrade; only a sign-out still goes through), stores every open document, ends
+the editors' sockets (they reconnect to the next host on their own), closes `live.db` and
+exits with `0` and the line `shutdown complete in <n>ms`. Only what still hangs after
+`LIVE_SHUTDOWN_MS` (25 s) meets the hard exit, whose line says whether the documents were
+stored by then (`... before the flush finished: documents may not be stored`, exit code
+`1`) or only a request was still running (`... the flush had finished`).
 
 ```json
 {
@@ -492,3 +605,62 @@ restarted host first uses that repository, and is never listed as a change.
 Standalone (on-prem) the full detail is public: a single-tenant box has nothing to gate.
 Only in cell mode is the detail reduced to `{ "status": ... }` unless the poller presents
 the cell secret as a bearer token. Point your monitoring at the status code.
+
+### Model history and the size limit
+
+Every change leaves a trace in a model's history, about 50 bytes for a move on the canvas,
+also once the text is back where it was; `LIVE_MAX_DOC_BYTES` (8 MB) counts the history.
+When an edit is refused at the limit and the model's own history fills 90 % of it or more,
+the host closes the model for everyone, and its next open starts a new history from the
+model's text: the text is the same, the history a fraction of its size, and the log says
+`lineage renewed: <document> (its history was ..., now ...)`. A write over REST or MCP
+refused there (`413 content/too-large`, nothing applied) marks it the same way: the write
+goes in once the model was opened again while nobody had it open. A history that passes the
+limit while the model is open is stored renewed at once (`lineage renewed in place`) and its
+editors reload. A tab or VS Code window that still holds the old history (it was asleep or
+offline meanwhile) is told the history was renewed and reloads; what it changed while away
+is not applied. Below the limit a history is never renewed, so such a tab merges what it
+changed. With 8 MB this takes something like 150 000 edits of one model. A model whose text
+alone is that large is not renewed (the log says so); it needs a higher
+`LIVE_MAX_DOC_BYTES`.
+
+## Logs
+
+The Live Host writes its log to the container's stdout and stderr (`docker compose logs`),
+one line per entry: time, level, message.
+
+```text
+2026-11-29T09:12:44.123Z INFO  content saved: acme/processes/processes/order.bpmn by @petra [req 7f3c1a2e-...]
+2026-11-29T09:12:45.002Z WARN  security: 401 auth/wrong-tenant on GET /api/repos: ...
+2026-11-29T09:12:46.310Z ERROR 500 on POST /api/repos/acme/processes/release/order: ... [req 1b2c...]
+```
+
+- **Levels.** `error` is the host's own failure (a 5xx answer, an error nothing caught), `warn`
+  needs a look (a probe at the tenant boundary, a model written while it is no well-formed
+  XML, the startup report's warnings), `info` is everything else, a request refused with a
+  4xx included (`401 auth/token-expired on POST /mcp: ...`): an expired token is no server
+  error. So is a live connection closed because its session ended, its token expired or its
+  right was taken away (`closing connection ... because of exception ConnectionEnded: ...`),
+  or because its client brought the history of a document it no longer has
+  (`history before its renewal`, `history of another document`). A line that reports a change
+  not stored is an `error` line (`not stored:`, `still not stored`, `shutdown: gave up on`,
+  `flush complete ..., except`, a flush that failed or did not finish, a stop that exits with
+  `1`), so `LIVE_LOG_LEVEL=warn` keeps it. `LIVE_LOG_LEVEL` drops what is below it. Alert on
+  `error` lines and on a stop's exit code `1`.
+- **Requests.** Every HTTP request has an id: the proxy's or client's `X-Request-Id` when it
+  sends a plain one, else a new one. The response carries it back (`X-Request-Id`), and every
+  line logged for the request ends with `[req <id>]`, so a proxy's access log and a user's
+  error report lead to the same lines.
+- **JSON.** `LIVE_LOG_FORMAT=json` writes one object per line (`time`, `level`, `msg`,
+  `requestId`) for a log collector.
+- **What a client sends cannot forge a line.** A newline or a terminal escape in a room
+  name, a path or a header is written as `\n` or `\u001b`, and a line is at most 8192
+  characters. What anyone who reaches the port can cause is logged 20 times a minute at most
+  per kind, then counted in one line: a refused WebSocket sign-in or upgrade, what a
+  connection that has not signed in sends and the host cannot read (a frame or a message,
+  its first line only, never a stack), and a request refused before any sign-in (a bearer
+  token the IdP did not issue; its path cut at 300 characters). A room name is logged only
+  once its connection signed in.
+- **Rotation.** The compose file keeps at most 5 files of 10 MB (`json-file` driver). With
+  plain Docker, pass `--log-opt max-size=10m --log-opt max-file=5`; in Kubernetes, the
+  kubelet rotates.

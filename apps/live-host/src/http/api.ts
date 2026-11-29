@@ -129,7 +129,14 @@ import {
 import type { AgentPresence } from "../application/agent-presence.ts";
 import { authorizeRepo } from "../application/authz.ts";
 import { resolveConflict } from "../application/conflicts.ts";
-import { type DirectDoc, editContent, getContent, modelProblems, putContent } from "../application/content.ts";
+import {
+  type ContentDeps,
+  type DirectDoc,
+  editContent,
+  getContent,
+  modelProblems,
+  putContent,
+} from "../application/content.ts";
 import { addFavorite, type FavoritesStore, recordVisit, removeFavorite } from "../application/favorites.ts";
 import { fileAtCommit, fileHistory } from "../application/history.ts";
 import type { LoginCodeStore } from "../application/login-codes.ts";
@@ -158,6 +165,7 @@ import { closeTodoFor, fileTodo, listOpenTodos, listTodoTypesFor, todoListModel 
 import type { WsTicketStore } from "../application/ws-tickets.ts";
 import { isCrossSite } from "../auth/none.ts";
 import { describeError } from "../domain/error-detail.ts";
+import { bounded, inRequest, requestIdOf } from "../log.ts";
 import type { RepoConnectionSource } from "../ports/connection-source.ts";
 import type { GitProvider } from "../ports/git-provider.ts";
 import type { IssueTracker } from "../ports/issue-tracker.ts";
@@ -250,6 +258,9 @@ export interface ApiOptions {
   /** the room size cap — content PUT enforces it itself (the ws-side ingest
    * guard never runs for direct connections) */
   maxDocBytes: number;
+  /** the rooms' size guard, shared with the ws rooms: a write that would take a
+   *  document past the cap is refused before it is made (application/content.ts) */
+  docGuard?: ContentDeps["docGuard"];
   /** native OIDC bearer-JWT auth (headless clients) — absent = session-ids only.
    * The verifier throws typed AppErrors (401) on every failure; api.ts stays
    * adapter-free, the implementation is injected from server.ts (auth/oidc.ts). */
@@ -277,6 +288,14 @@ export interface ApiOptions {
   mcpReadOnly?: boolean;
   /** register the semantic BPMN tools of ADR 0009 on /mcp (LIVE_MCP_BPMN_EDIT=1) */
   bpmnEdit?: boolean;
+  /** true once a shutdown began (http/shutdown.ts): every request but a sign-out is
+   *  answered 503 with Retry-After, so none starts a write while the documents flush.
+   *  Absent: never */
+  closing?: () => boolean;
+  /** where a line a caller without a session causes goes (a bearer refused, a 4xx
+   *  before any sign-in, an editor scheme nobody listed): anyone can cause as many as
+   *  they like, so server.ts throttles them (review M51). Absent: console.log */
+  strangerLine?: (line: string) => void;
   /** single-use ws tickets for the MCP-App widget's live Yjs connection
    * (application/ws-tickets.ts) — absent = the widget stays on bridge autosave */
   wsTickets?: WsTicketStore;
@@ -433,7 +452,9 @@ export function startApi(port: number, opts: ApiOptions): Server {
       const unlisted = unlistedScheme(params, opts.editorSchemes ?? editorSchemes(undefined));
       if (unlisted !== undefined) {
         // an editor this host does not know yet: say which, so the operator can add it
-        console.log(`editor sign-in refused: scheme '${unlisted}' is not in the editors' list or LIVE_EDITOR_SCHEMES`);
+        (opts.strangerLine ?? console.log)(
+          `editor sign-in refused: scheme '${unlisted}' is not in the editors' list or LIVE_EDITOR_SCHEMES`,
+        );
         send(res, 400, {
           error:
             `this host does not accept sign-ins from the editor scheme '${unlisted}': ` +
@@ -532,11 +553,25 @@ export function startApi(port: number, opts: ApiOptions): Server {
     }
   };
 
-  const httpServer = createServer(async (req, res) => {
+  const handle = async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? "/", opts.publicUrl);
     try {
       // baseline security headers on EVERY response (API, redirects, static web app)
       securityHeaders(res, { secure });
+
+      // the host is shutting down: what still arrives on an open connection is sent on
+      // to the next host by the client's retry, and starts no write here meanwhile. A
+      // sign-out still goes through: it deletes one session row (live.db stays open
+      // until every connection is gone) and ends that session's rooms, and a person who
+      // signs out at a shared computer during a restart must not stay signed in
+      if (opts.closing?.() && !(url.pathname === "/api/logout" && req.method === "POST")) {
+        return send(
+          res,
+          503,
+          { error: "the Live Host is restarting, try again in a moment", code: "host/restarting" },
+          { "retry-after": "5", connection: "close" },
+        );
+      }
 
       // a write in the signed-in person's name from a page of another origin (http/browser-guard.ts)
       if (
@@ -776,6 +811,9 @@ export function startApi(port: number, opts: ApiOptions): Server {
         const redirect = fromCookie ? await opts.oidcLogin?.endSessionUrl?.(`${opts.publicUrl}/`) : undefined;
         return send(res, 200, { ok: true, ...(redirect ? { redirect } : {}) } satisfies LogoutResult, {
           "set-cookie": clearCookie(secure),
+          // a sign-out during a shutdown: its connection ends with the answer, so the
+          // host does not wait for its keep-alive timeout to exit
+          ...(opts.closing?.() ? { connection: "close" } : {}),
         });
       }
 
@@ -1303,8 +1341,12 @@ export function startApi(port: number, opts: ApiOptions): Server {
       // session (release conflicts etc. are actionable for the user), never to an
       // anonymous caller (fs paths / GitHub API bodies are operator information)
       // the status the caller gets, and the cause chain with it: a fetch that failed
-      // behind a proxy or on an internal CA says so (domain/error-detail.ts)
-      console.log(`${errorBody(e).status} on ${req.method} ${url.pathname}: ${describeError(e)}`);
+      // behind a proxy or on an internal CA says so (domain/error-detail.ts). A
+      // refusal (4xx: a bearer token that expired, a file that is not there) is no
+      // server error and is logged as what it is; a token of another tenant is a
+      // probe at the tenant boundary (review L32, L42)
+      const logged = errorBody(e).status;
+      const code = e instanceof AppError ? ` ${e.code}` : "";
       // sessionOf can itself throw (an expired-cookie lookup DELETEs — a SQLite
       // write): on a full/readonly disk the 500 path must degrade to anonymous,
       // not double-fault into an unhandled rejection that kills the process.
@@ -1319,12 +1361,35 @@ export function startApi(port: number, opts: ApiOptions): Server {
           /* degraded storage or a failing JWT re-verify — treat as anonymous */
         }
       }
+      // the path as the caller sent it, up to 300 characters: a URL is up to 16 KB
+      const line = `${logged}${code} on ${req.method} ${bounded(url.pathname, 300)}: ${describeError(e)}`;
+      if (logged >= 500) console.error(line);
+      else if (code === " auth/wrong-tenant") console.warn(`security: ${line}`);
+      // a refusal of a caller without a session (a bearer that is no token of the IdP's):
+      // anyone can send as many as they like, so these are throttled (server.ts)
+      else if (!authed) (opts.strangerLine ?? console.log)(bounded(line, 1000));
+      else console.log(line);
       // typed AppErrors (release gates: 409/422/404; JWT verify: 401) carry
       // their own status + machine code; plain Errors map to the 500 body.
       // 401s additionally carry the OIDC discovery challenge (RFC 9728).
       const { status, body } = errorBody(e, { authenticated: authed });
       return send(res, status, body, status === 401 ? challenge(url.pathname) : {});
     }
+  };
+  // every request runs under its id (the client's or proxy's X-Request-Id when it is
+  // a plain token, else a new one), echoed in the response: each line of the log
+  // written for it carries the id (src/log.ts)
+  const httpServer = createServer((req, res) => {
+    const id = requestIdOf(req.headers["x-request-id"]);
+    res.setHeader("x-request-id", id);
+    return inRequest(id, () =>
+      handle(req, res).catch((e: unknown) => {
+        // the catch-all's own answer failed (a route had begun its response): the
+        // request ends here, the host goes on
+        console.error(`${req.method} ${req.url ?? "/"} failed after its response began: ${describeError(e)}`);
+        res.destroy();
+      }),
+    );
   });
   httpServer.listen(port, () => {
     console.log(

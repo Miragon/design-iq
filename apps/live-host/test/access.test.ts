@@ -248,3 +248,15 @@ test("an invalidation is heard by whoever checks the open connections again, wit
   cache.invalidate();
   assert.deepEqual(heard, [undefined, "sess-petra"]);
 });
+
+test("sweep: the answers of ended sessions go, so the cache does not grow for good (review L43)", async () => {
+  const source = fakeSource(async () => "write");
+  const cache = new AccessCache(source);
+  await cache.canWrite(session("petra"), repo());
+  await cache.canWrite(session("max"), repo());
+  const later = Date.now() + 13 * 60 * 60_000;
+  assert.equal(cache.sweep(12 * 60 * 60_000, Date.now()), 0, "an answer of a live session stays");
+  assert.equal(cache.sweep(12 * 60 * 60_000, later), 2);
+  await cache.canWrite(session("petra"), repo());
+  assert.equal(source.calls, 3, "swept: the next check asks the provider again");
+});

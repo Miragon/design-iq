@@ -53,8 +53,10 @@ export interface StoreHealthOptions {
   /** the timers the retries run on (unref'd: a retry never keeps the process
    *  alive); tests pass their own */
   timers?: RetryTimers;
-  /** where the failures and recoveries are logged (default console.log) */
-  log?: (line: string) => void;
+  /** where the failures and recoveries are logged: a failure is an `error` line, so
+   *  LIVE_LOG_LEVEL=warn or an alert on the level never misses one (default: console.error
+   *  for those, console.log for the rest) */
+  log?: (line: string, level: "info" | "error") => void;
   /** how often a room that keeps failing for the same reason is logged again */
   remindEveryMs?: number;
   /** the room's store started failing, failed for another reason, or (failure
@@ -83,7 +85,7 @@ export class StoreHealth {
   private readonly retry: StoreHealthOptions["retry"];
   private readonly firstRetryMs: number;
   private readonly maxRetryMs: number;
-  private readonly log: (line: string) => void;
+  private readonly log: (line: string, level: "info" | "error") => void;
   private readonly remindEveryMs: number;
   private readonly notify: StoreHealthOptions["notify"];
   /** when each failing room was last logged */
@@ -97,7 +99,7 @@ export class StoreHealth {
     this.firstRetryMs = options.firstRetryMs ?? 2_000;
     this.maxRetryMs = options.maxRetryMs ?? 30_000;
     this.clock = options.timers ?? NODE_TIMERS;
-    this.log = options.log ?? ((line) => console.log(line));
+    this.log = options.log ?? ((line, level) => (level === "error" ? console.error(line) : console.log(line)));
     this.remindEveryMs = options.remindEveryMs ?? 3_600_000;
     this.notify = options.notify;
   }
@@ -112,13 +114,17 @@ export class StoreHealth {
     }
     const kept = inLiveDb ? "live.db has the change, its file does not" : "the change is in memory only";
     if (!previous || previous.reason !== reason || previous.inLiveDb !== inLiveDb) {
-      this.log(`not stored: ${room}: ${reason}; ${kept}. It stays loaded and is stored again until a store works`);
+      this.log(
+        `not stored: ${room}: ${reason}; ${kept}. It stays loaded and is stored again until a store works`,
+        "error",
+      );
       this.loggedAt.set(room, this.now());
       this.notify?.(room, failure);
     } else if (this.now() - (this.loggedAt.get(room) ?? 0) >= this.remindEveryMs) {
       const tries = this.attempts.get(room) ?? 0;
       this.log(
         `still not stored: ${room} since ${new Date(failure.since).toISOString()} (${tries} retries): ${reason}; ${kept}`,
+        "error",
       );
       this.loggedAt.set(room, this.now());
     }
@@ -128,7 +134,10 @@ export class StoreHealth {
   stored(room: string): void {
     const failure = this.failing.get(room);
     if (failure) {
-      this.log(`stored again: ${room}, failing since ${new Date(failure.since).toISOString()} (${failure.reason})`);
+      this.log(
+        `stored again: ${room}, failing since ${new Date(failure.since).toISOString()} (${failure.reason})`,
+        "info",
+      );
       this.notify?.(room, undefined);
     }
     this.drop(room);

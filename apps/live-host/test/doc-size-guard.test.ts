@@ -120,3 +120,35 @@ test("cooldown does not penalize docs under the cap (no crossing → no measure)
   for (let t = 0; t < 2000; t += 100) assert.ok(g.admit("doc", 10, () => measured++, t));
   assert.equal(measured, 0);
 });
+
+// ── a write's change (REST, MCP): no ws message, the same cap (review of M38) ──
+
+test("admitChange: far below the cap a change goes in on its bound, near it the exact size decides", () => {
+  const g = new DocSizeGuard(1000);
+  g.load("doc", 100);
+  let measured = 0;
+  const exactly = (size: number) => () => {
+    measured++;
+    return size;
+  };
+  assert.ok(g.admitChange("doc", 300, exactly(0)));
+  assert.equal(measured, 0, "100 + 300 is under the cap: no measure");
+  assert.ok(g.admitChange("doc", 700, exactly(900)), "past the estimate: measured, and it fits");
+  assert.equal(measured, 1);
+  assert.equal(g.admitChange("doc", 150, exactly(1001)), false, "the exact size with the change is past the cap");
+  assert.equal(g.admitChange("doc", 150, exactly(1001)), false, "no cooldown lets it in on an estimate");
+  assert.equal(measured, 3);
+  assert.ok(g.admitChange("doc", Number.POSITIVE_INFINITY, exactly(950)), "an unknown bound is always measured");
+  assert.ok(g.admitChange("untracked", 10, exactly(10)), "a room the guard does not track is measured");
+  assert.equal(measured, 5);
+});
+
+test("blocked: a refusal in a room its own history fills marks its next load to renew it, once", () => {
+  const g = new DocSizeGuard(1000);
+  assert.equal(g.blocked("small", 899), false, "below 90%: the change is what is large");
+  assert.equal(g.renewsAtLoad("small"), false);
+  assert.equal(g.blocked("full", 900), true);
+  g.drop("full"); // the room unloads: the mark stays for its next load
+  assert.equal(g.renewsAtLoad("full"), true);
+  assert.equal(g.renewsAtLoad("full"), false);
+});

@@ -115,3 +115,13 @@ test("migration idempotence: constructing twice never re-prefixes rows", () => {
   assert.deepEqual(names(db), [...afterFirst, "processes/models/processes/p.bpmn"].sort());
   assert.deepEqual([...(store.load("processes/models/processes/p.bpmn") ?? [])], [4]);
 });
+
+test("rooms: every stored room and whether its history holds edits (the boot's report of data left behind)", () => {
+  const store = new LineageStore(new DatabaseSync(":memory:"), "acme/host");
+  store.save("acme/old/processes/b.bpmn", new Uint8Array([1]));
+  store.saveSeed("acme/old/processes/a.bpmn", new Uint8Array([2]));
+  assert.deepEqual(store.rooms(), [
+    { name: "acme/old/processes/a.bpmn", edited: false },
+    { name: "acme/old/processes/b.bpmn", edited: true },
+  ]);
+});

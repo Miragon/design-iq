@@ -164,6 +164,24 @@ export class AccessCache {
   }
 
   /**
+   * Forget the answers of sessions that have ended (review L43): an answer not asked
+   * for in `maxAgeMs` (a session's lifetime, 12 h) belongs to a session no request can
+   * come from any more, so it can never stand in again; the map would otherwise grow by
+   * a key per session and repository for good. server.ts runs it every hour. Returns
+   * how many went.
+   */
+  sweep(maxAgeMs = 12 * 60 * 60_000, now = Date.now()): number {
+    let swept = 0;
+    for (const [key, answer] of this.cache) {
+      if (now - answer.at > maxAgeMs) {
+        this.cache.delete(key);
+        swept++;
+      }
+    }
+    return swept;
+  }
+
+  /**
    * Forget cached answers — all of them (e.g. after an installation webhook
    * changed the world), or only one session's (its explicit overview refresh:
    * the person asked for THEIR fresh state, which must not make every other

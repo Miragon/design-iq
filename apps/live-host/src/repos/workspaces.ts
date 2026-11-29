@@ -18,8 +18,8 @@
  * `<override>/<owner>/<name>.git` instead of the provider URL.
  */
 import { randomUUID } from "node:crypto";
-import { existsSync, lstatSync } from "node:fs";
-import { copyFile, mkdir, readdir, readFile, rename, rm, rmdir, writeFile } from "node:fs/promises";
+import { existsSync, lstatSync, readdirSync } from "node:fs";
+import { copyFile, lstat, mkdir, readdir, readFile, rename, rm, rmdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { roomName, roomPrefix } from "@designiq/contracts/live";
@@ -248,6 +248,30 @@ export class WorkspaceManager {
    */
   dir(repo: ConnectedRepo): string {
     return this.checkoutDir(repo);
+  }
+
+  /**
+   * The repositories that have a checkout under <dataDir>/workspaces, by full name (a
+   * GitLab subgroup's path included): the boot reports those no connected repository
+   * uses (domain/orphaned-data.ts). Links are not followed, a clone under way is skipped.
+   */
+  checkouts(): string[] {
+    const found: string[] = [];
+    const walk = (folder: string, names: string[]): void => {
+      if (names.length > 8) return;
+      let entries;
+      try {
+        entries = readdirSync(folder, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      if (names.length > 0 && entries.some((e) => e.name === ".git")) return void found.push(names.join("/"));
+      for (const entry of entries) {
+        if (entry.isDirectory() && entry.name !== PARTIAL_DIR) walk(join(folder, entry.name), [...names, entry.name]);
+      }
+    };
+    walk(join(this.dataDir, "workspaces"), []);
+    return found.sort();
   }
 
   /** clean remote URL (no credentials — the token travels via gitEnv) */
@@ -493,19 +517,55 @@ export class WorkspaceManager {
    * Remove the temp files a host killed in the middle of a write left in the
    * models folder (replaceFile writes one beside a file and renames it over it;
    * domain/temp-file.ts): untracked, they were listed as new files and could be
-   * released. Once per repo and process, on its first ensure, before ensure()
-   * hands out the checkout to anyone: every writer ensures first, so no write of
-   * this process can be in flight yet. A sweep that fails is logged, never fatal.
+   * released. And the lock files git left in a clone's .git (sweepGitLocks). Once
+   * per repo and process, on its first ensure, before ensure() hands out the
+   * checkout to anyone: every writer ensures first, so no write of this process
+   * can be in flight yet. A sweep that fails is logged, never fatal.
    */
   private sweepOnce(repo: ConnectedRepo, dir: string): Promise<void> {
     let sweep = this.sweeps.get(repo.fullName);
     if (!sweep) {
-      sweep = this.sweepTemps(dir).catch((e) =>
-        console.log(`${repo.fullName}: leftover temp files not removed: ${describeError(e)}`),
-      );
+      sweep = Promise.all([
+        this.sweepTemps(dir).catch((e) =>
+          console.log(`${repo.fullName}: leftover temp files not removed: ${describeError(e)}`),
+        ),
+        // the in-place host checkout is a developer's: their own git may hold a lock now
+        this.isHostRepo(repo.fullName)
+          ? undefined
+          : this.sweepGitLocks(dir).catch((e) =>
+              console.log(`${repo.fullName}: stale git lock files not removed: ${describeError(e)}`),
+            ),
+      ]).then(() => undefined);
       this.sweeps.set(repo.fullName, sweep);
     }
     return sweep;
+  }
+
+  /**
+   * The lock files git leaves in .git when it is cut off while it writes the index
+   * or a ref: a host killed in the middle (kill -9, out of memory), or a workspace
+   * restored from an archive taken while git wrote. Each one stops every later git
+   * command in the checkout ("index.lock: File exists"), and with it every save,
+   * catch-up and release of the repository. Only a lock older than this process
+   * goes: the git commands of this process run after this sweep. The locks of
+   * .git itself and those below .git/refs.
+   */
+  private async sweepGitLocks(dir: string): Promise<void> {
+    const git = join(dir, ".git");
+    if (!(await lstat(git).catch(() => undefined))?.isDirectory()) return;
+    const startedAt = Date.now() - process.uptime() * 1000;
+    const walk = async (folder: string, depth: number): Promise<void> => {
+      for (const entry of await readdir(folder, { withFileTypes: true })) {
+        const path = join(folder, entry.name);
+        if (entry.isDirectory()) {
+          if (depth < 8 && (depth > 0 || entry.name === "refs")) await walk(path, depth + 1);
+        } else if (entry.isFile() && entry.name.endsWith(".lock") && (await lstat(path)).mtimeMs < startedAt) {
+          await rm(path, { force: true });
+          console.log(`removed a stale git lock: ${path}`);
+        }
+      }
+    };
+    await walk(git, 0);
   }
 
   /** the walk skips what discovery skips (dot folders, node_modules: no model

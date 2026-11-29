@@ -25,6 +25,7 @@
  */
 import {
   DOC_TOO_LARGE,
+  HISTORY_RENEWED,
   type MovedNotice,
   type PresenceUser,
   roomName,
@@ -451,13 +452,17 @@ export function LiveEditor({
     });
     const offDocClose = session.onDocClose((reason) => {
       if (cancelled || moved) return;
-      if (reason === STALE_HISTORY || reason === DOC_TOO_LARGE) {
+      if (reason === STALE_HISTORY || reason === HISTORY_RENEWED || reason === DOC_TOO_LARGE) {
         setStatus("error");
         setError(
           reason === STALE_HISTORY
             ? "This model was replaced while you were away: it was deleted and created anew, or its history was lost. " +
                 "Reload the page to open the current version. What you changed here meanwhile was not applied."
-            : "This model reached the Live Host's size limit, so your latest change was not saved. Reload the page " +
+            : reason === HISTORY_RENEWED
+              ? "The Live Host renewed this model's history while you were away: it had grown to the size limit. " +
+                "Nothing of the model was lost, but what you changed here meanwhile was not applied: copy it from the " +
+                "source view, then reload the page."
+              : "This model reached the Live Host's size limit, so your latest change was not saved. Reload the page " +
                 "to continue; if it keeps happening, ask your administrator to raise LIVE_MAX_DOC_BYTES.",
         );
         return;

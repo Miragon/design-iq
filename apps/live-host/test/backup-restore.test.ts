@@ -273,3 +273,34 @@ test("a backup.ts copy restored without the archive: the tar line left out, the 
   assert.equal(stored(stopped), "edit B, in the backup");
   assert.deepEqual(readdirSync(join(stopped, "workspaces")), [], "no newer file left for the older lineage");
 });
+
+test("the documented backup works on a fresh installation, before any repository was cloned", () => {
+  const data = mkdtempSync(join(tmpdir(), "designiq-fresh-"));
+  const db = openLiveDb(join(data, "live.db"));
+  new LineageStore(db, "acme/models");
+  const backups = documentedBackup(data);
+  db.close();
+  for (const file of ["live.db", "workspaces.tar", "SHA256SUMS"]) assert.ok(existsSync(join(backups, file)), file);
+  const restored = mkdtempSync(join(tmpdir(), "designiq-restored-"));
+  execFileSync("tar", ["-C", restored, "-xf", join(backups, "workspaces.tar")]);
+  assert.deepEqual(readdirSync(join(restored, "workspaces")), []);
+});
+
+test("the archive keeps git's lock files out (restored, one stops every git command), a model's own *.lock in", () => {
+  const { data, db } = runningHost("edit B, in the backup");
+  const checkout = join(data, "workspaces", "acme", "models");
+  mkdirSync(join(checkout, ".git", "refs", "heads"), { recursive: true });
+  writeFileSync(join(checkout, ".git", "HEAD"), "ref: refs/heads/main\n");
+  writeFileSync(join(checkout, ".git", "index.lock"), "");
+  writeFileSync(join(checkout, ".git", "refs", "heads", "main.lock"), "");
+  writeFileSync(join(checkout, "yarn.lock"), "a file of the repository\n");
+  const backups = documentedBackup(data);
+  db.close();
+  const names = tarEntries(join(backups, "workspaces.tar")).map((e) => e.name);
+  assert.ok(names.includes("workspaces/acme/models/.git/HEAD"));
+  assert.ok(names.includes("workspaces/acme/models/yarn.lock"), "a file of the repository is no lock of git's");
+  assert.deepEqual(
+    names.filter((name) => name.includes(".git/") && name.endsWith(".lock")),
+    [],
+  );
+});

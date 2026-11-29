@@ -312,3 +312,32 @@ test("a connection that does not sign in within its deadline is ended; one that 
     gated.close();
   }
 });
+
+test("once a shutdown began, an upgrade on a connection that outlived the listener is refused: the client retries elsewhere", async () => {
+  let closing = false;
+  const passed: string[] = [];
+  const gate = createServer();
+  gate.on(
+    "upgrade",
+    wsGate({
+      limiter: new ConnectionLimiter({ total: 10, perAddress: 10, perUser: 10 }),
+      address: clientAddress({ trustedProxies: "", header: "x-forwarded-for" }),
+      upgrade: (_request, socket) => {
+        passed.push("upgraded");
+        socket.destroy();
+      },
+      closing: () => closing,
+      log: () => undefined,
+    }),
+  );
+  await new Promise<void>((resolve) => gate.listen(0, "127.0.0.1", resolve));
+  after(() => gate.close());
+  const gatePort = (gate.address() as { port: number }).port;
+  closing = true;
+  const refused = await new Promise<{ code: number; reason: string }>((resolve) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${gatePort}/`);
+    ws.addEventListener("close", (e) => resolve({ code: e.code, reason: e.reason }));
+  });
+  assert.deepEqual(refused, { code: CONNECTION_CAP_CLOSE, reason: "the Live Host is restarting" });
+  assert.deepEqual(passed, [], "no room is loaded into a host that is going away");
+});

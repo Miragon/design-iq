@@ -113,6 +113,16 @@ export class SessionStore {
     this.db.prepare("DELETE FROM sessions WHERE id = ?").run(id);
   }
 
+  /**
+   * Delete every session past its working day (review L39). The cookie expires with
+   * it, so the browser never sends it again, and the lookup above (which deletes an
+   * expired one it meets) never comes: each person's login and name stayed in
+   * live.db for good. server.ts runs this at boot and every hour. Returns how many went.
+   */
+  sweep(now = Date.now()): number {
+    return Number(this.db.prepare("DELETE FROM sessions WHERE created_at < ?").run(now - MAX_AGE_MS).changes);
+  }
+
   /** OAuth `state` bound to the initiating browser (login-CSRF / session-fixation
    * fix): a random nonce goes into BOTH the HMAC-signed state AND the returned value,
    * which the caller sets as a short-lived cookie. The callback requires both — so a

@@ -16,8 +16,10 @@
  * Direct connections bypass two ws-only gates, which therefore live HERE:
  *   - authorization: the HTTP route (repoOf/canWrite) authorizes per request —
  *     stronger than the ws model's authorize-once-at-socket-open
- *   - the ingest size cap (beforeHandleMessage): putContent enforces
- *     maxDocBytes itself, BEFORE any doc mutation (a CRDT can't shrink)
+ *   - the ingest size cap (beforeHandleMessage): putContent and editContent
+ *     enforce maxDocBytes themselves, BEFORE any doc mutation (a CRDT can't
+ *     shrink): on the text, and on the document with the change (admitChange),
+ *     whose history counts too
  *
  * Optimistic concurrency: baseVersion = a hash of the CONTENT the caller read.
  * Deliberately NOT the Yjs state vector: the vector is blind to delete-only
@@ -44,13 +46,14 @@ import type {
 } from "@designiq/contracts/live-host";
 import { AppError } from "@designiq/http-kit";
 import { readSnapshot, reconcileSnapshot } from "@designiq/live-client/structured";
-import { mergeTexts, patchText, updateText } from "@designiq/live-client/text";
+import { applyHunks, lineDiffHunks, mergeTexts, patchText } from "@designiq/live-client/text";
 import { byExtension } from "@designiq/notations";
 import type { DocCodec } from "@designiq/notations/codecs";
 import { hasRefs } from "@designiq/notations/refs";
 import { checkModel, type Finding } from "@miragon/design-iq-validator";
-import type * as Y from "yjs";
+import * as Y from "yjs";
 
+import type { DocSizeGuard } from "../domain/doc-size-guard.ts";
 import {
   docCodecForPath,
   NotAContentRepoError,
@@ -83,6 +86,10 @@ export interface ContentDeps {
   /** the room size cap — enforced here because beforeHandleMessage never runs
    *  for direct connections */
   maxDocBytes: number;
+  /** the rooms' size guard (server.ts, shared with collab.ts): a change is admitted on
+   *  its estimate far below the cap and measured near it (admitChange). Absent: every
+   *  change is measured */
+  docGuard?: Pick<DocSizeGuard, "admitChange" | "blocked">;
   /** the STRUCTURED lane's codec per path (epic #118 step 8) — defaults to
    *  the registry resolution (the board's codec for a .board, undefined for
    *  every text notation); tests inject their own */
@@ -106,6 +113,80 @@ function assertStored(opts: ContentDeps, repo: ConnectedRepo, safePath: string):
     `the change reached the live document but the Live Host could not store it (${failure.reason}): ${kept}. ` +
       "The host keeps the document loaded and retries the store until it works. Tell your administrator",
     { status: 503, expose: true },
+  );
+}
+
+/** a change a write makes to a live document, measured before it is made */
+export interface DocChange {
+  /** at least what it adds to the document's encoded size; Infinity: not known */
+  bound: number;
+  apply(doc: Y.Doc): void;
+}
+
+/** at most what one hunk adds to a Y.Text's encoding beyond the text it inserts: the
+ *  item it makes and the up to three it splits (an insert inside an item, a delete's
+ *  two ends), each an info byte, two ids of up to ten bytes and a length */
+const HUNK_BYTES = 160;
+/** at most what one deleted character adds: a range of the delete set of its own (a
+ *  run typed by many clients is many items), less what its content no longer takes */
+const DELETED_CHAR_BYTES = 24;
+
+/** a text written as the minimal line-wise edit (updateText's hunks); exported for its
+ *  test, which holds the bound against what Yjs makes of such edits */
+export function textChange(prev: string, next: string): DocChange {
+  const hunks = lineDiffHunks(prev, next);
+  let bound = 64; // a client's section of its own in the structs and the delete set
+  for (const hunk of hunks) {
+    bound += HUNK_BYTES + Buffer.byteLength(hunk.insert, "utf8") + DELETED_CHAR_BYTES * hunk.deleteCount;
+  }
+  return { bound, apply: (doc) => applyHunks(doc.getText(CONTENT_KEY), hunks) };
+}
+
+/** a structured document reconciled element-wise to `next` (its decoded text); no
+ *  bound is known, so it is measured (a board is small) */
+function structuredChange(next: ReturnType<DocCodec["decode"]>): DocChange {
+  return { bound: Number.POSITIVE_INFINITY, apply: (doc) => reconcileSnapshot(doc, next) };
+}
+
+/** the exact encoded size `doc` would have with `change`: made on a copy, by the
+ *  room's own client, so its items are the ones the room would write */
+function sizeWith(doc: Y.Doc, change: DocChange): number {
+  const probe = new Y.Doc();
+  try {
+    Y.applyUpdate(probe, Y.encodeStateAsUpdate(doc));
+    probe.clientID = doc.clientID;
+    probe.transact(() => change.apply(probe));
+    return Y.encodeStateAsUpdate(probe).length;
+  } finally {
+    probe.destroy();
+  }
+}
+
+/**
+ * The size limit for a change of a write (inside its transaction, before the change):
+ * one that would take the document past LIVE_MAX_DOC_BYTES is refused with 413 and
+ * nothing applied, as a ws edit is refused (collab.ts beforeHandleMessage). Before, the
+ * text alone was checked: a write that grew a long-edited history past the limit was
+ * taken, its store failed, and the room stayed loaded until a restart, which lost the
+ * change (review M38). A room whose own history fills the limit is renewed at its next
+ * load (DocSizeGuard.blocked): the refusal says to try again then.
+ */
+function admitChange(opts: ContentDeps, room: string, doc: Y.Doc, change: DocChange): void {
+  const measure = (): number => sizeWith(doc, change);
+  const admitted = opts.docGuard
+    ? opts.docGuard.admitChange(room, change.bound, measure)
+    : measure() <= opts.maxDocBytes;
+  if (admitted) return;
+  const renews = opts.docGuard?.blocked(room, Y.encodeStateAsUpdate(doc).length) === true;
+  throw new AppError(
+    "content/too-large",
+    `the change would take the document past the ${opts.maxDocBytes}-byte limit (LIVE_MAX_DOC_BYTES) and was not ` +
+      "applied" +
+      (renews
+        ? ": its history fills the limit. The Live Host starts the history anew from the same content when the " +
+          "model is next opened while nobody has it open; try again then"
+        : ""),
+    { status: 413, expose: true },
   );
 }
 
@@ -330,16 +411,14 @@ async function saveLive(
         };
         return; // no mutation on conflict
       }
-      if (codec) {
-        // structured lane: element-/attribute-wise reconcile — a whole-board
-        // agent save touches only what differs, so co-editors' concurrent
-        // work on other elements merges instead of being replaced
-        reconcileSnapshot(doc, codec.decode(text));
-      } else {
-        // minimal diff (shared writer with web/vscode) — co-editors see an
-        // incremental update, not a replace-all
-        updateText(doc.getText(CONTENT_KEY), text);
-      }
+      // structured lane: element-/attribute-wise reconcile; a whole-board
+      // agent save touches only what differs, so co-editors' concurrent
+      // work on other elements merges instead of being replaced. Text lane:
+      // minimal diff (the writer web and vscode share), so co-editors see an
+      // incremental update, not a replace-all
+      const change = codec ? structuredChange(codec.decode(text)) : textChange(current, text);
+      admitChange(opts, roomName(repo.fullName, safePath), doc, change);
+      change.apply(doc);
       outcome = saved(current);
     });
   });
@@ -520,20 +599,16 @@ export async function editContent(
       });
     }
   };
+  const room = roomName(repo.fullName, safePath);
   await withDoc(opts, repo, safePath, async (conn) => {
     await conn.transact((doc) => {
-      if (codec) {
-        const current = codec.encode(readSnapshot(doc));
-        const next = edit(current);
-        if (next === current) return;
-        tooLarge(next);
-        reconcileSnapshot(doc, codec.decode(next));
-        return;
-      }
-      const ytext = doc.getText(CONTENT_KEY);
-      const next = edit(ytext.toString());
+      const current = codec ? codec.encode(readSnapshot(doc)) : doc.getText(CONTENT_KEY).toString();
+      const next = edit(current);
+      if (next === current) return;
       tooLarge(next);
-      updateText(ytext, next);
+      const change = codec ? structuredChange(codec.decode(next)) : textChange(current, next);
+      admitChange(opts, room, doc, change);
+      change.apply(doc);
     });
   });
   assertStored(opts, repo, safePath);

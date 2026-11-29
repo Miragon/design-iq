@@ -28,6 +28,7 @@ import { makeCollabHooks } from "../src/application/collab.ts";
 import { newBpmnXml } from "../src/domain/bpmn-template.ts";
 import { DocSizeGuard } from "../src/domain/doc-size-guard.ts";
 import { type ApiOptions, startApi } from "../src/http/api.ts";
+import { installLogger } from "../src/log.ts";
 import type { GitProvider } from "../src/ports/git-provider.ts";
 import { CONTENT_CONFIG_FILE, loadContentConfig } from "../src/repos/content.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
@@ -52,6 +53,8 @@ let sessions: SessionStore;
 const sessionsDb = new DatabaseSync(":memory:");
 /** the headless caller's Bearer header — a real session row, minted in before() */
 let AUTH: Record<string, string> = {};
+/** a shutdown began (http/shutdown.ts onClosing) */
+let closing = false;
 const cleanups: Array<() => unknown> = [];
 after(async () => {
   for (const c of cleanups) await c();
@@ -118,6 +121,7 @@ before(async () => {
     rooms: { retire: () => undefined, hold: () => () => {} },
     openDoc: (room) => hp.hocuspocus.openDirectConnection(room),
     maxDocBytes: 8_000_000,
+    closing: () => closing,
     oidc: {
       issuer: "https://idp.example",
       verify: async (token) => {
@@ -311,4 +315,66 @@ test("GET problems: the validator's findings of the LIVE document, what a save w
   const back = (await (await get(`/api/repos/acme/models/content?path=${PATH}`)).json()) as ContentWire;
   await put(`/api/repos/acme/models/content?path=${PATH}`, { content: current.content, baseVersion: back.baseVersion });
   assert.deepEqual(await read(), { path: PATH, errors: 0, warnings: 0, findings: [] });
+});
+
+test("once a shutdown began, every request but a sign-out is answered 503 with Retry-After: no write starts while the documents flush", async (t) => {
+  closing = true;
+  t.after(() => (closing = false));
+  const saved = await put(`/api/repos/acme/models/content?path=${encodeURIComponent(PATH)}`, {
+    content: VALID_V2,
+    baseVersion: "whatever",
+  });
+  assert.equal(saved.status, 503);
+  assert.equal(saved.headers.get("retry-after"), "5");
+  assert.equal(saved.headers.get("connection"), "close");
+  assert.deepEqual(await saved.json(), {
+    error: "the Live Host is restarting, try again in a moment",
+    code: "host/restarting",
+  });
+  assert.equal((await get("/healthz")).status, 503, "a probe hears it too");
+  // a sign-out still goes through: whoever signs out at a shared computer during a
+  // restart is signed out, and the next person cannot go on under their name
+  const leaving = sessions.create({ login: "demo", name: "demo", avatarUrl: null, provider: "github" });
+  const logout = await fetch(`${base}/api/logout`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${leaving.id}` },
+  });
+  assert.equal(logout.status, 200);
+  assert.equal(
+    logout.headers.get("connection"),
+    "close",
+    "its connection ends with the answer: the exit waits for none",
+  );
+  assert.equal(sessions.get(leaving.id), undefined, "its session ended");
+});
+
+test("each request has an id (the client's X-Request-Id when it is a plain token), echoed, on every line logged for it; a 4xx is no server error", async (t) => {
+  const saved = { ...console };
+  t.after(() => Object.assign(console, saved));
+  const lines: Array<[string, string]> = [];
+  installLogger({ format: "text", level: "info", write: (line, level) => void lines.push([level, line]) });
+
+  const given = await get(`/api/repos/acme/models/content?path=processes%2Fnope.bpmn`, {
+    ...AUTH,
+    "x-request-id": "proxy-4711",
+  });
+  assert.equal(given.status, 404);
+  assert.equal(given.headers.get("x-request-id"), "proxy-4711");
+  const minted = await get("/api/me", { authorization: "Bearer expired.jwt.token", "x-request-id": "bad id\n" });
+  assert.equal(minted.status, 401);
+  const id = minted.headers.get("x-request-id") ?? "";
+  assert.match(id, /^[0-9a-f-]{36}$/, "an id that is no plain token is replaced");
+
+  const notFound = lines.find(([, line]) => line.includes("on GET /api/repos/acme/models/content"));
+  assert.ok(notFound, lines.map(([, line]) => line).join("\n"));
+  assert.equal(notFound[0], "info", "a model that is not there is the caller's 404, not the host's 500");
+  assert.match(notFound[1], / INFO {2}404 [\w/-]+ on GET \/api\/repos\/acme\/models\/content: .* \[req proxy-4711\]$/);
+  const expired = lines.find(([, line]) => line.includes("on GET /api/me"));
+  assert.ok(expired);
+  assert.equal(expired[0], "info");
+  assert.match(
+    expired[1],
+    new RegExp(` INFO  401 auth/token-expired on GET /api/me: bearer token expired \\[req ${id}\\]$`),
+  );
+  assert.ok(!lines.some(([, line]) => / 500 on /.test(line)));
 });

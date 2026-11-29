@@ -27,6 +27,7 @@ Evaluating without any login at all? That is `LIVE_AUTH=none`
 
 ```bash
 cd deploy
+cp .env.example .env        # compose reads the release to run from it (DESIGNIQ_VERSION)
 docker compose --profile keycloak up -d keycloak
 ```
 
@@ -53,7 +54,7 @@ LIVE_OIDC_LOGIN_LABEL=Keycloak \
 pnpm live-host            # plus GITHUB_APP_ID / GITHUB_APP_PRIVATE_KEY_FILE / GITHUB_APP_SLUG
 ```
 
-Both in containers: write `deploy/.env` first: `LIVE_PUBLIC_URL=http://localhost:8301`
+Both in containers: fill in `deploy/.env`: `LIVE_PUBLIC_URL=http://localhost:8301`
 (the realm's redirect URI is exactly that; the template's `https://design.example.com`
 placeholder would be refused by Keycloak), the GitHub App values, and the OIDC block from
 `.env.example` uncommented as is. On Linux, also create `deploy/data` for the Live Host's

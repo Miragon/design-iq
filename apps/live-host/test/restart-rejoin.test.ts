@@ -201,7 +201,7 @@ test("SIGTERM right after the last tabs closed: the host exits once their rooms 
     });
   assert.deepEqual(missing, [], "the exit cut the flush off: these files lack an edit the host confirmed");
   assert.ok(
-    host.log.some((line) => line.startsWith("flush complete")),
+    host.log.some((line) => / INFO {2}flush complete/.test(line)),
     `the flush ran to its end:\n${host.log.slice(-5).join("\n")}`,
   );
 });

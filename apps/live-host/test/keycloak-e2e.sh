@@ -21,6 +21,9 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
 FIXTURE="$REPO_ROOT/packages/validator/test/fixtures/content-repo"
 E2E="$(mktemp -d "${TMPDIR:-/tmp}/designiq-keycloak-e2e.XXXXXX")"
+# the compose file names no image without a release (DESIGNIQ_VERSION); only Keycloak
+# is started from it here, the Live Host runs from source
+export DESIGNIQ_VERSION="${DESIGNIQ_VERSION:-edge}"
 COMPOSE=(docker compose -p designiq-keycloak-e2e -f "$REPO_ROOT/deploy/docker-compose.yml" --profile keycloak)
 ISSUER="http://localhost:8080/realms/designiq"
 HOST="http://localhost:8301"

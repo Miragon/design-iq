@@ -18,6 +18,7 @@ import {
   type CanvasPresence,
   CONNECTION_CAP_CLOSE,
   CONTENT_KEY,
+  HISTORY_RENEWED,
   type MovedNotice,
   parseMovedNotice,
   parseStoreNotice,
@@ -337,14 +338,16 @@ function sessionOn(
   };
   provider.on("close", tooLarge);
 
-  // the host refused this session's history (STALE_HISTORY, a doc-level CLOSE
-  // while the socket stays up): whatever it sends for the room again is refused
+  // the host refused this session's history (STALE_HISTORY, or HISTORY_RENEWED: the
+  // history the room had before the host renewed it; a doc-level CLOSE while the
+  // socket stays up): whatever it sends for the room again is refused
   // again, so detached, it sends nothing more: no edit that goes nowhere, no
   // awareness that piles up on the host until it drops the whole socket, no
   // rejoin with the refused history. Every other close (a host restart, a room
   // retired by a rename) keeps the provider, which rejoins on the next socket
   provider.on("close", ({ event }: { event?: { reason?: string } }) => {
-    if (socket.status === WebSocketStatus.Connected && event?.reason === STALE_HISTORY) provider.detach();
+    const refused = event?.reason === STALE_HISTORY || event?.reason === HISTORY_RENEWED;
+    if (socket.status === WebSocketStatus.Connected && refused) provider.detach();
   });
 
   // what this client changed and the host has not confirmed yet. The provider counts
