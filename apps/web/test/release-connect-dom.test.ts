@@ -1,0 +1,222 @@
+/**
+ * What a release, the start page and the Todos panel say when something
+ * cannot work (review M70, L86, L95, L96), rendered with React under jsdom
+ * (test/component-dom.ts):
+ *
+ * - Release → PR: a pool that failed to load says why, with Try again, never
+ *   "No changes"; a refusal of the Live Host's two gates against a silent
+ *   revert is worded by its code, its files listed; on a host without a git
+ *   connection the dialog says so before a file is picked, and cannot submit;
+ * - the start page's list that failed says why, with Try again; its AI button
+ *   says what it is for and opens a dialog with the MCP server URL, the
+ *   command for Claude Code and what signing in takes on this host;
+ * - the Todos panel on a host without an issue tracker says why, and asks
+ *   nothing.
+ */
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+import { after, afterEach, test } from "node:test";
+
+import { closeDom } from "./component-dom.ts";
+
+after(closeDom);
+
+// under node the router renders as on a server, which fails in a document; the jsdom page is the browser here
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier !== "@tanstack/router-core/isServer") return nextResolve(specifier, context);
+    return nextResolve(specifier, { ...context, conditions: ["browser", ...context.conditions] });
+  },
+});
+
+const { createElement } = await import("react");
+const { flushSync } = await import("react-dom");
+const { createRoot } = await import("react-dom/client");
+const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+const { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider } =
+  await import("@tanstack/react-router");
+const { ApiError } = await import("@designiq/api-client");
+const { ReleaseDialog, ReleaseRefusal } = await import("../src/components/release-dialog.tsx");
+const { ConnectAiDialog, claudeCodeCommand } = await import("../src/components/connect-ai-dialog.tsx");
+const { TodoPanel } = await import("../src/components/todo-panel.tsx");
+const { Overview } = await import("../src/routes/overview.tsx");
+
+const settle = (ms = 40): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+globalThis.scrollTo = () => {};
+const noop = (): void => {};
+
+type Answer = { status: number; body: unknown };
+let answers: Record<string, Answer> = {};
+const asked: string[] = [];
+const realFetch = globalThis.fetch;
+globalThis.fetch = (async (input: RequestInfo | URL) => {
+  const path = new URL(String(input instanceof Request ? input.url : input), "http://localhost/").pathname;
+  asked.push(path);
+  const answer = answers[path] ?? { status: 404, body: { error: `no ${path}` } };
+  return new Response(JSON.stringify(answer.body), { status: answer.status });
+}) as typeof fetch;
+after(() => {
+  globalThis.fetch = realFetch;
+});
+const config = (extra: Record<string, unknown> = {}): Answer => ({
+  status: 200,
+  body: { providers: [], auth: "none", installUrl: null, mcpUrl: "http://live.test/mcp", ...extra },
+});
+
+const cleanups: Array<() => void> = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0)) cleanup();
+  asked.length = 0;
+  await settle();
+});
+
+/** `element` in the document with a query client of its own */
+async function render(element: ReturnType<typeof createElement>): Promise<HTMLElement> {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  flushSync(() => root.render(createElement(QueryClientProvider, { client }, element)));
+  await settle(80);
+  cleanups.push(() => {
+    root.unmount();
+    client.clear();
+    host.remove();
+  });
+  return host;
+}
+const textOf = (el: Element): string => (el.textContent ?? "").replace(/\s+/g, " ");
+
+test("Release → PR: a pool that failed to load says why, with Try again, never 'No changes'", async () => {
+  answers = {
+    "/api/config": config(),
+    "/api/repos/acme/models/changes": { status: 500, body: { error: "git status failed in the workspace" } },
+  };
+  const host = await render(createElement(ReleaseDialog, { repo: "acme/models", onClose: noop }));
+  const dialog = host.querySelector("dialog")!;
+  assert.match(textOf(dialog), /The changes could not be loaded/);
+  assert.match(textOf(dialog), /git status failed in the workspace/);
+  assert.doesNotMatch(textOf(dialog), /No changes to release/);
+  assert.ok([...dialog.querySelectorAll("button")].some((b) => b.textContent?.includes("Try again")));
+});
+
+test("Release → PR: a refusal of the gates is worded by its code, its files listed (review L86)", async () => {
+  for (const code of ["release/conflict", "release/upstream-changed"]) {
+    const error = new ApiError("whatever the host says", 409, code, {
+      files: ["processes/a.bpmn", "processes/b.dmn"],
+    });
+    const host = await render(createElement(ReleaseRefusal, { error, branch: "trunk" }));
+    const alert = host.querySelector('[role="alert"]')!;
+    assert.match(textOf(alert), /^These files changed on trunk /, code);
+    assert.doesNotMatch(textOf(alert), /whatever the host says/, `${code}: the client words it by its code`);
+    assert.deepEqual(
+      [...alert.querySelectorAll("li")].map((li) => li.textContent),
+      ["processes/a.bpmn", "processes/b.dmn"],
+      `${code}: one file per line`,
+    );
+  }
+  // any other refusal: the host's own sentence
+  const other = await render(
+    createElement(ReleaseRefusal, { error: new ApiError("a release ships at most 200 files", 400), branch: "main" }),
+  );
+  assert.equal(textOf(other.querySelector('[role="alert"]')!), "a release ships at most 200 files");
+});
+
+test("Release → PR on a host without a git connection says so up front and cannot submit (review L95)", async () => {
+  answers = {
+    "/api/config": config({ releases: false }),
+    "/api/repos/acme/models/changes": {
+      status: 200,
+      body: [{ path: "processes/a.bpmn", status: "modified", liveSessions: 0 }],
+    },
+  };
+  const host = await render(
+    createElement(ReleaseDialog, { repo: "acme/models", preselect: ["processes/a.bpmn"], onClose: noop }),
+  );
+  const dialog = host.querySelector("dialog")!;
+  assert.match(textOf(dialog), /Releases are off on this Live Host: it has no git connection/);
+  const submit = dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+  assert.match(submit.textContent ?? "", /Release 1 file/);
+  assert.equal(submit.disabled, true, "nothing to fail after the click");
+});
+
+test("Connect an AI client: the MCP server URL, the Claude Code command and the sign-in of the host (review L96)", async () => {
+  const none = await render(
+    createElement(ConnectAiDialog, { mcpUrl: "http://live.test/mcp", auth: "none", onClose: noop }),
+  );
+  const dialog = none.querySelector("dialog")!;
+  assert.equal(dialog.getAttribute("aria-modal"), "true");
+  assert.equal(document.getElementById(dialog.getAttribute("aria-labelledby")!)?.textContent, "Connect an AI client");
+  const snippets = [...dialog.querySelectorAll("code")].map((c) => c.textContent);
+  assert.ok(snippets.includes("http://live.test/mcp"), "the URL");
+  assert.ok(snippets.includes("claude mcp add --transport http designiq http://live.test/mcp"), "the command");
+  assert.equal(claudeCodeCommand("https://x/mcp"), "claude mcp add --transport http designiq https://x/mcp");
+  assert.match(textOf(dialog), /needs no token/);
+  assert.ok(dialog.querySelector('a[href*="mcp-integration.md"]'), "the guide for every other client");
+  const oidc = await render(createElement(ConnectAiDialog, { mcpUrl: "https://x/mcp", auth: "oidc", onClose: noop }));
+  assert.match(textOf(oidc.querySelector("dialog")!), /opens your organization's sign-in in the browser/);
+  assert.match(textOf(oidc.querySelector("dialog")!), /--client-id <id> --callback-port <port>/);
+});
+
+/** the start page in a router, as the app routes it */
+async function mountOverview(): Promise<HTMLElement> {
+  const rootRoute = createRootRoute({ component: () => createElement("main", null, createElement(Outlet)) });
+  const routeTree = rootRoute.addChildren([
+    createRoute({ getParentRoute: () => rootRoute, path: "/", component: Overview }),
+  ]);
+  const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: ["/"] }) });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  root.render(
+    createElement(QueryClientProvider, { client }, createElement(RouterProvider, { router: router as never })),
+  );
+  await router.load();
+  for (let waited = 0; waited < 3000 && !/Repositories/.test(host.textContent ?? ""); waited += 20) await settle(20);
+  await settle(80);
+  cleanups.push(() => {
+    root.unmount();
+    client.clear();
+    host.remove();
+  });
+  return host;
+}
+
+test("the start page: a list that failed says why, with Try again; the AI button says what it is for", async () => {
+  answers = {
+    "/api/config": config(),
+    "/api/me": { status: 200, body: { user: { login: "ada" }, wsToken: "" } },
+    "/api/repos": { status: 503, body: "<html>Service Unavailable</html>" },
+  };
+  const host = await mountOverview();
+  const alert = host.querySelector('[role="alert"]');
+  assert.match(textOf(alert!), /The repository list could not be loaded/);
+  assert.match(textOf(alert!), /The Live Host does not answer \(HTTP 503\)/);
+  assert.doesNotMatch(textOf(host), /No repositories for/);
+  const connect = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Connect an AI client"));
+  assert.ok(connect, "named by what it does, not 'MCP'");
+  connect.click();
+  await settle();
+  assert.ok(host.querySelector("dialog"), "the dialog opens");
+});
+
+test("the Todos panel on a host without an issue tracker says why and asks nothing (review L95)", async () => {
+  answers = {};
+  const host = await render(
+    createElement(TodoPanel, {
+      repo: "acme/models",
+      model: { notation: "wardley", id: "tea" },
+      noun: "Wardley Map",
+      todos: undefined,
+      off: true,
+      isLoading: false,
+      error: null,
+      filterElementId: null,
+      onClearFilter: noop,
+      onClose: noop,
+    }),
+  );
+  assert.match(textOf(host), /Todos are off on this Live Host/);
+  assert.deepEqual(asked, [], "no todo jobs asked for");
+});

@@ -30,7 +30,8 @@ import { toast } from "sonner";
 import type { TodoElementWire } from "@/lib/api";
 import { useConfig } from "@/lib/queries";
 
-const SETUP_URL = "https://github.com/Miragon/design-iq/blob/main/docs/mcp-integration.md";
+/** how an AI client connects to designIQ: the start page's Connect an AI client links it too */
+export const SETUP_URL = "https://github.com/Miragon/design-iq/blob/main/docs/mcp-integration.md";
 
 const copyPrompt = async (prompt: string): Promise<void> => {
   try {

@@ -238,6 +238,10 @@ export interface ApiOptions {
   saveLineage: (room: string, state: Uint8Array) => void;
   /** provider seam for the connected-repo set: connect URL + webhook verification */
   connectionSource?: RepoConnectionSource;
+  /** the host can open release pull requests (a git connection, or the test
+   *  push override): /api/config says so (AppConfig.releases). Absent: as
+   *  `connectionSource` says */
+  releases?: boolean;
   /** issue-tracker seam (model-anchored todos) — absent when the platform has
    * no credentials to act on the tracker (the /todos routes then answer 501) */
   issues?: IssueTracker;
@@ -522,7 +526,8 @@ export function startApi(port: number, opts: ApiOptions): Server {
       return await authorizeRepo(opts, session, fullName);
     } catch (e) {
       const err = e as AppError;
-      send(res, err.status ?? 500, { error: err.message });
+      // the code too (repo/not-connected, repo/no-write-access): a client words the page by it
+      send(res, err.status ?? 500, { error: err.message, ...(typeof err.code === "string" ? { code: err.code } : {}) });
       return undefined;
     }
   };
@@ -766,6 +771,10 @@ export function startApi(port: number, opts: ApiOptions): Server {
           // header is the internal address
           mcpUrl: `${opts.publicUrl}/mcp`,
           githubBaseUrl: opts.githubBaseUrl,
+          // what an evaluation host without a git connection cannot do: the web
+          // client says so before the action instead of failing after it
+          releases: opts.releases ?? Boolean(opts.connectionSource),
+          todos: Boolean(opts.issues),
         } satisfies AppConfig);
       }
       if (url.pathname === "/api/me") {
@@ -1184,7 +1193,12 @@ export function startApi(port: number, opts: ApiOptions): Server {
           // the tracker seam needs a platform credential (installation token) —
           // a credential-less local spike has no way to act on the repo's issues
           if (!opts.issues) {
-            return send(res, 501, { error: "todo tracking is not configured (requires platform credentials)" });
+            return send(res, 501, {
+              error:
+                "Todos are off on this Live Host: it has no git connection (a GitHub App or a GitLab) " +
+                "whose issue tracker could hold them.",
+              code: "todos/not-configured",
+            });
           }
           if (repoRoute[2] === "todo-types") {
             if (req.method !== "GET") return send(res, 405, { error: "method not allowed" });

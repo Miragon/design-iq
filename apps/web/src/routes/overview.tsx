@@ -9,6 +9,7 @@
  * Filter, Show and Sort live in the URL (?q, ?show, ?sort), so Back from a
  * repository returns to the same list.
  */
+import { isSignedOut } from "@designiq/api-client";
 import { Avatar, AvatarFallback, AvatarImage } from "@designiq/ui-kit/components/avatar";
 import { Badge } from "@designiq/ui-kit/components/badge";
 import { Button, focusRing } from "@designiq/ui-kit/components/button";
@@ -25,15 +26,18 @@ import { Skeleton } from "@designiq/ui-kit/components/skeleton";
 import { cn } from "@designiq/ui-kit/lib/utils";
 import { useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { ChevronDown, Copy, GitBranch, Loader2, Plus, RefreshCw, Search, Star, X } from "lucide-react";
+import { ChevronDown, GitBranch, Loader2, Plug, Plus, RefreshCw, Search, Star, X } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { ConnectAiDialog } from "@/components/connect-ai-dialog";
 import { FavoriteToggle } from "@/components/favorite-toggle";
+import { LoadErrorCard } from "@/components/load-error";
 import { ModelCounts } from "@/components/model-counts";
-import { ApiError, type RepoInfo } from "@/lib/api";
+import { type RepoInfo } from "@/lib/api";
 import { openInstallPicker } from "@/lib/install-picker";
-import { loadRepos, useConfig, useRepos } from "@/lib/queries";
+import { loadErrorText } from "@/lib/load-error";
+import { loadRepos, sessionEnded, useConfig, useMe, useRepos } from "@/lib/queries";
 import {
   favoriteRepos,
   filterRepos,
@@ -60,9 +64,11 @@ export function Overview() {
   const qc = useQueryClient();
   const repos = useRepos();
   const cfg = useConfig();
+  const login = useMe().data?.user.login;
   const installUrl = cfg.data?.installUrl ?? null;
   const mcpUrl = cfg.data?.mcpUrl ?? null;
   const [refreshing, setRefreshing] = useState(false);
+  const [connectOpen, setConnectOpen] = useState(false);
   const { q = "", show = "all", sort = "updated" } = route.useSearch();
   const navigate = route.useNavigate();
   const setSearch = (next: { q?: string; show?: ShowFilter; sort?: SortOrder }) =>
@@ -79,16 +85,6 @@ export function Overview() {
       replace: true,
     });
 
-  const copyMcpUrl = async (url: string) => {
-    try {
-      await navigator.clipboard.writeText(url);
-      toast.success("MCP server URL copied", { description: url });
-    } catch {
-      // clipboard needs a secure context (https/localhost) — show the URL to copy by hand
-      toast.info("MCP server URL", { description: url, duration: 15_000 });
-    }
-  };
-
   // force a registry re-sync from the provider, then update the cache
   const refresh = async () => {
     setRefreshing(true);
@@ -99,10 +95,7 @@ export function Overview() {
       await qc.cancelQueries({ queryKey: ["repos"] });
       qc.setQueryData<RepoInfo[]>(["repos"], fresh);
     } catch (e) {
-      if (e instanceof ApiError && e.status === 401) {
-        void qc.invalidateQueries({ queryKey: ["me"] }); // session gone → flip to login
-        return;
-      }
+      if (sessionEnded(e)) return; // the sign-in takes the page
       toast.error(e instanceof Error ? e.message : "Refresh failed");
     } finally {
       setRefreshing(false);
@@ -121,20 +114,19 @@ export function Overview() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- run once on mount
   }, []);
 
-  // a failed load or background revalidation is never silent; an expired
-  // session flips to the login instead. One toast per failure — an error the
-  // cache still holds from before this visit is not announced again.
+  // a failed background revalidation of a list on screen is never silent (a
+  // first load that failed shows its card instead); an expired session flips
+  // to the login (the query cache's onError). One toast per failure: an error
+  // the cache still holds from before this visit is not announced again.
   const reportedErrorAt = useRef(repos.errorUpdatedAt);
+  const hasList = repos.data !== undefined;
   useEffect(() => {
     const e = repos.error;
     if (!e || repos.errorUpdatedAt <= reportedErrorAt.current) return;
     reportedErrorAt.current = repos.errorUpdatedAt;
-    if (e instanceof ApiError && e.status === 401) {
-      void qc.invalidateQueries({ queryKey: ["me"] });
-      return;
-    }
+    if (isSignedOut(e) || !hasList) return;
     toast.error("Could not update the repository list", { description: e.message });
-  }, [repos.error, repos.errorUpdatedAt, qc]);
+  }, [repos.error, repos.errorUpdatedAt, hasList]);
 
   const list = useMemo(() => repos.data ?? [], [repos.data]);
   // the list on screen is the last known one while the background refresh runs (#212)
@@ -175,11 +167,14 @@ export function Overview() {
         <Button
           variant="outline"
           size="sm"
-          title="Copy the MCP server URL — connect Claude or another AI client"
-          onClick={() => copyMcpUrl(mcpUrl)}
+          title="Connect Claude or another AI client to the live models: the MCP server URL and how to use it"
+          onClick={() => setConnectOpen(true)}
         >
-          <Copy /> MCP
+          <Plug /> Connect an AI client
         </Button>
+      )}
+      {mcpUrl && connectOpen && (
+        <ConnectAiDialog mcpUrl={mcpUrl} auth={cfg.data?.auth ?? "oidc"} onClose={() => setConnectOpen(false)} />
       )}
     </div>
   );
@@ -187,14 +182,26 @@ export function Overview() {
   const body = repos.isLoading ? (
     <RepoRowSkeletons />
   ) : repos.isError && !repos.data ? (
-    <p className="text-muted-foreground max-w-prose text-sm">
-      The repository list could not be loaded — try <strong>Refresh</strong>.
-    </p>
+    // a list that failed is no empty list: why, and Try again
+    <LoadErrorCard
+      text={loadErrorText(repos.error, { what: "The repository list" })}
+      onRetry={() => void repos.refetch()}
+      retrying={repos.isFetching}
+    />
   ) : list.length === 0 ? (
     <p className="text-muted-foreground max-w-prose text-sm">
-      No repositories for your account yet. Use <strong>Add repository</strong> to install the app on one or more
-      repositories that hold your models
-      {installUrl ? "" : " (install URL not configured)"} — then <strong>Refresh</strong>.
+      No repositories for {login ? `@${login}` : "your account"} yet: designIQ lists the connected repositories you can
+      write to.{" "}
+      {installUrl ? (
+        <>
+          Use <strong>Add repository</strong> to connect one that holds your models, then <strong>Refresh</strong>.
+        </>
+      ) : (
+        <>
+          Your administrator connects repositories to this Live Host; once one you can write to is connected,{" "}
+          <strong>Refresh</strong> shows it.
+        </>
+      )}
     </p>
   ) : (
     <>

@@ -13,6 +13,7 @@ import { cn } from "@designiq/ui-kit/lib/utils";
 import { useEffect, useState } from "react";
 
 import { dialogBackdrop, dialogPanel, fieldClass } from "@/components/dialog-shell";
+import { useFolders } from "@/lib/queries";
 
 export interface CreateModelCopy {
   /** "New process" */
@@ -35,12 +36,15 @@ export interface CreateMutationLike<TCreated> {
 }
 
 export function CreateModelForm<TCreated>({
+  repo,
   copy,
   folder,
   create,
   onClose,
   onCreated,
 }: {
+  /** the repository: its models folder is where the preview's path starts */
+  repo: string;
   copy: CreateModelCopy;
   /** processes-root-relative folder the table currently shows ("" = root) */
   folder: string;
@@ -65,6 +69,9 @@ export function CreateModelForm<TCreated>({
 
   const trimmed = name.trim();
   const id = processIdFromName(trimmed);
+  // the preview's path is repo-relative, as the list's File column shows it (review L97)
+  const modelsFolder = useFolders(repo).data?.modelsFolder;
+  const base = modelsFolder === undefined || modelsFolder === "." ? "" : `${modelsFolder}/`;
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -77,8 +84,10 @@ export function CreateModelForm<TCreated>({
       <form className={cn(dialogPanel, "max-w-md")} onClick={(e) => e.stopPropagation()} onSubmit={submit}>
         <h2 className="text-base font-semibold">{copy.title}</h2>
         <p className="text-muted-foreground mt-1.5 text-xs">{copy.blurb}</p>
+        {/* what is typed becomes the title inside the model; the name the list and
+            every link use is made from it (review L97: one word for each) */}
         <label className="mt-3 block text-xs font-medium" htmlFor={copy.inputId}>
-          Name
+          Title
         </label>
         <input
           id={copy.inputId}
@@ -92,15 +101,16 @@ export function CreateModelForm<TCreated>({
         <p className="text-muted-foreground mt-1.5 text-xs">
           {id.length > 0 ? (
             <>
-              Creates{" "}
+              Its name, which the list and every link use: <code className="bg-muted rounded-sm px-1">{id}</code>, in{" "}
               <code className="bg-muted rounded-sm px-1">
+                {base}
                 {folder ? `${folder}/` : ""}
                 {id}
                 {copy.extension}
               </code>
             </>
           ) : (
-            "The file name is derived from the name — use at least one letter or digit."
+            "Its name is made from the title: use at least one letter or digit."
           )}
         </p>
         {create.error && <p className="text-destructive mt-3 text-sm">{create.error.message}</p>}

@@ -56,14 +56,17 @@ import { CreateProcessDialog } from "@/components/create-process-dialog";
 import { DeleteModelsDialog } from "@/components/delete-models-dialog";
 import { DuplicateModelDialog } from "@/components/duplicate-model-dialog";
 import { FavoriteToggle } from "@/components/favorite-toggle";
+import { LoadErrorCard } from "@/components/load-error";
 import { type MovableModel, MoveModelDialog } from "@/components/move-model-dialog";
 import { notationIcon } from "@/components/notation-icon";
 import { ReleaseDialog } from "@/components/release-dialog";
 import { RenameModelDialog } from "@/components/rename-model-dialog";
 import { SyncRepoDialog } from "@/components/sync-repo-dialog";
 import { fetchSyncPreview, type MoveModelsResult, type SyncPreview } from "@/lib/api";
+import { type LoadErrorText, loadErrorText } from "@/lib/load-error";
 import { type ModelTarget, modelTarget, useOpenModel } from "@/lib/model-target";
 import {
+  useConfig,
   useDecisions,
   useFolders,
   useModels,
@@ -163,13 +166,14 @@ export function ProcessList() {
   const { dir = "" } = route.useSearch();
   const repo = `${owner}/${name}`;
   const navigate = useNavigate();
-  const processes = useProcesses(repo);
+  // the lists follow what others and assistants change while the page is in view (review M73)
+  const processes = useProcesses(repo, { live: true });
   const list = useMemo(() => processes.data ?? [], [processes.data]);
-  const decisionsQuery = useDecisions(repo);
+  const decisionsQuery = useDecisions(repo, { live: true });
   const decisions = useMemo(() => decisionsQuery.data ?? [], [decisionsQuery.data]);
   // model files beyond .bpmn/.dmn (wardley, team-topology, …) — those two
   // already render as the typed process/decision rows above
-  const modelsQuery = useModels(repo);
+  const modelsQuery = useModels(repo, { live: true });
   const otherModels = useMemo(
     () => (modelsQuery.data ?? []).filter((m) => m.notation !== "bpmn" && m.notation !== "dmn"),
     [modelsQuery.data],
@@ -180,13 +184,44 @@ export function ProcessList() {
     () => (modelsQuery.data ?? []).filter((m) => (m.duplicates?.length ?? 0) > 0),
     [modelsQuery.data],
   );
-  const folders = useFolders(repo);
+  const folders = useFolders(repo, { live: true });
+  // a list that failed to load is no empty list (review M70, M72): the
+  // processes or the folders failed (an unknown repository, a lost access, a
+  // clone that failed) and the page says why instead of "No models yet" with
+  // New and Release; the decisions or the other models alone, and the list
+  // says it is incomplete; a refresh that failed keeps the list it had and says so
+  const lists = [processes, decisionsQuery, modelsQuery, folders];
+  const pageError = processes.isLoadingError ? processes.error : folders.isLoadingError ? folders.error : null;
+  const partError = lists.find((q) => q.isLoadingError)?.error ?? null;
+  const refreshError = lists.find((q) => q.isRefetchError)?.error ?? null;
+  const retrying = lists.some((q) => q.isFetching);
+  const retryLists = () => {
+    for (const q of lists) if (q.isError) void q.refetch();
+  };
+  const listNotice: LoadErrorText | null = partError
+    ? {
+        title: "Some models could not be loaded",
+        ...(partError.message ? { reason: partError.message } : {}),
+        hint: "The list below is missing them, and the folders count without them, until they load.",
+      }
+    : refreshError
+      ? {
+          title: "The list could not be updated",
+          ...(refreshError.message ? { reason: refreshError.message } : {}),
+          hint: "It shows what it last loaded and tries again on its own.",
+        }
+      : null;
   // a content repo declares itself with a root designiq.yml (or the legacy
   // bpmiq.yml, legacy-name-ok); without one, creating folders/processes 422s
   // and a release has nothing to ship — so the view hides those actions.
   // Assume yes until the (cloning) folders query proves otherwise, so the
   // actions don't flicker for the overwhelmingly common content repo.
   const isContentRepo = folders.data?.isContentRepo ?? true;
+  // folder rows show their path on the files' base, repo-relative (review L97)
+  const modelsFolder = folders.data?.modelsFolder;
+  const folderBase = modelsFolder === undefined || modelsFolder === "." ? "" : `${modelsFolder}/`;
+  // a host without a git connection opens no pull request: Release says so up front (review L95)
+  const releases = useConfig().data?.releases !== false;
   const repos = useRepos();
   const repoRow = repos.data?.find((r) => r.fullName.toLowerCase() === repo.toLowerCase());
   const branch = repoRow?.defaultBranch ?? "main";
@@ -584,6 +619,12 @@ export function ProcessList() {
   );
 
   const empty = childFolders.length === 0 && rows.length === 0;
+  // ?dir= names a folder the loaded lists do not know (renamed, deleted, a typo):
+  // said as such, never shown as an empty folder to create models in
+  const unknownFolder =
+    dir !== "" && folders.data !== undefined && modelsQuery.data !== undefined && !folderSet.has(dir);
+  // …and no actions there: a create would make the folder the address names by mistake
+  const actionsShown = pageError === null && isContentRepo && !unknownFolder;
 
   return (
     <div className="mx-auto w-full max-w-5xl px-6 py-8">
@@ -602,11 +643,13 @@ export function ProcessList() {
             )}
           </h1>
           <p className="text-muted-foreground mb-6 text-sm">
-            Model live — every release becomes a reviewable pull request.
+            {releases
+              ? "Model live: every release becomes a reviewable pull request."
+              : "Model live. Releases are off on this Live Host: it has no git connection (a GitHub App or a GitLab) to open pull requests with."}
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap justify-end gap-2">
-          {(list.length > 0 || decisions.length > 0) && (
+          {pageError === null && (list.length > 0 || decisions.length > 0 || otherModels.length > 0) && (
             <Button
               variant="outline"
               size="sm"
@@ -625,9 +668,15 @@ export function ProcessList() {
           {/* create/release only make sense in a content repo (a root designiq.yml).
               Without one, a create 422s and a release has nothing to ship — so
               the actions are hidden and the body explains it's not a content repo. */}
-          {isContentRepo && (
+          {actionsShown && (
             <>
-              <Button variant="outline" size="sm" onClick={() => setReleaseOpen(true)}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setReleaseOpen(true)}
+                disabled={!releases}
+                title={releases ? undefined : "Releases need a git connection on this Live Host"}
+              >
                 <ArrowUpToLine /> Release
               </Button>
               <DropdownMenu>
@@ -663,6 +712,10 @@ export function ProcessList() {
           )}
         </div>
       </div>
+
+      {pageError === null && listNotice && (
+        <LoadErrorCard compact text={listNotice} onRetry={retryLists} retrying={retrying} className="mb-4" />
+      )}
 
       {shadowed.length > 0 && (
         <div role="alert" className="border-destructive bg-destructive-soft mb-4 rounded-md border px-3 py-2 text-sm">
@@ -726,6 +779,17 @@ export function ProcessList() {
 
       {processes.isLoading ? (
         <p className="text-muted-foreground text-sm">Loading… (the first load clones the repository)</p>
+      ) : pageError ? (
+        <LoadErrorCard
+          text={loadErrorText(pageError, { what: repo, repo })}
+          onRetry={retryLists}
+          retrying={retrying}
+          action={
+            <Button asChild variant="ghost" size="sm">
+              <Link to="/">All repositories</Link>
+            </Button>
+          }
+        />
       ) : !isContentRepo ? (
         <p className="text-muted-foreground max-w-prose text-sm">
           Not a content repository — this repo has no usable{" "}
@@ -734,9 +798,26 @@ export function ProcessList() {
           (e.g. <code className="bg-muted rounded-sm px-1">models: models</code>). Add one to create folders, models and
           releases here.
         </p>
-      ) : empty && dir !== "" ? (
+      ) : unknownFolder ? (
+        <div role="status" className="max-w-prose text-sm">
+          <p className="font-medium">
+            There is no folder <span className="font-mono">{dir}</span> in {repo}
+          </p>
+          <p className="text-muted-foreground mt-1">
+            It may have been renamed or deleted, or the address has a typo. The{" "}
+            <Link
+              to="/r/$owner/$repo"
+              params={{ owner, repo: name }}
+              className="text-link underline underline-offset-2"
+            >
+              repository root
+            </Link>{" "}
+            lists every folder.
+          </p>
+        </div>
+      ) : empty && partError ? null : empty && dir !== "" ? (
         <p className="text-muted-foreground max-w-prose text-sm">
-          This folder is empty — create a model or folder here, or head back to the{" "}
+          This folder is empty. Create a model or folder here, or head back to the{" "}
           <Link to="/r/$owner/$repo" params={{ owner, repo: name }} className="text-link underline underline-offset-2">
             repository root
           </Link>
@@ -744,7 +825,7 @@ export function ProcessList() {
         </p>
       ) : empty ? (
         <p className="text-muted-foreground max-w-prose text-sm">
-          No models yet — create a model or folder with the <span className="font-medium">New</span> button.
+          No models yet. Create a model or folder with the <span className="font-medium">New</span> button.
         </p>
       ) : (
         <div className="rounded-lg border">
@@ -799,7 +880,10 @@ export function ProcessList() {
                     </Link>
                   </TableCell>
                   <TableCell>
-                    <span className="text-muted-foreground font-mono text-xs">{f.path}/</span>
+                    <span className="text-muted-foreground font-mono text-xs">
+                      {folderBase}
+                      {f.path}/
+                    </span>
                   </TableCell>
                   <TableCell>
                     <span className="text-muted-foreground">

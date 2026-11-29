@@ -16,6 +16,10 @@
  * A changed model the platform validator finds problems in carries them as a
  * badge (review M20: edits in the editor are never gated): the dialog warns,
  * it never refuses, and the pull request lists the same findings.
+ * A pool that failed to load says why, with Try again, never "No changes"
+ * (review M70); a release the Live Host refused is worded by its code, the
+ * files it names listed (review L86); on a host without a git connection the
+ * dialog says up front that it opens no pull request (review L95).
  * Mounted on open, so state resets by unmounting (create-dialog convention).
  */
 import { moveUnits } from "@designiq/contracts/live-host";
@@ -26,9 +30,11 @@ import { Link2, TriangleAlert } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 
 import { dialogPanel, fieldClass, ModalDialog } from "@/components/dialog-shell";
+import { LoadErrorCard } from "@/components/load-error";
 import { problemCounts } from "@/components/problems-indicator";
-import { type ChangedFileWire } from "@/lib/api";
-import { useChanges, useReferences, useReleaseFiles, useRepos, useResolveConflict } from "@/lib/queries";
+import { ApiError, type ChangedFileWire } from "@/lib/api";
+import { loadErrorText } from "@/lib/load-error";
+import { useChanges, useConfig, useReferences, useReleaseFiles, useRepos, useResolveConflict } from "@/lib/queries";
 
 const fileName = (path: string): string => path.split("/").pop() ?? path;
 
@@ -81,6 +87,8 @@ export function ReleaseDialog({
   const [discarding, setDiscarding] = useState<string | null>(null);
   const repos = useRepos();
   const branch = repos.data?.find((r) => r.fullName === repo)?.defaultBranch ?? "main";
+  // a host without a git connection opens no pull request: said before a file is picked
+  const releases = useConfig().data?.releases !== false;
 
   const titleId = useId();
   // no close while the release runs — an unmounted dialog would drop the
@@ -148,10 +156,23 @@ export function ReleaseDialog({
           <Badge variant="warning">active</Badge> are open in a live session and may be mid-edit.
         </p>
 
+        {!releases && (
+          <p role="status" className="bg-muted mt-3 rounded-md px-3 py-2 text-sm">
+            Releases are off on this Live Host: it has no git connection (a GitHub App or a GitLab) to open pull
+            requests with. The changes below stay in the shared workspace; ask your administrator to connect one.
+          </p>
+        )}
+
         {changes.isLoading ? (
           <p className="text-muted-foreground mt-4 text-sm">Loading changes…</p>
-        ) : changes.error ? (
-          <p className="text-destructive mt-4 text-sm">{changes.error.message}</p>
+        ) : changes.isError && !changes.data ? (
+          // a pool that failed to load is no empty pool
+          <LoadErrorCard
+            className="mt-4"
+            text={loadErrorText(changes.error, { what: "The changes", repo })}
+            onRetry={() => void changes.refetch()}
+            retrying={changes.isFetching}
+          />
         ) : pool.length === 0 ? (
           <p className="text-muted-foreground mt-4 text-sm">
             No changes to release — the workspace matches the default branch.
@@ -244,18 +265,60 @@ export function ReleaseDialog({
           </>
         )}
 
-        {release.error && <p className="text-destructive mt-3 text-sm">{release.error.message}</p>}
-        {resolve.error && <p className="text-destructive mt-3 text-sm">{resolve.error.message}</p>}
+        {release.error && <ReleaseRefusal error={release.error} branch={branch} />}
+        {resolve.error && (
+          <p role="alert" className="text-destructive mt-3 text-sm">
+            {resolve.error.message}
+          </p>
+        )}
         <div className="mt-6 flex items-center justify-end gap-2">
           <Button type="button" variant="outline" size="sm" onClick={onClose} disabled={release.isPending}>
             Cancel
           </Button>
-          <Button type="submit" size="sm" disabled={release.isPending || files.length === 0}>
+          <Button type="submit" size="sm" disabled={!releases || release.isPending || files.length === 0}>
             {release.isPending ? "Creating PR…" : `Release ${files.length} file${files.length === 1 ? "" : "s"} → PR`}
           </Button>
         </div>
       </form>
     </ModalDialog>
+  );
+}
+
+/** the files a refusal names (`details.files`), where the Live Host sent them */
+const refusedFiles = (error: Error): string[] => {
+  const files = error instanceof ApiError ? error.details?.files : undefined;
+  return Array.isArray(files) ? files.filter((f): f is string => typeof f === "string") : [];
+};
+
+/**
+ * A release the Live Host refused (review L86): its two gates against a silent
+ * revert are worded here by their code, the files listed one per line; any
+ * other refusal shows the host's own sentence.
+ */
+export function ReleaseRefusal({ error, branch }: { error: Error; branch: string }) {
+  const code = error instanceof ApiError ? error.code : undefined;
+  const files = refusedFiles(error);
+  const lead =
+    code === "release/conflict"
+      ? `${files.length === 1 ? "This file" : "These files"} changed on ${branch} while this workspace held ` +
+        "unreleased edits of them. Releasing them now would silently revert those changes: resolve each conflict " +
+        "in the list above first, then release again."
+      : code === "release/upstream-changed"
+        ? `${files.length === 1 ? "This file" : "These files"} changed on ${branch} since this workspace last ` +
+          "caught up. Releasing them now would silently revert those changes. The workspace takes them in on its " +
+          "own once none of them is open in an editor; release again then."
+        : undefined;
+  return (
+    <div role="alert" className="text-destructive mt-3 text-sm">
+      <p>{lead ?? error.message}</p>
+      {lead && files.length > 0 && (
+        <ul className="mt-1.5 list-disc space-y-0.5 pl-5 font-mono text-xs" aria-label="Files">
+          {files.map((file) => (
+            <li key={file}>{file}</li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 

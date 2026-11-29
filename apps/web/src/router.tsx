@@ -2,6 +2,7 @@ import { createRootRoute, createRoute, createRouter, lazyRouteComponent } from "
 
 import { EditorLoadError } from "@/components/editor-load-error";
 import { EDITOR_PENDING_MIN_MS, EDITOR_PENDING_MS, EditorPending } from "@/components/editor-pending";
+import { NotFoundPage } from "@/components/not-found";
 import type { ShowFilter, SortOrder } from "@/lib/repo-list";
 import { Overview } from "@/routes/overview";
 import { ProcessList } from "@/routes/repo";
@@ -74,7 +75,8 @@ const fileEditorRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([overviewRoute, repoRoute, processEditorRoute, fileEditorRoute]);
 
-export const router = createRouter({ routeTree, defaultPreload: "intent" });
+// an address no route knows: a page in the app shell that says so and leads back (review M75)
+export const router = createRouter({ routeTree, defaultPreload: "intent", defaultNotFoundComponent: NotFoundPage });
 
 declare module "@tanstack/react-router" {
   interface Register {

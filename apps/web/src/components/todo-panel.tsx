@@ -151,6 +151,7 @@ export function TodoPanel({
   model,
   noun,
   todos,
+  off = false,
   isLoading,
   error,
   filterElementId,
@@ -165,6 +166,8 @@ export function TodoPanel({
   /** how the model is called ("process", "Wardley Map", "document", …) */
   noun: string;
   todos: TodoWire[] | undefined;
+  /** the Live Host has no issue tracker (AppConfig.todos): the panel says so instead of a list */
+  off?: boolean;
   isLoading: boolean;
   error: Error | null;
   /** element id a canvas badge was clicked on — narrows the list to its todos */
@@ -186,7 +189,7 @@ export function TodoPanel({
     <SidePanel
       icon={ListTodo}
       title="Open todos"
-      badge={!isLoading && !error && <Badge variant="secondary">{list.length}</Badge>}
+      badge={!off && !isLoading && !error && <Badge variant="secondary">{list.length}</Badge>}
       onClose={onClose}
     >
       {filterElementId && (
@@ -200,14 +203,19 @@ export function TodoPanel({
           </Button>
         </div>
       )}
-      <IncomingTodos repo={repo} model={model} />
+      {!off && <IncomingTodos repo={repo} model={model} />}
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
         {closeTodo.error && (
           <p className="text-destructive text-sm">
             Could not close todo #{closeTodo.variables}: {closeTodo.error.message}
           </p>
         )}
-        {error ? (
+        {off ? (
+          <p role="status" className="text-muted-foreground text-sm">
+            Todos are off on this Live Host. They live in the repository&apos;s issue tracker, and this Live Host has no
+            git connection (a GitHub App or a GitLab) to reach one. Ask your administrator to connect one.
+          </p>
+        ) : error ? (
           <p className="text-destructive text-sm">{error.message}</p>
         ) : isLoading ? (
           <p className="text-muted-foreground text-sm">Loading…</p>

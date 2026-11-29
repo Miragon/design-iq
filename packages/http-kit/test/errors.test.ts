@@ -27,10 +27,23 @@ test("AppError: cause passes through; absent cause leaves no cause property", ()
 
 test("errorBody: expose=true shows the message even to anonymous callers; code always included", () => {
   const { status, body } = errorBody(
-    new AppError("release/upstream-changed", "upstream geändert", { status: 409, expose: true }),
+    new AppError("release/upstream-changed", "changed upstream", { status: 409, expose: true }),
   );
   assert.equal(status, 409);
-  assert.deepEqual(body, { error: "upstream geändert", code: "release/upstream-changed" });
+  assert.deepEqual(body, { error: "changed upstream", code: "release/upstream-changed" });
+});
+
+test("errorBody: details go with the message, never without it", () => {
+  const details = { files: ["processes/a.bpmn"] };
+  const exposed = new AppError("release/conflict", "1 file changed on main", { status: 409, expose: true, details });
+  assert.deepEqual(errorBody(exposed).body, { error: "1 file changed on main", code: "release/conflict", details });
+  const hidden = new AppError("repo/secret-detail", "path /var/lib/x", {
+    status: 404,
+    details: { path: "/var/lib/x" },
+  });
+  assert.deepEqual(errorBody(hidden).body, { error: "internal error", code: "repo/secret-detail" });
+  assert.deepEqual(errorBody(hidden, { authenticated: true }).body.details, { path: "/var/lib/x" });
+  assert.equal("details" in errorBody(new AppError("x/y", "m", { expose: true })).body, false, "absent: no key");
 });
 
 test("errorBody: expose=false sanitizes for anonymous but keeps the machine code", () => {

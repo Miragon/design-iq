@@ -82,6 +82,8 @@ test("listFolders: every folder under the processes root, empty ones included", 
   assert.deepEqual(await listFolders(ws), {
     isContentRepo: true,
     folders: ["orders", "orders/archive", "subprocesses"],
+    // the folders' base: a listing shows them on the files' repo-relative paths
+    modelsFolder: "processes",
   });
 });
 
@@ -91,7 +93,10 @@ test("listFolders: no designiq.yml → not a content repo; missing folder still 
   // a designiq.yml whose processes folder does not exist yet is still a content
   // repo — an empty tree, not a missing config (create would just mkdir it)
   writeFileSync(join(empty, "designiq.yml"), "processes: not-there\n");
-  assert.deepEqual(await listFolders(empty), { isContentRepo: true, folders: [] });
+  assert.deepEqual(await listFolders(empty), { isContentRepo: true, folders: [], modelsFolder: "not-there" });
+  // models at the repository root
+  writeFileSync(join(empty, "designiq.yml"), "models: .\n");
+  assert.equal((await listFolders(empty)).modelsFolder, ".");
 });
 
 // ── createFolder ────────────────────────────────────────────────────────────
@@ -103,6 +108,7 @@ test("createFolder: creates (nested) and normalizes the path", async () => {
   assert.deepEqual(await listFolders(ws), {
     isContentRepo: true,
     folders: ["orders", "orders/archive", "subprocesses"],
+    modelsFolder: "processes",
   });
 });
 
@@ -797,7 +803,7 @@ test("listFolders and every model operation: a models folder linked out of the c
   writeFileSync(join(other, "private", "salaries.md"), "another repository");
   writeFileSync(join(ws, "designiq.yml"), "processes: linked\n");
   symlinkSync(other, join(ws, "linked"));
-  assert.deepEqual(await listFolders(ws), { isContentRepo: true, folders: [] });
+  assert.deepEqual(await listFolders(ws), { isContentRepo: true, folders: [], modelsFolder: "linked" });
   await assert.rejects(
     () =>
       deleteModels(REPO, ws, { paths: ["linked/private/salaries.md"] }, { liveDocs: () => [], dropLineage: () => {} }),

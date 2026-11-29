@@ -77,7 +77,21 @@ before(async () => {
     githubBaseUrl: "https://ghe.example.com",
     github: {} as GitProvider,
     sessions: new SessionStore(new DatabaseSync(":memory:")),
-    registry: { get: () => undefined, list: () => [] } as unknown as ApiOptions["registry"],
+    // one connected repository, for a route that answers before its workspace is read
+    registry: {
+      get: (name: string) =>
+        name === "acme/models"
+          ? {
+              fullName: "acme/models",
+              defaultBranch: "main",
+              private: true,
+              avatarUrl: null,
+              installationId: null,
+              suspended: false,
+            }
+          : undefined,
+      list: () => [],
+    } as unknown as ApiOptions["registry"],
     workspaces: {} as ApiOptions["workspaces"],
     access: allowAllAccess,
     local: makeLocalPrincipal("petra"),
@@ -111,6 +125,24 @@ test("none mode: /api/config says so, /api/me answers without any credential", a
 test("/api/config names the GitHub the repositories live on, for a document's links to them", async () => {
   const config = (await (await fetch(`${base}/api/config`)).json()) as AppConfig;
   assert.equal(config.githubBaseUrl, "https://ghe.example.com");
+});
+
+test("/api/config says a host without a git connection opens no releases and files no todos (review L95)", async () => {
+  const config = (await (await fetch(`${base}/api/config`)).json()) as AppConfig;
+  assert.equal(config.releases, false, "no connection source: no release pull requests");
+  assert.equal(config.todos, false, "no issue tracker: no todos");
+  // asked anyway, the todo routes say why in words and with a code
+  const todos = await fetch(`${base}/api/repos/acme/models/todos`);
+  assert.equal(todos.status, 501);
+  const body = (await todos.json()) as { error: string; code: string };
+  assert.equal(body.code, "todos/not-configured");
+  assert.match(body.error, /^Todos are off on this Live Host: it has no git connection/);
+});
+
+test("a repository route names why it refuses: the code with the message (review M72)", async () => {
+  const res = await fetch(`${base}/api/repos/acme/other/processes`);
+  assert.equal(res.status, 404);
+  assert.deepEqual(await res.json(), { error: "not a connected repository: acme/other", code: "repo/not-connected" });
 });
 
 test("none mode: a credential is ignored, not rejected — and the repo routes pass the gate", async () => {

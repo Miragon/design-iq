@@ -31,6 +31,7 @@ export function CreateDecisionDialog({
         extension: ".dmn",
         submitLabel: "Create decision",
       }}
+      repo={repo}
       folder={folder}
       create={create}
       onClose={onClose}

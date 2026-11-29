@@ -31,6 +31,7 @@ export function CreateProcessDialog({
         extension: ".bpmn",
         submitLabel: "Create process",
       }}
+      repo={repo}
       folder={folder}
       create={create}
       onClose={onClose}

@@ -141,7 +141,15 @@ export function refusalText(reason: string, unsynced: number): string {
   }
   // a board on disk its reader would not write back whole is refused as well: say why, not "denied"
   if (isUnreadableRefusal(reason)) return reason;
-  return `Access denied: ${reason}`;
+  // the Live Host's word for any other refusal (no write access to the repository, a
+  // repository it does not serve): said in a sentence, never the bare code
+  if (reason === "permission-denied" || reason === "") {
+    return (
+      "The Live Host does not let you edit this model: you may have lost write access to the repository, or it is " +
+      "no longer connected. Reload the page; if this stays, ask the repository's owner."
+    );
+  }
+  return `This model could not be opened: ${reason}`;
 }
 
 /**
