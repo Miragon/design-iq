@@ -26,6 +26,11 @@ const MARKDOWN_SOURCE = "markdown/(source-tools|insert-diagram|diagram-starters)
 const BOARD_HOST =
   "board/(editor|host|models|open-model|model-state|model-texts|product-mount|release|derived-refs|references|images|presence)";
 
+/** ... and the editor: its routes' screens and the modules that create Monaco
+ *  editors, which ship in the editor's own chunk with Monaco (router.tsx loads
+ *  them through lazyRouteComponent) */
+const EDITOR_HOST = "(routes/editor|components/(live-editor|history-diff-dialog)|lib/monaco-environment)";
+
 /** @type {import('dependency-cruiser').IConfiguration} */
 export default {
   forbidden: [
@@ -318,6 +323,30 @@ export default {
           "^apps/web/src/notations/markdown/",
           "^@/lib/mermaid-",
           "^@/notations/markdown/",
+        ],
+      },
+    },
+    {
+      name: "monaco-loads-lazily",
+      severity: "error",
+      comment:
+        "ADR 0006, review M41/M47/M65: Monaco (with y-monaco, which binds it to the live text) ships in the " +
+        "editor's own chunk. Only the editor's modules (EDITOR_HOST) import it, and each other, statically; " +
+        "the router reaches them through import() (lazyRouteComponent). One static import from an eager " +
+        "module put all of Monaco, 4.5 MB of script, into the start page with a green build. An " +
+        "`import type` is erased and free (the plugins name Monaco's types: its API is handed to them).",
+      from: { path: "^apps/web/src/", pathNot: `^apps/web/src/${EDITOR_HOST}\\.tsx?$` },
+      to: {
+        dynamic: false,
+        dependencyTypesNot: ["type-only"],
+        path: [
+          "(^|/)node_modules/(monaco-editor|y-monaco)/",
+          // a worker import (`?worker`) stays unresolved in this cruise: match it as written
+          "^(monaco-editor|y-monaco)(/|$)",
+          `^apps/web/src/${EDITOR_HOST}\\.tsx?$`,
+          // the SPA's "@/" alias does not resolve in this cruise: match the import as written
+          // (no quantifier inside a quantified group: the safe-regex check refuses it)
+          `^@/${EDITOR_HOST}(\\.ts|\\.tsx)?$`,
         ],
       },
     },

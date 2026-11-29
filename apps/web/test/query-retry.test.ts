@@ -37,3 +37,31 @@ test("api: an error carries the host's message, status and code", async (t) => {
   reply(500, { error: "internal error", code: 7 });
   await assert.rejects(api("/api/x"), (e: ApiError) => e.status === 500 && e.code === undefined);
 });
+
+test("api: a page in place of data is an error that says to reload, never a JSON parse error", async (t) => {
+  // a host that serves its app for a route it does not have, a proxy's sign-in page (review L56)
+  const page = '<!doctype html><html><head><script type="module" src="/assets/index-NEW.js"></script>';
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async () => new Response(page, { status: 200, headers: { "content-type": "text/html; charset=utf-8" } }),
+  );
+  await assert.rejects(api("/api/repos/acme/models/route-of-another-version"), (e: ApiError) => {
+    assert.ok(e instanceof ApiError);
+    assert.equal(e.code, "api/not-data");
+    assert.equal(e.status, 200);
+    assert.match(e.message, /web page, not data/);
+    assert.match(e.message, /reload/);
+    assert.doesNotMatch(e.message, /Unexpected token/);
+    assert.equal(retryTransient(0, e), false, "an answer, not a hiccup");
+    assert.equal(isSignedOut(e), false);
+    return true;
+  });
+  // data still reads as data, labelled or not
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async () => new Response('{"ok":true}', { status: 200, headers: { "content-type": "application/json" } }),
+  );
+  assert.deepEqual(await api("/api/x"), { ok: true });
+});

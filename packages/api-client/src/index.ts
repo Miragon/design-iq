@@ -13,9 +13,22 @@ export class ApiError extends Error {
   }
 }
 
-/** fetch JSON from a same-origin API route; non-2xx throws an ApiError */
+/** a 2xx that is a web page, not the route's data (ApiError.code) */
+export const NOT_DATA = "api/not-data";
+
+/** fetch JSON from a same-origin API route; non-2xx throws an ApiError, and so
+ *  does a page in place of data: a host that serves its app for a route it does
+ *  not have (one older than the tab), or a proxy's sign-in page, which read as
+ *  "Unexpected token '<'" (review L56) */
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
+  if (res.ok && (res.headers.get("content-type") ?? "").includes("text/html")) {
+    throw new ApiError(
+      "The Live Host answered with a web page, not data. If designIQ was updated since this page opened, reload it.",
+      res.status,
+      NOT_DATA,
+    );
+  }
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { error?: string; code?: unknown };
     throw new ApiError(

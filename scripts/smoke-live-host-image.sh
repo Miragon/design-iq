@@ -5,7 +5,8 @@
 #
 # Starts the image the way an operator takes a first look (LIVE_AUTH=none and
 # nothing else), waits for /healthz, then asks for the web app, the script it
-# loads and two API routes, and looks for dev tools, tests and package managers in
+# loads (compressed, as a browser asks for it), the build it names, a missing
+# asset and two API routes, and looks for dev tools, tests and package managers in
 # the image. Last, its entrypoint starts once under another init, as Fly runs it.
 # Any failure prints the container's log and exits 1.
 # validate.yml runs it on a pull request that changes what goes into the image,
@@ -63,6 +64,16 @@ script="$(grep -oE '<script[^>]+src="/assets/[^"]+\.js"' "$work/body" | head -n 
 [ -n "$script" ] || fail "GET / is not the web app (no /assets/*.js script): $(head -c 300 "$work/body")"
 status="$(get "$script")"
 [ "$status" = 200 ] || fail "GET $script answered $status"
+# compressed at build time, sent as the browser accepts it (apps/live-host/src/http/static.ts)
+encoding="$(curl --silent --show-error --max-time 10 --output /dev/null --header 'Accept-Encoding: gzip, br' \
+  --write-out '%header{content-encoding}' "$base$script")"
+[ "$encoding" = br ] || fail "GET $script for a browser that accepts Brotli answered Content-Encoding '$encoding'"
+# the build the page loads, by name; a hashed file of another build is a 404, never the page
+status="$(get /api/version)"
+[ "$status" = 200 ] || fail "GET /api/version answered $status"
+grep -qF "\"web\":\"$script\"" "$work/body" || fail "GET /api/version: $(head -c 300 "$work/body")"
+status="$(get /assets/index-of-another-build.js)"
+[ "$status" = 404 ] || fail "GET of an asset that is not there answered $status"
 
 # two API routes: the mode the host booted in, and the principal it serves
 status="$(get /api/config)"
@@ -95,4 +106,4 @@ mb="$(docker exec "$container" du -sm /app/node_modules | cut -f1)" || fail "cou
 reaper="$(docker run --rm --init "$image" true 2>&1)" || fail "the entrypoint did not start \`true\` under docker run --init: $reaper"
 [ -z "$reaper" ] || fail "under another init (Fly's, docker run --init) the entrypoint says: $reaper"
 
-echo "boot smoke: $image answers /healthz, the web app, /api/config and /api/me, with $mb MB of dependencies and no dev tool or package manager; its entrypoint reaps under another init"
+echo "boot smoke: $image answers /healthz, the web app (Brotli), /api/version, /api/config and /api/me, with $mb MB of dependencies and no dev tool or package manager; its entrypoint reaps under another init"

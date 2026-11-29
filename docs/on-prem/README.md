@@ -229,6 +229,12 @@ server {
 `LIVE_PUBLIC_URL` must be the public HTTPS URL: session cookies are only marked `Secure`
 when it starts with `https`, and OAuth callback + webhook URLs derive from it.
 
+The web app needs no compression or caching rules at the proxy. The Live Host sends its
+files Brotli- or gzip-compressed, as the browser accepts (compressed once, at build time),
+with `Vary: Accept-Encoding`; the content-hashed files under `/assets/` may be cached for a
+year, the page itself is revalidated on every load. Both examples pass `Content-Encoding`
+and `Vary` through unchanged; leave nginx's `gunzip` off for this host.
+
 ### Connection limits behind a proxy
 
 The Live Host caps WebSocket connections: 400 in all (`LIVE_MAX_WS`), and per network
@@ -500,6 +506,13 @@ An upgrade is a change of `DESIGNIQ_VERSION` in `.env`, never a `pull` of whatev
 
 4. Watch the start: `docker compose logs -f live-host` until `Live Host ready`, then
    `/healthz`. A boot that is refused names why and what to do.
+
+A browser tab that stays open across the upgrade still runs the release before. It reconnects
+and edits on, and it notices the new release within minutes, as soon as it comes back into
+view or when it needs a part of the app it has not loaded yet: it then offers **Reload**,
+which waits until the changes on their way reached the Live Host. A part of the release before
+that is gone (another notation's editor, a panel) answers 404, and the tab offers the reload
+in its place instead of a broken editor.
 
 Releases are semver-tagged. Coming from 4.x: [upgrading-to-5.md](../upgrading-to-5.md). The
 image name changed with the rename to designIQ, so `pull` alone does not reach 5.0.

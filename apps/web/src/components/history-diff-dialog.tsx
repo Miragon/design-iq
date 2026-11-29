@@ -20,10 +20,11 @@ import { Button } from "@designiq/ui-kit/components/button";
 import { cn } from "@designiq/ui-kit/lib/utils";
 import { GitCompare, RotateCcw, X } from "lucide-react";
 import * as monaco from "monaco-editor";
-import { Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { ModalDialog } from "@/components/dialog-shell";
 import { RESTORE_CONSEQUENCE } from "@/components/history-panel";
+import { LazyPart } from "@/components/lazy-part";
 import type { FileCommitWire } from "@/lib/api";
 import { installMonacoLanguages } from "@/lib/monaco-languages";
 import { installMonacoTheme, MONACO_OPTIONS } from "@/lib/monaco-theme";
@@ -163,9 +164,10 @@ export function HistoryDiffDialog({
           </div>
         )}
         {showDiagram && diagramDiff ? (
-          <Suspense fallback={null}>
+          // its chunk cannot load: the text diff shows instead, and the notice says why
+          <LazyPart part="The diagram diff" meanwhile="The text diff shows meanwhile." onFailed={() => setView("text")}>
             <diagramDiff.component historical={historical} current={current} onUnavailable={onDiagramUnavailable} />
-          </Suspense>
+          </LazyPart>
         ) : (
           <div ref={monacoHostRef} className="min-h-0 flex-1" />
         )}

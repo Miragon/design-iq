@@ -422,6 +422,14 @@ export interface AppConfig {
   githubBaseUrl?: string;
 }
 
+/** GET /api/version: the web app build the Live Host serves now, named by the
+ *  entry script its page loads (`/assets/index-<hash>.js`); null when it serves
+ *  no built web app. A tab compares it with the entry of the page it runs and
+ *  offers a reload when they differ (apps/web/src/lib/app-version.ts) */
+export interface VersionWire {
+  web: string | null;
+}
+
 /** POST /api/repos/:fullName/release/:id and /release (file selection) */
 export interface ReleaseResult {
   /** the opened pull request's URL */
