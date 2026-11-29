@@ -120,7 +120,10 @@ EXPOSE 8080
 # node:26-slim's `node` user, by number: Kubernetes' runAsNonRoot can only verify a
 # numeric USER. The code under /app stays root's, read-only to the server.
 USER 1000:1000
-# tini as PID 1 reaps what git leaves behind (a remote helper of a command stopped at its
-# time limit) and passes SIGTERM on to node, whose shutdown flushes the live documents
-ENTRYPOINT ["/usr/bin/tini", "--"]
+# tini reaps what git leaves behind (a remote helper of a command stopped at its time
+# limit) and passes SIGTERM on to node, whose shutdown flushes the live documents. As PID 1
+# (docker, compose, Kubernetes) and also where a platform's own init is PID 1 (Fly,
+# `docker run --init`): -s registers it as the subreaper of what it starts, without which
+# it warns at every start and the orphans go past it to that init
+ENTRYPOINT ["/usr/bin/tini", "-s", "--"]
 CMD ["node", "apps/live-host/src/server.ts"]

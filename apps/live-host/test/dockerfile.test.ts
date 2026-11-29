@@ -28,6 +28,14 @@ test("the runtime stage hands /data to the uid:gid it runs as", () => {
   assert.match(runtimeStage, /^ENV .*LIVE_DATA_DIR=\/data/m);
 });
 
+test("the runtime stage starts under tini as a subreaper, which reaps also where another init is PID 1 (Fly)", () => {
+  const entrypoints = [...runtimeStage.matchAll(/^ENTRYPOINT\s+(.+?)\s*$/gm)].map((match) => match[1]);
+  assert.equal(entrypoints.length, 1, `one ENTRYPOINT in the runtime stage, found ${entrypoints.length}`);
+  // without -s, tini under Fly's init warns at every start ("not running as PID 1 and isn't
+  // registered as a child subreaper") and reaps nothing; scripts/smoke-live-host-image.sh runs it so
+  assert.deepEqual(JSON.parse(entrypoints[0]!), ["/usr/bin/tini", "-s", "--"]);
+});
+
 test("the runtime stage lets git work in checkouts that are not its user's", () => {
   const trust = runtimeStage.indexOf("\nRUN git config --system --add safe.directory '*'\n");
   assert.ok(trust > 0, "git config --system --add safe.directory '*' in the runtime stage");

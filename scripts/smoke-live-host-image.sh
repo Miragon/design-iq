@@ -6,7 +6,8 @@
 # Starts the image the way an operator takes a first look (LIVE_AUTH=none and
 # nothing else), waits for /healthz, then asks for the web app, the script it
 # loads and two API routes, and looks for dev tools, tests and package managers in
-# the image. Any failure prints the container's log and exits 1.
+# the image. Last, its entrypoint starts once under another init, as Fly runs it.
+# Any failure prints the container's log and exits 1.
 # validate.yml runs it on a pull request that changes what goes into the image,
 # release.yml before anything is pushed.
 #
@@ -89,4 +90,9 @@ managers="$(docker exec "$container" sh -c 'ls -A /usr/local/lib/node_modules 2>
 mb="$(docker exec "$container" du -sm /app/node_modules | cut -f1)" || fail "could not measure /app/node_modules"
 [ "$mb" -le 250 ] || fail "/app/node_modules holds $mb MB, more than the 250 MB of the Live Host's production dependencies"
 
-echo "boot smoke: $image answers /healthz, the web app, /api/config and /api/me, with $mb MB of dependencies and no dev tool or package manager"
+# under a platform's own init (Fly's; docker run --init here) tini is no PID 1: it reaps only as
+# the subreaper of what it starts (tini -s), and without that warns at every start
+reaper="$(docker run --rm --init "$image" true 2>&1)" || fail "the entrypoint did not start \`true\` under docker run --init: $reaper"
+[ -z "$reaper" ] || fail "under another init (Fly's, docker run --init) the entrypoint says: $reaper"
+
+echo "boot smoke: $image answers /healthz, the web app, /api/config and /api/me, with $mb MB of dependencies and no dev tool or package manager; its entrypoint reaps under another init"
