@@ -33,7 +33,9 @@ fail() {
 
 docker run --detach --name "$container" --env LIVE_AUTH=none \
   --publish "127.0.0.1:${SMOKE_PORT:-}:8080" "$image" > /dev/null
-port="$(docker port "$container" 8080/tcp | head -n 1)"
+# none once the container has stopped, which a crash at start does before this line
+port="$(docker port "$container" 8080/tcp 2> /dev/null | head -n 1)" || true
+[ -n "$port" ] || fail "the container stopped before Docker published its port"
 base="http://${port}"
 
 # GET <path> into $work/body; prints the status code

@@ -165,7 +165,8 @@ jobs:
                 echo "reaches the image: $file"
                 break
               fi
-            done < <(git diff --name-only "$BASE_SHA" HEAD)
+            # --no-renames: a file moved out of the image (into docs/, say) is named by its old path too
+            done < <(git diff --name-only --no-renames "$BASE_SHA" HEAD)
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
       - name: Build the live-host image

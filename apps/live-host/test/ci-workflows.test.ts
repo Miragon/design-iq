@@ -17,9 +17,9 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { after, before, test } from "node:test";
 
 import { parse } from "yaml";
@@ -447,6 +447,44 @@ test("validate.yml does not build the image for a change no stage of it takes", 
   );
 });
 
+test("validate.yml boots the image for a pull request that moves a file out of it", () => {
+  // git diff names a rename by its new path alone, and docs/ reaches no image
+  git(clone, "checkout", "--quiet", "--detach", sha.b);
+  mkdirSync(join(clone, "docs"), { recursive: true });
+  git(clone, "mv", "apps/web/index.html", "docs/index.html");
+  commit(clone, []);
+  const run = runStep(reach(), clone, { BASE_SHA: sha.b, GITHUB_EVENT_NAME: "pull_request" });
+  assert.equal(run.status, 0, run.log);
+  assert.equal(run.outputs.run, "true", run.log);
+});
+
 test("validate.yml leaves a push to release.yml, which boots main's image before pushing it", () => {
   assert.equal(reaches(["apps/live-host/src/server.ts"], "push"), "false");
+});
+
+// ── scripts/smoke-live-host-image.sh ──────────────────────────────────────────
+
+test("the boot smoke shows the log of a container that stopped before Docker published its port", () => {
+  // a stand-in docker whose container died at once: it has no port, and its log says why
+  const bin = mkdtempSync(join(scratch, "docker-"));
+  writeFileSync(
+    join(bin, "docker"),
+    [
+      "#!/usr/bin/env bash",
+      'case "$1" in',
+      "  run) echo 0123abcd ;;",
+      `  port) echo "no public port '8080/tcp' published for $2" >&2; exit 1 ;;`,
+      "  logs) echo 'Error [ERR_MODULE_NOT_FOUND]: Cannot find package' ;;",
+      "esac",
+      "",
+    ].join("\n"),
+  );
+  chmodSync(join(bin, "docker"), 0o755);
+  const run = spawnSync("bash", [join(REPO, "scripts/smoke-live-host-image.sh"), "designiq-live-host:smoke"], {
+    encoding: "utf8",
+    env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH ?? ""}` },
+  });
+  assert.equal(run.status, 1, `${run.stdout}${run.stderr}`);
+  assert.match(run.stdout, /^::error::boot smoke of designiq-live-host:smoke: the container stopped before/m);
+  assert.match(run.stdout, /ERR_MODULE_NOT_FOUND/);
 });
