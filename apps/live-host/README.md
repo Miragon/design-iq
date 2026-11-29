@@ -57,8 +57,8 @@ Issues in the content repo** (label `todo` + `<notation>:<id>`, the anchor block
 The MCP twins are `list_todos` / `list_todo_types` / `create_todo` / `close_todo` (below), so agents and the
 embedded modeler widget file and complete the same items humans see in the web app.
 `GET /api/repos/:fullName/todo-types` lists the types a todo is filed with: the repo's issue
-templates (`.github/ISSUE_TEMPLATE/`, read through the contents API, cached five minutes) and/or
-the built-in `Todo`. `POST …/todos` takes `type` + `fields`; a missing required field is a 400
+templates (`.github/ISSUE_TEMPLATE/`, read through the contents API, cached five minutes; on a
+GitLab project `.gitlab/issue_templates/*.md` through its templates API) and/or the built-in `Todo`. `POST …/todos` takes `type` + `fields`; a missing required field is a 400
 `todos/fields-required` naming every field. An anchored element id the model's live text does
 not have is a 400 `todos/unknown-element` naming the closest ids it has. Reads
 return the author's own text (`body`) with that platform markup stripped again — it is what

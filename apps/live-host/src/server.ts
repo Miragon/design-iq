@@ -349,6 +349,11 @@ const GITLAB_TOKEN = (
 if (Boolean(GITLAB_URL) !== Boolean(GITLAB_TOKEN)) {
   throw new Error("GitLab needs both GITLAB_URL and GITLAB_TOKEN (or GITLAB_TOKEN_FILE)");
 }
+// the hostname of the GitLab's private commit emails, when an administrator changed GitLab's default
+const GITLAB_COMMIT_EMAIL_HOSTNAME = process.env.GITLAB_COMMIT_EMAIL_HOSTNAME?.trim() || undefined;
+if (GITLAB_COMMIT_EMAIL_HOSTNAME && !/^[A-Za-z0-9.-]+$/.test(GITLAB_COMMIT_EMAIL_HOSTNAME)) {
+  throw new Error(`GITLAB_COMMIT_EMAIL_HOSTNAME must be a host name (got "${GITLAB_COMMIT_EMAIL_HOSTNAME}")`);
+}
 const gitlabSource =
   GITLAB_URL && GITLAB_TOKEN
     ? createGitLabSource({
@@ -359,6 +364,7 @@ const gitlabSource =
           .map((g) => g.trim())
           .filter(Boolean),
         webhookSecret: process.env.GITLAB_WEBHOOK_SECRET || undefined,
+        commitEmailHostname: GITLAB_COMMIT_EMAIL_HOSTNAME,
       })
     : undefined;
 // both at once: one source routes each repository to its connection (repos/sources.ts)

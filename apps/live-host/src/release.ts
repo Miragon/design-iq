@@ -98,7 +98,8 @@ export function redactToken(message: string, token: string | undefined): string 
   return token ? message.split(token).join("«redacted»") : message;
 }
 
-/** the noreply attribution email for a releasing user on a provider */
+/** the noreply attribution email for a releasing user on a provider without its own
+ *  (GitProvider.commitEmail): GitHub's */
 export function noreplyEmail(login: string, providerId: string): string {
   return `${login}@users.noreply.${providerId}.com`;
 }
@@ -316,7 +317,10 @@ async function publish(
       provider.id === "gitlab" && session.user.gitlabLogin !== undefined
         ? (session.user.gitlabLogin ?? "unknown")
         : session.user.login;
-    const email = noreplyEmail(login, provider.id);
+    // the address the git host attributes to the person, never one they keep private
+    const email = provider.commitEmail
+      ? await provider.commitEmail(releaseToken, login)
+      : noreplyEmail(login, provider.id);
     await runGit([
       "-C",
       worktree,

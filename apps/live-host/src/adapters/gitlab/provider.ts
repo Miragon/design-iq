@@ -1,14 +1,50 @@
 /**
- * The GitLab release half: the push URL carrying the platform's token, and a merge
- * request instead of a pull request (same PullRequestRef: its web URL and iid).
+ * The GitLab release half: the push URL carrying the platform's token, a merge
+ * request instead of a pull request (same PullRequestRef: its web URL and iid), and
+ * the person's private commit email as the release commit's author.
  */
 import type { GitProvider, PullRequestRef } from "../../ports/git-provider.ts";
 import { encodedPath, gitlabJson } from "./api.ts";
 
-export function createGitLabProvider(cfg: { baseUrl: string }): GitProvider {
+export interface GitLabProviderConfig {
+  baseUrl: string;
+  /** the hostname of the GitLab's private commit emails when an administrator set
+   *  one (GITLAB_COMMIT_EMAIL_HOSTNAME); absent: GitLab's default, `users.noreply.<host>` */
+  commitEmailHostname?: string;
+}
+
+/** the host of a GitLab URL, as GitLab names itself (`gitlab.host`: no port) */
+function hostOf(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  try {
+    return new URL(url).hostname || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function createGitLabProvider(cfg: GitLabProviderConfig): GitProvider {
   const base = cfg.baseUrl.replace(/\/$/, "");
   return {
     id: "gitlab",
+
+    /**
+     * GitLab's private commit email, `<user id>-<username>@<hostname>`
+     * (Gitlab::PrivateCommitEmail): GitLab attributes a commit carrying it to that
+     * user by the id, whatever their own commit email setting, and it names no
+     * address of theirs. The hostname is GitLab's default, `users.noreply.<host>` with
+     * the host GitLab names itself by (its users' web URLs), unless configured. A
+     * user GitLab does not know gets an address that names nobody, never a guess.
+     */
+    async commitEmail(token, login) {
+      const users = await gitlabJson<Array<{ id: number; username: string; web_url?: string }>>(
+        { baseUrl: base, token },
+        `/users?username=${encodeURIComponent(login)}`,
+      );
+      const user = users.find((u) => u.username.toLowerCase() === login.toLowerCase());
+      const hostname = cfg.commitEmailHostname ?? `users.noreply.${hostOf(user?.web_url) ?? new URL(base).hostname}`;
+      return user ? `${user.id}-${user.username}@${hostname}` : `${login}@${hostname}`;
+    },
 
     pushUrl(token, repo) {
       // GitLab takes any user name with a token as the password; `oauth2` is the documented one

@@ -37,8 +37,14 @@ export interface PullRequestRef {
 }
 
 export interface GitProvider {
-  /** provider id — names the release's noreply attribution domain */
+  /** provider id ("github", "gitlab") */
   readonly id: string;
+
+  /** The address a release commit names the releasing person by: one the git host
+   * attributes to that person's account (their avatar, a link to their profile)
+   * and that exposes no address they did not make public. `login` is their name on
+   * this host. Absent: GitHub's noreply form, `<login>@users.noreply.<id>.com`. */
+  commitEmail?(token: string, login: string): Promise<string>;
 
   /** HTTPS remote URL for the given repo carrying the credential (`git push`). */
   pushUrl(token: string, repo: string): string;

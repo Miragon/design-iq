@@ -26,7 +26,7 @@ export interface TodoInput {
   fields?: TodoFieldValues;
 }
 
-/** the forms the tracker files todos with (GitHub: the issue templates) */
+/** the forms the tracker files todos with (GitHub and GitLab: the issue templates) */
 export interface TrackerTodoTypes {
   types: TodoType[];
   /** a plain todo (title + text) may be filed besides them */
