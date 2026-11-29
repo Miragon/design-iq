@@ -5,7 +5,8 @@
 #
 # Starts the image the way an operator takes a first look (LIVE_AUTH=none and
 # nothing else), waits for /healthz, then asks for the web app, the script it
-# loads and two API routes. Any failure prints the container's log and exits 1.
+# loads and two API routes, and looks for dev tools and tests in the image. Any
+# failure prints the container's log and exits 1.
 # validate.yml runs it on a pull request that changes what goes into the image,
 # release.yml before anything is pushed.
 #
@@ -70,4 +71,17 @@ status="$(get /api/me)"
 [ "$status" = 200 ] || fail "GET /api/me answered $status"
 grep -q '"provider":"local"' "$work/body" || fail "GET /api/me: $(head -c 300 "$work/body")"
 
-echo "boot smoke: $image answers /healthz, the web app, /api/config and /api/me"
+# what the image holds besides the server: the production dependencies of the Live Host,
+# no package of the build's toolchain and no test (apps/live-host/Dockerfile, runtime-deps).
+# A scanner reports what a dev tool carries as if the server ran it.
+packages="$(docker exec "$container" ls /app/node_modules/.pnpm)" || fail "no /app/node_modules/.pnpm in the image"
+toolchain="$(grep -E '^(@vitest|@playwright|@typescript-eslint|@esbuild|@rolldown|@vscode)\+|^(vite|vitest|playwright|playwright-core|typescript|eslint|monaco-editor|mermaid|esbuild|rolldown|tsdown|jsdom|electron)@' <<< "$packages" | tr '\n' ' ' || true)"
+[ -z "$toolchain" ] || fail "the image holds the build's toolchain: $toolchain"
+tests="$(docker exec "$container" find /app -name test -type d -not -path '*/node_modules/*' | tr '\n' ' ')" ||
+  fail "could not look for tests under /app"
+[ -z "$tests" ] || fail "the image holds tests: $tests"
+# about 100 MB today; the whole install of the monorepo was 1 GB
+mb="$(docker exec "$container" du -sm /app/node_modules | cut -f1)" || fail "could not measure /app/node_modules"
+[ "$mb" -le 250 ] || fail "/app/node_modules holds $mb MB, more than the 250 MB of the Live Host's production dependencies"
+
+echo "boot smoke: $image answers /healthz, the web app, /api/config and /api/me, with $mb MB of dependencies and no dev tool"

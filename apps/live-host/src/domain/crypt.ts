@@ -1,7 +1,7 @@
 /**
  * AES-256-GCM at-rest cipher over any secret string (sha256-derived 32-byte key).
- * Shared by the token cache (repos/token-minter.ts) and the session store
- * (auth/sessions.ts) so persisted GitHub credentials are never on disk in cleartext.
+ * The token cache (repos/token-minter.ts) persists an installation token only with
+ * it, so no credential is on disk in cleartext; without a key it persists none.
  *
  * enc → "iv.tag.ct" (base64); dec → plaintext, or undefined when the blob is
  * malformed / the auth tag fails / the key rotated — callers treat that as "absent"

@@ -95,7 +95,7 @@ The Live Host does not care what the realm is called; it only reads `LIVE_OIDC_*
 | MCP env               | `BPM_CONTENT_ROOT`, `BPM_TODOS_REPO`, `BPM_TODOS_TOKEN`       | `DESIGNIQ_CONTENT_ROOT`, `DESIGNIQ_TODOS_REPO`, `DESIGNIQ_TODOS_TOKEN` |
 | MCP serverInfo name   | `bpm-architecture`                                            | `designiq-mcp`                                                         |
 
-Run them as `npx @miragon/design-iq-validator --root .` and `npx @miragon/design-iq-mcp --root <path>`. The
+Run them as `npx @miragon/design-iq-validator@5 --root .` and `npx @miragon/design-iq-mcp --root <path>`. The
 old env names are still read; when both are set, `DESIGNIQ_*` wins. The MCP bin is
 `designiq-mcp-server`, not `designiq-mcp`; that bare name belongs to an unrelated npm
 package.

@@ -6,8 +6,12 @@
  * A session is IDENTITY-ONLY (ADR 0001, completed by ADR 0007): no provider
  * credential is stored anywhere — per-repo authorization runs app-side on the
  * App's installation token, releases are bot-authored with human attribution.
+ *
+ * The id itself is a bearer credential for 12 hours, so live.db keeps its SHA-256
+ * only: a copy of live.db (a backup, a volume snapshot) names every session but
+ * signs nobody in (review L80). A random 192-bit id needs no salt or slow hash.
  */
-import { createHmac, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
 // shared primitives — identical wire formats, so states/cookies minted before
@@ -44,6 +48,10 @@ export const COOKIE = "designiq_sid";
  */
 export const cookieName = (name: string, secure: boolean): string => (secure ? `__Host-${name}` : name);
 const MAX_AGE_MS = 1000 * 60 * 60 * 12; // 12h — a working day; re-grant afterwards
+
+/** what live.db keeps of a session id: its SHA-256, hex */
+const stored = (id: string): string => createHash("sha256").update(id).digest("hex");
+const STORED = /^[0-9a-f]{64}$/;
 
 export class SessionStore {
   /** HMAC key for the OAuth `state`. DERIVED from a persistent secret when one is
@@ -84,6 +92,24 @@ export class SessionStore {
         console.log(`sessions: dropped the pre-0007 column ${legacy} (no credential is stored any more)`);
       }
     }
+    // the ids an earlier version stored as they are: each takes the place of its hash, so
+    // whoever is signed in stays signed in. An older image started on this live.db finds
+    // none of them and signs everyone in again.
+    const raw = (this.db.prepare("SELECT id FROM sessions").all() as Array<{ id: string }>)
+      .map((row) => row.id)
+      .filter((id) => !STORED.test(id));
+    if (raw.length > 0) {
+      const rekey = this.db.prepare("UPDATE sessions SET id = ? WHERE id = ?");
+      this.db.exec("BEGIN");
+      try {
+        for (const id of raw) rekey.run(stored(id), id);
+        this.db.exec("COMMIT");
+      } catch (e) {
+        this.db.exec("ROLLBACK");
+        throw e;
+      }
+      console.log(`sessions: ${raw.length} session id(s) now kept as their hash (a copy of live.db signs nobody in)`);
+    }
   }
 
   /** mint a session for an authenticated identity — the IdP login, or any
@@ -93,24 +119,24 @@ export class SessionStore {
     const createdAt = Date.now();
     this.db
       .prepare("INSERT INTO sessions (id, user, created_at) VALUES (?, ?, ?)")
-      .run(id, JSON.stringify(user), createdAt);
+      .run(stored(id), JSON.stringify(user), createdAt);
     return { id, user, createdAt };
   }
 
   get(id: string | undefined): Session | undefined {
     if (!id) return undefined;
-    const row = this.db.prepare("SELECT id, user, created_at FROM sessions WHERE id = ?").get(id) as
-      { id: string; user: string; created_at: number } | undefined;
+    const row = this.db.prepare("SELECT user, created_at FROM sessions WHERE id = ?").get(stored(id)) as
+      { user: string; created_at: number } | undefined;
     if (!row) return undefined;
     if (Date.now() - row.created_at > MAX_AGE_MS) {
       this.delete(id);
       return undefined;
     }
-    return { id: row.id, user: JSON.parse(row.user), createdAt: row.created_at };
+    return { id, user: JSON.parse(row.user), createdAt: row.created_at };
   }
 
   delete(id: string): void {
-    this.db.prepare("DELETE FROM sessions WHERE id = ?").run(id);
+    this.db.prepare("DELETE FROM sessions WHERE id = ?").run(stored(id));
   }
 
   /**

@@ -4,6 +4,10 @@
 #
 # Build (from the repo root):  docker build -t designiq-mcp .
 # Serves any content repo: set DESIGNIQ_CONTENT_ROOT / mount your checkout (docs/on-prem).
+# It listens on every interface of the container, so it starts only with MCP_TOKEN
+# (clients send it as a bearer token), or MCP_PUBLIC=1 for the bundled example or other
+# content meant to be public (packages/mcp/http-access.ts):
+#   docker run -p 127.0.0.1:8302:8080 -e MCP_TOKEN=<token> designiq-mcp
 
 # Both stages by digest: a tag can be moved under us. Dependabot (docker) raises
 # the digest with the tag, in both FROM lines at once.
@@ -34,7 +38,8 @@ COPY . .
 
 # the runtime runs node alone: no package manager in this stage
 FROM node:26-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5
-ENV NODE_ENV=production PORT=8080
+# every interface: Docker publishes the port from outside the container's loopback
+ENV NODE_ENV=production PORT=8080 MCP_HOST=0.0.0.0
 WORKDIR /app
 # Runtime needs: the MCP server + its deps and the content the tools read
 # (process-documentation: designiq.yml + processes/*.bpmn — the default example).

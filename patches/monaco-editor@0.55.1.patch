@@ -1,0 +1,18 @@
+diff --git a/esm/vs/base/browser/domSanitize.js b/esm/vs/base/browser/domSanitize.js
+index 95061a20c8ecd48ff3ca732dbb1848cd213f7965..0f6358bc530646877395fc47ec8daa773d19bd4d 100644
+--- a/esm/vs/base/browser/domSanitize.js
++++ b/esm/vs/base/browser/domSanitize.js
+@@ -1,6 +1,12 @@
+ import { Schemas } from '../common/network.js';
+ import { reset } from './dom.js';
+-import purify from './dompurify/dompurify.js';
++import createDOMPurify from 'dompurify';
++
++// designIQ: Monaco's sanitizer on the DOMPurify of the workspace (pnpm-workspace.yaml
++// overrides monaco-editor>dompurify) instead of the 3.2.7 Monaco vendors under
++// ./dompurify, which carries known advisories. An instance of its own: Monaco removes
++// every hook of it after each sanitize, which must not reach another's.
++const purify = createDOMPurify();
+ 
+ /*---------------------------------------------------------------------------------------------
+  *  Copyright (c) Microsoft Corporation. All rights reserved.

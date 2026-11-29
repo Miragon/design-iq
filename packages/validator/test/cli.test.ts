@@ -6,7 +6,7 @@
  */
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
@@ -43,4 +43,72 @@ test("a models folder linked out of the checkout fails the gate, its files unrea
   assert.match(r.stdout + r.stderr, /\[ERROR\] processes: the models folder/);
   assert.match(r.stdout + r.stderr, /leaves the repository through a symlink/);
   assert.doesNotMatch(r.stdout + r.stderr, /other\.bpmn/, "nothing outside is read");
+});
+
+// ── what a script and a CI annotation read (review L53) ───────────────────────
+
+const INVALID = resolve(import.meta.dirname, "fixtures/invalid-content-repo");
+const run = (...args: string[]) => spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8" });
+
+test("--format json: one object with every finding and its rule id, the exit code as in text", () => {
+  const r = run("--root", INVALID, "--format", "json");
+  assert.equal(r.status, 1, r.stderr);
+  const report = JSON.parse(r.stdout) as {
+    ok: boolean;
+    errors: number;
+    warnings: number;
+    checked: { processes: number };
+    findings: { severity: string; ruleId: string; file: string; message: string }[];
+  };
+  assert.equal(report.ok, false);
+  assert.equal(report.errors, report.findings.filter((f) => f.severity === "ERROR").length);
+  assert.equal(report.checked.processes, 1);
+  assert.ok(
+    report.findings.some(
+      (f) =>
+        f.severity === "ERROR" &&
+        f.ruleId === "bpmn/di" &&
+        f.file === "processes/ship-order.bpmn" &&
+        /Task_ship has no BPMNDI shape/.test(f.message),
+    ),
+    r.stdout,
+  );
+  const ok = run("--root", FIXTURE, "--format=json");
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal((JSON.parse(ok.stdout) as { ok: boolean }).ok, true);
+});
+
+test("--format json: a root that is no content repo still answers with one object", () => {
+  const dir = mkdtempSync(join(tmpdir(), "designiq-validate-json-"));
+  const r = run("--root", dir, "--format", "json");
+  assert.equal(r.status, 1);
+  const report = JSON.parse(r.stdout) as { ok: boolean; findings: { ruleId: string }[] };
+  assert.equal(report.ok, false);
+  assert.deepEqual(
+    report.findings.map((f) => f.ruleId),
+    ["content/not-a-content-repo"],
+  );
+});
+
+test("--version prints the package's version, --help the usage; neither is taken for a model id", () => {
+  const { version } = JSON.parse(readFileSync(resolve(import.meta.dirname, "../package.json"), "utf8")) as {
+    version: string;
+  };
+  const v = run("--version");
+  assert.equal(v.status, 0, v.stderr);
+  assert.equal(v.stdout.trim(), version);
+  const h = run("--help");
+  assert.equal(h.status, 0, h.stderr);
+  assert.match(h.stdout, /^Usage: designiq-validate /);
+  assert.match(h.stdout, /--format json/);
+  assert.doesNotMatch(h.stdout + h.stderr, /unknown model/);
+});
+
+test("an unknown option or format is wrong usage (exit 2), not a model id", () => {
+  const r = run("--root", FIXTURE, "--strict");
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /unknown option '--strict'/);
+  const f = run("--root", FIXTURE, "--format", "xml");
+  assert.equal(f.status, 2);
+  assert.match(f.stderr, /--format takes text or json, got 'xml'/);
 });

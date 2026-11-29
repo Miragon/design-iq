@@ -25,8 +25,8 @@ Companion documents:
 - A GitHub organization (or GitHub Enterprise) holding your content repositories, each a
   root `designiq.yml` naming the folder its models live in.
 - An OIDC identity provider, the one login ([ADR 0007](../adr/0007-idp-only-login-and-no-auth-mode.md)).
-  None yet? The compose file ships a Keycloak with a ready realm
-  ([idp-quickstart.md](idp-quickstart.md)); evaluating without any login is `LIVE_AUTH=none`.
+  None yet? The compose file ships a Keycloak with a ready realm for an evaluation on one
+  computer ([idp-quickstart.md](idp-quickstart.md)); evaluating without any login is `LIVE_AUTH=none`.
 - Docker with the compose plugin.
 - A **public HTTPS URL** for the instance: the OAuth callback and webhook URLs derive from
   `LIVE_PUBLIC_URL`. A localhost evaluation works without one (webhooks simply can't reach
@@ -58,7 +58,9 @@ it: an upgrade is a change of that line, never a `pull` that brings whatever is 
 `.env.example` names the release it came with.
 
 Container facts: listens on `PORT=8080`, state under `LIVE_DATA_DIR=/data` (mount a
-volume there), ships `git` + CA certificates for cloning connected repos. It runs as the
+volume there), ships `git` + CA certificates for cloning connected repos. Besides the base
+image it holds the Live Host's sources, their production dependencies (about 100 MB) and the
+built web app: no build tool, test or dev dependency for a scanner to report. It runs as the
 unprivileged user **`1000:1000`** (uid:gid, the base image's `node`), set by number so
 Kubernetes' `runAsNonRoot` accepts it. `/data` must belong to that user:
 
@@ -100,7 +102,8 @@ host name, from `instance.json`). The lock goes with the process however it ends
 1. Register your GitHub App: [github-app-setup.md](github-app-setup.md). You come back
    with an app id, slug, private key, and webhook secret.
 2. Decide on the identity provider ([idp-quickstart.md](idp-quickstart.md)): the shipped
-   Keycloak (a compose profile, its `LIVE_OIDC_*` values are in `.env.example`) or your
+   Keycloak for an evaluation (a compose profile in dev mode with demo users, its
+   `LIVE_OIDC_*` values and `KEYCLOAK_ADMIN_PASSWORD` are in `.env.example`) or your
    own, via the `LIVE_OIDC_*` block in
    [configuration.md](configuration.md#oidc-token-auth-mcp--headless--browser-sso).
    Evaluating without an IdP: `LIVE_AUTH=none`, see the operating modes below.
@@ -255,8 +258,17 @@ Everything lives under `/data`:
 
 | Path                                  | What                                                                                                                                                             | Backup?                          |
 | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| `/data/live.db` (with `-wal`, `-shm`) | SQLite: **live document lineages** (unreleased edits, the crown jewels), sessions, repo registry, token cache                                                    | **Yes**                          |
+| `/data/live.db` (with `-wal`, `-shm`) | SQLite: **live document lineages** (unreleased edits, the crown jewels), sessions, repo registry, the last access answers                                        | **Yes**                          |
 | `/data/workspaces/<owner>/<repo>`     | git checkouts of connected repos: models created, moved, duplicated or deleted since the last release, and the conflict, release and rename lists in each `.git` | **Yes**, together with `live.db` |
+
+A copy of `live.db` holds no credential that works: a session is stored as the SHA-256 of its
+id, so the value in the table signs nobody in, and the GitHub App's installation tokens stay in
+the Live Host's memory (a restart mints a fresh one). Only a hosted cell keeps its last token
+there, encrypted with `CELL_TOKEN_KEY` or `CELL_SECRET`, which live in its environment. The
+secrets of an installation are in `.env` and the files it names (the App's private key, the
+webhook secret, `SESSION_ENC_KEY`): keep them readable for their owner only (`chmod 600 .env`).
+A backup still holds everything not yet released and who works on what, so keep it as safe as
+the repositories.
 
 No read or write of the Live Host follows a link a content repository holds out of its
 checkout or into its `.git`: a models folder that is such a link lists no models (the

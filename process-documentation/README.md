@@ -91,7 +91,7 @@ models link to. So:
 - **Ask the models**: the MCP server (`packages/mcp`) answers questions over this
   content (`list_models`, `get_view`, `list_processes`, `get_process`, `who_owns`,
   `enumerate_paths`, …).
-- **Validate**: `npx @miragon/design-iq-validator --root .` (from the repo root) checks
+- **Validate**: `npx @miragon/design-iq-validator@5 --root .` (from the repo root) checks <!-- x-release-please-major -->
   BPMN and DMN structure, diagram coverage and the links between models, and that
   every other model file parses.
 - **Skills**: `.claude/skills/` carries the AI toolset that operates on this repo —

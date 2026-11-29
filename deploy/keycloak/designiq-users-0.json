@@ -1,0 +1,38 @@
+{
+  "realm": "designiq",
+  "users": [
+    {
+      "username": "petra",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Petra",
+      "lastName": "Prozess",
+      "email": "petra@example.com",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "petra",
+          "temporary": false
+        }
+      ],
+      "attributes": {
+        "github_login": ["petra"]
+      }
+    },
+    {
+      "username": "nobody",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "No",
+      "lastName": "Body",
+      "email": "nobody@example.com",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "nobody",
+          "temporary": false
+        }
+      ]
+    }
+  ]
+}

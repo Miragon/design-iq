@@ -1,6 +1,7 @@
 /**
  * TokenService — in-memory caching + SQLite degraded-mode survival (ADR 0002
- * blocker T) + at-rest encryption. Pure unit test, no network.
+ * blocker T) + at-rest encryption. Pure unit test, no network. A token is
+ * persisted encrypted or not at all (review L60, L80).
  */
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
@@ -46,13 +47,13 @@ test("degraded mode: serves a persisted still-valid token when minting fails", a
     return { token: "good", expiresAt: Date.now() + hour };
   };
 
-  const svc1 = new TokenService(mintFn, { db });
+  const svc1 = new TokenService(mintFn, { db, encryptionKey: "cell-secret" });
   assert.equal(await svc1.mint(7), "good"); // mints + persists
 
   // a FRESH service (simulating a restarted cell with an empty memory cache)
   // whose minter is now down must still serve the persisted token
   fail = true;
-  const svc2 = new TokenService(mintFn, { db });
+  const svc2 = new TokenService(mintFn, { db, encryptionKey: "cell-secret" });
   assert.equal(await svc2.mint(7), "good", "persisted token served during outage");
 });
 
@@ -60,12 +61,12 @@ test("degraded mode does NOT serve an (almost) expired persisted token", async (
   const db = new DatabaseSync(":memory:");
   // persist a token that expires in 30s via a service whose mint returns it once
   const nearlyExpired: MintFn = async () => ({ token: "stale", expiresAt: Date.now() + 30_000 });
-  await new TokenService(nearlyExpired, { db }).mint(9);
+  await new TokenService(nearlyExpired, { db, encryptionKey: "cell-secret" }).mint(9);
 
   const down: MintFn = async () => {
     throw new Error("down");
   };
-  const svc = new TokenService(down, { db });
+  const svc = new TokenService(down, { db, encryptionKey: "cell-secret" });
   await assert.rejects(() => svc.mint(9), /down/, "must not serve a token with <1min left");
 });
 
@@ -87,4 +88,29 @@ test("at-rest encryption: persisted token is not stored in plaintext", async () 
   // a service with the WRONG key cannot use the persisted token → must re-mint (and fail)
   const svc3 = new TokenService(down, { db, encryptionKey: "wrong-key" });
   await assert.rejects(() => svc3.mint(3), /down/);
+});
+
+test("without a key (an on-prem host mints with its own App key) no token reaches live.db", async () => {
+  const db = new DatabaseSync(":memory:");
+  const mintFn: MintFn = async () => ({ token: "ghs_onprem", expiresAt: Date.now() + hour });
+  const svc = new TokenService(mintFn, { db });
+  assert.equal(await svc.mint(5), "ghs_onprem");
+  const table = db.prepare("SELECT name FROM sqlite_master WHERE name = 'installation_tokens'").get();
+  assert.equal(table, undefined, "no token table at all");
+  // and a restart during an outage fails closed rather than reading a copy from disk
+  const down: MintFn = async () => {
+    throw new Error("github down");
+  };
+  await assert.rejects(() => new TokenService(down, { db }).mint(5), /github down/);
+});
+
+test("without a key, the cleartext tokens an earlier version stored are deleted at start", async () => {
+  const db = new DatabaseSync(":memory:");
+  // what live.db of an on-prem host held before: the token as minted
+  db.exec(
+    "CREATE TABLE installation_tokens (installation_id INTEGER PRIMARY KEY, token TEXT NOT NULL, expires_at INTEGER NOT NULL)",
+  );
+  db.prepare("INSERT INTO installation_tokens VALUES (?, ?, ?)").run(5, "ghs_cleartext", Date.now() + hour);
+  new TokenService(async () => ({ token: "fresh", expiresAt: Date.now() + hour }), { db });
+  assert.deepEqual(db.prepare("SELECT * FROM installation_tokens").all(), []);
 });

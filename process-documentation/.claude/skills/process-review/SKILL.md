@@ -10,9 +10,13 @@ findings; only fix them when the user asks.
 
 ## Step 0 — Run the deterministic validator first
 
+<!-- x-release-please-start-major -->
+
 ```
-npx @miragon/design-iq-validator --root . [<process-id>]
+npx @miragon/design-iq-validator@5 --root . [<process-id>]
 ```
+
+<!-- x-release-please-end -->
 
 (from the repo root; `--root <checkout>` for another repo). It covers the
 mechanical invariants: XML well-formedness, namespace declarations, flow

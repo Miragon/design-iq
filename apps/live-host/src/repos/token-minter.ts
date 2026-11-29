@@ -14,9 +14,16 @@
  * Either way, TokenService caches in memory (refresh 5 min early) and — the
  * degraded-mode requirement (ADR 0002 blocker T) — persists the last token to
  * SQLite so a cell woken during a control-plane blip serves existing users
- * with a still-valid token instead of failing closed. At rest the token is
- * encrypted with CELL_TOKEN_KEY when set (a 1h installation token is far less
- * sensitive than a user credential, but the volume is per-tenant either way).
+ * with a still-valid token instead of failing closed.
+ *
+ * Persisted only encrypted, with a key that is not in live.db (a cell's
+ * CELL_TOKEN_KEY or CELL_SECRET): the token writes to every repository of its
+ * installation for an hour, and a copy of live.db (a backup, a volume snapshot)
+ * would hand it over. Without a key nothing is stored, and whatever an earlier
+ * version stored in cleartext is deleted at construction (review L60, L80). An
+ * on-prem host mints with its own App key and sets neither: its tokens live in
+ * memory, and a restart mints a fresh one, since the persisted copy is only of
+ * use while a remote control plane cannot be reached.
  */
 import type { DatabaseSync } from "node:sqlite";
 
@@ -90,7 +97,20 @@ export class TokenService {
     this.proactive = opts.proactive === true;
     this.refreshLeadMs = opts.refreshLeadMs ?? 10 * 60_000;
     this.retryMs = opts.retryMs ?? 60_000;
-    if (opts.db) {
+    if (opts.db && !this.cipher) {
+      // no key: nothing is persisted, and no cleartext token an earlier version stored stays
+      const table = opts.db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'installation_tokens'")
+        .get();
+      const removed = table ? Number(opts.db.prepare("DELETE FROM installation_tokens").run().changes) : 0;
+      if (removed > 0) {
+        console.log(
+          `token cache: deleted ${removed} installation token(s) an earlier version stored in cleartext ` +
+            "(tokens are kept in memory only without CELL_TOKEN_KEY)",
+        );
+      }
+    }
+    if (opts.db && this.cipher) {
       opts.db.exec(
         "CREATE TABLE IF NOT EXISTS installation_tokens (installation_id INTEGER PRIMARY KEY, token TEXT NOT NULL, expires_at INTEGER NOT NULL)",
       );
@@ -165,14 +185,14 @@ export class TokenService {
   }
 
   private persist(id: number, t: MintedToken): void {
-    if (!this.save) return;
-    this.save(id, this.cipher ? this.cipher.enc(t.token) : t.token, t.expiresAt);
+    if (!this.save || !this.cipher) return;
+    this.save(id, this.cipher.enc(t.token), t.expiresAt);
   }
 
   private loadPersisted(id: number): MintedToken | undefined {
     const row = this.load?.(id);
-    if (!row) return undefined;
-    const token = this.cipher ? this.cipher.dec(row.token) : row.token;
+    if (!row || !this.cipher) return undefined;
+    const token = this.cipher.dec(row.token);
     return token ? { token, expiresAt: row.expires_at } : undefined;
   }
 }

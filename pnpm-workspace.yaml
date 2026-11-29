@@ -52,6 +52,13 @@ overrides:
   # package.json template has it as npm "overrides"; under pnpm it lives here.
   # It changes with a release of the kit.
   vitepress>vite: 6.4.5
+  # monaco-editor 0.55.1 pins DOMPurify 3.2.7, with 21 published advisories (review L55,
+  # L83), and y-monaco 0.1.6 holds Monaco there (.github/dependabot.yml). Overridden to
+  # the version apps/web sanitizes with, which the patch of monaco-editor below makes
+  # Monaco run: the override alone would change nothing in the browser, Monaco bundles
+  # a copy of its own. Unblock: a Monaco release on a DOMPurify without advisories
+  # that y-monaco works with drops this entry and the patch.
+  monaco-editor>dompurify: 3.4.18
 patchedDependencies:
   # @emaarco/dmn-js-simulation 0.4.0 stopped coercing the value its DRD
   # evaluator hands a decision table to the reading column's typeRef, and
@@ -66,6 +73,12 @@ patchedDependencies:
   # Unblock: an add-on release that coerces by column again drops this entry;
   # until then a new add-on version needs the patch carried forward by hand.
   "@emaarco/dmn-js-simulation@0.4.0": patches/@emaarco__dmn-js-simulation@0.4.0.patch
+  # Monaco's sanitizer (hover, suggest details and every other Markdown Monaco
+  # renders) imports the copy of DOMPurify 3.2.7 that monaco-editor vendors under
+  # esm/vs/base/browser/dompurify. The patch has it import the package instead,
+  # which the override above sets to the workspace's version, in an instance of its
+  # own. apps/web/test/monaco-dompurify.test.ts fails without it.
+  monaco-editor@0.55.1: patches/monaco-editor@0.55.1.patch
 peerDependencyRules:
   allowedVersions:
     # vitepress-plugin-mermaid 2.0.17 (docs/) is the latest release and still

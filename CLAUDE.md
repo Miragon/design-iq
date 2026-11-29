@@ -121,7 +121,8 @@ plugin's root, its manifest `.claude-plugin/plugin.json` there. The manifest's `
 designIQ's own, raised by release-please (`release-please-config.json`), so whatever lands
 in that folder reaches everyone who installed the plugin with the next release. A skill
 refers to its own files relative to its folder and runs the validator as
-`npx @miragon/design-iq-validator`, never from this monorepo.
+`npx @miragon/design-iq-validator@5`, never from this monorepo: the major of this release, <!-- x-release-please-major -->
+which release-please raises with a major (the files are extra-files of release-please-config.json).
 
 ## Backend architecture (ADR 0003)
 

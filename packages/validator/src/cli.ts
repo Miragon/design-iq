@@ -8,12 +8,16 @@
  * Usage:  node src/cli.ts                     # validate this repo
  *         node src/cli.ts <process>           # one process id (file stem)
  *         node src/cli.ts --root <dir> [<id>] # validate ANOTHER checkout
+ *         node src/cli.ts --format json       # one JSON object (rule ids included)
+ *         node src/cli.ts --help | --version
  *
  * --root makes this the PLATFORM validator: the target checkout is pure data —
  * no code from the target is ever executed.
  *
- * Exit code 0 = no errors (warnings allowed), 1 = errors found.
+ * Exit code 0 = no errors (warnings allowed), 1 = errors found, 2 = wrong usage.
  */
+import manifest from "../package.json" with { type: "json" };
 import { runCli } from "./validate.ts";
 
-await runCli();
+// the version is the package's own: the build inlines it into dist/cli.js
+await runCli({ version: manifest.version });

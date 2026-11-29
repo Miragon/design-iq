@@ -5,6 +5,7 @@
  * from disk, the sessions themselves survive the upgrade.
  */
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 
@@ -46,7 +47,7 @@ test("upgrade: a pre-0007 sessions table loses its grant columns in place, its r
   );
   const store = new SessionStore(db, "any-secret");
   assert.deepEqual(columns(db).length, 6, "constructing the store touches nothing — the boot gates run first");
-  assert.equal(store.get("legacy-1")?.user.login, "petra", "reads work before the migration (explicit columns)");
+  assert.equal(db.prepare("SELECT id FROM sessions").get()?.id, "legacy-1", "nor the ids it holds");
   store.migrate();
   assert.deepEqual(columns(db), ["created_at", "id", "user"], "the credential columns are gone from disk");
   const s = store.get("legacy-1");
@@ -67,12 +68,51 @@ test("sweep: sessions past their working day are deleted, also those nobody look
   const store = new SessionStore(db);
   const old = store.create(user);
   const fresh = store.create({ ...user, login: "max" });
-  db.prepare("UPDATE sessions SET created_at = ? WHERE id = ?").run(Date.now() - 13 * 3_600_000, old.id);
+  const hash = (id: string) => createHash("sha256").update(id).digest("hex");
+  db.prepare("UPDATE sessions SET created_at = ? WHERE id = ?").run(Date.now() - 13 * 3_600_000, hash(old.id));
   assert.equal(store.sweep(), 1);
   assert.deepEqual(
     (db.prepare("SELECT id FROM sessions").all() as Array<{ id: string }>).map((r) => r.id),
-    [fresh.id],
+    [hash(fresh.id)],
     "the expired login and name are gone from live.db; a session of today stays",
   );
   assert.equal(store.sweep(), 0);
+});
+
+// ── a copy of live.db signs nobody in (review L80) ─────────────────────────────
+
+test("live.db keeps the hash of a session id, never the id: the stored value is no cookie", () => {
+  const db = new DatabaseSync(":memory:");
+  const store = new SessionStore(db);
+  const s = store.create(user);
+  const ids = (db.prepare("SELECT id FROM sessions").all() as Array<{ id: string }>).map((r) => r.id);
+  assert.deepEqual(ids, [createHash("sha256").update(s.id).digest("hex")]);
+  assert.ok(!ids.includes(s.id));
+  // what a copy of the database offers as a cookie or ws token
+  assert.equal(store.get(ids[0]), undefined);
+  // the id the person holds still works, and logging out removes the row
+  assert.equal(store.get(s.id)?.user.login, "petra");
+  store.delete(s.id);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM sessions").get()?.n, 0);
+});
+
+test("upgrade: the ids an earlier version stored as they are become their hashes, the people stay signed in", () => {
+  const db = new DatabaseSync(":memory:");
+  db.exec("CREATE TABLE sessions (id TEXT PRIMARY KEY, user TEXT NOT NULL, created_at INTEGER NOT NULL)");
+  const old = "Zx1yQ2w3E4r5T6y7U8i9O0pAsDfGhJkL"; // randomBytes(24).toString("base64url"), as before
+  db.prepare("INSERT INTO sessions VALUES (?, ?, ?)").run(old, JSON.stringify(user), Date.now());
+  const store = new SessionStore(db);
+  const fresh = store.create(user);
+  store.migrate();
+  const ids = (db.prepare("SELECT id FROM sessions").all() as Array<{ id: string }>).map((r) => r.id).sort();
+  const hash = (id: string) => createHash("sha256").update(id).digest("hex");
+  assert.deepEqual(ids, [hash(old), hash(fresh.id)].sort(), "every row by its hash, none twice");
+  assert.equal(store.get(old)?.user.login, "petra", "the cookie of before still signs in");
+  assert.equal(store.get(fresh.id)?.user.login, "petra");
+  store.migrate();
+  assert.deepEqual(
+    (db.prepare("SELECT id FROM sessions").all() as Array<{ id: string }>).map((r) => r.id).sort(),
+    ids,
+    "a second boot hashes nothing twice",
+  );
 });

@@ -52,12 +52,19 @@ const rootManifest = JSON.parse(repoFile("package.json")) as {
 };
 const [pmName, pmVersion] = rootManifest.packageManager.split("@") as [string, string];
 
-test("every stage of both images builds FROM a base image pinned by digest, one digest per image", () => {
+test("every stage of both images builds FROM a base image pinned by digest, one digest per image, or an earlier stage", () => {
   for (const path of IMAGES) {
-    const froms = [...repoFile(path).matchAll(/^FROM\s+(\S+)/gm)].map((match) => match[1]!);
-    assert.ok(froms.length >= 2, `${path}: a build and a runtime stage`);
-    for (const from of froms) assert.match(from, /^[\w./-]+:[\w.-]+@sha256:[0-9a-f]{64}$/, `${path}: FROM ${from}`);
-    assert.equal(new Set(froms).size, 1, `${path}: both stages on the same base`);
+    const stages: string[] = [];
+    const bases: string[] = [];
+    for (const [, from, name] of repoFile(path).matchAll(/^FROM\s+(\S+)(?:\s+AS\s+(\S+))?/gim)) {
+      if (!stages.includes(from!)) {
+        assert.match(from!, /^[\w./-]+:[\w.-]+@sha256:[0-9a-f]{64}$/, `${path}: FROM ${from}`);
+        bases.push(from!);
+      }
+      if (name) stages.push(name);
+    }
+    assert.ok(bases.length >= 2, `${path}: a build and a runtime stage on the base image`);
+    assert.equal(new Set(bases).size, 1, `${path}: every stage on the same base`);
   }
 });
 
@@ -171,4 +178,45 @@ test("npx and npm still run in the monorepo, in process-documentation/ where the
   } finally {
     rmSync(cache, { recursive: true, force: true });
   }
+});
+
+// ── what the live-host image holds (review M21, M40, M49) ────────────────────
+//
+// The runtime used to copy the build stage's whole node_modules: every dependency of the
+// monorepo, dev tools included (Vite, Playwright, ESLint, TypeScript, Monaco, Mermaid, 1 GB of
+// 1016 packages), and apps/live-host/test, in an image of 1.83 GB. Scanners (Trivy, Grype)
+// report what those tools carry, which held up security reviews of an image that never runs
+// them. Now the Live Host's production dependencies are installed in a stage of their own and
+// are all the runtime takes of an install; the build stage gives it the web app's bundle alone.
+// scripts/smoke-live-host-image.sh checks the built image for the same.
+
+const stagesOf = (dockerfile: string) =>
+  dockerfile
+    .split(/^(?=FROM\s)/m)
+    .filter((stage) => stage.startsWith("FROM"))
+    .map((stage) => ({ name: /^FROM\s+\S+(?:\s+AS\s+(\S+))?/i.exec(stage)?.[1], text: stage }));
+
+test("the runtime stage takes the production install and, of the build, the web app's bundle alone", () => {
+  const copies = [...runtimeStage.matchAll(/^COPY\s+--from=(\S+)\s+(\S+)/gm)].map((m) => `${m[1]} ${m[2]}`);
+  assert.deepEqual(copies.sort(), ["build /app/apps/web/dist", "runtime-deps /app"]);
+  // every other COPY takes a package's sources from the build context, which holds no node_modules
+  for (const [line] of runtimeStage.matchAll(/^COPY\s+(?!--from=).*$/gm))
+    assert.match(line, /^COPY (apps|packages)\/[\w-]+ \.\/(apps|packages)\/[\w-]+$/, line);
+});
+
+test("the runtime's dependencies are the production install of the Live Host, which runs no script", () => {
+  const deps = stagesOf(dockerfile).find((stage) => stage.name === "runtime-deps");
+  assert.ok(deps, "a stage runtime-deps");
+  const installs = [...deps.text.matchAll(/^RUN pnpm install (.*?)(?:\s+\\)?$/gm)].map((m) => m[1]);
+  assert.deepEqual(installs, ['--frozen-lockfile --prod --ignore-scripts --filter "@designiq/live-host..."']);
+  // only manifests: no source, so nothing but what they name gets installed
+  for (const [line] of deps.text.matchAll(/^COPY\s.*$/gm))
+    assert.match(line, /^COPY ((apps|packages)\/[\w-]+\/package\.json \.\/(apps|packages)\/[\w-]+\/)$/, line);
+  // the lockfile names every package of the monorepo, the dev tools too: a scanner reads it
+  assert.match(deps.text, /&& rm -r pnpm-workspace\.yaml pnpm-lock\.yaml \.npmrc patches\n/);
+});
+
+test("the build context holds no node_modules and no tests", () => {
+  const ignored = repoFile(".dockerignore").split("\n");
+  for (const entry of ["**/node_modules", "**/test"]) assert.ok(ignored.includes(entry), entry);
 });

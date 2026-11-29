@@ -3,8 +3,9 @@
 The Live Host has **one login: your OIDC identity provider**
 ([ADR 0007](../adr/0007-idp-only-login-and-no-auth-mode.md)). This page gets you a working
 one in minutes: Keycloak, shipped as a compose profile with a realm that already carries
-everything the Live Host needs. Evaluate with it as is; for production keep the realm and
-run Keycloak the way you run Keycloak (real database, TLS, `start` instead of `start-dev`).
+everything the Live Host needs. Evaluate with it as is, on one computer; for production keep
+the realm (`realm-designiq.json`, not the demo users of `designiq-users-0.json`) and run
+Keycloak the way you run Keycloak (real database, TLS, `start` instead of `start-dev`).
 
 Evaluating without any login at all? That is `LIVE_AUTH=none`
 ([operating modes](./#operating-modes)), no IdP involved.
@@ -13,27 +14,37 @@ Evaluating without any login at all? That is `LIVE_AUTH=none`
 
 `deploy/keycloak/realm-designiq.json`, imported on Keycloak's first start:
 
-| Item                                     | What / why                                                                                                                                                                                                                                                                                        |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| realm `designiq`                         | one realm for the platform; self-registration off                                                                                                                                                                                                                                                 |
-| client `designiq-web`                    | the browser login: public client, PKCE S256, redirect `http://localhost:8301/auth/oidc/callback`                                                                                                                                                                                                  |
-| client `designiq-mcp`                    | MCP clients: public client, PKCE S256, redirect `http://localhost:8765/callback` (Claude Code: `--client-id designiq-mcp --callback-port 8765`)                                                                                                                                                   |
-| two protocol mappers on each client      | **audience**: a fixed `aud: designiq` (Keycloak does not honor RFC 8707 resource indicators, so the Live Host is told the fixed value: `LIVE_OIDC_AUDIENCE=designiq`); **`github_login`**: the user attribute as a claim in the access token (the login claim, `LIVE_OIDC_LOGIN_CLAIM`'s default) |
-| user profile attribute `github_login`    | declared, **editable by admins only**: the claim decides which repositories a person may write, so the person must never be able to set it (the Live Host refuses tokens without it, and never falls back to `preferred_username`)                                                                |
-| identity provider `github` (disabled)    | the production path: GitHub as the login method behind Keycloak, with a mapper that copies the verified GitHub `login` into `github_login` at every sign-in (sync mode FORCE). Enable it with your own GitHub OAuth App, see below                                                                |
-| users `petra`/`petra`, `nobody`/`nobody` | demo users: petra carries `github_login = petra`; nobody carries no claim and is refused fail-closed. Try both                                                                                                                                                                                    |
+| Item                                  | What / why                                                                                                                                                                                                                                                                                        |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| realm `designiq`                      | one realm for the platform; self-registration off                                                                                                                                                                                                                                                 |
+| client `designiq-web`                 | the browser login: public client, PKCE S256, redirect `http://localhost:8301/auth/oidc/callback`                                                                                                                                                                                                  |
+| client `designiq-mcp`                 | MCP clients: public client, PKCE S256, redirect `http://localhost:8765/callback` (Claude Code: `--client-id designiq-mcp --callback-port 8765`)                                                                                                                                                   |
+| two protocol mappers on each client   | **audience**: a fixed `aud: designiq` (Keycloak does not honor RFC 8707 resource indicators, so the Live Host is told the fixed value: `LIVE_OIDC_AUDIENCE=designiq`); **`github_login`**: the user attribute as a claim in the access token (the login claim, `LIVE_OIDC_LOGIN_CLAIM`'s default) |
+| user profile attribute `github_login` | declared, **editable by admins only**: the claim decides which repositories a person may write, so the person must never be able to set it (the Live Host refuses tokens without it, and never falls back to `preferred_username`)                                                                |
+| identity provider `github` (disabled) | the production path: GitHub as the login method behind Keycloak, with a mapper that copies the verified GitHub `login` into `github_login` at every sign-in (sync mode FORCE). Enable it with your own GitHub OAuth App, see below                                                                |
+| brute force detection                 | on, with Keycloak's defaults: an account is locked for a while after repeated failed logins                                                                                                                                                                                                       |
+
+Next to it, `deploy/keycloak/designiq-users-0.json` holds the two demo users, which the
+compose profile imports as well: `petra`/`petra` carries `github_login = petra`, `nobody`/`nobody`
+carries no claim and is refused fail-closed. Their passwords are published here and petra
+claims a GitHub login that may be someone's, so they live in a file of their own: a Keycloak
+you keep never gets them.
 
 ## 1. Start Keycloak
 
 ```bash
 cd deploy
-cp .env.example .env        # compose reads the release to run from it (DESIGNIQ_VERSION)
+cp -n .env.example .env     # unless you have one: it pins the release to run (DESIGNIQ_VERSION), step 2 fills in the rest
+# set KEYCLOAK_ADMIN_PASSWORD in .env to a password of yours (openssl rand -base64 18 makes one)
 docker compose --profile keycloak up -d keycloak
 ```
 
-Admin console: `http://localhost:8080` (`admin` / `admin`, override with `KEYCLOAK_ADMIN` /
-`KEYCLOAK_ADMIN_PASSWORD`). The realm is imported on the first start; the container keeps
-no state, so a `down -v` gives you a fresh realm. A quickstart set up before 5.0 has other
+Admin console: `http://localhost:8080`, user `admin` (or `KEYCLOAK_ADMIN`) with the
+`KEYCLOAK_ADMIN_PASSWORD` from `.env`; without one the container refuses to start and says so
+in its log. Keycloak listens on `127.0.0.1` only: Docker would publish a port past host
+firewalls such as ufw, and the Live Host reaches Keycloak over the compose network anyway.
+The realm and the demo users are imported on the first start; the container keeps no state,
+so a `down -v` gives you a fresh realm. A quickstart set up before 5.0 has other
 realm, client and audience names: see [upgrading-to-5.md](../upgrading-to-5.md#keycloak-quickstart).
 
 ## 2. Point the Live Host at it
@@ -125,14 +136,18 @@ This path is configuration; the automated verification below covers the local us
   the sign-out of `LIVE_OIDC_LOGOUT=idp` (_Invalid redirect uri_) and its session stays: the
   next person at a shared computer is signed in as the one before. `designiq-mcp` → the
   callbacks of the MCP clients you allow.
-- Compose: `KEYCLOAK_PUBLIC_URL` (the issuer origin every token carries) and
-  `KEYCLOAK_ADMIN_PASSWORD` in `.env`; `LIVE_OIDC_ISSUER`, `LIVE_OIDC_AUTHORIZE_URL` and
-  `LIVE_OIDC_LOGOUT_URL` (`<KEYCLOAK_PUBLIC_URL>/realms/designiq/protocol/openid-connect/logout`)
-  follow it.
+- Compose: `KEYCLOAK_PUBLIC_URL` (the issuer origin every token carries) in `.env`;
+  `LIVE_OIDC_ISSUER`, `LIVE_OIDC_AUTHORIZE_URL` and `LIVE_OIDC_LOGOUT_URL`
+  (`<KEYCLOAK_PUBLIC_URL>/realms/designiq/protocol/openid-connect/logout`) follow it. The
+  compose file publishes Keycloak on `127.0.0.1:8080`: other machines reach it through your
+  TLS proxy.
+- Keycloak itself: a database, TLS and `start`, as in Keycloak's own production guide. The realm
+  export (`realm-designiq.json`) is yours to keep; nothing in it is specific to dev mode. Leave
+  `designiq-users-0.json` out, and delete `petra` and `nobody` from a Keycloak that imported
+  them. If people sign in with Keycloak passwords rather than through GitHub, add a password
+  policy (Authentication → Policies).
 - Sign out once after the move: Keycloak asks to confirm and you are back at the start page;
   **Sign in with Keycloak** then asks for the password again.
-- Keycloak itself: a database, TLS and `start`, as in Keycloak's own production guide. The realm
-  export is yours to keep; nothing in it is specific to dev mode.
 
 ## Verified
 

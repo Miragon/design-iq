@@ -71,6 +71,10 @@ Login, private repos and release as pull request need an OIDC provider and your 
 
 After model edits, check the content repo, on your machine or as a gate in CI. Exit code 1 means errors.
 
+<!-- x-release-please-start-major -->
+
 ```sh
-npx @miragon/design-iq-validator --root .
+npx @miragon/design-iq-validator@5 --root .
 ```
+
+<!-- x-release-please-end -->

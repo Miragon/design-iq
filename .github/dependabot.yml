@@ -34,6 +34,9 @@ updates:
       # 0.56 added an `exports` map, so the deep paths y-monaco 0.1.6 imports
       # ("monaco-editor/esm/vs/editor/editor.api.js") no longer resolve and the
       # web build fails. Unblock: a y-monaco release that drops the deep import.
+      # Meanwhile Monaco sanitizes with the workspace's DOMPurify, not the 3.2.7 it
+      # bundles (patches/monaco-editor@0.55.1.patch, pnpm-workspace.yaml), and a
+      # new Monaco drops that patch and override.
       - dependency-name: "monaco-editor"
         versions: [">=0.56"]
       # typescript-eslint 8.x refuses to load against the TS 7 API, so `pnpm lint`

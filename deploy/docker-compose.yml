@@ -74,16 +74,30 @@ services:
   # Live Host with the designiq realm imported from ./keycloak/realm-designiq.json —
   # two public PKCE clients (designiq-web for the browser, designiq-mcp for MCP
   # clients), the `github_login` user attribute (admin-only editable) as a
-  # claim, a fixed audience `designiq`, and a demo user petra/petra.
-  # Evaluation only as shipped (dev mode, in-memory H2, admin/admin) — for a
-  # real deployment run Keycloak the way you run Keycloak, and keep the realm.
+  # claim and a fixed audience `designiq`. The demo users petra/petra and
+  # nobody/nobody come from a file of their own, ./keycloak/designiq-users-0.json.
+  # Evaluation only as shipped (dev mode, in-memory H2, on this computer only).
+  # For a real deployment run Keycloak the way you run Keycloak and keep the
+  # realm file, never the demo users.
   keycloak:
     image: quay.io/keycloak/keycloak:26.6.3
     profiles: ["keycloak"]
-    command: ["start-dev", "--import-realm"]
+    # No default admin password: the console of an IdP whose admin sets the claim that
+    # decides each person's rights must not open with admin/admin. Compose cannot require
+    # it here (it interpolates every service, so a required variable would stop each `up`,
+    # also without this profile), so the container refuses to start without one.
+    entrypoint:
+      - /bin/bash
+      - -c
+      - |
+        if [ -z "$$KC_BOOTSTRAP_ADMIN_PASSWORD" ]; then
+          echo "Set KEYCLOAK_ADMIN_PASSWORD in deploy/.env (docs/on-prem/idp-quickstart.md): the Keycloak admin console has no default password." >&2
+          exit 1
+        fi
+        exec /opt/keycloak/bin/kc.sh start-dev --import-realm
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
-      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-}
       # The issuer every token carries — MUST equal LIVE_OIDC_ISSUER's origin.
       # Fixed here so a token minted over the container network (the Live Host
       # calls http://keycloak:8080) says the same as one minted by the browser.
@@ -91,9 +105,14 @@ services:
       KC_HTTP_ENABLED: "true"
       KC_HEALTH_ENABLED: "true"
     ports:
-      - "8080:8080"
+      # this computer only: Docker publishes past host firewalls such as ufw, and the
+      # Live Host reaches Keycloak over the compose network (http://keycloak:8080)
+      - "127.0.0.1:8080:8080"
     volumes:
-      - ./keycloak/realm-designiq.json:/opt/keycloak/data/import/realm-designiq.json:ro
+      # Keycloak imports <realm>-users-<n>.json only next to <realm>-realm.json, hence
+      # the realm's name inside the container
+      - ./keycloak/realm-designiq.json:/opt/keycloak/data/import/designiq-realm.json:ro
+      - ./keycloak/designiq-users-0.json:/opt/keycloak/data/import/designiq-users-0.json:ro
     restart: unless-stopped
     logging: *logging
     healthcheck:
@@ -107,17 +126,18 @@ services:
   # ── Optional: read-only MCP server ───────────────────────────────────────
   # Serves a CONTENT repo checkout (a designiq.yml + .bpmn files) to MCP clients
   # over POST /mcp. Image published later (ADR 0004 fast-follow) — shown here
-  # for shape.
+  # for shape. It refuses to start without MCP_TOKEN (set it in .env): it would
+  # give your content repo to anyone who reaches the port (docs/mcp-integration.md).
   #
   # mcp:
   #   image: ghcr.io/miragon/designiq-mcp:${DESIGNIQ_VERSION:?set DESIGNIQ_VERSION in .env}
   #   environment:
   #     DESIGNIQ_CONTENT_ROOT: /content # content-repo checkout mounted below
-  #     # MCP_TOKEN: change-me     # optional — MCP clients must then send "Authorization: Bearer <token>"
+  #     MCP_TOKEN: ${MCP_TOKEN} # required: MCP clients send "Authorization: Bearer <token>"
   #   volumes:
   #     - ./content:/content:ro # a checkout of YOUR content repo
   #   ports:
-  #     - "8302:8080"
+  #     - "127.0.0.1:8302:8080" # behind your TLS proxy; drop 127.0.0.1 to serve the network directly
   #   restart: unless-stopped
 
   # ── Optional: TLS termination (WebSocket-safe) ────────────────────────────

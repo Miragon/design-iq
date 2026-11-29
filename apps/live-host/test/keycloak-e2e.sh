@@ -1,7 +1,8 @@
 #!/bin/bash
 # Keycloak IdP quickstart — verified end to end (the exit criterion of ADR 0007
 # step 3). Needs Docker. Boots the quickstart realm (deploy/keycloak/realm-designiq.json
-# through the compose `keycloak` profile), a GitHub stub and a fresh Live Host
+# and its demo users, designiq-users-0.json, through the compose `keycloak` profile),
+# a GitHub stub and a fresh Live Host
 # in LIVE_AUTH=oidc on http://localhost:8301, then proves:
 #   K1  oidc mode refuses to start without the IdP (naming the variables);
 #       up, it offers exactly the Keycloak login and answers 401 to anonymous
@@ -25,6 +26,8 @@ E2E="$(mktemp -d "${TMPDIR:-/tmp}/designiq-keycloak-e2e.XXXXXX")"
 # is started from it here, the Live Host runs from source
 export DESIGNIQ_VERSION="${DESIGNIQ_VERSION:-edge}"
 COMPOSE=(docker compose -p designiq-keycloak-e2e -f "$REPO_ROOT/deploy/docker-compose.yml" --profile keycloak)
+# the quickstart's Keycloak has no default admin password (deploy/docker-compose.yml)
+export KEYCLOAK_ADMIN_PASSWORD="${KEYCLOAK_ADMIN_PASSWORD:-$(openssl rand -hex 16)}"
 ISSUER="http://localhost:8080/realms/designiq"
 HOST="http://localhost:8301"
 STUB_PORT=8399
