@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { SESSION_EXPIRED } from "@designiq/contracts/live";
 import type { AwarenessPeer } from "@designiq/live-client";
 import * as Y from "yjs";
 
@@ -21,9 +22,13 @@ function fakeSession() {
   const synced: Array<() => void> = [];
   const disconnected: Array<() => void> = [];
   const closed: Array<() => void> = [];
-  let authFailed: (() => void) | undefined;
+  let authFailed: ((reason: string) => void) | undefined;
+  let token: (() => string) | string = "";
   const s = {
     destroyed: 0,
+    reauths: 0,
+    /** the credential the session signs in with now */
+    token: () => (typeof token === "function" ? token() : token),
     users: [] as Array<{ name: string; color: string }>,
     published: [] as unknown[],
     peers: undefined as ((peers: AwarenessPeer[]) => void) | undefined,
@@ -52,13 +57,17 @@ function fakeSession() {
       destroy: () => {
         s.destroyed++;
       },
+      reauthenticate: () => {
+        s.reauths++;
+      },
     } satisfies LiveSessionLike,
     sync: () => synced.forEach((cb) => cb()),
     drop: () => disconnected.forEach((cb) => cb()),
     close: () => closed.forEach((cb) => cb()),
-    failAuth: () => authFailed?.(),
-    open: (opts: { onAuthenticationFailed?: () => void }) => {
+    failAuth: (reason = "permission-denied") => authFailed?.(reason),
+    open: (opts: { token: (() => string) | string; onAuthenticationFailed?: (reason: string) => void }) => {
       authFailed = opts.onAuthenticationFailed;
+      token = opts.token;
       return s.session;
     },
   };
@@ -241,6 +250,87 @@ test("authentication failure: before establish → undefined; after → one deat
   s2.failAuth();
   s2.failAuth();
   assert.equal(h.deaths, 1);
+});
+
+test("the host ends the room at its bearer token's expiry: a fresh ticket signs the same session in again, no death", async () => {
+  const s = fakeSession();
+  const h = hooks();
+  const minted: string[] = [];
+  const mint = async () => {
+    const ticket = `t${minted.length + 1}`;
+    minted.push(ticket);
+    return { ...TICKET, ticket };
+  };
+  const p = tryLive(deps(s, { mint }), liveEngine(), h.hooks);
+  await tick(1);
+  s.sync();
+  assert.ok(await p);
+  assert.equal(s.token(), "t1");
+
+  // the token that minted the ticket expired: the host ends the room (its socket stays)
+  s.failAuth(SESSION_EXPIRED);
+  await tick(1);
+  assert.deepEqual(minted, ["t1", "t2"], "a fresh ticket over the bridge");
+  assert.equal(s.reauths, 1, "the SAME session signs in again: its document holds what was refused meanwhile");
+  assert.equal(s.token(), "t2", "with the fresh ticket");
+  assert.equal(h.deaths, 0, "no 'Live sync was interrupted'");
+  assert.equal(s.destroyed, 0);
+
+  // signed in and synced again: the next expiry renews again
+  s.sync();
+  s.failAuth(SESSION_EXPIRED);
+  await tick(1);
+  assert.equal(s.reauths, 2);
+  assert.equal(s.token(), "t3");
+  assert.equal(h.deaths, 0);
+
+  // the fresh ticket is refused as well: whoever minted it can no longer sign in
+  s.failAuth(SESSION_EXPIRED);
+  assert.equal(h.deaths, 1);
+});
+
+test("a ticket that cannot be renewed (the bridge refuses the mint) is the death; a right taken away renews nothing", async () => {
+  const s = fakeSession();
+  const h = hooks();
+  let mints = 0;
+  const mint = async () => {
+    if (++mints > 1) throw new Error("401: the session that would mint it ended");
+    return TICKET;
+  };
+  const p = tryLive(deps(s, { mint }), liveEngine(), h.hooks);
+  await tick(1);
+  s.sync();
+  assert.ok(await p);
+  s.failAuth(SESSION_EXPIRED);
+  await tick(1);
+  assert.equal(mints, 2, "it tried");
+  assert.equal(s.reauths, 0);
+  assert.equal(h.deaths, 1, "the caller falls back to the bridge");
+
+  const s2 = fakeSession();
+  const h2 = hooks();
+  let mints2 = 0;
+  const p2 = tryLive(deps(s2, { mint: async () => (mints2++, TICKET) }), liveEngine(), h2.hooks);
+  await tick(1);
+  s2.sync();
+  assert.ok(await p2);
+  s2.failAuth("permission-denied");
+  await tick(1);
+  assert.equal(mints2, 1, "no fresh ticket for a right taken away");
+  assert.equal(h2.deaths, 1);
+
+  // torn down while the fresh ticket is minted: no sign-in, no death
+  const s3 = fakeSession();
+  const h3 = hooks();
+  const p3 = tryLive(deps(s3), liveEngine(), h3.hooks);
+  await tick(1);
+  s3.sync();
+  const handle = await p3;
+  s3.failAuth(SESSION_EXPIRED);
+  handle!.destroy();
+  await tick(1);
+  assert.equal(s3.reauths, 0);
+  assert.equal(h3.deaths, 0);
 });
 
 test("the flush runs BEFORE the bind, a refused flush never binds, and a doc close after establish is a death", async () => {

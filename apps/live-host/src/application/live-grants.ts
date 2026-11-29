@@ -19,7 +19,12 @@
  *   - a message from a connection whose grant ended is refused before it is
  *     applied (refusal, from beforeHandleMessage); a document change re-reads
  *     its stored session, at most once a second, so a session ended by any
- *     other way (its row deleted, its age) writes nothing either.
+ *     other way (its row deleted, its age) writes nothing either;
+ *   - a join in flight: the session is read again once its write right was
+ *     asked (ofSession), and the connection is tracked from its first message
+ *     on (refusal), which Hocuspocus hands over before the join completes
+ *     (connected): a sign-out while a join is checked or its room loads lets
+ *     no message through and serves no document.
  *
  * Ending a connection tells the client why the way a refused join does, a
  * permission-denied message with the reason (SESSION_EXPIRED, or
@@ -62,8 +67,10 @@ export interface LiveGrant {
   ended?: string;
   /** when the stored session was last read */
   readAt: number;
-  /** the connection, once it joined (collab.ts connected) */
+  /** the connection, once it is tracked (its first message, or its join: collab.ts connected) */
   connection?: GrantedConnection;
+  /** tracked: in the open connections a sign-out and the sweep reach (or ended) */
+  tracked?: boolean;
 }
 
 /** what is used of a Hocuspocus connection to one room */
@@ -123,9 +130,15 @@ export class LiveGrants {
     });
   }
 
-  /** the grant of a join on a stored session (its id is the token) */
-  ofSession(session: Session, repo: string, room: string): LiveGrant {
-    return { room, repo, session, sessionId: session.id, readAt: this.now() };
+  /**
+   * The grant of a join on a stored session (its id is the token), once its
+   * write right was asked. Undefined when the session ended meanwhile (a
+   * sign-out while the provider answered): the join is refused. The session is
+   * read here, so the grant's `readAt` is the time of a real read.
+   */
+  ofSession(session: Session, repo: string, room: string): LiveGrant | undefined {
+    const now = this.now();
+    return this.deps.sessions.get(session.id) ? { room, repo, session, sessionId: session.id, readAt: now } : undefined;
   }
 
   /**
@@ -145,17 +158,26 @@ export class LiveGrants {
    * Why `grant` admits nothing more, undefined while it holds. Checked for every
    * message (a number compare); a document change (`writes`) re-reads the stored
    * session, at most once a second. A grant found ended ends its connection.
+   *
+   * Hocuspocus applies the messages a client sent during its join (queued
+   * behind its sign-in while the right was asked and the room loaded) before
+   * the join completes (connected), and a sign-out reaches no grant that is not
+   * tracked: the first message tracks `connection` (which reads the session),
+   * and without one every message reads it until the join tracks it.
    */
-  refusal(grant: LiveGrant, writes: boolean): string | undefined {
-    const read = writes && this.now() - grant.readAt >= SESSION_READ_MS;
+  refusal(grant: LiveGrant, writes: boolean, connection?: GrantedConnection): string | undefined {
+    if (!grant.tracked && connection) this.track(connection, grant);
+    const read = !grant.tracked || (writes && this.now() - grant.readAt >= SESSION_READ_MS);
     const why = this.why(grant, read);
     if (why !== undefined) this.end(grant, why);
     return why;
   }
 
-  /** the connection `grant` admitted has joined: it ends with the grant (a sign-out
-   *  meanwhile ends it now) and is forgotten when it closes */
+  /** the connection `grant` admitted is tracked (its first message, its join; once):
+   *  it ends with the grant (a sign-out meanwhile ends it now) and is forgotten when it closes */
   track(connection: GrantedConnection, grant: LiveGrant): void {
+    if (grant.tracked) return;
+    grant.tracked = true;
     grant.connection = connection;
     const why = this.why(grant, true);
     if (why !== undefined) return this.end(grant, why);
@@ -240,8 +262,8 @@ export class LiveGrants {
   /**
    * End the connection of `grant`: the client hears why as a refused sign-in
    * (its provider's authenticationFailed, as at a join), then the room closes on
-   * the socket, which stays. A grant whose connection has not joined yet ends it
-   * when it does (track).
+   * the socket, which stays. A grant whose connection is not tracked yet ends it
+   * when it is (track).
    */
   private end(grant: LiveGrant, why: string): void {
     grant.ended ??= why;

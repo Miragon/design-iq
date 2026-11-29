@@ -413,9 +413,13 @@ export function makeCollabHooks(deps: CollabDeps) {
         if (!(await access.canWrite(session, repo))) {
           throw new Error(`@${session.user.login}: no write access to ${repo.fullName}`);
         }
-        signIn(session.user.login, requestHeaders);
-        // the connection lasts as long as the session and its right (beforeHandleMessage, connected)
+        // the connection lasts as long as the session and its right (beforeHandleMessage,
+        // connected); a sign-out while the right was asked refuses the join
         const grant = grants?.ofSession(session, repo.fullName, documentName);
+        if (grants && !grant) {
+          throw Object.assign(new Error("the session ended while its join was checked"), { reason: SESSION_EXPIRED });
+        }
+        signIn(session.user.login, requestHeaders);
         return { user: session.user, documentName, ...(grant ? { grant } : {}) };
       }
       // … or a single-use widget ticket (room-bound; write access was checked
@@ -546,9 +550,10 @@ export function makeCollabHooks(deps: CollabDeps) {
       const grows = growsDocument(update);
       // a connection whose session ended (a sign-out, its end, its row gone) or whose
       // right was taken away: nothing more lands, and the client hears why
-      // (live-grants.ts ends the connection; the socket stays)
+      // (live-grants.ts ends the connection; the socket stays). A message that
+      // arrives before the join completed tracks its connection (Hocuspocus' own)
       const grant = grantOf(context);
-      const ended = grant && grants?.refusal(grant, grows);
+      const ended = grant && grants?.refusal(grant, grows, connection as GrantedConnection | undefined);
       if (ended !== undefined) throw new ConnectionEnded(documentName, ended);
       // awareness/ping/stateless traffic is never applied to the doc — with
       // live cursors (#115) it is CONSTANT, and counting it would both bloat

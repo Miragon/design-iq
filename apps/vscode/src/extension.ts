@@ -29,6 +29,7 @@ import {
   isUnreadableRefusal,
   type MovedNotice,
   type PresenceUser,
+  SESSION_EXPIRED,
   STALE_HISTORY,
   type StoreNotice,
 } from "@designiq/contracts/live";
@@ -57,6 +58,10 @@ const LEGACY_MIGRATED = "designiq.legacySettingsCopied";
 /** room name = repo-qualified path = uri.path without the leading slash */
 const roomOf = (uri: vscode.Uri): string => uri.path.replace(/^\//, "");
 
+/** the refusals of an open room that a new sign-in can lift: the session ended
+ *  (a sign-out, its age, its row deleted), the write right was taken away */
+const LIFTED_BY_SIGN_IN = new Set([SESSION_EXPIRED, "permission-denied"]);
+
 interface LiveDoc {
   session: LiveSession;
   /** the room's Y.Text, bound two-way to an open document; absent in a
@@ -65,6 +70,11 @@ interface LiveDoc {
   /** the document as the file system serves it */
   text(): string;
   mtime: number;
+  /** what the session signs in with, read at every sign-in (a reconnect, reauthenticate) */
+  credential: { token: string };
+  /** why the host refused the session while its document was open: it is kept,
+   *  and signs in again at the next sign-in (signedIn) */
+  refused?: string;
 }
 
 /** what the file system needs from the outside — connection + identity */
@@ -121,20 +131,30 @@ export class LiveFileSystem implements vscode.FileSystemProvider {
   private async open(name: string, uri: vscode.Uri): Promise<LiveDoc> {
     // credential + the identity the host assigns it (one /api/me per credential)
     const [token, presence] = await Promise.all([this.deps.token(), this.deps.presence()]);
+    const credential = { token };
     // one session (provider + its own socket) per live document — session.destroy()
     // tears BOTH down (the spike destroyed only providers and leaked the sockets)
     const session = openLiveSession({
       url: this.deps.wsUrl(),
       room: name,
-      token,
+      token: () => credential.token,
       WebSocketPolyfill: WebSocket,
       onAuthenticationFailed: (reason) => {
-        // also fires on a RE-connect (a session expired mid-day): forget the doc
-        // so the next open reconnects with a fresh credential
-        if (this.docs.get(name)?.session === session) {
-          this.docs.delete(name);
-          this.detach(name);
-          session.destroy();
+        const doc = this.docs.get(name);
+        if (doc?.session === session) {
+          if (doc.ytext && this.bindings.has(name) && LIFTED_BY_SIGN_IN.has(reason)) {
+            // the session ended, or its right was taken away, while the document is
+            // open (an edit refused, the host's sweep, a rejoin after sleep): keep the
+            // session and its binding. Its Y.Doc holds the refused edit and what is
+            // typed until the next sign-in, which signs it in again and sends them
+            // (signedIn); a new session would pull the room over the document
+            doc.refused = reason;
+          } else {
+            // forget the doc so the next open reconnects with a fresh credential
+            this.docs.delete(name);
+            this.detach(name);
+            session.destroy();
+          }
         }
         this.deps.onAuthFailed(name, reason);
       },
@@ -192,6 +212,7 @@ export class LiveFileSystem implements vscode.FileSystemProvider {
         ytext: undefined,
         text: () => structuredText(session.doc, codec),
         mtime: Date.now(),
+        credential,
       };
       const changed = () => this.emitter.fire([{ type: vscode.FileChangeType.Changed, uri }]);
       followStructured(session.doc, () => {
@@ -207,7 +228,7 @@ export class LiveFileSystem implements vscode.FileSystemProvider {
     }
 
     const ytext = session.content;
-    const doc: LiveDoc = { session, ytext, text: () => ytext.toString(), mtime: Date.now() };
+    const doc: LiveDoc = { session, ytext, text: () => ytext.toString(), mtime: Date.now(), credential };
     ytext.observe(() => {
       doc.mtime = Date.now();
       // a bound document follows the room itself (WorkspaceEdit); the Changed
@@ -302,6 +323,33 @@ export class LiveFileSystem implements vscode.FileSystemProvider {
   }
   rename(): void {
     throw vscode.FileSystemError.NoPermissions("renames go through git releases");
+  }
+
+  /**
+   * A new sign-in (designiq.login, a pasted token). A session the host refused
+   * while its document was open signs in again with the new credential, over
+   * the same document: what it held reaches the room, and the document is not
+   * pulled back to the room's text. Every other session ends, and its document
+   * opens anew under the new credential (bind).
+   */
+  async signedIn(): Promise<void> {
+    const refused = [...this.docs].filter(([, doc]) => doc.refused !== undefined);
+    for (const [name, doc] of [...this.docs]) {
+      if (doc.refused !== undefined) continue;
+      this.detach(name);
+      doc.session.destroy();
+      this.docs.delete(name);
+    }
+    if (refused.length === 0) return;
+    const [token, presence] = await Promise.all([this.deps.token(), this.deps.presence()]);
+    for (const [name, doc] of refused) {
+      if (this.docs.get(name) !== doc) continue; // ended meanwhile (a sign-out, a rename)
+      doc.credential.token = token;
+      doc.refused = undefined;
+      doc.session.setUser(presence);
+      // over the socket as it is; a socket that is down signs in with the new token on its reconnect
+      doc.session.reauthenticate();
+    }
   }
 
   /** drop every live session (provider AND socket); open editors reconnect
@@ -456,12 +504,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   };
   void renderStatus();
   /** (re)connect every open live document — at activation (a restored window)
-   *  and after a credential change, so open editors move to the new identity */
+   *  and after a sign-out, so open editors move to the new identity */
   const rebindOpen = () => {
     fsProvider.closeAll();
     for (const d of vscode.workspace.textDocuments) void fsProvider.bind(d);
   };
   rebindOpen();
+  /** a new sign-in: a document whose session the host refused signs in again and
+   *  sends what it holds, every other one moves to the new identity */
+  const signedIn = () => {
+    void fsProvider.signedIn();
+    for (const d of vscode.workspace.textDocuments) void fsProvider.bind(d);
+  };
 
   context.subscriptions.push(
     auth,
@@ -480,7 +534,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand("designiq.login", async () => {
       try {
         const me = await auth.login();
-        rebindOpen();
+        signedIn();
         void vscode.window.showInformationMessage(
           plainText(`designIQ: signed in as ${me.user.name || me.user.login}.`),
         );
@@ -503,7 +557,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       if (!token?.trim()) return;
       try {
         const me = await auth.useToken(token.trim());
-        rebindOpen();
+        signedIn();
         void vscode.window.showInformationMessage(
           plainText(`designIQ: signed in as ${me.user.name || me.user.login}.`),
         );

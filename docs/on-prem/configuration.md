@@ -148,14 +148,33 @@ and vice versa.
 
 A designIQ session lasts 12 hours from its sign-in and is not extended. A sign-out (the
 web app's Logout, an editor's sign-out) ends it and every live connection it holds at once:
-an editor open in another tab says the session ended and keeps what it holds, the web app
-leaves the page it was on. The end of a session, a person's sessions deleted
-(`forget-user.ts`) and a write right taken away at GitHub or GitLab end the person's open
-live connections as well: their next edit is refused, a connection that only reads ends
-within 30 seconds. A right taken away counts once the host learns it: at once on a webhook it
-receives (an installation's repositories, a GitLab membership), else when its cached answer
-expires after 5 minutes. A GitHub or GitLab that cannot answer ends no connection; only a
-definite no does. A restart is no longer needed to cut anyone off.
+an editor open in another tab or in VS Code says the session ended, keeps what it holds and
+sends it once the person signs in again; the web app leaves the page it was on. The end of a
+session, a person's sessions deleted (`forget-user.ts`) and a write right taken away at
+GitHub or GitLab end the live connections of those sessions as well: their next edit is
+refused, a connection that only reads ends within 30 seconds. A right taken away counts once
+the host learns it: at once on a webhook it receives (an installation's repositories, a
+GitLab membership), else when its cached answer expires after 5 minutes. A GitHub or GitLab
+that cannot answer ends no connection; only a definite no does. No restart is needed to end
+a stored session's connections.
+
+designIQ ends only what it stores. Two things outlive a sign-out and `forget-user.ts`:
+
+- **An MCP client's access token.** `/mcp` and the REST API check a bearer JWT at every
+  request against the token alone (signature, issuer, audience, expiry), so it works until
+  its `exp`, and so does the live room of an MCP-App widget it opened. At that expiry the
+  widget mints a new ticket with the client's next token; a client that gets none from the
+  IdP ends there.
+- **A sign-out or a disabled account at the IdP.** It stops new sign-ins and new tokens.
+  designIQ receives no back-channel logout: a stored session runs on until its 12 hours are
+  up.
+
+To cut someone off at once (offboarding, a lost device): disable the account at the IdP,
+run `forget-user.ts` for them (their stored sessions end, their live connections within 30
+seconds), and give MCP clients short-lived access tokens: Keycloak's _Access Token Lifespan_
+(realm or client; the quickstart realm sets 60 minutes), Entra ID's 60 to 90 minutes or less
+with a token lifetime policy. A write right taken away at GitHub or GitLab stops the
+remaining writes, bearer tokens included, once the host learns it.
 
 By default a sign-out leaves the identity provider's own session, as single sign-on does
 everywhere: signing in again in the same browser asks for no password. Where people share a
