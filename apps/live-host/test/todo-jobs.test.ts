@@ -322,3 +322,27 @@ test("SQLite store: a table from before the notations is dropped, not migrated",
   store.put({ repo: REPO, kind: "move", notation: "wardley", from: "a", to: { model: "c", file: "c.owm" }, by: "kai" });
   assert.equal(new SqliteTodoJobStore(db).list().length, 2, "a second open finds the new table as it is");
 });
+
+test("live.db refusing a finished job's bookkeeping (busy, a full disk) is logged, never an unhandled rejection (review L19)", async (t) => {
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown): void => void unhandled.push(reason);
+  process.on("unhandledRejection", onUnhandled);
+  t.after(() => process.off("unhandledRejection", onUnhandled));
+  const tr = tracker({ gone: 1, other: 1 });
+  const store = memoryStore();
+  const refusing: TodoJobStore = {
+    ...store,
+    remove: () => {
+      throw new Error("database is locked");
+    },
+  };
+  const { j } = jobs(tr, refusing);
+  j.close(REPO, bpmn("gone"), "petra");
+  j.close(REPO, bpmn("other"), "petra");
+  await settled(j);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(unhandled, [], "the queue's rejection reached nobody: Node ends the process on it");
+  assert.deepEqual(tr.under("gone"), [], "the job did its work");
+  assert.deepEqual(tr.under("other"), [], "the queue went on with the next job");
+  assert.equal(store.rows.size, 2, "both still on record: the next start runs them once more");
+});

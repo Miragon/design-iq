@@ -16,6 +16,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -741,6 +742,58 @@ test("a crash's leftover temp files go at the workspace's first ensure, and a te
     "processes/order.bpmn",
   ]);
   assert.deepEqual((await f.wm.resetToDefault(f.repo)).changed.sort(), ["processes/new.bpmn", "processes/order.bpmn"]);
+});
+
+test("git's lock files a killed host or a restored archive left in .git go at the first ensure; a newer one stays", async () => {
+  const f = catchUpFixture({ "processes/order.bpmn": "v1" });
+  const anHourAgo = new Date(Date.now() - 3_600_000);
+  const stale = [join(f.ws, ".git", "index.lock"), join(f.ws, ".git", "refs", "heads", "main.lock")];
+  for (const lock of stale) {
+    writeFileSync(lock, "");
+    utimesSync(lock, anHourAgo, anHourAgo);
+  }
+  // a lock written after this process started is a git command of its own
+  const fresh = join(f.ws, ".git", "refs", "heads", "other.lock");
+  writeFileSync(fresh, "");
+  assert.throws(() => git(f.ws, "add", "-A"), /index\.lock/, "the stale lock blocks every git command");
+  f.write({ "processes/order.bpmn": "v1-live" });
+  await f.wm.ensure(f.repo);
+  for (const lock of stale) assert.equal(existsSync(lock), false, `${lock} removed`);
+  assert.equal(existsSync(fresh), true, "not this sweep's to remove");
+  git(f.ws, "add", "-A");
+  assert.deepEqual(await f.wm.changedFiles(f.repo, "processes"), [
+    { path: "processes/order.bpmn", status: "modified" },
+  ]);
+});
+
+test("the in-place host checkout keeps its git locks: they may be the developer's git, running now", async () => {
+  const hostRoot = mkdtempSync(join(tmpdir(), "designiq-host-"));
+  writeFiles(hostRoot, { "designiq.yml": "models: processes\n", "processes/order.bpmn": "v1" });
+  git(hostRoot, "init", "-q", "-b", "main");
+  const lock = join(hostRoot, ".git", "index.lock");
+  writeFileSync(lock, "");
+  utimesSync(lock, new Date(0), new Date(0));
+  const wm = manager(hostRoot, mkdtempSync(join(tmpdir(), "designiq-data-")));
+  await wm.ensure(repo("Miragon/design-iq"));
+  assert.equal(existsSync(lock), true);
+});
+
+test("checkouts: every clone under the data directory by full name, a GitLab subgroup's too, none under way", () => {
+  const data = mkdtempSync(join(tmpdir(), "designiq-data-"));
+  for (const dir of ["acme/models", "group/sub/project", ".partial/acme/half", "acme/empty-folder/inner"]) {
+    mkdirSync(join(data, "workspaces", dir), { recursive: true });
+  }
+  for (const dir of ["acme/models", "group/sub/project", ".partial/acme/half"]) {
+    mkdirSync(join(data, "workspaces", dir, ".git"));
+  }
+  assert.deepEqual(manager(mkdtempSync(join(tmpdir(), "designiq-host-")), data).checkouts(), [
+    "acme/models",
+    "group/sub/project",
+  ]);
+  assert.deepEqual(
+    manager(mkdtempSync(join(tmpdir(), "designiq-host-")), mkdtempSync(join(tmpdir(), "x-"))).checkouts(),
+    [],
+  );
 });
 
 test("the in-place host checkout is swept of leftover temp files too, only in its models folder", async () => {

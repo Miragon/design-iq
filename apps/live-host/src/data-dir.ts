@@ -9,8 +9,18 @@
 import { accessSync, constants, existsSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-/** what the Live Host writes below its data directory: SQLite with its journals, the clones */
-const WRITTEN_ENTRIES = ["live.db", "live.db-journal", "live.db-wal", "live.db-shm", "workspaces"];
+/** what the Live Host writes below its data directory: SQLite with its journals, the
+ *  instance lock (adapters/sqlite/instance-lock.ts), the clones */
+const WRITTEN_ENTRIES = [
+  "live.db",
+  "live.db-journal",
+  "live.db-wal",
+  "live.db-shm",
+  "instance.lock",
+  "instance.lock-journal",
+  "instance.json",
+  "workspaces",
+];
 
 /** the published self-hosting guide: the operator reads this in a container log, without the repository */
 const SELF_HOSTING = "https://miragon.github.io/design-iq/on-prem/";

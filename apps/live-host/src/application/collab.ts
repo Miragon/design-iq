@@ -8,12 +8,14 @@
  *   onLoadDocument   → restore Yjs lineage from SQLite, else seed from the
  *                      repo's workspace tree (persisting the seed eagerly — #103);
  *                      a structured file its codec's strict reader refuses is
- *                      not opened at all (UnreadableDocumentError)
+ *                      not opened at all (UnreadableDocumentError); a lineage
+ *                      near the size limit is renewed (renewLineage)
  *   onStoreDocument  → persist lineage + debounced write-through to the tree;
  *                      a store that fails is recorded (store-health.ts)
  *   beforeUnloadDocument → a room whose last store failed stays loaded
- *   connected        → a client joining a room whose store fails hears so;
- *                      the connection ends with its grant from now on
+ *   connected        → a client joining a room whose store fails hears so; one
+ *                      joining once a shutdown began is closed at once; the
+ *                      connection ends with its grant from now on
  *   beforeHandleMessage → nothing from a connection whose grant ended (a
  *                      sign-out, the session's end, a right taken away)
  *   onChange         → the repo's last live edit (repo-activity.ts, #213)
@@ -120,7 +122,15 @@ export interface CollabDeps {
    *  a REST/MCP save and /healthz; such a room stays loaded and is retried until
    *  a store works. Absent = not recorded, nothing held (a failed store throws) */
   storeHealth?: Pick<StoreHealth, "failed" | "stored" | "forget" | "holds" | "failure" | "shuttingDown">;
+  /** a refused sign-in, told here instead of through Hocuspocus, which logs each one
+   *  with its stack (about 870 bytes for one message from a stranger, review M51):
+   *  the error thrown on carries the reason the client gets and no message. Absent:
+   *  the refusal is thrown as it is */
+  refused?: (room: string, why: string) => void;
 }
+
+/** the share of the size limit (LIVE_MAX_DOC_BYTES) at which a lineage is renewed */
+export const RENEW_AT_SHARE = 0.9;
 
 /** a store that did not happen: why, and whether live.db took the change
  *  (then only the file lacks it) */
@@ -169,6 +179,25 @@ async function holdsDocument(disk: string, content: string, codec: DocCodec): Pr
   return onDisk === content || codec.encode(codec.decode(onDisk)) === content;
 }
 
+/**
+ * A lineage renewed (review M38): a new history that starts from the document's
+ * content. Every change leaves its trace in a Yjs history (a deleted character
+ * stays as a tombstone, about 50 bytes per canvas move), and no encoding drops them
+ * while the history stays the same one: re-encoding the document or merging its
+ * updates gives the same bytes. A model edited long enough reached the size limit
+ * and took no edit any more. The renewed history holds what the document says now,
+ * with the lineage's mark, and nothing of the old one: a client that still holds
+ * the old history (a tab that was away) is refused as a history of another
+ * document (STALE_HISTORY) and reloads.
+ */
+function renewedLineage(old: Y.Doc, codec: DocCodec | undefined): Y.Doc {
+  const renewed = new Y.Doc();
+  if (codec) reconcileSnapshot(renewed, readSnapshot(old));
+  else renewed.getText(CONTENT_KEY).insert(0, old.getText(CONTENT_KEY).toString());
+  renewed.getMap(LINEAGE_KEY).set("seeded", true);
+  return renewed;
+}
+
 export function makeCollabHooks(deps: CollabDeps) {
   const {
     lineage,
@@ -188,7 +217,14 @@ export function makeCollabHooks(deps: CollabDeps) {
     connections,
     storeHealth,
     grants,
+    refused,
   } = deps;
+  /** a lineage at least this large is renewed at its next load (RENEW_AT_SHARE) */
+  const renewAt = Math.floor(maxDocBytes * RENEW_AT_SHARE);
+  /** when an edit refused at the size limit last had its room measured, and when a
+   *  room at the limit last had its connections closed (closeAtLimit) */
+  const measuredAtLimit = new Map<string, number>();
+  const closedAtLimit = new Map<string, number>();
 
   /** count this connection against `login` from now on; a user holding too many is refused */
   const signIn = (login: string, requestHeaders: { get(name: string): string | null } | undefined): void => {
@@ -391,53 +427,140 @@ export function makeCollabHooks(deps: CollabDeps) {
     written.set(documentName, content);
   };
 
+  /**
+   * A stored lineage at RENEW_AT_SHARE of the size limit or more, at its load (nobody
+   * has synced with the room yet): a new history from what it says, the file taken
+   * in first as at every load of a file-authoritative row, stored under the same
+   * flag (renewedLineage). Undefined (the lineage is resumed as it is) when the new
+   * history would not be less than half the size: the content itself is that large.
+   */
+  const renewLineage = async (
+    documentName: string,
+    stored: Uint8Array,
+    seedRow: boolean,
+    disk: string,
+  ): Promise<Uint8Array | undefined> => {
+    const old = new Y.Doc();
+    try {
+      Y.applyUpdate(old, new Uint8Array(stored));
+      if (seedRow) await continueWithFile(old, documentName, disk);
+      const renewed = renewedLineage(old, codecOf(documentName));
+      const update = Y.encodeStateAsUpdate(renewed);
+      renewed.destroy();
+      const share = `${Math.round((100 * stored.length) / maxDocBytes)}% of LIVE_MAX_DOC_BYTES`;
+      if (update.length * 2 > stored.length) {
+        console.log(
+          `WARN: ${documentName}'s history is ${stored.length}B (${share}), and its content alone ${update.length}B`,
+        );
+        return undefined;
+      }
+      try {
+        if (seedRow) lineage.saveSeed(documentName, update);
+        else lineage.save(documentName, update);
+      } catch (e) {
+        console.log(`${documentName}: lineage not renewed, live.db refused it: ${(e as Error).message.split("\n")[0]}`);
+        return undefined;
+      }
+      console.log(
+        `lineage renewed: ${documentName} (its history was ${stored.length}B, ${share}; now ${update.length}B): ` +
+          "a client that still holds the old history reloads the model",
+      );
+      return update;
+    } finally {
+      old.destroy();
+    }
+  };
+
+  /**
+   * An edit refused at the size limit in a room whose own size is at RENEW_AT_SHARE
+   * of it or more: every edit is refused there from now on, and the room stays as it
+   * is while anyone is in it. Its connections are closed (each editor is told to
+   * reload; the refused edit was not applied anyway), so it unloads after its last
+   * store and its next load renews it. The guard may refuse on its estimate alone
+   * (domain/doc-size-guard.ts), so the room is measured here: at most once every
+   * 5 s per room (a full encode), closed at most once every half minute.
+   */
+  const closeAtLimit = (
+    documentName: string,
+    document: Y.Doc,
+    instance: { closeConnections(name?: string): void } | undefined,
+  ): void => {
+    const now = Date.now();
+    const since = (at: number | undefined): number => (at === undefined ? Number.POSITIVE_INFINITY : now - at);
+    if (!instance || since(measuredAtLimit.get(documentName)) < 5_000) return;
+    if (since(closedAtLimit.get(documentName)) < 30_000) return;
+    measuredAtLimit.set(documentName, now);
+    if (Y.encodeStateAsUpdate(document).length < renewAt) return;
+    closedAtLimit.set(documentName, now);
+    console.log(`${documentName} is at the size limit (LIVE_MAX_DOC_BYTES): its editors are closed, it loads renewed`);
+    // after the refusal reached the client whose message is being handled
+    setTimeout(() => instance.closeConnections(documentName), 0);
+  };
+
+  /** who a join is: a session, a widget ticket or the local principal, else a refusal */
+  const authenticate = async ({
+    token,
+    documentName,
+    requestHeaders,
+  }: {
+    token: string;
+    documentName: string;
+    requestHeaders?: { get(name: string): string | null };
+  }) => {
+    const { repo } = splitRoom(documentName, registry); // reject malformed/unknown rooms first
+    // LIVE_AUTH=none: the local principal, whatever token was sent (ADR 0007) —
+    // unless the browser says the page is from another site (auth/none.ts);
+    // such a join can only get in on a widget ticket, below
+    if (local && !isCrossSite((n) => requestHeaders?.get(n), publicUrl)) return { user: local, documentName };
+    // ws token = session id (issued by the login) …
+    const session = sessions.get(token);
+    if (session) {
+      if (!(await access.canWrite(session, repo))) {
+        throw new Error(`@${session.user.login}: no write access to ${repo.fullName}`);
+      }
+      // the connection lasts as long as the session and its right (beforeHandleMessage,
+      // connected); a sign-out while the right was asked refuses the join
+      const grant = grants?.ofSession(session, repo.fullName, documentName);
+      if (grants && !grant) {
+        throw Object.assign(new Error("the session ended while its join was checked"), { reason: SESSION_EXPIRED });
+      }
+      signIn(session.user.login, requestHeaders);
+      return { user: session.user, documentName, ...(grant ? { grant } : {}) };
+    }
+    // … or a single-use widget ticket (room-bound; write access was checked
+    // at mint time, seconds ago — see application/ws-tickets.ts)
+    const ticket = wsTickets?.redeem(token, documentName);
+    if (ticket) {
+      const { by, ...ticketUser } = ticket;
+      // it lasts as long as the session that minted it, which may have ended since
+      const grant = by && grants ? grants.ofTicket(by, repo.fullName, documentName) : undefined;
+      if (by && grants && !grant) {
+        throw Object.assign(new Error("the session that minted this ticket ended"), { reason: SESSION_EXPIRED });
+      }
+      signIn(ticketUser.login, requestHeaders);
+      return { user: ticketUser, documentName, ...(grant ? { grant } : {}) };
+    }
+    // no session (it ended or was signed out) and no ticket: its own reason, not
+    // "permission-denied", so the editor asks the person to sign in again
+    throw Object.assign(new Error("invalid session — sign in via the web app"), { reason: SESSION_EXPIRED });
+  };
+
   return {
-    async onAuthenticate({
-      token,
-      documentName,
-      requestHeaders,
-    }: {
+    async onAuthenticate(payload: {
       token: string;
       documentName: string;
       /** the upgrade request's headers (Hocuspocus hands a WHATWG Headers) */
       requestHeaders?: { get(name: string): string | null };
     }) {
-      const { repo } = splitRoom(documentName, registry); // reject malformed/unknown rooms first
-      // LIVE_AUTH=none: the local principal, whatever token was sent (ADR 0007) —
-      // unless the browser says the page is from another site (auth/none.ts);
-      // such a join can only get in on a widget ticket, below
-      if (local && !isCrossSite((n) => requestHeaders?.get(n), publicUrl)) return { user: local, documentName };
-      // ws token = session id (issued by the login) …
-      const session = sessions.get(token);
-      if (session) {
-        if (!(await access.canWrite(session, repo))) {
-          throw new Error(`@${session.user.login}: no write access to ${repo.fullName}`);
-        }
-        // the connection lasts as long as the session and its right (beforeHandleMessage,
-        // connected); a sign-out while the right was asked refuses the join
-        const grant = grants?.ofSession(session, repo.fullName, documentName);
-        if (grants && !grant) {
-          throw Object.assign(new Error("the session ended while its join was checked"), { reason: SESSION_EXPIRED });
-        }
-        signIn(session.user.login, requestHeaders);
-        return { user: session.user, documentName, ...(grant ? { grant } : {}) };
+      if (!refused) return authenticate(payload);
+      try {
+        return await authenticate(payload);
+      } catch (e) {
+        refused(payload.documentName, e instanceof Error ? e.message : String(e));
+        // Hocuspocus logs a hook's error only when it has a message, and sends the
+        // client nothing but its reason
+        throw Object.assign(new Error(), { reason: (e as { reason?: unknown }).reason });
       }
-      // … or a single-use widget ticket (room-bound; write access was checked
-      // at mint time, seconds ago — see application/ws-tickets.ts)
-      const ticket = wsTickets?.redeem(token, documentName);
-      if (ticket) {
-        const { by, ...ticketUser } = ticket;
-        // it lasts as long as the session that minted it, which may have ended since
-        const grant = by && grants ? grants.ofTicket(by, repo.fullName, documentName) : undefined;
-        if (by && grants && !grant) {
-          throw Object.assign(new Error("the session that minted this ticket ended"), { reason: SESSION_EXPIRED });
-        }
-        signIn(ticketUser.login, requestHeaders);
-        return { user: ticketUser, documentName, ...(grant ? { grant } : {}) };
-      }
-      // no session (it ended or was signed out) and no ticket: its own reason, not
-      // "permission-denied", so the editor asks the person to sign in again
-      throw Object.assign(new Error("invalid session — sign in via the web app"), { reason: SESSION_EXPIRED });
     },
 
     async onLoadDocument({ document, documentName }: { document: Y.Doc; documentName: string }) {
@@ -455,23 +578,30 @@ export function makeCollabHooks(deps: CollabDeps) {
       // guard entry registered before a throw would leak forever.
       const stored = lineage.load(documentName);
       if (stored) {
-        // resume the persisted lineage — never re-seed on top of it
-        Y.applyUpdate(document, new Uint8Array(stored));
-        if (lineage.isSeed(documentName)) {
-          // A file-authoritative row (a seed no client edited since, or a file
-          // rewritten out of band: a catch-up, "Load latest", a conflict kept as
-          // main). If the file now differs, the lineage takes it in as an edit and
-          // goes on. Dropping it and seeding afresh let any client that still held
-          // the old history (a tab asleep, a dropped socket) merge that history
-          // into the new seed: the whole model twice, on disk too (review H8, H13).
-          await continueWithFile(document, documentName, disk);
+        const seedRow = lineage.isSeed(documentName);
+        // a lineage near the size limit starts anew from what it says (renewLineage)
+        const renewed = stored.length >= renewAt ? await renewLineage(documentName, stored, seedRow, disk) : undefined;
+        if (renewed) {
+          Y.applyUpdate(document, renewed);
+        } else {
+          // resume the persisted lineage: never re-seed on top of it
+          Y.applyUpdate(document, new Uint8Array(stored));
+          if (seedRow) {
+            // A file-authoritative row (a seed no client edited since, or a file
+            // rewritten out of band: a catch-up, "Load latest", a conflict kept as
+            // main). If the file now differs, the lineage takes it in as an edit and
+            // goes on. Dropping it and seeding afresh let any client that still held
+            // the old history (a tab asleep, a dropped socket) merge that history
+            // into the new seed: the whole model twice, on disk too (review H8, H13).
+            await continueWithFile(document, documentName, disk);
+          }
         }
         const bytes = Y.encodeStateAsUpdate(document).length;
         docGuard.load(documentName, bytes);
         if (bytes > maxDocBytes) {
-          // pre-cap legacy blob: every edit session on it will be rejected at ingest.
-          // Recovery: delete the row (reseeds from the workspace file) or raise the cap.
-          console.log(`WARN: ${documentName} restored at ${bytes}B (> ${maxDocBytes}B cap) — ws edits will be refused`);
+          // its content alone is past the limit (renewing it gained nothing): every edit
+          // session on it is refused at ingest until LIVE_MAX_DOC_BYTES is raised
+          console.log(`WARN: ${documentName} restored at ${bytes}B (> ${maxDocBytes}B cap): ws edits will be refused`);
         }
         const size = codecOf(documentName)
           ? `${document.getMap(ELEMENTS_KEY).size} elements`
@@ -528,16 +658,18 @@ export function makeCollabHooks(deps: CollabDeps) {
     // MAX_DOC_BYTES *before* it is applied. NB Hocuspocus CLOSES the connection
     // whose beforeHandleMessage rejects (code 4205; the client auto-reconnects and
     // hits the cap again) — so an at-cap doc can't be edited over ws at all, only
-    // read via the REST/portal paths. Operator recovery for an over-cap doc:
-    // delete its live.db `documents` row (it reseeds from the ≤cap workspace
-    // file) or temporarily raise LIVE_MAX_DOC_BYTES. The measure cooldown in the
-    // guard bounds the cost of reconnect hammering to ~1 encode / 5s / doc.
+    // read via the REST/portal paths. A room whose own history filled the limit is
+    // closed for everyone and loads renewed (closeAtLimit, review M38); one whose
+    // content alone is that large needs a higher LIVE_MAX_DOC_BYTES. The measure
+    // cooldown in the guard bounds the cost of reconnect hammering to ~1 encode /
+    // 5s / doc.
     async beforeHandleMessage({
       documentName,
       document,
       update,
       connection,
       context,
+      instance,
     }: {
       documentName: string;
       document: Y.Doc;
@@ -546,6 +678,8 @@ export function makeCollabHooks(deps: CollabDeps) {
       connection?: object;
       /** what onAuthenticate returned, with the connection's grant */
       context?: unknown;
+      /** Hocuspocus, to close a room at the size limit (absent in unit tests) */
+      instance?: { closeConnections(name?: string): void };
     }) {
       const grows = growsDocument(update);
       // a connection whose session ended (a sign-out, its end, its row gone) or whose
@@ -581,6 +715,7 @@ export function makeCollabHooks(deps: CollabDeps) {
         if (verdict === "ours" && connection) historyChecked.add(connection);
       }
       if (!docGuard.admit(documentName, update.length, () => Y.encodeStateAsUpdate(document).length)) {
+        closeAtLimit(documentName, document, instance);
         throw Object.assign(new Error(`${documentName}: update rejected — document is at the ${maxDocBytes}B cap`), {
           reason: DOC_TOO_LARGE,
         });
@@ -668,10 +803,24 @@ export function makeCollabHooks(deps: CollabDeps) {
       context,
     }: {
       documentName: string;
-      connection: GrantedConnection & { sendStateless(payload: string): void };
+      connection: GrantedConnection & {
+        sendStateless(payload: string): void;
+        close?(event?: { reason: string }): void;
+      };
       /** what onAuthenticate returned, with the connection's grant */
       context?: unknown;
     }) {
+      // a room that finished loading after a shutdown began joined after the shutdown
+      // closed every room (Hocuspocus destroy): left open, its connection kept the
+      // destroy, which waits for every document to unload, waiting until the hard exit
+      if (storeHealth?.shuttingDown() && connection.close) {
+        console.log(`shutdown: closed ${documentName}, which finished loading after the shutdown began`);
+        connection.close({ reason: "Reset Connection" });
+        return;
+      }
+      // only now: the join passed its sign-in and the room loaded (a name a stranger
+      // sends before that is no line of the log, review M51)
+      console.log(`connect: ${documentName}`);
       const grant = grantOf(context);
       if (grant && grants) {
         grants.track(connection, grant);
@@ -705,12 +854,6 @@ export function makeCollabHooks(deps: CollabDeps) {
       activity.liveEdit(repo);
     },
 
-    async onConnect({ documentName }: { documentName: string }) {
-      // do NOT touch liveDocs here — onConnect runs BEFORE onAuthenticate, so
-      // documentName is unauthenticated + unvalidated (attacker-controlled). liveDocs
-      // is populated post-auth in onLoadDocument and cleared in afterUnloadDocument.
-      console.log(`connect: ${documentName}`);
-    },
     async onDisconnect({ documentName }: { documentName: string }) {
       console.log(`disconnect: ${documentName}`);
     },
@@ -724,6 +867,8 @@ export function makeCollabHooks(deps: CollabDeps) {
       written.delete(documentName);
       durable.delete(documentName);
       roomRepos.delete(documentName);
+      measuredAtLimit.delete(documentName);
+      closedAtLimit.delete(documentName);
       // it unloads only once a store worked (beforeUnloadDocument), it was
       // retired, or a shutdown gave up on it: no entry may outlive the room
       storeHealth?.forget(documentName);

@@ -35,6 +35,12 @@ export interface WsGateOptions {
   signInWithinMs?: number;
   /** what a connection may send before it signs in; past it, it is ended */
   unsignedBytes?: number;
+  /** true once a shutdown began (http/shutdown.ts): an upgrade is refused, the client
+   *  retries and finds the next host. Absent: never */
+  closing?: () => boolean;
+  /** where a refused or ended connection is told (server.ts throttles it: a stranger
+   *  causes these, review M51); default console.log */
+  log?: (line: string) => void;
 }
 
 /** how often a waiting connection's bytes are looked at */
@@ -47,7 +53,14 @@ export function wsGate(opts: WsGateOptions): (request: IncomingMessage, socket: 
   let shown = false;
   /** the admitted sockets by connection id: an eviction ends one */
   const sockets = new Map<string, Duplex>();
+  const log = opts.log ?? ((line: string) => console.log(line));
   return (request, socket, head) => {
+    // an upgrade on a keep-alive connection that outlived the listener: no room is
+    // loaded into a host that is going away
+    if (opts.closing?.()) {
+      refuseUpgrade(request, socket, "the Live Host is restarting");
+      return;
+    }
     const address = opts.address.of(request.socket.remoteAddress, request.headers);
     if (!shown) {
       // once per boot: what the cap counts per, so an operator can check LIVE_TRUSTED_PROXIES
@@ -58,7 +71,7 @@ export function wsGate(opts: WsGateOptions): (request: IncomingMessage, socket: 
     }
     const admission = opts.limiter.admit(address);
     if ("refused" in admission) {
-      console.log(
+      log(
         `ws upgrade refused: ${admission.refused === "address" ? "address" : "host"} at its ` +
           `${admission.refused === "pending" ? "cap of connections waiting to sign in" : "connection cap"} ` +
           `(active ${opts.limiter.active}, address ${address}, peer ${request.socket.remoteAddress ?? "unknown"})`,
@@ -70,7 +83,7 @@ export function wsGate(opts: WsGateOptions): (request: IncomingMessage, socket: 
     // address's bucket to the user's); whatever a client sent in this header is gone
     request.headers[CONNECTION_HEADER] = admission.id;
     if (admission.evict !== undefined) {
-      console.log(`ws connection ended: it waited to sign in and made room for one from ${address}`);
+      log(`ws connection ended: it waited to sign in and made room for one from ${address}`);
       sockets.get(admission.evict)?.destroy();
       sockets.delete(admission.evict);
     }
@@ -84,7 +97,7 @@ export function wsGate(opts: WsGateOptions): (request: IncomingMessage, socket: 
       // only holds a slot (and pongs every ping, so Hocuspocus never times it out)
       const deadline = setTimeout(() => {
         if (opts.limiter.signedIn(admission.id)) return;
-        console.log(`ws connection ended: no sign-in within ${opts.signInWithinMs} ms (address ${address})`);
+        log(`ws connection ended: no sign-in within ${opts.signInWithinMs} ms (address ${address})`);
         socket.destroy();
       }, opts.signInWithinMs);
       deadline.unref();
@@ -97,7 +110,7 @@ export function wsGate(opts: WsGateOptions): (request: IncomingMessage, socket: 
           if (opts.limiter.signedIn(admission.id)) return clearInterval(watch);
           if ((socket as unknown as { bytesRead: number }).bytesRead <= budget) return;
           clearInterval(watch);
-          console.log(`ws connection ended: more than ${budget} bytes before a sign-in (address ${address})`);
+          log(`ws connection ended: more than ${budget} bytes before a sign-in (address ${address})`);
           socket.destroy();
         }, UNSIGNED_CHECK_MS);
         watch.unref();
@@ -124,7 +137,7 @@ export function refuseUpgrade(request: IncomingMessage, socket: Duplex, reason: 
   socket.once("close", () => clearTimeout(grace));
   const key = request.headers["sec-websocket-key"];
   if (typeof key !== "string" || key.length === 0) {
-    socket.end("HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+    socket.end("HTTP/1.1 503 Service Unavailable\r\nRetry-After: 5\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
     return;
   }
   const accept = createHash("sha1").update(`${key}${WS_GUID}`).digest("base64");

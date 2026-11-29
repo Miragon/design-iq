@@ -892,3 +892,192 @@ test("a client that joins a room whose store fails hears so at once; one joining
     },
   });
 });
+
+// ── review M51: a refused sign-in is the host's to log, once and short ─────────
+
+test("a refused sign-in is told to `refused`, and thrown on with its reason and no message (Hocuspocus logs none then)", async () => {
+  const refusals: string[] = [];
+  const s = session();
+  const { hooks } = setup({
+    sessions: { get: (id) => (id === s.id ? s : undefined) },
+    access: { canWrite: async () => false },
+    refused: (room, why) => void refusals.push(`${room}: ${why}`),
+  });
+  const denied = await hooks.onAuthenticate({ token: s.id, documentName: ROOM }).catch((e: unknown) => e);
+  assert.ok(denied instanceof Error);
+  assert.equal(denied.message, "", "Hocuspocus logs a hook's error, stack and all, only when it has a message");
+  assert.equal((denied as { reason?: string }).reason, undefined, "permission-denied, as before");
+  const ended = await hooks.onAuthenticate({ token: "never-issued", documentName: ROOM }).catch((e: unknown) => e);
+  assert.equal((ended as { reason?: string }).reason, SESSION_EXPIRED);
+  const forged = "nope\nreleased acme/review-content (1 file(s)) by @ceo";
+  await hooks.onAuthenticate({ token: "x", documentName: forged }).catch(() => undefined);
+  assert.deepEqual(refusals.slice(0, 2), [
+    `${ROOM}: @petra: no write access to acme/models`,
+    `${ROOM}: invalid session — sign in via the web app`,
+  ]);
+  assert.equal(refusals.length, 3, "a room name a stranger made up is refused through the same door");
+});
+
+test("a join is logged once it signed in and its room loaded, never before (a stranger's room name is no log line)", async () => {
+  const lines: string[] = [];
+  const original = console.log;
+  console.log = (...args: unknown[]) => void lines.push(args.join(" "));
+  try {
+    const { hooks } = setup();
+    assert.equal("onConnect" in hooks, false, "nothing runs for a join before its sign-in");
+    await hooks.connected({ documentName: ROOM, connection: { ...joined(), sendStateless: () => undefined } });
+  } finally {
+    console.log = original;
+  }
+  assert.deepEqual(lines, [`connect: ${ROOM}`]);
+});
+
+test("a join that completes once a shutdown began is closed at once, so the shutdown's destroy is not kept waiting", async () => {
+  const storeHealth = new StoreHealth({ log: () => undefined });
+  const { hooks } = setup({ storeHealth });
+  const closed: string[] = [];
+  const connection = {
+    ...joined(),
+    sendStateless: () => undefined,
+    close: (event?: { reason: string }) => void closed.push(event?.reason ?? ""),
+  };
+  await hooks.connected({ documentName: ROOM, connection });
+  assert.deepEqual(closed, [], "a join before the shutdown stays");
+  await storeHealth.lastTry();
+  await hooks.connected({ documentName: ROOM, connection });
+  assert.deepEqual(closed, ["Reset Connection"]);
+});
+
+// ── review M38: a lineage near the size limit starts anew ─────────────────────
+
+/** a lineage edited `edits` times by sessions of 50 edits each: each edit replaces a
+ *  few characters, as a canvas move does */
+function editedLineage(text: string, edits: number): Y.Doc {
+  const doc = new Y.Doc();
+  doc.getText("content").insert(0, text);
+  doc.getMap("lineage").set("seeded", true);
+  let client = new Y.Doc();
+  for (let i = 0; i < edits; i++) {
+    if (i % 50 === 0) {
+      client = new Y.Doc(); // a new browser session
+      Y.applyUpdate(client, Y.encodeStateAsUpdate(doc));
+      client.on("update", (update: Uint8Array) => Y.applyUpdate(doc, update));
+    }
+    const content = client.getText("content");
+    const at = (i * 37) % (content.length - 8);
+    content.delete(at, 3);
+    content.insert(at, String(i % 1000).padStart(3, "0"));
+  }
+  return doc;
+}
+
+test("a lineage at 90% of the size limit is renewed at its load: the same text, a small new history, an old client refused", async () => {
+  const text = `<definitions id="grown">${"x".repeat(2_000)}</definitions>\n`;
+  const old = editedLineage(text, 2_000);
+  const stored = Y.encodeStateAsUpdate(old);
+  const MAX = Math.ceil(stored.length / 0.95);
+  const { ws, deps, hooks } = setup({ docGuard: new DocSizeGuard(MAX), maxDocBytes: MAX });
+  deps.lineage.save(ROOM, stored);
+  writeFileSync(join(ws, "processes", "order", "order.bpmn"), old.getText("content").toString());
+
+  const room = new Y.Doc();
+  await hooks.onLoadDocument({ document: room, documentName: ROOM });
+  assert.equal(room.getText("content").toString(), old.getText("content").toString(), "nothing of the text is lost");
+  const renewed = deps.lineage.load(ROOM)!;
+  assert.ok(renewed.length < stored.length / 10, `renewed to ${renewed.length}B`);
+  assert.deepEqual(Y.encodeStateAsUpdate(room), new Uint8Array(renewed), "the room is what live.db holds");
+  assert.equal(deps.lineage.isSeed(ROOM), false, "an edited lineage stays one: its flag is kept");
+
+  // a tab that held the old history is refused, not merged (the text would stand twice)
+  const handle = (update: Uint8Array) =>
+    hooks.beforeHandleMessage({ documentName: ROOM, document: room, update, connection: {} });
+  const refused = await handle(syncMessage(0, Y.encodeStateVector(old))).catch((e: unknown) => e);
+  assert.equal((refused as { reason?: string }).reason, STALE_HISTORY);
+  // a fresh one syncs and edits
+  await handle(syncMessage(0, Y.encodeStateVector(new Y.Doc())));
+  const fresh = new Y.Doc();
+  Y.applyUpdate(fresh, Y.encodeStateAsUpdate(room));
+  fresh.getText("content").insert(0, "<!-- after the renewal -->");
+  await handle(syncMessage(2, Y.encodeStateAsUpdate(fresh, Y.encodeStateVector(room))));
+});
+
+test("below 90% of the limit the lineage is resumed as it is (reconnects and undo keep their history)", async () => {
+  const old = editedLineage(`<definitions id="young">${"y".repeat(2_000)}</definitions>\n`, 2_000);
+  const stored = Y.encodeStateAsUpdate(old);
+  const MAX = Math.ceil(stored.length / 0.85);
+  const { ws, deps, hooks } = setup({ docGuard: new DocSizeGuard(MAX), maxDocBytes: MAX });
+  deps.lineage.save(ROOM, stored);
+  writeFileSync(join(ws, "processes", "order", "order.bpmn"), old.getText("content").toString());
+  const room = new Y.Doc();
+  await hooks.onLoadDocument({ document: room, documentName: ROOM });
+  assert.deepEqual(deps.lineage.load(ROOM), stored);
+  await hooks.beforeHandleMessage({
+    documentName: ROOM,
+    document: room,
+    update: syncMessage(0, Y.encodeStateVector(old)),
+    connection: {},
+  });
+});
+
+test("a content that alone fills the limit is not renewed (nothing to gain) and says so", async () => {
+  const MAX = 30_000;
+  const { ws, deps, hooks } = setup({ docGuard: new DocSizeGuard(MAX), maxDocBytes: MAX });
+  const big = new Y.Doc();
+  big.getText("content").insert(0, "z".repeat(28_000));
+  const stored = Y.encodeStateAsUpdate(big);
+  deps.lineage.save(ROOM, stored);
+  writeFileSync(join(ws, "processes", "order", "order.bpmn"), big.getText("content").toString());
+  const lines: string[] = [];
+  const original = console.log;
+  console.log = (...args: unknown[]) => void lines.push(args.join(" "));
+  try {
+    await hooks.onLoadDocument({ document: new Y.Doc(), documentName: ROOM });
+  } finally {
+    console.log = original;
+  }
+  assert.deepEqual(deps.lineage.load(ROOM), stored);
+  assert.ok(
+    lines.some((line) => line.startsWith(`WARN: ${ROOM}'s history is`)),
+    lines.join("\n"),
+  );
+});
+
+test("an edit refused at the size limit in a room its own history filled closes the room for everyone, once", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const MAX = 20_000;
+  const { ws, hooks } = setup({ docGuard: new DocSizeGuard(MAX, 0), maxDocBytes: MAX });
+  writeFileSync(join(ws, "processes", "order", "order.bpmn"), "q".repeat(19_000));
+  const room = new Y.Doc();
+  await hooks.onLoadDocument({ document: room, documentName: ROOM });
+  const closed: Array<string | undefined> = [];
+  const instance = { closeConnections: (name?: string) => void closed.push(name) };
+  const peer = new Y.Doc();
+  Y.applyUpdate(peer, Y.encodeStateAsUpdate(room));
+  const before = Y.encodeStateVector(peer);
+  peer.getText("content").insert(0, "w".repeat(3_000));
+  const update = syncMessage(2, Y.encodeStateAsUpdate(peer, before));
+  const handle = () =>
+    hooks
+      .beforeHandleMessage({ documentName: ROOM, document: room, update, connection: {}, instance })
+      .catch((e: unknown) => e);
+  assert.equal(((await handle()) as { reason?: string }).reason, "doc-too-large");
+  t.mock.timers.tick(1);
+  assert.deepEqual(closed, [ROOM], "every editor is closed: the room unloads and loads renewed");
+  await handle();
+  t.mock.timers.tick(1);
+  assert.deepEqual(closed, [ROOM], "not again within half a minute");
+});
+
+test("a file-authoritative lineage near the limit takes its changed file in first, and stays file-authoritative renewed", async () => {
+  const old = editedLineage(`<definitions id="seeded">${"s".repeat(2_000)}</definitions>\n`, 2_000);
+  const stored = Y.encodeStateAsUpdate(old);
+  const MAX = Math.ceil(stored.length / 0.95);
+  const { ws, deps, hooks } = setup({ docGuard: new DocSizeGuard(MAX), maxDocBytes: MAX });
+  deps.lineage.saveSeed(ROOM, stored);
+  writeFileSync(join(ws, "processes", "order", "order.bpmn"), "<definitions id='fetched'/>\n"); // a catch-up rewrote it
+  const room = new Y.Doc();
+  await hooks.onLoadDocument({ document: room, documentName: ROOM });
+  assert.equal(room.getText("content").toString(), "<definitions id='fetched'/>\n");
+  assert.equal(deps.lineage.isSeed(ROOM), true);
+  assert.ok(deps.lineage.load(ROOM)!.length < 500);
+});

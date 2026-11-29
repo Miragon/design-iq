@@ -194,7 +194,9 @@ export class TodoJobs {
     this.jobs.set(key, job);
     this.deps.store.put(job.spec);
     this.queue.push(key);
-    void this.drain();
+    // drain catches what a job throws; this is the last net under it: a rejection
+    // nobody handles ends the host's process (review L19)
+    void this.drain().catch((e: unknown) => console.log(`todo jobs: the queue stopped: ${describeError(e)}`));
     return job;
   }
 
@@ -205,7 +207,18 @@ export class TodoJobs {
       for (let key = this.queue.shift(); key !== undefined; key = this.queue.shift()) {
         const job = this.jobs.get(key);
         if (!job || job.cancelled || job.state !== "queued") continue;
-        await this.run(job);
+        try {
+          await this.run(job);
+        } catch (e) {
+          // live.db refused the job's bookkeeping (busy, a full disk): this job
+          // fails, the queue goes on
+          console.log(`todo ${job.spec.kind} ${job.spec.repo} ${job.spec.from} failed: ${describeError(e)}`);
+          const state = job.state as Job["state"]; // run() moved it on
+          if (state === "running" || state === "queued") {
+            job.state = "failed";
+            job.finishedAt = this.deps.now();
+          }
+        }
       }
     } finally {
       this.running = false;
@@ -264,7 +277,16 @@ export class TodoJobs {
     // a clean finish is the end of it; a failed job stays persisted for the
     // retry — unless a newer job of the same key took its place meanwhile
     const current = this.jobs.get(keyOf(job.spec)) === job;
-    if (state === "done" && current) this.deps.store.remove(job.spec.repo, job.spec.kind, fromOf(job.spec));
+    if (state === "done" && current) {
+      try {
+        this.deps.store.remove(job.spec.repo, job.spec.kind, fromOf(job.spec));
+      } catch (e) {
+        // the job did its work; still on record, the next start runs it once more
+        console.log(
+          `todo ${job.spec.kind} ${job.spec.repo} ${job.spec.from}: done, still on record: ${describeError(e)}`,
+        );
+      }
+    }
     console.log(
       `todo ${job.spec.kind} ${job.spec.repo} ${job.spec.notation}:${job.spec.from}${job.spec.to ? ` → ${job.spec.to.model}` : ""}: ${state} (${job.done}/${job.total}${job.failed ? `, ${job.failed} failed` : ""})`,
     );

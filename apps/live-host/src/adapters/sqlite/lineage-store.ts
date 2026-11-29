@@ -34,6 +34,7 @@ export class LineageStore {
   private readonly markState: StatementSync;
   private readonly editedState: StatementSync;
   private readonly renameState: StatementSync;
+  private readonly roomsState: StatementSync;
 
   constructor(db: DatabaseSync, hostRepo: string) {
     db.exec(
@@ -72,6 +73,7 @@ export class LineageStore {
     // OR REPLACE: a stale row under the new name (a file that once lived
     // there) gives way in the SAME statement — never a half-moved state
     this.renameState = db.prepare("UPDATE OR REPLACE documents SET name = ? WHERE name = ?");
+    this.roomsState = db.prepare("SELECT name, seed FROM documents ORDER BY name");
   }
 
   /** the persisted Yjs update blob for a room, or undefined if never stored */
@@ -112,6 +114,14 @@ export class LineageStore {
   editedRooms(prefix: string): string[] {
     const pattern = `${prefix.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
     return (this.editedState.all(pattern) as Array<{ name: string }>).map((row) => row.name);
+  }
+
+  /** every stored room, and whether its history holds edits (not file-authoritative) */
+  rooms(): Array<{ name: string; edited: boolean }> {
+    return (this.roomsState.all() as Array<{ name: string; seed: number | bigint }>).map((row) => ({
+      name: row.name,
+      edited: Number(row.seed) === 0,
+    }));
   }
 
   /** a moved file (#182): its lineage follows it to the new room name — seed

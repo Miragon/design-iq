@@ -61,3 +61,18 @@ test("cookies carry the __Host- prefix over https only (review of M55)", () => {
   assert.doesNotMatch(sessionCookie("abc", true), /Domain=/);
   assert.match(clearCookie(true), /^__Host-designiq_sid=; .*Secure$/);
 });
+
+test("sweep: sessions past their working day are deleted, also those nobody looks up again (review L39)", () => {
+  const db = new DatabaseSync(":memory:");
+  const store = new SessionStore(db);
+  const old = store.create(user);
+  const fresh = store.create({ ...user, login: "max" });
+  db.prepare("UPDATE sessions SET created_at = ? WHERE id = ?").run(Date.now() - 13 * 3_600_000, old.id);
+  assert.equal(store.sweep(), 1);
+  assert.deepEqual(
+    (db.prepare("SELECT id FROM sessions").all() as Array<{ id: string }>).map((r) => r.id),
+    [fresh.id],
+    "the expired login and name are gone from live.db; a session of today stays",
+  );
+  assert.equal(store.sweep(), 0);
+});
