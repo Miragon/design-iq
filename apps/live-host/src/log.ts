@@ -5,7 +5,11 @@
  *
  * - a time and a level: console.error is `error`, console.warn and a line that
  *   starts with "WARN" or "warning" are `warn`, console.log and console.info `info`,
- *   console.debug `debug`; LIVE_LOG_LEVEL drops what is below it;
+ *   console.debug `debug`; LIVE_LOG_LEVEL drops what is below it. A line that carries
+ *   an expected end (expectedEnd: a live connection whose session ended or whose
+ *   token expired, a client that brought an old history) is `info`, whatever wrote
+ *   it: Hocuspocus logs every error a hook closes a connection with as console.error,
+ *   and `error` is for the host's own failures, which operators alert on;
  * - one line per entry: every control character (a newline in a room name a client
  *   chose, a terminal escape) is written as an escape, so a value from a client can
  *   never start a line of its own and pass for an entry the host wrote (a forged
@@ -103,6 +107,23 @@ export function bounded(text: string, max = MAX_LINE_CHARS): string {
   return text.length <= max ? text : `${text.slice(0, max)}... (${text.length - max} more characters)`;
 }
 
+/** what marks an error as an expected end (non-enumerable: the line does not show it) */
+const EXPECTED = Symbol.for("designiq.log.expected-end");
+
+/**
+ * Marks `error` as an expected end, no failure of the host: a connection refused
+ * because its session ended or its token expired, a client that brought the history
+ * of a document it no longer has. A line that carries it is written at `info`, not
+ * at the `error` Hocuspocus logs it with (installLogger).
+ */
+export function expectedEnd<E extends object>(error: E): E {
+  Object.defineProperty(error, EXPECTED, { value: true, enumerable: false });
+  return error;
+}
+
+const isExpectedEnd = (arg: unknown): boolean =>
+  typeof arg === "object" && arg !== null && (arg as { [EXPECTED]?: unknown })[EXPECTED] === true;
+
 export interface LogEntry {
   level: LogLevel;
   message: string;
@@ -159,7 +180,12 @@ export function installLogger(opts: LoggerOptions): void {
         asHost(() => stranger(bounded(first, STRANGER_CHARS)));
         return;
       }
-      const actual = level === "info" && /^(WARN|warning)\b/i.test(message) ? "warn" : level;
+      const actual =
+        RANK[level] > RANK.info && args.some(isExpectedEnd)
+          ? "info"
+          : level === "info" && /^(WARN|warning)\b/i.test(message)
+            ? "warn"
+            : level;
       if (RANK[actual] < min) return;
       write(formatEntry({ level: actual, message, time: now(), requestId: request.getStore() }, opts.format), actual);
     };

@@ -639,11 +639,14 @@ one line per entry: time, level, message.
   needs a look (a probe at the tenant boundary, a model written while it is no well-formed
   XML, the startup report's warnings), `info` is everything else, a request refused with a
   4xx included (`401 auth/token-expired on POST /mcp: ...`): an expired token is no server
-  error. A line that reports a change not stored is an `error` line (`not stored:`,
-  `still not stored`, `shutdown: gave up on`, `flush complete ..., except`, a flush that failed
-  or did not finish, a stop that exits with `1`), so `LIVE_LOG_LEVEL=warn` keeps it.
-  `LIVE_LOG_LEVEL` drops what is below it. Alert on `error` lines and on a stop's exit
-  code `1`.
+  error. So is a live connection closed because its session ended, its token expired or its
+  right was taken away (`closing connection ... because of exception ConnectionEnded: ...`),
+  or because its client brought the history of a document it no longer has
+  (`history before its renewal`, `history of another document`). A line that reports a change
+  not stored is an `error` line (`not stored:`, `still not stored`, `shutdown: gave up on`,
+  `flush complete ..., except`, a flush that failed or did not finish, a stop that exits with
+  `1`), so `LIVE_LOG_LEVEL=warn` keeps it. `LIVE_LOG_LEVEL` drops what is below it. Alert on
+  `error` lines and on a stop's exit code `1`.
 - **Requests.** Every HTTP request has an id: the proxy's or client's `X-Request-Id` when it
   sends a plain one, else a new one. The response carries it back (`X-Request-Id`), and every
   line logged for the request ends with `[req <id>]`, so a proxy's access log and a user's

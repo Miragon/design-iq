@@ -66,7 +66,7 @@ import {
   type WorkspaceEnsure,
 } from "../domain/rooms.ts";
 import { growsDocument, syncPayload } from "../domain/sync-message.ts";
-import { asHost, signedIn } from "../log.ts";
+import { asHost, expectedEnd, signedIn } from "../log.ts";
 import type { ConnectedRepo } from "../repos/registry.ts";
 import { type AwarenessAnnouncement, tieAnnouncedClients } from "./awareness-ties.ts";
 import { ConnectionEnded, type GrantedConnection, type LiveGrant, type LiveGrants } from "./live-grants.ts";
@@ -776,12 +776,18 @@ export function makeCollabHooks(deps: CollabDeps) {
         const verdict = historyOf(document, update);
         if (verdict === "foreign") {
           // the history the document had before the host renewed it, most likely
+          // the client's state, not the host's failure: Hocuspocus' lines about the close
+          // are `info` ones (src/log.ts expectedEnd), like the line here
           if (document.getMap(LINEAGE_KEY).get(RENEWED) === true) {
             console.log(`${documentName}: a client brought the history it had before its renewal: closed`);
-            throw Object.assign(new Error(`${documentName}: history before its renewal`), { reason: HISTORY_RENEWED });
+            throw expectedEnd(
+              Object.assign(new Error(`${documentName}: history before its renewal`), { reason: HISTORY_RENEWED }),
+            );
           }
           console.log(`${documentName}: a client brought the history of another document under this name — closed`);
-          throw Object.assign(new Error(`${documentName}: history of another document`), { reason: STALE_HISTORY });
+          throw expectedEnd(
+            Object.assign(new Error(`${documentName}: history of another document`), { reason: STALE_HISTORY }),
+          );
         }
         if (verdict === "ours" && connection) historyChecked.add(connection);
       }

@@ -42,6 +42,7 @@ import { RoomMigrations } from "../src/application/room-migrations.ts";
 import { StoreHealth } from "../src/application/store-health.ts";
 import { CONNECTION_HEADER, ConnectionLimiter } from "../src/domain/conn-limit.ts";
 import { DocSizeGuard } from "../src/domain/doc-size-guard.ts";
+import { installLogger, type LogLevel } from "../src/log.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
 
 const REPO: ConnectedRepo = {
@@ -472,14 +473,28 @@ test("onStoreDocument above the cap skips persist + write-through, fails (the do
 
 // ── beforeHandleMessage: ingest-side cap ────────────────────────────────────
 
+/** the level of the line Hocuspocus writes for an error a hook closed a connection with */
+function loggedAs(error: unknown): LogLevel | undefined {
+  const saved = { ...console };
+  let level: LogLevel | undefined;
+  try {
+    installLogger({ format: "text", level: "debug", write: (_line, at) => void (level = at) });
+    console.error(`closing connection 7f3c (while handling ${ROOM}) because of exception`, error);
+  } finally {
+    Object.assign(console, saved);
+  }
+  return level;
+}
+
 test("beforeHandleMessage rejects when the guard rejects, passes small updates", async () => {
   const { hooks } = setup({ docGuard: new DocSizeGuard(10), maxDocBytes: 10 });
   const doc = new Y.Doc();
   await hooks.beforeHandleMessage({ documentName: ROOM, document: doc, update: new Uint8Array(3) });
-  await assert.rejects(
-    () => hooks.beforeHandleMessage({ documentName: ROOM, document: doc, update: new Uint8Array(50) }),
-    /update rejected — document is at the 10B cap/,
-  );
+  const atCap = await hooks
+    .beforeHandleMessage({ documentName: ROOM, document: doc, update: new Uint8Array(50) })
+    .catch((e: unknown) => e);
+  assert.match(String(atCap), /update rejected — document is at the 10B cap/);
+  assert.equal(loggedAs(atCap), "error", "an edit not stored: an error line, as docs/on-prem/README.md (Logs) says");
 });
 
 test("beforeHandleMessage passes AWARENESS traffic even on an at-cap doc (#115 — a cursor move must never close the session)", async () => {
@@ -614,6 +629,7 @@ test("beforeHandleMessage refuses a client that brings the history of another do
   // its first sync step names no client the room knows
   const refused = await handle(syncMessage(0, Y.encodeStateVector(old))).catch((e: unknown) => e);
   assert.equal((refused as { reason?: string }).reason, STALE_HISTORY);
+  assert.equal(loggedAs(refused), "info", "the client's state, no failure of the host");
   // an edit it queued while away builds on the deleted model's items
   const before = Y.encodeStateVector(old);
   old.getText("content").insert(6, " offline");
@@ -1002,6 +1018,7 @@ test("a lineage the limit blocked is renewed at its next load: the same text, a 
     hooks.beforeHandleMessage({ documentName: ROOM, document: room, update, connection: {} });
   const refused = await handle(syncMessage(0, Y.encodeStateVector(old))).catch((e: unknown) => e);
   assert.equal((refused as { reason?: string }).reason, HISTORY_RENEWED);
+  assert.equal(loggedAs(refused), "info", "the client's state, no failure of the host");
   // a fresh one syncs and edits
   await handle(syncMessage(0, Y.encodeStateVector(new Y.Doc())));
   const fresh = new Y.Doc();

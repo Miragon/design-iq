@@ -41,6 +41,7 @@ import { makeCollabHooks } from "../src/application/collab.ts";
 import { ACCESS_REVOKED, LiveGrants } from "../src/application/live-grants.ts";
 import { WsTicketStore } from "../src/application/ws-tickets.ts";
 import { DocSizeGuard } from "../src/domain/doc-size-guard.ts";
+import { installLogger, type LogLevel } from "../src/log.ts";
 import { CONTENT_CONFIG_FILE } from "../src/repos/content.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
 
@@ -333,6 +334,34 @@ test("a session that ends while its connection is open: the next edit is refused
   await until("the reader is ended", () => bob.heard.refusals.length === 1);
   assert.deepEqual(bob.heard.refusals, [SESSION_EXPIRED]);
   assert.equal(host.grants.size, 0);
+});
+
+test("a connection that ends with its session is an info line, no error line operators alert on", async (t) => {
+  const saved = { ...console };
+  t.after(() => Object.assign(console, saved));
+  const lines: Array<[LogLevel, string]> = [];
+  installLogger({ format: "text", level: "info", write: (line, level) => void lines.push([level, line]) });
+  const host = await liveHost(model("logged"));
+  const writer = host.signIn();
+  const alice = open(host.url, ROOM("logged"), () => writer.id);
+  await until("synced", () => alice.heard.syncs === 1 && alice.heard.unsynced === 0);
+
+  // the session ends while the tab is open, and the tab sends an edit
+  host.age(writer);
+  await pause(1100); // a document change reads its session at most once a second
+  updateText(alice.session.content, '<definitions id="logged" v="after the end" />\n');
+  await until("refused at the edit", () => alice.heard.refusals.length === 1);
+  await until("Hocuspocus logged the close", () => lines.some(([, line]) => line.includes("because of exception")));
+  const closing = lines.filter(([, line]) => line.includes("because of exception"));
+  assert.match(closing[0]![1], /ConnectionEnded: acme\/models\/processes\/logged\.bpmn: session-expired/);
+  assert.deepEqual(
+    closing.map(([level]) => level),
+    closing.map(() => "info"),
+  );
+  assert.deepEqual(
+    lines.filter(([level]) => level === "error" || level === "warn"),
+    [],
+  );
 });
 
 test("a session the hourly sweep deletes ends its open connections at the check that follows (server.ts)", async () => {

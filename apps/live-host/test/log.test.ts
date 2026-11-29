@@ -7,9 +7,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { DOC_TOO_LARGE, HISTORY_RENEWED, SESSION_EXPIRED } from "@designiq/contracts/live";
+
+import { ACCESS_REVOKED, ConnectionEnded } from "../src/application/live-grants.ts";
 import {
   bounded,
   escapeControl,
+  expectedEnd,
   formatEntry,
   inRequest,
   installLogger,
@@ -97,4 +101,45 @@ test("console through the log: levels, the request's id, the level filter, stder
   console.log("below warn: not written");
   console.warn("written");
   assert.deepEqual(written, [["warn", '{"time":"2026-11-29T10:00:00.000Z","level":"warn","msg":"written"}']]);
+});
+
+test("an expected end is an info line whatever logged it; a change not stored stays an error line", (t) => {
+  const saved = { ...console };
+  t.after(() => Object.assign(console, saved));
+  const written: Array<[string, string]> = [];
+  const install = (level: "info" | "warn") =>
+    installLogger({ format: "text", level, now: () => AT, write: (line, at) => void written.push([at, line]) });
+  install("info");
+  const room = "acme/models/processes/a.bpmn";
+  // as Hocuspocus 4 logs the error a hook closed a connection with (Connection.processMessages)
+  const closing = `closing connection 7f3c (while handling ${room}) because of exception`;
+  console.error(closing, new ConnectionEnded(room, SESSION_EXPIRED));
+  const renewed = Object.assign(new Error(`${room}: history before its renewal`), { reason: HISTORY_RENEWED });
+  console.error("[beforeHandleMessage]", expectedEnd(renewed));
+  console.warn("a warn line that carries one", expectedEnd(new Error("x")));
+  console.debug("a debug line stays below info", expectedEnd(new Error("y")));
+  const atCap = Object.assign(new Error(`${room}: update rejected, document is at the 8000000B cap`), {
+    reason: DOC_TOO_LARGE,
+  });
+  console.error(closing, atCap);
+  console.error(`not stored: ${room}: the file refused it`);
+  assert.deepEqual(
+    written.map(([level]) => level),
+    ["info", "info", "info", "error", "error"],
+  );
+  assert.equal(
+    written[0]?.[1],
+    `2026-11-29T10:00:00.000Z INFO  ${closing} { [ConnectionEnded: ${room}: session-expired] reason: 'session-expired', code: 4401 }`,
+    "the mark does not show in the line",
+  );
+
+  // LIVE_LOG_LEVEL=warn, as an operator who alerts on error lines runs it: nothing of it
+  written.length = 0;
+  install("warn");
+  console.error(closing, new ConnectionEnded(room, ACCESS_REVOKED));
+  console.error(closing, atCap);
+  assert.deepEqual(
+    written.map(([level]) => level),
+    ["error"],
+  );
 });
