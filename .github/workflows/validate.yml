@@ -181,12 +181,54 @@ jobs:
         if: steps.reach.outputs.run == 'true'
         run: scripts/smoke-live-host-image.sh designiq-live-host:smoke
 
+  # The VS Code extension, a Developer Preview (apps/vscode/README.md): packaged as the .vsix a
+  # release carries, then run in a real VS Code against real Live Hosts: one without
+  # authentication (sync both ways, presence, the Miragon modeler, a board read-only) and one
+  # that signs people in with an IdP of its own (the editor sign-in by its URI callback, a
+  # session that ends under an open model, a sign-out and a sign-in while the host is away:
+  # src/test/e2e-auth.ts). The modeler comes from the Marketplace; without it that step warns.
+  vscode:
+    name: VS Code extension (package, e2e)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Package the extension (a .vsix without source or sourcemap)
+        run: pnpm --filter design-iq package --out "$RUNNER_TEMP/vsix/design-iq.vsix"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vsix
+          path: ${{ runner.temp }}/vsix/design-iq.vsix
+          if-no-files-found: error
+          retention-days: 14
+      - name: A Live Host without authentication, serving this checkout
+        run: |
+          mkdir -p "$RUNNER_TEMP/live"
+          LIVE_AUTH=none LIVE_DATA_DIR="$RUNNER_TEMP/live" node apps/live-host/src/server.ts > "$RUNNER_TEMP/live-host.log" 2>&1 &
+          curl -sf --retry 30 --retry-delay 1 --retry-all-errors -o /dev/null http://localhost:8301/healthz
+      - name: Sync suite in a real VS Code
+        run: xvfb-run -a pnpm --filter design-iq test:e2e
+      - name: Sign-in suite in a real VS Code, against a Live Host with LIVE_AUTH=oidc
+        run: xvfb-run -a pnpm --filter design-iq test:e2e:auth
+      - name: The Live Host's log, after a failure
+        if: failure()
+        run: cat "$RUNNER_TEMP/live-host.log"
+
   # The check the ruleset of main requires. It passes when every gate above passed, so they
   # run side by side and still hold a merge. A gate that has nothing to do for a change
   # skips its steps, never its job, so this check reports on every pull request.
   validate:
     if: always()
-    needs: [checks, packages-node-22, image]
+    needs: [checks, packages-node-22, image, vscode]
     runs-on: ubuntu-latest
     permissions: {}
     steps:

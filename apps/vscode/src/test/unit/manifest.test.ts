@@ -13,7 +13,14 @@ import { SCHEME } from "../../scheme.ts";
 
 interface Manifest {
   name: string;
+  version: string;
   publisher: string;
+  preview?: boolean;
+  description: string;
+  files?: string[];
+  engines: { vscode: string };
+  scripts: Record<string, string>;
+  devDependencies: Record<string, string>;
   activationEvents: string[];
   contributes: {
     commands: { command: string; title: string; category?: string }[];
@@ -42,4 +49,46 @@ test("commands and settings share the designiq. prefix; titles carry no hard-cod
   for (const key of Object.keys(manifest.contributes.configuration.properties)) {
     assert.match(key, /^designiq\./, key);
   }
+});
+
+// ── the delivery path (M37): a Developer Preview, packaged as a .vsix with each release ──
+
+const root = (path: string): string => readFileSync(new URL(`../../../../../${path}`, import.meta.url), "utf8");
+
+test("the extension's version is the release's: release-please raises it with the others", () => {
+  const released = (JSON.parse(root(".release-please-manifest.json")) as Record<string, string>)["."];
+  assert.equal(manifest.version, released);
+  const config = JSON.parse(root("release-please-config.json")) as {
+    packages: Record<string, { "extra-files": { path: string; jsonpath?: string }[] }>;
+  };
+  assert.ok(
+    config.packages["."]?.["extra-files"].some(
+      (f) => f.path === "apps/vscode/package.json" && f.jsonpath === "$.version",
+    ),
+    "release-please-config.json lists apps/vscode/package.json",
+  );
+});
+
+test("it says it is a Developer Preview, in the manifest and the README", () => {
+  assert.equal(manifest.preview, true, "the Marketplace and VS Code show Preview");
+  assert.match(manifest.description, /^Developer Preview\./);
+  assert.match(readFileSync(new URL("../../../README.md", import.meta.url), "utf8"), /\*\*Developer Preview\.\*\*/);
+});
+
+test("the .vsix carries the bundle and the license, no source and no sourcemap", () => {
+  assert.deepEqual(manifest.files, ["out/extension.js", "LICENSE"]);
+  assert.match(manifest.scripts.package ?? "", /^pnpm bundle && /, "packaged from the production bundle");
+  assert.doesNotMatch(manifest.scripts.bundle ?? "", /sourcemap/);
+  assert.match(manifest.scripts.bundle ?? "", /--outfile=out\/extension\.js$/);
+});
+
+test("the API types are no newer than the oldest VS Code it promises to run in (vsce refuses that)", () => {
+  const promised = /^\^(\d+)\.(\d+)\.\d+$/.exec(manifest.engines.vscode);
+  const types = /^(\d+)\.(\d+)\.\d+$/.exec(manifest.devDependencies["@types/vscode"] ?? "");
+  assert.ok(promised && types, "both pinned");
+  assert.ok(
+    Number(types[1]) < Number(promised[1]) ||
+      (Number(types[1]) === Number(promised[1]) && Number(types[2]) <= Number(promised[2])),
+    `@types/vscode ${types[0]} is newer than engines.vscode ${promised[0]}`,
+  );
 });

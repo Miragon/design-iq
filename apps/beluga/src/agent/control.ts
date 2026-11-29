@@ -31,6 +31,12 @@ export interface ControlDeps {
   glossaryToSession(entries: string[]): Promise<string[] | null>;
   /** what the running session does not listen for; null when none runs */
   sessionLeft(): string[] | null;
+  /**
+   * asks the person at the computer, in Beluga's window, whether to start the
+   * session an agent asked for; true only once they clicked Start. An agent can
+   * request a recording, never start one on its own
+   */
+  confirmStart(): Promise<boolean>;
   /** asks the window to start or stop listening, as if the person had clicked */
   remote(action: "start" | "stop"): Promise<RemoteResult>;
   /** settles when a session that is finishing has finished */
@@ -110,6 +116,14 @@ export function createControl(deps: ControlDeps): Control {
           `The model ${model} is not downloaded. The person at the computer downloads it in Beluga's window.`,
         );
       }
+      if (!(await deps.confirmStart())) {
+        throw new Error(
+          "The person at the computer did not start listening in Beluga's window. Ask the facilitator; call start_listening again only once everyone present has agreed to be transcribed.",
+        );
+      }
+      // the person may have started or changed something while the question was open
+      const now = deps.phase();
+      if (now !== "idle") throw new Error(`Beluga is not idle but ${now}.`);
       const result = await deps.remote("start");
       if (!result.ok) throw new Error(result.message);
       return {

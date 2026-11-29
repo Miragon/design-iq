@@ -17,7 +17,7 @@ import { presenceColor, type PresenceUser } from "@designiq/contracts/live";
 import type { AppConfig, EditorLoginExchangeBody, Me } from "@designiq/contracts/live-host";
 import * as vscode from "vscode";
 
-import { hostJson } from "./host-api.ts";
+import { HOST_TIMEOUT_MS, HostError, hostJson } from "./host-api.ts";
 import { hostUrls, loginStartUrl, parseLoginCallback } from "./login-flow.ts";
 import { plainText } from "./notice-text.ts";
 
@@ -35,7 +35,7 @@ export class LiveAuth implements vscode.Disposable {
    *  by host too: the not-signed-in placeholder is the same token everywhere */
   private identityCache: { host: string; token: string; user: Me["user"] } | undefined;
   private readonly changed = new vscode.EventEmitter<void>();
-  /** fires after a sign-in or sign-out */
+  /** fires after a sign-in or sign-out, and when the host refused the session */
   readonly onDidChange = this.changed.event;
 
   constructor(context: vscode.ExtensionContext, serverUrl: () => string) {
@@ -59,7 +59,8 @@ export class LiveAuth implements vscode.Disposable {
 
   /** who the HOST says we are for the current credential — the signed-in
    *  person (also for a pasted session token) or a none-mode host's local
-   *  principal; the stored identity when the host cannot be asked */
+   *  principal; nobody once the host refuses the credential (its session
+   *  ended); the stored identity when the host cannot be asked */
   async identity(): Promise<Me["user"] | undefined> {
     const token = await this.token();
     const host = hostUrls(this.serverUrl()).http;
@@ -68,9 +69,17 @@ export class LiveAuth implements vscode.Disposable {
       const me = await hostJson<Me>(`${host}/api/me`, { token });
       this.identityCache = { host, token, user: me.user };
       return me.user;
-    } catch {
+    } catch (err) {
+      if (err instanceof HostError && err.status === 401) return undefined;
       return this.me();
     }
+  }
+
+  /** the host refused the session (it ended, a sign-out elsewhere, its right
+   *  was taken away): the next identity() asks the host again */
+  sessionRefused(): void {
+    this.identityCache = undefined;
+    this.changed.fire();
   }
 
   /** how we show up in a room's roster — the same name and color as in the
@@ -115,6 +124,11 @@ export class LiveAuth implements vscode.Disposable {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: "{}",
+      signal: AbortSignal.timeout(HOST_TIMEOUT_MS),
+    }).catch((err: unknown) => {
+      if (err instanceof Error && err.name === "TimeoutError")
+        throw new Error(`${http} did not answer within ${HOST_TIMEOUT_MS / 1000} s`);
+      throw err;
     });
     if (probe.status === 404 || probe.status === 501) {
       throw new Error(

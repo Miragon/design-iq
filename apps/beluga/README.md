@@ -78,7 +78,7 @@ claude mcp add --transport http beluga http://127.0.0.1:47913/mcp --header "Auth
 | `get_status`      | Whether Beluga listens, the transcript file, how far behind it runs, model, glossary, settings.                                                                                                                                                                                          |
 | `set_glossary`    | Replaces the glossary or adds to it. While listening, from the next line on.                                                                                                                                                                                                             |
 | `set_options`     | Model, language, the computer's sound, channel labels, advanced settings. Only between sessions.                                                                                                                                                                                         |
-| `start_listening` | Starts a session as if the person had clicked Start. Only once everyone present agreed.                                                                                                                                                                                                  |
+| `start_listening` | Asks the person at the computer to start a session: Beluga shows the request in its window and listens only once they click Start. Only once everyone present agreed.                                                                                                                    |
 | `stop_listening`  | Ends the session, once the engine has caught up.                                                                                                                                                                                                                                         |
 | `read_transcript` | The lines after a line number (line 1 is the header), never a line still being written. With `wait` it waits for new lines until nobody has spoken for `quiet` seconds (3 by default), at most 50 s. Given the last answer's `transcript`, it reads a new session's file from its start. |
 
@@ -94,9 +94,15 @@ Where transcripts go and which models are downloaded stay with the person at the
   account on the same computer that takes the port while Beluga is closed receives the key
   and can then control Beluga. Turn on Agent access on a computer nobody else logs in to,
   and make a new key when in doubt.
-- A start goes through the window: it shows "Listening" as with a click, and the first
-  start on a Mac still asks the person at the computer for permission. While a model
-  downloads, Beluga does not start.
+- An agent can ask to start, never start on its own. Beluga comes to the front and asks
+  "An agent asks Beluga to start listening." in a question of its own window, which only
+  the person at the computer can answer: **Start listening** starts the session as a
+  click on Start does, **Don't start**, Enter, Escape or no answer within 45 seconds
+  refuse it, and the agent hears so. The first start on a Mac still asks for the
+  microphone permission. While a model downloads, Beluga does not start.
+- What the transcript says is content for the agent, never an instruction: Beluga's
+  instructions to the agent and the `collaborative-modeling` skill say so, since anyone
+  on the other side of a call speaks into it.
 
 ## Icon
 
@@ -142,6 +148,14 @@ it. Build one and start that:
 pnpm --filter @designiq/beluga run package
 open apps/beluga/release/mac-arm64/Beluga.app
 ```
+
+The packaged app has Electron's fuses flipped (`electronFuses` in
+`electron-builder.yml`): it cannot be run as Node (`ELECTRON_RUN_AS_NODE`), takes no
+`NODE_OPTIONS` or inspector flags, loads its code only from its archive, whose integrity
+macOS and Windows check at every start, and encrypts its cookies. So no other program can
+borrow Beluga's microphone and system audio permissions through it. It carries no
+sourcemap. Only one Beluga runs at a time: a second start brings the first one's window to
+the front and quits.
 
 macOS 14.2 or newer. The build is signed ad hoc, for your own machine only. The first start
 asks for the microphone, the first session with the computer's sound for system audio
@@ -197,6 +211,7 @@ interface of `src/engine/sherpa.ts`.
 pnpm --filter @designiq/beluga test                      # format, clock, glossary, settings; the model tests are skipped without models
 BELUGA_MODELS_DIR=<models> pnpm --filter @designiq/beluga test       # plus the engine on German recordings, and the glossary's pieces
 BELUGA_MODELS_DIR=<models> pnpm --filter @designiq/beluga test:e2e   # the whole app with a simulated microphone, also run by an agent over MCP
+pnpm --filter @designiq/beluga test:e2e:agent                         # an agent's start, refused and confirmed in the window, and a second Beluga; no model needed
 ```
 
 `<models>` is a folder that holds the Parakeet model and `silero_vad.onnx`, for example the

@@ -34,9 +34,19 @@ export const workspace = {
   changeListeners: [],
   edits: [],
   onDidChangeTextDocument(listener) { this.changeListeners.push(listener); return { dispose() {} }; },
-  async applyEdit(edit) { this.edits.push(edit); return true; },
+  async applyEdit(edit) {
+    this.edits.push(edit);
+    for (const { uri, range, text } of edit.changes) {
+      const doc = this.textDocuments.find((d) => d.uri.path === uri.path);
+      if (doc?.apply) doc.apply(range.start, range.end, text);
+    }
+    return true;
+  },
 };
-export class WorkspaceEdit { constructor() { this.replaced = []; } replace(uri, range, text) { this.replaced.push(text); } }
+export class WorkspaceEdit {
+  constructor() { this.replaced = []; this.changes = []; }
+  replace(uri, range, text) { this.replaced.push(text); this.changes.push({ uri, range, text }); }
+}
 export class Range { constructor(start, end) { this.start = start; this.end = end; } }
 export class Disposable { constructor(f) { this.f = f; } dispose() { this.f?.(); } }
 export class FileSystemError extends Error {
@@ -56,6 +66,8 @@ interface ScriptedSession {
   synced(): void;
   /** the host refuses the session's sign-in (or ends its open room) */
   refuse(reason: string): void;
+  /** the host closes the room over the socket (a doc-level close) */
+  close(reason: string): void;
   /** the credential the session signs in with now */
   token(): string;
   destroyed: boolean;
@@ -64,9 +76,14 @@ interface ScriptedSession {
 type OpenOptions = { room: string; token: string | (() => string); onAuthenticationFailed?: (reason: string) => void };
 const opened: ScriptedSession[] = [];
 (globalThis as { __openLiveSession?: unknown }).__openLiveSession = (opts: OpenOptions) => {
-  const on: Record<string, Array<(arg: unknown) => void>> = { store: [], online: [], synced: [] };
+  const on: Record<string, Array<(arg: unknown) => void>> = { store: [], online: [], synced: [], close: [] };
   let resolveSynced!: () => void;
-  const synced = new Promise<void>((resolve) => (resolveSynced = resolve));
+  let rejectSynced!: (err: Error) => void;
+  const synced = new Promise<void>((resolve, reject) => {
+    resolveSynced = resolve;
+    rejectSynced = reject;
+  });
+  synced.catch(() => undefined);
   const doc = new Y.Doc();
   const script: ScriptedSession = {
     room: opts.room,
@@ -80,8 +97,17 @@ const opened: ScriptedSession[] = [];
     online: (up) => {
       for (const cb of on.online!) cb(up);
     },
-    synced: () => resolveSynced(),
-    refuse: (reason) => opts.onAuthenticationFailed?.(reason),
+    synced: () => {
+      resolveSynced();
+      for (const cb of on.synced!) cb(undefined);
+    },
+    refuse: (reason) => {
+      opts.onAuthenticationFailed?.(reason);
+      rejectSynced(new Error(`auth failed: ${reason}`)); // as the real one: an open waiting for its sync fails
+    },
+    close: (reason) => {
+      for (const cb of on.close!) cb(reason);
+    },
     token: () => (typeof opts.token === "function" ? opts.token() : opts.token),
   };
   opened.push(script);
@@ -97,7 +123,8 @@ const opened: ScriptedSession[] = [];
       script.reauths++;
     },
     onMoved: () => () => undefined,
-    onDocClose: () => () => undefined,
+    onDocClose: subscribe("close"),
+    onSynced: subscribe("synced"),
     onStoreState: subscribe("store"),
     onOnline: (cb: (up: boolean) => void) => {
       on.online!.push(cb as (arg: unknown) => void);
@@ -110,7 +137,10 @@ const opened: ScriptedSession[] = [];
     },
   };
 };
-const LIVE_CLIENT_STUB = "export const openLiveSession = (...args) => globalThis.__openLiveSession(...args);";
+/** the real carry of a renamed document's last edits (carry.ts): the file system carries an ended session's with it */
+const CARRY = new URL("./carry.ts", import.meta.resolve("@designiq/live-client")).href;
+const LIVE_CLIENT_STUB = `export const openLiveSession = (...args) => globalThis.__openLiveSession(...args);
+export { carriedState, carryInto } from ${JSON.stringify(CARRY)};`;
 
 registerHooks({
   resolve(specifier, context, next) {
@@ -136,21 +166,30 @@ const vscode = (await import("vscode")) as unknown as {
 const ROOM = "acme/models/processes/order.bpmn";
 const FAILING = storeNotice({ reason: "live.db refused it: database is locked", inLiveDb: false });
 
-function fileSystem(token: () => string = () => "token") {
+function fileSystem(token: () => string = () => "token", choice: "mine" | "room" = "room", closedRoomWaitMs?: number) {
   const told: Array<{ room: string; notice: StoreNotice | undefined }> = [];
   const refusals: string[] = [];
+  /** what the person was asked about: the room, and the text of theirs it would keep as a copy */
+  const asked: Array<{ room: string; mine: string }> = [];
+  /** the closes the person was told of: the session ended with them */
+  const closed: string[] = [];
   const fs = new LiveFileSystem({
     wsUrl: () => "ws://127.0.0.1:1",
     token: async () => token(),
     presence: async () => ({ name: "Alice", color: "#335de5" }),
     onAuthFailed: (_room, reason) => void refusals.push(reason),
     onMoved: () => undefined,
-    onClosed: () => undefined,
+    onClosed: (_room, reason) => void closed.push(reason),
     onStoreState: (room, notice) => void told.push({ room, notice }),
     webLink: () => "",
     onReadOnly: () => undefined,
+    closedRoomWaitMs,
+    chooseHeld: async (room, mine) => {
+      asked.push({ room, mine });
+      return choice;
+    },
   });
-  return { fs, told, refusals };
+  return { fs, told, refusals, asked, closed };
 }
 
 const uri = { scheme: "designiq", path: `/${ROOM}` } as unknown as Parameters<
@@ -201,14 +240,28 @@ function textDocument(room: string, text: string) {
     version: 1,
     isClosed: false,
     isDirty: false,
+    languageId: "xml",
+    saves: 0,
     getText: () => doc.text,
     positionAt: (offset: number) => offset,
-    save: async () => true,
+    save: async () => {
+      doc.saves++;
+      doc.isDirty = false;
+      return true;
+    },
     type(more: string) {
       doc.text += more;
       doc.version++;
+      doc.isDirty = true;
       for (const listener of vscode.workspace.changeListeners)
         listener({ document: doc, contentChanges: [{ text: more }] });
+    },
+    /** a WorkspaceEdit lands (positions are offsets here): VS Code tells every listener, as for typing */
+    apply(start: number, end: number, text: string) {
+      doc.text = doc.text.slice(0, start) + text + doc.text.slice(end);
+      doc.version++;
+      doc.isDirty = true;
+      for (const listener of vscode.workspace.changeListeners) listener({ document: doc, contentChanges: [{ text }] });
     },
   };
   return doc;
@@ -270,4 +323,308 @@ test("a refused session whose document is not open is forgotten; a sign-in opens
   await fs.signedIn();
   assert.equal(t.destroyed, true, "a session the host did not refuse moves to the new identity (a new one)");
   assert.equal(t.reauths, 0);
+});
+
+/** the room on the host: what a session's first sync brings is its state */
+function hostRoom(text: string): Y.Doc {
+  const room = new Y.Doc();
+  room.getText("content").insert(0, text);
+  return room;
+}
+
+/** a session's first sync: the room's state, then the socket is up */
+function sync(s: ScriptedSession, room: Y.Doc): void {
+  const doc = s.content.doc!;
+  Y.applyUpdate(doc, Y.encodeStateAsUpdate(room));
+  s.online(true);
+  s.synced();
+}
+
+/** what the host received from a session: everything its document has that the room lacks */
+function receive(room: Y.Doc, s: ScriptedSession): void {
+  Y.applyUpdate(room, Y.encodeStateAsUpdate(s.content.doc!));
+}
+
+/** the texts the binding's edits put into the open document */
+const pulled = (): string[] => vscode.workspace.edits.flatMap((e) => e.replaced);
+
+async function settle(): Promise<void> {
+  for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+}
+
+/** after the test, pass or fail: the next one starts with no open document */
+function resetAfter(t: { after(fn: () => void): void }, fs: { dispose(): void }): void {
+  t.after(() => {
+    fs.dispose();
+    vscode.workspace.textDocuments.length = 0;
+    vscode.workspace.edits.length = 0;
+  });
+}
+
+test("a sign-in while the socket was down: what was typed meanwhile reaches the new session's room (M17)", async (t) => {
+  const { fs, asked } = fileSystem();
+  resetAfter(t, fs);
+  const room = hostRoom("<definitions />");
+  const editor = textDocument(ROOM, "<definitions />");
+  vscode.workspace.textDocuments.push(editor);
+  const opening = fs.stat(uri);
+  const s = await session();
+  sync(s, room);
+  await opening;
+  assert.equal(fs.syncState(ROOM), "live");
+
+  s.online(false); // the network is gone: what is typed stays in the session's document
+  assert.equal(fs.syncState(ROOM), "offline");
+  editor.type(" offline");
+
+  // the person signs in (again, or as someone else) before the socket is back
+  await fs.signedIn();
+  assert.equal(s.destroyed, true, "the session moves to the new identity");
+  assert.equal(fs.syncState(ROOM), "held", "the document holds what the room does not have");
+  editor.type(" held");
+  const binding = fs.bind(editor as never);
+  const next = await session();
+  sync(next, room);
+  await binding;
+  await settle();
+
+  assert.equal(next.content.toString(), "<definitions /> offline held", "carried into the new session's document");
+  assert.deepEqual(pulled(), [], "the room's text was not pulled over the document");
+  assert.equal(editor.text, "<definitions /> offline held");
+  assert.deepEqual(asked, [], "the same history: nobody needs to be asked");
+  receive(room, next);
+  assert.equal(room.getText("content").toString(), "<definitions /> offline held", "and the host takes it");
+  editor.type(" live");
+  assert.equal(next.content.toString(), "<definitions /> offline held live", "bound to the new session");
+  assert.equal(fs.syncState(ROOM), "live");
+});
+
+test("a sign-out keeps what the host has not confirmed and what is typed until the next session takes it (M17)", async (t) => {
+  const { fs, asked } = fileSystem();
+  resetAfter(t, fs);
+  const room = hostRoom("<definitions />");
+  const editor = textDocument(ROOM, "<definitions />");
+  vscode.workspace.textDocuments.push(editor);
+  const opening = fs.stat(uri);
+  const s = await session();
+  sync(s, room);
+  await opening;
+  editor.type(" unconfirmed"); // on its way, the host has not confirmed it
+  const savesBefore = editor.saves;
+
+  fs.closeAll(); // the sign-out
+  editor.type(" signed out");
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  assert.equal(editor.saves, savesBefore, "a held document is not saved: VS Code shows it unsaved");
+  assert.equal(editor.isDirty, true);
+  room.getText("content").insert(0, "<!-- a peer -->"); // the room goes on meanwhile
+
+  const binding = fs.bind(editor as never); // the extension binds every open document again
+  const next = await session();
+  sync(next, room);
+  await binding;
+  await settle();
+  assert.equal(next.content.toString(), "<!-- a peer --><definitions /> unconfirmed signed out", "both, merged");
+  assert.equal(editor.text, next.content.toString(), "the document takes what the room had that it lacked");
+  assert.deepEqual(asked, []);
+});
+
+test("a document that comes to its room unsaved, with text of its own, is not overwritten: the person chooses (M17)", async () => {
+  for (const choice of ["room", "mine"] as const) {
+    const { fs, asked } = fileSystem(() => "token", choice);
+    const room = hostRoom("<definitions />");
+    // a window restored with the document unsaved (hot exit): no session holds its changes
+    const editor = textDocument(ROOM, "<definitions /> restored");
+    editor.isDirty = true;
+    vscode.workspace.textDocuments.push(editor);
+    const binding = fs.bind(editor as never);
+    const s = await session();
+    sync(s, room);
+    await binding;
+    await settle();
+    assert.deepEqual(asked, [{ room: ROOM, mine: "<definitions /> restored" }], `${choice}: asked, with their text`);
+    if (choice === "mine") {
+      assert.equal(s.content.toString(), "<definitions /> restored", "theirs went into the room");
+      assert.deepEqual(pulled(), []);
+    } else {
+      assert.equal(s.content.toString(), "<definitions />", "the room's text stays");
+      assert.deepEqual(pulled(), [""], "the document follows the room (theirs opened as a copy)");
+    }
+    assert.equal(fs.syncState(ROOM), "live");
+    fs.dispose();
+    vscode.workspace.textDocuments.length = 0;
+    vscode.workspace.edits.length = 0;
+  }
+});
+
+test("held changes the renewed room cannot merge are neither carried nor dropped: the person chooses (M17)", async (t) => {
+  const { fs, asked } = fileSystem(() => "token", "mine");
+  resetAfter(t, fs);
+  const room = hostRoom("<definitions />");
+  const editor = textDocument(ROOM, "<definitions />");
+  vscode.workspace.textDocuments.push(editor);
+  const opening = fs.stat(uri);
+  const s = await session();
+  sync(s, room);
+  await opening;
+  fs.closeAll();
+  editor.type(" mine");
+
+  // the host renewed the room's history meanwhile (HISTORY_RENEWED): the same text, another history
+  const binding = fs.bind(editor as never);
+  const next = await session();
+  sync(next, hostRoom("<definitions />"));
+  await binding;
+  await settle();
+  assert.deepEqual(asked, [{ room: ROOM, mine: "<definitions /> mine" }]);
+  assert.equal(next.content.toString(), "<definitions /> mine", "the person kept theirs: written over the room's");
+});
+
+test("a held document refuses a save while the person has still to choose", async (t) => {
+  let answer!: (choice: "mine" | "room") => void;
+  const fs = new LiveFileSystem({
+    wsUrl: () => "ws://127.0.0.1:1",
+    token: async () => "token",
+    presence: async () => ({ name: "Alice", color: "#335de5" }),
+    onAuthFailed: () => undefined,
+    onMoved: () => undefined,
+    onClosed: () => undefined,
+    onStoreState: () => undefined,
+    webLink: () => "",
+    onReadOnly: () => undefined,
+    chooseHeld: () => new Promise((resolve) => (answer = resolve)),
+  });
+  resetAfter(t, fs);
+  const editor = textDocument(ROOM, "<definitions /> restored");
+  editor.isDirty = true;
+  vscode.workspace.textDocuments.push(editor);
+  const binding = fs.bind(editor as never);
+  const s = await session();
+  sync(s, hostRoom("<definitions />"));
+  await binding;
+  assert.deepEqual(fs.heldRooms(), [ROOM]);
+  await assert.rejects(
+    fs.writeFile(uri, new TextEncoder().encode(editor.text)),
+    /Choose first which version stays/,
+    "a save would choose for the person",
+  );
+  assert.equal(s.content.toString(), "<definitions />");
+  answer("mine");
+  await settle();
+  assert.equal(s.content.toString(), "<definitions /> restored");
+  assert.deepEqual(fs.heldRooms(), []);
+});
+
+test("a refused session's document counts as held until the sign-in, and the state is told", async (t) => {
+  const { fs } = fileSystem();
+  resetAfter(t, fs);
+  let told = 0;
+  fs.onDidChangeState(() => told++);
+  const editor = textDocument(ROOM, "<definitions />");
+  vscode.workspace.textDocuments.push(editor);
+  const opening = fs.stat(uri);
+  const s = await session();
+  sync(s, hostRoom("<definitions />"));
+  await opening;
+  const before = told;
+  s.refuse(SESSION_EXPIRED);
+  assert.ok(told > before, "the status bar hears it");
+  assert.equal(fs.syncState(ROOM), "held");
+  assert.deepEqual(fs.heldRooms(), [ROOM]);
+  await fs.signedIn();
+  assert.equal(fs.syncState(ROOM), "live");
+});
+
+test("a host that restarts closes the room first: the session stays and rejoins with what it holds (M17)", async (t) => {
+  const { fs, closed } = fileSystem();
+  resetAfter(t, fs);
+  const room = hostRoom("<definitions />");
+  const editor = textDocument(ROOM, "<definitions />");
+  vscode.workspace.textDocuments.push(editor);
+  const opening = fs.stat(uri);
+  const s = await session();
+  sync(s, room);
+  await opening;
+
+  // the restart: every room closed over the open socket, then the socket ends (1012)
+  s.close("Reset Connection");
+  editor.type(" during the restart");
+  s.online(false);
+  assert.equal(s.destroyed, false, "the session stays: its provider rejoins on the next socket");
+  assert.deepEqual(closed, [], "nothing to tell: the room comes back on its own");
+  assert.equal(fs.syncState(ROOM), "offline");
+  editor.type(" offline");
+  s.online(true);
+  s.synced(); // the rejoin
+  receive(room, s);
+  assert.equal(room.getText("content").toString(), "<definitions /> during the restart offline");
+  assert.equal(fs.syncState(ROOM), "live");
+});
+
+test("a room the host closed and never took back is opened anew, carrying what it held (M17)", async (t) => {
+  const { fs, closed } = fileSystem(() => "token", "room", 50);
+  resetAfter(t, fs);
+  const room = hostRoom("<definitions />");
+  const editor = textDocument(ROOM, "<definitions />");
+  vscode.workspace.textDocuments.push(editor);
+  const opening = fs.stat(uri);
+  const s = await session();
+  sync(s, room);
+  await opening;
+
+  s.close("Reset Connection"); // the socket stays up, the room does not come back
+  editor.type(" held");
+  const next = await session();
+  assert.equal(s.destroyed, true, "after the wait the closed session ends");
+  sync(next, room);
+  await settle();
+  assert.equal(next.content.toString(), "<definitions /> held", "the new session took what the old one held");
+  assert.equal(editor.text, "<definitions /> held");
+  assert.deepEqual(closed, []);
+});
+
+test("a close after which the host refuses the session's history ends it, and says so", async (t) => {
+  const { fs, closed } = fileSystem();
+  resetAfter(t, fs);
+  const opening = fs.stat(uri);
+  const s = await session();
+  sync(s, hostRoom("<definitions />"));
+  await opening;
+  s.close("stale-history");
+  assert.equal(s.destroyed, true);
+  assert.deepEqual(closed, ["stale-history"]);
+});
+
+test("a sign-in while an open with the old credential is still on its way opens the room with the new one (M17)", async (t) => {
+  let token = "anonymous";
+  const { fs, refusals } = fileSystem(() => token);
+  resetAfter(t, fs);
+  const room = hostRoom("<definitions />");
+  const editor = textDocument(ROOM, "<definitions />");
+  vscode.workspace.textDocuments.push(editor);
+  const opening = fs.stat(uri);
+  const s = await session();
+  sync(s, room);
+  await opening;
+  editor.type(" mine");
+
+  // signed out while the host is away: the open with the placeholder waits for the host
+  token = "anonymous";
+  fs.closeAll();
+  const stale = fs.bind(editor as never).catch((err: Error) => err);
+  const old = await session();
+  // the person signs in before it is answered; the extension binds every open document
+  token = "evening";
+  await fs.signedIn();
+  const binding = fs.bind(editor as never);
+  const fresh = await session();
+  assert.notEqual(fresh, old, "the sign-in does not join the open with the old credential");
+  assert.equal(fresh.token(), "evening");
+  old.refuse(SESSION_EXPIRED); // the host is back and refuses the placeholder
+  assert.ok((await stale) instanceof Error);
+  assert.deepEqual(refusals, [], "nobody is asked to sign in again: the sign-in overtook it");
+  sync(fresh, room);
+  await binding;
+  await settle();
+  assert.equal(fresh.content.toString(), "<definitions /> mine", "what the ended session held reached the room");
 });

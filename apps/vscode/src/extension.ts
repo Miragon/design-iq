@@ -19,12 +19,23 @@
  * Documents nobody has open only exist on the host; writeFile (a save) is the
  * same minimal diff, a no-op once bound.
  *
+ * What the person typed is never replaced by the room's text without their say
+ * (M17). A session that ends while its document is open (a sign-out, a new
+ * sign-in) holds its binding on the ended session's document: VS Code shows the
+ * document unsaved, and the room's next session takes what it held (carry.ts).
+ * A host that refuses the session (its end, a right taken away) keeps it for
+ * the next sign-in; a host that restarts closes the room and the session
+ * rejoins. A document with text of its own the room cannot merge asks the
+ * person which version stays. The status bar says how the document in front
+ * stands (live, offline, or holding changes until a sign-in).
+ *
  * A STRUCTURED room (a board) has no Y.Text to bind: VS Code shows it
  * read-only, as its canonical codec text, re-read once the room rests after a
  * change (structured-room.ts). A write is refused with the web app's link,
  * where a board is edited.
  */
 import {
+  DOC_TOO_LARGE,
   HISTORY_RENEWED,
   isGoneRefusal,
   isUnreadableRefusal,
@@ -35,7 +46,7 @@ import {
   type StoreNotice,
 } from "@designiq/contracts/live";
 import type { Me, ModelInfo, RepoInfo } from "@designiq/contracts/live-host";
-import { type LiveSession, openLiveSession } from "@designiq/live-client";
+import { carriedState, carryInto, type LiveSession, openLiveSession } from "@designiq/live-client";
 import { updateText } from "@designiq/live-client/text";
 import * as vscode from "vscode";
 import WebSocket from "ws";
@@ -45,7 +56,7 @@ import { LiveAuth } from "./auth.ts";
 import { hostJson } from "./host-api.ts";
 import { LEGACY_SECTION, legacyCopies } from "./legacy-settings.ts";
 import { LiveBinding } from "./live-binding.ts";
-import { hostUrls } from "./login-flow.ts";
+import { hostUrls, plainHttpRemote } from "./login-flow.ts";
 import { modelItems, modelUri, repoItems } from "./model-picker.ts";
 import { plainText, refusalNotice, unreadableNotice } from "./notice-text.ts";
 import { SCHEME } from "./scheme.ts";
@@ -63,6 +74,16 @@ const roomOf = (uri: vscode.Uri): string => uri.path.replace(/^\//, "");
  *  (a sign-out, its age, its row deleted), the write right was taken away */
 const LIFTED_BY_SIGN_IN = new Set([SESSION_EXPIRED, "permission-denied"]);
 
+/** the closes of a room after which the host refuses what the session holds (another
+ *  history, a renewed one, an update past the size limit): the session ends. Any
+ *  other close (a restart closes every room before it ends the sockets) is followed
+ *  by the session's rejoin, as in the web app (connection-state.ts watchClosedRoom) */
+const ENDS_THE_SESSION = new Set([STALE_HISTORY, HISTORY_RENEWED, DOC_TOO_LARGE]);
+
+/** how long a closed room may wait for its socket to drop (a restart) before it is
+ *  opened anew, carrying what it holds; the web app waits as long */
+const CLOSED_ROOM_WAIT_MS = 30_000;
+
 interface LiveDoc {
   session: LiveSession;
   /** the room's Y.Text, bound two-way to an open document; absent in a
@@ -76,7 +97,21 @@ interface LiveDoc {
   /** why the host refused the session while its document was open: it is kept,
    *  and signs in again at the next sign-in (signedIn) */
   refused?: string;
+  /** whether the session's socket is up */
+  online: boolean;
+  /** the host closed the room over a socket that is still up: opened anew unless
+   *  the socket drops (a restart) or the room syncs again first */
+  closed?: ReturnType<typeof setTimeout>;
 }
+
+/** how an open live document stands with its room (the status bar shows it):
+ *  live, offline (its socket is down: what is typed is sent once it is back) or
+ *  held (what is typed waits for a sign-in, or for the person's choice) */
+export type SyncState = "live" | "offline" | "held";
+
+/** the person's choice for a document whose own text the room cannot merge:
+ *  theirs into the room, or the room's text (theirs then opens as a copy) */
+export type HeldChoice = "mine" | "room";
 
 /** what the file system needs from the outside — connection + identity */
 interface LiveDeps {
@@ -98,19 +133,34 @@ interface LiveDeps {
   onStoreState(room: string, notice: StoreNotice | undefined): void;
   /** the web app's editor of a room's file */
   webLink(room: string): string;
+  /** how long a closed room waits for its socket to drop (default CLOSED_ROOM_WAIT_MS) */
+  closedRoomWaitMs?: number;
   /** a document of a structured room was opened: VS Code shows it read-only */
   onReadOnly(room: string, noun: string): void;
+  /** an open document holds text the room does not have and cannot merge (a
+   *  window restored with it unsaved, a room whose history was renewed while
+   *  the changes waited): ask the person whether theirs or the room's stays.
+   *  The room's: their text must not be lost, it opens as a copy */
+  chooseHeld(room: string, mine: string, languageId: string): Promise<HeldChoice>;
 }
 
 /** exported for its unit test (src/test/unit/live-file-system.test.ts) */
 export class LiveFileSystem implements vscode.FileSystemProvider {
   private readonly docs = new Map<string, LiveDoc>();
   /** sessions being opened — stat + readFile race for the same uri, one socket */
-  private readonly opening = new Map<string, Promise<LiveDoc>>();
+  private readonly opening = new Map<string, { promise: Promise<LiveDoc>; generation: number }>();
+  /** counts the credential changes (a sign-in, a sign-out): an open still in flight
+   *  with an older credential is no longer joined, and its session not kept */
+  private generation = 0;
   /** open TextDocuments bound two-way to their room (live-binding.ts), by room */
   private readonly bindings = new Map<string, LiveBinding>();
+  /** the rooms whose person is being asked which text stays (choose) */
+  private readonly choosing = new Set<string>();
   private readonly emitter = new vscode.EventEmitter<vscode.FileChangeEvent[]>();
   readonly onDidChangeFile = this.emitter.event;
+  private readonly stateEmitter = new vscode.EventEmitter<void>();
+  /** fires when an open document's sync state may have changed (syncState) */
+  readonly onDidChangeState = this.stateEmitter.event;
   private readonly deps: LiveDeps;
 
   constructor(deps: LiveDeps) {
@@ -121,15 +171,17 @@ export class LiveFileSystem implements vscode.FileSystemProvider {
     const name = roomOf(uri);
     const existing = this.docs.get(name);
     if (existing) return Promise.resolve(existing);
-    let opening = this.opening.get(name);
-    if (!opening) {
-      opening = this.open(name, uri).finally(() => this.opening.delete(name));
-      this.opening.set(name, opening);
-    }
-    return opening;
+    const pending = this.opening.get(name);
+    if (pending?.generation === this.generation) return pending.promise;
+    const generation = this.generation;
+    const promise: Promise<LiveDoc> = this.open(name, uri, generation).finally(() => {
+      if (this.opening.get(name)?.promise === promise) this.opening.delete(name);
+    });
+    this.opening.set(name, { promise, generation });
+    return promise;
   }
 
-  private async open(name: string, uri: vscode.Uri): Promise<LiveDoc> {
+  private async open(name: string, uri: vscode.Uri, generation: number): Promise<LiveDoc> {
     // credential + the identity the host assigns it (one /api/me per credential)
     const [token, presence] = await Promise.all([this.deps.token(), this.deps.presence()]);
     const credential = { token };
@@ -141,6 +193,8 @@ export class LiveFileSystem implements vscode.FileSystemProvider {
       token: () => credential.token,
       WebSocketPolyfill: WebSocket,
       onAuthenticationFailed: (reason) => {
+        // an open the person's sign-in overtook (an old credential): theirs is on its way
+        if (generation !== this.generation && this.docs.get(name)?.session !== session) return;
         const doc = this.docs.get(name);
         if (doc?.session === session) {
           if (doc.ytext && this.bindings.has(name) && LIFTED_BY_SIGN_IN.has(reason)) {
@@ -150,8 +204,10 @@ export class LiveFileSystem implements vscode.FileSystemProvider {
             // typed until the next sign-in, which signs it in again and sends them
             // (signedIn); a new session would pull the room over the document
             doc.refused = reason;
+            this.stateEmitter.fire();
           } else {
             // forget the doc so the next open reconnects with a fresh credential
+            this.takenBack(doc);
             this.docs.delete(name);
             this.detach(name);
             session.destroy();
@@ -164,7 +220,9 @@ export class LiveFileSystem implements vscode.FileSystemProvider {
     // renamed on the host (#208): this room closes right after the notice —
     // forget the session, mark the file gone, and offer the new one
     session.onMoved((notice) => {
-      if (this.docs.get(name)?.session !== session) return;
+      const open = this.docs.get(name);
+      if (open?.session !== session) return;
+      this.takenBack(open);
       this.docs.delete(name);
       this.detach(name);
       session.destroy();
@@ -176,7 +234,7 @@ export class LiveFileSystem implements vscode.FileSystemProvider {
     // for: the session being opened is the room's too, not only the open one
     const owns = (): boolean => {
       const open = this.docs.get(name);
-      return open ? open.session === session : this.opening.has(name);
+      return open ? open.session === session : this.opening.get(name)?.generation === generation;
     };
     session.onStoreState((notice) => {
       if (owns()) this.deps.onStoreState(name, notice);
@@ -184,13 +242,43 @@ export class LiveFileSystem implements vscode.FileSystemProvider {
     // a dropped connection: the host may store the room meanwhile, or give its
     // change up at a restart, and tells the session anew once it rejoins
     session.onOnline((online) => {
+      const open = this.docs.get(name);
+      if (open?.session === session) {
+        // a closed room whose socket drops is a restart: the rejoin takes it back
+        if (!online) this.takenBack(open);
+        if (open.online !== online) {
+          open.online = online;
+          this.stateEmitter.fire();
+        }
+      }
       if (!online && owns()) this.deps.onStoreState(name, undefined);
     });
-    // the host closed this room for the session (a history of another document,
-    // a rejected update): the session sends nothing more, so forget it, or every
-    // later edit and save would go nowhere; the next open starts afresh
+    session.onSynced(() => {
+      const open = this.docs.get(name);
+      if (open?.session === session) this.takenBack(open);
+    });
+    // the host closed this room for the session
     session.onDocClose((reason) => {
-      if (this.docs.get(name)?.session !== session) return;
+      const open = this.docs.get(name);
+      if (open?.session !== session) return;
+      if (!ENDS_THE_SESSION.has(reason)) {
+        // a restart closes every room, then ends the sockets: the session rejoins
+        // with what it holds. A close the socket outlives opens the room anew
+        this.takenBack(open);
+        open.closed = setTimeout(() => {
+          open.closed = undefined;
+          if (this.docs.get(name) !== open) return;
+          this.retire(name, open);
+          this.stateEmitter.fire();
+          // its open document gets the new session's binding, which carries what this one held
+          this.ensure(uri).catch(() => undefined);
+        }, this.deps.closedRoomWaitMs ?? CLOSED_ROOM_WAIT_MS);
+        return;
+      }
+      // a history of another document, a rejected update: the session sends nothing
+      // more, so forget it, or every later edit and save would go nowhere; the next
+      // open starts afresh
+      this.takenBack(open);
       this.docs.delete(name);
       this.detach(name);
       session.destroy();
@@ -203,6 +291,11 @@ export class LiveFileSystem implements vscode.FileSystemProvider {
       session.destroy(); // a failed session must not leak its socket either
       throw toFsError(err, name);
     }
+    if (generation !== this.generation) {
+      // signed in or out while it opened: the room opens with the credential of now
+      session.destroy();
+      return this.ensure(uri);
+    }
 
     const codec = structuredCodec(name);
     if (codec) {
@@ -214,6 +307,7 @@ export class LiveFileSystem implements vscode.FileSystemProvider {
         text: () => structuredText(session.doc, codec),
         mtime: Date.now(),
         credential,
+        online: true,
       };
       const changed = () => this.emitter.fire([{ type: vscode.FileChangeType.Changed, uri }]);
       followStructured(session.doc, () => {
@@ -229,7 +323,7 @@ export class LiveFileSystem implements vscode.FileSystemProvider {
     }
 
     const ytext = session.content;
-    const doc: LiveDoc = { session, ytext, text: () => ytext.toString(), mtime: Date.now(), credential };
+    const doc: LiveDoc = { session, ytext, text: () => ytext.toString(), mtime: Date.now(), credential, online: true };
     ytext.observe(() => {
       doc.mtime = Date.now();
       // a bound document follows the room itself (WorkspaceEdit); the Changed
@@ -237,6 +331,7 @@ export class LiveFileSystem implements vscode.FileSystemProvider {
       if (!this.bindings.has(name)) this.emitter.fire([{ type: vscode.FileChangeType.Changed, uri }]);
     });
     this.docs.set(name, doc);
+    this.stateEmitter.fire();
     // a document already open on this uri (a session re-opened after sign-out
     // or an auth failure) gets its binding back
     const openDoc = vscode.workspace.textDocuments.find((d) => d.uri.scheme === SCHEME && roomOf(d.uri) === name);
@@ -245,13 +340,101 @@ export class LiveFileSystem implements vscode.FileSystemProvider {
   }
 
   private attach(name: string, textDoc: vscode.TextDocument, ytext: Y.Text): void {
-    if (this.bindings.has(name) || textDoc.isClosed) return;
-    this.bindings.set(name, new LiveBinding(textDoc, ytext));
+    const bound = this.bindings.get(name);
+    if (bound) {
+      // the person is being asked already: the answer applies to the room as it is then
+      if (this.choosing.has(name)) return;
+      // a choice still open (asked before, its session ended meanwhile): ask again
+      if (bound.choosing) void this.choose(name, bound);
+      // held on a session that ended (a sign-out, a new sign-in): carry what it
+      // has into this one, never pull the room's text over it
+      else if (bound.held && bound.ytext !== ytext) this.carry(name, bound, ytext);
+      return;
+    }
+    if (textDoc.isClosed) return;
+    const binding = new LiveBinding(textDoc, ytext);
+    this.bindings.set(name, binding);
+    // an unsaved document with text of its own: no base to merge it on
+    if (binding.choosing) void this.choose(name, binding);
+  }
+
+  /**
+   * What the ended session's document holds and the room lacks goes into the
+   * room (the same history: only this client's own changes can be missing,
+   * carry.ts), and the document follows the room. A room that took another
+   * history meanwhile (renewed, replaced) cannot take them: the person chooses.
+   */
+  private carry(name: string, binding: LiveBinding, ytext: Y.Text): void {
+    const ended = binding.ytext.doc;
+    const into = ytext.doc;
+    if (ended && into && carryInto(into, carriedState(ended)) === "diverged") {
+      binding.choose();
+      void this.choose(name, binding);
+      return;
+    }
+    binding.follow(ytext);
+    this.stateEmitter.fire();
+  }
+
+  /** asks the person which text stays, once at a time; the answer applies to the room as it is then */
+  private async choose(name: string, binding: LiveBinding): Promise<void> {
+    this.choosing.add(name);
+    this.stateEmitter.fire();
+    try {
+      const choice = await this.deps.chooseHeld(name, binding.documentText, binding.languageId);
+      // closed meanwhile, or its session ended (a sign-out): the binding stays as
+      // it is, and the room's next session asks again
+      const room = this.docs.get(name)?.ytext;
+      if (this.bindings.get(name) === binding && room) binding.follow(room, choice === "mine");
+    } catch (err) {
+      // the binding stays held: nothing is lost, the room's next session asks again
+      console.warn("[designiq] could not ask which version stays", err);
+    } finally {
+      this.choosing.delete(name);
+      this.stateEmitter.fire();
+    }
   }
 
   private detach(name: string): void {
     this.bindings.get(name)?.dispose();
     this.bindings.delete(name);
+    this.stateEmitter.fire();
+  }
+
+  /**
+   * The session of `name` ends while its document may stay open (a sign-out, a
+   * new sign-in): its binding is held on the session's document, which keeps
+   * what the host has not confirmed and what is typed until the next session
+   * of the room takes it (carry). A document nobody has open has nothing to hold.
+   */
+  private retire(name: string, doc: LiveDoc): void {
+    this.takenBack(doc);
+    const binding = this.bindings.get(name);
+    if (binding && doc.ytext) binding.hold();
+    else this.detach(name);
+    doc.session.destroy();
+    this.docs.delete(name);
+  }
+
+  /** a closed room is back (its rejoin synced) or will be (its socket dropped) */
+  private takenBack(doc: LiveDoc): void {
+    if (doc.closed) clearTimeout(doc.closed);
+    doc.closed = undefined;
+  }
+
+  /** how the open document of `room` stands with its room; undefined: not a live document of ours */
+  syncState(room: string): SyncState | undefined {
+    const binding = this.bindings.get(room);
+    const doc = this.docs.get(room);
+    if (binding?.held || doc?.refused !== undefined) return "held";
+    if (!doc) return binding ? "held" : undefined;
+    return doc.online ? "live" : "offline";
+  }
+
+  /** the rooms whose open document holds changes that wait for a sign-in or a choice */
+  heldRooms(): string[] {
+    const rooms = new Set([...this.bindings.keys(), ...this.docs.keys()]);
+    return [...rooms].filter((room) => this.syncState(room) === "held");
   }
 
   /** an opened TextDocument of ours → bind it two-way to its room; a
@@ -311,6 +494,16 @@ export class LiveFileSystem implements vscode.FileSystemProvider {
         ),
       );
     }
+    // the person has still to choose between their text and the room's: a save
+    // would make that choice for them
+    if (this.bindings.get(roomOf(uri))?.held) {
+      const file = roomOf(uri).split("/").pop() ?? roomOf(uri);
+      throw vscode.FileSystemError.Unavailable(
+        plainText(
+          `designIQ: ${file} holds changes the live model does not have yet. Choose first which version stays.`,
+        ),
+      );
+    }
     // minimal diff into the shared Y.Text (concept sync rule 2) — a full replace
     // would clobber concurrent remote edits; no-ops when the content matches
     updateText(doc.ytext, new TextDecoder().decode(content));
@@ -331,16 +524,16 @@ export class LiveFileSystem implements vscode.FileSystemProvider {
    * while its document was open signs in again with the new credential, over
    * the same document: what it held reaches the room, and the document is not
    * pulled back to the room's text. Every other session ends, and its document
-   * opens anew under the new credential (bind).
+   * opens anew under the new credential (bind), carrying what the ended session
+   * had not sent yet (retire, carry): a socket that was down at the sign-in.
    */
   async signedIn(): Promise<void> {
+    this.generation++;
     const refused = [...this.docs].filter(([, doc]) => doc.refused !== undefined);
     for (const [name, doc] of [...this.docs]) {
-      if (doc.refused !== undefined) continue;
-      this.detach(name);
-      doc.session.destroy();
-      this.docs.delete(name);
+      if (doc.refused === undefined) this.retire(name, doc);
     }
+    this.stateEmitter.fire();
     if (refused.length === 0) return;
     const [token, presence] = await Promise.all([this.deps.token(), this.deps.presence()]);
     for (const [name, doc] of refused) {
@@ -351,19 +544,27 @@ export class LiveFileSystem implements vscode.FileSystemProvider {
       // over the socket as it is; a socket that is down signs in with the new token on its reconnect
       doc.session.reauthenticate();
     }
+    this.stateEmitter.fire();
   }
 
-  /** drop every live session (provider AND socket); open editors reconnect
-   *  on their next read/write with the then-current credential */
+  /** end every live session (provider AND socket), a sign-out: open editors
+   *  reconnect on their next read/write with the then-current credential, and
+   *  carry what their ended session held (retire) */
   closeAll(): void {
-    for (const name of this.bindings.keys()) this.detach(name);
-    for (const doc of this.docs.values()) doc.session.destroy();
-    this.docs.clear();
+    this.generation++;
+    for (const [name, doc] of [...this.docs]) this.retire(name, doc);
+    this.stateEmitter.fire();
   }
 
   dispose(): void {
-    this.closeAll();
+    for (const name of [...this.bindings.keys()]) this.detach(name);
+    for (const doc of this.docs.values()) {
+      this.takenBack(doc);
+      doc.session.destroy();
+    }
+    this.docs.clear();
     this.emitter.dispose();
+    this.stateEmitter.dispose();
   }
 }
 
@@ -427,6 +628,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         );
         return;
       }
+      // the session ended or its right was taken away: the status bar asks for the sign-in now
+      if (LIFTED_BY_SIGN_IN.has(reason)) auth.sessionRefused();
       void vscode.window.showErrorMessage(refusalNotice(room, reason), "Sign in").then((choice) => {
         if (choice) void vscode.commands.executeCommand("designiq.login");
       });
@@ -465,6 +668,27 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     },
     webLink,
     // once per room and activation: the document itself says read-only on every keystroke
+    // a document with changes the room cannot merge: theirs, or the room's with theirs kept as a copy
+    chooseHeld: async (room, mine, languageId) => {
+      const file = room.split("/").pop() ?? room;
+      const keep = "Keep mine";
+      const choice = await vscode.window.showWarningMessage(
+        plainText(`designIQ: ${file} has changes the live model does not have, and they cannot be merged into it.`),
+        {
+          modal: true,
+          detail:
+            "They were made while VS Code was signed out, offline or closed, and the live model changed in another way meanwhile. " +
+            "Keep mine writes your version into the live model, for everyone who has it open. " +
+            "Use the live model keeps the live model, and opens your version beside it as an unsaved copy.",
+        },
+        keep,
+        "Use the live model",
+      );
+      if (choice === keep) return "mine";
+      const copy = await vscode.workspace.openTextDocument({ content: mine, language: languageId });
+      await vscode.window.showTextDocument(copy, { viewColumn: vscode.ViewColumn.Beside, preview: false });
+      return "room";
+    },
     onReadOnly: (room, noun) => {
       if (toldReadOnly.has(room)) return;
       toldReadOnly.add(room);
@@ -483,14 +707,39 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   });
 
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
-  const paint = (host: string, me: Me["user"] | undefined) => {
-    status.text = me ? `$(account) designIQ: @${me.login}` : "$(account) designIQ: sign in";
-    status.tooltip = !me
-      ? `Sign in to the Live Host at ${host}`
-      : me.provider === "local"
-        ? `${host} runs without authentication — you are @${me.login}`
-        : `Signed in to ${host} as ${me.name || me.login}`;
-    status.command = me ? "designiq.open" : "designiq.login";
+  /** who the host says we are, as the status bar shows it */
+  let shown: Me["user"] | undefined;
+  /** the status bar: who we are on the host, and how the live document in front
+   *  stands with its room. A document whose changes wait for a sign-in (its
+   *  session ended) or for the person's choice turns it into a warning */
+  const paint = () => {
+    const host = hostUrls(serverUrl()).http;
+    const me = shown;
+    const held = fsProvider.heldRooms();
+    const active = vscode.window.activeTextEditor?.document.uri;
+    const state = active?.scheme === SCHEME ? fsProvider.syncState(roomOf(active)) : undefined;
+    status.backgroundColor = undefined;
+    if (held.length > 0) {
+      const files = held.map((room) => room.split("/").pop() ?? room).join(", ");
+      status.text = "$(warning) designIQ: sign in to sync";
+      status.tooltip = `${files}: ${held.length === 1 ? "holds" : "hold"} changes the Live Host at ${host} does not have yet. Sign in to send them.`;
+      status.command = "designiq.login";
+      status.backgroundColor = new vscode.ThemeColor("statusBarItem.warningBackground");
+    } else if (state === "offline") {
+      status.text = "$(debug-disconnect) designIQ: offline";
+      status.tooltip = `The Live Host at ${host} cannot be reached. What you type is kept and sent once it is back.`;
+      status.command = undefined;
+    } else {
+      const live = state === "live" ? " · live" : "";
+      status.text = me ? `$(account) designIQ: @${me.login}${live}` : `$(account) designIQ: sign in${live}`;
+      status.tooltip = !me
+        ? `Sign in to the Live Host at ${host}`
+        : me.provider === "local"
+          ? `${host} runs without authentication: you are @${me.login}`
+          : `Signed in to ${host} as ${me.name || me.login}`;
+      if (state === "live") status.tooltip += ". The model in front is live.";
+      status.command = me ? "designiq.open" : "designiq.login";
+    }
     status.show();
   };
   /** the identity the HOST reports for our credential: the signed-in person,
@@ -500,41 +749,83 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   let renderSeq = 0;
   const renderStatus = async () => {
     const seq = ++renderSeq;
-    const host = hostUrls(serverUrl()).http;
-    paint(host, auth.me());
+    shown = auth.me();
+    paint();
     const me = await auth.identity();
-    if (seq === renderSeq) paint(host, me);
+    if (seq !== renderSeq) return;
+    shown = me;
+    paint();
   };
   void renderStatus();
+  /** a plain-http host on another machine: the session id would travel unencrypted.
+   *  Said once per URL while VS Code runs; a sign-in asks first (confirmPlainHttp) */
+  const warnedPlainHttp = new Set<string>();
+  const warnPlainHttp = () => {
+    const { http } = hostUrls(serverUrl());
+    if (!plainHttpRemote(http) || warnedPlainHttp.has(http)) return;
+    warnedPlainHttp.add(http);
+    void vscode.window.showWarningMessage(
+      plainText(
+        `designIQ: ${http} is reached over plain http, so your session and the models travel unencrypted. Use the https:// address of the Live Host.`,
+      ),
+    );
+  };
+  warnPlainHttp();
+  /** before a credential goes to a plain-http host on another machine: the person agrees, or nothing is sent */
+  const confirmPlainHttp = async (): Promise<boolean> => {
+    const { http } = hostUrls(serverUrl());
+    if (!plainHttpRemote(http)) return true;
+    const go = "Sign in anyway";
+    const choice = await vscode.window.showWarningMessage(
+      plainText(`designIQ: ${http} is reached over plain http.`),
+      {
+        modal: true,
+        detail:
+          "Your session would travel unencrypted, and anyone on the network could take it over. Set designiq.serverUrl to the https:// address of the Live Host instead.",
+      },
+      go,
+    );
+    return choice === go;
+  };
+  /** bind an open document to its room; a refusal was told already (onAuthFailed),
+   *  a host that cannot be reached leaves it as it is until the next open */
+  const bind = (d: vscode.TextDocument) => {
+    fsProvider.bind(d).catch((err: unknown) => console.warn(`[designiq] ${d.uri.path}: ${(err as Error).message}`));
+  };
   /** (re)connect every open live document — at activation (a restored window)
    *  and after a sign-out, so open editors move to the new identity */
   const rebindOpen = () => {
     fsProvider.closeAll();
-    for (const d of vscode.workspace.textDocuments) void fsProvider.bind(d);
+    for (const d of vscode.workspace.textDocuments) bind(d);
   };
   rebindOpen();
   /** a new sign-in: a document whose session the host refused signs in again and
    *  sends what it holds, every other one moves to the new identity */
   const signedIn = () => {
     void fsProvider.signedIn();
-    for (const d of vscode.workspace.textDocuments) void fsProvider.bind(d);
+    for (const d of vscode.workspace.textDocuments) bind(d);
   };
 
   context.subscriptions.push(
     auth,
     status,
     auth.onDidChange(() => void renderStatus()),
+    fsProvider.onDidChangeState(paint),
+    vscode.window.onDidChangeActiveTextEditor(paint),
     vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration("designiq")) void renderStatus();
+      if (!e.affectsConfiguration("designiq")) return;
+      warnPlainHttp();
+      void renderStatus();
     }),
     vscode.workspace.registerFileSystemProvider(SCHEME, fsProvider, { isCaseSensitive: true }),
     { dispose: () => fsProvider.dispose() },
     // the live binding follows the document lifecycle
-    vscode.workspace.onDidOpenTextDocument((d) => void fsProvider.bind(d)),
+    vscode.workspace.onDidOpenTextDocument(bind),
     vscode.workspace.onDidCloseTextDocument((d) => fsProvider.unbind(d)),
     // the sign-in callback: <uriScheme>://miragon-gmbh.design-iq/auth?code=…&state=…
     vscode.window.registerUriHandler({ handleUri: (uri) => auth.handleUri(uri) }),
     vscode.commands.registerCommand("designiq.login", async () => {
+      if (!(await confirmPlainHttp())) return;
       try {
         const me = await auth.login();
         signedIn();
@@ -558,6 +849,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         ignoreFocusOut: true,
       });
       if (!token?.trim()) return;
+      if (!(await confirmPlainHttp())) return;
       try {
         const me = await auth.useToken(token.trim());
         signedIn();
@@ -582,8 +874,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       // may write, then every model of every notation in the chosen one
       let repos: RepoInfo[];
       try {
-        repos = await hostJson<RepoInfo[]>(`${http}/api/repos`, { token });
+        repos = await loading(`designIQ: listing the repositories on ${http}…`, (signal) =>
+          hostJson<RepoInfo[]>(`${http}/api/repos`, { token, signal }),
+        );
       } catch (err) {
+        if (isCancelled(err)) return;
         return offerSignIn(`could not list the repositories on ${http} — ${(err as Error).message}`);
       }
       const repoChoices = repoItems(repos);
@@ -599,8 +894,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       if (!repo) return;
       let models: ModelInfo[];
       try {
-        models = await hostJson<ModelInfo[]>(`${http}/api/repos/${repo.fullName}/models`, { token });
+        // a repository nobody opened since the host started is cloned first: that can take a while
+        models = await loading(`designIQ: listing the models of ${repo.fullName}…`, (signal) =>
+          hostJson<ModelInfo[]>(`${http}/api/repos/${repo.fullName}/models`, { token, signal }),
+        );
       } catch (err) {
+        if (isCancelled(err)) return;
         return offerSignIn(`could not list the models of ${repo.fullName} — ${(err as Error).message}`);
       }
       const byHand = { label: "$(edit) Enter a path…", description: "repo-relative model path", value: undefined };
@@ -623,11 +922,29 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }),
   );
 
+  /** a REST call with a notification that says what it waits for, and a Cancel that ends it */
+  function loading<T>(title: string, call: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    return Promise.resolve(
+      vscode.window.withProgress(
+        // the repository's name comes from the host: VS Code reads link syntax in a progress title
+        { location: vscode.ProgressLocation.Notification, title: plainText(title), cancellable: true },
+        (_progress, cancel) => {
+          const abort = new AbortController();
+          cancel.onCancellationRequested(() => abort.abort());
+          return call(abort.signal);
+        },
+      ),
+    );
+  }
+
   function offerSignIn(message: string): void {
     void vscode.window.showErrorMessage(plainText(`designIQ: ${message}`), "Sign in").then((choice) => {
       if (choice) void vscode.commands.executeCommand("designiq.login");
     });
   }
 }
+
+/** the person pressed Cancel on a loading notification: nothing to report */
+const isCancelled = (err: unknown): boolean => err instanceof Error && err.message === "cancelled";
 
 export function deactivate(): void {}

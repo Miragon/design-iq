@@ -3,9 +3,9 @@
  * capture device, the app transcribes it with the glossary and the advanced
  * settings set in the window, and the line must be on screen and in the
  * transcript file, with the glossary's terms. Glossary and settings must
- * survive a reload. A second session is run by an agent alone, over MCP: it
- * sets the glossary and a label, starts, reads the transcript by line and
- * stops. A third session is ended the way Cmd+Q ends it, in the middle of the
+ * survive a reload. A second session is run by an agent over MCP: it sets the
+ * glossary and a label, asks to start (the person confirms in the window),
+ * reads the transcript by line and stops. A third session is ended the way Cmd+Q ends it, in the middle of the
  * sentence, which must still reach a file of its own.
  *
  *     BELUGA_MODELS_DIR=<folder with the models> pnpm test:e2e
@@ -147,7 +147,11 @@ try {
   assert.equal(await page.getByLabel("Pause that ends a line").inputValue(), "0.8");
   console.log("ok: glossary and settings kept");
 
-  // an agent runs the next session on its own
+  // an agent runs the next session; the person at the computer confirms its start in the
+  // window (a native question no test can click: answered "Start listening" in the main process)
+  await electron.evaluate(({ dialog }) => {
+    dialog.showMessageBox = (async () => ({ response: 0, checkboxChecked: false })) as typeof dialog.showMessageBox;
+  });
   await page.getByLabel("Let an agent on this computer control Beluga").check();
   await page.getByText(`http://127.0.0.1:${freePort}/mcp`).waitFor({ timeout: 10_000 });
   const client = new Client({ name: "beluga-e2e", version: "0" });

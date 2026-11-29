@@ -32,3 +32,6 @@ docs/.vitepress/cache/
 docs/.vitepress/dist/
 .oss-export
 .claude/logs/
+
+# a packaged VS Code extension (pnpm --filter design-iq package)
+*.vsix
