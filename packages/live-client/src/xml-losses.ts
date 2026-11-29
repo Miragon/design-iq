@@ -47,8 +47,12 @@ const ID_ATTRIBUTE = /(?:^|\s)id\s*=\s*(?:"([^"]*)"|'([^']*)')/;
 const XSI_TYPE = /(?:^|\s)xsi:type\s*=\s*(?:"([^"]*)"|'([^']*)')/;
 /** what shows a process on the canvas: a participant's processRef, a plane's bpmnElement */
 const PROCESS_REF = /(?:^|\s)processRef\s*=\s*(?:"([^"]*)"|'([^']*)')/;
-/** a start tag: its name, its attributes (quoted values may hold `>`), whether it closes itself */
-const START_TAG = /<([^\s/>!?]+)((?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/y;
+/**
+ * a start tag: its name, its attributes (quoted values may hold `>`), whether it closes itself.
+ * No name holds `<`, `=` or a quote (no XML name does): a name that could run on over the next
+ * `<` made every failed match rescan the rest of the text, quadratic in a crafted text.
+ */
+const START_TAG = /<([^\s/>!?<="']+)((?:\s+[^\s/>!?<="']+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/y;
 /** an element whose text names another element by its id */
 const isReference = (local: string): boolean => local === "incoming" || local === "outgoing" || /Refs?$/.test(local);
 

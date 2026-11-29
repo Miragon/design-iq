@@ -145,6 +145,18 @@ test("xmlLosses: an id fewer times, an element without an id, an element no long
   assert.deepEqual(xmlLosses(drawn, undrawn), ["the shape of 'U'"]);
 });
 
+test("xmlLosses: a crafted text of many '<' takes linear time, not a frozen editor (CodeQL js/polynomial-redos)", () => {
+  // before: a tag name ran on over the next `<`, so each failed match rescanned the rest (60 KB took ~10 s)
+  for (const text of ["<" + '<"'.repeat(30_000), '<"' + ' <=""'.repeat(15_000)]) {
+    const started = performance.now();
+    assert.deepEqual(xmlLosses(text, text), []);
+    assert.ok(
+      performance.now() - started < 1000,
+      `${text.slice(0, 12)}…: ${Math.round(performance.now() - started)} ms`,
+    );
+  }
+});
+
 test("xmlLosses: what moddle drops without a loss passes, and so does another prefix, order or a comment", () => {
   // a reference to an id the text does not hold pointed at nothing
   const dangling = BPMN('<bpmn:task id="T"><bpmn:incoming>Flow_gone</bpmn:incoming></bpmn:task>', shape("T_di", "T"));
