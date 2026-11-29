@@ -11,7 +11,8 @@
  * While a room of the repository is loaded (an editor, a board's preview) the
  * move waits (RenameWaits): its document is named by the old name, and a store of
  * it would find no repository any more. The registry keeps the old name until
- * then and tries again.
+ * then and tries again. A name that carries another repository now has what the
+ * host kept under it set aside the same way (setAside).
  */
 import { roomPrefix } from "@designiq/contracts/live";
 
@@ -56,5 +57,28 @@ export async function followRename(deps: RepoRenameDeps, from: ConnectedRepo, to
   console.log(
     `${from.fullName} is ${to} now: ${checkout === "moved" ? "its checkout moved, " : ""}${rows.rooms} room(s) ` +
       `of unreleased edits followed${rows.left > 0 ? `, ${rows.left} stayed (the new name had them already)` : ""}`,
+  );
+}
+
+/**
+ * The name carries another repository on its git host now (review M9): the old one
+ * was renamed away and a new one made under its name, or it was deleted and made
+ * anew. What the host keeps under the name is the old repository's: its checkout
+ * (with its unreleased work) and its rows move to `aside`, a name no repository has,
+ * so the new repository is cloned fresh and its rooms start from its own files. The
+ * boot reports `aside` like any repository that is no longer connected
+ * (domain/orphaned-data.ts), and tools/forget-repo.ts removes it. Waits while a model
+ * of it is open, as a rename does.
+ */
+export async function setAside(deps: RepoRenameDeps, old: ConnectedRepo, aside: string): Promise<void> {
+  const open = deps.liveDocs().filter((room) => room.startsWith(roomPrefix(old.fullName)));
+  if (open.length > 0) throw new RenameWaits(old.fullName, aside, open.length);
+  const checkout = await deps.workspaces.renameCheckout(old, aside);
+  if (checkout === "occupied") throw new Error(`${aside} has a checkout already`);
+  const rows = deps.moveRows(old.fullName, aside);
+  deps.forgetAccess?.();
+  console.log(
+    `${old.fullName}: ${checkout === "moved" ? "its checkout and " : ""}${rows.rooms} room(s) of the repository ` +
+      `it named before are kept as ${aside}`,
   );
 }

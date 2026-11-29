@@ -115,7 +115,11 @@ function runLimited(
       killGroup("SIGTERM");
       setTimeout(() => killGroup("SIGKILL"), KILL_GRACE_MS).unref();
     };
-    const timer = setTimeout(stop, opts.limit);
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      stop();
+    }, opts.limit);
     const collect = (append: (chunk: string) => void) => (chunk: Buffer) => {
       append(chunk.toString("utf8"));
       if (stdout.length + stderr.length > maxBuffer && !killed) stop();
@@ -140,12 +144,83 @@ function runLimited(
           code,
           signal,
           killed,
+          // the wall clock ended it (gitReason says so), not a full buffer
+          ...(timedOut ? { timedOutMs: opts.limit } : {}),
           stdout,
           stderr,
         }),
       );
     });
   });
+}
+
+/**
+ * A local git command whose output is read as it comes, one NUL-ended record at a
+ * time (`-z` output): nothing of it is kept but what `onRecord` keeps, so a listing
+ * of a monorepo's whole index needs no buffer of its size (review L41). No time limit,
+ * like every local command. Fails like runGit, with the first throw of `onRecord`.
+ */
+export function eachGitRecord(
+  args: string[],
+  onRecord: (record: string) => void,
+  opts?: { env?: NodeJS.ProcessEnv },
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn("git", args, { ...(opts?.env ? { env: opts.env } : {}), stdio: ["ignore", "pipe", "pipe"] });
+    let rest = Buffer.alloc(0);
+    let stderr = "";
+    let failed: unknown;
+    const emit = (record: Buffer) => {
+      try {
+        onRecord(record.toString("utf8"));
+      } catch (e) {
+        failed ??= e;
+      }
+    };
+    child.stdout.on("data", (chunk: Buffer) => {
+      // split on bytes, never on decoded text: a chunk may end inside a character
+      let buffer = rest.length > 0 ? Buffer.concat([rest, chunk]) : chunk;
+      for (let end = buffer.indexOf(0); end !== -1; end = buffer.indexOf(0)) {
+        emit(buffer.subarray(0, end));
+        buffer = buffer.subarray(end + 1);
+      }
+      rest = Buffer.from(buffer);
+    });
+    child.stderr.on("data", (chunk: Buffer) => {
+      if (stderr.length < 64 * 1024) stderr += chunk.toString("utf8");
+    });
+    child.on("error", reject);
+    child.on("close", (code, signal) => {
+      if (code === 0 && rest.length > 0) emit(rest);
+      if (failed !== undefined) return reject(failed);
+      if (code === 0) return resolve();
+      reject(Object.assign(new Error(`Command failed: git ${args.join(" ")}\n${stderr}`), { code, signal, stderr }));
+    });
+  });
+}
+
+/**
+ * What git said, as a person can read it: its last `fatal:` or `error:` line (the
+ * reason), never the "Command failed: git -C <checkout> …" line an execFile error
+ * starts with, which names the host's paths; a command its time limit ended says
+ * so. `token` is redacted.
+ */
+export function gitReason(e: unknown, token?: string): string {
+  const limit = (e as { timedOutMs?: unknown } | null)?.timedOutMs;
+  if (typeof limit === "number") return `timed out after ${Math.max(1, Math.round(limit / 1000))} s`;
+  const message = e instanceof Error ? e.message : String(e);
+  const lines = message.split("\n").map((l) => l.trim());
+  const said = lines.filter((l) => /^(?:fatal|error):/i.test(l));
+  const last = said.at(-1)?.replace(/^(?:fatal|error):\s*/i, "");
+  const fallback = lines.find((l) => l !== "" && !l.startsWith("Command failed:")) ?? "git failed";
+  const reason = last ?? fallback;
+  return (token ? reason.split(token).join("«redacted»") : reason).slice(0, 300);
+}
+
+/** a git command that failed on a lock another git holds in the checkout (index.lock, a
+ *  ref's lock): no fault of the command, it passes once that git is done */
+export function gitLocked(e: unknown): boolean {
+  return /\.lock'?: File exists|Unable to create '[^']*\.lock'/.test(String(e));
 }
 
 /** git env carrying the token as an auth header — not in argv, not in config

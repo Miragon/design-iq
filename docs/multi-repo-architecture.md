@@ -34,7 +34,15 @@
 >   the new name. While a model of the repository is open the move waits, the old
 >   name stays connected, and the sync is tried again a minute later. GitHub's
 >   `repository` webhook event starts that sync at once. Old client deep links are
->   not redirected.
+>   not redirected. A name that carries another id than before (the repository
+>   was renamed away and a new one made under its name) is another repository:
+>   what the host kept under it follows the old id to its new name, or is kept
+>   aside as `<name>.replaced-<time>` (reported at every boot), before the name
+>   is cloned anew; while a model of the old one is open that waits, and nothing
+>   is fetched from or released to the name. The id of a repository a sync
+>   disconnects is remembered (`repos_gone` in `live.db`), so one that comes back
+>   under another name later (a transfer to an installation that lists it only
+>   then) is followed too.
 > - Uninstalled connections now prune their repos (previously they stayed
 >   connected forever); transient listing failures still never prune.
 >

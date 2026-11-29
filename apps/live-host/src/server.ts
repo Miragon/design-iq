@@ -52,7 +52,7 @@ import { lineageFollowsFile } from "./application/lineage-follows-file.ts";
 import { LiveGrants } from "./application/live-grants.ts";
 import { LoginCodeStore } from "./application/login-codes.ts";
 import { RepoActivity } from "./application/repo-activity.ts";
-import { followRename } from "./application/repo-renamed.ts";
+import { followRename, setAside } from "./application/repo-renamed.ts";
 import { restoreUnreleased } from "./application/restore-unreleased.ts";
 import { retireRoom, RoomMigrations, storePending } from "./application/room-migrations.ts";
 import { attendedDocument, peersOfDocument } from "./application/room-presence.ts";
@@ -78,6 +78,7 @@ import { editorSchemes } from "./http/editor-login.ts";
 import { gracefulShutdown } from "./http/shutdown.ts";
 import { wsGate } from "./http/ws-gate.ts";
 import { asHost, bounded, installLogger, LOG_FORMATS, LOG_LEVELS } from "./log.ts";
+import { settleInterruptedReleases } from "./release.ts";
 import { AccessCache } from "./repos/access.ts";
 import { hasContentConfig, loadContentConfig, notAContentRepoReason } from "./repos/content.ts";
 import { RepoRegistry, staticRepoFor } from "./repos/registry.ts";
@@ -432,6 +433,9 @@ workspaces.hooks = {
     console.log(`lineages follow the fetched files in ${repo.fullName}: ${changedPaths.join(", ")}`);
   },
   onDefaultBranch: (repo, committedAt) => activity.defaultBranchAt(repo.fullName, committedAt),
+  // a name that carries another repository now: nothing is fetched into the old one's
+  // checkout while it waits to be set aside (review M9)
+  fetchRefused: (repo) => registry.fetchRefused(repo.fullName),
   onCloned: (repo, checkout) =>
     restoreUnreleased(
       { lineage, registry, contentConfig: loadContentConfig, codecOf: docCodecForPath },
@@ -449,17 +453,15 @@ workspaces.hooks = {
 };
 // a repository renamed or moved on its git host keeps its unreleased work: the
 // checkout, lineages and rows follow the new name (application/repo-renamed.ts)
-registry.renamed = (from, to) =>
-  followRename(
-    {
-      liveDocs: () => [...liveDocs],
-      workspaces,
-      moveRows: (a, b) => moveRepoRows(db, a, b),
-      forgetAccess: () => access.invalidate(),
-    },
-    from,
-    to,
-  );
+const renameDeps = {
+  liveDocs: () => [...liveDocs],
+  workspaces,
+  moveRows: (a: string, b: string) => moveRepoRows(db, a, b),
+  forgetAccess: () => access.invalidate(),
+};
+registry.renamed = (from, to) => followRename(renameDeps, from, to);
+// ... and a name that carries another repository now sets the old one's aside
+registry.replaced = (old, aside) => setAside(renameDeps, old, aside);
 
 // Issue-tracker seam (model-anchored todos): GitHub Issues, acting with the SAME
 // per-repo installation-token path the connection source uses (bot-authored,
@@ -520,6 +522,16 @@ allowHosts(process.env.LIVE_ALLOWED_HOSTS);
 
 // the release backend (push URL + PR creation on installation tokens passed per call)
 const github = createGitHubProvider({ baseUrl: GH_BASE, apiUrl: GH_API });
+// a release cut off between its push and its pull request (a killed host): its branch
+// is settled at the repository's first ensure after the restart (review M69)
+workspaces.hooks.onInterruptedReleases = (repo, dir, branches) =>
+  settleInterruptedReleases(
+    { connectionSource },
+    connectionSource?.providerFor?.(repo.installationId) ?? github,
+    repo,
+    dir,
+    branches,
+  );
 // authz = the app-side installation-token check (ADR 0001, no user token — the
 // only path since ADR 0007). none mode: everything the registry knows is writable.
 // the provider's last answers outlive a restart: a GitHub outage then does not lock

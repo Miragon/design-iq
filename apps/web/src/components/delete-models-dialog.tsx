@@ -7,8 +7,8 @@
  * dialog says which one instead of failing on submit. A deleted model's
  * open todos would point at nothing: the dialog counts them and offers to
  * close them along, once the deletion is released and merged (until then a
- * "Load latest" can still undo it, and they stay open with it); unticked, they
- * stay open in the tracker.
+ * "Load latest" can still undo it, and they stay open with it), at once for a
+ * model the default branch never had; unticked, they stay open in the tracker.
  */
 import type { DeleteModelsResult } from "@designiq/contracts/live-host";
 import { hasTodos } from "@designiq/notations";
@@ -129,7 +129,7 @@ export function DeleteModelsDialog({
                 Close {orphaned === 1 ? "it" : "them"} in the tracker too
                 <span className="text-muted-foreground">
                   {" "}
-                  once the released deletion is merged; unticked, they stay open
+                  once the released deletion is merged, at once for a model never released; unticked, they stay open
                 </span>
               </span>
             </label>

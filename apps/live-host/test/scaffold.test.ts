@@ -1410,6 +1410,39 @@ test("moveModels: a move cut off part way journals what moved, then says so", as
   assert.deepEqual(journaled, [{ from: "processes/m-one.bpmn", to: "processes/dest/m-one.bpmn" }]);
 });
 
+test("deleteModels: closeTodos closes the todos of a model main never had at once, though closeTodosOnMerge is there (review L15)", async () => {
+  const ws = workspace();
+  const closedNow: TodoModelRef[] = [];
+  const out = await deleteModels(
+    REPO,
+    ws,
+    { paths: ["processes/order.bpmn"], closeTodos: true },
+    {
+      liveDocs: () => [],
+      dropLineage: () => {},
+      todos: {
+        close: (from) => {
+          closedNow.push(from);
+          return {
+            id: "x",
+            kind: "close",
+            notation: from.notation,
+            from: from.id,
+            total: -1,
+            done: 0,
+            failed: 0,
+            state: "queued",
+          };
+        },
+      },
+      // the workspace's answer for a model created live and never released
+      closeTodosOnMerge: async (closes) => closes,
+    },
+  );
+  assert.deepEqual(closedNow, [{ notation: "bpmn", id: "order" }]);
+  assert.equal(out.todoJobs?.length, 1);
+});
+
 test("deleteModels: closeTodos with closeTodosOnMerge records them for the merge, closes nothing now (review L15)", async () => {
   const ws = workspace();
   const closedNow: TodoModelRef[] = [];
@@ -1436,7 +1469,10 @@ test("deleteModels: closeTodos with closeTodosOnMerge records them for the merge
           };
         },
       },
-      closeTodosOnMerge: async (closes) => void recorded.push(...closes),
+      closeTodosOnMerge: async (closes) => {
+        recorded.push(...closes);
+        return [];
+      },
     },
   );
   assert.deepEqual(out, { deleted: ["processes/order.bpmn"] });

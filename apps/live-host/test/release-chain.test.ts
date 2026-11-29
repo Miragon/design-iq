@@ -6,21 +6,26 @@
  * lost is found instead of opened twice (M69), the release reads the files as the
  * editors have them (L17, L26), a file main changed while it was open is refused
  * (M68), and a rename released without its callers says what it leaves behind (L14).
+ * Its fetch has git's network limit, not the catch-up's; its pull request's body is
+ * read from the commit; and what a host killed between push and pull request left
+ * is settled at the next start.
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 
 import { AppError } from "@designiq/http-kit";
 
+import { gitReason } from "../src/adapters/git/run.ts";
 import type { Session } from "../src/adapters/sqlite/sessions.ts";
 import { GitHostError, type GitProvider, type PullRequestRef } from "../src/ports/git-provider.ts";
-import { gitReason, hostFailure, type ReleaseDeps, releaseFiles } from "../src/release.ts";
+import { hostFailure, type ReleaseDeps, releaseFiles, settleInterruptedReleases } from "../src/release.ts";
 import type { ConnectedRepo, RepoRegistry } from "../src/repos/registry.ts";
 import { WorkspaceManager } from "../src/repos/workspaces.ts";
+import { withGitShim } from "./git-shim.ts";
 
 const GIT_ENV = {
   ...process.env,
@@ -49,7 +54,7 @@ const SESSION: Session = {
 };
 
 /** a bare origin with `files`, a workspace clone under a data dir, its manager */
-function fixture(files: Record<string, string>) {
+function fixture(files: Record<string, string>, catchUpFetchMs?: number) {
   const bare = mkdtempSync(join(tmpdir(), "designiq-rel-bare-"));
   git(bare, "init", "-q", "--bare", "-b", "main");
   const upstream = mkdtempSync(join(tmpdir(), "designiq-rel-up-"));
@@ -68,19 +73,24 @@ function fixture(files: Record<string, string>) {
   const ws = join(data, "workspaces", "acme", "models");
   mkdirSync(dirname(ws), { recursive: true });
   git(data, "clone", "-q", bare, ws);
-  const wm = new WorkspaceManager({
-    dataDir: data,
-    hostRepo: "Miragon/design-iq",
-    hostRoot: mkdtempSync(join(tmpdir(), "designiq-rel-host-")),
-    registry: { tokenFor: async () => undefined } as unknown as RepoRegistry,
-    githubBaseUrl: "https://github.com",
-  });
+  /** a manager of the data dir: another one is the host after a restart */
+  const manager = () =>
+    new WorkspaceManager({
+      dataDir: data,
+      hostRepo: "Miragon/design-iq",
+      hostRoot: mkdtempSync(join(tmpdir(), "designiq-rel-host-")),
+      registry: { tokenFor: async () => undefined } as unknown as RepoRegistry,
+      githubBaseUrl: "https://github.com",
+      ...(catchUpFetchMs !== undefined ? { catchUpFetchMs } : {}),
+    });
+  const wm = manager();
   const live: string[] = [];
   wm.hooks = { livePaths: () => live };
   return {
     bare,
     ws,
     wm,
+    manager,
     live,
     edit: (changes: Record<string, string>) => write(ws, changes),
     push(changes: Record<string, string>) {
@@ -296,4 +306,109 @@ test("a rename released without its callers says which still name the old id on 
     releaseFiles(deps(f), SESSION, p, REPO, { files: ["processes/credit-check.bpmn", "processes/main.bpmn"] }),
   );
   assert.equal(both.warnings, undefined);
+});
+
+test("a release's fetch may take longer than the catch-up's minute: a slow remote delays the release, never fails it (review L16, L18)", async () => {
+  const f = fixture({ "processes/a.bpmn": "a0" }, 300); // the catch-up's limit, shortened
+  f.edit({ "processes/a.bpmn": "a1" });
+  const p = provider(async (branch) => ({ url: `pr/${branch}`, number: 1 }));
+  const result = await withGitShim(
+    () => pushingTo(f.bare, () => releaseFiles(deps(f), SESSION, p, REPO, { files: ["processes/a.bpmn"] })),
+    { slowFetchS: 1 },
+  );
+  assert.equal(git(f.bare, "show", `${result.branch}:processes/a.bpmn`), "a1");
+});
+
+test("the pull request's body describes what the commit ships, not the workspace beside it", async () => {
+  const caller =
+    '<definitions><process id="main"><callActivity id="c" calledElement="check-credit"/></process></definitions>';
+  const f = fixture({ "processes/check-credit.bpmn": '<definitions><process id="check-credit"/></definitions>' });
+  // the caller is a model of the workspace only: neither on main nor in this release
+  f.edit({
+    "processes/check-credit.bpmn": '<definitions><process id="check-credit" name="v2"/></definitions>',
+    "processes/main.bpmn": caller,
+  });
+  const p = provider(async (branch) => ({ url: `pr/${branch}`, number: 1 }));
+  await pushingTo(f.bare, () =>
+    releaseFiles(deps(f), SESSION, p, REPO, { files: ["processes/check-credit.bpmn"], title: "Credit" }),
+  );
+  assert.match(p.bodies[0] ?? "", /processes\/check-credit\.bpmn/);
+  assert.doesNotMatch(p.bodies[0] ?? "", /processes\/main\.bpmn/, "no caller the merge does not bring");
+  // released with it, the caller is named
+  const both = provider(async (branch) => ({ url: `pr/${branch}`, number: 2 }));
+  await pushingTo(f.bare, () =>
+    releaseFiles(deps(f), SESSION, both, REPO, { files: ["processes/check-credit.bpmn", "processes/main.bpmn"] }),
+  );
+  assert.match(
+    both.bodies[0] ?? "",
+    /### Referenced by[\s\S]*`processes\/check-credit\.bpmn` is referenced by `processes\/main\.bpmn`/,
+  );
+});
+
+test("a release cut off between its push and its pull request: the next start removes its worktree and local branch, and its branch on the host unless its request is open (review M69)", async () => {
+  const f = fixture({ "processes/a.bpmn": "a0", "processes/b.bpmn": "b0" });
+  f.edit({ "processes/a.bpmn": "a1", "processes/b.bpmn": "b1" });
+  // the host is killed while it waits for the git host's answer: one request was opened, one not
+  const opened = new Map<string, PullRequestRef>();
+  let reached = 0;
+  const killed = provider((branch) => {
+    reached++;
+    if (branch.startsWith("release/with-request-")) opened.set(branch, { url: `pr/${branch}`, number: 9 });
+    return new Promise<PullRequestRef>(() => undefined); // never answers
+  });
+  void pushingTo(f.bare, async () => {
+    void releaseFiles(deps(f), SESSION, killed, REPO, { files: ["processes/a.bpmn"], title: "With request" });
+    void releaseFiles(deps(f), SESSION, killed, REPO, { files: ["processes/b.bpmn"], title: "No request" });
+    while (reached < 2) await new Promise((r) => setTimeout(r, 20));
+  });
+  while (reached < 2) await new Promise((r) => setTimeout(r, 20));
+  const pushes = join(f.ws, ".git", "designiq-release-pushes.json");
+  assert.equal(
+    JSON.parse(readFileSync(pushes, "utf8")).length,
+    2,
+    "both branches are on record until their fate is known",
+  );
+  const worktrees = git(f.ws, "worktree", "list", "--porcelain")
+    .split("\n")
+    .filter((l) => l.startsWith("worktree "))
+    .slice(1)
+    .map((l) => l.slice("worktree ".length));
+  assert.equal(worktrees.length, 2);
+  assert.equal(f.branches().filter((b) => b.startsWith("release/")).length, 2);
+
+  // the restart: another manager of the same data dir, its first ensure of the repository
+  const restarted = f.manager();
+  let settling: Promise<string[]> | undefined;
+  const asked = provider(
+    async () => ({ url: "", number: 0 }),
+    async (branch) => opened.get(branch),
+  );
+  restarted.hooks = {
+    onInterruptedReleases: (repo, dir, branches) =>
+      (settling = settleInterruptedReleases({}, asked, repo, dir, branches)),
+  };
+  await pushingTo(f.bare, async () => {
+    await restarted.ensure(REPO);
+    assert.ok(settling, "the pushed branches are handed over");
+    assert.equal((await settling).length, 2);
+  });
+  await restarted.withRepo(REPO, async () => undefined); // the record is updated in the chain
+
+  assert.deepEqual(
+    f
+      .branches()
+      .filter((b) => b.startsWith("release/"))
+      .map((b) => b.replace(/-\d.*$/, "")),
+    ["release/with-request"],
+    "the branch of the open request stays, the other one is gone",
+  );
+  assert.equal(
+    git(f.ws, "worktree", "list", "--porcelain")
+      .split("\n")
+      .filter((l) => l.startsWith("worktree ")).length,
+    1,
+  );
+  for (const worktree of worktrees) assert.equal(existsSync(worktree), false, worktree);
+  assert.equal(git(f.ws, "branch", "--list", "release/*"), "", "no local release branch is left");
+  assert.equal(existsSync(pushes), false, "nothing is left on record");
 });

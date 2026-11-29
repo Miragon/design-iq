@@ -94,6 +94,8 @@ const counts: Array<[string, string, unknown[]]> = [
   ...["favorites", "repo_visits", "repo_activity", "access_answers", "todo_jobs"].map(
     (table): [string, string, unknown[]] => [table, "repo = ? COLLATE NOCASE", [repo]],
   ),
+  // the id a sync remembered of it: a repository that comes back with it would look for this data
+  ["repos_gone", "full_name = ? COLLATE NOCASE", [repo]],
 ];
 const checkout = join(workspaces, ...repo.split("/"));
 const found: string[] = rooms.length > 0 ? [`${rooms.length} documents`] : [];

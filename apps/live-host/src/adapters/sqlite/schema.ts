@@ -26,8 +26,11 @@
  *      which the next boot of a schema-2 host takes out again (migrate.ts).
  *   3  documents.written (review L30): the hash of the text each room last wrote to its
  *      file, so a file changed outside designIQ is taken in at the room's next load
- *      instead of written over. Additive, readable from 1: an older host leaves the
- *      column alone, and a hash it left stale only makes the next load compare the file.
+ *      instead of written over; repos_gone (review M9): the rename-stable id of each
+ *      repository a sync disconnected, so one that comes back under another name takes
+ *      its checkout and lineages along. Additive, readable from 1: an older host leaves
+ *      the column and the table alone, and a hash it left stale only makes the next
+ *      load compare the file.
  */
 import type { DatabaseSync } from "node:sqlite";
 

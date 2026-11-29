@@ -1032,9 +1032,13 @@ export interface DeleteDeps {
    *  absent when the host has no tracker */
   todos?: { close(from: TodoModelRef): TodoJobWire };
   /** close them once the deletion is on the default branch instead (review L15):
-   *  "Load latest" undoes a delete, and its todos stay open then. Absent: at once
-   *  (the in-place host checkout, which never sees its default branch move) */
-  closeTodosOnMerge?: (closes: Array<{ path: string } & TodoModelRef>) => Promise<void>;
+   *  "Load latest" undoes a delete, and its todos stay open then. Answers those
+   *  that close now all the same: a model the default branch never had has no
+   *  deletion to wait for. Absent: all at once (the in-place host checkout, which
+   *  never sees its default branch move) */
+  closeTodosOnMerge?: (
+    closes: Array<{ path: string } & TodoModelRef>,
+  ) => Promise<Array<{ path: string } & TodoModelRef>>;
   /** the repository's chain: the checks and the deletes run in it (review L12) */
   serial?: Serial;
 }
@@ -1050,7 +1054,9 @@ export interface DeleteDeps {
  * model's deletion ships with the next release; a never-released one is
  * simply gone. The todos `closeTodos` asks to close close once the deletion is
  * on the default branch (deps.closeTodosOnMerge): until then it can still be
- * undone ("Load latest"), and they stay open with it (review L15).
+ * undone ("Load latest"), and they stay open with it (review L15). Those of a
+ * model the default branch never had close at once: no deletion of it ever gets
+ * there.
  */
 export async function deleteModels(
   repo: ConnectedRepo,
@@ -1126,14 +1132,18 @@ export async function deleteModels(
         return notation && hasTodos(notation) ? [{ path, notation, id: modelStem(path) }] : [];
       })
     : [];
-  if (closes.length > 0 && deps.closeTodosOnMerge) {
-    await deps
-      .closeTodosOnMerge(closes)
-      .catch((e: unknown) =>
-        console.log(`delete in ${repo.fullName}: the todos to close were not recorded: ${(e as Error).message}`),
-      );
-  } else if (deps.todos) {
-    for (const { path, notation, id } of closes) {
+  // a record that fails closes them now: what the person asked for, sooner
+  const now =
+    closes.length > 0 && deps.closeTodosOnMerge
+      ? await deps.closeTodosOnMerge(closes).catch((e: unknown) => {
+          console.log(
+            `delete in ${repo.fullName}: the todos to close were not recorded, closed now: ${(e as Error).message}`,
+          );
+          return closes;
+        })
+      : closes;
+  if (deps.todos) {
+    for (const { path, notation, id } of now) {
       try {
         todoJobs.push(deps.todos.close({ notation, id }));
       } catch (e) {

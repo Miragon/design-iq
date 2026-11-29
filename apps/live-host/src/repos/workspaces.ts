@@ -20,17 +20,17 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, lstatSync, readdirSync } from "node:fs";
 import { copyFile, lstat, mkdir, readdir, readFile, rename, rm, rmdir, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import { roomName, roomPrefix } from "@designiq/contracts/live";
 import type { FileCommitWire } from "@designiq/contracts/live-host";
+import { AppError } from "@designiq/http-kit";
 
-import { gitEnv, runGit, scrub } from "../adapters/git/run.ts";
+import { eachGitRecord, gitEnv, gitLocked, gitReason, NETWORK_LIMIT_MS, runGit, scrub } from "../adapters/git/run.ts";
 import {
   catchUpAction,
   type IndexEntry,
   indexTarget,
-  parseIndex,
   parseRawDiff,
   releasedAfter,
   type UpstreamChange,
@@ -84,6 +84,17 @@ const PENDING_FILE = "designiq-upstream-pending.json";
  *  default branch (review L15): a delete "Load latest" undoes keeps them open. Kept
  *  like the conflict list */
 const TODO_CLOSES_FILE = "designiq-todo-closes.json";
+
+/** the release branches pushed whose pull request's fate the host does not know yet
+ *  (review M69): recorded before the push, removed once the request is open, the
+ *  branch is gone again or the push plainly failed. What a host killed in between
+ *  leaves, its next boot settles (hooks.onInterruptedReleases). A JSON list of branch
+ *  names, kept like the conflict list */
+const PUSHED_FILE = "designiq-release-pushes.json";
+
+/** the folder a release's worktree is made in (os.tmpdir()/designiq-release-XXXXXX):
+ *  one that is still registered at a boot is a killed host's */
+export const RELEASE_WORKTREE_PREFIX = "designiq-release-";
 
 /** a fresh clone whose restore (hooks.onCloned) has not gone through yet: put
  *  into the clone's .git before the checkout takes its place, removed once the
@@ -142,6 +153,9 @@ const removedIfEmpty = async (folder: string): Promise<boolean> => {
   }
 };
 
+/** NUL-ended records for a git that reads them from stdin (-z, --pathspec-file-nul) */
+const nulList = (items: readonly string[]): string => items.map((item) => `${item}\0`).join("");
+
 const chunks = <T>(items: T[]): T[][] =>
   Array.from({ length: Math.ceil(items.length / ARGV_CHUNK) }, (_, i) =>
     items.slice(i * ARGV_CHUNK, (i + 1) * ARGV_CHUNK),
@@ -168,6 +182,17 @@ export interface WorkspaceHooks {
   /** deleted models whose todos a delete asked to close (recordTodoCloses) are gone
    *  from the default branch now: the deletion was released and merged (review L15) */
   onDeletedOnDefault?: (repo: ConnectedRepo, closes: TodoClose[]) => void;
+  /** release branches an earlier run of the host pushed and never learned the fate of
+   *  (killed between the push and the pull request, review M69), handed over at the
+   *  repository's first ensure, in the background: a branch whose request is open stays,
+   *  one without is removed from the git host. Answers the branches it settled; the rest
+   *  are handed over again at the next boot */
+  onInterruptedReleases?: (repo: ConnectedRepo, dir: string, branches: string[]) => Promise<string[]>;
+  /** why the repository's default branch must not be fetched now, or undefined: its
+   *  name carries another repository on its git host while what the host keeps of the
+   *  old one waits to move out of its way (RepoRegistry.fetchRefused, review M9). Every
+   *  fetch refuses then: the catch-up, a release, "Load latest" */
+  fetchRefused?: (repo: ConnectedRepo) => string | undefined;
 }
 
 /**
@@ -179,8 +204,9 @@ export interface HeldRepo {
   readonly dir: string;
   /** the in-place host checkout: the operator's own tree, never caught up */
   readonly inPlace: boolean;
-  /** fetch the default branch (the catch-up's time limit) and record where it stands;
-   *  answers the commit origin/<default branch> is at now */
+  /** fetch the default branch and record where it stands; answers the commit
+   *  origin/<default branch> is at now. A release's fetch: git's own network limit for
+   *  a fetch, not the catch-up's minute (a slow remote delays the release, never fails it) */
   fetch(token: string | undefined): Promise<string>;
   /** the catch-up with origin/<default branch> (reconcile), in this chain */
   catchUp(): Promise<void>;
@@ -188,6 +214,11 @@ export interface HeldRepo {
   conflicts(): Promise<string[]>;
   /** the files main changed while they were open, not yet in the working tree */
   pending(): Promise<string[]>;
+  /** a release branch is about to be pushed: on record until forgetPush, so a host
+   *  killed before it knows the pull request's fate leaves it to its next boot */
+  recordPush(branch: string): Promise<void>;
+  /** the pushed branch's fate is known (its request is open, or the branch is gone) */
+  forgetPush(branch: string): Promise<void>;
 }
 
 /** what the default branch knows of a path and a text (FreshCheckout.onDefault) */
@@ -271,7 +302,11 @@ export class WorkspaceManager {
   private readonly registry: RepoRegistry;
   private readonly gitBase: string;
   private readonly gitBaseFor?: (repo: ConnectedRepo) => string | undefined;
-  private readonly ensured = new Map<string, number>();
+  private readonly catchUpFetchMs: number;
+  /** per repository, when its default branch was last fetched, and which branch that
+   *  was: a sync that names another default branch fetches the new one at the next
+   *  ensure, whatever the throttle says (review M9) */
+  private readonly ensured = new Map<string, { at: number; branch: string }>();
   /** single-flight: concurrent ensure() for the same repo share one promise */
   private readonly inflight = new Map<string, Promise<string>>();
   /** per repo, the sweep of a crash's leftover temp files (sweepOnce) */
@@ -292,6 +327,8 @@ export class WorkspaceManager {
     /** where a repository's connection clones from (a GitLab's repositories); undefined:
      *  githubBaseUrl */
     gitBaseFor?: (repo: ConnectedRepo) => string | undefined;
+    /** how long the catch-up's fetch (and Load latest's) may take; default a minute */
+    catchUpFetchMs?: number;
   }) {
     this.dataDir = args.dataDir;
     this.hostRepo = args.hostRepo.toLowerCase();
@@ -299,6 +336,7 @@ export class WorkspaceManager {
     this.registry = args.registry;
     this.gitBase = args.githubBaseUrl.replace(/\/$/, "");
     this.gitBaseFor = args.gitBaseFor;
+    this.catchUpFetchMs = args.catchUpFetchMs ?? CATCH_UP_FETCH_MS;
   }
 
   isHostRepo(fullName: string): boolean {
@@ -450,9 +488,9 @@ export class WorkspaceManager {
       // a restore that never went through (the host died in it, or it failed as
       // a whole): before anything reads the checkout, at every ensure until it does
       if ((await this.pendingRestore(dir)) === "all") await this.restore(repo, dir);
-      if (Date.now() - (this.ensured.get(repo.fullName) ?? 0) > 60_000) {
+      if (!this.fetchedLately(repo)) {
         // not asked again by every caller: the next try comes with the next interval
-        this.ensured.set(repo.fullName, Date.now());
+        this.fetchedNow(repo);
         // the fetch and the catch-up in the repository's chain: a release's fetch, a
         // reset's or a mark never runs beside them (two fetches of one checkout at once
         // fail on the ref's lock, review L18). Every room open, save and listing of the
@@ -497,7 +535,7 @@ export class WorkspaceManager {
     // the folders the clone was made in, where no other clone is under way
     let folder = dirname(partial);
     while (folder !== join(this.dataDir, "workspaces") && (await removedIfEmpty(folder))) folder = dirname(folder);
-    this.ensured.set(repo.fullName, Date.now());
+    this.fetchedNow(repo);
     // a fresh clone has no leftovers, and from here on writes may be in flight
     this.sweeps.set(repo.fullName, Promise.resolve());
     await this.noteDefaultBranch(repo, dir);
@@ -645,12 +683,18 @@ export class WorkspaceManager {
         this.sweepTemps(dir).catch((e) =>
           console.log(`${repo.fullName}: leftover temp files not removed: ${describeError(e)}`),
         ),
-        // the in-place host checkout is a developer's: their own git may hold a lock now
-        this.isHostRepo(repo.fullName)
-          ? undefined
-          : this.sweepGitLocks(dir, Date.now() - process.uptime() * 1000).catch((e) =>
+        (async () => {
+          // the in-place host checkout is a developer's: their own git may hold a lock now
+          if (!this.isHostRepo(repo.fullName)) {
+            await this.sweepGitLocks(dir, Date.now() - process.uptime() * 1000).catch((e) =>
               console.log(`${repo.fullName}: stale git lock files not removed: ${describeError(e)}`),
-            ),
+            );
+          }
+          // after the locks: a stale one would refuse the clean-up's git
+          await this.sweepReleases(repo, dir).catch((e) =>
+            console.log(`${repo.fullName}: what an interrupted release left was not removed: ${describeError(e)}`),
+          );
+        })(),
         this.isHostRepo(repo.fullName) ? undefined : this.reportParked(repo, dir),
       ]).then(() => undefined);
       this.sweeps.set(repo.fullName, sweep);
@@ -716,6 +760,67 @@ export class WorkspaceManager {
     }
   }
 
+  /**
+   * What a host killed in the middle of a release left (review M69): the release's
+   * worktree (a folder under the system's temp directory, registered in .git) with
+   * its local branch, and the record of a branch pushed before its pull request's
+   * fate was known. At the repository's first ensure of this process: no release of
+   * this process runs before it (each ensures first), so every one found is a killed
+   * host's. The worktrees and the local branches go now; the pushed branches are
+   * handed to hooks.onInterruptedReleases in the background, which asks the git host,
+   * and leave the record once it settled them.
+   */
+  private async sweepReleases(repo: ConnectedRepo, dir: string): Promise<void> {
+    if (!existsSync(join(dir, ".git"))) return;
+    const { stdout } = await runGit(["-C", dir, "worktree", "list", "--porcelain", "-z"], { maxBuffer: GIT_OUT_MAX });
+    const worktrees: Array<{ path: string; branch?: string }> = [];
+    for (const field of stdout.split("\0")) {
+      if (field.startsWith("worktree ")) worktrees.push({ path: field.slice("worktree ".length) });
+      else if (field.startsWith("branch refs/heads/") && worktrees.length > 0)
+        worktrees[worktrees.length - 1]!.branch = field.slice("branch refs/heads/".length);
+    }
+    // the first is the checkout itself
+    const stale = worktrees.slice(1).filter((w) => basename(w.path).startsWith(RELEASE_WORKTREE_PREFIX));
+    const pushes = await this.readPushes(dir);
+    const branches = new Set([
+      ...stale.flatMap((w) => (w.branch?.startsWith("release/") ? [w.branch] : [])),
+      ...pushes,
+    ]);
+    for (const w of stale) {
+      await runGit(["-C", dir, "worktree", "remove", "--force", "--force", w.path]).catch(() => undefined);
+    }
+    if (stale.length > 0) await runGit(["-C", dir, "worktree", "prune"]);
+    for (const branch of branches) await runGit(["-C", dir, "branch", "-D", branch]).catch(() => undefined);
+    if (stale.length > 0 || branches.size > 0) {
+      console.log(
+        `${repo.fullName}: removed what an interrupted release left here: ${stale.length} worktree(s), ` +
+          `the branch(es) ${[...branches].join(", ")}`,
+      );
+    }
+    if (pushes.length === 0) return;
+    const settle = this.hooks.onInterruptedReleases;
+    if (!settle) {
+      console.log(
+        `WARN: ${repo.fullName}: ${pushes.join(", ")} may be on the git host without a pull request ` +
+          "(a release was cut off after its push): remove each one there that has none",
+      );
+      return;
+    }
+    void settle(repo, dir, pushes)
+      .then(async (settled) => {
+        if (settled.length === 0) return;
+        await this.serial(repo, async () =>
+          this.writePushes(
+            dir,
+            (await this.readPushes(dir)).filter((b) => !settled.includes(b)),
+          ),
+        );
+      })
+      .catch((e: unknown) =>
+        console.log(`${repo.fullName}: interrupted releases not settled: ${scrub(describeError(e))}`),
+      );
+  }
+
   /** files an older host parked inside .git during a catch-up that never finished
    *  (it moved them aside without a list of their names): said once per process, so
    *  an operator can compare them with the workspace. The catch-up parks nothing any more */
@@ -776,6 +881,16 @@ export class WorkspaceManager {
     if (existsSync(join(dir, ".git"))) await this.noteDefaultBranch(repo, dir);
   }
 
+  /** the default branch the repository names now was fetched within the last minute */
+  private fetchedLately(repo: ConnectedRepo): boolean {
+    const last = this.ensured.get(repo.fullName);
+    return last !== undefined && last.branch === repo.defaultBranch && Date.now() - last.at <= 60_000;
+  }
+
+  private fetchedNow(repo: ConnectedRepo): void {
+    this.ensured.set(repo.fullName, { at: Date.now(), branch: repo.defaultBranch });
+  }
+
   /** run `op` after every earlier index-writing operation of this repo */
   private serial<T>(repo: ConnectedRepo, op: () => Promise<T>): Promise<T> {
     const next = (this.tails.get(repo.fullName) ?? Promise.resolve()).catch(() => undefined).then(op);
@@ -804,24 +919,34 @@ export class WorkspaceManager {
         inPlace,
         fetch: async (token) => {
           await this.healGitState(repo, dir);
-          await this.fetchDefault(repo, dir, token);
+          await this.fetchDefault(repo, dir, token, NETWORK_LIMIT_MS.fetch);
           return (await runGit(["-C", dir, "rev-parse", `origin/${repo.defaultBranch}^{commit}`])).stdout.trim();
         },
         catchUp: () => (inPlace ? Promise.resolve() : this.reconcileHeld(repo, dir)),
         conflicts: () => (inPlace ? Promise.resolve([]) : this.readConflicts(dir)),
         pending: async () => (inPlace ? [] : [...(await this.readPending(dir)).keys()].sort()),
+        recordPush: async (branch) => this.writePushes(dir, [...(await this.readPushes(dir)), branch]),
+        forgetPush: async (branch) =>
+          this.writePushes(
+            dir,
+            (await this.readPushes(dir)).filter((b) => b !== branch),
+          ),
       }),
     );
   }
 
-  /** fetch the default branch with the catch-up's time limit; HEAD and the tree stay.
-   *  The provisioning's throttle counts it as its fetch. Runs in the chain */
-  private async fetchDefault(repo: ConnectedRepo, dir: string, token: string | undefined): Promise<void> {
-    await runGit(["-C", dir, "fetch", "origin", repo.defaultBranch], {
-      env: gitEnv(token),
-      timeoutMs: CATCH_UP_FETCH_MS,
-    });
-    this.ensured.set(repo.fullName, Date.now());
+  /** fetch the default branch, by default with the catch-up's time limit; HEAD and the
+   *  tree stay. The provisioning's throttle counts it as its fetch. Runs in the chain */
+  private async fetchDefault(
+    repo: ConnectedRepo,
+    dir: string,
+    token: string | undefined,
+    timeoutMs = this.catchUpFetchMs,
+  ): Promise<void> {
+    const refused = this.hooks.fetchRefused?.(repo);
+    if (refused) throw new Error(refused);
+    await runGit(["-C", dir, "fetch", "origin", repo.defaultBranch], { env: gitEnv(token), timeoutMs });
+    this.fetchedNow(repo);
     await this.noteDefaultBranch(repo, dir);
   }
 
@@ -869,6 +994,7 @@ export class WorkspaceManager {
     const followed: string[] = [];
     if (from !== to) followed.push(...(await this.moveTo(repo, dir, from, to, live, pending)));
     followed.push(...(await this.applyPending(repo, dir, live, pending)));
+    await this.closeDeletedTodos(repo, dir);
     // a room a restore could not put back yet keeps its lineage as it is: the
     // restore tried right after this catch-up writes it back over the new file,
     // flagged; followed now, the lineage would take main's file in over its edits
@@ -885,7 +1011,11 @@ export class WorkspaceManager {
    * Every step can be cut off (a killed host) and run again: the conflict and
    * pending lists are written first, a file gets main's version in the tree before
    * its index entry (a file already holding it reads "converged" the next time),
-   * and HEAD moves last, from `from` only.
+   * and HEAD moves last, from `from` only. A waiting file is decided on the version
+   * it waits with, not on HEAD and the index, which hold main's by then (or main's
+   * newer one, when a run was cut off after the index was written): its tree still
+   * holding that version takes main's newest, an edit on it is a conflict, and a tree
+   * main came back to (a revert) is no longer waiting at all.
    */
   private async moveTo(
     repo: ConnectedRepo,
@@ -899,10 +1029,11 @@ export class WorkspaceManager {
     const released = await this.readReleased(dir);
     const changes = await this.upstreamChanges(dir, from, to, released);
     const plan = changes.map((c) => {
-      // a file that waited for its editors still holds the version it had then: no
-      // local change, it takes main's version like any untouched file
-      const waited = pending.has(c.path) && pending.get(c.path) === c.tree;
-      return { c, action: catchUpAction(waited ? { ...c, tree: c.index } : c) };
+      // a waiting file builds on the version it began to wait with (review M8, M68):
+      // that is its base, whatever HEAD and the index hold since. The index entry to
+      // write is still decided on the real one (indexTarget(c))
+      const base = pending.get(c.path);
+      return { c, action: catchUpAction(base !== undefined ? { ...c, head: base, index: base } : c) };
     });
     const takes = plan.filter((p) => p.action === "take");
     const write = takes.filter((p) => !live.has(p.c.path)).map((p) => p.c);
@@ -940,7 +1071,6 @@ export class WorkspaceManager {
       for (const { c } of settled) released.set(c.path, releasedAfter(c));
       await this.writeReleased(dir, released);
     }
-    await this.closeDeletedTodos(repo, dir, changes);
     const summary =
       `${from.slice(0, 7)} → ${to.slice(0, 7)} (${written.length} file(s) updated, ${conflicts.length} conflict(s)` +
       `${wait.length > 0 ? `, ${wait.length} waiting until nobody has them open: ${wait.map((c) => c.path).join(", ")}` : ""})`;
@@ -974,20 +1104,84 @@ export class WorkspaceManager {
    * (a folder main replaces a file with needs the file gone), each file removed
    * before its entry, so a step cut off reads "converged" the next time; the rest
    * as `git checkout <to> -- <paths>` writes them (modes and links included).
-   * Answers the files git could not write (left as they were).
+   * Answers the files left as they were: those git could not write, and those a local
+   * file stands in the way of (git would remove it, blockedBy).
+   *
+   * Many files (one commit across a monorepo, review L41): each git that writes the
+   * index reads and writes all of it, and matches every path it was given against
+   * every entry, so one per chunk of paths, or one with all of them, took minutes.
+   * They are written from a temporary index of `to` instead (git checkout-index
+   * looks each one up), then their entries go into the real index in one git: the
+   * tree first, as above. Only a run that fails is done again in chunks, to find the
+   * paths git cannot write.
    */
   private async writeUpstream(dir: string, to: string, files: UpstreamChange[]): Promise<UpstreamChange[]> {
     const gone = files.filter((c) => c.upstream === null).map((c) => c.path);
     await this.removeFiles(dir, gone);
-    for (const chunk of chunks(gone)) {
-      await runGit(["-C", dir, "update-index", "--force-remove", "--", ...chunk]);
+    await this.removeEntries(dir, gone);
+    // a local file where main has a folder now: git would remove it to write the path
+    const blocked = new Set(files.filter((c) => c.upstream !== null && this.blockedBy(dir, c.path)));
+    const present = files.filter((c) => c.upstream !== null && !blocked.has(c));
+    if (present.length === 0) return [...blocked];
+    if (present.length > ARGV_CHUNK) {
+      try {
+        await this.checkoutMany(dir, to, present);
+        return [...blocked];
+      } catch (e) {
+        if (gitLocked(e)) throw e;
+        console.log(`catch-up in ${dir}: writing ${present.length} files at once failed, again in parts`);
+      }
     }
-    const present = files.filter((c) => c.upstream !== null);
     const failed = await this.eachChunk(
       present.map((c) => c.path),
       (paths) => runGit(["--literal-pathspecs", "-C", dir, "checkout", to, "--", ...paths]),
     );
-    return present.filter((c) => failed.has(c.path));
+    return [...blocked, ...present.filter((c) => failed.has(c.path))];
+  }
+
+  /** something other than a folder stands where `path` needs one (a local file, or a
+   *  link, where main has a folder now): git would remove it to write the path, and
+   *  with it what the file holds that was never released */
+  private blockedBy(dir: string, path: string): boolean {
+    for (let folder = dirname(path); folder !== "." && folder !== "/"; folder = dirname(folder)) {
+      const st = absentOn(["ENOTDIR"], () => lstatSync(join(dir, folder), { throwIfNoEntry: false }));
+      if (st) return !st.isDirectory();
+    }
+    return false;
+  }
+
+  /** writeUpstream's many files: into the tree from a temporary index of `to`, then
+   *  their entries into the real index, whose stat data git refreshes */
+  private async checkoutMany(dir: string, to: string, files: UpstreamChange[]): Promise<void> {
+    const gitDir = await this.gitDir(dir);
+    const index = join(gitDir, `designiq-catch-up-${randomUUID()}.index`);
+    const env = { ...gitEnv(undefined), GIT_INDEX_FILE: index };
+    try {
+      await runGit(["-C", dir, "read-tree", to], { env });
+      await runGit(["-C", dir, "checkout-index", "-f", "-z", "--stdin"], {
+        env,
+        input: nulList(files.map((c) => c.path)),
+      });
+    } finally {
+      await rm(index, { force: true });
+      await rm(`${index}.lock`, { force: true });
+    }
+    await this.setIndex(
+      dir,
+      files.flatMap((c) =>
+        c.upstream && c.upstreamMode ? [{ path: c.path, entry: { mode: c.upstreamMode, blob: c.upstream } }] : [],
+      ),
+    );
+    // the entries came without the files' stat data: without it every diff reads the files again
+    await runGit(["-C", dir, "update-index", "-q", "--refresh"]).catch((e: unknown) => {
+      if (gitLocked(e)) throw e;
+    });
+  }
+
+  /** remove the index entries of `paths` (one git, paths on its stdin; absent ones are no error) */
+  private async removeEntries(dir: string, paths: string[]): Promise<void> {
+    if (paths.length === 0) return;
+    await runGit(["-C", dir, "update-index", "-z", "--force-remove", "--stdin"], { input: nulList(paths) });
   }
 
   /** remove files from the working tree, and the folders that leaves empty */
@@ -1004,15 +1198,14 @@ export class WorkspaceManager {
    *  whole step (thrown): it is no fault of a path, and the next catch-up runs again */
   private async eachChunk(paths: string[], run: (paths: string[]) => Promise<unknown>): Promise<Set<string>> {
     const failed = new Set<string>();
-    const locked = (e: unknown): boolean => /\.lock'?: File exists|Unable to create '[^']*\.lock'/.test(String(e));
     for (const chunk of chunks(paths)) {
       try {
         await run(chunk);
       } catch (e) {
-        if (locked(e)) throw e;
+        if (gitLocked(e)) throw e;
         for (const path of chunk) {
           await run([path]).catch((e: unknown) => {
-            if (locked(e)) throw e;
+            if (gitLocked(e)) throw e;
             failed.add(path);
           });
         }
@@ -1051,10 +1244,13 @@ export class WorkspaceManager {
       dir,
       take.filter((p) => !index.has(p)),
     );
+    const write = take.filter((p) => index.has(p));
+    const blocked = write.filter((p) => this.blockedBy(dir, p));
     const failed = await this.eachChunk(
-      take.filter((p) => index.has(p)),
+      write.filter((p) => !blocked.includes(p)),
       (paths) => runGit(["-C", dir, "checkout-index", "-f", "--", ...paths]),
     );
+    for (const path of blocked) failed.add(path);
     for (const path of ready) if (!failed.has(path)) pending.delete(path);
     await this.writePending(dir, pending);
     const took = take.filter((p) => !failed.has(p));
@@ -1093,22 +1289,31 @@ export class WorkspaceManager {
     }));
   }
 
-  /** the stage-0 index entries of `paths` (absent paths are missing) */
+  /**
+   * The stage-0 index entries of `paths` (absent paths are missing). A few paths: git
+   * lists theirs. More: the whole index is read once, as it streams, and only theirs
+   * are kept. Every ls-files reads all of the index, so one per chunk of paths took
+   * minutes on a monorepo, and the whole index is past any buffer (review L41).
+   */
   private async indexEntries(dir: string, paths: string[]): Promise<Map<string, IndexEntry>> {
     const out = new Map<string, IndexEntry>();
-    for (const chunk of chunks(paths)) {
-      const { stdout } = await runGit(["--literal-pathspecs", "-C", dir, "ls-files", "-s", "-z", "--", ...chunk], {
+    const keep = (record: string, wanted: (path: string) => boolean) => {
+      const tab = record.indexOf("\t");
+      if (tab <= 0) return;
+      const path = record.slice(tab + 1);
+      const [mode, blob, stage] = record.slice(0, tab).split(" ");
+      if (stage === "0" && mode && blob && wanted(path)) out.set(path, { mode, blob });
+    };
+    if (paths.length <= ARGV_CHUNK) {
+      if (paths.length === 0) return out;
+      const { stdout } = await runGit(["--literal-pathspecs", "-C", dir, "ls-files", "-s", "-z", "--", ...paths], {
         maxBuffer: GIT_OUT_MAX,
       });
-      const blobs = parseIndex(stdout);
-      for (const record of stdout.split("\0")) {
-        const tab = record.indexOf("\t");
-        const path = record.slice(tab + 1);
-        const blob = blobs.get(path);
-        const mode = record.slice(0, tab).split(" ")[0];
-        if (tab > 0 && blob && mode) out.set(path, { mode, blob });
-      }
+      for (const record of stdout.split("\0")) keep(record, () => true);
+      return out;
     }
+    const wanted = new Set(paths);
+    await eachGitRecord(["-C", dir, "ls-files", "-s", "-z"], (record) => keep(record, (path) => wanted.has(path)));
     return out;
   }
 
@@ -1151,16 +1356,15 @@ export class WorkspaceManager {
     return out;
   }
 
-  /** set index entries (null = remove, undefined = leave) — never the working tree */
+  /** set index entries (null = remove, undefined = leave), never the working tree. One
+   *  git each for the entries set and those removed, on its stdin (review L41) */
   private async setIndex(dir: string, entries: Array<{ path: string; entry: IndexEntry | null | undefined }>) {
-    const set = entries.flatMap(({ path, entry }) => (entry ? [`${entry.mode},${entry.blob},${path}`] : []));
-    const remove = entries.flatMap(({ path, entry }) => (entry === null ? [path] : []));
-    for (const chunk of chunks(set)) {
-      await runGit(["-C", dir, "update-index", "--add", ...chunk.flatMap((info) => ["--cacheinfo", info])]);
-    }
-    for (const chunk of chunks(remove)) {
-      await runGit(["-C", dir, "update-index", "--force-remove", "--", ...chunk]);
-    }
+    const set = entries.flatMap(({ path, entry }) => (entry ? [`${entry.mode} ${entry.blob}\t${path}`] : []));
+    if (set.length > 0) await runGit(["-C", dir, "update-index", "-z", "--index-info"], { input: nulList(set) });
+    await this.removeEntries(
+      dir,
+      entries.flatMap(({ path, entry }) => (entry === null ? [path] : [])),
+    );
   }
 
   /** a JSON state file inside the clone's .git — undefined when absent or unreadable */
@@ -1227,6 +1431,25 @@ export class WorkspaceManager {
     await this.writeState(dir, PENDING_FILE, sorted.length > 0 ? Object.fromEntries(sorted) : undefined);
   }
 
+  /** the release branches pushed whose pull request's fate is not known yet; never
+   *  throws (an unreadable record only costs the clean-up after a killed host) */
+  private async readPushes(dir: string): Promise<string[]> {
+    try {
+      const parsed = await this.readState(dir, PUSHED_FILE, await this.gitDir(dir));
+      // a release's branch, and nothing git could read as an option
+      return Array.isArray(parsed)
+        ? parsed.filter((b): b is string => typeof b === "string" && b.startsWith("release/"))
+        : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private async writePushes(dir: string, branches: string[]): Promise<void> {
+    const unique = [...new Set(branches)].sort();
+    await this.writeState(dir, PUSHED_FILE, unique.length > 0 ? unique : undefined, await this.gitDir(dir));
+  }
+
   /** the pending files whose working tree still holds the version they wait with:
    *  no change of anyone's, only main's version not written yet */
   private async untouchedPending(dir: string): Promise<Set<string>> {
@@ -1264,26 +1487,47 @@ export class WorkspaceManager {
   /**
    * A delete asked to close its models' todos (review L15): they close once the
    * deletion is on the default branch (hooks.onDeletedOnDefault, from the catch-up
-   * that finds it merged), not before. "Load latest" undoes the delete and these
-   * with it; a model created again under the path keeps its todos.
+   * that finds the path gone there), not before. "Load latest" undoes the delete and
+   * these with it; a model created again under the path keeps its todos. Recorded
+   * under the path the default branch knows the model by: a model the platform moved
+   * or renamed and that was not released since is still under the path it came from
+   * there (the renames journal), and that is the deletion a release ships. Answers
+   * the closes that are due now: a model the default branch never had (created here,
+   * never released) has no deletion to wait for.
    */
-  async recordTodoCloses(repo: ConnectedRepo, closes: TodoClose[]): Promise<void> {
-    if (closes.length === 0) return;
+  async recordTodoCloses(repo: ConnectedRepo, closes: TodoClose[]): Promise<TodoClose[]> {
+    if (closes.length === 0) return [];
     const dir = this.dir(repo);
-    await this.serial(repo, async () => {
-      const kept = (await this.readTodoCloses(dir)).filter((t) => !closes.some((c) => c.path === t.path));
-      await this.writeState(dir, TODO_CLOSES_FILE, [...kept, ...closes]);
+    return this.serial(repo, async () => {
+      const renames = await this.readRenames(dir);
+      const onMain = closes.map((c) => ({ ...c, path: renames.find((r) => r.to === c.path)?.from ?? c.path }));
+      const absent = await this.absentOnDefault(
+        repo,
+        dir,
+        onMain.map((c) => c.path),
+      );
+      const wait = onMain.filter((c) => !absent.has(c.path));
+      const kept = (await this.readTodoCloses(dir)).filter((t) => !wait.some((c) => c.path === t.path));
+      if (wait.length > 0) await this.writeState(dir, TODO_CLOSES_FILE, [...kept, ...wait]);
+      return onMain.filter((c) => absent.has(c.path));
     });
   }
 
-  /** the recorded closes whose model the catch-up found deleted on the default
-   *  branch go to hooks.onDeletedOnDefault; those whose file is here again end */
-  private async closeDeletedTodos(repo: ConnectedRepo, dir: string, changes: UpstreamChange[]): Promise<void> {
+  /** the recorded closes whose model is gone from the default branch now (the
+   *  deletion was merged) go to hooks.onDeletedOnDefault; those whose file is here
+   *  again end. Runs in the chain, at every catch-up */
+  private async closeDeletedTodos(repo: ConnectedRepo, dir: string): Promise<void> {
     const recorded = await this.readTodoCloses(dir);
     if (recorded.length === 0) return;
-    const deleted = new Set(changes.filter((c) => c.upstream === null).map((c) => c.path));
-    const due = recorded.filter((t) => deleted.has(t.path) && !existsSync(join(dir, t.path)));
-    const left = recorded.filter((t) => !due.includes(t) && !existsSync(join(dir, t.path)));
+    const back = (t: TodoClose) => existsSync(join(dir, t.path));
+    const gone = await this.absentOnDefault(
+      repo,
+      dir,
+      recorded.map((t) => t.path),
+    );
+    const due = recorded.filter((t) => gone.has(t.path) && !back(t));
+    const left = recorded.filter((t) => !gone.has(t.path) && !back(t));
+    if (due.length + left.length === recorded.length && due.length === 0) return;
     await this.writeState(dir, TODO_CLOSES_FILE, left.length > 0 ? left : undefined);
     if (due.length > 0) this.hooks.onDeletedOnDefault?.(repo, due);
   }
@@ -1322,35 +1566,40 @@ export class WorkspaceManager {
       throw new Error(`refusing to rewrite the in-place host checkout ${repo.fullName}`);
     }
     const dir = this.dir(repo);
-    await this.serial(repo, async () => {
-      const ref = `origin/${repo.defaultBranch}`;
-      if ((await this.treeEntries(dir, ref, [path])).has(path)) {
-        await runGit(["-C", dir, "checkout", ref, "--", path]);
-      } else {
-        await runGit(["-C", dir, "rm", "-q", "--cached", "--ignore-unmatch", "--", path]);
-        await rm(join(dir, path), { force: true });
-      }
-      await this.writeConflicts(
-        dir,
-        (await this.readConflicts(dir)).filter((p) => p !== path),
-      );
-      const released = await this.readReleased(dir);
-      if (released.delete(path)) await this.writeReleased(dir, released);
-      const pending = await this.readPending(dir);
-      if (pending.delete(path)) await this.writePending(dir, pending);
-    });
+    await this.asked(`taking ${repo.defaultBranch}'s version of ${path}`, () =>
+      this.serial(repo, async () => {
+        const ref = `origin/${repo.defaultBranch}`;
+        if ((await this.treeEntries(dir, ref, [path])).has(path)) {
+          await runGit(["-C", dir, "checkout", ref, "--", path]);
+        } else {
+          // its entry alone: a path is no pathspec here (main may have a folder of that name)
+          await this.removeEntries(dir, [path]);
+          await rm(join(dir, path), { force: true });
+        }
+        await this.writeConflicts(
+          dir,
+          (await this.readConflicts(dir)).filter((p) => p !== path),
+        );
+        const released = await this.readReleased(dir);
+        if (released.delete(path)) await this.writeReleased(dir, released);
+        const pending = await this.readPending(dir);
+        if (pending.delete(path)) await this.writePending(dir, pending);
+      }),
+    );
   }
 
   /** resolve a conflict for the workspace: the flag goes, the local version
    *  stays — the next release deliberately replaces upstream's change */
   async keepWorkspace(repo: ConnectedRepo, path: string): Promise<void> {
     const dir = this.dir(repo);
-    await this.serial(repo, async () => {
-      await this.writeConflicts(
-        dir,
-        (await this.readConflicts(dir)).filter((p) => p !== path),
-      );
-    });
+    await this.asked(`keeping this version of ${path}`, () =>
+      this.serial(repo, async () => {
+        await this.writeConflicts(
+          dir,
+          (await this.readConflicts(dir)).filter((p) => p !== path),
+        );
+      }),
+    );
   }
 
   /**
@@ -1480,8 +1729,9 @@ export class WorkspaceManager {
       for (const line of untracked.split("\n")) {
         const path = line.trim();
         // a write's temp file (a crash's leftover, or one being written) is
-        // nothing to release
-        if (path && !isReplaceTemp(path)) out.set(path, "added");
+        // nothing to release; nor is a waiting file main deleted (untracked now, the
+        // editor's version until nobody has it open)
+        if (path && !isReplaceTemp(path) && !waiting.has(path)) out.set(path, "added");
       }
       // a platform rename/move names the file an added path came from — only
       // while BOTH halves are still changes (a released or undone half ends it)
@@ -1612,18 +1862,50 @@ export class WorkspaceManager {
     if (this.isHostRepo(repo.fullName)) {
       throw new Error(`refusing to hard-reset the in-place host checkout ${repo.fullName}`);
     }
-    return this.serial(repo, () => this.hardReset(repo, opts));
+    return this.asked("loading the latest state", () => this.serial(repo, () => this.hardReset(repo, opts)));
   }
 
   /** what resetToDefault would discard now: the unreleased changes, no fetch (what main
    *  brings is no loss), with the snapshot that holds them */
   async discardPreview(repo: ConnectedRepo): Promise<DiscardPreview> {
     if (this.isHostRepo(repo.fullName)) return { discard: [], token: "" };
-    return this.serial(repo, async () => {
-      const dir = this.dir(repo);
-      const discard = [...(await this.unreleased(repo, dir))].sort();
-      return { discard, token: await this.withSnapshot(dir, async (tree) => tree) };
-    });
+    return this.asked("listing what loading the latest state would discard", () =>
+      this.serial(repo, async () => {
+        const dir = this.dir(repo);
+        const discard = [...(await this.unreleased(repo, dir))].sort();
+        return { discard, token: await this.withSnapshot(dir, async (tree) => tree) };
+      }),
+    );
+  }
+
+  /**
+   * Run an operation a person asked for ("Load latest", what it would discard, a
+   * conflict's resolution): a git step of it that fails answers in words a person can
+   * read, never with git's command line and the checkout's path in it (review L40,
+   * M69). A lock another git holds in the checkout (one killed while the host ran on
+   * left it, and the next catch-up removes it once it is STALE_LOCK_MS old) answers
+   * 503 with when to try again; any other git failure names git's reason.
+   */
+  private async asked<T>(what: string, op: () => Promise<T>): Promise<T> {
+    try {
+      return await op();
+    } catch (e) {
+      if (!(e instanceof Error) || !e.message.startsWith("Command failed: git ")) throw e;
+      console.log(`${what} failed: ${scrub(describeError(e))}`);
+      if (gitLocked(e)) {
+        throw new AppError(
+          "workspace/busy",
+          `Another git operation of this workspace did not finish, so ${what} did not start. It clears by itself ` +
+            `within ${STALE_LOCK_MS / 60_000} minutes: try again then.`,
+          { status: 503, expose: true, cause: e },
+        );
+      }
+      throw new AppError("workspace/git-failed", `${what} failed: ${gitReason(e)}`, {
+        status: 500,
+        expose: true,
+        cause: e,
+      });
+    }
   }
 
   private async hardReset(
@@ -1635,7 +1917,16 @@ export class WorkspaceManager {
     await this.healGitState(repo, dir);
     // held in serial(): every room open of the repository waits behind it, so a remote
     // that does not answer within the catch-up's minute fails the reset, readably
-    await this.fetchDefault(repo, dir, token);
+    try {
+      await this.fetchDefault(repo, dir, token);
+    } catch (e) {
+      throw new AppError(
+        "sync/fetch-failed",
+        `the latest state of ${repo.defaultBranch} could not be fetched (${gitReason(e)}), so nothing was ` +
+          "discarded. Try again in a moment.",
+        { status: 502, expose: true, cause: e },
+      );
+    }
     // the fetch took a while: whoever opened a model of the repository meanwhile
     // refuses the reset here, where nothing else can open one before it is done
     opts.check?.();
@@ -1665,11 +1956,11 @@ export class WorkspaceManager {
       // a deletion the reset undid closes no todos: they stay open (review L15)
       await this.writeState(dir, TODO_CLOSES_FILE, undefined);
     } catch (e) {
-      throw new ResetIncompleteError([...affected], kept, scrub(describeError(e)).split("\n")[0] ?? "git failed");
+      throw new ResetIncompleteError([...affected], kept, gitReason(e));
     } finally {
       // the tree now matches the ref we just fetched: keep provision()'s 60s
       // throttle honest so it doesn't immediately re-fetch/reconcile behind us
-      this.ensured.set(repo.fullName, Date.now());
+      this.fetchedNow(repo);
     }
     // the fetch may have let in a room a restore could not put back yet: it goes
     // back now, flagged, before anything reads the reset tree
@@ -1795,8 +2086,8 @@ export class WorkspaceManager {
    */
   private async freshenHostRepo(repo: ConnectedRepo): Promise<void> {
     if (!this.isHostRepo(repo.fullName)) return; // clones are fetched by ensure()
-    if (Date.now() - (this.ensured.get(repo.fullName) ?? 0) <= 60_000) return;
-    this.ensured.set(repo.fullName, Date.now());
+    if (this.fetchedLately(repo)) return;
+    this.fetchedNow(repo);
     try {
       const token = await this.registry.tokenFor(repo);
       await runGit(["-C", this.checkoutDir(repo), "fetch", "origin", repo.defaultBranch], { env: gitEnv(token) });
