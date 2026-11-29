@@ -10,7 +10,7 @@
  * have that form, so every such text goes through plainText before VS Code
  * shows it.
  */
-import { UNREADABLE_DOCUMENT } from "@designiq/contracts/live";
+import { SESSION_EXPIRED, UNREADABLE_DOCUMENT } from "@designiq/contracts/live";
 
 import { structuredNoun } from "./structured-room.ts";
 
@@ -55,4 +55,16 @@ function refusedLine(room: string, reason: string): string | undefined {
     if (at >= 0) return /^line (\d+)\b/.exec(reason.slice(at + marker.length))?.[1];
   }
   return undefined;
+}
+
+/**
+ * The notice for a room the Live Host refused on access: an ended session
+ * (SESSION_EXPIRED: a session lasts a working day) asks for a sign-in by name,
+ * any other refusal says access was denied, with the host's reason.
+ */
+export function refusalNotice(room: string, reason: string): string {
+  if (reason === SESSION_EXPIRED) {
+    return plainText(`designIQ: your session ended. Sign in again to keep editing ${room}.`);
+  }
+  return plainText(`designIQ: access to ${room} denied (${reason}).`);
 }

@@ -18,17 +18,45 @@ import { linkedFileRefusal, linkedFiles } from "../src/lib/linked-files.ts";
 const USER: PresenceUser = { name: "Ada", color: presenceColor("ada"), avatarUrl: "https://example.test/ada.png" };
 const MODELS = new Set(["processes/order.bpmn", "processes/route.dmn", "maps/market.owm"]);
 
-/** a session that records what it was told */
+/** a session that records what it was told, its socket and its unconfirmed changes driven from the test */
 function fakeSession(room: string) {
   const announced: (PresenceUser | null)[] = [];
+  const unsyncedListeners = new Set<(count: number) => void>();
+  const onlineListeners = new Set<(online: boolean) => void>();
+  const state = { unsynced: 0, online: false };
   const session = {
     room,
     announced,
     destroyed: false,
+    reauthenticated: 0,
     setUser: (user: PresenceUser | null) => void announced.push(user),
+    onUnsynced(listener: (count: number) => void) {
+      unsyncedListeners.add(listener);
+      listener(state.unsynced);
+      return () => void unsyncedListeners.delete(listener);
+    },
+    onOnline(listener: (online: boolean) => void) {
+      onlineListeners.add(listener);
+      listener(state.online);
+      return () => void onlineListeners.delete(listener);
+    },
+    reauthenticate() {
+      session.reauthenticated++;
+    },
     destroy() {
       session.destroyed = true;
     },
+    /** the test's: the host has not confirmed `count` changes */
+    unsynced(count: number) {
+      state.unsynced = count;
+      for (const listener of [...unsyncedListeners]) listener(count);
+    },
+    /** the test's: the socket went up or down */
+    online(up: boolean) {
+      state.online = up;
+      for (const listener of [...onlineListeners]) listener(up);
+    },
+    listening: () => unsyncedListeners.size + onlineListeners.size,
   };
   return session;
 }
@@ -48,6 +76,9 @@ function shell(listed: () => ReadonlySet<string> | undefined = () => MODELS) {
           const session = fakeSession(room);
           group.sessions.push(session);
           return session as unknown as LiveSession;
+        },
+        reauthenticate: () => {
+          for (const session of group.sessions) session.reauthenticate();
         },
         destroy: () => {
           group.destroyed++;
@@ -207,8 +238,11 @@ test("a linked file that moves tells the shell, whose model list then loads agai
             listeners.push(listener);
             return () => undefined;
           },
+          onUnsynced: () => () => undefined,
+          onOnline: () => () => undefined,
           destroy: () => undefined,
         }) as unknown as LiveSession,
+      reauthenticate: () => undefined,
       destroy: () => undefined,
     }),
     user: USER,
@@ -224,4 +258,56 @@ test("a linked file that moves tells the shell, whose model list then loads agai
   };
   listeners[0]?.(notice);
   assert.deepEqual(told, [notice]);
+});
+
+test("what the linked files hold: their unconfirmed changes summed, until whoever opened one destroys it", () => {
+  const { linked, groups } = shell();
+  let told = 0;
+  linked.onState(() => told++);
+  assert.deepEqual(linked.state(), { unsynced: 0, offline: false }, "nothing open holds nothing");
+  const order = linked.files.open("processes/order.bpmn");
+  const route = linked.files.open("processes/route.dmn");
+  const [orderFake, routeFake] = groups[0]!.sessions;
+  orderFake!.online(true);
+  routeFake!.online(true);
+  orderFake!.unsynced(2);
+  routeFake!.unsynced(1);
+  assert.deepEqual(linked.state(), { unsynced: 3, offline: false });
+  assert.ok(told > 0, "the editor is told");
+  // the board destroys a node's session: it holds nothing here any more, and is no longer listened to
+  route.destroy();
+  assert.equal(routeFake!.destroyed, true, "the session itself is destroyed");
+  assert.equal(routeFake!.listening(), 0);
+  assert.deepEqual(linked.state(), { unsynced: 2, offline: false });
+  route.destroy();
+  assert.deepEqual(linked.state(), { unsynced: 2, offline: false }, "a second destroy changes nothing");
+  orderFake!.unsynced(0);
+  assert.deepEqual(linked.state(), { unsynced: 0, offline: false });
+  assert.equal(order.setUser, orderFake!.setUser, "the session the board gets is the group's, destroy aside");
+});
+
+test("their socket reads offline only once it dropped after it was up, while a file is open", () => {
+  const { linked, groups } = shell();
+  linked.files.open("processes/order.bpmn");
+  const fake = groups[0]!.sessions[0]!;
+  assert.equal(linked.state().offline, false, "a socket still connecting for the first time has dropped nothing");
+  fake.online(true);
+  assert.equal(linked.state().offline, false);
+  fake.online(false);
+  assert.equal(linked.state().offline, true, "dropped: the editor reads Reconnecting");
+  // a file opened while it is down is down too
+  linked.files.open("maps/market.owm");
+  fake.online(true);
+  assert.equal(linked.state().offline, true, "the second session's socket has not said it is up yet");
+  groups[0]!.sessions[1]!.online(true);
+  assert.equal(linked.state().offline, false, "back up");
+});
+
+test("a new sign-in reaches every linked file the host refused, over the group", () => {
+  const { linked, groups } = shell();
+  linked.reauthenticate();
+  assert.equal(groups.length, 0, "no linked file: no socket opened for it");
+  linked.files.open("processes/order.bpmn");
+  linked.reauthenticate();
+  assert.equal(groups[0]!.sessions[0]!.reauthenticated, 1);
 });

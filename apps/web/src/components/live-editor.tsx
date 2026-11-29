@@ -25,12 +25,11 @@
  */
 import {
   DOC_TOO_LARGE,
-  isUnreadableRefusal,
   type MovedNotice,
   type PresenceUser,
   roomName,
+  SESSION_EXPIRED,
   STALE_HISTORY,
-  TOO_MANY_CONNECTIONS,
 } from "@designiq/contracts/live";
 import { openLiveSession, openLiveSessionGroup } from "@designiq/live-client";
 import { byExtension, hasTodos as offersTodos, type MediaKind, modelStem } from "@designiq/notations";
@@ -67,6 +66,7 @@ import {
   type TodoWire,
 } from "@/lib/api";
 import { type FocusableCanvas, focusCanvasIn, viewSwitchFocus } from "@/lib/canvas-focus";
+import { editorHolds, refusalText, shownStatus, watchClosedRoom } from "@/lib/connection-state";
 import {
   editorLayers,
   type EditorView,
@@ -95,6 +95,7 @@ import { createRemoteCaretStyles } from "@/lib/remote-carets";
 import { layoutBesideSidePanels, sidePanelRoom } from "@/lib/side-panel-room";
 import { clampRatio, DEFAULT_RATIO, ratioBounds } from "@/lib/split-ratio";
 import type { TodoCanvas } from "@/lib/todo-canvas";
+import { editorChanges, type UnconfirmedSource } from "@/lib/unconfirmed-changes";
 import type { ModelerMenu } from "@/mcp-app/core/menu-model";
 import {
   type AttachedSource,
@@ -172,24 +173,36 @@ export function LiveEditor({
   const layersRef = useRef<HTMLDivElement>(null);
   const sourcePaneId = useId();
   const [status, setStatus] = useState<EditorStatus>("connecting");
-  // what the unload guard reads: the status, and the changes the room has not confirmed
+  // the socket of the rooms a board shows in place (lib/linked-files) dropped after it was up
+  const [linkedOffline, setLinkedOffline] = useState(false);
+  // the toolbar's: Reconnecting while either socket the editor uses is down
+  const toolbarStatus = shownStatus(status, linkedOffline);
+  // what the unload guard, the route blocker and the sign-out read
+  // (lib/unconfirmed-changes): the status, and the changes the rooms have not confirmed
   const statusRef = useRef<EditorStatus>("connecting");
   statusRef.current = status;
+  const shownRef = useRef<EditorStatus>("connecting");
+  shownRef.current = toolbarStatus;
   const unsyncedRef = useRef(0);
-  // closing or reloading the tab while changes are not in the room loses them: ask first
+  const changesRef = useRef<UnconfirmedSource | undefined>(undefined);
+  useEffect(() => changesRef.current?.changed(), [toolbarStatus]);
+  // the token the session signs in with, read at every sign-in: a new sign-in (the
+  // person signed in again after the session ended) reaches the open session, which
+  // keeps its document and what is unconfirmed in it, instead of a new one
+  const tokenRef = useRef(me.wsToken);
+  tokenRef.current = me.wsToken;
+  /** signs the editor's rooms in again with the current token, set by the session effect */
+  const reauthenticateRef = useRef<() => void>(() => undefined);
+  const firstToken = useRef(me.wsToken);
   useEffect(() => {
-    const guard = (event: BeforeUnloadEvent) => {
-      const now = statusRef.current;
-      // "busy": a reconnect refused at the connection cap, changes may still wait in the tab
-      const shown = now === "live" || now === "reconnecting" || now === "busy";
-      if (!shown || (unsyncedRef.current === 0 && now !== "reconnecting")) return;
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", guard);
-    return () => window.removeEventListener("beforeunload", guard);
-  }, []);
+    if (me.wsToken !== firstToken.current) reauthenticateRef.current();
+  }, [me.wsToken]);
   const [error, setError] = useState<string | null>(null);
+  // a refusal of the room (its reason), worded at render: the person may keep typing
+  // after it, and its banner names the changes that are not saved by then
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const [holdsUnsaved, setHoldsUnsaved] = useState(false);
+  const banner = refusal !== null ? refusalText(refusal, holdsUnsaved ? 1 : 0) : error;
   // the view a person chose (lib/editor-view): a notation with the split view
   // opens the way its last document was left, the others on their canvas.
   // The shell's own fallbacks set it too, but only a choice is remembered.
@@ -320,22 +333,20 @@ export function LiveEditor({
 
   useEffect(() => {
     let cancelled = false;
+    const token = () => tokenRef.current;
     const session = openLiveSession({
       url: config.wsUrl,
       // room name = <repo-full-name>/<repo-relative-path> (@designiq/contracts/live)
       room: roomName(repo, docPath),
-      token: me.wsToken,
+      token,
       onAuthenticationFailed: (reason) => {
         if (cancelled) return;
-        // a board on disk its reader would not write back whole is refused as well: say why, not "denied"
-        setError(
-          reason === TOO_MANY_CONNECTIONS
-            ? "You have too many live connections open. Close designIQ in other tabs or windows, then reload this page."
-            : isUnreadableRefusal(reason)
-              ? reason
-              : `Access denied: ${reason}`,
-        );
+        setRefusal(reason);
         setStatus("error");
+        // the session ended: a sign-out, as a 401 from /api/me is. The root layout
+        // offers the sign-in and keeps this editor while it holds changes; a new
+        // sign-in signs this room in again (reauthenticateRef)
+        if (reason === SESSION_EXPIRED) void qc.invalidateQueries({ queryKey: ["me"] });
       },
     });
     // the person, the same in this room and in every linked one they edit in
@@ -351,13 +362,35 @@ export function LiveEditor({
     const linked = linkedFiles({
       listed: () => modelPathsRef.current,
       room: (path) => roomName(repo, path),
-      openGroup: () => openLiveSessionGroup({ url: config.wsUrl, token: me.wsToken }),
+      openGroup: () => openLiveSessionGroup({ url: config.wsUrl, token }),
       user,
       // a model the board shows was renamed or moved: the list learns its new path
       onMoved: () => {
         if (!cancelled) void qc.invalidateQueries({ queryKey: ["models", repo] });
       },
     });
+    let attached = false;
+    // what leaving the editor now would lose (lib/connection-state editorHolds), for
+    // the unload guard, the route blocker and the sign-out (lib/unconfirmed-changes)
+    const changes = editorChanges.register(() =>
+      editorHolds({
+        attached,
+        status: shownRef.current,
+        unsynced: unsyncedRef.current,
+        linkedUnsynced: linked.state().unsynced,
+      }),
+    );
+    changesRef.current = changes;
+    const offLinked = linked.onState(() => {
+      if (cancelled) return;
+      setLinkedOffline(linked.state().offline);
+      changes.changed();
+    });
+    reauthenticateRef.current = () => {
+      if (cancelled) return;
+      session.reauthenticate();
+      linked.reauthenticate();
+    };
     // the model was renamed (#208): the Live Host closes this room right
     // after the notice — the screen follows the document to its new path
     let moved = false;
@@ -381,10 +414,22 @@ export function LiveEditor({
     });
     // a doc-level CLOSE: the room refused this session (a history of another
     // document, an update past the size limit), or the host closed every room
-    // (a restart, a deploy): then the session rejoins on its own once the host is
-    // back, and the next sync turns it live. Only a close that does not end in a
-    // rejoin asks for a reload, after the changes not yet in the room are named
-    let closedFor: ReturnType<typeof setTimeout> | undefined;
+    // (a restart, a deploy): it ends the sockets once its documents are on disk,
+    // the session rejoins on its own once the host is back, and the next sync
+    // turns it live. Only a close the socket outlives, its room never taken
+    // back, asks for a reload, after the changes not yet in the room are named
+    const closedRoom = watchClosedRoom({
+      stranded: () => {
+        if (cancelled || statusRef.current !== "reconnecting") return;
+        setStatus("error");
+        setError(
+          unsyncedRef.current > 0
+            ? "The Live Host closed this document and has not taken it back. Your latest changes are not saved: copy " +
+                "them from the source view, then reload the page."
+            : "The Live Host closed this document and has not taken it back. Reload the page to reconnect.",
+        );
+      },
+    });
     const offDocClose = session.onDocClose((reason) => {
       if (cancelled || moved) return;
       if (reason === STALE_HISTORY || reason === DOC_TOO_LARGE) {
@@ -399,17 +444,7 @@ export function LiveEditor({
         return;
       }
       setStatus((now) => (now === "error" ? now : "reconnecting"));
-      clearTimeout(closedFor);
-      closedFor = setTimeout(() => {
-        if (cancelled || statusRef.current !== "reconnecting") return;
-        setStatus("error");
-        setError(
-          unsyncedRef.current > 0
-            ? "The Live Host closed this document and has not taken it back. Your latest changes are not saved: copy " +
-                "them from the source view, then reload the page."
-            : "The Live Host closed this document and has not taken it back. Reload the page to reconnect.",
-        );
-      }, 30_000);
+      closedRoom.closed();
     });
 
     // Presence fan-out (#115): ONE awareness subscription feeds the Monaco
@@ -443,7 +478,6 @@ export function LiveEditor({
     let offSourceLayout: (() => void) | undefined;
     let offSourceFollow: (() => void) | undefined;
     let offPresence: (() => void) | undefined;
-    let attached = false;
 
     // Attach the editor ENGINES when the doc syncs — even if that takes longer
     // than the "slow" hint below (a Fly cell resuming from suspend + first clone
@@ -623,6 +657,7 @@ export function LiveEditor({
       }
       offPresence = session.onPresence(setPresence);
       setStatus("live");
+      changes.changed();
       // the plugin's source tooling: its chunk loads HERE, once the session
       // is live (a slow chunk never holds the editor back). A failed load
       // costs the tools, not the editor, which works without them
@@ -650,19 +685,27 @@ export function LiveEditor({
     // provider reconnects and re-syncs on its own; meanwhile the editor says so,
     // and that the changes stay in this tab
     const offOnline = session.onOnline((online) => {
-      if (!cancelled && !online && attached) setStatus((now) => (now === "error" ? now : "reconnecting"));
+      if (cancelled) return;
+      // a dropped socket after a close is a restart: the rejoin follows
+      closedRoom.online(online);
+      if (!online && attached) setStatus((now) => (now === "error" ? now : "reconnecting"));
     });
     const offUnsynced = session.onUnsynced((count) => {
       unsyncedRef.current = count;
+      if (cancelled) return;
+      setHoldsUnsaved(count > 0);
+      changes.changed();
     });
     const offSynced = session.onSynced(() => {
       if (cancelled) return;
+      closedRoom.synced();
       if (!attached) return void attach();
       // a RE-sync means the doc provably came back (transient ws drop, or a
       // server restart after a doc close) — an error banner must not outlive
       // a live session
       setStatus("live");
       setError(null);
+      setRefusal(null);
     });
     // still connecting after 10s → tell the user it's taking a while, keep
     // waiting; a room the host refused or closed meanwhile stays Offline
@@ -682,7 +725,11 @@ export function LiveEditor({
       offTooLarge();
       offOnline();
       offUnsynced();
-      clearTimeout(closedFor);
+      offLinked();
+      closedRoom.dispose();
+      changes.release();
+      if (changesRef.current === changes) changesRef.current = undefined;
+      reauthenticateRef.current = () => undefined;
       caretStyles.destroy();
       contentRef.current = null;
       docTextRef.current = null;
@@ -714,7 +761,9 @@ export function LiveEditor({
       sourceModel?.dispose();
       session.destroy(); // provider AND socket
     };
-  }, [repo, docPath, me.wsToken]);
+    // NOT me.wsToken: a new sign-in signs the open session in again
+    // (reauthenticateRef), a new session would drop its unconfirmed changes
+  }, [repo, docPath]);
 
   // Feed the open plugin panel from the shared Y.Text — only while it is OPEN,
   // and debounced: re-analysing on every keystroke of a co-editor would be pure
@@ -787,7 +836,8 @@ export function LiveEditor({
         description: "You continue editing it under the new name.",
       });
     }
-    void openModel(movedTo.to, { replace: true });
+    // the document left this room: the editor follows it, the route blocker does not ask
+    void openModel(movedTo.to, { replace: true, ignoreBlocker: true });
   }, [movedTo, openModel, qc, repo]);
 
   // TanStack v5 runs hook-level onSuccess/onError even after unmount and for
@@ -924,7 +974,7 @@ export function LiveEditor({
         subtitle={!isBpmn && processId ? fileName : undefined}
         backDir={backDir}
         notationLabel={notation && !isBpmn ? notation.label : undefined}
-        status={status}
+        status={toolbarStatus}
         presence={presence}
         modeActions={editorActions}
         sourceMenus={sourceShown ? sourceMenus : []}
@@ -967,7 +1017,7 @@ export function LiveEditor({
         menuTriggerRef={menuTriggerRef}
         canvas={canvasFocus}
       />
-      {error && <div className="bg-destructive-soft text-destructive border-b px-4 py-2 text-sm">{error}</div>}
+      {banner && <div className="bg-destructive-soft text-destructive border-b px-4 py-2 text-sm">{banner}</div>}
       <div
         ref={layersRef}
         className="relative min-h-0 flex-1"
@@ -1091,7 +1141,7 @@ export function LiveEditor({
           model={self}
           onClose={() => setRenameOpen(false)}
           // the moved notice usually gets here first — both lead to the same page
-          onRenamed={(result) => void openModel(result.path, { replace: true })}
+          onRenamed={(result) => void openModel(result.path, { replace: true, ignoreBlocker: true })}
         />
       )}
       {duplicateOpen && (

@@ -152,6 +152,16 @@ function fakeLinkedFiles(files: Readonly<Record<string, string>>, listed: () => 
         onSynced: () => () => undefined,
         onDisconnect: () => () => undefined,
         onDocClose: () => () => undefined,
+        // the shell's linked files count what each holds (lib/linked-files.ts): all confirmed, the socket up
+        onUnsynced(listener: (count: number) => void) {
+          listener(0);
+          return () => undefined;
+        },
+        onOnline(listener: (online: boolean) => void) {
+          listener(true);
+          return () => undefined;
+        },
+        reauthenticate: () => undefined,
         onMoved(listener: (notice: MovedNotice) => void) {
           movedListeners.add(listener);
           return () => void movedListeners.delete(listener);
@@ -182,6 +192,7 @@ function fakeLinkedFiles(files: Readonly<Record<string, string>>, listed: () => 
     room: (path) => path,
     openGroup: () => ({
       open: (path) => group.open(path),
+      reauthenticate: () => undefined,
       destroy: () => void events.push("destroy the linked socket"),
     }),
     user: ME,

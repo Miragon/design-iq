@@ -54,8 +54,10 @@ test("a refusal at the connection cap reads busy, but never over Offline", () =>
   assert.equal(refused("error"), "error");
 });
 
-test("a user over the per-user cap is told to close other tabs, not that access was denied", () => {
-  assert.match(source, /reason === TOO_MANY_CONNECTIONS\s*\?\s*"You have too many live connections open\./);
+test("a refused room's banner comes from refusalText (lib/connection-state.ts, pinned by test/connection-state.test.ts)", () => {
+  assert.match(source, /onAuthenticationFailed: \(reason\) => \{[\s\S]*?setRefusal\(reason\);/);
+  // worded at render, so the changes typed after the refusal are named too
+  assert.match(source, /const banner = refusal !== null \? refusalText\(refusal, holdsUnsaved \? 1 : 0\) : error;/);
 });
 
 /** an updater the source passes to setStatus inside `handler` (a regex on its body) */
@@ -67,11 +69,15 @@ function updaterIn(handler: RegExp, what: string): (now: Status) => Status {
   return new Function(`return ${update[1]};`)() as (now: Status) => Status;
 }
 
-test("a dropped connection reads Reconnecting, never over Offline", () => {
-  const offline = updaterIn(/session\.onOnline\(\(online\) => \{([\s\S]*?)\}\);/, "live-editor.tsx follows the socket");
+test("a dropped connection reads Reconnecting, never over Offline, and stops the closed room's timer", () => {
+  const handler = /session\.onOnline\(\(online\) => \{([\s\S]*?)\n {4}\}\);/.exec(source)?.[1];
+  assert.ok(handler, "live-editor.tsx follows the socket");
+  const offline = updaterIn(/session\.onOnline\(\(online\) => \{([\s\S]*?)\n {4}\}\);/, "the drop's update");
   assert.equal(offline("live"), "reconnecting");
   assert.equal(offline("error"), "error");
-  assert.match(source, /if \(!cancelled && !online && attached\)/, "only once the room was shown, and only on a drop");
+  assert.match(handler, /if \(!online && attached\)/, "only once the room was shown, and only on a drop");
+  // a drop after a close is a restart: the rejoin follows (lib/connection-state watchClosedRoom)
+  assert.match(handler, /closedRoom\.online\(online\);/);
 });
 
 test("a room closed for a restart reads Reconnecting; a refused history or the size limit is Offline with its reason", () => {
@@ -82,5 +88,23 @@ test("a room closed for a restart reads Reconnecting; a refused history or the s
   assert.equal(closed("live"), "reconnecting");
   assert.equal(closed("error"), "error");
   assert.match(source, /reason === STALE_HISTORY \|\| reason === DOC_TOO_LARGE/);
-  assert.match(source, /addEventListener\("beforeunload"/, "closing the tab with unsaved changes asks first");
+  const body = /session\.onDocClose\(\(reason\) => \{([\s\S]*?)\n {4}\}\);/.exec(source)?.[1] ?? "";
+  assert.match(body, /closedRoom\.closed\(\);/, "the close arms the closed room's watch");
+  assert.match(source, /closedRoom\.synced\(\);/, "a sync ends it");
+});
+
+test("the editor registers what it holds for the unload guard, the route blocker and the sign-out", () => {
+  // lib/unconfirmed-changes.ts and lib/connection-state.ts editorHolds, pinned by their own tests
+  assert.match(source, /editorChanges\.register\(\(\) =>\s*editorHolds\(\{/);
+  assert.match(source, /linkedUnsynced: linked\.state\(\)\.unsynced/, "a board's models count too");
+  assert.match(source, /changes\.release\(\);/, "and leaves it as it unmounts");
+  assert.doesNotMatch(source, /addEventListener\("beforeunload"/, "one guard for the whole tab, in routes/root.tsx");
+  assert.match(source, /status=\{toolbarStatus\}/, "the toolbar reads the linked socket too");
+});
+
+test("an ended session is a sign-out, and a new sign-in reaches the open session instead of a new one", () => {
+  assert.match(source, /if \(reason === SESSION_EXPIRED\) void qc\.invalidateQueries\(\{ queryKey: \["me"\] \}\);/);
+  assert.match(source, /\}, \[repo, docPath\]\);/, "the session effect does not follow me.wsToken");
+  assert.match(source, /token,\n/, "the session signs in with the token getter");
+  assert.match(source, /if \(me\.wsToken !== firstToken\.current\) reauthenticateRef\.current\(\);/);
 });

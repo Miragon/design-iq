@@ -26,6 +26,7 @@ import {
   ELEMENTS_KEY,
   LINEAGE_KEY,
   META_KEY,
+  SESSION_EXPIRED,
   STALE_HISTORY,
   TOO_MANY_CONNECTIONS,
 } from "@designiq/contracts/live";
@@ -271,7 +272,9 @@ export function makeCollabHooks(deps: CollabDeps) {
         signIn(ticketUser.login, requestHeaders);
         return { user: ticketUser, documentName };
       }
-      throw new Error("invalid session — sign in via the web app");
+      // no session (it ended or was signed out) and no ticket: its own reason, not
+      // "permission-denied", so the editor asks the person to sign in again
+      throw Object.assign(new Error("invalid session — sign in via the web app"), { reason: SESSION_EXPIRED });
     },
 
     async onLoadDocument({ document, documentName }: { document: Y.Doc; documentName: string }) {

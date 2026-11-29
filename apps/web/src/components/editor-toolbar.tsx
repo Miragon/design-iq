@@ -86,16 +86,15 @@ import {
   menuCloseFocus,
   modeSwitchFocus,
 } from "@/lib/canvas-focus";
+import type { EditorStatus } from "@/lib/connection-state";
 import type { EditorView } from "@/lib/editor-view";
 import { safeAvatarUrl, safePresenceColor } from "@/lib/presence-format";
 import { addTodoTitle } from "@/lib/todo-view";
 import type { ModelerMenu, ModelerMenuEntry, ModelerMenuIcon } from "@/mcp-app/core/menu-model";
 import type { CanvasViewLabel, EditorToolbarAction, SourceMenu } from "@/notations/registry";
 
-/** "busy": the Live Host refused the connection at its connection cap and the
- *  client keeps retrying; "reconnecting": the room was live, the connection
- *  dropped; the provider rejoins on its own, the changes stay in the tab meanwhile */
-export type EditorStatus = "connecting" | "slow" | "busy" | "reconnecting" | "live" | "error";
+// the connection state's own module says what each status means
+export type { EditorStatus };
 
 /** a panel toggle — the shell's own (Todos, History) and the notation
  *  plugin's (Notes, Checks) render identically on purpose, whether they sit
