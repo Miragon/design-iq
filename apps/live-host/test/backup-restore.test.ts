@@ -5,13 +5,25 @@
  * latest stores in its -wal file, so it comes back exactly as taken; a copy made with
  * tools/backup.ts is self-contained, so the old -wal goes before it takes live.db's
  * place (review of T5, finding 1: one paragraph for both deleted the snapshot's -wal),
- * and only once the backup was read: a missing backup leaves the current state as it
- * is. The backup itself archives the workspaces before it copies live.db, so no
- * lineage in the copy is older than its archived file.
+ * and only once the backup was read and checked against its checksums: a missing
+ * backup, or one cut short on its way, leaves the current state as it is. The backup
+ * itself archives the workspaces before it copies live.db, so no lineage in the copy
+ * is older than its archived file.
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  truncateSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -86,6 +98,36 @@ function backupLines(): string[] {
     .map((line) => line.slice("docker compose exec live-host ".length));
 }
 
+/** one documented backup line, run as `docker compose exec live-host` runs it, its /data a test's folder */
+function backupLine(data: string, line: string) {
+  execFileSync("sh", ["-euc", line.replace(/\/data\b/g, data).replace(/^node apps\/live-host\//, "node ")], {
+    cwd: join(here, ".."),
+    env: { ...process.env, LIVE_DATA_DIR: data },
+    stdio: "pipe",
+  });
+}
+
+/** the documented backup of `data`, all of it but the line that clears the folder: data/backups */
+function documentedBackup(data: string): string {
+  for (const line of backupLines().filter((l) => !l.startsWith("rm "))) backupLine(data, line);
+  return join(data, "backups");
+}
+
+/** where each entry of a tar archive starts, in bytes (its 512-byte header) */
+function tarEntries(archive: string): Array<{ name: string; at: number }> {
+  const tar = readFileSync(archive);
+  const out: Array<{ name: string; at: number }> = [];
+  for (let at = 0; at + 512 <= tar.length;) {
+    const header = tar.subarray(at, at + 512);
+    if (header.every((b) => b === 0)) break;
+    const name = header.subarray(0, 100).toString("utf8").replace(/\0.*$/s, "");
+    const size = parseInt(header.subarray(124, 136).toString("utf8").replace(/\0.*$/s, "").trim() || "0", 8);
+    out.push({ name, at });
+    at += 512 + Math.ceil(size / 512) * 512;
+  }
+  return out;
+}
+
 /** the documented restore script, its /data and /restore pointing at a test's folders */
 function restoreScript(data: string, backups: string): string {
   const text = section("**From a copy made with `backup.ts`:**");
@@ -122,16 +164,10 @@ test("the documented backup archives the workspaces first and copies live.db sec
   // run as documented, with an edit stored between the two steps
   const { data, db, lineage, models } = runningHost("edit B, before the backup");
   const backups = join(data, "backups");
-  const run = (line: string) =>
-    execFileSync("sh", ["-euc", line.replace(/\/data\b/g, data).replace(/^node apps\/live-host\//, "node ")], {
-      cwd: join(here, ".."),
-      env: { ...process.env, LIVE_DATA_DIR: data },
-      stdio: "pipe",
-    });
-  for (const line of lines.slice(0, copy)) run(line);
+  for (const line of lines.slice(0, copy)) backupLine(data, line);
   lineage.save(ROOM, bytes("edit C, stored between the archive and the copy"));
   writeFileSync(join(models, "notes.md"), "edit C, stored between the archive and the copy");
-  run(lines[copy] ?? "");
+  backupLine(data, lines[copy] ?? "");
   db.close();
 
   const restored = mkdtempSync(join(tmpdir(), "designiq-restored-"));
@@ -148,12 +184,7 @@ test("the documented backup archives the workspaces first and copies live.db sec
 test("a backup.ts copy is restored by the documented commands: the backup read first, then the old -wal goes", () => {
   // the volume while the host runs, and a backup made as the docs make it
   const { data, db, lineage, models } = runningHost("edit B, in the backup");
-  const backups = mkdtempSync(join(tmpdir(), "designiq-backups-"));
-  execFileSync("tar", ["-C", data, "-cf", join(backups, "workspaces.tar"), "workspaces"]);
-  execFileSync("node", [join(here, "..", "src", "tools", "backup.ts"), join(backups, "live.db")], {
-    env: { ...process.env, LIVE_DATA_DIR: data },
-    stdio: "pipe",
-  });
+  const backups = documentedBackup(data);
   // after the backup: more stores (in -wal) and files, then the host stops
   // without folding its -wal into live.db
   lineage.save(ROOM, bytes("edit D, after the backup"));
@@ -180,19 +211,53 @@ test("a backup.ts copy is restored by the documented commands: the backup read f
     readFileSync(join(missed, "workspaces", "acme", "models", "processes", "notes.md"), "utf8"),
     "edit D, after the backup",
   );
-  // and with a copy but no archive in it, too
+  // and with a copy and its checksums but no archive, too
   copyFileSync(join(backups, "live.db"), join(empty, "live.db"));
+  copyFileSync(join(backups, "SHA256SUMS"), join(empty, "SHA256SUMS"));
   assert.throws(() => execFileSync("sh", ["-euc", restoreScript(unarchived, empty)], { stdio: "pipe" }));
   assert.equal(stored(unarchived), "edit D, after the backup");
 });
 
+test("a backup cut short stops the restore before anything of the current state is removed", () => {
+  const { data, db, lineage, models } = runningHost("edit B, in the backup");
+  for (let i = 0; i < 20; i++) writeFileSync(join(models, `m${i}.md`), `model ${i}\n`.repeat(100));
+  const backups = documentedBackup(data);
+  lineage.save(ROOM, bytes("edit D, after the backup"));
+  writeFileSync(join(models, "notes.md"), "edit D, after the backup");
+  const files = readdirSync(models).sort();
+
+  // a copy cut short on its way (an interrupted `docker compose cp`, a full disk):
+  // GNU tar unpacks an archive cut between two files without an error, and a
+  // live.db cut short copies like a whole one
+  const archive = join(backups, "workspaces.tar");
+  const entries = tarEntries(archive).filter((e) => e.name.endsWith(".md"));
+  const cut = entries[Math.floor(entries.length / 2)]?.at;
+  assert.ok(cut !== undefined && cut > 0, "the archive holds the models");
+  const damages: Record<string, (folder: string) => void> = {
+    "an archive cut between two files": (folder) => truncateSync(join(folder, "workspaces.tar"), cut),
+    "a live.db cut short": (folder) =>
+      truncateSync(join(folder, "live.db"), Math.floor(statSync(join(folder, "live.db")).size / 2)),
+    "an empty live.db": (folder) => truncateSync(join(folder, "live.db"), 0),
+  };
+  for (const [label, damage] of Object.entries(damages)) {
+    const stopped = stoppedCopy(data);
+    const damaged = mkdtempSync(join(tmpdir(), "designiq-damaged-"));
+    execFileSync("cp", ["-a", `${backups}/.`, damaged]);
+    damage(damaged);
+    assert.throws(() => execFileSync("sh", ["-euc", restoreScript(stopped, damaged)], { stdio: "pipe" }), label);
+    assert.equal(stored(stopped), "edit D, after the backup", `${label}: the current live.db keeps its -wal`);
+    const current = join(stopped, "workspaces", "acme", "models", "processes");
+    assert.deepEqual(readdirSync(current).sort(), files, `${label}: the workspaces stay as they are`);
+    assert.equal(readFileSync(join(current, "notes.md"), "utf8"), "edit D, after the backup");
+  }
+  db.close();
+});
+
 test("a backup.ts copy restored without the archive: the tar line left out, the workspaces go", () => {
   const { data, db, lineage, models } = runningHost("edit B, in the backup");
-  const backups = mkdtempSync(join(tmpdir(), "designiq-backups-"));
-  execFileSync("node", [join(here, "..", "src", "tools", "backup.ts"), join(backups, "live.db")], {
-    env: { ...process.env, LIVE_DATA_DIR: data },
-    stdio: "pipe",
-  });
+  const backups = documentedBackup(data);
+  // the archive of that run is lost: its checksum is not asked for
+  unlinkSync(join(backups, "workspaces.tar"));
   lineage.save(ROOM, bytes("edit D, after the backup"));
   writeFileSync(join(models, "notes.md"), "edit D, after the backup");
   const stopped = stoppedCopy(data);

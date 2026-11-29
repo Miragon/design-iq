@@ -242,6 +242,7 @@ misses the latest changes. Two ways to back up while the Live Host runs:
   docker compose exec live-host mkdir -p /data/backups
   docker compose exec live-host tar -C /data -cf /data/backups/workspaces.tar workspaces
   docker compose exec live-host node apps/live-host/src/tools/backup.ts /data/backups/live.db
+  docker compose exec live-host sh -c 'cd /data/backups && sha256sum live.db workspaces.tar > SHA256SUMS'
   docker compose cp live-host:/data/backups/. ./backups/
   docker compose exec live-host rm -r /data/backups
   ```
@@ -252,8 +253,11 @@ misses the latest changes. Two ways to back up while the Live Host runs:
   would be written over the archive's newer file. `backup.ts` writes a consistent copy with
   one `VACUUM INTO` that blocks no edit. The copy is self-contained: it has no `-wal` file of
   its own. Without an argument it writes `/data/backups/live-<timestamp>.db`; it never writes
-  over a file that is already there, so the last two lines take both files off the volume (to
-  `./backups` next to the compose file) and clear the folder for the next run.
+  over a file that is already there, so the last two lines take the files off the volume (to
+  `./backups` next to the compose file) and clear the folder for the next run. `SHA256SUMS`
+  holds the checksums of both files as the container wrote them; the restore checks them
+  before it removes anything, since a file cut short on its way (an interrupted copy, a full
+  disk) still unpacks or copies without an error.
 
 Restore the way you backed up. The two ways differ in the `-wal` file, and mixing them loses
 edits.
@@ -277,6 +281,7 @@ in a one-off container that sees the backup folder (run it next to the compose f
 docker compose stop live-host
 docker compose run --rm --no-deps -v "$PWD/backups:/restore:ro" live-host sh -euc '
   test -f /restore/live.db
+  (cd /restore && sha256sum --check --ignore-missing --quiet SHA256SUMS)
   rm -rf /data/restoring
   mkdir -p /data/restoring/workspaces
   tar -C /data/restoring -xf /restore/workspaces.tar
@@ -290,9 +295,11 @@ docker compose run --rm --no-deps -v "$PWD/backups:/restore:ro" live-host sh -eu
 docker compose up -d live-host
 ```
 
-Everything that reads the backup (the check, the unpacking, the copy) runs before anything
-of the current state is removed: a backup that is not there or cannot be read stops the
-script with the current `live.db`, its `-wal` file and the workspaces untouched. Without the
+Everything that reads the backup (the checks, the unpacking, the copy) runs before anything
+of the current state is removed: a backup that is not there, cannot be read or differs from
+its checksums stops the script with the current `live.db`, its `-wal` file and the
+workspaces untouched. The checksums matter because GNU tar unpacks an archive cut off between
+two files without an error, and a `live.db` cut short copies like a whole one. Without the
 archive of the same run, leave out the `tar` line: the workspaces are then replaced by an
 empty folder, since a `live.db` copy next to newer workspaces resumes its older lineages and
 writes them over the newer files. Either way, lineages, sessions and the registry come back.

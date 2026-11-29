@@ -12,14 +12,16 @@
  * would be written over the newer file after a restore).
  *
  * The copy is self-contained (no -wal file of its own). Restoring it, with the
- * host stopped: read every backup file into /data first (the copy next to
- * live.db, the archive unpacked beside the workspaces), then remove the current
+ * host stopped: check the backup files against the checksums written with them
+ * (a file cut short on its way still copies, and tar unpacks an archive cut off
+ * between two files without an error), read every one into /data (the copy next
+ * to live.db, the archive unpacked beside the workspaces), then remove the current
  * live.db-wal and live.db-shm, then move the copy into place as live.db and the
  * workspaces of the same run (or an empty folder: each repository is cloned
- * afresh). A backup that cannot be read then stops the restore before anything
- * of the current state is gone, and an old -wal left next to the copy would be
- * replayed into it. A volume snapshot is the other way round: restored exactly
- * as taken, its -wal included, which SQLite replays.
+ * afresh). A backup that cannot be read or differs from its checksums then stops
+ * the restore before anything of the current state is gone, and an old -wal left
+ * next to the copy would be replayed into it. A volume snapshot is the other way
+ * round: restored exactly as taken, its -wal included, which SQLite replays.
  */
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
