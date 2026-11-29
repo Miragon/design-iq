@@ -23,6 +23,8 @@ import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
 
 import {
+  carriedState,
+  carryInto,
   type LiveSession,
   type LiveSessionGroup,
   type MovedNotice,
@@ -322,6 +324,32 @@ test("a rename's moved notice reaches a session of the group; its document close
   assert.match(readFileSync(join(host.workspace, "processes", "order-to-cash.bpmn"), "utf8"), /not yet written/);
   assert.equal(sockets.length, 1);
   bob.destroy();
+});
+
+test("an edit made as the rename closed the room goes on in the new one: the editor carries it over (H21)", async () => {
+  const host = await liveHost();
+  const editor = peer(host.url, ORDER, "sess-alice");
+  await editor.whenSynced();
+  // the edit leaves as the notice arrives: the host retired the room already
+  editor.onMoved(() => append(editor, "<!-- typed as it was renamed -->"));
+  await host.rename("processes/order.bpmn", "order to cash");
+  await until("the edit is in the old document", () => textOf(editor).includes("typed as it was renamed"));
+  const kept = carriedState(editor.doc);
+  editor.destroy();
+
+  const NEW = room("processes/order-to-cash.bpmn");
+  const follow = peer(host.url, NEW, "sess-alice");
+  await follow.whenSynced();
+  assert.ok(!textOf(follow).includes("typed as it was renamed"), "the retired room never got it");
+  assert.equal(carryInto(follow.doc, kept), "carried");
+  await until("the host's new room has it", () =>
+    host.server.hocuspocus.documents.get(NEW)!.getText("content").toString().includes("typed as it was renamed"),
+  );
+  // once, and only it: the rest of the text stays as the room had it
+  const text = host.server.hocuspocus.documents.get(NEW)!.getText("content").toString();
+  assert.equal(text.split("typed as it was renamed").length, 2);
+  assert.equal(text.replace("<!-- typed as it was renamed -->", ""), FILES["processes/order.bpmn"]);
+  assert.equal(carryInto(follow.doc, kept), "nothing", "a second carry adds nothing");
 });
 
 test("the group's destroy ends every session and the socket; it is safe twice, and the group opens nothing after it", async () => {

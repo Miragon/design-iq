@@ -2,9 +2,10 @@
  * Side panel listing the open file's commit history on the default branch,
  * newest first. A row expands to the full message + actions: "Compare" opens
  * a diff of that commit against the LIVE document, "Restore" writes the
- * commit's content back into the live document — two-click confirm, because
- * it overwrites unreleased live edits for everyone in the session (the live
- * doc stays recoverable through this very history).
+ * commit's content back into the live document: two-click confirm, because
+ * it overwrites unreleased live edits for everyone in the session, and those
+ * are in no commit. The toast after it offers Undo (live-editor.tsx), as long
+ * as no one edited since.
  */
 import { Badge } from "@designiq/ui-kit/components/badge";
 import { Button, focusRing } from "@designiq/ui-kit/components/button";
@@ -15,6 +16,10 @@ import { useEffect, useState } from "react";
 import { SidePanel } from "@/components/side-panel";
 import { type FileCommitWire, HISTORY_LIMIT } from "@/lib/api";
 import { timeAgo } from "@/lib/time-ago";
+
+/** what an armed Restore says before the second click (the panel and the diff dialog) */
+export const RESTORE_CONSEQUENCE =
+  "Replaces the model for everyone editing it, unreleased changes included. Undo is offered right after.";
 
 function CommitItem({
   commit,
@@ -103,6 +108,7 @@ function CommitItem({
               {confirmRestore ? "Really restore?" : "Restore"}
             </Button>
           </div>
+          {confirmRestore && <p className="text-muted-foreground mt-2 text-xs">{RESTORE_CONSEQUENCE}</p>}
         </div>
       )}
     </div>

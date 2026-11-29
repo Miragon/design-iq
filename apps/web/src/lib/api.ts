@@ -33,6 +33,8 @@ import type {
   RepoVisitWire,
   ResolveConflictBody,
   ResolveConflictResult,
+  SyncBody,
+  SyncPreview,
   SyncResult,
   TodoJobWire,
   TodoTypeWire,
@@ -80,6 +82,7 @@ export type {
   RepoVisitWire,
   ResolveConflictBody,
   ResolveConflictResult,
+  SyncPreview,
   SyncResult,
   TodoAnchorWire,
   TodoElementWire,
@@ -175,8 +178,17 @@ export const deleteModels = (repo: string, body: DeleteModelsBody): Promise<Dele
 /** which models point at each of `paths` */
 export const fetchReferences = (repo: string, paths: string[]): Promise<ModelReferencesWire[]> =>
   api(`/api/repos/${repo}/references?${paths.map((p) => `path=${encodeURIComponent(p)}`).join("&")}`);
-/** hard-reset the repo's workspace onto origin/<default> — discards unreleased live edits */
-export const syncRepo = (repo: string): Promise<SyncResult> => api(`/api/repos/${repo}/sync`, { method: "POST" });
+/** what "Load latest" would discard now (every file, fresh from the host) */
+export const fetchSyncPreview = (repo: string): Promise<SyncPreview> => api(`/api/repos/${repo}/sync`);
+/** hard-reset the repo's workspace onto origin/<default> — discards unreleased live
+ *  edits; `token` is the preview the person confirmed (anything changed since → 409
+ *  sync/changes-moved) */
+export const syncRepo = (repo: string, token: string): Promise<SyncResult> =>
+  api(`/api/repos/${repo}/sync`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ token } satisfies SyncBody),
+  });
 export const releaseProcess = (repo: string, id: string): Promise<ReleaseResult> =>
   api(`/api/repos/${repo}/release/${encodeURIComponent(id)}`, { method: "POST" });
 /** every file differing from origin — the release dialog's selection pool */

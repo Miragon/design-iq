@@ -132,7 +132,7 @@ async function liveHost(opts: { maxDocBytes?: number; order?: string } = {}) {
           ensure: async () => workspace,
           resetToDefault: async () => {
             resets.push(`reset with ${[...liveDocs].length} room(s) loaded`);
-            return ["processes/order.bpmn"];
+            return { changed: ["processes/order.bpmn"] };
           },
         },
         liveDocs: () => [...liveDocs],

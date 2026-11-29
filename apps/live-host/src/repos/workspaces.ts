@@ -17,8 +17,9 @@
  * LIVE_GIT_URL_OVERRIDE (tests/offline): clone/fetch URL becomes
  * `<override>/<owner>/<name>.git` instead of the provider URL.
  */
+import { randomUUID } from "node:crypto";
 import { existsSync, lstatSync } from "node:fs";
-import { mkdir, readdir, readFile, rename, rm, rmdir, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, rename, rm, rmdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { roomName, roomPrefix } from "@designiq/contracts/live";
@@ -158,6 +159,33 @@ export interface FreshCheckout {
   onDefault(path: string, text: string, same?: (version: string) => boolean): Promise<PathOnDefault>;
   /** put `path` on the conflict list now, before its file is written */
   flag(path: string): Promise<void>;
+}
+
+/** more would be discarded than the person confirmed (resetToDefault's `expected`) */
+/** what "Load latest" would discard changed since the person was shown it */
+export class ChangesMovedError extends Error {
+  readonly discard: string[];
+  constructor(discard: string[]) {
+    super(`what "Load latest" would discard changed since it was shown (${discard.length} file(s) now)`);
+    this.name = "ChangesMovedError";
+    this.discard = discard;
+  }
+}
+
+/** the copy of what "Load latest" discards could not be made: nothing was discarded */
+export class NotKeptError extends Error {
+  constructor(detail: string) {
+    super(`the copy of what "Load latest" would discard could not be made, so nothing was discarded: ${detail}`);
+    this.name = "NotKeptError";
+  }
+}
+
+/** what a reset would discard: the paths, and the snapshot of the tree that holds them */
+export interface DiscardPreview {
+  /** repo-relative paths with unreleased changes (vs HEAD, and untracked), sorted */
+  discard: string[];
+  /** the tree id of the working tree's snapshot: a reset with another one refuses */
+  token: string;
 }
 
 export class WorkspaceManager {
@@ -1012,37 +1040,52 @@ export class WorkspaceManager {
    * (application/sync.ts) already rejects the host repo with a 422, this is the
    * defense-in-depth backstop.
    */
-  async resetToDefault(repo: ConnectedRepo): Promise<string[]> {
+  async resetToDefault(
+    repo: ConnectedRepo,
+    opts: {
+      /** the snapshot the person was shown and confirmed (discardPreview's token); another
+       *  one now → ChangesMovedError */
+      token?: string;
+      /** who asked, for the kept state's message */
+      by?: string;
+    } = {},
+  ): Promise<{ changed: string[]; kept?: string }> {
     if (this.isHostRepo(repo.fullName)) {
       throw new Error(`refusing to hard-reset the in-place host checkout ${repo.fullName}`);
     }
-    return this.serial(repo, () => this.hardReset(repo));
+    return this.serial(repo, () => this.hardReset(repo, opts));
   }
 
-  private async hardReset(repo: ConnectedRepo): Promise<string[]> {
+  /** what resetToDefault would discard now: the unreleased changes, no fetch (what main
+   *  brings is no loss), with the snapshot that holds them */
+  async discardPreview(repo: ConnectedRepo): Promise<DiscardPreview> {
+    if (this.isHostRepo(repo.fullName)) return { discard: [], token: "" };
+    return this.serial(repo, async () => {
+      const dir = this.dir(repo);
+      const discard = [...(await this.unreleased(repo, dir))].sort();
+      return { discard, token: await this.withSnapshot(dir, async (tree) => tree) };
+    });
+  }
+
+  private async hardReset(
+    repo: ConnectedRepo,
+    opts: { token?: string; by?: string },
+  ): Promise<{ changed: string[]; kept?: string }> {
     const dir = this.dir(repo);
     const token = await this.registry.tokenFor(repo);
     await runGit(["-C", dir, "fetch", "origin", repo.defaultBranch], { env: gitEnv(token) });
     await this.noteDefaultBranch(repo, dir);
-    const affected = new Set<string>();
-    // tracked files whose working-tree content (committed or not) differs from
-    // origin — exactly what `reset --hard` will overwrite
-    const { stdout: diff } = await runGit(["-C", dir, "diff", "--name-only", `origin/${repo.defaultBranch}`], {
-      maxBuffer: GIT_OUT_MAX,
+    // what the reset rewrites (main's changes too): their lineages take the files in
+    const affected = await this.discardable(repo, dir);
+    const unreleased = await this.unreleased(repo, dir);
+    // the person confirmed what they saw: a change made since (a colleague's edit, an
+    // agent's save, to a listed file too) is not theirs to discard unseen (review H5).
+    // What the reset discards stays reachable: the whole tree, untracked files
+    // included, as a commit under refs/designiq/discarded/, or nothing is discarded
+    const kept = await this.withSnapshot(dir, async (tree) => {
+      if (opts.token !== undefined && tree !== opts.token) throw new ChangesMovedError([...unreleased].sort());
+      return unreleased.size > 0 ? this.keepDiscarded(dir, tree, opts.by) : undefined;
     });
-    // untracked files (live-created, never committed) — `clean -fd` removes them
-    const { stdout: untracked } = await runGit(["-C", dir, "ls-files", "--others", "--exclude-standard"], {
-      maxBuffer: GIT_OUT_MAX,
-    });
-    // a room a restore could not put back yet is no edit of this tree: the reset
-    // never saw it, so its lineage is not the caller's to follow to main's file
-    const waiting = await this.pendingPaths(repo, dir);
-    for (const list of [diff, untracked]) {
-      for (const line of list.split("\n")) {
-        const p = line.trim();
-        if (p && !isReplaceTemp(p) && !waiting.has(p)) affected.add(p); // a leftover temp file is no model
-      }
-    }
     await runGit(["-C", dir, "reset", "--hard", `origin/${repo.defaultBranch}`]);
     await runGit(["-C", dir, "clean", "-fd"]);
     // nothing unreleased is left to conflict, and an open release that merges
@@ -1056,7 +1099,83 @@ export class WorkspaceManager {
     // the fetch may have let in a room a restore could not put back yet: it goes
     // back now, flagged, before anything reads the reset tree
     await this.retryRestore(repo, dir);
-    return [...affected];
+    return { changed: [...affected], ...(kept ? { kept } : {}) };
+  }
+
+  /**
+   * `use` the working tree as it stands, untracked files too, written as a git tree
+   * through a temporary index (seeded from the real one, so tracked files an ignore
+   * rule matches stay in, and unchanged files are not hashed again): the real index
+   * and the tree stay untouched. The tree id fingerprints every byte a reset would
+   * discard. The index has a name of its own per call: a lock a killed host left
+   * behind (it runs as PID 1 every time) never blocks the next one.
+   */
+  private async withSnapshot<T>(dir: string, use: (tree: string) => Promise<T>): Promise<T> {
+    const gitDir = await this.gitDir(dir);
+    const index = join(gitDir, `designiq-snapshot-${randomUUID()}.index`);
+    const env = { ...gitEnv(undefined), GIT_INDEX_FILE: index };
+    try {
+      if (existsSync(join(gitDir, "index"))) await copyFile(join(gitDir, "index"), index);
+      await runGit(["-C", dir, "add", "-A"], { env, maxBuffer: GIT_OUT_MAX });
+      const tree = (await runGit(["-C", dir, "write-tree"], { env })).stdout.trim();
+      return await use(tree);
+    } catch (e) {
+      if (e instanceof ChangesMovedError || e instanceof NotKeptError) throw e;
+      throw new NotKeptError(scrub((e as Error).message).split("\n")[0] ?? "git failed");
+    } finally {
+      await rm(index, { force: true });
+      await rm(`${index}.lock`, { force: true });
+    }
+  }
+
+  /** the snapshot `tree` as a commit on HEAD under refs/designiq/discarded/<time> */
+  private async keepDiscarded(dir: string, tree: string, by: string | undefined): Promise<string> {
+    const env = {
+      ...gitEnv(undefined),
+      GIT_AUTHOR_NAME: "designIQ",
+      GIT_AUTHOR_EMAIL: "designiq@localhost",
+      GIT_COMMITTER_NAME: "designIQ",
+      GIT_COMMITTER_EMAIL: "designiq@localhost",
+    };
+    const message = `kept before "Load latest"${by ? ` by @${by}` : ""}`;
+    const commit = (await runGit(["-C", dir, "commit-tree", tree, "-p", "HEAD", "-m", message], { env })).stdout.trim();
+    const ref = `refs/designiq/discarded/${new Date().toISOString().replace(/[:.]/g, "-")}-${randomUUID().slice(0, 8)}`;
+    await runGit(["-C", dir, "update-ref", ref, commit]);
+    return ref;
+  }
+
+  /** the paths of a NUL-separated git listing (-z: no quoting of unusual names); a
+   *  crash's leftover temp file (domain/temp-file.ts) is no model and never listed */
+  private async paths(dir: string, args: string[]): Promise<string[]> {
+    const { stdout } = await runGit(["-C", dir, ...args], { maxBuffer: GIT_OUT_MAX });
+    return stdout.split("\0").filter((p) => p !== "" && !isReplaceTemp(p));
+  }
+
+  /** what a reset rewrites or removes: tracked files that differ from origin (main's
+   *  changes and the unreleased ones) and untracked ones */
+  private async discardable(repo: ConnectedRepo, dir: string): Promise<Set<string>> {
+    // a room a restore could not put back yet is no edit of this tree: the reset
+    // never saw it, so its lineage is not the caller's to follow to main's file
+    const waiting = await this.pendingPaths(repo, dir);
+    return new Set(
+      [
+        ...(await this.paths(dir, ["diff", "--name-only", "-z", `origin/${repo.defaultBranch}`])),
+        ...(await this.paths(dir, ["ls-files", "--others", "--exclude-standard", "-z"])),
+      ].filter((p) => !waiting.has(p)),
+    );
+  }
+
+  /** what a reset loses: changes against HEAD, untracked files, and files of commits
+   *  here that origin does not have (none, unless something committed in the checkout) */
+  private async unreleased(repo: ConnectedRepo, dir: string): Promise<Set<string>> {
+    const local = await this.paths(dir, ["diff", "--name-only", "-z", `origin/${repo.defaultBranch}...HEAD`]).catch(
+      () => [] as string[],
+    );
+    return new Set([
+      ...(await this.paths(dir, ["diff", "--name-only", "-z", "HEAD"])),
+      ...(await this.paths(dir, ["ls-files", "--others", "--exclude-standard", "-z"])),
+      ...local,
+    ]);
   }
 
   /**

@@ -23,6 +23,7 @@ import * as monaco from "monaco-editor";
 import { Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { ModalDialog } from "@/components/dialog-shell";
+import { RESTORE_CONSEQUENCE } from "@/components/history-panel";
 import type { FileCommitWire } from "@/lib/api";
 import { installMonacoLanguages } from "@/lib/monaco-languages";
 import { installMonacoTheme, MONACO_OPTIONS } from "@/lib/monaco-theme";
@@ -131,6 +132,9 @@ export function HistoryDiffDialog({
             <RotateCcw />
             {restorePending ? "Restoring…" : confirmRestore ? "Really restore?" : "Restore this version"}
           </Button>
+          {confirmRestore && !restorePending && (
+            <span className="text-muted-foreground max-w-64 text-xs">{RESTORE_CONSEQUENCE}</span>
+          )}
           {/* the dialog opens on Close: the first control would be a view toggle or Restore */}
           <Button variant="ghost" size="icon" className="size-7" title="Close" onClick={onClose} data-autofocus>
             <X />

@@ -1,3 +1,4 @@
+import { ApiError } from "@designiq/api-client";
 import { byId } from "@designiq/notations";
 import { type NotationDescriptor, NOTATIONS } from "@designiq/notations";
 import { hasTemplate } from "@designiq/notations/templates";
@@ -59,7 +60,7 @@ import { notationIcon } from "@/components/notation-icon";
 import { ReleaseDialog } from "@/components/release-dialog";
 import { RenameModelDialog } from "@/components/rename-model-dialog";
 import { SyncRepoDialog } from "@/components/sync-repo-dialog";
-import type { MoveModelsResult } from "@/lib/api";
+import { fetchSyncPreview, type MoveModelsResult, type SyncPreview } from "@/lib/api";
 import { type ModelTarget, modelTarget, useOpenModel } from "@/lib/model-target";
 import {
   useDecisions,
@@ -227,17 +228,7 @@ export function ProcessList() {
     anchorRef.current = null;
   }, [dir]);
 
-  // models (processes AND decisions) with unreleased live edits the reset
-  // would discard, and repos being actively edited (Variant A: a reset can't
-  // safely race an open session). Decisions used to be discarded UNLISTED —
-  // the confirmation named only processes while the reset dropped both.
-  // keyed by PATH: names may collide across kinds (order.bpmn + order.dmn are
-  // legal separate namespaces), paths are unique repo-wide
-  const dirtyModels = [
-    ...list.filter((p) => p.dirty).map((p) => ({ path: p.bpmn, name: p.name })),
-    ...decisions.filter((d) => d.dirty).map((d) => ({ path: d.path, name: d.name })),
-    ...otherModels.filter((m) => m.dirty).map((m) => ({ path: m.path, name: m.name })),
-  ];
+  // repos being actively edited (Variant A: a reset can't safely race an open session)
   const activeSessions = [...list, ...decisions, ...otherModels].reduce((n, m) => n + m.liveSessions, 0);
 
   // the folder tree: disk folders (includes empty ones) ∪ ancestors of every
@@ -354,25 +345,55 @@ export function ProcessList() {
       : navigate({ to: "/r/$owner/$repo/f/$", params: { owner, repo: name, _splat: row.path } });
   const segments = dir === "" ? [] : dir.split("/");
 
-  const runSync = () =>
-    sync.mutate(undefined, {
+  // what the reset would discard, fresh from the host when the person asks: the
+  // model list here is cached and knows only models, the reset takes every file
+  const [preview, setPreview] = useState<SyncPreview>({ branch: "", discard: [], token: "" });
+  const discard = preview.discard;
+  const [checking, setChecking] = useState(false);
+  const runSync = (token: string) =>
+    sync.mutate(token, {
       onSuccess: (result) => {
         setConfirmOpen(false);
         toast.success(
           result.changed.length === 0
             ? `Already up to date with ${result.branch}`
-            : `Loaded latest from ${result.branch} — ${result.changed.length} file${result.changed.length === 1 ? "" : "s"} updated`,
+            : `Loaded latest from ${result.branch}: ${result.changed.length} file${result.changed.length === 1 ? "" : "s"} updated`,
+          result.kept
+            ? { description: "A copy of what was discarded is kept in the workspace's git history." }
+            : undefined,
         );
       },
-      // the dialog shows sync.error inline; the clean (no-dialog) path needs a toast
       onError: (e) => {
+        // a change landed since the list was shown: show the list again (another
+        // 409, open editing sessions, is said like any other refusal)
+        if (e instanceof ApiError && e.code === "sync/changes-moved") {
+          fetchSyncPreview(repo).then(
+            (next) => {
+              setPreview(next);
+              setConfirmOpen(true);
+            },
+            (failed: Error) => toast.error(failed.message),
+          );
+          return;
+        }
+        // the dialog shows sync.error inline; the clean (no-dialog) path needs a toast
         if (!confirmOpen) toast.error(e.message);
       },
     });
 
-  const onLoadLatest = () => {
-    if (dirtyModels.length > 0) setConfirmOpen(true);
-    else runSync();
+  const onLoadLatest = async () => {
+    sync.reset(); // the dialog shows this attempt's error, not the last one's
+    setChecking(true);
+    try {
+      const next = await fetchSyncPreview(repo);
+      setPreview(next);
+      if (next.discard.length > 0) setConfirmOpen(true);
+      else runSync(next.token);
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setChecking(false);
+    }
   };
 
   const [sorting, setSorting] = useState<SortingState>([{ id: "name", desc: false }]);
@@ -582,8 +603,8 @@ export function ProcessList() {
             <Button
               variant="outline"
               size="sm"
-              onClick={onLoadLatest}
-              disabled={sync.isPending || activeSessions > 0}
+              onClick={() => void onLoadLatest()}
+              disabled={sync.isPending || checking || activeSessions > 0}
               title={
                 activeSessions > 0
                   ? `Close the ${activeSessions} active editing session${activeSessions === 1 ? "" : "s"} first`
@@ -797,10 +818,10 @@ export function ProcessList() {
       {confirmOpen && (
         <SyncRepoDialog
           branch={branch}
-          dirtyModels={dirtyModels}
+          discard={discard}
           pending={sync.isPending}
           error={sync.error}
-          onConfirm={runSync}
+          onConfirm={() => runSync(preview.token)}
           onClose={() => setConfirmOpen(false)}
         />
       )}

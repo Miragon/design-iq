@@ -484,7 +484,7 @@ export function useCreateProcess(repo: string) {
 export function useSyncRepo(repo: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: () => syncRepo(repo),
+    mutationFn: (token: string) => syncRepo(repo, token),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["processes", repo] });
       void qc.invalidateQueries({ queryKey: ["decisions", repo] }); // never-released .dmn files are gone too

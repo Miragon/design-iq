@@ -7,6 +7,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  goneReason,
+  isGoneRefusal,
   isUnreadableRefusal,
   MOVED_NOTICE,
   movedNotice,
@@ -181,4 +183,14 @@ test("SESSION_EXPIRED: a frozen wire value, never read as a denied access or an 
   assert.equal(SESSION_EXPIRED, "session-expired");
   assert.notEqual(SESSION_EXPIRED, "permission-denied");
   assert.equal(isUnreadableRefusal(SESSION_EXPIRED), false);
+});
+
+test("isGoneRefusal: a file renamed, moved or deleted while the room was closed is told from a denied access", () => {
+  const gone = goneReason("processes/order.bpmn");
+  assert.match(gone, /^processes\/order\.bpmn is no longer in this repository: it was renamed, moved or deleted$/);
+  assert.equal(isGoneRefusal(gone), true);
+  assert.equal(isGoneRefusal(`auth failed: ${gone}`), true);
+  for (const denied of ["permission-denied", "no such file: acme/models/processes/order.bpmn", ""]) {
+    assert.equal(isGoneRefusal(denied), false, denied);
+  }
 });

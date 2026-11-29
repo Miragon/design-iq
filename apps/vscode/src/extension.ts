@@ -25,6 +25,7 @@
  * where a board is edited.
  */
 import {
+  isGoneRefusal,
   isUnreadableRefusal,
   type MovedNotice,
   type PresenceUser,
@@ -368,6 +369,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       // The reason quotes the file (an element id), so the notice is a fixed sentence (notice-text.ts).
       if (isUnreadableRefusal(reason)) {
         void vscode.window.showErrorMessage(`designIQ: ${unreadableNotice(room, reason)}`);
+        return;
+      }
+      // renamed, moved or deleted while the editor was offline: no sign-in brings it back
+      if (isGoneRefusal(reason)) {
+        void vscode.window.showErrorMessage(
+          plainText(`designIQ: ${room.split("/").pop() ?? room} was renamed, moved or deleted while you were offline.`),
+        );
         return;
       }
       void vscode.window.showErrorMessage(refusalNotice(room, reason), "Sign in").then((choice) => {

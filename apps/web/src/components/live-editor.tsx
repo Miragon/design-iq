@@ -31,7 +31,7 @@ import {
   SESSION_EXPIRED,
   STALE_HISTORY,
 } from "@designiq/contracts/live";
-import { openLiveSession, openLiveSessionGroup } from "@designiq/live-client";
+import { carriedState, carryInto, openLiveSession, openLiveSessionGroup } from "@designiq/live-client";
 import { byExtension, hasTodos as offersTodos, type MediaKind, modelStem } from "@designiq/notations";
 import { docCodecFor } from "@designiq/notations/codecs";
 import { cn } from "@designiq/ui-kit/lib/utils";
@@ -66,6 +66,7 @@ import {
   type TodoWire,
 } from "@/lib/api";
 import { type FocusableCanvas, focusCanvasIn, viewSwitchFocus } from "@/lib/canvas-focus";
+import { keepForRoom, takeForRoom } from "@/lib/carry-over";
 import { editorHolds, refusalText, shownStatus, watchClosedRoom } from "@/lib/connection-state";
 import {
   editorLayers,
@@ -316,6 +317,8 @@ export function LiveEditor({
   const contentRef = useRef<Y.Text | null>(null);
   // the document as its file's text, by the room's shape, for Compare/Restore
   const docTextRef = useRef<LiveDocText | null>(null);
+  /** keep what the open document holds for the editor of `room` (lib/carry-over) */
+  const keepStateRef = useRef<((room: string) => void) | null>(null);
   const [diff, setDiff] = useState<{ commit: FileCommitWire; historical: string; current: string } | null>(null);
 
   const todoList = todosQuery.data;
@@ -400,10 +403,11 @@ export function LiveEditor({
     };
     // the model was renamed (#208): the Live Host closes this room right
     // after the notice — the screen follows the document to its new path
-    let moved = false;
+    keepStateRef.current = (room) => keepForRoom(room, carriedState(session.doc));
+    let moved: MovedNotice | undefined;
     const offMoved = session.onMoved((notice) => {
       if (cancelled) return;
-      moved = true;
+      moved = notice;
       setMovedTo(notice);
     });
     // the Live Host refused the socket at its connection cap: the provider keeps
@@ -492,6 +496,15 @@ export function LiveEditor({
     const attach = async () => {
       if (cancelled || attached) return;
       attached = true;
+      // opened by following a rename: an edit made here just before it, which the
+      // old room never got, goes on in this one (lib/carry-over)
+      const carried = takeForRoom(roomName(repo, docPath));
+      if (carried && carryInto(session.doc, carried) === "diverged") {
+        toast.warning(`Your last edits before the rename could not be carried over to ${fileName}`, {
+          description: "The model's history changed meanwhile. Check it and redo them if they are missing.",
+          duration: 15_000,
+        });
+      }
       const ytext = session.content;
       contentRef.current = ytext;
       // a structured document's file text is its codec's (every structured
@@ -784,6 +797,9 @@ export function LiveEditor({
       offSourceLayout?.();
       sourceEditor?.dispose();
       sourceModel?.dispose();
+      // the editor at the new path carries on what this document held
+      if (moved) keepForRoom(moved.room, carriedState(session.doc));
+      keepStateRef.current = null;
       session.destroy(); // provider AND socket
     };
     // NOT me.wsToken: a new sign-in signs the open session in again
@@ -912,6 +928,9 @@ export function LiveEditor({
         return void toast.error("Restore cancelled — the live session ended before the commit content arrived.");
       }
       const version = commit.sha.slice(0, 7);
+      // what the document held, everyone's unreleased edits included: the toast's
+      // Undo writes it back (the canvas re-import clears the modeler's own undo)
+      const before = doc.read();
       const outcome = doc.restore(historical);
       if (outcome.kind === "refused") {
         return void toast.error(`${fileName} cannot be restored to ${version}`, {
@@ -922,7 +941,27 @@ export function LiveEditor({
       if (outcome.kind === "unchanged") {
         return void toast(`${fileName} already matches ${version}`, { description: "Nothing to restore." });
       }
-      toast.success(`Restored ${fileName} to ${version}`, { description: commit.subject });
+      const restored = doc.read();
+      toast.success(`Restored ${fileName} to ${version}`, {
+        description: commit.subject,
+        duration: 15_000,
+        action: {
+          label: "Undo",
+          onClick: () => {
+            const live = docTextRef.current;
+            if (!live || !aliveRef.current) return void toast.error("Undo is gone: the live session ended.");
+            // only over the restore itself: an edit made since would go with it
+            if (live.read() !== restored) {
+              return void toast.error(`${fileName} changed after the restore`, {
+                description: "Undoing now would drop those edits too, so nothing was written.",
+              });
+            }
+            const back = live.restore(before);
+            if (back.kind === "refused") return void toast.error(`Undo failed: ${back.reason}.`);
+            toast.success(`${fileName} is back as it was before the restore`);
+          },
+        },
+      });
     },
     onError: onActionError,
   });
@@ -1166,8 +1205,12 @@ export function LiveEditor({
           repo={repo}
           model={self}
           onClose={() => setRenameOpen(false)}
-          // the moved notice usually gets here first — both lead to the same page
-          onRenamed={(result) => void openModel(result.path, { replace: true, ignoreBlocker: true })}
+          // the moved notice usually gets here first, both lead to the same page; without
+          // one (the socket was down) what this tab holds goes along all the same
+          onRenamed={(result) => {
+            keepStateRef.current?.(roomName(repo, result.path));
+            void openModel(result.path, { replace: true, ignoreBlocker: true });
+          }}
         />
       )}
       {duplicateOpen && (

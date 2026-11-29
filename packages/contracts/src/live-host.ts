@@ -517,6 +517,25 @@ export interface SyncResult {
   branch: string;
   /** repo-relative paths whose content the reset changed or removed */
   changed: string[];
+  /** the git ref in the workspace that keeps what the reset discarded
+   *  (refs/designiq/discarded/<time>): an administrator can bring files back */
+  kept?: string;
+}
+
+/** GET /api/repos/:fullName/sync — what "Load latest" would discard now */
+export interface SyncPreview {
+  branch: string;
+  /** every repo-relative path with unreleased changes the reset would discard, sorted */
+  discard: string[];
+  /** the snapshot of what it would discard: POST it back to confirm exactly that */
+  token: string;
+}
+
+/** POST /api/repos/:fullName/sync body: what the person was shown */
+export interface SyncBody {
+  /** the preview's token: anything changed since → 409 sync/changes-moved; absent: no
+   *  check (older clients) */
+  token?: string;
 }
 
 /**

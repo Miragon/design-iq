@@ -25,6 +25,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 
 import {
+  isGoneRefusal,
   parseStoreNotice,
   SESSION_EXPIRED,
   STALE_HISTORY,
@@ -310,7 +311,13 @@ test("onLoadDocument: throws for a missing file (room validated, nothing registe
   const { deps, hooks } = setup();
   await assert.rejects(
     () => hooks.onLoadDocument({ document: new Y.Doc(), documentName: "acme/models/processes/ghost.bpmn" }),
-    /no such file/,
+    (e: Error & { reason?: string }) => {
+      assert.match(e.message, /no such file/);
+      // the client reads the reason: the file is gone, not access denied
+      assert.ok(isGoneRefusal(e.reason ?? ""), String(e.reason));
+      assert.match(e.reason ?? "", /^processes\/ghost\.bpmn is no longer in this repository/);
+      return true;
+    },
   );
   // a failed load must leak neither a live room nor a guard entry
   assert.equal(deps.liveDocs.size, 0);

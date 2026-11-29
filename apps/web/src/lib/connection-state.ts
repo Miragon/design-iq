@@ -11,7 +11,7 @@
  *   for a reload only once the socket outlived the close by `waitMs`;
  * - refusalText: the words for a room the host refused.
  */
-import { isUnreadableRefusal, SESSION_EXPIRED, TOO_MANY_CONNECTIONS } from "@designiq/contracts/live";
+import { isGoneRefusal, isUnreadableRefusal, SESSION_EXPIRED, TOO_MANY_CONNECTIONS } from "@designiq/contracts/live";
 
 import type { Unconfirmed } from "./unconfirmed-changes.ts";
 
@@ -122,6 +122,16 @@ export function refusalText(reason: string, unsynced: number): string {
   }
   if (reason === TOO_MANY_CONNECTIONS) {
     return "You have too many live connections open. Close designIQ in other tabs or windows, then reload this page.";
+  }
+  // renamed, moved or deleted while this tab was away (no moved notice reached it):
+  // no sign-in brings it back
+  if (isGoneRefusal(reason)) {
+    return (
+      `${reason}. ` +
+      (unsynced > 0
+        ? "What you changed here since is not saved: copy it from the source view before you leave."
+        : "If it was renamed or moved, the repository page lists it under its new path.")
+    );
   }
   // a board on disk its reader would not write back whole is refused as well: say why, not "denied"
   if (isUnreadableRefusal(reason)) return reason;
