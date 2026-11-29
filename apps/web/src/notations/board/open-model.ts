@@ -18,15 +18,23 @@
  *   on screen: here that is "armed", so of all the editors on a board only the armed one acts. The
  *   person is announced in the model's room (LinkedFiles.present) only while they edit it there,
  *   and not while the shell shows the board's source instead.
+ * - Its room closed: a restart closes every room over the open socket before it ends it, and the
+ *   session rejoins on the next one, so the node says it loads and turns ready again at the next
+ *   sync, its editor and what it holds kept. It fails only on a close nothing brings back (a
+ *   history the room refuses, the size limit, a file that is gone) or a room that is not taken
+ *   back while the socket stays up (watchClosedRoom). It failed at every close before, and
+ *   stayed failed after each deploy until the page was reloaded.
  * - The end: the editor first, then the session it was bound to, one task after destroy(): what
  *   the editor committed last is still on its way to the room then. What is still on its way
  *   when the node goes (a session that syncs, an editor that loads) is closed when it arrives,
  *   and `closed` says when nothing of the node is bound any more.
  * Node-loadable: the shell's parts and the product editor are injected.
  */
+import { DOC_TOO_LARGE, HISTORY_RENEWED, isGoneRefusal, STALE_HISTORY } from "@designiq/contracts/live";
 import type { LiveSession } from "@designiq/live-client";
 import type { EmbeddedEditor, EmbeddedEditorContext } from "@miragon/board-renderer";
 
+import { watchClosedRoom } from "../../lib/connection-state.ts";
 import type { EditorContext, LayerVisibility, LinkedFiles, MountedEditor } from "../registry.ts";
 import { modelStateLine } from "./model-state.ts";
 import type { ModelTexts } from "./model-texts.ts";
@@ -47,6 +55,8 @@ export interface OpenModelDeps {
   readonly texts: ModelTexts;
   /** the board's log for what no person needs to read (an editor call that threw) */
   readonly log?: (line: string) => void;
+  /** how long a room closed over a socket that stays up may wait to be taken back (tests) */
+  readonly closedRoomWaitMs?: number;
 }
 
 export interface OpenedModel extends EmbeddedEditor {
@@ -55,6 +65,18 @@ export interface OpenedModel extends EmbeddedEditor {
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/** what a close of the room nothing brings back says, or undefined for a close the session
+ *  rejoins after (a restart's) */
+function finalClose(reason: string): string | undefined {
+  if (reason === STALE_HISTORY) return "It was replaced while this board was away. Reload the page.";
+  if (reason === HISTORY_RENEWED) {
+    return "The Live Host renewed its history while this board was away. Reload the page.";
+  }
+  if (reason === DOC_TOO_LARGE) return "It reached the Live Host's size limit, so the latest change was not saved.";
+  if (isGoneRefusal(reason)) return `${reason}.`;
+  return undefined;
+}
 
 export function openModel(context: EmbeddedEditorContext, deps: OpenModelDeps): OpenedModel {
   const { element, path } = context;
@@ -305,6 +327,16 @@ export function openModel(context: EmbeddedEditorContext, deps: OpenModelDeps): 
       return;
     }
     session = linked;
+    // a room closed over a socket that stays up, never taken back: the node fails
+    const closedRoom = watchClosedRoom({
+      stranded: () => {
+        if (session === linked)
+          failed(new Error("The Live Host closed it and has not taken it back. Reload the page."));
+      },
+      ...(deps.closedRoomWaitMs !== undefined ? { waitMs: deps.closedRoomWaitMs } : {}),
+    });
+    /** the room was closed for a restart: the next sync takes it back */
+    let rejoining = false;
     sessionOffs.push(
       // renamed or moved while the board has it open: the Live Host says where it went, then closes the room
       linked.onMoved((notice) => {
@@ -313,9 +345,23 @@ export function openModel(context: EmbeddedEditorContext, deps: OpenModelDeps): 
         paths.moved(path, notice.to);
         relocate(notice.to);
       }),
-      linked.onDocClose(() => {
-        if (!moved && session === linked) failed(new Error("the Live Host closed this model's live document"));
+      linked.onDocClose((reason) => {
+        if (moved || session !== linked) return;
+        const final = finalClose(reason);
+        if (final !== undefined) return failed(new Error(final));
+        // a restart: the session rejoins on the next socket, the editor and its changes stay
+        rejoining = true;
+        if (state.current() === "ready") state.show("loading");
+        closedRoom.closed();
       }),
+      linked.onOnline((online) => closedRoom.online(online)),
+      linked.onSynced(() => {
+        closedRoom.synced();
+        if (!rejoining) return;
+        rejoining = false;
+        if (state.current() === "loading" && drawn) state.show("ready");
+      }),
+      () => closedRoom.dispose(),
     );
     state.show(drawn ? "ready" : "loading");
     try {

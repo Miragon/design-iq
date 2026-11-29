@@ -129,7 +129,14 @@ import {
 import type { AgentPresence } from "../application/agent-presence.ts";
 import { authorizeRepo } from "../application/authz.ts";
 import { resolveConflict } from "../application/conflicts.ts";
-import { type DirectDoc, editContent, getContent, modelProblems, putContent } from "../application/content.ts";
+import {
+  type ContentDeps,
+  type DirectDoc,
+  editContent,
+  getContent,
+  modelProblems,
+  putContent,
+} from "../application/content.ts";
 import { addFavorite, type FavoritesStore, recordVisit, removeFavorite } from "../application/favorites.ts";
 import { fileAtCommit, fileHistory } from "../application/history.ts";
 import type { LoginCodeStore } from "../application/login-codes.ts";
@@ -158,7 +165,7 @@ import { closeTodoFor, fileTodo, listOpenTodos, listTodoTypesFor, todoListModel 
 import type { WsTicketStore } from "../application/ws-tickets.ts";
 import { isCrossSite } from "../auth/none.ts";
 import { describeError } from "../domain/error-detail.ts";
-import { inRequest, requestIdOf } from "../log.ts";
+import { bounded, inRequest, requestIdOf } from "../log.ts";
 import type { RepoConnectionSource } from "../ports/connection-source.ts";
 import type { GitProvider } from "../ports/git-provider.ts";
 import type { IssueTracker } from "../ports/issue-tracker.ts";
@@ -251,6 +258,9 @@ export interface ApiOptions {
   /** the room size cap — content PUT enforces it itself (the ws-side ingest
    * guard never runs for direct connections) */
   maxDocBytes: number;
+  /** the rooms' size guard, shared with the ws rooms: a write that would take a
+   *  document past the cap is refused before it is made (application/content.ts) */
+  docGuard?: ContentDeps["docGuard"];
   /** native OIDC bearer-JWT auth (headless clients) — absent = session-ids only.
    * The verifier throws typed AppErrors (401) on every failure; api.ts stays
    * adapter-free, the implementation is injected from server.ts (auth/oidc.ts). */
@@ -281,6 +291,10 @@ export interface ApiOptions {
   /** true once a shutdown began (http/shutdown.ts): every request is answered 503 with
    *  Retry-After, so none starts a write while the documents flush. Absent: never */
   closing?: () => boolean;
+  /** where a line a caller without a session causes goes (a bearer refused, a 4xx
+   *  before any sign-in, an editor scheme nobody listed): anyone can cause as many as
+   *  they like, so server.ts throttles them (review M51). Absent: console.log */
+  strangerLine?: (line: string) => void;
   /** single-use ws tickets for the MCP-App widget's live Yjs connection
    * (application/ws-tickets.ts) — absent = the widget stays on bridge autosave */
   wsTickets?: WsTicketStore;
@@ -437,7 +451,9 @@ export function startApi(port: number, opts: ApiOptions): Server {
       const unlisted = unlistedScheme(params, opts.editorSchemes ?? editorSchemes(undefined));
       if (unlisted !== undefined) {
         // an editor this host does not know yet: say which, so the operator can add it
-        console.log(`editor sign-in refused: scheme '${unlisted}' is not in the editors' list or LIVE_EDITOR_SCHEMES`);
+        (opts.strangerLine ?? console.log)(
+          `editor sign-in refused: scheme '${unlisted}' is not in the editors' list or LIVE_EDITOR_SCHEMES`,
+        );
         send(res, 400, {
           error:
             `this host does not accept sign-ins from the editor scheme '${unlisted}': ` +
@@ -1324,10 +1340,6 @@ export function startApi(port: number, opts: ApiOptions): Server {
       // probe at the tenant boundary (review L32, L42)
       const logged = errorBody(e).status;
       const code = e instanceof AppError ? ` ${e.code}` : "";
-      const line = `${logged}${code} on ${req.method} ${url.pathname}: ${describeError(e)}`;
-      if (logged >= 500) console.error(line);
-      else if (code === " auth/wrong-tenant") console.warn(`security: ${line}`);
-      else console.log(line);
       // sessionOf can itself throw (an expired-cookie lookup DELETEs — a SQLite
       // write): on a full/readonly disk the 500 path must degrade to anonymous,
       // not double-fault into an unhandled rejection that kills the process.
@@ -1342,6 +1354,14 @@ export function startApi(port: number, opts: ApiOptions): Server {
           /* degraded storage or a failing JWT re-verify — treat as anonymous */
         }
       }
+      // the path as the caller sent it, up to 300 characters: a URL is up to 16 KB
+      const line = `${logged}${code} on ${req.method} ${bounded(url.pathname, 300)}: ${describeError(e)}`;
+      if (logged >= 500) console.error(line);
+      else if (code === " auth/wrong-tenant") console.warn(`security: ${line}`);
+      // a refusal of a caller without a session (a bearer that is no token of the IdP's):
+      // anyone can send as many as they like, so these are throttled (server.ts)
+      else if (!authed) (opts.strangerLine ?? console.log)(bounded(line, 1000));
+      else console.log(line);
       // typed AppErrors (release gates: 409/422/404; JWT verify: 401) carry
       // their own status + machine code; plain Errors map to the 500 body.
       // 401s additionally carry the OIDC discovery challenge (RFC 9728).

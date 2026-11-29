@@ -7,6 +7,13 @@
  * connected again (an App installed anew after a mistake) goes on with both. The
  * boot names each such repository and what it holds, so an operator can decide;
  * tools/forget-repo.ts removes it (docs/on-prem/README.md, Data & backup).
+ *
+ * A room names its repository only together with the path in it, and a GitLab
+ * repository may lie in subgroups (grp/sub/project): which leading part is the
+ * repository only a checkout tells. A room no checkout left behind covers is named by
+ * its own path, never by a guess: the first two parts of grp/sub/gone/... named the
+ * group grp/sub, which holds connected projects, and forget-repo of that name would
+ * have taken their data along (review of L39).
  * Pure: the lists are parameters.
  */
 export interface OrphanedDataInput {
@@ -34,19 +41,21 @@ export function orphanedData(input: OrphanedDataInput): string[] {
   for (const checkout of input.checkouts) {
     if (!connected.includes(checkout.toLowerCase())) held.set(checkout, { checkout: true, rooms: 0, edited: 0 });
   }
+  /** the rooms of no connected repository that no checkout left behind covers */
+  const unknown: Array<{ name: string; edited: boolean }> = [];
   for (const room of input.rooms) {
     if (connected.some((repo) => under(room.name, repo))) continue;
-    // the repository a room belongs to: the longest checkout left behind it lies in,
-    // else its first two segments (owner/repository)
-    const repo =
-      [...held.keys()].filter((name) => under(room.name, name)).sort((a, b) => b.length - a.length)[0] ??
-      room.name.split("/").slice(0, 2).join("/");
-    const entry = held.get(repo) ?? { checkout: false, rooms: 0, edited: 0 };
+    // the repository a room belongs to: the longest checkout left behind it lies in
+    const repo = [...held.keys()].filter((name) => under(room.name, name)).sort((a, b) => b.length - a.length)[0];
+    if (repo === undefined) {
+      unknown.push(room);
+      continue;
+    }
+    const entry = held.get(repo)!;
     entry.rooms++;
     if (room.edited) entry.edited++;
-    held.set(repo, entry);
   }
-  return [...held]
+  const lines = [...held]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([repo, { checkout, rooms, edited }]) => {
       const parts = [
@@ -59,4 +68,18 @@ export function orphanedData(input: OrphanedDataInput): string[] {
         "Connected again, it goes on with it; to remove it, see tools/forget-repo.ts (docs: on-prem, Data & backup)"
       );
     });
+  if (unknown.length === 0) return lines;
+  const edited = unknown.filter((room) => room.edited).length;
+  const named = unknown
+    .map((room) => room.name)
+    .sort()
+    .slice(0, 3)
+    .join(", ");
+  return [
+    ...lines,
+    `${unknown.length} model history(ies) in live.db (${edited} with edits that may not be released) belong to no ` +
+      `connected repository and no checkout tells which: ${named}${unknown.length > 3 ? ", ..." : ""}. Each room ` +
+      "name starts with its repository's full name; to remove a repository's, see tools/forget-repo.ts " +
+      "(docs: on-prem, Data & backup)",
+  ];
 }

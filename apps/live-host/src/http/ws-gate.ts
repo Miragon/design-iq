@@ -7,6 +7,11 @@
  * forever. A browser's WebSocket never shows the status of a failed handshake either,
  * so a 503 would read the same. The gate completes the handshake and closes at once
  * with 1013 (Try Again Later) and a reason, which the live client can show.
+ *
+ * An admitted socket's bytes are handled for its connection (src/log.ts forConnection):
+ * until it signs in, what ws, crossws and Hocuspocus log of them (a frame ws refuses, a
+ * message Hocuspocus cannot read, each an error line with its stack) is a stranger's
+ * line, bounded and throttled (review M51).
  */
 import { createHash } from "node:crypto";
 import type { IncomingMessage } from "node:http";
@@ -15,6 +20,7 @@ import type { Duplex } from "node:stream";
 import { CONNECTION_CAP_CLOSE } from "@designiq/contracts/live";
 
 import { CONNECTION_HEADER, type ConnectionLimiter } from "../domain/conn-limit.ts";
+import { forConnection, newConnectionLog } from "../log.ts";
 import type { ClientAddress } from "./client-address.ts";
 
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
@@ -117,8 +123,21 @@ export function wsGate(opts: WsGateOptions): (request: IncomingMessage, socket: 
         socket.once("close", () => clearInterval(watch));
       }
     }
+    handledFor(socket);
     opts.upgrade(request, socket, head);
   };
+}
+
+/** every 'data' event of `socket` (what ws parses, and all it leads to) runs for one
+ *  connection of the log's: a stranger's until it signs in (src/log.ts) */
+function handledFor(socket: Duplex): void {
+  const of = newConnectionLog();
+  const emit = socket.emit;
+  socket.emit = function (this: Duplex, event: string | symbol, ...args: unknown[]): boolean {
+    return event === "data"
+      ? forConnection(of, () => emit.call(this, event, ...args))
+      : emit.call(this, event, ...args);
+  } as Duplex["emit"];
 }
 
 /**

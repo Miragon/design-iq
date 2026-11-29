@@ -8,6 +8,7 @@ import { test } from "node:test";
 
 import {
   goneReason,
+  HISTORY_RENEWED,
   isGoneRefusal,
   isUnreadableRefusal,
   MOVED_NOTICE,
@@ -20,6 +21,7 @@ import {
   repoImageRoute,
   repoImageType,
   SESSION_EXPIRED,
+  STALE_HISTORY,
   STORE_NOTICE,
   storeNotice,
   UNREADABLE_DOCUMENT,
@@ -193,4 +195,9 @@ test("isGoneRefusal: a file renamed, moved or deleted while the room was closed 
   for (const denied of ["permission-denied", "no such file: acme/models/processes/order.bpmn", ""]) {
     assert.equal(isGoneRefusal(denied), false, denied);
   }
+});
+
+test("HISTORY_RENEWED: a frozen wire value of its own, apart from a replaced document's", () => {
+  assert.equal(HISTORY_RENEWED, "history-renewed");
+  assert.notEqual(HISTORY_RENEWED, STALE_HISTORY);
 });

@@ -9,9 +9,10 @@
  *                      repo's workspace tree (persisting the seed eagerly — #103);
  *                      a structured file its codec's strict reader refuses is
  *                      not opened at all (UnreadableDocumentError); a lineage
- *                      near the size limit is renewed (renewLineage)
+ *                      the size limit blocked is renewed (renewLineage)
  *   onStoreDocument  → persist lineage + debounced write-through to the tree;
- *                      a store that fails is recorded (store-health.ts)
+ *                      a store that fails is recorded (store-health.ts); one
+ *                      only the size limit refused renews the lineage in place
  *   beforeUnloadDocument → a room whose last store failed stays loaded
  *   connected        → a client joining a room whose store fails hears so; one
  *                      joining once a shutdown began is closed at once; the
@@ -34,6 +35,7 @@ import {
   DOC_TOO_LARGE,
   ELEMENTS_KEY,
   goneReason,
+  HISTORY_RENEWED,
   LINEAGE_KEY,
   META_KEY,
   SESSION_EXPIRED,
@@ -64,6 +66,7 @@ import {
   type WorkspaceEnsure,
 } from "../domain/rooms.ts";
 import { growsDocument, syncPayload } from "../domain/sync-message.ts";
+import { asHost, signedIn } from "../log.ts";
 import type { ConnectedRepo } from "../repos/registry.ts";
 import { type AwarenessAnnouncement, tieAnnouncedClients } from "./awareness-ties.ts";
 import { ConnectionEnded, type GrantedConnection, type LiveGrant, type LiveGrants } from "./live-grants.ts";
@@ -129,9 +132,6 @@ export interface CollabDeps {
   refused?: (room: string, why: string) => void;
 }
 
-/** the share of the size limit (LIVE_MAX_DOC_BYTES) at which a lineage is renewed */
-export const RENEW_AT_SHARE = 0.9;
-
 /** a store that did not happen: why, and whether live.db took the change
  *  (then only the file lacks it) */
 class NotStored extends Error {
@@ -186,17 +186,22 @@ async function holdsDocument(disk: string, content: string, codec: DocCodec): Pr
  * while the history stays the same one: re-encoding the document or merging its
  * updates gives the same bytes. A model edited long enough reached the size limit
  * and took no edit any more. The renewed history holds what the document says now,
- * with the lineage's mark, and nothing of the old one: a client that still holds
- * the old history (a tab that was away) is refused as a history of another
- * document (STALE_HISTORY) and reloads.
+ * with the lineage's mark and the mark of its renewal, and nothing of the old one: a
+ * client that still holds the old history (a tab that was away) is refused
+ * (HISTORY_RENEWED) and reloads.
  */
 function renewedLineage(old: Y.Doc, codec: DocCodec | undefined): Y.Doc {
   const renewed = new Y.Doc();
   if (codec) reconcileSnapshot(renewed, readSnapshot(old));
   else renewed.getText(CONTENT_KEY).insert(0, old.getText(CONTENT_KEY).toString());
   renewed.getMap(LINEAGE_KEY).set("seeded", true);
+  renewed.getMap(LINEAGE_KEY).set(RENEWED, true);
   return renewed;
 }
+
+/** the entry of LINEAGE_KEY a renewed lineage carries: a foreign history in it is
+ *  most likely the one it had before (HISTORY_RENEWED, not STALE_HISTORY) */
+const RENEWED = "renewed";
 
 export function makeCollabHooks(deps: CollabDeps) {
   const {
@@ -219,8 +224,6 @@ export function makeCollabHooks(deps: CollabDeps) {
     grants,
     refused,
   } = deps;
-  /** a lineage at least this large is renewed at its next load (RENEW_AT_SHARE) */
-  const renewAt = Math.floor(maxDocBytes * RENEW_AT_SHARE);
   /** when an edit refused at the size limit last had its room measured, and when a
    *  room at the limit last had its connections closed (closeAtLimit) */
   const measuredAtLimit = new Map<string, number>();
@@ -356,7 +359,11 @@ export function makeCollabHooks(deps: CollabDeps) {
    * disconnect always stores) held the room until a restart, which then logged a
    * loss of a change nobody made.
    */
-  const storeRoom = async (document: Y.Doc, documentName: string): Promise<void> => {
+  const storeRoom = async (
+    document: Y.Doc,
+    documentName: string,
+    instance: { closeConnections(name?: string): void } | undefined,
+  ): Promise<void> => {
     const state = Y.snapshot(document);
     const before = durable.get(documentName);
     const unchanged = before !== undefined && Y.equalSnapshots(before, state);
@@ -371,6 +378,10 @@ export function makeCollabHooks(deps: CollabDeps) {
         );
         return;
       }
+      // its history passed the limit while the room was loaded (the ingest guard counts
+      // a message's bytes, Yjs may add a few to split an item): stored under a new
+      // history instead, so nothing is lost and the room is not held until a restart
+      if (await renewInPlace(document, documentName, update.length, state, instance)) return;
       throw new NotStored(
         documentName,
         `the document is ${update.length} bytes, over the ${maxDocBytes} byte limit (LIVE_MAX_DOC_BYTES)`,
@@ -428,9 +439,9 @@ export function makeCollabHooks(deps: CollabDeps) {
   };
 
   /**
-   * A stored lineage at RENEW_AT_SHARE of the size limit or more, at its load (nobody
-   * has synced with the room yet): a new history from what it says, the file taken
-   * in first as at every load of a file-authoritative row, stored under the same
+   * A stored lineage the size limit blocked (DocSizeGuard.blocked) or one past it, at
+   * its load (nobody has synced with the room yet): a new history from what it says,
+   * the file taken in first as at every load of a file-authoritative row, stored under the same
    * flag (renewedLineage). Undefined (the lineage is resumed as it is) when the new
    * history would not be less than half the size: the content itself is that large.
    */
@@ -472,13 +483,51 @@ export function makeCollabHooks(deps: CollabDeps) {
   };
 
   /**
+   * A room whose history passed the size limit while it was loaded, its content still
+   * well under it (storeRoom): its content is stored under a new history (renewedLineage)
+   * and written through, and its editors are closed, so it unloads (each store until
+   * then finds it unchanged) and its next load reads the renewed lineage. A client that
+   * still holds the old history is refused (HISTORY_RENEWED) and reloads. False when
+   * the content alone does not fit: the store fails as before. Before, such a room
+   * stayed loaded until a restart, which then dropped what changed since its last store.
+   */
+  const renewInPlace = async (
+    document: Y.Doc,
+    documentName: string,
+    bytes: number,
+    state: Y.Snapshot,
+    instance: { closeConnections(name?: string): void } | undefined,
+  ): Promise<boolean> => {
+    const renewed = renewedLineage(document, codecOf(documentName));
+    const update = Y.encodeStateAsUpdate(renewed);
+    renewed.destroy();
+    if (update.length > maxDocBytes) return false;
+    try {
+      lineage.save(documentName, update);
+    } catch (e) {
+      throw new NotStored(documentName, `live.db refused it: ${(e as Error).message.split("\n")[0]}`, false, e);
+    }
+    await writeThrough(document, documentName);
+    durable.set(documentName, state);
+    docGuard.renewsAtLoad(documentName); // renewed now: not again at its next load
+    console.log(
+      `lineage renewed in place: ${documentName} (its history was ${bytes}B, past LIVE_MAX_DOC_BYTES; now ` +
+        `${update.length}B): its editors are closed and reload the model`,
+    );
+    if (instance) setTimeout(() => instance.closeConnections(documentName), 0);
+    return true;
+  };
+
+  /**
    * An edit refused at the size limit in a room whose own size is at RENEW_AT_SHARE
-   * of it or more: every edit is refused there from now on, and the room stays as it
-   * is while anyone is in it. Its connections are closed (each editor is told to
+   * (domain/doc-size-guard.ts) of it or more: every edit is refused there from now on,
+   * and the room stays as it is while anyone is in it. It is marked for renewal
+   * (DocSizeGuard.blocked) and its connections are closed (each editor is told to
    * reload; the refused edit was not applied anyway), so it unloads after its last
-   * store and its next load renews it. The guard may refuse on its estimate alone
-   * (domain/doc-size-guard.ts), so the room is measured here: at most once every
-   * 5 s per room (a full encode), closed at most once every half minute.
+   * store and its next load renews it; a room held for a store that fails unloads once
+   * one works. The guard may refuse on its estimate alone, so the room is measured
+   * here: at most once every 5 s per room (a full encode), closed at most once every
+   * half minute.
    */
   const closeAtLimit = (
     documentName: string,
@@ -490,9 +539,15 @@ export function makeCollabHooks(deps: CollabDeps) {
     if (!instance || since(measuredAtLimit.get(documentName)) < 5_000) return;
     if (since(closedAtLimit.get(documentName)) < 30_000) return;
     measuredAtLimit.set(documentName, now);
-    if (Y.encodeStateAsUpdate(document).length < renewAt) return;
+    if (!docGuard.blocked(documentName, Y.encodeStateAsUpdate(document).length)) return;
     closedAtLimit.set(documentName, now);
-    console.log(`${documentName} is at the size limit (LIVE_MAX_DOC_BYTES): its editors are closed, it loads renewed`);
+    // a room a failed store holds does not unload when its editors go: it loads renewed
+    // only once a store worked (store-health.ts retries it)
+    const held = storeHealth?.holds(documentName) === true;
+    console.log(
+      `${documentName} is at the size limit (LIVE_MAX_DOC_BYTES): its editors are closed, it loads renewed` +
+        (held ? " once a store of it works (its last store failed)" : ""),
+    );
     // after the refusal reached the client whose message is being handled
     setTimeout(() => instance.closeConnections(documentName), 0);
   };
@@ -552,15 +607,22 @@ export function makeCollabHooks(deps: CollabDeps) {
       /** the upgrade request's headers (Hocuspocus hands a WHATWG Headers) */
       requestHeaders?: { get(name: string): string | null };
     }) {
-      if (!refused) return authenticate(payload);
-      try {
-        return await authenticate(payload);
-      } catch (e) {
-        refused(payload.documentName, e instanceof Error ? e.message : String(e));
-        // Hocuspocus logs a hook's error only when it has a message, and sends the
-        // client nothing but its reason
-        throw Object.assign(new Error(), { reason: (e as { reason?: unknown }).reason });
-      }
+      // the host's own work, though a stranger's message led to it: an access check's
+      // or a clone's lines are logged as any (src/log.ts)
+      const who = await asHost(async () => {
+        if (!refused) return authenticate(payload);
+        try {
+          return await authenticate(payload);
+        } catch (e) {
+          refused(payload.documentName, e instanceof Error ? e.message : String(e));
+          // Hocuspocus logs a hook's error only when it has a message, and sends the
+          // client nothing but its reason
+          throw Object.assign(new Error(), { reason: (e as { reason?: unknown }).reason });
+        }
+      });
+      // signed in: from now on this connection's lines are no stranger's
+      signedIn();
+      return who;
     },
 
     async onLoadDocument({ document, documentName }: { document: Y.Doc; documentName: string }) {
@@ -579,8 +641,12 @@ export function makeCollabHooks(deps: CollabDeps) {
       const stored = lineage.load(documentName);
       if (stored) {
         const seedRow = lineage.isSeed(documentName);
-        // a lineage near the size limit starts anew from what it says (renewLineage)
-        const renewed = stored.length >= renewAt ? await renewLineage(documentName, stored, seedRow, disk) : undefined;
+        // a lineage the size limit blocks starts anew from what it says (renewLineage):
+        // an edit was refused at the limit there (closeAtLimit), or it is past the limit
+        // (LIVE_MAX_DOC_BYTES lowered). Any other is resumed, near the limit too: a tab
+        // that was away still merges what it changed
+        const renew = docGuard.renewsAtLoad(documentName) || stored.length > maxDocBytes;
+        const renewed = renew ? await renewLineage(documentName, stored, seedRow, disk) : undefined;
         if (renewed) {
           Y.applyUpdate(document, renewed);
         } else {
@@ -709,6 +775,11 @@ export function makeCollabHooks(deps: CollabDeps) {
       if (!connection || !historyChecked.has(connection)) {
         const verdict = historyOf(document, update);
         if (verdict === "foreign") {
+          // the history the document had before the host renewed it, most likely
+          if (document.getMap(LINEAGE_KEY).get(RENEWED) === true) {
+            console.log(`${documentName}: a client brought the history it had before its renewal: closed`);
+            throw Object.assign(new Error(`${documentName}: history before its renewal`), { reason: HISTORY_RENEWED });
+          }
           console.log(`${documentName}: a client brought the history of another document under this name — closed`);
           throw Object.assign(new Error(`${documentName}: history of another document`), { reason: STALE_HISTORY });
         }
@@ -747,13 +818,22 @@ export function makeCollabHooks(deps: CollabDeps) {
     },
 
     // Debounced by Hocuspocus itself (default: 2s after last change, max 10s).
-    async onStoreDocument({ document, documentName }: { document: Y.Doc; documentName: string }) {
+    async onStoreDocument({
+      document,
+      documentName,
+      instance,
+    }: {
+      document: Y.Doc;
+      documentName: string;
+      /** Hocuspocus, to close a room renewed in place (absent in unit tests) */
+      instance?: { closeConnections(name?: string): void };
+    }) {
       // renamed away (#208) or deleted: its state moved to the new room or went
       // with the file. Writing it through would recreate the old file, persisting
       // it the old lineage row; and nothing is left to retry
       if (migrations?.isRetired(documentName)) return void storeHealth?.forget(documentName);
       try {
-        await storeRoom(document, documentName);
+        await storeRoom(document, documentName, instance);
       } catch (e) {
         // a shutdown gave up on it (StoreHealth.lastTry): Hocuspocus unloads a
         // document only after a store that did not throw, and server.destroy()
@@ -765,7 +845,8 @@ export function makeCollabHooks(deps: CollabDeps) {
             : e.inLiveDb
               ? `not stored (${e.reason}); live.db has its changes, its file does not`
               : `not stored (${e.reason}); what changed since its last store is in neither live.db nor its file`;
-          console.log(`shutdown: gave up on ${documentName}: ${lost}`);
+          // an error line: a level-keyed alert or LIVE_LOG_LEVEL=warn must not miss a loss
+          console.error(`shutdown: gave up on ${documentName}: ${lost}`);
           return;
         }
         // recorded: a REST/MCP save answers 503, /healthz, the log and the room's

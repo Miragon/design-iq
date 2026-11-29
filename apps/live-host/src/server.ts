@@ -63,7 +63,7 @@ import { makeOidcLogin } from "./auth/oidc-login.ts";
 import { dataDirProblem } from "./data-dir.ts";
 import { ConnectionLimiter } from "./domain/conn-limit.ts";
 import { DocSizeGuard } from "./domain/doc-size-guard.ts";
-import { oneOf, onOff, wholeNumber } from "./domain/env-values.ts";
+import { MAX_TIMER_MS, oneOf, onOff, wholeNumber } from "./domain/env-values.ts";
 import { describeError } from "./domain/error-detail.ts";
 import { LogThrottle } from "./domain/log-throttle.ts";
 import { orphanedData } from "./domain/orphaned-data.ts";
@@ -75,7 +75,7 @@ import { clientAddress, wsSettings } from "./http/client-address.ts";
 import { editorSchemes } from "./http/editor-login.ts";
 import { gracefulShutdown } from "./http/shutdown.ts";
 import { wsGate } from "./http/ws-gate.ts";
-import { bounded, installLogger, LOG_FORMATS, LOG_LEVELS } from "./log.ts";
+import { asHost, bounded, installLogger, LOG_FORMATS, LOG_LEVELS } from "./log.ts";
 import { AccessCache } from "./repos/access.ts";
 import { hasContentConfig, loadContentConfig, notAContentRepoReason } from "./repos/content.ts";
 import { RepoRegistry, staticRepoFor } from "./repos/registry.ts";
@@ -87,11 +87,18 @@ import { WorkspaceManager } from "./repos/workspaces.ts";
 const ENV_FILE = resolve(dirname(fileURLToPath(import.meta.url)), "..", ".env");
 if (existsSync(ENV_FILE)) process.loadEnvFile(ENV_FILE);
 
+// lines a stranger can cause (a refused sign-in, upgrade or bearer, what ws and
+// Hocuspocus log of a connection's bytes before it signs in): a few a minute each, the
+// rest counted (domain/log-throttle.ts, review M51). What it writes is the host's
+const strangers = new LogThrottle({ limit: 20, windowMs: 60_000, write: (line) => asHost(() => console.log(line)) });
+setInterval(() => strangers.flush(), 60_000).unref();
+
 // every line console.* writes from here on: a time, a level, one line per entry with
-// a client's values escaped, JSON lines on request (src/log.ts)
+// a client's values escaped, JSON lines on request, a stranger's line throttled (src/log.ts)
 installLogger({
   format: oneOf(process.env, "LIVE_LOG_FORMAT", LOG_FORMATS, "text"),
   level: oneOf(process.env, "LIVE_LOG_LEVEL", LOG_LEVELS, "info"),
+  stranger: (line) => strangers.line("lines of ws connections not signed in", `ws connection not signed in: ${line}`),
 });
 /** this Live Host's release, for the messages that name it */
 const HOST_VERSION = (
@@ -130,10 +137,11 @@ const migrations = new RoomMigrations();
 // in-memory growth, a CRDT can't be shrunk after the fact) and at PERSIST (an
 // oversized doc is never written to SQLite or the workspace file). Env-overridable.
 const MAX_DOC_BYTES = wholeNumber(process.env, "LIVE_MAX_DOC_BYTES", 8_000_000);
-/** the shutdown's hard exit (http/shutdown.ts), below the platform's kill timeout */
-const SHUTDOWN_MS = wholeNumber(process.env, "LIVE_SHUTDOWN_MS", 25_000);
+/** the shutdown's hard exit (http/shutdown.ts), below the platform's kill timeout; a
+ *  timer's delay, so at most MAX_TIMER_MS: a longer one fired after 1 ms and cut the flush off */
+const SHUTDOWN_MS = wholeNumber(process.env, "LIVE_SHUTDOWN_MS", 25_000, { max: MAX_TIMER_MS });
 /** how long a Live Host waits for another one on its data directory to stop */
-const INSTANCE_WAIT_MS = wholeNumber(process.env, "LIVE_INSTANCE_WAIT_MS", 30_000, { min: 0 });
+const INSTANCE_WAIT_MS = wholeNumber(process.env, "LIVE_INSTANCE_WAIT_MS", 30_000, { min: 0, max: MAX_TIMER_MS });
 const MCP_READONLY = onOff(process.env, "LIVE_MCP_READONLY");
 // the semantic BPMN tools (ADR 0009: get_process_outline, edit_process,
 // layout_process on @miragon/bpmn-cli), opt-in until the A/B gate is run
@@ -660,10 +668,6 @@ const wsTickets = new WsTicketStore();
 // the login callback, redeemed by POST /auth/exchange (application/login-codes.ts)
 const loginCodes = new LoginCodeStore();
 
-// lines a stranger can cause (a refused sign-in or upgrade): a few a minute each,
-// the rest counted (domain/log-throttle.ts, review M51)
-const strangers = new LogThrottle({ limit: 20, windowMs: 60_000, write: (line) => console.log(line) });
-setInterval(() => strangers.flush(), 60_000).unref();
 /** set by the shutdown: from then on a request or an upgrade is refused (http/shutdown.ts) */
 let closing = false;
 
@@ -800,11 +804,14 @@ const httpServer = startApi(PORT, {
   // server-side, per-request-authorized (no ws client, no second data path)
   openDoc: (room) => server.hocuspocus.openDirectConnection(room),
   maxDocBytes: MAX_DOC_BYTES,
+  // ... and measure their writes against the same cap and guard as a ws edit
+  docGuard,
   oidc,
   oidcLogin,
   mcpReadOnly: MCP_READONLY,
   bpmnEdit: MCP_BPMN_EDIT,
   closing: () => closing,
+  strangerLine: (line) => strangers.line("refused requests of callers not signed in", line),
 });
 
 // one port for everything: route WebSocket upgrades into Hocuspocus, so ws
@@ -849,7 +856,7 @@ const shutdown = gracefulShutdown({
     // held from here on, so server.destroy(), which waits for every document to
     // unload, is not kept waiting for them until the hard exit
     const failing = storeHealth.failures().length;
-    if (failing > 0) console.log(`shutdown: one more try for ${failing} document(s) whose store failed`);
+    if (failing > 0) console.warn(`shutdown: one more try for ${failing} document(s) whose store failed`);
     const lost = await storeHealth.lastTry();
     // a document given up that nobody is connected to has no disconnect left to unload it
     for (const { room } of lost) {
@@ -877,7 +884,7 @@ const shutdown = gracefulShutdown({
     instanceLock.release();
   },
   exit: (code) => process.exit(code),
-  log: (line) => console.log(line),
+  // its lines through the log, a loss as an error line (http/shutdown.ts)
   hardExitMs: SHUTDOWN_MS,
 });
 for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, () => shutdown(signal));

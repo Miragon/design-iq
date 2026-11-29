@@ -25,6 +25,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 
 import {
+  HISTORY_RENEWED,
   isGoneRefusal,
   parseStoreNotice,
   SESSION_EXPIRED,
@@ -971,7 +972,12 @@ function editedLineage(text: string, edits: number): Y.Doc {
   return doc;
 }
 
-test("a lineage at 90% of the size limit is renewed at its load: the same text, a small new history, an old client refused", async () => {
+/** whether two histories are the same bytes (a failing deepEqual of two large byte arrays
+ *  computes a diff that takes gigabytes) */
+const same = (a: Uint8Array | undefined, b: Uint8Array): boolean =>
+  a !== undefined && Buffer.from(a).equals(Buffer.from(b));
+
+test("a lineage the limit blocked is renewed at its next load: the same text, a small new history, an old client refused", async () => {
   const text = `<definitions id="grown">${"x".repeat(2_000)}</definitions>\n`;
   const old = editedLineage(text, 2_000);
   const stored = Y.encodeStateAsUpdate(old);
@@ -979,26 +985,52 @@ test("a lineage at 90% of the size limit is renewed at its load: the same text, 
   const { ws, deps, hooks } = setup({ docGuard: new DocSizeGuard(MAX), maxDocBytes: MAX });
   deps.lineage.save(ROOM, stored);
   writeFileSync(join(ws, "processes", "order", "order.bpmn"), old.getText("content").toString());
+  // an edit was refused at the limit there (closeAtLimit, a REST write): its own history fills it
+  assert.equal(deps.docGuard.blocked(ROOM, stored.length), true);
 
   const room = new Y.Doc();
   await hooks.onLoadDocument({ document: room, documentName: ROOM });
   assert.equal(room.getText("content").toString(), old.getText("content").toString(), "nothing of the text is lost");
   const renewed = deps.lineage.load(ROOM)!;
   assert.ok(renewed.length < stored.length / 10, `renewed to ${renewed.length}B`);
-  assert.deepEqual(Y.encodeStateAsUpdate(room), new Uint8Array(renewed), "the room is what live.db holds");
+  assert.ok(same(Y.encodeStateAsUpdate(room), renewed), "the room is what live.db holds");
   assert.equal(deps.lineage.isSeed(ROOM), false, "an edited lineage stays one: its flag is kept");
 
-  // a tab that held the old history is refused, not merged (the text would stand twice)
+  // a tab that held the old history is refused, not merged (the text would stand twice), and
+  // told the history was renewed, not that the model was deleted and created anew
   const handle = (update: Uint8Array) =>
     hooks.beforeHandleMessage({ documentName: ROOM, document: room, update, connection: {} });
   const refused = await handle(syncMessage(0, Y.encodeStateVector(old))).catch((e: unknown) => e);
-  assert.equal((refused as { reason?: string }).reason, STALE_HISTORY);
+  assert.equal((refused as { reason?: string }).reason, HISTORY_RENEWED);
   // a fresh one syncs and edits
   await handle(syncMessage(0, Y.encodeStateVector(new Y.Doc())));
   const fresh = new Y.Doc();
   Y.applyUpdate(fresh, Y.encodeStateAsUpdate(room));
   fresh.getText("content").insert(0, "<!-- after the renewal -->");
   await handle(syncMessage(2, Y.encodeStateAsUpdate(fresh, Y.encodeStateVector(room))));
+});
+
+test("a lineage near the limit the limit never blocked is resumed at its load: a tab that was away still merges", async () => {
+  // the review of M38: renewed at every load from 90% on, a restart threw away what an open
+  // tab or an editor offline meanwhile had not synced, though it would have fit
+  const old = editedLineage(`<definitions id="near">${"n".repeat(2_000)}</definitions>\n`, 2_000);
+  const stored = Y.encodeStateAsUpdate(old);
+  const MAX = Math.ceil(stored.length / 0.95);
+  const { ws, deps, hooks } = setup({ docGuard: new DocSizeGuard(MAX), maxDocBytes: MAX });
+  deps.lineage.save(ROOM, stored);
+  writeFileSync(join(ws, "processes", "order", "order.bpmn"), old.getText("content").toString());
+  const room = new Y.Doc();
+  await hooks.onLoadDocument({ document: room, documentName: ROOM });
+  assert.ok(same(deps.lineage.load(ROOM), stored), "resumed as it is");
+  // a tab that edited while the host was down rejoins with its history and its edit
+  const tab = new Y.Doc();
+  Y.applyUpdate(tab, stored);
+  const before = Y.encodeStateVector(tab);
+  tab.getText("content").insert(0, "EDITED-WHILE-HOST-DOWN");
+  const handle = (update: Uint8Array) =>
+    hooks.beforeHandleMessage({ documentName: ROOM, document: room, update, connection: {} });
+  await handle(syncMessage(0, Y.encodeStateVector(tab)));
+  await handle(syncMessage(2, Y.encodeStateAsUpdate(tab, before)));
 });
 
 test("below 90% of the limit the lineage is resumed as it is (reconnects and undo keep their history)", async () => {
@@ -1010,7 +1042,7 @@ test("below 90% of the limit the lineage is resumed as it is (reconnects and und
   writeFileSync(join(ws, "processes", "order", "order.bpmn"), old.getText("content").toString());
   const room = new Y.Doc();
   await hooks.onLoadDocument({ document: room, documentName: ROOM });
-  assert.deepEqual(deps.lineage.load(ROOM), stored);
+  assert.ok(same(deps.lineage.load(ROOM), stored));
   await hooks.beforeHandleMessage({
     documentName: ROOM,
     document: room,
@@ -1027,6 +1059,7 @@ test("a content that alone fills the limit is not renewed (nothing to gain) and 
   const stored = Y.encodeStateAsUpdate(big);
   deps.lineage.save(ROOM, stored);
   writeFileSync(join(ws, "processes", "order", "order.bpmn"), big.getText("content").toString());
+  deps.docGuard.blocked(ROOM, stored.length);
   const lines: string[] = [];
   const original = console.log;
   console.log = (...args: unknown[]) => void lines.push(args.join(" "));
@@ -1035,7 +1068,7 @@ test("a content that alone fills the limit is not renewed (nothing to gain) and 
   } finally {
     console.log = original;
   }
-  assert.deepEqual(deps.lineage.load(ROOM), stored);
+  assert.ok(same(deps.lineage.load(ROOM), stored));
   assert.ok(
     lines.some((line) => line.startsWith(`WARN: ${ROOM}'s history is`)),
     lines.join("\n"),
@@ -1045,7 +1078,7 @@ test("a content that alone fills the limit is not renewed (nothing to gain) and 
 test("an edit refused at the size limit in a room its own history filled closes the room for everyone, once", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const MAX = 20_000;
-  const { ws, hooks } = setup({ docGuard: new DocSizeGuard(MAX, 0), maxDocBytes: MAX });
+  const { ws, deps, hooks } = setup({ docGuard: new DocSizeGuard(MAX, 0), maxDocBytes: MAX });
   writeFileSync(join(ws, "processes", "order", "order.bpmn"), "q".repeat(19_000));
   const room = new Y.Doc();
   await hooks.onLoadDocument({ document: room, documentName: ROOM });
@@ -1066,6 +1099,9 @@ test("an edit refused at the size limit in a room its own history filled closes 
   await handle();
   t.mock.timers.tick(1);
   assert.deepEqual(closed, [ROOM], "not again within half a minute");
+  // marked: the next load renews it, once
+  assert.equal(deps.docGuard.renewsAtLoad(ROOM), true);
+  assert.equal(deps.docGuard.renewsAtLoad(ROOM), false);
 });
 
 test("a file-authoritative lineage near the limit takes its changed file in first, and stays file-authoritative renewed", async () => {
@@ -1075,9 +1111,63 @@ test("a file-authoritative lineage near the limit takes its changed file in firs
   const { ws, deps, hooks } = setup({ docGuard: new DocSizeGuard(MAX), maxDocBytes: MAX });
   deps.lineage.saveSeed(ROOM, stored);
   writeFileSync(join(ws, "processes", "order", "order.bpmn"), "<definitions id='fetched'/>\n"); // a catch-up rewrote it
+  deps.docGuard.blocked(ROOM, stored.length);
   const room = new Y.Doc();
   await hooks.onLoadDocument({ document: room, documentName: ROOM });
   assert.equal(room.getText("content").toString(), "<definitions id='fetched'/>\n");
   assert.equal(deps.lineage.isSeed(ROOM), true);
   assert.ok(deps.lineage.load(ROOM)!.length < 500);
+});
+
+test("a room whose history passed the limit while loaded is renewed in place: stored, its editors closed, nothing held", async (t) => {
+  // the ingest guard counts a message's bytes, Yjs may add a few to split an item: a room could
+  // pass the limit while loaded. Its store failed, the room stayed loaded until a restart, and
+  // the restart dropped what changed since its last store (review of M38)
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const old = editedLineage(`<definitions id="full">${"f".repeat(2_000)}</definitions>\n`, 2_000);
+  const stored = Y.encodeStateAsUpdate(old);
+  const MAX = stored.length + 200;
+  const storeHealth = new StoreHealth({ log: () => undefined });
+  const { ws, deps, hooks } = setup({ docGuard: new DocSizeGuard(MAX), maxDocBytes: MAX, storeHealth });
+  deps.lineage.save(ROOM, stored);
+  const file = join(ws, "processes", "order", "order.bpmn");
+  writeFileSync(file, old.getText("content").toString());
+  const room = new Y.Doc();
+  await hooks.onLoadDocument({ document: room, documentName: ROOM });
+  assert.ok(same(deps.lineage.load(ROOM), stored), "resumed: the limit blocked nothing yet");
+  // what slipped past the guard
+  room.getText("content").insert(10, "p".repeat(400));
+  const changed = room.getText("content").toString();
+  assert.ok(Y.encodeStateAsUpdate(room).length > MAX);
+  const closed: Array<string | undefined> = [];
+  const instance = { closeConnections: (name?: string) => void closed.push(name) };
+  await hooks.onStoreDocument({ document: room, documentName: ROOM, instance });
+  assert.deepEqual(storeHealth.failures(), [], "stored: no failure holds the room");
+  const renewed = deps.lineage.load(ROOM)!;
+  assert.ok(renewed.length < MAX / 5, `renewed to ${renewed.length}B`);
+  const reread = new Y.Doc();
+  Y.applyUpdate(reread, renewed);
+  assert.equal(reread.getText("content").toString(), changed, "the change is in live.db");
+  assert.equal(await readFile(file, "utf8"), changed, "and in the file");
+  t.mock.timers.tick(1);
+  assert.deepEqual(closed, [ROOM], "its editors are closed: the room unloads");
+  // the store at the unload finds it unchanged, and leaves the renewed row alone
+  await hooks.onStoreDocument({ document: room, documentName: ROOM, instance });
+  assert.ok(same(deps.lineage.load(ROOM), renewed));
+  await hooks.beforeUnloadDocument({ documentName: ROOM });
+  await hooks.afterUnloadDocument({ documentName: ROOM });
+
+  // the next load reads the renewed lineage; a tab with the old history is told it was renewed
+  const next = new Y.Doc();
+  await hooks.onLoadDocument({ document: next, documentName: ROOM });
+  assert.ok(same(Y.encodeStateAsUpdate(next), renewed));
+  const refused = await hooks
+    .beforeHandleMessage({
+      documentName: ROOM,
+      document: next,
+      update: syncMessage(0, Y.encodeStateVector(room)),
+      connection: {},
+    })
+    .catch((e: unknown) => e);
+  assert.equal((refused as { reason?: string }).reason, HISTORY_RENEWED);
 });

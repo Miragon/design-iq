@@ -30,7 +30,9 @@
  * crash's (a stray rejection, server.ts). The hard exit's line says which of
  * these it was: "flush may be incomplete" was written at every stop with an
  * open tab, after the documents were long on disk, and a real loss read the
- * same (review M23, M25, M27, L37).
+ * same (review M23, M25, M27, L37). A line that reports a loss (a document
+ * given up, a flush that failed or did not finish, an exit with 1) is an error
+ * line: LIVE_LOG_LEVEL=warn, or an alert on the level, hid it as an info line.
  *
  * Pure wiring, the servers are parameters (test/shutdown.test.ts).
  */
@@ -54,12 +56,20 @@ export interface ShutdownDeps {
   /** close what the host holds open (live.db, the instance lock): once, right before the exit */
   release?(): void;
   exit(code: number): void;
-  log(line: string): void;
+  /** where the shutdown's lines go: `error` for the ones that report a loss (default:
+   *  console.error for those, console.log for the rest, through src/log.ts) */
+  log?(line: string, level: ShutdownLineLevel): void;
   /** the exit whatever still hangs, below the platform's kill timeout */
   hardExitMs: number;
   /** how long the sockets get for their closing handshake before they are cut (default 1 s) */
   graceMs?: number;
 }
+
+/** `error`: a line that reports a document not stored, or an exit with 1 */
+export type ShutdownLineLevel = "info" | "error";
+
+const consoleLine = (line: string, level: ShutdownLineLevel): void =>
+  level === "error" ? console.error(line) : console.log(line);
 
 /**
  * The handler for the shutdown signals: the first one shuts down, a second one
@@ -70,8 +80,9 @@ export function gracefulShutdown(deps: ShutdownDeps): (signal: string, failed?: 
   return (signal, failed = false) => {
     if (shuttingDown) return;
     shuttingDown = true;
+    const log = deps.log ?? consoleLine;
     deps.onClosing?.();
-    deps.log(`${signal}: flushing live documents, closing sockets`);
+    log(`${signal}: flushing live documents, closing sockets`, "info");
     const startedAt = Date.now();
     // the exit waits for both: the documents on disk, and every connection gone
     let flushed = false;
@@ -84,11 +95,12 @@ export function gracefulShutdown(deps: ShutdownDeps): (signal: string, failed?: 
       try {
         deps.release?.();
       } catch (e) {
-        deps.log(
+        log(
           `shutdown: could not close live.db or the instance lock: ${e instanceof Error ? e.message : String(e)}`,
+          "error",
         );
       }
-      deps.log(line);
+      log(line, code === 0 ? "info" : "error");
       deps.exit(code);
     };
     const hardExit = setTimeout(() => {
@@ -117,15 +129,17 @@ export function gracefulShutdown(deps: ShutdownDeps): (signal: string, failed?: 
       .then((flushed) => {
         const lost = flushed?.givenUp ?? [];
         if (lost.length > 0) stored = false;
-        deps.log(
-          lost.length === 0
-            ? `flush complete: live documents persisted in ${Date.now() - startedAt}ms`
-            : `flush complete in ${Date.now() - startedAt}ms, except ${lost.length} document(s) given up: ${lost.join(", ")}`,
-        );
+        if (lost.length === 0) log(`flush complete: live documents persisted in ${Date.now() - startedAt}ms`, "info");
+        else {
+          log(
+            `flush complete in ${Date.now() - startedAt}ms, except ${lost.length} document(s) given up: ${lost.join(", ")}`,
+            "error",
+          );
+        }
       })
       .catch((e: unknown) => {
         stored = false;
-        deps.log(`shutdown flush failed: ${e instanceof Error ? e.message : String(e)}`);
+        log(`shutdown flush failed: ${e instanceof Error ? e.message : String(e)}`, "error");
       })
       .finally(() => {
         // the documents are on disk: the clients may go, and come back to the next host

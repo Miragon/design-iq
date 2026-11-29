@@ -101,7 +101,13 @@ test("LIVE_OIDC_LOGOUT_URL that is no absolute http(s) URL refuses the boot, not
 
 test("a number or switch the host cannot read stops the boot with its name and value; NaN switched it off before (review L36)", (t) => {
   for (const [name, value, said] of [
-    ["LIVE_SHUTDOWN_MS", "25s", 'LIVE_SHUTDOWN_MS must be a whole number of at least 1 (got "25s")'],
+    ["LIVE_SHUTDOWN_MS", "25s", 'LIVE_SHUTDOWN_MS must be a whole number from 1 to 2147483647 (got "25s")'],
+    // a timer's delay past 2^31 - 1 ms fires after 1 ms: the hard exit cut the flush off
+    [
+      "LIVE_SHUTDOWN_MS",
+      "99999999999",
+      'LIVE_SHUTDOWN_MS must be a whole number from 1 to 2147483647 (got "99999999999")',
+    ],
     ["LIVE_MAX_DOC_BYTES", "8MB", 'LIVE_MAX_DOC_BYTES must be a whole number of at least 1 (got "8MB")'],
     ["LIVE_MAX_WS", "abc", 'LIVE_MAX_WS must be a positive whole number (got "abc")'],
     ["LIVE_MCP_READONLY", "ture", 'LIVE_MCP_READONLY must be 1 or 0 (also true/false, yes/no, on/off) (got "ture")'],

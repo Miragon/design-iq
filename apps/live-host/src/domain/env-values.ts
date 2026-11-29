@@ -17,6 +17,10 @@ export class EnvValueError extends Error {
 
 type Env = Readonly<Record<string, string | undefined>>;
 
+/** the longest delay setTimeout keeps: Node runs a longer one after 1 ms (a
+ *  TimeoutOverflowWarning), so a time in the env that reaches a timer is at most this */
+export const MAX_TIMER_MS = 2_147_483_647;
+
 /** the variable's value, trimmed; undefined when it is unset or empty */
 function given(env: Env, name: string): string | undefined {
   const raw = env[name]?.trim();

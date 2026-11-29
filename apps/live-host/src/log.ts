@@ -15,7 +15,12 @@
  *   (inRequest; the client's or proxy's X-Request-Id when it is a plain token, else a
  *   new one, echoed in the response), and every line written for it carries the id;
  * - `text` (the default) or JSON lines (LIVE_LOG_FORMAT=json): one object per line,
- *   `time`, `level`, `msg` and `requestId` when there is one.
+ *   `time`, `level`, `msg` and `requestId` when there is one;
+ * - a stranger's line apart: what is written while the bytes of a WebSocket
+ *   connection that has not signed in are handled (forConnection) goes to the
+ *   logger's `stranger` as its first line, bounded (server.ts throttles it). A client
+ *   that sends a message Hocuspocus cannot read, or a frame ws refuses, caused an
+ *   error line with its whole stack each time, as often as it liked (review M51).
  *
  * Lines at `warn` and `error` go to stderr, the rest to stdout, as console did.
  */
@@ -35,6 +40,41 @@ const RANK: Record<LogLevel, number> = { debug: 10, info: 20, warn: 30, error: 4
 
 /** the id of the HTTP request a line is written for */
 const request = new AsyncLocalStorage<string>();
+
+/** the longest line a stranger's entry is written as (its first line, cut here) */
+export const STRANGER_CHARS = 300;
+
+/** a WebSocket connection as the log knows it: whether it has signed in */
+export interface ConnectionLog {
+  signedIn: boolean;
+}
+
+/** the WebSocket connection whose bytes are being handled, and what that leads to */
+const connection = new AsyncLocalStorage<ConnectionLog | undefined>();
+
+/** a connection that has not signed in yet (http/ws-gate.ts makes one per socket) */
+export function newConnectionLog(): ConnectionLog {
+  return { signedIn: false };
+}
+
+/** run `work` (the handling of a socket's bytes: ws, crossws, Hocuspocus) for
+ *  `of`: until it signs in, every line written for it is a stranger's */
+export function forConnection<T>(of: ConnectionLog, work: () => T): T {
+  return connection.run(of, work);
+}
+
+/** the connection whose bytes are being handled has signed in (collab.ts
+ *  onAuthenticate): its lines are logged as any from now on */
+export function signedIn(): void {
+  const of = connection.getStore();
+  if (of) of.signedIn = true;
+}
+
+/** run `work` as the host's own: a hook's sign-in check, a throttle's line. What it
+ *  writes is never a stranger's, also when a stranger's message led to it */
+export function asHost<T>(work: () => T): T {
+  return connection.run(undefined, work);
+}
 
 /** run `work` (an HTTP request's handling) under `id`: every line it writes carries it */
 export function inRequest<T>(id: string, work: () => T): T {
@@ -93,6 +133,10 @@ export interface LoggerOptions {
   /** where a finished line goes (default: stdout below warn, stderr from warn on) */
   write?: (line: string, level: LogLevel) => void;
   now?: () => Date;
+  /** where a stranger's entry goes instead (forConnection): its first line, at most
+   *  STRANGER_CHARS characters, the stack never; server.ts throttles it. Absent: such
+   *  an entry is written as any other */
+  stranger?: (line: string) => void;
 }
 
 /** what console.* writes from now on goes through the log */
@@ -108,6 +152,13 @@ export function installLogger(opts: LoggerOptions): void {
     (...args: unknown[]): void => {
       const message = formatWithOptions({ colors: false, breakLength: Infinity, compact: true }, ...args);
       if (message.trim() === "") return;
+      const stranger = opts.stranger;
+      if (stranger && connection.getStore()?.signedIn === false) {
+        const first = message.trim().split("\n", 1)[0] ?? "";
+        // the sink writes its own lines (a throttle's), and they are the host's
+        asHost(() => stranger(bounded(first, STRANGER_CHARS)));
+        return;
+      }
       const actual = level === "info" && /^(WARN|warning)\b/i.test(message) ? "warn" : level;
       if (RANK[actual] < min) return;
       write(formatEntry({ level: actual, message, time: now(), requestId: request.getStore() }, opts.format), actual);

@@ -25,6 +25,7 @@
  * where a board is edited.
  */
 import {
+  HISTORY_RENEWED,
   isGoneRefusal,
   isUnreadableRefusal,
   type MovedNotice,
@@ -436,7 +437,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         plainText(
           reason === STALE_HISTORY
             ? `designIQ: ${file} was replaced while VS Code was away (deleted and created anew, or its history was lost). Reopen it to continue with the current version; what you changed meanwhile was not applied.`
-            : `designIQ: the Live Host closed ${file} (${reason || "no reason given"}). Reopen it to continue.`,
+            : reason === HISTORY_RENEWED
+              ? `designIQ: the Live Host renewed the history of ${file} while VS Code was away (it had grown to the size limit). Nothing of the model was lost; reopen it to continue, what you changed meanwhile was not applied.`
+              : `designIQ: the Live Host closed ${file} (${reason || "no reason given"}). Reopen it to continue.`,
         ),
       );
     },

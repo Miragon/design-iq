@@ -428,7 +428,13 @@ docker compose exec live-host node apps/live-host/src/tools/forget-repo.ts acme/
 
 It deletes the repository's model histories, its rows in the other tables (favorites, recently
 opened, last activity, access answers, todo jobs) and its checkout, and refuses a repository
-that is still connected.
+that is still connected. It removes one repository and nothing of another: it refuses a name
+that holds a connected repository or another repository's checkout (a GitLab group such as
+`grp/sub` of `grp/sub/project`) and a path inside a repository. Where no checkout is left to
+tell which part of a model's name is its repository (a restore without the workspaces
+archive), the start names the model histories themselves (`... belong to no connected
+repository and no checkout tells which: grp/sub/gone/processes/b.bpmn`); run the tool with
+the repository's full name.
 
 `repo_activity` holds when each repository last changed (a live edit, its default branch),
 the same for everyone, no personal data. With `LIVE_AUTH=none` every request is the one local
@@ -604,14 +610,18 @@ the cell secret as a bearer token. Point your monitoring at the status code.
 
 Every change leaves a trace in a model's history, about 50 bytes for a move on the canvas,
 also once the text is back where it was; `LIVE_MAX_DOC_BYTES` (8 MB) counts the history.
-When a model's stored history reaches 90 % of it, its next open starts a new history from
-the model's text: the text is the same, the history a fraction of its size, and the log
-says `lineage renewed: <document> (its history was ..., now ...)`. A tab or VS Code window
-that still holds the old history (it was asleep or offline meanwhile) is told the model
-was replaced and reloads it; what it changed while away is not applied. When the limit is
-reached while people edit (an edit is refused), the host closes the model for everyone, and
-it opens renewed. With 8 MB this takes something like 150 000 edits of one model. A model
-whose text alone is that large is not renewed (the log says so); it needs a higher
+When an edit is refused at the limit and the model's own history fills 90 % of it or more,
+the host closes the model for everyone, and its next open starts a new history from the
+model's text: the text is the same, the history a fraction of its size, and the log says
+`lineage renewed: <document> (its history was ..., now ...)`. A write over REST or MCP
+refused there (`413 content/too-large`, nothing applied) marks it the same way: the write
+goes in once the model was opened again while nobody had it open. A history that passes the
+limit while the model is open is stored renewed at once (`lineage renewed in place`) and its
+editors reload. A tab or VS Code window that still holds the old history (it was asleep or
+offline meanwhile) is told the history was renewed and reloads; what it changed while away
+is not applied. Below the limit a history is never renewed, so such a tab merges what it
+changed. With 8 MB this takes something like 150 000 edits of one model. A model whose text
+alone is that large is not renewed (the log says so); it needs a higher
 `LIVE_MAX_DOC_BYTES`.
 
 ## Logs
@@ -629,8 +639,10 @@ one line per entry: time, level, message.
   needs a look (a probe at the tenant boundary, a model written while it is no well-formed
   XML, the startup report's warnings), `info` is everything else, a request refused with a
   4xx included (`401 auth/token-expired on POST /mcp: ...`): an expired token is no server
-  error. `LIVE_LOG_LEVEL` drops what is below it. Alert on `error` lines, on
-  `flush complete ..., except`, `not stored:` and `still not stored`, and on a stop's exit
+  error. A line that reports a change not stored is an `error` line (`not stored:`,
+  `still not stored`, `shutdown: gave up on`, `flush complete ..., except`, a flush that failed
+  or did not finish, a stop that exits with `1`), so `LIVE_LOG_LEVEL=warn` keeps it.
+  `LIVE_LOG_LEVEL` drops what is below it. Alert on `error` lines and on a stop's exit
   code `1`.
 - **Requests.** Every HTTP request has an id: the proxy's or client's `X-Request-Id` when it
   sends a plain one, else a new one. The response carries it back (`X-Request-Id`), and every
@@ -640,9 +652,12 @@ one line per entry: time, level, message.
   `requestId`) for a log collector.
 - **What a client sends cannot forge a line.** A newline or a terminal escape in a room
   name, a path or a header is written as `\n` or `\u001b`, and a line is at most 8192
-  characters. A refused WebSocket sign-in or upgrade, which anyone who reaches the port can
-  cause, is logged 20 times a minute at most, then counted in one line; a room name is
-  logged only once its connection signed in.
+  characters. What anyone who reaches the port can cause is logged 20 times a minute at most
+  per kind, then counted in one line: a refused WebSocket sign-in or upgrade, what a
+  connection that has not signed in sends and the host cannot read (a frame or a message,
+  its first line only, never a stack), and a request refused before any sign-in (a bearer
+  token the IdP did not issue; its path cut at 300 characters). A room name is logged only
+  once its connection signed in.
 - **Rotation.** The compose file keeps at most 5 files of 10 MB (`json-file` driver). With
   plain Docker, pass `--log-opt max-size=10m --log-opt max-file=5`; in Kubernetes, the
   kubelet rotates.

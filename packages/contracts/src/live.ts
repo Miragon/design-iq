@@ -302,6 +302,13 @@ export const CONNECTION_CAP_CLOSE = 1013;
  *  with an empty document instead */
 export const STALE_HISTORY = "stale-history";
 
+/** the reason the Live Host closes a room with when a client brings the history the
+ *  document had before the host renewed it: a history that grew to the size limit
+ *  (LIVE_MAX_DOC_BYTES) starts anew from the same content. Merging the old one would
+ *  put the content in a second time; as with STALE_HISTORY the client reopens the room,
+ *  and what it changed since its last sync was not applied */
+export const HISTORY_RENEWED = "history-renewed";
+
 /** the Y.Map the Live Host marks a lineage's start in, with an entry no client ever
  *  writes or reads: every client that synced with the lineage then shares its
  *  client, an empty document's too, which the history check (STALE_HISTORY) needs
