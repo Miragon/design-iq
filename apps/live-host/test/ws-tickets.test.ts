@@ -38,3 +38,10 @@ test("unknown tickets are refused", () => {
   const store = new WsTicketStore();
   assert.equal(store.redeem("no-such-ticket", ROOM), undefined);
 });
+
+test("a ticket keeps the session that minted it: the connection it admits ends with that session", () => {
+  const store = new WsTicketStore();
+  const by = { id: "sess-1", user: { ...USER }, createdAt: Date.now() };
+  const ticket = store.issue(USER, ROOM, by);
+  assert.deepEqual(store.redeem(ticket, ROOM), { ...USER, by });
+});

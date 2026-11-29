@@ -1888,6 +1888,8 @@ export function createLiveMcpServer(
         const ticket = wsTickets.issue(
           { login: session.user.login, name: session.user.name, avatarUrl: null, provider: session.user.provider },
           room,
+          // the live connection it admits ends with this session (application/live-grants.ts)
+          session,
         );
         return ok({
           ticket,

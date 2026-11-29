@@ -23,6 +23,11 @@
  * Concurrent checks for the same (session, repo) share ONE provider round
  * trip: the overview checks its repos in parallel (#212), and a room join may
  * ask for the same key meanwhile.
+ *
+ * An open room connection asks again while it stays open (application/live-grants.ts):
+ * `revoked` is true only on a definite no, never because the provider could not
+ * answer, so an outage never ends a writer's connection. Whoever must re-check
+ * after an invalidation hears of it (`onInvalidate`).
  */
 import type { Session } from "../adapters/sqlite/sessions.ts";
 import { describeError } from "../domain/error-detail.ts";
@@ -54,7 +59,9 @@ export class AccessCache {
   /** invalidate() drops the entries it covers — a round trip that straddled it
    *  answers its callers but must not repopulate the cache with a
    *  pre-invalidation answer; everyone else's still lands */
-  private readonly inflight = new Map<string, Promise<boolean>>();
+  private readonly inflight = new Map<string, Promise<boolean | undefined>>();
+  /** called after every invalidate(), with its session id (absent: all of them) */
+  private readonly invalidated = new Set<(sessionId?: string) => void>();
 
   constructor(source?: RepoConnectionSource, answers?: AccessAnswers) {
     this.source = source;
@@ -62,6 +69,21 @@ export class AccessCache {
   }
 
   async canWrite(session: Session, repo: ConnectedRepo): Promise<boolean> {
+    return (await this.answer(session, repo)) ?? false;
+  }
+
+  /**
+   * Whether the provider took the write right away for good: it says no, the
+   * repository has no installation any more, or the last answer it gave was no.
+   * False while it cannot answer and nothing known says no, where canWrite
+   * denies: an open connection is ended on a definite no only.
+   */
+  async revoked(session: Session, repo: ConnectedRepo): Promise<boolean> {
+    return (await this.answer(session, repo)) === false;
+  }
+
+  /** the answer, or undefined: the provider could not answer and nothing is known */
+  private async answer(session: Session, repo: ConnectedRepo): Promise<boolean | undefined> {
     const key = `${session.id}:${repo.fullName.toLowerCase()}`;
     const hit = this.cache.get(key);
     if (hit && Date.now() - hit.at < TTL_MS) return hit.ok;
@@ -92,7 +114,7 @@ export class AccessCache {
     repo: ConnectedRepo,
     hit: { ok: boolean } | undefined,
     remember: (ok: boolean) => void,
-  ): Promise<boolean> {
+  ): Promise<boolean | undefined> {
     try {
       const ok = permissionGrantsWrite(await pending);
       remember(ok);
@@ -123,11 +145,11 @@ export class AccessCache {
               ? "reusing last known answer"
               : stored
                 ? `reusing the stored answer from ${new Date(stored.at).toISOString()}`
-                : "denying, not cached"
+                : "no known answer, not cached: a join is denied, an open connection stays"
           }`,
       );
       if (!hit && stored) return stored.ok;
-      return hit?.ok ?? false;
+      return hit?.ok;
     }
   }
 
@@ -151,11 +173,19 @@ export class AccessCache {
     if (sessionId === undefined) {
       this.cache.clear();
       this.inflight.clear();
-      return;
+    } else {
+      const prefix = `${sessionId}:`;
+      for (const map of [this.cache, this.inflight]) {
+        for (const key of map.keys()) if (key.startsWith(prefix)) map.delete(key);
+      }
     }
-    const prefix = `${sessionId}:`;
-    for (const map of [this.cache, this.inflight]) {
-      for (const key of map.keys()) if (key.startsWith(prefix)) map.delete(key);
-    }
+    for (const listener of [...this.invalidated]) listener(sessionId);
+  }
+
+  /** `listener` runs after every invalidate() (the open connections it covers are
+   *  checked again: live-grants.ts); returns the unsubscribe */
+  onInvalidate(listener: (sessionId?: string) => void): () => void {
+    this.invalidated.add(listener);
+    return () => void this.invalidated.delete(listener);
   }
 }

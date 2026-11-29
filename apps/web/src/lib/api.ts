@@ -19,6 +19,7 @@ import type {
   FileCommitWire,
   FolderListWire,
   FolderWire,
+  LogoutResult,
   Me,
   ModelInfo,
   ModelProblemsResultWire,
@@ -109,7 +110,8 @@ export { presenceColor } from "@designiq/contracts/live";
 
 export const fetchConfig = (): Promise<AppConfig> => api("/api/config");
 export const fetchMe = (): Promise<Me> => api("/api/me");
-export const logout = (): Promise<{ ok: boolean }> => api("/api/logout", { method: "POST" });
+/** the session ends, its live connections with it; `redirect`: the IdP's sign-out comes next */
+export const logout = (): Promise<LogoutResult> => api("/api/logout", { method: "POST" });
 export const fetchRepos = (refresh = false): Promise<RepoInfo[]> => api(`/api/repos${refresh ? "?refresh=1" : ""}`);
 /** favorite (PUT) or un-favorite (DELETE) a repository — per user, idempotent */
 export const writeFavorite = (repo: string, favorite: boolean): Promise<FavoriteWire> =>

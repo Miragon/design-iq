@@ -16,8 +16,15 @@
  *
  * In-memory on purpose: the Live Host is one process (ADR 0002 — a cell), and
  * a lost ticket on restart costs one retry.
+ *
+ * The connection a ticket admits lasts no longer than what minted it: the ticket
+ * keeps the minting session (`by`), and the connection ends with it, a sign-out
+ * or the end of a stored session, a bearer JWT's expiry
+ * (application/live-grants.ts). The widget then mints a new one.
  */
 import { randomBytes } from "node:crypto";
+
+import type { Session } from "../adapters/sqlite/sessions.ts";
 
 /** what onAuthenticate returns as `user` — mirrors Session["user"] */
 export interface TicketUser {
@@ -29,30 +36,34 @@ export interface TicketUser {
 
 const TTL_MS = 60_000;
 
+/** what a redeemed ticket admits: its user, and the session that minted it */
+export type RedeemedTicket = TicketUser & { by?: Session };
+
 export class WsTicketStore {
-  private readonly tickets = new Map<string, { user: TicketUser; room: string; expiresAt: number }>();
+  private readonly tickets = new Map<string, { user: TicketUser; room: string; expiresAt: number; by?: Session }>();
   private readonly now: () => number;
 
   constructor(now: () => number = Date.now) {
     this.now = now;
   }
 
-  issue(user: TicketUser, room: string): string {
+  /** `by`: the session minting it, which the connection the ticket admits may not outlive */
+  issue(user: TicketUser, room: string, by?: Session): string {
     // opportunistic sweep — the map only ever holds seconds' worth of tickets
     for (const [t, v] of this.tickets) if (v.expiresAt <= this.now()) this.tickets.delete(t);
     const ticket = randomBytes(24).toString("base64url");
-    this.tickets.set(ticket, { user, room, expiresAt: this.now() + TTL_MS });
+    this.tickets.set(ticket, { user, room, expiresAt: this.now() + TTL_MS, ...(by ? { by } : {}) });
     return ticket;
   }
 
   /** single-use: a hit is consumed even when the room does not match — a
    *  replayed or misdirected ticket must die, not survive for a second try */
-  redeem(ticket: string, room: string): TicketUser | undefined {
+  redeem(ticket: string, room: string): RedeemedTicket | undefined {
     const hit = this.tickets.get(ticket);
     if (!hit) return undefined;
     this.tickets.delete(ticket);
     if (hit.expiresAt <= this.now()) return undefined;
     if (hit.room !== room) return undefined;
-    return hit.user;
+    return hit.by ? { ...hit.user, by: hit.by } : hit.user;
   }
 }

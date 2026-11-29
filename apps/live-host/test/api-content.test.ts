@@ -48,6 +48,8 @@ const VALID_V2 = newBpmnXml("order", "Order v2");
 
 let base = "";
 let sessions: SessionStore;
+/** the sessions' database: a test ages a session there, as twelve hours would */
+const sessionsDb = new DatabaseSync(":memory:");
 /** the headless caller's Bearer header — a real session row, minted in before() */
 let AUTH: Record<string, string> = {};
 const cleanups: Array<() => unknown> = [];
@@ -96,7 +98,7 @@ before(async () => {
     }),
   });
   cleanups.push(() => hp.destroy());
-  sessions = new SessionStore(new DatabaseSync(":memory:"));
+  sessions = new SessionStore(sessionsDb);
   // the headless caller of these tests: a real session row, Bearer-authenticated
   const bot = sessions.create({ login: "demo", name: "demo", avatarUrl: null, provider: "github" });
   AUTH = { authorization: `Bearer ${bot.id}` };
@@ -224,6 +226,42 @@ test("sessionOf JWT branch: synthetic identity on /api/me, typed 401 for a bad J
   const both = await get("/api/me", { cookie: `designiq_sid=${s.id}`, authorization: "Bearer expired.jwt.token" });
   assert.equal(both.status, 200);
   assert.equal(((await both.json()) as { user: { login: string } }).user.login, "cookie-user");
+});
+
+test("REST and MCP writes ask for the session at every request: an ended session or an expired JWT writes nothing", async () => {
+  const url = `/api/repos/acme/models/content?path=${encodeURIComponent(PATH)}`;
+  const before = ((await (await get(url)).json()) as ContentWire).content;
+  const current = ((await (await get(url)).json()) as ContentWire).baseVersion;
+  const attempt = { content: VALID_V2, baseVersion: current };
+  const initialize = (headers: Record<string, string>) =>
+    fetch(`${base}/mcp`, {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } },
+      }),
+    });
+
+  // the working day is over: twelve hours since the sign-in
+  const aged = sessions.create({ login: "demo", name: "demo", avatarUrl: null, provider: "github" });
+  assert.equal((await initialize({ authorization: `Bearer ${aged.id}` })).status, 200, "valid: MCP answers");
+  sessionsDb.prepare("UPDATE sessions SET created_at = ? WHERE id = ?").run(Date.now() - 13 * 3_600_000, aged.id);
+  // signed out (an editor's Logout sends its Bearer session)
+  const out = sessions.create({ login: "demo", name: "demo", avatarUrl: null, provider: "github" });
+  const logout = await fetch(`${base}/api/logout`, { method: "POST", headers: { authorization: `Bearer ${out.id}` } });
+  assert.equal(logout.status, 200);
+  for (const [why, headers] of [
+    ["an ended session", { authorization: `Bearer ${aged.id}` }],
+    ["a signed-out session", { authorization: `Bearer ${out.id}` }],
+    ["an expired JWT", { authorization: "Bearer expired.jwt.token" }],
+  ] as const) {
+    assert.equal((await put(url, attempt, headers)).status, 401, `REST: ${why}`);
+    assert.equal((await initialize(headers)).status, 401, `MCP: ${why}`);
+  }
+  assert.equal(((await (await get(url)).json()) as ContentWire).content, before, "nothing was written");
 });
 
 test("content PUT writes through to the workspace file before responding", async () => {

@@ -75,6 +75,13 @@ repositories set `github_login` on your own Keycloak user to your real GitHub lo
 Try `nobody` / `nobody`: Keycloak signs them in, the Live Host refuses the callback with
 `auth/missing-claim`: a person without a verified git-provider login gets no session.
 
+**Logout** ends the designIQ session, not Keycloak's: **Sign in with Keycloak** right after
+asks for no password. On a shared device, set `LIVE_OIDC_LOGOUT=idp`: the Logout then goes
+on to Keycloak's sign-out (one confirmation) and back. In containers also set
+`LIVE_OIDC_LOGOUT_URL=http://localhost:8080/realms/designiq/protocol/openid-connect/logout`,
+since the Live Host cannot read the discovery document at the browser's address
+([Sign-out](configuration.md#sign-out-session-end-and-revoked-access)).
+
 ## 4. Connect an MCP client
 
 ```bash

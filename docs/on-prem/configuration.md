@@ -133,6 +133,8 @@ automatically. A verified, click-by-click IdP setup (WorkOS AuthKit) lives in
 | `LIVE_OIDC_AUTHORIZE_URL` | discovery         | Explicit authorize endpoint. Default: resolved from `<issuer>/.well-known/openid-configuration` (lazily, cached). Set both URL overrides for air-gapped hosts.                                     |
 | `LIVE_OIDC_TOKEN_URL`     | discovery         | Explicit token endpoint (see above).                                                                                                                                                               |
 | `LIVE_OIDC_LOGIN_LABEL`   | `SSO`             | The web client's login-button label (e.g. "Acme SSO").                                                                                                                                             |
+| `LIVE_OIDC_LOGOUT`        | `local`           | `idp`: a browser's sign-out ends the IdP's session too ([Sign-out](#sign-out-session-end-and-revoked-access)); `local`: designIQ's only. Other values refuse startup.                              |
+| `LIVE_OIDC_LOGOUT_URL`    | discovery         | The end-session endpoint for `LIVE_OIDC_LOGOUT=idp`, as the browser reaches it. Default: `end_session_endpoint` from discovery.                                                                    |
 | `LIVE_MCP_READONLY`       | —                 | `1` = the MCP endpoint registers **no** write tools (absent from `tools/list`, not erroring).                                                                                                      |
 | `LIVE_MCP_BPMN_EDIT`      | —                 | `1` = the MCP endpoint also registers the semantic BPMN tools `get_process_outline`, `edit_process` and `layout_process` (ADR 0009; opt-in until their benchmark gate has run).                    |
 
@@ -141,6 +143,33 @@ carrying the audience and the login claim (Keycloak: an audience mapper + a
 user-attribute mapper on the client; Entra ID: an optional claim fed from a directory
 attribute; WorkOS: a JWT template). What works for `/mcp` works for the browser login
 and vice versa.
+
+### Sign-out, session end and revoked access
+
+A designIQ session lasts 12 hours from its sign-in and is not extended. A sign-out (the
+web app's Logout, an editor's sign-out) ends it and every live connection it holds at once:
+an editor open in another tab says the session ended and keeps what it holds, the web app
+leaves the page it was on. The end of a session, a person's sessions deleted
+(`forget-user.ts`) and a write right taken away at GitHub or GitLab end the person's open
+live connections as well: their next edit is refused, a connection that only reads ends
+within 30 seconds. A right taken away counts once the host learns it: at once on a webhook it
+receives (an installation's repositories, a GitLab membership), else when its cached answer
+expires after 5 minutes. A GitHub or GitLab that cannot answer ends no connection; only a
+definite no does. A restart is no longer needed to cut anyone off.
+
+By default a sign-out leaves the identity provider's own session, as single sign-on does
+everywhere: signing in again in the same browser asks for no password. Where people share a
+device (a workshop room's computer), set `LIVE_OIDC_LOGOUT=idp`: the browser then goes on to
+the IdP's sign-out (its `end_session_endpoint`, with `client_id` and
+`post_logout_redirect_uri=<LIVE_PUBLIC_URL>/`) and comes back to the start page. Register
+`<LIVE_PUBLIC_URL>/` at the IdP, or it refuses the return:
+
+- **Keycloak**: the client's _Valid post logout redirect URIs_ (the quickstart realm has
+  `http://localhost:8301/`). Keycloak asks the person to confirm the sign-out: the host keeps
+  no ID token to send as `id_token_hint`.
+- **Entra ID**: a redirect URI of the app registration. Entra asks which account to sign
+  out, and signs it out of every Microsoft application in that browser, which is why the
+  option is off by default.
 
 ## GitHub Enterprise
 

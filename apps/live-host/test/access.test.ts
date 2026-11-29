@@ -205,3 +205,46 @@ test("a definite no from the provider (installation gone, token revoked) beats e
   assert.equal(await cache.canWrite(session("petra"), repo()), false);
   assert.deepEqual(rows.get("oidc:petra|acme/processes")?.ok, false, "the no is what is kept");
 });
+
+test("revoked (an open connection's re-check): only a definite no; a provider that cannot answer revokes nothing (review H24)", async () => {
+  let answer: RepoPermission | "error" | "gone" = "write";
+  const source = fakeSource(async () => {
+    if (answer === "error") throw new Error("GitHub 503");
+    if (answer === "gone") throw new DefiniteDenial("installation 1: 404");
+    return answer;
+  });
+  const cache = new AccessCache(source);
+  const s = session();
+  const r = repo();
+  assert.equal(await cache.revoked(s, r), false, "may write");
+
+  // an outage with nothing known (the webhook's invalidation dropped the cache): a join
+  // is denied, an open connection is not ended
+  answer = "error";
+  cache.invalidate();
+  assert.equal(await cache.canWrite(s, r), false);
+  assert.equal(await cache.revoked(s, r), false);
+
+  // the provider says no: read, or the installation is gone
+  answer = "read";
+  assert.equal(await cache.revoked(s, r), true);
+  answer = "error";
+  assert.equal(await cache.revoked(s, r), true, "cached for its TTL");
+  cache.invalidate();
+  assert.equal(await cache.revoked(s, r), false, "after an invalidation an outage knows nothing again");
+  answer = "gone";
+  assert.equal(await cache.revoked(s, r), true);
+  // a repository with no installation (disconnected): nobody writes it
+  assert.equal(await cache.revoked(s, repo("host/repo", null)), true);
+});
+
+test("an invalidation is heard by whoever checks the open connections again, with its session id", () => {
+  const cache = new AccessCache(fakeSource(async () => "write"));
+  const heard: Array<string | undefined> = [];
+  const off = cache.onInvalidate((sessionId) => heard.push(sessionId));
+  cache.invalidate();
+  cache.invalidate("sess-petra");
+  off();
+  cache.invalidate();
+  assert.deepEqual(heard, [undefined, "sess-petra"]);
+});

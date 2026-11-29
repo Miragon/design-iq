@@ -81,6 +81,7 @@ import type {
   FileCommitWire,
   FolderListWire,
   FolderWire,
+  LogoutResult,
   Me,
   ModelInfo,
   ModelProblemsResultWire,
@@ -198,6 +199,8 @@ export interface ApiOptions {
    *  undefined: `github` */
   providerFor?: (repo: ConnectedRepo) => GitProvider | undefined;
   sessions: SessionStore;
+  /** a sign-out ends the open room connections of its session (application/live-grants.ts) */
+  endSession?: (sessionId: string) => void;
   registry: RepoRegistry;
   workspaces: WorkspaceManager;
   access: Pick<AccessCache, "canWrite" | "invalidate">;
@@ -251,7 +254,9 @@ export interface ApiOptions {
    * The verifier throws typed AppErrors (401) on every failure; api.ts stays
    * adapter-free, the implementation is injected from server.ts (auth/oidc.ts). */
   oidc?: {
-    verify: (token: string) => Promise<{ login: string; name: string; sub: string; gitlabLogin?: string | null }>;
+    verify: (
+      token: string,
+    ) => Promise<{ login: string; name: string; sub: string; gitlabLogin?: string | null; expiresAt?: number }>;
     /** advertised in the RFC-9728 protected-resource metadata */
     issuer: string;
     /** OAuth scopes advertised in the PRM (scopes_supported) and the 401
@@ -265,6 +270,8 @@ export interface ApiOptions {
     label: string;
     authorizeUrl(redirectUri: string, state: string, codeChallenge: string): Promise<string>;
     exchangeCode(code: string, redirectUri: string, codeVerifier: string): Promise<{ accessToken: string }>;
+    /** RP-initiated logout (LIVE_OIDC_LOGOUT=idp): the IdP's end-session URL, back to the host after */
+    endSessionUrl?(postLogoutRedirectUri: string): Promise<string | undefined>;
   };
   /** omit the write tools (create/save/release) from /mcp */
   mcpReadOnly?: boolean;
@@ -408,6 +415,8 @@ export function startApi(port: number, opts: ApiOptions): Server {
           ...(id.gitlabLogin !== undefined ? { gitlabLogin: id.gitlabLogin } : {}),
         },
         createdAt: Date.now(),
+        // what this bearer admits beyond the request (a widget's ws ticket) ends with it
+        ...(id.expiresAt !== undefined ? { expiresAt: id.expiresAt } : {}),
       };
     }
     return opts.sessions.get(bearer);
@@ -755,11 +764,19 @@ export function startApi(port: number, opts: ApiOptions): Server {
       if (url.pathname === "/api/logout" && req.method === "POST") {
         // the cookie session — or, for an editor / headless client, the Bearer
         // session id (a JWT bearer or the local principal names no row: a no-op delete)
-        const sid =
-          readCookie(req.headers.cookie, cookieName(COOKIE, secure)) ??
-          req.headers.authorization?.replace(/^Bearer /, "");
-        if (sid) opts.sessions.delete(sid);
-        return send(res, 200, { ok: true }, { "set-cookie": clearCookie(secure) });
+        const fromCookie = readCookie(req.headers.cookie, cookieName(COOKIE, secure));
+        const sid = fromCookie ?? req.headers.authorization?.replace(/^Bearer /, "");
+        if (sid) {
+          opts.sessions.delete(sid);
+          // its open rooms end too: a tab left open writes nothing more under this name
+          opts.endSession?.(sid);
+        }
+        // a browser's sign-out ends the IdP's session too where the host is told to
+        // (LIVE_OIDC_LOGOUT=idp): the web client goes there, then back to the start page
+        const redirect = fromCookie ? await opts.oidcLogin?.endSessionUrl?.(`${opts.publicUrl}/`) : undefined;
+        return send(res, 200, { ok: true, ...(redirect ? { redirect } : {}) } satisfies LogoutResult, {
+          "set-cookie": clearCookie(secure),
+        });
       }
 
       // a person's own view of the repository list (#213, application/favorites.ts).

@@ -64,3 +64,15 @@ test("a cell does not start without authentication: its tenant boundary would be
   assert.notEqual(boot.status, 0, `the boot was not refused:\n${boot.stdout}\n${boot.stderr}`);
   assert.match(boot.stderr, /LIVE_AUTH=none cannot run as a cell/);
 });
+
+test("LIVE_OIDC_LOGOUT takes idp or local; anything else refuses the boot, naming both", (t) => {
+  const dataDir = mkdtempSync(join(tmpdir(), "live-host-boot-refusal-"));
+  t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+  const boot = spawnSync(process.execPath, [SERVER], {
+    encoding: "utf8",
+    timeout: 60_000,
+    env: { PATH: process.env.PATH, LIVE_DATA_DIR: dataDir, PORT: "0", LIVE_AUTH: "oidc", LIVE_OIDC_LOGOUT: "always" },
+  });
+  assert.equal(boot.status, 1, `the boot was not refused:\n${boot.stdout}\n${boot.stderr}`);
+  assert.match(boot.stderr, /LIVE_OIDC_LOGOUT must be "idp" or "local" \(got "always"\)/);
+});

@@ -19,6 +19,13 @@
  * Endpoints come from OIDC discovery (`<issuer>/.well-known/openid-configuration`),
  * fetched lazily on first login and cached; explicit URL overrides win
  * (air-gapped deployments where the issuer URL isn't reachable from the host).
+ *
+ * A sign-out ends the host's session; the IdP's stays, as single sign-on does
+ * everywhere (signing in again then asks for no password). `logout: "idp"`
+ * (LIVE_OIDC_LOGOUT=idp) ends the IdP's session too: RP-initiated logout, the
+ * browser goes to the IdP's end_session_endpoint with the client id and back
+ * to the host after. Off by default: at Entra ID it signs the person out of
+ * every Microsoft application in that browser.
  */
 import { AppError } from "@designiq/http-kit";
 
@@ -35,6 +42,12 @@ export interface OidcLoginConfig {
   label?: string;
   /** authorize scope (default "openid profile email") */
   scope?: string;
+  /** "idp": a sign-out ends the IdP's session too (RP-initiated logout); default: the host's only */
+  logout?: "idp" | "local";
+  /** explicit end_session_endpoint (default: discovery) */
+  endSessionUrl?: string;
+  /** where a failed end-session discovery is told (default: console.log) */
+  log?: (line: string) => void;
 }
 
 export interface OidcLogin {
@@ -43,22 +56,52 @@ export interface OidcLogin {
   authorizeUrl(redirectUri: string, state: string, codeChallenge: string): Promise<string>;
   /** redeem the callback code for the access token (server-side) */
   exchangeCode(code: string, redirectUri: string, codeVerifier: string): Promise<{ accessToken: string }>;
+  /** where the browser ends the IdP's session after a sign-out and comes back to
+   *  `postLogoutRedirectUri`; undefined when the IdP's session stays (the default,
+   *  or an IdP that names no end_session_endpoint). Present with `logout: "idp"` only */
+  endSessionUrl?(postLogoutRedirectUri: string): Promise<string | undefined>;
 }
+
+/** the discovery document's fields the login reads */
+interface Discovery {
+  authorization_endpoint?: string;
+  token_endpoint?: string;
+  end_session_endpoint?: string;
+}
+
+/** how long the discovery document may take: a sign-out waits for it (an IdP that
+ *  hangs must not hold the sign-out's answer, nor a sign-in, for minutes) */
+const DISCOVERY_TIMEOUT_MS = 10_000;
 
 export function makeOidcLogin(cfg: OidcLoginConfig): OidcLogin {
   const issuer = cfg.issuer.replace(/\/+$/, "");
+  const discoveryUrl = `${issuer}/.well-known/openid-configuration`;
+  let discovered: Promise<Discovery> | undefined;
   let endpoints: Promise<{ authorize: string; token: string }> | undefined;
 
-  /** discovery, once — a failed fetch resets the cache so the next login retries */
+  /** the discovery document, once: a failed fetch resets the cache, so the next call retries */
+  const discover = (): Promise<Discovery> => {
+    discovered ??= (async () => {
+      const res = await fetch(discoveryUrl, {
+        headers: { accept: "application/json" },
+        signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return (await res.json()) as Discovery;
+    })();
+    return discovered.catch((e) => {
+      discovered = undefined;
+      throw e;
+    });
+  };
+
   const resolveEndpoints = (): Promise<{ authorize: string; token: string }> => {
     if (cfg.authorizeUrl && cfg.tokenUrl) return Promise.resolve({ authorize: cfg.authorizeUrl, token: cfg.tokenUrl });
     endpoints ??= (async () => {
-      const url = `${issuer}/.well-known/openid-configuration`;
-      let doc: { authorization_endpoint?: string; token_endpoint?: string };
+      const url = discoveryUrl;
+      let doc: Discovery;
       try {
-        const res = await fetch(url, { headers: { accept: "application/json" } });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        doc = (await res.json()) as typeof doc;
+        doc = await discover();
       } catch (e) {
         throw new AppError(
           "auth/idp-discovery-failed",
@@ -86,12 +129,39 @@ export function makeOidcLogin(cfg: OidcLoginConfig): OidcLogin {
     })();
     return endpoints.catch((e) => {
       endpoints = undefined; // never cache a failure
+      discovered = undefined; // a document without the endpoints is fetched again too
       throw e;
     });
   };
 
+  const log = cfg.log ?? ((line: string) => console.log(line));
+  /** RP-initiated logout (OpenID Connect RP-Initiated Logout 1.0): the client id
+   *  names the client whose registered post-logout URIs the IdP checks the return
+   *  against (Keycloak asks the person to confirm the sign-out without an
+   *  id_token_hint, which the host does not keep; Entra ID asks which account) */
+  const endSessionUrl = async (postLogoutRedirectUri: string): Promise<string | undefined> => {
+    let endpoint = cfg.endSessionUrl;
+    if (!endpoint) {
+      try {
+        endpoint = (await discover()).end_session_endpoint;
+      } catch (e) {
+        log(`oidc logout: discovery at ${discoveryUrl} failed (${(e as Error).message}): the IdP session stays`);
+        return undefined;
+      }
+    }
+    if (!endpoint) {
+      log("oidc logout: the IdP names no end_session_endpoint (set LIVE_OIDC_LOGOUT_URL): its session stays");
+      return undefined;
+    }
+    const u = new URL(endpoint);
+    u.searchParams.set("client_id", cfg.clientId);
+    u.searchParams.set("post_logout_redirect_uri", postLogoutRedirectUri);
+    return u.toString();
+  };
+
   return {
     label: cfg.label ?? "SSO",
+    ...(cfg.logout === "idp" ? { endSessionUrl } : {}),
 
     async authorizeUrl(redirectUri, state, codeChallenge) {
       const { authorize } = await resolveEndpoints();

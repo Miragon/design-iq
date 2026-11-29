@@ -9,7 +9,9 @@
  *   moment for changes on their way over a socket that is up (unconfirmedAfter);
  * - a sign-out (a 401 from /api/me, a session that ended on the socket): the
  *   root layout keeps the editor, with a banner to sign in again, instead of
- *   putting the login in its place.
+ *   putting the login in its place;
+ * - the header's Logout: it asks first (lib/sign-out.ts), and once the person
+ *   chose to sign out anyway, nothing asks again on the way out (abandon).
  *
  * A mounted editor registers its check and says when the answer may have
  * changed. A check answers "none", "sending" (changes on their way over a
@@ -41,6 +43,10 @@ export interface UnconfirmedChanges {
    *  nothing is, or as soon as what was on its way is confirmed; true at once for
    *  changes only this tab has, and for changes still on their way at the end */
   unconfirmedAfter(withinMs: number): Promise<boolean>;
+  /** the person chose to leave what the mounted editors hold (a logout anyway): they
+   *  count as holding nothing from now on, so the page's way out asks no second
+   *  time. An editor mounted later counts again */
+  abandon(): void;
 }
 
 const RANK: Record<Unconfirmed, number> = { none: 0, sending: 1, held: 2 };
@@ -48,12 +54,15 @@ const RANK: Record<Unconfirmed, number> = { none: 0, sending: 1, held: 2 };
 export function unconfirmedChanges(): UnconfirmedChanges {
   const checks = new Set<() => Unconfirmed>();
   const listeners = new Set<() => void>();
+  /** the checks of editors whose changes the person chose to leave */
+  const abandoned = new WeakSet<() => Unconfirmed>();
   const notify = (): void => {
     for (const listener of [...listeners]) listener();
   };
   const state = (): Unconfirmed => {
     let strongest: Unconfirmed = "none";
     for (const check of checks) {
+      if (abandoned.has(check)) continue;
       const answer = check();
       if (RANK[answer] > RANK[strongest]) strongest = answer;
     }
@@ -94,6 +103,10 @@ export function unconfirmedChanges(): UnconfirmedChanges {
         });
         const timer = setTimeout(() => finish(state() !== "none"), withinMs);
       });
+    },
+    abandon() {
+      for (const check of checks) abandoned.add(check);
+      notify();
     },
   };
 }

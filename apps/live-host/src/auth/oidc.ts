@@ -57,6 +57,9 @@ export interface VerifiedIdentity {
   /** the GitLab username from `gitlabLoginClaim`; null when the claim is configured and
    *  the token has none (no GitLab identity); absent when no such claim is configured */
   gitlabLogin?: string | null;
+  /** when the token expires (its `exp`, in ms): what it admitted ends then too
+   *  (a widget's live connection, application/live-grants.ts) */
+  expiresAt?: number;
 }
 
 export type OidcVerify = (token: string) => Promise<VerifiedIdentity>;
@@ -118,6 +121,7 @@ export function makeOidcVerifier(cfg: OidcVerifierConfig): OidcVerify {
       name,
       sub: typeof payload.sub === "string" ? payload.sub : login,
       ...(cfg.gitlabLoginClaim ? { gitlabLogin: typeof gitlab === "string" && gitlab.length > 0 ? gitlab : null } : {}),
+      ...(typeof payload.exp === "number" ? { expiresAt: payload.exp * 1000 } : {}),
     };
   };
 }

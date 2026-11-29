@@ -408,9 +408,12 @@ function sessionOn(
       // and re-syncs, so surfacing them as a dead document is wrong. Gate on
       // the socket status AT the event: a doc-level CLOSE is a received message
       // (socket still Connected), a forwarded ws close runs after the socket's
-      // own handler already flipped it to Disconnected.
+      // own handler already flipped it to Disconnected. A close right after the
+      // host refused this session's sign-in (its session ended, its right was
+      // taken away: it ends an open room so) is that refusal, which
+      // onAuthenticationFailed told; reauthenticate() signs the room in again
       const docClosed = ({ event }: { event?: { reason?: string } }) => {
-        if (socket.status === WebSocketStatus.Connected) cb(event?.reason ?? "");
+        if (socket.status === WebSocketStatus.Connected && authFailure === null) cb(event?.reason ?? "");
       };
       provider.on("close", docClosed);
       return () => provider.off("close", docClosed);

@@ -74,9 +74,11 @@ const codeOf = async (p: Promise<unknown>): Promise<string> => {
   }
 };
 
-test("a valid audience-bound token yields the identity", async () => {
-  const id = await verify(await token({}));
+test("a valid audience-bound token yields the identity, and when it expires", async () => {
+  const { expiresAt, ...id } = await verify(await token({}));
   assert.deepEqual(id, { login: "petra", name: "Petra", sub: "user-1" });
+  // its exp, in ms: what the token admitted ends with it (a widget's live connection)
+  assert.ok(expiresAt !== undefined && Math.abs(expiresAt - (Date.now() + 5 * 60_000)) < 5_000, `${expiresAt}`);
 });
 
 test("expired / wrong audience / wrong issuer / bad signature → distinct 401 codes", async () => {

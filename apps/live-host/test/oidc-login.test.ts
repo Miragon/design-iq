@@ -64,6 +64,7 @@ before(async () => {
         authorization_endpoint: `${idpBase}/authorize`,
         token_endpoint: `${idpBase}/token`,
         jwks_uri: `${idpBase}/jwks`,
+        end_session_endpoint: `${idpBase}/logout`,
       });
     }
     if (url.pathname === "/jwks") return json(200, { keys: [jwk] });
@@ -94,14 +95,17 @@ before(async () => {
 /** boot startApi with the OIDC login against the stub IdP; cellMode adds the tenant gate */
 function boot(
   cellMode: boolean,
-  idpAt: { jwksUrl?: string; tokenUrl?: string } = {},
-): { base: string; sessions: SessionStore } {
+  idpAt: { jwksUrl?: string; tokenUrl?: string; logout?: "idp" | "local"; endSessionUrl?: string } = {},
+): { base: string; sessions: SessionStore; ended: string[] } {
   const sessions = new SessionStore(new DatabaseSync(":memory:"));
+  /** the sessions whose open room connections a sign-out ended */
+  const ended: string[] = [];
   const opts: ApiOptions = {
     webDist: mkdtempSync(join(tmpdir(), "designiq-webdist-")),
     publicUrl: "http://live.test",
     github: {} as GitProvider,
     sessions,
+    endSession: (id) => void ended.push(id),
     registry: { get: () => undefined, list: () => [] } as unknown as ApiOptions["registry"],
     workspaces: {} as ApiOptions["workspaces"],
     access: { canWrite: async () => true } as unknown as ApiOptions["access"],
@@ -129,6 +133,9 @@ function boot(
       issuer: idpBase,
       clientId: "client-1",
       ...(idpAt.tokenUrl ? { authorizeUrl: `${idpBase}/authorize`, tokenUrl: idpAt.tokenUrl } : {}),
+      ...(idpAt.logout ? { logout: idpAt.logout } : {}),
+      ...(idpAt.endSessionUrl ? { endSessionUrl: idpAt.endSessionUrl } : {}),
+      log: () => {},
     }),
   };
   const httpServer = startApi(0, opts);
@@ -139,7 +146,8 @@ function boot(
       return base();
     },
     sessions,
-  } as { base: string; sessions: SessionStore };
+    ended,
+  } as { base: string; sessions: SessionStore; ended: string[] };
 }
 
 const cookieOf = (res: Response, name: string): string | undefined =>
@@ -362,4 +370,78 @@ test("a confidential client sends its secret in the token request", async () => 
   await login.exchangeCode("good", "http://x/cb", "v");
   assert.equal(tokenRequests.at(-1)!.get("client_secret"), "shhh");
   assert.equal(tokenRequests.at(-1)!.get("code_verifier"), "v", "PKCE stays on for confidential clients too");
+});
+
+/** a browser signed in through the full login: its session cookie */
+async function signedIn(base: string): Promise<string> {
+  const { state, nonce, verifier } = await startLogin(base);
+  const res = await callback(
+    base,
+    `code=good&state=${encodeURIComponent(state)}`,
+    `designiq_oauth=${nonce}; designiq_pkce=${verifier}`,
+  );
+  return cookieOf(res, "designiq_sid")!;
+}
+
+const logOut = (base: string, headers: Record<string, string>): Promise<Response> =>
+  fetch(`${base}/api/logout`, { method: "POST", headers });
+
+test("a sign-out ends the session and its open rooms; the IdP's session stays by default (review L58, L82)", async () => {
+  const { base, sessions, ended } = boot(false);
+  const sid = await signedIn(base);
+  const res = await logOut(base, { cookie: `designiq_sid=${sid}` });
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { ok: true }, "no IdP sign-out: single sign-on stays, as everywhere");
+  assert.equal(sessions.get(sid), undefined);
+  assert.deepEqual(ended, [sid], "its open room connections end too");
+  assert.equal((await fetch(`${base}/api/me`, { headers: { cookie: `designiq_sid=${sid}` } })).status, 401);
+});
+
+test("LIVE_OIDC_LOGOUT=idp: a browser's sign-out goes on to the IdP's end_session_endpoint and back to the host", async () => {
+  const { base, ended } = boot(false, { logout: "idp" });
+  const sid = await signedIn(base);
+  const res = await logOut(base, { cookie: `designiq_sid=${sid}` });
+  const body = (await res.json()) as { ok: boolean; redirect?: string };
+  assert.ok(body.redirect, "the IdP's sign-out is next");
+  const next = new URL(body.redirect);
+  assert.equal(`${next.origin}${next.pathname}`, `${idpBase}/logout`, "from discovery");
+  assert.equal(
+    next.searchParams.get("client_id"),
+    "client-1",
+    "Keycloak needs it (or an id_token_hint) for the return",
+  );
+  assert.equal(next.searchParams.get("post_logout_redirect_uri"), "http://live.test/", "back to LIVE_PUBLIC_URL");
+  assert.deepEqual(ended, [sid]);
+
+  // an editor's sign-out (VS Code: its Bearer session) has no browser to send anywhere
+  const { base: editorBase, sessions, ended: editorEnded } = boot(false, { logout: "idp" });
+  const editor = sessions.create({ login: "petra", name: "Petra", avatarUrl: null, provider: "oidc" });
+  const editorOut = (await (await logOut(editorBase, { authorization: `Bearer ${editor.id}` })).json()) as object;
+  assert.deepEqual(editorOut, { ok: true });
+  assert.equal(sessions.get(editor.id), undefined);
+  assert.deepEqual(editorEnded, [editor.id], "the editor's open documents end with its session");
+
+  // an explicit end-session URL wins over discovery
+  const explicit = makeOidcLogin({
+    issuer: "https://unreachable.example",
+    clientId: "c",
+    logout: "idp",
+    endSessionUrl: "https://idp.example/logout",
+  });
+  assert.equal(
+    await explicit.endSessionUrl?.("https://designiq.example/"),
+    "https://idp.example/logout?client_id=c&post_logout_redirect_uri=https%3A%2F%2Fdesigniq.example%2F",
+  );
+  // an IdP the host cannot ask: the sign-out still ends the host's session, the IdP's stays
+  const lines: string[] = [];
+  const unreachable = makeOidcLogin({
+    issuer: "http://127.0.0.1:9",
+    clientId: "c",
+    logout: "idp",
+    log: (line) => lines.push(line),
+  });
+  assert.equal(await unreachable.endSessionUrl?.("https://designiq.example/"), undefined);
+  assert.match(lines.join("\n"), /the IdP session stays/);
+  // the default: nothing to go to
+  assert.equal(makeOidcLogin({ issuer: idpBase, clientId: "c" }).endSessionUrl, undefined);
 });
