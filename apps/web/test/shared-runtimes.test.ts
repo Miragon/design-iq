@@ -27,7 +27,7 @@ import { readFileSync } from "node:fs";
 import { posix } from "node:path";
 import { test } from "node:test";
 
-import { parse } from "yaml";
+import { parseAllDocuments } from "yaml";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 
@@ -41,7 +41,8 @@ interface Lockfile {
   >;
   snapshots: Record<string, { dependencies?: SnapshotDependencies; optionalDependencies?: SnapshotDependencies }>;
 }
-const lock = parse(read("../../../pnpm-lock.yaml")) as Lockfile;
+// the lockfile proper is pnpm-lock.yaml's last document: the first pins pnpm itself (devEngines)
+const lock = parseAllDocuments(read("../../../pnpm-lock.yaml")).at(-1)!.toJS() as Lockfile;
 const web = JSON.parse(read("../package.json")) as { dependencies: Record<string, string> };
 const WEB_IMPORTER = "apps/web";
 

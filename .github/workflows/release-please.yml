@@ -14,13 +14,16 @@ on:
   push:
     branches: [main]
 
-permissions:
-  contents: write
-  pull-requests: write
+# No permissions by default: release-please works with the App's token, not this one,
+# and the publish jobs grant what publish-npm.yml's publish job needs.
+permissions: {}
 
 jobs:
   release-please:
     runs-on: ubuntu-latest
+    # the environment that holds the App's key once it is an environment secret
+    environment: release-please
+    permissions: {}
     outputs:
       released: ${{ steps.release.outputs.releases_created }}
     steps:
@@ -29,6 +32,10 @@ jobs:
         with:
           client-id: ${{ vars.RELEASE_PLEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}
+          # what release-please does: the Release PR, its labels, the tag and the GitHub
+          # release. The App may also write workflows; this token may not.
+          permission-contents: write
+          permission-pull-requests: write
       - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
         id: release
         with:
@@ -43,8 +50,8 @@ jobs:
     needs: release-please
     if: ${{ needs.release-please.outputs.released == 'true' }}
     permissions:
-      contents: read
-      id-token: write
+      contents: read # publish-npm.yml's build job checks the repository out
+      id-token: write # its publish job mints the token npm trusts
     uses: ./.github/workflows/publish-npm.yml
     with:
       package: validator
@@ -53,8 +60,8 @@ jobs:
     needs: release-please
     if: ${{ needs.release-please.outputs.released == 'true' }}
     permissions:
-      contents: read
-      id-token: write
+      contents: read # publish-npm.yml's build job checks the repository out
+      id-token: write # its publish job mints the token npm trusts
     uses: ./.github/workflows/publish-npm.yml
     with:
       package: mcp

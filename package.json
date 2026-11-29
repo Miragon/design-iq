@@ -8,8 +8,14 @@
     "node": ">=23.6"
   },
   "packageManager": "pnpm@11.1.3",
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "11.1.3",
+      "onFail": "error"
+    }
+  },
   "scripts": {
-    "preinstall": "npx only-allow pnpm",
     "live-host": "pnpm --filter @designiq/live-host start",
     "web:dev": "pnpm --filter @designiq/web dev",
     "validate": "node packages/validator/src/cli.ts --root . && node packages/decisions/cli.ts --root .",

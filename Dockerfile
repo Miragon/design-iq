@@ -6,10 +6,13 @@
 # Build (from the repo root):  docker build -t designiq-mcp .
 # Serves any content repo: set DESIGNIQ_CONTENT_ROOT / mount your checkout (docs/on-prem).
 
-FROM node:26-slim AS build
-# Node 26 no longer bundles Corepack — install it explicitly (pnpm version stays
-# pinned by the root package.json "packageManager" field).
-RUN npm install -g corepack@latest && corepack enable
+# Both stages by digest: a tag can be moved under us. Dependabot (docker) raises
+# the digest with the tag, in both FROM lines at once.
+FROM node:26-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS build
+# pnpm at exactly the version of the root package.json's "packageManager": Node 26
+# no longer bundles Corepack, and an unpinned install would run whatever version
+# was published last (apps/live-host/test/dockerfile.test.ts holds the two together)
+RUN npm install --global pnpm@11.1.3
 WORKDIR /app
 COPY pnpm-workspace.yaml pnpm-lock.yaml package.json .npmrc ./
 # the patches pnpm-workspace.yaml applies at install (patchedDependencies)
@@ -30,9 +33,8 @@ COPY packages/mcp/package.json ./packages/mcp/
 RUN pnpm install --frozen-lockfile
 COPY . .
 
-FROM node:26-slim
-# Node 26 no longer bundles Corepack — install it explicitly.
-RUN npm install -g corepack@latest && corepack enable
+# the runtime runs node alone: no package manager in this stage
+FROM node:26-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5
 ENV NODE_ENV=production PORT=8080
 WORKDIR /app
 # Runtime needs: the MCP server + its deps and the content the tools read

@@ -43,4 +43,12 @@ The areas we most want reports on:
 ## Supported versions
 
 Pre-1.0: only the **latest minor** receives security fixes. Track
-`ghcr.io/miragon/designiq-live-host:latest` or the newest `vX.Y.Z` tag.
+`ghcr.io/miragon/designiq-live-host:latest` or the newest `vX.Y.Z` tag. `latest` moves only
+with a stable `vX.Y.Z` release; pin a `vX.Y.Z` (or its digest) in production.
+
+Each image is pushed with an SBOM and a signed build provenance attestation, which names the
+commit and the workflow run it was built from. Verify it before you run an image:
+
+```bash
+gh attestation verify oci://ghcr.io/miragon/designiq-live-host:vX.Y.Z --repo Miragon/design-iq
+```

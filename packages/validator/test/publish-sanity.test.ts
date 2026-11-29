@@ -25,18 +25,19 @@ interface Step {
 }
 interface Workflow {
   defaults?: { run?: { shell?: string } };
-  jobs: { publish: { defaults?: { run?: { shell?: string } }; steps: Step[] } };
+  jobs: { build: { defaults?: { run?: { shell?: string } }; steps: Step[] } };
 }
 
 const workflow = parse(readFileSync(join(REPO, ".github/workflows/publish-npm.yml"), "utf8")) as Workflow;
-const validatorSteps = workflow.jobs.publish.steps.filter(
+// the build job checks the package before it is packed; the publish job only publishes the tarball
+const validatorSteps = workflow.jobs.build.steps.filter(
   (step) => step.if === "inputs.package == 'validator'" && step.run !== undefined,
 );
 
 // Actions runs a step without `shell:` as `bash -e`, without pipefail: a test that adds pipefail
 // would pass a step that fails in CI.
 function bashArguments(step: Step): string[] {
-  const shell = step.shell ?? workflow.jobs.publish.defaults?.run?.shell ?? workflow.defaults?.run?.shell;
+  const shell = step.shell ?? workflow.jobs.build.defaults?.run?.shell ?? workflow.defaults?.run?.shell;
   if (shell === undefined) return ["-e"];
   if (shell === "bash") return ["--noprofile", "--norc", "-eo", "pipefail"];
   throw new Error(`publish-npm.yml: the validator step runs in '${shell}', which this test does not emulate`);

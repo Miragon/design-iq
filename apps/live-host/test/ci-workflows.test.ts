@@ -1,0 +1,393 @@
+/**
+ * The release chain of this image (release.yml) and the CI that holds a merge (validate.yml),
+ * plus what every workflow of the repository owes it:
+ *
+ * - no job gets the repository's default token: each workflow grants nothing, each job what it
+ *   needs; a checkout keeps no token in .git/config unless the job pushes with it; every action
+ *   is pinned to a commit; no run step expands an expression into its script; an App token asks
+ *   for the permissions it needs, not all the App has.
+ * - release.yml releases only a commit of main, boots the image before anything is pushed, builds
+ *   without the Actions cache any job on main can write, moves `latest` only for a stable vX.Y.Z,
+ *   and pushes an SBOM and a signed provenance attestation with the image.
+ * - validate.yml runs the tests on the Node major of the image, the published packages on the Node
+ *   their engines promise, boots the image for a change that reaches it, and reports the check the
+ *   ruleset of main requires (validate) on every pull request, after every gate.
+ */
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { after, before, test } from "node:test";
+
+import { parse } from "yaml";
+
+const REPO = resolve(import.meta.dirname, "../../..");
+const WORKFLOWS = join(REPO, ".github/workflows");
+
+interface Step {
+  name?: string;
+  id?: string;
+  if?: string;
+  uses?: string;
+  run?: string;
+  env?: Record<string, string>;
+  with?: Record<string, unknown>;
+}
+interface Job {
+  name?: string;
+  if?: string;
+  needs?: string | string[];
+  environment?: string;
+  permissions?: Record<string, string>;
+  steps?: Step[];
+  uses?: string;
+}
+interface Workflow {
+  permissions?: Record<string, string>;
+  jobs: Record<string, Job>;
+}
+
+const files = readdirSync(WORKFLOWS).filter((file) => /\.ya?ml$/.test(file));
+const text = (file: string): string => readFileSync(join(WORKFLOWS, file), "utf8");
+const workflows = new Map(files.map((file) => [file, parse(text(file)) as Workflow]));
+const workflow = (file: string): Workflow => workflows.get(file) ?? assert.fail(`${file} is missing`);
+const steps = (job: Job | undefined): Step[] => job?.steps ?? [];
+const uses = (step: Step, action: string): boolean => step.uses?.startsWith(`${action}@`) ?? false;
+
+// ── every workflow ───────────────────────────────────────────────────────────
+
+test("every workflow grants nothing by default and every job states its permissions", () => {
+  for (const [file, { permissions, jobs }] of workflows) {
+    assert.deepEqual(permissions, {}, `${file}: a top-level permissions: {}`);
+    for (const [id, job] of Object.entries(jobs))
+      assert.ok(job.permissions !== undefined, `${file}: job ${id} has no permissions block of its own`);
+  }
+});
+
+// the one checkout that pushes with its credentials: the starter template mirror
+const PUSHING_CHECKOUTS = new Set(["sync-starter.yml:starter-repo"]);
+
+test("a checkout keeps no token in .git/config, unless its job pushes with it", () => {
+  for (const [file, { jobs }] of workflows)
+    for (const job of Object.values(jobs))
+      for (const step of steps(job).filter((s) => uses(s, "actions/checkout"))) {
+        const at = `${file}:${String(step.with?.path ?? ".")}`;
+        if (PUSHING_CHECKOUTS.has(at)) assert.notEqual(step.with?.["persist-credentials"], false, at);
+        else assert.equal(step.with?.["persist-credentials"], false, `${at} needs persist-credentials: false`);
+      }
+});
+
+test("every action is pinned to a full commit sha with its version beside it", () => {
+  for (const file of files)
+    for (const [line, ref = ""] of text(file).matchAll(/^\s*(?:-\s+)?uses:\s*(\S+.*)$/gm)) {
+      if (ref.startsWith("./")) continue; // a workflow of this repository, at this commit
+      assert.match(ref, /^[\w.-]+\/[\w./-]+@[0-9a-f]{40} # v\d+(\.\d+)*\b/, `${file}: ${line.trim()}`);
+    }
+});
+
+test("no run step expands an expression into its script: values arrive as environment variables", () => {
+  for (const [file, { jobs }] of workflows)
+    for (const [id, job] of Object.entries(jobs))
+      for (const step of steps(job))
+        assert.doesNotMatch(step.run ?? "", /\$\{\{/, `${file}: ${id}: ${step.name ?? step.run}`);
+});
+
+test("an App token asks for the permissions its job needs, and its key sits behind an environment", () => {
+  for (const [file, { jobs }] of workflows)
+    for (const [id, job] of Object.entries(jobs))
+      for (const step of steps(job).filter((s) => uses(s, "actions/create-github-app-token"))) {
+        // without a permission-* input the token gets every permission of the App's installation
+        const asked = Object.keys(step.with ?? {}).filter((input) => input.startsWith("permission-"));
+        assert.ok(asked.includes("permission-contents"), `${file}: ${id} asks for no permission`);
+        assert.ok(!asked.includes("permission-workflows"), `${file}: ${id} must not rewrite workflows`);
+        assert.equal(job.environment, "release-please", `${file}: ${id} reads the App's key`);
+      }
+});
+
+test("only validate.yml reports a check named validate, the one the ruleset of main requires", () => {
+  const named = [...workflows].flatMap(([file, { jobs }]) =>
+    Object.entries(jobs)
+      .filter(([id, job]) => (job.name ?? id) === "validate")
+      .map(([id]) => `${file}:${id}`),
+  );
+  assert.deepEqual(named, ["validate.yml:validate"]);
+});
+
+// ── a workflow step as a shell script, in a repository of our own ────────────
+
+const scratch = mkdtempSync(join(tmpdir(), "designiq-ci-workflows-"));
+after(() => rmSync(scratch, { recursive: true, force: true }));
+
+// isolated from the developer's git configuration (commit signing, hooks, default branch)
+const GIT_ENV = {
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_AUTHOR_NAME: "t",
+  GIT_AUTHOR_EMAIL: "t@example.invalid",
+  GIT_COMMITTER_NAME: "t",
+  GIT_COMMITTER_EMAIL: "t@example.invalid",
+};
+function git(cwd: string, ...args: string[]): string {
+  const run = spawnSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, ...GIT_ENV } });
+  assert.equal(run.status, 0, `git ${args.join(" ")}: ${run.stderr}`);
+  return run.stdout.trim();
+}
+function commit(cwd: string, changes: string[]): string {
+  for (const file of changes) {
+    mkdirSync(dirname(join(cwd, file)), { recursive: true });
+    writeFileSync(join(cwd, file), `${file} ${Math.random()}\n`);
+  }
+  git(cwd, "add", "--all");
+  git(cwd, "commit", "--quiet", "--allow-empty", "--message", changes.join(" ") || "empty");
+  return git(cwd, "rev-parse", "HEAD");
+}
+
+/** runs `step` as Actions does (bash -e), with `env`; returns its exit status, output and GITHUB_OUTPUT */
+function runStep(step: Step, cwd: string, env: Record<string, string>) {
+  const output = join(scratch, `output-${Math.random()}`);
+  writeFileSync(output, "");
+  const script = join(scratch, `step-${Math.random()}.sh`);
+  writeFileSync(script, step.run ?? assert.fail(`${step.name} has no run`));
+  const run = spawnSync("bash", ["-e", script], {
+    cwd,
+    encoding: "utf8",
+    env: { ...process.env, ...GIT_ENV, GITHUB_OUTPUT: output, ...env },
+  });
+  const outputs = Object.fromEntries(
+    readFileSync(output, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => line.split("=", 2) as [string, string]),
+  );
+  return { status: run.status, log: `${run.stdout}${run.stderr}`, outputs };
+}
+
+// origin: main = a ← b, and a branch side = a ← s nobody merged
+let origin = "";
+let clone = "";
+const sha = { a: "", b: "", side: "" };
+
+before(() => {
+  origin = join(scratch, "origin.git");
+  git(scratch, "init", "--quiet", "--bare", "--initial-branch=main", origin);
+  clone = join(scratch, "clone");
+  git(scratch, "init", "--quiet", "--initial-branch=main", clone);
+  git(clone, "remote", "add", "origin", origin);
+  sha.a = commit(clone, ["README.md"]);
+  git(clone, "checkout", "--quiet", "-b", "side");
+  sha.side = commit(clone, ["apps/live-host/src/server.ts"]);
+  git(clone, "checkout", "--quiet", "main");
+  sha.b = commit(clone, ["apps/web/index.html"]);
+  git(clone, "push", "--quiet", "origin", "main", "side");
+  git(clone, "fetch", "--quiet", "origin");
+});
+
+// ── release.yml ───────────────────────────────────────────────────────────────
+
+const release = workflow("release.yml");
+const [imageJobId, imageJob] = Object.entries(release.jobs)[0]!;
+const releaseSteps = steps(imageJob);
+const indexOf = (predicate: (step: Step) => boolean, what: string): number => {
+  const index = releaseSteps.findIndex(predicate);
+  assert.ok(index >= 0, `release.yml has no step that ${what}`);
+  return index;
+};
+const gate = (): Step =>
+  releaseSteps.find((step) => step.id === "ref") ?? assert.fail("release.yml: no step with id ref");
+
+test("release.yml: one job, with what pushing and attesting the image needs and nothing else", () => {
+  assert.equal(Object.keys(release.jobs).length, 1, imageJobId);
+  assert.deepEqual(imageJob.permissions, {
+    contents: "read",
+    packages: "write",
+    "id-token": "write",
+    attestations: "write",
+    "artifact-metadata": "write",
+  });
+  assert.match(imageJob.environment ?? "", /'release'/);
+  const checkout = releaseSteps.find((step) => uses(step, "actions/checkout"));
+  assert.equal(checkout?.with?.["fetch-depth"], 0, "main's history, to find the tagged commit on it");
+});
+
+test("release.yml: the commit must be on main, the image must boot, and only then is anything pushed", () => {
+  const checked = releaseSteps.indexOf(gate());
+  const booted = indexOf((step) => /^scripts\/smoke-live-host-image\.sh \S+$/.test(step.run ?? ""), "boots the image");
+  const loggedIn = indexOf((step) => uses(step, "docker/login-action"), "logs in to GHCR");
+  const pushed = indexOf((step) => step.with?.push === true, "pushes");
+  const builtToBoot = indexOf((step) => step.with?.load === true, "loads an image to boot");
+  assert.ok(checked < builtToBoot && builtToBoot < booted && booted < loggedIn && loggedIn < pushed);
+  const bootTag = String(releaseSteps[builtToBoot]!.with?.tags);
+  assert.equal(releaseSteps[booted]!.run, `scripts/smoke-live-host-image.sh ${bootTag}`);
+  assert.equal(releaseSteps[builtToBoot]!.with?.push, undefined);
+  assert.equal(releaseSteps[builtToBoot]!.with?.file, releaseSteps[pushed]!.with?.file);
+});
+
+test("release.yml: no build reads or writes the Actions cache", () => {
+  for (const step of releaseSteps) {
+    assert.equal(step.with?.["cache-from"], undefined, step.name ?? step.uses ?? "");
+    assert.equal(step.with?.["cache-to"], undefined, step.name ?? step.uses ?? "");
+  }
+});
+
+test("release.yml: latest moves only when the ref step calls the release stable", () => {
+  const meta = releaseSteps.find((step) => uses(step, "docker/metadata-action"));
+  assert.equal(meta?.with?.flavor, "latest=false", "no latest of metadata-action's own");
+  const latest = String(meta?.with?.tags)
+    .split("\n")
+    .filter((rule) => /value=latest\b/.test(rule));
+  assert.deepEqual(latest, ["type=raw,value=latest,enable=${{ steps.ref.outputs.stable == 'true' }}"]);
+});
+
+test("release.yml: the pushed image carries an SBOM and a signed provenance attestation of its digest", () => {
+  const pushed = releaseSteps.find((step) => step.with?.push === true)!;
+  assert.equal(pushed.id, "push");
+  assert.equal(pushed.with?.provenance, "mode=max");
+  assert.match(String(pushed.with?.sbom), /^generator=[^@\s]+@sha256:[0-9a-f]{64}$/);
+  const attest = releaseSteps.find((step) => uses(step, "actions/attest-build-provenance"));
+  assert.deepEqual(attest?.with, {
+    "subject-name": "${{ env.IMAGE }}",
+    "subject-digest": "${{ steps.push.outputs.digest }}",
+    "push-to-registry": true,
+  });
+  assert.ok(releaseSteps.indexOf(attest!) > releaseSteps.indexOf(pushed));
+});
+
+test("release.yml: the emulator and BuildKit, which run privileged in the job, are pinned by digest", () => {
+  const qemu = releaseSteps.find((step) => uses(step, "docker/setup-qemu-action"));
+  const buildx = releaseSteps.find((step) => uses(step, "docker/setup-buildx-action"));
+  assert.match(String(qemu?.with?.image), /^[^@\s]+@sha256:[0-9a-f]{64}$/);
+  assert.match(String(buildx?.with?.["driver-opts"]), /^image=[^@\s]+@sha256:[0-9a-f]{64}$/);
+});
+
+function releaseRef(ref: string, type: "branch" | "tag", commitSha: string) {
+  return runStep(gate(), clone, { GITHUB_SHA: commitSha, GITHUB_REF_NAME: ref, GITHUB_REF_TYPE: type });
+}
+
+test("release.yml's ref step: a push to main is released, not as a stable release", () => {
+  const run = releaseRef("main", "branch", sha.b);
+  assert.equal(run.status, 0, run.log);
+  assert.deepEqual(run.outputs, { stable: "false" });
+});
+
+test("release.yml's ref step: a vX.Y.Z tag on a commit of main is a stable release", () => {
+  for (const commitSha of [sha.a, sha.b]) {
+    const run = releaseRef("v5.18.0", "tag", commitSha);
+    assert.equal(run.status, 0, run.log);
+    assert.deepEqual(run.outputs, { stable: "true" });
+  }
+});
+
+test("release.yml's ref step: a pre-release tag is released, without latest", () => {
+  for (const tag of ["v6.0.0-rc.1", "v6.0.0-beta", "v6.0"]) {
+    const run = releaseRef(tag, "tag", sha.b);
+    assert.equal(run.status, 0, run.log);
+    assert.deepEqual(run.outputs, { stable: "false" }, tag);
+  }
+});
+
+test("release.yml's ref step: a tag on a commit main does not contain is refused", () => {
+  const run = releaseRef("v5.18.1", "tag", sha.side);
+  assert.equal(run.status, 1, run.log);
+  assert.match(run.log, /::error::v5\.18\.1 \([0-9a-f]+\) is not on main/);
+  assert.deepEqual(run.outputs, {});
+});
+
+// ── validate.yml ──────────────────────────────────────────────────────────────
+
+const validate = workflow("validate.yml");
+const nodeMajorOf = (job: string): number => {
+  const setup = steps(validate.jobs[job]).find((step) => uses(step, "actions/setup-node"));
+  return Number(setup?.with?.["node-version"]);
+};
+
+test("validate.yml runs the checks on the Node major of the image", () => {
+  const dockerfile = readFileSync(join(REPO, "apps/live-host/Dockerfile"), "utf8");
+  const majors = new Set([...dockerfile.matchAll(/^FROM node:(\d+)/gm)].map((m) => Number(m[1])));
+  assert.deepEqual([...majors], [nodeMajorOf("checks")]);
+  assert.ok(steps(validate.jobs.checks).some((step) => step.run === "pnpm test"));
+});
+
+test("validate.yml tests the published packages on the oldest Node their engines promise", () => {
+  for (const pkg of ["validator", "mcp"]) {
+    const manifest = JSON.parse(readFileSync(join(REPO, "packages", pkg, "package.json"), "utf8")) as {
+      name: string;
+      engines: { node: string };
+    };
+    assert.equal(manifest.engines.node, `>=${nodeMajorOf("packages-node-22")}`, manifest.name);
+    assert.ok(
+      steps(validate.jobs["packages-node-22"]).some((step) => step.run?.includes(`--filter ${manifest.name}`)),
+      manifest.name,
+    );
+  }
+});
+
+test("validate.yml's validate job passes only when every gate passed, and always reports", () => {
+  const job = validate.jobs.validate!;
+  assert.equal(job.if, "always()");
+  assert.deepEqual([job.needs].flat().sort(), ["checks", "image", "packages-node-22"]);
+  const [step] = steps(job);
+  const run = (results: string) => runStep(step!, scratch, { RESULTS: results, NEEDS: "{}" }).status;
+  assert.equal(run("success success success"), 0);
+  for (const other of ["failure", "cancelled", "skipped"]) assert.equal(run(`success ${other} success`), 1, other);
+});
+
+test("validate.yml boots the image release.yml builds, with the script release.yml boots it with", () => {
+  const imageSteps = steps(validate.jobs.image);
+  const build = imageSteps.find((step) => step.run?.startsWith("docker build "));
+  assert.match(build?.run ?? "", /--file apps\/live-host\/Dockerfile --tag (\S+) \.$/);
+  const tag = /--tag (\S+)/.exec(build!.run!)![1];
+  assert.ok(imageSteps.some((step) => step.run === `scripts/smoke-live-host-image.sh ${tag}`));
+  for (const step of [build, imageSteps.find((s) => s.run?.startsWith("scripts/smoke"))])
+    assert.equal(step?.if, "steps.reach.outputs.run == 'true'");
+});
+
+const reach = (): Step =>
+  steps(validate.jobs.image).find((step) => step.id === "reach") ?? assert.fail("validate.yml: no step with id reach");
+
+function reaches(changes: string[], event = "pull_request"): string | undefined {
+  git(clone, "checkout", "--quiet", "--detach", sha.b);
+  commit(clone, changes);
+  const run = runStep(reach(), clone, { BASE_SHA: sha.b, GITHUB_EVENT_NAME: event });
+  assert.equal(run.status, 0, run.log);
+  return run.outputs.run;
+}
+
+test("validate.yml boots the image for a pull request that changes what goes into it", () => {
+  for (const change of [
+    "apps/live-host/src/server.ts",
+    "apps/web/src/main.tsx",
+    "packages/notations/index.ts",
+    "pnpm-lock.yaml",
+    "package.json",
+    ".npmrc",
+    "patches/x.patch",
+    ".dockerignore",
+    "apps/live-host/Dockerfile",
+    "apps/vscode/package.json",
+    "scripts/smoke-live-host-image.sh",
+    ".github/workflows/validate.yml",
+    "packages/notations/templates/new.md",
+  ])
+    assert.equal(reaches(["docs/index.md", change]), "true", change);
+});
+
+test("validate.yml does not build the image for a change no stage of it takes", () => {
+  assert.equal(
+    reaches([
+      "docs/on-prem/README.md",
+      "process-documentation/processes/x.bpmn",
+      "deploy/docker-compose.yml",
+      "apps/beluga/src/main.ts",
+      "apps/vscode/src/extension.ts",
+      ".github/workflows/docs.yml",
+      "README.md",
+      "CHANGELOG.md",
+    ]),
+    "false",
+  );
+});
+
+test("validate.yml leaves a push to release.yml, which boots main's image before pushing it", () => {
+  assert.equal(reaches(["apps/live-host/src/server.ts"], "push"), "false");
+});
