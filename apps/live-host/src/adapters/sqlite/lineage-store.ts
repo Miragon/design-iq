@@ -32,6 +32,7 @@ export class LineageStore {
   private readonly isSeedState: StatementSync;
   private readonly dropState: StatementSync;
   private readonly markState: StatementSync;
+  private readonly editedState: StatementSync;
   private readonly renameState: StatementSync;
 
   constructor(db: DatabaseSync, hostRepo: string) {
@@ -65,6 +66,9 @@ export class LineageStore {
     this.isSeedState = db.prepare("SELECT seed FROM documents WHERE name = ?");
     this.dropState = db.prepare("DELETE FROM documents WHERE name = ?");
     this.markState = db.prepare("UPDATE documents SET seed = 1 WHERE name = ?");
+    // the rows whose history holds edits (seed = 0) under a room prefix: LIKE with
+    // the prefix escaped, so a "_" or "%" in a repo name matches only itself
+    this.editedState = db.prepare("SELECT name FROM documents WHERE seed = 0 AND name LIKE ? ESCAPE '\\'");
     // OR REPLACE: a stale row under the new name (a file that once lived
     // there) gives way in the SAME statement — never a half-moved state
     this.renameState = db.prepare("UPDATE OR REPLACE documents SET name = ? WHERE name = ?");
@@ -102,6 +106,12 @@ export class LineageStore {
    *  the name is another document, with a lineage of its own */
   drop(name: string): void {
     this.dropState.run(name);
+  }
+
+  /** the rooms under `prefix` whose history holds edits (not file-authoritative) */
+  editedRooms(prefix: string): string[] {
+    const pattern = `${prefix.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    return (this.editedState.all(pattern) as Array<{ name: string }>).map((row) => row.name);
   }
 
   /** a moved file (#182): its lineage follows it to the new room name — seed

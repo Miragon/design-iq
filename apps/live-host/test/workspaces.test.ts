@@ -11,8 +11,14 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 
+import * as Y from "yjs";
+
+import { LineageStore } from "../src/adapters/sqlite/lineage-store.ts";
+import { restoreUnreleased } from "../src/application/restore-unreleased.ts";
+import { loadContentConfig } from "../src/repos/content.ts";
 import type { ConnectedRepo, RepoRegistry } from "../src/repos/registry.ts";
 import { WorkspaceManager } from "../src/repos/workspaces.ts";
 
@@ -652,4 +658,60 @@ test("the in-place host checkout is swept of leftover temp files too, only in it
   assert.equal(existsSync(join(hostRoot, "processes", `.designiq-${UUID}.tmp`)), false);
   assert.equal(existsSync(join(hostRoot, "src", `.designiq-${UUID}.tmp`)), true);
   assert.equal(readFileSync(join(hostRoot, "processes", "order.bpmn"), "utf8"), "v1");
+});
+
+test("a fresh clone while live.db holds unreleased edits: written back into the tree, on the conflict list where main had the file (review H11)", async () => {
+  const bare = bareOrigin();
+  const data = mkdtempSync(join(tmpdir(), "designiq-data-"));
+  const lineage = new LineageStore(new DatabaseSync(":memory:"), "acme/models");
+  // a restore of live.db without /data/workspaces: an edited lineage of order.bpmn,
+  // and one of a file the default branch never had
+  const edited = (text: string) => {
+    const doc = new Y.Doc();
+    doc.getText("content").insert(0, text);
+    return Y.encodeStateAsUpdate(doc);
+  };
+  lineage.save("acme/models/processes/order.bpmn", edited("v1 with an unreleased edit"));
+  lineage.save("acme/models/processes/new.bpmn", edited("created here, never released"));
+  lineage.saveSeed("acme/models/processes/seeded.bpmn", edited("file-authoritative: not restored"));
+  lineage.save("acme/other/processes/order.bpmn", edited("another repo's"));
+
+  const wm = new WorkspaceManager({
+    dataDir: data,
+    hostRepo: "Miragon/design-iq",
+    hostRoot: mkdtempSync(join(tmpdir(), "designiq-host-")),
+    registry: { tokenFor: async () => undefined } as unknown as RepoRegistry,
+    githubBaseUrl: "https://github.com",
+  });
+  const registry = { get: (name: string) => (name === "acme/models" ? repo("acme/models") : undefined) };
+  wm.hooks = {
+    onCloned: (r, checkout) =>
+      restoreUnreleased({ lineage, registry, contentConfig: loadContentConfig, codecOf: () => undefined }, r, checkout),
+  };
+  const prev = process.env.LIVE_GIT_URL_OVERRIDE;
+  const origins = mkdtempSync(join(tmpdir(), "designiq-origins-"));
+  process.env.LIVE_GIT_URL_OVERRIDE = origins; // <override>/<owner>/<name>.git
+  const target = join(origins, "acme", "models.git");
+  mkdirSync(dirname(target), { recursive: true });
+  execFileSync("git", ["clone", "--bare", bare, target], { env: GIT_ENV, stdio: "pipe" });
+  try {
+    const dir = await wm.ensure(repo("acme/models"));
+    assert.equal(readFileSync(join(dir, "processes", "order.bpmn"), "utf8"), "v1 with an unreleased edit");
+    assert.equal(readFileSync(join(dir, "processes", "new.bpmn"), "utf8"), "created here, never released");
+    assert.equal(existsSync(join(dir, "processes", "seeded.bpmn")), false);
+    // main never had new.bpmn: no change of main's to lose there
+    assert.deepEqual(await wm.conflicts(repo("acme/models")), ["processes/order.bpmn"]);
+  } finally {
+    if (prev === undefined) delete process.env.LIVE_GIT_URL_OVERRIDE;
+    else process.env.LIVE_GIT_URL_OVERRIDE = prev;
+  }
+});
+
+test("LineageStore.editedRooms: only edited rows under the prefix, a _ or % in it matching only itself", () => {
+  const lineage = new LineageStore(new DatabaseSync(":memory:"), "acme/models");
+  const state = new Uint8Array([0, 0]);
+  lineage.save("acme/my_repo/a.bpmn", state);
+  lineage.save("acme/myxrepo/b.bpmn", state);
+  lineage.saveSeed("acme/my_repo/seeded.bpmn", state);
+  assert.deepEqual(lineage.editedRooms("acme/my_repo/"), ["acme/my_repo/a.bpmn"]);
 });

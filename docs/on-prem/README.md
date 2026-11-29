@@ -226,17 +226,110 @@ retrying…" and keeps trying, and the log names the cap, the address and the pe
 
 Everything lives under `/data`:
 
-| Path                              | What                                                                                                          | Backup?                           |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------- | --------------------------------- |
-| `/data/live.db`                   | SQLite: **live document lineages** (unreleased edits, the crown jewels), sessions, repo registry, token cache | **Yes**                           |
-| `/data/workspaces/<owner>/<repo>` | git checkouts of connected repos, cloned on demand                                                            | No, re-cloneable, safe to exclude |
+| Path                                  | What                                                                                                                                                             | Backup?                          |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `/data/live.db` (with `-wal`, `-shm`) | SQLite: **live document lineages** (unreleased edits, the crown jewels), sessions, repo registry, token cache                                                    | **Yes**                          |
+| `/data/workspaces/<owner>/<repo>`     | git checkouts of connected repos: models created, moved, duplicated or deleted since the last release, and the conflict, release and rename lists in each `.git` | **Yes**, together with `live.db` |
 
-Backup: `sqlite3 /data/live.db ".backup /backups/live.db"` (consistent while the server
-runs) or snapshot the whole volume. Restore: restore `/data`, start the container:
-lineages, sessions, and the registry come back; workspaces re-clone as needed.
+`live.db` runs in write-ahead-log mode: a copy of `live.db` alone, without `live.db-wal`,
+misses the latest changes. Two ways to back up while the Live Host runs:
+
+- **A snapshot of the whole volume** (LVM, ZFS, a cloud disk snapshot) catches `live.db`, its
+  `-wal` and `-shm` files and the workspaces at one moment.
+- **A copy from inside the container** (the image has no `sqlite3`):
+
+  ```bash
+  docker compose exec live-host mkdir -p /data/backups
+  docker compose exec live-host tar -C /data -cf /data/backups/workspaces.tar workspaces
+  docker compose exec live-host node apps/live-host/src/tools/backup.ts /data/backups/live.db
+  docker compose exec live-host sh -c 'cd /data/backups && sha256sum live.db workspaces.tar > SHA256SUMS'
+  docker compose cp live-host:/data/backups/. ./backups/
+  docker compose exec live-host rm -r /data/backups
+  ```
+
+  The archive comes first and the copy of `live.db` second, so no lineage in the copy is
+  older than its file in the archive: an edit stored between the two is in the copy,
+  and after a restore it goes on from there. The other way round, the copy's older lineage
+  would be written over the archive's newer file. `backup.ts` writes a consistent copy with
+  one `VACUUM INTO` that blocks no edit. The copy is self-contained: it has no `-wal` file of
+  its own. Without an argument it writes `/data/backups/live-<timestamp>.db`; it never writes
+  over a file that is already there, so the last two lines take the files off the volume (to
+  `./backups` next to the compose file) and clear the folder for the next run. `SHA256SUMS`
+  holds the checksums of both files as the container wrote them; the restore checks them
+  before it removes anything, since a file cut short on its way (an interrupted copy, a full
+  disk) still unpacks or copies without an error.
+
+Restore the way you backed up. The two ways differ in the `-wal` file, and mixing them loses
+edits.
+
+**From a volume snapshot:** stop the container (`docker compose stop live-host`), roll the
+volume back to the snapshot or restore its files exactly as they were taken: `live.db`,
+`live.db-wal`, `live.db-shm` and `workspaces` together. Delete none of them. The `-wal` file
+holds every edit stored since SQLite last folded it into `live.db`, which can be hours of
+work; SQLite replays it when the Live Host opens `live.db`. Without it the older
+lineages come back and are written over the newer files the snapshot holds. Then start the
+container (`docker compose up -d live-host`).
+
+**From a copy made with `backup.ts`:** with the Live Host stopped, put the copy in the place
+of the current `live.db` and replace the workspaces with the archive taken with it. The
+`-wal` and `-shm` files of the current `live.db` go just before the copy takes its place:
+left next to it, the old `-wal` file would be replayed into it. All steps run in the image,
+in a one-off container that sees the backup folder (run it next to the compose file, where
+`./backups` is):
+
+```bash
+docker compose stop live-host
+docker compose run --rm --no-deps -v "$PWD/backups:/restore:ro" live-host sh -euc '
+  test -f /restore/live.db
+  (cd /restore && sha256sum --check --ignore-missing --quiet SHA256SUMS)
+  rm -rf /data/restoring
+  mkdir -p /data/restoring/workspaces
+  tar -C /data/restoring -xf /restore/workspaces.tar
+  cp /restore/live.db /data/restoring/live.db
+  rm -f /data/live.db-wal /data/live.db-shm
+  mv /data/restoring/live.db /data/live.db
+  rm -rf /data/workspaces
+  mv /data/restoring/workspaces /data/workspaces
+  rmdir /data/restoring
+'
+docker compose up -d live-host
+```
+
+Everything that reads the backup (the checks, the unpacking, the copy) runs before anything
+of the current state is removed: a backup that is not there, cannot be read or differs from
+its checksums stops the script with the current `live.db`, its `-wal` file and the
+workspaces untouched. The checksums matter because GNU tar unpacks an archive cut off between
+two files without an error, and a `live.db` cut short copies like a whole one. Without the
+archive of the same run, leave out the `tar` line: the workspaces are then replaced by an
+empty folder, since a `live.db` copy next to newer workspaces resumes its older lineages and
+writes them over the newer files. Either way, lineages, sessions and the registry come back.
+
+**A repository without a checkout** (restored without the archive as above, or a checkout
+someone deleted) is cloned afresh at its next use, and what `live.db` holds of it meets the
+new checkout:
+
+- A text the default branch already has at that path, while it still has the file (a model
+  that was only opened or read, or one released and merged), is no unreleased edit: the file
+  stays as the default branch has it, and the next open takes that version in. An unreleased
+  change back to an older version reads the same and is taken in too; that version stays in
+  the file's history.
+- Every other edit goes back into its file, and the file lands on the **conflict list**
+  first: the release refuses it until someone keeps main's version or the workspace's. This
+  includes a model the default branch deleted or renamed since: it comes back flagged, since
+  it may have been re-created on purpose, and keeping main's version removes it again.
+- A model the default branch never had at that path goes back as a new file, unflagged: no
+  change of the default branch can be lost there.
+- A model the new checkout keeps out (no usable `designiq.yml`, outside its models folder,
+  behind a symbolic link) is not written: the log names it, its lineage stays in `live.db`,
+  and it is tried again after every fetch, so the commit that lets it in brings it back as
+  above, never unflagged over a newer file.
+
+Nothing is overwritten in silence in either direction. A restore the Live Host could not
+finish (it stopped in the middle, or a file could not be written) runs again at its next use
+of the repository, and the log names what it could not restore yet.
 
 Released state is safe in GitHub regardless; only unreleased live edits depend on
-`live.db`. Frequent, small releases keep that exposure short.
+`live.db` and the workspaces. Frequent, small releases keep that exposure short.
 
 **Per-user rows.** Besides the session, `live.db` keeps two non-credential tables per person
 (ADR 0001 as amended): `favorites` (the repositories someone marked as favorites) and
@@ -245,8 +338,11 @@ are keyed `<provider>:<login>` in lower case, such as `oidc:petra` for an IdP lo
 person's rows (e.g. on a data-subject request):
 
 ```bash
-sqlite3 /data/live.db "DELETE FROM favorites WHERE user = 'oidc:petra'; DELETE FROM repo_visits WHERE user = 'oidc:petra';"
+docker compose exec live-host node apps/live-host/src/tools/forget-user.ts oidc:petra
 ```
+
+It deletes the person's favorites, recently opened repositories and sessions (they are signed
+out). Their edits stay: they are part of the models, attributed in git.
 
 `repo_activity` holds when each repository last changed (a live edit, its default branch),
 the same for everyone, no personal data. With `LIVE_AUTH=none` every request is the one local

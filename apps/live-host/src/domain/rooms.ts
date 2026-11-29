@@ -132,13 +132,11 @@ export async function toDiskPath(
   const cfg = contentConfig(workspace);
   if (!cfg) throw new NotAContentRepoError(repo.fullName);
   const disk = resolve(workspace, path);
-  // must live INSIDE the configured processes folder — resolve() normalizes both
-  // sides so "." (root), "a//b", trailing slashes etc. all compare correctly
-  const procRoot = resolve(workspace, cfg.processes);
-  if (disk !== procRoot && !disk.startsWith(procRoot + "/")) {
+  const outside = outsideModelsFolder(workspace, cfg.processes, disk);
+  if (outside === "models") {
     throw new Error(`outside the configured processes folder (${cfg.processes}): ${documentName}`);
   }
-  if (!disk.startsWith(workspace + "/")) throw new Error(`path escapes workspace: ${documentName}`);
+  if (outside === "workspace") throw new Error(`path escapes workspace: ${documentName}`);
   // NB the lexical checks above are resolve()-based and therefore blind to
   // SYMLINKS — a *.bpmn symlink escaping the checkout passes here. The realpath
   // guard lives in the application layer (workspace-paths.ts modelFileRefusal,
@@ -147,6 +145,25 @@ export async function toDiskPath(
   // .git), which is where filesystem access belongs; this domain module stays
   // pure.
   return disk;
+}
+
+/**
+ * Where an absolute path `disk` lies against the workspace's models folder
+ * (`modelsFolder`, repo-relative, from designiq.yml), lexically: undefined
+ * inside it, "models" outside the models folder, "workspace" outside the
+ * workspace itself. resolve() normalizes both sides, so "." (root), "a//b",
+ * trailing slashes etc. all compare correctly. Blind to symlinks like every
+ * lexical check here (workspace-paths.ts modelFileRefusal sees them).
+ */
+export function outsideModelsFolder(
+  workspace: string,
+  modelsFolder: string,
+  disk: string,
+): "models" | "workspace" | undefined {
+  const procRoot = resolve(workspace, modelsFolder);
+  if (disk !== procRoot && !disk.startsWith(procRoot + "/")) return "models";
+  if (!disk.startsWith(workspace + "/")) return "workspace";
+  return undefined;
 }
 
 /**
