@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { migrateLiveDb } from "../src/adapters/sqlite/migrate.ts";
 import { openLiveDb } from "../src/adapters/sqlite/open.ts";
 import { SessionStore } from "../src/adapters/sqlite/sessions.ts";
 import { TokenService } from "../src/repos/token-minter.ts";
@@ -75,11 +76,16 @@ test("after the upgrade boot, no byte of live.db or its WAL holds a session id o
     const before = fileBytes(path);
     assert.ok(signedIn.every((id) => before.includes(id)) && before.includes(token), "the layout of before");
 
-    // the boot of this version, in server.ts's order: the token cache, then the migration
+    // the boot of this version, in server.ts's order: the stores, the boot gates, then the migration
     const db = openLiveDb(path);
     const tokens = new TokenService(async () => ({ token: "ghs_fresh", expiresAt: Date.now() + hour }), { db });
     const sessions = new SessionStore(db);
-    sessions.migrate();
+    // nothing irreversible before the boot gates: a refused boot leaves live.db as it was
+    assert.ok(db.prepare("SELECT token FROM installation_tokens").get(), "the stores' constructors delete nothing");
+    assert.deepEqual(migrateLiveDb(db, [sessions, tokens]).takenOut, [
+      "the session ids and grants an earlier version stored",
+      "the installation tokens an earlier version stored in cleartext",
+    ]);
 
     // a copy taken while the host runs
     const running = fileBytes(path);
@@ -117,7 +123,9 @@ test("a host nobody was signed in to loses the cleartext token's bytes with the 
     assert.ok(fileBytes(path).includes(token));
 
     const db = openLiveDb(path);
-    new TokenService(async () => ({ token: "ghs_fresh", expiresAt: Date.now() + hour }), { db }).stop();
+    const tokens = new TokenService(async () => ({ token: "ghs_fresh", expiresAt: Date.now() + hour }), { db });
+    migrateLiveDb(db, [new SessionStore(db), tokens]);
+    tokens.stop();
     assert.ok(!fileBytes(path).includes(token), "no installation token in live.db or live.db-wal");
     db.close();
   } finally {
@@ -139,9 +147,11 @@ test("a boot with nothing to take out leaves live.db as it is", () => {
     db.exec("DROP TABLE filler");
     const free = pages();
     assert.ok(free > 0);
-    new TokenService(async () => ({ token: "ghs_fresh", expiresAt: Date.now() + hour }), { db }).stop();
-    sessions.migrate();
-    assert.equal(pages(), free, "no VACUUM: the free pages are still there");
+    const tokens = new TokenService(async () => ({ token: "ghs_fresh", expiresAt: Date.now() + hour }), { db });
+    assert.deepEqual(migrateLiveDb(db, [sessions, tokens]).takenOut, []);
+    tokens.stop();
+    // recording the schema may take a free page for its row; a VACUUM would have taken all
+    assert.ok(pages() > 0 && pages() >= free - 2, "no VACUUM: the free pages are still there");
     db.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });

@@ -268,7 +268,8 @@ the Live Host's memory (a restart mints a fresh one). Only a hosted cell keeps i
 there, encrypted with `CELL_TOKEN_KEY` or `CELL_SECRET`, which live in its environment.
 Earlier versions kept session ids and tokens as they were: the first start after the upgrade
 takes them out of the tables and rewrites the file (one `VACUUM`, a few seconds for a large
-`live.db`), so no copy taken afterwards holds their bytes either. The secrets of an
+`live.db`), so no copy taken afterwards holds their bytes either. An earlier version started
+on it again stores them as they are until a newer one starts again ([Rolling back](#rolling-back)). The secrets of an
 installation are in `.env` and the files it names (the App's private key, the webhook secret,
 `SESSION_ENC_KEY`): keep them readable for their owner only (`chmod 600 .env`). A backup still
 holds everything not yet released and who works on what, so keep it as safe as the
@@ -498,8 +499,11 @@ live.db is at schema 3 and needs a Live Host that knows schema 2 or newer; this 
 Roll back over such a release with the backup of step 2: stop the Live Host, restore
 `live.db` and the workspaces as in [Data & backup](#data--backup) (edits made since the
 backup are lost), set the previous `DESIGNIQ_VERSION`, start. Releases older than the
-schema version check nothing and fail at their first write instead; roll back to them only
-with the backup taken before the upgrade. Rolling back to 5.13.3 or older runs as root
+schema version (5.17 and older) read neither number: on a migration they cannot run on they
+fail at their first write instead of refusing to start, so roll back to them over such a
+release only with the backup taken before the upgrade. Schema 2, which keeps no credential
+at rest (below), is no such migration: the release before it and 5.17 or older start on it,
+without the backup. Rolling back to 5.13.3 or older runs as root
 again: the files it writes belong to root, and the next upgrade needs the `chown` below once
 more.
 
@@ -530,6 +534,16 @@ data directory refuses to start ([One Live Host per data directory](#one-live-ho
 Each log line now starts with its time and level ([Logs](#logs)); a log parser that read
 the bare message needs the new format or `LIVE_LOG_FORMAT=json`. A stop that could not store
 a document exits with `1`.
+
+Also coming from 5.17 or older: the first start migrates `live.db` to schema 2, which keeps
+no credential at rest. A session is stored by the SHA-256 of its id (nobody is signed out by
+the upgrade), and an installation token only by a hosted cell, encrypted; the file is
+rewritten once (one `VACUUM`, a few seconds for a large `live.db`), so no copy taken afterwards
+holds what was taken out ([Data & backup](#data--backup)). Schema 2 is readable from
+schema 1: a rollback to the release before, or to 5.17 or older, starts on this `live.db`
+without the backup, but finds none of the sessions, so everyone signs in again, and it keeps
+the session ids it hands out and the installation tokens it mints in `live.db` as they are
+until a newer release starts again and takes them out.
 
 Also coming from 5.17 or older: proxy variables in the container's environment
 (`HTTPS_PROXY`, `HTTP_PROXY`, also those Docker adds from its own proxy configuration) now

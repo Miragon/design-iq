@@ -7,6 +7,7 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -14,8 +15,18 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { migrateLiveDb } from "../src/adapters/sqlite/migrate.ts";
 import { openLiveDb } from "../src/adapters/sqlite/open.ts";
-import { checkSchema, recordSchema, SCHEMA_VERSION, schemaOf, SchemaTooNew } from "../src/adapters/sqlite/schema.ts";
+import {
+  checkSchema,
+  READABLE_FROM,
+  recordSchema,
+  SCHEMA_VERSION,
+  schemaOf,
+  SchemaTooNew,
+} from "../src/adapters/sqlite/schema.ts";
+import { SessionStore } from "../src/adapters/sqlite/sessions.ts";
+import { TokenService } from "../src/repos/token-minter.ts";
 
 const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
 
@@ -37,13 +48,14 @@ test("a newer host's additive migration: still readable, its numbers stay", () =
 
 test("a live.db a newer host migrated past this one: refused by number, nothing written", () => {
   const db = new DatabaseSync(":memory:");
-  recordSchema(db, 4, 2);
+  recordSchema(db, 4, 3);
   assert.throws(
     () => checkSchema(db, "5.17.1"),
     (e: unknown) =>
       e instanceof SchemaTooNew &&
       e.message.startsWith(
-        "live.db is at schema 4 and needs a Live Host that knows schema 2 or newer; this one (5.17.1) knows schema 1.",
+        "live.db is at schema 4 and needs a Live Host that knows schema 3 or newer; " +
+          `this one (5.17.1) knows schema ${SCHEMA_VERSION}.`,
       ),
   );
 });
@@ -76,7 +88,9 @@ test("the real server refuses to start on it before it writes anything", (t) => 
   assert.equal(boot.status, 1, `${boot.stdout}\n${boot.stderr}`);
   assert.match(
     boot.stderr,
-    /live\.db is at schema 7 and needs a Live Host that knows schema 5 or newer; this one \(\d+\.\d+\.\d+\) knows schema 1/,
+    new RegExp(
+      `live\\.db is at schema 7 and needs a Live Host that knows schema 5 or newer; this one \\(\\d+\\.\\d+\\.\\d+\\) knows schema ${SCHEMA_VERSION}`,
+    ),
   );
   assert.deepEqual(readFileSync(file), before, "live.db is as the newer host left it");
   const reopened = new DatabaseSync(file);
@@ -87,4 +101,50 @@ test("the real server refuses to start on it before it writes anything", (t) => 
     .sort();
   reopened.close();
   assert.deepEqual(tables, ["meta"], "no table of this host was created in it");
+});
+
+test("schema 2 (no credential at rest): a schema-1 live.db is upgraded, and a schema-1 host still runs on it", () => {
+  assert.equal(SCHEMA_VERSION, 2);
+  assert.equal(READABLE_FROM, 1, "the step is readable by the release before it");
+  const db = new DatabaseSync(":memory:");
+  // live.db as a schema-1 host left it: a session id as it is, a cleartext installation token
+  db.exec("CREATE TABLE sessions (id TEXT PRIMARY KEY, user TEXT NOT NULL, created_at INTEGER NOT NULL)");
+  db.exec(
+    "CREATE TABLE installation_tokens (installation_id INTEGER PRIMARY KEY, token TEXT NOT NULL, expires_at INTEGER NOT NULL)",
+  );
+  const id = "Zx1yQ2w3E4r5T6y7U8i9O0pAsDfGhJkL";
+  const user = { login: "petra", name: "Petra", avatarUrl: null, provider: "oidc" };
+  db.prepare("INSERT INTO sessions VALUES (?, ?, ?)").run(id, JSON.stringify(user), Date.now());
+  db.prepare("INSERT INTO installation_tokens VALUES (?, ?, ?)").run(5, "ghs_cleartext", Date.now() + 3_600_000);
+  recordSchema(db, 1, 1);
+
+  // this host's boot: the stores, the gates, then the migration
+  const sessions = new SessionStore(db);
+  const tokens = new TokenService(async () => ({ token: "ghs_fresh", expiresAt: Date.now() + 3_600_000 }), { db });
+  assert.deepEqual(checkSchema(db), { version: 1, readableFrom: 1 });
+  const upgraded = migrateLiveDb(db, [sessions, tokens]);
+  assert.deepEqual([upgraded.from, upgraded.to], [1, 2]);
+  assert.deepEqual(schemaOf(db), { version: 2, readableFrom: 1 });
+  const hash = createHash("sha256").update(id).digest("hex");
+  assert.deepEqual(
+    (db.prepare("SELECT id FROM sessions").all() as Array<{ id: string }>).map((row) => row.id),
+    [hash],
+    "the id is kept as its hash",
+  );
+  assert.deepEqual(db.prepare("SELECT * FROM installation_tokens").all(), [], "no cleartext token");
+  assert.equal(sessions.get(id)?.user.login, "petra", "nobody is signed out by the upgrade");
+
+  // a schema-1 host (the release before) on it: it starts, and its own lookup of the
+  // cookie finds nothing, so the person signs in again (docs/on-prem/README.md)
+  assert.deepEqual(checkSchema(db, "5.17.1", 1), { version: 2, readableFrom: 1 });
+  assert.equal(db.prepare("SELECT user FROM sessions WHERE id = ?").get(id), undefined);
+  assert.deepEqual(recordSchema(db, 1, 1), { from: 2, to: 2 }, "it keeps the numbers");
+  // what it then stores as it is (a sign-in, a token) the next boot of this host takes out again
+  const older = "Ab1cD2eF3gH4iJ5kL6mN7oP8qR9sT0uV";
+  db.prepare("INSERT INTO sessions VALUES (?, ?, ?)").run(older, JSON.stringify(user), Date.now());
+  db.prepare("INSERT INTO installation_tokens VALUES (?, ?, ?)").run(5, "ghs_again", Date.now() + 3_600_000);
+  const again = migrateLiveDb(db, [sessions, tokens]);
+  assert.deepEqual([again.from, again.to, again.takenOut.length], [2, 2, 2]);
+  assert.equal(sessions.get(older)?.user.login, "petra");
+  assert.deepEqual(db.prepare("SELECT * FROM installation_tokens").all(), []);
 });

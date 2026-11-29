@@ -19,7 +19,6 @@ import type { DatabaseSync } from "node:sqlite";
 import { readCookie as readCookieKit, tag, timingSafeStr, untag } from "@designiq/http-kit";
 
 import type { GitUser } from "../../ports/git-provider.ts";
-import { scrubLiveDb } from "./scrub.ts";
 
 export interface Session {
   id: string;
@@ -84,9 +83,10 @@ export class SessionStore {
    * image left it. Reads work on either column set (explicit columns), but find a
    * session an earlier version stored only after it, which keeps its id as its hash;
    * `create` needs it too. server.ts serves no request before it has run.
-   * When it took a credential out, live.db is rewritten, so its bytes leave the file too.
+   * Returns what it took out (undefined: nothing), for which the boot then rewrites
+   * live.db once, so its bytes leave the file too (adapters/sqlite/migrate.ts).
    */
-  migrate(): void {
+  migrate(): string | undefined {
     const cols = new Set(
       (this.db.prepare("PRAGMA table_info(sessions)").all() as Array<{ name: string }>).map((c) => c.name),
     );
@@ -116,7 +116,7 @@ export class SessionStore {
       }
       console.log(`sessions: ${raw.length} session id(s) now kept as their hash (a copy of live.db signs nobody in)`);
     }
-    if (dropped > 0 || raw.length > 0) scrubLiveDb(this.db, "the session ids and grants an earlier version stored");
+    return dropped > 0 || raw.length > 0 ? "the session ids and grants an earlier version stored" : undefined;
   }
 
   /** mint a session for an authenticated identity — the IdP login, or any

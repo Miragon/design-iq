@@ -21,6 +21,7 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -163,7 +164,10 @@ async function liveHost(files: Record<string, string>, { dataDir }: { dataDir?: 
   };
   /** the session's age, set back: it ended `ago` ms ago (a session lasts 12 h from its sign-in) */
   const age = (session: Session, ago = 1000): void =>
-    void db.prepare("UPDATE sessions SET created_at = ? WHERE id = ?").run(Date.now() - 12 * HOURS - ago, session.id);
+    void db
+      .prepare("UPDATE sessions SET created_at = ? WHERE id = ?")
+      // live.db keeps a session by the SHA-256 of its id (adapters/sqlite/sessions.ts)
+      .run(Date.now() - 12 * HOURS - ago, createHash("sha256").update(session.id).digest("hex"));
   return {
     server,
     store,

@@ -52,12 +52,17 @@ test("Keycloak is published on the loopback only", () => {
   for (const port of ports) assert.match(port, /^127\.0\.0\.1:\d+:\d+$/, port);
 });
 
-test("the admin password has no default, and no required variable stops a compose up without the profile", () => {
+test("the admin password has no default, and nothing but the release pin stops a compose up without the profile", () => {
   const env = keycloak.environment as Record<string, string>;
   assert.equal(env.KC_BOOTSTRAP_ADMIN_PASSWORD, "${KEYCLOAK_ADMIN_PASSWORD:-}");
   // compose interpolates every service, those of an inactive profile too: a ${VAR:?} would
-  // refuse `docker compose up -d` of the Live Host alone
-  assert.doesNotMatch(compose, /\$\{[A-Z_]+:?\?/);
+  // refuse `docker compose up -d` of the Live Host alone. The one compose requires is the
+  // release to run (DESIGNIQ_VERSION, or the legacy BPMIQ_VERSION), which .env.example
+  // sets; never the admin password, which .env.example leaves commented out
+  const required = new Set([...compose.matchAll(/\$\{([A-Z_]+):?\?/g)].map((m) => m[1]));
+  assert.ok(required.size > 0, "the release pin is required (deploy-pins.test.ts)");
+  for (const name of required) assert.ok(["DESIGNIQ_VERSION", "BPMIQ_VERSION"].includes(name!), `${name} is required`);
+  assert.match(read(".env.example"), /^DESIGNIQ_VERSION=v\d+\.\d+\.\d+$/m);
   assert.match(read(".env.example"), /^#KEYCLOAK_ADMIN_PASSWORD=$/m);
 });
 

@@ -20,8 +20,8 @@
  * CELL_TOKEN_KEY or CELL_SECRET): the token writes to every repository of its
  * installation for an hour, and a copy of live.db (a backup, a volume snapshot)
  * would hand it over. Without a key nothing is stored, and whatever an earlier
- * version stored in cleartext is deleted at construction, from the tables and from
- * the bytes of the file (review L60, L80, adapters/sqlite/scrub.ts). An
+ * version stored in cleartext is deleted by the boot's migration (migrate), from the
+ * tables and from the bytes of the file (review L60, L80, adapters/sqlite/scrub.ts). An
  * on-prem host mints with its own App key and sets neither: its tokens live in
  * memory, and a restart mints a fresh one, since the persisted copy is only of
  * use while a remote control plane cannot be reached.
@@ -31,7 +31,6 @@ import type { DatabaseSync } from "node:sqlite";
 import { mintInstallationToken } from "@designiq/github-app";
 
 import { type AppCredentials, githubApi } from "../adapters/github/app-auth.ts";
-import { scrubLiveDb } from "../adapters/sqlite/scrub.ts";
 import { makeCipher } from "../domain/crypt.ts";
 import { describeError } from "../domain/error-detail.ts";
 
@@ -83,6 +82,8 @@ export class TokenService {
   /** how soon to retry a FAILED proactive refresh — keeps the chain alive so a
    * transient mint outage doesn't permanently disable proactive mode */
   private readonly retryMs: number;
+  /** live.db, for migrate() */
+  private readonly db?: DatabaseSync;
 
   constructor(
     mintFn: MintFn,
@@ -99,21 +100,7 @@ export class TokenService {
     this.proactive = opts.proactive === true;
     this.refreshLeadMs = opts.refreshLeadMs ?? 10 * 60_000;
     this.retryMs = opts.retryMs ?? 60_000;
-    if (opts.db && !this.cipher) {
-      // no key: nothing is persisted, and no cleartext token an earlier version stored stays
-      const table = opts.db
-        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'installation_tokens'")
-        .get();
-      const removed = table ? Number(opts.db.prepare("DELETE FROM installation_tokens").run().changes) : 0;
-      if (removed > 0) {
-        console.log(
-          `token cache: deleted ${removed} installation token(s) an earlier version stored in cleartext ` +
-            "(tokens are kept in memory only without CELL_TOKEN_KEY)",
-        );
-        // and out of the file: a copy of live.db would still hold the deleted row's bytes
-        scrubLiveDb(opts.db, "the installation tokens an earlier version stored in cleartext");
-      }
-    }
+    this.db = opts.db;
     if (opts.db && this.cipher) {
       opts.db.exec(
         "CREATE TABLE IF NOT EXISTS installation_tokens (installation_id INTEGER PRIMARY KEY, token TEXT NOT NULL, expires_at INTEGER NOT NULL)",
@@ -125,6 +112,28 @@ export class TokenService {
       this.load = (id) => loadStmt.get(id) as { token: string; expires_at: number } | undefined;
       this.save = (id, token, expiresAt) => saveStmt.run(id, token, expiresAt);
     }
+  }
+
+  /**
+   * Without a key nothing is persisted, and no cleartext token an earlier version stored
+   * stays: they are deleted here. Irreversible, hence a step of its own, which server.ts
+   * runs with the other migrations of live.db once every boot gate has passed
+   * (adapters/sqlite/migrate.ts): a refused boot leaves the tokens where the previous
+   * image left them. Returns what it took out, so the file is rewritten once for all
+   * steps (adapters/sqlite/scrub.ts); undefined when there was nothing.
+   */
+  migrate(): string | undefined {
+    if (!this.db || this.cipher) return undefined;
+    const table = this.db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'installation_tokens'")
+      .get();
+    const removed = table ? Number(this.db.prepare("DELETE FROM installation_tokens").run().changes) : 0;
+    if (removed === 0) return undefined;
+    console.log(
+      `token cache: deleted ${removed} installation token(s) an earlier version stored in cleartext ` +
+        "(tokens are kept in memory only without CELL_TOKEN_KEY)",
+    );
+    return "the installation tokens an earlier version stored in cleartext";
   }
 
   /** a valid token for the installation; may serve a persisted one if minting is down */

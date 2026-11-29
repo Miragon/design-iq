@@ -104,13 +104,26 @@ test("without a key (an on-prem host mints with its own App key) no token reache
   await assert.rejects(() => new TokenService(down, { db }).mint(5), /github down/);
 });
 
-test("without a key, the cleartext tokens an earlier version stored are deleted at start", async () => {
+test("without a key, the cleartext tokens an earlier version stored are deleted by the boot's migration, after the gates", async () => {
   const db = new DatabaseSync(":memory:");
   // what live.db of an on-prem host held before: the token as minted
   db.exec(
     "CREATE TABLE installation_tokens (installation_id INTEGER PRIMARY KEY, token TEXT NOT NULL, expires_at INTEGER NOT NULL)",
   );
   db.prepare("INSERT INTO installation_tokens VALUES (?, ?, ?)").run(5, "ghs_cleartext", Date.now() + hour);
-  new TokenService(async () => ({ token: "fresh", expiresAt: Date.now() + hour }), { db });
+  const svc = new TokenService(async () => ({ token: "fresh", expiresAt: Date.now() + hour }), { db });
+  // the constructor runs before the boot gates: a refused boot leaves the row where it was
+  assert.equal(db.prepare("SELECT count(*) AS n FROM installation_tokens").get()?.n, 1);
+  assert.equal(svc.migrate(), "the installation tokens an earlier version stored in cleartext");
   assert.deepEqual(db.prepare("SELECT * FROM installation_tokens").all(), []);
+  assert.equal(svc.migrate(), undefined, "a second boot finds nothing");
+  // a cell keeps its encrypted copy
+  const cell = new DatabaseSync(":memory:");
+  const kept = new TokenService(async () => ({ token: "ghs_cell", expiresAt: Date.now() + hour }), {
+    db: cell,
+    encryptionKey: "cell-secret",
+  });
+  await kept.mint(5);
+  assert.equal(kept.migrate(), undefined);
+  assert.equal(cell.prepare("SELECT count(*) AS n FROM installation_tokens").get()?.n, 1);
 });
