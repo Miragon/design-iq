@@ -14,6 +14,7 @@ import {
   NOT_WELL_FORMED_XML,
   type SyncOptions,
 } from "./model-sync.ts";
+import { xmlLosses } from "./xml-losses.ts";
 
 export type { SyncOptions } from "./model-sync.ts";
 
@@ -41,6 +42,8 @@ export function bindBpmn(
       looksRenderable: looksWellFormedXml,
       unrenderableReason: NOT_WELL_FORMED_XML,
       semanticProblems: (xml) => moddleProblems(modeler.get("moddle"), xml, "bpmn:Definitions"),
+      // what bpmn-js / dmn-js could not read of the text would be gone after a canvas edit (review H17)
+      exportLosses: xmlLosses,
 
       beforeImport: keepDiagramViewbox(modeler, sync?.fitInsets),
 

@@ -5,7 +5,8 @@
 # Verifies the release-gate behaviors end to end:
 #   A1  releasing an unchanged process is rejected ("nothing to release")
 #   A2  releasing an unknown process id is a 404
-#   A3  a proper release pushes a branch + opens a PR with correct paths
+#   A3  a proper release pushes a branch + opens a PR with correct paths,
+#       whose body says what the validator finds in the shipped model
 #   A4  upstream commits the workspace never absorbed block the release
 #       (a release must never silently revert merged work)
 #   B   monorepo-shaped repos (process-documentation/processes) list + release
@@ -131,6 +132,10 @@ git -C "$E2E/origin/acme/bpm-processes.git" show --stat "$BRANCH" | grep -q "pro
 AUTHOR=$(git -C "$E2E/origin/acme/bpm-processes.git" show -s --format='%an' "$BRANCH")
 [ "$AUTHOR" = "petra" ] && ok "A3: commit authored by the releasing user (attribution)" || bad "A3: unexpected commit author '$AUTHOR'"
 git -C "$E2E/origin/acme/bpm-processes.git" show -s --format='%b' "$BRANCH" | grep -q "Co-authored-by:" && ok "A3: Co-authored-by trailer present" || bad "A3: no Co-authored-by trailer"
+# the PR says what the validator finds in what it ships: live edits are never gated (review M20)
+BODY=$(curl -s "http://localhost:$STUB_PORT/_control" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const p=JSON.parse(s).pulls;process.stdout.write(p[p.length-1]?.body??"")})')
+echo "$BODY" | grep -q "### Validation" && echo "$BODY" | grep -q "finds no problems in the 1 model this release ships" \
+  && ok "A3: the PR body carries the Validation section" || bad "A3: no Validation section in the PR body: $BODY"
 
 FOREIGN="$E2E/foreign"
 git clone -q "$E2E/origin/acme/bpm-processes.git" "$FOREIGN"

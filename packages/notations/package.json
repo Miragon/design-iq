@@ -10,6 +10,7 @@
   "exports": {
     ".": "./index.ts",
     "./bpmn-kinds": "./bpmn-kinds.ts",
+    "./bpmn-sticky": "./bpmn-sticky.ts",
     "./extract": "./extract.ts",
     "./elements": "./elements.ts",
     "./derive": "./derive.ts",

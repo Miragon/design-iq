@@ -45,6 +45,7 @@
  * view switch or an import raises is muted (engine invariant 1).
  */
 import { type Scenario, variableOf } from "@designiq/decisions";
+import { xmlLosses } from "@designiq/live-client/xml-losses";
 import DmnModeler from "dmn-js/lib/Modeler";
 import DmnViewer from "dmn-js/lib/Viewer";
 
@@ -362,6 +363,9 @@ export const mountDmnEngine: EngineFactory<DmnEngine> = (container, readonly, op
       if (!xml) throw new Error("empty model");
       return xml;
     },
+    // what dmn-js could not read of a text (a rule's id twice) is not in its
+    // export: the widget saves nothing while it shows such a text (review H17)
+    exportLosses: xmlLosses,
     onDirty(cb: () => void): () => void {
       dirtyCbs.add(cb);
       return () => dirtyCbs.delete(cb);

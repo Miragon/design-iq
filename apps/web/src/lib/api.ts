@@ -21,6 +21,7 @@ import type {
   FolderWire,
   Me,
   ModelInfo,
+  ModelProblemsResultWire,
   ModelReferencesWire,
   MoveModelsBody,
   MoveModelsResult,
@@ -67,7 +68,10 @@ export type {
   FolderListWire,
   FolderWire,
   Me,
+  ModelFindingWire,
   ModelInfo,
+  ModelProblemsResultWire,
+  ModelProblemsWire,
   ModelRef,
   ModelReferencesWire,
   MoveModelsBody,
@@ -191,6 +195,9 @@ export const syncRepo = (repo: string, token: string): Promise<SyncResult> =>
   });
 export const releaseProcess = (repo: string, id: string): Promise<ReleaseResult> =>
   api(`/api/repos/${repo}/release/${encodeURIComponent(id)}`, { method: "POST" });
+/** the validator's findings of the LIVE model at `path` (the editor's Problems indicator) */
+export const fetchProblems = (repo: string, path: string): Promise<ModelProblemsResultWire> =>
+  api(`/api/repos/${repo}/problems?path=${encodeURIComponent(path)}`);
 /** every file differing from origin — the release dialog's selection pool */
 export const fetchChanges = (repo: string): Promise<ChangedFileWire[]> => api(`/api/repos/${repo}/changes`);
 /** resolve a catch-up conflict: take main's version of the file, or keep the workspace's */

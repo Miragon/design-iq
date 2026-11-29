@@ -16,17 +16,23 @@
  * over a single BPMN XML string (no filesystem, no process.exit). The CLI lives
  * in src/cli.ts (a dedicated entry, so importing this module never runs it).
  */
+// the reader's declarations travel with this module into every program that checks it (the
+// Live Host's, the MCP server's): bpmn-moddle, dmn-moddle and moddle-xml type no main entry
+// eslint-disable-next-line @typescript-eslint/triple-slash-reference -- an import cannot carry ambient modules
+/// <reference path="./moddle.d.ts" />
 import { readFileSync } from "node:fs";
 import { posix, relative, resolve } from "node:path";
 
 import { byExtension, byId, movedModelPath } from "@designiq/notations";
 import { kindOf } from "@designiq/notations/bpmn-kinds";
+import { stickyModdle } from "@designiq/notations/bpmn-sticky";
 import { cliRoot, notContentRepoError } from "@designiq/notations/cli";
 import { docCodecFor } from "@designiq/notations/codecs";
 import {
   asArray,
   extractModelGraph,
   parseXml,
+  parseXmlQualified,
   readBpmn,
   requirementHref,
   XMLValidator,
@@ -40,6 +46,9 @@ import {
 } from "@miragon/context-maps-schema-model";
 import { parseDocument as parseTeamTopology } from "@miragon/team-topologies-schema-model";
 import { documentIssues as valueChainIssues } from "@miragon/value-chain-schema-model";
+import { BpmnModdle } from "bpmn-moddle";
+import { DmnModdle } from "dmn-moddle";
+import { Reader } from "moddle-xml";
 
 export type Severity = "ERROR" | "WARN";
 export interface Finding {
@@ -76,18 +85,282 @@ function collectDiRefs(root: unknown, keys: readonly string[], attr: string): Se
   return di;
 }
 
-/** fast-xml-parser is not namespace-aware — check that every used prefix is declared. */
-function checkXmlNamespaces(raw: string, err: (message: string) => void): void {
-  const declared = new Set([...raw.matchAll(/xmlns:([\w.-]+)=/g)].map((m) => m[1]));
-  const used = new Set<string>();
-  for (const m of raw.matchAll(/<([\w.-]+):[\w.-]+[\s/>]/g)) if (m[1]) used.add(m[1]);
-  for (const m of raw.matchAll(/\s([\w.-]+):[\w.-]+="/g)) if (m[1]) used.add(m[1]);
-  for (const prefix of used) {
-    if (prefix !== "xml" && prefix !== "xmlns" && !declared.has(prefix)) {
+/** the readers under bpmn-js (with the sticky extension the editor and the
+ *  widget give it) and dmn-js, built once: moddle keeps nothing per parse */
+let bpmnReaderModel: object | undefined;
+let dmnReaderModel: object | undefined;
+
+/**
+ * What the reader under bpmn-js or dmn-js (bpmn-moddle, dmn-moddle) reports
+ * reading `raw`: the warnings their import gives. Read synchronously:
+ * moddle-xml parses inside its promise's executor, so the warnings are all
+ * in the parse's context once fromXML returns (the pinned versions; a reader
+ * that parsed later would report no root, and model-integrity.test.ts would
+ * fail). undefined when it reads no root of its own (another namespace: dmn-js
+ * migrates a DMN 1.1 or 1.2 file before it reads it).
+ */
+function moddleWarnings(raw: string, family: "bpmn" | "dmn"): Array<{ message: string }> | undefined {
+  const model =
+    family === "bpmn" ? (bpmnReaderModel ??= BpmnModdle({ sticky: stickyModdle })) : (dmnReaderModel ??= DmnModdle());
+  const reader = new Reader({ model, lax: true });
+  const root = reader.handler(family === "bpmn" ? "bpmn:Definitions" : "dmn:Definitions");
+  // the outcome is read from the handler below; the promise only repeats it
+  reader.fromXML(raw, root).catch(() => undefined);
+  if (!root.element || !root.context) return undefined;
+  return root.context.warnings;
+}
+
+/** moddle-xml's report of an element it could not read */
+const UNPARSABLE = /^unparsable content ([\s\S]*?) ?detected\n\tline: (\d+)\n\tcolumn: \d+\n\tnested error: ([\s\S]*)$/;
+
+/**
+ * What the visual editor cannot read of a BPMN or DMN file (review of H17):
+ * bpmn-js and dmn-js import through moddle, which leaves out an element whose
+ * id is no XML id it accepts (non-ASCII letters, a leading digit, a space), a
+ * second element of an id (a sticky's included: it shares the model's id
+ * space), and an element where the schema has none. The canvas cannot show
+ * them, and a save from it would drop them: each is an ERROR, and the canvas
+ * locks while its text holds one. Text in an element that takes none is
+ * dropped without a lock: a WARN. What moddle reads and keeps (an attribute
+ * it does not know) or drops without a loss (a reference to nothing) is no
+ * finding. A duplicate checkXmlNames named already is not named twice.
+ */
+function checkModdle(
+  raw: string,
+  facts: XmlFacts,
+  family: "bpmn" | "dmn",
+  err: (ruleId: string, message: string) => void,
+  warn: (ruleId: string, message: string) => void,
+): void {
+  // an undeclared prefix is reported already, and moddle reads such a file another way
+  if (facts.undeclared.size > 0) return;
+  const schema = family === "bpmn" ? "BPMN" : "DMN";
+  for (const { message } of moddleWarnings(raw, family) ?? []) {
+    const unparsable = UNPARSABLE.exec(message);
+    if (!unparsable) continue; // an unknown attribute, an unresolved reference: kept, or nothing lost
+    const [, what = "", line = "0", nested = ""] = unparsable;
+    const at = `line ${Number(line) + 1}`;
+    const tag = what.replace(/\/?>$/, ">");
+    const illegal = /^illegal ID <([\s\S]*)>$/.exec(nested);
+    const duplicate = /^duplicate ID <([\s\S]*)>$/.exec(nested);
+    if (illegal) {
       err(
-        `namespace prefix '${prefix}:' is used but never declared (missing xmlns:${prefix}=...) — strict XML parsers reject this`,
+        `${family}/ids`,
+        `id '${illegal[1]}' of ${tag} (${at}) is no id the visual editor reads: an id starts with a letter or ` +
+          "'_' and holds only ASCII letters, digits, '_', '-' and '.'. The editor leaves the element out and drops " +
+          "it with its next save",
+      );
+    } else if (duplicate) {
+      if ((facts.ids.get(duplicate[1] ?? "")?.length ?? 0) > 1) continue;
+      err(
+        `${family}/ids`,
+        `id '${duplicate[1]}' of ${tag} (${at}) is taken by another element of the file (a sticky shares the ` +
+          "model's ids): the visual editor keeps the first and drops the others with its next save",
+      );
+    } else if (/^unexpected body text/.test(nested)) {
+      warn(
+        `${family}/schema`,
+        `text at ${at} stands in an element that holds no text in the ${schema} schema: the visual editor drops it ` +
+          "with its next save",
+      );
+    } else {
+      err(
+        `${family}/schema`,
+        `${tag} (${at}) stands where the ${schema} schema has no such element (${nested}): the visual editor ` +
+          "cannot read it and drops it with its next save",
       );
     }
+  }
+}
+
+/** the OMG specifications' namespaces (BPMN, DMN, their DI, DC and DI): the
+ *  elements whose ids bpmn-js and dmn-js keep in ONE id space per file. An
+ *  extension's own `id` (a Camunda form field) is no id of theirs */
+const isSpecNamespace = (uri: string | undefined): boolean =>
+  uri !== undefined && /^https?:\/\/www\.omg\.org\/spec\//.test(uri);
+
+/** the shapes of BPMNDI and DMNDI: each needs its bounds */
+const SHAPES = new Set(["BPMNShape", "DMNShape"]);
+
+/** what the names of an XML file's elements and attributes tell (xmlFacts) */
+interface XmlFacts {
+  /** prefixes a tag or an attribute uses without a declaration in scope */
+  undeclared: Set<string>;
+  /** id → the local names of the specification's elements that carry it, in document order */
+  ids: Map<string, string[]>;
+  /** the shapes without dc:Bounds: their local name, id and the element they draw */
+  unbounded: Array<{ shape: string; id?: string; draws?: string }>;
+}
+
+const prefixOf = (name: string): string | undefined => {
+  const at = name.indexOf(":");
+  return at < 0 ? undefined : name.slice(0, at);
+};
+const localOf = (name: string): string => name.slice(name.indexOf(":") + 1);
+const text = (value: unknown): string | undefined =>
+  typeof value === "string" ? value : typeof value === "number" ? String(value) : undefined;
+
+/**
+ * One walk over the parsed tree with every name as written: comments and
+ * processing instructions are not in it, and CDATA and text are only text,
+ * so a payload example in a documentation (`<inv:Invoice inv:id="1"/>`), an
+ * element commented out or an escaped one in a text never counts (review
+ * M13). A namespace declaration counts where it is in scope: on the element
+ * and below it.
+ */
+function xmlFacts(raw: string): XmlFacts {
+  const facts: XmlFacts = { undeclared: new Set(), ids: new Map(), unbounded: [] };
+  const visit = (name: string, node: unknown, scope: ReadonlyMap<string, string>): void => {
+    // an element given as its text alone has no attributes and no children
+    const fields =
+      node !== null && typeof node === "object" && !Array.isArray(node) ? (node as Record<string, unknown>) : {};
+    const keys = Object.keys(fields);
+    let inScope = scope;
+    for (const key of keys) {
+      if (key === "@_xmlns") inScope = new Map(inScope).set("", String(fields[key]));
+      else if (key.startsWith("@_xmlns:"))
+        inScope = new Map(inScope).set(key.slice("@_xmlns:".length), String(fields[key]));
+    }
+    const use = (prefix: string | undefined): void => {
+      if (prefix !== undefined && prefix !== "xml" && prefix !== "xmlns" && !inScope.has(prefix)) {
+        facts.undeclared.add(prefix);
+      }
+    };
+    use(prefixOf(name));
+    for (const key of keys) if (key.startsWith("@_")) use(prefixOf(key.slice(2)));
+    const prefix = prefixOf(name);
+    const local = localOf(name);
+    if (isSpecNamespace(inScope.get(prefix ?? ""))) {
+      const id = text(fields["@_id"]);
+      if (id !== undefined) facts.ids.set(id, [...(facts.ids.get(id) ?? []), local]);
+      if (SHAPES.has(local) && !keys.some((key) => !key.startsWith("@_") && localOf(key) === "Bounds")) {
+        const draws = text(fields["@_bpmnElement"] ?? fields["@_dmnElementRef"]);
+        facts.unbounded.push({ shape: name, ...(id !== undefined ? { id } : {}), ...(draws ? { draws } : {}) });
+      }
+    }
+    for (const key of keys) {
+      if (key.startsWith("@_") || key === "#text") continue;
+      for (const child of asArray(fields[key])) visit(key, child, inScope);
+    }
+  };
+  for (const [key, node] of Object.entries(parseXmlQualified(raw))) {
+    if (key.startsWith("?")) continue; // the XML declaration and processing instructions
+    for (const root of asArray(node)) visit(key, root, new Map());
+  }
+  return facts;
+}
+
+/**
+ * The name-level checks of a BPMN or DMN file (`family`: "bpmn" or "dmn"):
+ * fast-xml-parser is not namespace-aware, so every used prefix must be
+ * declared; every id of the specification's elements (their DI included:
+ * shapes, edges, planes, diagrams, a DMN table's rules, inputs and outputs)
+ * stands once in the file, or bpmn-js and dmn-js keep the first and drop the
+ * others with the next save (review H17).
+ */
+function checkXmlNames(facts: XmlFacts, family: "bpmn" | "dmn", err: (ruleId: string, message: string) => void): void {
+  for (const prefix of facts.undeclared) {
+    err(
+      `${family}/xml`,
+      `namespace prefix '${prefix}:' is used but never declared (missing xmlns:${prefix}=...) — strict XML parsers reject this`,
+    );
+  }
+  for (const [id, elements] of facts.ids) {
+    if (elements.length < 2) continue;
+    err(
+      `${family}/ids`,
+      `id '${id}' is used by ${elements.length} elements (${elements.join(", ")}): an id must be unique in the file, ` +
+        "or the visual editor keeps the first and drops the others with its next save",
+    );
+  }
+}
+
+/** every id of an element at or below `node` (the parsed tree) */
+function idsIn(node: unknown, out: Set<string>): Set<string> {
+  if (node === null || typeof node !== "object") return out;
+  if (Array.isArray(node)) {
+    for (const item of node) idsIn(item, out);
+    return out;
+  }
+  for (const [key, value] of Object.entries(node)) {
+    if (key === "@_id") {
+      const id = text(value);
+      if (id !== undefined) out.add(id);
+    } else if (!key.startsWith("@_")) idsIn(value, out);
+  }
+  return out;
+}
+
+/**
+ * The processes the diagram bpmn-js opens (the file's first) shows none of:
+ * no participant names it, the plane does not, and it has no lanes (bpmn-js
+ * draws a process with lanes outside the pools). Elements outside the pools,
+ * as Signavio and Trisotech export them, live there. bpmn-js draws none of
+ * them, and every save of a bpmn-js modeler drops their shapes and edges from
+ * that diagram: a WARN, not an ERROR, since the canvas cannot show them in the
+ * first place and stays editable (review of H17; live-client's xmlLosses lets
+ * the same loss pass).
+ */
+function checkUndrawnProcesses(defs: unknown, warn: (ruleId: string, message: string) => void): void {
+  /** the elements a key of a parsed element holds */
+  const children = (node: unknown, key: string): Array<Record<string, unknown>> =>
+    node !== null && typeof node === "object"
+      ? asArray((node as Record<string, unknown>)[key]).filter(
+          (child): child is Record<string, unknown> => child !== null && typeof child === "object",
+        )
+      : [];
+  const plane = children(children(defs, "BPMNDiagram")[0], "BPMNPlane")[0];
+  const opened = text(plane?.["@_bpmnElement"]);
+  if (!plane || opened === undefined) return;
+  const processes = children(defs, "process");
+  const collaboration = children(defs, "collaboration").find((c) => text(c["@_id"]) === opened);
+  // a plane of a sub-process (or of nothing) draws what is in it: no pools to miss
+  if (!collaboration && !processes.some((p) => text(p["@_id"]) === opened)) return;
+  const shown = new Set<string>([opened]);
+  for (const participant of children(collaboration, "participant")) {
+    const ref = text(participant["@_processRef"]);
+    if (ref !== undefined) shown.add(ref);
+  }
+  const drawnBy = new Map<string, number>();
+  for (const di of [...children(plane, "BPMNShape"), ...children(plane, "BPMNEdge")]) {
+    const ref = text(di["@_bpmnElement"]);
+    if (ref !== undefined) drawnBy.set(ref, (drawnBy.get(ref) ?? 0) + 1);
+  }
+  for (const process of processes) {
+    const id = text(process["@_id"]);
+    // beside the pools, bpmn-js draws a process that has lanes
+    if (id === undefined || shown.has(id) || (collaboration && process.laneSet !== undefined)) continue;
+    const ids = [...idsIn(process, new Set())].filter((element) => drawnBy.has(element));
+    if (ids.length === 0) continue;
+    const count = ids.reduce((sum, element) => sum + (drawnBy.get(element) ?? 0), 0);
+    const named = `${ids.slice(0, 3).join(", ")}${ids.length > 3 ? ", …" : ""}`;
+    const dropped = `${count} ${count === 1 ? "shape or edge" : "shapes and edges"}`;
+    warn(
+      "bpmn/di",
+      collaboration
+        ? `no pool of the diagram shows process ${id}: the visual editor draws none of its elements (${named}) ` +
+            `and drops their ${dropped} with its next save. Give the process a pool, or move the elements into ` +
+            "a pool's process"
+        : `the diagram shows process ${opened}, not ${id}: the visual editor draws none of ${id}'s elements ` +
+            `(${named}) and drops their ${dropped} with its next save. Move the elements into ${opened}, or give ` +
+            "each process a pool",
+    );
+  }
+}
+
+/** a shape without dc:Bounds: the canvas cannot draw it, and bpmn-js drops it with its next save */
+function checkShapeBounds(
+  facts: XmlFacts,
+  family: "bpmn" | "dmn",
+  err: (ruleId: string, message: string) => void,
+): void {
+  const canvas = family === "bpmn" ? "the visual editor" : "the DRD";
+  for (const { shape, id, draws } of facts.unbounded) {
+    err(
+      `${family}/di`,
+      `${shape}${id ? ` ${id}` : ""}${draws ? ` of ${draws}` : ""} has no dc:Bounds: ${canvas} cannot draw ` +
+        `${draws ?? "it"}${family === "bpmn" ? ", and drops the shape with its next save" : ""}`,
+    );
   }
 }
 
@@ -120,7 +393,9 @@ export function checkBpmnXml(
     err("bpmn/xml", `not well-formed XML: ${wf.err.msg}`);
     return { findings, called: [], decides: [] };
   }
-  checkXmlNamespaces(raw, (m) => err("bpmn/xml", m));
+  const facts = xmlFacts(raw);
+  checkXmlNames(facts, "bpmn", err);
+  checkModdle(raw, facts, "bpmn", err, warn);
 
   // #117: sticky extension elements (bpmiq:sticky — legacy-name-ok) are
   // DISCUSSION artifacts — never process content (every checker below ignores
@@ -253,6 +528,8 @@ export function checkBpmnXml(
   for (const id of diRequired) {
     if (!di.has(id)) err("bpmn/di", `${id} has no BPMNDI shape/edge (breaks the visual editor)`);
   }
+  checkShapeBounds(facts, "bpmn", err);
+  checkUndrawnProcesses(defs, warn);
 
   // lanes: if present, every top-level node must be assigned, and lanes render → need DI
   for (let i = 0; i < processes.length; i++) {
@@ -333,7 +610,9 @@ export function checkDmnXml(raw: string, opts: { file?: string } = {}): { findin
     err("dmn/xml", `not well-formed XML: ${wf.err.msg}`);
     return { findings };
   }
-  checkXmlNamespaces(raw, (m) => err("dmn/xml", m));
+  const facts = xmlFacts(raw);
+  checkXmlNames(facts, "dmn", err);
+  checkModdle(raw, facts, "dmn", err, warn);
 
   const defs = parseXml(raw).definitions;
   const decisions = asArray(defs?.decision as Record<string, any>[]);
@@ -399,6 +678,7 @@ export function checkDmnXml(raw: string, opts: { file?: string } = {}): { findin
       if (!di.has(id)) err("dmn/di", `${id} has no DMNDI shape (breaks the visual editor)`);
     }
   }
+  checkShapeBounds(facts, "dmn", err);
 
   return { findings };
 }
@@ -761,10 +1041,10 @@ export async function runCli(): Promise<void> {
   const {
     CONTENT_CONFIG_FILE,
     contentConfigConflict,
-    discoverModels,
     legacyContentConfigFile,
     loadContentConfig,
     modelsFolderRefusal,
+    scanModels,
   } = await import("@designiq/notations/content");
   const cfg = loadContentConfig(ROOT);
   if (!cfg) {
@@ -773,7 +1053,7 @@ export async function runCli(): Promise<void> {
     process.exit(1);
   }
 
-  const models = await discoverModels(ROOT, cfg);
+  const { models, duplicates } = await scanModels(ROOT, cfg);
   const all = models.filter((m) => m.notation === "bpmn");
   const allDecisions = models.filter((m) => m.notation === "dmn");
   const allOthers = models.filter((m) => m.notation !== "bpmn" && m.notation !== "dmn");
@@ -829,7 +1109,21 @@ export async function runCli(): Promise<void> {
         `(git mv ${legacy} ${CONTENT_CONFIG_FILE}); still read`,
     });
   }
-  for (const model of [...processes, ...decisions, ...others]) {
+  // a second file of a notation and stem a model has is in no listing of
+  // designIQ: it opens nowhere, and no link reaches it. An ERROR naming both
+  // paths, and the file is checked all the same (review M11)
+  const shadowed = only ? duplicates.filter((d) => d.id === only) : duplicates;
+  for (const d of shadowed) {
+    findings.push({
+      severity: "ERROR",
+      ruleId: "content/duplicate-id",
+      file: d.path,
+      message:
+        `has the same ${d.notation} id '${d.id}' as ${d.kept} (a model's id is its file name): designIQ lists, ` +
+        `opens and links only ${d.kept}. Rename or remove one of them`,
+    });
+  }
+  for (const model of [...processes, ...decisions, ...others, ...shadowed]) {
     const abs = resolve(ROOT, model.path);
     const ctx = { path: rel(abs), modelIds, models, modelsFolder: cfg.models };
     findings.push(...(checkModel(readFileSync(abs, "utf8"), ctx) ?? []));

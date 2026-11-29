@@ -202,9 +202,15 @@ test("checkBpmnXml: a second flow node, a trigger or any flow ends the fresh dra
     otherProcesses: lonely,
   });
   assert.deepEqual(flowFindings(twoPools), [deadEnd("S1"), deadEnd("S2", "Q")]);
+  // without pools the plane shows P alone: S2's shape is one bpmn-js drops (review of H17)
   assert.deepEqual(
     flowFindings(drawn('<bpmn:startEvent id="S1" />', { shapes: ["S1", "S2"], otherProcesses: lonely })),
-    [deadEnd("S1"), deadEnd("S2", "Q")],
+    [
+      deadEnd("S1"),
+      deadEnd("S2", "Q"),
+      "WARN bpmn/di the diagram shows process P, not Q: the visual editor draws none of Q's elements (S2) and " +
+        "drops their 1 shape or edge with its next save. Move the elements into P, or give each process a pool",
+    ],
   );
   const complete =
     '<bpmn:startEvent id="S1" /><bpmn:task id="T" /><bpmn:endEvent id="E" />' +

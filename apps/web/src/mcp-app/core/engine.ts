@@ -113,6 +113,12 @@ export interface WidgetEngine {
    *  serialization the SPA's live binding exports (formatted XML, canonical
    *  DSL, pretty JSON), so the byte lineage stays shared. Rejects on a viewer. */
   exportText(): Promise<string>;
+  /** what an export right after importing `text` (`exported`) leaves out of
+   *  it, each named for a message (review H17): the XML engines compare the
+   *  two texts as the live binding does (live-client's xmlLosses). Non-empty:
+   *  the canvas could not read all of the text, and no save may leave it
+   *  while it shows that text. Absent = no check (a text notation's engine). */
+  exportLosses?(text: string, exported: string): string[];
   /** a USER edit changed the document (command stack, config). Never during
    *  importText, never on a viewer. Returns the unsubscribe. */
   onDirty(cb: () => void): () => void;

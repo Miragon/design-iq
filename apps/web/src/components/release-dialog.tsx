@@ -13,16 +13,20 @@
  * revert that change — until it is resolved right here: keep this version
  * (the release then deliberately replaces main's) or take main's (discards
  * the file's edits, confirmed first).
+ * A changed model the platform validator finds problems in carries them as a
+ * badge (review M20: edits in the editor are never gated): the dialog warns,
+ * it never refuses, and the pull request lists the same findings.
  * Mounted on open, so state resets by unmounting (create-dialog convention).
  */
 import { moveUnits } from "@designiq/contracts/live-host";
 import { Badge } from "@designiq/ui-kit/components/badge";
 import { Button } from "@designiq/ui-kit/components/button";
 import { cn } from "@designiq/ui-kit/lib/utils";
-import { Link2 } from "lucide-react";
+import { Link2, TriangleAlert } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 
 import { dialogPanel, fieldClass, ModalDialog } from "@/components/dialog-shell";
+import { problemCounts } from "@/components/problems-indicator";
 import { type ChangedFileWire } from "@/lib/api";
 import { useChanges, useReferences, useReleaseFiles, useRepos, useResolveConflict } from "@/lib/queries";
 
@@ -40,6 +44,22 @@ function statusBadge(file: ChangedFileWire, moved: boolean, renamedAway = false)
   if (file.status === "deleted") return <Badge variant="destructive">deleted</Badge>;
   if (file.status === "added") return <Badge variant="success">new</Badge>;
   return <Badge variant="outline">modified</Badge>;
+}
+
+/** what the validator finds in a changed model: the counts, the findings in the title */
+function problemsBadge(file: ChangedFileWire) {
+  const problems = file.problems;
+  if (!problems || problems.errors + problems.warnings === 0) return null;
+  const listed = problems.findings.map((f) => `${f.severity === "ERROR" ? "Error" : "Warning"}: ${f.message}`);
+  const more = problems.errors + problems.warnings - problems.findings.length;
+  return (
+    <Badge
+      variant={problems.errors > 0 ? "destructive" : "warning"}
+      title={[...listed, ...(more > 0 ? [`and ${more} more`] : [])].join("\n")}
+    >
+      {problemCounts(problems)}
+    </Badge>
+  );
 }
 
 export function ReleaseDialog({
@@ -94,6 +114,8 @@ export function ReleaseDialog({
     ),
   ];
   const addCallers = () => setSelected((prev) => new Set([...prev, ...callersLeft]));
+  // the selected models the validator finds errors in: said, never refused
+  const withErrors = pool.filter((c) => files.includes(c.path) && (c.problems?.errors ?? 0) > 0);
 
   const toggle = (path: string) =>
     setSelected((prev) => {
@@ -167,10 +189,23 @@ export function ReleaseDialog({
                     {c.path}
                   </span>
                   {statusBadge(c, units.has(c.path), oldNames.has(c.path))}
+                  {problemsBadge(c)}
                   {c.liveSessions > 0 && <Badge variant="warning">{c.liveSessions} active</Badge>}
                 </label>
               ),
             )}
+          </div>
+        )}
+
+        {withErrors.length > 0 && (
+          <div className="mt-3 flex items-start gap-2 text-xs" role="status">
+            <TriangleAlert className="text-warning mt-px size-3.5 shrink-0" />
+            <p className="min-w-0 flex-1">
+              The validator finds errors in{" "}
+              <span className="font-mono">{withErrors.map((c) => fileName(c.path)).join(", ")}</span>. Edits in the
+              editor are saved without this check: you can release anyway, and the pull request lists the findings for
+              the review.
+            </p>
           </div>
         )}
 
@@ -261,6 +296,7 @@ function ConflictRow({
           {file.path}
         </span>
         {badge}
+        {problemsBadge(file)}
         <Badge variant="destructive">conflict</Badge>
         {file.liveSessions > 0 && <Badge variant="warning">{file.liveSessions} active</Badge>}
       </div>

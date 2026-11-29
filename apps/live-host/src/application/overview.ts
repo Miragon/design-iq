@@ -39,9 +39,18 @@ import { extractModelGraph } from "@designiq/notations/extract";
 
 import type { Session } from "../adapters/sqlite/sessions.ts";
 import { describeError } from "../domain/error-detail.ts";
-import { discoverDecisions, discoverModels, discoverProcesses, loadContentConfig } from "../repos/content.ts";
+import {
+  discoverDecisions,
+  discoverModels,
+  discoverProcesses,
+  type DuplicateModel,
+  loadContentConfig,
+  logLeftOut,
+  scanModels,
+} from "../repos/content.ts";
 import type { ConnectedRepo } from "../repos/registry.ts";
 import { type FavoritesStore, personalView } from "./favorites.ts";
+import { problemsOf, workspaceFindings } from "./model-problems.ts";
 import type { RepoActivity } from "./repo-activity.ts";
 import type { StoreHealth } from "./store-health.ts";
 
@@ -180,10 +189,20 @@ export async function listDecisions(
 
 /**
  * One row per model file of ANY registered notation — the registry-wide
- * superset of listProcesses/listDecisions (which stay the typed views).
+ * superset of listProcesses/listDecisions (which stay the typed views). A
+ * model another file shadows (the same notation and file stem elsewhere in
+ * the folder) names that file in `duplicates`: the repository overview says
+ * so, as no listing shows it (review M11).
  */
 export async function listAllModels(opts: OverviewDeps, repo: ConnectedRepo, workspace: string): Promise<ModelInfo[]> {
-  const rows = await listModels(opts, repo, workspace, discoverModels);
+  let duplicates: DuplicateModel[] = [];
+  const rows = await listModels(opts, repo, workspace, async (root, cfg) => {
+    const scan = logLeftOut(root, cfg, await scanModels(root, cfg));
+    duplicates = scan.duplicates;
+    return scan.models;
+  });
+  const shadowed = new Map<string, string[]>();
+  for (const d of duplicates) shadowed.set(d.kept, [...(shadowed.get(d.kept) ?? []), d.path]);
   return rows.map((m) => ({
     repo: repo.fullName,
     id: m.id,
@@ -193,6 +212,7 @@ export async function listAllModels(opts: OverviewDeps, repo: ConnectedRepo, wor
     folder: m.folder,
     dirty: m.dirty,
     liveSessions: m.liveSessions,
+    ...(shadowed.has(m.path) ? { duplicates: shadowed.get(m.path) } : {}),
   }));
 }
 
@@ -246,6 +266,9 @@ export async function decisionUsers(workspace: string, decisionId: string): Prom
  * rooms a person may be in, which the server refuses it for; a loaded room
  * nobody is in (a board's preview, a room kept loaded while its store fails)
  * is retired by it instead (application/conflicts.ts).
+ * problems is the platform validator's verdict on each changed model as the
+ * workspace holds it, the file a release ships (application/model-problems.ts):
+ * the dialog warns with it, the release goes ahead (review M20).
  */
 export async function listChanges(
   opts: OverviewDeps,
@@ -256,11 +279,20 @@ export async function listChanges(
   if (!cfg) return [];
   const live = openRooms(opts);
   const conflicts = new Set((await opts.workspaces.conflicts?.(repo)) ?? []);
-  return (await opts.workspaces.changedFiles(repo, cfg.processes)).map((c) => ({
-    ...c,
-    liveSessions: live.filter((d) => d === roomName(repo.fullName, c.path)).length,
-    conflict: conflicts.has(c.path),
-  }));
+  const changed = await opts.workspaces.changedFiles(repo, cfg.processes);
+  const found = await workspaceFindings(
+    workspace,
+    changed.filter((c) => c.status !== "deleted").map((c) => c.path),
+  );
+  return changed.map((c) => {
+    const findings = found.get(c.path) ?? [];
+    return {
+      ...c,
+      liveSessions: live.filter((d) => d === roomName(repo.fullName, c.path)).length,
+      conflict: conflicts.has(c.path),
+      ...(findings.length > 0 ? { problems: problemsOf(findings) } : {}),
+    };
+  });
 }
 
 /**

@@ -132,6 +132,7 @@ export function EditorToolbar({
   notationLabel,
   status,
   notStored,
+  problems,
   presence,
   modeActions,
   sourceMenus = [],
@@ -161,6 +162,8 @@ export function EditorToolbar({
   status: EditorStatus;
   /** a live room the host could not store: said instead of "Live" */
   notStored?: NotStored | null;
+  /** what the validator finds in the model (the Problems indicator), beside the connection */
+  problems?: ReactNode;
   presence: PresenceUser[];
   /** document modes contributed by the mounted editor engine */
   modeActions: EditorToolbarAction[];
@@ -266,6 +269,7 @@ export function EditorToolbar({
           </Badge>
         ) : null}
         <ConnectionState status={status} notStored={notStored} />
+        {problems}
         {modeActions.map((action) => (
           <ModeAction key={action.id} action={action} canvas={canvas} />
         ))}

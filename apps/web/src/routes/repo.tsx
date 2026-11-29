@@ -42,6 +42,7 @@ import {
   Plus,
   Table2,
   Trash2,
+  TriangleAlert,
   Workflow,
 } from "lucide-react";
 import { type DragEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -171,6 +172,12 @@ export function ProcessList() {
   const modelsQuery = useModels(repo);
   const otherModels = useMemo(
     () => (modelsQuery.data ?? []).filter((m) => m.notation !== "bpmn" && m.notation !== "dmn"),
+    [modelsQuery.data],
+  );
+  // models another file shadows (review M11): the same notation and file name
+  // elsewhere in the folder, which no listing shows and nothing opens
+  const shadowed = useMemo(
+    () => (modelsQuery.data ?? []).filter((m) => (m.duplicates?.length ?? 0) > 0),
     [modelsQuery.data],
   );
   const folders = useFolders(repo);
@@ -656,6 +663,28 @@ export function ProcessList() {
           )}
         </div>
       </div>
+
+      {shadowed.length > 0 && (
+        <div role="alert" className="border-destructive bg-destructive-soft mb-4 rounded-md border px-3 py-2 text-sm">
+          <p className="flex items-center gap-2 font-medium">
+            <TriangleAlert className="text-destructive size-4 shrink-0" aria-hidden="true" />
+            {shadowed.length === 1 ? "A model id is" : "Model ids are"} used by more than one file
+          </p>
+          <ul className="mt-1.5 space-y-1 text-xs">
+            {shadowed.map((m) => (
+              <li key={m.path}>
+                <span className="font-mono">{m.duplicates?.join(", ")}</span>{" "}
+                {m.duplicates?.length === 1 ? "has" : "have"} the id <span className="font-mono">{m.id}</span> of{" "}
+                <span className="font-mono">{m.path}</span>: only <span className="font-mono">{m.path}</span> is listed,
+                opens and is linked.
+              </li>
+            ))}
+          </ul>
+          <p className="text-muted-foreground mt-1.5 text-xs">
+            A model&apos;s id is its file name. Rename or remove the other files; the validator fails until you do.
+          </p>
+        </div>
+      )}
 
       {segments.length > 0 && (
         <nav className="mb-3 flex flex-wrap items-center gap-1 text-sm" aria-label="Folder">

@@ -48,6 +48,7 @@ import { DuplicateModelDialog } from "@/components/duplicate-model-dialog";
 import { type EditorStatus, EditorToolbar, type NotStored, type ToolbarPanelItem } from "@/components/editor-toolbar";
 import { HistoryDiffDialog } from "@/components/history-diff-dialog";
 import { HistoryPanel } from "@/components/history-panel";
+import { ProblemsIndicator } from "@/components/problems-indicator";
 import { ReleaseDialog } from "@/components/release-dialog";
 import { RenameModelDialog } from "@/components/rename-model-dialog";
 import { SPLIT_PANES, SplitDivider, useSplitRoom } from "@/components/split-divider";
@@ -88,6 +89,7 @@ import {
   useConfig,
   useDefaultBranch,
   useFileHistory,
+  useModelProblems,
   useModels,
   useTodos,
   useTodoTypes,
@@ -119,6 +121,8 @@ function monacoLanguage(docPath: string): string {
 
 /** how long a structured document's source waits for its canvas to rest before it shows the change */
 const SOURCE_REST_MS = 300;
+/** how long the edits rest before the Problems indicator asks the Live Host again */
+const PROBLEMS_SETTLE_MS = 1000;
 
 const upperFirst = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -231,6 +235,10 @@ export function LiveEditor({
   const [movedTo, setMovedTo] = useState<MovedNotice | null>(null);
   /** the canvas sync's notice that the shared text stays unrenderable (#296); null while it renders */
   const [unrenderable, setUnrenderable] = useState<string | null>(null);
+  /** the canvas sync's notice that the text holds what the canvas cannot show (review H17): it saves nothing meanwhile */
+  const [lossy, setLossy] = useState<string | null>(null);
+  /** the room's document, for the Problems indicator to follow its changes */
+  const [liveDoc, setLiveDoc] = useState<Y.Doc | null>(null);
 
   // model-anchored todos — on a model whose notation takes them: a process
   // once its id is known, any other model once the listing knows its file
@@ -507,6 +515,7 @@ export function LiveEditor({
       }
       const ytext = session.content;
       contentRef.current = ytext;
+      setLiveDoc(session.doc);
       // a structured document's file text is its codec's (every structured
       // notation has one, packages/notations/codecs.ts holds them together)
       const codec = structuredDoc && notation ? docCodecFor(notation.id) : undefined;
@@ -537,6 +546,9 @@ export function LiveEditor({
               awareness: session.awareness,
               onUnrenderable: (message) => {
                 if (!cancelled) setUnrenderable(message);
+              },
+              onLossy: (message) => {
+                if (!cancelled) setLossy(message);
               },
             },
             onBadgeClick: (elementId) => {
@@ -826,6 +838,32 @@ export function LiveEditor({
     };
   }, [activePanelSpec, status]);
 
+  // what the validator finds in the model as the room holds it (review M20):
+  // edits here are never gated, so the editor says what a save over REST or
+  // MCP would refuse. Asked of the Live Host (the validator reads the
+  // repository and runs there) once the edits pause, the room's and everyone
+  // else's alike
+  const [problemsRevision, setProblemsRevision] = useState(0);
+  useEffect(() => {
+    if (!liveDoc || status !== "live") return undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onUpdate = (): void => {
+      clearTimeout(timer);
+      timer = setTimeout(() => setProblemsRevision((n) => n + 1), PROBLEMS_SETTLE_MS);
+    };
+    liveDoc.on("update", onUpdate);
+    return () => {
+      clearTimeout(timer);
+      liveDoc.off("update", onUpdate);
+    };
+  }, [liveDoc, status]);
+  const problems = useModelProblems(
+    repo,
+    docPath,
+    problemsRevision,
+    notation !== undefined && liveDoc !== null && status === "live",
+  );
+
   // release = pick files in the ReleaseDialog, THIS document preselected
   const [releaseOpen, setReleaseOpen] = useState(false);
 
@@ -998,6 +1036,17 @@ export function LiveEditor({
     });
     return () => void toast.dismiss(id);
   }, [unrenderable, sourceShown]);
+  // the canvas shows a text it cannot hold whole (review H17): it saves
+  // nothing until the source is fixed, so whoever sees the canvas is told
+  // why and offered the source, where the text shows as it is
+  useEffect(() => {
+    if (lossy === null || !canvasShown) return undefined;
+    const id = toast.warning(lossy, {
+      duration: Infinity,
+      ...(sourceShown ? {} : { action: { label: `Show ${sourceLabel}`, onClick: () => setView("source") } }),
+    });
+    return () => void toast.dismiss(id);
+  }, [lossy, canvasShown, sourceShown, sourceLabel]);
 
   // the notation plugin's panels and the shell's own (todos, history) are the
   // same KIND of thing to the user, so they render the same way and carry the
@@ -1040,6 +1089,13 @@ export function LiveEditor({
         notationLabel={notation && !isBpmn ? notation.label : undefined}
         status={toolbarStatus}
         notStored={notStored}
+        problems={
+          <ProblemsIndicator
+            problems={problems.data}
+            sourceLabel={sourceLabel}
+            onShowSource={isVisual && !sourceShown ? () => setView("source") : undefined}
+          />
+        }
         presence={presence}
         modeActions={editorActions}
         sourceMenus={sourceShown ? sourceMenus : []}

@@ -38,6 +38,7 @@ import { CONTENT_KEY, roomName } from "@designiq/contracts/live";
 import type {
   ContentConflictWire,
   ContentWire,
+  ModelProblemsResultWire,
   PutContentRequest,
   PutContentResultWire,
 } from "@designiq/contracts/live-host";
@@ -61,6 +62,7 @@ import {
 import { type DiscoveredModel, discoverModels, loadContentConfig } from "../repos/content.ts";
 import type { ConnectedRepo } from "../repos/registry.ts";
 import { modelPath } from "./model-path.ts";
+import { problemsOf } from "./model-problems.ts";
 import { replaceFile } from "./replace-file.ts";
 import type { StoreHealth } from "./store-health.ts";
 import { modelFileRefusal } from "./workspace-paths.ts";
@@ -535,6 +537,23 @@ export async function editContent(
     });
   });
   assertStored(opts, repo, safePath);
+}
+
+/**
+ * The platform validator's findings of the LIVE document at `path` (GET
+ * …/problems, review M20): what the editor's Problems indicator shows of the
+ * model a person is editing, whose edits no save gate checks. The same check
+ * a save runs (lintModel), on the text every co-editor sees; a path that is
+ * no registered notation has none.
+ */
+export async function modelProblems(
+  opts: ContentDeps,
+  repo: ConnectedRepo,
+  path: string,
+): Promise<ModelProblemsResultWire> {
+  const { path: safePath, content } = await getContent(opts, repo, path);
+  const workspace = await opts.workspaces.ensure(repo);
+  return { path: safePath, ...problemsOf((await lintModel(workspace, safePath, content)) ?? []) };
 }
 
 /** the platform validator for whatever notation this path is — checkModel is

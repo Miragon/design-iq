@@ -399,6 +399,94 @@ test("a fresh clone whose models folder is gone: a room outside the folder waits
   assert.deepEqual(marker(dir), { retry: ["acme/models/docs/notes.md"] });
 });
 
+/** console.log while `run` runs, the lines it wrote */
+async function logOf<T>(run: () => Promise<T>): Promise<{ value: T; logged: string[] }> {
+  const logged: string[] = [];
+  const log = console.log;
+  console.log = (...args: unknown[]) => void logged.push(args.join(" "));
+  try {
+    return { value: await run(), logged };
+  } finally {
+    console.log = log;
+  }
+}
+
+test("a fresh clone: a version main had at a path it moved since stays in live.db, not a second file beside main's (review of #440, M11)", async () => {
+  const { origins, upstream, push } = origin({
+    "designiq.yml": "models: processes\n",
+    "processes/order.md": "v1",
+    "processes/notes.md": "n1",
+  });
+  const lineage = new LineageStore(new DatabaseSync(":memory:"), "acme/models");
+  // stored before the backup: a released version of order.md, an edit of notes.md
+  lineage.save("acme/models/processes/order.md", textState("v1"));
+  lineage.save("acme/models/processes/notes.md", textState("n1 with an unreleased edit"));
+  // after the backup, main moves order.md into a folder (a move keeps the id)
+  mkdirSync(join(upstream, "processes", "sales"), { recursive: true });
+  renameSync(join(upstream, "processes/order.md"), join(upstream, "processes/sales/order.md"));
+  push("moved after the backup");
+
+  const { make, ensure } = host(origins, { lineage, registry: registryOf("acme/models") });
+  const wm = make();
+  const { value: dir, logged } = await logOf(() => ensure(wm));
+  const conflicts = await wm.conflicts(repo("acme/models"));
+  assert.equal(existsSync(join(dir, "processes/order.md")), false, "no second order.md beside main's");
+  assert.equal(readFileSync(join(dir, "processes/sales/order.md"), "utf8"), "v1", "main's moved model as main has it");
+  assert.equal(readFileSync(join(dir, "processes/notes.md"), "utf8"), "n1 with an unreleased edit", "the others go on");
+  assert.deepEqual(conflicts, ["processes/notes.md"]);
+  assert.ok(
+    logged.some((line) =>
+      line.includes(
+        "acme/models/processes/order.md: not restored into the fresh checkout, left in live.db: main had this text here and has this markdown model at processes/sales/order.md now",
+      ),
+    ),
+    logged.join("\n"),
+  );
+  assert.equal(lineage.isSeed("acme/models/processes/order.md"), false, "the row stays in live.db as it is");
+  assert.equal(marker(dir), undefined, "skipped for good, not tried again");
+});
+
+test("a fresh clone: an unreleased edit of a model whose id main has at another path goes back flagged, both files in the tree (review of M11's restore)", async () => {
+  const { origins, upstream, push } = origin({
+    "designiq.yml": "models: processes\n",
+    "processes/order.md": "v1",
+    "processes/invoice.md": "i1",
+  });
+  const lineage = new LineageStore(new DatabaseSync(":memory:"), "acme/models");
+  // (a) main moves order.md after the backup, and the room holds an edit main never had
+  lineage.save("acme/models/processes/order.md", textState("v1 with an unreleased edit"));
+  // (b) moved inside designIQ and edited, unreleased: the row moved along, main still has the old path
+  lineage.save("acme/models/processes/billing/invoice.md", textState("i1 moved and edited here"));
+  // (c) a new model whose id main gains in another folder through git
+  lineage.save("acme/models/processes/offer.md", textState("a new offer, never released"));
+  mkdirSync(join(upstream, "processes", "sales"), { recursive: true });
+  renameSync(join(upstream, "processes/order.md"), join(upstream, "processes/sales/order.md"));
+  writeFileSync(join(upstream, "processes/sales/offer.md"), "main's own offer");
+  push("moved and added after the backup");
+
+  const { make, ensure } = host(origins, { lineage, registry: registryOf("acme/models") });
+  const wm = make();
+  const { value: dir, logged } = await logOf(() => ensure(wm));
+  const conflicts = await wm.conflicts(repo("acme/models"));
+  const read = (path: string) => readFileSync(join(dir, path), "utf8");
+  // every edit is in the tree, beside main's file of the same id
+  assert.equal(read("processes/order.md"), "v1 with an unreleased edit");
+  assert.equal(read("processes/sales/order.md"), "v1");
+  assert.equal(read("processes/billing/invoice.md"), "i1 moved and edited here");
+  assert.equal(read("processes/invoice.md"), "i1");
+  assert.equal(read("processes/offer.md"), "a new offer, never released");
+  assert.equal(read("processes/sales/offer.md"), "main's own offer");
+  // and flagged: the release refuses each until someone decides
+  assert.deepEqual(conflicts.toSorted(), ["processes/billing/invoice.md", "processes/offer.md", "processes/order.md"]);
+  const line = logged.find((l) => l.includes("under the same id at another path"));
+  assert.ok(line, logged.join("\n"));
+  assert.match(line, /processes\/order\.md \(main: processes\/sales\/order\.md\)/);
+  assert.match(line, /processes\/billing\/invoice\.md \(main: processes\/invoice\.md\)/);
+  assert.match(line, /processes\/offer\.md \(main: processes\/sales\/offer\.md\)/);
+  assert.ok(!logged.some((l) => l.includes("left in live.db: main had this text")), "none of them is refused");
+  assert.equal(marker(dir), undefined);
+});
+
 test("a fresh clone: the rows of a repository whose name extends this one are left to it", async () => {
   // models at the root: acme/models/nested/processes/x.md would be a path of acme/models
   const { origins } = origin({ "designiq.yml": "models: .\n", "order.md": "v1" });

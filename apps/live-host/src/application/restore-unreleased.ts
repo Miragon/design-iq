@@ -25,6 +25,22 @@
  *     that path goes back unflagged: no change of main's can be lost there, and
  *     one main makes later meets it in the catch-up
  *
+ * A room whose path the new tree has no file at, while main has a model of
+ * the same notation and id (file stem) at another path, is told apart by its
+ * text (review of #440, M11, and its review):
+ *
+ *   - a version main had at the room's path is released state main has moved
+ *     since (a move keeps the id, and scaffold refuses an id the folder has, so
+ *     a re-add cannot be deliberate): written back, the model would be in the
+ *     tree twice. It is logged and left in live.db, and main's history holds it
+ *   - any other text is an unreleased edit: of a model moved and edited in
+ *     designIQ (the row moved with it, main still has the old path), of one
+ *     main moved meanwhile, or a new model whose id main gained elsewhere. It
+ *     goes back flagged, whether or not main ever had the path, so the release
+ *     refuses it until someone decides, and both files show as duplicates
+ *     (content/duplicate-id, the repository overview) until one of the two is
+ *     renamed or removed. Left in live.db, the only copy would be out of reach
+ *
  * A board compares in its codec's reading, as the write-through does (collab.ts
  * holdsDocument). Every room passes the gates of a room's load first. One that
  * belongs to another repository (a GitLab project nested under this one has
@@ -42,12 +58,14 @@ import { dirname, resolve } from "node:path";
 
 import { CONTENT_KEY, roomPrefix } from "@designiq/contracts/live";
 import { readSnapshot } from "@designiq/live-client/structured";
+import { byExtension, modelStem } from "@designiq/notations";
 import type { DocCodec } from "@designiq/notations/codecs";
 import * as Y from "yjs";
 
 import type { LineageStore } from "../adapters/sqlite/lineage-store.ts";
 import { describeError } from "../domain/error-detail.ts";
 import { type ContentConfigLookup, outsideModelsFolder, type RegistryLookup, splitRoom } from "../domain/rooms.ts";
+import { scanModels } from "../repos/content.ts";
 import type { ConnectedRepo } from "../repos/registry.ts";
 import type { FreshCheckout } from "../repos/workspaces.ts";
 import { lineageFollowsFile } from "./lineage-follows-file.ts";
@@ -87,17 +105,25 @@ export async function restoreUnreleased(
   const outcome: RestoreOutcome = { restored: [], pending: [] };
   if (rooms.length === 0) return outcome;
   const modelsFolder = deps.contentConfig(dir)?.processes;
+  // the models the tree has before anything is written back: main's, in a fresh clone
+  const tree =
+    modelsFolder === undefined ? undefined : await scanModels(dir, { models: modelsFolder, processes: modelsFolder });
+  const listed = new Map<string, string>();
+  for (const m of [...(tree?.models ?? []), ...(tree?.duplicates ?? [])]) listed.set(`${m.notation}/${m.id}`, m.path);
   const followFile = lineageFollowsFile(deps.lineage);
   const released: string[] = [];
   const flagged: string[] = [];
+  /** restored paths whose id main has at another path: "path (main: other)" */
+  const twins: string[] = [];
   /** reason → rooms the tree keeps out, named once: a retry stays quiet about them */
   const blocked = new Map<string, string[]>();
   for (const room of rooms) {
     try {
-      const done = await restoreRoom(deps, repo, checkout, modelsFolder, room);
+      const done = await restoreRoom(deps, repo, checkout, modelsFolder, listed, room);
       if (done.kind === "restored") {
         outcome.restored.push(done.path);
         if (done.flagged) flagged.push(done.path);
+        if (done.twin !== undefined) twins.push(`${done.path} (main: ${done.twin})`);
       }
       if (done.kind === "released") {
         followFile(room, done.disk);
@@ -127,6 +153,13 @@ export async function restoreUnreleased(
         `${released.join(", ")}: main's file wins at the next open`,
     );
   }
+  if (twins.length > 0) {
+    console.log(
+      `${repo.fullName}: fresh checkout, live.db holds unreleased edits of models main has under the same id at ` +
+        `another path: ${twins.join(", ")}. Written back and flagged: both files are in the tree as duplicates ` +
+        "until one of them is renamed or removed",
+    );
+  }
   const added = outcome.restored.filter((path) => !flagged.includes(path));
   if (flagged.length > 0) {
     console.log(
@@ -146,13 +179,15 @@ export async function restoreUnreleased(
 type RoomOutcome =
   | { kind: "kept" }
   | { kind: "released"; path: string; disk: string }
-  | { kind: "restored"; path: string; flagged: boolean };
+  | { kind: "restored"; path: string; flagged: boolean; twin?: string };
 
 async function restoreRoom(
   deps: RestoreDeps,
   repo: ConnectedRepo,
   checkout: FreshCheckout,
   modelsFolder: string | undefined,
+  /** notation/id → the path the tree has that model at, before any write */
+  listed: ReadonlyMap<string, string>,
   room: string,
 ): Promise<RoomOutcome> {
   const { dir } = checkout;
@@ -211,14 +246,27 @@ async function restoreRoom(
     return { kind: "restored", path, flagged: true };
   }
   if (main.version && main.present) return { kind: "released", path, disk };
+  // main has a model of this notation and id at another path now
+  const notation = byExtension(path)?.id;
+  const found = notation && onDisk === undefined ? listed.get(`${notation}/${modelStem(path)}`) : undefined;
+  const twin = found !== undefined && found !== path ? found : undefined;
+  if (twin !== undefined && main.version) {
+    // released here, and main moved it there since: no edit of anyone's, and
+    // a second file of its notation and id would shadow one of the two
+    throw new Refused(
+      `main had this text here and has this ${notation} model at ${twin} now (moved there): written back here, ` +
+        "the model would be in the tree twice and only one of the two listed",
+    );
+  }
   // flag FIRST: once the file holds the edit, only this list remembers that main
-  // may have changed it meanwhile. A path main never had needs none
-  const flagged = main.known || onDisk !== undefined;
+  // may have changed it meanwhile. A path main never had needs none, unless
+  // main has the model's id elsewhere: then someone decides which file stays
+  const flagged = main.known || onDisk !== undefined || twin !== undefined;
   if (flagged) await checkout.flag(path);
   await mkdir(dirname(disk), { recursive: true });
   // again where the write lands, now that its folder exists
   const landing = modelFileRefusal(disk, dir, modelsFolder);
   if (landing !== undefined) throw new Blocked(`the path ${landing}`);
   await replaceFile(disk, text);
-  return { kind: "restored", path, flagged };
+  return { kind: "restored", path, flagged, ...(twin !== undefined ? { twin } : {}) };
 }

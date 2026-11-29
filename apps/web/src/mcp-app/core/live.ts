@@ -170,7 +170,7 @@ export async function tryLive(
           onConflict: hooks.onConflict,
           onImportError: hooks.onImportError,
           presence,
-          sync: { awareness: session.awareness, onUnrenderable: hooks.onUnrenderable },
+          sync: { awareness: session.awareness, onUnrenderable: hooks.onUnrenderable, onLossy: hooks.onLossy },
         });
         established = true;
         // the roster rides the same awareness — from establish on, so a failed

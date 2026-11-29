@@ -14,7 +14,8 @@
     "./dmn-sync": "./src/dmn-sync.ts",
     "./miragon-sync": "./src/miragon-sync.ts",
     "./structured": "./src/structured.ts",
-    "./presence": "./src/presence.ts"
+    "./presence": "./src/presence.ts",
+    "./xml-losses": "./src/xml-losses.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
