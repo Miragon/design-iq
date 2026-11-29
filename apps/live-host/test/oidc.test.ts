@@ -241,3 +241,25 @@ test("a token without an expiry is refused (review L67)", async () => {
     .sign(privateKey);
   assert.equal(await codeOf(verify(forever)), "auth/invalid-token");
 });
+
+test("gitlabLoginClaim: the GitLab username from its own claim, when the IdP issues one (a host on github.com and a GitLab)", async () => {
+  const port = (jwks.address() as { port: number }).port;
+  const both = makeOidcVerifier({
+    issuer: ISSUER,
+    jwksUrl: `http://127.0.0.1:${port}/jwks`,
+    audience: AUDIENCE,
+    loginClaim: "github_login",
+    gitlabLoginClaim: "gitlab_username",
+  });
+  const id = await both(await token({ claims: { gitlab_username: "p.pilot" } }));
+  assert.deepEqual([id.login, id.gitlabLogin], ["petra", "p.pilot"]);
+  const without = await both(await token({}));
+  assert.equal(without.gitlabLogin, null, "configured and missing: no GitLab identity, never the GitHub login");
+  const notConfigured = makeOidcVerifier({
+    issuer: ISSUER,
+    jwksUrl: `http://127.0.0.1:${port}/jwks`,
+    audience: AUDIENCE,
+    loginClaim: "github_login",
+  });
+  assert.equal((await notConfigured(await token({}))).gitlabLogin, undefined, "no such claim: the login is GitLab's");
+});

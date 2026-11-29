@@ -43,6 +43,7 @@
  * (they are the labels a once-a-month process owner actually needs), the view
  * switch to @4xl.
  */
+import { repoParams } from "@designiq/contracts/deep-link";
 import type { PresenceUser } from "@designiq/contracts/live";
 import { Badge } from "@designiq/ui-kit/components/badge";
 import { Button, focusRing } from "@designiq/ui-kit/components/button";
@@ -191,7 +192,7 @@ export function EditorToolbar({
    *  (the Workshop switch) hands the focus to */
   canvas?: FocusableCanvas;
 }) {
-  const [owner = "", name = ""] = repo.split("/");
+  const { owner, name } = repoParams(repo);
   const [closeFocus] = useState(menuCloseFocus);
   const ownTrigger = useRef<HTMLButtonElement>(null);
   const trigger = menuTriggerRef ?? ownTrigger;

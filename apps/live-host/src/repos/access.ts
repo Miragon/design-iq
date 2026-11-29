@@ -76,7 +76,7 @@ export class AccessCache {
     }
     const pending = this.inflight.get(key);
     if (pending) return pending;
-    const perm = this.source.checkUserPermission(repo.installationId, session.user.login, repo.fullName);
+    const perm = this.source.checkUserPermission(repo.installationId, session.user.login, repo.fullName, session.user);
     const check = this.settle(perm, session, repo, hit, (ok) => {
       if (this.inflight.get(key) === check) this.cache.set(key, { ok, at: Date.now() });
     }).finally(() => {

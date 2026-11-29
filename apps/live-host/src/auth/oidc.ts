@@ -36,6 +36,9 @@ export interface OidcVerifierConfig {
   audience: string | string[];
   /** JWT claim carrying the git-provider login (default `github_login`) */
   loginClaim: string;
+  /** JWT claim carrying the person's GitLab username, when it is another claim than
+   *  `loginClaim` (LIVE_OIDC_GITLAB_LOGIN_CLAIM); absent: the login is the GitLab one too */
+  gitlabLoginClaim?: string;
   /** exact-match claims the token MUST carry (cell mode: installation_id ==
    * TENANT_INSTALLATION_ID). Needed because in the SaaS the audience is a shared
    * fleet value (WorkOS resource indicators are dashboard-only, no per-tenant
@@ -51,6 +54,9 @@ export interface VerifiedIdentity {
   login: string;
   name: string;
   sub: string;
+  /** the GitLab username from `gitlabLoginClaim`; null when the claim is configured and
+   *  the token has none (no GitLab identity); absent when no such claim is configured */
+  gitlabLogin?: string | null;
 }
 
 export type OidcVerify = (token: string) => Promise<VerifiedIdentity>;
@@ -106,7 +112,13 @@ export function makeOidcVerifier(cfg: OidcVerifierConfig): OidcVerify {
       );
     }
     const name = typeof payload.name === "string" && payload.name.length > 0 ? payload.name : login;
-    return { login, name, sub: typeof payload.sub === "string" ? payload.sub : login };
+    const gitlab = cfg.gitlabLoginClaim ? payload[cfg.gitlabLoginClaim] : undefined;
+    return {
+      login,
+      name,
+      sub: typeof payload.sub === "string" ? payload.sub : login,
+      ...(cfg.gitlabLoginClaim ? { gitlabLogin: typeof gitlab === "string" && gitlab.length > 0 ? gitlab : null } : {}),
+    };
   };
 }
 

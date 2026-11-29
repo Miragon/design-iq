@@ -196,6 +196,7 @@ export class WorkspaceManager {
   private readonly hostRoot: string;
   private readonly registry: RepoRegistry;
   private readonly gitBase: string;
+  private readonly gitBaseFor?: (repo: ConnectedRepo) => string | undefined;
   private readonly ensured = new Map<string, number>();
   /** single-flight: concurrent ensure() for the same repo share one promise */
   private readonly inflight = new Map<string, Promise<string>>();
@@ -212,12 +213,16 @@ export class WorkspaceManager {
     hostRoot: string;
     registry: RepoRegistry;
     githubBaseUrl: string;
+    /** where a repository's connection clones from (a GitLab's repositories); undefined:
+     *  githubBaseUrl */
+    gitBaseFor?: (repo: ConnectedRepo) => string | undefined;
   }) {
     this.dataDir = args.dataDir;
     this.hostRepo = args.hostRepo.toLowerCase();
     this.hostRoot = args.hostRoot;
     this.registry = args.registry;
     this.gitBase = args.githubBaseUrl.replace(/\/$/, "");
+    this.gitBaseFor = args.gitBaseFor;
   }
 
   isHostRepo(fullName: string): boolean {
@@ -249,7 +254,8 @@ export class WorkspaceManager {
   private cleanUrl(repo: ConnectedRepo): string {
     const override = process.env.LIVE_GIT_URL_OVERRIDE;
     if (override) return `${override.replace(/\/$/, "")}/${repo.fullName}.git`;
-    return `${this.gitBase}/${repo.fullName}.git`;
+    const base = this.gitBaseFor?.(repo)?.replace(/\/$/, "") ?? this.gitBase;
+    return `${base}/${repo.fullName}.git`;
   }
 
   async ensure(repo: ConnectedRepo): Promise<string> {
@@ -276,6 +282,31 @@ export class WorkspaceManager {
     const dir = this.checkoutDir(repo);
     const token = await this.registry.tokenFor(repo);
     const url = this.cleanUrl(repo);
+
+    // a checkout of another git host than the repository's connection (a name that
+    // moved from GitHub to a GitLab): never fetched with this connection's token, set
+    // aside and cloned anew
+    if (existsSync(join(dir, ".git"))) {
+      const origin = await runGit(["-C", dir, "remote", "get-url", "origin"]).then(
+        (r) => r.stdout.trim(),
+        () => "",
+      );
+      const hostOf = (remote: string): string | undefined => {
+        try {
+          const u = new URL(remote);
+          return u.protocol === "http:" || u.protocol === "https:" ? u.host.toLowerCase() : undefined;
+        } catch {
+          return undefined;
+        }
+      };
+      const had = hostOf(origin);
+      const wants = hostOf(url);
+      if (had && wants && had !== wants) {
+        const aside = `${dir}.moved-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+        await rename(dir, aside);
+        console.log(`checkout of ${repo.fullName} pointed at ${had}, its connection is ${wants}: kept at ${aside}`);
+      }
+    }
 
     if (existsSync(join(dir, ".git"))) {
       await this.sweepOnce(repo, dir);

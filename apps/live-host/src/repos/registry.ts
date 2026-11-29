@@ -161,9 +161,28 @@ export class RepoRegistry {
     for (const ref of snapshot.suspendedRefs) {
       this.db.prepare("UPDATE repos SET suspended = 1 WHERE installation_id = ?").run(ref);
     }
-    const seen = new Set<string>();
+    // A name two connections list (github.com/acme/models and a GitLab's acme/models)
+    // shares one row, one checkout and one set of rooms: it stays with the connection
+    // that has it, else the first that lists it, and never moves to another connection,
+    // also not while its own fails to list (review: tokens and access followed the move)
+    const had = new Map(this.list().map((r) => [r.fullName.toLowerCase(), r.installationId]));
+    const chosen = new Map<string, (typeof snapshot.repos)[number]>();
     for (const r of snapshot.repos) {
-      seen.add(r.fullName);
+      const name = r.fullName.toLowerCase();
+      const owner = had.get(name);
+      const taken = chosen.get(name);
+      const ownersOwn = owner !== undefined && connectionOf(owner) === connectionOf(r.connectionRef);
+      if (taken || (owner !== undefined && owner !== null && !ownersOwn)) {
+        this.collision(r.fullName);
+        if (taken && ownersOwn && connectionOf(taken.connectionRef) !== connectionOf(r.connectionRef))
+          chosen.set(name, r);
+        continue;
+      }
+      chosen.set(name, r);
+    }
+    const seen = new Set<string>();
+    for (const r of chosen.values()) {
+      seen.add(`${r.fullName.toLowerCase()}|${connectionOf(r.connectionRef)}`);
       this.db
         .prepare(
           `INSERT INTO repos (full_name, default_branch, private, avatar_url, installation_id, suspended, provider_id, pushed_at)
@@ -193,7 +212,9 @@ export class RepoRegistry {
       if (existing.installationId === null) continue; // static fallback stays
       const uninstalled = !snapshot.knownRefs.has(existing.installationId);
       const removedFromConnection =
-        !existing.suspended && snapshot.enumeratedRefs.has(existing.installationId) && !seen.has(existing.fullName);
+        !existing.suspended &&
+        snapshot.enumeratedRefs.has(existing.installationId) &&
+        !seen.has(`${existing.fullName.toLowerCase()}|${connectionOf(existing.installationId)}`);
       if (uninstalled || removedFromConnection) {
         this.db.prepare("DELETE FROM repos WHERE full_name = ?").run(existing.fullName);
         console.log(`repo disconnected: ${existing.fullName}${uninstalled ? " (connection uninstalled)" : ""}`);
@@ -202,8 +223,24 @@ export class RepoRegistry {
     console.log(`registry sync: ${this.list().length} connected repo(s)`);
   }
 
+  /** names listed by two connections, logged once each */
+  private readonly collisions = new Set<string>();
+  private collision(fullName: string): void {
+    if (this.collisions.has(fullName.toLowerCase())) return;
+    this.collisions.add(fullName.toLowerCase());
+    console.log(
+      `registry: ${fullName} is listed by two git connections; it stays with the one that has it (rename one of them)`,
+    );
+  }
+
   /** Clone/fetch credential for a repo's server-side git operations. */
   async tokenFor(repo: ConnectedRepo): Promise<string | undefined> {
     return this.source?.cloneToken(repo.installationId);
   }
+}
+
+/** the git connection a reference belongs to: every GitHub installation is GitHub's
+ *  (a repository may move between installations), every negative one its own */
+function connectionOf(ref: number | null): string {
+  return ref === null || ref >= 0 ? "github" : `ref:${ref}`;
 }

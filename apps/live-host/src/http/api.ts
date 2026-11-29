@@ -192,6 +192,9 @@ export interface ApiOptions {
   githubBaseUrl?: string;
   /** the release backend: push URL + PR creation on installation tokens */
   github: GitProvider;
+  /** the release backend of a repository's own connection (a GitLab's merge requests);
+   *  undefined: `github` */
+  providerFor?: (repo: ConnectedRepo) => GitProvider | undefined;
   sessions: SessionStore;
   registry: RepoRegistry;
   workspaces: WorkspaceManager;
@@ -246,7 +249,7 @@ export interface ApiOptions {
    * The verifier throws typed AppErrors (401) on every failure; api.ts stays
    * adapter-free, the implementation is injected from server.ts (auth/oidc.ts). */
   oidc?: {
-    verify: (token: string) => Promise<{ login: string; name: string; sub: string }>;
+    verify: (token: string) => Promise<{ login: string; name: string; sub: string; gitlabLogin?: string | null }>;
     /** advertised in the RFC-9728 protected-resource metadata */
     issuer: string;
     /** OAuth scopes advertised in the PRM (scopes_supported) and the 401
@@ -395,7 +398,13 @@ export function startApi(port: number, opts: ApiOptions): Server {
       const id = await opts.oidc.verify(bearer);
       return {
         id: `oidc:${id.sub}`,
-        user: { login: id.login, name: id.name, avatarUrl: null, provider: "oidc" },
+        user: {
+          login: id.login,
+          name: id.name,
+          avatarUrl: null,
+          provider: "oidc",
+          ...(id.gitlabLogin !== undefined ? { gitlabLogin: id.gitlabLogin } : {}),
+        },
         createdAt: Date.now(),
       };
     }
@@ -606,11 +615,11 @@ export function startApi(port: number, opts: ApiOptions): Server {
         // anonymous, coalesced sync was skipped)
         return redirect(res, "/?connected=1");
       }
-      if (url.pathname === "/webhook/github" && req.method === "POST") {
+      if ((url.pathname === "/webhook/github" || url.pathname === "/webhook/gitlab") && req.method === "POST") {
         const body = await readBody(req);
         // verification is the connection source's job (GitHub: HMAC signature;
-        // GitLab later: X-Gitlab-Token). FAIL CLOSED: unverifiable = refused,
-        // unauthenticated POSTs never drive syncs (adversarial review).
+        // GitLab: X-Gitlab-Token; a composed source asks each). FAIL CLOSED:
+        // unverifiable = refused, unauthenticated POSTs never drive syncs.
         const verdict = opts.connectionSource?.verifyWebhook(req.headers, body);
         if (!verdict) return send(res, 503, { error: "webhook not configured" });
         if (!verdict.authentic) return send(res, 401, { error: "invalid signature" });
@@ -672,7 +681,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
         // fail closed: signature, issuer, audience, login claim — and in cell
         // mode the tenant gate. A token for ANOTHER tenant is not an error page
         // but a routing problem: the platform's login re-routes to the right cell.
-        let id: { login: string; name: string; sub: string };
+        let id: { login: string; name: string; sub: string; gitlabLogin?: string | null };
         try {
           if (!opts.oidc) return send(res, 503, { error: "OIDC login not configured" });
           id = await opts.oidc.verify(accessToken);
@@ -686,7 +695,13 @@ export function startApi(port: number, opts: ApiOptions): Server {
           }
           throw e;
         }
-        const session = opts.sessions.create({ login: id.login, name: id.name, avatarUrl: null, provider: "oidc" });
+        const session = opts.sessions.create({
+          login: id.login,
+          name: id.name,
+          avatarUrl: null,
+          provider: "oidc",
+          ...(id.gitlabLogin !== undefined ? { gitlabLogin: id.gitlabLogin } : {}),
+        });
         console.log(`oidc login: @${id.login}`);
         return finishLogin(req, res, session, clearFlow);
       }
@@ -1197,7 +1212,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
         }
         // file-selection release: ship exactly the picked changed files as one PR
         if (repoRoute[2] === "release" && req.method === "POST") {
-          const provider = opts.github;
+          const provider = opts.providerFor?.(repo) ?? opts.github;
           const body = await jsonBody<ReleaseFilesBody>(req, res);
           if (body === undefined) return;
           if (!Array.isArray(body?.files) || body.files.some((f) => typeof f !== "string")) {
@@ -1214,7 +1229,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
           return send(res, 200, result satisfies ReleaseResult);
         }
         if (repoRoute[2]?.startsWith("release/") && req.method === "POST") {
-          const provider = opts.github;
+          const provider = opts.providerFor?.(repo) ?? opts.github;
           // process ids come from file names — decode so any URL-safe encoding
           // works; a malformed %-escape is simply an unknown process, not a 500
           let id: string;

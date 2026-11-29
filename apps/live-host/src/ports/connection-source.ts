@@ -10,6 +10,7 @@
  * selection (or group access tokens) and X-Gitlab-Token webhooks — but the
  * registry and the API only ever talk to this interface.
  */
+import type { GitProvider, GitUser } from "./git-provider.ts";
 
 export interface SourceRepo {
   /** provider-unique full path ("owner/name"; GitLab: "group/sub/project") */
@@ -78,5 +79,11 @@ export interface RepoConnectionSource {
    * installation token — no user token needed (ADR 0001). undefined = this
    * source cannot answer app-side (caller falls back to the user-token path).
    */
-  checkUserPermission?(connectionRef: number, username: string, repo: string): Promise<RepoPermission>;
+  checkUserPermission?(connectionRef: number, username: string, repo: string, user?: GitUser): Promise<RepoPermission>;
+  /** the git host a connection's repositories are cloned from ("https://gitlab.example");
+   *  undefined: the host's default (GITHUB_BASE_URL) */
+  gitBaseUrl?(connectionRef: number | null): string | undefined;
+  /** the release half for a connection's repositories (push URL, pull/merge request);
+   *  undefined: the host's default provider */
+  providerFor?(connectionRef: number | null): GitProvider | undefined;
 }

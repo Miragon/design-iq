@@ -108,11 +108,16 @@ adapters, so maintainers can review connector PRs **structurally**, not by readi
 every line. A connector that ships standalone graduates to
 `@designiq/connector-<vendor>` against the same ports (follow-up ADR, per ADR 0003).
 
-## GitLab specifics
+## GitLab: the worked example
 
-From the live-host README (GitLab section): the architecture carries GitLab, the
-implementation was **deliberately deferred**. A full GitLab draft exists in git
-history (`08b6c20` era, pre-`TokenGrant`), and the ports already carry its lessons:
+`apps/live-host/src/adapters/gitlab/` implements all three ports: `source.ts`
+(`RepoConnectionSource`), `provider.ts` (`GitProvider`, merge requests) and `issues.ts`
+(`IssueTracker`). A host that serves github.com and a GitLab at once composes its sources
+(`repos/sources.ts` `composeSources`): every GitLab repository carries the GitLab's one,
+negative connection reference, so it never meets a GitHub installation id, and the composed
+source answers per reference which token, which git host (`gitBaseUrl`) and which release
+half (`providerFor`) a repository has. Configuration: [GitLab](../on-prem/configuration.md#gitlab-self-managed-or-gitlab-com).
+Its design follows these points:
 
 - People sign in at the IdP, not at GitLab ([ADR 0007](../adr/0007-idp-only-login-and-no-auth-mode.md)):
   GitLab is a social connection behind it, and the login claim carries the GitLab
