@@ -38,3 +38,21 @@ test("the first lines of a window are written, the rest told in one line when it
   assert.equal(lines.at(-1), "ws sign-in refused: next window");
   assert.equal(lines.filter((line) => line.includes("more")).length, 1);
 });
+
+test("at the exit, what a window that is not over yet held back is told too", () => {
+  const lines: string[] = [];
+  const throttle = new LogThrottle({
+    limit: 2,
+    windowMs: 60_000,
+    now: () => 0,
+    write: (line) => void lines.push(line),
+  });
+  for (let i = 0; i < 50; i++) throttle.line("ws connections not signed in", `try ${i}`);
+  throttle.line("refused requests", "401 on GET /api/me");
+  throttle.flush();
+  assert.equal(lines.length, 3, "the minute's flush leaves a window that is not over");
+  throttle.flush(true);
+  assert.deepEqual(lines.slice(3), ["48 more ws connections not signed in within 60s, not logged one by one"]);
+  throttle.flush(true);
+  assert.equal(lines.length, 4, "told once");
+});

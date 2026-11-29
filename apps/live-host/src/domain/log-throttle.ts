@@ -6,7 +6,8 @@
  *
  * Per kind, the first `limit` lines of a window are written; the rest are counted
  * and told in one line when the window is over (at the next line of that kind or
- * at flush(), which server.ts calls once a window). Pure: the clock is a parameter.
+ * at flush(), which server.ts calls once a window), and at the exit whether it is over
+ * or not (flush(true)). Pure: the clock is a parameter.
  */
 export interface LogThrottleOptions {
   /** lines of one kind written per window */
@@ -52,11 +53,12 @@ export class LogThrottle {
     }
   }
 
-  /** tell what the windows that are over held back, and forget them */
-  flush(): void {
+  /** tell what the windows that are over held back, and forget them; `all` (at the
+   *  exit) tells every window, over or not: no later flush would tell what it held */
+  flush(all = false): void {
     const now = this.now();
     for (const [kind, window] of this.windows) {
-      if (now - window.startedAt < this.opts.windowMs) continue;
+      if (!all && now - window.startedAt < this.opts.windowMs) continue;
       this.tell(kind, window);
       this.windows.delete(kind);
     }

@@ -879,7 +879,8 @@ const shutdown = gracefulShutdown({
   // live.db first (its last connection folds the -wal file in), then the instance lock
   release: () => {
     tokens?.stop();
-    strangers.flush();
+    // what the throttle held back in the last window too: no later flush tells it
+    strangers.flush(true);
     db.close();
     instanceLock.release();
   },

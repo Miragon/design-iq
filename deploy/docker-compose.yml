@@ -3,7 +3,7 @@
 #   cp .env.example .env    # fill in LIVE_PUBLIC_URL + your GitHub credentials
 #   docker compose up -d
 #
-# The release runs is pinned: DESIGNIQ_VERSION in .env (.env.example carries the
+# The release it runs is pinned: DESIGNIQ_VERSION in .env (.env.example carries the
 # current one). An upgrade is a deliberate change of that line, after a backup
 # (docs/on-prem/README.md, Upgrades); there is no `latest` that moves on its own.
 #
