@@ -106,12 +106,15 @@ export class SessionStore {
       .filter((id) => !STORED.test(id));
     if (raw.length > 0) {
       const rekey = this.db.prepare("UPDATE sessions SET id = ? WHERE id = ?");
-      this.db.exec("BEGIN");
+      // a savepoint: all or none, also inside the boot's transaction (migrate.ts), which
+      // commits the rekey together with its note that the file still holds the ids
+      this.db.exec("SAVEPOINT rekey");
       try {
         for (const id of raw) rekey.run(stored(id), id);
-        this.db.exec("COMMIT");
+        this.db.exec("RELEASE rekey");
       } catch (e) {
-        this.db.exec("ROLLBACK");
+        this.db.exec("ROLLBACK TO rekey");
+        this.db.exec("RELEASE rekey");
         throw e;
       }
       console.log(`sessions: ${raw.length} session id(s) now kept as their hash (a copy of live.db signs nobody in)`);

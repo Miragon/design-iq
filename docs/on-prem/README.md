@@ -268,7 +268,10 @@ the Live Host's memory (a restart mints a fresh one). Only a hosted cell keeps i
 there, encrypted with `CELL_TOKEN_KEY` or `CELL_SECRET`, which live in its environment.
 Earlier versions kept session ids and tokens as they were: the first start after the upgrade
 takes them out of the tables and rewrites the file (one `VACUUM`, a few seconds for a large
-`live.db`), so no copy taken afterwards holds their bytes either. An earlier version started
+`live.db`), so no copy taken after that rewrite holds their bytes either. A start stopped
+before its rewrite finished, or whose rewrite failed (a `warn` line says so), leaves a note in
+`live.db`, and every start after it rewrites the file until one succeeds; a copy taken in
+between can still hold a session id that signs in. An earlier version started
 on it again stores them as they are until a newer one starts again ([Rolling back](#rolling-back)). The secrets of an
 installation are in `.env` and the files it names (the App's private key, the webhook secret,
 `SESSION_ENC_KEY`): keep them readable for their owner only (`chmod 600 .env`). A backup still
@@ -538,8 +541,9 @@ a document exits with `1`.
 Also coming from 5.17 or older: the first start migrates `live.db` to schema 2, which keeps
 no credential at rest. A session is stored by the SHA-256 of its id (nobody is signed out by
 the upgrade), and an installation token only by a hosted cell, encrypted; the file is
-rewritten once (one `VACUUM`, a few seconds for a large `live.db`), so no copy taken afterwards
-holds what was taken out ([Data & backup](#data--backup)). Schema 2 is readable from
+rewritten once (one `VACUUM`, a few seconds for a large `live.db`), so no copy taken after
+that rewrite holds what was taken out; a first start stopped before its rewrite leaves it to
+the next start ([Data & backup](#data--backup)). Schema 2 is readable from
 schema 1: a rollback to the release before, or to 5.17 or older, starts on this `live.db`
 without the backup, but finds none of the sessions, so everyone signs in again, and it keeps
 the session ids it hands out and the installation tokens it mints in `live.db` as they are

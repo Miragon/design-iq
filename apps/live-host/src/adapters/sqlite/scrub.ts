@@ -8,10 +8,14 @@
  * what was taken out (review of L80). secure_delete alone would not do: it clears what it
  * frees itself, not the copies an earlier rewrite left in a page that is in use again.
  *
- * It runs once, at the boot that upgrades, and rewrites the whole file, which takes
+ * It runs at the boot that took a credential out and rewrites the whole file, which takes
  * seconds for a large live.db. A failure (another process holding live.db, no writable
- * temporary directory for SQLite's copy) is logged and the boot goes on: the credential
- * is out of every table, and its bytes stay in the file until SQLite reuses the space.
+ * temporary directory for SQLite's copy, a full disk) is logged and the boot goes on: the
+ * credential is out of every table, but its bytes stay in the file, and a session id
+ * there still signs in for the rest of its 12 hours. migrate.ts keeps a note of it in
+ * live.db, written with the step that took the credential out, so the next boot rewrites
+ * the file again, as it does after a boot that died before its rewrite; the note goes
+ * once a rewrite succeeded.
  */
 import type { DatabaseSync } from "node:sqlite";
 
@@ -25,7 +29,7 @@ export function scrubLiveDb(db: DatabaseSync, what: string): boolean {
   } catch (e) {
     console.warn(
       `live.db: ${what} left the tables, but the file could not be rewritten (${(e as Error).message}): ` +
-        "a copy of live.db taken before SQLite reuses that space can still hold them",
+        "a copy of live.db taken now can still hold them, and the next start rewrites it again",
     );
     return false;
   }

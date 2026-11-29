@@ -7,13 +7,15 @@
  * for a while, boots on it as server.ts does and reads the files byte by byte.
  */
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 
-import { migrateLiveDb } from "../src/adapters/sqlite/migrate.ts";
+import { migrateLiveDb, PENDING_KEY } from "../src/adapters/sqlite/migrate.ts";
 import { openLiveDb } from "../src/adapters/sqlite/open.ts";
 import { SessionStore } from "../src/adapters/sqlite/sessions.ts";
 import { TokenService } from "../src/repos/token-minter.ts";
@@ -153,6 +155,130 @@ test("a boot with nothing to take out leaves live.db as it is", () => {
     // recording the schema may take a free page for its row; a VACUUM would have taken all
     assert.ok(pages() > 0 && pages() >= free - 2, "no VACUUM: the free pages are still there");
     db.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const moduleUrl = (path: string): string => JSON.stringify(new URL(path, import.meta.url).href);
+
+/** the boot of this version on `path`, in server.ts's order, until migrateLiveDb has run */
+function boot(path: string, during?: (sql: string) => void) {
+  const db = openLiveDb(path);
+  const tokens = new TokenService(async () => ({ token: "ghs_fresh", expiresAt: Date.now() + hour }), { db });
+  const sessions = new SessionStore(db);
+  // what the boot runs on live.db, watched: `during` sees each statement first
+  const watched = new Proxy(db, {
+    get(target, key) {
+      const value = Reflect.get(target, key) as unknown;
+      if (key === "exec") {
+        return (sql: string) => {
+          during?.(sql);
+          return target.exec(sql);
+        };
+      }
+      return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    },
+  });
+  const result = migrateLiveDb(watched, [sessions, tokens]);
+  return { db, sessions, tokens, result };
+}
+
+const note = (db: DatabaseSync): unknown => db.prepare("SELECT value FROM meta WHERE key = ?").get(PENDING_KEY);
+
+test("a first start killed before it rewrote live.db: the next start rewrites it, though nothing is left to take out", () => {
+  const dir = mkdtempSync(join(tmpdir(), "designiq-scrub-"));
+  try {
+    const path = join(dir, "live.db");
+    const { signedIn, token } = earlierHost(path);
+
+    // the upgrade's first start dies as the rewrite begins (a kill, the OOM killer, a host
+    // that loses power after the commit): what the steps committed stays
+    const killed = spawnSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `const { openLiveDb } = await import(${moduleUrl("../src/adapters/sqlite/open.ts")});
+         const { SessionStore } = await import(${moduleUrl("../src/adapters/sqlite/sessions.ts")});
+         const { migrateLiveDb } = await import(${moduleUrl("../src/adapters/sqlite/migrate.ts")});
+         const { TokenService } = await import(${moduleUrl("../src/repos/token-minter.ts")});
+         const db = openLiveDb(${JSON.stringify(path)});
+         const tokens = new TokenService(async () => ({ token: "x", expiresAt: Date.now() }), { db });
+         const sessions = new SessionStore(db);
+         const dying = new Proxy(db, {
+           get: (target, key) =>
+             key === "exec"
+               ? (sql) => (sql === "VACUUM" ? process.kill(process.pid, "SIGKILL") : target.exec(sql))
+               : typeof target[key] === "function" ? target[key].bind(target) : target[key],
+         });
+         migrateLiveDb(dying, [sessions, tokens]);
+         console.log("not killed");`,
+      ],
+      { encoding: "utf8", timeout: 60_000 },
+    );
+    assert.equal(killed.signal, "SIGKILL", `${killed.stdout}${killed.stderr}`);
+    const left = fileBytes(path);
+    assert.ok(
+      signedIn.some((id) => left.includes(id)),
+      "the killed start took the ids out of the table, not out of the file",
+    );
+
+    const next = boot(path);
+    assert.deepEqual(next.result.takenOut, [], "its steps find nothing left in the tables");
+    const after = fileBytes(path);
+    assert.deepEqual(
+      signedIn.filter((id) => after.includes(id)),
+      [],
+      "no session id in live.db or live.db-wal",
+    );
+    assert.ok(!after.includes(token), "no installation token either");
+    for (const id of signedIn) assert.equal(next.sessions.get(id)?.user.login, "petra", "nobody was signed out");
+    assert.equal(note(next.db), undefined, "done: the next start rewrites nothing");
+    next.tokens.stop();
+    next.db.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a rewrite that fails (a full disk) is tried again at every start until one succeeds", () => {
+  const dir = mkdtempSync(join(tmpdir(), "designiq-scrub-"));
+  try {
+    const path = join(dir, "live.db");
+    const { signedIn } = earlierHost(path);
+    const warned: string[] = [];
+    const noted: boolean[] = [];
+    const warn = console.warn;
+    console.warn = (line: string) => void warned.push(line);
+    try {
+      const full = () => {
+        throw new Error("database or disk is full");
+      };
+      for (let start = 0; start < 2; start++) {
+        const failed = boot(path, (sql) => sql === "VACUUM" && full());
+        noted.push(note(failed.db) !== undefined);
+        failed.tokens.stop();
+        failed.db.close();
+      }
+    } finally {
+      console.warn = warn;
+    }
+    assert.equal(warned.length, 2);
+    assert.match(warned[0]!, /could not be rewritten \(database or disk is full\).*the next start rewrites it again/);
+    assert.ok(signedIn.some((id) => fileBytes(path).includes(id)));
+
+    const next = boot(path);
+    assert.deepEqual(
+      signedIn.filter((id) => fileBytes(path).includes(id)),
+      [],
+      "rewritten at the start that could",
+    );
+    assert.deepEqual(noted, [true, true], "until then live.db kept the note");
+    assert.equal(note(next.db), undefined);
+    for (const id of signedIn) assert.equal(next.sessions.get(id)?.user.login, "petra");
+    next.tokens.stop();
+    next.db.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
