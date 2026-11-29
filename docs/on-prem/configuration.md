@@ -181,11 +181,15 @@ everywhere: signing in again in the same browser asks for no password. Where peo
 device (a workshop room's computer), set `LIVE_OIDC_LOGOUT=idp`: the browser then goes on to
 the IdP's sign-out (its `end_session_endpoint`, with `client_id` and
 `post_logout_redirect_uri=<LIVE_PUBLIC_URL>/`) and comes back to the start page. Register
-`<LIVE_PUBLIC_URL>/` at the IdP, or it refuses the return:
+`<LIVE_PUBLIC_URL>/` at the IdP: one that does not know the return refuses the sign-out
+itself, shows its error page and keeps its session, so the next person at that device is
+signed in as the one before. Sign out once after setting it up, and sign in again: the IdP
+asks for the password.
 
 - **Keycloak**: the client's _Valid post logout redirect URIs_ (the quickstart realm has
-  `http://localhost:8301/`). Keycloak asks the person to confirm the sign-out: the host keeps
-  no ID token to send as `id_token_hint`.
+  `http://localhost:8301/`, for any other `LIVE_PUBLIC_URL` replace it); without it Keycloak
+  answers _Invalid redirect uri_. Keycloak asks the person to confirm the sign-out: the host
+  keeps no ID token to send as `id_token_hint`.
 - **Entra ID**: a redirect URI of the app registration. Entra asks which account to sign
   out, and signs it out of every Microsoft application in that browser, which is why the
   option is off by default.
