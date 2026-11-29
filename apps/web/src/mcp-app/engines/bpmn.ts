@@ -16,6 +16,7 @@
  * never turns around below 20 % (keepWheelZoomDirection).
  */
 import { bindBpmn } from "@designiq/live-client/bpmn-sync";
+import { xmlLosses } from "@designiq/live-client/xml-losses";
 import Modeler from "bpmn-js/lib/Modeler";
 import NavigatedViewer from "bpmn-js/lib/NavigatedViewer";
 import type * as Y from "yjs";
@@ -85,6 +86,8 @@ export const mountBpmnEngine: EngineFactory<BpmnEngine> = (container, readonly, 
       if (!xml) throw new Error("empty model");
       return xml;
     },
+    // what bpmn-js could not read of a text is not in its export (review H17)
+    exportLosses: xmlLosses,
     onDirty(cb: () => void): () => void {
       dirtyCbs.add(cb);
       return () => dirtyCbs.delete(cb);

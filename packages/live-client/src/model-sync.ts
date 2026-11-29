@@ -44,6 +44,10 @@ import {
   mergeLines,
   patchText,
 } from "./text-diff.ts";
+import { lossyMessage } from "./xml-losses.ts";
+
+/** the notice a lossy text gives (onLossy), written where the MCP widget reads it too */
+export { lossyMessage };
 
 /** Shared origin marker: transactions tagged with it are our own canvas edits. */
 export const CANVAS_ORIGIN = "bpm-canvas";
@@ -55,18 +59,6 @@ const CONFLICT_MESSAGE =
 const REPAIRED_MESSAGE =
   "Your recent canvas edits crossed a colleague's at the same moment and could not be merged. The model now shows their version.";
 const UNRENDERABLE_MESSAGE = "The shared text cannot be rendered. Your canvas shows the last good state.";
-/** at most this many of the losses a lossy text has are named: a message, not an inventory */
-const NAMED_LOSSES = 5;
-
-/** the text holds what the canvas cannot show (SyncAdapter.exportLosses): what saving from it would drop */
-export function lossyMessage(lost: readonly string[]): string {
-  const named = lost.slice(0, NAMED_LOSSES).join(", ");
-  const more = lost.length > NAMED_LOSSES ? ` and ${lost.length - NAMED_LOSSES} more` : "";
-  return (
-    `The diagram cannot show all of this model, and saving from it would drop ${named}${more}. ` +
-    "Edits on the diagram are not saved until the source is fixed."
-  );
-}
 
 /** how long the repairing writer waits for further crossing writes before it writes */
 const REPAIR_SETTLE_MS = 500;

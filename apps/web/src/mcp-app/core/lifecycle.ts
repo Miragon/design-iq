@@ -43,6 +43,14 @@
  * viewer (flush-then-freeze), and load failures throw a staged LoadError.
  * The status texts stay as the popover's activity line.
  *
+ * A text the canvas cannot hold whole (review H17: an id twice, an element
+ * where the schema has none, a shape it cannot draw) is judged after every
+ * import the lifecycle makes (engine.exportLosses): while the canvas shows
+ * such a text, no autosave, Save now, pre-live flush or supersede flush
+ * leaves it, an edit on it is undone by importing the text again, and the
+ * keyed LOSSY_TOAST says what a save would drop. In live mode the binding
+ * judges the room's text and reports it through LiveHooks.onLossy.
+ *
  * Everything else is unchanged on purpose — latch names and order, every
  * `epoch !== liveEpoch || inactive` re-check after an await, clearTimeout
  * BEFORE the scheduleAutosave gate, autosavePaused + clearTimeout BEFORE the
@@ -53,6 +61,7 @@
  * them.
  */
 import { roomName } from "@designiq/contracts/live";
+import { lossyMessage } from "@designiq/live-client/xml-losses";
 
 import type { LiveEngine, WidgetEngine } from "./engine.ts";
 import { findingsSummary, RESTING_STATUS, savedStatus, syncKindOf } from "./sync-view.ts";
@@ -440,20 +449,88 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
 
   /** the notice that the room's text does not render is up */
   let unrenderable = false;
-  /** the notice that the room's text holds what the canvas cannot show is up */
-  let lossy = false;
-  function clearLossy(): void {
-    if (!lossy) return;
-    lossy = false;
-    chrome.dismissToast(LOSSY_TOAST);
-  }
   /** the room's text renders again, or the live session that reported it ended */
   function clearUnrenderable(): void {
-    // the live session that reported a lossy text ended with it (the import of a whole text clears it too)
-    clearLossy();
     if (!unrenderable) return;
     unrenderable = false;
     chrome.dismissToast(UNRENDERABLE_TOAST);
+  }
+
+  // ── a text the canvas cannot hold whole (review H17) ──
+  /** the text the editor last imported here, while an export of the canvas
+   *  would leave part of it out: no save leaves the canvas meanwhile */
+  let localLossy: { text: string; message: string } | undefined;
+  /** the live binding's notice that the room's text is such a text (onLossy) */
+  let liveLossy: string | undefined;
+  /** the notice shown (LOSSY_TOAST), undefined while none is up */
+  let lossyShown: string | undefined;
+  /** an undo of an edit on a lossy text is importing it again */
+  let undoing = false;
+  /** show the notice of the canvas's owner now: the live binding while live, else this lifecycle */
+  function refreshLossy(): void {
+    const message = live ? liveLossy : localLossy?.message;
+    if (message === lossyShown) return;
+    lossyShown = message;
+    if (message === undefined) return chrome.dismissToast(LOSSY_TOAST);
+    // the widget has no text view: the full editor shows the text as it is
+    const open = deps.openInDesignIQ;
+    chrome.toast({
+      tone: "warning",
+      title: message,
+      key: LOSSY_TOAST,
+      ...(open?.available() ? { action: { label: "Open in designIQ", run: () => open.run() } } : {}),
+    });
+  }
+
+  /**
+   * Import `text` into the editor and judge it: what an export right after
+   * would leave out of it (engine.exportLosses). An edit made while it
+   * imported never reaches a save from a lossy text: it is undone. A failed
+   * import keeps the judgement of the text the canvas still shows.
+   */
+  async function importJudged(e: E, text: string): Promise<void> {
+    const previous = localLossy;
+    localLossy = undefined;
+    const seq = editSeq;
+    try {
+      await e.importText(text);
+    } catch (err) {
+      if (e === engine && localLossy === undefined) localLossy = previous;
+      throw err;
+    }
+    let lost: string[] = [];
+    if (e.editable && e.exportLosses) {
+      try {
+        lost = e.exportLosses(text, await e.exportText());
+      } catch {
+        // an export that fails saves nothing either: autosave reports it
+      }
+    }
+    if (e !== engine) return;
+    localLossy = lost.length > 0 ? { text, message: lossyMessage(lost) } : undefined;
+    if (localLossy) {
+      clearTimeout(autosaveTimer);
+      if (editSeq !== seq) void undoLossyEdit();
+    }
+    // Save follows the judgement (the load sets it itself once the document is its own)
+    if (ref && (previous === undefined) !== (localLossy === undefined)) {
+      chrome.setSaveButton({ enabled: localLossy === undefined && !saving && !inactive });
+    }
+    refreshLossy();
+  }
+
+  /** a canvas edit while the canvas shows a lossy text: never saved, drawn back to the text */
+  async function undoLossyEdit(): Promise<void> {
+    const e = engine;
+    if (undoing || !e || !localLossy) return;
+    undoing = true;
+    try {
+      await e.importText(localLossy.text);
+    } catch {
+      // the canvas keeps the edit, and still no save leaves it
+    } finally {
+      undoing = false;
+    }
   }
 
   /** the failed-save state ends — a landed save, a round trip that came back
@@ -551,6 +628,8 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     const e = deps.mountEngine(deps.readonly);
     e.onDirty(() => {
       if (live) return; // Yjs already persisted the change
+      // the canvas cannot hold its text whole: the edit would save without the rest
+      if (localLossy && !inactive) return void undoLossyEdit();
       // superseded: still counted — the final flush must see an edit made
       // after its export (the chrome makes the canvas inert meanwhile)
       editSeq++;
@@ -581,6 +660,7 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     if (live) chrome.setPeers([]);
     live?.destroy();
     live = undefined;
+    liveLossy = undefined;
     clearUnrenderable();
     clearTimeout(autosaveTimer);
     clearDecision();
@@ -635,7 +715,7 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     baseVersion = read.baseVersion;
     if (read.path !== next.path) extras?.onRead?.(loaded, next);
     try {
-      await engine.importText(read.content);
+      await importJudged(engine, read.content);
     } catch (err) {
       // the canvas still shows the PREVIOUS document (or nothing) while the
       // title names the new one — no save may leave from here (ref stays
@@ -652,7 +732,8 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     loading = false;
     clearTimeout(autosaveTimer);
     setDirty(false);
-    chrome.setSaveButton({ visible: engine.editable, enabled: true });
+    // a text the canvas cannot hold whole saves nothing (review H17)
+    chrome.setSaveButton({ visible: engine.editable, enabled: localLossy === undefined });
     // the extras of THIS document — a failing/absent tracker never blocks the model
     extras?.onDocument(loaded, next);
     releaseClaim = deps.claim(roomName(next.repo, read.path), () => void supersede());
@@ -688,6 +769,9 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
         return;
       }
       live = handle;
+      // the canvas is the binding's now: it judges the room's text (onLossy)
+      localLossy = undefined;
+      refreshLossy();
       clearTimeout(autosaveTimer);
       clearFailed(); // the flush landed everything — the room holds it now
       chrome.setSaveButton({ visible: false });
@@ -738,16 +822,8 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
       },
       onLossy: (msg) => {
         if (!isCurrent()) return;
-        if (msg === null) return clearLossy();
-        lossy = true;
-        // the widget has no text view: the full editor shows the text as it is
-        const open = deps.openInDesignIQ;
-        chrome.toast({
-          tone: "warning",
-          title: msg,
-          key: LOSSY_TOAST,
-          ...(open?.available() ? { action: { label: "Open in designIQ", run: () => open.run() } } : {}),
-        });
+        liveLossy = msg ?? undefined;
+        refreshLossy();
       },
       beforeBind: () => flushForLive(epoch),
       onDead: () => void onLiveDead(),
@@ -797,6 +873,11 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     live?.destroy();
     live = undefined;
     clearUnrenderable();
+    // the canvas shows the room's last text: one the binding could not hold
+    // whole stays locked here until a whole text is imported (review H17)
+    if (liveLossy !== undefined && replica !== undefined) localLossy = { text: replica, message: liveLossy };
+    liveLossy = undefined;
+    refreshLossy();
     if (inactive || !engine || !ref) return;
     const doc = ref;
     chrome.setStatus("Live sync lost — reconnecting…");
@@ -845,7 +926,7 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
         // model-sync import-window race.)
         if (!dirty && baseVersion === fresh.baseVersion) {
           try {
-            await engine.importText(fresh.content);
+            await importJudged(engine, fresh.content);
           } catch {
             // unimportable snapshot — let the user decide instead of guessing
             if (epoch !== liveEpoch || inactive) return;
@@ -889,7 +970,7 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
             void (async () => {
               clearDecision();
               try {
-                await engine?.importText(fresh.content);
+                if (engine) await importJudged(engine, fresh.content);
               } catch {
                 // the server snapshot didn't import — keep MY canvas and re-ask
                 if (epoch !== liveEpoch || inactive) return;
@@ -960,7 +1041,8 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
   }
 
   async function save(o: SaveOptions = {}): Promise<void> {
-    if (!engine || !ref || inactive || saving || live || autosavePaused) return;
+    // a lossy canvas never saves: its export would drop what it could not read (review H17)
+    if (!engine || !ref || inactive || saving || live || autosavePaused || localLossy) return;
     const doc = ref;
     saving = true;
     clearTimeout(autosaveTimer);
@@ -1043,7 +1125,7 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
             void (async () => {
               clearDecision();
               try {
-                await engine?.importText(conflict.currentContent);
+                if (engine) await importJudged(engine, conflict.currentContent);
               } catch {
                 // their snapshot didn't import (e.g. transiently invalid mid-edit
                 // text) — keep MY canvas and hand the decision back
@@ -1126,6 +1208,11 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     live?.destroy();
     live = undefined;
     clearUnrenderable();
+    // the canvas freezes: what it could not read stays in the stored text
+    const wasLossy = localLossy !== undefined || liveLossy !== undefined;
+    liveLossy = undefined;
+    localLossy = undefined;
+    refreshLossy();
     extras?.destroy();
     extras = undefined;
     decision = false; // the superseded card replaces any open decision
@@ -1144,7 +1231,7 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     if (pending) await pending; // an in-flight save lands (or not) first
     /** the canvas the final flush exported — the viewer shows exactly that */
     let flushed: string | undefined;
-    if (dirty && !wasLive && !wasPaused && old.editable && ref) {
+    if (dirty && !wasLive && !wasPaused && !wasLossy && old.editable && ref) {
       const doc = ref;
       let note: string;
       const seq = editSeq;
@@ -1220,6 +1307,12 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
       if (!engine?.editable || inactive) return;
       if (live) {
         chrome.toast({ tone: "info", title: "Live sync already saves every edit" });
+        return;
+      }
+      // the notice says why nothing is saved: show it again
+      if (localLossy) {
+        lossyShown = undefined;
+        refreshLossy();
         return;
       }
       // ⌘S on a clean canvas: nothing to PUT — a stale canvas sent against a

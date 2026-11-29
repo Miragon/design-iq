@@ -700,9 +700,18 @@ importers:
       '@miragon/wardley-schema-model':
         specifier: 0.6.1
         version: 0.6.1(zod@4.6.7)
+      bpmn-moddle:
+        specifier: 10.3.1
+        version: 10.3.1
+      dmn-moddle:
+        specifier: 12.2.1
+        version: 12.2.1
       fast-xml-parser:
         specifier: 5.12.1
         version: 5.12.1
+      moddle-xml:
+        specifier: 12.3.2
+        version: 12.3.2(moddle@8.2.1)
       yaml:
         specifier: 2.9.1
         version: 2.9.1

@@ -35,8 +35,30 @@ Camunda form field) is no id of the model and is not counted. A `BPMNShape` or `
 shape and the edges at it with its next save. An edge without waypoints passes: bpmn-js keeps it.
 
 Every namespace prefix a tag or an attribute uses must be declared on that element or above it
-(`bpmn/xml`, `dmn/xml`). Only the names count: a prefix in a comment, a CDATA section or a text
-(a payload example in a documentation, `<inv:Invoice inv:id="1"/>`) is no use of one.
+(`bpmn/xml`, `dmn/xml`). Only the names count: a prefix in a comment, a CDATA section, a text
+(a payload example in a documentation, `<inv:Invoice inv:id="1"/>`) or a processing instruction
+is no use of one.
+
+The file is also read the way bpmn-js and dmn-js read it, with bpmn-moddle (and designIQ's
+sticky extension) or dmn-moddle. What they leave out, the canvas cannot show and a save from it
+would drop, so the editor locks while its text holds one, and each is an ERROR:
+
+- an id they do not take (`bpmn/ids`, `dmn/ids`): an id starts with a letter or `_` and holds
+  only ASCII letters, digits, `_`, `-` and `.`, so `Task_Auftrag_prüfen`, `1_check` or an id
+  with a space is refused, though XML allows each
+- a second element of an id that the checks above do not name, a sticky's included: stickies
+  share the model's id space (`bpmn/ids`)
+- an element where the schema has none (`bpmn/schema`, `dmn/schema`), such as `camunda:formData`
+  directly under a task instead of in its `extensionElements`, or a DMN rule outside its table
+
+Text in an element that holds none is dropped without a lock: a WARN (`bpmn/schema`,
+`dmn/schema`). An attribute they do not know is kept, and a reference to an id the file does not
+have points at nothing: neither is a finding.
+
+A process that no pool of the diagram shows (its elements outside the pools, as Signavio and
+Trisotech export them) is drawn by none of the bpmn-js modelers, and every save of one drops its
+elements' shapes and edges from the diagram. The canvas stays editable, and it is a WARN
+(`bpmn/di`) naming the process and its elements.
 
 A BPMN model whose only flow node is one none start event, with no sequence flow or message flow,
 is a fresh draft: designIQ creates every new BPMN model that way, so its start event is not

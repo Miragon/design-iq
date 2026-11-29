@@ -9,11 +9,17 @@
  * writes nothing while it shows such a text and an edit on it is undone, and
  * every example model and validator fixture imports without the notice: the
  * benign warnings of bpmn-js (an attribute it does not know) lock nothing.
- * The bpmn-js and dmn-js projects' own test fixtures (378 BPMN, 126 DMN) were
- * run the same way for the change: each one that locks loses an element or a
- * shape on export, and none of the benign warnings (an unresolved reference,
- * a second DI of an element, a DI without an element, an unknown attribute)
- * locks.
+ * The bpmn-js and dmn-js projects' own test fixtures (379 BPMN, 126 DMN) and
+ * the MIWG reference models were run the same way: each one that locks loses
+ * an element or a shape on export and fails the validator with an ERROR, and
+ * none of the benign warnings (an unresolved reference, a second DI of an
+ * element, a DI without an element, an unknown attribute) locks.
+ *
+ * The review of the change: what locked without a loss locks no more (a
+ * padded reference, a formalExpression bpmn-js writes in its xsi:type form,
+ * the shapes of a process no pool shows, which every bpmn-js save drops), and
+ * the MCP widget's dmn engine, which has no live binding, judges each text it
+ * imports as the binding does: a lossy one saves nothing.
  */
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -176,5 +182,91 @@ test("every example model and valid fixture imports whole: no notice, whatever w
     await wait(300);
     assert.deepEqual([notices, failures], [[], []], file.slice(ROOT.length));
     unbind();
+  }
+});
+
+test("bpmn-js: valid models the canvas reads whole stay editable (review of H17): a padded reference, a formalExpression, elements outside the pools", async () => {
+  // a reference with spaces around its id, as hand edits leave it: moddle resolves nothing, nothing is lost
+  const padded = ORDER.replace(
+    "<bpmn:incoming>Flow_validate</bpmn:incoming>",
+    "<bpmn:incoming>\n        Flow_validate\n      </bpmn:incoming>",
+  );
+  // MIWG C.8.1: bpmn-js writes a formalExpression back as an expression with its xsi:type
+  const owned = ORDER.replace(
+    '<bpmn:userTask id="Task_validate_order" name="Validate order">',
+    '<bpmn:userTask id="Task_validate_order" name="Validate order"><bpmn:potentialOwner id="Owner_1">' +
+      '<bpmn:resourceAssignmentExpression id="Assignment_1"><bpmn:formalExpression>manager</bpmn:formalExpression>' +
+      "</bpmn:resourceAssignmentExpression></bpmn:potentialOwner>",
+  );
+  // bpmn-js's message-marker fixture, MIWG B.1.0: a process no pool shows, its elements drawn on the plane
+  const outside = ORDER.replace(
+    "<bpmn:process ",
+    '<bpmn:process id="Process_outside"><bpmn:textAnnotation id="Note_outside"><bpmn:text>outside</bpmn:text>' +
+      "</bpmn:textAnnotation></bpmn:process>\n  <bpmn:process ",
+  ).replace(
+    "</bpmndi:BPMNPlane>",
+    '<bpmndi:BPMNShape id="Note_outside_di" bpmnElement="Note_outside"><dc:Bounds x="10" y="10" width="100" height="30" />' +
+      "</bpmndi:BPMNShape></bpmndi:BPMNPlane>",
+  );
+  for (const [what, text] of [
+    ["a padded reference", padded],
+    ["a formalExpression", owned],
+    ["elements outside the pools", outside],
+  ] as const) {
+    assert.notEqual(text, ORDER, what);
+    const peer = await bpmnOn(text);
+    assert.deepEqual([peer.notices, peer.failures], [[], []], what);
+    move(peer.modeler, "Task_check_credit");
+    await wait(1200);
+    assert.notEqual(peer.ytext.toString(), text, `${what}: a canvas edit is written`);
+    peer.unbind();
+  }
+});
+
+test("the MCP widget's dmn engine (review of H17): a rule's id twice, one edit in the DRD: nothing saved, the notice up", async () => {
+  const { default: DmnModeler } = await import("dmn-js/lib/Modeler");
+  const { mountDmnEngine } = await import("../src/mcp-app/engines/dmn.ts");
+  const { createWidgetLifecycle, LOSSY_TOAST } = await import("../src/mcp-app/core/lifecycle.ts");
+  const { fakeBridge, fakeChrome, fakeClaim, TIMING } = await import("./fakes.ts");
+  // the engine keeps its dmn-js instance to itself: the test edits through it
+  const modelers: Array<{ getActiveViewer(): Diagram; getActiveView(): { type: string } }> = [];
+  const prototype = DmnModeler.prototype as unknown as { importXML(...args: unknown[]): Promise<unknown> };
+  const importXML = prototype.importXML;
+  prototype.importXML = function (this: never, ...args: unknown[]) {
+    if (!modelers.includes(this)) modelers.push(this);
+    return importXML.apply(this, args);
+  };
+  try {
+    const rule = /\s*<rule id="Rule_blocked_customer">[\s\S]*?<\/rule>/.exec(CREDIT);
+    assert.ok(rule);
+    // the copy is edited: the only place its new output lives
+    const copied = CREDIT.replace(rule[0], rule[0] + rule[0].replace(/"blocked"/, '"blocked, call the customer"'));
+    assert.notEqual(copied, CREDIT.replace(rule[0], rule[0] + rule[0]));
+    const bridge = fakeBridge();
+    bridge.onLoad(async () => ({ path: "processes/credit-limit-check.dmn", content: copied, baseVersion: "b1" }));
+    const chrome = fakeChrome();
+    const lc = createWidgetLifecycle({
+      readonly: false,
+      noun: "decision",
+      mountEngine: (readonly) => mountDmnEngine(host("dmn-canvas"), readonly),
+      bridge: bridge.bridge,
+      claim: fakeClaim().claim,
+      chrome: chrome.port,
+      timing: { ...TIMING, autosaveMs: 50 },
+    });
+    await lc.load({ repo: "acme/models", id: "credit-limit-check" });
+    const notice = chrome.toasts.find((t) => t.key === LOSSY_TOAST);
+    assert.match(notice?.title ?? "", /saving from it would drop 'Rule_blocked_customer'/);
+    const modeler = modelers.at(-1);
+    assert.ok(modeler);
+    assert.equal(modeler.getActiveView().type, "drd");
+    move(modeler.getActiveViewer(), "credit-limit-check");
+    await wait(600);
+    await lc.save();
+    await lc.flushNow();
+    assert.deepEqual(bridge.saves, [], "the widget saved nothing that would drop the edited copy");
+    assert.equal(lc.state().dirty, false);
+  } finally {
+    prototype.importXML = importXML;
   }
 });

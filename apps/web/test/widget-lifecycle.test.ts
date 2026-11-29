@@ -7,6 +7,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { lossyMessage } from "@designiq/live-client/xml-losses";
+
 import { toastAnnouncement } from "../src/mcp-app/core/feedback.ts";
 import {
   createWidgetLifecycle,
@@ -1030,7 +1032,7 @@ test("live: a room text that stays unrenderable is a keyed warning toast that op
   assert.deepEqual(chrome.dismissed, [UNRENDERABLE_TOAST, UNRENDERABLE_TOAST]);
 });
 
-test("live: a room text the canvas cannot hold whole is a keyed warning toast that opens designIQ, gone once it imports whole or live ends (review H17)", async () => {
+test("live: a room text the canvas cannot hold whole is a keyed warning toast that opens designIQ, gone once a whole text imports, live or after (review H17)", async () => {
   const NOTICE = "The diagram cannot show all of this model, and saving from it would drop 'A'.";
   let opened = 0;
   const live = fakeLive({ handle: true, snapshot: "v1" });
@@ -1049,13 +1051,94 @@ test("live: a room text the canvas cannot hold whole is a keyed warning toast th
   assert.equal(opened, 1, "the full editor shows the text and its source view");
   live.hooks?.onLossy?.(null);
   assert.deepEqual(chrome.dismissed, [LOSSY_TOAST]);
-  // live ends while the notice is up: it goes with the session that reported it
+  // live ends while the notice is up: the canvas still shows that text, so the
+  // notice stays until the reconcile imports the stored text, which is whole
   live.hooks?.onLossy?.(NOTICE);
   bridge.onLoad(async () => ({ path: "processes/a.bpmn", content: "v1", baseVersion: "b7" }));
   live.next = { handle: false };
   live.hooks?.onDead();
   await tick(TIMING.autosaveMs * 2);
   assert.deepEqual(chrome.dismissed, [LOSSY_TOAST, LOSSY_TOAST]);
+});
+
+/** an engine whose canvas cannot hold a text with `#lost` in it whole: its export would drop 'Rule_1' */
+function lossyEngine(o: { live?: boolean } = {}): FakeEngine {
+  const engine = fakeEngine(o);
+  engine.exportLosses = (text) => (text.includes("#lost") ? ["'Rule_1'"] : []);
+  return engine;
+}
+
+test("autosave: a text the canvas cannot hold whole saves nothing, an edit is drawn back, the keyed notice opens designIQ; a whole text saves again (review of H17)", async () => {
+  const engine = lossyEngine({ live: false });
+  let opened = 0;
+  const { lc, bridge, chrome } = setup({ engine, openInDesignIQ: { available: () => true, run: () => void opened++ } });
+  bridge.onLoad(async () => ({ path: "processes/a.dmn", content: "v1 #lost", baseVersion: "b1" }));
+  await lc.load({ repo: REPO, id: "a" });
+  const toast = chrome.toasts.at(-1);
+  assert.deepEqual(
+    { ...toast, action: toast?.action?.label },
+    { tone: "warning", title: lossyMessage(["'Rule_1'"]), key: LOSSY_TOAST, action: "Open in designIQ" },
+  );
+  toast?.action?.run();
+  assert.equal(opened, 1, "the full editor shows the text and its source view");
+  assert.deepEqual(chrome.saveButton.at(-1), { visible: true, enabled: false }, "Save now is off");
+
+  // an edit: never saved, the canvas draws the text again
+  const imports = engine.imported.length;
+  engine.fire.dirty();
+  await tick(TIMING.autosaveMs * 4);
+  assert.deepEqual(bridge.saves, [], "no autosave leaves the canvas");
+  assert.equal(lc.state().dirty, false);
+  assert.deepEqual(engine.imported.slice(imports), ["v1 #lost"], "the edit is undone");
+  // nor Save now, leaving or the teardown
+  await lc.save();
+  lc.flushOnLeave();
+  await lc.flushNow();
+  assert.deepEqual(bridge.saves, []);
+  assert.equal(chrome.toasts.at(-1)?.key, LOSSY_TOAST, "Save now says why again");
+
+  // the stored text is fixed (in designIQ): a reload imports it whole, and edits save
+  bridge.onLoad(async () => ({ path: "processes/a.dmn", content: "v2", baseVersion: "b2" }));
+  await lc.reload();
+  assert.equal(chrome.dismissed.at(-1), LOSSY_TOAST);
+  assert.deepEqual(chrome.saveButton.at(-1), { visible: true, enabled: true });
+  engine.fire.dirty();
+  await tick(TIMING.autosaveMs * 4);
+  assert.equal(bridge.saves.length, 1, "a whole text saves again");
+});
+
+test("autosave: their version a conflict loads is judged too, and a lossy canvas is never flushed when superseded (review of H17)", async () => {
+  const engine = lossyEngine({ live: false });
+  const { lc, bridge, chrome, claim } = setup({ engine });
+  bridge.onSave(async () => ({
+    ok: false,
+    conflict: true,
+    path: "processes/a.owm",
+    currentContent: "theirs #lost",
+    baseVersion: "v9",
+    message: "moved",
+  }));
+  await lc.load({ repo: REPO, id: "a" });
+  engine.fire.dirty();
+  await tick(TIMING.autosaveMs * 3);
+  assert.equal(bridge.saves.length, 1);
+  chrome.click("Load their version");
+  await tick(TIMING.autosaveMs);
+  assert.equal(engine.imported.at(-1), "theirs #lost");
+  assert.deepEqual(
+    chrome.toasts.filter((t) => t.key === LOSSY_TOAST).map((t) => t.title),
+    [lossyMessage(["'Rule_1'"])],
+  );
+  assert.deepEqual(chrome.saveButton.at(-1), { enabled: false });
+  engine.fire.dirty();
+  await tick(TIMING.autosaveMs * 3);
+  assert.equal(bridge.saves.length, 1, "no save after their lossy version");
+  assert.equal(engine.imported.at(-1), "theirs #lost", "the edit is drawn back to their version");
+  // a newer widget claims the model: the canvas freezes as it is, nothing flushed
+  claim.supersede();
+  await tick(TIMING.autosaveMs * 3);
+  assert.equal(bridge.saves.length, 1);
+  assert.equal(chrome.dismissed.at(-1), LOSSY_TOAST, "the superseded card owns the screen");
 });
 
 test("live dead: reconnecting → live again (byte-equal), → paused (diverged, then the resolution toasts)", async () => {

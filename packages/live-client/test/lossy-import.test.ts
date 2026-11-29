@@ -8,7 +8,9 @@
  * would drop, writes nothing while the canvas shows that text and undoes a
  * canvas edit, and edits write again once the text is fixed. xmlLosses is
  * pinned on its own: what it calls a loss, and what it lets pass (a dangling
- * reference, a second shape of a drawn element, a comment).
+ * reference read as moddle reads it, a second shape of a drawn element, a
+ * comment, an element in its xsi:type form, the shapes of a process no pool
+ * shows).
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -170,4 +172,74 @@ test("xmlLosses: what moddle drops without a loss passes, and so does another pr
   assert.deepEqual(xmlLosses(commented, exported), []);
   // an id spelled with an entity is the same id
   assert.deepEqual(xmlLosses('<a><b id="x&amp;y"/></a>', "<a><b id='x&#38;y'/></a>"), []);
+});
+
+test("xmlLosses: a reference is read as moddle reads it, its text exactly: one with spaces or a prefix points at nothing (review of H17)", () => {
+  const exported = BPMN('<bpmn:task id="T"/><bpmn:sequenceFlow id="F"/>', shape("T_di", "T"));
+  for (const text of ["\n        F\n      ", " F", "ns:F", "<![CDATA[ F]]>"]) {
+    const spaced = BPMN(
+      `<bpmn:task id="T"><bpmn:incoming>${text}</bpmn:incoming></bpmn:task><bpmn:sequenceFlow id="F"/>`,
+      shape("T_di", "T"),
+    );
+    assert.deepEqual(xmlLosses(spaced, exported), [], JSON.stringify(text));
+  }
+  // an entity spells the id itself: it resolves, and its drop is a loss
+  const spelled = BPMN(
+    '<bpmn:task id="T"><bpmn:incoming>&#70;</bpmn:incoming></bpmn:task><bpmn:sequenceFlow id="F"/>',
+    shape("T_di", "T"),
+  );
+  assert.deepEqual(xmlLosses(spelled, exported), ["a bpmn:incoming"]);
+});
+
+test("xmlLosses: an element and its xsi:type form are one element, as moddle writes either (review of H17)", () => {
+  // MIWG C.8.1: a substitute is written as its property with the type
+  const owner = (expression: string): string =>
+    BPMN(
+      `<bpmn:userTask id="T"><bpmn:potentialOwner id="O"><bpmn:resourceAssignmentExpression id="R">${expression}` +
+        "</bpmn:resourceAssignmentExpression></bpmn:potentialOwner></bpmn:userTask>",
+      shape("T_di", "T"),
+    );
+  assert.deepEqual(
+    xmlLosses(
+      owner("<bpmn:formalExpression>manager</bpmn:formalExpression>"),
+      owner('<bpmn:expression xsi:type="bpmn:tFormalExpression">manager</bpmn:expression>'),
+    ),
+    [],
+  );
+  // the property's own type is written without one
+  const lanes = (child: string): string =>
+    BPMN(
+      `<bpmn:laneSet><bpmn:lane id="L">${child}<bpmn:lane id="L2"/></bpmn:childLaneSet></bpmn:lane></bpmn:laneSet>`,
+      "",
+    );
+  assert.deepEqual(xmlLosses(lanes('<bpmn:childLaneSet xsi:type="bpmn:tLaneSet">'), lanes("<bpmn:childLaneSet>")), []);
+  // and an element of neither name is still missed
+  assert.deepEqual(xmlLosses(owner("<bpmn:formalExpression>manager</bpmn:formalExpression>"), owner("")), [
+    "a bpmn:formalExpression",
+  ]);
+});
+
+/** a collaboration whose pool shows process P; process Q beside it is in no pool */
+const POOLED = (q: string, di: string): string => `<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" id="D">
+  <bpmn:collaboration id="C"><bpmn:participant id="Pool" processRef="P"/></bpmn:collaboration>
+  <bpmn:process id="P"><bpmn:task id="T"/></bpmn:process>
+  <bpmn:process id="Q">${q}</bpmn:process>
+  <bpmndi:BPMNDiagram id="Dia"><bpmndi:BPMNPlane id="Pl" bpmnElement="C">${shape("Pool_di", "Pool")}${shape("T_di", "T")}${di}</bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
+</bpmn:definitions>`;
+
+test("xmlLosses: the shapes of a process no pool shows are dropped by every bpmn-js save: no loss to lock on (review of H17)", () => {
+  // elements outside the pools (Signavio, Trisotech): bpmn-js draws none of them
+  const outside = POOLED('<bpmn:textAnnotation id="Note"/>', shape("Note_di", "Note"));
+  assert.deepEqual(xmlLosses(outside, POOLED('<bpmn:textAnnotation id="Note"/>', "")), []);
+  // a shape the canvas cannot draw in a process it does draw is still one
+  const pooled = POOLED("", "").replace('<bpmn:task id="T"/>', '<bpmn:task id="T"/><bpmn:task id="U"/>');
+  const unbounded = pooled.replace("</bpmndi:BPMNPlane>", `${shape("U_di", "U", false)}</bpmndi:BPMNPlane>`);
+  assert.deepEqual(xmlLosses(unbounded, pooled), ["the shape of 'U'"]);
+  // and so is one of a process a pool names, though the canvas drew none of it
+  const named = outside.replace(
+    '<bpmn:participant id="Pool" processRef="P"/>',
+    '<bpmn:participant id="Pool" processRef="P"/><bpmn:participant id="Other" processRef="Q"/>',
+  );
+  assert.deepEqual(xmlLosses(named, named.replace(shape("Note_di", "Note"), "")), ["the shape of 'Note'"]);
 });

@@ -14,6 +14,14 @@
  *  - review M11: a second model file with the notation and stem of another
  *    is in no listing, and the validator passed it unchecked with a line on
  *    stdout. It is an ERROR naming both paths, and the file is checked
+ *  - the review of those fixes: what moddle, the reader under bpmn-js and
+ *    dmn-js, leaves out of a file passed too, and the canvas then locked
+ *    with nothing to explain it: an id it does not take (an umlaut, a
+ *    leading digit, a space), a sticky under a task's id, an element where
+ *    the schema has none. Each is an ERROR (bpmn/ids, dmn/ids, bpmn/schema).
+ *    Elements outside the pools, whose shapes every bpmn-js save drops, are
+ *    a bpmn/di WARN. A processing instruction inside an element is no
+ *    element, and its pseudo attributes use no prefix
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -194,6 +202,147 @@ test("M13: a prefix a tag or an attribute uses without a declaration in scope is
       '<ext:a xmlns:ext="urn:ext"/><ext:b/></bpmn:extensionElements>',
   );
   assert.match(bpmnErrors(scoped)[0]?.message ?? "", /prefix 'ext:'/);
+});
+
+/** order-to-cash with every `from` (its ids, references and DI) spelled `to` */
+const renamed = (from: string, to: string): string => {
+  assert.ok(ORDER.includes(from), from);
+  return ORDER.replaceAll(from, to);
+};
+
+test("review of H17: an id moddle does not take is an ERROR, however the XML spells it: an umlaut, a leading digit, a space", () => {
+  for (const id of ["Task_Auftrag_prüfen", "1_validate_order", "Task validate order"]) {
+    const messages = bpmnErrors(renamed("Task_validate_order", id), "bpmn/ids").map((f) => f.message);
+    assert.ok(
+      messages.some((m) =>
+        m.startsWith(`id '${id}' of <bpmn:userTask> (line 49) is no id the visual editor reads: an id starts with`),
+      ),
+      `${id}: ${messages.join("\n")}`,
+    );
+  }
+  const rule = CREDIT.replaceAll("Rule_blocked_customer", "Regel_gesperrter_Kunde_ü");
+  assert.match(
+    dmnErrors(rule, "dmn/ids")[0]?.message ?? "",
+    /^id 'Regel_gesperrter_Kunde_ü' of <rule> \(line \d+\) is no id the visual editor reads/,
+  );
+  // what moddle takes passes: a prefix before the id, '-' and '.' in it
+  assert.deepEqual(bpmnErrors(renamed("Task_validate_order", "acme:Task-validate.order")), []);
+});
+
+test("review of H17: an element where the schema has none is a bpmn/schema ERROR; inside extensionElements it is the extension's own", () => {
+  const formData = '<camunda:formData><camunda:formField id="ok" type="boolean" /></camunda:formData>';
+  const misplaced = ORDER.replace(
+    '<bpmn:userTask id="Task_validate_order" name="Validate order">',
+    `<bpmn:userTask id="Task_validate_order" name="Validate order">${formData}`,
+  );
+  assert.deepEqual(
+    bpmnErrors(misplaced).map((f) => [f.ruleId, f.message]),
+    [
+      [
+        "bpmn/schema",
+        "<camunda:formData> (line 49) stands where the BPMN schema has no such element (unrecognized element " +
+          "<camunda:formData>): the visual editor cannot read it and drops it with its next save",
+      ],
+    ],
+  );
+  const extension = ORDER.replace(
+    '<bpmn:userTask id="Task_validate_order" name="Validate order">',
+    `<bpmn:userTask id="Task_validate_order" name="Validate order"><bpmn:extensionElements>${formData}</bpmn:extensionElements>`,
+  );
+  assert.deepEqual(bpmnErrors(extension), []);
+  // a DMN rule outside its table
+  const loose = CREDIT.replace("<decisionTable", '<rule id="Rule_loose" /><decisionTable');
+  assert.match(dmnErrors(loose, "dmn/schema")[0]?.message ?? "", /^<rule> \(line \d+\) stands where the DMN schema/);
+});
+
+test("review of H17: a sticky shares the model's ids: one under a task's id is a bpmn/ids ERROR", () => {
+  // the frozen sticky namespace, spelled in halves as sticky-namespace.test.ts does
+  const prefix = "bpm" + "iq";
+  const sticky = (id: string): string =>
+    ORDER.replace(
+      "<bpmn:definitions ",
+      `<bpmn:definitions xmlns:${prefix}="https://${prefix}.io/schema/1.0/${prefix}" `,
+    ).replace(
+      '<bpmn:process id="order-to-cash" name="Order to Cash" isExecutable="false">',
+      '<bpmn:process id="order-to-cash" name="Order to Cash" isExecutable="false"><bpmn:extensionElements>' +
+        `<${prefix}:sticky id="${id}" text="manual?" x="1" y="2" kind="question" /></bpmn:extensionElements>`,
+    );
+  assert.deepEqual(bpmnErrors(sticky("Sticky_1")), [], "a sticky of its own id");
+  // the sticky stands first: the task is what the editor leaves out
+  assert.deepEqual(
+    bpmnErrors(sticky("Task_check_credit")).map((f) => [f.ruleId, f.message]),
+    [
+      [
+        "bpmn/ids",
+        "id 'Task_check_credit' of <bpmn:businessRuleTask> (line 29) is taken by another element of the file (a " +
+          "sticky shares the model's ids): the visual editor keeps the first and drops the others with its next save",
+      ],
+    ],
+  );
+});
+
+test("review of H17: elements outside the pools are a bpmn/di WARN; what bpmn-js reads whole is no finding", () => {
+  const outside = ORDER.replace(
+    "<bpmn:process ",
+    '<bpmn:process id="Process_outside"><bpmn:textAnnotation id="Note_outside"><bpmn:text>outside</bpmn:text>' +
+      "</bpmn:textAnnotation></bpmn:process>\n  <bpmn:process ",
+  ).replace(
+    "</bpmndi:BPMNPlane>",
+    '<bpmndi:BPMNShape id="Note_outside_di" bpmnElement="Note_outside"><dc:Bounds x="10" y="10" width="100" height="30" />' +
+      "</bpmndi:BPMNShape></bpmndi:BPMNPlane>",
+  );
+  assert.deepEqual(
+    checkBpmnXml(outside)
+      .findings.filter((f) => f.ruleId === "bpmn/di")
+      .map((f) => `${f.severity} ${f.message}`),
+    [
+      "WARN no pool of the diagram shows process Process_outside: the visual editor draws none of its elements " +
+        "(Note_outside) and drops their 1 shape or edge with its next save. Give the process a pool, or move the " +
+        "elements into a pool's process",
+    ],
+  );
+  // in a pool of its own, they are drawn
+  const pooled = outside.replace(
+    '<bpmn:participant id="Participant_acme" name="Acme Commerce" processRef="order-to-cash" />',
+    '<bpmn:participant id="Participant_acme" name="Acme Commerce" processRef="order-to-cash" />' +
+      '<bpmn:participant id="Participant_outside" processRef="Process_outside" />',
+  );
+  assert.deepEqual(
+    checkBpmnXml(pooled).findings.filter((f) => f.ruleId === "bpmn/di" && f.severity === "WARN"),
+    [],
+  );
+  // a padded reference and a formalExpression: bpmn-js keeps both models whole
+  const padded = ORDER.replace(
+    "<bpmn:incoming>Flow_validate</bpmn:incoming>",
+    "<bpmn:incoming>\n        Flow_validate\n      </bpmn:incoming>",
+  );
+  const owned = ORDER.replace(
+    '<bpmn:userTask id="Task_validate_order" name="Validate order">',
+    '<bpmn:userTask id="Task_validate_order" name="Validate order"><bpmn:potentialOwner id="Owner_1">' +
+      '<bpmn:resourceAssignmentExpression id="Assignment_1"><bpmn:formalExpression>manager</bpmn:formalExpression>' +
+      "</bpmn:resourceAssignmentExpression></bpmn:potentialOwner>",
+  );
+  for (const xml of [padded, owned]) {
+    assert.notEqual(xml, ORDER);
+    assert.deepEqual(
+      checkBpmnXml(xml).findings.filter((f) => f.severity !== "WARN" || f.ruleId !== "bpmn/complexity"),
+      checkBpmnXml(ORDER).findings.filter((f) => f.severity !== "WARN" || f.ruleId !== "bpmn/complexity"),
+    );
+  }
+});
+
+test("review of M13: a processing instruction inside an element is no element, and its pseudo attributes no prefix use", () => {
+  const nested = ORDER.replace(
+    /(<bpmn:[a-zA-Z]+Task id="Task_check_credit"[^>]*>)/,
+    '$1<?designer layout:hint="compact"?>',
+  );
+  assert.notEqual(nested, ORDER);
+  assert.deepEqual(bpmnErrors(nested), []);
+  assert.deepEqual(
+    checkModel(nested, { path: "order-to-cash.bpmn" })?.filter((f) => f.severity === "ERROR"),
+    [],
+  );
+  assert.deepEqual(dmnErrors(CREDIT.replace("<decisionTable", '<?designer layout:hint="x"?><decisionTable')), []);
 });
 
 /** a content repo under tmp with `files` (repo-relative path → text) */

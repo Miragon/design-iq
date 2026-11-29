@@ -25,12 +25,21 @@
  *     that path goes back unflagged: no change of main's can be lost there, and
  *     one main makes later meets it in the catch-up
  *
- * One case is no unreleased edit at all: a room whose path the new tree has no
- * file at, while main has a model of the same notation and id (file stem) at
- * another path. Main moved the model there since (a move keeps the id, and
- * scaffold refuses an id the folder has, so a re-add cannot be deliberate):
- * written back, the model would be in the tree twice and only one of the two
- * listed (review of #440, M11). It is logged and left in live.db.
+ * A room whose path the new tree has no file at, while main has a model of
+ * the same notation and id (file stem) at another path, is told apart by its
+ * text (review of #440, M11, and its review):
+ *
+ *   - a version main had at the room's path is released state main has moved
+ *     since (a move keeps the id, and scaffold refuses an id the folder has, so
+ *     a re-add cannot be deliberate): written back, the model would be in the
+ *     tree twice. It is logged and left in live.db, and main's history holds it
+ *   - any other text is an unreleased edit: of a model moved and edited in
+ *     designIQ (the row moved with it, main still has the old path), of one
+ *     main moved meanwhile, or a new model whose id main gained elsewhere. It
+ *     goes back flagged, whether or not main ever had the path, so the release
+ *     refuses it until someone decides, and both files show as duplicates
+ *     (content/duplicate-id, the repository overview) until one of the two is
+ *     renamed or removed. Left in live.db, the only copy would be out of reach
  *
  * A board compares in its codec's reading, as the write-through does (collab.ts
  * holdsDocument). Every room passes the gates of a room's load first. One that
@@ -104,6 +113,8 @@ export async function restoreUnreleased(
   const followFile = lineageFollowsFile(deps.lineage);
   const released: string[] = [];
   const flagged: string[] = [];
+  /** restored paths whose id main has at another path: "path (main: other)" */
+  const twins: string[] = [];
   /** reason → rooms the tree keeps out, named once: a retry stays quiet about them */
   const blocked = new Map<string, string[]>();
   for (const room of rooms) {
@@ -112,6 +123,7 @@ export async function restoreUnreleased(
       if (done.kind === "restored") {
         outcome.restored.push(done.path);
         if (done.flagged) flagged.push(done.path);
+        if (done.twin !== undefined) twins.push(`${done.path} (main: ${done.twin})`);
       }
       if (done.kind === "released") {
         followFile(room, done.disk);
@@ -141,6 +153,13 @@ export async function restoreUnreleased(
         `${released.join(", ")}: main's file wins at the next open`,
     );
   }
+  if (twins.length > 0) {
+    console.log(
+      `${repo.fullName}: fresh checkout, live.db holds unreleased edits of models main has under the same id at ` +
+        `another path: ${twins.join(", ")}. Written back and flagged: both files are in the tree as duplicates ` +
+        "until one of them is renamed or removed",
+    );
+  }
   const added = outcome.restored.filter((path) => !flagged.includes(path));
   if (flagged.length > 0) {
     console.log(
@@ -160,7 +179,7 @@ export async function restoreUnreleased(
 type RoomOutcome =
   | { kind: "kept" }
   | { kind: "released"; path: string; disk: string }
-  | { kind: "restored"; path: string; flagged: boolean };
+  | { kind: "restored"; path: string; flagged: boolean; twin?: string };
 
 async function restoreRoom(
   deps: RestoreDeps,
@@ -227,24 +246,27 @@ async function restoreRoom(
     return { kind: "restored", path, flagged: true };
   }
   if (main.version && main.present) return { kind: "released", path, disk };
-  // main moved the model to another folder since: no edit of anyone's, and a
-  // second file of its notation and id would shadow one of the two
+  // main has a model of this notation and id at another path now
   const notation = byExtension(path)?.id;
-  const elsewhere = notation && onDisk === undefined ? listed.get(`${notation}/${modelStem(path)}`) : undefined;
-  if (elsewhere !== undefined && elsewhere !== path) {
+  const found = notation && onDisk === undefined ? listed.get(`${notation}/${modelStem(path)}`) : undefined;
+  const twin = found !== undefined && found !== path ? found : undefined;
+  if (twin !== undefined && main.version) {
+    // released here, and main moved it there since: no edit of anyone's, and
+    // a second file of its notation and id would shadow one of the two
     throw new Refused(
-      `main has this ${notation} model at ${elsewhere} now (moved there): written back here, the model would be ` +
-        "in the tree twice and only one of the two listed",
+      `main had this text here and has this ${notation} model at ${twin} now (moved there): written back here, ` +
+        "the model would be in the tree twice and only one of the two listed",
     );
   }
   // flag FIRST: once the file holds the edit, only this list remembers that main
-  // may have changed it meanwhile. A path main never had needs none
-  const flagged = main.known || onDisk !== undefined;
+  // may have changed it meanwhile. A path main never had needs none, unless
+  // main has the model's id elsewhere: then someone decides which file stays
+  const flagged = main.known || onDisk !== undefined || twin !== undefined;
   if (flagged) await checkout.flag(path);
   await mkdir(dirname(disk), { recursive: true });
   // again where the write lands, now that its folder exists
   const landing = modelFileRefusal(disk, dir, modelsFolder);
   if (landing !== undefined) throw new Blocked(`the path ${landing}`);
   await replaceFile(disk, text);
-  return { kind: "restored", path, flagged };
+  return { kind: "restored", path, flagged, ...(twin !== undefined ? { twin } : {}) };
 }
