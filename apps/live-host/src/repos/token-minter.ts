@@ -20,7 +20,8 @@
  * CELL_TOKEN_KEY or CELL_SECRET): the token writes to every repository of its
  * installation for an hour, and a copy of live.db (a backup, a volume snapshot)
  * would hand it over. Without a key nothing is stored, and whatever an earlier
- * version stored in cleartext is deleted at construction (review L60, L80). An
+ * version stored in cleartext is deleted at construction, from the tables and from
+ * the bytes of the file (review L60, L80, adapters/sqlite/scrub.ts). An
  * on-prem host mints with its own App key and sets neither: its tokens live in
  * memory, and a restart mints a fresh one, since the persisted copy is only of
  * use while a remote control plane cannot be reached.
@@ -30,6 +31,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { mintInstallationToken } from "@designiq/github-app";
 
 import { type AppCredentials, githubApi } from "../adapters/github/app-auth.ts";
+import { scrubLiveDb } from "../adapters/sqlite/scrub.ts";
 import { makeCipher } from "../domain/crypt.ts";
 import { describeError } from "../domain/error-detail.ts";
 
@@ -108,6 +110,8 @@ export class TokenService {
           `token cache: deleted ${removed} installation token(s) an earlier version stored in cleartext ` +
             "(tokens are kept in memory only without CELL_TOKEN_KEY)",
         );
+        // and out of the file: a copy of live.db would still hold the deleted row's bytes
+        scrubLiveDb(opts.db, "the installation tokens an earlier version stored in cleartext");
       }
     }
     if (opts.db && this.cipher) {

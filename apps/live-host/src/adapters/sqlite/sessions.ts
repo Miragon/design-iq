@@ -19,6 +19,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { readCookie as readCookieKit, tag, timingSafeStr, untag } from "@designiq/http-kit";
 
 import type { GitUser } from "../../ports/git-provider.ts";
+import { scrubLiveDb } from "./scrub.ts";
 
 export interface Session {
   id: string;
@@ -81,14 +82,17 @@ export class SessionStore {
    * separate step: server.ts runs it only after every boot gate has passed, so
    * a refused boot (wrong env) leaves the database exactly as the previous
    * image left it. Reads work either way (explicit columns); `create` needs it.
+   * When it took a credential out, live.db is rewritten, so its bytes leave the file too.
    */
   migrate(): void {
     const cols = new Set(
       (this.db.prepare("PRAGMA table_info(sessions)").all() as Array<{ name: string }>).map((c) => c.name),
     );
+    let dropped = 0;
     for (const legacy of ["provider_token", "refresh_token", "token_expires_at"]) {
       if (cols.has(legacy)) {
         this.db.exec(`ALTER TABLE sessions DROP COLUMN ${legacy}`);
+        dropped++;
         console.log(`sessions: dropped the pre-0007 column ${legacy} (no credential is stored any more)`);
       }
     }
@@ -110,6 +114,7 @@ export class SessionStore {
       }
       console.log(`sessions: ${raw.length} session id(s) now kept as their hash (a copy of live.db signs nobody in)`);
     }
+    if (dropped > 0 || raw.length > 0) scrubLiveDb(this.db, "the session ids and grants an earlier version stored");
   }
 
   /** mint a session for an authenticated identity — the IdP login, or any

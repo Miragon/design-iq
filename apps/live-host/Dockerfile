@@ -8,8 +8,8 @@
 # Four stages: `base` (pnpm), `build` (every workspace dependency, to build the web
 # app), `runtime-deps` (the production dependencies of the Live Host and its workspace
 # packages alone) and the runtime, which takes the web app's bundle from the second
-# and node_modules from the third. No dev tool, test or bundler reaches the image an
-# operator runs and a scanner reads (test/dockerfile.test.ts holds it to that).
+# and node_modules from the third. No dev tool, test, bundler or package manager reaches
+# the image an operator runs and a scanner reads (test/dockerfile.test.ts holds it to that).
 
 # Both base stages by digest: a tag can be moved under us. Dependabot (docker) raises
 # the digest with the tag, in both FROM lines at once.
@@ -80,10 +80,16 @@ LABEL org.opencontainers.image.title="designIQ Live Host" \
   org.opencontainers.image.licenses="MIT"
 ENV NODE_ENV=production PORT=8080 LIVE_DATA_DIR=/data
 WORKDIR /app
-# git: clone/fetch/worktree of connected repos at runtime; ca-certs for HTTPS
+# git: clone/fetch/worktree of connected repos at runtime; ca-certs for HTTPS. The
+# upgrade brings the Debian fixes published since the base image was built. npm, which
+# the base image ships and nothing here runs, goes: a scanner reports the modules it
+# bundles (undici, brace-expansion) as if the server used them (corepack too, should a
+# later base image bring it back). scripts/smoke-live-host-image.sh looks for all three.
 RUN apt-get update \
+  && apt-get upgrade -y --no-install-recommends \
   && apt-get install -y --no-install-recommends git ca-certificates tini \
-  && rm -rf /var/lib/apt/lists/*
+  && rm -rf /var/lib/apt/lists/* \
+  && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 # node_modules of the root and of every package below, then their sources from the
 # build context (.dockerignore keeps out node_modules and test/, so the links stay
 # the ones of runtime-deps), then the built web app. Intentionally NOT

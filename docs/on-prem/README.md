@@ -60,7 +60,8 @@ it: an upgrade is a change of that line, never a `pull` that brings whatever is 
 Container facts: listens on `PORT=8080`, state under `LIVE_DATA_DIR=/data` (mount a
 volume there), ships `git` + CA certificates for cloning connected repos. Besides the base
 image it holds the Live Host's sources, their production dependencies (about 100 MB) and the
-built web app: no build tool, test or dev dependency for a scanner to report. It runs as the
+built web app: no build tool, package manager, test or dev dependency for a scanner to report.
+Its Debian packages carry the fixes published since the base image was built. It runs as the
 unprivileged user **`1000:1000`** (uid:gid, the base image's `node`), set by number so
 Kubernetes' `runAsNonRoot` accepts it. `/data` must belong to that user:
 
@@ -264,11 +265,14 @@ Everything lives under `/data`:
 A copy of `live.db` holds no credential that works: a session is stored as the SHA-256 of its
 id, so the value in the table signs nobody in, and the GitHub App's installation tokens stay in
 the Live Host's memory (a restart mints a fresh one). Only a hosted cell keeps its last token
-there, encrypted with `CELL_TOKEN_KEY` or `CELL_SECRET`, which live in its environment. The
-secrets of an installation are in `.env` and the files it names (the App's private key, the
-webhook secret, `SESSION_ENC_KEY`): keep them readable for their owner only (`chmod 600 .env`).
-A backup still holds everything not yet released and who works on what, so keep it as safe as
-the repositories.
+there, encrypted with `CELL_TOKEN_KEY` or `CELL_SECRET`, which live in its environment.
+Earlier versions kept session ids and tokens as they were: the first start after the upgrade
+takes them out of the tables and rewrites the file (one `VACUUM`, a few seconds for a large
+`live.db`), so no copy taken afterwards holds their bytes either. The secrets of an
+installation are in `.env` and the files it names (the App's private key, the webhook secret,
+`SESSION_ENC_KEY`): keep them readable for their owner only (`chmod 600 .env`). A backup still
+holds everything not yet released and who works on what, so keep it as safe as the
+repositories.
 
 No read or write of the Live Host follows a link a content repository holds out of its
 checkout or into its `.git`: a models folder that is such a link lists no models (the

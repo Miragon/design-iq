@@ -15,13 +15,12 @@
  *   - a `COPY <pkg>/package.json` in the stage that installs (so pnpm links it), and
  *   - the package's sources in the runtime stage (so the symlink resolves).
  *
- * The live-host image installs the production dependencies alone, in a stage of
- * their own (`pnpm install --prod`, apps/live-host/Dockerfile): its runtime copies
- * the sources from the build context (`COPY <pkg> ./<pkg>`), and --prod links no
- * devDependency, so a workspace package a source imports from its devDependencies
- * (the validator its notations, which its npm package bundles) needs its link made
- * by hand: `ln -s <relative target> <pkg>/node_modules/<name>`. The MCP image
- * copies the whole install of its build stage (`COPY --from=build /app/<pkg>`).
+ * Both images install the production dependencies alone, in a stage of their own
+ * (`pnpm install --prod`), and their runtime copies the sources from the build
+ * context (`COPY <pkg> ./<pkg>`). --prod links no devDependency, so a workspace
+ * package a source imports from its devDependencies (the validator its notations,
+ * the MCP server all of its own, which their npm packages bundle) needs its link
+ * made by hand: `ln -s <relative target> <pkg>/node_modules/<name>`.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -30,8 +29,8 @@ const ROOT = new URL("..", import.meta.url).pathname;
 
 /** image → the workspace package whose runtime deps the image must carry */
 const IMAGES = [
-  { dockerfile: "apps/live-host/Dockerfile", entry: "apps/live-host", prodInstall: true },
-  { dockerfile: "Dockerfile", entry: "packages/mcp", prodInstall: false },
+  { dockerfile: "apps/live-host/Dockerfile", entry: "apps/live-host" },
+  { dockerfile: "Dockerfile", entry: "packages/mcp" },
 ];
 
 /** workspace package name → its directory (the published packages carry the
@@ -88,40 +87,28 @@ const report = (dockerfile, message) => {
   failed = true;
   console.error(`[ERROR] ${dockerfile}: ${message}`);
 };
-for (const { dockerfile, entry, prodInstall } of IMAGES) {
-  const content = readFileSync(join(ROOT, dockerfile), "utf8");
-  const stages = stagesOf(content);
+for (const { dockerfile, entry } of IMAGES) {
+  const stages = stagesOf(readFileSync(join(ROOT, dockerfile), "utf8"));
   const runtime = stages.at(-1) ?? "";
   const { dirs, devEdges } = transitiveClosure(entry);
-  if (prodInstall) {
-    const install = stages.find((s) => /^RUN pnpm install\b.*--prod\b/m.test(s));
-    if (!install) {
-      report(dockerfile, "no stage runs `pnpm install --prod`");
-      continue;
-    }
-    for (const pkg of dirs) {
-      const missing = [];
-      if (!install.includes(`COPY ${pkg}/package.json`))
-        missing.push(`\`COPY ${pkg}/package.json\` where --prod installs`);
-      if (!runtime.includes(`COPY ${pkg} ./${pkg}\n`)) missing.push(`runtime-stage \`COPY ${pkg} ./${pkg}\``);
-      if (missing.length > 0)
-        report(dockerfile, `${entry} needs ${pkg}, but the image misses its ${missing.join(" and ")}`);
-    }
-    for (const { from, name, target } of devEdges) {
-      const link = join(from, "node_modules", name);
-      const line = `ln -s ${relative(dirname(link), target)} ${link}`;
-      if (!install.includes(line)) {
-        report(dockerfile, `${from} imports ${name} from its devDependencies, which --prod does not link: \`${line}\``);
-      }
-    }
-  } else {
-    for (const pkg of dirs.filter((dir) => dir !== entry).concat(entry)) {
-      const missing = [];
-      if (!content.includes(`COPY ${pkg}/package.json`)) missing.push(`build-stage \`COPY ${pkg}/package.json\``);
-      if (!content.includes(`COPY --from=build /app/${pkg}`))
-        missing.push(`runtime-stage \`COPY --from=build /app/${pkg}\``);
-      if (missing.length > 0)
-        report(dockerfile, `${entry} needs ${pkg}, but the image misses its ${missing.join(" and ")}`);
+  const install = stages.find((s) => /^RUN pnpm install\b.*--prod\b/m.test(s));
+  if (!install) {
+    report(dockerfile, "no stage runs `pnpm install --prod`");
+    continue;
+  }
+  for (const pkg of dirs) {
+    const missing = [];
+    if (!install.includes(`COPY ${pkg}/package.json`))
+      missing.push(`\`COPY ${pkg}/package.json\` where --prod installs`);
+    if (!runtime.includes(`COPY ${pkg} ./${pkg}\n`)) missing.push(`runtime-stage \`COPY ${pkg} ./${pkg}\``);
+    if (missing.length > 0)
+      report(dockerfile, `${entry} needs ${pkg}, but the image misses its ${missing.join(" and ")}`);
+  }
+  for (const { from, name, target } of devEdges) {
+    const link = join(from, "node_modules", name);
+    const line = `ln -s ${relative(dirname(link), target)} ${link}`;
+    if (!install.includes(line)) {
+      report(dockerfile, `${from} imports ${name} from its devDependencies, which --prod does not link: \`${line}\``);
     }
   }
 }
