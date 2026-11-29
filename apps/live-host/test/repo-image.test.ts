@@ -58,6 +58,12 @@ before(async () => {
   truncateSync(join(workspace, "docs", "huge.png"), REPO_IMAGE_MAX_BYTES + 1);
   writeFileSync(join(outside, "host.png"), PNG);
   symlinkSync(join(outside, "host.png"), join(workspace, "docs", "escape.png"));
+  // links inside the checkout: to its git config, to a model, to another image
+  mkdirSync(join(workspace, ".git"), { recursive: true });
+  writeFileSync(join(workspace, ".git", "config"), "[core]\n\trepositoryformatversion = 0\n");
+  symlinkSync("../.git/config", join(workspace, "docs", "gitcfg.png"));
+  symlinkSync("notes.md", join(workspace, "docs", "notes.png"));
+  symlinkSync("assets/map.png", join(workspace, "docs", "map-link.png"));
 
   const sessions = new SessionStore(new DatabaseSync(":memory:"));
   AUTH = {
@@ -138,6 +144,12 @@ test("only images, only the repository's own files, none past the size cap", asy
   assert.deepEqual(await status("docs/../../etc/x.png"), [400, "image/invalid-path"]);
   assert.deepEqual(await status("/etc/x.png"), [400, "image/invalid-path"]);
   assert.deepEqual(await status("docs/escape.png"), [400, "image/invalid-path"]);
+  // a link inside the checkout is served only where it leads to an image outside .git (review L70)
+  assert.deepEqual(await status("docs/gitcfg.png"), [400, "image/invalid-path"]);
+  assert.deepEqual(await status("docs/notes.png"), [400, "image/invalid-path"]);
+  const linked = await image("docs/map-link.png");
+  assert.equal(linked.status, 200);
+  assert.equal(linked.headers.get("content-type"), "image/png");
   assert.deepEqual(await status("docs/huge.png"), [413, "image/too-large"]);
   const missing = await get(`/api/repos/${MODELS.fullName}/image`);
   assert.equal(missing.status, 400);

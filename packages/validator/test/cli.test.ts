@@ -6,7 +6,7 @@
  */
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, symlinkSync } from "node:fs";
+import { mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
@@ -30,4 +30,17 @@ test("bin fails loudly on a non-content root", () => {
   const r = spawnSync(process.execPath, [CLI, "--root", dir], { encoding: "utf8" });
   assert.equal(r.status, 1);
   assert.match(r.stderr, /no designiq\.yml \(or legacy bpmiq\.yml\) at the root/); // legacy-name-ok: pins the legacy wording
+});
+
+test("a models folder linked out of the checkout fails the gate, its files unread (review H18)", () => {
+  const outside = mkdtempSync(join(tmpdir(), "designiq-outside-"));
+  writeFileSync(join(outside, "other.bpmn"), "<definitions/>");
+  const root = mkdtempSync(join(tmpdir(), "designiq-linked-"));
+  writeFileSync(join(root, "designiq.yml"), "models: processes\n");
+  symlinkSync(outside, join(root, "processes"));
+  const r = spawnSync(process.execPath, [CLI, "--root", root], { encoding: "utf8" });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout + r.stderr, /\[ERROR\] processes: the models folder/);
+  assert.match(r.stdout + r.stderr, /leaves the repository through a symlink/);
+  assert.doesNotMatch(r.stdout + r.stderr, /other\.bpmn/, "nothing outside is read");
 });

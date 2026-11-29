@@ -231,6 +231,13 @@ Everything lives under `/data`:
 | `/data/live.db` (with `-wal`, `-shm`) | SQLite: **live document lineages** (unreleased edits, the crown jewels), sessions, repo registry, token cache                                                    | **Yes**                          |
 | `/data/workspaces/<owner>/<repo>`     | git checkouts of connected repos: models created, moved, duplicated or deleted since the last release, and the conflict, release and rename lists in each `.git` | **Yes**, together with `live.db` |
 
+No read or write of the Live Host follows a link a content repository holds out of its
+checkout or into its `.git`: a models folder that is such a link lists no models (the
+validator fails on it, `content/models-folder-link`), a linked folder below it is not
+entered and a linked file is no model, and a model's files are checked before every
+read, write, move and delete. A link inside the checkout, to another folder or image of the
+same repository, works as before.
+
 `live.db` runs in write-ahead-log mode: a copy of `live.db` alone, without `live.db-wal`,
 misses the latest changes. Two ways to back up while the Live Host runs:
 

@@ -758,8 +758,14 @@ export async function runCli(): Promise<void> {
 
   const rel = (p: string): string => (p.startsWith("/") ? relative(ROOT, p) : p);
 
-  const { CONTENT_CONFIG_FILE, contentConfigConflict, discoverModels, legacyContentConfigFile, loadContentConfig } =
-    await import("@designiq/notations/content");
+  const {
+    CONTENT_CONFIG_FILE,
+    contentConfigConflict,
+    discoverModels,
+    legacyContentConfigFile,
+    loadContentConfig,
+    modelsFolderRefusal,
+  } = await import("@designiq/notations/content");
   const cfg = loadContentConfig(ROOT);
   if (!cfg) {
     console.error(notContentRepoError(ROOT));
@@ -786,6 +792,17 @@ export async function runCli(): Promise<void> {
   // two contract files naming different folders: this run (and the platform)
   // reads one, a tool that predates its name reads the other and sees other
   // models — a repo-level warning, whatever the single-model filter says
+  // a models folder linked out of the checkout or into .git is read by no tool:
+  // say so, instead of passing with no model checked
+  const folderRefused = modelsFolderRefusal(ROOT, cfg.models);
+  if (folderRefused) {
+    findings.push({
+      severity: "ERROR",
+      ruleId: "content/models-folder-link",
+      file: cfg.models,
+      message: `the models folder ${folderRefused}: designIQ reads no model in it`,
+    });
+  }
   const conflict = contentConfigConflict(ROOT);
   if (conflict) {
     const show = (folder: string | undefined): string => (folder === undefined ? "no usable folder" : `'${folder}'`);

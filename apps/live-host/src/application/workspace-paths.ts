@@ -32,6 +32,10 @@ export function assertRealInsideWorkspace(
       expose: true,
     });
   }
+  // a link into the checkout's own git folder: a write there could be a hook or config git runs
+  if (relative(realWorkspace, real).split(sep).includes(".git")) {
+    throw new AppError(code, `${what} leads into .git (symlink)`, { status: 400, expose: true });
+  }
 }
 
 /**

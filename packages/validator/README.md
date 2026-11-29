@@ -14,6 +14,10 @@ carries a stable `ruleId` (e.g. `bpmn/flow`, `dmn/di`, `refs/dangling`). It trea
 repo as pure data — it never executes content-repo code. Exit code 0 = no errors (warnings
 allowed), 1 = errors.
 
+A models folder that is a link out of the checkout, or into its `.git` folder, is an ERROR
+(`content/models-folder-link`) and no file in it is read: a link to another folder of the same
+checkout is a models folder like any other.
+
 A BPMN model whose only flow node is one none start event, with no sequence flow or message flow,
 is a fresh draft: designIQ creates every new BPMN model that way, so its start event is not
 reported as a dead end. With a second flow node anywhere in the model (in another pool too), a

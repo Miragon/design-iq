@@ -11,7 +11,7 @@
  *      without credentials, -32700 on garbage.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -1353,6 +1353,19 @@ test("save_decision_tests keeps the suite's own `decision:` key — callers only
   assert.equal(after.suite.decision, "rabatt");
   assert.match(after.raw, /^decision: rabatt$/m);
   assert.equal(after.suite.cases.length, 2);
+});
+
+test("save_decision_tests never writes through a link at the sidecar's path, a dangling one included (review M57)", async () => {
+  const d = deps();
+  const { call } = await connect(d);
+  const ws = await d.workspaces.ensure(REPO);
+  const outside = mkdtempSync(join(tmpdir(), "designiq-outside-"));
+  // the link's target does not exist: existsSync says "no file", the first-save path runs
+  symlinkSync(join(outside, "created.txt"), join(ws, "processes/rabatt.tests.yaml"));
+  const out = await call("save_decision_tests", { repo: REPO.fullName, id: "rabatt", cases: [] });
+  assert.ok(out.isError);
+  assert.match(out.text, /no regular file/);
+  assert.equal(existsSync(join(outside, "created.txt")), false, "nothing was created outside the workspace");
 });
 
 test("agent presence: reads announce the caller's agent in the room, a save adds the elements it changed", async () => {

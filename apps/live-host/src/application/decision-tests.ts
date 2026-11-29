@@ -126,7 +126,18 @@ export async function saveTestsFor(
     // disk before it can be opened), through the shared scaffolding symlink guard
     assertRealInsideWorkspace(file, workspace, path, "decision-tests/outside-workspace");
     await mkdir(dirname(file), { recursive: true });
-    await writeFile(file, yaml, "utf8");
+    // never through a link at the path, a dangling one included (existsSync said
+    // no file): "wx" creates the file itself or fails
+    try {
+      await writeFile(file, yaml, { encoding: "utf8", flag: "wx" });
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      throw new AppError(
+        "decision-tests/not-a-file",
+        `${path} exists but is no regular file (a symlink?): the tests are not written through it`,
+        { status: 409, expose: true },
+      );
+    }
     // the token the caller needs for its NEXT save — the file is not open as a
     // live document yet, so it is simply the hash of what we just wrote
     return { path, baseVersion: baseVersionOf(yaml), created: true, outcome };

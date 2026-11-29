@@ -753,6 +753,47 @@ test("deleteModels: models go with their tests sidecar and lineage", async () =>
   assert.ok(existsSync(join(ws, "processes", "subprocesses", "check-credit.bpmn")), "the rest stays");
 });
 
+test("deleteModels, moveModels, renameModel: a sidecar that is a link refuses the whole batch, nothing moves or goes (review H1)", async () => {
+  const ws = workspace();
+  const outside = mkdtempSync(join(tmpdir(), "designiq-outside-"));
+  writeFileSync(join(outside, "elsewhere.yaml"), "cases: []\n");
+  writeFileSync(join(ws, "processes", "credit.dmn"), "<dmn/>");
+  symlinkSync(join(outside, "elsewhere.yaml"), join(ws, "processes", "credit.tests.yaml"));
+  const deps = { liveDocs: () => [], dropLineage: () => {} };
+  await assert.rejects(
+    () => deleteModels(REPO, ws, { paths: ["processes/order.bpmn", "processes/credit.dmn"] }, deps),
+    (e: unknown) => rejectsWith("delete/unsafe-path", 400)(e) && /credit\.tests\.yaml is a symlink/.test(String(e)),
+  );
+  assert.ok(existsSync(join(ws, "processes", "order.bpmn")), "all or nothing");
+  assert.ok(existsSync(join(ws, "processes", "credit.dmn")));
+  await assert.rejects(
+    () => moveModels(REPO, ws, { paths: ["processes/credit.dmn"], folder: "subprocesses" }, moveDeps().deps),
+    rejectsWith("move/unsafe-path", 400),
+  );
+  await assert.rejects(
+    () => renameModel(REPO, ws, { path: "processes/credit.dmn", name: "limit" }, "petra", renameDeps().deps(ws)),
+    rejectsWith("rename/unsafe-path", 400),
+  );
+  assert.ok(existsSync(join(ws, "processes", "credit.dmn")), "nothing moved");
+  assert.equal(readFileSync(join(outside, "elsewhere.yaml"), "utf8"), "cases: []\n", "the target untouched");
+});
+
+test("listFolders and every model operation: a models folder linked out of the checkout shows and touches nothing (review H1)", async () => {
+  const ws = workspace();
+  const other = mkdtempSync(join(tmpdir(), "designiq-other-"));
+  mkdirSync(join(other, "private"));
+  writeFileSync(join(other, "private", "salaries.md"), "another repository");
+  writeFileSync(join(ws, "designiq.yml"), "processes: linked\n");
+  symlinkSync(other, join(ws, "linked"));
+  assert.deepEqual(await listFolders(ws), { isContentRepo: true, folders: [] });
+  await assert.rejects(
+    () =>
+      deleteModels(REPO, ws, { paths: ["linked/private/salaries.md"] }, { liveDocs: () => [], dropLineage: () => {} }),
+    rejectsWith("delete/unknown-model", 404),
+  );
+  assert.ok(existsSync(join(other, "private", "salaries.md")));
+});
+
 test("deleteModels: one open or unknown model refuses the whole batch — nothing is deleted", async () => {
   const ws = workspace();
   const deps = { liveDocs: () => ["acme/models/processes/subprocesses/check-credit.bpmn"], dropLineage: () => {} };
