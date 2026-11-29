@@ -357,6 +357,8 @@ export interface Me {
  *  for an unknown, used or expired code). See EDITOR_EXTENSION_ID in ./live.ts. */
 export interface EditorLoginExchangeBody {
   code: string;
+  /** the verifier whose S256 the editor sent as `editor_challenge` at the start */
+  verifier?: string;
 }
 
 /** GET /api/config */

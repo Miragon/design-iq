@@ -111,6 +111,7 @@ import {
   clearOauthCookie,
   clearPkceCookie,
   COOKIE,
+  cookieName,
   EDITOR_COOKIE,
   editorCookie,
   OAUTH_COOKIE,
@@ -161,12 +162,15 @@ import { release, releaseFiles } from "../release.ts";
 import type { AccessCache } from "../repos/access.ts";
 import type { ConnectedRepo, RepoRegistry } from "../repos/registry.ts";
 import type { WorkspaceManager } from "../repos/workspaces.ts";
+import { crossOriginWrite, spaPolicy } from "./browser-guard.ts";
 import {
   decodeEditorCookie,
   editorReturnPage,
   editorReturnUri,
+  editorSchemes,
   encodeEditorCookie,
   parseEditorLogin,
+  unlistedScheme,
 } from "./editor-login.ts";
 import { handleMcp } from "./mcp.ts";
 
@@ -267,6 +271,9 @@ export interface ApiOptions {
   /** single-use sign-in codes for EDITOR logins (application/login-codes.ts,
    * http/editor-login.ts) — absent = a ?editor= login start answers 501 */
   loginCodes?: LoginCodeStore;
+  /** the URI schemes an editor sign-in may return to (http/editor-login.ts editorSchemes);
+   *  absent: the built-in editors' */
+  editorSchemes?: ReadonlySet<string>;
   /** agent presence (application/agent-presence.ts): the MCP tools announce
    * the caller's agent in every room they touch — absent = agents stay invisible */
   presence?: Pick<AgentPresence, "touch">;
@@ -329,7 +336,7 @@ async function jsonBody<T>(req: IncomingMessage, res: ServerResponse, maxBytes?:
   }
 }
 
-function serveStatic(dist: string, urlPath: string, res: ServerResponse): void {
+function serveStatic(dist: string, urlPath: string, res: ServerResponse, spaCsp?: string): void {
   let decoded: string;
   try {
     decoded = decodeURIComponent(urlPath); // `GET /%` etc. throws — a bad path is 400, not a 500
@@ -343,9 +350,13 @@ function serveStatic(dist: string, urlPath: string, res: ServerResponse): void {
       // HTML must never be cached (it references the hashed bundles); the
       // content-hashed assets themselves are immutable
       const immutable = file.includes("/assets/");
+      // the web app's document runs only its own scripts (http/browser-guard.ts); the
+      // single-file widget pages beside it inline theirs and keep the baseline
+      const spa = spaCsp !== undefined && file === join(dist, "index.html");
       res.writeHead(200, {
         "content-type": MIME[extname(file)] ?? "application/octet-stream",
         "cache-control": immutable ? "public, max-age=31536000, immutable" : "no-cache",
+        ...(spa ? { "content-security-policy": spaCsp } : {}),
       });
       createReadStream(file).pipe(res);
       return;
@@ -363,6 +374,7 @@ const CORS_PATHS = new Set([
 
 export function startApi(port: number, opts: ApiOptions): Server {
   const secure = opts.publicUrl.startsWith("https");
+  const spaCsp = spaPolicy(opts.publicUrl);
 
   const sessionOf = async (req: IncomingMessage): Promise<Session | undefined> => {
     // LIVE_AUTH=none: everyone is the local principal (ADR 0007) — except a
@@ -370,7 +382,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
     if (opts.local) {
       return isCrossSite((n) => req.headers[n] as string | undefined, opts.publicUrl) ? undefined : opts.local;
     }
-    const sid = readCookie(req.headers.cookie, COOKIE);
+    const sid = readCookie(req.headers.cookie, cookieName(COOKIE, secure));
     const fromCookie = opts.sessions.get(sid);
     if (fromCookie) return fromCookie;
     // headless clients: Authorization: Bearer <session-id or OIDC JWT>
@@ -395,9 +407,21 @@ export function startApi(port: number, opts: ApiOptions): Server {
   // flow cookie to set alongside the OAuth nonce, undefined for a plain
   // browser login, or answers the 400/501 itself and returns null.
   const editorStart = (res: ServerResponse, params: URLSearchParams): string | undefined | null => {
-    const editor = parseEditorLogin(params);
+    const editor = parseEditorLogin(params, opts.editorSchemes);
     if (editor === undefined) return undefined;
     if (editor === null) {
+      const unlisted = unlistedScheme(params, opts.editorSchemes ?? editorSchemes(undefined));
+      if (unlisted !== undefined) {
+        // an editor this host does not know yet: say which, so the operator can add it
+        console.log(`editor sign-in refused: scheme '${unlisted}' is not in the editors' list or LIVE_EDITOR_SCHEMES`);
+        send(res, 400, {
+          error:
+            `this host does not accept sign-ins from the editor scheme '${unlisted}': ` +
+            "ask the operator to add it to LIVE_EDITOR_SCHEMES",
+          code: "auth/editor-scheme",
+        });
+        return null;
+      }
       send(res, 400, { error: "invalid editor sign-in parameters" });
       return null;
     }
@@ -411,9 +435,12 @@ export function startApi(port: number, opts: ApiOptions): Server {
   // one-time-code page and NO session cookie (its session stays separate from
   // any web session); a browser flow the cookie + redirect home.
   const finishLogin = (req: IncomingMessage, res: ServerResponse, session: Session, clearFlow: string[]): void => {
-    const editor = decodeEditorCookie(readCookie(req.headers.cookie, EDITOR_COOKIE));
+    const editor = decodeEditorCookie(
+      readCookie(req.headers.cookie, cookieName(EDITOR_COOKIE, secure)),
+      opts.editorSchemes,
+    );
     if (editor && opts.loginCodes) {
-      const code = opts.loginCodes.issue(session.id);
+      const code = opts.loginCodes.issue(session.id, editor.challenge);
       return send(res, 200, editorReturnPage(editorReturnUri(editor, code), session.user.login), {
         "content-type": "text/html; charset=utf-8",
         "set-cookie": [...clearFlow, clearEditorCookie(secure)],
@@ -491,6 +518,16 @@ export function startApi(port: number, opts: ApiOptions): Server {
       // baseline security headers on EVERY response (API, redirects, static web app)
       securityHeaders(res, { secure });
 
+      // a write in the signed-in person's name from a page of another origin (http/browser-guard.ts)
+      if (
+        crossOriginWrite(req, opts.publicUrl, readCookie(req.headers.cookie, cookieName(COOKIE, secure)) !== undefined)
+      ) {
+        return send(res, 403, {
+          error: "refused: a write with this host's sign-in must come from its own pages",
+          code: "auth/cross-origin",
+        });
+      }
+
       // CORS for the browser-reachable auth surface: the public PRM documents and
       // /mcp. Origin "*" but NEVER credentials — so a browser never sends cookies
       // cross-origin (the cookie-session path stays same-origin only), and a
@@ -556,8 +593,14 @@ export function startApi(port: number, opts: ApiOptions): Server {
         });
       }
       if (url.pathname === "/setup/installed") {
+        // anyone can call this page: the permission cache is emptied only when the
+        // sync changed which repositories are connected, or every call would send
+        // every person's next access check to the provider again (review M54)
+        const connected = (): string =>
+          JSON.stringify(opts.registry.list().map((r) => [r.fullName, r.installationId, r.suspended]));
+        const before = connected();
         await opts.registry.requestSync().catch((e) => console.log(`post-install sync failed: ${describeError(e)}`));
-        opts.access.invalidate();
+        if (connected() !== before) opts.access.invalidate();
         // ?connected=1 makes the overview force a fresh sync via the session-
         // gated refresh path (guarantees the just-added repo shows even if this
         // anonymous, coalesced sync was skipped)
@@ -604,7 +647,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
           !opts.sessions.verifyState(
             url.searchParams.get("state"),
             "oidc",
-            readCookie(req.headers.cookie, OAUTH_COOKIE),
+            readCookie(req.headers.cookie, cookieName(OAUTH_COOKIE, secure)),
           )
         ) {
           return send(res, 400, { error: "invalid OAuth state" }, { "set-cookie": clearFlow });
@@ -619,7 +662,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
           );
         }
         const code = url.searchParams.get("code");
-        const verifier = readCookie(req.headers.cookie, PKCE_COOKIE);
+        const verifier = readCookie(req.headers.cookie, cookieName(PKCE_COOKIE, secure));
         if (!code || !verifier) return send(res, 400, { error: "missing code" }, { "set-cookie": clearFlow });
         const { accessToken } = await opts.oidcLogin.exchangeCode(
           code,
@@ -659,7 +702,11 @@ export function startApi(port: number, opts: ApiOptions): Server {
         const body = await jsonBody<EditorLoginExchangeBody>(req, res, 4096);
         if (!body) return;
         const session =
-          typeof body.code === "string" ? opts.sessions.get(opts.loginCodes.redeem(body.code)) : undefined;
+          typeof body.code === "string"
+            ? opts.sessions.get(
+                opts.loginCodes.redeem(body.code, typeof body.verifier === "string" ? body.verifier : undefined),
+              )
+            : undefined;
         if (!session) return send(res, 401, { error: "invalid, used or expired sign-in code" });
         console.log(`editor sign-in: @${session.user.login}`);
         return send(res, 200, { user: session.user, wsToken: session.id } satisfies Me);
@@ -691,9 +738,11 @@ export function startApi(port: number, opts: ApiOptions): Server {
       if (url.pathname === "/api/logout" && req.method === "POST") {
         // the cookie session — or, for an editor / headless client, the Bearer
         // session id (a JWT bearer or the local principal names no row: a no-op delete)
-        const sid = readCookie(req.headers.cookie, COOKIE) ?? req.headers.authorization?.replace(/^Bearer /, "");
+        const sid =
+          readCookie(req.headers.cookie, cookieName(COOKIE, secure)) ??
+          req.headers.authorization?.replace(/^Bearer /, "");
         if (sid) opts.sessions.delete(sid);
-        return send(res, 200, { ok: true }, { "set-cookie": clearCookie() });
+        return send(res, 200, { ok: true }, { "set-cookie": clearCookie(secure) });
       }
 
       // a person's own view of the repository list (#213, application/favorites.ts).
@@ -1204,7 +1253,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
       // paths and parse the body as JSON; a 200 HTML fallback crashes them,
       // while a clean 404 lets them conclude "no metadata here" and move on
       if (url.pathname.startsWith("/.well-known/")) return send(res, 404, { error: "not found" });
-      if (req.method === "GET" || req.method === "HEAD") return serveStatic(opts.webDist, url.pathname, res);
+      if (req.method === "GET" || req.method === "HEAD") return serveStatic(opts.webDist, url.pathname, res, spaCsp);
       return send(res, 405, { error: "method not allowed" });
     } catch (e) {
       // always log the full detail server-side; return it only to an authenticated

@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 
-import { SessionStore } from "../src/adapters/sqlite/sessions.ts";
+import { clearCookie, COOKIE, cookieName, sessionCookie, SessionStore } from "../src/adapters/sqlite/sessions.ts";
 
 const user = { login: "petra", name: "Petra", avatarUrl: null, provider: "oidc" };
 const columns = (db: DatabaseSync): string[] =>
@@ -52,4 +52,12 @@ test("upgrade: a pre-0007 sessions table loses its grant columns in place, its r
   const s = store.get("legacy-1");
   assert.equal(s?.user.login, "petra", "the person stays signed in across the upgrade");
   assert.ok(store.create(user).id, "new rows insert into the migrated table");
+});
+
+test("cookies carry the __Host- prefix over https only (review of M55)", () => {
+  assert.equal(cookieName(COOKIE, true), "__Host-designiq_sid");
+  assert.equal(cookieName(COOKIE, false), "designiq_sid");
+  assert.match(sessionCookie("abc", true), /^__Host-designiq_sid=abc; Path=\/; .*Secure$/);
+  assert.doesNotMatch(sessionCookie("abc", true), /Domain=/);
+  assert.match(clearCookie(true), /^__Host-designiq_sid=; .*Secure$/);
 });

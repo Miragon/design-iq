@@ -82,7 +82,8 @@ export function makeOidcVerifier(cfg: OidcVerifierConfig): OidcVerify {
   return async (token) => {
     let payload: Record<string, unknown>;
     try {
-      ({ payload } = await jwtVerify(token, jwks, { issuer: cfg.issuer, audience }));
+      // a token without an expiry would be valid for good (review L67)
+      ({ payload } = await jwtVerify(token, jwks, { issuer: cfg.issuer, audience, requiredClaims: ["exp"] }));
     } catch (e) {
       throw mapJoseError(e);
     }

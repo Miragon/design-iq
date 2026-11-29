@@ -11,32 +11,40 @@
  * carrying less authority than it (one use, one minute), in-memory on purpose
  * (one process per cell, ADR 0002 — a restart costs one retry).
  */
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
 const TTL_MS = 60_000;
 
 export class LoginCodeStore {
-  private readonly codes = new Map<string, { sessionId: string; expiresAt: number }>();
+  private readonly codes = new Map<string, { sessionId: string; expiresAt: number; challenge?: string }>();
   private readonly now: () => number;
 
   constructor(now: () => number = Date.now) {
     this.now = now;
   }
 
-  issue(sessionId: string): string {
+  /** `challenge`: the S256 the editor sent at the start; the code then needs its verifier */
+  issue(sessionId: string, challenge?: string): string {
     // opportunistic sweep — the map only ever holds a minute's worth of codes
     for (const [c, v] of this.codes) if (v.expiresAt <= this.now()) this.codes.delete(c);
     const code = randomBytes(24).toString("base64url");
-    this.codes.set(code, { sessionId, expiresAt: this.now() + TTL_MS });
+    this.codes.set(code, { sessionId, expiresAt: this.now() + TTL_MS, ...(challenge ? { challenge } : {}) });
     return code;
   }
 
-  /** single-use: a code dies on its first presentation, valid or expired */
-  redeem(code: string): string | undefined {
+  /** single-use: a code dies on its first presentation, valid, expired or with the
+   *  wrong verifier */
+  redeem(code: string, verifier?: string): string | undefined {
     const hit = this.codes.get(code);
     if (!hit) return undefined;
     this.codes.delete(code);
     if (hit.expiresAt <= this.now()) return undefined;
+    if (hit.challenge !== undefined) {
+      if (typeof verifier !== "string") return undefined;
+      const got = Buffer.from(createHash("sha256").update(verifier).digest("base64url"));
+      const want = Buffer.from(hit.challenge);
+      if (got.length !== want.length || !timingSafeEqual(got, want)) return undefined;
+    }
     return hit.sessionId;
   }
 }

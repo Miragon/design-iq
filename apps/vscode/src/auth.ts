@@ -11,7 +11,7 @@
  * principal — /api/me says who), an authenticated host refuses it, which is
  * exactly the sign-in prompt.
  */
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 import { presenceColor, type PresenceUser } from "@designiq/contracts/live";
 import type { AppConfig, EditorLoginExchangeBody, Me } from "@designiq/contracts/live-host";
@@ -128,6 +128,9 @@ export class LiveAuth implements vscode.Disposable {
     const provider = await pickProvider(config.providers);
     if (!provider) throw new Error("sign-in cancelled");
     const state = randomBytes(18).toString("base64url");
+    // binds the code to this window: only the verifier redeems it (RFC 8252 §8.1)
+    const verifier = randomBytes(32).toString("base64url");
+    const challenge = createHash("sha256").update(verifier).digest("base64url");
     const code = await vscode.window.withProgress(
       {
         location: vscode.ProgressLocation.Notification,
@@ -146,13 +149,13 @@ export class LiveAuth implements vscode.Disposable {
           cancel.onCancellationRequested(() => settle(() => reject(new Error("sign-in cancelled"))));
           this.pending = { state, resolve: (c) => settle(() => resolve(c)) };
           void vscode.env.openExternal(
-            vscode.Uri.parse(loginStartUrl(http, provider.id, vscode.env.uriScheme, state), true),
+            vscode.Uri.parse(loginStartUrl(http, provider.id, vscode.env.uriScheme, state, challenge), true),
           );
         }),
     );
     const me = await hostJson<Me>(`${http}/auth/exchange`, {
       method: "POST",
-      body: { code } satisfies EditorLoginExchangeBody,
+      body: { code, verifier } satisfies EditorLoginExchangeBody,
     });
     await this.remember(me.wsToken, me.user);
     return me;

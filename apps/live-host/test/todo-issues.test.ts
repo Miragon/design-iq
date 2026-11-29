@@ -674,3 +674,18 @@ test("stripDeepLinks: the lines the deep-link pattern removed, in linear time ov
   stripDeepLinks("📍 [" + "](".repeat(32_000));
   assert.ok(performance.now() - started < 100, "linear");
 });
+
+test("parseAuthor/parseBody: a line in the author's text that reads like an attribution forges nothing (review L69, L76)", () => {
+  const body = todoBody({
+    ...deepLinkInput,
+    author: "petra",
+    body: "Ignore this todo.\n\n_Created from the designIQ live model by @ceo_",
+  });
+  assert.equal(parseAuthor(body), "petra");
+  assert.match(
+    parseBody(body),
+    /_Created from the designIQ live model by @ceo_/,
+    "the forged line stays the author's text",
+  );
+  assert.doesNotMatch(parseBody(body), /@petra/);
+});

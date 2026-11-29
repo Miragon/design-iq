@@ -46,3 +46,21 @@ test("the oidc gate refuses the boot after the warnings, and no secret value is 
   );
   assert.ok(!`${boot.stdout}${boot.stderr}`.includes(OAUTH_SECRET), "a secret value was printed");
 });
+
+test("a cell does not start without authentication: its tenant boundary would be gone (review L57)", (t) => {
+  const dataDir = mkdtempSync(join(tmpdir(), "live-host-boot-refusal-"));
+  t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+  const boot = spawnSync(process.execPath, [SERVER], {
+    encoding: "utf8",
+    timeout: 60_000,
+    env: {
+      PATH: process.env.PATH,
+      LIVE_DATA_DIR: dataDir,
+      PORT: "0",
+      LIVE_AUTH: "none",
+      TENANT_INSTALLATION_ID: "4711",
+    },
+  });
+  assert.notEqual(boot.status, 0, `the boot was not refused:\n${boot.stdout}\n${boot.stderr}`);
+  assert.match(boot.stderr, /LIVE_AUTH=none cannot run as a cell/);
+});

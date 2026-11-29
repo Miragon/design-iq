@@ -11,8 +11,10 @@ import {
   decodeEditorCookie,
   editorReturnPage,
   editorReturnUri,
+  editorSchemes,
   encodeEditorCookie,
   parseEditorLogin,
+  unlistedScheme,
 } from "../src/http/editor-login.ts";
 
 const NONCE = "abcDEF123_-xyz";
@@ -61,4 +63,34 @@ test("the landing page escapes the URI and the login", () => {
   assert.ok(!page.includes("<img"), "login escaped");
   assert.ok(page.includes("&lt;img onerror=&quot;x&quot;&gt;"));
   assert.ok(page.includes("<title>designIQ — signed in</title>"), "the product name in the tab title");
+});
+
+test("parseEditorLogin: only an editor's scheme is a return target; forks are added by name, web schemes never (review M56, L61, L84)", () => {
+  const start = (scheme: string, extra?: string) =>
+    parseEditorLogin(new URLSearchParams({ editor: scheme, editor_state: "abcdefgh12" }), editorSchemes(extra));
+  for (const editor of ["vscode", "vscode-insiders", "cursor", "windsurf", "vscodium"]) {
+    assert.deepEqual(start(editor), { scheme: editor, state: "abcdefgh12" }, editor);
+  }
+  for (const web of ["https", "http", "javascript", "file", "data", "web+evil", "chrome-extension", "myfork"]) {
+    assert.equal(start(web), null, web);
+  }
+  assert.deepEqual(start("myfork", "myfork, https"), { scheme: "myfork", state: "abcdefgh12" });
+  assert.equal(start("https", "myfork, https"), null, "a web scheme stays out, named or not");
+  const challenge = "A".repeat(43);
+  const withChallenge = parseEditorLogin(
+    new URLSearchParams({ editor: "vscode", editor_state: "abcdefgh12", editor_challenge: challenge }),
+  );
+  assert.deepEqual(withChallenge, { scheme: "vscode", state: "abcdefgh12", challenge });
+  assert.deepEqual(decodeEditorCookie(encodeEditorCookie(withChallenge!)), withChallenge);
+  assert.equal(
+    parseEditorLogin(new URLSearchParams({ editor: "vscode", editor_state: "abcdefgh12", editor_challenge: "short" })),
+    null,
+  );
+});
+
+test("unlistedScheme: a well-formed scheme the host does not accept is named, a malformed one is not", () => {
+  const schemes = editorSchemes(undefined);
+  assert.equal(unlistedScheme(new URLSearchParams({ editor: "myfork" }), schemes), "myfork");
+  assert.equal(unlistedScheme(new URLSearchParams({ editor: "antigravity" }), schemes), undefined);
+  assert.equal(unlistedScheme(new URLSearchParams({ editor: "Bad Scheme" }), schemes), undefined);
 });

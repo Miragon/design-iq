@@ -230,3 +230,14 @@ test("cell mode: a required claim gates the tenant — wrong installation_id →
   const id = await cell(await token({ claims: { installation_id: "145185795" } }));
   assert.equal(id.login, "petra");
 });
+
+test("a token without an expiry is refused (review L67)", async () => {
+  const forever = await new SignJWT({ github_login: "petra", name: "Petra" })
+    .setProtectedHeader({ alg: "RS256", kid: "test-key" })
+    .setIssuer(ISSUER)
+    .setAudience(AUDIENCE)
+    .setSubject("user-1")
+    .setIssuedAt()
+    .sign(privateKey);
+  assert.equal(await codeOf(verify(forever)), "auth/invalid-token");
+});

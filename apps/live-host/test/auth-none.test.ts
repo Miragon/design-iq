@@ -14,7 +14,14 @@ import { after, before, test } from "node:test";
 import type { AppConfig, Me } from "@designiq/contracts/live-host";
 
 import { SessionStore } from "../src/adapters/sqlite/sessions.ts";
-import { allowAllAccess, isCrossSite, LOCAL_PROVIDER, LOCAL_SESSION_ID, makeLocalPrincipal } from "../src/auth/none.ts";
+import {
+  allowAllAccess,
+  allowHosts,
+  isCrossSite,
+  LOCAL_PROVIDER,
+  LOCAL_SESSION_ID,
+  makeLocalPrincipal,
+} from "../src/auth/none.ts";
 import { type ApiOptions, startApi } from "../src/http/api.ts";
 import type { GitProvider } from "../src/ports/git-provider.ts";
 
@@ -137,4 +144,47 @@ test("none mode: a browser request from another site is nobody — the local hos
     const me = await fetch(`${base}/api/me`, { headers });
     assert.equal(me.status, 200, JSON.stringify(headers));
   }
+});
+
+test("isCrossSite: a Host this machine is not published under is another site, even same-origin to the browser (DNS rebinding, review L66, L74)", () => {
+  const h = (headers: Record<string, string>) => (n: string) => headers[n];
+  const pub = "http://designiq.local:8301";
+  // rebinding: evil.example resolves to this machine, the page is same-origin to itself
+  assert.equal(isCrossSite(h({ host: "evil.example:8301", "sec-fetch-site": "same-origin" }), pub), true);
+  assert.equal(isCrossSite(h({ host: "evil.example:8301" }), pub), true);
+  for (const ours of [
+    "designiq.local:8301",
+    "localhost:8301",
+    "127.0.0.1:8080",
+    "[::1]:8301",
+    "DESIGNIQ.local",
+    "10.77.0.15:8301",
+    "app.localhost:8301",
+    "designiq.local.:8301",
+  ]) {
+    assert.equal(isCrossSite(h({ host: ours, "sec-fetch-site": "same-origin" }), pub), false, ours);
+  }
+  // a compose service name or another DNS name, once the operator names it
+  assert.equal(isCrossSite(h({ host: "live-host:8080" }), pub), true);
+  allowHosts("live-host, host.docker.internal");
+  assert.equal(isCrossSite(h({ host: "live-host:8080" }), pub), false);
+  assert.equal(isCrossSite(h({ host: "HOST.docker.internal:8301" }), pub), false);
+  allowHosts(undefined);
+});
+
+test("isCrossSite: same-site is another site unless the Origin is this host on another port (review of L66)", () => {
+  const h = (headers: Record<string, string>) => (n: string) => headers[n];
+  const pub = "http://designiq.example:8301";
+  const host = "designiq.example:8301";
+  assert.equal(
+    isCrossSite(h({ host, "sec-fetch-site": "same-site", origin: "http://wiki.designiq.example" }), pub),
+    true,
+    "a sibling host",
+  );
+  assert.equal(
+    isCrossSite(h({ host, "sec-fetch-site": "same-site", origin: "http://designiq.example:5173" }), pub),
+    false,
+    "the dev server on another port",
+  );
+  assert.equal(isCrossSite(h({ host, "sec-fetch-site": "same-site" }), pub), false, "a link followed from a sibling");
 });

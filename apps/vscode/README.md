@@ -56,8 +56,11 @@ SecretStorage per host URL; the browser gets no cookie, so signing out of the
 web app never signs the editor out (and vice versa). Sessions last a working
 day (12h); after that the next open asks you to sign in again.
 
-Works in VS Code, Insiders, Cursor and other `vscode.env.uriScheme` editors
-on the desktop; browser-hosted VS Code (vscode.dev) is not covered.
+Works in VS Code, Insiders, VSCodium, Cursor, Windsurf, Positron, Trae, Kiro,
+Void and Antigravity on the desktop. Another editor built on VS Code needs its
+`vscode.env.uriScheme` in the host's `LIVE_EDITOR_SCHEMES`; the sign-in names
+the scheme when the host refuses it. Browser-hosted VS Code (vscode.dev) is not
+covered.
 
 **Older hosts, or no way back into the editor:** _designIQ: Sign in with a
 session token…_ takes a token by hand. Sign in to the host in your browser,
