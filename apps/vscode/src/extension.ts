@@ -46,6 +46,7 @@ import { hostUrls } from "./login-flow.ts";
 import { modelItems, modelUri, repoItems } from "./model-picker.ts";
 import { plainText, refusalNotice, unreadableNotice } from "./notice-text.ts";
 import { SCHEME } from "./scheme.ts";
+import { StoreStateNotices } from "./store-state.ts";
 import { followStructured, structuredCodec, structuredNoun, structuredText, webEditorLink } from "./structured-room.ts";
 
 /** set per target (globalState / workspaceState) once the legacy settings
@@ -79,15 +80,18 @@ interface LiveDeps {
    *  replaced while VS Code was away); its edits since are not applied */
   onClosed(room: string, reason: string): void;
   /** the host could not store the room's latest changes, or (stored) stores
-   *  them again: VS Code keeps a live document clean, so it says so here */
-  onStoreState(room: string, notice: StoreNotice): void;
+   *  them again: VS Code keeps a live document clean, so it says so here.
+   *  undefined: the room's session lost its connection, what the host stored
+   *  is unknown until it tells the session again after the rejoin */
+  onStoreState(room: string, notice: StoreNotice | undefined): void;
   /** the web app's editor of a room's file */
   webLink(room: string): string;
   /** a document of a structured room was opened: VS Code shows it read-only */
   onReadOnly(room: string, noun: string): void;
 }
 
-class LiveFileSystem implements vscode.FileSystemProvider {
+/** exported for its unit test (src/test/unit/live-file-system.test.ts) */
+export class LiveFileSystem implements vscode.FileSystemProvider {
   private readonly docs = new Map<string, LiveDoc>();
   /** sessions being opened — stat + readFile race for the same uri, one socket */
   private readonly opening = new Map<string, Promise<LiveDoc>>();
@@ -145,9 +149,20 @@ class LiveFileSystem implements vscode.FileSystemProvider {
       this.emitter.fire([{ type: vscode.FileChangeType.Deleted, uri }]);
       this.deps.onMoved(name, notice);
     });
-    // the host could not store this room's changes (its document stays clean)
+    // the host could not store this room's changes (its document stays clean).
+    // It tells a joining session at once, before the first sync this open waits
+    // for: the session being opened is the room's too, not only the open one
+    const owns = (): boolean => {
+      const open = this.docs.get(name);
+      return open ? open.session === session : this.opening.has(name);
+    };
     session.onStoreState((notice) => {
-      if (this.docs.get(name)?.session === session) this.deps.onStoreState(name, notice);
+      if (owns()) this.deps.onStoreState(name, notice);
+    });
+    // a dropped connection: the host may store the room meanwhile, or give its
+    // change up at a restart, and tells the session anew once it rejoins
+    session.onOnline((online) => {
+      if (!online && owns()) this.deps.onStoreState(name, undefined);
     });
     // the host closed this room for the session (a history of another document,
     // a rejected update): the session sends nothing more, so forget it, or every
@@ -340,8 +355,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const knownRepos = new Set<string>();
   /** the rooms whose read-only notice was shown since activation */
   const toldReadOnly = new Set<string>();
-  /** the rooms whose store the host said fails, until it says it works again */
-  const notStored = new Set<string>();
+  /** what the host said about each room's store (store-state.ts) */
+  const storeStates = new StoreStateNotices();
   const webLink = (room: string) => webEditorLink(hostUrls(serverUrl()).http, room, knownRepos);
 
   const fsProvider = new LiveFileSystem({
@@ -369,26 +384,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         ),
       );
     },
-    // the host tells when a room's store starts failing (again to a client that joins
-    // meanwhile) and when it works again: one message each way
+    // the host tells when a room's store starts failing (again to a session that
+    // joins or rejoins meanwhile) and when it works again (store-state.ts)
     onStoreState: (room, notice) => {
-      const file = room.split("/").pop() ?? room;
-      if (notice.stored) {
-        if (notStored.delete(room))
-          void vscode.window.showInformationMessage(plainText(`designIQ: ${file} is stored again.`));
-        return;
-      }
-      // a reconnect hears it again: told once until it is stored
-      if (notStored.has(room)) return;
-      notStored.add(room);
-      const why = notice.reason ? ` (${notice.reason})` : "";
-      void vscode.window.showWarningMessage(
-        plainText(
-          notice.inLiveDb
-            ? `designIQ: the Live Host stored your changes to ${file} but could not write them to its file${why}. It keeps trying.`
-            : `designIQ: the Live Host could not store your latest changes to ${file}${why}. It keeps them in memory and keeps trying; keep ${file} open until it says it is stored again.`,
-        ),
-      );
+      if (!notice) return storeStates.forget(room);
+      const message = storeStates.heard(room, notice);
+      if (message?.level === "info") void vscode.window.showInformationMessage(message.text);
+      else if (message) void vscode.window.showWarningMessage(message.text);
     },
     onMoved: (room, notice) => {
       const from = room.split("/").pop() ?? room;
