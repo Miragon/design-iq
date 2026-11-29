@@ -8,7 +8,10 @@
  *                      repo's workspace tree (persisting the seed eagerly — #103);
  *                      a structured file its codec's strict reader refuses is
  *                      not opened at all (UnreadableDocumentError)
- *   onStoreDocument  → persist lineage + debounced write-through to the tree
+ *   onStoreDocument  → persist lineage + debounced write-through to the tree;
+ *                      a store that fails is recorded (store-health.ts)
+ *   beforeUnloadDocument → a room whose last store failed stays loaded
+ *   connected        → a client joining a room whose store fails hears so
  *   onChange         → the repo's last live edit (repo-activity.ts, #213)
  *
  * Every dependency is injected (no module state); the hook parameter types are
@@ -17,7 +20,7 @@
  * (a hook taking a narrower payload accepts Hocuspocus' full one).
  */
 import { existsSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 
 import {
   AWARENESS_USER_KEY,
@@ -28,6 +31,7 @@ import {
   META_KEY,
   SESSION_EXPIRED,
   STALE_HISTORY,
+  storeNotice,
   TOO_MANY_CONNECTIONS,
 } from "@designiq/contracts/live";
 import { readSnapshot, reconcileSnapshot } from "@designiq/live-client/structured";
@@ -55,8 +59,10 @@ import {
 import { growsDocument, syncPayload } from "../domain/sync-message.ts";
 import type { ConnectedRepo } from "../repos/registry.ts";
 import { type AwarenessAnnouncement, tieAnnouncedClients } from "./awareness-ties.ts";
+import { replaceFile } from "./replace-file.ts";
 import type { RepoActivity } from "./repo-activity.ts";
 import type { RoomMigrations } from "./room-migrations.ts";
+import type { StoreHealth } from "./store-health.ts";
 import { modelFileRefusal } from "./workspace-paths.ts";
 
 /** per-message cap for doc-exempt (awareness/stateless) traffic — a real
@@ -97,6 +103,39 @@ export interface CollabDeps {
   /** the connection cap (domain/conn-limit.ts): a connection that signs in leaves
    *  its network address's bucket for its user's. Absent = not counted per user */
   connections?: Pick<ConnectionLimiter, "signIn">;
+  /** which rooms could not be stored (store-health.ts): recorded here, asked by
+   *  a REST/MCP save and /healthz; such a room stays loaded and is retried until
+   *  a store works. Absent = not recorded, nothing held (a failed store throws) */
+  storeHealth?: Pick<StoreHealth, "failed" | "stored" | "forget" | "holds" | "failure" | "shuttingDown">;
+}
+
+/** a store that did not happen: why, and whether live.db took the change
+ *  (then only the file lacks it) */
+class NotStored extends Error {
+  readonly reason: string;
+  readonly inLiveDb: boolean;
+  constructor(room: string, reason: string, inLiveDb: boolean, cause?: unknown) {
+    super(`${room}: not stored: ${reason}`, cause === undefined ? undefined : { cause });
+    this.reason = reason;
+    this.inLiveDb = inLiveDb;
+  }
+}
+
+/**
+ * A refused unload. Hocuspocus logs the error of a hook, stack and all, when it
+ * has a message, and asks before every unload (each REST or MCP read of the
+ * room, the last editor leaving): this one has none. The failure itself is
+ * logged once per reason (store-health.ts).
+ */
+class StaysLoaded extends Error {
+  readonly room: string;
+  readonly why: string;
+  constructor(room: string, why: string) {
+    super();
+    this.name = "StaysLoaded";
+    this.room = room;
+    this.why = why;
+  }
 }
 
 /** whether the file at `disk` already reads as `content` through `codec`
@@ -128,6 +167,7 @@ export function makeCollabHooks(deps: CollabDeps) {
     migrations,
     activity,
     connections,
+    storeHealth,
   } = deps;
 
   /** count this connection against `login` from now on; a user holding too many is refused */
@@ -140,6 +180,11 @@ export function makeCollabHooks(deps: CollabDeps) {
 
   /** rooms whose text is no well-formed XML right now, with the reason last logged */
   const notWellFormed = new Map<string, string>();
+  /** the text each loaded room last wrote to (or found in) its file */
+  const written = new Map<string, string>();
+  /** each loaded room's state as live.db holds it (or, for a document over the
+   *  size limit, its file): taken at the load and at every store live.db took */
+  const durable = new Map<string, Y.Snapshot>();
 
   /**
    * A file-authoritative lineage meets its file: when the file differs, its content
@@ -238,6 +283,92 @@ export function makeCollabHooks(deps: CollabDeps) {
     const refusal = modelFileRefusal(disk, workspace, cfg.processes);
     if (refusal !== undefined) throw new Error(`${documentName} ${refusal}: it is never read or written`);
     return disk;
+  };
+
+  /**
+   * Persist a room: its lineage into live.db, then its text into its file. Throws
+   * NotStored when storage failed: over the size limit or refused by live.db (the
+   * change is in memory only), or the file refused the write (live.db has it). A
+   * room whose file the guard refuses (a symlink, a way out of the models folder)
+   * throws its refusal as before.
+   *
+   * A room that has not changed since it was loaded or live.db last took it
+   * loses nothing when the size limit or live.db keeps it out: live.db holds it
+   * already (for a document over the limit, its file does, and the next load
+   * reads it from there again). Such a store is no failure, and the room does not
+   * stay loaded for it: a REST or MCP read of a model over the limit (its
+   * disconnect always stores) held the room until a restart, which then logged a
+   * loss of a change nobody made.
+   */
+  const storeRoom = async (document: Y.Doc, documentName: string): Promise<void> => {
+    const state = Y.snapshot(document);
+    const before = durable.get(documentName);
+    const unchanged = before !== undefined && Y.equalSnapshots(before, state);
+    const update = Y.encodeStateAsUpdate(document);
+    docGuard.stored(documentName, update.length); // re-anchor the ingest guard's estimate
+    if (update.length > maxDocBytes) {
+      // an oversized room never reaches SQLite or the file: the cap keeps the
+      // durable footprint bounded; a changed one stays in memory, told as a failure
+      if (unchanged) {
+        console.log(
+          `skip persist: ${documentName} is ${update.length}B (> ${maxDocBytes}B cap), unchanged since its load or last store: not written`,
+        );
+        return;
+      }
+      throw new NotStored(
+        documentName,
+        `the document is ${update.length} bytes, over the ${maxDocBytes} byte limit (LIVE_MAX_DOC_BYTES)`,
+        false,
+      );
+    }
+    try {
+      lineage.save(documentName, update);
+      durable.set(documentName, state);
+    } catch (e) {
+      const why = `live.db refused it: ${(e as Error).message.split("\n")[0]}`;
+      if (!unchanged) throw new NotStored(documentName, why, false, e);
+      // live.db holds this state already; the file may still be behind it
+      console.log(`${documentName}: ${why}; unchanged since its load or last store, so nothing is lost`);
+    }
+    await writeThrough(document, documentName);
+  };
+
+  /** the room's text into its file, when it changed (live.db already has it);
+   *  NotStored when the file refused the write */
+  const writeThrough = async (document: Y.Doc, documentName: string): Promise<void> => {
+    const codec = codecOf(documentName);
+    const content = codec ? codec.encode(readSnapshot(document)) : document.getText(CONTENT_KEY).toString();
+    const disk = await resolveRoom(documentName);
+    // a structured file that already holds this document, as its codec reads
+    // it, keeps its bytes: merely opening or reading a board (a REST read's
+    // direct connection always stores on disconnect) must not turn an empty
+    // or otherwise valid but non-canonical file into a changed one
+    if (codec && (await holdsDocument(disk, content, codec))) return;
+    // an XML model (BPMN, DMN) that is no well-formed XML right now (a merge
+    // that crossed, a tag half typed in the source view) is written as it is:
+    // the file, the lineage and the workspace's changes stay one state, which
+    // the catch-up and "Load latest" rely on. The log says so once per state;
+    // the canvases' repair or the next edit heals it, the release refuses it
+    const broken = byExtension(documentName)?.mediaKind === "xml" ? xmlProblem(content) : undefined;
+    if (broken !== undefined && notWellFormed.get(documentName) !== broken) {
+      console.log(`WARN: ${documentName} is written while it is no well-formed XML (${broken})`);
+    }
+    if (broken === undefined) notWellFormed.delete(documentName);
+    else notWellFormed.set(documentName, broken);
+    // a store that changed nothing (every REST or MCP read stores on disconnect)
+    // leaves the file alone: no write, no reader ever sees it half written
+    if (written.get(documentName) === content) return;
+    const onDisk = await readFile(disk, "utf8").catch(() => undefined);
+    if (onDisk !== content) {
+      try {
+        await replaceFile(disk, content);
+      } catch (e) {
+        const why = (e as NodeJS.ErrnoException).code ?? (e as Error).message;
+        throw new NotStored(documentName, `the file refused it: ${why}`, true, e);
+      }
+      console.log(`write-through: ${documentName} (${content.length} chars)`);
+    }
+    written.set(documentName, content);
   };
 
   return {
@@ -342,9 +473,12 @@ export function makeCollabHooks(deps: CollabDeps) {
           const seeded = Y.encodeStateAsUpdate(document);
           if (seeded.length <= maxDocBytes) lineage.saveSeed(documentName, seeded);
           docGuard.load(documentName, seeded.length); // the blob IS the encoded size
+          if (!codec) written.set(documentName, content); // the file holds what the seed read
           console.log(`seeded: ${documentName} (${content.length} chars from workspace)`);
         }
       }
+      // what live.db (or a document over the size limit's file) holds of it now
+      durable.set(documentName, Y.snapshot(document));
       // track the room as live ONLY here: onAuthenticate has passed, splitRoom +
       // toDiskPath + existsSync validated it, and a Document IS being created so
       // afterUnloadDocument will symmetrically remove it. (Doing this in the pre-auth
@@ -432,40 +566,68 @@ export function makeCollabHooks(deps: CollabDeps) {
 
     // Debounced by Hocuspocus itself (default: 2s after last change, max 10s).
     async onStoreDocument({ document, documentName }: { document: Y.Doc; documentName: string }) {
-      // renamed away (#208): its state moved to the new room — writing it
-      // through would recreate the old file, persisting it the old lineage row
-      if (migrations?.isRetired(documentName)) return;
-      const update = Y.encodeStateAsUpdate(document);
-      docGuard.stored(documentName, update.length); // re-anchor the ingest guard's estimate
-      if (update.length > maxDocBytes) {
-        // refuse to persist an oversized room — bounds disk + restart-reload memory.
-        // The in-memory doc is left as-is; the cap keeps the DURABLE footprint bounded.
-        console.log(`skip persist: ${documentName} is ${update.length}B (> ${maxDocBytes}B cap) — not written`);
-        return;
+      // renamed away (#208) or deleted: its state moved to the new room or went
+      // with the file. Writing it through would recreate the old file, persisting
+      // it the old lineage row; and nothing is left to retry
+      if (migrations?.isRetired(documentName)) return void storeHealth?.forget(documentName);
+      try {
+        await storeRoom(document, documentName);
+      } catch (e) {
+        // a shutdown gave up on it (StoreHealth.lastTry): Hocuspocus unloads a
+        // document only after a store that did not throw, and server.destroy()
+        // waits until every document has unloaded
+        if (storeHealth?.shuttingDown()) {
+          if (e instanceof NotStored) storeHealth.failed(documentName, e.reason, e.inLiveDb);
+          const lost = !(e instanceof NotStored)
+            ? (e as Error).message
+            : e.inLiveDb
+              ? `not stored (${e.reason}); live.db has its changes, its file does not`
+              : `not stored (${e.reason}); what changed since its last store is in neither live.db nor its file`;
+          console.log(`shutdown: gave up on ${documentName}: ${lost}`);
+          return;
+        }
+        // recorded: a REST/MCP save answers 503, /healthz, the log and the room's
+        // editors hear of it (store-health.ts), and the room stays loaded
+        // (beforeUnloadDocument) and is stored again until a store works. No
+        // throw: Hocuspocus would log it, stack and all, at every retry
+        if (e instanceof NotStored && storeHealth) return void storeHealth.failed(documentName, e.reason, e.inLiveDb);
+        // a refusal of the model file guard, or no store health to keep the room
+        // loaded: Hocuspocus logs it and skips the unload after it
+        throw e;
       }
-      lineage.save(documentName, update);
-      const codec = codecOf(documentName);
-      const content = codec ? codec.encode(readSnapshot(document)) : document.getText(CONTENT_KEY).toString();
-      const disk = await resolveRoom(documentName);
-      // a structured file that already holds this document, as its codec reads
-      // it, keeps its bytes: merely opening or reading a board (a REST read's
-      // direct connection always stores on disconnect) must not turn an empty
-      // or otherwise valid but non-canonical file into a changed one. A text
-      // room's write-through is its bytes, written as always
-      if (codec && (await holdsDocument(disk, content, codec))) return;
-      // an XML model (BPMN, DMN) that is no well-formed XML right now (a merge
-      // that crossed, a tag half typed in the source view) is written as it is:
-      // the file, the lineage and the workspace's changes stay one state, which
-      // the catch-up and "Load latest" rely on. The log says so once per state;
-      // the canvases' repair or the next edit heals it, the release refuses it
-      const broken = byExtension(documentName)?.mediaKind === "xml" ? xmlProblem(content) : undefined;
-      if (broken !== undefined && notWellFormed.get(documentName) !== broken) {
-        console.log(`WARN: ${documentName} is written while it is no well-formed XML (${broken})`);
+      storeHealth?.stored(documentName);
+    },
+
+    // Hocuspocus unloads a document when its last connection closes (a REST or
+    // MCP call's direct one too) without asking whether its last store worked: a
+    // room whose store failed held changes that were then nowhere (live.db had
+    // refused them) or only in live.db, its file behind. It stays loaded until a
+    // store works (StoreHealth retries it); a throw here makes Hocuspocus keep
+    // it (StaysLoaded: one Hocuspocus does not log). A retired room's state went
+    // with its rename, delete or reset
+    async beforeUnloadDocument({ documentName }: { documentName: string }) {
+      if (migrations?.isRetired(documentName)) return void storeHealth?.forget(documentName);
+      const failure = storeHealth?.holds(documentName) ? storeHealth.failure(documentName) : undefined;
+      if (failure) throw new StaysLoaded(documentName, failure.reason);
+    },
+
+    // a client that joins while the room's store fails hears so at once (the
+    // others heard it when it started, server.ts StoreHealth notify): its
+    // unsynced count says only that the room has its changes. Never throws
+    async connected({
+      documentName,
+      connection,
+    }: {
+      documentName: string;
+      connection: { sendStateless(payload: string): void };
+    }) {
+      const failure = storeHealth?.failure(documentName);
+      if (!failure) return;
+      try {
+        connection.sendStateless(storeNotice(failure));
+      } catch {
+        // the connection is closing: it hears it again when it rejoins
       }
-      if (broken === undefined) notWellFormed.delete(documentName);
-      else notWellFormed.set(documentName, broken);
-      await writeFile(disk, content);
-      console.log(`write-through: ${documentName} (${content.length} chars)`);
     },
 
     // Hocuspocus registers this only AFTER onLoadDocument, and Yjs emits an
@@ -503,7 +665,12 @@ export function makeCollabHooks(deps: CollabDeps) {
       migrations?.forget(documentName);
       docGuard.drop(documentName); // symmetric with load() — the guard map must not grow
       notWellFormed.delete(documentName);
+      written.delete(documentName);
+      durable.delete(documentName);
       roomRepos.delete(documentName);
+      // it unloads only once a store worked (beforeUnloadDocument), it was
+      // retired, or a shutdown gave up on it: no entry may outlive the room
+      storeHealth?.forget(documentName);
       console.log(`unloaded: ${documentName}`);
     },
   };

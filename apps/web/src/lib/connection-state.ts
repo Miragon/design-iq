@@ -35,6 +35,9 @@ export interface EditorSyncState {
   unsynced: number;
   /** the linked rooms' changes the host has not confirmed (a board's models) */
   linkedUnsynced: number;
+  /** the room has every change, but the host could not store them anywhere but in
+   *  its memory (its store notice): a host restart would lose them, this tab keeps them */
+  inMemoryOnly?: boolean;
 }
 
 /**
@@ -47,10 +50,12 @@ export interface EditorSyncState {
  * confirmed shortly before the socket dropped until the rejoin's sync (the host
  * may have died before it stored it: LiveSession.onUnsynced). So a host restart
  * or a network blip with nothing typed holds nothing, and leaving then is not
- * asked about.
+ * asked about. Held as well: changes the host confirmed but keeps in its memory
+ * alone, because its store failed (`inMemoryOnly`).
  */
 export function editorHolds(state: EditorSyncState): Unconfirmed {
   if (!state.attached) return "none";
+  if (state.inMemoryOnly) return "held";
   if (state.unsynced + state.linkedUnsynced === 0) return "none";
   return state.status === "live" ? "sending" : "held";
 }

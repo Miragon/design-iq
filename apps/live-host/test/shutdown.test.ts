@@ -89,3 +89,26 @@ test("a flush that fails still ends the sockets; the hard exit stays the last wo
   t.mock.timers.tick(25_000);
   assert.equal(events.at(-1), "exit 0", "the hard exit, below the platform's kill timeout");
 });
+
+test("the closing line names the documents whose store still failed at the last try", async () => {
+  const lines: string[] = [];
+  const deps = (givenUp?: readonly string[]): ShutdownDeps => ({
+    flush: () => Promise.resolve(givenUp ? { givenUp } : undefined),
+    closeSockets: () => undefined,
+    closeHttp: () => undefined,
+    closeIdle: () => undefined,
+    exit: () => undefined,
+    log: (line) => void lines.push(line),
+    hardExitMs: 25_000,
+  });
+  gracefulShutdown(deps(["acme/models/processes/order.bpmn"]))("SIGTERM");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.match(
+    lines.at(-1) ?? "",
+    /^flush complete in \d+ms, except 1 document\(s\) given up: acme\/models\/processes\/order\.bpmn$/,
+  );
+  lines.length = 0;
+  gracefulShutdown(deps([]))("SIGTERM");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.match(lines.at(-1) ?? "", /^flush complete: live documents persisted in \d+ms$/);
+});

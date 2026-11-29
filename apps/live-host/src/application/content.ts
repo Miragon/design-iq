@@ -30,10 +30,9 @@
  * content instead of writing — a caller can never overwrite an edit it has
  * not seen.
  */
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { readFile } from "node:fs/promises";
 
 import { CONTENT_KEY, roomName } from "@designiq/contracts/live";
 import type {
@@ -62,6 +61,8 @@ import {
 import { type DiscoveredModel, discoverModels, loadContentConfig } from "../repos/content.ts";
 import type { ConnectedRepo } from "../repos/registry.ts";
 import { modelPath } from "./model-path.ts";
+import { replaceFile } from "./replace-file.ts";
+import type { StoreHealth } from "./store-health.ts";
 import { modelFileRefusal } from "./workspace-paths.ts";
 
 /** the minimal direct-connection surface (structural — no @hocuspocus import) */
@@ -84,6 +85,26 @@ export interface ContentDeps {
    *  the registry resolution (the board's codec for a .board, undefined for
    *  every text notation); tests inject their own */
   docCodec?: (path: string) => DocCodec | undefined;
+  /** which rooms could not be stored (application/store-health.ts): a save asks
+   *  after its store and answers 503 instead of a 200 for a change that is gone */
+  storeHealth?: Pick<StoreHealth, "failure">;
+}
+
+/** a write's change reached the live document; throws when the room could not
+ *  store it (live.db, the file, the size limit): the caller must not hear 200,
+ *  and hears what is kept of the change meanwhile (store-health.ts) */
+function assertStored(opts: ContentDeps, repo: ConnectedRepo, safePath: string): void {
+  const failure = opts.storeHealth?.failure(roomName(repo.fullName, safePath));
+  if (failure === undefined) return;
+  const kept = failure.inLiveDb
+    ? "the Live Host's database has the change, but the file does not, so a release does not contain it yet"
+    : "the change is only in the Live Host's memory and is lost if the host stops or crashes before a store works";
+  throw new AppError(
+    "content/not-stored",
+    `the change reached the live document but the Live Host could not store it (${failure.reason}): ${kept}. ` +
+      "The host keeps the document loaded and retries the store until it works. Tell your administrator",
+    { status: 503, expose: true },
+  );
 }
 
 /** the code of a structured file on disk its strict reader refuses: the
@@ -321,6 +342,7 @@ async function saveLive(
     });
   });
   if (!outcome) throw new Error(`write produced no outcome: ${safePath}`); // unreachable
+  if (outcome.ok) assertStored(opts, repo, safePath);
   return outcome;
 }
 
@@ -373,31 +395,6 @@ async function saveOverUnreadable(
     console.log(`repaired: ${room} (an unreadable ${byExtension(safePath)?.id ?? "model"} saved over)`);
     return saved(current);
   });
-}
-
-/**
- * Write `text` over the file at `disk` in one step: into a temp file beside
- * it, renamed over it. The repair writes outside the room, and a ws load
- * takes no part in content.ts's room queue: a file written in place is
- * truncated before it is written, and a load reading it then would take the
- * empty text for an empty board, seed the room with it, and its next store
- * would write that over the repaired file. A load now reads the old text
- * (refused) or the whole new one. The rename also replaces a symlink swapped
- * in meanwhile instead of writing through it. The temp file's name starts
- * with "." so no room ever maps to it (splitRoom), and `wx` never opens
- * anything already there; it is removed when the write fails.
- */
-async function replaceFile(disk: string, text: string): Promise<void> {
-  const temp = join(dirname(disk), `.${basename(disk)}.${randomUUID()}.tmp`);
-  // the file keeps its permission bits (git records the executable one)
-  const mode = (await stat(disk)).mode & 0o777;
-  try {
-    await writeFile(temp, text, { flag: "wx", mode });
-    await rename(temp, disk);
-  } catch (e) {
-    await rm(temp, { force: true }).catch(() => undefined);
-    throw e;
-  }
 }
 
 /** what a save of a text would do, without saving (checkContent): the
@@ -537,6 +534,7 @@ export async function editContent(
       updateText(ytext, next);
     });
   });
+  assertStored(opts, repo, safePath);
 }
 
 /** the platform validator for whatever notation this path is — checkModel is

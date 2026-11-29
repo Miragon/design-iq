@@ -114,6 +114,22 @@ test("a host restart or a network blip with nothing typed holds nothing: leaving
   );
 });
 
+test("changes the host keeps in its memory alone, its store failing, are held: confirmed, yet in no store", () => {
+  // the room confirmed them (unsynced 0), live.db and the file refused them: a restart loses them there
+  assert.equal(
+    editorHolds({ attached: true, status: "live", unsynced: 0, linkedUnsynced: 0, inMemoryOnly: true }),
+    "held",
+  );
+  assert.equal(
+    editorHolds({ attached: true, status: "live", unsynced: 0, linkedUnsynced: 0, inMemoryOnly: false }),
+    "none",
+  );
+  assert.equal(
+    editorHolds({ attached: false, status: "connecting", unsynced: 0, linkedUnsynced: 0, inMemoryOnly: true }),
+    "none",
+  );
+});
+
 test("a board's models count: an edit in a node is held while the board's own room is confirmed", () => {
   assert.equal(editorHolds({ attached: true, status: "live", unsynced: 0, linkedUnsynced: 2 }), "sending");
   assert.equal(editorHolds({ attached: true, status: "error", unsynced: 0, linkedUnsynced: 2 }), "held");

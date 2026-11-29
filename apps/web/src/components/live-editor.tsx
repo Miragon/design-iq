@@ -45,7 +45,7 @@ import type * as Y from "yjs";
 
 import { AssistMenu } from "@/components/assist-menu";
 import { DuplicateModelDialog } from "@/components/duplicate-model-dialog";
-import { type EditorStatus, EditorToolbar, type ToolbarPanelItem } from "@/components/editor-toolbar";
+import { type EditorStatus, EditorToolbar, type NotStored, type ToolbarPanelItem } from "@/components/editor-toolbar";
 import { HistoryDiffDialog } from "@/components/history-diff-dialog";
 import { HistoryPanel } from "@/components/history-panel";
 import { ReleaseDialog } from "@/components/release-dialog";
@@ -185,7 +185,6 @@ export function LiveEditor({
   shownRef.current = toolbarStatus;
   const unsyncedRef = useRef(0);
   const changesRef = useRef<UnconfirmedSource | undefined>(undefined);
-  useEffect(() => changesRef.current?.changed(), [toolbarStatus]);
   // the token the session signs in with, read at every sign-in: a new sign-in (the
   // person signed in again after the session ended) reaches the open session, which
   // keeps its document and what is unconfirmed in it, instead of a new one
@@ -197,6 +196,12 @@ export function LiveEditor({
   useEffect(() => {
     if (me.wsToken !== firstToken.current) reauthenticateRef.current();
   }, [me.wsToken]);
+  /** the host could not store the room's latest changes (its store notice): the
+   *  room has them, the unsynced count is 0, and they are in no store */
+  const [notStored, setNotStored] = useState<NotStored | null>(null);
+  const notStoredRef = useRef<NotStored | null>(null);
+  notStoredRef.current = notStored;
+  useEffect(() => changesRef.current?.changed(), [toolbarStatus, notStored]);
   const [error, setError] = useState<string | null>(null);
   // a refusal of the room (its reason), worded at render: the person may keep typing
   // after it, and its banner names the changes that are not saved by then
@@ -378,6 +383,8 @@ export function LiveEditor({
         status: shownRef.current,
         unsynced: unsyncedRef.current,
         linkedUnsynced: linked.state().unsynced,
+        // the host keeps them in its memory alone: a restart loses them there, this tab would bring them back
+        inMemoryOnly: notStoredRef.current !== null && !notStoredRef.current.inLiveDb,
       }),
     );
     changesRef.current = changes;
@@ -688,6 +695,11 @@ export function LiveEditor({
       if (cancelled) return;
       // a dropped socket after a close is a restart: the rejoin follows
       closedRoom.online(online);
+      if (!online) {
+        // what the host stored is unknown until it is back: it says so again then
+        notStoredRef.current = null;
+        setNotStored(null);
+      }
       if (!online && attached) setStatus((now) => (now === "error" ? now : "reconnecting"));
     });
     const offUnsynced = session.onUnsynced((count) => {
@@ -695,6 +707,14 @@ export function LiveEditor({
       if (cancelled) return;
       setHoldsUnsaved(count > 0);
       changes.changed();
+    });
+    // the room has every change, and the host could not store them (or stored
+    // them again): the unsynced count cannot tell
+    const offStoreState = session.onStoreState((notice) => {
+      if (cancelled) return;
+      const next = notice.stored ? null : { reason: notice.reason ?? "", inLiveDb: notice.inLiveDb === true };
+      notStoredRef.current = next;
+      setNotStored(next);
     });
     const offSynced = session.onSynced(() => {
       if (cancelled) return;
@@ -729,6 +749,7 @@ export function LiveEditor({
       offOnline();
       offUnsynced();
       offLinked();
+      offStoreState();
       closedRoom.dispose();
       changes.release();
       if (changesRef.current === changes) changesRef.current = undefined;
@@ -742,6 +763,7 @@ export function LiveEditor({
       setEditorMenu(undefined);
       setSourceMenus([]);
       setUnrenderable(null);
+      setNotStored(null);
       mounted?.destroy();
       // the linked files' socket goes once the editor that opened them let go
       // of them (MountedEditor.unmounted): the mounted one, or one whose mount
@@ -978,6 +1000,7 @@ export function LiveEditor({
         backDir={backDir}
         notationLabel={notation && !isBpmn ? notation.label : undefined}
         status={toolbarStatus}
+        notStored={notStored}
         presence={presence}
         modeActions={editorActions}
         sourceMenus={sourceShown ? sourceMenus : []}

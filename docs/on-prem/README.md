@@ -305,6 +305,63 @@ free = degraded). `200` with `status: "ok"`, or `503` with `status: "degraded"`:
 `sqlite` is `ok` when a test write to `live.db` went through, else SQLite's error, such as
 `attempt to write a readonly database`.
 
+`stores` appears, with `degraded`, while a document could not be stored: `live.db` refused
+its history, its file could not be written (a permission, a full disk), or it grew past
+`LIVE_MAX_DOC_BYTES`. Each entry names the document, the reason, since when, and whether
+`live.db` has the change (`inLiveDb`). A REST or MCP save into such a document answers `503`
+instead of claiming success.
+
+While its store fails, the Live Host keeps the document loaded, also after everyone has
+left it, and stores it again after 2 s, then at growing intervals up to every 30 s, until a
+store works; then the entry goes. What is kept until then:
+
+- `inLiveDb: true` (only the file refused it): `live.db` has the change and a restart keeps
+  it, but the file, and so a release, lacks it until a store works (after a restart: with
+  the document's next edit).
+- `inLiveDb: false` (`live.db` refused it, or the size limit): the change is only in the
+  host's memory. A crash or a kill loses it.
+
+On a stop (`SIGTERM`, `SIGINT`, `SIGHUP`) the host stores each such document once more and
+gives up on those that still fail, each named in the log (`shutdown: gave up on <document>`)
+and again in the closing line (`flush complete ..., except N document(s) given up`). A
+change that was only in memory is then lost. Free the disk or fix the permission before
+you restart, and watch for the entry to clear.
+
+```json
+{
+  "status": "degraded",
+  "stores": [
+    {
+      "room": "acme/processes/processes/order.bpmn",
+      "reason": "the file refused it: EACCES",
+      "since": "2026-11-28T09:12:44.000Z",
+      "inLiveDb": true
+    }
+  ]
+}
+```
+
+A document nobody changed since it was opened or last stored is no failure: a read of a
+model over `LIVE_MAX_DOC_BYTES`, or one while `live.db` is briefly locked, keeps nothing
+loaded, since `live.db` or the file already holds what it says.
+
+The log has one line when a document's store starts failing
+(`not stored: <document>: <reason>`), one when the reason changes, one an hour while it goes on (`still not stored`)
+and one when a store works again (`stored again`). The editors in the document see "Not
+saved" (or "Not written to file" when only the file refused it) instead of "Live". While the
+change is in the host's memory only, the browser asks before such a tab is closed: the tab
+holds the change too, and brings it back after a restart that lost it. VS Code shows a
+warning.
+
+A document kept loaded with nobody in it does not block "Load latest": the reset discards
+its change with the other unreleased changes, and the repository page lists it among them
+before it asks. A conflict's "use main's version" retires such a document the same way.
+
+A document's file is written only when its text changed, and in one step (a temp file
+beside it, `.designiq-<uuid>.tmp`, renamed over it), so git, a release or the validator
+never read it half written. A temp file a killed host left behind is removed when the
+restarted host first uses that repository, and is never listed as a change.
+
 Standalone (on-prem) the full detail is public: a single-tenant box has nothing to gate.
 Only in cell mode is the detail reduced to `{ "status": ... }` unless the poller presents
 the cell secret as a bearer token. Point your monitoring at the status code.

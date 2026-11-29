@@ -143,3 +143,70 @@ test("syncRepo: a discarded model rename sends its todos back to the old id; dec
     { notation: "wardley", from: "tea-house", to: "tea", file: "processes/tea.owm" },
   ]);
 });
+
+test("syncRepo: a loaded room nobody is in is retired, its loads held until the reset is done; one a person is in still refuses", async () => {
+  const events: string[] = [];
+  const previews = {
+    attended: (room: string) => room === "acme/models/processes/kai.bpmn",
+    retire: (room: string) => {
+      events.push(`retire:${room}`);
+      return undefined;
+    },
+    hold: (rooms: string[]) => {
+      events.push(`hold:${rooms.join(",")}`);
+      return () => void events.push("release");
+    },
+  };
+  // a room kept loaded while its store fails, nobody in it (and a board's preview alike)
+  const held = "acme/models/processes/order.bpmn";
+  // its change only in live.db (its file refused it): a file the reset leaves alone
+  const fileRefused = "acme/models/processes/ship.bpmn";
+  const { deps: d, calls } = deps({
+    liveDocs: () => [held, fileRefused, "other/repo/processes/x.bpmn"],
+    previews,
+    workspaces: {
+      isHostRepo: () => false,
+      ensure: async () => "/ws",
+      resetToDefault: async () => {
+        events.push("reset");
+        calls.reset++;
+        return ["processes/order.bpmn"];
+      },
+    },
+    lineageFollowsFile: (_repo, path) => void events.push(`follows:${path}`),
+  });
+  await syncRepo(d, REPO);
+  assert.deepEqual(events, [
+    `hold:${held},${fileRefused}`,
+    `retire:${held}`,
+    `retire:${fileRefused}`,
+    "reset",
+    "follows:processes/order.bpmn",
+    // its lineage takes the reset file in too, or the discarded change would come back
+    "follows:processes/ship.bpmn",
+    "release",
+  ]);
+
+  // Kai has a model open: refused, nothing retired
+  events.length = 0;
+  const open = deps({ liveDocs: () => [held, "acme/models/processes/kai.bpmn"], previews });
+  await assert.rejects(syncRepo(open.deps, REPO), (e: unknown) => e instanceof AppError && e.status === 409);
+  assert.deepEqual(events, []);
+  assert.equal(open.calls.reset, 0);
+
+  // a reset that fails still releases the held loads
+  events.length = 0;
+  const failing = deps({
+    liveDocs: () => [held],
+    previews,
+    workspaces: {
+      isHostRepo: () => false,
+      ensure: async () => "/ws",
+      resetToDefault: async () => {
+        throw new Error("fetch failed");
+      },
+    },
+  });
+  await assert.rejects(syncRepo(failing.deps, REPO), /fetch failed/);
+  assert.deepEqual(events, [`hold:${held}`, `retire:${held}`, "release"]);
+});

@@ -224,6 +224,54 @@ export const parseMovedNotice = (payload: string): MovedNotice | undefined => {
   return { type: MOVED_NOTICE, to: p.to, room: p.room, by: typeof p.by === "string" ? p.by : "" };
 };
 
+// ── store state: a stateless message, NEVER in the Y.Doc ────────────────────
+// An editor's unsynced count reaches 0 once the room has its change, whether or
+// not the Live Host could then store it (live.db refused it, the file did, the
+// document is over LIVE_MAX_DOC_BYTES). The host tells the room's editors when
+// its store starts failing (and a client that joins while it fails), and again
+// once a store worked; a client that loses its connection no longer knows and
+// hears it anew after it rejoins.
+
+export const STORE_NOTICE = "designiq/store";
+
+/** the room's last store worked (`stored`), or why it failed */
+export interface StoreNotice {
+  type: typeof STORE_NOTICE;
+  stored: boolean;
+  /** why the store failed (absent when stored) */
+  reason?: string;
+  /** live.db holds the change and only the model's file lacks it, so a restart
+   *  keeps it; false: the change is in the host's memory only */
+  inLiveDb?: boolean;
+}
+
+/** the stateless payload the Live Host sends: a failure, or none (stored) */
+export const storeNotice = (failure?: { reason: string; inLiveDb: boolean }): string =>
+  JSON.stringify(
+    failure
+      ? { type: STORE_NOTICE, stored: false, reason: failure.reason, inLiveDb: failure.inLiveDb }
+      : { type: STORE_NOTICE, stored: true },
+  );
+
+/** a stateless payload read as a StoreNotice; undefined for anything else */
+export const parseStoreNotice = (payload: string): StoreNotice | undefined => {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(payload);
+  } catch {
+    return undefined;
+  }
+  const p = parsed as Partial<StoreNotice> | null;
+  if (p?.type !== STORE_NOTICE || typeof p.stored !== "boolean") return undefined;
+  if (p.stored) return { type: STORE_NOTICE, stored: true };
+  return {
+    type: STORE_NOTICE,
+    stored: false,
+    reason: typeof p.reason === "string" ? p.reason : "",
+    inLiveDb: p.inLiveDb === true,
+  };
+};
+
 /** the reason the Live Host gives when a signed-in user already holds as many live
  *  connections as one user may (LIVE_MAX_WS_PER_USER): an authentication refusal the
  *  editor names instead of "access denied" */

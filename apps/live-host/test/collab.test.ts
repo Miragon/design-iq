@@ -8,20 +8,36 @@
  * never re-seeded on top — the historic every-character-duplicates bug class.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 
-import { SESSION_EXPIRED, STALE_HISTORY, TOO_MANY_CONNECTIONS } from "@designiq/contracts/live";
+import {
+  parseStoreNotice,
+  SESSION_EXPIRED,
+  STALE_HISTORY,
+  STORE_NOTICE,
+  TOO_MANY_CONNECTIONS,
+} from "@designiq/contracts/live";
 import * as Y from "yjs";
 
 import { LineageStore } from "../src/adapters/sqlite/lineage-store.ts";
 import { type Session, SessionStore } from "../src/adapters/sqlite/sessions.ts";
 import { type CollabDeps, makeCollabHooks } from "../src/application/collab.ts";
 import { RoomMigrations } from "../src/application/room-migrations.ts";
+import { StoreHealth } from "../src/application/store-health.ts";
 import { CONNECTION_HEADER, ConnectionLimiter } from "../src/domain/conn-limit.ts";
 import { DocSizeGuard } from "../src/domain/doc-size-guard.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
@@ -415,14 +431,18 @@ test("an XML model that is no well-formed XML right now is written as it is: fil
   assert.equal(stored.getText("content").toString(), await readFile(file, "utf8"));
 });
 
-test("onStoreDocument above the cap skips persist + write-through but still re-anchors the guard", async () => {
+test("onStoreDocument above the cap skips persist + write-through, fails (the doc stays in memory) and still re-anchors the guard", async () => {
   const guard = new DocSizeGuard(10);
-  const { ws, deps, hooks } = setup({ docGuard: guard, maxDocBytes: 10 });
+  const storeHealth = new StoreHealth({ log: () => undefined });
+  const { ws, deps, hooks } = setup({ docGuard: guard, maxDocBytes: 10, storeHealth });
   writeFileSync(join(ws, "processes", "order", "order.bpmn"), "<original/>");
 
   const doc = new Y.Doc();
   doc.getText("content").insert(0, "definitely more than ten bytes of content");
+  // recorded, and no throw: Hocuspocus would log it, stack and all, at every retry
   await hooks.onStoreDocument({ document: doc, documentName: ROOM });
+  assert.match(storeHealth.problem(ROOM) ?? "", /over the 10 byte limit \(LIVE_MAX_DOC_BYTES\)/);
+  await assert.rejects(() => hooks.beforeUnloadDocument({ documentName: ROOM }), { name: "StaysLoaded" });
 
   assert.equal(deps.lineage.load(ROOM), undefined, "oversized doc must never reach SQLite");
   assert.equal(
@@ -642,4 +662,222 @@ test("the history check across one connection: until its first step proves it, e
   const known = {};
   await handle(syncMessage(0, Y.encodeStateVector(peer)), known);
   await handle(syncMessage(0, Y.encodeStateVector(old)), known);
+});
+
+// ── storing honestly (review H14, M4, M7, M18) ──────────────────────────────
+
+test("a store that changed nothing leaves the file alone; a change replaces it in one step", async () => {
+  const { ws, hooks } = setup();
+  const file = join(ws, "processes", "order", "order.bpmn");
+  writeFileSync(file, '<bpmn v="1"></bpmn>');
+  const doc = new Y.Doc();
+  await hooks.onLoadDocument({ document: doc, documentName: ROOM });
+  const before = statSync(file);
+  await hooks.onStoreDocument({ document: doc, documentName: ROOM }); // a read's disconnect
+  assert.equal(statSync(file).mtimeMs, before.mtimeMs, "not rewritten");
+  doc.getText("content").insert(0, "<!-- edited -->");
+  await hooks.onStoreDocument({ document: doc, documentName: ROOM });
+  assert.equal(readFileSync(file, "utf8"), '<!-- edited --><bpmn v="1"></bpmn>');
+  assert.notEqual(statSync(file).ino, before.ino, "written beside and renamed over, never truncated in place");
+  assert.ok(!readdirSync(join(ws, "processes", "order")).some((f) => f.endsWith(".tmp")), "no temp file left");
+});
+
+test("a store the file or live.db refuses fails, is recorded, and clears with the next store that works", async () => {
+  const storeHealth = new StoreHealth({ log: () => undefined });
+  const { ws, deps, hooks } = setup({ storeHealth });
+  const dir = join(ws, "processes", "order");
+  writeFileSync(join(dir, "order.bpmn"), '<bpmn v="1"></bpmn>');
+  const doc = new Y.Doc();
+  await hooks.onLoadDocument({ document: doc, documentName: ROOM });
+  doc.getText("content").insert(0, "<!-- edited -->");
+  chmodSync(dir, 0o555); // the file cannot be replaced (a root-owned checkout after a rollback)
+  try {
+    await hooks.onStoreDocument({ document: doc, documentName: ROOM });
+  } finally {
+    chmodSync(dir, 0o755);
+  }
+  assert.match(storeHealth.problem(ROOM) ?? "", /the file refused it: EACCES/);
+  assert.ok(deps.lineage.load(ROOM), "live.db has the change");
+  await hooks.onStoreDocument({ document: doc, documentName: ROOM });
+  assert.equal(storeHealth.problem(ROOM), undefined);
+
+  const refusing = setup({
+    storeHealth,
+    lineage: Object.assign(new LineageStore(new DatabaseSync(":memory:"), REPO.fullName), {
+      save: () => {
+        throw new Error("database or disk is full");
+      },
+    }),
+  });
+  writeFileSync(join(refusing.ws, "processes", "order", "order.bpmn"), '<bpmn v="1"></bpmn>');
+  const other = new Y.Doc();
+  await refusing.hooks.onLoadDocument({ document: other, documentName: ROOM });
+  other.getText("content").insert(0, "x");
+  await refusing.hooks.onStoreDocument({ document: other, documentName: ROOM });
+  assert.equal(storeHealth.problem(ROOM), "live.db refused it: database or disk is full");
+
+  // without a store health to keep the room loaded, a failed store still throws
+  const tiny = setup({ maxDocBytes: 4, docGuard: new DocSizeGuard(4) });
+  const third = new Y.Doc();
+  third.getText("content").insert(0, "x".repeat(10));
+  await assert.rejects(() => tiny.hooks.onStoreDocument({ document: third, documentName: ROOM }), /not stored/);
+});
+
+// ── a failed store keeps its document (review of the honest store) ──────────
+
+test("a room whose last store failed stays loaded until a store works; then it may unload", async () => {
+  const storeHealth = new StoreHealth({ log: () => undefined });
+  const { ws, hooks } = setup({ storeHealth });
+  const dir = join(ws, "processes", "order");
+  writeFileSync(join(dir, "order.bpmn"), '<bpmn v="1"></bpmn>');
+  const doc = new Y.Doc();
+  await hooks.onLoadDocument({ document: doc, documentName: ROOM });
+  await hooks.beforeUnloadDocument({ documentName: ROOM }); // nothing failed: it may unload
+  doc.getText("content").insert(0, "<!-- edited -->");
+  chmodSync(dir, 0o555); // the file cannot be replaced
+  try {
+    await hooks.onStoreDocument({ document: doc, documentName: ROOM });
+    // Hocuspocus asks before every unload: the last client leaving, a REST read's
+    // disconnect. Its refusal has no message: Hocuspocus logs a hook's error, stack
+    // and all, only when it has one
+    await assert.rejects(
+      () => hooks.beforeUnloadDocument({ documentName: ROOM }),
+      (e: unknown) => {
+        assert.ok(e instanceof Error);
+        assert.equal(e.name, "StaysLoaded");
+        assert.equal(e.message, "");
+        assert.equal((e as Error & { why?: string }).why, "the file refused it: EACCES");
+        return true;
+      },
+    );
+  } finally {
+    chmodSync(dir, 0o755);
+  }
+  await hooks.onStoreDocument({ document: doc, documentName: ROOM }); // the retry, the cause gone
+  await hooks.beforeUnloadDocument({ documentName: ROOM });
+  assert.equal(readFileSync(join(dir, "order.bpmn"), "utf8"), '<!-- edited --><bpmn v="1"></bpmn>');
+});
+
+test("a store-health entry goes with its room: unloaded, or retired by a rename or a delete", async () => {
+  const storeHealth = new StoreHealth({ log: () => undefined });
+  const migrations = new RoomMigrations();
+  const { hooks } = setup({ storeHealth, migrations });
+  storeHealth.failed(ROOM, "the file refused it: EACCES", true);
+  await hooks.afterUnloadDocument({ documentName: ROOM });
+  assert.deepEqual(storeHealth.failures(), [], "an unloaded room leaves /healthz");
+
+  // retired: its state went with the rename (or the delete), nothing is owed
+  storeHealth.failed(ROOM, "live.db refused it: database or disk is full");
+  migrations.retire(ROOM);
+  await hooks.beforeUnloadDocument({ documentName: ROOM }); // it may unload
+  assert.deepEqual(storeHealth.failures(), []);
+  storeHealth.failed(ROOM, "live.db refused it: database or disk is full");
+  await hooks.onStoreDocument({ document: new Y.Doc(), documentName: ROOM }); // a retry of it
+  assert.deepEqual(storeHealth.failures(), []);
+});
+
+test("a store failing after a shutdown's last try is given up: no throw, so Hocuspocus unloads the document", async () => {
+  const storeHealth = new StoreHealth({ log: () => undefined });
+  const { ws, hooks } = setup({
+    storeHealth,
+    lineage: Object.assign(new LineageStore(new DatabaseSync(":memory:"), REPO.fullName), {
+      save: () => {
+        throw new Error("database or disk is full");
+      },
+    }),
+  });
+  writeFileSync(join(ws, "processes", "order", "order.bpmn"), '<bpmn v="1"></bpmn>');
+  const doc = new Y.Doc();
+  await hooks.onLoadDocument({ document: doc, documentName: ROOM });
+  doc.getText("content").insert(0, "x");
+  await hooks.onStoreDocument({ document: doc, documentName: ROOM });
+  await assert.rejects(() => hooks.beforeUnloadDocument({ documentName: ROOM }), { name: "StaysLoaded" });
+  assert.deepEqual(
+    (await storeHealth.lastTry()).map(({ room }) => room),
+    [ROOM],
+  );
+  await hooks.onStoreDocument({ document: doc, documentName: ROOM }); // server.destroy()'s store: given up
+  await hooks.beforeUnloadDocument({ documentName: ROOM });
+  await hooks.afterUnloadDocument({ documentName: ROOM });
+  assert.deepEqual(
+    storeHealth.abandoned().map(({ room, inLiveDb }) => ({ room, inLiveDb })),
+    [{ room: ROOM, inLiveDb: false }],
+    "still named for the shutdown's log",
+  );
+});
+
+// ── a room that holds nothing new is no failure (review of the kept rooms) ──
+
+test("a room over the size limit that nobody changed is no failure: a read of it neither holds the room nor records it", async () => {
+  const storeHealth = new StoreHealth({ log: () => undefined });
+  const { ws, deps, hooks } = setup({ docGuard: new DocSizeGuard(40), maxDocBytes: 40, storeHealth });
+  const file = join(ws, "processes", "order", "order.bpmn");
+  const big = `<bpmn>${"x".repeat(80)}</bpmn>`;
+  writeFileSync(file, big);
+  const doc = new Y.Doc();
+  await hooks.onLoadDocument({ document: doc, documentName: ROOM });
+  assert.equal(deps.lineage.load(ROOM), undefined, "over the limit: only its file holds it");
+  // a REST or MCP read's disconnect stores: its file holds this document already
+  await hooks.onStoreDocument({ document: doc, documentName: ROOM });
+  assert.deepEqual(storeHealth.failures(), []);
+  await hooks.beforeUnloadDocument({ documentName: ROOM }); // it may unload
+  assert.equal(readFileSync(file, "utf8"), big);
+
+  // a change it cannot store is a failure, and keeps the room loaded
+  doc.getText("content").delete(6, 10);
+  await hooks.onStoreDocument({ document: doc, documentName: ROOM });
+  assert.match(storeHealth.problem(ROOM) ?? "", /byte limit/);
+  await assert.rejects(() => hooks.beforeUnloadDocument({ documentName: ROOM }), { name: "StaysLoaded" });
+});
+
+test("live.db refusing a store of a room that changed nothing since its last store loses nothing: no failure", async () => {
+  const storeHealth = new StoreHealth({ log: () => undefined });
+  let refuse = false;
+  const lineage = new LineageStore(new DatabaseSync(":memory:"), REPO.fullName);
+  const save = lineage.save.bind(lineage);
+  const { ws, hooks } = setup({
+    storeHealth,
+    lineage: Object.assign(lineage, {
+      save: (room: string, update: Uint8Array) => {
+        if (refuse) throw new Error("database is locked");
+        save(room, update);
+      },
+    }),
+  });
+  writeFileSync(join(ws, "processes", "order", "order.bpmn"), '<bpmn v="1"></bpmn>');
+  const doc = new Y.Doc();
+  await hooks.onLoadDocument({ document: doc, documentName: ROOM });
+  doc.getText("content").insert(0, "<!-- edited -->");
+  await hooks.onStoreDocument({ document: doc, documentName: ROOM }); // live.db takes it
+  refuse = true;
+  await hooks.onStoreDocument({ document: doc, documentName: ROOM }); // a read's disconnect, live.db locked
+  assert.deepEqual(storeHealth.failures(), [], "live.db holds this state already");
+  await hooks.beforeUnloadDocument({ documentName: ROOM });
+  doc.getText("content").insert(0, "<!-- again -->");
+  await hooks.onStoreDocument({ document: doc, documentName: ROOM });
+  assert.equal(storeHealth.problem(ROOM), "live.db refused it: database is locked");
+});
+
+test("a client that joins a room whose store fails hears so at once; one joining a healthy room hears nothing", async () => {
+  const storeHealth = new StoreHealth({ log: () => undefined });
+  const { hooks } = setup({ storeHealth });
+  const sent: string[] = [];
+  const connection = { sendStateless: (payload: string) => void sent.push(payload) };
+  await hooks.connected({ documentName: ROOM, connection });
+  assert.deepEqual(sent, []);
+  storeHealth.failed(ROOM, "the file refused it: EACCES", true);
+  await hooks.connected({ documentName: ROOM, connection });
+  assert.deepEqual(
+    sent.map((payload) => parseStoreNotice(payload)),
+    [{ type: STORE_NOTICE, stored: false, reason: "the file refused it: EACCES", inLiveDb: true }],
+  );
+  // a connection that is closing does not throw
+  await hooks.connected({
+    documentName: ROOM,
+    connection: {
+      sendStateless: () => {
+        throw new Error("closed");
+      },
+    },
+  });
 });

@@ -145,6 +145,7 @@ import {
   type RenameDeps,
   renameModel,
 } from "../application/scaffold.ts";
+import type { StoreHealth } from "../application/store-health.ts";
 import { syncRepo } from "../application/sync.ts";
 import type { TodoJobs } from "../application/todo-jobs.ts";
 import { closeTodoFor, fileTodo, listOpenTodos, listTodoTypesFor, todoListModel } from "../application/todos.ts";
@@ -199,6 +200,8 @@ export interface ApiOptions {
   /** a room's file was rewritten out of band (sync, a conflict kept as main): its
    *  lineage takes the file in at the next open */
   lineageFollowsFile: (repo: ConnectedRepo, path: string) => void;
+  /** rooms the host could not store (application/store-health.ts): a save answers 503 */
+  storeHealth?: Pick<StoreHealth, "failure">;
   /** re-key a room's Yjs lineage — a moved model keeps its unreleased history */
   renameLineage: (from: string, to: string) => void;
   /** a renamed model's room migration (#208): retire a loaded room (notice
@@ -928,10 +931,12 @@ export function startApi(port: number, opts: ApiOptions): Server {
         }
         // hard-reset the workspace onto origin/<default> ("load latest from main")
         // — DISCARDS unreleased live edits (the web client confirms first). Refuses
-        // the in-place host checkout (422) and repos with open sessions (409).
+        // the in-place host checkout (422) and repos with open sessions (409); a
+        // loaded room nobody is in is retired instead (application/sync.ts).
         if (repoRoute[2] === "sync") {
           if (req.method !== "POST") return send(res, 405, { error: "method not allowed" });
-          const result = await syncRepo(opts, repo, session.user.login);
+          const previews = previewRooms(opts, session.user.name || session.user.login);
+          const result = await syncRepo({ ...opts, previews }, repo, session.user.login);
           console.log(
             `synced ${repo.fullName} → origin/${repo.defaultBranch} by @${session.user.login}: ${result.changed.length} file(s) reset`,
           );
@@ -1097,7 +1102,8 @@ export function startApi(port: number, opts: ApiOptions): Server {
           if (body.keep !== "main" && body.keep !== "workspace") {
             return send(res, 400, { error: 'keep must be "main" or "workspace"' });
           }
-          const result = await resolveConflict(opts, repo, { path: body.path, keep: body.keep });
+          const previews = previewRooms(opts, session.user.name || session.user.login);
+          const result = await resolveConflict({ ...opts, previews }, repo, { path: body.path, keep: body.keep });
           console.log(
             `conflict resolved in ${repo.fullName} by @${session.user.login}: ${result.path} → ${result.keep}`,
           );

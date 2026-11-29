@@ -601,3 +601,55 @@ test("onDefaultBranch: clone and hard reset report origin's tip commit time; rec
     else process.env.LIVE_GIT_URL_OVERRIDE = previous;
   }
 });
+
+// ── a crash's leftover temp files (replaceFile, domain/temp-file.ts) ─────────
+
+test("a crash's leftover temp files go at the workspace's first ensure, and a temp file is never a change", async () => {
+  const f = catchUpFixture({ "processes/order.bpmn": "v1" });
+  const LEFT = "3f2b8c1e-9a4d-4e7f-b6c5-0d1e2f3a4b5c";
+  const WRITING = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+  // a host killed between replaceFile's write and its rename: today's name, and
+  // the older one of the board repair, in a subfolder
+  f.write({
+    [`processes/.designiq-${LEFT}.tmp`]: "v1-half",
+    [`processes/sub/.order.bpmn.${LEFT}.tmp`]: "v1-half",
+  });
+  await f.wm.ensure(f.repo);
+  assert.equal(f.read(`processes/.designiq-${LEFT}.tmp`), null, "removed");
+  assert.equal(f.read(`processes/sub/.order.bpmn.${LEFT}.tmp`), null, "removed");
+
+  // once per process only: a temp file of a write in flight now is left alone
+  f.write({
+    [`processes/.designiq-${WRITING}.tmp`]: "being written",
+    "processes/order.bpmn": "v1-live",
+    "processes/new.bpmn": "brand new",
+  });
+  await f.wm.ensure(f.repo);
+  assert.equal(f.read(`processes/.designiq-${WRITING}.tmp`), "being written");
+  // ... and never listed: not in the overview, the release pool or "Load latest"
+  assert.deepEqual(await f.wm.changedFiles(f.repo, "processes"), [
+    { path: "processes/new.bpmn", status: "added" },
+    { path: "processes/order.bpmn", status: "modified" },
+  ]);
+  assert.deepEqual((await f.wm.changedPaths(f.repo, "processes")).sort(), [
+    "processes/new.bpmn",
+    "processes/order.bpmn",
+  ]);
+  assert.deepEqual((await f.wm.resetToDefault(f.repo)).sort(), ["processes/new.bpmn", "processes/order.bpmn"]);
+});
+
+test("the in-place host checkout is swept of leftover temp files too, only in its models folder", async () => {
+  const hostRoot = mkdtempSync(join(tmpdir(), "designiq-host-"));
+  const UUID = "3f2b8c1e-9a4d-4e7f-b6c5-0d1e2f3a4b5c";
+  writeFiles(hostRoot, {
+    "designiq.yml": "models: processes\n",
+    "processes/order.bpmn": "v1",
+    [`processes/.designiq-${UUID}.tmp`]: "half",
+    [`src/.designiq-${UUID}.tmp`]: "outside the models folder: not ours to touch",
+  });
+  const wm = manager(hostRoot, mkdtempSync(join(tmpdir(), "designiq-data-")));
+  assert.equal(await wm.ensure(repo("Miragon/design-iq")), hostRoot);
+  assert.equal(existsSync(join(hostRoot, "processes", `.designiq-${UUID}.tmp`)), false);
+  assert.equal(existsSync(join(hostRoot, "src", `.designiq-${UUID}.tmp`)), true);
+  assert.equal(readFileSync(join(hostRoot, "processes", "order.bpmn"), "utf8"), "v1");
+});

@@ -18,7 +18,7 @@
  * `<override>/<owner>/<name>.git` instead of the provider URL.
  */
 import { existsSync, lstatSync } from "node:fs";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import type { FileCommitWire } from "@designiq/contracts/live-host";
@@ -36,7 +36,8 @@ import {
 } from "../domain/catch-up.ts";
 import { describeError } from "../domain/error-detail.ts";
 import { FILE_LOG_FORMAT, parseFileLog } from "../domain/file-history.ts";
-import { hasContentConfig } from "./content.ts";
+import { isReplaceTemp } from "../domain/temp-file.ts";
+import { hasContentConfig, loadContentConfig } from "./content.ts";
 import type { ConnectedRepo, RepoRegistry } from "./registry.ts";
 
 /** model blobs can exceed execFile's 1 MB default (large BPMN diagrams) */
@@ -94,6 +95,8 @@ export class WorkspaceManager {
   private readonly ensured = new Map<string, number>();
   /** single-flight: concurrent ensure() for the same repo share one promise */
   private readonly inflight = new Map<string, Promise<string>>();
+  /** per repo, the sweep of a crash's leftover temp files (sweepOnce) */
+  private readonly sweeps = new Map<string, Promise<void>>();
   /** per-repo chain of the git operations that write .git/index (catch-up,
    *  release marks, conflict resolution, reset) — they never interleave */
   private readonly tails = new Map<string, Promise<unknown>>();
@@ -146,7 +149,10 @@ export class WorkspaceManager {
   }
 
   async ensure(repo: ConnectedRepo): Promise<string> {
-    if (this.isHostRepo(repo.fullName)) return this.dir(repo);
+    if (this.isHostRepo(repo.fullName)) {
+      await this.sweepOnce(repo, this.dir(repo));
+      return this.dir(repo);
+    }
     const existing = this.inflight.get(repo.fullName);
     if (existing) return existing;
     const p = this.provision(repo).finally(() => this.inflight.delete(repo.fullName));
@@ -168,6 +174,7 @@ export class WorkspaceManager {
     const url = this.cleanUrl(repo);
 
     if (existsSync(join(dir, ".git"))) {
+      await this.sweepOnce(repo, dir);
       if (Date.now() - (this.ensured.get(repo.fullName) ?? 0) > 60_000) {
         try {
           await runGit(["-C", dir, "fetch", "origin", repo.defaultBranch], { env: gitEnv(token) });
@@ -191,8 +198,48 @@ export class WorkspaceManager {
       throw new Error(`clone ${repo.fullName} failed: ${scrub((e as Error).message)}`);
     }
     this.ensured.set(repo.fullName, Date.now());
+    // a fresh clone has no leftovers, and from here on writes may be in flight
+    this.sweeps.set(repo.fullName, Promise.resolve());
     await this.noteDefaultBranch(repo, dir);
     return dir;
+  }
+
+  /**
+   * Remove the temp files a host killed in the middle of a write left in the
+   * models folder (replaceFile writes one beside a file and renames it over it;
+   * domain/temp-file.ts): untracked, they were listed as new files and could be
+   * released. Once per repo and process, on its first ensure, before ensure()
+   * hands out the checkout to anyone: every writer ensures first, so no write of
+   * this process can be in flight yet. A sweep that fails is logged, never fatal.
+   */
+  private sweepOnce(repo: ConnectedRepo, dir: string): Promise<void> {
+    let sweep = this.sweeps.get(repo.fullName);
+    if (!sweep) {
+      sweep = this.sweepTemps(dir).catch((e) =>
+        console.log(`${repo.fullName}: leftover temp files not removed: ${describeError(e)}`),
+      );
+      this.sweeps.set(repo.fullName, sweep);
+    }
+    return sweep;
+  }
+
+  /** the walk skips what discovery skips (dot folders, node_modules: no model
+   *  lives there) and never follows a symlink */
+  private async sweepTemps(dir: string): Promise<void> {
+    const cfg = loadContentConfig(dir);
+    if (!cfg || !existsSync(join(dir, cfg.processes))) return;
+    const walk = async (folder: string): Promise<void> => {
+      for (const entry of await readdir(folder, { withFileTypes: true })) {
+        const path = join(folder, entry.name);
+        if (entry.isDirectory()) {
+          if (!entry.name.startsWith(".") && entry.name !== "node_modules") await walk(path);
+        } else if (entry.isFile() && isReplaceTemp(entry.name)) {
+          await rm(path, { force: true });
+          console.log(`removed a leftover temp file: ${path}`);
+        }
+      }
+    };
+    await walk(join(dir, cfg.processes));
   }
 
   /**
@@ -571,7 +618,8 @@ export class WorkspaceManager {
         `${diff}\n${untracked}`
           .split("\n")
           .map((l) => l.trim())
-          .filter(Boolean),
+          // a write's temp file (a crash's leftover, or one being written) is no change
+          .filter((p) => p && !isReplaceTemp(p)),
       );
       return [...paths];
     } catch {
@@ -618,12 +666,14 @@ export class WorkspaceManager {
       const out = new Map<string, "modified" | "added" | "deleted">();
       for (const line of diff.split("\n")) {
         const [status, path] = line.split("\t").map((c) => c.trim());
-        if (!status || !path) continue;
+        if (!status || !path || isReplaceTemp(path)) continue;
         out.set(path, status.startsWith("D") ? "deleted" : status.startsWith("A") ? "added" : "modified");
       }
       for (const line of untracked.split("\n")) {
         const path = line.trim();
-        if (path) out.set(path, "added");
+        // a write's temp file (a crash's leftover, or one being written) is
+        // nothing to release
+        if (path && !isReplaceTemp(path)) out.set(path, "added");
       }
       // a platform rename/move names the file an added path came from — only
       // while BOTH halves are still changes (a released or undone half ends it)
@@ -760,7 +810,7 @@ export class WorkspaceManager {
     for (const list of [diff, untracked]) {
       for (const line of list.split("\n")) {
         const p = line.trim();
-        if (p) affected.add(p);
+        if (p && !isReplaceTemp(p)) affected.add(p); // a leftover temp file is no model
       }
     }
     await runGit(["-C", dir, "reset", "--hard", `origin/${repo.defaultBranch}`]);

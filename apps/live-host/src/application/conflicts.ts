@@ -6,9 +6,11 @@
  *
  *   keep "main"       the file takes the default branch's version — ONLY this
  *                     file, every other unreleased edit stays. Refused while
- *                     the file is open in a live session (the editor's
+ *                     a person may have the file open (the editor's
  *                     write-through would put the old state right back), the
- *                     same gate the full reset has.
+ *                     same gate the full reset has; a loaded room nobody is in
+ *                     (a board's preview, a room kept loaded while its store
+ *                     fails) is retired first, as the reset retires it.
  *   keep "workspace"  the local version stays and the flag goes — the next
  *                     release deliberately replaces upstream's change.
  *
@@ -22,6 +24,7 @@ import type { ResolveConflictBody, ResolveConflictResult } from "@designiq/contr
 import { AppError } from "@designiq/http-kit";
 
 import type { ConnectedRepo } from "../repos/registry.ts";
+import type { PreviewRooms } from "./scaffold.ts";
 
 export interface ConflictDeps {
   workspaces: {
@@ -36,6 +39,9 @@ export interface ConflictDeps {
   };
   /** repo-qualified document names of live rooms */
   liveDocs: () => string[];
+  /** a loaded room nobody is in is retired instead of refusing "main". Absent:
+   *  every loaded room refuses */
+  previews?: Pick<PreviewRooms, "attended" | "retire" | "hold">;
   /** the room's file was replaced by main's: its lineage takes it in at the next open */
   lineageFollowsFile: (repo: ConnectedRepo, path: string) => void;
 }
@@ -54,15 +60,30 @@ export async function resolveConflict(
   }
   const room = roomName(repo.fullName, body.path);
   if (body.keep === "main") {
-    if (opts.liveDocs().includes(room)) {
+    const loaded = opts.liveDocs().includes(room);
+    const previews = opts.previews;
+    if (loaded && (!previews || previews.attended(room))) {
       throw new AppError(
         "conflict/live-session",
         `${body.path} is open in a live editing session — close it before taking ${repo.defaultBranch}'s version`,
         { status: 409, expose: true },
       );
     }
-    await opts.workspaces.takeUpstream(repo, body.path);
-    opts.lineageFollowsFile(repo, body.path);
+    // a loaded room nobody is in never writes its state back over main's
+    // version, and its loads wait until the file is in place
+    const release = loaded && previews ? previews.hold([room]) : undefined;
+    try {
+      if (release) {
+        previews?.retire(room);
+        console.log(
+          `conflict ${repo.fullName}: retired ${room}, loaded with nobody in it, for ${repo.defaultBranch}'s version`,
+        );
+      }
+      await opts.workspaces.takeUpstream(repo, body.path);
+      opts.lineageFollowsFile(repo, body.path);
+    } finally {
+      release?.();
+    }
   } else {
     await opts.workspaces.keepWorkspace(repo, body.path);
   }
