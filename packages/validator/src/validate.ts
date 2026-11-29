@@ -21,7 +21,7 @@
 // eslint-disable-next-line @typescript-eslint/triple-slash-reference -- an import cannot carry ambient modules
 /// <reference path="./moddle.d.ts" />
 import { readFileSync } from "node:fs";
-import { posix, relative, resolve } from "node:path";
+import { posix, resolve } from "node:path";
 
 import { byExtension, byId, movedModelPath } from "@designiq/notations";
 import { kindOf } from "@designiq/notations/bpmn-kinds";
@@ -208,7 +208,7 @@ const text = (value: unknown): string | undefined =>
  * M13). A namespace declaration counts where it is in scope: on the element
  * and below it.
  */
-function xmlFacts(raw: string): XmlFacts {
+function xmlFacts(qualified: Record<string, unknown>): XmlFacts {
   const facts: XmlFacts = { undeclared: new Set(), ids: new Map(), unbounded: [] };
   const visit = (name: string, node: unknown, scope: ReadonlyMap<string, string>): void => {
     // an element given as its text alone has no attributes and no children
@@ -243,11 +243,98 @@ function xmlFacts(raw: string): XmlFacts {
       for (const child of asArray(fields[key])) visit(key, child, inScope);
     }
   };
-  for (const [key, node] of Object.entries(parseXmlQualified(raw))) {
+  for (const [key, node] of Object.entries(qualified)) {
     if (key.startsWith("?")) continue; // the XML declaration and processing instructions
     for (const root of asArray(node)) visit(key, root, new Map());
   }
   return facts;
+}
+
+/** an exception's message, for a finding */
+const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/**
+ * The two parses every check of a BPMN or DMN file reads (the names as
+ * written for xmlFacts, the namespace-free tree for the rest), or undefined
+ * after an ERROR `<family>/xml` that says why there are none. XMLValidator
+ * passes texts the parser then refuses: a DOCTYPE declaring an external entity
+ * ("External entities are not supported": none is ever resolved, by any
+ * reader here) and a comment left open at the end ("Comment is not closed.").
+ * Such a file is a finding of its own, never an exception that ends a CLI run
+ * before the other files are reported or turns a save into a 500 (review
+ * L24, L13).
+ */
+function readXml(
+  raw: string,
+  family: "bpmn" | "dmn",
+  err: (ruleId: string, message: string) => void,
+): { qualified: Record<string, unknown>; defs: ReturnType<typeof parseXml>["definitions"] } | undefined {
+  const wf = XMLValidator.validate(raw);
+  if (wf !== true) {
+    err(`${family}/xml`, `not well-formed XML: ${wf.err.msg}`);
+    return undefined;
+  }
+  try {
+    return { qualified: parseXmlQualified(raw), defs: parseXml(raw).definitions };
+  } catch (e) {
+    const doctype = /<!DOCTYPE/i.test(raw) ? ` (a ${family === "bpmn" ? "BPMN" : "DMN"} model needs no DOCTYPE)` : "";
+    err(`${family}/xml`, `the XML cannot be read: ${errorText(e)}${doctype}`);
+    return undefined;
+  }
+}
+
+/** what opens and closes a comment, a CDATA section and a processing instruction */
+const SKIPPED_SPANS: ReadonlyArray<readonly [string, string]> = [
+  ["<!--", "-->"],
+  ["<![CDATA[", "]]>"],
+  ["<?", "?>"],
+];
+
+/**
+ * The line of each XML comment in `raw`, read past CDATA sections and
+ * processing instructions (a `<!--` in one of them is text, no comment).
+ * One pass over the text.
+ */
+function commentLines(raw: string): number[] {
+  const lines: number[] = [];
+  let line = 1;
+  let counted = 0;
+  const lineAt = (offset: number): number => {
+    for (; counted < offset; counted++) if (raw.charCodeAt(counted) === 10) line++;
+    return line;
+  };
+  let at = raw.indexOf("<");
+  while (at !== -1) {
+    const span = SKIPPED_SPANS.find(([open]) => raw.startsWith(open, at));
+    if (span?.[0] === "<!--") lines.push(lineAt(at));
+    const end = span ? raw.indexOf(span[1], at + span[0].length) : at;
+    if (end === -1) break;
+    at = raw.indexOf("<", end + (span ? span[1].length : 1));
+  }
+  return lines;
+}
+
+/**
+ * The comments of a BPMN or DMN file (review L25). bpmn-js and dmn-js read
+ * none of them, so the first edit on the canvas writes the file back without
+ * them, as every BPMN and DMN modeler does. They are kept nowhere else, since
+ * a comment is no part of the model, its place in the text a regenerated file
+ * has no counterpart for, and a canvas locked by a comment would let anyone
+ * who types one stop everyone's diagram: a WARN that names where they are
+ * and where a note survives, in the editor's Problems and in a save's
+ * warnings, before the canvas drops them. The loss check of the canvas
+ * (live-client's xmlLosses) leaves them out for the same reason.
+ */
+function checkComments(raw: string, family: "bpmn" | "dmn", warn: (ruleId: string, message: string) => void): void {
+  const lines = commentLines(raw);
+  if (lines.length === 0) return;
+  const where = `${lines.length === 1 ? "line" : "lines"} ${lines.slice(0, 3).join(", ")}${lines.length > 3 ? ", …" : ""}`;
+  const keep = family === "bpmn" ? "a documentation or a text annotation" : "a description or a text annotation";
+  warn(
+    `${family}/comment`,
+    `${lines.length === 1 ? "an XML comment" : `${lines.length} XML comments`} (${where}): the visual editor ` +
+      `keeps no comment and drops ${lines.length === 1 ? "it" : "them"} with its next save. Keep a note in ${keep} instead`,
+  );
 }
 
 /**
@@ -388,14 +475,12 @@ export function checkBpmnXml(
     findings.push({ severity: "WARN", ruleId, file, message });
   };
 
-  const wf = XMLValidator.validate(raw);
-  if (wf !== true) {
-    err("bpmn/xml", `not well-formed XML: ${wf.err.msg}`);
-    return { findings, called: [], decides: [] };
-  }
-  const facts = xmlFacts(raw);
+  const read = readXml(raw, "bpmn", err);
+  if (!read) return { findings, called: [], decides: [] };
+  const facts = xmlFacts(read.qualified);
   checkXmlNames(facts, "bpmn", err);
   checkModdle(raw, facts, "bpmn", err, warn);
+  checkComments(raw, "bpmn", warn);
 
   // #117: sticky extension elements (bpmiq:sticky — legacy-name-ok) are
   // DISCUSSION artifacts — never process content (every checker below ignores
@@ -426,7 +511,7 @@ export function checkBpmnXml(
     );
   }
 
-  const defs = parseXml(raw).definitions;
+  const defs = read.defs;
   // collaborations have one <bpmn:process> per pool — always treat as a list
   const processes = asArray(defs?.process as Record<string, unknown>[]);
   if (processes.length === 0) {
@@ -605,16 +690,14 @@ export function checkDmnXml(raw: string, opts: { file?: string } = {}): { findin
     findings.push({ severity: "WARN", ruleId, file, message });
   };
 
-  const wf = XMLValidator.validate(raw);
-  if (wf !== true) {
-    err("dmn/xml", `not well-formed XML: ${wf.err.msg}`);
-    return { findings };
-  }
-  const facts = xmlFacts(raw);
+  const read = readXml(raw, "dmn", err);
+  if (!read) return { findings };
+  const facts = xmlFacts(read.qualified);
   checkXmlNames(facts, "dmn", err);
   checkModdle(raw, facts, "dmn", err, warn);
+  checkComments(raw, "dmn", warn);
 
-  const defs = parseXml(raw).definitions;
+  const defs = read.defs;
   const decisions = asArray(defs?.decision as Record<string, any>[]);
   const inputData = asArray(defs?.inputData as Record<string, any>[]);
   if (decisions.length === 0) {
@@ -895,15 +978,24 @@ export interface CheckContext {
 export function checkModel(raw: string, ctx: CheckContext): Finding[] | undefined {
   const notation = ctx.notation ?? byExtension(ctx.path)?.id;
   if (!notation || !byId(notation)) return undefined;
-  const base =
-    notation === "bpmn"
-      ? checkBpmnXml(raw, { file: ctx.path }).findings
-      : notation === "dmn"
-        ? checkDmnXml(raw, { file: ctx.path }).findings
-        : checkSchemaModel(raw, { file: ctx.path, notation });
-  // what a board shows that its canvas cannot, on a board its reader takes
-  const board = notation === "board" && !base.some((f) => f.severity === "ERROR") ? checkBoardNodes(raw, ctx.path) : [];
-  return [...base, ...board, ...checkRefs(notation, raw, ctx)];
+  try {
+    const base =
+      notation === "bpmn"
+        ? checkBpmnXml(raw, { file: ctx.path }).findings
+        : notation === "dmn"
+          ? checkDmnXml(raw, { file: ctx.path }).findings
+          : checkSchemaModel(raw, { file: ctx.path, notation });
+    // what a board shows that its canvas cannot, on a board its reader takes
+    const board =
+      notation === "board" && !base.some((f) => f.severity === "ERROR") ? checkBoardNodes(raw, ctx.path) : [];
+    return [...base, ...board, ...checkRefs(notation, raw, ctx)];
+  } catch (e) {
+    // the last line of defence: a reader that throws on a text it cannot read
+    // makes that file's ERROR, never a CLI run that ends before the other
+    // files are reported or a save that answers 500 (review L13)
+    const ruleId = byId(notation)?.mediaKind === "xml" ? `${notation}/xml` : `${notation}/parse`;
+    return [{ severity: "ERROR", ruleId, file: ctx.path, message: `could not be read: ${errorText(e)}` }];
+  }
 }
 
 /**
@@ -1018,7 +1110,11 @@ function danglingMessage(ref: ModelRef, ctx: CheckContext): string {
     return `board node ${ref.fromElement} shows ${ref.to.notation ?? "model"} '${ref.to.id}', which is not a model in this repo (deleted or renamed?)`;
   }
   if (ref.rel === "calls") {
-    return `callActivity calls '${ref.to.id}', which is not a process in this repo (external or dangling?)`;
+    const message = `callActivity calls '${ref.to.id}', which is not a process in this repo (external or dangling?)`;
+    // a Camunda 8 processId is a process's id, which a file's stem need not be
+    return ref.via
+      ? `${message}: designIQ resolves a call by the called model's file stem, so the ${ref.via} must be the stem of a .bpmn file in the models folder`
+      : message;
   }
   if (ref.rel === "decides" && ref.fromElement) {
     return `businessRuleTask ${ref.fromElement} decides '${ref.to.id}', which is not a decision in this repo (external or dangling?)`;
@@ -1029,7 +1125,7 @@ function danglingMessage(ref: ModelRef, ctx: CheckContext): string {
 
 // ── CLI (invoked by src/cli.ts — the dedicated bin entry) ───────────────────────
 
-export const CLI_USAGE = `Usage: designiq-validate [--root <dir>] [--format text|json] [<model-id>]
+export const CLI_USAGE = `Usage: designiq-validate [--root <dir>] [--decisions] [--format text|json] [<model-id>]
 
 Validates a designIQ content repository: the checkout at --root (default: the
 current directory), whose root designiq.yml names the models folder. Reads the
@@ -1037,6 +1133,10 @@ checkout as data and runs none of its code.
 
   <model-id>       check one model only (its file stem)
   --root <dir>     the checkout to validate
+  --decisions      also run the decision gate on every .dmn: the FEEL analysis
+                   (invalid FEEL, rules that never decide, dead requirements)
+                   and the test cases in <decision>.tests.yaml next to it; a
+                   failing case is an ERROR (rule ids decision/...)
   --format json    one JSON object on stdout: { ok, errors, warnings, checked,
                    findings: [{ severity, ruleId, file, message }] }
   --help, -h       this text
@@ -1051,16 +1151,19 @@ export interface CliReport {
   errors: number;
   warnings: number;
   checked: { processes: number; decisions: number; others: number };
+  /** with --decisions: the decision test cases run, and how many of them failed */
+  decisionCases?: { run: number; failed: number };
   findings: Finding[];
 }
 
 /** the CLI's options, out of argv (which keeps the rest: the model id) */
-function cliOptions(argv: string[]): { format: "text" | "json"; help: boolean; version: boolean } {
-  const opts = { format: "text" as "text" | "json", help: false, version: false };
+function cliOptions(argv: string[]): { format: "text" | "json"; help: boolean; version: boolean; decisions: boolean } {
+  const opts = { format: "text" as "text" | "json", help: false, version: false, decisions: false };
   for (let i = 0; i < argv.length;) {
     const arg = argv[i]!;
     if (arg === "--help" || arg === "-h") opts.help = true;
     else if (arg === "--version" || arg === "-v") opts.version = true;
+    else if (arg === "--decisions") opts.decisions = true;
     else if (arg === "--format" || arg.startsWith("--format=")) {
       const value = arg === "--format" ? argv[i + 1] : arg.slice("--format=".length);
       if (value !== "text" && value !== "json") {
@@ -1082,9 +1185,68 @@ function cliOptions(argv: string[]): { format: "text" | "json"; help: boolean; v
   return opts;
 }
 
+let gateModules: ReturnType<typeof loadDecisionGate> | undefined;
+
+/**
+ * The decision gate's modules. The engine under them loads inferno (its
+ * dmn-js add-on's UI), whose development build announces itself with
+ * console.info, on stdout, which carries the report (`--format json` is one
+ * JSON object there): the announcement goes to stderr instead.
+ */
+async function loadDecisionGate() {
+  const info = console.info;
+  console.info = (...args: unknown[]) => console.error(...args);
+  try {
+    const [{ checkDecision }, { testsPathFor }] = await Promise.all([
+      import("@designiq/decisions/gate"),
+      import("@designiq/decisions/tests"),
+    ]);
+    return { checkDecision, testsPathFor };
+  } finally {
+    console.info = info;
+  }
+}
+
+/**
+ * The decision gate (--decisions) of the .dmn at `path`: its FEEL analysis
+ * and the test cases next to it (@designiq/decisions/gate, the computation
+ * the Live Host and the DMN editor run). Loaded on demand: the FEEL engine is
+ * no part of the library or of a run without the flag.
+ */
+async function decisionGateOf(
+  root: string,
+  path: string,
+  dmn: string,
+): Promise<{ findings: Finding[]; cases: number; failedCases: number }> {
+  const { checkDecision, testsPathFor } = await (gateModules ??= loadDecisionGate());
+  let tests: string | undefined;
+  try {
+    tests = readFileSync(resolve(root, testsPathFor(path)), "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") {
+      const file = testsPathFor(path);
+      return {
+        findings: [{ severity: "ERROR", ruleId: "decision/tests-invalid", file, message: errorText(e) }],
+        cases: 0,
+        failedCases: 0,
+      };
+    }
+  }
+  try {
+    return checkDecision(path, dmn, tests);
+  } catch (e) {
+    // the gate of one decision that fails ends no run: it is that file's ERROR
+    return {
+      findings: [{ severity: "ERROR", ruleId: "decision/unreadable", file: path, message: errorText(e) }],
+      cases: 0,
+      failedCases: 0,
+    };
+  }
+}
+
 export async function runCli(meta: { version?: string } = {}): Promise<void> {
   const argv = process.argv.slice(2);
-  const { format, help, version } = cliOptions(argv);
+  const { format, help, version, decisions: withDecisions } = cliOptions(argv);
   if (help) {
     console.log(CLI_USAGE);
     process.exit(0);
@@ -1114,8 +1276,6 @@ export async function runCli(meta: { version?: string } = {}): Promise<void> {
     }
     process.exit(1);
   };
-
-  const rel = (p: string): string => (p.startsWith("/") ? relative(ROOT, p) : p);
 
   const {
     CONTENT_CONFIG_FILE,
@@ -1150,6 +1310,7 @@ export async function runCli(meta: { version?: string } = {}): Promise<void> {
   const modelIds = new Map<string, Set<string>>();
   for (const m of models) (modelIds.get(m.notation) ?? modelIds.set(m.notation, new Set()).get(m.notation)!).add(m.id);
   const findings: Finding[] = [];
+  const decisionCases = { run: 0, failed: 0 };
   // two contract files naming different folders: this run (and the platform)
   // reads one, a tool that predates its name reads the other and sees other
   // models — a repo-level warning, whatever the single-model filter says
@@ -1205,9 +1366,26 @@ export async function runCli(meta: { version?: string } = {}): Promise<void> {
     });
   }
   for (const model of [...processes, ...decisions, ...others, ...shadowed]) {
-    const abs = resolve(ROOT, model.path);
-    const ctx = { path: rel(abs), modelIds, models, modelsFolder: cfg.models };
-    findings.push(...(checkModel(readFileSync(abs, "utf8"), ctx) ?? []));
+    // the scan's path labels the findings: repo-relative and "/"-separated on
+    // every platform, where an absolute or a relative() path would carry "\"
+    // on Windows (review M15)
+    let raw: string;
+    try {
+      raw = readFileSync(resolve(ROOT, model.path), "utf8");
+    } catch (e) {
+      findings.push({ severity: "ERROR", ruleId: "content/unreadable", file: model.path, message: errorText(e) });
+      continue;
+    }
+    const found = checkModel(raw, { path: model.path, modelIds, models, modelsFolder: cfg.models }) ?? [];
+    findings.push(...found);
+    // the decision gate reads a DMN the model checks could read: an ERROR
+    // dmn/xml (the file is no XML a reader takes) says all there is to say
+    if (withDecisions && model.notation === "dmn" && !found.some((f) => f.ruleId === "dmn/xml")) {
+      const gate = await decisionGateOf(ROOT, model.path, raw);
+      findings.push(...gate.findings);
+      decisionCases.run += gate.cases;
+      decisionCases.failed += gate.failedCases;
+    }
   }
 
   findings.sort((a, b) => a.file.localeCompare(b.file));
@@ -1220,6 +1398,7 @@ export async function runCli(meta: { version?: string } = {}): Promise<void> {
       errors: errorCount,
       warnings: warnCount,
       checked: { processes: processes.length, decisions: decisions.length, others: others.length },
+      ...(withDecisions ? { decisionCases } : {}),
       findings: findings.map(({ severity, ruleId, file, message }) => ({ severity, ruleId, file, message })),
     };
     console.log(JSON.stringify(report, null, 2));
@@ -1234,6 +1413,9 @@ export async function runCli(meta: { version?: string } = {}): Promise<void> {
     ...(decisions.length > 0 ? [`${decisions.length} decision(s)`] : []),
     ...(others.length > 0 ? [`${others.length} other model(s)`] : []),
   ].join(", ");
-  console.log(`\n${errorCount} error(s), ${warnCount} warning(s) — ${verdict} (${checked} checked)`);
+  const cases = withDecisions
+    ? `, ${decisionCases.run} decision test case(s) run${decisionCases.failed > 0 ? `, ${decisionCases.failed} failed` : ""}`
+    : "";
+  console.log(`\n${errorCount} error(s), ${warnCount} warning(s) — ${verdict} (${checked} checked${cases})`);
   process.exit(errorCount === 0 ? 0 : 1);
 }

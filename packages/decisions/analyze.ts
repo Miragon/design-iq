@@ -276,6 +276,32 @@ function analyzeTable(view: DecisionView, findings: DecisionFinding[]): void {
   }
 }
 
+/** a letter, a digit or `_` of any script: a character a FEEL name runs on with */
+const NAME_CHAR = /[\p{L}\p{N}_]/u;
+
+/** the character before `at` and the one at `at`, by code point (a letter
+ *  beyond the BMP is two UTF-16 units) */
+const charBefore = (text: string, at: number): string =>
+  at > 0 ? (Array.from(text.slice(Math.max(0, at - 2), at)).pop() ?? "") : "";
+const charAt = (text: string, at: number): string => String.fromCodePoint(text.codePointAt(at) ?? 32);
+
+/**
+ * Whether `text` mentions the name `name` on its own: not as a part of a
+ * longer name. A word boundary (`\b`) knows ASCII letters only, so a name
+ * that starts or ends in another letter (`Übertrag`) never matched, and a
+ * requirement it is read through was reported unused (review L23).
+ */
+function mentions(text: string, name: string): boolean {
+  if (name === "") return false;
+  for (let at = text.indexOf(name); at !== -1; at = text.indexOf(name, at + 1)) {
+    const end = at + name.length;
+    const before = charBefore(text, at);
+    const after = end < text.length ? charAt(text, end) : "";
+    if (!(before !== "" && NAME_CHAR.test(before)) && !(after !== "" && NAME_CHAR.test(after))) return true;
+  }
+  return false;
+}
+
 /** wiring: an information requirement whose value nothing reads does nothing */
 function analyzeWiring(view: DerivedDecision, findings: DecisionFinding[]): void {
   const byId = new Map(view.decisions.map((d) => [d.id, d]));
@@ -301,7 +327,7 @@ function analyzeWiring(view: DerivedDecision, findings: DecisionFinding[]): void
       }
       // the variable name is what the expressions must mention — matching on the
       // raw text keeps compound expressions (`upper case(zone)`) in scope
-      if (!new RegExp(`\\b${upstream.variable.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(expressions)) {
+      if (!mentions(expressions, upstream.variable)) {
         findings.push({
           severity: "WARN",
           code: "requirement-unused",

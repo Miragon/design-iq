@@ -12,6 +12,7 @@
  * platform reads is a link this rewrites:
  *
  *   callActivity      calledElement="x"                          → a process
+ *                     <calledElement processId="x"/>             → a process (Camunda 8)
  *   businessRuleTask  decisionRef / calledDecision / calledElement="x"
  *                     <calledDecision decisionId="x"/>            → a decision
  *
@@ -53,11 +54,12 @@ export interface RetargetSpec {
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** start tags of the elements that carry references, any namespace prefix */
-const REF_TAGS = /<(?:[\w.-]+:)?(callActivity|businessRuleTask|calledDecision)\b[^>]*>/g;
+const REF_TAGS = /<(?:[\w.-]+:)?(callActivity|businessRuleTask|calledDecision|calledElement)\b[^>]*>/g;
 
 /** the attributes of a start tag that name the target, per tag */
 function attributesFor(tag: string, notation: string): string[] {
   if (notation === "bpmn" && tag === "callActivity") return ["calledElement"];
+  if (notation === "bpmn" && tag === "calledElement") return ["processId"];
   if (notation === "dmn" && tag === "businessRuleTask") return ["decisionRef", "calledDecision", "calledElement"];
   if (notation === "dmn" && tag === "calledDecision") return ["decisionId"];
   return [];

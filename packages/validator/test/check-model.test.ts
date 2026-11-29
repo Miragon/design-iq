@@ -57,6 +57,28 @@ test("checkModel(bpmn): dangling calls AND decides — historical texts, calls f
   assert.ok(links.every((f) => f.severity === "WARN"));
 });
 
+test("checkModel(bpmn): a Camunda 8 call is checked like a call, and a dangling one says what it must name", () => {
+  const C8 = `<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0">
+  <process id="P">
+    <callActivity id="Call_1"><extensionElements><zeebe:calledElement processId="Process_0x1abc"/></extensionElements></callActivity>
+    <callActivity id="Call_2"><extensionElements><zeebe:calledElement processId="invoice-handling"/></extensionElements></callActivity>
+  </process>
+</definitions>`;
+  const modelIds = new Map([["bpmn", new Set(["invoice-handling"])]]);
+  const links = (checkModel(C8, { path: "p.bpmn", modelIds }) ?? []).filter((f) => f.ruleId === "refs/dangling");
+  assert.deepEqual(
+    links.map((f) => f.message),
+    [
+      "callActivity calls 'Process_0x1abc', which is not a process in this repo (external or dangling?): designIQ " +
+        "resolves a call by the called model's file stem, so the zeebe:calledElement processId must be the stem of " +
+        "a .bpmn file in the models folder",
+    ],
+    "the call naming a model's stem resolves, the other one is reported, not left out",
+  );
+  assert.deepEqual(checkBpmnXml(C8).called, ["Process_0x1abc", "invoice-handling"]);
+});
+
 test("checkModel: NO refs verdict on not-well-formed XML (the checker's early return holds)", () => {
   // duplicate attribute: XMLValidator rejects it, the lenient parser would
   // still see the callActivity — main never warned here, neither must we

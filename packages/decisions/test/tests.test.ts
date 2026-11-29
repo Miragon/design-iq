@@ -13,7 +13,7 @@ import {
   serializeTestSuite,
   testsPathFor,
 } from "../tests.ts";
-import { RABATT, VERSAND, view } from "./fixtures.ts";
+import { FRISTEN, RABATT, VERSAND, view } from "./fixtures.ts";
 
 const SUITE = `decision: rabatt
 cases:
@@ -152,4 +152,56 @@ test("a malformed sidecar throws instead of reporting an empty green suite", () 
   assert.throws(() => parseTestSuite("cases:\n  - name: x\n    expect: 5\n"), /'expect' must be a mapping/);
   assert.throws(() => parseTestSuite("a: [unclosed", "x.yaml"), /not valid YAML/);
   assert.deepEqual(parseTestSuite("").cases, [], "an empty file is an empty suite, not an error");
+});
+
+// ── review M14: a result that is a FEEL date, time or duration ───────────────
+
+const FRIST_CASES = ["datum", "zeit", "zeitpunkt", "dauer", "kontext", "betrag"];
+
+test("golden master: a recorded date, time, duration or context passes the next run", () => {
+  const decision = view(FRISTEN);
+  const suite = { cases: FRIST_CASES.map((art) => ({ name: art, given: { art } })) };
+  const recorded = serializeTestSuite(recordExpectations(suite, runDecisionTests(decision, suite)));
+  const again = runDecisionTests(decision, parseTestSuite(recorded));
+  assert.deepEqual(
+    again.cases.map((c) => [c.name, c.status, c.failures]),
+    FRIST_CASES.map((art) => [art, "pass", []]),
+    recorded,
+  );
+  assert.deepEqual(
+    again.cases.map((c) => c.actual.value),
+    [
+      "2024-03-01",
+      "10:15:00",
+      "2024-03-01T10:15:00@Europe/Berlin",
+      "P1DT2H",
+      { ab: "2024-03-01", fristen: ["P14D", "P1M"] },
+      0.3,
+    ],
+    "a result is plain data: a temporal its ISO text, a number without binary noise",
+  );
+  assert.match(recorded, /value: 0\.3\n/, "0.1 + 0.2 is recorded as FEEL's 0.3");
+});
+
+test("a hand-written expectation of a date is the date as YAML writes it", () => {
+  const suite = parseTestSuite(`cases:
+  - name: Datum
+    given: { art: datum }
+    expect: { value: 2024-03-01 }
+  - name: Falsches Datum
+    given: { art: datum }
+    expect: { value: "2024-03-02" }
+  - name: Dauer
+    given: { art: dauer }
+    expect: { value: P1DT2H }
+`);
+  const outcome = runDecisionTests(view(FRISTEN), suite);
+  assert.deepEqual(
+    outcome.cases.map((c) => [c.name, c.status, c.failures]),
+    [
+      ["Datum", "pass", []],
+      ["Falsches Datum", "fail", [`decision 'frist': expected "2024-03-02", got "2024-03-01"`]],
+      ["Dauer", "pass", []],
+    ],
+  );
 });

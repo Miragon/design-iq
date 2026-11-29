@@ -69,12 +69,12 @@ Login, private repos and release as pull request need an OIDC provider and your 
 
 ## Validate your models
 
-After model edits, check the content repo, on your machine or as a gate in CI. Exit code 1 means errors.
+After model edits, check the content repo, on your machine or as a gate in CI. Exit code 1 means errors. `--decisions` also analyses the FEEL of every decision and runs the test cases in its `<decision>.tests.yaml`, where a failing case is an error.
 
 <!-- x-release-please-start-major -->
 
 ```sh
-npx @miragon/design-iq-validator@5 --root .
+npx @miragon/design-iq-validator@5 --root . --decisions
 ```
 
 <!-- x-release-please-end -->

@@ -711,6 +711,9 @@ importers:
       fast-xml-parser:
         specifier: 5.12.1
         version: 5.12.1
+      feelin:
+        specifier: 8.2.2
+        version: 8.2.2
       moddle-xml:
         specifier: 12.3.2
         version: 12.3.2(moddle@8.2.1)
@@ -721,6 +724,9 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
+      '@designiq/decisions':
+        specifier: workspace:*
+        version: link:../decisions
       '@designiq/notations':
         specifier: workspace:*
         version: link:../notations

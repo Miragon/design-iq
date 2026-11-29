@@ -58,6 +58,21 @@ const xml = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: "@_", 
  *  byte-identical copy — that is how the two BPMN walks drifted) */
 export const parseXml = (raw: string): Record<string, any> => xml.parse(raw) as Record<string, any>;
 
+/**
+ * The parse a DMN file's FEEL is read with: every tag value stays the text it
+ * is (parseTagValue off). parseXml turns a tag value that looks like a number
+ * into one (`0x10` into 16, `1e2` into 100), which is no harm for BPMN, whose
+ * walk reads attributes, but a rule entry is FEEL source text: `0x10` is no
+ * FEEL (the engine refuses it), and read as "16" it would match 16 and pass
+ * the syntax check (review L23).
+ */
+const dmnXml = new XMLParser({
+  ignoreAttributes: false,
+  attributeNamePrefix: "@_",
+  removeNSPrefix: true,
+  parseTagValue: false,
+});
+
 /** processing instructions left out at every depth: one nested in an element
  *  (`<?designer layout:hint="compact"?>`) is no element, and its pseudo
  *  attributes are no attributes (review of M13) */
@@ -97,6 +112,33 @@ export function decisionRefOf(task: Record<string, any>): string | undefined {
   return text === "" ? undefined : text;
 }
 
+/**
+ * The process a callActivity calls. Two spellings are read, the way
+ * decisionRefOf reads the decision a businessRuleTask names:
+ *
+ *   calledElement="x"                                     BPMN 2.0, Camunda 7
+ *   <extensionElements><calledElement processId="x"/>      Camunda 8 / Zeebe
+ *
+ * The platform contract is the same for both: the value names the called
+ * process's FILE STEM, so a Camunda 8 call whose processId is the process's
+ * id and not its file's stem is reported as dangling, never silently left out
+ * (review M12). `via` names the Zeebe spelling, so that message can say so.
+ * Exported as THE spelling list, for the same reason decisionRefOf is.
+ */
+export function calledElementOf(node: Record<string, unknown>): { ref: string; via?: string } | undefined {
+  const attribute = node["@_calledElement"];
+  const attributeText = attribute === undefined || attribute === null ? "" : String(attribute).trim();
+  if (attributeText !== "") return { ref: attributeText };
+  const extensions = node.extensionElements as Record<string, unknown> | undefined;
+  const extension = asArray(extensions?.calledElement as Record<string, unknown>[] | undefined)[0];
+  const processId = extension?.["@_processId"];
+  const text = processId === undefined || processId === null ? "" : String(processId).trim();
+  return text === "" ? undefined : { ref: text, via: ZEEBE_CALLED_ELEMENT };
+}
+
+/** how a Camunda 8 callActivity names the process it calls */
+export const ZEEBE_CALLED_ELEMENT = "zeebe:calledElement processId";
+
 // ── the ONE BPMN walk ────────────────────────────────────────────────────────
 // readBpmn serves BOTH consumers of the tree: extractBpmn (the flat
 // ModelGraph) and the validator's checkBpmnXml (per-container structure,
@@ -115,8 +157,10 @@ export interface BpmnModelNode {
   name?: string;
   /** boundaryEvent → its host activity */
   attachedTo?: string;
-  /** callActivity → the called process (raw attribute — any tag may carry it) */
+  /** callActivity → the called process (calledElementOf; any tag may carry it) */
   calledElement?: string;
+  /** the spelling calledElement was read from, when it is not the attribute (ZEEBE_CALLED_ELEMENT) */
+  calledVia?: string;
   /** businessRuleTask → the decision it delegates to (decisionRefOf) */
   decisionRef?: string;
   /** an event's trigger: its event definition tags (messageEventDefinition, …)
@@ -203,6 +247,7 @@ export function readBpmn(defs: Record<string, any>): BpmnModel {
           const nodeId = rec["@_id"];
           if (!nodeId) continue;
           const decisionRef = tag === "businessRuleTask" ? decisionRefOf(node as Record<string, any>) : undefined;
+          const called = calledElementOf(node);
           const eventDefinitions = Object.keys(rec).filter(
             (key) => key.endsWith("EventDefinition") || key === "eventDefinitionRef",
           );
@@ -211,7 +256,7 @@ export function readBpmn(defs: Record<string, any>): BpmnModel {
             tag,
             name: rec["@_name"],
             ...(rec["@_attachedToRef"] !== undefined ? { attachedTo: rec["@_attachedToRef"] } : {}),
-            ...(rec["@_calledElement"] !== undefined ? { calledElement: rec["@_calledElement"] } : {}),
+            ...(called ? { calledElement: called.ref, ...(called.via ? { calledVia: called.via } : {}) } : {}),
             ...(decisionRef ? { decisionRef } : {}),
             ...(eventDefinitions.length > 0 ? { eventDefinitions } : {}),
             container,
@@ -277,6 +322,7 @@ function extractBpmn(raw: string): ModelGraph {
     extra: {
       ...(n.container.isSubProcess && n.container.id ? { parent: n.container.id } : {}),
       ...(n.calledElement ? { calledElement: n.calledElement } : {}),
+      ...(n.calledVia ? { calledVia: n.calledVia } : {}),
       ...(n.attachedTo ? { attachedTo: n.attachedTo } : {}),
       ...(n.decisionRef ? { decisionRef: n.decisionRef } : {}),
     },
@@ -302,10 +348,10 @@ function extractBpmn(raw: string): ModelGraph {
 }
 
 /**
- * A tag's text content as a STRING. fast-xml-parser coerces tag values
- * ("42" → 42, "true" → true), but every DMN entry is FEEL SOURCE TEXT — a
- * rule entry `1` must stay the literal "1", never the number. Empty and
- * self-closing tags collapse to "" (an empty entry means "any" in DMN).
+ * A tag's text content as a STRING. Every DMN entry is FEEL SOURCE TEXT, so
+ * the DMN parse (dmnXml) keeps tag values as written: a rule entry `1` stays
+ * the literal "1", `0x10` stays "0x10". Empty and self-closing tags collapse
+ * to "" (an empty entry means "any" in DMN).
  */
 function textOf(value: unknown): string {
   if (value === undefined || value === null) return "";
@@ -335,7 +381,8 @@ export function requirementHref(req: Record<string, any>): { href: string; local
  * the ONE DMN parser on the server side.
  */
 function extractDmn(raw: string): ModelGraph {
-  const defs = parseXml(raw).definitions ?? {};
+  // the tree parseXml gives, of the DMN parse
+  const defs = (dmnXml.parse(raw) as ReturnType<typeof parseXml>).definitions ?? {};
   const nodes: ModelNode[] = [];
   const edges: ModelEdge[] = [];
   for (const input of asArray(defs.inputData as Record<string, any>[])) {
@@ -347,7 +394,10 @@ function extractDmn(raw: string): ModelGraph {
         // the DRD binds an input's value to its variable name; the InputData
         // name is only the label when a <variable> declares its own
         variable: input.variable?.["@_name"] ?? input["@_name"] ?? "",
-        typeRef: input.variable?.["@_typeRef"] ?? "string",
+        // no typeRef declares no type: DMN's "Any", the type dmn-js gives a
+        // new InputData. A simulation takes the type of the value it is given
+        // (@designiq/decisions), never a string by default (review M10)
+        typeRef: input.variable?.["@_typeRef"] ?? "Any",
       },
     });
   }
@@ -413,14 +463,45 @@ function extractDmn(raw: string): ModelGraph {
   };
 }
 
-/** `"a","b"` (a DMN inputValues/outputValues list) → the raw FEEL items */
-function splitFeelList(raw: string): string[] {
-  const trimmed = raw.trim();
-  if (trimmed === "") return [];
-  return trimmed
-    .split(",")
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0);
+/**
+ * `"a","b"` (a DMN inputValues/outputValues list) → the raw FEEL items. Split
+ * at the commas between the items only: a comma in a string literal
+ * (`"reject, block"`, a FEEL string escapes its quote as `\"`) or inside
+ * brackets (`not("a", "b")`, a list) is part of its item (review L23). A
+ * range closes with any of its brackets (`[1..5[`, `]1..5]`, `(1..5]`), so
+ * the brackets are paired as FEEL pairs them: once `..` is read in a bracket,
+ * the next `]`, `)` or `[` at its depth closes it.
+ */
+export function splitFeelList(raw: string): string[] {
+  const items: string[] = [];
+  /** the open brackets, each true once it turned out to open a range */
+  const open: boolean[] = [];
+  let inString = false;
+  let start = 0;
+  for (let at = 0; at < raw.length; at++) {
+    const char = raw[at];
+    if (inString) {
+      if (char === "\\") at++;
+      else if (char === '"') inString = false;
+      continue;
+    }
+    if (char === '"') inString = true;
+    else if (char === "." && raw[at + 1] === "." && open.length > 0) {
+      open[open.length - 1] = true;
+      at++;
+    } else if (open[open.length - 1] === true && (char === "]" || char === ")" || char === "[")) open.pop();
+    else if (char === "(" || char === "[" || char === "{") open.push(false);
+    else if (char === ")" || char === "]" || char === "}") {
+      // a `]` with nothing open starts a range open at its start (`]1..5]`)
+      if (open.length > 0) open.pop();
+      else if (char === "]") open.push(false);
+    } else if (char === "," && open.length === 0) {
+      items.push(raw.slice(start, at));
+      start = at + 1;
+    }
+  }
+  items.push(raw.slice(start));
+  return items.map((s) => s.trim()).filter((s) => s.length > 0);
 }
 
 // ── the OWM text of a Wardley Map (Miragon/modeler-suite, modelers/wardley-maps) ──

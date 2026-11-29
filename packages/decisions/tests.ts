@@ -33,7 +33,7 @@
 import type { DerivedDecision } from "@designiq/notations/derive";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 
-import type { RawValue } from "./engine.ts";
+import { plainValue, type RawValue } from "./engine.ts";
 import { type Scenario, simulateDecision } from "./simulate.ts";
 
 /** the sidecar's file suffix — `rabatt.dmn` → `rabatt.tests.yaml` */
@@ -234,7 +234,9 @@ export function runDecisionTests(view: DerivedDecision, suite: TestSuite): Suite
           failures.push(`${label} did not evaluate (is '${id}' a decision in this file?)`);
           return;
         }
-        if ("value" in want && !sameValue(want.value, got.value)) {
+        // both sides as plain data: an expectation is YAML (a date is its
+        // text there), the result is a FEEL value
+        if ("value" in want && !sameValue(plainValue(want.value), plainValue(got.value))) {
           failures.push(`${label}: expected ${show(want.value)}, got ${show(got.value)}`);
         }
         if (want.rules) {

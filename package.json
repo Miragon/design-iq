@@ -12,7 +12,7 @@
     "preinstall": "node -e \"const agent = process.env.npm_config_user_agent; if (agent && !agent.startsWith('pnpm/')) { console.error('designIQ installs with pnpm only: run pnpm install (CONTRIBUTING.md)'); process.exit(1) }\"",
     "live-host": "pnpm --filter @designiq/live-host start",
     "web:dev": "pnpm --filter @designiq/web dev",
-    "validate": "node packages/validator/src/cli.ts --root . && node packages/decisions/cli.ts --root .",
+    "validate": "node packages/validator/src/cli.ts --root . --decisions",
     "build": "pnpm -r --if-present build",
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "pnpm -r --if-present test",

@@ -37,7 +37,7 @@ processes/
   order-to-cash.bpmn              the process
   order-to-cash.storm             same id, other notation — one model, two views
   credit-limit-check.dmn          called by order-to-cash
-  credit-limit-check.tests.yaml   its cases (pnpm validate runs them)
+  credit-limit-check.tests.yaml   its cases (the validator's --decisions runs them)
   subprocesses/invoice-handling.bpmn
 ```
 
@@ -64,11 +64,13 @@ process skills.
 1. BPMN files need a complete BPMNDI section (every flow node), or the visual
    editor breaks. Keep semantics (`bpmn:*`) and layout (`bpmndi:*`) in sync.
 2. After ANY model edit, validate from the repo root and fix errors before finishing:
-   `npx @miragon/design-iq-validator@5 --root .` <!-- x-release-please-major -->
+   `npx @miragon/design-iq-validator@5 --root . --decisions` <!-- x-release-please-major -->
+   (`--decisions` also analyses the FEEL of every decision and runs its test cases).
 3. BPMN modeling conventions: tasks verb+object, events object+past participle,
    gateways as questions, lanes = team/role labels.
-4. A `callActivity`'s `calledElement` should match another process's id (its
-   `.bpmn` file stem) — the validator warns on a dangling call.
+4. A `callActivity`'s `calledElement` (Camunda 8: `<zeebe:calledElement processId>`)
+   should match another process's id (its `.bpmn` file stem): the validator warns
+   on a dangling call.
 5. When the user corrects a process, don't silently edit — file it via
    `process-feedback` and triage. In a workshop run by `collaborative-modeling`, a
    correction is a proposal in the workshop's brief instead, and the facilitator's

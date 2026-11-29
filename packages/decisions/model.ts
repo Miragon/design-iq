@@ -24,12 +24,45 @@ export type { RawValue };
 /** id prefix of the InputData we synthesize for an unmodelled variable */
 export const FREE_INPUT_PREFIX = "free:";
 
+/**
+ * The typeRef of a variable whose type the model does not say: an InputData
+ * without a typeRef or with dmn-js's default "Any", a free variable no column
+ * reads directly (`amount * quantity`, a literal expression). A simulation
+ * gives such a variable the type of the value it is handed (typeRefOfValue).
+ */
+export const ANY_TYPE = "Any";
+
+/** whether a typeRef declares no type (ANY_TYPE, or nothing) */
+export const isUntyped = (typeRef: string): boolean => typeRef.trim() === "" || typeRef.trim().toLowerCase() === "any";
+
+/** a number as a form or a scenario may spell it: `100`, `-4.5`, `.5`, `1e3` */
+const NUMERIC = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+/**
+ * The type a value of an untyped variable is evaluated as: a number or a
+ * boolean stays one, and so does a text that spells one (`"100"`, `"true"`:
+ * what a form field holds), everything else is a string. Without it the
+ * engine read every untyped value as a string, and FEEL arithmetic on a
+ * string is null: `orderValue * 0.1` gave no result for 100 (review M10).
+ */
+export function typeRefOfValue(value: unknown): string {
+  if (typeof value === "number") return "number";
+  if (typeof value === "boolean") return "boolean";
+  if (typeof value === "string") {
+    const text = value.trim();
+    if (NUMERIC.test(text)) return "number";
+    if (text === "true" || text === "false") return "boolean";
+  }
+  return "string";
+}
+
 /** one value a simulation/test case must supply */
 export interface DecisionVariable {
   /** the key a scenario supplies the value under */
   name: string;
   /** InputData id, or "free:<name>" for a synthesized one */
   id: string;
+  /** the declared type; ANY_TYPE where the model declares none (isUntyped) */
   typeRef: string;
   /** "inputData" = modelled in the DRD, "free" = only read by a table column */
   source: "inputData" | "free";
@@ -125,11 +158,15 @@ export function decisionVariables(view: DerivedDecision): DecisionVariable[] {
         if (!existing.usedBy.includes(decision.id)) existing.usedBy.push(decision.id);
         continue;
       }
+      // the type of the column that reads it directly; a variable read only
+      // in an expression (`amount * quantity`, a literal expression) has none
+      // the model states: the decision's own typeRef is that of its RESULT
+      // (`if kundentyp = "stamm" then 10 else 0` reads a string, yields a number)
       const column = decision.inputs.find((i) => variableOf(i.expression) === name);
       free.set(name, {
         name,
         id: `${FREE_INPUT_PREFIX}${name}`,
-        typeRef: column?.typeRef ?? "string",
+        typeRef: column && !isUntyped(column.typeRef) ? column.typeRef : ANY_TYPE,
         source: "free",
         usedBy: [decision.id],
       });
@@ -153,6 +190,14 @@ function optionsOf(view: DecisionView, column: number): string[] {
   return [...options];
 }
 
+/** an allowed output value as the value a rule yields: a FEEL string literal
+ *  without its quotes and escapes (`"say \"hi\""` → `say "hi"`), anything else as written */
+function literalText(entry: string): string {
+  const text = entry.trim();
+  if (text.length < 2 || !text.startsWith('"') || !text.endsWith('"')) return text;
+  return text.slice(1, -1).replace(/\\(.)/g, "$1");
+}
+
 /** one decision table → the engine's evaluation model */
 export function toDecisionModel(view: DecisionView): EngineDecisionModel {
   return {
@@ -173,7 +218,7 @@ export function toDecisionModel(view: DecisionView): EngineDecisionModel {
       name: output.name || output.label || "result",
       label: output.label || output.name,
       typeRef: output.typeRef,
-      priorityValues: output.outputValues.map((v) => v.replace(/^"|"$/g, "")),
+      priorityValues: output.outputValues.map(literalText),
     })),
     rules: view.rules.map((rule) => ({
       id: rule.id,
@@ -186,9 +231,12 @@ export function toDecisionModel(view: DecisionView): EngineDecisionModel {
 /**
  * The whole DMN → the engine's DRD model, with the free variables added as
  * synthetic InputData so tables written without a DRD evaluate like modelled
- * ones. Decision order/dependencies stay exactly as modelled.
+ * ones. Decision order/dependencies stay exactly as modelled. An input of no
+ * declared type (isUntyped) takes the type of the value `values` (keyed by
+ * InputData id, as evaluateDrd takes them) holds for it: the engine reads an
+ * input as its typeRef, and one it does not know as a string.
  */
-export function toDrdModel(view: DerivedDecision): EngineDrdModel {
+export function toDrdModel(view: DerivedDecision, values: Record<string, RawValue> = {}): EngineDrdModel {
   const variables = decisionVariables(view);
   const freeByDecision = new Map<string, string[]>();
   for (const variable of variables) {
@@ -215,7 +263,7 @@ export function toDrdModel(view: DerivedDecision): EngineDrdModel {
       id: v.id,
       name: v.name,
       label: view.inputData.find((i) => i.id === v.id)?.name ?? v.name,
-      typeRef: v.typeRef,
+      typeRef: isUntyped(v.typeRef) ? typeRefOfValue(values[v.id]) : v.typeRef,
     })),
     decisions,
   };

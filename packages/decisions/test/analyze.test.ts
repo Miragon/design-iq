@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { analyzeDecision } from "../analyze.ts";
-import { RABATT, VERSAND, view } from "./fixtures.ts";
+import { PRUEFUNG, RABATT, UEBERTRAG, VERSAND, view } from "./fixtures.ts";
 
 const codes = (xml: string) => analyzeDecision(view(xml)).findings.map((f) => `${f.severity}:${f.code}`);
 
@@ -122,4 +122,26 @@ test("the variable profile is the raw material for test cases", () => {
     { name: "bestellwert", typeRef: "number", source: "free", literals: [], boundaries: [500] },
   ]);
   assert.deepEqual(analysis.rules, [{ decision: "rabatt", ruleIds: ["Rule_stamm_gross", "Rule_stamm", "Rule_neu"] }]);
+});
+
+// ── review L23: the FEEL is read as written ───────────────────────────────────
+
+test("an entry that only XML would read as a number is checked as the FEEL it is", () => {
+  const hex = RABATT.replace("<text>&gt;= 500</text>", "<text>0x10</text>");
+  const finding = analyzeDecision(view(hex)).findings.find((f) => f.code === "feel-syntax");
+  assert.ok(finding, "0x10 is no FEEL: read as 16 it passed");
+  assert.equal(finding.rule, "Rule_stamm_gross");
+});
+
+test("an allowed value with a comma in it is allowed", () => {
+  assert.deepEqual(analyzeDecision(view(PRUEFUNG)).findings, []);
+});
+
+test("a requirement read under a name beyond ASCII is read", () => {
+  assert.deepEqual(analyzeDecision(view(UEBERTRAG)).findings, []);
+  // …and a longer name that starts or ends with it reads something else
+  const longer = UEBERTRAG.replace("<text>Übertrag * 2</text>", "<text>Übertrage * 2</text>");
+  assert.deepEqual(codes(longer), ["WARN:requirement-unused"]);
+  const suffix = UEBERTRAG.replace("<text>Übertrag * 2</text>", "<text>alterÜbertrag * 2</text>");
+  assert.deepEqual(codes(suffix), ["WARN:requirement-unused"]);
 });

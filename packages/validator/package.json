@@ -47,7 +47,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.ts"
   },
-  "//": "fast-xml-parser stays a RUNTIME dependency although src/ no longer imports it directly: tsdown inlines @designiq/notations (whose extract.ts imports it) but keeps npm deps external, so the published dist/ resolves it from here. Removing it breaks the npm artifact at import time while the workspace keeps working. @miragon/wardley-dsl and @miragon/wardley-schema-model are ones for the same reason (extract.ts reads a Wardley Map with the one and its stages with the other). zod is a RUNTIME dependency too: src/ never imports it, but the wardley-dsl and the team-topologies, context-maps and value-chain schema models take it as a peer, and the published package is what provides it. @miragon/board-schema-model is one as well: the inlined codecs.ts, templates.ts, extract.ts and retarget.ts read and write a board with it. tsdown keeps a dependency of the inlined package external ONLY when it is declared here: an undeclared one is silently copied into dist/, with no warning and publish-sanity still green, so every runtime dependency of @designiq/notations belongs in this list.",
+  "//": "fast-xml-parser stays a RUNTIME dependency although src/ no longer imports it directly: tsdown inlines @designiq/notations (whose extract.ts imports it) but keeps npm deps external, so the published dist/ resolves it from here. Removing it breaks the npm artifact at import time while the workspace keeps working. @miragon/wardley-dsl and @miragon/wardley-schema-model are ones for the same reason (extract.ts reads a Wardley Map with the one and its stages with the other). zod is a RUNTIME dependency too: src/ never imports it, but the wardley-dsl and the team-topologies, context-maps and value-chain schema models take it as a peer, and the published package is what provides it. @miragon/board-schema-model is one as well: the inlined codecs.ts, templates.ts, extract.ts and retarget.ts read and write a board with it. tsdown keeps a dependency of the inlined package external ONLY when it is declared here: an undeclared one is silently copied into dist/, with no warning and publish-sanity still green, so every runtime dependency of @designiq/notations belongs in this list. feelin is one for the decision gate (--decisions): tsdown inlines @designiq/decisions, whose analysis reads FEEL with it. @emaarco/dmn-js-simulation is deliberately NOT declared: tsdown copies it into dist/ as the workspace's patched copy (patchedDependencies in pnpm-workspace.yaml), so the published gate evaluates as the Live Host does; the npm release would lack the patch.",
   "dependencies": {
     "@miragon/board-schema-model": "0.2.0",
     "@miragon/context-maps-schema-model": "0.5.1",
@@ -58,11 +58,13 @@
     "bpmn-moddle": "10.3.1",
     "dmn-moddle": "12.2.1",
     "fast-xml-parser": "5.12.1",
+    "feelin": "8.2.2",
     "moddle-xml": "12.3.2",
     "yaml": "2.9.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@designiq/decisions": "workspace:*",
     "@designiq/notations": "workspace:*",
     "tsdown": "0.23.7"
   }

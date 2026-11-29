@@ -63,14 +63,15 @@ COPY packages/live-client/package.json ./packages/live-client/
 COPY packages/mcp-kit/package.json ./packages/mcp-kit/
 COPY packages/notations/package.json ./packages/notations/
 COPY packages/validator/package.json ./packages/validator/
-# The validator runs from its source here and imports @designiq/notations, which its
-# npm package has bundled and so names under devDependencies: --prod links no
-# devDependency, so that one link is made by hand. No lifecycle script runs (the
+# The validator runs from its source here and imports @designiq/notations and, for its
+# CLI's --decisions, @designiq/decisions, which its npm package has bundled and so names
+# under devDependencies: --prod links no devDependency, so those links are made by hand. No lifecycle script runs (the
 # root's prepare would start husky, a dev tool), and everything that only the install
 # read goes afterwards, the lockfile first: it names every package of the monorepo.
 RUN pnpm install --frozen-lockfile --prod --ignore-scripts --filter "@designiq/live-host..." \
   && mkdir -p packages/validator/node_modules/@designiq \
   && ln -s ../../../notations packages/validator/node_modules/@designiq/notations \
+  && ln -s ../../../decisions packages/validator/node_modules/@designiq/decisions \
   && rm -r pnpm-workspace.yaml pnpm-lock.yaml .npmrc patches
 
 FROM node:26-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5

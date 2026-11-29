@@ -55,6 +55,20 @@ Text in an element that holds none is dropped without a lock: a WARN (`bpmn/sche
 `dmn/schema`). An attribute they do not know is kept, and a reference to an id the file does not
 have points at nothing: neither is a finding.
 
+An XML comment is no part of the model, and bpmn-js and dmn-js keep none: the first edit on the
+canvas writes the file back without it. Each file with comments gets one WARN (`bpmn/comment`,
+`dmn/comment`) that names their lines, so the note can move into a documentation, a description
+or a text annotation first. A `<!--` in a CDATA section is text, no comment.
+
+A file the XML parser cannot read is an ERROR of that file (`bpmn/xml`, `dmn/xml`), and the run
+goes on with the other files: a comment left open at the end, or a DOCTYPE that declares an
+external entity. No external entity is ever read; a model needs no DOCTYPE.
+
+A `callActivity` names the process it calls by the process's file stem, in `calledElement` or,
+as Camunda 8 writes it, in `<zeebe:calledElement processId="…">`. A call that resolves to no
+process of the repository is a WARN (`refs/dangling`); one through `processId` adds that the
+value must be a file stem, since Camunda 8 names the process by its id.
+
 A process that no pool of the diagram shows (its elements outside the pools, as Signavio and
 Trisotech export them) is drawn by none of the bpmn-js modelers, and every save of one drops its
 elements' shapes and edges from the diagram. The canvas stays editable, and it is a WARN
@@ -138,6 +152,9 @@ npx @miragon/design-iq-validator@5 --root . order-to-cash
 
 # one JSON object with every finding and its rule id, for a script or CI annotations
 npx @miragon/design-iq-validator@5 --root . --format json
+
+# and the decision gate: the FEEL of every decision, and its test cases
+npx @miragon/design-iq-validator@5 --root . --decisions
 ```
 
 <!-- x-release-please-end -->
@@ -146,6 +163,26 @@ npx @miragon/design-iq-validator@5 --root . --format json
 `warnings`, what was `checked`, and `findings`, each with its `severity`, `ruleId`, `file` and
 `message`. The exit code is the same in both formats: 0 without errors, 1 with errors, 2 for
 wrong usage. `--help` prints the usage, `--version` the version.
+
+## Decisions
+
+`--decisions` adds the decision gate to a run, the one a content repository's CI runs on every
+pull request. For every `.dmn` it reports what needs the FEEL engine, as rules of the family
+`decision/`:
+
+- the analysis of the decision (`decision/<check>`): FEEL that does not parse
+  (`decision/feel-syntax`, an ERROR, since an engine reads a broken rule as one that did not
+  match), a rule an earlier one shadows, a requirement whose result nothing reads, a cycle;
+- its test cases, `<decision>.tests.yaml` next to it: a failing case is an ERROR
+  (`decision/test-failed`) that names the case and both values, a case without an expectation
+  a WARN with the value it gives today (`decision/test-pending`), and so are a rule no case
+  decides (`decision/uncovered-rule`) and a decision without a test file (`decision/no-tests`).
+  A test file that is no suite is an ERROR (`decision/tests-invalid`).
+
+The summary counts the cases run (`7 decision test case(s) run`), and `--format json` carries
+them as `decisionCases: { run, failed }`. The gate is the computation the Live Host's decision
+tools and the DMN editor's Checks panel run, on the same engine. Without the flag a run checks
+the models alone, as before.
 
 As a library, the package exports `checkBpmnXml`, `checkDmnXml`, `checkModel` and their
 `Finding` type, with declarations for TypeScript (`dist/validate.d.ts`).

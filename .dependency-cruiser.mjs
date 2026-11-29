@@ -87,10 +87,11 @@ export default {
       severity: "error",
       comment:
         "@designiq/decisions runs in the BROWSER too (the SPA's DMN editor and the " +
-        "MCP-App widget import it, see packages/decisions/README.md). Its cli.ts " +
-        "is the only Node entry — nothing the package EXPORTS may touch an I/O " +
+        "MCP-App widget import it, see packages/decisions/README.md). It has no " +
+        "Node entry: the decision gate (./gate) is run by the validator's " +
+        "--decisions, which reads the files. Nothing in the package may touch an I/O " +
         "builtin, or the bundlers break and server and browser drift apart again.",
-      from: { path: "^packages/decisions/", pathNot: ["^packages/decisions/cli\\.ts$", "(^|/)test/"] },
+      from: { path: "^packages/decisions/", pathNot: ["(^|/)test/"] },
       to: {
         dependencyTypesNot: ["type-only"],
         path: "^(node:)?(child_process|fs|fs/promises|http|https|http2|net|tls|dns|sqlite|worker_threads|os|path)$",

@@ -7,13 +7,13 @@
   "engines": {
     "node": ">=23.6"
   },
-  "//": "The exported entries are browser-safe (CI-enforced: `pnpm arch`, rule decisions-lib-stays-isomorphic). ./cli is the ONLY Node entry and is deliberately not exported.",
+  "//": "Every entry is browser-safe (CI-enforced: `pnpm arch`, rule decisions-lib-stays-isomorphic): the decision gate of a content repo's CI is ./gate, run by the validator's --decisions, which reads the files.",
   "exports": {
     ".": "./index.ts",
-    "./tests": "./tests.ts"
+    "./tests": "./tests.ts",
+    "./gate": "./gate.ts"
   },
   "scripts": {
-    "check": "node cli.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.ts"
   },

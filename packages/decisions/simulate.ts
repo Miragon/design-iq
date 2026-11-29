@@ -13,7 +13,7 @@
  */
 import type { DerivedDecision } from "@designiq/notations/derive";
 
-import { evaluateDrd, type RawValue } from "./engine.ts";
+import { evaluateDrd, plainValue, type RawValue } from "./engine.ts";
 import { decisionVariables, toDrdModel } from "./model.ts";
 
 /** input values keyed by variable name (InputData name or a free variable) */
@@ -74,7 +74,7 @@ export function simulateDecision(view: DerivedDecision, scenario: Scenario): Sim
   }
   const missingInputs = variables.filter((v) => values[v.id] === undefined).map((v) => v.name);
 
-  const result = evaluateDrd(toDrdModel(view), values);
+  const result = evaluateDrd(toDrdModel(view, values), values);
 
   const decisions: DecisionOutcome[] = [];
   for (const id of result.order) {
@@ -83,22 +83,26 @@ export function simulateDecision(view: DerivedDecision, scenario: Scenario): Sim
     if (!evaluation || !source) continue;
     const ruleIds = source.rules.map((r) => r.id);
     const table = evaluation.table;
+    // every value as plain data (plainValue): a date as its ISO text, which
+    // is what JSON, a recorded test and its next run all see
     decisions.push({
       id,
       name: source.name,
       variable: source.variable,
-      value: evaluation.value ?? null,
+      value: plainValue(evaluation.value),
       matchedRules: (table?.matchedRuleIndices ?? []).map((i) => ruleIds[i] ?? `#${i}`),
       reportedRules: (table?.reportedRuleIndices ?? []).map((i) => ruleIds[i] ?? `#${i}`),
-      outputs: table?.outputs ?? [],
-      ...(table?.aggregation ? { aggregation: table.aggregation } : {}),
+      outputs: (table?.outputs ?? []).map((output) => plainValue(output) as Record<string, unknown>),
+      ...(table?.aggregation
+        ? { aggregation: { ...table.aggregation, value: plainValue(table.aggregation.value) } }
+        : {}),
       ...(table?.violation ? { violation: table.violation } : {}),
       ...(evaluation.inputs
         ? {
             inputs: Object.fromEntries(
               evaluation.inputs.map((value, n) => [
                 source.inputs[n]?.label || source.inputs[n]?.expression || `#${n}`,
-                value,
+                plainValue(value) as RawValue,
               ]),
             ),
           }

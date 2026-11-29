@@ -9,9 +9,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { decisionVariables, freeVariablesOf, variableOf } from "../model.ts";
+import { decisionVariables, freeVariablesOf, typeRefOfValue, variableOf } from "../model.ts";
 import { simulateDecision } from "../simulate.ts";
-import { FREIGABE, RABATT, VERSAND, view } from "./fixtures.ts";
+import { ANY_INPUTS, FREIGABE, GESAMT, PROVISION, PRUEFUNG, RABATT, VERSAND, view } from "./fixtures.ts";
 
 test("free variables: a table without InputData still declares what it needs", () => {
   const variables = decisionVariables(view(RABATT));
@@ -136,4 +136,69 @@ test("simulate: a column the scenario leaves unset is reported as null, not drop
   assert.deepEqual(result.decisions[0]?.inputs, { Kundentyp: "neu", Bestellwert: null });
   assert.match(JSON.stringify(result), /"Bestellwert":null/, "an agent sees the column in the JSON it gets");
   assert.deepEqual(result.decisions[0]?.reportedRules, ["Rule_neu"]);
+});
+
+// ── review M10: a variable whose type the model does not say ─────────────────
+
+test("a free variable no column reads directly is untyped (Any), not a string", () => {
+  assert.deepEqual(
+    decisionVariables(view(PROVISION)).map((v) => [v.name, v.source, v.typeRef]),
+    [["orderValue", "free", "Any"]],
+    "the decision's own typeRef is its result's, not its input's",
+  );
+  assert.deepEqual(
+    decisionVariables(view(GESAMT)).map((v) => [v.name, v.typeRef]),
+    [
+      ["amount", "Any"],
+      ["quantity", "Any"],
+    ],
+    "the column's number is what amount * quantity yields",
+  );
+});
+
+test("a literal expression computes with an untyped variable as the value it is given", () => {
+  const decision = view(PROVISION);
+  assert.equal(simulateDecision(decision, { orderValue: 100 }).decisions[0]?.value, 10);
+  assert.equal(simulateDecision(decision, { orderValue: "100" }).decisions[0]?.value, 10, "a form field's text");
+  assert.equal(simulateDecision(decision, { orderValue: "viel" }).decisions[0]?.value, null, "no number, no product");
+});
+
+test("a column computing from free variables (amount * quantity) matches on the product", () => {
+  const big = simulateDecision(view(GESAMT), { amount: 100, quantity: 20 });
+  assert.deepEqual(big.decisions[0]?.reportedRules, ["Rule_gross"]);
+  assert.equal(big.decisions[0]?.value, "gross");
+  assert.deepEqual(big.decisions[0]?.inputs, { Total: 2000 });
+  const small = simulateDecision(view(GESAMT), { amount: "4.5", quantity: "2" });
+  assert.equal(small.decisions[0]?.value, "klein");
+});
+
+test("modelled InputData of type Any, or of none, is read as the value it is given", () => {
+  const decision = view(ANY_INPUTS);
+  assert.equal(simulateDecision(decision, { preis: 2.5, menge: 4, express: false }).decisions[0]?.value, 10);
+  assert.equal(simulateDecision(decision, { preis: "2.5", menge: "4", express: "true" }).decisions[0]?.value, 15);
+});
+
+test("typeRefOfValue: numbers and booleans, also as text; everything else a string", () => {
+  assert.equal(typeRefOfValue(3), "number");
+  assert.equal(typeRefOfValue(false), "boolean");
+  for (const text of ["100", " -4.5 ", ".5", "1e3", "+2"]) assert.equal(typeRefOfValue(text), "number", text);
+  assert.equal(typeRefOfValue("true"), "boolean");
+  for (const text of ["stamm", "0x10", "1_000", "", "1.2.3", "Infinity"])
+    assert.equal(typeRefOfValue(text), "string", text);
+  assert.equal(typeRefOfValue(null), "string");
+});
+
+test("a string variable compared in an expression stays a string", () => {
+  const xml = PROVISION.replace("orderValue * 0.1", 'if kundentyp = "stamm" then 10 else 0');
+  assert.equal(simulateDecision(view(xml), { kundentyp: "stamm" }).decisions[0]?.value, 10);
+  assert.equal(simulateDecision(view(xml), { kundentyp: "neu" }).decisions[0]?.value, 0);
+});
+
+// ── review L23: PRIORITY over allowed values that hold a comma ───────────────
+
+test("PRIORITY ranks by the allowed values as FEEL lists them, a comma in a string included", () => {
+  const result = simulateDecision(view(PRUEFUNG), { score: 80 });
+  assert.deepEqual(result.decisions[0]?.matchedRules, ["Rule_approve", "Rule_reject"]);
+  assert.deepEqual(result.decisions[0]?.reportedRules, ["Rule_reject"], "'reject, block' ranks first");
+  assert.equal(result.decisions[0]?.value, "reject, block");
 });
