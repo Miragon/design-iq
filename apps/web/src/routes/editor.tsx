@@ -3,7 +3,7 @@ import { byExtension, movedModelPath } from "@designiq/notations";
 import { Button } from "@designiq/ui-kit/components/button";
 import { getRouteApi, Link, useLocation } from "@tanstack/react-router";
 import { Loader2 } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef } from "react";
 
 import { LiveEditor } from "@/components/live-editor";
 import { LoadErrorCard } from "@/components/load-error";
@@ -94,6 +94,43 @@ function useRecheck(
   return (older && !opened.current.asked) || (missing && query.isFetching);
 }
 
+/** what the editor was last on screen with, and at which address */
+type Shown<T> = { address: string; props: T };
+
+/**
+ * An editor on screen stays at its address. Its model may leave the
+ * repository's list under it: renamed or deleted by someone while this tab's
+ * socket was down, so no notice reached it, and the list loaded anew after its
+ * room refused the gone file (lib/queries.ts afterRoomRefused). The editor
+ * then says so itself, with what it holds that never reached the Live Host
+ * (its refusal banner, registered in editorChanges for the route blocker, the
+ * unload guard and the reload). Giving way to "This model is not in <repo>"
+ * here unmounted it, and what was typed meanwhile went without a word. So
+ * only an address opened anew is checked against the list. Around the editor:
+ * once it is on screen, `shown` holds what it shows at `address`.
+ */
+function KeepShown<T>({
+  shown,
+  address,
+  props,
+  children,
+}: {
+  shown: RefObject<Shown<T> | undefined>;
+  address: string;
+  props: T;
+  children: ReactNode;
+}) {
+  useEffect(() => {
+    shown.current = { address, props };
+  });
+  return children;
+}
+
+/** what the editor showed at `address`, if it was on screen there (KeepShown) */
+function shownAt<T>(shown: RefObject<Shown<T> | undefined>, address: string): T | undefined {
+  return shown.current?.address === address ? shown.current.props : undefined;
+}
+
 export function ProcessEditorScreen() {
   const { owner, repo: name, processId } = processRoute.useParams();
   // deep-link target (?element=<id>) — revealed once after the first diagram import
@@ -103,8 +140,12 @@ export function ProcessEditorScreen() {
   const processes = useProcesses(repo);
   // an editor opened — also from a deep link — is a visit of its repository (#213)
   useRecordVisit(repo);
-  const proc = processes.data?.find((p) => p.id === processId);
-  const rechecking = useRecheck(processes, `${repo}/${processId}`, processes.isSuccess && !proc);
+  const address = `${repo}/${processId}`;
+  const shown = useRef<Shown<{ bpmn: string; folder: string }>>(undefined);
+  const listed = processes.data?.find((p) => p.id === processId);
+  // an editor on screen here stays when its process leaves the list (KeepShown)
+  const proc = listed ? { bpmn: listed.bpmn, folder: listed.folder } : shownAt(shown, address);
+  const rechecking = useRecheck(processes, address, processes.isSuccess && !proc);
   if (me.isLoading || processes.isLoading || rechecking) return <Loading />;
   if (!me.data) return null;
   // distinguish a fetch failure from a real "no BPMN model" — with retry:false,
@@ -113,15 +154,17 @@ export function ProcessEditorScreen() {
   if (processes.isLoadingError) return <ListFailed repo={repo} query={processes} />;
   if (!proc) return <ModelNotFound repo={repo} what={`The process ${processId}`} />;
   return (
-    <LiveEditor
-      key={`${repo}/${proc.bpmn}`}
-      repo={repo}
-      processId={processId}
-      docPath={proc.bpmn}
-      backDir={proc.folder}
-      revealElementId={element}
-      me={me.data}
-    />
+    <KeepShown shown={shown} address={address} props={proc}>
+      <LiveEditor
+        key={`${repo}/${proc.bpmn}`}
+        repo={repo}
+        processId={processId}
+        docPath={proc.bpmn}
+        backDir={proc.folder}
+        revealElementId={element}
+        me={me.data}
+      />
+    </KeepShown>
   );
 }
 
@@ -162,21 +205,29 @@ export function FileEditorScreen() {
   // a model file the list does not hold, nor a move explains: renamed, deleted or a
   // typo (review M75). Only a model's path: another file the editor opens (a
   // decision's tests) is in no list, and its room says itself whether it is there
-  const missing = byExtension(path) !== undefined && models.isSuccess && !model && !moved;
-  const rechecking = useRecheck(models, `${repo}/${path}`, missing);
+  const unlisted = byExtension(path) !== undefined && models.isSuccess && !model && !moved;
+  const address = `${repo}/${path}`;
+  const shown = useRef<Shown<{ processId: string; backDir: string | undefined }>>(undefined);
+  // an editor on screen here stays when its model leaves the list (KeepShown)
+  const kept = unlisted ? shownAt(shown, address) : undefined;
+  const missing = unlisted && !kept;
+  const rechecking = useRecheck(models, address, missing);
   if (me.isLoading || models.isLoading || rechecking) return <Loading />;
   if (!me.data) return null;
   if (models.isLoadingError) return <ListFailed repo={repo} query={models} />;
   if (missing) return <ModelNotFound repo={repo} what={path} />;
+  const props = kept ?? { processId: proc?.id ?? "", backDir: proc?.folder ?? decision?.folder ?? model?.folder };
   return (
-    <LiveEditor
-      key={`${repo}/${path}`}
-      repo={repo}
-      processId={proc?.id ?? ""}
-      docPath={path}
-      backDir={proc?.folder ?? decision?.folder ?? model?.folder}
-      revealElementId={element}
-      me={me.data}
-    />
+    <KeepShown shown={shown} address={address} props={props}>
+      <LiveEditor
+        key={address}
+        repo={repo}
+        processId={props.processId}
+        docPath={path}
+        backDir={props.backDir}
+        revealElementId={element}
+        me={me.data}
+      />
+    </KeepShown>
   );
 }
