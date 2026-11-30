@@ -26,6 +26,8 @@ test("the runtime stage hands /data to the uid:gid it runs as", () => {
   const user = /^USER\s+(\S+)/m.exec(runtimeStage)?.[1] ?? "<no USER>";
   assert.ok(runtimeStage.includes(`chown ${user} /data`), `chown ${user} /data`);
   assert.match(runtimeStage, /^ENV .*LIVE_DATA_DIR=\/data/m);
+  // and to nobody else: a fresh named volume takes the mode from the image (finding 28)
+  assert.match(runtimeStage, /chmod 700 \/data\b/);
 });
 
 test("the runtime stage starts under tini as a subreaper, which reaps also where another init is PID 1 (Fly)", () => {

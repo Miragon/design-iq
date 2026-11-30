@@ -71,7 +71,11 @@ export interface OverviewDeps {
      *  optional: fakes without it report no conflicts */
     conflicts?(repo: ConnectedRepo): Promise<string[]>;
   };
-  access: { canWrite(session: Session, repo: ConnectedRepo): Promise<boolean> };
+  access: {
+    canWrite(session: Session, repo: ConnectedRepo): Promise<boolean>;
+    /** for the repo gate (application/authz.ts): absent, nobody without the write right learns of a repository */
+    knowsOf?(session: Session, repo: ConnectedRepo): Promise<boolean>;
+  };
   /** repo-qualified document names of live rooms */
   liveDocs: () => string[];
   /** whether a person may be in a loaded room (room-presence.ts

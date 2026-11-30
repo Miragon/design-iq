@@ -69,8 +69,8 @@ Kubernetes' `runAsNonRoot` accepts it. `/data` must belong to that user:
   time it is mounted. Nothing to do.
 - A **bind mount** on Linux (`./data:/data` in the compose file) belongs to whoever created
   the directory, and to root when Docker creates it. Create it and hand it over before the
-  first start: `mkdir -p data && sudo chown 1000:1000 data`. Docker Desktop on macOS maps
-  the owner of a bind mount itself. Nothing to do.
+  first start: `mkdir -p data && sudo chown 1000:1000 data && sudo chmod 700 data`. Docker
+  Desktop on macOS maps the owner of a bind mount itself. Nothing to do.
 - In **Kubernetes**, `securityContext.fsGroup: 1000` makes the volume writable, a fresh one
   and one an older image wrote, on volume types that support `fsGroup`.
 
@@ -114,7 +114,7 @@ host name, from `instance.json`). The lock goes with the process however it ends
    ```bash
    cd deploy
    cp .env.example .env        # fill in LIVE_PUBLIC_URL + the GitHub App values; it names the release (DESIGNIQ_VERSION)
-   mkdir -p data && sudo chown 1000:1000 data   # Linux only: ./data belongs to the Live Host's user
+   mkdir -p data && sudo chown 1000:1000 data && sudo chmod 700 data   # Linux only: ./data is the Live Host user's alone
    docker compose up -d
    ```
 
@@ -303,6 +303,13 @@ installation are in `.env` and the files it names (the App's private key, the we
 holds everything not yet released and who works on what, so keep it as safe as the
 repositories.
 
+What the Live Host writes under `/data` (`live.db`, the workspaces, what its git runs write,
+the copy `backup.ts` makes) is readable for its own user only: it runs with umask `077`. The
+image's `/data`, and so a fresh named volume, is `700`; a bind mount gets that with
+`sudo chmod 700 data` (the setup above). Files an earlier release wrote keep their mode:
+`sudo chmod -R go= data` once takes the rights of other accounts on the machine away. The
+backup below lands in `./backups` with the same restriction (its first host-side line).
+
 No read or write of the Live Host follows a link a content repository holds out of its
 checkout or into its `.git`: a models folder that is such a link lists no models (the
 validator fails on it, `content/models-folder-link`), a linked folder below it is not
@@ -318,10 +325,11 @@ misses the latest changes. Two ways to back up while the Live Host runs:
 - **A copy from inside the container** (the image has no `sqlite3`):
 
   ```bash
-  docker compose exec live-host mkdir -p /data/backups /data/workspaces
+  docker compose exec live-host mkdir -p -m 700 /data/backups /data/workspaces
   docker compose exec live-host tar -C /data --exclude='.git/*.lock' -cf /data/backups/workspaces.tar workspaces
   docker compose exec live-host node apps/live-host/src/tools/backup.ts /data/backups/live.db
   docker compose exec live-host sh -c 'cd /data/backups && sha256sum live.db workspaces.tar > SHA256SUMS'
+  mkdir -p backups && chmod 700 backups
   docker compose cp live-host:/data/backups/. ./backups/
   docker compose exec live-host rm -r /data/backups
   ```
@@ -766,7 +774,16 @@ one line per entry: time, level, message.
 - **Requests.** Every HTTP request has an id: the proxy's or client's `X-Request-Id` when it
   sends a plain one, else a new one. The response carries it back (`X-Request-Id`), and every
   line logged for the request ends with `[req <id>]`, so a proxy's access log and a user's
-  error report lead to the same lines.
+  error report lead to the same lines. An error the host did not expect (a git command
+  that failed, a file it could not write) answers `500` with
+  `{"error": "internal error (request <id>)", "requestId": "<id>"}` and nothing more,
+  signed in or not: its detail (command lines, paths under `/data` and `/tmp`, a git host's
+  answer) is only in the `error` line under that id. A clone of a repository its git host no
+  longer has answers `404 repo/not-connected` and reads the connected repositories again; an
+  issue tracker that fails or cannot be reached answers `502 todos/provider-unreachable`.
+- **A refusal to start** (a `LIVE_*` value that cannot be read, another Live Host on the data
+  directory) is one `error` line with its time, one JSON object under `LIVE_LOG_FORMAT=json`:
+  `the Live Host did not start: <reason>`. The exit code is `1`.
 - **JSON.** `LIVE_LOG_FORMAT=json` writes one object per line (`time`, `level`, `msg`,
   `requestId`) for a log collector.
 - **What a client sends cannot forge a line.** A newline or a terminal escape in a room

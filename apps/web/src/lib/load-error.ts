@@ -35,12 +35,14 @@ export function loadErrorText(error: unknown, subject: { what: string; repo?: st
     if (error.status === 401) {
       return { title: "Your session ended", hint: "Sign in again, then try again." };
     }
+    // the Live Host answers a repository the person has no access to like one it does not
+    // know (finding 17): the words cover both
     if (repo && error.status === 404 && (error.code === "repo/not-connected" || error.code === undefined)) {
       return {
-        title: `${repo} is not connected to this Live Host`,
+        title: `${repo} is not connected to this Live Host, or not open to you`,
         hint:
           "Check the name in the address, or pick the repository from the list of repositories. A repository " +
-          "shows up there once it is connected to the Live Host.",
+          "shows up there once it is connected to the Live Host and you can write to it at its Git provider.",
       };
     }
     if (repo && error.status === 403 && error.code !== "auth/cross-origin") {

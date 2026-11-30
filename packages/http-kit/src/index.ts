@@ -21,7 +21,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 // typed errors + the error→HTTP mapper (both backends' catch-alls use it)
-export { AppError, errorBody } from "./errors.ts";
+export { AppError, errorBody, internalErrorText } from "./errors.ts";
 
 // ── responses ────────────────────────────────────────────────────────────────
 

@@ -1,6 +1,7 @@
 /**
  * The shell of the few pages the Live Host and its tools render themselves —
- * the editor sign-in landing (editor-login.ts) and the one-time GitHub App
+ * the editor sign-in landing (editor-login.ts), a browser sign-in the host
+ * refused (sign-in-refused.ts) and the one-time GitHub App
  * creation page (tools/create-app.ts) — in the Miragon CI: grau page ground,
  * one white card, the blue primary button, Geist.
  *
@@ -34,7 +35,7 @@ const GEIST_MONO = inlineFace("Geist Mono", "@fontsource-variable/geist-mono/fil
 
 const STYLE = `:root{color-scheme:light;
 --cd-blau:#335DE5;--cd-blau-link:#2B50D4;--cd-grau:#F9F7F7;--cd-schwarz:#1D1D1D;--cd-weiss:#FFFFFF;
---cd-linie:#E6E2E2;--cd-text-leise:#6B6666;--cd-success:#00E676;
+--cd-linie:#E6E2E2;--cd-text-leise:#6B6666;--cd-success:#00E676;--cd-danger:#CD1839;
 --cd-shadow-1:0 1px 2px rgba(29, 29, 29, 0.06), 0 1px 3px rgba(29, 29, 29, 0.10);
 --cd-shadow-2:0 4px 12px rgba(29, 29, 29, 0.10);--cd-ease:cubic-bezier(0.4, 0, 0.2, 1)}
 *{box-sizing:border-box}
@@ -48,6 +49,7 @@ h1 em{font-style:normal;color:var(--cd-blau-link)}
 p{margin:0 0 16px}
 .note{margin:16px 0 0;font-size:13px;line-height:1.5;color:var(--cd-text-leise)}
 .status{display:block;margin-bottom:16px;color:var(--cd-success)}
+.status.refused{color:var(--cd-danger)}
 a{color:var(--cd-blau-link);text-underline-offset:2px}
 code{padding:1px 5px;white-space:nowrap;font:.875em "Geist Mono","Geist Mono Variable",ui-monospace,SFMono-Regular,Menlo,monospace;
 background:var(--cd-grau);border:1px solid var(--cd-linie);border-radius:6px}
@@ -64,6 +66,15 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--cd-blau-link);outli
  *  — the success mark; decorative, the heading says it */
 export const SUCCESS_ICON =
   '<svg class="status" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/></svg>';
+
+/** Lucide "circle-x" (lucide-react 1.80.0, the SPA's set; outline, currentColor): the
+ *  mark of a refusal; decorative, the heading says it */
+export const REFUSED_ICON =
+  '<svg class="status refused" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg>';
+
+/** text as HTML: every character that could open markup or end an attribute, everywhere in it */
+export const escapeHtml = (s: string): string =>
+  s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
 
 /** a complete page: `title` and `body` are trusted HTML — callers escape what
  *  they interpolate; `head` takes extra head elements (a meta refresh) */

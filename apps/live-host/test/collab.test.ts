@@ -144,6 +144,12 @@ test("onAuthenticate: an ended session is refused as SESSION_EXPIRED, a missing 
     "permission-denied",
     "a right revoked is no reason to sign in again",
   );
+  // a repository that is not connected is refused with the very same reason: a join
+  // tells nobody which repositories are connected (finding 17)
+  assert.equal(
+    await reasonSent(hooks.onAuthenticate({ token: fresh.id, documentName: "stranger/repo/processes/x.bpmn" })),
+    "permission-denied",
+  );
 });
 
 test("onAuthenticate: an unknown token is invalid; LIVE_AUTH=none makes every join the local principal", async () => {

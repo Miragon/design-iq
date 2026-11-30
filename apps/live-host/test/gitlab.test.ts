@@ -10,6 +10,7 @@ import { after, before, test } from "node:test";
 
 import { AppError } from "@designiq/http-kit";
 
+import { createGitHubIssueTracker } from "../src/adapters/github/issues.ts";
 import { issueDescription, parseGitLabTemplate } from "../src/adapters/gitlab/issue-templates.ts";
 import { createGitLabIssueTracker } from "../src/adapters/gitlab/issues.ts";
 import { createGitLabProvider, gitlabReason } from "../src/adapters/gitlab/provider.ts";
@@ -1586,7 +1587,7 @@ test("issue tracker: close_todo closes an open todo only, once; an id that is no
   assert.equal(requests.length, before, "an id that is no issue number never reaches GitLab");
 });
 
-test("issue tracker: GitLab's failures in a person's words: a refused token, a 5xx and no answer are 502s that say what to do", async () => {
+test("issue tracker: GitLab's failures in a person's words: a refused token, a 5xx, no answer and a refusal are 502s that say what to do", async () => {
   const revoked = createGitLabIssueTracker({ baseUrl: base, token: "glpat-revoked" });
   await assert.rejects(revoked.listTodos("acme/models"), (e) => {
     assert.ok(e instanceof AppError, String(e));
@@ -1595,33 +1596,42 @@ test("issue tracker: GitLab's failures in a person's words: a refused token, a 5
     assert.match(e.message, /GitLab refused designIQ's access token.*GITLAB_TOKEN/);
     return true;
   });
+  // no answer and a 5xx: the reason (GitLab's address, its answer) is the log's alone
   const down = createGitLabIssueTracker({ baseUrl: "http://127.0.0.1:1", token: TOKEN });
   await assert.rejects(down.listTodos("acme/models"), (e) => {
     assert.ok(e instanceof AppError, String(e));
-    assert.equal(e.code, "todos/gitlab-unreachable");
+    assert.equal(e.code, "todos/provider-unreachable");
     assert.equal(e.status, 502);
-    assert.match(e.message, /^GitLab did not answer \(/);
-    assert.doesNotMatch(e.message, /\/api\/v4|127\.0\.0\.1:1\/api/, "no API path");
+    assert.equal(e.message, "GitLab did not answer the request for the todos of acme/models: try again in a moment");
+    assert.doesNotMatch(e.message, /\/api\/v4|127\.0\.0\.1|ECONNREFUSED/, "no API path, no address");
     return true;
   });
-  const server5xx = createServer((_req, res) => reply(res, 502, { message: "502 Bad Gateway" }));
-  await new Promise<void>((resolve) => server5xx.listen(0, "127.0.0.1", resolve));
+  let answer = { status: 502, body: { message: "502 Bad Gateway" } as unknown };
+  const failingServer = createServer((_req, res) => reply(res, answer.status, answer.body));
+  await new Promise<void>((resolve) => failingServer.listen(0, "127.0.0.1", resolve));
   try {
     const failing = createGitLabIssueTracker({
-      baseUrl: `http://127.0.0.1:${(server5xx.address() as { port: number }).port}`,
+      baseUrl: `http://127.0.0.1:${(failingServer.address() as { port: number }).port}`,
       token: TOKEN,
     });
     await assert.rejects(failing.listTodos("acme/models"), (e) => {
       assert.ok(e instanceof AppError, String(e));
+      assert.equal(e.code, "todos/provider-unreachable");
+      assert.equal(e.status, 502);
+      assert.doesNotMatch(e.message, /Bad Gateway/, "GitLab's answer is the log's");
+      return true;
+    });
+    // a refusal of the request itself names GitLab's reason
+    answer = { status: 422, body: { message: { title: ["is too long (maximum is 255 characters)"] } } };
+    await assert.rejects(failing.listTodos("acme/models"), (e) => {
+      assert.ok(e instanceof AppError, String(e));
       assert.equal(e.code, "todos/gitlab-failed");
-      assert.equal(
-        e.message,
-        "GitLab answered 502 (502 Bad Gateway) for the todos of acme/models. Try again in a moment.",
-      );
+      assert.equal(e.status, 502);
+      assert.match(e.message, /^GitLab answered 422 \(.*is too long.*\) for the todos of acme\/models\./);
       return true;
     });
   } finally {
-    server5xx.close();
+    failingServer.close();
   }
 });
 
@@ -1923,4 +1933,38 @@ test("closeTodoFor: an id that is no tracker id is refused before any tracker he
   assert.deepEqual(asked, []);
   await closeTodoFor({}, tracker, session, repo, "PROJ-123", "mcp");
   assert.deepEqual(asked, ["PROJ-123"], "a Jira-style id is one");
+});
+
+test("an issue tracker failing (a 5xx) or out of reach is a 502 in words, its answer only the log's (finding 2)", async (t) => {
+  // a GitLab behind a proxy that answers 502 while it restarts, and a GitHub API that fails too
+  const failing = createServer((_req, res) => {
+    res.writeHead(502, { "content-type": "text/html" });
+    res.end("<html>502 Bad Gateway</html>");
+  });
+  await new Promise<void>((resolve) => failing.listen(0, "127.0.0.1", resolve));
+  t.after(() => failing.close());
+  const at = `http://127.0.0.1:${(failing.address() as { port: number }).port}`;
+  // and one that is not there at all
+  const probe = createServer();
+  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
+  const dead = `http://127.0.0.1:${(probe.address() as { port: number }).port}`;
+  await new Promise((resolve) => probe.close(resolve));
+
+  const refusal = async (call: Promise<unknown>): Promise<AppError> => {
+    const e = await call.then(
+      () => assert.fail("the call went through"),
+      (error: unknown) => error,
+    );
+    assert.ok(e instanceof AppError, String(e));
+    assert.deepEqual([e.status, e.code, e.expose], [502, "todos/provider-unreachable", true]);
+    assert.doesNotMatch(e.message, /\/projects\/|%2F|Bad Gateway|api\/v4|\/repos\//, "no API path, no answer body");
+    return e;
+  };
+  const gitlab = await refusal(createGitLabIssueTracker({ baseUrl: at, token: TOKEN }).listTodos("acme/models"));
+  assert.equal(gitlab.message, "GitLab did not answer the request for the todos of acme/models: try again in a moment");
+  await refusal(createGitLabIssueTracker({ baseUrl: dead, token: TOKEN }).listTodoTypes("acme/models"));
+  const github = createGitHubIssueTracker({ apiUrl: at, tokenFor: async () => "t" });
+  await refusal(github.listTodos("acme/models"));
+  await refusal(github.createTodo("acme/models", { title: "Q", body: "x", anchor: ANCHOR, author: "petra" }));
+  await refusal(createGitHubIssueTracker({ apiUrl: dead, tokenFor: async () => "t" }).listTodos("acme/models"));
 });

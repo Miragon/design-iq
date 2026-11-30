@@ -889,7 +889,9 @@ test("todo types: blank issues allowed — the built-in Todo comes first, beside
 
 test("todos: per-call authz gates the tracker too — no write access, no todo access", async () => {
   const issues = fakeIssues();
-  const { call } = await connect(deps({ issues, access: { canWrite: async () => false } }));
+  // a reader at the provider: told why (without any access the repository is "not connected")
+  const reader = { canWrite: async () => false, knowsOf: async () => true };
+  const { call } = await connect(deps({ issues, access: reader }));
   for (const [tool, args] of [
     ["list_todos", { repo: REPO.fullName }],
     ["create_todo", { repo: REPO.fullName, id: "order", title: "x" }],
@@ -1559,13 +1561,18 @@ test("validate_bpmn dry-runs the platform validator without writing", async () =
 });
 
 test("per-call authz: a session without write access is denied on every repo tool", async () => {
-  const { call } = await connect(deps({ access: { canWrite: async () => false } }));
-  const denied = await call("list_processes", { repo: REPO.fullName });
+  // a reader at the provider knows the repository exists: told why it does not open
+  const reader = await connect(deps({ access: { canWrite: async () => false, knowsOf: async () => true } }));
+  const denied = await reader.call("list_processes", { repo: REPO.fullName });
   assert.ok(denied.isError);
   assert.match(denied.text, /no write access to acme\/models/);
-  const unknown = await call("get_bpmn_xml", { repo: "stranger/repo", id: "x" });
-  assert.ok(unknown.isError);
-  assert.match(unknown.text, /not a connected repository/);
+  // without any access: the very answer of a repository that is not connected (finding 17)
+  const { call } = await connect(deps({ access: { canWrite: async () => false } }));
+  const hidden = await call("list_processes", { repo: REPO.fullName });
+  const unknown = await call("list_processes", { repo: "stranger/repo" });
+  assert.ok(hidden.isError && unknown.isError);
+  assert.equal(hidden.text, "not a connected repository: acme/models");
+  assert.equal(unknown.text, "not a connected repository: stranger/repo");
 });
 
 test("release_process demands a target; save demands baseVersion by schema", async () => {

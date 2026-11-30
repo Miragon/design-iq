@@ -828,7 +828,12 @@ to `LIVE_PUBLIC_URL`, and the login claim, by default `github_login`, must carry
 IdP-verified GitHub login; see [on-prem/configuration.md](on-prem/configuration.md) and
 the verified IdP recipe in [extending/mcp-idp-setup.md](extending/mcp-idp-setup.md)).
 Per-repo authorization runs app-side against real GitHub permissions on every tool
-call. A `LIVE_AUTH=none` host is the one exception: it authenticates nobody and
+call; a repository the caller cannot reach at all answers like one that is not connected
+(`not a connected repository: <name>`), so its name cannot be probed. A token the host
+refuses gets a `401` whose challenge carries `error="invalid_token"` and the reason
+(RFC 6750). The session id itself never reaches a web page: `/api/me` names it only to a
+bearer that sent it (an editor's), and the web app's live connection signs in with a
+single-use ticket per room. A `LIVE_AUTH=none` host is the one exception: it authenticates nobody and
 authorizes everything. It is for local evaluation only, see
 [on-prem/configuration.md](on-prem/configuration.md).
 `LIVE_MCP_READONLY=1` registers **no** write tools: they are absent from `tools/list`,

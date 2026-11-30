@@ -4,8 +4,9 @@
  * Convention: domain/application code throws AppError with a stable,
  * dot/slash-namespaced machine code (e.g. "release/version-bump-required")
  * and a suggested HTTP status; the http catch-all maps it via errorBody().
- * Plain Errors keep today's behavior: 500, message only for authenticated
- * callers (fs paths / provider API bodies are operator information).
+ * Anything else is an error nobody worded for a caller (a git command line, a
+ * data or temp path, a commit id, a provider's API path and answer): 500 with a
+ * fixed text and the request id, for every caller; the detail is the log's.
  *
  * erasableSyntaxOnly: fields are assigned explicitly in the constructor body
  * (no parameter properties), and codes are plain string literals (no enums).
@@ -36,19 +37,28 @@ export class AppError extends Error {
   }
 }
 
+/** what an error nobody worded for a caller answers: a fixed text, with the request id
+ *  that finds its detail in the log when there is one */
+export const internalErrorText = (requestId?: string): string =>
+  requestId ? `internal error (request ${requestId})` : "internal error";
+
 /**
  * Map any thrown value to { status, body } for the http catch-all.
  *
  * AppError → its status; message shown iff (expose || authenticated), else
  * "internal error"; `code` is always included (machine-readable even when the
- * text is sanitized), its `details` with the message only. Anything else → 500; message iff authenticated, else
- * "internal error" — and NO `code` key, so plain-Error bodies stay exactly
- * what both backends returned before this module existed.
+ * text is sanitized), its `details` with the message only. Anything else → 500
+ * with internalErrorText for EVERY caller, signed in or not, plus `requestId`
+ * when given, and NO `code` key: its message (a git command line, a path, a
+ * provider's answer) is the log's alone.
  */
 export function errorBody(
   e: unknown,
-  opts: { authenticated?: boolean } = {},
-): { status: number; body: { error: string; code?: string; details?: Readonly<Record<string, unknown>> } } {
+  opts: { authenticated?: boolean; requestId?: string } = {},
+): {
+  status: number;
+  body: { error: string; code?: string; details?: Readonly<Record<string, unknown>>; requestId?: string };
+} {
   const authenticated = opts.authenticated ?? false;
   if (e instanceof AppError) {
     const shown = e.expose || authenticated;
@@ -61,6 +71,8 @@ export function errorBody(
       },
     };
   }
-  const message = e instanceof Error ? e.message : String(e);
-  return { status: 500, body: { error: authenticated ? message : "internal error" } };
+  return {
+    status: 500,
+    body: { error: internalErrorText(opts.requestId), ...(opts.requestId ? { requestId: opts.requestId } : {}) },
+  };
 }

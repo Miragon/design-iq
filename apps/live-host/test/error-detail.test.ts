@@ -104,3 +104,23 @@ test("the proxy refusing: Node's tunnel error and git's CONNECT line get the pro
     `fatal: unable to access 'https://github.com/a/b/': CONNECT tunnel failed, response 407 [${PROXY_HINT}]`,
   );
 });
+
+test("a cause that is no error is left out: jose's claim failure keeps the token's payload there (finding 33)", () => {
+  // what jose 6 throws for a token without the audience claim: its cause is a plain
+  // object holding the claim, the reason and the whole payload
+  const jose = Object.assign(
+    new Error('missing required "aud" claim', {
+      cause: { claim: "aud", reason: "missing", payload: { sub: "u-1", email: "petra@acme.test" } },
+    }),
+    { code: "ERR_JWT_CLAIM_VALIDATION_FAILED" },
+  );
+  const e = new AppError("auth/wrong-audience", "token not issued for this resource", { status: 401, cause: jose });
+  const line = describeError(e);
+  assert.equal(
+    line,
+    'token not issued for this resource (ERR_JWT_CLAIM_VALIDATION_FAILED: missing required "aud" claim)',
+  );
+  assert.doesNotMatch(line, /\[object Object\]|petra@acme\.test/);
+  // a thrown value that is no error at all still reads as itself
+  assert.equal(describeError("plain text"), "plain text");
+});

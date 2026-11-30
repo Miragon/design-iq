@@ -10,14 +10,13 @@
  *
  * What GitLab answers is said in the tracker's terms (call): a rate limit to wait out,
  * the platform's token refused (401) or short of rights (403), a todo that is not
- * there (404), and any other refusal or no answer at all as a 502 that names GitLab's
- * reason. A todo is closed only when it is one: an open issue of the project labelled
+ * there (404), any other refusal as a 502 that names GitLab's reason, and GitLab
+ * failing (5xx) or not answering at all as a 502 whose detail is only the log's. A todo is closed only when it is one: an open issue of the project labelled
  * `todo`; one already closed is left as it is.
  */
 import { anchorModel, parseAnchor, type TodoModelRef } from "@designiq/contracts/todo-anchor";
 import { AppError } from "@designiq/http-kit";
 
-import { describeError } from "../../domain/error-detail.ts";
 import {
   closeAttributionLine,
   type DeepLinkTarget,
@@ -26,7 +25,7 @@ import {
   retargetBody,
   todoBody,
 } from "../../domain/todo-body.ts";
-import { type IssueTracker, type Todo, TrackerRateLimited } from "../../ports/issue-tracker.ts";
+import { type IssueTracker, type Todo, TrackerRateLimited, trackerUnavailable } from "../../ports/issue-tracker.ts";
 import { encodedPath, type GitLabApi, GitLabHttpError, gitlabJson, gitlabPaginate, gitlabReason } from "./api.ts";
 import {
   fencedLines,
@@ -120,8 +119,9 @@ export function createGitLabIssueTracker(cfg: GitLabIssuesConfig): IssueTracker 
   const issuesOf = (repo: string): string => `/projects/${encodedPath(repo)}/issues`;
 
   /** GitLab's answer in the tracker's terms: a rate limit to wait out, a refusal that
-   *  names its fix, a todo that is not there (`what` names it), GitLab failing or not
-   *  answering as a 502 with its reason */
+   *  names its fix, a todo that is not there (`what` names it), any other refusal of the
+   *  request as a 502 with GitLab's reason, GitLab failing (a 5xx) or not answering as
+   *  the 502 that names neither its answer nor its address (trackerUnavailable) */
   async function call<T>(repo: string, run: () => Promise<T>, what?: string): Promise<T> {
     try {
       return await run();
@@ -136,6 +136,8 @@ export function createGitLabIssueTracker(cfg: GitLabIssuesConfig): IssueTracker 
           { status: 502, expose: true, cause: e },
         );
       }
+      // GitLab failed (a 5xx: an outage, a restart, its proxy): its answer is the log's
+      if (e instanceof GitLabHttpError && e.status >= 500) throw trackerUnavailable("GitLab", repo, e);
       if (e instanceof GitLabHttpError && e.status === 403) {
         throw new AppError(
           "todos/issues-permission-missing",
@@ -154,12 +156,9 @@ export function createGitLabIssueTracker(cfg: GitLabIssuesConfig): IssueTracker 
           { status: 502, expose: true, cause: e },
         );
       }
-      throw new AppError(
-        "todos/gitlab-unreachable",
-        `GitLab did not answer (${describeError(e)}), so the todos of ${repo} could not be read or changed. ` +
-          "Try again in a moment.",
-        { status: 502, expose: true, cause: e },
-      );
+      // no answer (a refused connection, an untrusted certificate, a timeout): the
+      // network's reason, which names GitLab's address, is the log's
+      throw trackerUnavailable("GitLab", repo, e);
     }
   }
 

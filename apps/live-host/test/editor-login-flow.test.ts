@@ -123,7 +123,10 @@ test("editor sign-in: start → callback lands in the editor with a one-time cod
   const got = (await ex.json()) as Me;
   assert.equal(got.user.login, "petra");
   assert.equal(got.user.provider, "oidc");
-  assert.equal((await me(got.wsToken)).status, 200, "the wsToken is a real session (bearer)");
+  assert.ok(got.wsToken, "the editor gets its session id: its bearer and its live connection's token");
+  const asEditor = await me(got.wsToken);
+  assert.equal(asEditor.status, 200, "the wsToken is a real session (bearer)");
+  assert.equal(((await asEditor.json()) as Me).wsToken, got.wsToken, "/api/me echoes it to the bearer that sent it");
   assert.equal((await exchange(m[1])).status, 401, "the code is single-use");
 
   const out = await fetch(`${base}/api/logout`, {
@@ -147,6 +150,23 @@ test("editor sign-in: malformed parameters and bad codes are refused", async () 
   assert.equal((await exchange(42)).status, 401);
   const broken = await fetch(`${base}/auth/exchange`, { method: "POST", body: "{" });
   assert.equal(broken.status, 400);
+});
+
+test("a refused editor scheme: an unknown editor names LIVE_EDITOR_SCHEMES, a web scheme says it is never one (finding 35)", async () => {
+  const fork = await manual(`/auth/oidc?editor=myfork&editor_state=${NONCE}`);
+  assert.equal(fork.status, 400);
+  const forkBody = (await fork.json()) as { error: string; code: string };
+  assert.equal(forkBody.code, "auth/editor-scheme");
+  assert.match(forkBody.error, /'myfork'.*LIVE_EDITOR_SCHEMES/);
+  // LIVE_EDITOR_SCHEMES drops web schemes (editorSchemes): pointing the operator there misleads
+  for (const scheme of ["https", "javascript", "file"]) {
+    const web = await manual(`/auth/oidc?editor=${scheme}&editor_state=${NONCE}`);
+    assert.equal(web.status, 400, scheme);
+    const body = (await web.json()) as { error: string; code: string };
+    assert.equal(body.code, "auth/editor-scheme");
+    assert.match(body.error, new RegExp(`never returns to the web scheme '${scheme}'`));
+    assert.doesNotMatch(body.error, /LIVE_EDITOR_SCHEMES/, scheme);
+  }
 });
 
 test("a plain browser login is unchanged: session cookie + redirect home", async () => {

@@ -353,6 +353,22 @@ interface PublishArgs {
 }
 
 /**
+ * The release's worktree could not be made (finding 2): its git command line names the
+ * data and temp paths and the commit, which are the log's (the cause). A release in
+ * flight that holds the branch name (releaseBusyError) is under way.
+ */
+export function worktreeFailure(e: unknown, branch: string): AppError {
+  const said = e instanceof Error ? e.message : String(e);
+  if (/a branch named '[^'\n]*' already exists/.test(said)) return releaseBusyError(branch, e);
+  return new AppError(
+    "release/prepare-failed",
+    "the release could not be prepared on the Live Host, so nothing was released. Try again in a moment; if it " +
+      "keeps failing, the Live Host's log has the reason",
+    { status: 500, expose: true, cause: e },
+  );
+}
+
+/**
  * The shared worktree → push → PR core: fetch origin and catch the workspace
  * up with it, guard against silently reverting upstream changes (per file),
  * stage exactly `files` on a fresh branch off the fetched origin/<default>, commit
@@ -402,6 +418,8 @@ async function publish(
   /** the pushed branch's fate on the git host is known (its request is open, or the
    *  branch was removed again): its record goes */
   let known = false;
+  /** the branch name is another release's under way (worktreeFailure): never removed here */
+  let othersBranch = false;
   // in the repository's chain where the host has one (WorkspaceManager.withRepo)
   const chained = <T>(op: (held: HeldRepo | undefined) => Promise<T>): Promise<T> =>
     opts.workspaces.withRepo ? opts.workspaces.withRepo(repo, op) : op(undefined);
@@ -440,9 +458,11 @@ async function publish(
       // the branch starts at the commit the guard read, not at whatever origin/<default>
       // points to by now: a fetch in between can no longer make it revert merged work
       await runGit(["-C", workspace, "worktree", "add", "-b", args.branch, worktree, base]).catch((e: unknown) => {
-        // a release of the same name in flight (its nonce makes that all but impossible)
-        if (/already exists/.test(gitReason(e))) throw releaseBusyError(args.branch);
-        throw e;
+        const failure = worktreeFailure(e, args.branch);
+        // a release of the same name in flight (its nonce makes that all but impossible):
+        // the branch is that release's, and it stays to it
+        if (failure.code === "release/busy") othersBranch = true;
+        throw failure;
       });
       for (const file of args.files) {
         if (file.deleted) {
@@ -570,7 +590,7 @@ async function publish(
     await chained(async (held) => {
       await runGit(["-C", workspace, "worktree", "remove", "--force", worktree]).catch(() => undefined);
       await rm(worktree, { recursive: true, force: true }).catch(() => undefined);
-      await runGit(["-C", workspace, "branch", "-D", args.branch]).catch(() => undefined);
+      if (!othersBranch) await runGit(["-C", workspace, "branch", "-D", args.branch]).catch(() => undefined);
       // the branch's fate on the git host is known: its request is open, or it is gone
       // again, or it never got there. Otherwise (a push cut off, a removal that failed)
       // it stays on record
@@ -607,13 +627,14 @@ export function credentialRefused(provider: Pick<GitProvider, "id">, cause: unkn
   );
 }
 
-/** a release branch whose name a release in flight has (releaseBranch) */
-export function releaseBusyError(branch: string): AppError {
+/** a release branch whose name a release in flight has (releaseBranch); `cause`: git's
+ *  refusal, the log's */
+export function releaseBusyError(branch: string, cause?: unknown): AppError {
   return new AppError(
     "release/busy",
     `another release is being prepared under the same branch name (${branch}) right now, so nothing was released. ` +
       "Release again in a moment.",
-    { status: 409, expose: true },
+    { status: 409, expose: true, ...(cause !== undefined ? { cause } : {}) },
   );
 }
 
@@ -932,6 +953,7 @@ export async function releaseFiles(
   repo: ConnectedRepo,
   body: { files: string[]; title?: string },
   now: Date = new Date(),
+  nonce: string = branchNonce(),
 ): Promise<ReleaseResult> {
   const workspace = await opts.workspaces.ensure(repo);
   const cfg = requireContentRepo(repo, workspace);
@@ -966,7 +988,7 @@ export async function releaseFiles(
   const shipped = [...new Set(requested.flatMap((path) => units.get(path) ?? [path]))];
   const files = shipped.map((path) => ({ path, deleted: changed.get(path) === "deleted" }));
   return publish(opts, session, provider, repo, workspace, {
-    branch: releaseFilesBranch(releaseFilesSlug(requested, body.title), now),
+    branch: releaseFilesBranch(releaseFilesSlug(requested, body.title), now, nonce),
     files,
     stranded: await stranded(opts, repo, workspace, pool, shipped),
     subject: releaseFilesSubject(body.title),

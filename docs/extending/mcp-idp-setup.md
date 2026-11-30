@@ -177,12 +177,18 @@ conflict guard, and the validation gate.
 
 ### Failure modes (all fail closed)
 
-| Situation                                               | Response                                                           |
-| ------------------------------------------------------- | ------------------------------------------------------------------ |
-| token without the login claim (metadata not yet synced) | `401 auth/missing-claim`                                           |
-| token for another resource / garbage token              | `401 auth/wrong-audience` / `401 auth/invalid-token`               |
-| valid identity without repository permission            | authenticated, but `list_repos` is empty and every repo route 403s |
-| no credentials                                          | `401` + `WWW-Authenticate: Bearer resource_metadata="…"`           |
+| Situation                                               | Response                                                                                                                  |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| token without the login claim (metadata not yet synced) | `401 auth/missing-claim`                                                                                                  |
+| token for another resource / expired token              | `401 auth/wrong-audience` / `401 auth/token-expired`                                                                      |
+| garbage token (no JWT, no session id)                   | `401 auth/invalid-token`                                                                                                  |
+| valid identity without repository permission            | authenticated, but `list_repos` is empty and every repo route answers `404 repo/not-connected`, as for an unconnected one |
+| no credentials                                          | `401` + `WWW-Authenticate: Bearer resource_metadata="…"`                                                                  |
+
+Every `401` for a token that was sent carries the reason in its challenge as well (RFC 6750):
+`WWW-Authenticate: Bearer resource_metadata="…", error="invalid_token", error_description="token not issued for this resource"`.
+A request without credentials gets the challenge without `error`, so a client can tell a token
+it must replace from one it has not sent yet.
 
 ## Other IdPs
 

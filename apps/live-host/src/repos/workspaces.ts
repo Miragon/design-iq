@@ -27,6 +27,7 @@ import type { FileCommitWire } from "@designiq/contracts/live-host";
 import { AppError } from "@designiq/http-kit";
 
 import { eachGitRecord, gitEnv, gitLocked, gitReason, NETWORK_LIMIT_MS, runGit, scrub } from "../adapters/git/run.ts";
+import { notConnectedMessage } from "../application/authz.ts";
 import {
   catchUpAction,
   type IndexEntry,
@@ -193,6 +194,32 @@ export interface WorkspaceHooks {
    *  old one waits to move out of its way (RepoRegistry.fetchRefused, review M9). Every
    *  fetch refuses then: the catch-up, a release, "Load latest" */
   fetchRefused?: (repo: ConnectedRepo) => string | undefined;
+  /** its git host has no such repository any more (a clone answered "not found": deleted,
+   *  or moved with no webhook telling the host): the connected set is read again */
+  onRepoGone?: (repo: ConnectedRepo) => void;
+}
+
+/** git's word for a remote that has no such repository: GitHub's and GitLab's over HTTPS */
+const REPO_NOT_FOUND =
+  /repository '[^'\n]*' not found|Repository not found|could not be found or you don't have permission/i;
+
+/**
+ * A clone that failed, as the caller hears it (finding 2): its git command line (the
+ * data and temp paths, the remote) is for the log, which gets it as the cause. A
+ * repository its git host no longer has is answered like one that is not connected,
+ * and the connected set is read again; anything else is a git host that did not
+ * deliver it, worth another try.
+ */
+export function cloneFailure(repo: ConnectedRepo, e: unknown): AppError {
+  const cause = new Error(scrub(e instanceof Error ? e.message : String(e)));
+  if (REPO_NOT_FOUND.test(cause.message)) {
+    return new AppError("repo/not-connected", notConnectedMessage(repo.fullName), { status: 404, expose: true, cause });
+  }
+  return new AppError(
+    "repo/clone-failed",
+    `${repo.fullName} could not be cloned from its git host, so it cannot be opened now: try again in a moment`,
+    { status: 502, expose: true, cause },
+  );
 }
 
 /**
@@ -528,7 +555,10 @@ export class WorkspaceManager {
       await runGit(["clone", "--branch", repo.defaultBranch, url, partial], { env: gitEnv(token) });
     } catch (e) {
       await rm(partial, { recursive: true, force: true }).catch(() => undefined);
-      throw new Error(`clone ${repo.fullName} failed: ${scrub((e as Error).message)}`);
+      // the caller's answer names no path; the log line of its error has git's reason
+      const failure = cloneFailure(repo, e);
+      if (failure.code === "repo/not-connected") this.hooks.onRepoGone?.(repo);
+      throw failure;
     }
     if (this.hooks.onCloned) await this.writeState(partial, RESTORE_FILE, {});
     await rename(partial, dir);

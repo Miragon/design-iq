@@ -97,6 +97,16 @@ if (existsSync(ENV_FILE)) process.loadEnvFile(ENV_FILE);
 const strangers = new LogThrottle({ limit: 20, windowMs: 60_000, write: (line) => asHost(() => console.log(line)) });
 setInterval(() => strangers.flush(), 60_000).unref();
 
+// a refusal to start (a LIVE_* value that cannot be read, another Live Host on the data
+// directory, a gate below): ONE error line through the log, with its time and level, a
+// JSON object under LIVE_LOG_FORMAT=json, then exit 1. Thrown at the top level it was
+// Node's stack trace without either. The handlers at the end of the boot take over
+const refusedBoot = (error: unknown): void => {
+  console.error(`the Live Host did not start: ${describeError(error)}`);
+  process.exit(1);
+};
+process.on("uncaughtException", refusedBoot);
+
 // every line console.* writes from here on: a time, a level, one line per entry with
 // a client's values escaped, JSON lines on request, a stranger's line throttled (src/log.ts)
 installLogger({
@@ -171,6 +181,12 @@ const WS_LIMITS = process.env.LIVE_AUTH === "none" ? { ...WS.limits, pending: WS
 /** how long a connection may take to sign in (send a valid token) after its upgrade */
 const WS_SIGN_IN_MS = 15_000;
 const wsLimit = new ConnectionLimiter(WS_LIMITS);
+
+// what the host writes (live.db, the workspaces, the clones its git runs make, the
+// data directory when it creates it) is for its own user only: unreleased models,
+// logins and names are no business of the machine's other accounts. A data directory
+// made before stays as it is (docs/on-prem/README.md, "Data & backup": chmod 700)
+process.umask(0o077);
 
 // a data directory this user cannot write stops the boot here, with the fix, not
 // at the first write (src/data-dir.ts)
@@ -510,6 +526,15 @@ workspaces.hooks = {
   // a name that carries another repository now: nothing is fetched into the old one's
   // checkout while it waits to be set aside (review M9)
   fetchRefused: (repo) => registry.fetchRefused(repo.fullName),
+  // a clone found no such repository at its git host: it was deleted or moved without a
+  // webhook reaching the host, so the connected set is read again (coalesced)
+  onRepoGone: (repo) => {
+    console.log(`${repo.fullName}: its git host has no such repository, the connected repositories are read again`);
+    registry
+      .requestSync()
+      .then(() => access.invalidate())
+      .catch((e: unknown) => console.log(`sync after ${repo.fullName} was gone failed: ${describeError(e)}`));
+  },
   onCloned: (repo, checkout) =>
     restoreUnreleased(
       { lineage, registry, contentConfig: loadContentConfig, codecOf: docCodecForPath },
@@ -1027,6 +1052,8 @@ const shutdown = gracefulShutdown({
   hardExitMs: SHUTDOWN_MS,
 });
 for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, () => shutdown(signal));
+// the boot is over: from here on an error is no refusal to start
+process.off("uncaughtException", refusedBoot);
 // an error nothing caught (a background job's, a library's): Node would end the
 // process on the spot, without the flush, and up to 10 s of edits with it. It is
 // logged, and the host shuts down as on SIGTERM, with exit code 1 (review L19)

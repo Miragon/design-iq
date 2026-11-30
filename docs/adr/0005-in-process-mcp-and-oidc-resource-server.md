@@ -195,3 +195,22 @@ widget's block (bound, as before, to the first such widget's resource, bpmn
 when its bundle is present), so a dist without the BPMN bundle still lets the
 other widgets go live. Still app-visibility, still absent under
 `LIVE_MCP_READONLY=1` and without a served live-capable widget.
+
+## Amendment (2026-11-30): the web app's live connection signs in with tickets too
+
+The pilot acceptance found that `/api/me` handed the browser session's id to page
+script as `wsToken`: the session cookie is HttpOnly, and the same id worked as a 12-hour
+REST bearer and websocket token for any script on the page. Decision: `/api/me` names
+the session only to a caller that sent it as its bearer (an editor's sign-in, a headless
+client), never to a cookie. Each time one of the web app's live connections signs in to
+a room (the first join, a reconnect, a sign-in after the session ended) it asks
+`POST /api/ws-ticket` for a ticket of that room with its cookie: the same single-use,
+room-bound, 60s ticket as the widget's, with one difference. The page's mint checks no
+repository; the join asks the write right then, exactly as a join on the session id
+does, so a refusal carries the join's own reason (`permission-denied`, an ended
+session's `SESSION_EXPIRED`). A ticket is no REST bearer. Authenticating the same-origin
+upgrade by its cookie was the other way; it was not taken because the upgrade's headers
+are fixed for the socket's life: a person who signs in again after the session ended
+could not sign the open socket in again without dropping it (and, on a board, every
+model room on it). The editor (VS Code) and the guest script keep the session id as
+their token.

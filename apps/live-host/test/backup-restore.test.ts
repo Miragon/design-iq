@@ -181,6 +181,21 @@ test("the documented backup archives the workspaces first and copies live.db sec
   );
 });
 
+test("the backup is its owner's alone: backup.ts writes the copy 600, the documented folders are 700 (finding 28)", () => {
+  const { data, db } = runningHost("edit B, in the backup");
+  const backups = documentedBackup(data);
+  db.close();
+  // whatever umask `docker compose exec` runs with: the copy of live.db is no other account's
+  assert.equal(statSync(join(backups, "live.db")).mode & 0o077, 0, "backup.ts writes its copy for its user only");
+  assert.equal(statSync(backups).mode & 0o077, 0, "the documented /data/backups is 700");
+  // and on the Docker host the copy lands in a ./backups only its owner can enter
+  const block = /\*\*A copy from inside the container\*\*[\s\S]*?```bash\n([\s\S]*?)```/.exec(readme)?.[1] ?? "";
+  const lines = block.split("\n").map((line) => line.trim());
+  const cp = lines.findIndex((line) => line.startsWith("docker compose cp "));
+  const chmod = lines.findIndex((line) => /chmod 700 backups/.test(line));
+  assert.ok(chmod >= 0 && chmod < cp, "./backups is made 700 before the copy lands in it");
+});
+
 test("a backup.ts copy is restored by the documented commands: the backup read first, then the old -wal goes", () => {
   // the volume while the host runs, and a backup made as the docs make it
   const { data, db, lineage, models } = runningHost("edit B, in the backup");

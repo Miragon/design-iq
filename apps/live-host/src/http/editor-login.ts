@@ -27,7 +27,7 @@
  */
 import { EDITOR_EXTENSION_ID, EDITOR_LOGIN_PATH } from "@designiq/contracts/live";
 
-import { brandPage, SUCCESS_ICON } from "./brand-page.ts";
+import { brandPage, escapeHtml, SUCCESS_ICON } from "./brand-page.ts";
 
 /** a custom URI scheme (RFC 3986 scheme grammar, lowercase): vscode,
  *  vscode-insiders, cursor … — what vscode.env.uriScheme reports */
@@ -67,6 +67,9 @@ export function unlistedScheme(params: URLSearchParams, schemes: ReadonlySet<str
 /** schemes a browser opens as a page, a file or script: never a return target */
 const WEB_SCHEMES =
   /^(?:https?|wss?|ftp|file|data|javascript|vbscript|blob|about|mailto|tel|sms|intent|view-source|chrome.*|edge|opera|web\+.*)$/;
+
+/** a scheme a browser opens itself: no LIVE_EDITOR_SCHEMES makes it an editor's (editorSchemes) */
+export const isWebScheme = (scheme: string): boolean => WEB_SCHEMES.test(scheme);
 
 /** the schemes a host accepts: the editors', plus what LIVE_EDITOR_SCHEMES names
  *  (comma-separated), never a web one */
@@ -123,9 +126,6 @@ export function editorReturnUri(login: EditorLogin, code: string): string {
   const query = new URLSearchParams({ code, state: login.state });
   return `${login.scheme}://${EDITOR_EXTENSION_ID}${EDITOR_LOGIN_PATH}?${query}`;
 }
-
-const escapeHtml = (s: string): string =>
-  s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
 
 /** the callback's landing page: bounces the browser into the editor (a 302 to
  *  a custom scheme leaves the tab hanging on a blank page) and keeps a link in

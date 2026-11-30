@@ -7,7 +7,7 @@
  */
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -154,12 +154,27 @@ test("the real server: a second Live Host on the same data directory does not st
   const first = liveHost(await freePort(), content, data);
   t.after(() => first.child.kill("SIGKILL"));
   assert.equal((await first.outcome).ready, true, first.log.join("\n"));
+  // what the host writes is its own user's only (umask 077, finding 28)
+  for (const file of ["live.db", "instance.lock"]) {
+    const mode = statSync(join(data, file)).mode & 0o777;
+    assert.equal(mode & 0o077, 0, `${file} is readable for others: ${mode.toString(8)}`);
+  }
 
-  const second = liveHost(await freePort(), content, data, { LIVE_INSTANCE_WAIT_MS: "1000" });
+  // the refusal is ONE entry of the log, a JSON object under LIVE_LOG_FORMAT=json,
+  // not Node's stack trace without a time or a level (finding 27)
+  const second = liveHost(await freePort(), content, data, { LIVE_INSTANCE_WAIT_MS: "1000", LIVE_LOG_FORMAT: "json" });
   t.after(() => second.child.kill("SIGKILL"));
   const refused = await second.outcome;
   assert.equal(refused.ready, false, second.log.join("\n"));
   assert.equal(refused.code, 1);
+  const refusals = second.log
+    .filter((line) => line.startsWith("{"))
+    .map((line) => JSON.parse(line) as { time: string; level: string; msg: string })
+    .filter((entry) => entry.level === "error");
+  assert.equal(refusals.length, 1, second.log.join("\n"));
+  assert.match(refusals[0]!.msg, /^the Live Host did not start: another Live Host is running on /);
+  assert.ok(!Number.isNaN(Date.parse(refusals[0]!.time)));
+  for (const line of second.log) assert.doesNotMatch(line, /^at |^\^|^Node\.js v\d|^file:\/\//, "a stack trace");
   const said = second.log.join("\n");
   assert.match(said, /instance lock: another Live Host runs on .* waiting up to 1s for it to stop/);
   assert.match(

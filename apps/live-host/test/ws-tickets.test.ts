@@ -13,7 +13,7 @@ const ROOM = "acme/models/processes/order.bpmn";
 test("issue → redeem round-trip yields the minting user, exactly once", () => {
   const store = new WsTicketStore();
   const ticket = store.issue(USER, ROOM);
-  assert.deepEqual(store.redeem(ticket, ROOM), USER);
+  assert.deepEqual(store.redeem(ticket, ROOM), { ...USER, checked: true });
   // single-use: the second redeem is dead
   assert.equal(store.redeem(ticket, ROOM), undefined);
 });
@@ -43,5 +43,13 @@ test("a ticket keeps the session that minted it: the connection it admits ends w
   const store = new WsTicketStore();
   const by = { id: "sess-1", user: { ...USER }, createdAt: Date.now() };
   const ticket = store.issue(USER, ROOM, by);
-  assert.deepEqual(store.redeem(ticket, ROOM), { ...USER, by });
+  assert.deepEqual(store.redeem(ticket, ROOM), { ...USER, by, checked: true });
+});
+
+test("a page's ticket says its write right was not checked: the join asks it (finding 1)", () => {
+  const store = new WsTicketStore();
+  const by = { id: "sess-1", user: { ...USER }, createdAt: Date.now() };
+  const ticket = store.issue(USER, ROOM, by, { checked: false });
+  assert.deepEqual(store.redeem(ticket, ROOM), { ...USER, by, checked: false });
+  assert.equal(store.redeem(ticket, ROOM), undefined, "single-use like every ticket");
 });

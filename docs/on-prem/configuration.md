@@ -366,6 +366,10 @@ What the browser may do is fixed, not configured:
   token (the VS Code extension, MCP clients, curl) are not affected.
 - **Content Security Policy:** the web app's page runs only its own scripts and cannot be
   framed. Images may come from any https address (avatars).
+- **The session stays out of the page:** the sign-in cookie is HttpOnly, and no answer names
+  the session to a page's script: `/api/me` gives the session id only to a bearer that sent
+  it (the VS Code extension's), and the web app's live connection signs in to each model with
+  a single-use ticket of a minute (`POST /api/ws-ticket`), which no REST route accepts.
 - **`LIVE_AUTH=none`:** every request, an MCP client's or the editor's too, must address a host
   name of this host: `LIVE_PUBLIC_URL`'s, `localhost` or a `*.localhost` name, an IP address,
   or one `LIVE_ALLOWED_HOSTS` names (comma-separated: a compose service name such as

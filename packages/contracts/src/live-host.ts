@@ -456,11 +456,31 @@ export interface RepoVisitWire {
 /** GET /api/me — and the response of POST /auth/exchange */
 export interface Me {
   user: GitUserWire;
-  wsToken: string;
+  /**
+   * The session id, the editor's credential for the live connection and the REST
+   * routes: answered to the editor sign-in (POST /auth/exchange) and to a caller that
+   * sent it as its bearer (it holds it already). Never to a browser's cookie session:
+   * the cookie is HttpOnly so that no page script holds it, and a page's live
+   * connection signs in with a ticket (POST /api/ws-ticket) instead. A JWT bearer gets
+   * a synthetic id that opens no live connection; LIVE_AUTH=none the local principal's.
+   */
+  wsToken?: string;
   /** what the host's git connections cannot do right now, in a sentence each (a
    *  GitLab whose access token was refused, a connection that cannot be listed):
    *  the start page shows them. Absent: nothing to tell, or an older server */
   notices?: string[];
+}
+
+/** POST /api/ws-ticket: the room a page's live connection is about to sign in to */
+export interface WsTicketBody {
+  /** the room name (roomName of @designiq/contracts/live) */
+  room: string;
+}
+
+/** a ticket that signs ONE join of that room in, within a minute, as the session that
+ *  asked for it (its write right is checked at the join). It is no REST bearer */
+export interface WsTicketWire {
+  ticket: string;
 }
 
 /** POST /api/logout: the session ended, and its open live connections with it */

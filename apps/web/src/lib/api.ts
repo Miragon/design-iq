@@ -46,6 +46,8 @@ import type {
   TodoJobWire,
   TodoTypeWire,
   TodoWire,
+  WsTicketBody,
+  WsTicketWire,
 } from "@designiq/contracts/live-host";
 import type { TodoModelRef } from "@designiq/contracts/todo-anchor";
 
@@ -120,6 +122,23 @@ export { presenceColor } from "@designiq/contracts/live";
 
 export const fetchConfig = (): Promise<AppConfig> => api("/api/config");
 export const fetchMe = (): Promise<Me> => api("/api/me");
+/**
+ * The token a live connection signs in to `room` with: a single-use ticket the
+ * session cookie asks for at each sign-in (POST /api/ws-ticket). The page holds no
+ * credential of its own: the cookie is HttpOnly, and /api/me does not name the
+ * session. No ticket (the session ended, the host is away) is "": the Live Host
+ * answers that join like an ended session, and the sign-in follows (lib/queries.ts
+ * afterRoomRefused).
+ */
+export const liveTicket = (room: string): Promise<string> =>
+  api<WsTicketWire>("/api/ws-ticket", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ room } satisfies WsTicketBody),
+  }).then(
+    (answer) => answer.ticket,
+    () => "",
+  );
 /** the session ends, its live connections with it; `redirect`: the IdP's sign-out comes next */
 export const logout = (): Promise<LogoutResult> => api("/api/logout", { method: "POST" });
 export const fetchRepos = (refresh = false): Promise<RepoInfo[]> => api(`/api/repos${refresh ? "?refresh=1" : ""}`);

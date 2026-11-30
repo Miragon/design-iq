@@ -108,7 +108,10 @@ export interface CollabDeps {
    * (application/ws-tickets.ts); absent: the ticket path is off. `by`: the
    * session that minted it, which the connection lasts no longer than */
   wsTickets?: {
-    redeem(ticket: string, room: string): { login: string; provider: string; by?: Session } | undefined;
+    redeem(
+      ticket: string,
+      room: string,
+    ): { login: string; provider: string; by?: Session; checked?: boolean } | undefined;
   };
   /** what admitted each open connection (live-grants.ts): it ends once its session
    *  ended or its right was taken away. Absent (LIVE_AUTH=none): it lasts as long
@@ -643,11 +646,15 @@ export function makeCollabHooks(deps: CollabDeps) {
       signIn(session.user.login, requestHeaders);
       return { user: session.user, documentName, ...(grant ? { grant } : {}) };
     }
-    // … or a single-use widget ticket (room-bound; write access was checked
-    // at mint time, seconds ago — see application/ws-tickets.ts)
+    // … or a single-use ticket (room-bound; a widget's write access was checked at
+    // mint time, seconds ago; a page's is asked now: application/ws-tickets.ts)
     const ticket = wsTickets?.redeem(token, documentName);
     if (ticket) {
-      const { by, ...ticketUser } = ticket;
+      const { by, checked, ...ticketUser } = ticket;
+      // a page's ticket (POST /api/ws-ticket) is its session: the join is that session's
+      if (checked === false && !(by && (await access.canWrite(by, repo)))) {
+        throw new Error(`@${ticketUser.login}: no write access to ${repo.fullName}`);
+      }
       // it lasts as long as the session that minted it, which may have ended since
       const grant = by && grants ? grants.ofTicket(by, repo.fullName, documentName) : undefined;
       if (by && grants && !grant) {

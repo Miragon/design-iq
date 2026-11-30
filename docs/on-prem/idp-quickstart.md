@@ -69,7 +69,7 @@ Both in containers: fill in `deploy/.env`: `LIVE_PUBLIC_URL=http://localhost:830
 (the realm's redirect URI is exactly that; the template's `https://design.example.com`
 placeholder would be refused by Keycloak), the GitHub App values, and the OIDC block from
 `.env.example` uncommented as is. On Linux, also create `deploy/data` for the Live Host's
-user before the first start (`mkdir -p data && sudo chown 1000:1000 data`, see
+user before the first start (`mkdir -p data && sudo chown 1000:1000 data && sudo chmod 700 data`, see
 [the image](./#the-image)). Then run `docker compose --profile keycloak up -d`. The
 block differs from the source-run values in one respect: the Live Host reaches Keycloak
 over the compose network, so JWKS and the token endpoint go via `http://keycloak:8080`
@@ -140,7 +140,11 @@ This path is configuration; the automated verification below covers the local us
   `LIVE_OIDC_ISSUER`, `LIVE_OIDC_AUTHORIZE_URL` and `LIVE_OIDC_LOGOUT_URL`
   (`<KEYCLOAK_PUBLIC_URL>/realms/designiq/protocol/openid-connect/logout`) follow it. The
   compose file publishes Keycloak on `127.0.0.1:8080`: other machines reach it through your
-  TLS proxy.
+  TLS proxy. The keycloak service sets `KC_PROXY_HEADERS: xforwarded`, so Keycloak takes the
+  scheme and host from the proxy's `X-Forwarded-Proto`, `X-Forwarded-Host` and
+  `X-Forwarded-For`: the proxy must send them (Caddy does by default, nginx needs
+  `proxy_set_header` for each). Without them Keycloak logs _you must use proxy-headers_ and
+  sets its session cookies without `Secure`.
 - Keycloak itself: a database, TLS and `start`, as in Keycloak's own production guide. The realm
   export (`realm-designiq.json`) is yours to keep; nothing in it is specific to dev mode. Leave
   `designiq-users-0.json` out, and delete `petra` and `nobody` from a Keycloak that imported

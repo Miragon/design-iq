@@ -24,6 +24,11 @@
  * trip: the overview checks its repos in parallel (#212), and a room join may
  * ask for the same key meanwhile.
  *
+ * Whether a person without the write right can still READ the repository at the
+ * provider is kept beside the answer (knowsOf): who can read it knows it exists and
+ * hears why they cannot open it, everyone else is told nothing more than of a
+ * repository that is not connected (application/authz.ts, finding 17).
+ *
  * An open room connection asks again while it stays open (application/live-grants.ts):
  * `revoked` is true only on a definite no, never because the provider could not
  * answer, so an outage never ends a writer's connection. Whoever must re-check
@@ -55,7 +60,8 @@ const personOf = (session: Session): string => `${session.user.provider}:${sessi
 export class AccessCache {
   private readonly source?: RepoConnectionSource;
   private readonly answers?: AccessAnswers;
-  private readonly cache = new Map<string, { ok: boolean; at: number }>();
+  /** `sees`: the provider said the person can read the repository (write or not) */
+  private readonly cache = new Map<string, { ok: boolean; at: number; sees?: boolean }>();
   /** invalidate() drops the entries it covers — a round trip that straddled it
    *  answers its callers but must not repopulate the cache with a
    *  pre-invalidation answer; everyone else's still lands */
@@ -73,6 +79,21 @@ export class AccessCache {
   }
 
   /**
+   * Whether the person may learn that the repository is connected: they can write
+   * it, or the provider's last answer said they can read it. A denial that says no
+   * more (no installation, the installation gone, a provider that could not answer
+   * and a stored answer standing in) shows nothing.
+   */
+  async knowsOf(session: Session, repo: ConnectedRepo): Promise<boolean> {
+    if (await this.canWrite(session, repo)) return true;
+    return this.cache.get(this.keyOf(session, repo))?.sees === true;
+  }
+
+  private keyOf(session: Session, repo: ConnectedRepo): string {
+    return `${session.id}:${repo.fullName.toLowerCase()}`;
+  }
+
+  /**
    * Whether the provider took the write right away for good: it says no, the
    * repository has no installation any more, or the last answer it gave was no.
    * False while it cannot answer and nothing known says no, where canWrite
@@ -84,7 +105,7 @@ export class AccessCache {
 
   /** the answer, or undefined: the provider could not answer and nothing is known */
   private async answer(session: Session, repo: ConnectedRepo): Promise<boolean | undefined> {
-    const key = `${session.id}:${repo.fullName.toLowerCase()}`;
+    const key = this.keyOf(session, repo);
     const hit = this.cache.get(key);
     if (hit && Date.now() - hit.at < TTL_MS) return hit.ok;
 
@@ -99,8 +120,8 @@ export class AccessCache {
     const pending = this.inflight.get(key);
     if (pending) return pending;
     const perm = this.source.checkUserPermission(repo.installationId, session.user.login, repo.fullName, session.user);
-    const check = this.settle(perm, session, repo, hit, (ok) => {
-      if (this.inflight.get(key) === check) this.cache.set(key, { ok, at: Date.now() });
+    const check = this.settle(perm, session, repo, hit, (ok, sees) => {
+      if (this.inflight.get(key) === check) this.cache.set(key, { ok, at: Date.now(), ...(sees ? { sees } : {}) });
     }).finally(() => {
       if (this.inflight.get(key) === check) this.inflight.delete(key);
     });
@@ -113,11 +134,12 @@ export class AccessCache {
     session: Session,
     repo: ConnectedRepo,
     hit: { ok: boolean } | undefined,
-    remember: (ok: boolean) => void,
+    remember: (ok: boolean, sees?: boolean) => void,
   ): Promise<boolean | undefined> {
     try {
-      const ok = permissionGrantsWrite(await pending);
-      remember(ok);
+      const permission = await pending;
+      const ok = permissionGrantsWrite(permission);
+      remember(ok, permission !== "none");
       try {
         this.answers?.set(personOf(session), repo.fullName, ok, Date.now());
       } catch (e) {

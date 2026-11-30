@@ -139,7 +139,9 @@ docs/adr/0005-in-process-mcp-and-oidc-resource-server.md.
 people sign in at the identity provider — the OIDC browser login (`src/auth/oidc-login.ts`,
 code + PKCE) for the web app and editors, audience-bound bearer JWTs (`src/auth/oidc.ts`)
 for MCP and headless clients, ONE identity contract for both. The session is identity-only
-(httpOnly cookie for the API, session id as websocket token); per-(user,repo) write
+(httpOnly cookie for the API; a page's websocket signs in to each room with a single-use
+ticket the cookie asks `POST /api/ws-ticket` for, an editor's with its session id: no page
+script ever holds the session, and `/api/me` names it only to a bearer that sent it); per-(user,repo) write
 permission is checked at request/room-join time (5-min cache) app-side with the GitHub
 App's installation token — the overview only shows repos the user may work on. Releases
 push and open the PR **bot-authored with the human as git author**
@@ -194,8 +196,14 @@ Recipe: [docs/extending/mcp-idp-setup.md](../../docs/extending/mcp-idp-setup.md)
   configured, `Authorization: Bearer <IdP JWT>` (audience-bound; the login claim must
   carry the IdP-verified GitHub login) authenticates `/mcp` and the REST routes — per-repo
   authorization still runs app-side via `checkUserPermission`. Caveat: for a JWT session
-  the `wsToken` returned by `/api/me` is a synthetic id — NOT usable to open the
-  websocket.
+  the `wsToken` returned by `/api/me` is a synthetic id, NOT usable to open the
+  websocket (a widget's `mint_ws_ticket` is). A bearer that is neither a JWT nor a session
+  id answers `401 auth/invalid-token`, its challenge with `error="invalid_token"`.
+- A person who cannot reach a connected repository at all (no membership, no read access
+  at the provider) is answered as for a repository that is not connected (`404
+repo/not-connected`, REST and MCP; the websocket refuses both with `permission-denied`):
+  repository names cannot be probed. Who can read it but not write gets `403
+repo/no-write-access`, which says why it does not open. The log keeps the difference.
 - `test/stub-provider.ts` fakes GitHub's OAuth+REST endpoints (plus a `_control` endpoint for
   the permission gate) — full login/release flow without internet, also used by the E2E.
 

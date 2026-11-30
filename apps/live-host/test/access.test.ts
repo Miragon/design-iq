@@ -260,3 +260,30 @@ test("sweep: the answers of ended sessions go, so the cache does not grow for go
   await cache.canWrite(session("petra"), repo());
   assert.equal(source.calls, 3, "swept: the next check asks the provider again");
 });
+
+test("knowsOf: a writer and a reader at the provider know the repository; no access, no installation, an outage do not (finding 17)", async () => {
+  const levels: Record<string, RepoPermission> = { wanda: "write", rita: "read", nora: "none" };
+  const cache = new AccessCache(fakeSource(async (_ref, user) => levels[user] ?? "none"));
+  assert.equal(await cache.knowsOf(session("wanda"), repo()), true);
+  assert.equal(await cache.canWrite(session("rita"), repo()), false);
+  assert.equal(await cache.knowsOf(session("rita"), repo()), true, "a reader hears why it does not open");
+  assert.equal(await cache.knowsOf(session("nora"), repo()), false, "no access: as if it were not connected");
+  assert.equal(
+    await cache.knowsOf(session("rita"), repo("acme/other", null)),
+    false,
+    "nobody can vouch: nothing shown",
+  );
+
+  const gone = new AccessCache(
+    fakeSource(async () => {
+      throw new DefiniteDenial("installation removed");
+    }),
+  );
+  assert.equal(await gone.knowsOf(session("rita"), repo()), false);
+  const down = new AccessCache(
+    fakeSource(async () => {
+      throw new Error("provider unreachable");
+    }),
+  );
+  assert.equal(await down.knowsOf(session("rita"), repo()), false, "an outage with nothing known shows nothing");
+});
