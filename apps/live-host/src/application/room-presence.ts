@@ -8,9 +8,11 @@
  * and the connection carries the user onAuthenticate admitted. That is what
  * `you` rests on (the caller's own human presence, the person the agent acts
  * for), so "the element I selected" resolves to the selection her editor
- * published. Not proof against a writer of the same repo replaying her client
- * id on purpose: her tab adopts the replayed state and renews it under her
- * login (docs/mcp-integration.md, get_presence).
+ * published. A writer of the same repo who replays her client id on purpose
+ * gets the replayed state under his own login here, and her editor, which the
+ * room sends the replay to as well, sends its own state again at once under a
+ * newer clock (@designiq/live-client, keepOwnPresence), which ties the client
+ * to her connection again (docs/mcp-integration.md, get_presence).
  *
  * Also whether a person may be in a room at all (attendedDocument), for the
  * move/delete gates and the overview counts: a board's preview of a model

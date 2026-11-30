@@ -255,9 +255,8 @@ test("a state carries the login of the connection that sent it: a replay of Petr
     assert.equal(petrasOwn().length, 1);
 
     // the same client id with a newer clock and a selection of Mallory's choice. This is the
-    // room's side only: Petra's own tab, which the room sends the replay to as well, adopts
-    // the newer state for its own client id (y-protocols) and sends it under her login with
-    // its next renewal, 15 to 18 s later (docs/mcp-integration.md names that limit)
+    // room's side only: Petra's own tab, which the room sends the replay to as well, answers
+    // it with her own state under a newer clock (packages/live-client test/own-presence.test.ts)
     tab.setLocalState({ user: { name: "Petra", color: "#fa8100" }, canvas: { selection: ["Task_1"] } });
     send(mallory);
     assert.deepEqual(holders(), ["mallory"], "the client is the sender's");

@@ -225,6 +225,45 @@ function keepPresenceAcrossReconnects(provider: HocuspocusProvider): void {
   });
 }
 
+/** the clients an awareness "update" names (y-protocols) */
+interface AwarenessChanges {
+  added: number[];
+  updated: number[];
+  removed: number[];
+}
+
+/**
+ * Only this client speaks for its own client id. The Live Host (Hocuspocus
+ * 4.9) ties an awareness client to the connection that last sent its state,
+ * but it sends a replay of this client's id, from another connection, to every
+ * connection, this one included, and y-protocols takes a newer state for its
+ * own id as its own. This client then showed the replayed state as its own
+ * and, with its next renewal 15 to 18 s later, sent it under its own login: its
+ * `you` in get_presence carried a selection it never made. A replay without a
+ * state took it out of the room until that renewal. Whatever an update from the
+ * room does to this client's own id is undone at once: it sends its own state
+ * again (null where it holds none), under a newer clock, so every peer takes
+ * that and the room ties the id to this connection again. The room's echo of
+ * this client's own update carries no newer clock and changes nothing, so the
+ * two never answer each other.
+ */
+function keepOwnPresence(provider: HocuspocusProvider): void {
+  const awareness = provider.awareness;
+  if (!awareness) return;
+  /** the state this client last gave itself (setLocalState, a page hide, the provider's teardown) */
+  let own = awareness.getLocalState();
+  awareness.on("update", ({ added, updated, removed }: AwarenessChanges, origin: unknown) => {
+    const self = awareness.clientID;
+    if (!added.includes(self) && !updated.includes(self) && !removed.includes(self)) return;
+    // the provider applies what the room sends with itself as the origin
+    if (origin !== provider) {
+      own = awareness.getLocalState();
+      return;
+    }
+    awareness.setLocalState(own);
+  });
+}
+
 /** the WebSocket close code for a message past the receiver's size limit */
 const MESSAGE_TOO_BIG = 1009;
 
@@ -464,6 +503,7 @@ function sessionOn(
     throw err;
   }
   keepPresenceAcrossReconnects(provider);
+  keepOwnPresence(provider);
   // a message past the host's size limit: ws ends the whole socket (1009), and a
   // reconnect would send the same update again, about once a second for good, taking
   // the socket's other rooms (a board's models) down each time. Stop here

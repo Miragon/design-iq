@@ -1208,6 +1208,58 @@ test("moveModels: a room a person is in still refuses (409), previews or not —
   );
 });
 
+test("moveModels, deleteModels: the refusal names who has the file open, so the person can ask them (review of wave A)", async () => {
+  const credit = "acme/models/processes/subprocesses/check-credit.bpmn";
+  const file = "processes/subprocesses/check-credit.bpmn";
+  const spy = previewSpy({ [credit]: { attended: true } });
+  const named = { ...spy.previews, people: (room: string) => (room === credit ? ["Ana Example (@ana)"] : []) };
+  const refusedNaming = (code: string, people: string[], message: string) => (e: unknown) => {
+    assert.ok(e instanceof AppError);
+    assert.equal(e.code, code);
+    assert.equal(e.message, message);
+    assert.deepEqual(e.details, { files: [file], people });
+    return true;
+  };
+  const byAna = `'${file}' is open in a live editing session by Ana Example (@ana): ask them to close it, then try again`;
+  await assert.rejects(
+    () =>
+      moveModels(
+        REPO,
+        workspace(),
+        { paths: [file], folder: "archive" },
+        { ...moveDeps([credit]).deps, previews: named },
+      ),
+    refusedNaming("move/live-session", ["Ana Example (@ana)"], byAna),
+  );
+  await assert.rejects(
+    () =>
+      deleteModels(
+        REPO,
+        workspace(),
+        { paths: [file] },
+        { liveDocs: () => [credit], dropLineage: () => undefined, previews: named },
+      ),
+    refusedNaming("delete/live-session", ["Ana Example (@ana)"], byAna),
+  );
+  // nobody to name (no presence read): the refusal says what to wait for
+  await assert.rejects(
+    () => moveModels(REPO, workspace(), { paths: [file], folder: "archive" }, moveDeps([credit]).deps),
+    refusedNaming("move/live-session", [], `'${file}' is open in a live editing session: try again once it is closed`),
+  );
+  // a person who opened it after the check is named the same way
+  let checks = 0;
+  await assert.rejects(
+    () =>
+      deleteModels(
+        REPO,
+        workspace(),
+        { paths: [file] },
+        { liveDocs: () => (++checks === 1 ? [] : [credit]), dropLineage: () => undefined, previews: named },
+      ),
+    refusedNaming("delete/live-session", ["Ana Example (@ana)"], byAna),
+  );
+});
+
 test("moveModels, deleteModels: a room loaded since the check is retired before its file moves or goes", async () => {
   // a REST or MCP save opened it after the check: its store wrote the old file back
   for (const op of ["move", "delete"] as const) {
