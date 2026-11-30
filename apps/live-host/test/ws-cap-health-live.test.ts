@@ -7,14 +7,15 @@
  */
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import WebSocket from "ws";
+
+import { tempDir } from "./temp-dir.ts";
 
 const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
 
@@ -84,8 +85,8 @@ function connect(url: string): Promise<{ socket: WebSocket; refused?: number }> 
 }
 
 test("a connection refused at LIVE_MAX_WS_PER_IP: one WARN naming the setting, and the counts behind the health secret", async (t) => {
-  const content = mkdtempSync(join(tmpdir(), "designiq-cap-content-"));
-  const data = mkdtempSync(join(tmpdir(), "designiq-cap-data-"));
+  const content = tempDir("designiq-cap-content-");
+  const data = tempDir("designiq-cap-data-");
   t.after(() => {
     rmSync(content, { recursive: true, force: true });
     rmSync(data, { recursive: true, force: true });

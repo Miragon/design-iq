@@ -878,11 +878,13 @@ monitoring, which then reads the rest:
 
 The git connections' state appears only to a caller who presents that secret, never in a public
 detail: it names when the GitLab token stops working and carries internal addresses in its
-reasons. `connectionsDegraded` is `true` while a connection could not be listed for 5 minutes or
-GitLab refuses its token. `connections` lists each connection the last sync could not list (its
-source, the reason, since when). `gitlabToken` says whether the GitLab takes `GITLAB_TOKEN` (`ok`
-with `expiresAt`, `refused`, or `unknown` while GitLab could not be asked), and
-`gitlabTokenWarning` appears within 14 days of its expiry. None of this changes `status`: the
+reasons. `connectionsDegraded` is `true` while a connection could not be listed for 5 minutes,
+GitLab refuses its token or GitHub refuses the GitHub App's key. `connections` lists each
+connection the last sync could not list (its source, the reason, since when). `gitlabToken` says
+whether the GitLab takes `GITLAB_TOKEN` (`ok` with `expiresAt`, `refused`, or `unknown` while
+GitLab could not be asked), and `gitlabTokenWarning` appears within 14 days of its expiry.
+`githubAppKey` says whether GitHub takes the app's key (`ok`, `refused` with the reason and since
+when, or `unchecked` before the first request signed with it). None of this changes `status`: the
 host still serves and stores what people edit, and neither a restart nor a new image mends a
 broken connection, so a liveness probe must not restart it. Alert on `connectionsDegraded`, or
 on the `ERROR` and `WARN` lines the log writes for the same events. `503` stays for a host that

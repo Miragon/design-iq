@@ -5,17 +5,18 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+
+import { tempDir } from "./temp-dir.ts";
 
 const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
 
 /** boot server.ts without authentication and with `env`; its exit status and output */
 function boot(env: Record<string, string>): { status: number | null; output: string } {
-  const dataDir = mkdtempSync(join(tmpdir(), "live-host-connect-ai-"));
+  const dataDir = tempDir("live-host-connect-ai-");
   try {
     const run = spawnSync(process.execPath, [SERVER], {
       encoding: "utf8",

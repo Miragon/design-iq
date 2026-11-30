@@ -15,12 +15,13 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 
 import { parse } from "yaml";
+
+import { tempDir } from "./temp-dir.ts";
 
 const DEPLOY = resolve(import.meta.dirname, "../../../deploy");
 const read = (path: string) => readFileSync(join(DEPLOY, path), "utf8");
@@ -65,7 +66,7 @@ function entrypointIn(home: string, env: Record<string, string>) {
 }
 
 test("KEYCLOAK_DEMO_USERS=0 leaves the demo users out of the import, no override needed (finding 41)", (t) => {
-  const home = mkdtempSync(join(tmpdir(), "designiq-kc-home-"));
+  const home = tempDir("designiq-kc-home-");
   t.after(() => rmSync(home, { recursive: true, force: true }));
   mkdirSync(join(home, "designiq"));
   mkdirSync(join(home, "bin"));

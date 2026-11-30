@@ -16,12 +16,13 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 
 import { parse, parseDocument } from "yaml";
+
+import { tempDir } from "./temp-dir.ts";
 
 const ROOT = resolve(import.meta.dirname, "../../..");
 const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
@@ -112,7 +113,7 @@ function publishedWith(dir: string, override: string): { host_ip?: string; publi
 }
 
 test("docker compose reads each override example as the guide says", { skip: composeMissing() }, (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "designiq-guide-compose-"));
+  const dir = tempDir("designiq-guide-compose-");
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   copyFileSync(join(ROOT, "deploy", "docker-compose.yml"), join(dir, "docker-compose.yml"));
   assert.ok(overrides.length >= 2, "an example for nginx on the host and one for the Caddy service");
@@ -158,7 +159,7 @@ test(
   { skip: opensslMissing },
   (t) => {
     const { run, make } = mcpRun();
-    const dir = mkdtempSync(join(tmpdir(), "designiq-guide-mcp-"));
+    const dir = tempDir("designiq-guide-mcp-");
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     const sh = (line: string) =>
       spawnSync("bash", ["-c", line], { cwd: dir, encoding: "utf8", env: { PATH: process.env.PATH } });
