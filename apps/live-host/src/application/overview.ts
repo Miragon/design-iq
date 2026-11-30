@@ -32,7 +32,14 @@ import { join } from "node:path";
 
 import { repoParams } from "@designiq/contracts/deep-link";
 import { roomName, roomPrefix } from "@designiq/contracts/live";
-import type { ChangedFileWire, DecisionInfo, ModelInfo, ProcessInfo, RepoInfo } from "@designiq/contracts/live-host";
+import type {
+  ChangedFileWire,
+  DecisionInfo,
+  InReviewWire,
+  ModelInfo,
+  ProcessInfo,
+  RepoInfo,
+} from "@designiq/contracts/live-host";
 import { byExtension, NOTATIONS } from "@designiq/notations";
 import { deriveProcess } from "@designiq/notations/derive";
 import { extractModelGraph } from "@designiq/notations/extract";
@@ -50,8 +57,9 @@ import {
   scanModels,
 } from "../repos/content.ts";
 import type { ConnectedRepo } from "../repos/registry.ts";
+import type { OpenRelease } from "../repos/workspaces.ts";
 import { type FavoritesStore, personalView } from "./favorites.ts";
-import { problemsOf, workspaceFindings } from "./model-problems.ts";
+import { decisionTestsOf, problemsOf, workspaceFindings } from "./model-problems.ts";
 import type { RepoActivity } from "./repo-activity.ts";
 import type { StoreHealth } from "./store-health.ts";
 
@@ -71,7 +79,17 @@ export interface OverviewDeps {
     /** files the catch-up kept although upstream changed them too (#185) —
      *  optional: fakes without it report no conflicts */
     conflicts?(repo: ConnectedRepo): Promise<string[]>;
+    /** the open releases of the files (WorkspaceManager.openReleases), newest first:
+     *  optional: fakes without it report no file in review */
+    openReleases?(repo: ConnectedRepo): Promise<Map<string, OpenRelease[]>>;
   };
+  /** whether the request from release branch `branch` is still open on the git host:
+   *  undefined where that cannot be told now (no answer, no credential), which counts
+   *  as open. Absent: every recorded request counts as open */
+  requestOpen?: (repo: ConnectedRepo, branch: string) => Promise<boolean | undefined>;
+  /** the id of a repository's git host ("github", "gitlab"): its connection's
+   *  provider. Absent: the rows name none */
+  gitHostOf?: (repo: ConnectedRepo) => string | undefined;
   access: {
     canWrite(session: Session, repo: ConnectedRepo): Promise<boolean>;
     /** for the repo gate (application/authz.ts): absent, nobody without the write right learns of a repository */
@@ -285,19 +303,69 @@ export async function listChanges(
   const live = openRooms(opts);
   const conflicts = new Set((await opts.workspaces.conflicts?.(repo)) ?? []);
   const changed = await opts.workspaces.changedFiles(repo, cfg.processes);
-  const found = await workspaceFindings(
-    workspace,
-    changed.filter((c) => c.status !== "deleted").map((c) => c.path),
-  );
+  const present = changed.filter((c) => c.status !== "deleted").map((c) => c.path);
+  const [found, tests, inReview] = await Promise.all([
+    workspaceFindings(workspace, present),
+    decisionTestsOf(workspace, present),
+    openReleasesOf(
+      opts,
+      repo,
+      changed.map((c) => c.path),
+    ),
+  ]);
   return changed.map((c) => {
     const findings = found.get(c.path) ?? [];
+    const suite = tests.get(c.path);
+    const review = inReview.get(c.path);
     return {
       ...c,
       liveSessions: live.filter((d) => d === roomName(repo.fullName, c.path)).length,
       conflict: conflicts.has(c.path),
       ...(findings.length > 0 ? { problems: problemsOf(findings) } : {}),
+      ...(suite ? { decisionTests: suite } : {}),
+      ...(review ? { inReview: review } : {}),
     };
   });
+}
+
+/**
+ * Per changed file, the newest of its releases whose request is still open on the
+ * git host: a colleague who sees it does not ship the same change again (acceptance:
+ * a second merge request shipped the first one's decision). A request closed without
+ * a merge no longer counts (requestOpen); one the git host cannot be asked about
+ * now counts as open. Every request is asked about once per listing.
+ */
+async function openReleasesOf(
+  opts: OverviewDeps,
+  repo: ConnectedRepo,
+  paths: readonly string[],
+): Promise<Map<string, InReviewWire>> {
+  const out = new Map<string, InReviewWire>();
+  const releases = await opts.workspaces.openReleases?.(repo).catch((e: unknown) => {
+    console.log(`changes ${repo.fullName}: the open releases could not be read (${describeError(e)})`);
+    return undefined;
+  });
+  if (!releases) return out;
+  const asked = new Map<string, Promise<boolean>>();
+  const open = (branch: string): Promise<boolean> => {
+    let answer = asked.get(branch);
+    if (!answer) {
+      answer = (opts.requestOpen?.(repo, branch) ?? Promise.resolve(undefined)).then(
+        (is) => is !== false,
+        () => true,
+      );
+      asked.set(branch, answer);
+    }
+    return answer;
+  };
+  for (const path of paths) {
+    for (const release of releases.get(path) ?? []) {
+      if (!(await open(release.branch))) continue;
+      out.set(path, { url: release.url, number: release.number, edited: release.edited });
+      break;
+    }
+  }
+  return out;
 }
 
 /**
@@ -396,6 +464,7 @@ export async function listRepos(opts: OverviewDeps, session: Session): Promise<R
       dirtyCount,
       liveSessions: live.filter((d) => d.startsWith(roomPrefix(repo.fullName))).length,
       private: repo.private,
+      ...(opts.gitHostOf ? { provider: opts.gitHostOf(repo) === "gitlab" ? "gitlab" : "github" } : {}),
       ...(mine ? { favorite: mine.favorite(repo.fullName), lastOpenedAt: mine.lastOpenedAt(repo.fullName) } : {}),
       // "never cloned" is the one place the provider's push time may stand in
       ...(activity ? { lastChangeAt: activity.lastChangeAt(repo, existsSync(ws)) } : {}),

@@ -136,6 +136,20 @@ Nothing today records where the app is installed; `/setup/installed` discards
   index, the editor's stays in the working tree until nobody has the file open, every
   other file catches up, and the release refuses the waiting file meanwhile; edited in
   that editor, it becomes a conflict once closed (`.git/designiq-upstream-pending.json`).
+  Its room hears that main has a newer version (a stateless `designiq/upstream`
+  notice, also at every join while it waits), and the editor offers to take it in
+  now (`POST /api/repos/:owner/:repo/upstream`): main's change goes into the live
+  document, merged line by line with the edits made there since, as an agent's save
+  of an older version is, and the file waits no more; it builds on main's version
+  from then on. Where those edits changed the same lines, nothing changes and it
+  keeps waiting. A board takes main's version once nobody has it open.
+  The release dialog shows a conflict's two versions line by line
+  (`GET /api/repos/:owner/:repo/conflicts?path=`) and who has the file open; taking
+  main's version is refused while a colleague has it open, and closes the editor of
+  the person asking when only they have it open. A release also remembers the
+  request it opened per file (`.git/designiq-release-requests.json`, drained with the
+  release list): the dialog and the editor say a file is in review with that request
+  while the git host says it is open.
   The catch-up writes each file and its index entry itself and then moves `HEAD`, so
   a default branch whose history was rewritten (a force-push, a dropped commit,
   another default branch) catches up the same way: unedited files take the new

@@ -12,7 +12,12 @@ import { test } from "node:test";
 
 import { MODEL_PROBLEMS_SHOWN } from "@designiq/contracts/live-host";
 
-import { problemsOf, validationSection, workspaceFindings } from "../src/application/model-problems.ts";
+import {
+  decisionTestsOf,
+  problemsOf,
+  validationSection,
+  workspaceFindings,
+} from "../src/application/model-problems.ts";
 
 test("problemsOf: counted, ERRORs first, the first MODEL_PROBLEMS_SHOWN, long messages clipped", () => {
   const finding = (severity: "ERROR" | "WARN", i: number) => ({ severity, ruleId: "r", file: "f", message: `m${i}` });
@@ -37,6 +42,12 @@ const example = (name: string): string =>
 const ORDER = example("order-to-cash.bpmn");
 const CREDIT = example("credit-limit-check.dmn");
 const INVOICE = example("subprocesses/invoice-handling.bpmn");
+const CREDIT_TESTS = example("credit-limit-check.tests.yaml");
+/** the suite with its first case expecting what the decision does not decide */
+const CREDIT_TESTS_FAILING = CREDIT_TESTS.replace(
+  "expect:\n      value: reject\n      rules: [Rule_blocked_customer]",
+  "expect:\n      value: approve\n      rules: [Rule_blocked_customer]",
+);
 
 function workspace(files: Record<string, string>): string {
   const ws = mkdtempSync(join(tmpdir(), "designiq-problems-"));
@@ -128,4 +139,61 @@ test("workspaceFindings: a changed path that is a link is not read, whatever it 
   const found = await workspaceFindings(ws, ["processes/linked.bpmn", "processes/order-to-cash.bpmn"]);
   assert.deepEqual([...found.keys()], ["processes/order-to-cash.bpmn"]);
   assert.equal(await validationSection(ws, ["processes/linked.bpmn"]), "");
+});
+
+test("decisionTestsOf: the decision's cases on its .dmn row and its tests' row; nothing for a decision without tests or a model of another notation", async () => {
+  assert.notEqual(CREDIT_TESTS_FAILING, CREDIT_TESTS, "the fixture breaks one case");
+  const ws = workspace({
+    "processes/credit-limit-check.dmn": CREDIT,
+    "processes/credit-limit-check.tests.yaml": CREDIT_TESTS_FAILING,
+    "processes/untested.dmn": CREDIT.replaceAll("credit-limit-check", "untested"),
+    "processes/order-to-cash.bpmn": ORDER,
+  });
+  const tests = await decisionTestsOf(ws, [
+    "processes/credit-limit-check.dmn",
+    "processes/credit-limit-check.tests.yaml",
+    "processes/untested.dmn",
+    "processes/order-to-cash.bpmn",
+  ]);
+  assert.deepEqual(Object.fromEntries(tests), {
+    "processes/credit-limit-check.dmn": { cases: 7, failed: 1 },
+    "processes/credit-limit-check.tests.yaml": { cases: 7, failed: 1 },
+  });
+  const passing = workspace({
+    "processes/credit-limit-check.dmn": CREDIT,
+    "processes/credit-limit-check.tests.yaml": CREDIT_TESTS,
+  });
+  assert.deepEqual(Object.fromEntries(await decisionTestsOf(passing, ["processes/credit-limit-check.tests.yaml"])), {
+    "processes/credit-limit-check.tests.yaml": { cases: 7, failed: 0 },
+  });
+});
+
+test("validationSection: a failing decision test case is named, never under 'no problems' (acceptance: the MR said both)", async () => {
+  const ws = workspace({
+    "processes/credit-limit-check.dmn": CREDIT,
+    "processes/credit-limit-check.tests.yaml": CREDIT_TESTS_FAILING,
+  });
+  const section = await validationSection(ws, ["processes/credit-limit-check.dmn"]);
+  assert.equal(
+    section,
+    "\n\n### Validation\n\nThe platform validator finds no problems in the structure of the 1 model this release " +
+      "ships, but 1 decision test case fails in `processes/credit-limit-check.dmn`: see Decision impact below.",
+  );
+  // the tests alone shipped: the section says so too
+  assert.match(
+    await validationSection(ws, ["processes/credit-limit-check.tests.yaml"]),
+    /^\n\n### Validation\n\n1 decision test case fails in `processes\/credit-limit-check\.dmn`/,
+  );
+  // with findings of the validator besides
+  const both = workspace({
+    "processes/credit-limit-check.dmn": CREDIT,
+    "processes/credit-limit-check.tests.yaml": CREDIT_TESTS_FAILING,
+    "processes/order-to-cash.bpmn": COPIED,
+  });
+  const mixed = await validationSection(both, ["processes/credit-limit-check.dmn", "processes/order-to-cash.bpmn"]);
+  assert.match(mixed, /1 error in 1 file/);
+  assert.match(
+    mixed,
+    /1 decision test case fails in `processes\/credit-limit-check\.dmn`: see Decision impact below\.$/,
+  );
 });

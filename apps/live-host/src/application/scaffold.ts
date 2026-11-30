@@ -474,6 +474,9 @@ export interface PreviewRooms {
   saveLineage: (room: string, state: Uint8Array) => void;
   /** who moves (display name), as the moved notice names them */
   by: string;
+  /** the people who have a loaded room open (display names), for a refusal to name
+   *  them: a person cannot close a colleague's editor, but can ask them. Absent: unnamed */
+  people?: (room: string) => string[];
 }
 
 /** what a move did (the wire's MoveModelsResult): the moved files, and the
@@ -1272,23 +1275,48 @@ function previewedIn(
   repo: ConnectedRepo,
   folder: FoundFolder,
   liveDocs: string[],
-  previews: Pick<PreviewRooms, "attended"> | undefined,
+  previews: Pick<PreviewRooms, "attended" | "people"> | undefined,
   code: string,
 ): Set<string> {
   const prefix = roomName(repo.fullName, `${folder.repoPath}/`);
   const previewed = new Set<string>();
+  /** the files of the folder people have open, with who has them open */
+  const open: Array<{ path: string; people: string[] }> = [];
   for (const room of liveDocs) {
     if (!room.startsWith(prefix)) continue;
     const path = room.slice(repo.fullName.length + 1);
-    if (!previews || previews.attended(room)) {
-      throw new AppError(code, `'${path}' is open in a live editing session: close it first`, {
-        status: 409,
-        expose: true,
-      });
-    }
-    previewed.add(path);
+    if (!previews || previews.attended(room)) open.push({ path, people: previews?.people?.(room) ?? [] });
+    else previewed.add(path);
   }
+  if (open.length > 0) throw folderInUse(code, folder.path, open);
   return previewed;
+}
+
+/** the most files a folder refusal lists */
+const OPEN_FILES_NAMED = 5;
+
+/**
+ * A folder's rename or delete refused for the files people have open in it, naming
+ * them and who has each open (acceptance: "close it first" named nobody, and the
+ * person could not close a colleague's editor). Its details carry them for a client.
+ */
+function folderInUse(code: string, folder: string, open: Array<{ path: string; people: string[] }>): AppError {
+  const named = open
+    .slice(0, OPEN_FILES_NAMED)
+    .map(({ path, people }) => (people.length > 0 ? `'${path}' (open by ${people.join(", ")})` : `'${path}'`));
+  const more = open.length > OPEN_FILES_NAMED ? ` and ${open.length - OPEN_FILES_NAMED} more` : "";
+  const everyone = [...new Set(open.flatMap((o) => o.people))];
+  const ask =
+    everyone.length > 0
+      ? `ask ${everyone.join(", ")} to close ${open.length === 1 ? "it" : "them"}, then try again`
+      : `try again once ${open.length === 1 ? "it is" : "they are"} closed`;
+  return new AppError(
+    code,
+    `${open.length === 1 ? "A file" : `${open.length} files`} in '${folder}' ${open.length === 1 ? "is" : "are"} open ` +
+      `in a live editing session: ${named.join(", ")}${more}. A folder changes only while nobody has a file in it ` +
+      `open: ${ask}.`,
+    { status: 409, expose: true, details: { files: open.map((o) => o.path), people: everyone } },
+  );
 }
 
 /** every board of the models folder and the files it shows by path (boardFiles), read from the tree */
@@ -1315,7 +1343,13 @@ async function boardsShowing(
  * boards that show a model in it are its references (GET /references), as for
  * a model; the boards in the folder go along.
  */
-export async function folderUsage(repo: ConnectedRepo, workspace: string, path: string): Promise<FolderUsageWire> {
+export async function folderUsage(
+  repo: ConnectedRepo,
+  workspace: string,
+  path: string,
+  /** who has a file's room open (display names); undefined: nobody (a room not loaded, a board's preview) */
+  openBy?: (room: string) => string[] | undefined,
+): Promise<FolderUsageWire> {
   const cfg = requireConfig(repo, workspace);
   const folder = await existingFolder(repo, workspace, path);
   const files = new Set(folder.files);
@@ -1324,7 +1358,18 @@ export async function folderUsage(repo: ConnectedRepo, workspace: string, path: 
     if (board.startsWith(`${folder.repoPath}/`)) continue;
     if (shown.images.some((image) => files.has(image))) imageBoards.push(board);
   }
-  return { path: folder.path, files: folder.files, imageBoards: imageBoards.sort() };
+  const open = openBy
+    ? folder.files.flatMap((file) => {
+        const people = openBy(roomName(repo.fullName, file));
+        return people ? [{ path: file, people }] : [];
+      })
+    : [];
+  return {
+    path: folder.path,
+    files: folder.files,
+    imageBoards: imageBoards.sort(),
+    ...(openBy ? { openBy: open } : {}),
+  };
 }
 
 /**

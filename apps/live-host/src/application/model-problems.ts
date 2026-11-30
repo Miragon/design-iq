@@ -12,15 +12,28 @@
  *   - the release PR: a Validation section over the files it ships, beside
  *     the decision and reference impact (release.ts)
  *
+ * And the decision test cases (`<stem>.tests.yaml`), which the validator runs
+ * with `--decisions`: the release dialog counts the failing ones per changed
+ * decision (decisionTestsOf), and the PR's Validation section names them, so
+ * it never says "no problems" above a Decision impact that says FAILING.
+ *
  * Reads the workspace tree like the reference index does, and degrades
  * quietly: a file that cannot be read has no findings, a PR section that
  * cannot be produced is left out. A release must never fail because its
  * commentary could not be produced.
  */
+import { lstatSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { MODEL_PROBLEMS_SHOWN, type ModelFindingWire, type ModelProblemsWire } from "@designiq/contracts/live-host";
+import {
+  type DecisionTestsWire,
+  MODEL_PROBLEMS_SHOWN,
+  type ModelFindingWire,
+  type ModelProblemsWire,
+} from "@designiq/contracts/live-host";
+import { checkDecision } from "@designiq/decisions/gate";
+import { testsPathFor } from "@designiq/decisions/tests";
 import { byExtension } from "@designiq/notations";
 import { hasRefs } from "@designiq/notations/refs";
 import { checkModel, type Finding } from "@miragon/design-iq-validator";
@@ -80,7 +93,80 @@ export async function workspaceFindings(workspace: string, paths: readonly strin
   return out;
 }
 
+/** a decision's `.dmn` path for a path of `paths` that is one, or its tests' path */
+const decisionOf = (path: string): string | undefined =>
+  path.endsWith(".dmn")
+    ? path
+    : path.endsWith(".tests.yaml")
+      ? `${path.slice(0, -".tests.yaml".length)}.dmn`
+      : undefined;
+
+/**
+ * The test cases of each decision among `paths` (a `.dmn`, or its
+ * `<stem>.tests.yaml`) run against the decision as the workspace holds it, as the
+ * validator's `--decisions` gate runs them (@designiq/decisions/gate): per path,
+ * how many cases ran and how many failed. A decision without test cases, one that
+ * is gone, and one the model file guard refuses are left out; a tests file is read
+ * only as a regular file (a link would put what it points at into a release's text).
+ */
+export async function decisionTestsOf(
+  workspace: string,
+  paths: readonly string[],
+): Promise<Map<string, DecisionTestsWire>> {
+  const out = new Map<string, DecisionTestsWire>();
+  const cfg = loadContentConfig(workspace);
+  if (!cfg) return out;
+  const byDecision = new Map<string, string[]>();
+  for (const path of paths) {
+    const dmn = decisionOf(path);
+    if (dmn !== undefined) byDecision.set(dmn, [...(byDecision.get(dmn) ?? []), path]);
+  }
+  for (const [dmn, rows] of byDecision) {
+    if (modelFileRefusal(join(workspace, dmn), workspace, cfg.models) !== undefined) continue;
+    const tests = join(workspace, testsPathFor(dmn));
+    const [xml, suite] = await Promise.all([
+      readFile(join(workspace, dmn), "utf8").catch(() => undefined),
+      lstatSync(tests, { throwIfNoEntry: false })?.isFile()
+        ? readFile(tests, "utf8").catch(() => undefined)
+        : undefined,
+    ]);
+    if (xml === undefined || suite === undefined) continue;
+    try {
+      const gate = checkDecision(dmn, xml, suite);
+      if (gate.cases === 0) continue;
+      for (const row of rows) out.set(row, { cases: gate.cases, failed: gate.failedCases });
+    } catch (e) {
+      console.log(`decision tests of ${dmn} failed to run: ${(e as Error).message}`);
+    }
+  }
+  return out;
+}
+
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** the sentence the Validation section adds for the shipped decisions' failing test cases ("" when none fails) */
+async function failingTestsLine(
+  workspace: string,
+  staged: readonly string[],
+): Promise<{ failed: number; line: string }> {
+  const tests = await decisionTestsOf(workspace, staged);
+  const failing = new Map<string, number>();
+  for (const [path, { failed }] of tests) {
+    const dmn = decisionOf(path);
+    if (dmn !== undefined && failed > 0) failing.set(dmn, failed);
+  }
+  const failed = [...failing.values()].reduce((n, f) => n + f, 0);
+  if (failed === 0) return { failed, line: "" };
+  return {
+    failed,
+    line:
+      `${plural(failed, "decision test case")} ${failed === 1 ? "fails" : "fail"} in ` +
+      `${[...failing.keys()]
+        .sort()
+        .map((dmn) => codeSpan(dmn))
+        .join(", ")}: see Decision impact below.`,
+  };
+}
 
 /**
  * The release PR's Validation section: the platform validator over every
@@ -93,11 +179,15 @@ const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" 
 export async function validationSection(workspace: string, staged: readonly string[]): Promise<string> {
   try {
     const found = await workspaceFindings(workspace, [...staged].sort());
-    if (found.size === 0) return "";
-    const withFindings = [...found].filter(([, findings]) => findings.length > 0);
+    const tests = await failingTestsLine(workspace, staged);
     const head = "\n\n### Validation\n\n";
+    if (found.size === 0) return tests.failed > 0 ? head + tests.line : "";
+    const withFindings = [...found].filter(([, findings]) => findings.length > 0);
     if (withFindings.length === 0) {
-      return `${head}The platform validator finds no problems in the ${plural(found.size, "model")} this release ships.`;
+      return tests.failed > 0
+        ? `${head}The platform validator finds no problems in the structure of the ${plural(found.size, "model")} ` +
+            `this release ships, but ${tests.line.charAt(0).toLowerCase()}${tests.line.slice(1)}`
+        : `${head}The platform validator finds no problems in the ${plural(found.size, "model")} this release ships.`;
     }
     const errors = withFindings.reduce((n, [, f]) => n + f.filter((x) => x.severity === "ERROR").length, 0);
     const parts: string[] = [
@@ -123,6 +213,7 @@ export async function validationSection(workspace: string, staged: readonly stri
       left--;
     }
     if (left > 0) parts.push(`… and ${plural(left, "more file")} with findings: run the validator for all of them.`);
+    if (tests.failed > 0) parts.push(tests.line);
     return head + parts.join("\n\n");
   } catch {
     return "";

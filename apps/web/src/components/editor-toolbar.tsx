@@ -23,9 +23,11 @@
  *              no longer grows the bar by another labelled button.
  *   storage    where the edits are (review L91), beside the connection: an
  *              edit is saved live in designIQ at once, and reaches Git only
- *              with a release, a pull request. While the model has changes
- *              no release has shipped, an "Unreleased" chip says so and opens
- *              the release
+ *              with a release, a pull request (a merge request on a
+ *              GitLab). While the model has changes no release has shipped,
+ *              an "Unreleased" chip says so and opens the release; "Conflict"
+ *              where main changed the file too, "In review" with the request
+ *              where an open release ships it
  *   actions    what you can do here (add todo, analyse with AI, release as a
  *              pull request: never only behind the ⋯ menu)
  *   menu       the ⋯ overflow, last: the occasional moves — panel toggles that
@@ -85,9 +87,11 @@ import {
   Pencil,
   Shapes,
   TriangleAlert,
+  WifiOff,
 } from "lucide-react";
 import { type ComponentType, type ReactNode, type RefObject, useEffect, useReducer, useRef, useState } from "react";
 
+import type { InReviewWire } from "@/lib/api";
 import {
   type FocusableCanvas,
   isPointerClick,
@@ -97,6 +101,7 @@ import {
 } from "@/lib/canvas-focus";
 import type { EditorStatus } from "@/lib/connection-state";
 import type { EditorView } from "@/lib/editor-view";
+import { type RequestWords, requestWords } from "@/lib/git-host";
 import { safeAvatarUrl, safePresenceColor } from "@/lib/presence-format";
 import { addTodoTitle } from "@/lib/todo-view";
 import type { ModelerMenu, ModelerMenuEntry, ModelerMenuIcon } from "@/mcp-app/core/menu-model";
@@ -140,6 +145,8 @@ export function EditorToolbar({
   status,
   notStored,
   unreleased,
+  releaseMark,
+  words = requestWords(undefined),
   problems,
   presence,
   modeActions,
@@ -173,6 +180,13 @@ export function EditorToolbar({
   /** the model has changes no release has shipped yet (the listing's dirty
    *  flag); undefined while that is not known */
   unreleased?: boolean;
+  /** where the model's changes stand in the releases (GET …/changes): main changed
+   *  the file too (a conflict the release dialog resolves), or an open release ships
+   *  it. Absent: nothing more than unreleased */
+  releaseMark?: { conflict: boolean; inReview?: InReviewWire };
+  /** a release in the words of the repository's git host (lib/git-host.ts): a GitLab's
+   *  merge request, a GitHub's pull request. Absent: GitHub's */
+  words?: RequestWords;
   /** what the validator finds in the model (the Problems indicator), beside the connection */
   problems?: ReactNode;
   presence: PresenceUser[];
@@ -279,8 +293,10 @@ export function EditorToolbar({
             {notationLabel}
           </Badge>
         ) : null}
-        <ConnectionState status={status} notStored={notStored} />
-        {unreleased && status === "live" && !notStored && <UnreleasedChip onRelease={onRelease} />}
+        <ConnectionState status={status} notStored={notStored} words={words} />
+        {unreleased && status === "live" && !notStored && (
+          <ReleaseChip mark={releaseMark} words={words} onRelease={onRelease} />
+        )}
         {problems}
         {modeActions.map((action) => (
           <ModeAction key={action.id} action={action} canvas={canvas} />
@@ -361,12 +377,12 @@ export function EditorToolbar({
           </div>
         )}
 
-        {/* a release is a pull request: the way a model's edits reach Git, one click away (review L91) */}
+        {/* a release is a pull or merge request: the way a model's edits reach Git, one click away (review L91) */}
         <Button
           variant="outline"
           size="sm"
           aria-label="Release"
-          title="Release → PR: ship the changed files as one pull request"
+          title={`Release: ship the changed files as one ${words.noun}`}
           onClick={onRelease}
         >
           <GitPullRequest />
@@ -454,7 +470,7 @@ export function EditorToolbar({
             )}
             <DropdownMenuItem inset onSelect={openDialog(onRelease)}>
               <GitPullRequest />
-              Release → PR
+              Release as a {words.short}…
             </DropdownMenuItem>
             {modelerMenu && modelerMenu.help.length > 0 && (
               <>
@@ -577,7 +593,29 @@ function CountChip({ children, active = false }: { children: ReactNode; active?:
 /** Sync state as a quiet status line, not a permanent green badge: the happy
  *  case is a dot + one word, the deviations get the words they need. Colour is
  *  never the only signal — every state keeps its label and its title. */
-function ConnectionState({ status, notStored }: { status: EditorStatus; notStored?: NotStored | null }) {
+function ConnectionState({
+  status,
+  notStored,
+  words,
+}: {
+  status: EditorStatus;
+  notStored?: NotStored | null;
+  words: RequestWords;
+}) {
+  // the browser says its network is gone: the live session closed its socket at once
+  // (followNetwork in @designiq/live-client), and waits for the network, not the host
+  if (status === "reconnecting" && typeof navigator !== "undefined" && navigator.onLine === false) {
+    return (
+      <span
+        className="text-destructive flex shrink-0 items-center gap-1.5 text-xs"
+        role="status"
+        title="This device has no network. Your changes are kept in this tab and sync once the network is back. Keep the tab open."
+      >
+        <WifiOff className="size-3" aria-hidden="true" />
+        No network
+      </span>
+    );
+  }
   if (status === "connecting" || status === "slow" || status === "busy" || status === "reconnecting") {
     return (
       <span
@@ -629,7 +667,7 @@ function ConnectionState({ status, notStored }: { status: EditorStatus; notStore
       title={
         live
           ? "Live: every edit is saved in designIQ at once and syncs to everyone in this document. It reaches Git " +
-            "when a release ships it as a pull request."
+            `when a release ships it as a ${words.noun}.`
           : "Offline: this document is no longer syncing"
       }
       className={cn("flex shrink-0 items-center gap-1.5 text-xs", live ? "text-muted-foreground" : "text-destructive")}
@@ -642,21 +680,68 @@ function ConnectionState({ status, notStored }: { status: EditorStatus; notStore
 
 /** the model has changes no release has shipped (review L91): saved live in
  *  designIQ, not yet in Git. A quiet chip in the warning tone, the words its
- *  own signal; a click opens the release, this model preselected */
-function UnreleasedChip({ onRelease }: { onRelease: () => void }) {
+ *  own signal; a click opens the release, this model preselected. Main changed
+ *  the file too: Conflict, in the danger tone, the release dialog resolves it.
+ *  An open release ships the file as it is: In review with its request's number
+ *  (acceptance: a colleague shipped the same change in a second request) */
+function ReleaseChip({
+  mark,
+  words,
+  onRelease,
+}: {
+  mark?: { conflict: boolean; inReview?: InReviewWire };
+  words: RequestWords;
+  onRelease: () => void;
+}) {
+  const chip = cn(
+    "text-foreground hover:bg-accent hover:text-accent-foreground flex shrink-0 items-center gap-1.5 rounded-sm px-1 text-xs transition-colors",
+    focusRing,
+  );
+  if (mark?.conflict) {
+    return (
+      <button
+        type="button"
+        onClick={onRelease}
+        title="Changed on the default branch too while it had unreleased edits here. Open the release to see what differs and choose a version."
+        className={chip}
+      >
+        <TriangleAlert className="text-destructive size-3" aria-hidden="true" />
+        Conflict
+        <span className="sr-only">with the default branch: open the release to resolve it</span>
+      </button>
+    );
+  }
+  const review = mark?.inReview;
+  if (review) {
+    const ref = words.ref(review.number);
+    return (
+      <a
+        href={review.url}
+        target="_blank"
+        rel="noreferrer"
+        title={
+          review.edited
+            ? `In review in ${words.noun} ${ref}. Edited since: those edits are in no release yet.`
+            : `In review in ${words.noun} ${ref}, not merged yet.`
+        }
+        className={chip}
+      >
+        <GitPullRequest className="text-link size-3" aria-hidden="true" />
+        In review {ref}
+        {review.edited ? ", edited since" : ""}
+      </a>
+    );
+  }
   return (
     <button
       type="button"
       onClick={onRelease}
-      title="Saved live in designIQ, not yet in Git. Release ships the changes as a pull request."
-      className={cn(
-        "text-foreground hover:bg-accent hover:text-accent-foreground flex shrink-0 items-center gap-1.5 rounded-sm px-1 text-xs transition-colors",
-        focusRing,
-      )}
+      title={`Saved live in designIQ, not yet in Git. Release ships the changes as a ${words.noun}.`}
+      className={chip}
     >
       <CloudUpload className="text-warning size-3" aria-hidden="true" />
       Unreleased
-      <span className="sr-only">changes: saved in designIQ, not yet in Git. Release them as a pull request</span>
+      <span className="sr-only">changes: saved in designIQ, not yet in Git. Release them as a {words.noun}</span>
     </button>
   );
 }

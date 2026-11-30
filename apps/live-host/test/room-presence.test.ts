@@ -12,7 +12,7 @@ import { applyAwarenessUpdate, Awareness, encodeAwarenessUpdate, removeAwareness
 import * as Y from "yjs";
 
 import { AgentPresence } from "../src/application/agent-presence.ts";
-import { attendedDocument, peersOfDocument, roomPresence } from "../src/application/room-presence.ts";
+import { attendedDocument, peersOfDocument, peopleOf, roomPresence } from "../src/application/room-presence.ts";
 
 const ROOM = "acme/models/processes/order.bpmn";
 
@@ -177,4 +177,19 @@ test("attendedDocument fails closed: a direct connection of the host's own (a RE
   assert.equal(attendedDocument(doc), true, "a move or delete must not retire the room under the save");
   doc.removeDirectConnection();
   assert.equal(attendedDocument(doc), false, "once it is through, the preview alone is nobody again");
+});
+
+test("peopleOf: each person once, by the login their connection signed in with after the name they announce; never an agent", () => {
+  const user = (name: string, kind?: string) => ({ user: { name, color: "#335de5", ...(kind ? { kind } : {}) } });
+  assert.deepEqual(
+    peopleOf([
+      { clientId: 1, login: "ana", state: user("Ana Example") },
+      { clientId: 2, login: "ana", state: user("Ana Example") }, // a second tab
+      { clientId: 3, login: "ben", state: user("ben") },
+      { clientId: 4, state: user("Claude", "agent") },
+      { clientId: 5, login: "max", state: { cursor: 1 } }, // announces nobody
+      { clientId: 6, state: user("Petra") }, // no connection known
+    ]),
+    ["Ana Example (@ana)", "@ben", "Petra"],
+  );
 });

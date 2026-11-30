@@ -11,7 +11,9 @@
  *  3. debounced re-import of remote changes with view-state restore and echo
  *     suppression (Yjs transaction origin + last-export equality), one import
  *     at a time, held back while a local gesture runs on the canvas, for 10 s
- *     at most (#295)
+ *     at most (#295). The debounce waits a second at most while remote
+ *     changes keep coming: someone typing in the text never starves the
+ *     canvases of their peers' edits, nor their own edits of a fresh base
  *  4. gate the merged text before import; keep rendering the last good state on
  *     rare invalid interleavings — the next update usually heals the document.
  *     Canvas exports that cross on the wire and replace the same text never
@@ -77,6 +79,17 @@ const OVERLAP_GRACE_MS = 3000;
 const HELD_WRITERS = 64;
 /** longer than a repair takes (about 2 s from the break): a text on its way to a repair shows no notice */
 const UNRENDERABLE_NOTICE_MS = 5000;
+
+/** how long a remote re-import waits for the next remote change: changes that come together import together */
+const IMPORT_DEBOUNCE_MS = 350;
+/**
+ * the longest remote changes wait for their re-import while more keep coming:
+ * the quiet period alone never ends while someone types in the text, five keys
+ * a second, and a canvas left that far behind shows nothing of its peers, and
+ * every edit made on it merges against a text tens of seconds old: where
+ * the two changed the same lines, it gives way (applyLocalEdit)
+ */
+const IMPORT_MAX_WAIT_MS = 1000;
 
 /** how long a remote re-import waits for a gesture on the canvas to end: a stuck gesture must not hide peers' edits for good */
 const GESTURE_HOLD_MS = 10_000;
@@ -919,10 +932,31 @@ export function bindModelSync(
     scheduleImport(0);
   }
 
-  const scheduleImport = (delay = 350): void => {
+  /** when the first remote change the re-import now waiting for asked for it */
+  let importAskedAt: number | undefined;
+  const runImport = (): void => {
+    importAskedAt = undefined;
+    void importFromY();
+  };
+  /**
+   * Rule 3's re-import. Without a delay: a remote change waits for the next
+   * one IMPORT_DEBOUNCE_MS, yet never past IMPORT_MAX_WAIT_MS since the
+   * first that waits, so a canvas takes in its peers about once a second
+   * while someone keeps typing in the text. The holds stay as they are: a
+   * local edit's quiet period and a gesture on the canvas put the import off
+   * again when it runs (importFromY). A delay given is the caller's own wait
+   * (at once, a gesture's recheck, the overlap grace).
+   */
+  const scheduleImport = (delay?: number): void => {
     if (unbound) return;
     clearTimeout(timer);
-    timer = setTimeout(importFromY, delay);
+    let wait = delay;
+    if (wait === undefined) {
+      const now = Date.now();
+      importAskedAt ??= now;
+      wait = Math.max(0, Math.min(IMPORT_DEBOUNCE_MS, importAskedAt + IMPORT_MAX_WAIT_MS - now));
+    }
+    timer = setTimeout(runImport, wait);
   };
 
   /** every canvas write the text holds: the entries, and what they name as held */

@@ -124,7 +124,11 @@ test("an ended session is a sign-out, and a new sign-in reaches the open session
   const queries = readFileSync(fileURLToPath(new URL("../src/lib/queries.ts", import.meta.url)), "utf8");
   assert.match(queries, /if \(reason === SESSION_EXPIRED\) void qc\.invalidateQueries\(\{ queryKey: \["me"\] \}\);/);
   assert.match(source, /afterRoomRefused\(qc, repo, reason\);/);
-  assert.match(source, /\}, \[repo, docPath\]\);/, "the session effect does not follow the session's reads");
+  assert.match(
+    source,
+    /\}, \[repo, docPath, sessionGeneration\]\);/,
+    "the session effect does not follow the session's reads (a new generation: the file took main's version over it)",
+  );
   assert.match(source, /token,\n/, "the session signs in with the token getter");
   // a ticket of the room at each sign-in, asked for with the cookie: the page holds no
   // session id (finding 1), and a new sign-in is a new read of the session

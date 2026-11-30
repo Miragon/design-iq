@@ -25,7 +25,7 @@ import { statfs } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { roomName, roomPrefix, storeNotice } from "@designiq/contracts/live";
+import { roomName, roomPrefix, storeNotice, upstreamNotice } from "@designiq/contracts/live";
 import { loadPrivateKey } from "@designiq/github-app";
 import { Server } from "@hocuspocus/server";
 
@@ -73,11 +73,12 @@ import { orphanedData } from "./domain/orphaned-data.ts";
 import { docCodecForPath } from "./domain/rooms.ts";
 import { type StartupConfiguration, startupReport, startupWarningLines } from "./domain/startup-report.ts";
 import { configureEgress } from "./egress.ts";
-import { startApi } from "./http/api.ts";
+import { mcpGuideOf, startApi } from "./http/api.ts";
 import { clientAddress, wsSettings } from "./http/client-address.ts";
 import { editorSchemes } from "./http/editor-login.ts";
 import { gracefulShutdown } from "./http/shutdown.ts";
 import { wsGate } from "./http/ws-gate.ts";
+import { wsHeartbeat } from "./http/ws-heartbeat.ts";
 import { asHost, bounded, installLogger, LOG_FORMATS, LOG_LEVELS } from "./log.ts";
 import { settleInterruptedReleases } from "./release.ts";
 import { AccessCache } from "./repos/access.ts";
@@ -169,6 +170,12 @@ const OIDC_LOGOUT = oneOf(process.env, "LIVE_OIDC_LOGOUT", ["local", "idp"] as c
 // the browser goes there after a sign-out: a URL it cannot open would fail every sign-out
 // with a 500 after the session had already ended
 const OIDC_LOGOUT_URL = httpUrl(process.env, "LIVE_OIDC_LOGOUT_URL");
+// where the web app links the guide to connecting an AI client: this release's guide
+// on GitHub, a copy the installation's people can reach, or none (`off`, a closed network)
+const MCP_GUIDE_URL =
+  process.env.LIVE_MCP_GUIDE_URL?.trim().toLowerCase() === "off"
+    ? null
+    : (httpUrl(process.env, "LIVE_MCP_GUIDE_URL") ?? mcpGuideOf(HOST_VERSION));
 const docGuard = new DocSizeGuard(MAX_DOC_BYTES);
 
 // WebSocket connection ceiling (DoS guard, domain/conn-limit.ts): a global cap; per
@@ -506,6 +513,8 @@ const followFile = lineageFollowsFile(lineage);
 // after a catch-up, the lineage of each rewritten file takes the new file in at its
 // next open (collab.ts continueWithFile), so a client that still holds the old
 // history merges into it instead of into a fresh seed
+/** per repository, the rooms whose file main changed while it was open, and the branch's name */
+const upstreamWaiting = new Map<string, Map<string, string>>();
 workspaces.hooks = {
   livePaths: (repo) => {
     const prefix = roomPrefix(repo.fullName);
@@ -523,6 +532,18 @@ workspaces.hooks = {
     console.log(`lineages follow the fetched files in ${repo.fullName}: ${changedPaths.join(", ")}`);
   },
   onDefaultBranch: (repo, committedAt) => activity.defaultBranchAt(repo.fullName, committedAt),
+  // main changed files that are open here: they wait until nobody has them open, and
+  // their rooms say so now, as a join says so while they wait (collab.ts connected)
+  onWaiting: (repo, paths) => {
+    const before = upstreamWaiting.get(repo.fullName) ?? new Map<string, string>();
+    const now = new Map(paths.map((path) => [roomName(repo.fullName, path), repo.defaultBranch]));
+    const tell = (room: string, waiting: boolean): void =>
+      server.hocuspocus.documents.get(room)?.broadcastStateless(upstreamNotice(repo.defaultBranch, waiting));
+    for (const room of now.keys()) if (!before.has(room)) tell(room, true);
+    for (const room of before.keys()) if (!now.has(room)) tell(room, false);
+    if (now.size > 0) upstreamWaiting.set(repo.fullName, now);
+    else upstreamWaiting.delete(repo.fullName);
+  },
   // a name that carries another repository now: nothing is fetched into the old one's
   // checkout while it waits to be set aside (review M9)
   fetchRefused: (repo) => registry.fetchRefused(repo.fullName),
@@ -821,6 +842,10 @@ const loginCodes = new LoginCodeStore();
 /** set by the shutdown: from then on a request or an upgrade is refused (http/shutdown.ts) */
 let closing = false;
 
+// a signed-in socket whose client vanished (its network dropped) is ended within
+// seconds, and its people leave their peers' view (http/ws-heartbeat.ts)
+const heartbeat = wsHeartbeat();
+
 const server = new Server({
   // no `port`: Hocuspocus does NOT open its own listener — we attach its
   // WebSocket upgrade to the single HTTP server below (one port for HTTP + ws,
@@ -858,6 +883,14 @@ const server = new Server({
     grants,
     refused: (room, why) =>
       strangers.line("refused ws sign-ins", `ws sign-in refused: ${bounded(room, 300)}: ${bounded(why, 300)}`),
+    heartbeat,
+    upstreamWaiting: (room) => {
+      for (const rooms of upstreamWaiting.values()) {
+        const branch = rooms.get(room);
+        if (branch !== undefined) return upstreamNotice(branch, true);
+      }
+      return undefined;
+    },
   }),
 });
 
@@ -952,6 +985,9 @@ const httpServer = startApi(PORT, {
   // redirects there so the platform can rescope the session to this tenant
   controlPlaneUrl: MINT_URL ? new URL(MINT_URL).origin : undefined,
   tenantInstallationId: TENANT_INSTALLATION_ID,
+  mcpGuideUrl: MCP_GUIDE_URL,
+  // the web app words a release by them before a repository names its own host
+  gitHosts: [...(githubSource ? (["github"] as const) : []), ...(gitlabSource ? (["gitlab"] as const) : [])],
   deepHealth,
   connectionNotices,
   // cell mode: gate the /healthz DETAIL behind the cell secret (the control-plane

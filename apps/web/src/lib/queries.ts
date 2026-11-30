@@ -35,6 +35,7 @@ import {
   type DuplicateModelBody,
   fetchChanges,
   fetchConfig,
+  fetchConflictVersions,
   fetchDecisions,
   fetchFileHistory,
   fetchFolders,
@@ -66,11 +67,13 @@ import {
   type ResolveConflictBody,
   retryTodoJob,
   syncRepo,
+  takeUpstream,
   type TodoModelRef,
   type TodoWire,
   writeFavorite,
 } from "@/lib/api";
 import { defaultBranchLookup } from "@/lib/default-branch";
+import { type RequestWords, requestWords } from "@/lib/git-host";
 import { PersonalOverlay } from "@/lib/personal";
 import {
   clearRepoSnapshot,
@@ -341,12 +344,48 @@ export function useChanges(repo: string, enabled: boolean) {
   });
 }
 
+/** the words of the repository's git host for a release (lib/git-host.ts): a GitLab's
+ *  merge request, a GitHub's pull request. From the repository list at hand */
+export function useRequestWords(repo: string): RequestWords {
+  const login = useMe().data?.user.login;
+  const provider = useQuery({
+    ...reposQuery(login),
+    select: (list: RepoInfo[]) => list.find((r) => r.fullName === repo)?.provider,
+  }).data;
+  // while the list loads (or on an older Live Host): the one git host it is connected to
+  const hosts = useConfig().data?.gitHosts;
+  return requestWords(provider ?? (hosts?.length === 1 ? hosts[0] : undefined));
+}
+
+/** a conflict's two versions and who has the file open, for the release dialog's conflict row */
+export function useConflictVersions(repo: string, path: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["conflict-versions", repo, path],
+    queryFn: () => fetchConflictVersions(repo, path),
+    enabled,
+    staleTime: 0,
+  });
+}
+
+/** take main's newer version of a file open live into its room now (lib/api.ts takeUpstream) */
+export function useTakeUpstream(repo: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (path: string) => takeUpstream(repo, { path }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["changes", repo] });
+      for (const key of ["processes", "decisions", "models"]) void qc.invalidateQueries({ queryKey: [key, repo] });
+    },
+  });
+}
+
 /** release a file selection as one PR; the changes pool stays dirty until the
  *  PR merges and the workspace reconciles — refetch anyway to reflect deletes.
  *  The PR toast lives HERE (hook level): mutate-level callbacks are skipped
  *  once the dialog unmounted, and a created PR must never go unannounced. */
 export function useReleaseFiles(repo: string) {
   const qc = useQueryClient();
+  const words = useRequestWords(repo);
   return useMutation({
     mutationFn: (body: ReleaseFilesBody) => releaseFiles(repo, body),
     // refused for a conflict: the pool loads anew, so the dialog shows the
@@ -358,7 +397,7 @@ export function useReleaseFiles(repo: string) {
     onSuccess: ({ pr }) => {
       toast.success("Release created", {
         description: pr,
-        action: { label: "Open PR", onClick: () => window.open(pr, "_blank") },
+        action: { label: `Open ${words.short}`, onClick: () => window.open(pr, "_blank") },
         duration: 15_000,
       });
       void qc.invalidateQueries({ queryKey: ["changes", repo] });

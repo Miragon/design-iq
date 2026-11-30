@@ -77,6 +77,30 @@ function announcesPerson(state: unknown): boolean {
 }
 
 /**
+ * The people (never an agent) in a loaded room, each once: the login its connection
+ * signed in with (the server's word), after the name its presence announces (the
+ * peer's), so a colleague can be told whom to ask
+ */
+export function peopleOf(peers: readonly RoomPeer[]): string[] {
+  const names = new Set<string>();
+  for (const peer of peers) {
+    const user = sanitizeUser((peer.state as { user?: unknown } | null | undefined)?.user);
+    if (user === undefined || user.kind === "agent") continue;
+    const name = user.name.trim();
+    if (peer.login === undefined) {
+      if (name) names.add(name);
+    } else names.add(name && name !== peer.login ? `${name} (@${peer.login})` : `@${peer.login}`);
+  }
+  return [...names];
+}
+
+/** whether the people in a loaded room are `login` alone (their tabs), and at least one */
+export function openOnlyBy(peers: readonly RoomPeer[], login: string): boolean {
+  const people = peers.filter((peer) => announcesPerson(peer.state));
+  return people.length > 0 && people.every((peer) => peer.login === login);
+}
+
+/**
  * Whether a PERSON may be in a loaded room; the move/delete gates and the
  * overview counts ask this. It fails closed, per ws connection: only a
  * connection whose awareness clients all still have a state, none of them

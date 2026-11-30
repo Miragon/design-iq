@@ -284,7 +284,11 @@ name is a code span whose closing keywords have no-break spaces (`fixes #12` clo
 merge) and in which no `@mention` notifies anyone. The release's title and commit subject keep
 to one line, with the same closing keywords inert, and a title that mentions someone is a code
 span. The releaser's name in the commit message keeps to one line with its closing keywords
-inert too. The merge request names the releaser by their GitLab username.
+inert too. The merge request names the releaser by their GitLab username. The web app and the merge
+request speak GitLab's terms on a GitLab's repository (a merge request, `!12`), and the merge
+request's text claims no self-approval: the project's protected branch and approval rules
+decide who merges it (on GitLab Free a Developer cannot merge into a protected default branch,
+and code owners need Premium).
 
 **Todos on a GitLab project** are its issues, filed by the token's bot user with the person
 named in the text. The project's issue templates (`.gitlab/issue_templates/*.md`, and any the
@@ -345,11 +349,26 @@ from GitLab fail until a new token is set. Create one (scope `api`, role Develop
 | `LIVE_SHUTDOWN_MS`      | `25000`                                                   | Graceful-shutdown budget: on SIGTERM/SIGINT the server stops taking connections (a request or upgrade still arriving on an open connection is answered `503` with `Retry-After`), flushes debounced write-throughs and tries each document whose store failed once more (giving up on it by name if it still fails), then ends every WebSocket (1012 Service Restart, so open editors reconnect to the next host at once) and exits, usually within a second; it hard-exits after this many ms whatever still hangs. Keep it below the container runtime's kill timeout (compose sets `stop_grace_period: 30s`). The exit code is `0` when every document was stored, `1` when one was given up or the flush did not finish. |
 | `LIVE_INSTANCE_WAIT_MS` | `30000`                                                   | One Live Host per data directory: a second one on the same `LIVE_DATA_DIR` waits this long for the first to stop (a restart that overlaps), then refuses to start and names the holder. `0` refuses at once. See [One Live Host per data directory](./#one-live-host-per-data-directory).                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
+Every signed-in WebSocket gets a ping every 5 s; one that answered none of the last two (a
+laptop whose network dropped, a closed lid, a VPN that went down) is ended, so its people leave
+their colleagues' editors within 10 to 15 s, not after the half minute and more of the sync's
+own timeouts. A browser answers pings by itself, a busy or background tab included, and proxies
+pass them through; a client whose network comes back rejoins on its own. The editor itself says
+"No network" the moment the browser reports the network gone, and reconnects the moment it is
+back.
+
 A connection that has not signed in may send at most 2 MiB; a newcomer pushes out the oldest
 waiting connection of the address that holds the most waiting ones (after a second) instead of
 being refused. A signed-in connection may send messages up to `LIVE_MAX_DOC_BYTES` + 1 MiB, which
 the host buffers whole: size the container's memory for `LIVE_MAX_WS_PER_USER` × that per person
 who might send large models at once, or lower `LIVE_MAX_WS_PER_USER`.
+
+`LIVE_MCP_GUIDE_URL` (default: the guide of this release, `https://github.com/Miragon/design-iq/blob/v<version>/docs/mcp-integration.md`)
+is where the web app links the guide to connecting an AI client (Connect an AI client, the
+Analyse with AI menu). Point it at a copy your people can reach, or set `off` to show no link
+(a closed network): the dialog shows the MCP URL and the Claude Code command either way. The
+header names the vendor's hosted service (design.miragon.ai) only on a cell; an installation of
+its own links no other site.
 
 `LIVE_EDITOR_SCHEMES` (default: none) adds URI schemes an editor sign-in may return to,
 comma-separated, for a VS Code fork the host does not know. Built in: `vscode`,

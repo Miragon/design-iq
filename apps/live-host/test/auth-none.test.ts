@@ -22,7 +22,7 @@ import {
   LOCAL_SESSION_ID,
   makeLocalPrincipal,
 } from "../src/auth/none.ts";
-import { type ApiOptions, startApi } from "../src/http/api.ts";
+import { type ApiOptions, mcpGuideOf, startApi } from "../src/http/api.ts";
 import type { GitProvider } from "../src/ports/git-provider.ts";
 
 test("makeLocalPrincipal: LIVE_LOCAL_USER wins, else the OS user — never empty", () => {
@@ -65,6 +65,7 @@ test("allowAllAccess: every repo is writable, invalidate is a no-op", async () =
 });
 
 let base = "";
+let apiOptions: ApiOptions | undefined;
 const cleanups: Array<() => Promise<unknown> | void> = [];
 after(async () => {
   for (const c of cleanups.reverse()) await c();
@@ -104,6 +105,7 @@ before(async () => {
     openDoc: () => Promise.reject(new Error("not needed here")),
     maxDocBytes: 8_000_000,
   };
+  apiOptions = opts;
   const httpServer = startApi(0, opts);
   cleanups.push(() => new Promise((r) => httpServer.close(r)));
   await new Promise<void>((r) => httpServer.once("listening", r));
@@ -137,6 +139,42 @@ test("/api/config says a host without a git connection opens no releases and fil
   const body = (await todos.json()) as { error: string; code: string };
   assert.equal(body.code, "todos/not-configured");
   assert.match(body.error, /^Todos are off on this Live Host: it has no git connection/);
+});
+
+test("/api/config: an installation of its own is no hosted service, and names the AI client guide of its release (acceptance)", async () => {
+  const config = (await (await fetch(`${base}/api/config`)).json()) as AppConfig;
+  assert.equal(config.hosted, false, "no cell: the header links no vendor site");
+  assert.equal(config.mcpGuideUrl, "https://github.com/Miragon/design-iq/blob/main/docs/mcp-integration.md");
+  assert.equal(mcpGuideOf("5.17.0"), "https://github.com/Miragon/design-iq/blob/v5.17.0/docs/mcp-integration.md");
+  assert.equal(mcpGuideOf("5.17.0-dev"), "https://github.com/Miragon/design-iq/blob/main/docs/mcp-integration.md");
+});
+
+test("the routes of the release dialog and the editor's notice answer: the conflict's versions, and main's version taken in", async () => {
+  // a workspace that knows no conflict and has nothing waiting: the routes answer by their own codes
+  const asked: string[] = [];
+  const workspaces = {
+    ensure: async () => "/nowhere",
+    conflicts: async () => [],
+    upstreamVersions: async (_repo: unknown, path: string) => void asked.push(`upstream:${path}`),
+  } as unknown as ApiOptions["workspaces"];
+  const server = startApi(0, { ...apiOptions!, workspaces });
+  await new Promise<void>((r) => server.once("listening", r));
+  const at = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  try {
+    const versions = await fetch(`${at}/api/repos/acme/models/conflicts?path=processes%2Forder.bpmn`);
+    assert.equal(versions.status, 404);
+    assert.equal(((await versions.json()) as { code: string }).code, "conflict/not-found");
+    const take = await fetch(`${at}/api/repos/acme/models/upstream`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "http://live.test" },
+      body: JSON.stringify({ path: "processes/order.bpmn" }),
+    });
+    assert.equal(take.status, 404);
+    assert.equal(((await take.json()) as { code: string }).code, "upstream/not-waiting");
+    assert.deepEqual(asked, ["upstream:processes/order.bpmn"]);
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
 });
 
 test("a repository route names why it refuses: the code with the message (review M72)", async () => {

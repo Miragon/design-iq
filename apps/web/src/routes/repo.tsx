@@ -85,6 +85,7 @@ import {
   useProcesses,
   useRecordVisit,
   useRepos,
+  useRequestWords,
   useSyncRepo,
 } from "@/lib/queries";
 import { webPlugin } from "@/notations/registry";
@@ -263,6 +264,8 @@ export function ProcessList() {
   const repos = useRepos();
   const repoRow = repos.data?.find((r) => r.fullName.toLowerCase() === repo.toLowerCase());
   const branch = repoRow?.defaultBranch ?? "main";
+  // a release in the git host's words: a GitLab's merge request, a GitHub's pull request
+  const words = useRequestWords(repo);
   // opening the repository is a visit — the start page's Recently opened (#213)
   useRecordVisit(repo);
   const sync = useSyncRepo(repo);
@@ -746,8 +749,8 @@ export function ProcessList() {
           </div>
           <p className="text-muted-foreground text-sm">
             {releases
-              ? "Model live: every release becomes a reviewable pull request."
-              : "Model live. Releases are off on this Live Host: it has no git connection (a GitHub App or a GitLab) to open pull requests with."}
+              ? `Model live: every release becomes a reviewable ${words.noun}.`
+              : "Model live. Releases are off on this Live Host: it has no git connection (a GitHub App or a GitLab) to open pull or merge requests with."}
           </p>
         </div>
         <div className="flex flex-wrap gap-2 sm:justify-end">
@@ -1081,7 +1084,7 @@ export function ProcessList() {
           onCreated={(created) => {
             setProcessOpen(false);
             toast.success(`Process '${created.id}' created`, {
-              description: "Release it as a pull request when the model is ready.",
+              description: `Release it as a ${words.noun} when the model is ready.`,
             });
             void navigate({
               to: "/r/$owner/$repo/p/$processId",
@@ -1112,7 +1115,7 @@ export function ProcessList() {
             const label = modelNotation.label;
             setModelNotation(null);
             toast.success(`${label} '${created.id}' created`, {
-              description: "Release it as a pull request when the model is ready.",
+              description: `Release it as a ${words.noun} when the model is ready.`,
             });
             void navigate({ to: "/r/$owner/$repo/f/$", params: { owner, repo: name, _splat: created.path } });
           }}

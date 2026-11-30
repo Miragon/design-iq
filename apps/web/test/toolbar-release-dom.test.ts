@@ -91,3 +91,46 @@ test("Release is a button in the bar, and Live says that Git gets the edits with
   const live = [...host.querySelectorAll('[role="status"]')].find((s) => s.textContent === "Live");
   assert.match(live?.getAttribute("title") ?? "", /saved in designIQ at once.*reaches Git when a release ships it/);
 });
+
+test("on a GitLab's repository the bar speaks of merge requests; a conflict and an open release show in place of Unreleased (acceptance)", async () => {
+  const { requestWords } = await import("../src/lib/git-host.ts");
+  const words = requestWords("gitlab");
+  const plain = await mount({ unreleased: true, words });
+  assert.match(chip(plain.host)?.title ?? "", /as a merge request\.$/);
+  assert.match(
+    plain.host.querySelector<HTMLButtonElement>('header button[aria-label="Release"]')?.title ?? "",
+    /merge request/,
+  );
+  for (const cleanup of cleanups.splice(0)) cleanup();
+
+  const conflict = await mount({ unreleased: true, words, releaseMark: { conflict: true } });
+  const conflictChip = [...conflict.host.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Conflict"));
+  assert.ok(conflictChip, "Conflict in place of Unreleased");
+  assert.equal(chip(conflict.host), undefined);
+  conflictChip.click();
+  assert.deepEqual(conflict.released, ["release"], "it opens the release, where it is resolved");
+  for (const cleanup of cleanups.splice(0)) cleanup();
+
+  const review = await mount({
+    unreleased: true,
+    words,
+    releaseMark: { conflict: false, inReview: { url: "https://gitlab.test/mr/4", number: 4, edited: true } },
+  });
+  const link = review.host.querySelector<HTMLAnchorElement>('a[href="https://gitlab.test/mr/4"]');
+  assert.equal(link?.textContent, "In review !4, edited since");
+  assert.match(link?.title ?? "", /merge request !4\. Edited since/);
+});
+
+test("a device without a network says so at once instead of Live or Reconnecting", async () => {
+  const onLine = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(navigator), "onLine");
+  Object.defineProperty(navigator, "onLine", { configurable: true, get: () => false });
+  try {
+    const { host } = await mount({ status: "reconnecting" });
+    const status = [...host.querySelectorAll('[role="status"]')].find((s) => s.textContent === "No network");
+    assert.ok(status, "No network");
+    assert.match(status.getAttribute("title") ?? "", /kept in this tab/);
+  } finally {
+    if (onLine) Object.defineProperty(navigator, "onLine", onLine);
+    else delete (navigator as { onLine?: boolean }).onLine;
+  }
+});

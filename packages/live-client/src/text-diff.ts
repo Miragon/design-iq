@@ -198,6 +198,35 @@ function lineHunks(from: readonly number[], to: readonly number[], toLines: read
   return hunks;
 }
 
+/** one changed run of lines between two texts (lineChanges) */
+export interface LineChange {
+  /** the first line of the run in the first text, from 1 */
+  line: number;
+  /** its lines in the first text */
+  removed: string[];
+  /** the lines in their place in the second text */
+  added: string[];
+}
+
+/**
+ * What differs between two texts, line by line, for a person to read (the release
+ * dialog's two versions of a file in conflict): each changed run of lines, in order.
+ * Undefined past the diff's size bound (MAX_LINE_EDITS changed lines).
+ */
+export function lineChanges(prev: string, next: string): LineChange[] | undefined {
+  const before = prev.split(/\r?\n/);
+  const after = next.split(/\r?\n/);
+  const ids = new Map<string, number>();
+  const idsOf = (lines: readonly string[]): number[] =>
+    lines.map((line) => {
+      let id = ids.get(line);
+      if (id === undefined) ids.set(line, (id = ids.size));
+      return id;
+    });
+  const hunks = lineHunks(idsOf(before), idsOf(after), after);
+  return hunks?.map((h) => ({ line: h.start + 1, removed: before.slice(h.start, h.end), added: [...h.lines] }));
+}
+
 /**
  * A three-way merge by lines: the changes `base` → `next` (a local edit)
  * placed into `current` (`base` with the changes that arrived meanwhile), as

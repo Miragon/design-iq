@@ -68,6 +68,12 @@ const CONFLICTS_FILE = "bpmiq-conflicts.json"; // legacy-name-ok: state inside e
  *  conflict. Kept like the conflict list; the catch-up drains it. */
 const RELEASED_FILE = "bpmiq-released.json"; // legacy-name-ok: state inside existing clones
 
+/** per file, the requests (pull or merge requests) of its still-open releases, oldest
+ *  first: the blob each shipped and the request's address. An entry counts while its
+ *  blob is still on the file's release list (RELEASED_FILE): the catch-up drains that
+ *  list, and with it these */
+const REQUESTS_FILE = "designiq-release-requests.json";
+
 /** the platform's renames and moves not yet released (#208), `from → to`
  *  with chains collapsed — git sees them as a delete + an add; this is what
  *  pairs the two halves again (ChangedFileWire.renamedFrom). Kept like the
@@ -117,6 +123,25 @@ type ReleasedLists = Map<string, Array<string | null>>;
 
 /** path → the blob the working tree held when main's version went into the index */
 type PendingFiles = Map<string, string | null>;
+
+/** a release's request as the workspace remembers it per file it shipped */
+export interface ReleaseRequest {
+  /** the request's web address */
+  url: string;
+  /** its number on the git host */
+  number: number;
+  /** the release branch it merges */
+  branch: string;
+}
+
+/** path → the requests of its releases, oldest first, each with the blob it shipped */
+type RequestLists = Map<string, Array<ReleaseRequest & { blob: string | null }>>;
+
+/** an open release of a file (WorkspaceManager.openReleases) */
+export interface OpenRelease extends ReleaseRequest {
+  /** the working tree no longer holds what the release shipped: edited since */
+  edited: boolean;
+}
 
 /** a deleted model whose todos close once the deletion is on the default branch */
 export interface TodoClose {
@@ -168,6 +193,10 @@ export interface WorkspaceHooks {
   livePaths?: (repo: ConnectedRepo) => string[];
   /** upstream content was written into these files — invalidate their Yjs lineages */
   onReconciled?: (repo: ConnectedRepo, changedPaths: string[]) => void;
+  /** after every catch-up and every take-in: the files of the repository that main
+   *  changed while they were open, waiting until nobody has them open (the pending
+   *  list, review M68), all of them. Their rooms say so (UpstreamNotice) */
+  onWaiting?: (repo: ConnectedRepo, paths: string[]) => void;
   /** origin/<default branch> moved (clone, fetch, hard reset, the host
    *  checkout's refresh): the committer time of its tip, epoch ms — the start
    *  page's "Updated X ago" (#213) */
@@ -1031,6 +1060,7 @@ export class WorkspaceManager {
     const waiting = await this.pendingPaths(repo, dir);
     const follow = followed.filter((path) => !waiting.has(path));
     if (follow.length > 0) this.hooks.onReconciled?.(repo, follow);
+    this.hooks.onWaiting?.(repo, [...pending.keys()].sort());
   }
 
   /**
@@ -1642,7 +1672,7 @@ export class WorkspaceManager {
    * on while this PR may still merge first. Never the in-place host checkout
    * (that index is the operator's).
    */
-  async markReleased(repo: ConnectedRepo, commit: string, paths: string[]): Promise<void> {
+  async markReleased(repo: ConnectedRepo, commit: string, paths: string[], request?: ReleaseRequest): Promise<void> {
     if (this.isHostRepo(repo.fullName)) return;
     const dir = this.dir(repo);
     await this.serial(repo, async () => {
@@ -1655,7 +1685,123 @@ export class WorkspaceManager {
         if (list.at(-1) !== blob) released.set(path, [...list, blob]);
       }
       await this.writeReleased(dir, released);
+      if (request) {
+        // the request each file is in review with: drained along with the release list
+        const requests = this.liveRequests(await this.readRequests(dir), released);
+        for (const { path, entry } of entries) {
+          const blob = entry?.blob ?? null;
+          requests.set(path, [...(requests.get(path) ?? []), { ...request, blob }]);
+        }
+        await this.writeRequests(dir, requests);
+      }
       await this.setIndex(dir, entries);
+    });
+  }
+
+  /**
+   * The open releases of the repository's changed files: per file, the requests this
+   * host opened for it whose release has not reached the default branch yet, newest
+   * first, each saying whether the file changed again since. A request that was closed
+   * on the git host without a merge stays on record here until the catch-up drains it
+   * (main changes the file) or "Load latest" resets it: the caller asks the git host
+   * whether a request is still open (overview.ts). Empty for the in-place host checkout.
+   */
+  async openReleases(repo: ConnectedRepo): Promise<Map<string, OpenRelease[]>> {
+    const out = new Map<string, OpenRelease[]>();
+    if (this.isHostRepo(repo.fullName)) return out;
+    const dir = this.dir(repo);
+    const requests = this.liveRequests(await this.readRequests(dir), await this.readReleased(dir));
+    if (requests.size === 0) return out;
+    const tree = await this.hashTree(dir, [...requests.keys()]);
+    for (const [path, list] of requests) {
+      const now = tree.get(path) ?? null;
+      out.set(path, list.map(({ blob, ...request }) => ({ ...request, edited: blob !== now })).reverse());
+    }
+    return out;
+  }
+
+  /** the requests whose blob is still on its file's release list */
+  private liveRequests(requests: RequestLists, released: ReleasedLists): RequestLists {
+    const out: RequestLists = new Map();
+    for (const [path, list] of requests) {
+      const open = released.get(path) ?? [];
+      const kept = list.filter((r) => open.includes(r.blob));
+      if (kept.length > 0) out.set(path, kept);
+    }
+    return out;
+  }
+
+  private async readRequests(dir: string): Promise<RequestLists> {
+    const parsed = await this.readState(dir, REQUESTS_FILE);
+    const out: RequestLists = new Map();
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return out;
+    for (const [path, list] of Object.entries(parsed)) {
+      if (!Array.isArray(list)) continue;
+      out.set(
+        path,
+        list.filter(
+          (r): r is ReleaseRequest & { blob: string | null } =>
+            typeof r === "object" &&
+            r !== null &&
+            typeof r.url === "string" &&
+            typeof r.number === "number" &&
+            typeof r.branch === "string" &&
+            (r.blob === null || typeof r.blob === "string"),
+        ),
+      );
+    }
+    return out;
+  }
+
+  private async writeRequests(dir: string, requests: RequestLists): Promise<void> {
+    const sorted = [...requests].filter(([, list]) => list.length > 0).sort(([a], [b]) => a.localeCompare(b));
+    await this.writeState(dir, REQUESTS_FILE, sorted.length > 0 ? Object.fromEntries(sorted) : undefined);
+  }
+
+  /**
+   * What a take-in of main's newer version of `path` merges (review M68, a file main
+   * changed while it was open): the text the working tree held when main's version went
+   * into the index (`base`), main's version (`main`, null: main deleted it) and its blob.
+   * Undefined when the file does not wait (any more), or is no regular file on main.
+   */
+  async upstreamVersions(
+    repo: ConnectedRepo,
+    path: string,
+  ): Promise<{ base: string | null; main: string | null; mainBlob: string | null } | undefined> {
+    if (this.isHostRepo(repo.fullName)) return undefined;
+    const dir = this.dir(repo);
+    return this.serial(repo, async () => {
+      const pending = await this.readPending(dir);
+      if (!pending.has(path)) return undefined;
+      const baseBlob = pending.get(path) ?? null;
+      const main = (await this.indexEntries(dir, [path])).get(path);
+      if (main && main.mode !== "100644" && main.mode !== "100755") return undefined;
+      const read = async (blob: string | null): Promise<string | null> =>
+        blob === null ? null : (await runGit(["-C", dir, "cat-file", "blob", blob], { maxBuffer: GIT_OUT_MAX })).stdout;
+      return { base: await read(baseBlob), main: await read(main?.blob ?? null), mainBlob: main?.blob ?? null };
+    });
+  }
+
+  /**
+   * Main's newer version of `path` is in its live document now, merged with the edits
+   * made there (application/upstream.ts), and the document's store wrote it to the
+   * working tree: the file waits no more. Its working tree builds on main's version
+   * from now on, so it is no conflict when its room closes. Nothing happens where main
+   * moved on meanwhile (the index holds another version than `mainBlob`): the next
+   * catch-up decides on that one. Answers whether the file was taken off the list.
+   */
+  async upstreamTaken(repo: ConnectedRepo, path: string, mainBlob: string | null): Promise<boolean> {
+    if (this.isHostRepo(repo.fullName)) return false;
+    const dir = this.dir(repo);
+    return this.serial(repo, async () => {
+      const pending = await this.readPending(dir);
+      if (!pending.has(path)) return false;
+      const main = (await this.indexEntries(dir, [path])).get(path)?.blob ?? null;
+      if (main !== mainBlob) return false;
+      pending.delete(path);
+      await this.writePending(dir, pending);
+      this.hooks.onWaiting?.(repo, [...pending.keys()].sort());
+      return true;
     });
   }
 

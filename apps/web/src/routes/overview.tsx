@@ -30,6 +30,7 @@ import { ChevronDown, GitBranch, Loader2, Plug, Plus, RefreshCw, Search, Star, T
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { setupUrl } from "@/components/assist-menu";
 import { ConnectAiDialog } from "@/components/connect-ai-dialog";
 import { FavoriteToggle } from "@/components/favorite-toggle";
 import { LoadErrorCard } from "@/components/load-error";
@@ -179,7 +180,12 @@ export function Overview() {
         </Button>
       )}
       {mcpUrl && connectOpen && (
-        <ConnectAiDialog mcpUrl={mcpUrl} auth={cfg.data?.auth ?? "oidc"} onClose={() => setConnectOpen(false)} />
+        <ConnectAiDialog
+          mcpUrl={mcpUrl}
+          auth={cfg.data?.auth ?? "oidc"}
+          guideUrl={setupUrl(cfg.data)}
+          onClose={() => setConnectOpen(false)}
+        />
       )}
     </div>
   );

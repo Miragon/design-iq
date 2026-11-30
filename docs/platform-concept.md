@@ -223,7 +223,11 @@ rules make it sound (all grounded in verified bpmn-js/moddle behavior):
    a text that is not blank, and their parser stays the judge. The edit merges whole or not
    at all: half of a move is a model nobody made. A diff of more than 1000 changed lines
    gives way rather than hold up the drop.
-3. **Debounce remote re-imports** (~300–500 ms) with an import-suppression flag and
+3. **Debounce remote re-imports** (350 ms), but **import at least once a second** while
+   remote changes keep coming: with someone typing in the text (five keys a second) a
+   debounce alone never ended, the canvases showed nothing of their peers for as long as
+   the typing went on, and a canvas edit merged against a text tens of seconds old gave
+   way wherever a peer had changed the same lines meanwhile. With an import-suppression flag and
    string-equality guard (echo prevention via Yjs transaction origins), **one at a time**:
    an import asked for while one runs follows it, one at most, and reads the text when it
    starts. **Hold them back while a local gesture runs** (#295). A drag, resize,
