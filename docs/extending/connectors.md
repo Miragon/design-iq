@@ -128,9 +128,12 @@ Its design follows these points:
 - `createPullRequest` opens a **merge request**, with the same `PullRequestRef` shape.
 - `commitEmail` is the person's private commit email, `<user id>-<username>@users.noreply.<host>`
   (the user id from `/users?username=`, the host from their web URL, or
-  `GITLAB_COMMIT_EMAIL_HOSTNAME`): GitLab attributes a commit to a user by that id.
-- The todo types are the project's issue templates (GitLab's project templates API), and a
-  quick action in a person's text is escaped: GitLab would run it as the token's bot.
+  `GITLAB_COMMIT_EMAIL_HOSTNAME`, as GitLab keeps the host name it was installed with):
+  GitLab attributes a commit to a user by that id.
+- The todo types are the project's issue templates (GitLab's project templates API), and
+  every line of a person's text that starts with `/` is escaped, in a code block too:
+  GitLab would run a quick action there as the token's bot, and which lines it reads as
+  paragraphs is its Markdown parser's call. A template's own field actions open the text.
 - Webhook verification is token-compare (`X-Gitlab-Token`), not HMAC. That is why
   `verifyWebhook` owns the whole verdict instead of the HTTP layer assuming a scheme.
 - Known open item: repo RENAMES change the identity key (rooms, lineage PKs,

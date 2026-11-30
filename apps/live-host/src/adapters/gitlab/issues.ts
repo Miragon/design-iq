@@ -30,6 +30,13 @@ import {
 } from "./issue-templates.ts";
 
 const TODO_LABEL = "todo";
+
+/** a template's name as the one path segment GitLab's templates route takes: its
+ *  pattern allows word characters and `( ) % . + -`, so `! ' * ~`, which
+ *  encodeURIComponent leaves, are percent-encoded too (`Bug!` was a 404, `Bug%21` is found) */
+const templateSegment = (key: string): string =>
+  encodeURIComponent(key).replace(/[!'*~]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+
 const modelLabel = (model: TodoModelRef): string => `${model.notation}:${model.id}`;
 
 interface GitLabIssue {
@@ -109,7 +116,7 @@ export function createGitLabIssueTracker(cfg: GitLabIssuesConfig): IssueTracker 
     ];
     const files = await Promise.all(
       keys.map(async (key) => {
-        const template = await gitlabJson<{ content?: string | null }>(cfg, `${path}/${encodeURIComponent(key)}`).catch(
+        const template = await gitlabJson<{ content?: string | null }>(cfg, `${path}/${templateSegment(key)}`).catch(
           gone,
         );
         return template ? { key, content: template.content ?? "" } : null;

@@ -537,8 +537,10 @@ inline (`@designiq/contracts/todo-types`). The issue gets the form's body as Git
 submitted form, the template's title prefix, and the labels `todo` + the model's label plus the
 template's labels that exist in the repo. On a GitLab project the types are its issue templates
 (`.gitlab/issue_templates/*.md`), each one prefilled `description`; the template's quick actions
-that set the issue's fields (labels, confidential, milestone, …) apply when the todo is filed,
-and a quick action in the text an agent or a person writes never runs. The type rides in the anchor block, so the lists
+that set the issue's fields (labels, confidential, milestone, …) apply when the todo is filed
+(they open the issue's text, so an unclosed code block in it cannot hide them), and a quick
+action in the text an agent or a person writes never runs: every line that starts with `/` is
+escaped, and read back as written. The type rides in the anchor block, so the lists
 show it after a label was edited by hand and after a rename. Templates are read at most every
 five minutes per repo.
 
