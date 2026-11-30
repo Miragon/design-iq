@@ -369,9 +369,10 @@ who might send large models at once, or lower `LIVE_MAX_WS_PER_USER`.
 `LIVE_MCP_GUIDE_URL` (default: the guide of this release, `https://github.com/Miragon/design-iq/blob/v<version>/docs/mcp-integration.md`)
 is where the web app links the guide to connecting an AI client (Connect an AI client, the
 Analyse with AI menu). Point it at a copy your people can reach, or set `off` to show no link
-(a closed network): the dialog shows the MCP URL and the Claude Code command either way. The
-header names the vendor's hosted service (design.miragon.ai) only on a cell; an installation of
-its own links no other site.
+(a closed network): the dialog shows the MCP URL and the Claude Code command either way. Only a
+signed-in caller gets the link from `GET /api/config`: the default names this release, which
+nobody learns there before signing in. The header names the vendor's hosted service
+(design.miragon.ai) only on a cell; an installation of its own links no other site.
 
 `LIVE_EDITOR_SCHEMES` (default: none) adds URI schemes an editor sign-in may return to,
 comma-separated, for a VS Code fork the host does not know. Built in: `vscode`,

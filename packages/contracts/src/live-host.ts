@@ -542,7 +542,8 @@ export interface AppConfig {
   hosted?: boolean;
   /** where the web client links the guide to connecting an AI client: the guide of
    *  this release, or LIVE_MCP_GUIDE_URL; null: no link (a closed network without a
-   *  copy of the guide). Absent from 5.17 and older servers */
+   *  copy of the guide). Only for a signed-in caller (the default names the release,
+   *  which no stranger learns): absent otherwise, and from 5.17 and older servers */
   mcpGuideUrl?: string | null;
   /** the git hosts this Live Host is connected to (a GitHub App, a GitLab): the
    *  clients word a release by them where no repository names its own yet (the

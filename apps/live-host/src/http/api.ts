@@ -287,7 +287,8 @@ export interface ApiOptions {
    * platform to rescope the IdP session to exactly this org (?org=…) */
   tenantInstallationId?: number;
   /** where the web app links the guide to connecting an AI client (LIVE_MCP_GUIDE_URL):
-   *  null, nowhere. Absent: this release's guide (mcpGuideOf) */
+   *  null, nowhere. Absent: this release's guide (mcpGuideOf). /api/config names it
+   *  only to a signed-in caller: the default names the release */
   mcpGuideUrl?: string | null;
   /** the git hosts connected (AppConfig.gitHosts). Absent: none named */
   gitHosts?: GitHostId[];
@@ -959,6 +960,9 @@ export function startApi(port: number, opts: ApiOptions): Server {
         return send(res, 200, { web: webBuild(opts.webDist) ?? null } satisfies VersionWire);
       }
       if (url.pathname === "/api/config") {
+        // the AI client guide names this release (mcpGuideOf): only a signed-in caller,
+        // the only one shown the link, gets it, so a stranger learns no version here
+        const signedIn = (await sessionOf(req).catch(() => undefined)) !== undefined;
         return send(res, 200, {
           // the IdP login when configured — the web client renders it generically
           // as a "/auth/<id>" button (empty in none mode: nothing to sign in to)
@@ -978,7 +982,9 @@ export function startApi(port: number, opts: ApiOptions): Server {
           // a cell is the vendor's hosted service: only there does the header name it.
           // An installation of its own sends its people to no other site
           hosted: opts.tenantInstallationId !== undefined,
-          mcpGuideUrl: opts.mcpGuideUrl === undefined ? mcpGuideOf(undefined) : opts.mcpGuideUrl,
+          ...(signedIn
+            ? { mcpGuideUrl: opts.mcpGuideUrl === undefined ? mcpGuideOf(undefined) : opts.mcpGuideUrl }
+            : {}),
           gitHosts: opts.gitHosts ?? [],
         } satisfies AppConfig);
       }

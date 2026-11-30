@@ -5,13 +5,13 @@
  * (startApi with `local`); the ws join's twin lives in collab.test.ts.
  */
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 
-import type { AppConfig, ConflictVersionsWire, Me } from "@designiq/contracts/live-host";
+import type { AppConfig, ChangedFileWire, ConflictVersionsWire, Me } from "@designiq/contracts/live-host";
 import { Document } from "@hocuspocus/server";
 import { applyAwarenessUpdate, Awareness, encodeAwarenessUpdate, removeAwarenessStates } from "y-protocols/awareness";
 import * as Y from "yjs";
@@ -28,6 +28,9 @@ import {
 } from "../src/auth/none.ts";
 import { type ApiOptions, mcpGuideOf, startApi } from "../src/http/api.ts";
 import type { GitProvider } from "../src/ports/git-provider.ts";
+import { CONTENT_CONFIG_FILE } from "../src/repos/content.ts";
+import type { ConnectedRepo } from "../src/repos/registry.ts";
+import type { OpenRelease } from "../src/repos/workspaces.ts";
 
 test("makeLocalPrincipal: LIVE_LOCAL_USER wins, else the OS user — never empty", () => {
   const named = makeLocalPrincipal("  petra ");
@@ -149,6 +152,12 @@ test("/api/config: an installation of its own is no hosted service, and names th
   const config = (await (await fetch(`${base}/api/config`)).json()) as AppConfig;
   assert.equal(config.hosted, false, "no cell: the header links no vendor site");
   assert.equal(config.mcpGuideUrl, "https://github.com/Miragon/design-iq/blob/main/docs/mcp-integration.md");
+  // a page of another site is nobody here (auth/none.ts): it learns no guide, nor the release it names
+  const foreign = (await (
+    await fetch(`${base}/api/config`, { headers: { "sec-fetch-site": "cross-site" } })
+  ).json()) as AppConfig;
+  assert.equal(foreign.auth, "none");
+  assert.equal("mcpGuideUrl" in foreign, false);
   assert.equal(mcpGuideOf("5.17.0"), "https://github.com/Miragon/design-iq/blob/v5.17.0/docs/mcp-integration.md");
   assert.equal(mcpGuideOf("5.17.0-dev"), "https://github.com/Miragon/design-iq/blob/main/docs/mcp-integration.md");
 });
@@ -179,6 +188,141 @@ test("the routes of the release dialog and the editor's notice answer: the confl
   } finally {
     await new Promise((r) => server.close(r));
   }
+});
+
+/**
+ * The release dialog's selection pool over the /changes route, wired as server.ts wires it:
+ * a repository with a git connection (`connectionSource`, its token), a provider that finds
+ * a release branch's request while it is open (GitProvider.findPullRequest), and the
+ * workspace's record of the releases each file is in
+ */
+async function changesHost(
+  releases: Map<string, OpenRelease[]>,
+  find: GitProvider["findPullRequest"],
+): Promise<{ at: string; changes: () => Promise<Map<string, ChangedFileWire>>; close: () => Promise<unknown> }> {
+  const ws = mkdtempSync(join(tmpdir(), "designiq-changes-"));
+  mkdirSync(join(ws, "processes"));
+  writeFileSync(join(ws, CONTENT_CONFIG_FILE), "models: processes\n");
+  const paths = [...releases.keys()];
+  for (const path of paths) writeFileSync(join(ws, path), "# Notes\n");
+  const connected: ConnectedRepo = {
+    fullName: "acme/models",
+    defaultBranch: "main",
+    private: true,
+    avatarUrl: null,
+    installationId: 7,
+    suspended: false,
+  };
+  const server = startApi(0, {
+    ...apiOptions!,
+    registry: {
+      get: (name: string) => (name === connected.fullName ? connected : undefined),
+      list: () => [connected],
+    } as unknown as ApiOptions["registry"],
+    workspaces: {
+      ensure: async () => ws,
+      dir: () => ws,
+      changedPaths: async () => paths,
+      changedFiles: async () => paths.map((path) => ({ path, status: "modified" as const })),
+      openReleases: async () => releases,
+    } as unknown as ApiOptions["workspaces"],
+    providerFor: () => ({ id: "gitlab", ...(find ? { findPullRequest: find } : {}) }) as GitProvider,
+    connectionSource: {
+      cloneToken: async (ref: number | null) => (ref === 7 ? "token-of-7" : undefined),
+      connectUrl: () => undefined,
+    } as unknown as ApiOptions["connectionSource"],
+  });
+  await new Promise<void>((r) => server.once("listening", r));
+  const at = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const changes = async (): Promise<Map<string, ChangedFileWire>> => {
+    const res = await fetch(`${at}/api/repos/acme/models/changes`);
+    assert.equal(res.status, 200);
+    return new Map(((await res.json()) as ChangedFileWire[]).map((c) => [c.path, c]));
+  };
+  return { at, changes, close: () => new Promise((r) => server.close(r)) };
+}
+
+const mergeRequest = (number: number, branch: string, edited = false): OpenRelease => ({
+  url: `https://gitlab.acme.internal/acme/models/-/merge_requests/${number}`,
+  number,
+  branch,
+  edited,
+});
+
+test("the release dialog's changes call a file in review only while its request is open on the git host (review of combining collab)", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  /** the release branches whose request is open on the git host; every question asked, as the host saw it */
+  const openOnHost = new Set(["designiq/release-4", "designiq/release-2"]);
+  const asked: string[] = [];
+  const host = await changesHost(
+    new Map([
+      ["processes/open.md", [mergeRequest(4, "designiq/release-4", true)]],
+      // newest first: !5 was closed without a merge, the older !2 still waits
+      ["processes/older.md", [mergeRequest(5, "designiq/release-5"), mergeRequest(2, "designiq/release-2")]],
+      ["processes/closed.md", [mergeRequest(3, "designiq/release-3")]],
+    ]),
+    async (token, repo, branch) => {
+      asked.push(`${token} ${repo} ${branch}`);
+      return openOnHost.has(branch) ? { url: `https://gitlab.acme.internal/${branch}`, number: 1 } : undefined;
+    },
+  );
+  t.after(host.close);
+
+  const first = await host.changes();
+  assert.deepEqual(first.get("processes/open.md")?.inReview, {
+    url: "https://gitlab.acme.internal/acme/models/-/merge_requests/4",
+    number: 4,
+    edited: true,
+  });
+  assert.equal(first.get("processes/older.md")?.inReview?.number, 2, "the closed !5 no longer counts, !2 does");
+  assert.equal(first.get("processes/closed.md")?.inReview, undefined, "closed without a merge: in no review");
+  assert.deepEqual(
+    asked.sort(),
+    ["release-2", "release-3", "release-4", "release-5"].map((b) => `token-of-7 acme/models designiq/${b}`),
+    "with the connection's token, once per request",
+  );
+
+  // !4 is closed on the git host: for a minute the dialog reuses the answer (every open lists anew)
+  openOnHost.delete("designiq/release-4");
+  asked.length = 0;
+  assert.equal((await host.changes()).get("processes/open.md")?.inReview?.number, 4);
+  assert.deepEqual(asked, [], "no question again within the minute");
+  t.mock.timers.tick(60_001);
+  const later = await host.changes();
+  assert.equal(later.get("processes/open.md")?.inReview, undefined, "a minute later the git host is asked again");
+  assert.equal(later.get("processes/older.md")?.inReview?.number, 2);
+  assert.equal(asked.length, 4);
+});
+
+test("the release dialog's changes count a request as open where the git host cannot be asked (review of combining collab)", async (t) => {
+  const releases = new Map([["processes/order.md", [mergeRequest(3, "designiq/release-3")]]]);
+  // a provider that cannot find a request, and one whose question fails
+  for (const find of [
+    undefined,
+    async (): Promise<undefined> => {
+      throw new Error("GitLab did not answer");
+    },
+  ]) {
+    const host = await changesHost(releases, find);
+    t.after(host.close);
+    assert.equal((await host.changes()).get("processes/order.md")?.inReview?.number, 3, String(find));
+  }
+});
+
+test("the git host's answers whether a request is open are kept for at most 2000 release branches (review of combining collab)", async (t) => {
+  const paths = Array.from({ length: 2001 }, (_, i) => `processes/m${i}.md`);
+  const asked: string[] = [];
+  const host = await changesHost(
+    new Map(paths.map((path, i) => [path, [mergeRequest(i + 1, `designiq/release-${i}`)]])),
+    async (_token, _repo, branch) => void asked.push(branch),
+  );
+  t.after(host.close);
+  await host.changes();
+  assert.equal(asked.length, 2001);
+  // the first answer made room for the last: asked again, where a kept one would not be
+  asked.length = 0;
+  await host.changes();
+  assert.ok(asked.includes("designiq/release-0"), "the oldest answer was let go");
 });
 
 test("Use main's version refuses while a colleague's editor is still connected though her presence lapsed (review)", async (t) => {
