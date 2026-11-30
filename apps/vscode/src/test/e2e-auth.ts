@@ -9,8 +9,9 @@
  *      to the extension's URI handler; the model then opens with that session
  *   2. an edit reaches the file the host writes through
  *   3. the session ends on the host while the model is open (its rows deleted,
- *      as at its 12 h): the next edit is refused, the document keeps it, and the
- *      next sign-in sends it (M17, #451)
+ *      as at its 12 h): the next edit is refused, the document keeps it and
+ *      stays unsaved (VS Code keeps it at a quit), a save fails, and the next
+ *      sign-in sends it; the document is saved once the host has it (M17, #451)
  *   4. the Live Host goes away, the person types, signs out, types again (the
  *      document turns unsaved), the host comes back and the person signs in: both
  *      edits reach the file, nothing is pulled over the document (M17)
@@ -128,9 +129,16 @@ export async function run(): Promise<void> {
     else fail("the host took an edit of an ended session");
     if (doc.getText().includes("after-the-end")) pass("the document keeps the refused edit");
     else fail("the refused edit is gone from the document");
+    if (doc.isDirty) pass("the document shows the refused edit as unsaved");
+    else fail("the document claims to be saved while the host has none of the refused edit");
+    const saved = await Promise.resolve(doc.save()).catch(() => false);
+    if (saved && !doc.isDirty) fail("a save passed while the host refuses the session");
+    else pass("a save fails while the host refuses the session");
     await signIn();
     const t3 = await until("the held edit is on disk", () => disk().includes("<!-- after-the-end -->"));
     pass(`a new sign-in sent the held edit to the file after ${t3}ms`);
+    await until("the document is saved once the host has the held edit", () => !doc.isDirty, 5000);
+    pass("the document is saved once the host has the held edit");
 
     // 4 — offline, a sign-out and a sign-in: nothing typed meanwhile is lost
     await control("/_e2e/host/stop");

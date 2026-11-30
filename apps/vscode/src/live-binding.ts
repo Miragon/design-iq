@@ -9,8 +9,11 @@
  *    the changed middle (diffRegion), so the document keeps following the room
  *    while dirty — the spike relied on VS Code's auto-revert of CLEAN files,
  *    which stops after the first local edit
- *  - the document is kept clean: a live document has no "unsaved" state, the
- *    Live Host holds the working copy — so no save prompts for others' edits
+ *  - the document is kept clean once the Live Host has every change of it: a
+ *    live document has no "unsaved" state of its own, the Live Host holds the
+ *    working copy, so no save prompts for others' edits. Until the host has
+ *    confirmed what was typed (offline, a session refused) it stays unsaved,
+ *    so VS Code keeps it at a quit or a reload and asks before it is closed
  *
  * Echo prevention and the race: local pushes carry an origin the observer
  * skips; while an inbound edit is in flight (applyEdit is async), local
@@ -23,13 +26,15 @@
  *
  * The room's text never replaces what the person typed and the room does not
  * have (M17). A binding whose session ended under its open document (a
- * sign-out, a new sign-in) is HELD: what is typed goes on into the ended
- * session's document, which no socket carries any more, and the document is no
- * longer saved, so VS Code shows it unsaved. The file system carries that
- * document into the room's next session (carryInto) and the binding follows
- * it (follow). A document that is unsaved when it is bound (a window restored
- * with it) holds text of its own the room cannot merge: the binding starts
- * held and leaves both alone until the person chose (follow with `mine`).
+ * sign-out, a new sign-in) or was refused by the host (its end, a right taken
+ * away) is HELD: what is typed goes on into that session's document, which no
+ * socket carries to the room for now, and the document is no longer saved, so
+ * VS Code shows it unsaved. The file system carries an ended session's
+ * document into the room's next session (carryInto), or signs a refused one in
+ * again, and the binding follows the room (follow). A document that is unsaved
+ * when it is bound (a window restored with it) holds text of its own the room
+ * cannot merge: the binding starts held and leaves both alone until the person
+ * chose (follow with `mine`).
  */
 import { diffRegion, updateText } from "@designiq/live-client/text";
 import * as vscode from "vscode";
@@ -52,10 +57,15 @@ export class LiveBinding implements vscode.Disposable {
    *  session's (hold); while the person has still to choose (a document that
    *  came bound with text of its own), it goes nowhere */
   private state: "live" | "held" | "choosing" = "live";
+  /** the session it was held on had changes the host had not confirmed yet */
+  private heldPending = false;
+  /** whether the Live Host has every change of the room's session (its unsynced count is 0) */
+  private readonly confirmed: () => boolean;
 
-  constructor(doc: vscode.TextDocument, ytext: Y.Text) {
+  constructor(doc: vscode.TextDocument, ytext: Y.Text, confirmed: () => boolean = () => true) {
     this.doc = doc;
     this.text = ytext;
+    this.confirmed = confirmed;
     this.subscription = vscode.workspace.onDidChangeTextDocument((e) => {
       if (e.document !== this.doc || this.applying || e.contentChanges.length === 0) return;
       this.push();
@@ -79,9 +89,19 @@ export class LiveBinding implements vscode.Disposable {
     return this.text;
   }
 
-  /** whether the document holds text the room does not have yet */
+  /** whether the binding follows no room for now: its session ended or was
+   *  refused, or the person has still to choose */
   get held(): boolean {
     return this.state !== "live";
+  }
+
+  /** whether the document holds text the room does not have yet: a held binding
+   *  whose session had unconfirmed changes, or that was typed into since (the
+   *  document is unsaved then), or one whose person has still to choose. A held
+   *  binding with neither only waits for a sign-in */
+  get holdsChanges(): boolean {
+    if (this.state === "choosing") return true;
+    return this.state === "held" && (this.heldPending || this.doc.isDirty);
   }
 
   /** whether the person has still to choose between the document's text and the room's */
@@ -106,14 +126,22 @@ export class LiveBinding implements vscode.Disposable {
   }
 
   /**
-   * The session of `ytext` ended while the document stays open: keep writing
-   * into its document (the file system carries it into the next session) and
-   * stop saving, so VS Code shows what is typed as unsaved meanwhile.
+   * The session of `ytext` ended or was refused while the document stays open:
+   * keep writing into its document (the file system carries it into the next
+   * session, or signs it in again) and stop saving, so VS Code shows what is
+   * typed as unsaved meanwhile. `pending`: the session had changes the host had
+   * not confirmed.
    */
-  hold(): void {
+  hold(pending = false): void {
     if (this.state === "live") this.state = "held";
+    this.heldPending ||= pending;
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = undefined;
+  }
+
+  /** the host confirmed every change of the room's session: a document that waited for it is saved */
+  settle(): void {
+    if (this.state === "live") this.keepClean();
   }
 
   /**
@@ -130,6 +158,7 @@ export class LiveBinding implements vscode.Disposable {
       ytext.observe(this.observer);
     }
     this.state = "live";
+    this.heldPending = false;
     if (mine) this.push();
     else if (this.doc.getText() !== ytext.toString()) void this.pull();
     else this.keepClean();
@@ -182,15 +211,17 @@ export class LiveBinding implements vscode.Disposable {
     if (this.pendingRemote) void this.pull();
   }
 
-  /** a live document never stays dirty: save (a no-op write) once it settles;
-   *  a held one stays unsaved: its changes are not in the room yet */
+  /** a live document does not stay dirty: save (a no-op write) once it settles
+   *  and the host has confirmed every change (settle calls again then); a held
+   *  one stays unsaved: its changes are not in the room yet */
   private keepClean(): void {
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = undefined;
     if (this.state !== "live") return;
     this.saveTimer = setTimeout(() => {
       this.saveTimer = undefined;
-      if (!this.disposed && this.state === "live" && this.doc.isDirty && !this.doc.isClosed) void this.doc.save();
+      if (this.disposed || this.state !== "live" || !this.doc.isDirty || this.doc.isClosed) return;
+      if (this.confirmed()) void this.doc.save();
     }, SAVE_DEBOUNCE_MS);
   }
 

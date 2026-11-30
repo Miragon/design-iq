@@ -152,10 +152,15 @@ open apps/beluga/release/mac-arm64/Beluga.app
 The packaged app has Electron's fuses flipped (`electronFuses` in
 `electron-builder.yml`): it cannot be run as Node (`ELECTRON_RUN_AS_NODE`), takes no
 `NODE_OPTIONS` or inspector flags, loads its code only from its archive, whose integrity
-macOS and Windows check at every start, and encrypts its cookies. So no other program can
-borrow Beluga's microphone and system audio permissions through it. It carries no
-sourcemap. Only one Beluga runs at a time: a second start brings the first one's window to
-the front and quits.
+macOS and Windows check at every start, and encrypts its cookies. The fuses do not cover
+Chromium's own switches, so a packaged Beluga refuses them itself: started with remote
+debugging (`--remote-debugging-port`, `--remote-debugging-pipe`) or with a launcher for its
+helper processes (`--gpu-launcher`, `--renderer-cmd-prefix` and the like), it exits at once.
+That still leaves a way in for a program running as the same user: on a Mac, while the
+build is signed ad hoc without the hardened runtime, it can load a library into Beluga and
+use its microphone and system audio permissions; on Windows and Linux the microphone is no
+permission of one app anyway. It carries no sourcemap. Only one Beluga runs at a time: a
+second start brings the first one's window to the front and quits.
 
 macOS 14.2 or newer. The build is signed ad hoc, for your own machine only. The first start
 asks for the microphone, the first session with the computer's sound for system audio

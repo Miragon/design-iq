@@ -10,7 +10,8 @@
  *
  * A session the host ends while its document is open (a sign-out, its age, a
  * right taken away) keeps the document: what is typed until the sign-in is
- * held and reaches the room then, over the same session.
+ * held and reaches the room then, over the same session. A document reads as
+ * saved only once the host has every change of it.
  */
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
@@ -70,13 +71,25 @@ interface ScriptedSession {
   close(reason: string): void;
   /** the credential the session signs in with now */
   token(): string;
+  /** the host confirms every change the session sent (its unsynced count drops to 0) */
+  confirm(): void;
+  /** the session's changes the host has not confirmed */
+  unsynced: number;
   destroyed: boolean;
   reauths: number;
 }
+/** the transaction origin of what the host sends a session: no change of the session's own */
+const HOST = { source: "host" };
 type OpenOptions = { room: string; token: string | (() => string); onAuthenticationFailed?: (reason: string) => void };
 const opened: ScriptedSession[] = [];
 (globalThis as { __openLiveSession?: unknown }).__openLiveSession = (opts: OpenOptions) => {
-  const on: Record<string, Array<(arg: unknown) => void>> = { store: [], online: [], synced: [], close: [] };
+  const on: Record<string, Array<(arg: unknown) => void>> = {
+    store: [],
+    online: [],
+    synced: [],
+    close: [],
+    unsynced: [],
+  };
   let resolveSynced!: () => void;
   let rejectSynced!: (err: Error) => void;
   const synced = new Promise<void>((resolve, reject) => {
@@ -109,7 +122,18 @@ const opened: ScriptedSession[] = [];
       for (const cb of on.close!) cb(reason);
     },
     token: () => (typeof opts.token === "function" ? opts.token() : opts.token),
+    unsynced: 0,
+    confirm: () => {
+      script.unsynced = 0;
+      for (const cb of on.unsynced!) cb(0);
+    },
   };
+  // as the real session: every change of its own counts until the host confirmed it
+  doc.on("update", (_update: Uint8Array, origin: unknown) => {
+    if (origin === HOST) return;
+    script.unsynced++;
+    for (const cb of on.unsynced!) cb(script.unsynced);
+  });
   opened.push(script);
   const subscribe = (kind: string) => (cb: (arg: unknown) => void) => {
     on[kind]?.push(cb);
@@ -126,6 +150,11 @@ const opened: ScriptedSession[] = [];
     onDocClose: subscribe("close"),
     onSynced: subscribe("synced"),
     onStoreState: subscribe("store"),
+    onUnsynced: (cb: (count: number) => void) => {
+      on.unsynced!.push(cb as (arg: unknown) => void);
+      cb(script.unsynced); // as the real session: the count at once
+      return () => undefined;
+    },
     onOnline: (cb: (up: boolean) => void) => {
       on.online!.push(cb as (arg: unknown) => void);
       cb(false); // as the real session: the socket's state at once, not up yet
@@ -166,7 +195,12 @@ const vscode = (await import("vscode")) as unknown as {
 const ROOM = "acme/models/processes/order.bpmn";
 const FAILING = storeNotice({ reason: "live.db refused it: database is locked", inLiveDb: false });
 
-function fileSystem(token: () => string = () => "token", choice: "mine" | "room" = "room", closedRoomWaitMs?: number) {
+function fileSystem(
+  token: () => string = () => "token",
+  choice: "mine" | "room" = "room",
+  closedRoomWaitMs?: number,
+  saveConfirmMs?: number,
+) {
   const told: Array<{ room: string; notice: StoreNotice | undefined }> = [];
   const refusals: string[] = [];
   /** what the person was asked about: the room, and the text of theirs it would keep as a copy */
@@ -184,6 +218,7 @@ function fileSystem(token: () => string = () => "token", choice: "mine" | "room"
     webLink: () => "",
     onReadOnly: () => undefined,
     closedRoomWaitMs,
+    saveConfirmMs,
     chooseHeld: async (room, mine) => {
       asked.push({ room, mine });
       return choice;
@@ -274,7 +309,7 @@ test("a session that ends while its document is open keeps it: what is typed unt
   vscode.workspace.textDocuments.push(editor);
   const opening = fs.stat(uri);
   const s = await session();
-  s.content.insert(0, "<definitions />"); // the room, as the first sync brings it
+  s.content.doc!.transact(() => s.content.insert(0, "<definitions />"), HOST); // the room, as the first sync brings it
   s.online(true);
   s.synced();
   await opening;
@@ -335,15 +370,20 @@ function hostRoom(text: string): Y.Doc {
 /** a session's first sync: the room's state, then the socket is up */
 function sync(s: ScriptedSession, room: Y.Doc): void {
   const doc = s.content.doc!;
-  Y.applyUpdate(doc, Y.encodeStateAsUpdate(room));
+  Y.applyUpdate(doc, Y.encodeStateAsUpdate(room), HOST);
   s.online(true);
   s.synced();
 }
 
-/** what the host received from a session: everything its document has that the room lacks */
+/** what the host received from a session: everything its document has that the room lacks; it confirms it */
 function receive(room: Y.Doc, s: ScriptedSession): void {
   Y.applyUpdate(room, Y.encodeStateAsUpdate(s.content.doc!));
+  s.confirm();
 }
+
+/** longer than the binding waits before it saves a settled document */
+const pastTheSave = () => new Promise((resolve) => setTimeout(resolve, 400));
+const encoded = (text: string) => new TextEncoder().encode(text);
 
 /** the texts the binding's edits put into the open document */
 const pulled = (): string[] => vscode.workspace.edits.flatMap((e) => e.replaced);
@@ -515,24 +555,197 @@ test("a held document refuses a save while the person has still to choose", asyn
   assert.deepEqual(fs.heldRooms(), []);
 });
 
-test("a refused session's document counts as held until the sign-in, and the state is told", async (t) => {
+test("a refused session's document waits for the sign-in; it holds changes, and says so, once something is typed", async (t) => {
   const { fs } = fileSystem();
   resetAfter(t, fs);
   let told = 0;
   fs.onDidChangeState(() => told++);
+  const room = hostRoom("<definitions />");
   const editor = textDocument(ROOM, "<definitions />");
   vscode.workspace.textDocuments.push(editor);
   const opening = fs.stat(uri);
   const s = await session();
-  sync(s, hostRoom("<definitions />"));
+  sync(s, room);
   await opening;
   const before = told;
   s.refuse(SESSION_EXPIRED);
   assert.ok(told > before, "the status bar hears it");
+  assert.equal(fs.syncState(ROOM), "waiting", "nothing typed: nothing is held, it waits for the sign-in");
+  assert.deepEqual(fs.heldRooms(), []);
+  editor.type(" after the end");
   assert.equal(fs.syncState(ROOM), "held");
   assert.deepEqual(fs.heldRooms(), [ROOM]);
   await fs.signedIn();
+  assert.equal(fs.syncState(ROOM), "held", "signed in again, not synced yet: still held");
+  s.synced(); // the sign-in took
+  receive(room, s);
   assert.equal(fs.syncState(ROOM), "live");
+  assert.deepEqual(fs.heldRooms(), []);
+});
+
+test("what is typed after the host refused the session keeps the document unsaved, and a save fails, until a sign-in sent it (M17)", async (t) => {
+  let token = "morning";
+  const { fs } = fileSystem(() => token);
+  resetAfter(t, fs);
+  const room = hostRoom("<definitions />");
+  const editor = textDocument(ROOM, "<definitions />");
+  vscode.workspace.textDocuments.push(editor);
+  const opening = fs.stat(uri);
+  const s = await session();
+  sync(s, room);
+  await opening;
+
+  s.refuse(SESSION_EXPIRED); // the session's 12 h are over
+  editor.type(" after the end");
+  await pastTheSave();
+  assert.equal(editor.saves, 0, "not saved: the host has none of it");
+  assert.equal(editor.isDirty, true, "unsaved: VS Code keeps it at a quit or a reload, and asks before it is closed");
+  await assert.rejects(
+    fs.writeFile(uri, encoded(editor.text)),
+    /holds changes the Live Host does not have yet\. Sign in to send them/,
+    "a save that passed would let VS Code drop the document",
+  );
+
+  token = "evening";
+  await fs.signedIn();
+  assert.equal(s.reauths, 1, "the same session signs in again");
+  await pastTheSave();
+  assert.equal(editor.saves, 0, "signed in, not synced yet: still unsaved");
+  s.synced(); // the sign-in took
+  await pastTheSave();
+  assert.equal(editor.saves, 0, "synced, the host has not confirmed the held edit yet: still unsaved");
+  receive(room, s); // the host has it now
+  await pastTheSave();
+  assert.equal(room.getText("content").toString(), "<definitions /> after the end");
+  assert.equal(editor.saves, 1, "saved once the host has it");
+  assert.equal(editor.isDirty, false);
+  assert.deepEqual(pulled(), [], "nothing was pulled over the document");
+  editor.type(" signed in");
+  assert.equal(s.content.toString(), "<definitions /> after the end signed in", "bound and live again");
+});
+
+test("a refused session that holds changes outlives its document's close and another refusal: the next sign-in sends them (M17)", async (t) => {
+  let token = "morning";
+  const { fs, refusals } = fileSystem(() => token);
+  resetAfter(t, fs);
+  const room = hostRoom("<definitions />");
+  const editor = textDocument(ROOM, "<definitions />");
+  vscode.workspace.textDocuments.push(editor);
+  const opening = fs.stat(uri);
+  const s = await session();
+  sync(s, room);
+  await opening;
+
+  s.refuse(SESSION_EXPIRED);
+  editor.type(" after the end");
+  // the tab is closed (Don't Save: what was typed is in the session already)
+  editor.isClosed = true;
+  vscode.workspace.textDocuments.length = 0;
+  fs.unbind(editor as never);
+  // the socket dropped and came back (sleep, a network blip): the host refuses it again
+  s.refuse(SESSION_EXPIRED);
+  assert.equal(s.destroyed, false, "kept: it holds what the host has not confirmed");
+  assert.deepEqual(fs.heldRooms(), [ROOM], "the status bar keeps asking for the sign-in");
+  assert.deepEqual(refusals, [SESSION_EXPIRED, SESSION_EXPIRED]);
+
+  token = "evening";
+  const sessions = opened.length;
+  await fs.signedIn();
+  assert.equal(opened.length, sessions, "no new session");
+  assert.equal(s.reauths, 1, "it signs in again with the new credential");
+  assert.equal(s.token(), "evening");
+  s.synced();
+  receive(room, s);
+  assert.equal(room.getText("content").toString(), "<definitions /> after the end", "the host has the edit");
+  assert.deepEqual(fs.heldRooms(), []);
+});
+
+test("what is typed offline keeps the document unsaved until the host has it; a save meanwhile fails (M17)", async (t) => {
+  const { fs } = fileSystem();
+  resetAfter(t, fs);
+  const room = hostRoom("<definitions />");
+  const editor = textDocument(ROOM, "<definitions />");
+  vscode.workspace.textDocuments.push(editor);
+  const opening = fs.stat(uri);
+  const s = await session();
+  sync(s, room);
+  await opening;
+
+  s.online(false);
+  editor.type(" offline");
+  await pastTheSave();
+  assert.equal(editor.saves, 0, "not saved: the host has none of it");
+  assert.equal(editor.isDirty, true, "unsaved: VS Code keeps it at a quit or a reload");
+  await assert.rejects(fs.writeFile(uri, encoded(editor.text)), /cannot be reached, so order\.bpmn is not saved yet/);
+  assert.equal(fs.syncState(ROOM), "offline");
+
+  s.online(true);
+  s.synced(); // the rejoin
+  receive(room, s);
+  await pastTheSave();
+  assert.equal(room.getText("content").toString(), "<definitions /> offline");
+  assert.equal(editor.saves, 1, "saved once the host has it");
+  assert.equal(editor.isDirty, false);
+});
+
+test("a save ends once the host confirmed what it wrote, and fails when it does not in time", async (t) => {
+  const { fs } = fileSystem(() => "token", "room", undefined, 200);
+  resetAfter(t, fs);
+  const room = hostRoom("<definitions />");
+  const opening = fs.stat(uri);
+  const s = await session();
+  sync(s, room);
+  await opening;
+
+  let saved = false;
+  const saving = fs.writeFile(uri, encoded("<definitions /> saved")).then(() => void (saved = true));
+  await settle();
+  assert.equal(saved, false, "the host has not confirmed it yet");
+  receive(room, s);
+  await saving;
+  assert.equal(room.getText("content").toString(), "<definitions /> saved");
+
+  await assert.rejects(
+    fs.writeFile(uri, encoded("<definitions /> unconfirmed")),
+    /has not confirmed the changes of order\.bpmn yet/,
+  );
+
+  // a save still waiting when the session ends (a sign-out) ends with it
+  const ending = fs.writeFile(uri, encoded("<definitions /> signed out"));
+  await settle();
+  fs.closeAll();
+  await assert.rejects(ending, /its live session ended before the Live Host had every change/);
+});
+
+test("a sign-out with nothing typed holds nothing: the document only waits for the sign-in", async (t) => {
+  const { fs } = fileSystem(() => "");
+  resetAfter(t, fs);
+  const room = hostRoom("<definitions />");
+  const editor = textDocument(ROOM, "<definitions />");
+  vscode.workspace.textDocuments.push(editor);
+  const opening = fs.stat(uri);
+  const s = await session();
+  sync(s, room);
+  await opening;
+  editor.type(" confirmed");
+  receive(room, s);
+  await pastTheSave();
+  assert.equal(editor.isDirty, false, "the host has it, the document is saved");
+
+  fs.closeAll(); // the sign-out
+  assert.equal(fs.syncState(ROOM), "waiting");
+  assert.deepEqual(fs.heldRooms(), [], "no warning of changes that do not exist");
+  // the extension binds every open document again: an authenticated host refuses no credential
+  const binding = fs.bind(editor as never).catch((err: Error) => err);
+  const next = await session();
+  next.refuse(SESSION_EXPIRED);
+  assert.ok((await binding) instanceof Error);
+  assert.equal(fs.syncState(ROOM), "waiting");
+  assert.deepEqual(fs.heldRooms(), []);
+
+  editor.type(" signed out"); // typed now, it is held
+  assert.equal(fs.syncState(ROOM), "held");
+  assert.deepEqual(fs.heldRooms(), [ROOM]);
 });
 
 test("a host that restarts closes the room first: the session stays and rejoins with what it holds (M17)", async (t) => {

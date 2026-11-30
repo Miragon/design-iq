@@ -75,7 +75,9 @@ leaving the command waiting.
 The status bar says how the live document in front stands: `· live` behind your name
 while it syncs, **offline** while the Live Host cannot be reached (what you type is kept
 and sent once it is back), and **sign in to sync** while a document holds changes the
-Live Host does not have yet because your session ended.
+Live Host does not have yet because your session ended. A document whose session ended
+with nothing of it pending only waits for the sign-in: the status bar offers it, without
+the warning.
 
 ## Sign-in
 
@@ -106,15 +108,19 @@ use, presence shows the identity the host assigns it.
 
 An open document is bound two-way to its room: what you type (or the Miragon
 modeler writes) goes into the shared document at once as a minimal diff, what
-others change comes back as an edit into your open document — dirty or not —
-and the document is kept clean, because a live document has no unsaved state
-(the Live Host holds the working copy; releases go through git).
+others change comes back as an edit into your open document, dirty or not,
+and the document is saved on its own once the Live Host has confirmed every change
+(the Live Host holds the working copy; releases go through git). Until then it
+shows as unsaved, so VS Code keeps it when it quits or reloads, and asks before it
+is closed. A save ends once the Live Host has your changes; offline, or with a
+session the host refused, it fails and the document stays unsaved.
 
 What you type is never replaced by the room's text without your say:
 
 - When your session ends while a document is open (its 12 hours are over, you signed out
   elsewhere, your write access was taken away), the document stays editable and keeps
-  what you type. The status bar asks you to sign in; the sign-in sends it.
+  what you type, unsaved. The status bar asks you to sign in; the sign-in sends it. A
+  document you close meanwhile keeps its changes for that sign-in too.
 - A sign-in or sign-out while the network is gone, or before the Live Host confirmed your
   last change, keeps the document's unsent changes. VS Code shows it as unsaved
   meanwhile, and the next connection merges them into the room, together with what

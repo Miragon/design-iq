@@ -43,9 +43,15 @@ import type { Preferences } from "../core/preferences.ts";
 import { fileName, headerLine, lineParts, lineText, type SpeakerLabels, type Utterance } from "../core/transcript.ts";
 import { missingFiles } from "../engine/files.ts";
 import { hotwords, PieceEncoder } from "../engine/hotwords.ts";
+import { refuseForeignSwitches } from "./launch-switches.ts";
 import { installModel } from "./models.ts";
 import { claimSingleInstance } from "./single-instance.ts";
 import { AgentKey, PreferenceStore } from "./store.ts";
+
+// a packaged Beluga started with a switch that would hand it to another program
+// (remote debugging, a launcher of its helper processes) exits here, before
+// Chromium acts on it (launch-switches.ts)
+const foreign = refuseForeignSwitches(app);
 
 const PAGE = join(__dirname, "../../dist/index.html");
 /** the app icon for the window (Windows, Linux); a packaged app also has it in its bundle */
@@ -534,7 +540,7 @@ function createWindow(): void {
 }
 
 // one Beluga at a time: a second start shows this one's window and quits
-const first = claimSingleInstance(app, showWindow);
+const first = !foreign && claimSingleInstance(app, showWindow);
 
 void app.whenReady().then(() => {
   // a second Beluga quits at once (claimSingleInstance): it opens no window and no endpoint
