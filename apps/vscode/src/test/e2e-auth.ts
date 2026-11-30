@@ -108,7 +108,7 @@ async function signIn(): Promise<void> {
 
 export async function run(): Promise<void> {
   try {
-    // 1 — the editor sign-in, then the model opens with that session
+    // 1. the editor sign-in, then the model opens with that session
     await signIn();
     pass("editor sign-in: the URI callback brought the session into the extension");
     const doc = await vscode.workspace.openTextDocument(uri);
@@ -116,12 +116,12 @@ export async function run(): Promise<void> {
     if (doc.getText() === disk()) pass("the signed-in session opens the model: its text is the file's");
     else fail(`content mismatch: ${JSON.stringify(doc.getText())} vs ${JSON.stringify(disk())}`);
 
-    // 2 — an edit reaches the file
+    // 2. an edit reaches the file
     await type(doc, "<!-- signed-in -->\n");
     const t2 = await until("the edit is on disk", () => disk().includes("<!-- signed-in -->"));
     pass(`an edit reached the file after ${t2}ms`);
 
-    // 3 — the session ends while the model is open: the edit is held, the sign-in sends it
+    // 3. the session ends while the model is open: the edit is held, the sign-in sends it
     await control("/_e2e/forget");
     await type(doc, "<!-- after-the-end -->\n");
     await new Promise((r) => setTimeout(r, 4000)); // the host reads the session again within a second
@@ -140,7 +140,7 @@ export async function run(): Promise<void> {
     await until("the document is saved once the host has the held edit", () => !doc.isDirty, 5000);
     pass("the document is saved once the host has the held edit");
 
-    // 4 — offline, a sign-out and a sign-in: nothing typed meanwhile is lost
+    // 4. offline, a sign-out and a sign-in: nothing typed meanwhile is lost
     await control("/_e2e/host/stop");
     await new Promise((r) => setTimeout(r, 500));
     await type(doc, "<!-- offline -->\n");

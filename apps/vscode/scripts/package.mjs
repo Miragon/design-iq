@@ -12,7 +12,7 @@
  * Nothing is published: the VSIX is installed with
  * `code --install-extension design-iq-<version>.vsix`.
  */
-import { copyFileSync, existsSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -24,6 +24,9 @@ const args = process.argv.slice(2);
 const at = args.indexOf("--out");
 const out = at >= 0 ? args[at + 1] : undefined;
 if (at >= 0 && !out) throw new Error("--out needs a file");
+const packagePath = out ? resolve(out) : undefined;
+// vsce writes the file but makes no folder: CI packages into $RUNNER_TEMP/vsix/, which is not there yet
+if (packagePath) mkdirSync(dirname(packagePath), { recursive: true });
 
 const license = join(here, "LICENSE");
 const copied = !existsSync(license);
@@ -33,7 +36,7 @@ try {
     cwd: here,
     // everything the extension runs is in its bundle, and vsce cannot read a pnpm tree
     dependencies: false,
-    ...(out ? { packagePath: resolve(out) } : {}),
+    ...(packagePath ? { packagePath } : {}),
   });
 } finally {
   if (copied) rmSync(license, { force: true });

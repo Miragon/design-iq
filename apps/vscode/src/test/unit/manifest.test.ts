@@ -82,6 +82,15 @@ test("the .vsix carries the bundle and the license, no source and no sourcemap",
   assert.match(manifest.scripts.bundle ?? "", /--outfile=out\/extension\.js$/);
 });
 
+test("the packaging makes the folder of --out: vsce makes none, and CI packages into $RUNNER_TEMP/vsix/", () => {
+  const script = readFileSync(new URL("../../../scripts/package.mjs", import.meta.url), "utf8");
+  assert.match(script, /mkdirSync\(dirname\(packagePath\), \{ recursive: true \}\)/);
+  assert.ok(
+    script.indexOf("mkdirSync(dirname(packagePath)") < script.indexOf("await createVSIX("),
+    "before vsce writes the file",
+  );
+});
+
 test("the API types are no newer than the oldest VS Code it promises to run in (vsce refuses that)", () => {
   const promised = /^\^(\d+)\.(\d+)\.\d+$/.exec(manifest.engines.vscode);
   const types = /^(\d+)\.(\d+)\.\d+$/.exec(manifest.devDependencies["@types/vscode"] ?? "");
