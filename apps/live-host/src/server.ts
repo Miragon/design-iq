@@ -61,14 +61,14 @@ import { attendedDocument, occupantsOf, peersOfDocument } from "./application/ro
 import { StoreHealth } from "./application/store-health.ts";
 import { TodoJobs } from "./application/todo-jobs.ts";
 import { WsTicketStore } from "./application/ws-tickets.ts";
-import { entraBootProblem, entraIssuer } from "./auth/entra.ts";
+import { entraBootProblem, entraIssuer, entraMcpProblems } from "./auth/entra.ts";
 import { allowAllAccess, allowHosts, makeLocalPrincipal } from "./auth/none.ts";
 import { makeOidcVerifier } from "./auth/oidc.ts";
 import { makeOidcLogin } from "./auth/oidc-login.ts";
 import { dataDirProblem } from "./data-dir.ts";
 import { CapWarnings, ConnectionLimiter } from "./domain/conn-limit.ts";
 import { DocSizeGuard } from "./domain/doc-size-guard.ts";
-import { EnvValueError, httpUrl, MAX_TIMER_MS, oneOf, onOff, wholeNumber } from "./domain/env-values.ts";
+import { clientIds, EnvValueError, httpUrl, MAX_TIMER_MS, oneOf, onOff, wholeNumber } from "./domain/env-values.ts";
 import { describeError } from "./domain/error-detail.ts";
 import { LogThrottle } from "./domain/log-throttle.ts";
 import { orphanedData } from "./domain/orphaned-data.ts";
@@ -754,8 +754,19 @@ const OIDC_TOKEN_URL = process.env.LIVE_OIDC_TOKEN_URL || undefined;
 // it issues a token for Microsoft Graph, which no other application can verify
 // (auth/entra.ts). Empty or unset: the default every other IdP takes
 const OIDC_SCOPE = (process.env.LIVE_OIDC_SCOPE ?? "").split(/\s+/).filter(Boolean).join(" ") || "openid profile email";
+// scopes advertised in the PRM (scopes_supported) and the 401 challenge; the
+// challenge value is authoritative for the client (SEP-835). Default unset: a
+// non-empty default would make every IdP without that scope reject with
+// invalid_scope, including the one verified WorkOS install. Entra ID needs one
+// (docs/on-prem/entra-id.md): without it, it refuses every AI client.
+const MCP_SCOPES = (process.env.LIVE_MCP_SCOPES ?? "").split(/[\s,]+/).filter(Boolean);
+// pentest hardening, opt-in: only tokens issued to these client applications (their azp,
+// Entra ID's v1 tokens: appid), the browser sign-in's own client and the AI clients'.
+// Unset: any client the issuer and the audience admit, as before (auth/oidc.ts)
+const OIDC_ALLOWED_CLIENTS = clientIds(process.env, "LIVE_OIDC_ALLOWED_CLIENTS");
 // Entra ID's tenant and token version, when the issuer is Entra ID's: a line of the
-// startup report, and the warning of an unset LIVE_OIDC_AUDIENCE (docs/on-prem/entra-id.md)
+// startup report, the warning of an unset LIVE_OIDC_AUDIENCE, and what AI clients still
+// need there (docs/on-prem/entra-id.md)
 const OIDC_ENTRA = OIDC_ISSUER ? entraIssuer(OIDC_ISSUER) : undefined;
 // the startup report's half-configured check (#2) reads nothing the gates below
 // decide, so a refused boot can name its warnings too: an upgrade that still
@@ -774,7 +785,23 @@ const startupConfiguration: StartupConfiguration = {
     tokenUrl: OIDC_TOKEN_URL,
     loginLabel: process.env.LIVE_OIDC_LOGIN_LABEL,
     scope: OIDC_SCOPE,
-    ...(OIDC_ENTRA ? { entra: OIDC_ENTRA } : {}),
+    allowedClients: OIDC_ALLOWED_CLIENTS,
+    mcpScopes: MCP_SCOPES,
+    mcpClientId: MCP_CLIENT_ID,
+    ...(OIDC_ENTRA
+      ? {
+          entra: {
+            ...OIDC_ENTRA,
+            mcpProblems: entraMcpProblems({
+              issuer: OIDC_ISSUER!,
+              clientId: OIDC_CLIENT_ID,
+              mcpScopes: MCP_SCOPES,
+              mcpClientId: MCP_CLIENT_ID,
+              resource: `${PUBLIC_URL}/mcp`,
+            }),
+          },
+        }
+      : {}),
   },
   sessionKey: SESSION_ENC_KEY,
   cell: { tenantInstallationId: TENANT_INSTALLATION_ID, tokenMintUrl: MINT_URL, cellSecret: CELL_SECRET },
@@ -789,11 +816,6 @@ function refuseStart(error: Error): Error {
 if (!NO_AUTH && Boolean(OIDC_ISSUER) !== Boolean(OIDC_JWKS_URL)) {
   throw refuseStart(new Error("LIVE_OIDC_ISSUER and LIVE_OIDC_JWKS_URL must be set together"));
 }
-// scopes advertised in the PRM (scopes_supported) and the 401 challenge; the
-// challenge value is authoritative for the client (SEP-835). Default unset — a
-// non-empty default would make every IdP without that scope reject with
-// invalid_scope, including the one verified WorkOS install.
-const MCP_SCOPES = (process.env.LIVE_MCP_SCOPES ?? "").split(/[\s,]+/).filter(Boolean);
 const oidc =
   !NO_AUTH && OIDC_ISSUER && OIDC_JWKS_URL
     ? {
@@ -821,6 +843,7 @@ const oidc =
           // from the org membership; a cross-tenant token fails auth/wrong-tenant)
           requiredClaims:
             TENANT_INSTALLATION_ID !== undefined ? { installation_id: String(TENANT_INSTALLATION_ID) } : undefined,
+          allowedClients: OIDC_ALLOWED_CLIENTS,
         }),
       }
     : undefined;
@@ -852,6 +875,17 @@ if (!NO_AUTH && (!oidc || !oidcLogin)) {
     new Error(
       "LIVE_AUTH=oidc needs LIVE_OIDC_ISSUER + LIVE_OIDC_JWKS_URL + LIVE_OIDC_CLIENT_ID (docs/on-prem/configuration.md) — " +
         "or LIVE_AUTH=none for an unauthenticated host (local evaluation only)",
+    ),
+  );
+}
+// an allowlist without the browser sign-in's own client refuses every sign-in: that
+// token is issued to LIVE_OIDC_CLIENT_ID (its azp), so no one could sign in at all
+if (!NO_AUTH && OIDC_ALLOWED_CLIENTS && OIDC_CLIENT_ID && !OIDC_ALLOWED_CLIENTS.includes(OIDC_CLIENT_ID)) {
+  throw refuseStart(
+    new Error(
+      `LIVE_OIDC_ALLOWED_CLIENTS does not list LIVE_OIDC_CLIENT_ID (${OIDC_CLIENT_ID}): the browser sign-in's token is ` +
+        "issued to that client, so every sign-in would be refused. Add it, and the client id of each AI client " +
+        "(docs/on-prem/configuration.md)",
     ),
   );
 }

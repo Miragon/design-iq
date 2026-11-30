@@ -233,6 +233,54 @@ test("cell mode: a required claim gates the tenant — wrong installation_id →
   assert.equal(id.login, "petra");
 });
 
+test("LIVE_OIDC_ALLOWED_CLIENTS: only tokens issued to a listed client (azp, Entra ID v1: appid); unset, any", async () => {
+  const port = (jwks.address() as { port: number }).port;
+  const allowing = (allowedClients?: string[]) =>
+    makeOidcVerifier({
+      issuer: ISSUER,
+      jwksUrl: `http://127.0.0.1:${port}/jwks`,
+      audience: AUDIENCE,
+      loginClaim: "github_login",
+      ...(allowedClients ? { allowedClients } : {}),
+    });
+  const listed = allowing(["designiq-web", "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d"]);
+  assert.equal((await listed(await token({ claims: { azp: "designiq-web" } }))).login, "petra");
+  // Entra ID's v1 tokens name the client in appid
+  assert.equal(
+    (await listed(await token({ claims: { appid: "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d" } }))).login,
+    "petra",
+  );
+  // another app of the same IdP, with a token for the same audience: refused, naming it
+  await assert.rejects(listed(await token({ claims: { azp: "some-other-app" } })), (e: AppError) => {
+    assert.equal(e.code, "auth/client-not-allowed");
+    assert.equal(e.status, 401);
+    assert.equal(
+      e.message,
+      "token issued to the client application some-other-app, which LIVE_OIDC_ALLOWED_CLIENTS does not list",
+    );
+    return true;
+  });
+  // compared exactly: neither a prefix nor another case
+  assert.equal(await codeOf(listed(await token({ claims: { azp: "designiq-web-2" } }))), "auth/client-not-allowed");
+  assert.equal(await codeOf(listed(await token({ claims: { azp: "DESIGNIQ-WEB" } }))), "auth/client-not-allowed");
+  // azp wins over appid, and a token that names no client is refused too
+  assert.equal(
+    await codeOf(listed(await token({ claims: { azp: "some-other-app", appid: "designiq-web" } }))),
+    "auth/client-not-allowed",
+  );
+  await assert.rejects(listed(await token({})), /token names no client application \(no azp or appid claim\)/);
+  // checked on a verified token only: a forged one stays an invalid token
+  assert.equal(
+    await codeOf(listed(await token({ claims: { azp: "some-other-app" }, key: rogueKey }))),
+    "auth/invalid-token",
+  );
+  // unset or empty: today's behaviour, any client and none
+  for (const verifier of [allowing(), allowing([])]) {
+    assert.equal((await verifier(await token({ claims: { azp: "some-other-app" } }))).login, "petra");
+    assert.equal((await verifier(await token({}))).login, "petra");
+  }
+});
+
 test("a token without an expiry is refused (review L67)", async () => {
   const forever = await new SignJWT({ github_login: "petra", name: "Petra" })
     .setProtectedHeader({ alg: "RS256", kid: "test-key" })

@@ -9,18 +9,18 @@ IdP must provide, and a **verified, click-by-click WorkOS AuthKit setup**
 
 ## What any IdP must provide
 
-| Requirement                                                                                                               | Why                                                                                                                                                                                                                                                                                                                                                                                                         |
-| ------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Authorization-server metadata** (RFC 8414) + **a client-registration path**: pre-registration, CIMD, or DCR (see below) | MCP clients discover the IdP through the Live Host's 401 challenge; for the `client_id` the MCP spec (revision 2026-07-28) prioritizes **pre-registered client information first**, then Client ID Metadata Documents, with DCR (RFC 7591) as a deprecated fallback; an IdP without DCR is fully workable                                                                                                   |
-| An `aud` the Live Host accepts: **resource indicators** (RFC 8707) or a statically minted audience                        | the Live Host rejects tokens not issued FOR it (`auth/wrong-audience`); this is what makes a leaked token useless elsewhere. It accepts its public URL and `<public URL>/mcp` (trailing-slash tolerant); an IdP without RFC 8707 (e.g. Keycloak) mints a fixed audience instead, so set `LIVE_OIDC_AUDIENCE`. Fatal is only an IdP that REJECTS the `resource` parameter (Entra ID, see the broker section) |
-| **The login claim** (`LIVE_OIDC_LOGIN_CLAIM`, default `github_login`) carrying the **IdP-verified git-provider username** | authorization runs against real git-provider permissions per request; the claim must never be user-editable (no `preferred_username`!). A token without the claim is refused fail-closed (`auth/missing-claim`)                                                                                                                                                                                             |
-| PKCE (S256), public client (`token_endpoint_auth_method=none`)                                                            | required by the MCP authorization flow; a `client_secret` handed to end users has zero confidentiality                                                                                                                                                                                                                                                                                                      |
+| Requirement                                                                                                               | Why                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Authorization-server metadata** (RFC 8414) + **a client-registration path**: pre-registration, CIMD, or DCR (see below) | MCP clients discover the IdP through the Live Host's 401 challenge; for the `client_id` the MCP spec (revision 2026-07-28) prioritizes **pre-registered client information first**, then Client ID Metadata Documents, with DCR (RFC 7591) as a deprecated fallback; an IdP without DCR is fully workable                                                                                                                                                                                        |
+| An `aud` the Live Host accepts: **resource indicators** (RFC 8707) or a statically minted audience                        | the Live Host rejects tokens not issued FOR it (`auth/wrong-audience`); this is what makes a leaked token useless elsewhere. It accepts its public URL and `<public URL>/mcp` (trailing-slash tolerant); an IdP without RFC 8707 (e.g. Keycloak) mints a fixed audience instead, so set `LIVE_OIDC_AUDIENCE`. Entra ID takes the `resource` only when it is an Application ID URI of the scope's application ([on-prem/entra-id.md](../on-prem/entra-id.md#ai-clients-mcp-at-entra-id-directly)) |
+| **The login claim** (`LIVE_OIDC_LOGIN_CLAIM`, default `github_login`) carrying the **IdP-verified git-provider username** | authorization runs against real git-provider permissions per request; the claim must never be user-editable (no `preferred_username`!). A token without the claim is refused fail-closed (`auth/missing-claim`)                                                                                                                                                                                                                                                                                  |
+| PKCE (S256), public client (`token_endpoint_auth_method=none`)                                                            | required by the MCP authorization flow; a `client_secret` handed to end users has zero confidentiality                                                                                                                                                                                                                                                                                                                                                                                           |
 
 The claim must come from a source the person cannot edit: the git provider as the
 **only** login method at the IdP (its verified login copied at every sign-in), or an
 attribute that only administrators or the directory sync set (the shipped Keycloak
-realm's `github_login` and `gitlab_username`, an Entra ID directory extension:
-[on-prem/entra-id.md](../on-prem/entra-id.md)). That is what guarantees the claim is
+realm's `github_login` and `gitlab_username`; an Entra ID directory extension, whose writers
+are more than the administrators: [on-prem/entra-id.md](../on-prem/entra-id.md#the-app-registration-step-by-step)). That is what guarantees the claim is
 populated and the identity maps to real repository permissions. Identity ≠
 authorization: see [sso.md](sso.md).
 
@@ -188,15 +188,16 @@ conflict guard, and the validation gate.
 
 ### Failure modes (all fail closed)
 
-| Situation                                                | Response                                                                                                                  |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| token without the login claim (metadata not yet synced)  | `401 auth/missing-claim`, naming the claims the token does carry (names only)                                             |
-| token for another resource / expired token               | `401 auth/wrong-audience` (naming the token's audience) / `401 auth/token-expired`                                        |
-| token of another issuer                                  | `401 auth/wrong-issuer`, naming the token's issuer and `LIVE_OIDC_ISSUER` (Entra ID: which token version to set)          |
-| a Microsoft Graph token (Entra ID, no scope of designIQ) | `401 auth/graph-token`, naming `LIVE_OIDC_SCOPE` ([on-prem/entra-id.md](../on-prem/entra-id.md))                          |
-| garbage token (no JWT, no session id)                    | `401 auth/invalid-token`                                                                                                  |
-| valid identity without repository permission             | authenticated, but `list_repos` is empty and every repo route answers `404 repo/not-connected`, as for an unconnected one |
-| no credentials                                           | `401` + `WWW-Authenticate: Bearer resource_metadata="…"`                                                                  |
+| Situation                                                     | Response                                                                                                                  |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| token without the login claim (metadata not yet synced)       | `401 auth/missing-claim`, naming the claims the token does carry (names only)                                             |
+| token for another resource / expired token                    | `401 auth/wrong-audience` (naming the token's audience) / `401 auth/token-expired`                                        |
+| token of another issuer                                       | `401 auth/wrong-issuer`, naming the token's issuer and `LIVE_OIDC_ISSUER` (Entra ID: which token version to set)          |
+| a Microsoft Graph token (Entra ID, no scope of designIQ)      | `401 auth/graph-token`, naming `LIVE_OIDC_SCOPE` ([on-prem/entra-id.md](../on-prem/entra-id.md))                          |
+| a token of a client `LIVE_OIDC_ALLOWED_CLIENTS` does not list | `401 auth/client-not-allowed`, naming the client (`azp`, Entra ID v1: `appid`), and a `security:` log line                |
+| garbage token (no JWT, no session id)                         | `401 auth/invalid-token`                                                                                                  |
+| valid identity without repository permission                  | authenticated, but `list_repos` is empty and every repo route answers `404 repo/not-connected`, as for an unconnected one |
+| no credentials                                                | `401` + `WWW-Authenticate: Bearer resource_metadata="…"`                                                                  |
 
 Every `401` for a token that was sent carries the reason in its challenge as well (RFC 6750):
 `WWW-Authenticate: Bearer resource_metadata="…", error="invalid_token", error_description="token not issued for this resource"`.
@@ -216,19 +217,20 @@ standard OIDC claims.
 
 ## When the corporate IdP cannot front MCP: broker topology
 
-Some directories cannot act as an MCP authorization server at all, no matter
-how registration is handled:
+Some directories cannot act as an MCP authorization server for every client or
+host, and some not at all:
 
-- **Entra ID** rejects the `resource` parameter that MCP clients send once
-  protected-resource metadata exists (`AADSTS901002` / `AADSTS9010010`), offers
-  no dynamic client registration, serves its metadata only at
-  `<issuer>/.well-known/openid-configuration` (the RFC 8414 address clients try
-  first answers 404), and that metadata lacks both
-  `code_challenge_methods_supported` and `"none"` in
-  `token_endpoint_auth_methods_supported` (checked against the live endpoints on
-  2026-11-30), none of which a tenant admin can fix. The browser sign-in works
-  with Entra ID directly; AI clients need the broker. The Keycloak recipe, proven
-  with a second Keycloak realm playing Entra ID:
+- **Entra ID** fronts MCP for clients with a client id registered ahead, once designIQ's app
+  registration has `https://<host>/mcp` as an Application ID URI (the `resource` MCP clients
+  send must be one) and `LIVE_MCP_SCOPES` names the scope under it:
+  [on-prem/entra-id.md](../on-prem/entra-id.md#ai-clients-mcp-at-entra-id-directly). It still
+  offers no dynamic client registration, serves its metadata only at
+  `<issuer>/.well-known/openid-configuration` (the RFC 8414 address clients try first answers
+  404), and that metadata lacks both `code_challenge_methods_supported` and `"none"` in
+  `token_endpoint_auth_methods_supported` (checked against the live endpoints on 2026-11-30),
+  none of which a tenant admin can fix. A client that needs any of these, or a host name on no
+  domain verified in the tenant (an `https` Application ID URI needs one), needs the broker. The
+  Keycloak recipe, proven with a second Keycloak realm playing Entra ID:
   [on-prem/entra-id.md](../on-prem/entra-id.md#ai-clients-mcp-keycloak-brokering-entra-id).
 - **ADFS** and **SAML-only** directories have no usable OAuth AS for this flow.
 

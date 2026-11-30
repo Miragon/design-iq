@@ -16,6 +16,13 @@
  * user-editable in many IdPs; falling back would let anyone who can rename
  * themselves at the IdP authorize as an arbitrary GitHub identity.
  *
+ * CLIENT ALLOWLIST (optional, LIVE_OIDC_ALLOWED_CLIENTS): the audience says the token is
+ * for designIQ, not which application asked for it. Every client the IdP lets ask for
+ * designIQ's audience gets tokens this host takes (at Entra ID: any app of the tenant
+ * that has consent for designIQ's scope). With `allowedClients`, a token whose `azp`
+ * (OIDC, Keycloak, Entra ID v2) or `appid` (Entra ID v1) is not listed is refused,
+ * auth/client-not-allowed. Unset: not checked, as before.
+ *
  * The interactive browser login (auth/oidc-login.ts) hands its access token to this
  * same verifier. A token that cannot pass is refused with the change that would let it
  * (refusalOf): a Microsoft Graph token, Entra ID's other token version, an audience
@@ -50,6 +57,10 @@ export interface OidcVerifierConfig {
    * tenant A replayed at cell B fails here (the claim is IdP-injected from the
    * org membership, not client-influencable). Empty/absent → not enforced. */
   requiredClaims?: Record<string, string>;
+  /** the client applications whose tokens are taken (LIVE_OIDC_ALLOWED_CLIENTS): a token's
+   *  `azp`, else its `appid` (Entra ID's v1 tokens), must be one of them, compared exactly.
+   *  Absent or empty: any client the issuer and audience admit (not checked) */
+  allowedClients?: readonly string[];
   /** how long one JWKS fetch may take (jose's default: 5 s) */
   jwksTimeoutMs?: number;
 }
@@ -112,6 +123,20 @@ export function makeOidcVerifier(cfg: OidcVerifierConfig): OidcVerify {
           status: 401,
           expose: true,
         });
+      }
+    }
+    // the client application the token was issued to, checked on the signed claims only
+    if (cfg.allowedClients?.length) {
+      const client = clientOf(payload);
+      if (client === undefined || !cfg.allowedClients.includes(client)) {
+        throw new AppError(
+          "auth/client-not-allowed",
+          client === undefined
+            ? "token names no client application (no azp or appid claim), and LIVE_OIDC_ALLOWED_CLIENTS takes " +
+                "only the tokens of the clients it lists"
+            : `token issued to the client application ${shown(client)}, which LIVE_OIDC_ALLOWED_CLIENTS does not list`,
+          { status: 401, expose: true },
+        );
       }
     }
     const login = payload[cfg.loginClaim];
@@ -180,6 +205,14 @@ function refusalOf(token: string, issuer: string, audience: string[]): AppError 
       { status: 401, expose: true },
     );
   }
+  return undefined;
+}
+
+/** the client application a token was issued to: `azp` (OIDC; Keycloak, Entra ID's v2
+ *  tokens), else `appid` (Entra ID's v1 tokens); undefined when it names none */
+function clientOf(payload: Record<string, unknown>): string | undefined {
+  if (typeof payload.azp === "string" && payload.azp.length > 0) return payload.azp;
+  if (typeof payload.appid === "string" && payload.appid.length > 0) return payload.appid;
   return undefined;
 }
 

@@ -456,6 +456,12 @@ async function jsonBody<T>(req: IncomingMessage, res: ServerResponse, maxBytes?:
   }
 }
 
+/** a refusal at a trust boundary, logged as a security line, unthrottled: a token of another
+ *  tenant (cell mode), or of a client application LIVE_OIDC_ALLOWED_CLIENTS does not list.
+ *  Both come after the signature check, so only a holder of a token the IdP signed for
+ *  designIQ's audience causes one, never an anonymous caller. `code` is " <AppError code>" */
+const securityRefusal = (code: string): boolean => code === " auth/wrong-tenant" || code === " auth/client-not-allowed";
+
 /** text inside a quoted challenge parameter (RFC 6750 §3: printable ASCII without " and \\) */
 const challengeText = (text: string): string => text.replace(/["\\]/g, "'").replace(/[^\x20-\x7e]/g, "-");
 
@@ -701,7 +707,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
     const code = e instanceof AppError ? ` ${e.code}` : "";
     const line = `${refusal.status}${code} on ${req.method} ${url.pathname}: ${describeError(e)}`;
     if (refusal.status >= 500) console.error(line);
-    else if (code === " auth/wrong-tenant") console.warn(`security: ${line}`);
+    else if (securityRefusal(code)) console.warn(`security: ${line}`);
     // anyone can open the callback as often as they like: throttled like every stranger's refusal
     else (opts.strangerLine ?? console.log)(bounded(line, 1000));
     const editor = decodeEditorCookie(
@@ -1749,7 +1755,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
       // the path as the caller sent it, up to 300 characters: a URL is up to 16 KB
       const line = `${logged}${code} on ${req.method} ${bounded(url.pathname, 300)}: ${describeError(e)}`;
       if (logged >= 500) console.error(line);
-      else if (code === " auth/wrong-tenant") console.warn(`security: ${line}`);
+      else if (securityRefusal(code)) console.warn(`security: ${line}`);
       // a refusal of a caller without a session (a bearer that is no token of the IdP's):
       // anyone can send as many as they like, so these are throttled (server.ts)
       else if (!authed) (opts.strangerLine ?? console.log)(bounded(line, 1000));

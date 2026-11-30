@@ -76,8 +76,16 @@ export interface StartupSettings {
     loginLabel?: string;
     /** the browser sign-in's scope (LIVE_OIDC_SCOPE, or its default) */
     scope?: string;
-    /** the tenant and token version of an Entra ID issuer (auth/entra.ts entraIssuer) */
-    entra?: { tenant: string; version: 1 | 2 };
+    /** LIVE_OIDC_ALLOWED_CLIENTS: the only client applications whose tokens are taken;
+     *  undefined = any the issuer and audience admit */
+    allowedClients?: readonly string[];
+    /** LIVE_MCP_SCOPES: what AI clients are told to ask for */
+    mcpScopes?: readonly string[];
+    /** LIVE_MCP_CLIENT_ID: the client the Connect an AI client dialog hands out */
+    mcpClientId?: string;
+    /** the tenant and token version of an Entra ID issuer (auth/entra.ts entraIssuer), and
+     *  what AI clients still need there (auth/entra.ts entraMcpProblems) */
+    entra?: { tenant: string; version: 1 | 2; mcpProblems?: readonly string[] };
   };
   /** SESSION_ENC_KEY, else CELL_TOKEN_KEY */
   sessionKey?: string;
@@ -149,8 +157,12 @@ export function startupReport(settings: StartupSettings): StartupReport {
     }`,
     settings.auth === "none"
       ? `auth      : NONE (LIVE_AUTH=none): every request is @${settings.localUser}, every repository writable; local evaluation or a trusted network only`
-      : `auth      : OIDC, browser SSO + bearer JWT (${settings.oidc.issuer})`,
-    ...(settings.auth === "oidc" && settings.oidc.entra ? [entraLine(settings.oidc.entra, settings.oidc.scope)] : []),
+      : `auth      : OIDC, browser SSO + bearer JWT (${settings.oidc.issuer})${
+          settings.oidc.allowedClients?.length
+            ? `, only tokens issued to ${settings.oidc.allowedClients.join(", ")} (LIVE_OIDC_ALLOWED_CLIENTS)`
+            : ""
+        }`,
+    ...(settings.auth === "oidc" && settings.oidc.entra ? [entraLine(settings)] : []),
     `mcp       : POST /mcp${mcp.readOnly ? " (read-only: write tools not registered)" : ""}`,
     ...(mcp.bpmnEdit
       ? [
@@ -181,11 +193,16 @@ export function startupReport(settings: StartupSettings): StartupReport {
 }
 
 /** Entra ID as the IdP: its tenant, its token version and the scope the sign-in asks for,
- *  and that AI clients need a broker in front of it (docs/on-prem/entra-id.md) */
-function entraLine(entra: { tenant: string; version: 1 | 2 }, scope: string | undefined): string {
+ *  and what AI clients ask Entra ID for: the scope, the resource that must be an identifier
+ *  URI of designIQ's app registration, their client (docs/on-prem/entra-id.md) */
+function entraLine({ oidc, publicUrl }: StartupSettings): string {
+  const entra = oidc.entra!;
+  const ai = oidc.mcpScopes?.length
+    ? `scope "${oidc.mcpScopes.join(" ")}", resource ${publicUrl}/mcp${oidc.mcpClientId ? `, client ${oidc.mcpClientId}` : ""}`
+    : "no scope advertised (LIVE_MCP_SCOPES), so Entra ID refuses them";
   return (
-    `oidc      : Entra ID tenant ${entra.tenant}, v${entra.version} tokens${scope ? `, scope "${scope}"` : ""}. ` +
-    "AI clients (MCP) cannot sign in at Entra ID directly: they need a broker IdP in front of it (docs/on-prem/entra-id.md)"
+    `oidc      : Entra ID tenant ${entra.tenant}, v${entra.version} tokens${oidc.scope ? `, scope "${oidc.scope}"` : ""}. ` +
+    `AI clients (MCP): ${ai} (docs/on-prem/entra-id.md)`
   );
 }
 
@@ -367,6 +384,7 @@ function halfConfigured(configuration: StartupConfiguration): string[] {
       LIVE_OIDC_AUTHORIZE_URL: oidc.authorizeUrl,
       LIVE_OIDC_TOKEN_URL: oidc.tokenUrl,
       LIVE_OIDC_LOGIN_LABEL: oidc.loginLabel,
+      LIVE_OIDC_ALLOWED_CLIENTS: oidc.allowedClients?.join(","),
     });
     if (ignored.length) {
       warnings.push(
@@ -391,6 +409,15 @@ function halfConfigured(configuration: StartupConfiguration): string[] {
       warnings.push(
         "LIVE_OIDC_AUDIENCE is unset, so a token must carry LIVE_PUBLIC_URL as its audience: Entra ID's v2 tokens " +
           "carry the app registration's client id, set LIVE_OIDC_AUDIENCE to it",
+      );
+    }
+    // AI clients on Entra ID: the scope, the identifier URI, their own client
+    warnings.push(...(oidc.entra?.mcpProblems ?? []));
+    // the client the dialog hands out, refused by the allowlist: every AI client given it fails
+    if (oidc.allowedClients?.length && oidc.mcpClientId && !oidc.allowedClients.includes(oidc.mcpClientId)) {
+      warnings.push(
+        `LIVE_MCP_CLIENT_ID (${oidc.mcpClientId}) is not in LIVE_OIDC_ALLOWED_CLIENTS: the tokens of the AI clients ` +
+          "the Connect an AI client dialog hands it to are refused (auth/client-not-allowed)",
       );
     }
     if (!configuration.sessionKey) {

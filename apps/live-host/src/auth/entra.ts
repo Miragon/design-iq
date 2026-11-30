@@ -11,6 +11,12 @@
  *   `accessTokenAcceptedVersion` in the older manifest), not the endpoint: a v2 token
  *   is issued by `https://login.microsoftonline.com/<tenant id>/v2.0` for the client
  *   id, a v1 token by `https://sts.windows.net/<tenant id>/` for the App ID URI.
+ * - AI clients (MCP) ask for the scopes the host advertises (LIVE_MCP_SCOPES) and send
+ *   the resource `<LIVE_PUBLIC_URL>/mcp` (RFC 8707) beside them. Entra refuses a request
+ *   without a scope (AADSTS900144) and a resource that is no Application ID URI of the
+ *   application the scope belongs to (AADSTS9010010), and it registers no clients: the
+ *   app registration needs `<LIVE_PUBLIC_URL>/mcp` as an identifier URI, and AI clients
+ *   a public client app registration of their own (entraMcpProblems).
  *
  * Pure: no env, no I/O. server.ts reads the configuration, auth/oidc.ts words the
  * refusals of a token with these helpers.
@@ -126,6 +132,77 @@ export function entraBootProblem(cfg: {
     );
   }
   return undefined;
+}
+
+/**
+ * What AI clients (MCP) still need on an Entra ID issuer, for the startup report: one
+ * warning per gap, none when nothing is known to be missing. `issuer` is LIVE_OIDC_ISSUER,
+ * `clientId` designIQ's app registration (LIVE_OIDC_CLIENT_ID), `mcpScopes` what the host
+ * advertises to AI clients (LIVE_MCP_SCOPES), `mcpClientId` the client the Connect an AI
+ * client dialog hands out (LIVE_MCP_CLIENT_ID), `resource` the resource AI clients send
+ * (`<LIVE_PUBLIC_URL>/mcp`, the protected resource metadata's).
+ *
+ * Warnings, not a refused start: the browser sign-in works without any of this, the host
+ * cannot see the app registration (whether the resource is one of its identifier URIs, or
+ * another application's in LIVE_OIDC_AUDIENCE), and a client may bring its own scope
+ * (Claude Code's `oauth.scopes`). Only what makes every sign-in fail stops the boot
+ * (entraBootProblem).
+ */
+export function entraMcpProblems(cfg: {
+  issuer: string;
+  clientId?: string;
+  mcpScopes: readonly string[];
+  mcpClientId?: string;
+  resource: string;
+}): string[] {
+  if (!entraIssuer(cfg.issuer)) return [];
+  const { resource } = cfg;
+  const recommended = `${resource}/designiq.access`;
+  if (cfg.mcpScopes.length === 0) {
+    return [
+      "LIVE_OIDC_ISSUER is Entra ID and LIVE_MCP_SCOPES is unset: AI clients (MCP) ask Entra ID for no scope, and it " +
+        `refuses them (AADSTS900144). Give designIQ's app registration the Application ID URI ${resource} (Expose an ` +
+        `API), set LIVE_MCP_SCOPES=${recommended} and LIVE_MCP_CLIENT_ID to the AI clients' app registration ` +
+        "(docs/on-prem/entra-id.md)",
+    ];
+  }
+  const problems: string[] = [];
+  const scopes = apiScopes(cfg.mcpScopes.join(" "));
+  // the application a scope names by its client id or the default App ID URI: designIQ's own
+  const own = cfg.clientId ? [cfg.clientId.toLowerCase(), `api://${cfg.clientId.toLowerCase()}`] : [];
+  const foreign = scopes.find((scope) => {
+    const named = scope.slice(0, scope.lastIndexOf("/"));
+    return named !== resource && !own.includes(named.toLowerCase());
+  });
+  if (scopes.length === 0) {
+    problems.push(
+      `LIVE_MCP_SCOPES ("${cfg.mcpScopes.join(" ")}") names no scope of designIQ's app registration: Entra ID refuses ` +
+        `the resource AI clients (MCP) send beside it (AADSTS9010010). Set LIVE_MCP_SCOPES=${recommended}, with ` +
+        `${resource} an Application ID URI of designIQ's app registration (docs/on-prem/entra-id.md)`,
+    );
+  } else if (foreign !== undefined) {
+    const named = foreign.slice(0, foreign.lastIndexOf("/"));
+    problems.push(
+      `LIVE_MCP_SCOPES names ${foreign}, a scope of ${named}, and AI clients (MCP) send the resource ${resource}: ` +
+        "Entra ID takes it only when it is an Application ID URI of the application the scope belongs to " +
+        `(AADSTS9010010). Give designIQ's app registration the Application ID URI ${resource} (Expose an API) and ` +
+        `set LIVE_MCP_SCOPES=${resource}/${foreign.slice(foreign.lastIndexOf("/") + 1)} (docs/on-prem/entra-id.md)`,
+    );
+  }
+  if (!cfg.mcpClientId) {
+    problems.push(
+      "LIVE_MCP_CLIENT_ID is unset: Entra ID registers no clients, so AI clients (MCP) need the client id of an app " +
+        "registration for them, and the Connect an AI client dialog's command carries none. Set it to the AI " +
+        "clients' app registration (docs/on-prem/entra-id.md)",
+    );
+  } else if (cfg.clientId && cfg.mcpClientId.toLowerCase() === cfg.clientId.toLowerCase()) {
+    problems.push(
+      "LIVE_MCP_CLIENT_ID is designIQ's own app registration (LIVE_OIDC_CLIENT_ID): Entra ID refuses an application " +
+        `a token for itself with the resource ${resource} (AADSTS90009). Register a public client for AI clients and ` +
+        "set LIVE_MCP_CLIENT_ID to its id (docs/on-prem/entra-id.md)",
+    );
+  }
+  return problems;
 }
 
 /** what to change when a token's issuer is the other version's of the same Entra

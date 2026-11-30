@@ -77,3 +77,22 @@ export function httpUrl(env: Env, name: string): string | undefined {
   }
   return raw;
 }
+
+/** an OAuth client id as one goes into a command line or a list: letters, digits and
+ *  . _ : @ / + = - (an Entra ID GUID, a Keycloak client, a URL-shaped id), no spaces */
+const CLIENT_ID = /^[A-Za-z0-9._:@/+=-]{1,256}$/;
+
+/** a list of OAuth client ids, separated by commas or blanks; unset or empty is undefined */
+export function clientIds(env: Env, name: string): string[] | undefined {
+  const raw = given(env, name);
+  if (raw === undefined) return undefined;
+  const ids = raw.split(/[\s,]+/).filter(Boolean);
+  if (ids.length === 0 || ids.some((id) => !CLIENT_ID.test(id))) {
+    throw new EnvValueError(
+      name,
+      env[name] ?? "",
+      "OAuth client ids separated by commas (letters, digits and . _ : @ / + = -)",
+    );
+  }
+  return [...new Set(ids)];
+}
