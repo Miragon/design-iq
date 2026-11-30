@@ -91,7 +91,14 @@ import {
 } from "../application/overview.ts";
 import { roomPresence, type RoomPresenceDeps } from "../application/room-presence.ts";
 import { createDecision, createNotationModel, createProcess } from "../application/scaffold.ts";
-import { closeTodoFor, fileTodo, listOpenTodos, listTodoTypesFor, todoListModel } from "../application/todos.ts";
+import {
+  closeTodoFor,
+  fileTodo,
+  listOpenTodos,
+  listTodoTypesFor,
+  TODO_ID,
+  todoListModel,
+} from "../application/todos.ts";
 import type { WsTicketStore } from "../application/ws-tickets.ts";
 import { changedElementIds, changedSnapshotIds } from "../domain/model-diff.ts";
 import { docCodecForPath } from "../domain/rooms.ts";
@@ -1717,7 +1724,10 @@ export function createLiveMcpServer(
             "list_todos — NOT a process id. The close is bot-authored with an attribution comment naming you.",
           inputSchema: z.object({
             repo: repoArg,
-            todoId: z.string().describe("tracker-native todo id from list_todos (GitHub: the issue number)"),
+            todoId: z
+              .string()
+              .regex(TODO_ID)
+              .describe("tracker-native todo id from list_todos (GitHub and GitLab: the issue number)"),
           }),
           annotations: WRITE,
         },

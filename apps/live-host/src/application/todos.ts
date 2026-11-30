@@ -119,6 +119,9 @@ export async function listTodoTypesFor(issues: IssueTracker, repo: ConnectedRepo
 const badRequest = (code: string, message: string): AppError =>
   new AppError(code, message, { status: 400, expose: true });
 
+/** a tracker-native todo id (GitHub and GitLab issue numbers, a Jira "PROJ-123") */
+export const TODO_ID = /^[0-9A-Za-z-]{1,64}$/;
+
 const typeList = (types: TodoType[]): string => types.map((t) => `${t.name} (${t.id})`).join(", ");
 
 function resolveType(types: TodoType[], requested: unknown, repo: ConnectedRepo): TodoType {
@@ -294,6 +297,10 @@ export async function closeTodoFor(
   todoId: string,
   via: "rest" | "mcp",
 ): Promise<void> {
+  // the REST route admits these only; an MCP argument reaches here as any string
+  if (!TODO_ID.test(todoId)) {
+    throw badRequest("todos/invalid-id", "todoId must be a todo's id as list_todos names it (letters, digits and -)");
+  }
   await issues.closeTodo(repo.fullName, todoId, todoPerson(opts, session, repo));
   console.log(
     `todo closed in ${repo.fullName} by @${session.user.login}${via === "mcp" ? " via mcp" : ""}: #${todoId}`,

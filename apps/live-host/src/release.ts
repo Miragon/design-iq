@@ -43,6 +43,7 @@
  * and the guard and the branch see the same origin commit (review L16, L18). The
  * push and the pull request run outside it.
  */
+import { randomBytes } from "node:crypto";
 import { cp, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -51,7 +52,7 @@ import { moveSources, moveUnits, type ReleaseResult } from "@designiq/contracts/
 import { AppError } from "@designiq/http-kit";
 import { modelStem, processIdFromName } from "@designiq/notations";
 
-import { gitEnv, gitReason, runGit } from "./adapters/git/run.ts";
+import { gitCredentialRefused, gitEnv, gitReason, gitRemoteRefusal, runGit } from "./adapters/git/run.ts";
 import type { Session } from "./adapters/sqlite/sessions.ts";
 import { decisionImpact } from "./application/decision-impact.ts";
 import { validationSection } from "./application/model-problems.ts";
@@ -65,7 +66,13 @@ import {
 import { describeError } from "./domain/error-detail.ts";
 import { codeSpan, lineText, titleText } from "./domain/inert-markdown.ts";
 import type { RepoConnectionSource } from "./ports/connection-source.ts";
-import { GitHostError, type GitProvider, hostLogin, type PullRequestRef } from "./ports/git-provider.ts";
+import {
+  type EarlierRelease,
+  GitHostError,
+  type GitProvider,
+  hostLogin,
+  type PullRequestRef,
+} from "./ports/git-provider.ts";
 import { type ContentConfig, discoverProcesses, loadContentConfig, notAContentRepoReason } from "./repos/content.ts";
 import type { ConnectedRepo } from "./repos/registry.ts";
 import { type HeldRepo, RELEASE_WORKTREE_PREFIX, type WorkspaceManager } from "./repos/workspaces.ts";
@@ -126,10 +133,15 @@ export function noConnectionError(repo: string): AppError {
   );
 }
 
-/** the release branch for a slug, stamped to the minute */
-export function releaseBranch(id: string, now: Date): string {
+/** what makes a release branch's name its own: two releases of the same slug in the
+ *  same second (people releasing together at the end of a workshop) got the same
+ *  name, and the second failed on it */
+export const branchNonce = (): string => randomBytes(3).toString("hex");
+
+/** the release branch for a slug, stamped to the minute, and its own (branchNonce) */
+export function releaseBranch(id: string, now: Date, nonce: string = branchNonce()): string {
   const stamp = now.toISOString().slice(0, 16).replace(/[:T]/g, "-");
-  return `release/${id}-${stamp}`;
+  return `release/${id}-${stamp}-${nonce}`;
 }
 
 /** the branch slug of a file-selection release: title, else lone file stem, else
@@ -149,11 +161,11 @@ export function releaseFilesSlug(files: string[], title?: string): string {
  * The file-selection release branch — stamped to the SECOND: unlike process
  * releases (branch keyed by a unique process id), untitled selections share
  * the "changes" slug, so a minute stamp would collide for back-to-back
- * releases from the repo view.
+ * releases from the repo view. The nonce makes it its own in the same second too.
  */
-export function releaseFilesBranch(slug: string, now: Date): string {
+export function releaseFilesBranch(slug: string, now: Date, nonce: string = branchNonce()): string {
   const stamp = now.toISOString().slice(0, 19).replace(/[:T]/g, "-");
-  return `release/${slug}-${stamp}`;
+  return `release/${slug}-${stamp}-${nonce}`;
 }
 
 /** parse `git diff --cached --name-only` output into a clean file list */
@@ -170,7 +182,8 @@ export function redactToken(message: string, token: string | undefined): string 
 }
 
 /** "pull request" or GitLab's "merge request" */
-const requestNoun = (provider: GitProvider): string => (provider.id === "gitlab" ? "merge request" : "pull request");
+const requestNoun = (provider: Pick<GitProvider, "id">): string =>
+  provider.id === "gitlab" ? "merge request" : "pull request";
 
 /**
  * A git host's refusal of the release request, or no answer, as the release's
@@ -191,9 +204,11 @@ export function hostFailure(e: unknown, provider: GitProvider, repo: ConnectedRe
   }
   if (e instanceof GitHostError && e.status !== 0) {
     const permission =
-      e.status === 401 || e.status === 403
-        ? ` designIQ may lack the right to open ${noun}s in ${repo.fullName}: ask an administrator to check its ${host} connection.`
-        : "";
+      e.status === 401 && host === "GitLab"
+        ? " GitLab refused designIQ's access token (it expired or was revoked): ask your administrator to set a new one (GITLAB_TOKEN)."
+        : e.status === 401 || e.status === 403
+          ? ` designIQ may lack the right to open ${noun}s in ${repo.fullName}: ask an administrator to check its ${host} connection.`
+          : "";
     return new AppError(
       "release/request-refused",
       `${host} refused to open the ${noun} (${e.status}: ${e.reason}), so nothing was released.${permission}`,
@@ -397,6 +412,7 @@ async function publish(
           base = (await runGit(["-C", workspace, "rev-parse", `origin/${branch}^{commit}`])).stdout.trim();
         }
       } catch (e) {
+        if (instToken && gitCredentialRefused(e)) throw credentialRefused(provider, e);
         throw new AppError(
           "release/fetch-failed",
           `the latest state of ${branch} could not be fetched (${gitReason(e, releaseToken)}), so nothing was released. ` +
@@ -416,7 +432,11 @@ async function publish(
 
       // the branch starts at the commit the guard read, not at whatever origin/<default>
       // points to by now: a fetch in between can no longer make it revert merged work
-      await runGit(["-C", workspace, "worktree", "add", "-b", args.branch, worktree, base]);
+      await runGit(["-C", workspace, "worktree", "add", "-b", args.branch, worktree, base]).catch((e: unknown) => {
+        // a release of the same name in flight (its nonce makes that all but impossible)
+        if (/already exists/.test(gitReason(e))) throw releaseBusyError(args.branch);
+        throw e;
+      });
       for (const file of args.files) {
         if (file.deleted) {
           // deleted in the workspace — ship the deletion (tracked on origin by definition)
@@ -439,7 +459,9 @@ async function publish(
       if (!releaseToken && !process.env.LIVE_PUSH_URL_OVERRIDE) throw noConnectionError(repo.fullName);
       // the address the git host attributes to the person, never one they keep private
       const email = provider.commitEmail
-        ? await provider.commitEmail(releaseToken, login)
+        ? await provider.commitEmail(releaseToken, login).catch((e: unknown) => {
+            throw hostFailure(e, provider, repo);
+          })
         : noreplyEmail(login, provider.id);
       await runGit([
         "-C",
@@ -464,9 +486,16 @@ async function publish(
         );
       return { stagedFiles, commit: commit.trim() };
     });
+    // the open requests of earlier releases of these files: the body names them, and
+    // each this one supersedes is closed once it is open
+    const shipped = new Set([...stagedFiles, ...args.files.map((f) => f.path)]);
+    const earlier = await earlierReleases(provider, releaseToken, repo, shipped, args.branch);
     // what the commit ships, read from the worktree that holds it: the workspace may
     // have changed since (an editor's store that came after the commit)
-    const body = (await args.prBody(botAuthored, stagedFiles, worktree, login)) + strandedSection(args.stranded ?? []);
+    const body =
+      (await args.prBody(botAuthored, stagedFiles, worktree, login)) +
+      strandedSection(args.stranded ?? []) +
+      earlierSection(earlier, provider, shipped);
 
     const { remote, pushEnv } = pushTarget(provider, releaseToken, repo);
     try {
@@ -475,12 +504,7 @@ async function publish(
       // refused or unreachable: nothing got there. Only a push its time limit ended may
       // have landed: its branch stays on record for the next start
       known = !(e as { killed?: unknown }).killed;
-      throw new AppError(
-        "release/push-failed",
-        `the release branch could not be pushed (${gitReason(e, releaseToken)}), so nothing was released. ` +
-          "Try again in a moment.",
-        { status: 502, expose: true, cause: e },
-      );
+      throw pushFailure(e, releaseToken, provider, repo, args.branch);
     }
     let pr: PullRequestRef;
     try {
@@ -512,6 +536,7 @@ async function publish(
       pr = opened;
     }
     known = true;
+    await closeSuperseded(provider, releaseToken, repo, earlier, shipped, pr, login);
     // the PR exists — a failed mark must not fail the release; the only cost is
     // a false conflict on this file once the PR merges (never a silent revert)
     await opts.workspaces
@@ -559,6 +584,138 @@ function pushTarget(
   const pushUrl = process.env.LIVE_PUSH_URL_OVERRIDE ?? provider.pushUrl(token, repo.fullName);
   const { url: remote, token: pushToken } = withoutCredentials(pushUrl);
   return { remote, pushEnv: pushToken ? { env: gitEnv(pushToken) } : {} };
+}
+
+/** the git host refused the connection's own credential (an expired or revoked token):
+ *  no retry helps until an administrator sets a new one */
+export function credentialRefused(provider: Pick<GitProvider, "id">, cause: unknown): AppError {
+  return new AppError(
+    "release/credential-refused",
+    provider.id === "gitlab"
+      ? "GitLab refused designIQ's access token (it expired or was revoked), so nothing was released. " +
+          "Ask your administrator to set a new one (GITLAB_TOKEN)."
+      : "GitHub refused the designIQ app's credential, so nothing was released. " +
+          "Ask your administrator to check the app's installation and key.",
+    { status: 502, expose: true, cause },
+  );
+}
+
+/** a release branch whose name a release in flight has (releaseBranch) */
+export function releaseBusyError(branch: string): AppError {
+  return new AppError(
+    "release/busy",
+    `another release is being prepared under the same branch name (${branch}) right now, so nothing was released. ` +
+      "Release again in a moment.",
+    { status: 409, expose: true },
+  );
+}
+
+/**
+ * A push the git host did not take, as the release's AppError: a refusal of the host's
+ * own (a pre-receive hook: a protected branch name, a push rule) names the host's
+ * reason and what to change, since trying again does not help; anything else (no
+ * answer, a dropped connection) says to try again.
+ */
+export function pushFailure(
+  e: unknown,
+  token: string,
+  provider: Pick<GitProvider, "id">,
+  repo: ConnectedRepo,
+  branch: string,
+): AppError {
+  if (token && gitCredentialRefused(e)) return credentialRefused(provider, e);
+  const refusal = gitRemoteRefusal(e, token);
+  if (refusal) {
+    const host = provider.id === "gitlab" ? "GitLab" : "GitHub";
+    const fix =
+      provider.id === "gitlab"
+        ? `Ask a maintainer of ${repo.fullName} to let designIQ's access token push release/* branches ` +
+          "(Settings > Repository > Protected branches and Push rules), then release again."
+        : `Ask an administrator of ${repo.fullName} to let the designIQ app push release/* branches ` +
+          "(branch protection and rulesets), then release again.";
+    return new AppError(
+      "release/push-refused",
+      `${host} refused the release branch ${branch}: ${refusal.replace(/\.$/, "")}. Nothing was released. ${fix}`,
+      { status: 502, expose: true, cause: e },
+    );
+  }
+  return new AppError(
+    "release/push-failed",
+    `the release branch could not be pushed (${gitReason(e, token)}), so nothing was released. Try again in a moment.`,
+    { status: 502, expose: true, cause: e },
+  );
+}
+
+/** the open earlier releases that change a file this release ships; a host that cannot
+ *  list them names none (the release goes on) */
+async function earlierReleases(
+  provider: GitProvider,
+  token: string,
+  repo: ConnectedRepo,
+  shipped: ReadonlySet<string>,
+  branch: string,
+): Promise<EarlierRelease[]> {
+  if (!provider.openReleases || !token) return [];
+  try {
+    const open = await provider.openReleases(token, repo.fullName);
+    return open.filter((r) => r.branch !== branch && r.files.some((f) => shipped.has(f)));
+  } catch (e) {
+    console.log(`release ${repo.fullName}: the open releases could not be listed (${describeError(e)})`);
+    return [];
+  }
+}
+
+/** an earlier release that ships nothing this one does not: this one replaces it */
+const superseded = (r: EarlierRelease, shipped: ReadonlySet<string>): boolean =>
+  r.files.length > 0 && r.files.every((f) => shipped.has(f));
+
+/** the body's section naming the open earlier releases of the same files */
+export function earlierSection(
+  earlier: readonly EarlierRelease[],
+  provider: Pick<GitProvider, "id">,
+  shipped: ReadonlySet<string>,
+): string {
+  if (earlier.length === 0) return "";
+  const noun = requestNoun(provider);
+  const lines = earlier.map((r) => {
+    const files = r.files.filter((f) => shipped.has(f)).map((f) => codeSpan(f));
+    return `- ${r.reference}: ${files.join(", ")}${superseded(r, shipped) ? " (closed: this one ships all of it)" : ""}`;
+  });
+  return [
+    "",
+    "",
+    `### Earlier releases of these files`,
+    "",
+    `Still open when this ${noun} was opened. This one ships the files in their newer state.`,
+    "",
+    ...lines,
+  ].join("\n");
+}
+
+/** close each open earlier release this one supersedes, with a note naming it; a close
+ *  that fails is logged, the release stands */
+async function closeSuperseded(
+  provider: GitProvider,
+  token: string,
+  repo: ConnectedRepo,
+  earlier: readonly EarlierRelease[],
+  shipped: ReadonlySet<string>,
+  pr: PullRequestRef,
+  login: string,
+): Promise<void> {
+  if (!provider.closeRequest) return;
+  const noun = requestNoun(provider);
+  for (const r of earlier.filter((e) => superseded(e, shipped))) {
+    const note =
+      `Superseded by ${pr.url}, released from designIQ by @${login}: it ships the same files in their newer state, ` +
+      `so this ${noun} is closed.`;
+    await provider.closeRequest(token, repo.fullName, r.number, note).then(
+      (closed) => {
+        if (closed) console.log(`release ${repo.fullName}: ${r.reference} is closed, superseded by ${pr.url}`);
+      },
+      (e: unknown) => console.log(`release ${repo.fullName}: ${r.reference} could not be closed (${describeError(e)})`),
+    );
+  }
 }
 
 /**

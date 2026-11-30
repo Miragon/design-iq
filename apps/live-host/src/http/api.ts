@@ -271,8 +271,14 @@ export interface ApiOptions {
   /** cell mode: this cell's tenant — the cross-tenant redirect asks the
    * platform to rescope the IdP session to exactly this org (?org=…) */
   tenantInstallationId?: number;
-  /** deep liveness (ADR 0002): SQLite writable + disk free — 503 when degraded */
-  deepHealth?: () => Promise<{ ok: boolean; checks: Record<string, unknown> }>;
+  /** deep liveness (ADR 0002): SQLite writable + disk free, 503 when not `ok`.
+   *  `degraded` alone (a git connection broken: the host serves and stores, its
+   *  releases and syncs fail) answers 200 with status "degraded": a liveness probe
+   *  must not restart a host a restart does not mend */
+  deepHealth?: () => Promise<{ ok: boolean; degraded?: boolean; checks: Record<string, unknown> }>;
+  /** what a signed-in person should know about the host's git connections (a GitLab
+   *  whose token was refused, a connection that cannot be listed): GET /api/me says it */
+  connectionNotices?: () => string[];
   /** cell mode: secret unlocking the /healthz DETAIL (the control-plane fleet poll
    * presents it). Unset (standalone) → detail is public (single-tenant box). */
   healthAuth?: string;
@@ -605,7 +611,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
         // unwritable, disk full) must fail the Fly health check, not green-light
         if (!opts.deepHealth) return send(res, 200, "ok");
         const h = await opts.deepHealth();
-        const status = h.ok ? "ok" : "degraded";
+        const status = h.ok && !h.degraded ? "ok" : "degraded";
         // the detail (tenant id, liveDocs, disk) is operator-only in cell mode — a
         // public probe (and the Fly health check) gets status + the 200/503 code. The
         // control-plane fleet poll presents the cell secret to read the detail.
@@ -664,10 +670,18 @@ export function startApi(port: number, opts: ApiOptions): Server {
         // unverifiable = refused, unauthenticated POSTs never drive syncs.
         const verdict = opts.connectionSource?.verifyWebhook(req.headers, body);
         if (!verdict) return send(res, 503, { error: "webhook not configured" });
-        if (!verdict.authentic) return send(res, 401, { error: "invalid signature" });
+        if (!verdict.authentic) {
+          // a wrong secret on the git host's side shows up here, not only in its delivery log
+          // (anyone can send these: the throttled stranger lines)
+          (opts.strangerLine ?? console.log)(
+            `webhook refused on ${url.pathname}: ${bounded(verdict.refusal ?? "invalid signature", 300)}`,
+          );
+          return send(res, 401, { error: "invalid signature" });
+        }
         if (verdict.membershipChanged) {
+          // authentic: an event the coalescing window would swallow gets a sync after it
           opts.registry
-            .requestSync()
+            .requestSync(false, true)
             .then(() => opts.access.invalidate())
             .catch((e) => console.log(`webhook sync failed: ${describeError(e)}`));
         }
@@ -799,7 +813,12 @@ export function startApi(port: number, opts: ApiOptions): Server {
         if (!session) return unauthorized(res, { error: "not logged in" }, url.pathname);
         // NB for an OIDC-JWT session wsToken is the synthetic id — NOT a usable
         // ws token (the ws join stays session-id-only for now)
-        return send(res, 200, { user: session.user, wsToken: session.id } satisfies Me);
+        const notices = opts.connectionNotices?.() ?? [];
+        return send(res, 200, {
+          user: session.user,
+          wsToken: session.id,
+          ...(notices.length > 0 ? { notices } : {}),
+        } satisfies Me);
       }
       if (url.pathname === "/api/logout" && req.method === "POST") {
         // the cookie session — or, for an editor / headless client, the Bearer

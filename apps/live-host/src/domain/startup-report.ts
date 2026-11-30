@@ -9,8 +9,17 @@
  * never what it is, because boot logs end up in log aggregators.
  */
 
-/** the mode names of docs/on-prem (README "Operating modes", configuration.md) */
-export type OperatingMode = "no-auth-single-repo" | "no-auth-github-app" | "oidc-github-app" | "cell";
+/** the mode names of docs/on-prem (README "Operating modes", configuration.md): the
+ *  authentication, and the git connections that name the repositories */
+export type OperatingMode =
+  | "no-auth-single-repo"
+  | "no-auth-github-app"
+  | "no-auth-gitlab"
+  | "no-auth-github-app-gitlab"
+  | "oidc-github-app"
+  | "oidc-gitlab"
+  | "oidc-github-app-gitlab"
+  | "cell";
 
 /** outbound traffic as server.ts configured it (src/egress.ts): proxy and internal CA */
 export interface EgressSummary {
@@ -37,8 +46,19 @@ export interface StartupSettings {
   dataDir: string;
   /** the repositories the registry serves once the boot sync is done */
   repos: readonly string[];
-  /** a GitLab connection (GITLAB_URL), and the groups it is narrowed to */
-  gitlab?: { url: string; groups: readonly string[] };
+  /** a GitLab connection (GITLAB_URL), the groups it is narrowed to, and what the boot
+   *  learned of it */
+  gitlab?: {
+    url: string;
+    groups: readonly string[];
+    /** what GitLab said of GITLAB_TOKEN at boot (adapters/gitlab/token.ts): the day
+     *  it expires (null: never), or why it was refused or could not be asked */
+    token?: { expiresAt?: string | null; refused?: string; unknown?: string };
+    /** the token's expiry warning, when it expires within 14 days */
+    expiryWarning?: string;
+    /** why the boot sync could not list its projects */
+    unreachable?: string;
+  };
   enumeratesInstallations: boolean;
   auth: "oidc" | "none";
   /** the local principal's login under LIVE_AUTH=none */
@@ -95,7 +115,7 @@ const PRIVATE_KEY_VARIABLES = "GITHUB_APP_PRIVATE_KEY, GITHUB_APP_PRIVATE_KEY_FI
 export function startupReport(settings: StartupSettings): StartupReport {
   const localApp = hasLocalApp(settings);
   const mode = operatingMode(settings, localApp);
-  const next = mode === "no-auth-single-repo" || mode === "no-auth-github-app" ? nextModeUp(settings) : undefined;
+  const next = mode.startsWith("no-auth-") ? nextModeUp(settings) : undefined;
   const warnings = halfConfigured(settings);
   const { cell, mcp } = settings;
   const lines = [
@@ -107,25 +127,21 @@ export function startupReport(settings: StartupSettings): StartupReport {
       ? `host repo : ${settings.hostRepo} (${
           settings.hostContentInPlace ? `local content: ${settings.hostContentDir}` : "cloned"
         })`
-      : "host repo : none, the GitHub App's installations name the repositories",
+      : `host repo : none, ${namers(settings, localApp)} name the repositories`,
     `data dir  : ${settings.dataDir}`,
     `endpoint  : ${settings.publicUrl}  (HTTP + WebSocket, one port; listening on port ${settings.port})`,
     `repos     : ${settings.repos.join(", ")}${
       settings.enumeratesInstallations ? "" : "  (static: no connection source, installations not enumerated)"
     }`,
-    ...(settings.gitlab
-      ? [
-          `gitlab    : ${settings.gitlab.url} (group access token${
-            settings.gitlab.groups.length ? `, groups ${settings.gitlab.groups.join(", ")}` : ", every project it sees"
-          })`,
-        ]
-      : []),
+    ...(settings.gitlab ? [gitlabLine(settings.gitlab)] : []),
     `minting   : ${
       cell.tokenMintUrl
         ? `remote (control plane, tenant ${cell.tenantInstallationId})`
         : localApp
           ? "local (app key)"
-          : "none"
+          : settings.gitlab
+            ? "none (the GitLab connection uses GITLAB_TOKEN)"
+            : "none"
     }`,
     settings.auth === "none"
       ? `auth      : NONE (LIVE_AUTH=none): every request is @${settings.localUser}, every repository writable; local evaluation or a trusted network only`
@@ -153,9 +169,55 @@ export function startupReport(settings: StartupSettings): StartupReport {
       : []),
     `room name = <owner>/<repo>/<path>, Y.Text field 'content'`,
     ...warnings.map(warningLine),
+    ...gitlabWarnings(settings.gitlab).map(warningLine),
     RULE,
   ];
-  return { mode, warnings, lines };
+  return { mode, warnings: [...warnings, ...gitlabWarnings(settings.gitlab)], lines };
+}
+
+/** who names the repositories of a host without a host repository */
+function namers(settings: StartupSettings, localApp: boolean): string {
+  const app = localApp || settings.cell.tokenMintUrl !== undefined;
+  if (app && settings.gitlab) return "the GitHub App's installations and the GitLab's projects";
+  if (settings.gitlab) return "the GitLab's projects";
+  return "the GitHub App's installations";
+}
+
+/** the GitLab connection: where, with which token (its expiry, or why it was refused),
+ *  narrowed to which groups, or that it could not be reached */
+function gitlabLine(gitlab: NonNullable<StartupSettings["gitlab"]>): string {
+  const groups = gitlab.groups.length ? `groups ${gitlab.groups.join(", ")}` : "every project it sees";
+  const token = gitlab.token?.refused
+    ? `access token REFUSED (${gitlab.token.refused})`
+    : gitlab.token?.expiresAt
+      ? `access token, expires ${gitlab.token.expiresAt}`
+      : gitlab.token?.expiresAt === null
+        ? "access token, no expiry"
+        : // an unreachable GitLab says why once, in front
+          gitlab.token?.unknown && !gitlab.unreachable
+          ? `access token, expiry unknown (${gitlab.token.unknown})`
+          : "access token";
+  const reach = gitlab.unreachable && !gitlab.token?.refused ? ` NOT reachable (${gitlab.unreachable})` : "";
+  return `gitlab    : ${gitlab.url}${reach} (${token}, ${groups})`;
+}
+
+/** what is wrong with the GitLab connection at boot, as warnings */
+function gitlabWarnings(gitlab: StartupSettings["gitlab"]): string[] {
+  if (!gitlab) return [];
+  if (gitlab.token?.refused) {
+    return [
+      "GITLAB_TOKEN was refused by the GitLab (expired or revoked): no project is listed, released or synced " +
+        "until a new token is set",
+    ];
+  }
+  return [
+    ...(gitlab.unreachable
+      ? [
+          `the GitLab could not be reached, its projects are not listed yet (tried again shortly): ${gitlab.unreachable}`,
+        ]
+      : []),
+    ...(gitlab.expiryWarning ? [gitlab.expiryWarning] : []),
+  ];
 }
 
 /** the banner's warning lines alone, for a boot a gate refuses before the banner */
@@ -192,7 +254,12 @@ function hasLocalApp({ githubApp: app }: StartupConfiguration): boolean {
 
 function operatingMode(settings: StartupSettings, localApp: boolean): OperatingMode {
   if (settings.cell.tenantInstallationId !== undefined) return "cell";
-  if (settings.auth === "oidc") return "oidc-github-app";
+  const gitlab = settings.gitlab !== undefined;
+  if (settings.auth === "oidc") {
+    if (gitlab) return localApp ? "oidc-github-app-gitlab" : "oidc-gitlab";
+    return "oidc-github-app";
+  }
+  if (gitlab) return localApp ? "no-auth-github-app-gitlab" : "no-auth-gitlab";
   return localApp ? "no-auth-github-app" : "no-auth-single-repo";
 }
 
@@ -202,26 +269,42 @@ function modeLabel(mode: OperatingMode, settings: StartupSettings): string {
       return `no auth (LIVE_AUTH=none), single repo (${settings.hostRepo ?? "none"})`;
     case "no-auth-github-app":
       return "no auth (LIVE_AUTH=none), GitHub App";
+    case "no-auth-gitlab":
+      return "no auth (LIVE_AUTH=none), GitLab";
+    case "no-auth-github-app-gitlab":
+      return "no auth (LIVE_AUTH=none), GitHub App + GitLab";
     case "oidc-github-app":
       return "OIDC + GitHub App";
+    case "oidc-gitlab":
+      return "OIDC + GitLab";
+    case "oidc-github-app-gitlab":
+      return "OIDC + GitHub App + GitLab";
     case "cell":
       return `cell (installation ${settings.cell.tenantInstallationId})`;
   }
 }
 
-/** the recommended on-prem mode, the only one above both no-auth modes */
+/** the recommended on-prem mode above a no-auth one: OIDC with the git connections it
+ *  has, a GitHub App where it has none */
 function nextModeUp(settings: StartupSettings): string {
   const { githubApp: app, oidc } = settings;
+  // a GitLab names the repositories: the App is no longer missing
+  const needsApp = !settings.gitlab;
   const missing = [
-    app.id ? undefined : "GITHUB_APP_ID",
-    app.privateKey ? undefined : `an app private key (${PRIVATE_KEY_VARIABLES})`,
+    !needsApp || app.id ? undefined : "GITHUB_APP_ID",
+    !needsApp || app.privateKey ? undefined : `an app private key (${PRIVATE_KEY_VARIABLES})`,
     oidc.issuer ? undefined : "LIVE_OIDC_ISSUER",
     oidc.jwksUrl ? undefined : "LIVE_OIDC_JWKS_URL",
     oidc.clientId ? undefined : "LIVE_OIDC_CLIENT_ID",
   ].filter((setting) => setting !== undefined);
+  const target = settings.gitlab
+    ? hasLocalApp(settings)
+      ? "OIDC + GitHub App + GitLab"
+      : "OIDC + GitLab"
+    : "OIDC + GitHub App";
   return missing.length
-    ? `OIDC + GitHub App, missing ${listed(missing)}; then set LIVE_AUTH=oidc`
-    : "OIDC + GitHub App, every setting is in place; set LIVE_AUTH=oidc";
+    ? `${target}, missing ${listed(missing)}; then set LIVE_AUTH=oidc`
+    : `${target}, every setting is in place; set LIVE_AUTH=oidc`;
 }
 
 function halfConfigured(configuration: StartupConfiguration): string[] {

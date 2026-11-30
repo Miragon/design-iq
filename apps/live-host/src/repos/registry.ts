@@ -22,9 +22,17 @@
  * where the old id is listed now, or aside (`replaced`), before the name is
  * connected anew. The id of a repository a sync disconnects is remembered
  * (repos_gone), so one that comes back under another name is a rename too.
+ *
+ * A sync runs at boot, on an authenticated webhook (one that falls into the
+ * coalescing window, or comes while a sync lists, gets one trailing sync after it),
+ * on a person's Refresh, and every 10 minutes as a safety net (keepFresh); a sync
+ * that failed is tried again after 30 s, then at doubling intervals up to the 10
+ * minutes. Its outcome (syncHealth) is what /healthz and the startup report say: a
+ * connection that could not be listed is an ERROR line once, when it starts failing.
  */
 import type { DatabaseSync } from "node:sqlite";
 
+import { describeError } from "../domain/error-detail.ts";
 import type { RepoConnectionSource } from "../ports/connection-source.ts";
 
 export interface ConnectedRepo {
@@ -72,12 +80,40 @@ export function staticRepoFor(host: {
 
 /** how long a rename that waits for its open models waits before the next sync tries it */
 const RENAME_RETRY_MS = 60_000;
+/** the safety-net sync's interval, and the longest wait between tries after a failure */
+export const SAFETY_SYNC_MS = 10 * 60_000;
+/** the first wait after a failed sync */
+const FIRST_RETRY_MS = 30_000;
+
+/** a connection the last sync could not list: whose, why, and since when */
+export interface SyncProblem {
+  /** the connection source's id ("gitlab", "github-app") */
+  source: string;
+  reason: string;
+  since: number;
+}
+
+export interface SyncHealth {
+  /** when the last sync ended (epoch ms), 0: none has */
+  at: number;
+  /** the connections it could not list; empty: it listed every one */
+  problems: SyncProblem[];
+}
+
+export interface RegistryOptions {
+  /** how long after a sync an unforced request reuses it (default 10 s) */
+  coalesceMs?: number;
+}
 
 export class RepoRegistry {
   private readonly db: DatabaseSync;
   private readonly source: RepoConnectionSource | undefined;
   private lastSyncAt = 0;
   private inFlight: Promise<void> | null = null;
+  /** the one sync owed to the events that came while a sync listed or in its window */
+  private trailing: Promise<void> | undefined;
+  private readonly coalesceMs: number;
+  private health: SyncHealth = { at: 0, problems: [] };
   private retry: ReturnType<typeof setTimeout> | undefined;
   /** the names whose old repository waits to be set aside (fetchRefused), lower case */
   private readonly asideWaits = new Set<string>();
@@ -89,9 +125,15 @@ export class RepoRegistry {
    *  keeps it (and the name's new repository out) for now */
   replaced?: (old: ConnectedRepo, aside: string) => Promise<void>;
 
-  constructor(db: DatabaseSync, source: RepoConnectionSource | undefined, staticRepo: string | undefined) {
+  constructor(
+    db: DatabaseSync,
+    source: RepoConnectionSource | undefined,
+    staticRepo: string | undefined,
+    opts: RegistryOptions = {},
+  ) {
     this.db = db;
     this.source = source;
+    this.coalesceMs = opts.coalesceMs ?? 10_000;
     db.exec(`CREATE TABLE IF NOT EXISTS repos (
       full_name TEXT PRIMARY KEY,
       default_branch TEXT NOT NULL,
@@ -167,28 +209,131 @@ export class RepoRegistry {
 
   /**
    * Coalesced sync: at most one enumeration in flight. Unauthenticated triggers
-   * (/setup/installed, webhooks) pass force=false and reuse a sync from the last
-   * 10s — so they can't amplify into provider API floods. A logged-in user's
-   * explicit "refresh" passes force=true to bypass that window (still
-   * single-flighted), so a just-added repo shows up immediately.
+   * (/setup/installed) pass force=false and reuse a sync from the last 10s, so
+   * they can't amplify into provider API floods. A logged-in user's explicit
+   * "refresh" passes force=true to bypass that window (still single-flighted), so
+   * a just-added repo shows up immediately. An authenticated event (a webhook)
+   * passes `trailing`: one that the window or a sync in flight would swallow gets a
+   * sync after it instead, one for every event that came meanwhile, so a project
+   * created seconds after another is not missed (the in-flight listing may have
+   * started before it existed).
    */
-  requestSync(force = false): Promise<void> {
-    if (this.inFlight) return this.inFlight;
-    if (!force && Date.now() - this.lastSyncAt < 10_000) return Promise.resolve();
-    this.inFlight = this.sync()
-      .then(() => {
-        this.lastSyncAt = Date.now();
-      })
-      .finally(() => {
-        this.inFlight = null;
+  requestSync(force = false, trailing = false): Promise<void> {
+    if (this.inFlight) {
+      if (!trailing) return this.inFlight;
+      const running = this.inFlight;
+      this.trailing ??= running
+        .catch(() => undefined)
+        .then(() => {
+          this.trailing = undefined;
+          return this.requestSync(true);
+        });
+      return this.trailing;
+    }
+    const wait = this.coalesceMs - (Date.now() - this.lastSyncAt);
+    if (!force && wait > 0) {
+      if (!trailing) return Promise.resolve();
+      this.trailing ??= new Promise<void>((resolve) => setTimeout(resolve, wait).unref?.()).then(() => {
+        this.trailing = undefined;
+        return this.requestSync(true);
       });
+      return this.trailing;
+    }
+    this.inFlight = this.sync().finally(() => {
+      // a failed sync counts too: a failing provider is not asked again at once
+      this.lastSyncAt = Date.now();
+      this.inFlight = null;
+    });
     return this.inFlight;
+  }
+
+  /** what the last sync listed: when, and the connections it could not list */
+  syncHealth(): SyncHealth {
+    return { at: this.health.at, problems: this.health.problems.map((p) => ({ ...p })) };
+  }
+
+  /**
+   * The safety net under the webhooks: a sync every `everyMs` (10 minutes), and after
+   * one that failed, or could not list a connection, another after 30 s, then at
+   * doubling intervals up to `everyMs`. A host without webhooks (or whose secret is
+   * wrong) learns of projects added and removed with it. Returns the stop.
+   */
+  keepFresh(everyMs = SAFETY_SYNC_MS, firstRetryMs = FIRST_RETRY_MS): () => void {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let retry = firstRetryMs;
+    let stopped = false;
+    let dueAt = 0;
+    const schedule = (ms: number) => {
+      if (stopped) return;
+      clearTimeout(timer);
+      dueAt = Date.now() + ms;
+      timer = setTimeout(run, ms);
+      timer.unref?.();
+    };
+    // a sync of another trigger (a webhook) that starts failing: the first retry comes
+    // after firstRetryMs, not at the end of the safety net's 10 minutes
+    this.failing = () => {
+      if (dueAt - Date.now() > retry) schedule(retry);
+    };
+    const next = () => {
+      if (this.health.problems.length === 0) {
+        retry = firstRetryMs;
+        schedule(everyMs);
+      } else {
+        const names = this.health.problems.map((p) => p.source).join(", ");
+        console.log(`registry sync: ${names} still cannot be listed, next try in ${Math.round(retry / 1000)} s`);
+        schedule(retry);
+        retry = Math.min(retry * 2, everyMs);
+      }
+    };
+    const run = () => {
+      this.requestSync(true).then(next, next);
+    };
+    next();
+    return () => {
+      stopped = true;
+      this.failing = undefined;
+      clearTimeout(timer);
+    };
+  }
+
+  /** keepFresh's: a sync started failing */
+  private failing: (() => void) | undefined;
+
+  /** a sync's outcome: an ERROR line when a connection starts failing (or fails anew,
+   *  for another reason), one line when it lists again */
+  private noteSync(problems: Array<{ source: string; reason: string }>): void {
+    const now = Date.now();
+    const before = new Map(this.health.problems.map((p) => [p.source, p]));
+    const next = problems.map((p) => {
+      const was = before.get(p.source);
+      if (!was || was.reason !== p.reason) {
+        console.error(
+          `registry sync: the repositories of ${p.source} could not be listed (${p.reason}). Its connected ` +
+            "repositories stay as they were; it is tried again after 30 s, then at growing intervals",
+        );
+      }
+      return { source: p.source, reason: p.reason, since: was?.since ?? now };
+    });
+    for (const was of before.values()) {
+      if (!next.some((p) => p.source === was.source)) console.log(`registry sync: ${was.source} lists again`);
+    }
+    const startsFailing = next.some((p) => !before.has(p.source));
+    this.health = { at: now, problems: next };
+    if (startsFailing) this.failing?.();
   }
 
   /** Re-enumerate the connected-repo set from the source. No-op without one. */
   async sync(): Promise<void> {
     if (!this.source?.canEnumerate) return;
-    const snapshot = await this.source.listConnectedRepos();
+    let snapshot: Awaited<ReturnType<RepoConnectionSource["listConnectedRepos"]>>;
+    try {
+      snapshot = await this.source.listConnectedRepos();
+    } catch (e) {
+      this.noteSync([{ source: this.source.id, reason: describeError(e) }]);
+      throw e;
+    }
+    this.noteSync(snapshot.failed ?? []);
 
     for (const ref of snapshot.suspendedRefs) {
       this.db.prepare("UPDATE repos SET suspended = 1 WHERE installation_id = ?").run(ref);

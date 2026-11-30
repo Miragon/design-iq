@@ -9,6 +9,7 @@
  * one source, and ask it which git host, which token and which release half a
  * repository's connection has.
  */
+import { describeError } from "../domain/error-detail.ts";
 import type { ConnectionSnapshot, RepoConnectionSource, WebhookVerdict } from "../ports/connection-source.ts";
 import type { IssueTracker } from "../ports/issue-tracker.ts";
 
@@ -52,10 +53,10 @@ export function composeSources(primary: RepoConnectionSource, others: readonly M
         }
         // its repositories stay as they are this round: known, not enumerated
         if (!mount.fixedRefs) throw result.reason;
-        console.log(
-          `${mount.source.id}: repository listing failed (${(result.reason as Error).message.split("\n")[0]}) — kept as-is`,
-        );
+        const reason = describeError(result.reason);
+        console.log(`${mount.source.id}: repository listing failed (${reason}) — kept as-is`);
         for (const ref of mount.fixedRefs) merged.knownRefs.add(ref);
+        (merged.failed ??= []).push({ source: mount.source.id, reason });
       });
       return merged;
     },

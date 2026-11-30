@@ -21,8 +21,12 @@ longest delay a timer keeps. A switch is `1` or `0` (also `true`/`false`, `yes`/
 
 When the Live Host is up it prints one banner. `mode` is the operating mode your settings
 select, with the names of the [operating modes](./#operating-modes): `no auth (LIVE_AUTH=none)`
-with a single repo or with the GitHub App, `OIDC + GitHub App` (recommended), or `cell`.
-Below `OIDC + GitHub App`, `next mode` lists the settings that mode still needs. Every
+with a single repo, the GitHub App or a GitLab, `OIDC + GitHub App` (recommended),
+`OIDC + GitLab`, `OIDC + GitHub App + GitLab`, or `cell`. Below the OIDC modes, `next mode`
+lists the settings the one above still needs. With a GitLab, the `gitlab` line names its URL,
+the access token with the day it expires (as GitLab says at the start), and the groups it is
+narrowed to; it says `access token REFUSED` when GitLab does not take the token, and
+`NOT reachable` when the start could not list its projects. Every
 `warning` names a setting that is only half there and what stays off because of it. A
 secret shows up only as set or missing, never with its value. A setting the server cannot
 run with still stops it with an error, as before. When `LIVE_AUTH=oidc` refuses the start
@@ -63,6 +67,9 @@ warning   : GITHUB_WEBHOOK_SECRET is missing: POST /webhook/github answers 503, 
 | `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, `ALL_PROXY` | only `HTTP_PROXY` or `ALL_PROXY`, no URL, both spellings differ, a range or `*.` in `NO_PROXY` | the same route for the Live Host and git                |
 | `NODE_EXTRA_CA_CERTS`                                | unreadable, a certificate in it that cannot be read                                            | the internal CA (or that certificate), for Node and git |
 | `LIVE_TRUSTED_PROXIES`                               | an entry that is no address, range or word                                                     | that entry                                              |
+| `GITLAB_TOKEN`                                       | GitLab refuses it (expired, revoked)                                                           | listing, releasing and todos on the GitLab              |
+| `GITLAB_TOKEN`                                       | it expires within 14 days                                                                      | nothing yet: renew it before that day                   |
+| `GITLAB_URL`                                         | the start could not list its projects (no answer, an untrusted certificate)                    | new projects, until a later sync lists them             |
 
 ## Core
 
@@ -163,7 +170,9 @@ GitHub or GitLab end the live connections of those sessions as well: their next 
 refused, a connection that only reads ends within 30 seconds. A right taken away counts once
 the host learns it: at once on a webhook it receives (an installation's repositories, a
 GitLab membership), else when its cached answer expires after 5 minutes. A GitHub or GitLab
-that cannot answer ends no connection; only a definite no does. No restart is needed to end
+that cannot answer ends no connection; only a definite no does. A GitLab that refuses
+`GITLAB_TOKEN` (it expired or was revoked) cannot answer either: it says nothing about any
+person. No restart is needed to end
 a stored session's connections, and a sign-out goes through while the host stops too, when
 it answers every other request with `503`.
 
@@ -224,20 +233,44 @@ Walkthrough: [corporate-network.md](corporate-network.md).
 
 ## GitLab (self-managed or gitlab.com)
 
-| Variable                       | Default                       | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ------------------------------ | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GITLAB_URL`                   | none                          | The GitLab's web address, e.g. `https://gitlab.example`. Set together with a token, it connects the GitLab: alone, or next to a GitHub App on the same host.                                                                                                                                                                                                                                                                                                                                                                           |
-| `GITLAB_TOKEN`                 | none                          | The platform's credential: a **group access token** (scope `api`, role Developer or more) on the group that holds the content repositories, or a bot user's personal access token. Every connected project is cloned, released and filed todos on with it; merge requests and issues are authored by its bot user, the person is named in the text. `GITLAB_TOKEN_FILE` reads it from a file instead. Renew it before it expires (GitLab allows a year).                                                                               |
-| `GITLAB_GROUPS`                | none (every project it sees)  | Only projects below these group paths, comma-separated (`acme/modeling`).                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `GITLAB_WEBHOOK_SECRET`        | none (no webhooks)            | The secret token of a webhook to `https://<host>/webhook/gitlab` with member and project events: a group webhook (GitLab Premium and Ultimate) or an instance system hook (an administrator, any edition). A project added or removed then shows up at once instead of with the next sync. Project webhooks do not carry these events.                                                                                                                                                                                                 |
-| `GITLAB_COMMIT_EMAIL_HOSTNAME` | `users.noreply.<GitLab host>` | The host name of the GitLab's private commit emails. Set it whenever the GitLab's own (Admin area, **Settings > Preferences > Email**, custom hostname for private commit emails) is not `users.noreply.<GitLab host>`: after an administrator changed it, and after the GitLab moved to a new URL, since GitLab keeps the one it was installed with. Release commits name the person by that address, and GitLab attributes one with another host name to nobody. Unset, the log names the host name it derived at the first release. |
-| `LIVE_OIDC_GITLAB_LOGIN_CLAIM` | none (the login is GitLab's)  | Where the IdP puts a person's GitLab username. Required on a host with a GitHub App and a GitLab (it does not start without it): name the same claim as `LIVE_OIDC_LOGIN_CLAIM` if the logins are the same on both. A person whose token lacks the claim has no GitLab identity and writes no GitLab repository.                                                                                                                                                                                                                       |
+| Variable                       | Default                       | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ------------------------------ | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GITLAB_URL`                   | none                          | The GitLab's web address, e.g. `https://gitlab.example`. Set together with a token, it connects the GitLab: alone, or next to a GitHub App on the same host.                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `GITLAB_TOKEN`                 | none                          | The platform's credential: a **group access token** (scope `api`, role Developer or more) on the group that holds the content repositories, or a bot user's personal access token. Every connected project is cloned, released and filed todos on with it; merge requests and issues are authored by its bot user, the person is named in the text. `GITLAB_TOKEN_FILE` reads it from a file instead. Renew it before it expires (GitLab allows a year): see [When the GitLab token expires](#when-the-gitlab-token-expires).                                     |
+| `GITLAB_GROUPS`                | none (every project it sees)  | Only projects below these group paths, comma-separated (`acme/modeling`). Name a group that holds the content repositories: a project counts only with a root `designiq.yml` on its default branch, so code projects next to them stay out, and so does a project GitLab keeps for its delayed deletion.                                                                                                                                                                                                                                                          |
+| `GITLAB_WEBHOOK_SECRET`        | none (no webhooks)            | The secret token of a webhook to `https://<host>/webhook/gitlab` with member and project events: a group webhook (GitLab Premium and Ultimate) or an instance system hook (an administrator, any edition). A project added or removed then shows up at once instead of within 10 minutes. Project webhooks do not carry these events. On a system hook, turn off the push, tag push, merge request and repository update triggers (GitLab ticks repository update by default): the Live Host ignores those events, and they come for every project of the GitLab. |
+| `GITLAB_COMMIT_EMAIL_HOSTNAME` | `users.noreply.<GitLab host>` | The host name of the GitLab's private commit emails. Set it whenever the GitLab's own (Admin area, **Settings > Preferences > Email**, custom hostname for private commit emails) is not `users.noreply.<GitLab host>`: after an administrator changed it, and after the GitLab moved to a new URL, since GitLab keeps the one it was installed with. Release commits name the person by that address, and GitLab attributes one with another host name to nobody. Unset, the log names the host name it derived at the first release.                            |
+| `LIVE_OIDC_GITLAB_LOGIN_CLAIM` | none (the login is GitLab's)  | Where the IdP puts a person's GitLab username. Required on a host with a GitHub App and a GitLab (it does not start without it): name the same claim as `LIVE_OIDC_LOGIN_CLAIM` if the logins are the same on both. A person whose token lacks the claim has no GitLab identity and writes no GitLab repository.                                                                                                                                                                                                                                                  |
+
+**Which projects are connected, and when the Live Host learns of a change:** the projects the
+token's user is a member of with Developer or more, below `GITLAB_GROUPS`, that have a root
+`designiq.yml` (or the older `bpmiq.yml`) on their default branch and are not waiting for
+GitLab's delayed deletion (GitLab 18 and later rename such a project to
+`<name>-deletion_scheduled-<id>` and keep it for days). The Live Host lists them at its start,
+after each webhook delivery about projects and members (one that comes within 10 seconds of a
+listing gets a listing right after it, so none is lost), when a person presses **Refresh** on
+the start page, and every 10 minutes. A push is no such event: a project whose
+`designiq.yml` is pushed after it was created and its members added shows up with the next of
+these. A listing that fails (GitLab unreachable, its certificate
+not trusted, the token refused) is an `ERROR` line when it starts failing, `/healthz` reports
+it (`degraded` after 5 minutes), the start page tells people that the connection is down, and it is tried again after 30
+seconds, then at doubling intervals up to the 10 minutes. The repositories stay connected
+meanwhile. A delivery the Live Host refuses (no or a wrong `X-Gitlab-Token`) is a log line
+`webhook refused on /webhook/gitlab: X-Gitlab-Token does not match GITLAB_WEBHOOK_SECRET (event
+...)`, throttled like other refused requests.
 
 **Who may write a GitLab repository:** a person whose effective membership in the project is
 Developer or more, inherited from a group included. The person is the GitLab user named by the
 login claim (or `LIVE_OIDC_GITLAB_LOGIN_CLAIM`): the IdP must issue the GitLab username, for
 example from the same user directory GitLab signs in with. Releases open merge requests from a
-`release/…` branch: Developer is enough for the token unless that branch name is protected.
+`release/…` branch: Developer is enough for the token unless that branch name is protected or a
+push rule refuses it. Then the release says GitLab's reason (`You are not allowed to create
+protected branches on this project`) and that a maintainer has to let the token push
+`release/*`. Each release branch has a name of its own (the title, the time and six random
+characters), so people releasing at the same moment never meet on one; GitLab sees a branch
+pushed a moment ago only shortly after, and the merge request is opened on the next try. A
+release that ships every file of an earlier release still open closes that merge request with
+a note naming the new one, and the new description lists the open releases of the same files.
 The release commit is the person's: its author is their private commit email
 (`<user id>-<username>@users.noreply.<GitLab host>`), which GitLab shows with their avatar and
 profile link whatever commit email they chose, and which names no address of theirs.
@@ -261,11 +294,31 @@ not. A quick action in a person's own text never runs: it would run with the bot
 every line of it that starts with `/` (after any blanks) gets a word joiner (U+2060) before the
 `/`, which GitLab shows as nothing, in a code block too, and designIQ reads back as written. It
 stays when someone saves the issue from GitLab's rich text editor, and so does the todo's
-anchor, which that editor rewrites. The note a closed todo gets is escaped the same way. A todo,
-and the note a close leaves, name the person by their GitLab username.
+anchor, which that editor rewrites; so does the text, whose Markdown characters that editor
+escapes (`\~`) and whose 📍 links it writes as `:round_pushpin:`. The note a closed todo gets is
+escaped the same way. A todo, and the note a close leaves, name the person by their GitLab
+username. Only an open issue labelled `todo` is closed as a todo (once, with one note); any
+other issue number is answered `404` with `todo #<number> not found in <project>`.
 Projects in subgroups (`acme/modeling/flows`) open like any other. A repository name that a
 GitHub App and the GitLab both list stays with the connection that had it first; the log names
 it, and one of the two should be renamed.
+
+### When the GitLab token expires
+
+GitLab ends an access token at the start of its expiry day, and a revoked one at once; it then
+refuses every request with `401`. The Live Host reads the token's expiry from GitLab
+(`GET /personal_access_tokens/self`) at its start and once a day: the startup report shows the
+day, and within 14 days of it each check writes a `WARN` line
+`GITLAB_TOKEN expires on <day> (in <n> days): ...` and `/healthz` carries it as
+`gitlabTokenWarning`. Put the renewal in a calendar with the person who does it.
+
+Once GitLab refuses the token, the Live Host writes one `ERROR` line that names
+`GITLAB_TOKEN`, `/healthz` answers `degraded` with `gitlabToken: { "state": "refused" }`, and
+the start page tells everyone that the connection to GitLab is broken. Nobody counts as having
+lost their access: open live connections stay and people keep the access they last had, for up
+to a day ([access answers](./#data--backup)). Listing projects, releases, todos and fetching
+from GitLab fail until a new token is set. Create one (scope `api`, role Developer), put it in
+`GITLAB_TOKEN` (or the file `GITLAB_TOKEN_FILE` names) and restart the Live Host.
 
 ## Security & limits
 

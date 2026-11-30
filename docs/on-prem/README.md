@@ -453,8 +453,10 @@ no fresher answer is in memory, and only if it is at most a day old: a restart d
 outage then does not lock everyone out.
 
 **Repositories no longer connected.** When a repository leaves the host (the GitHub App
-uninstalled or the repository taken off the installation, a project out of `GITLAB_GROUPS`),
-the Live Host forgets it, but keeps its checkout under `/data/workspaces` and its model
+uninstalled or the repository taken off the installation, a project out of `GITLAB_GROUPS`,
+one whose `designiq.yml` was removed, or one deleted in GitLab: GitLab 18 and later keep a
+deleted project for days as `<name>-deletion_scheduled-<id>`, and the Live Host lets it go
+at once), the Live Host forgets it, but keeps its checkout under `/data/workspaces` and its model
 histories in `live.db`: they may hold edits nobody released, which are nowhere else, and a
 repository connected again (an App installed anew after a mistake) goes on with them. It
 never deletes them by itself. Every start names each such repository and what it holds:
@@ -612,6 +614,14 @@ free = degraded). `200` with `status: "ok"`, or `503` with `status: "degraded"`:
 
 `sqlite` is `ok` when a test write to `live.db` went through, else SQLite's error, such as
 `attempt to write a readonly database`.
+
+`connections` and `gitlabToken` report the git connections. `connections` lists each one the
+last sync could not list (its source, the reason, since when). `gitlabToken` says whether the
+GitLab takes `GITLAB_TOKEN` (`ok` with `expiresAt`, `refused`, or `unknown` when GitLab could
+not be asked), and `gitlabTokenWarning` appears within 14 days of its expiry. A connection that
+could not be listed for 5 minutes and a refused token make the status `degraded` with `200`: the host still
+serves and stores what people edit, and a restart does not mend it, so a liveness probe should
+not restart it; alert on the status instead. `503` stays for a host that cannot store.
 
 `stores` appears, with `degraded`, while a document could not be stored: `live.db` refused
 its history, its file could not be written (a permission, a full disk), or it grew past

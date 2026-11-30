@@ -7,10 +7,17 @@
  * text, as on GitHub (ADR 0001). The project's issue templates are its todo types
  * (issue-templates.ts), and no quick action in a person's text runs as that bot: not
  * in a description, not in the note a close leaves (quick-actions.ts).
+ *
+ * What GitLab answers is said in the tracker's terms (call): a rate limit to wait out,
+ * the platform's token refused (401) or short of rights (403), a todo that is not
+ * there (404), and any other refusal or no answer at all as a 502 that names GitLab's
+ * reason. A todo is closed only when it is one: an open issue of the project labelled
+ * `todo`; one already closed is left as it is.
  */
 import { anchorModel, parseAnchor, type TodoModelRef } from "@designiq/contracts/todo-anchor";
 import { AppError } from "@designiq/http-kit";
 
+import { describeError } from "../../domain/error-detail.ts";
 import {
   closeAttributionLine,
   type DeepLinkTarget,
@@ -20,7 +27,7 @@ import {
   todoBody,
 } from "../../domain/todo-body.ts";
 import { type IssueTracker, type Todo, TrackerRateLimited } from "../../ports/issue-tracker.ts";
-import { encodedPath, type GitLabApi, GitLabHttpError, gitlabJson, gitlabPaginate } from "./api.ts";
+import { encodedPath, type GitLabApi, GitLabHttpError, gitlabJson, gitlabPaginate, gitlabReason } from "./api.ts";
 import {
   type GitLabTemplateFile,
   type GitLabTemplateSet,
@@ -39,6 +46,17 @@ const templateSegment = (key: string): string =>
   encodeURIComponent(key).replace(/[!'*~]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 
 const modelLabel = (model: TodoModelRef): string => `${model.notation}:${model.id}`;
+
+/** an issue's id as GitLab numbers them in a project (its iid): digits only */
+const ISSUE_IID = /^[1-9][0-9]{0,9}$/;
+
+/**
+ * What GitLab's rich text editor writes back of a person's text that the plain one
+ * keeps: it escapes Markdown's `~ * _ \` [ ]` with a backslash (the text renders the
+ * same) and writes the 📍 of a deep link as its shortcode (todo-body.ts reads that).
+ * The escapes are undone, so a todo reads as the person wrote it.
+ */
+export const undoEditorEscapes = (text: string): string => text.replace(/\\([~*_`[\]\\])/g, "$1");
 
 interface GitLabIssue {
   iid: number;
@@ -64,23 +82,62 @@ export function createGitLabIssueTracker(cfg: GitLabIssuesConfig): IssueTracker 
     cfg.publicUrl ? { publicUrl: cfg.publicUrl, repoFullName: repo } : undefined;
   const issuesOf = (repo: string): string => `/projects/${encodedPath(repo)}/issues`;
 
-  /** GitLab's answer in the tracker's terms: a rate limit to wait out, a refusal that names its fix */
-  async function call<T>(repo: string, run: () => Promise<T>): Promise<T> {
+  /** GitLab's answer in the tracker's terms: a rate limit to wait out, a refusal that
+   *  names its fix, a todo that is not there (`what` names it), GitLab failing or not
+   *  answering as a 502 with its reason */
+  async function call<T>(repo: string, run: () => Promise<T>, what?: string): Promise<T> {
     try {
       return await run();
     } catch (e) {
+      if (e instanceof AppError || e instanceof TrackerRateLimited) throw e;
       if (e instanceof GitLabHttpError && e.rateLimited) throw new TrackerRateLimited(e.retryAfterMs ?? 60_000);
-      if (e instanceof GitLabHttpError && (e.status === 403 || e.status === 401)) {
+      if (e instanceof GitLabHttpError && e.status === 401) {
+        throw new AppError(
+          "todos/gitlab-token-refused",
+          `GitLab refused designIQ's access token, so the todos of ${repo} cannot be read or changed: ` +
+            "it expired or was revoked. Ask your administrator to set a new one (GITLAB_TOKEN).",
+          { status: 502, expose: true, cause: e },
+        );
+      }
+      if (e instanceof GitLabHttpError && e.status === 403) {
         throw new AppError(
           "todos/issues-permission-missing",
           `GitLab refused issue access on ${repo}: the token needs the "api" scope and at least the Reporter role, ` +
             "and the project needs issues enabled",
-          { status: 403, expose: true },
+          { status: 403, expose: true, cause: e },
         );
       }
-      throw e;
+      if (e instanceof GitLabHttpError && e.status === 404 && what) {
+        throw new AppError("todos/not-found", `${what} not found in ${repo}`, { status: 404, expose: true, cause: e });
+      }
+      if (e instanceof GitLabHttpError) {
+        throw new AppError(
+          "todos/gitlab-failed",
+          `GitLab answered ${e.status} (${gitlabReason(e.body)}) for the todos of ${repo}. Try again in a moment.`,
+          { status: 502, expose: true, cause: e },
+        );
+      }
+      throw new AppError(
+        "todos/gitlab-unreachable",
+        `GitLab did not answer (${describeError(e)}), so the todos of ${repo} could not be read or changed. ` +
+          "Try again in a moment.",
+        { status: 502, expose: true, cause: e },
+      );
     }
   }
+
+  /** a todo's id as GitLab numbers issues, else a 404 that names it */
+  const todoIid = (repo: string, id: string): string => {
+    if (ISSUE_IID.test(id)) return id;
+    throw new AppError(
+      "todos/not-found",
+      `todo #${id.slice(0, 40)} not found in ${repo}: a todo's id is its issue number`,
+      {
+        status: 404,
+        expose: true,
+      },
+    );
+  };
 
   const toTodo = (issue: GitLabIssue): Todo => {
     const text = issue.description ?? "";
@@ -88,7 +145,7 @@ export function createGitLabIssueTracker(cfg: GitLabIssuesConfig): IssueTracker 
       id: String(issue.iid),
       url: issue.web_url,
       title: issue.title,
-      body: unescapeQuickActions(parseBody(text)),
+      body: unescapeQuickActions(undoEditorEscapes(parseBody(text))),
       state: issue.state === "closed" ? "done" : "open",
       anchor: parseAnchor(text),
       author: parseAuthor(text),
@@ -179,23 +236,46 @@ export function createGitLabIssueTracker(cfg: GitLabIssuesConfig): IssueTracker 
     },
 
     async closeTodo(repo, id, closedBy) {
-      await call(repo, () =>
-        gitlabJson(cfg, `${issuesOf(repo)}/${encodeURIComponent(id)}/notes`, {
-          method: "POST",
-          // a note runs quick actions too: the name of who closed it is no command
-          body: JSON.stringify({ body: escapeQuickActions(closeAttributionLine(closedBy)) }),
-        }),
+      const iid = todoIid(repo, id);
+      const what = `todo #${iid}`;
+      // a todo is an issue labelled todo: any other issue of the project is none of designIQ's
+      const issue = await call(repo, () => gitlabJson<GitLabIssue>(cfg, `${issuesOf(repo)}/${iid}`), what);
+      if (!issue.labels.includes(TODO_LABEL)) {
+        throw new AppError(
+          "todos/not-found",
+          `#${iid} in ${repo} is no designIQ todo (it has no label "${TODO_LABEL}")`,
+          {
+            status: 404,
+            expose: true,
+          },
+        );
+      }
+      // closed already (by hand, or a close before): nothing to do, and no second note
+      if (issue.state === "closed") return;
+      await call(
+        repo,
+        () =>
+          gitlabJson(cfg, `${issuesOf(repo)}/${iid}/notes`, {
+            method: "POST",
+            // a note runs quick actions too: the name of who closed it is no command
+            body: JSON.stringify({ body: escapeQuickActions(closeAttributionLine(closedBy)) }),
+          }),
+        what,
       );
-      await call(repo, () =>
-        gitlabJson(cfg, `${issuesOf(repo)}/${encodeURIComponent(id)}`, {
-          method: "PUT",
-          body: JSON.stringify({ state_event: "close" }),
-        }),
+      await call(
+        repo,
+        () =>
+          gitlabJson(cfg, `${issuesOf(repo)}/${iid}`, {
+            method: "PUT",
+            body: JSON.stringify({ state_event: "close" }),
+          }),
+        what,
       );
     },
 
     async retargetTodo(repo, id, from, to) {
-      const issue = await call(repo, () => gitlabJson<GitLabIssue>(cfg, `${issuesOf(repo)}/${encodeURIComponent(id)}`));
+      const iid = todoIid(repo, id);
+      const issue = await call(repo, () => gitlabJson<GitLabIssue>(cfg, `${issuesOf(repo)}/${iid}`), `todo #${iid}`);
       const text = issue.description ?? "";
       const body = retargetBody(text, from, to, deepLink(repo));
       const fromLabel = modelLabel(from);
@@ -206,7 +286,7 @@ export function createGitLabIssueTracker(cfg: GitLabIssuesConfig): IssueTracker 
       ];
       if (body === text && !issue.labels.includes(fromLabel) && issue.labels.includes(toLabel)) return "unchanged";
       await call(repo, () =>
-        gitlabJson(cfg, `${issuesOf(repo)}/${encodeURIComponent(id)}`, {
+        gitlabJson(cfg, `${issuesOf(repo)}/${iid}`, {
           method: "PUT",
           // an edit runs quick actions too: the new anchor's path is no command either
           body: JSON.stringify({ description: issueDescription(body, undefined), labels: labels.join(",") }),
