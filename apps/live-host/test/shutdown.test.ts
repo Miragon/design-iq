@@ -123,7 +123,7 @@ test("the exit code says whether everything was stored: 0 when nothing was given
       closeHttp: (done) => (closed = done),
       closeIdle: () => undefined,
       onClosing: () => void events.push("closing"),
-      release: () => void events.push("released"),
+      release: (clean) => void events.push(clean ? "released clean" : "released unclean"),
       exit: (code) => void events.push(`exit ${code}`),
       log: (line) => void events.push(line),
       hardExitMs: 25_000,
@@ -137,24 +137,28 @@ test("the exit code says whether everything was stored: 0 when nothing was given
   assert.equal(clean[0], "closing", "requests and upgrades are refused before anything closes");
   assert.deepEqual(
     clean.slice(-3).map((e) => e.replace(/\d+ms/, "Nms")),
-    ["released", "shutdown complete in Nms", "exit 0"],
+    ["released clean", "shutdown complete in Nms", "exit 0"],
   );
   const lost = await run(["acme/models/processes/order.bpmn"]);
   assert.equal(lost.at(-1), "exit 1", "a document given up is a shutdown that lost something");
-  assert.ok(lost.includes("released"), "live.db and the instance lock close also then");
+  // live.db and the instance lock close also then, and the next start hears of the loss (finding 43)
+  assert.ok(lost.includes("released unclean"), lost.join("\n"));
   const crash = await run([], true);
   assert.equal(crash.at(-1), "exit 1", "a crash's shutdown (an unhandled rejection) exits 1 whatever the flush did");
+  assert.ok(crash.includes("released clean"), "every document stored: nothing for the next start to warn about");
 });
 
 test("the hard exit says what hangs: a request after the flush keeps the flush's code, an unfinished flush is 1", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const lines: string[] = [];
   const codes: number[] = [];
+  const releases: boolean[] = [];
   const deps = (flush: () => Promise<void>): ShutdownDeps => ({
     flush,
     closeSockets: () => undefined,
     closeHttp: () => undefined, // a request still running: the HTTP server never closes
     closeIdle: () => undefined,
+    release: (clean) => void releases.push(clean),
     exit: (code) => void codes.push(code),
     log: (line) => void lines.push(line),
     hardExitMs: 25_000,
@@ -174,4 +178,6 @@ test("the hard exit says what hangs: a request after the flush keeps the flush's
   t.mock.timers.tick(25_000);
   assert.deepEqual(codes, [0, 1]);
   assert.match(lines.at(-1) ?? "", /hard exit after 25000ms before the flush finished: documents may not be stored/);
+  // the instance lock notes a clean stop only for the first: the next start warns after the second (finding 43)
+  assert.deepEqual(releases, [true, false]);
 });

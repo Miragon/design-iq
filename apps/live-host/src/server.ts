@@ -235,15 +235,18 @@ mkdirSync(DATA_DIR, { recursive: true });
 // one Live Host per data directory: a second one waits for the first to stop, then
 // refuses to start (adapters/sqlite/instance-lock.ts)
 const instanceLock = await lockDataDir(DATA_DIR, { waitMs: INSTANCE_WAIT_MS, log: (line) => console.log(line) });
-bootState.releaseLock = () => instanceLock.release();
-// the one before was killed or crashed: what its documents took in their last seconds
-// may be lost (docs/on-prem/README.md, Restarts), and nothing else would say so
+// a boot refused here opened no document: a clean stop
+bootState.releaseLock = () => instanceLock.release(true);
+// the one before was killed, crashed or stopped without storing every document: what
+// its documents took in their last seconds may be lost (docs/on-prem/README.md,
+// Restarts), and nothing else would say so
 if (instanceLock.uncleanStopOf) {
   console.warn(
-    `the Live Host before this one (${instanceLock.uncleanStopOf}) did not finish a shutdown: it was killed or ` +
-      "crashed (kill -9, out of memory, a power loss, a hard exit after LIVE_SHUTDOWN_MS). Edits of its last " +
-      "seconds (up to 10 s, the store's debounce) are lost unless an editor that was open then sends them again; " +
-      "its last log lines say more (docs/on-prem/README.md, Restarts)",
+    `the Live Host before this one (${instanceLock.uncleanStopOf}) did not finish a shutdown with every ` +
+      "document stored: it was killed or crashed (kill -9, out of memory, a power loss), its shutdown met the " +
+      "hard exit after LIVE_SHUTDOWN_MS before the flush finished, or the flush gave up a document. Edits of " +
+      "its last seconds (up to 10 s, the store's debounce) are lost unless an editor that was open then sends " +
+      "them again; its last log lines say more (docs/on-prem/README.md, Restarts)",
   );
 }
 
@@ -1162,14 +1165,15 @@ const shutdown = gracefulShutdown({
     closing = true;
   },
   // every store is done and every connection gone: what the host holds open closes,
-  // live.db first (its last connection folds the -wal file in), then the instance lock
-  release: () => {
+  // live.db first (its last connection folds the -wal file in), then the instance lock,
+  // which notes a clean stop only when every document was stored
+  release: (clean) => {
     tokens?.stop();
     stopGrants?.();
     // what the throttle held back in the last window too: no later flush tells it
     strangers.flush(true);
     db.close();
-    instanceLock.release();
+    instanceLock.release(clean);
   },
   exit: (code) => process.exit(code),
   // its lines through the log, a loss as an error line (http/shutdown.ts)

@@ -7,7 +7,10 @@
 # current one). An upgrade is a deliberate change of that line, after a backup
 # (docs/on-prem/README.md, Upgrades); there is no `latest` that moves on its own.
 # An upgrade takes the release's copy of this file too: keep your own changes in
-# docker-compose.override.yml, which compose reads on top of it.
+# docker-compose.override.yml, which compose reads on top of it. A list there (ports,
+# volumes) adds to this file's: to replace or drop this file's ports, tag yours
+# `ports: !override [...]` or `ports: !reset []` (Compose 2.24.4 or newer; examples in
+# docs/on-prem/README.md, Upgrades, step 3).
 #
 # One Live Host per data directory: do not scale the live-host service. A second
 # one on the same ./data waits LIVE_INSTANCE_WAIT_MS for the first to stop, then
@@ -27,7 +30,8 @@ services:
         required: false # the Live Host itself refuses to boot without one (no login configured);
         # compose needs DESIGNIQ_VERSION from it for every service, `--profile keycloak up -d keycloak` too
     ports:
-      # host 8301 → container 8080 (the image pins PORT=8080; HTTP + ws share it)
+      # host 8301 → container 8080 (the image pins PORT=8080; HTTP + ws share it). On the
+      # loopback only, or none behind the Caddy service: !override or !reset in the override
       - "8301:8080"
     volumes:
       # host-owned state: Yjs lineages + sessions (live.db), repo registry,
@@ -175,9 +179,11 @@ services:
   #
   # LIVE_PUBLIC_URL must then be the https URL (https://design.example.com) —
   # OAuth callbacks, webhooks and Secure cookies derive from it. Drop the
-  # live-host `ports:` mapping when only Caddy should be reachable, and set
+  # live-host port so that only Caddy is reachable (`ports: !reset []` for
+  # live-host in docker-compose.override.yml, with this service there too), and set
   # LIVE_TRUSTED_PROXIES=private in .env: the connection limits then count per
-  # client (Caddy's X-Forwarded-For), not per Caddy.
+  # client (Caddy's X-Forwarded-For), not per Caddy. A port left published lets a
+  # client past Caddy name any address in X-Forwarded-For.
   #
   # caddy:
   #   image: caddy:2

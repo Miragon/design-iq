@@ -159,6 +159,10 @@ test("SIGTERM under an open editor: a request or upgrade still arriving is refus
   assert.match(said, /flush complete: live documents persisted in \d+ms/);
   assert.match(said, /shutdown complete in \d+ms/);
   assert.ok(!said.includes("content saved"), "the save that came after the signal wrote nothing");
+  // a clean stop: the next start has nothing to warn about (adapters/sqlite/instance-lock.ts, finding 43)
+  const next = await liveHost(await freePort(), content, data);
+  t.after(() => next.child.kill("SIGKILL"));
+  assert.ok(!next.log.some((line) => line.includes("did not finish a shutdown")), next.log.join("\n"));
 });
 
 test("a document whose store still fails at the shutdown is named, and the exit code is 1", async (t) => {
@@ -186,4 +190,11 @@ test("a document whose store still fails at the shutdown is named, and the exit 
   const said = host.log.join("\n");
   assert.match(said, new RegExp(`flush complete in \\d+ms, except 1 document\\(s\\) given up: ${ROOM}`));
   assert.ok(!said.includes("hard exit"), said);
+  // no clean stop: the next start warns that edits of the last seconds may be lost (finding 43)
+  chmodSync(join(content, "processes"), 0o755);
+  const next = await liveHost(await freePort(), content, data);
+  t.after(() => next.child.kill("SIGKILL"));
+  const unclean = next.log.filter((line) => line.includes("did not finish a shutdown with every document stored"));
+  assert.equal(unclean.length, 1, next.log.join("\n"));
+  assert.match(unclean[0]!, /WARN .*the flush gave up a document/);
 });

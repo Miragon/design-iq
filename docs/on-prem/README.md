@@ -328,12 +328,17 @@ LIVE_TRUSTED_PROXIES=172.18.0.2
   `private` is safe only behind a proxy that replaces the header instead of appending to it.
 - **Caddy** replaces `X-Forwarded-For` with the address it saw. With the compose file's Caddy
   service, the Live Host sees it on the Docker network: `LIVE_TRUSTED_PROXIES=private` works.
-  Drop the live-host `ports:` mapping then, so nothing but Caddy reaches the port.
+  Drop the live-host port then, so nothing but Caddy reaches it: `ports: !reset []` in
+  `docker-compose.override.yml` ([Upgrades](#upgrades), step 3). A port still published lets a
+  client reach the Live Host past Caddy over plain HTTP, from the Docker bridge gateway, which
+  `private` trusts to name any client address.
 - **nginx** replaces it with the `X-Forwarded-For $remote_addr` line in the `location` block
   above. When nginx runs on the Docker host and reaches a published port, the Live Host sees
   the Docker bridge gateway (`172.17.0.1` for `docker run`, the compose network's `.1`) and
-  not `127.0.0.1`. Trust that address, and publish the port on the loopback only
-  (`"127.0.0.1:8301:8080"`), so no other machine reaches it past nginx.
+  not `127.0.0.1`. Trust that address, and publish the port on the loopback only, so no other
+  machine reaches it past nginx: `ports: !override ["127.0.0.1:8301:8080"]` in
+  `docker-compose.override.yml` ([Upgrades](#upgrades), step 3). Without `!override` the
+  entry comes on top of the compose file's `8301:8080` and the container does not start.
 - Behind several proxies (a load balancer in front of nginx), list each of their addresses.
 - `LIVE_TRUSTED_PROXIES` takes addresses, ranges (`10.0.0.0/8`) and the words `loopback`,
   `private` and `all`. The log's first `ws client address:` line shows the address the Live
@@ -629,7 +634,43 @@ An upgrade is a change of `DESIGNIQ_VERSION` in `.env`, never a `pull` of whatev
    with releases (the log rotation, the guard that refuses to start without
    `DESIGNIQ_VERSION` and Keycloak on `127.0.0.1` came after 5.17), and compose reads only the
    file in your directory. Keep your own changes (an internal CA, another port, Caddy) in
-   `docker-compose.override.yml` beside it, which compose reads on top and no upgrade touches:
+   `docker-compose.override.yml` beside it, which compose reads on top and no upgrade touches.
+   Compose merges it into the file: a value replaces the file's and `environment` merges by
+   name, but a list such as `ports` or `volumes` adds its entries to the file's (a volume at the
+   same container path replaces the file's). To replace the file's ports, or to drop them, tag
+   your list `!override` or `!reset` (Compose 2.24.4 or newer):
+
+   ```yaml
+   # docker-compose.override.yml: nginx on this host, the port on the loopback only
+   services:
+     live-host:
+       ports: !override
+         - "127.0.0.1:8301:8080"
+       volumes:
+         - ./certs/company-root.pem:/certs/company-root.pem:ro # added to the file's ./data
+   ```
+
+   ```yaml
+   # docker-compose.override.yml: the compose file's Caddy service, the only way in
+   services:
+     live-host:
+       ports: !reset []
+     caddy:
+       image: caddy:2
+       ports:
+         - "80:80"
+         - "443:443"
+       volumes:
+         - ./Caddyfile:/etc/caddy/Caddyfile:ro
+         - ./caddy-data:/data
+       restart: unless-stopped
+   ```
+
+   Without the tag, a `ports:` entry of yours comes on top of the file's `8301:8080`: the
+   loopback entry then takes the same port a second time and the container does not start
+   (`address already in use`), and `ports: []` leaves the port published on every interface,
+   past the proxy. `docker compose config` shows what compose makes of both files. Then take
+   the release's files:
 
    ```bash
    V=vX.Y.Z
@@ -644,7 +685,8 @@ An upgrade is a change of `DESIGNIQ_VERSION` in `.env`, never a `pull` of whatev
    the compose file mounts both, and Docker makes a missing one an empty directory, which
    Keycloak cannot import. A realm Keycloak imported already stays as it is
    ([idp-quickstart.md](idp-quickstart.md#keep-what-you-set-up)); one of 5.17 or older kept no
-   state and is imported afresh.
+   state and is imported afresh, and needs `KEYCLOAK_ADMIN_PASSWORD` in `.env` first
+   ([Coming from 5.17 or older](#coming-from-517-or-older)).
 
    ```bash
    for f in realm-designiq.json designiq-users-0.json; do
@@ -775,9 +817,13 @@ editing for that minute and reload their tabs afterwards.
 
 **Compose and settings.** `DESIGNIQ_VERSION` is required: without it in `.env`, compose
 refuses to start instead of pulling `latest` (copy the line from `.env.example`); this guard,
-the log rotation and Keycloak's loopback binding come with the new compose file (step 3). A number or
-switch the Live Host cannot read (`LIVE_SHUTDOWN_MS=25s`, `LIVE_MCP_READONLY=yes please`) now
-stops the boot by name instead of switching its limit off. A second Live Host on the same
+the log rotation and Keycloak's loopback binding come with the new compose file (step 3). With
+the shipped Keycloak (`--profile keycloak`), set `KEYCLOAK_ADMIN_PASSWORD` in `.env` before the
+`up`: the compose file of 5.17 opened the admin console with `admin` when `.env` named no
+password, the new one has no default, and Keycloak refuses to start without it, restarting
+with `Set KEYCLOAK_ADMIN_PASSWORD in deploy/.env` in its log until you do, so nobody can sign
+in. A number or switch the Live Host cannot read (`LIVE_SHUTDOWN_MS=25s`,
+`LIVE_MCP_READONLY=yes please`) now stops the boot by name instead of switching its limit off. A second Live Host on the same
 data directory refuses to start ([One Live Host per data directory](#one-live-host-per-data-directory)).
 Each log line now starts with its time and level ([Logs](#logs)); a log parser that read
 the bare message needs the new format or `LIVE_LOG_FORMAT=json`. A stop that could not store
@@ -971,16 +1017,19 @@ open sends them again when it reconnects, so nothing is lost for it; the edits o
 closed their tab in the meantime are gone (in a test, a `kill -9` while two people typed:
 about 6 seconds of their edits were not stored, and the tabs that stayed open sent them again).
 
-The next start says that the one before did not finish a shutdown, so the loss does not go
-unnoticed:
+The next start says that the one before did not finish a shutdown with every document
+stored, so the loss does not go unnoticed. It says so after a stop that ended without the
+shutdown, and also after a shutdown that met the hard exit before its flush finished or gave
+up a document whose store kept failing ([Health](#health), exit code `1` for both):
 
 ```text
-2026-11-30T12:01:07.350Z WARN  the Live Host before this one (process 1 on 4f2c9e1a7b3d, since 2026-11-30T08:12:44.003Z) did not finish a shutdown: it was killed or crashed (kill -9, out of memory, a power loss, a hard exit after LIVE_SHUTDOWN_MS). Edits of its last seconds (up to 10 s, the store's debounce) are lost unless an editor that was open then sends them again; its last log lines say more (docs/on-prem/README.md, Restarts)
+2026-11-30T12:01:07.350Z WARN  the Live Host before this one (process 1 on 4f2c9e1a7b3d, since 2026-11-30T08:12:44.003Z) did not finish a shutdown with every document stored: it was killed or crashed (kill -9, out of memory, a power loss), its shutdown met the hard exit after LIVE_SHUTDOWN_MS before the flush finished, or the flush gave up a document. Edits of its last seconds (up to 10 s, the store's debounce) are lost unless an editor that was open then sends them again; its last log lines say more (docs/on-prem/README.md, Restarts)
 ```
 
 Look at the end of the previous container's log (`docker compose logs live-host` keeps it
 across a restart, not across a recreate) for the reason. A start after a boot that was refused
-(a setting it could not read) is no such case and says nothing.
+(a setting it could not read) is no such case and says nothing, and neither is one after a
+crash whose shutdown stored every document: its log names the crash, and it exited with `1`.
 
 ### Model history and the size limit
 
@@ -1071,27 +1120,35 @@ docker build -t designiq-mcp:vX.Y.Z design-iq
 
 Run it against a checkout of your content repository, mounted read-only. In a container it
 listens on every interface, so it starts only with a token, which clients send as
-`Authorization: Bearer <token>`:
+`Authorization: Bearer <token>`. Make the token first, into a file only you can read, and hand
+the container that file:
 
 ```bash
 git clone https://gitlab.example.com/acme/modeling/models.git /srv/designiq-content
+(umask 077 && echo "MCP_TOKEN=$(openssl rand -hex 24)" > mcp.env)   # the token, readable by you alone
 docker run -d --name designiq-mcp --restart unless-stopped \
-  -p 127.0.0.1:8302:8080 \
-  -e DESIGNIQ_CONTENT_ROOT=/content -e MCP_TOKEN="$(openssl rand -hex 24)" \
-  -v /srv/designiq-content:/content:ro \
+  -p 127.0.0.1:8302:8080 --env-file mcp.env \
+  -e DESIGNIQ_CONTENT_ROOT=/content -v /srv/designiq-content:/content:ro \
   designiq-mcp:vX.Y.Z
-claude mcp add --transport http designiq-content https://mcp.example.com/mcp --header "Authorization: Bearer <MCP_TOKEN>"
+cut -d= -f2 mcp.env   # the token for the people who may read the repository
 ```
 
-- **Content.** `DESIGNIQ_CONTENT_ROOT` names the checkout (a root `designiq.yml`); without it
-  the server serves the example content baked into the image. Clone a private repository with
-  a read-only credential (a GitLab deploy token or a GitHub fine-grained token with
-  `contents: read`). The server reads the files at every request, so a
+Each of them adds the server to their AI client with that token:
+
+```bash
+claude mcp add --transport http designiq-content https://mcp.example.com/mcp --header "Authorization: Bearer <the token from mcp.env>"
+```
+
+- **Content.** `DESIGNIQ_CONTENT_ROOT` names the checkout (a root `designiq.yml`). Always set
+  it: without it the server has only the example content baked into the image to serve. Clone
+  a private repository with a read-only credential (a GitLab deploy token or a GitHub
+  fine-grained token with `contents: read`). The server reads the files at every request, so a
   `git -C /srv/designiq-content pull` (a cron job, every few minutes) is all a refresh takes,
   without a restart.
-- **Access.** One token for everyone who may read the repository: put it in front of a TLS
-  proxy as the Live Host (`127.0.0.1:8302` above), and rotate it by restarting with another.
-  `MCP_PUBLIC=1` instead of a token serves content meant to be public. `GET /healthz` answers
-  without the token.
+- **Access.** One token for everyone who may read the repository. Run the server behind a TLS
+  proxy as the Live Host (`127.0.0.1:8302` above). To rotate the token, write a new one into
+  `mcp.env` as above and create the container anew (`docker rm -f designiq-mcp`, then the
+  `docker run`): a restart keeps the token it was created with. `MCP_PUBLIC=1` instead of a
+  token serves content meant to be public. `GET /healthz` answers without the token.
 - **Compose.** The commented `mcp` service in `deploy/docker-compose.yml` has the same shape;
   set its `image:` to the one you built.
