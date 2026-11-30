@@ -161,6 +161,7 @@ async function liveHost(opts: { debounce?: number } = {}) {
       migrations: {
         isRetired: (room) => migrations.isRetired(room),
         forget: (room) => migrations.forget(room),
+        awaitCheckout: (room) => migrations.awaitCheckout(room),
         // a load asks at its start and at its end
         settled: async (room) => {
           if (gates.loadEnd && ++gates.loads % 2 === 0) await gates.loadEnd;
@@ -322,6 +323,110 @@ test("a rename while the room's store is on its way: the old file does not come 
   await until("the old room unloaded", () => !host.server.hocuspocus.documents.has(ORDER));
   assert.equal(host.exists(ORDER_PATH), false, "the old file stays gone: its store wrote it before the rename");
   assert.match(host.file("processes/shipping.bpmn"), /<!-- typed -->/);
+});
+
+/**
+ * The repository's chain as WorkspaceManager.withRepo runs it: a rename, a move or a
+ * delete checks and changes its files in it, and a store's write-through waits for
+ * the checkout behind whatever runs there (ensure). `entered`: the operation holds
+ * the chain, its own work held until `go`
+ */
+function repoChain(host: Awaited<ReturnType<typeof liveHost>>) {
+  let tail: Promise<unknown> = Promise.resolve();
+  const entered = deferred();
+  const go = deferred();
+  // lets a store go that would otherwise wait for good, so a failing test ends
+  const escape = deferred();
+  const serial = <T>(op: () => Promise<T>): Promise<T> => {
+    const next = tail.then(async () => {
+      entered.resolve();
+      await go.promise;
+      return op();
+    });
+    tail = next.catch(() => undefined);
+    // from now on a store's checkout waits for the operation
+    host.gates.store = Promise.race([tail.then(() => undefined), escape.promise]);
+    return next;
+  };
+  return { serial, entered: entered.promise, go: go.resolve, escape: escape.resolve };
+}
+
+/** `done` within `ms`, or a failure naming `what` (a wait that never ends) */
+async function within<T>(what: string, done: Promise<T>, ms = 5000): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const expired = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`not within ${ms} ms: ${what}`)), ms);
+  });
+  try {
+    return await Promise.race([done, expired]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+test("a rename, a move or a delete in the repository's chain while the room's store waits for the checkout behind it: neither waits for the other, and no old file comes back", async () => {
+  for (const op of ["rename", "move", "delete"] as const) {
+    const host = await liveHost();
+    const board = openLiveSessionGroup({ url: host.url, token: "sess-alice", WebSocketPolyfill: WebSocket });
+    sessions.push(board);
+    const preview = board.open(ORDER);
+    preview.setUser(null);
+    await preview.whenSynced();
+    const chain = repoChain(host);
+    const done: Promise<unknown> =
+      op === "rename"
+        ? renameModel(REPO, host.workspace, { path: ORDER_PATH, name: "shipping" }, "Bob", {
+            liveDocs: () => [...host.liveDocs],
+            rooms: { retire: host.previews.retire, hold: host.previews.hold },
+            lineage: {
+              save: (room, state) => host.lineage.save(room, state),
+              drop: (room) => host.lineage.drop(room),
+              rename: (from, to) => host.lineage.rename(from, to),
+            },
+            editContent: async () => undefined,
+            serial: chain.serial,
+          })
+        : op === "move"
+          ? moveModels(
+              REPO,
+              host.workspace,
+              { paths: [ORDER_PATH], folder: "archive" },
+              {
+                liveDocs: () => [...host.liveDocs],
+                renameLineage: (from, to) => host.lineage.rename(from, to),
+                previews: host.previews,
+                serial: chain.serial,
+              },
+            )
+          : deleteModels(
+              REPO,
+              host.workspace,
+              { paths: [ORDER_PATH] },
+              {
+                liveDocs: () => [...host.liveDocs],
+                dropLineage: (room) => host.lineage.drop(room),
+                previews: host.previews,
+                serial: chain.serial,
+              },
+            );
+    await chain.entered;
+    // an agent's save while the operation holds the chain: its store waits for the checkout
+    const direct = await host.server.hocuspocus.openDirectConnection(ORDER);
+    await direct.transact((doc) => doc.getText(CONTENT_KEY).insert(0, `<!-- saved before the ${op} -->`));
+    void direct.disconnect();
+    await until("the store waits for the checkout", () => host.gates.waiting > 0);
+    chain.go();
+    try {
+      await within(`the ${op} in the chain`, done);
+    } finally {
+      host.gates.store = undefined;
+      chain.escape();
+    }
+    await until("the old room unloaded", () => !host.server.hocuspocus.documents.has(ORDER));
+    assert.equal(host.exists(ORDER_PATH), false, `${op}: the old file does not come back`);
+    if (op === "rename") assert.match(host.file("processes/shipping.bpmn"), /saved before the rename/);
+    if (op === "move") assert.match(host.file("processes/archive/order.bpmn"), /saved before the move/);
+  }
 });
 
 test("a move or a delete of a board's preview while its store is on its way leaves no old file behind", async () => {
@@ -497,6 +602,19 @@ function signalledOpen(host: Awaited<ReturnType<typeof liveHost>>) {
 test("a REST or MCP save that reaches a room a rename, a move or a delete is retiring is refused (409), never answered 200", async () => {
   for (const op of ["rename", "move", "delete"] as const) {
     const host = await liveHost();
+    // the operation goes on once the agent's save reached the room it retired: a retire
+    // waits for a store whose file write is under way, and a store that still waits for
+    // the checkout writes nothing once its room is retired, so the retire need not wait
+    // for that one (room-migrations.ts retireRoom)
+    const paused = deferred();
+    const previews: PreviewRooms = {
+      ...host.previews,
+      retire: async (name, notice) => {
+        const state = await host.previews.retire(name, notice);
+        await paused.promise;
+        return state;
+      },
+    };
     // where the model goes; a deleted one goes nowhere
     const to = op === "rename" ? "processes/shipping.bpmn" : op === "move" ? "processes/archive/order.bpmn" : undefined;
     // an edit whose store waits for the checkout: a person's in their editor (a rename),
@@ -505,7 +623,10 @@ test("a REST or MCP save that reaches a room a rename, a move or a delete is ret
     let release: () => Promise<void>;
     if (op === "rename") {
       const store = await storeOnItsWay(host, "<!-- typed -->");
-      release = store.releaseOnRetire;
+      release = async () => {
+        paused.resolve();
+        await store.releaseOnRetire();
+      };
     } else {
       const board = openLiveSessionGroup({ url: host.url, token: "sess-alice", WebSocketPolyfill: WebSocket });
       sessions.push(board);
@@ -518,6 +639,7 @@ test("a REST or MCP save that reaches a room a rename, a move or a delete is ret
       void direct.disconnect();
       await until("the store is on its way", () => host.gates.waiting > 0);
       release = async () => {
+        paused.resolve();
         await until("the room was retired", () => host.migrations.isRetired(ORDER));
         host.gates.store = undefined;
         gate.resolve();
@@ -527,7 +649,7 @@ test("a REST or MCP save that reaches a room a rename, a move or a delete is ret
       op === "rename"
         ? renameModel(REPO, host.workspace, { path: ORDER_PATH, name: "shipping" }, "Bob", {
             liveDocs: () => [...host.liveDocs],
-            rooms: { retire: host.previews.retire, hold: host.previews.hold },
+            rooms: { retire: previews.retire, hold: previews.hold },
             lineage: {
               save: (room, state) => host.lineage.save(room, state),
               drop: (room) => host.lineage.drop(room),
@@ -543,7 +665,7 @@ test("a REST or MCP save that reaches a room a rename, a move or a delete is ret
               {
                 liveDocs: () => [...host.liveDocs],
                 renameLineage: (from, to) => host.lineage.rename(from, to),
-                previews: host.previews,
+                previews,
               },
             )
           : deleteModels(
@@ -553,7 +675,7 @@ test("a REST or MCP save that reaches a room a rename, a move or a delete is ret
               {
                 liveDocs: () => [...host.liveDocs],
                 dropLineage: (room) => host.lineage.drop(room),
-                previews: host.previews,
+                previews,
               },
             );
     await until("the room was retired", () => host.migrations.isRetired(ORDER));

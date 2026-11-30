@@ -122,7 +122,8 @@ export interface CollabDeps {
   docCodec?: (path: string) => DocCodec | undefined;
   /** rename bookkeeping (#208): a retired room never persists again, a held
    *  room's load waits for its migration — absent = no renames in flight */
-  migrations?: Pick<RoomMigrations, "isRetired" | "forget" | "settled">;
+  migrations?: Pick<RoomMigrations, "isRetired" | "forget" | "settled"> &
+    Partial<Pick<RoomMigrations, "awaitCheckout">>;
   /** the start page's "Updated X ago" (#213): a real edit in a room marks
    *  its repo as changed (throttled there) — absent = not recorded */
   activity?: Pick<RepoActivity, "liveEdit">;
@@ -439,7 +440,18 @@ export function makeCollabHooks(deps: CollabDeps) {
   const writeThrough = async (document: Y.Doc, documentName: string): Promise<void> => {
     const codec = codecOf(documentName);
     const content = codec ? codec.encode(readSnapshot(document)) : document.getText(CONTENT_KEY).toString();
-    const disk = await resolveRoom(documentName);
+    // the checkout waits behind whatever the repository's chain runs: a rename, a move
+    // or a delete there retires the room without waiting for this store (it would wait
+    // for the chain this store waits for), and its state went with the retire. Found
+    // retired, the store writes nothing, or the old file would come back
+    const checkedOut = migrations?.awaitCheckout?.(documentName);
+    let disk: string;
+    try {
+      disk = await resolveRoom(documentName);
+    } finally {
+      checkedOut?.();
+    }
+    if (migrations?.isRetired(documentName)) return;
     // a structured file that already holds this document, as its codec reads
     // it, keeps its bytes: merely opening or reading a board (a REST read's
     // direct connection always stores on disconnect) must not turn an empty
