@@ -13,9 +13,9 @@
  *     debounce still held: a reset that failed afterwards lost the edit, and one that
  *     went through had the board's session send it back into the reset room when it
  *     rejoined; its confirmation did not name that edit, which was in no file yet
- *   - a REST or MCP save that reached a room while a rename or a move retired it
- *     applied its change to the closed room's document and answered 200: the change
- *     was in neither file
+ *   - a REST or MCP save that reached a room while a rename, a move or a delete
+ *     retired it applied its change to the closed room's document and answered 200:
+ *     the change was in no file
  *   - a "Load latest" whose cleanup failed after `git reset --hard` left the rooms'
  *     lineages on the old state, so the next open wrote it back over main's work
  */
@@ -494,12 +494,13 @@ function signalledOpen(host: Awaited<ReturnType<typeof liveHost>>) {
   return { openDoc, written: written.promise };
 }
 
-test("a REST or MCP save that reaches a room a rename or a move is retiring is refused (409) with the new path, never answered 200", async () => {
-  for (const op of ["rename", "move"] as const) {
+test("a REST or MCP save that reaches a room a rename, a move or a delete is retiring is refused (409), never answered 200", async () => {
+  for (const op of ["rename", "move", "delete"] as const) {
     const host = await liveHost();
-    const to = op === "rename" ? "processes/shipping.bpmn" : "processes/archive/order.bpmn";
+    // where the model goes; a deleted one goes nowhere
+    const to = op === "rename" ? "processes/shipping.bpmn" : op === "move" ? "processes/archive/order.bpmn" : undefined;
     // an edit whose store waits for the checkout: a person's in their editor (a rename),
-    // a board's preview whose last store is on its way (a move)
+    // a board's preview whose last store is on its way (a move, a delete)
     const gate = deferred();
     let release: () => Promise<void>;
     if (op === "rename") {
@@ -534,16 +535,27 @@ test("a REST or MCP save that reaches a room a rename or a move is retiring is r
             },
             editContent: async () => undefined,
           })
-        : moveModels(
-            REPO,
-            host.workspace,
-            { paths: [ORDER_PATH], folder: "archive" },
-            {
-              liveDocs: () => [...host.liveDocs],
-              renameLineage: (from, to) => host.lineage.rename(from, to),
-              previews: host.previews,
-            },
-          );
+        : op === "move"
+          ? moveModels(
+              REPO,
+              host.workspace,
+              { paths: [ORDER_PATH], folder: "archive" },
+              {
+                liveDocs: () => [...host.liveDocs],
+                renameLineage: (from, to) => host.lineage.rename(from, to),
+                previews: host.previews,
+              },
+            )
+          : deleteModels(
+              REPO,
+              host.workspace,
+              { paths: [ORDER_PATH] },
+              {
+                liveDocs: () => [...host.liveDocs],
+                dropLineage: (room) => host.lineage.drop(room),
+                previews: host.previews,
+              },
+            );
     await until("the room was retired", () => host.migrations.isRetired(ORDER));
     // the agent read the model as the room holds it, and its save lands in the retired room
     // while the room's last store is on its way: without the refusal its compare-and-set passed
@@ -563,13 +575,20 @@ test("a REST or MCP save that reaches a room a rename or a move is retiring is r
     await done;
     const refused = await outcome;
     assert.ok(refused instanceof AppError, `${op}: refused, not ${JSON.stringify(refused)}`);
-    assert.equal(refused.code, "content/moved");
     assert.equal(refused.status, 409);
-    assert.ok(refused.message.includes(to), `${op}: it names where the model went: ${refused.message}`);
+    if (to === undefined) {
+      // nowhere to write again: the agent is told the model was deleted or reset
+      assert.equal(refused.code, "content/closed");
+    } else {
+      assert.equal(refused.code, "content/moved");
+      assert.ok(refused.message.includes(to), `${op}: it names where the model went: ${refused.message}`);
+    }
     await until("the old room unloaded", () => !host.server.hocuspocus.documents.has(ORDER));
-    assert.equal(host.exists(ORDER_PATH), false);
-    assert.match(host.file(to), /<!-- typed -->/);
-    assert.doesNotMatch(host.file(to), /saved by the agent/, `${op}: nothing was saved, and the 409 says so`);
+    assert.equal(host.exists(ORDER_PATH), false, `${op}: the old file does not come back`);
+    if (to !== undefined) {
+      assert.match(host.file(to), /<!-- typed -->/);
+      assert.doesNotMatch(host.file(to), /saved by the agent/, `${op}: nothing was saved, and the 409 says so`);
+    }
   }
 });
 
