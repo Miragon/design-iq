@@ -31,15 +31,15 @@ import {
   openLiveSession,
   openLiveSessionGroup,
   type PresenceUser,
+  SyncTimeoutError,
 } from "@designiq/live-client";
 import { Server } from "@hocuspocus/server";
 import WebSocket from "ws";
-import * as Y from "yjs";
 
 import { LineageStore } from "../src/adapters/sqlite/lineage-store.ts";
 import type { Session } from "../src/adapters/sqlite/sessions.ts";
 import { makeCollabHooks } from "../src/application/collab.ts";
-import { RoomMigrations } from "../src/application/room-migrations.ts";
+import { retireRoom, RoomMigrations } from "../src/application/room-migrations.ts";
 import { peersOfDocument, roomPresence } from "../src/application/room-presence.ts";
 import { renameModel } from "../src/application/scaffold.ts";
 import { DocSizeGuard } from "../src/domain/doc-size-guard.ts";
@@ -123,14 +123,7 @@ async function liveHost(opts: { maxPayload?: number } = {}) {
       renameModel(REPO, workspace, { path, name }, "Petra", {
         liveDocs: () => [...liveDocs],
         rooms: {
-          retire: (name, notice) => {
-            const doc = server.hocuspocus.documents.get(name);
-            if (!doc) return undefined;
-            migrations.retire(name);
-            doc.broadcastStateless(notice);
-            server.hocuspocus.closeConnections(name);
-            return Y.encodeStateAsUpdate(doc);
-          },
+          retire: (name, notice) => retireRoom(server.hocuspocus, migrations, name, notice),
           hold: (rooms) => migrations.hold(rooms),
         },
         lineage,
@@ -187,9 +180,17 @@ test("several rooms on one socket, each synced on its own; a refused room fails 
   const ship = models.open(SHIP);
   const refused: string[] = [];
   const stranger = models.open("stranger/repo/processes/x.bpmn", { onAuthenticationFailed: (r) => refused.push(r) });
+  // what a board's node learns of its room's refusal: its sessions are opened without the option
+  const told: string[] = [];
+  stranger.onSignInRefused((reason) => told.push(reason));
   await Promise.all([order, credit, ship].map((session) => session.whenSynced()));
   await assert.rejects(stranger.whenSynced(), /auth failed/);
   assert.equal(refused.length, 1, "the refused session is told");
+  assert.deepEqual(told, refused, "and so is whoever listens to it");
+  // a wait that runs out is no refusal: the provider keeps trying
+  const late = models.open(ORDER);
+  await assert.rejects(late.whenSynced(1), (e: unknown) => e instanceof SyncTimeoutError);
+  late.destroy();
 
   assert.equal(sockets.length, 1, "one socket on the client");
   assert.equal(host.upgrades(), 1, "and one on the host");

@@ -23,12 +23,11 @@ import { AppError } from "@designiq/http-kit";
 import { type LiveSession, openLiveSession, type StoreNotice } from "@designiq/live-client";
 import { Server } from "@hocuspocus/server";
 import WebSocket from "ws";
-import * as Y from "yjs";
 
 import { LineageStore } from "../src/adapters/sqlite/lineage-store.ts";
 import type { Session } from "../src/adapters/sqlite/sessions.ts";
 import { makeCollabHooks } from "../src/application/collab.ts";
-import { RoomMigrations } from "../src/application/room-migrations.ts";
+import { retireRoom, RoomMigrations } from "../src/application/room-migrations.ts";
 import { attendedDocument } from "../src/application/room-presence.ts";
 import { StoreHealth } from "../src/application/store-health.ts";
 import { syncRepo } from "../src/application/sync.ts";
@@ -142,17 +141,7 @@ async function liveHost(opts: { maxDocBytes?: number; order?: string } = {}) {
             const doc = server.hocuspocus.documents.get(name);
             return doc ? attendedDocument(doc) : true;
           },
-          retire: (name) => {
-            const doc = server.hocuspocus.documents.get(name);
-            if (!doc) return undefined;
-            migrations.retire(name);
-            health.forget(name);
-            const unattended = doc.getConnectionsCount() === 0;
-            server.hocuspocus.closeConnections(name);
-            const state = Y.encodeStateAsUpdate(doc);
-            if (unattended) void server.hocuspocus.unloadDocument(doc);
-            return state;
-          },
+          retire: (name) => retireRoom(server.hocuspocus, migrations, name, undefined, (room) => health.forget(room)),
           hold: (rooms) => migrations.hold(rooms),
         },
       },

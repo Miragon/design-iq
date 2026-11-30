@@ -82,7 +82,12 @@ export function FileEditorScreen() {
   const models = useModels(repo);
   const model = models.data?.find((m) => m.path === path);
   // a link from before a move (a todo in the tracker, a widget's link, a
-  // bookmark) follows the model to its folder: the move kept its id
+  // bookmark) follows the model to its folder: the move kept its id. So does
+  // an open editor whose socket was down when its model moved (no notice
+  // reached it): it stays until the model's new path is open, and what it held
+  // goes on there (its teardown keeps it, lib/carry-over.ts), instead of
+  // giving way to a spinner that took its session, and what was typed
+  // meanwhile, along without a word
   const moved = models.data ? movedModelPath(path, models.data) : undefined;
   const hash = useLocation({ select: (l) => l.hash });
   const openModel = useOpenModel(repo);
@@ -90,9 +95,10 @@ export function FileEditorScreen() {
   useEffect(() => {
     if (!moved || followed.current === moved) return;
     followed.current = moved;
-    void openModel(moved, { replace: true, hash: hash || undefined, element });
+    // nothing is left behind here: the route blocker need not ask
+    void openModel(moved, { replace: true, hash: hash || undefined, element, ignoreBlocker: true });
   }, [moved, hash, element, openModel]);
-  if (me.isLoading || moved) return <Loading />;
+  if (me.isLoading) return <Loading />;
   if (!me.data) return null;
   return (
     <LiveEditor

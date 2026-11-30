@@ -161,6 +161,8 @@ function fakeLinkedFiles(files: Readonly<Record<string, string>>, listed: () => 
           listener(true);
           return () => undefined;
         },
+        onRefused: () => () => undefined,
+        onSignInRefused: () => () => undefined,
         reauthenticate: () => undefined,
         onMoved(listener: (notice: MovedNotice) => void) {
           movedListeners.add(listener);
@@ -512,7 +514,8 @@ test(
       { id: "n_tea", file: TEA },
     ]);
     const moved = "archive/tea-shop.wmap";
-    board.room(moved).server.getText(CONTENT_KEY).insert(0, teaShop);
+    // the Live Host's room at the new path goes on with the old room's history
+    Y.applyUpdate(board.room(moved).server, Y.encodeStateAsUpdate(board.room(TEA).server));
     const old = board.sessions.find((one) => one.path === TEA);
     old?.moved(moved);
     await expect.poll(() => readSnapshot(board.doc).elements.n_tea?.file).toBe(moved);

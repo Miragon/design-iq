@@ -21,6 +21,7 @@ import {
   CLOSED_ROOM_WAIT_MS,
   editorHolds,
   type EditorStatus,
+  linkedRefusalText,
   refusalText,
   shownStatus,
   watchClosedRoom,
@@ -139,6 +140,16 @@ test("a board's models count: an edit in a node is held while the board's own ro
   assert.equal(editorHolds({ attached: true, status, unsynced: 0, linkedUnsynced: 1 }), "held");
 });
 
+test("the toolbar reads Too many connections while the Live Host refuses the linked socket at its cap", () => {
+  assert.equal(shownStatus("live", false, true), "busy");
+  // the cap's retries take the socket up and down: the refusal is what the toolbar names
+  assert.equal(shownStatus("live", true, true), "busy");
+  // the room's own state goes first
+  for (const own of ["connecting", "slow", "reconnecting", "error"] as const)
+    assert.equal(shownStatus(own, true, true), own);
+  assert.equal(shownStatus("live", false, false), "live");
+});
+
 test("the toolbar reads Reconnecting while the linked socket is down, over a live room only", () => {
   assert.equal(shownStatus("live", false), "live");
   for (const status of STATUSES.filter((s) => s !== "live")) assert.equal(shownStatus(status, true), status, status);
@@ -171,4 +182,28 @@ test("a file renamed, moved or deleted while the tab was away: named, never 'acc
     `${gone}. What you changed here since is not saved: copy it from the source view before you leave.`,
   );
   assert.doesNotMatch(typed, /denied|Sign in/);
+});
+
+test("a model of a board the host refused is named in the banner, as the editor's own room would be", () => {
+  const path = "processes/order.bpmn";
+  // an ended session reads as for the editor's own room
+  assert.equal(linkedRefusalText({ path, reason: SESSION_EXPIRED, unsynced: 2 }), refusalText(SESSION_EXPIRED, 2));
+  // the person's connection cap: retried, so no reload is asked for
+  const cap = linkedRefusalText({ path, reason: TOO_MANY_CONNECTIONS, unsynced: 0 });
+  assert.match(cap, /^You have too many live connections open, so the models on this board cannot connect\./);
+  assert.match(cap, /designIQ keeps trying/);
+  assert.doesNotMatch(cap, /reload/);
+  // a file gone while the board was away: named, with what was typed in it since
+  const gone = goneReason(path);
+  assert.equal(linkedRefusalText({ path, reason: gone, unsynced: 0 }), `${gone}.`);
+  assert.equal(
+    linkedRefusalText({ path, reason: gone, unsynced: 1 }),
+    `${gone}. What was changed in it on this board since is not saved.`,
+  );
+  const unreadable = `${path} is not a board ${UNREADABLE_DOCUMENT}: line 3 is no JSON`;
+  assert.equal(linkedRefusalText({ path, reason: unreadable, unsynced: 0 }), unreadable);
+  assert.equal(
+    linkedRefusalText({ path, reason: "permission-denied", unsynced: 0 }),
+    "Access denied to processes/order.bpmn: permission-denied",
+  );
 });

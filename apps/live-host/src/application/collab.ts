@@ -635,9 +635,10 @@ export function makeCollabHooks(deps: CollabDeps) {
       if (!existsSync(disk)) {
         throw Object.assign(new Error(`no such file: ${documentName}`), { reason: goneReason(pathOf(documentName)) });
       }
-      // NB docGuard.load() below must stay AFTER every throw site in this hook: a
-      // failed load never fires afterUnloadDocument (no document registered), so a
-      // guard entry registered before a throw would leak forever.
+      // NB docGuard.load() below must stay AFTER every throw site in this hook (the
+      // last one drops it again): a failed load never fires afterUnloadDocument (no
+      // document registered), so a guard entry registered before a throw would leak
+      // forever.
       const stored = lineage.load(documentName);
       if (stored) {
         const seedRow = lineage.isSeed(documentName);
@@ -708,6 +709,17 @@ export function makeCollabHooks(deps: CollabDeps) {
           if (!codec) written.set(documentName, content); // the file holds what the seed read
           console.log(`seeded: ${documentName} (${content.length} chars from workspace)`);
         }
+      }
+      // renamed, moved or deleted while it loaded (its file was read before the
+      // operation looked for the room, which was not loaded yet): loaded now, its
+      // first store would write the old file back beside the moved one, or bring
+      // the deleted one back. The operation holds the room's loads until its file
+      // moved or went (RoomMigrations.hold): asked once that is done
+      await migrations?.settled(documentName);
+      if (!existsSync(disk)) {
+        docGuard.drop(documentName);
+        written.delete(documentName);
+        throw Object.assign(new Error(`no such file: ${documentName}`), { reason: goneReason(pathOf(documentName)) });
       }
       // what live.db (or a document over the size limit's file) holds of it now
       durable.set(documentName, Y.snapshot(document));

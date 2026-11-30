@@ -57,7 +57,21 @@ test("a refusal at the connection cap reads busy, but never over Offline", () =>
 test("a refused room's banner comes from refusalText (lib/connection-state.ts, pinned by test/connection-state.test.ts)", () => {
   assert.match(source, /onAuthenticationFailed: \(reason\) => \{[\s\S]*?setRefusal\(reason\);/);
   // worded at render, so the changes typed after the refusal are named too
-  assert.match(source, /const banner = refusal !== null \? refusalText\(refusal, holdsUnsaved \? 1 : 0\) : error;/);
+  // ... over the editor's own error, and that over a model of a board refused (linkedRefusalText)
+  assert.match(
+    source,
+    /const banner =\s*refusal !== null\s*\? refusalText\(refusal, holdsUnsaved \? 1 : 0\)\s*: \(error \?\? \(linkedRefusal !== null \? linkedRefusalText\(linkedRefusal\) : null\)\);/,
+  );
+});
+
+test("a refusal of the editor's own room reloads what it asks for: the session when it ended, the model lists when the file is gone", () => {
+  // lib/queries.ts afterRoomRefused, pinned by test/editor-follow-dom.test.ts: a socket that dropped
+  // alone fires no browser online event, so the lists did not load anew and the screen never followed
+  assert.match(source, /onAuthenticationFailed: \(reason\) => \{[\s\S]*?afterRoomRefused\(qc, repo, reason\);/);
+});
+
+test("a model of a board refused by the host is said in the banner, from the linked files' state", () => {
+  assert.match(source, /const next = linked\.state\(\)\.refusal \?\? null;/);
 });
 
 /** an updater the source passes to setStatus inside `handler` (a regex on its body) */
@@ -103,7 +117,10 @@ test("the editor registers what it holds for the unload guard, the route blocker
 });
 
 test("an ended session is a sign-out, and a new sign-in reaches the open session instead of a new one", () => {
-  assert.match(source, /if \(reason === SESSION_EXPIRED\) void qc\.invalidateQueries\(\{ queryKey: \["me"\] \}\);/);
+  // the refusal's follow-up (lib/queries.ts afterRoomRefused) reads the session again
+  const queries = readFileSync(fileURLToPath(new URL("../src/lib/queries.ts", import.meta.url)), "utf8");
+  assert.match(queries, /if \(reason === SESSION_EXPIRED\) void qc\.invalidateQueries\(\{ queryKey: \["me"\] \}\);/);
+  assert.match(source, /afterRoomRefused\(qc, repo, reason\);/);
   assert.match(source, /\}, \[repo, docPath\]\);/, "the session effect does not follow me.wsToken");
   assert.match(source, /token,\n/, "the session signs in with the token getter");
   assert.match(source, /if \(me\.wsToken !== firstToken\.current\) reauthenticateRef\.current\(\);/);

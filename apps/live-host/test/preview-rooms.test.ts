@@ -25,12 +25,11 @@ import {
 import { Server } from "@hocuspocus/server";
 import WebSocket from "ws";
 import { removeAwarenessStates } from "y-protocols/awareness";
-import * as Y from "yjs";
 
 import { LineageStore } from "../src/adapters/sqlite/lineage-store.ts";
 import type { Session } from "../src/adapters/sqlite/sessions.ts";
 import { makeCollabHooks } from "../src/application/collab.ts";
-import { RoomMigrations } from "../src/application/room-migrations.ts";
+import { retireRoom, RoomMigrations } from "../src/application/room-migrations.ts";
 import { attendedDocument } from "../src/application/room-presence.ts";
 import { deleteModels, moveModels, type PreviewRooms } from "../src/application/scaffold.ts";
 import { DocSizeGuard } from "../src/domain/doc-size-guard.ts";
@@ -103,14 +102,7 @@ async function liveHost() {
       return doc ? attendedDocument(doc) : true;
     },
     // server.ts rooms.retire
-    retire: (name, notice) => {
-      const doc = server.hocuspocus.documents.get(name);
-      if (!doc) return undefined;
-      migrations.retire(name);
-      if (notice !== undefined) doc.broadcastStateless(notice);
-      server.hocuspocus.closeConnections(name);
-      return Y.encodeStateAsUpdate(doc);
-    },
+    retire: (name, notice) => retireRoom(server.hocuspocus, migrations, name, notice),
     hold: (rooms) => migrations.hold(rooms),
     saveLineage: (name, state) => lineage.save(name, state),
     by: "Bob",

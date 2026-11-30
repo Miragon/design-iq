@@ -3,13 +3,15 @@
  * functions the editor runs and test/connection-state.test.ts pins:
  *
  * - shownStatus: the room's own state, and Reconnecting while the socket of
- *   the rooms a board shows in place has dropped (lib/linked-files.ts);
+ *   the rooms a board shows in place has dropped, or Too many connections
+ *   while the Live Host refuses it at its connection cap (lib/linked-files.ts);
  * - editorHolds: what the editor holds that the Live Host has not confirmed,
  *   for the unload guard, the route blocker and the sign-out
  *   (lib/unconfirmed-changes.ts);
  * - watchClosedRoom: a room the host closed over a socket that stays up asks
  *   for a reload only once the socket outlived the close by `waitMs`;
- * - refusalText: the words for a room the host refused.
+ * - refusalText: the words for a room the host refused, linkedRefusalText for
+ *   a model a board shows (lib/linked-files.ts).
  */
 import { isGoneRefusal, isUnreadableRefusal, SESSION_EXPIRED, TOO_MANY_CONNECTIONS } from "@designiq/contracts/live";
 
@@ -21,9 +23,13 @@ import type { Unconfirmed } from "./unconfirmed-changes.ts";
 export type EditorStatus = "connecting" | "slow" | "busy" | "reconnecting" | "live" | "error";
 
 /** the status the toolbar shows: a live room reads Reconnecting while the
- *  socket of its linked rooms (a board's models) is down after it was up */
-export function shownStatus(own: EditorStatus, linkedOffline: boolean): EditorStatus {
-  return own === "live" && linkedOffline ? "reconnecting" : own;
+ *  socket of its linked rooms (a board's models) is down after it was up, and
+ *  busy while the Live Host refuses that socket at its connection cap (the
+ *  provider keeps trying, as for the room's own socket) */
+export function shownStatus(own: EditorStatus, linkedOffline: boolean, linkedRefused = false): EditorStatus {
+  if (own !== "live") return own;
+  if (linkedRefused) return "busy";
+  return linkedOffline ? "reconnecting" : own;
 }
 
 export interface EditorSyncState {
@@ -136,4 +142,27 @@ export function refusalText(reason: string, unsynced: number): string {
   // a board on disk its reader would not write back whole is refused as well: say why, not "denied"
   if (isUnreadableRefusal(reason)) return reason;
   return `Access denied: ${reason}`;
+}
+
+/**
+ * the banner for a model a board shows (lib/linked-files.ts LinkedRefusal) whose
+ * room the host refused: its sign-in at a rejoin is refused as the editor's own
+ * room's is, and the board said nothing of it (its node read Live, the edits made
+ * in it went nowhere). An ended session reads as for the editor's own room; the
+ * person's connection cap is retried (linked-files.ts CAP_RETRY_MS)
+ */
+export function linkedRefusalText(refusal: { path: string; reason: string; unsynced: number }): string {
+  const { path, reason, unsynced } = refusal;
+  if (reason === SESSION_EXPIRED) return refusalText(reason, unsynced);
+  if (reason === TOO_MANY_CONNECTIONS) {
+    return (
+      "You have too many live connections open, so the models on this board cannot connect. designIQ keeps " +
+      "trying: close designIQ in other tabs or windows to free a connection."
+    );
+  }
+  if (isGoneRefusal(reason)) {
+    return `${reason}.` + (unsynced > 0 ? " What was changed in it on this board since is not saved." : "");
+  }
+  if (isUnreadableRefusal(reason)) return reason;
+  return `Access denied to ${path}: ${reason}`;
 }

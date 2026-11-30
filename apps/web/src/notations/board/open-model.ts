@@ -7,7 +7,11 @@
  *   first, since the shell is told of no model created elsewhere (ModelPaths.recheck); one whose
  *   file is not there then says so and is asked for again when the list changes; one whose model
  *   moved follows it (a moved notice of its room, or a list the shell loaded anew for it:
- *   ModelPaths.relocation).
+ *   ModelPaths.relocation). What its session holds then goes with it: the node that opens the
+ *   new path carries into its room what that room lacks (CarriedEdits), an edit made just
+ *   before the move and still on its way, which the old room never got. So does a node the
+ *   board moves to the new path itself (the Live Host rewrote the board while this one's
+ *   sockets were down, so no notice came): the board destroys it with no relocate before.
  * - Its editor: the PRODUCT editor of the notation (product-mount.ts), unmodified, into a child of
  *   the node's element, once the room has synced: a live session's text arrives after it opened,
  *   and an editor mounted before would import nothing.
@@ -24,14 +28,28 @@
  *   history the room refuses, the size limit, a file that is gone) or a room that is not taken
  *   back while the socket stays up (watchClosedRoom). It failed at every close before, and
  *   stayed failed after each deploy until the page was reloaded.
+ * - Its room refused: a socket refused at the connection cap, or a sign-in a later one lifts
+ *   (the person's session ended, the person's connection cap), is waited out, before the first
+ *   sync as after it; the shell says why (lib/linked-files.ts). A file that is gone says so in
+ *   place, takes no input and follows where the model went; any other refusal fails the node.
+ *   A refusal at a rejoin after the first sync said nothing before: the node read Live, and
+ *   what was typed in it went nowhere.
  * - The end: the editor first, then the session it was bound to, one task after destroy(): what
  *   the editor committed last is still on its way to the room then. What is still on its way
  *   when the node goes (a session that syncs, an editor that loads) is closed when it arrives,
  *   and `closed` says when nothing of the node is bound any more.
  * Node-loadable: the shell's parts and the product editor are injected.
  */
-import { DOC_TOO_LARGE, HISTORY_RENEWED, isGoneRefusal, STALE_HISTORY } from "@designiq/contracts/live";
-import type { LiveSession } from "@designiq/live-client";
+import {
+  DOC_TOO_LARGE,
+  HISTORY_RENEWED,
+  isGoneRefusal,
+  isUnreadableRefusal,
+  SESSION_EXPIRED,
+  STALE_HISTORY,
+  TOO_MANY_CONNECTIONS,
+} from "@designiq/contracts/live";
+import { type CarriedState, carriedState, carryInto, type LiveSession, SyncTimeoutError } from "@designiq/live-client";
 import type { EmbeddedEditor, EmbeddedEditorContext } from "@miragon/board-renderer";
 
 import { watchClosedRoom } from "../../lib/connection-state.ts";
@@ -43,7 +61,9 @@ import { modelPresence } from "./presence.ts";
 import type { ProductMount } from "./product-mount.ts";
 import { releaseDiagramJs } from "./release.ts";
 
-/** a linked model that does not sync within this time counts as failed: its node says so */
+/** a linked model that does not sync within this time counts as failed: its node says so. Not
+ *  while the Live Host refuses its socket at the connection cap: the provider keeps trying, and the
+ *  shell says why (lib/linked-files.ts refused) */
 export const LINK_TIMEOUT_MS = 20_000;
 
 export interface OpenModelDeps {
@@ -57,6 +77,74 @@ export interface OpenModelDeps {
   readonly log?: (line: string) => void;
   /** how long a room closed over a socket that stays up may wait to be taken back (tests) */
   readonly closedRoomWaitMs?: number;
+  /** what the board's nodes held when they went, for the node opened next with their id (one per
+   *  board: createBoardHost). Absent: a node's session ends with it, what it held included */
+  readonly carried?: CarriedEdits;
+}
+
+/**
+ * A board's nodes follow a renamed or moved model to its new path: the board destroys the node at
+ * the old path and opens one with the same id at the new one, after the node relocated (the Live
+ * Host's notice, a list loaded anew) or when the Live Host rewrote the board while this board's
+ * sockets were down (no notice came then). The Live Host closes the old room right after its
+ * notice, so an edit made in the node just before (still on its way, or made while the notice
+ * travelled, or while the sockets were down) never reached the room whose state became the new
+ * one's: it went with the old node's session, and the leave guard stopped asking.
+ *
+ * A node that goes while its session holds changes the room has not confirmed keeps that session
+ * open here instead of ending it: the shell still counts what it holds (the leave guard asks), and
+ * it sends them once its room is back and ends then. The node opened next with the same id takes
+ * its state and carries into its own room what that room lacks once it synced (carryInto of
+ * @designiq/live-client, which refuses a foreign history), as the shell's own editor does for its
+ * document (lib/carry-over.ts); the kept session ends then. Two nodes of one model each keep theirs.
+ * The rest end with the board's linked socket.
+ */
+export interface CarriedEdits {
+  /** the session of the node `nodeId` that went holding changes its room has not confirmed */
+  keep(nodeId: string, session: LiveSession): void;
+  /** the states of what was kept for `nodeId`, once: their sessions end */
+  take(nodeId: string): CarriedState[];
+}
+
+export function carriedEdits(): CarriedEdits {
+  const kept = new Map<string, Array<{ session: LiveSession; off: () => void }>>();
+  const drop = (nodeId: string, entry: { session: LiveSession; off: () => void }): void => {
+    const rest = (kept.get(nodeId) ?? []).filter((one) => one !== entry);
+    if (rest.length > 0) kept.set(nodeId, rest);
+    else kept.delete(nodeId);
+  };
+  return {
+    keep(nodeId, session) {
+      const entry = { session, off: () => undefined as void };
+      kept.set(nodeId, [...(kept.get(nodeId) ?? []), entry]);
+      // its room came back and confirmed them: nothing is left to carry
+      entry.off = session.onUnsynced((count) => {
+        if (count > 0) return;
+        entry.off();
+        drop(nodeId, entry);
+        session.destroy();
+      });
+    },
+    take(nodeId) {
+      const entries = kept.get(nodeId) ?? [];
+      kept.delete(nodeId);
+      return entries.map(({ session, off }) => {
+        off();
+        const state = carriedState(session.doc);
+        session.destroy();
+        return state;
+      });
+    },
+  };
+}
+
+/** the wait for the first sync ended in a refusal no later sign-in lifts */
+class RoomRefused extends Error {
+  readonly reason: string;
+  constructor(reason: string) {
+    super(refusalLine(reason));
+    this.reason = reason;
+  }
 }
 
 export interface OpenedModel extends EmbeddedEditor {
@@ -65,6 +153,31 @@ export interface OpenedModel extends EmbeddedEditor {
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/** a sign-in refusal a later sign-in lifts: the person's session ended (a new sign-in signs the
+ *  board's rooms in again), or the person holds too many connections (lib/linked-files.ts retries) */
+const passing = (reason: string): boolean => reason === SESSION_EXPIRED || reason === TOO_MANY_CONNECTIONS;
+
+/** what a node whose room the Live Host refused for good says after its line */
+function refusalLine(reason: string): string {
+  if (isGoneRefusal(reason)) return `${reason}.`;
+  if (isUnreadableRefusal(reason)) return reason;
+  return `Access denied: ${reason}`;
+}
+
+/** the next answer to the room's sign-in (a sync or a refusal), or the node's end: a wait that
+ *  never loops on a refusal it already had */
+function nextAnswer(linked: LiveSession, ended: Promise<void>): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const offs: Array<() => void> = [];
+    const done = (): void => {
+      for (const off of offs.splice(0)) off();
+      resolve();
+    };
+    offs.push(linked.onSynced(done), linked.onSignInRefused(done));
+    void ended.then(done);
+  });
+}
 
 /** what a close of the room nothing brings back says, or undefined for a close the session
  *  rejoins after (a restart's) */
@@ -113,6 +226,10 @@ export function openModel(context: EmbeddedEditorContext, deps: OpenModelDeps): 
   let following = false;
   /** the person is announced in the session's room */
   let announced = false;
+  /** the session's changes its room has not confirmed */
+  let unsynced = 0;
+  /** the Live Host refused the session's room as gone: the node says so until it synced again */
+  let refusedGone = false;
   let wantsFocus = false;
   const shown = new Set<() => void>();
 
@@ -158,8 +275,11 @@ export function openModel(context: EmbeddedEditorContext, deps: OpenModelDeps): 
       linkedFiles.present(linked, now);
     });
   };
+  // the board destroys this node and opens one at the new path with the same id: what the
+  // session holds that its room has not confirmed goes on there (CarriedEdits, at the end)
   const relocate = (to: string): void => {
-    if (!ended && to !== path) context.relocate(to);
+    if (ended || to === path) return;
+    context.relocate(to);
   };
 
   /** the editor first (it unbinds), then the session it was bound to; deferred while one mounts */
@@ -184,7 +304,12 @@ export function openModel(context: EmbeddedEditorContext, deps: OpenModelDeps): 
     const end = (): void => {
       if (gone) contained("the editor's destroy()", () => gone.destroy());
       for (const off of offs) contained("a session listener's removal", off);
-      if (linked) contained("the session's destroy()", () => linked.destroy());
+      // a node that goes holding changes its room has not confirmed (its model moved, the socket
+      // is down): its session stays open for them, for the node opened next with its id
+      if (linked && ended && unsynced > 0 && deps.carried) {
+        const { carried } = deps;
+        contained("keeping what the session holds", () => carried.keep(context.nodeId, linked));
+      } else if (linked) contained("the session's destroy()", () => linked.destroy());
       if (!ended) return;
       state.remove();
       host.remove();
@@ -205,6 +330,24 @@ export function openModel(context: EmbeddedEditorContext, deps: OpenModelDeps): 
     state.show("failed", messageOf(error));
     fail(error instanceof Error ? error : new Error(messageOf(error)));
     close();
+  };
+  /**
+   * The Live Host refused the room for good (its reason): a file that is gone (renamed, moved or
+   * deleted while this board's sockets were down) says so in place and takes no input, and the
+   * node follows where the model went; what its session holds stays with it until then (a node
+   * that relocates carries it on). Any other refusal fails the node.
+   */
+  const refusedForGood = (linked: LiveSession, reason: string): void => {
+    if (ended || session !== linked || moved) return;
+    if (!isGoneRefusal(reason)) return failed(new Error(refusalLine(reason)));
+    host.inert = true;
+    // nothing was drawn, nothing could be typed: the session has nothing to keep, and the node
+    // opens anew once the list has the path again. Else the session stays with its canvas, and
+    // a list older than the refusal gives it no input back
+    if (!drawn && !mounting && !editor) close();
+    else refusedGone = true;
+    state.show("gone");
+    void follow();
   };
 
   /** the model's text holds what its canvas cannot show (review H17): its canvas saves nothing meanwhile */
@@ -276,7 +419,8 @@ export function openModel(context: EmbeddedEditorContext, deps: OpenModelDeps): 
       void follow();
       return;
     }
-    if (listed !== true) return;
+    // a list that still has a file the Live Host refused as gone is older than the refusal
+    if (listed !== true || refusedGone) return;
     host.inert = false;
     // a node whose file could not be opened is asked for again when the list has its path
     if (!session && !mounting) void start();
@@ -327,6 +471,7 @@ export function openModel(context: EmbeddedEditorContext, deps: OpenModelDeps): 
       return;
     }
     session = linked;
+    refusedGone = false;
     // a room closed over a socket that stays up, never taken back: the node fails
     const closedRoom = watchClosedRoom({
       stranded: () => {
@@ -337,6 +482,13 @@ export function openModel(context: EmbeddedEditorContext, deps: OpenModelDeps): 
     });
     /** the room was closed for a restart: the next sync takes it back */
     let rejoining = false;
+    /** the Live Host refused the socket at its connection cap, and the room has not synced since */
+    let refusedAtCap = false;
+    /** the Live Host refused the room's sign-in or load (its reason), and it has not synced since */
+    let signInRefusal: string | undefined;
+    /** the room synced once: the editor is (being) mounted */
+    let syncedOnce = false;
+    unsynced = 0;
     sessionOffs.push(
       // renamed or moved while the board has it open: the Live Host says where it went, then closes the room
       linked.onMoved((notice) => {
@@ -355,7 +507,22 @@ export function openModel(context: EmbeddedEditorContext, deps: OpenModelDeps): 
         closedRoom.closed();
       }),
       linked.onOnline((online) => closedRoom.online(online)),
+      linked.onRefused(() => (refusedAtCap = true)),
+      linked.onSignInRefused((reason) => {
+        refusedAtCap = false;
+        signInRefusal = reason;
+        // before the first sync the wait below answers it
+        if (syncedOnce && !passing(reason)) refusedForGood(linked, reason);
+      }),
+      linked.onUnsynced((count) => (unsynced = count)),
       linked.onSynced(() => {
+        refusedAtCap = false;
+        signInRefusal = undefined;
+        if (refusedGone && session === linked) {
+          refusedGone = false;
+          host.inert = false;
+          if (state.current() === "gone") state.show(drawn ? "ready" : "loading");
+        }
         closedRoom.synced();
         if (!rejoining) return;
         rejoining = false;
@@ -365,14 +532,47 @@ export function openModel(context: EmbeddedEditorContext, deps: OpenModelDeps): 
     );
     state.show(drawn ? "ready" : "loading");
     try {
-      await Promise.race([linked.whenSynced(LINK_TIMEOUT_MS), new Promise<void>((resolve) => (wake = resolve))]);
+      const woken = new Promise<void>((resolve) => (wake = resolve));
+      for (;;) {
+        try {
+          await Promise.race([linked.whenSynced(LINK_TIMEOUT_MS), woken]);
+          break;
+        } catch (error) {
+          if (ended || session !== linked) throw error;
+          // refused at its sign-in, which whenSynced answers at once from then on: one a later
+          // sign-in lifts waits for that sign-in's answer, never in a loop of rejections (it
+          // looped in microtasks, and the tab froze); any other refusal is final
+          if (signInRefusal !== undefined) {
+            if (!passing(signInRefusal)) throw new RoomRefused(signInRefusal);
+            await nextAnswer(linked, woken);
+            continue;
+          }
+          // a wait that ran out while the Live Host refuses the socket at its connection cap is
+          // no failure: the provider keeps trying, and a connection closed elsewhere lets this
+          // one in (it failed after the wait before, and stayed failed once one was free)
+          if (error instanceof SyncTimeoutError && refusedAtCap) continue;
+          throw error;
+        }
+      }
     } catch (error) {
-      if (session === linked) failed(error);
+      if (session !== linked) return;
+      if (error instanceof RoomRefused) refusedForGood(linked, error.reason);
+      else failed(error);
       return;
     } finally {
       wake = undefined;
     }
     if (ended || session !== linked) return;
+    syncedOnce = true;
+    // opened where a model moved to: what the node held at its old path and this room lacks
+    for (const state of deps.carried?.take(context.nodeId) ?? []) {
+      if (carryInto(linked.doc, state) === "diverged") {
+        ctx.onSyncError(
+          `${path}: the edits made on the board just before the model moved could not be carried over, ` +
+            "as its history changed meanwhile. Check the model and make them again if they are missing.",
+        );
+      }
+    }
     present(armed());
     sessionOffs.push(texts.add(path, linked.content));
     mounting = true;

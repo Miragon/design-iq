@@ -10,7 +10,7 @@ import { AppError } from "@designiq/http-kit";
 
 import { type SyncDeps, syncPreview, syncRepo, unstoredPaths } from "../src/application/sync.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
-import { ChangesMovedError, NotKeptError } from "../src/repos/workspaces.ts";
+import { ChangesMovedError, NotKeptError, ResetIncompleteError } from "../src/repos/workspaces.ts";
 
 const REPO: ConnectedRepo = {
   fullName: "acme/models",
@@ -214,6 +214,58 @@ test("syncRepo: a loaded room nobody is in is retired, its loads held until the 
   assert.deepEqual(events, [`hold:${held}`, `retire:${held}`, "release"]);
 });
 
+test("syncRepo: what a retired room held goes into its lineage first; a reset that fails names what live.db refused", async () => {
+  const kept = "acme/models/processes/order.bpmn";
+  const refused = "acme/models/processes/ship.bpmn";
+  const tooLarge = "acme/models/processes/big.bpmn";
+  const events: string[] = [];
+  const states: Record<string, Uint8Array> = {
+    [kept]: new Uint8Array(4),
+    [refused]: new Uint8Array(4),
+    [tooLarge]: new Uint8Array(64),
+  };
+  let resetFails = false;
+  const { deps: d } = deps({
+    liveDocs: () => [kept, refused, tooLarge],
+    maxDocBytes: 32,
+    previews: {
+      attended: () => false,
+      retire: async (room) => states[room],
+      hold: () => () => undefined,
+      saveLineage: (room) => {
+        if (room === refused) throw new Error("database is locked");
+        events.push(`saved:${room}`);
+      },
+    },
+    workspaces: {
+      isHostRepo: () => false,
+      ensure: async () => "/ws",
+      resetToDefault: async () => {
+        events.push("reset");
+        if (resetFails) throw new Error("fetch failed");
+        return { changed: [] };
+      },
+    },
+    lineageFollowsFile: () => undefined,
+  });
+  const errors: string[] = [];
+  const original = console.error;
+  console.error = (line: unknown) => void errors.push(String(line));
+  try {
+    await syncRepo(d, REPO);
+    assert.deepEqual(events, [`saved:${kept}`, "reset"], "kept before the reset, never past the size limit");
+    assert.deepEqual(errors, [], "a reset that went through discarded them as confirmed");
+    events.length = 0;
+    resetFails = true;
+    await assert.rejects(syncRepo(d, REPO), /fetch failed/);
+  } finally {
+    console.error = original;
+  }
+  assert.equal(errors.length, 1);
+  assert.match(errors[0] ?? "", /failed after it closed .*ship\.bpmn.*big\.bpmn.*is lost/);
+  assert.doesNotMatch(errors[0] ?? "", /order\.bpmn/, "the kept one is not lost");
+});
+
 test("syncRepo: a snapshot other than the one confirmed is a 409; no copy is a 503; the kept ref comes back", async () => {
   let fail: "copy" | undefined;
   const { deps: d } = deps({
@@ -296,4 +348,85 @@ test("a change the host could not store is in no file: the confirmation lists it
     () => syncRepo(d, REPO, "petra", shown.token),
     (e: AppError) => e.code === "sync/changes-moved",
   );
+});
+
+test("syncRepo: a person who opened a loaded room while the rooms before it were retired refuses the reset; what those held stays", async () => {
+  const order = "acme/models/processes/order.bpmn";
+  const ship = "acme/models/processes/ship.bpmn";
+  const events: string[] = [];
+  const attended = new Set<string>();
+  const { deps: d, calls } = deps({
+    liveDocs: () => [order, ship],
+    previews: {
+      attended: (room) => attended.has(room),
+      retire: async (room) => {
+        events.push(`retire:${room}`);
+        // the retire waits for a store on its way: meanwhile someone opens the next model,
+        // and Hocuspocus hands them its loaded room at once
+        attended.add(ship);
+        return new Uint8Array(4);
+      },
+      hold: () => () => void events.push("release"),
+      saveLineage: (room) => void events.push(`saved:${room}`),
+    },
+    lineageFollowsFile: (_repo, path) => void events.push(`follows:${path}`),
+  });
+  await assert.rejects(syncRepo(d, REPO), (e: unknown) => {
+    assert.ok(e instanceof AppError);
+    assert.equal(e.code, "sync/live-sessions");
+    assert.equal(e.status, 409);
+    return true;
+  });
+  assert.equal(calls.reset, 0, "nothing reset");
+  // the room retired before is kept in live.db and loads from there once released; the one
+  // the person is in was never retired
+  assert.deepEqual(events, [`retire:${order}`, `saved:${order}`, "release"]);
+});
+
+test("syncRepo: a reset whose cleanup failed after git reset --hard: every reset file and retired room follows main's file, and the error says so", async () => {
+  const order = "acme/models/processes/order.bpmn";
+  const ship = "acme/models/processes/ship.bpmn";
+  const followed: string[] = [];
+  const moves: string[] = [];
+  const { deps: d } = deps({
+    liveDocs: () => [order, ship],
+    previews: {
+      attended: () => false,
+      retire: async () => new Uint8Array(4),
+      hold: () => () => undefined,
+      saveLineage: () => undefined,
+    },
+    todoJobs: { move: (_repo, from, to) => void moves.push(`${to.file} <- ${from.id}`) },
+    workspaces: {
+      isHostRepo: () => false,
+      ensure: async () => "/ws",
+      renames: async () => [{ from: "processes/old.bpmn", to: "processes/new.bpmn" }],
+      resetToDefault: async () => {
+        throw new ResetIncompleteError(
+          ["processes/order.bpmn", "processes/old.bpmn", "processes/new.bpmn"],
+          undefined,
+          "warning: failed to remove processes/drafts/a.bpmn: Permission denied",
+        );
+      },
+    },
+    lineageFollowsFile: (_repo, path) => void followed.push(path),
+  });
+  await assert.rejects(syncRepo(d, REPO, "petra"), (e: unknown) => {
+    assert.ok(e instanceof AppError);
+    assert.equal(e.code, "sync/incomplete");
+    assert.equal(e.status, 500);
+    assert.equal(e.expose, true);
+    assert.match(e.message, /files were reset to the default branch, but the cleanup after the reset failed/);
+    assert.match(e.message, /Load the latest state again/);
+    return true;
+  });
+  // the reset's files, then the retired room the reset did not touch: none writes its old state back
+  assert.deepEqual(followed, [
+    "processes/order.bpmn",
+    "processes/old.bpmn",
+    "processes/new.bpmn",
+    "processes/ship.bpmn",
+  ]);
+  // the renamed model's old file is back: its todos went back with it
+  assert.deepEqual(moves, ["processes/old.bpmn <- new"]);
 });
