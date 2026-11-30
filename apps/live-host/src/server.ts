@@ -52,7 +52,7 @@ import { LiveGrants } from "./application/live-grants.ts";
 import { LoginCodeStore } from "./application/login-codes.ts";
 import { RepoActivity } from "./application/repo-activity.ts";
 import { restoreUnreleased } from "./application/restore-unreleased.ts";
-import { retireRoom, RoomMigrations } from "./application/room-migrations.ts";
+import { retireRoom, RoomMigrations, storePending } from "./application/room-migrations.ts";
 import { attendedDocument, peersOfDocument } from "./application/room-presence.ts";
 import { StoreHealth } from "./application/store-health.ts";
 import { TodoJobs } from "./application/todo-jobs.ts";
@@ -774,6 +774,12 @@ const httpServer = startApi(PORT, {
     // room no longer stays loaded for it
     retire: (room, notice) => retireRoom(server.hocuspocus, migrations, room, notice, (r) => storeHealth.forget(r)),
     hold: (rooms) => migrations.hold(rooms),
+  },
+  // a REST or MCP write that reaches a room retired meanwhile answers 409, not 200
+  migrations,
+  // "Load latest" lists and checks the files once their pending stores wrote them
+  flushStores: async (rooms) => {
+    await Promise.all(rooms.map((room) => storePending(server.hocuspocus, room, storeAgain)));
   },
   connectionSource,
   issues,

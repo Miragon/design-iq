@@ -12,22 +12,33 @@
  *                  in place (a second, divergent CRDT history)
  *
  * The collab hooks consult it (isRetired, settled) and clean up on unload
- * (forget); server.ts retires a loaded room through retireRoom. In-memory on
- * purpose: a restart unloads every room anyway.
+ * (forget); server.ts retires a loaded room through retireRoom. A REST or MCP
+ * write that reaches a retired room's document refuses (application/content.ts):
+ * its state already went to the new room, the deleted file or the reset, and a
+ * change applied now would be in none of them. In-memory on purpose: a restart
+ * unloads every room anyway.
  */
+import { parseMovedNotice } from "@designiq/contracts/live";
 import * as Y from "yjs";
 
 export class RoomMigrations {
-  private readonly retired = new Set<string>();
+  /** each retired room, with the path its model moved to (undefined: deleted or reset) */
+  private readonly retired = new Map<string, string | undefined>();
   private readonly holds = new Map<string, Promise<void>>();
 
-  /** the room's document must never persist again */
-  retire(room: string): void {
-    this.retired.add(room);
+  /** the room's document must never persist again; `to`: the path its model moved to */
+  retire(room: string, to?: string): void {
+    this.retired.set(room, to);
   }
 
   isRetired(room: string): boolean {
     return this.retired.has(room);
+  }
+
+  /** where a retired room's model moved to: undefined when it is not retired, or was
+   *  deleted or reset rather than moved */
+  movedTo(room: string): string | undefined {
+    return this.retired.get(room);
   }
 
   /** the retired room unloaded — a file created at its path later is a new room */
@@ -94,7 +105,7 @@ export async function retireRoom<D extends RetiringDocument>(
 ): Promise<Uint8Array | undefined> {
   const doc = host.documents.get(room);
   if (!doc) return undefined;
-  migrations.retire(room);
+  migrations.retire(room, notice === undefined ? undefined : parseMovedNotice(notice)?.to);
   forget?.(room);
   const unattended = doc.getConnectionsCount() === 0;
   if (notice !== undefined) doc.broadcastStateless(notice);
@@ -108,4 +119,30 @@ export async function retireRoom<D extends RetiringDocument>(
   // no disconnect left to unload it
   if (unattended) void host.unloadDocument(doc);
   return state;
+}
+
+/** the surface of Hocuspocus a store of a loaded room goes through (storePending) */
+export interface StoringHost<D extends Pick<RetiringDocument, "saveMutex">> {
+  documents: Map<string, D>;
+  /** Hocuspocus' store debounce: a store waits there under `onStoreDocument-<room>` */
+  debouncer: { isDebounced(id: string): boolean };
+}
+
+/**
+ * A loaded room's store that waits in Hocuspocus' debounce runs now (`store`:
+ * server.ts storeAgain), and one under way is waited for: what the room took in
+ * the last seconds is in its file then. "Load latest" asks first (sync.ts
+ * flushStores): its list of what the reset discards is read from the checkout,
+ * and an edit still in the debounce (a board's model edited, then Done, a moment
+ * before) was in no file yet, so it was discarded without being named.
+ */
+export async function storePending<D extends Pick<RetiringDocument, "saveMutex">>(
+  host: StoringHost<D>,
+  room: string,
+  store: (room: string) => Promise<unknown>,
+): Promise<void> {
+  const doc = host.documents.get(room);
+  if (!doc) return;
+  if (host.debouncer.isDebounced(`onStoreDocument-${room}`)) await store(room);
+  else if (doc.saveMutex.isLocked()) await doc.saveMutex.waitForUnlock();
 }

@@ -10,7 +10,14 @@ import { readFileSync } from "node:fs";
 import { mock, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { type MovedNotice, presenceColor, type PresenceUser } from "@designiq/contracts/live";
+import {
+  goneReason,
+  type MovedNotice,
+  presenceColor,
+  type PresenceUser,
+  SESSION_EXPIRED,
+  TOO_MANY_CONNECTIONS,
+} from "@designiq/contracts/live";
 import type { LiveSession, LiveSessionGroup } from "@designiq/live-client";
 
 import { linkedFileRefusal, linkedFiles } from "../src/lib/linked-files.ts";
@@ -24,6 +31,7 @@ function fakeSession(room: string) {
   const unsyncedListeners = new Set<(count: number) => void>();
   const onlineListeners = new Set<(online: boolean) => void>();
   const refusedListeners = new Set<(reason: string) => void>();
+  const signInListeners = new Set<(reason: string) => void>();
   const syncedListeners = new Set<() => void>();
   const state = { unsynced: 0, online: false };
   const session = {
@@ -45,6 +53,10 @@ function fakeSession(room: string) {
     onRefused(listener: (reason: string) => void) {
       refusedListeners.add(listener);
       return () => void refusedListeners.delete(listener);
+    },
+    onSignInRefused(listener: (reason: string) => void) {
+      signInListeners.add(listener);
+      return () => void signInListeners.delete(listener);
     },
     onSynced(listener: () => void) {
       syncedListeners.add(listener);
@@ -70,18 +82,27 @@ function fakeSession(room: string) {
     refused() {
       for (const listener of [...refusedListeners]) listener("too many live connections");
     },
+    /** the test's: the host refused the room's sign-in or load */
+    signInRefused(reason: string) {
+      for (const listener of [...signInListeners]) listener(reason);
+    },
     /** the test's: the session synced */
     synced() {
       for (const listener of [...syncedListeners]) listener();
     },
-    listening: () => unsyncedListeners.size + onlineListeners.size + refusedListeners.size + syncedListeners.size,
+    listening: () =>
+      unsyncedListeners.size +
+      onlineListeners.size +
+      refusedListeners.size +
+      signInListeners.size +
+      syncedListeners.size,
   };
   return session;
 }
 type FakeSession = ReturnType<typeof fakeSession>;
 
 /** the shell's dependencies, recording the socket groups it opens */
-function shell(listed: () => ReadonlySet<string> | undefined = () => MODELS) {
+function shell(listed: () => ReadonlySet<string> | undefined = () => MODELS, capRetryMs?: number) {
   const groups: { sessions: FakeSession[]; destroyed: number; failure?: Error }[] = [];
   const linked = linkedFiles({
     listed,
@@ -105,6 +126,7 @@ function shell(listed: () => ReadonlySet<string> | undefined = () => MODELS) {
       } satisfies LiveSessionGroup;
     },
     user: USER,
+    ...(capRetryMs !== undefined ? { capRetryMs } : {}),
   });
   return { linked, groups };
 }
@@ -259,6 +281,7 @@ test("a linked file that moves tells the shell, whose model list then loads agai
           onUnsynced: () => () => undefined,
           onOnline: () => () => undefined,
           onRefused: () => () => undefined,
+          onSignInRefused: () => () => undefined,
           onSynced: () => () => undefined,
           destroy: () => undefined,
         }) as unknown as LiveSession,
@@ -355,4 +378,64 @@ test("a new sign-in reaches every linked file the host refused, over the group",
   linked.files.open("processes/order.bpmn");
   linked.reauthenticate();
   assert.equal(groups[0]!.sessions[0]!.reauthenticated, 1);
+});
+
+test("a linked file whose sign-in or load the host refused is said, with its path, until it synced again", () => {
+  const { linked, groups } = shell();
+  let told = 0;
+  linked.onState(() => told++);
+  const order = linked.files.open("processes/order.bpmn");
+  linked.files.open("maps/market.owm");
+  const [orderFake, mapFake] = groups[0]!.sessions;
+  orderFake!.online(true);
+  mapFake!.online(true);
+  orderFake!.unsynced(1);
+  // refused at a rejoin: its file is gone, as for the editor's own room
+  orderFake!.signInRefused(goneReason("processes/order.bpmn"));
+  assert.ok(told > 0, "the editor is told");
+  assert.deepEqual(linked.state().refusal, {
+    path: "processes/order.bpmn",
+    reason: goneReason("processes/order.bpmn"),
+    unsynced: 1,
+  });
+  assert.equal(linked.state().refused, false, "no retry: the toolbar keeps its state, the banner says why");
+  mapFake!.signInRefused(SESSION_EXPIRED);
+  assert.equal(linked.state().refusal?.path, "processes/order.bpmn", "the first refused file is said");
+  // the board lets go of the gone one: the other refusal is said
+  order.destroy();
+  assert.deepEqual(linked.state().refusal, { path: "maps/market.owm", reason: SESSION_EXPIRED, unsynced: 0 });
+  // signed in again: nothing to say
+  mapFake!.synced();
+  assert.equal(linked.state().refusal, undefined);
+  assert.deepEqual(linked.state(), { unsynced: 0, offline: false, refused: false });
+});
+
+test("linked files refused at the person's connection cap read refused and sign in again until one passes", async () => {
+  const { linked, groups } = shell(() => MODELS, 10);
+  linked.files.open("processes/order.bpmn");
+  linked.files.open("maps/market.owm");
+  const [orderFake, mapFake] = groups[0]!.sessions;
+  // the person's cap refuses the sign-in (not the socket): every room on the socket is refused
+  orderFake!.signInRefused(TOO_MANY_CONNECTIONS);
+  mapFake!.signInRefused(TOO_MANY_CONNECTIONS);
+  assert.equal(linked.state().refused, true, "the toolbar reads Too many connections, retrying");
+  assert.equal(linked.state().refusal?.reason, TOO_MANY_CONNECTIONS);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(orderFake!.reauthenticated, 1, "signed in again once, over the group");
+  assert.equal(mapFake!.reauthenticated, 1);
+  // still at the cap: refused again, and tried again
+  orderFake!.signInRefused(TOO_MANY_CONNECTIONS);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(orderFake!.reauthenticated, 2);
+  // a connection was free: both synced, no more tries
+  orderFake!.synced();
+  mapFake!.synced();
+  assert.equal(linked.state().refused, false);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(orderFake!.reauthenticated, 2);
+  // closed while refused: no try after the editor went
+  orderFake!.signInRefused(TOO_MANY_CONNECTIONS);
+  linked.close();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(orderFake!.reauthenticated, 2);
 });

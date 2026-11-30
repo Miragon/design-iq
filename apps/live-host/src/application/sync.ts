@@ -20,7 +20,12 @@
  * (keepRetired): a reset that fails then loses nothing of it, and one that goes
  * through discards it with the rest of the unreleased changes, which the web
  * client confirms first (the model list counts a room whose store failed as
- * changed).
+ * changed). The loaded rooms' pending stores run before the list is read and
+ * again before the reset checks what was confirmed (flushRepo), so an edit of
+ * the last seconds is in a file and on the list. A person who opens a loaded
+ * room while the rooms before it are retired refuses the reset as at the check.
+ * A reset whose cleanup failed after `git reset --hard` left main's files: the
+ * lineages follow them as after one that went through (IncompleteSync).
  *
  * Pure orchestration over injected surfaces (the git subprocess stays behind
  * WorkspaceManager, lineage behind dropLineage). ApiOptions structurally
@@ -35,7 +40,7 @@ import { AppError } from "@designiq/http-kit";
 import { byExtension, hasTodos, modelStem } from "@designiq/notations";
 
 import type { ConnectedRepo } from "../repos/registry.ts";
-import { ChangesMovedError, NotKeptError } from "../repos/workspaces.ts";
+import { ChangesMovedError, NotKeptError, ResetIncompleteError } from "../repos/workspaces.ts";
 import type { PreviewRooms } from "./scaffold.ts";
 
 export interface SyncDeps {
@@ -67,6 +72,11 @@ export interface SyncDeps {
   /** the host could not store the room's latest change (StoreHealth.failure): it is
    *  in the host's memory or in live.db alone, in no file of the checkout */
   unstored?: (room: string) => boolean;
+  /** run the debounced stores of these loaded rooms now (room-migrations.ts storePending):
+   *  an edit of the last seconds is in no file of the checkout until its store, so the
+   *  confirmation did not name it and the reset discarded it unasked (flushRepo).
+   *  Absent: nothing is flushed */
+  flushStores?: (rooms: string[]) => Promise<void>;
   /** one room's file was rewritten from the new tree: its lineage takes the file in
    *  at the next open (LineageStore.markFileAuthoritative), never a fresh seed a
    *  client with the old history would merge into twice */
@@ -88,6 +98,41 @@ export function unstoredPaths(opts: Pick<SyncDeps, "liveDocs" | "unstored">, rep
     .filter((room) => room.startsWith(prefix) && unstored(room))
     .map((room) => room.slice(prefix.length))
     .sort();
+}
+
+/** the loaded rooms of `repo` (repo-qualified document names) */
+const loadedRooms = (opts: Pick<SyncDeps, "liveDocs">, repo: ConnectedRepo): string[] =>
+  opts.liveDocs().filter((room) => room.startsWith(roomPrefix(repo.fullName)));
+
+/**
+ * The stores of `repo`'s loaded rooms that wait in their debounce run now, so their
+ * edits are in the checkout's files: what the confirmation lists and what the token
+ * the person confirmed covers. A board's model edited, then Done (its room a preview
+ * nobody is in, which the reset retires), was in no file for up to the debounce: the
+ * list did not name it, the toast said "Already up to date", and the edit was gone.
+ */
+async function flushRepo(opts: Pick<SyncDeps, "liveDocs" | "flushStores">, repo: ConnectedRepo): Promise<void> {
+  const rooms = loadedRooms(opts, repo);
+  if (opts.flushStores && rooms.length > 0) await opts.flushStores(rooms);
+}
+
+/**
+ * GET …/sync: what "Load latest" would discard now, and the token that confirms it
+ * (syncPreview), read once the loaded rooms' pending stores wrote their files.
+ */
+export async function syncDiscardPreview(
+  opts: Pick<SyncDeps, "liveDocs" | "unstored" | "flushStores"> & {
+    workspaces: Pick<SyncDeps["workspaces"], "ensure"> & {
+      discardPreview(repo: ConnectedRepo): Promise<{ discard: string[]; token: string }>;
+    };
+  },
+  repo: ConnectedRepo,
+): Promise<{ branch: string; discard: string[]; token: string }> {
+  await opts.workspaces.ensure(repo);
+  await flushRepo(opts, repo);
+  // and a change the host could not store: in no file, yet the reset retires its room
+  const unstored = unstoredPaths(opts, repo);
+  return { branch: repo.defaultBranch, ...syncPreview(await opts.workspaces.discardPreview(repo), unstored) };
 }
 
 /** the token's part for the unstored rooms: none while there are none, so a
@@ -125,16 +170,13 @@ export async function syncRepo(
       { status: 422, expose: true },
     );
   }
-  const loaded = opts.liveDocs().filter((d) => d.startsWith(roomPrefix(repo.fullName)));
+  const loaded = loadedRooms(opts, repo);
   const previews = opts.previews;
-  if (loaded.some((room) => !previews || previews.attended(room))) {
-    throw new AppError(
-      "sync/live-sessions",
-      `${repo.fullName} has open editing sessions — close them before loading the latest state`,
-      { status: 409, expose: true },
-    );
-  }
+  if (loaded.some((room) => !previews || previews.attended(room))) throw liveSessions(repo);
   await opts.workspaces.ensure(repo);
+  // an edit inside a store's debounce goes to its file first: the token below and the
+  // reset's snapshot see it, so one the person was not shown refuses the reset
+  await flushRepo(opts, repo);
   // the confirmed token names the unstored rooms the person was shown (syncPreview);
   // the checkout's snapshot, the part before them, goes on to the reset
   let tree = token;
@@ -151,18 +193,39 @@ export async function syncRepo(
   }
   if (!previews || loaded.length === 0) return reset(opts, repo, by, tree);
   const release = previews.hold(loaded);
-  try {
-    /** the retired rooms whose state live.db did not take */
-    const unkept: string[] = [];
+  /** the retired rooms whose state live.db did not take */
+  const unkept: string[] = [];
+  // a retired room's change may be in live.db alone (kept below, or its file
+  // refused it), a file the reset did not touch: its lineage takes the file in
+  // at the next open too, or that change would come back
+  const prefix = roomPrefix(repo.fullName);
+  const followRetired = (changed: readonly string[]): void => {
     for (const room of loaded) {
-      const state = await previews.retire(room);
-      console.log(`load latest ${repo.fullName}: retired ${room}, loaded with nobody in it`);
-      if (!keepRetired(opts, previews, room, state)) unkept.push(room);
+      const path = room.slice(prefix.length);
+      if (!changed.includes(path)) opts.lineageFollowsFile(repo, path);
     }
+  };
+  try {
     let result: SyncResult;
     try {
+      for (const room of loaded) {
+        // a person who opened the room since the check: Hocuspocus hands a loaded room to
+        // a new connection at once (the hold waits loads only), and the retire waits for
+        // a store on its way. Refused as at the check; the rooms retired so far kept what
+        // they held (keepRetired) and load it from live.db once the hold is released
+        if (opts.liveDocs().includes(room) && previews.attended(room)) throw liveSessions(repo);
+        const state = await previews.retire(room);
+        console.log(`load latest ${repo.fullName}: retired ${room}, loaded with nobody in it`);
+        if (!keepRetired(opts, previews, room, state)) unkept.push(room);
+      }
       result = await reset(opts, repo, by, tree);
     } catch (e) {
+      // the files are main's (the cleanup after the reset failed): the retired rooms
+      // follow them as after a reset that went through
+      if (e instanceof IncompleteSync) {
+        followRetired(e.changed);
+        throw e;
+      }
       // an error line: a level-keyed alert or LIVE_LOG_LEVEL=warn must not miss a loss
       if (unkept.length > 0) {
         console.error(
@@ -172,17 +235,34 @@ export async function syncRepo(
       }
       throw e;
     }
-    // a retired room's change may be in live.db alone (kept above, or its file
-    // refused it), a file the reset did not touch: its lineage takes the file in
-    // at the next open too, or that change would come back
-    const prefix = roomPrefix(repo.fullName);
-    for (const room of loaded) {
-      const path = room.slice(prefix.length);
-      if (!result.changed.includes(path)) opts.lineageFollowsFile(repo, path);
-    }
+    followRetired(result.changed);
     return result;
   } finally {
     release();
+  }
+}
+
+/** "Load latest" refused: a person may be in one of the repository's rooms */
+const liveSessions = (repo: ConnectedRepo): AppError =>
+  new AppError(
+    "sync/live-sessions",
+    `${repo.fullName} has open editing sessions — close them before loading the latest state`,
+    { status: 409, expose: true },
+  );
+
+/**
+ * The reset's files are main's, and the cleanup after it failed (ResetIncompleteError):
+ * their lineages followed them (reset), and a second "Load latest" finishes the rest
+ */
+class IncompleteSync extends AppError {
+  readonly changed: string[];
+  constructor(cause: ResetIncompleteError) {
+    super("sync/incomplete", `${cause.message}. Load the latest state again to finish it`, {
+      status: 500,
+      expose: true,
+      cause,
+    });
+    this.changed = cause.changed;
   }
 }
 
@@ -197,6 +277,13 @@ async function reset(opts: SyncDeps, repo: ConnectedRepo, by: string, token: str
   try {
     reset = await opts.workspaces.resetToDefault(repo, { ...(token !== undefined ? { token } : {}), by });
   } catch (e) {
+    if (e instanceof ResetIncompleteError) {
+      // `git reset --hard` went through: the files are main's, so their lineages follow
+      // them, or the next open of such a room writes the old state back over main's
+      // work (and a release would revert it); the renamed models' todos go back too
+      followReset(opts, repo, by, renamed, e.changed);
+      throw new IncompleteSync(e);
+    }
     if (e instanceof ChangesMovedError) {
       throw new AppError(
         "sync/changes-moved",
@@ -208,6 +295,18 @@ async function reset(opts: SyncDeps, repo: ConnectedRepo, by: string, token: str
     throw e;
   }
   const { changed, kept } = reset;
+  followReset(opts, repo, by, renamed, changed);
+  return { branch: repo.defaultBranch, changed, ...(kept ? { kept } : {}) };
+}
+
+/** what follows the files a reset rewrote (`changed`): the renamed models' todos, the lineages */
+function followReset(
+  opts: SyncDeps,
+  repo: ConnectedRepo,
+  by: string,
+  renamed: ReadonlyArray<{ from: string; to: string }>,
+  changed: readonly string[],
+): void {
   for (const { from, to } of renamed) {
     const notation = byExtension(from)?.id;
     if (!notation || !hasTodos(notation) || modelStem(from) === modelStem(to) || !changed.includes(from)) continue;
@@ -217,7 +316,6 @@ async function reset(opts: SyncDeps, repo: ConnectedRepo, by: string, token: str
   // open, so write-through never resurrects the stale state (as reconcile does via
   // hooks.onReconciled)
   for (const path of changed) opts.lineageFollowsFile(repo, path);
-  return { branch: repo.defaultBranch, changed, ...(kept ? { kept } : {}) };
 }
 
 /**

@@ -1,4 +1,5 @@
 import { queryDefaults } from "@designiq/api-client";
+import { isGoneRefusal, SESSION_EXPIRED } from "@designiq/contracts/live";
 import { anchorModel } from "@designiq/contracts/todo-anchor";
 import { keepPreviousData, QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
@@ -365,6 +366,21 @@ export function invalidateModelLists(qc: ReturnType<typeof useQueryClient>, repo
     void qc.invalidateQueries({ queryKey: [key, repo] });
   }
   void qc.invalidateQueries({ queryKey: ["repos"] });
+}
+
+/**
+ * What a room of `repo` the Live Host refused with `reason` asks of this tab's data
+ * (components/live-editor.tsx, its own room): an ended session is read again, so the
+ * root layout offers the sign-in; a file that is gone (renamed, moved or deleted while
+ * this tab's socket was down, so no moved notice reached it) has the model lists load
+ * anew, so the screen follows a move to the model's new path (routes/editor.tsx) and
+ * the editor's teardown carries what it held there (lib/carry-over.ts listedMove).
+ * Without it the lists loaded anew only on a browser `online` event, which a dropped
+ * WebSocket alone (a host restart, a proxy's idle timeout, a VPN) never fires.
+ */
+export function afterRoomRefused(qc: ReturnType<typeof useQueryClient>, repo: string, reason: string): void {
+  if (reason === SESSION_EXPIRED) void qc.invalidateQueries({ queryKey: ["me"] });
+  if (isGoneRefusal(reason)) invalidateModelLists(qc, repo);
 }
 
 /** a model row in every cached list it belongs to — the create's seeding

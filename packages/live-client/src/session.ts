@@ -67,6 +67,16 @@ export interface AwarenessPeer {
 export { type CarriedState, carriedState, carryInto, type CarryOutcome } from "./carry.ts";
 export { sanitizeCanvas, sanitizeUser } from "./presence.ts";
 
+/** whenSynced's wait ran out (no sync and no refusal within its time): the provider
+ *  keeps trying, so it may sync later. Told apart from a refusal (`auth failed: …`),
+ *  which no wait ends */
+export class SyncTimeoutError extends Error {
+  constructor() {
+    super("Live Host sync timeout");
+    this.name = "SyncTimeoutError";
+  }
+}
+
 export interface LiveSession {
   readonly doc: Y.Doc;
   /** the ONE Y.Text carrying the document content (CONTENT_KEY) of a text
@@ -93,6 +103,14 @@ export interface LiveSession {
    *  retrying, so a later onSynced means the cap made room. Returns the
    *  unsubscribe */
   onRefused(cb: (reason: string) => void): () => void;
+  /** fires when the Live Host refused this session's sign-in or the load of its room, with
+   *  the reason it gave (SESSION_EXPIRED, TOO_MANY_CONNECTIONS, a file that is gone, a right
+   *  taken away), before the first sync or at a rejoin after it. The session stays: a later
+   *  sign-in (reauthenticate, a reconnect) that passes ends the refusal, and the next
+   *  onSynced says so. What is typed meanwhile waits in the session, so a consumer of a
+   *  session opened without onAuthenticationFailed (a group's) learns of it here. Returns the
+   *  unsubscribe */
+  onSignInRefused(cb: (reason: string) => void): () => void;
   /** fires when the Live Host ended the socket for a message past its size limit
    *  (close 1009): the session stops reconnecting, since every reconnect would send
    *  the same update again (the document holds it). Returns the unsubscribe */
@@ -124,7 +142,8 @@ export interface LiveSession {
    *  lost its connection hears it anew after it rejoins. Returns the
    *  unsubscribe. */
   onStoreState(cb: (notice: StoreNotice) => void): () => void;
-  /** promise form — resolves on first sync, rejects on auth failure or timeout */
+  /** promise form: resolves on first sync, rejects on auth failure (at once while the
+   *  host refuses the session) or with a SyncTimeoutError once `timeoutMs` passed */
   whenSynced(timeoutMs?: number): Promise<void>;
   /** announce who this client is in the room's roster; null takes the
    *  announcement back (a client that holds the room without being in it: a
@@ -430,6 +449,12 @@ function sessionOn(
       return () => provider.off("close", refused);
     },
 
+    onSignInRefused(cb: (reason: string) => void): () => void {
+      const refused = ({ reason }: { reason: string }) => cb(reason);
+      provider.on("authenticationFailed", refused);
+      return () => provider.off("authenticationFailed", refused);
+    },
+
     onTooLarge(cb: () => void): () => void {
       const closed = ({ event }: { event?: { code?: number } }) => {
         if (event?.code === MESSAGE_TOO_BIG) cb();
@@ -490,7 +515,7 @@ function sessionOn(
         const onSync = () => settle(resolve);
         const onAuthFailed = ({ reason }: { reason: string }) =>
           settle(() => reject(new Error(`auth failed: ${reason}`)));
-        const timer = setTimeout(() => settle(() => reject(new Error("Live Host sync timeout"))), timeoutMs);
+        const timer = setTimeout(() => settle(() => reject(new SyncTimeoutError())), timeoutMs);
         provider.on("synced", onSync);
         provider.on("authenticationFailed", onAuthFailed);
       });

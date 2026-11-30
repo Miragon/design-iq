@@ -660,10 +660,19 @@ What such a document holds goes into `live.db` before its file is touched: a res
 fails (the remote does not answer, a git lock) loses none of it, and the document's next
 open writes it through. Only a change `live.db` itself refuses is gone then, and the log
 names it in an error line (`load latest <repository> failed after it closed <document>`).
+"Load latest" stores what the documents took in the last seconds before it lists what it
+discards, so an edit still on its way to the file is listed too. A reset whose cleanup fails
+after the files were reset (`git clean` or the host's own state in `.git`: permissions, a
+full disk) answers `500 sync/incomplete` and says so: the files are main's, the documents
+take main's version at their next open, and a second "Load latest" finishes the cleanup.
 
 A rename, a move or a delete waits for a store of the document that is still on its way,
 and a document that was loading meanwhile does not open at the old path: neither writes the
-old file back beside the moved one, or brings the deleted one back.
+old file back beside the moved one, or brings the deleted one back. A move or a delete of
+several models checks all of them before the first file moves or goes. A REST or MCP write
+that reaches the document while it closes is not applied and answers `409 content/moved`
+with the new path (`409 content/closed` for a delete or a reset): read the model again and
+write there.
 
 A document's file is written only when its text changed, and in one step (a temp file
 beside it, `.designiq-<uuid>.tmp`, renamed over it), so git, a release or the validator

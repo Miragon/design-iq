@@ -29,7 +29,6 @@ import {
   type MovedNotice,
   type PresenceUser,
   roomName,
-  SESSION_EXPIRED,
   STALE_HISTORY,
 } from "@designiq/contracts/live";
 import { carriedState, carryInto, openLiveSession, openLiveSessionGroup } from "@designiq/live-client";
@@ -69,7 +68,7 @@ import {
 } from "@/lib/api";
 import { type FocusableCanvas, focusCanvasIn, viewSwitchFocus } from "@/lib/canvas-focus";
 import { keepForRoom, listedMove, takeForRoom } from "@/lib/carry-over";
-import { editorHolds, refusalText, shownStatus, watchClosedRoom } from "@/lib/connection-state";
+import { editorHolds, linkedRefusalText, refusalText, shownStatus, watchClosedRoom } from "@/lib/connection-state";
 import {
   editorLayers,
   type EditorView,
@@ -79,13 +78,14 @@ import {
   rememberViewChoice,
   type ViewChoice,
 } from "@/lib/editor-view";
-import { linkedFiles } from "@/lib/linked-files";
+import { linkedFiles, type LinkedRefusal } from "@/lib/linked-files";
 import { type LiveDocText, liveDocText, textEdits } from "@/lib/live-doc-text";
 import { modelTarget, useOpenModel, wasExpected } from "@/lib/model-target";
 import { installMonacoLanguages } from "@/lib/monaco-languages";
 import { installMonacoTheme, MONACO_OPTIONS } from "@/lib/monaco-theme";
 import type { PresenceSurface, RemotePresence } from "@/lib/presence-canvas";
 import {
+  afterRoomRefused,
   cachedModelLists,
   invalidateModelLists,
   useConfig,
@@ -184,6 +184,8 @@ export function LiveEditor({
   const [linkedOffline, setLinkedOffline] = useState(false);
   // ... or the Live Host refuses it at its connection cap
   const [linkedRefused, setLinkedRefused] = useState(false);
+  // ... or refused a model's sign-in or load (its reason, said in the banner)
+  const [linkedRefusal, setLinkedRefusal] = useState<LinkedRefusal | null>(null);
   // the toolbar's: Reconnecting while either socket the editor uses is down, Too many
   // connections while either is refused at the cap
   const toolbarStatus = shownStatus(status, linkedOffline, linkedRefused);
@@ -217,7 +219,10 @@ export function LiveEditor({
   // after it, and its banner names the changes that are not saved by then
   const [refusal, setRefusal] = useState<string | null>(null);
   const [holdsUnsaved, setHoldsUnsaved] = useState(false);
-  const banner = refusal !== null ? refusalText(refusal, holdsUnsaved ? 1 : 0) : error;
+  const banner =
+    refusal !== null
+      ? refusalText(refusal, holdsUnsaved ? 1 : 0)
+      : (error ?? (linkedRefusal !== null ? linkedRefusalText(linkedRefusal) : null));
   // the view a person chose (lib/editor-view): a notation with the split view
   // opens the way its last document was left, the others on their canvas.
   // The shell's own fallbacks set it too, but only a choice is remembered.
@@ -366,8 +371,9 @@ export function LiveEditor({
         setStatus("error");
         // the session ended: a sign-out, as a 401 from /api/me is. The root layout
         // offers the sign-in and keeps this editor while it holds changes; a new
-        // sign-in signs this room in again (reauthenticateRef)
-        if (reason === SESSION_EXPIRED) void qc.invalidateQueries({ queryKey: ["me"] });
+        // sign-in signs this room in again (reauthenticateRef). The file is gone: the
+        // model lists load anew, and the screen follows a move with what this holds
+        afterRoomRefused(qc, repo, reason);
       },
     });
     // the person, the same in this room and in every linked one they edit in
@@ -408,6 +414,10 @@ export function LiveEditor({
       if (cancelled) return;
       setLinkedOffline(linked.state().offline);
       setLinkedRefused(linked.state().refused);
+      const next = linked.state().refusal ?? null;
+      setLinkedRefusal((now) =>
+        now?.path === next?.path && now?.reason === next?.reason && now?.unsynced === next?.unsynced ? now : next,
+      );
       changes.changed();
     });
     reauthenticateRef.current = () => {

@@ -30,7 +30,7 @@ import { LineageStore } from "../src/adapters/sqlite/lineage-store.ts";
 import { restoreUnreleased } from "../src/application/restore-unreleased.ts";
 import { loadContentConfig } from "../src/repos/content.ts";
 import type { ConnectedRepo, RepoRegistry } from "../src/repos/registry.ts";
-import { ChangesMovedError, NotKeptError, WorkspaceManager } from "../src/repos/workspaces.ts";
+import { ChangesMovedError, NotKeptError, ResetIncompleteError, WorkspaceManager } from "../src/repos/workspaces.ts";
 
 const repo = (fullName: string): ConnectedRepo => ({
   fullName,
@@ -246,6 +246,53 @@ test("resetToDefault: no copy, no reset: a git that cannot write the copy leaves
     chmodSync(join(wsDir, ".git", "objects"), 0o755);
   }
   assert.equal(readFileSync(join(wsDir, "processes", "order.bpmn"), "utf8"), "v1-live");
+});
+
+test("resetToDefault: a cleanup that fails after git reset --hard says the files are main's and names them; a second reset finishes it", async () => {
+  const bare = bareOrigin();
+  const data = mkdtempSync(join(tmpdir(), "designiq-data-"));
+  const wsDir = join(data, "workspaces", "acme", "models");
+  mkdirSync(dirname(wsDir), { recursive: true });
+  git(data, "clone", bare, wsDir);
+  writeFileSync(join(wsDir, "processes", "order.bpmn"), "v1-live");
+  // an untracked file in a folder git clean cannot remove it from
+  const drafts = join(wsDir, "processes", "drafts");
+  mkdirSync(drafts);
+  writeFileSync(join(drafts, "draft.bpmn"), "draft");
+  // upstream moved on meanwhile
+  const seed = mkdtempSync(join(tmpdir(), "designiq-seed4-"));
+  git(seed, "clone", bare, ".");
+  writeFileSync(join(seed, "processes", "order.bpmn"), "v2");
+  git(seed, "commit", "-am", "v2");
+  git(seed, "push", "origin", "main");
+  const wm = new WorkspaceManager({
+    dataDir: data,
+    hostRepo: "Miragon/design-iq",
+    hostRoot: mkdtempSync(join(tmpdir(), "designiq-host-")),
+    registry: { tokenFor: async () => undefined } as unknown as RepoRegistry,
+    githubBaseUrl: "https://github.com",
+  });
+  chmodSync(drafts, 0o500);
+  let failure: unknown;
+  try {
+    failure = await wm.resetToDefault(repo("acme/models"), { by: "petra" }).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+  } finally {
+    chmodSync(drafts, 0o755);
+  }
+  // it failed as a reset that did happen: the callers' lineages follow what it names
+  assert.ok(failure instanceof ResetIncompleteError, `not: ${String(failure)}`);
+  assert.deepEqual([...failure.changed].sort(), ["processes/drafts/draft.bpmn", "processes/order.bpmn"]);
+  assert.match(failure.kept ?? "", /^refs\/designiq\/discarded\//);
+  assert.match(failure.message, /reset to the default branch, but the cleanup after the reset failed/);
+  assert.equal(readFileSync(join(wsDir, "processes", "order.bpmn"), "utf8"), "v2", "the files are main's");
+
+  const again = await wm.resetToDefault(repo("acme/models"), { by: "petra" });
+  assert.deepEqual(again.changed, ["processes/drafts/draft.bpmn"]);
+  assert.equal(existsSync(join(drafts, "draft.bpmn")), false);
+  assert.equal(git(wsDir, "status", "--porcelain").toString().trim(), "");
 });
 
 test("resetToDefault: refuses the in-place host checkout (would wipe the operator's tree)", async () => {

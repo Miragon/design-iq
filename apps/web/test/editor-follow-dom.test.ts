@@ -4,7 +4,11 @@
  * the model list loaded anew (a reconnect, a focus) and follows the model to
  * its new path. The editor at the old path stays until the new path is open:
  * it gave way to a spinner first, which unmounted it, and its live session
- * and what was typed meanwhile went with it, with no question asked. Rendered
+ * and what was typed meanwhile went with it, with no question asked. A drop
+ * of the WebSocket alone (a host restart, a proxy's idle timeout) fires no
+ * browser online event: there the room's refusal of the gone file has the
+ * lists load anew (lib/queries.ts afterRoomRefused, which the editor calls
+ * from its onAuthenticationFailed). Rendered
  * with React under jsdom (test/component-dom.ts) in a router on the app's
  * editor paths, over a stand-in editor.
  */
@@ -37,6 +41,9 @@ const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query
 const { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider } =
   await import("@tanstack/react-router");
 const { FileEditorScreen } = await import("../src/routes/editor.tsx");
+const { afterRoomRefused } = await import("../src/lib/queries.ts");
+const { goneReason } = await import("@designiq/contracts/live");
+const { useQueryClient } = await import("@tanstack/react-query");
 
 const settle = (ms = 20): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 async function until(what: string, condition: () => boolean): Promise<void> {
@@ -86,16 +93,21 @@ after(() => {
 /** what the stand-in editors did, and where the page was when one went */
 const events: string[] = [];
 let location = (): string => "";
-function StandInEditor({ docPath }: { docPath: string }) {
+/** the open stand-in's room refused with `reason`, as the live editor's onAuthenticationFailed hears it */
+let refuse: (reason: string) => void = () => undefined;
+function StandInEditor({ docPath, repo }: { docPath: string; repo: string }) {
+  const qc = useQueryClient();
   useEffect(() => {
     events.push(`mount ${docPath}`);
+    refuse = (reason) => afterRoomRefused(qc, repo, reason);
     return () => void events.push(`unmount ${docPath} at ${location()}`);
-  }, [docPath]);
+  }, [docPath, qc, repo]);
   return createElement("p", { "data-editor": docPath }, docPath);
 }
 (globalThis as { __standInEditor?: unknown }).__standInEditor = StandInEditor;
 
-test("an open model that moved while the socket was down: the editor stays until its new path is open", async () => {
+/** the file editor screen at the old path, in a router on the app's editor paths */
+function screen() {
   const rootRoute = createRootRoute({ component: () => createElement(Outlet) });
   const routeTree = rootRoute.addChildren([
     createRoute({ getParentRoute: () => rootRoute, path: "/r/$owner/$repo/f/$", component: FileEditorScreen }),
@@ -115,6 +127,20 @@ test("an open model that moved while the socket was down: the editor stays until
   document.body.append(container);
   const root = createRoot(container);
   root.render(createElement(QueryClientProvider, { client }, createElement(RouterProvider, { router })));
+  return {
+    router,
+    client,
+    unmount: () => {
+      root.unmount();
+      container.remove();
+    },
+  };
+}
+
+test("an open model that moved while the socket was down: the editor stays until its new path is open", async () => {
+  models = [row(OLD)];
+  events.length = 0;
+  const { router, client, unmount } = screen();
   try {
     await until("the editor is open", () => events.includes(`mount ${OLD}`));
     await until("the model list is in", () => client.getQueryData(["models", REPO]) !== undefined);
@@ -128,7 +154,29 @@ test("an open model that moved while the socket was down: the editor stays until
     assert.deepEqual(events, [`mount ${OLD}`, `unmount ${OLD} at /r/${REPO}/f/${NEW}`, `mount ${NEW}`]);
     assert.equal(router.state.location.pathname, `/r/${REPO}/f/${NEW}`);
   } finally {
-    root.unmount();
-    container.remove();
+    unmount();
+  }
+});
+
+test("an open model that moved while only its WebSocket dropped: the room's refusal of the gone file has the screen follow", async () => {
+  models = [row(OLD)];
+  events.length = 0;
+  const { router, client, unmount } = screen();
+  try {
+    await until("the editor is open", () => events.includes(`mount ${OLD}`));
+    await until("the model list is in", () => client.getQueryData(["models", REPO]) !== undefined);
+    // a colleague moved it while the socket was down; the browser stayed online, so nothing
+    // loads the list anew on its own
+    models = [row(NEW)];
+    await settle(100);
+    assert.deepEqual(events, [`mount ${OLD}`]);
+    // the room's rejoin is refused: its file is gone
+    refuse(goneReason(OLD));
+    await until("the editor at the new path is open", () => events.includes(`mount ${NEW}`));
+    await settle();
+    assert.deepEqual(events, [`mount ${OLD}`, `unmount ${OLD} at /r/${REPO}/f/${NEW}`, `mount ${NEW}`]);
+    assert.equal(router.state.location.pathname, `/r/${REPO}/f/${NEW}`);
+  } finally {
+    unmount();
   }
 });

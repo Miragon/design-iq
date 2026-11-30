@@ -182,6 +182,25 @@ export class NotKeptError extends Error {
   }
 }
 
+/**
+ * "Load latest" reset the files to origin/<defaultBranch> (`git reset --hard` went
+ * through), and a step after it failed (`git clean`, the host's state in .git): the
+ * checkout is at main's state, its cleanup is not done. `changed`: what the reset
+ * rewrote or was to remove, whose lineages must take main's files in, or the next
+ * open of such a room writes the old state back over main's work. Loading the
+ * latest state again finishes the cleanup.
+ */
+export class ResetIncompleteError extends Error {
+  readonly changed: string[];
+  readonly kept: string | undefined;
+  constructor(changed: string[], kept: string | undefined, detail: string) {
+    super(`the files were reset to the default branch, but the cleanup after the reset failed: ${detail}`);
+    this.name = "ResetIncompleteError";
+    this.changed = changed;
+    this.kept = kept;
+  }
+}
+
 /** what a reset would discard: the paths, and the snapshot of the tree that holds them */
 export interface DiscardPreview {
   /** repo-relative paths with unreleased changes (vs HEAD, and untracked), sorted */
@@ -1192,15 +1211,23 @@ export class WorkspaceManager {
       return unreleased.size > 0 ? this.keepDiscarded(dir, tree, opts.by) : undefined;
     });
     await runGit(["-C", dir, "reset", "--hard", `origin/${repo.defaultBranch}`]);
-    await runGit(["-C", dir, "clean", "-fd"]);
-    // nothing unreleased is left to conflict, and an open release that merges
-    // later is plain upstream work for the reset tree (the catch-up takes it)
-    await this.writeConflicts(dir, []);
-    await this.writeReleased(dir, new Map());
-    await this.writeState(dir, RENAMES_FILE, undefined);
-    // the tree now matches the ref we just fetched — keep provision()'s 60s
-    // throttle honest so it doesn't immediately re-fetch/reconcile behind us
-    this.ensured.set(repo.fullName, Date.now());
+    // from here on the files are main's: a step that fails now must not read as a
+    // reset that did not happen, or the callers' lineages would not follow the files
+    // (ResetIncompleteError). A second "Load latest" finishes what is left
+    try {
+      await runGit(["-C", dir, "clean", "-fd"]);
+      // nothing unreleased is left to conflict, and an open release that merges
+      // later is plain upstream work for the reset tree (the catch-up takes it)
+      await this.writeConflicts(dir, []);
+      await this.writeReleased(dir, new Map());
+      await this.writeState(dir, RENAMES_FILE, undefined);
+    } catch (e) {
+      throw new ResetIncompleteError([...affected], kept, scrub(describeError(e)).split("\n")[0] ?? "git failed");
+    } finally {
+      // the tree now matches the ref we just fetched: keep provision()'s 60s
+      // throttle honest so it doesn't immediately re-fetch/reconcile behind us
+      this.ensured.set(repo.fullName, Date.now());
+    }
     // the fetch may have let in a room a restore could not put back yet: it goes
     // back now, flagged, before anything reads the reset tree
     await this.retryRestore(repo, dir);

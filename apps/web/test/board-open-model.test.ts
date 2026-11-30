@@ -15,8 +15,16 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 
-import { HISTORY_RENEWED, movedNotice, parseMovedNotice, STALE_HISTORY } from "@designiq/contracts/live";
-import type { LiveSession, MovedNotice } from "@designiq/live-client";
+import {
+  goneReason,
+  HISTORY_RENEWED,
+  movedNotice,
+  parseMovedNotice,
+  SESSION_EXPIRED,
+  STALE_HISTORY,
+  TOO_MANY_CONNECTIONS,
+} from "@designiq/contracts/live";
+import { type LiveSession, type MovedNotice, SyncTimeoutError } from "@designiq/live-client";
 import type { EmbeddedEditorContext } from "@miragon/board-renderer";
 import { JSDOM } from "jsdom";
 import * as Y from "yjs";
@@ -71,8 +79,16 @@ interface FakeSession {
   online(up: boolean): void;
   /** the host refused the socket at its connection cap */
   refused(): void;
+  /** the host refused the room's sign-in or load: whenSynced rejects at once from now on, until a sync */
+  signInRefused(reason: string): void;
   /** the waits for a sync with a timeout time out now; how many there were */
   timeOut(): number;
+  /** the changes made in the session that the room has not confirmed */
+  unsynced: number;
+  /** the room confirmed them */
+  confirm(): void;
+  /** whenSynced was asked again and again without a task in between (a loop in microtasks) */
+  spun: boolean;
 }
 
 /** the shell's linked files over fake sessions: one Y.Doc each, a sync the test settles */
@@ -87,14 +103,35 @@ function linkedFiles(log: Log) {
       const syncs = new Set<() => void>();
       const onlines = new Set<(up: boolean) => void>();
       const refusals = new Set<(reason: string) => void>();
+      const signIns = new Set<(reason: string) => void>();
+      const unsyncedListeners = new Set<(count: number) => void>();
       /** the waits for a sync with a timeout, which the test lets time out */
       const waits = new Set<(error: Error) => void>();
+      /** the refused sign-in's reason, until a sync */
+      let authFailure: string | undefined;
+      /** whenSynced calls since the last task */
+      let calls = 0;
+      const tellUnsynced = (): void => {
+        for (const listener of [...unsyncedListeners]) listener(fake.unsynced);
+      };
+      // what the person changes in the session (a local transaction) waits for the room's confirmation
+      doc.on("afterTransaction", (transaction: Y.Transaction) => {
+        if (!transaction.local || transaction.changed.size === 0) return;
+        fake.unsynced++;
+        tellUnsynced();
+      });
       const fake: FakeSession = {
         path,
         synced: deferred(),
         destroyed: false,
         user: undefined,
         canvas: undefined,
+        unsynced: 0,
+        spun: false,
+        confirm: () => {
+          fake.unsynced = 0;
+          tellUnsynced();
+        },
         moved: (to) => {
           for (const listener of [...moved]) listener(parseMovedNotice(movedNotice("acme/models", to, "Grace"))!);
         },
@@ -102,6 +139,8 @@ function linkedFiles(log: Log) {
           for (const listener of [...closed]) listener(reason);
         },
         resynced: () => {
+          authFailure = undefined;
+          fake.synced.resolve();
           for (const listener of [...syncs]) listener();
         },
         online: (up) => {
@@ -110,10 +149,17 @@ function linkedFiles(log: Log) {
         refused: () => {
           for (const listener of [...refusals]) listener("too many live connections");
         },
+        signInRefused: (reason) => {
+          authFailure = reason;
+          for (const listener of [...signIns]) listener(reason);
+          const pending = [...waits];
+          waits.clear();
+          for (const reject of pending) reject(new Error(`auth failed: ${reason}`));
+        },
         timeOut: () => {
           const pending = [...waits];
           waits.clear();
-          for (const reject of pending) reject(new Error("Live Host sync timeout"));
+          for (const reject of pending) reject(new SyncTimeoutError());
           return pending.length;
         },
         session: {
@@ -141,10 +187,31 @@ function linkedFiles(log: Log) {
             refusals.add(listener);
             return () => void refusals.delete(listener);
           },
-          whenSynced: (timeoutMs?: number) =>
-            timeoutMs === undefined
+          onSignInRefused(listener: (reason: string) => void) {
+            signIns.add(listener);
+            return () => void signIns.delete(listener);
+          },
+          onUnsynced(listener: (count: number) => void) {
+            unsyncedListeners.add(listener);
+            listener(fake.unsynced);
+            return () => void unsyncedListeners.delete(listener);
+          },
+          whenSynced: (timeoutMs?: number) => {
+            // as the live client's: a refused session's wait is refused at once
+            if (authFailure !== undefined) {
+              if (calls++ === 0) setTimeout(() => (calls = 0), 0);
+              // asked a hundred times within one task: a loop that never lets the page run. Stopped
+              // here (the wait never ends) so the test can say so instead of running out of memory
+              if (calls > 100) {
+                fake.spun = true;
+                return new Promise<void>(() => undefined);
+              }
+              return Promise.reject(new Error(`auth failed: ${authFailure}`));
+            }
+            return timeoutMs === undefined
               ? fake.synced.promise
-              : Promise.race([fake.synced.promise, new Promise<never>((_, reject) => void waits.add(reject))]),
+              : Promise.race([fake.synced.promise, new Promise<never>((_, reject) => void waits.add(reject))]);
+          },
           setCanvasPresence(canvas: unknown) {
             fake.canvas = canvas;
             log.push(`canvas ${path} ${JSON.stringify(canvas)}`);
@@ -503,7 +570,8 @@ test("a node that follows a moved model carries the edit still on its way into t
         /^archive\/order\.bpmn: the edits made on the board just before the model moved/,
       );
     }
-    assert.deepEqual(carried.take("archive/order.bpmn"), [], "taken once");
+    assert.deepEqual(carried.take("n_model"), [], "taken once");
+    assert.equal(old.destroyed, true, "the old session ends once its edit is carried, or at once without one");
   }
 });
 
@@ -672,6 +740,154 @@ test("a node whose socket the Live Host refuses at its connection cap waits for 
   assert.equal(other.linked.sessions[0]!.timeOut(), 1);
   await assert.rejects(other.editor.ready, /sync timeout/);
   assert.equal(stateOf(other.node.element).state, "failed");
+});
+
+test("a node refused at the connection cap whose sign-in is then refused stops waiting: it says why instead of spinning", async () => {
+  const path = "processes/order.bpmn";
+  for (const reason of ["permission-denied", goneReason(path)]) {
+    const { linked, node, editor } = setup(path, [path]);
+    await flush();
+    const fake = linked.sessions[0]!;
+    // refused at the cap, and the wait ran out once: the node keeps waiting
+    fake.refused();
+    assert.equal(fake.timeOut(), 1);
+    await flush();
+    // a connection is free, and the room's sign-in is refused for good: the live client
+    // answers every wait at once from then on
+    fake.signInRefused(reason);
+    await flush();
+    await flush();
+    assert.equal(fake.spun, false, `${reason}: no loop of waits that never lets the page run`);
+    if (reason === "permission-denied") {
+      await assert.rejects(editor.ready, /Access denied: permission-denied/);
+      assert.deepEqual(stateOf(node.element), {
+        state: "failed",
+        text: `${MODEL_STATE_TEXT.failed} Access denied: permission-denied`,
+      });
+    } else {
+      // a file that is gone: said in place, and nothing was there to keep
+      assert.deepEqual(stateOf(node.element), { state: "gone", text: MODEL_STATE_TEXT.gone });
+    }
+    assert.equal(fake.destroyed, true);
+  }
+});
+
+test("a node whose sign-in a later one lifts waits for it, before its first sync as after it", async () => {
+  const path = "processes/order.bpmn";
+  for (const reason of [SESSION_EXPIRED, TOO_MANY_CONNECTIONS]) {
+    const { log, linked, node, editor } = setup(path, [path]);
+    await flush();
+    const fake = linked.sessions[0]!;
+    let failed: unknown;
+    editor.ready.catch((error: unknown) => (failed = error));
+    fake.signInRefused(reason);
+    for (let i = 0; i < 3; i++) await flush();
+    assert.equal(fake.spun, false, `${reason}: it waits for the next answer, not in a loop`);
+    assert.equal(failed, undefined, `${reason}: no failure`);
+    assert.equal(stateOf(node.element).state, "loading");
+    assert.equal(fake.destroyed, false, "its session stays for the next sign-in");
+    // the person signed in again (the shell's reauthenticate), or a connection was free
+    fake.resynced();
+    await flush();
+    await flush();
+    assert.deepEqual(log.slice(-1), [`mount ${path}`]);
+    // refused again at a rejoin: the editor and what it holds stay, the shell says why
+    fake.signInRefused(reason);
+    await flush();
+    assert.equal(fake.destroyed, false);
+    assert.notEqual(stateOf(node.element).state, "failed");
+  }
+});
+
+test("a node whose room is refused after it synced: gone takes no input and follows the model, another refusal fails it", async () => {
+  const path = "processes/order.bpmn";
+  // the model moved while the board's sockets were down: the list loaded anew has it elsewhere
+  const carried = carriedEdits();
+  const { linked, editors, node, editor, deps } = setup(
+    path,
+    [path],
+    {},
+    () => ["archive/order.bpmn"],
+    undefined,
+    carried,
+  );
+  await flush();
+  const fake = linked.sessions[0]!;
+  fake.synced.resolve();
+  await flush();
+  editors.editors[0]?.ctx.sync?.onImported?.();
+  assert.equal(stateOf(node.element).state, "ready");
+  // typed while the socket was down: never confirmed
+  fake.session.content.insert(0, "<!-- offline -->");
+  assert.equal(fake.unsynced, 1);
+  // back: the rejoin is refused, the file is gone
+  fake.signInRefused(goneReason(path));
+  assert.equal(stateOf(node.element).state, "loading", "it no longer reads as ready: it looks where the model went");
+  assert.equal(node.element.querySelector<HTMLElement>(".board-model-editor")?.inert, true, "it takes no input");
+  for (let i = 0; i < 6; i++) await flush();
+  assert.deepEqual(node.relocated, ["archive/order.bpmn"], "it follows where the model went");
+  assert.equal(fake.destroyed, false, "what it holds stays with it");
+  // the board opens the node at the new path: the edit goes on there
+  editor.destroy();
+  await editor.closed;
+  const next = nodeContext("archive/order.bpmn");
+  openModel(next.context, deps);
+  await flush();
+  const moved = linked.sessions[1]!;
+  Y.applyUpdate(moved.session.doc, Y.encodeStateAsUpdate(fake.session.doc));
+  moved.synced.resolve();
+  await flush();
+  await flush();
+  assert.match(moved.session.content.toString(), /^<!-- offline -->/);
+  assert.equal(fake.destroyed, true);
+
+  // a right taken away: the node fails and says why
+  const denied = setup(path, [path]);
+  await flush();
+  denied.linked.sessions[0]!.synced.resolve();
+  await flush();
+  denied.linked.sessions[0]!.signInRefused("permission-denied");
+  await assert.rejects(denied.editor.ready, /Access denied: permission-denied/);
+  assert.equal(stateOf(denied.node.element).state, "failed");
+});
+
+test("a node the board destroys while it holds an edit its room has not confirmed keeps it for the node opened next with its id", async () => {
+  const path = "processes/order.bpmn";
+  const carried = carriedEdits();
+  const { log, linked, editor, deps } = setup(path, [path], {}, undefined, undefined, carried);
+  await flush();
+  const old = linked.sessions[0]!;
+  old.synced.resolve();
+  await flush();
+  old.session.content.insert(0, "<!-- not confirmed -->");
+  // the Live Host rewrote the board to the model's new path while this board's sockets were
+  // down: no moved notice, no relocate, the board destroys the node and opens it anew
+  editor.destroy();
+  await editor.closed;
+  assert.equal(old.destroyed, false, "the session stays open: the shell still counts what it holds");
+  assert.ok(log.includes(`destroy editor ${path}`));
+  const next = nodeContext("archive/order.bpmn");
+  openModel(next.context, { ...deps, paths: modelPathsOf(modelDirectory(["archive/order.bpmn"]).dir, SHOWN) });
+  await flush();
+  const moved = linked.sessions[1]!;
+  moved.synced.resolve();
+  await flush();
+  await flush();
+  assert.equal(moved.session.content.toString(), "<!-- not confirmed -->", "carried into the room at the new path");
+  assert.equal(old.destroyed, true, "the kept session ends once carried");
+
+  // a kept session whose room comes back and confirms the edit ends then: nothing left to carry
+  const again = setup(path, [path], {}, undefined, undefined, carriedEdits());
+  await flush();
+  const kept = again.linked.sessions[0]!;
+  kept.synced.resolve();
+  await flush();
+  kept.session.content.insert(0, "x");
+  again.editor.destroy();
+  await again.editor.closed;
+  assert.equal(kept.destroyed, false);
+  kept.confirm();
+  assert.equal(kept.destroyed, true);
 });
 
 test("a node takes the keys and announces the person only while it is armed and its board is on screen", async () => {

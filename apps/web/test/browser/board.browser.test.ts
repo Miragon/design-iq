@@ -162,6 +162,7 @@ function fakeLinkedFiles(files: Readonly<Record<string, string>>, listed: () => 
           return () => undefined;
         },
         onRefused: () => () => undefined,
+        onSignInRefused: () => () => undefined,
         reauthenticate: () => undefined,
         onMoved(listener: (notice: MovedNotice) => void) {
           movedListeners.add(listener);

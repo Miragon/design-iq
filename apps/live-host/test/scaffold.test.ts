@@ -1232,6 +1232,48 @@ test("moveModels, deleteModels: a room loaded since the check is retired before 
   assert.ok(existsSync(join(ws, "processes", "order.bpmn")));
 });
 
+test("moveModels, deleteModels: a person who opened a model of the batch after the check refuses it before any file moves or goes", async () => {
+  // all or nothing (#210): the refusal of the second model came after the first had moved or
+  // gone, without the journal and the boards' rewrite, and a retry skipped the moved file
+  for (const op of ["move", "delete"] as const) {
+    const ws = workspace();
+    const credit = "acme/models/processes/subprocesses/check-credit.bpmn";
+    const spy = previewSpy({ [credit]: { attended: true } });
+    let checks = 0;
+    // nothing loaded when the operation looks; a person opens the second model meanwhile
+    const liveDocs = () => (++checks === 1 ? [] : [credit]);
+    const paths = ["processes/order.bpmn", "processes/subprocesses/check-credit.bpmn"];
+    const lineage: string[] = [];
+    const journaled: unknown[] = [];
+    const done =
+      op === "move"
+        ? moveModels(
+            REPO,
+            ws,
+            { paths, folder: "archive" },
+            {
+              liveDocs,
+              renameLineage: (from) => void lineage.push(from),
+              recordRenames: async (pairs) => void journaled.push(...pairs),
+              previews: spy.previews,
+            },
+          )
+        : deleteModels(
+            REPO,
+            ws,
+            { paths },
+            { liveDocs, dropLineage: (room) => void lineage.push(room), previews: spy.previews },
+          );
+    await assert.rejects(done, rejectsWith(`${op}/live-session`, 409));
+    assert.ok(existsSync(join(ws, "processes", "order.bpmn")), `${op}: the first model is still in place`);
+    assert.ok(existsSync(join(ws, "processes", "subprocesses", "check-credit.bpmn")));
+    assert.deepEqual(lineage, [], `${op}: no lineage moved or dropped`);
+    assert.deepEqual(journaled, []);
+    assert.deepEqual(spy.retired, []);
+    assert.equal(spy.released(), 1, `${op}: the held loads go on`);
+  }
+});
+
 test("deleteModels: a room only a board previews is retired with its file; one a person is in refuses", async () => {
   const ws = workspace();
   const order = "acme/models/processes/order.bpmn";

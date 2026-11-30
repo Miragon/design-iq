@@ -529,12 +529,19 @@ export async function moveModels(
   const release = previews ? previews.hold(plan.flatMap((p) => [room(p.from), room(p.to)])) : () => undefined;
   const moved: Array<{ from: string; to: string }> = [];
   try {
+    // which rooms go, every one checked before the first file moves: all or nothing
+    const retiring = roomsToRetire(
+      deps,
+      previews,
+      plan.map(({ from }) => ({ room: room(from), file: from })),
+      previewed,
+      "move",
+    );
     for (const { from, to } of plan) {
       // retire BEFORE the move: from here on the old room never writes through
       // again, a store still on its way included (undefined when the board
       // closed it meanwhile)
-      const retiring = retiresNow(deps, previews, room(from), previewed.has(from), () => openRefusal("move", from));
-      const state = retiring
+      const state = retiring.has(room(from))
         ? await previews?.retire(room(from), movedNotice(repo.fullName, to, previews.by))
         : undefined;
       try {
@@ -583,23 +590,32 @@ const openRefusal = (op: "move" | "delete", file: string): AppError =>
   });
 
 /**
- * Whether the room of a file is retired right before the file moves or goes: a
- * room loaded at the check (`previewed`), or one loaded since. Such a room (a
- * REST or MCP save, a board that opened the model meanwhile) stored its file
- * after the move or the delete and brought the old file back; one a person
- * opened since refuses, as at the check. Without `previews` no room is retired.
+ * The rooms of the planned files that are retired right before their files move
+ * or go: a room loaded at the check (`previewed`), or one loaded since. Such a
+ * room (a REST or MCP save, a board that opened the model meanwhile) stored its
+ * file after the move or the delete and brought the old file back. A room a
+ * person is in now refuses, as at the check. Asked for every planned file once
+ * the operation holds their loads and before the first file moves or goes, so a
+ * refusal still changes nothing (all or nothing, #210): it was asked per file
+ * inside the loop, and one refused there left the files before it moved or
+ * deleted, without the journal or the boards' rewrite. A held room cannot load
+ * meanwhile, so the loop only retires. Without `previews` no room is retired.
  */
-function retiresNow(
+function roomsToRetire(
   deps: { liveDocs: () => string[] },
   previews: Pick<PreviewRooms, "attended"> | undefined,
-  room: string,
-  previewed: boolean,
-  refusal: () => AppError,
-): boolean {
-  if (previewed) return true;
-  if (!previews || !deps.liveDocs().includes(room)) return false;
-  if (previews.attended(room)) throw refusal();
-  return true;
+  planned: ReadonlyArray<{ room: string; file: string }>,
+  previewed: ReadonlySet<string>,
+  op: "move" | "delete",
+): Set<string> {
+  const retiring = new Set<string>();
+  if (!previews) return retiring;
+  const live = new Set(deps.liveDocs());
+  for (const { room, file } of planned) {
+    if (live.has(room) && previews.attended(room)) throw openRefusal(op, file);
+    if (live.has(room) || previewed.has(file)) retiring.add(room);
+  }
+  return retiring;
 }
 
 /** record renames/moves for the release pairing — best effort: a lost entry
@@ -973,14 +989,20 @@ export async function deleteModels(
   }
   const release = deps.previews?.hold?.(files.map((file) => roomName(repo.fullName, file))) ?? (() => undefined);
   try {
+    // which rooms go, every one checked before the first file goes: all or nothing
+    const retiring = roomsToRetire(
+      deps,
+      deps.previews,
+      files.map((file) => ({ room: roomName(repo.fullName, file), file })),
+      previewed,
+      "delete",
+    );
     for (const file of files) {
       // a retired room never stores again, and a store of it still on its way
       // wrote its file before the retire hands back: an edit would otherwise
       // write the deleted file back
       const room = roomName(repo.fullName, file);
-      if (retiresNow(deps, deps.previews, room, previewed.has(file), () => openRefusal("delete", file))) {
-        await deps.previews?.retire(room);
-      }
+      if (retiring.has(room)) await deps.previews?.retire(room);
       await rm(resolve(workspace, file), { force: true });
       deps.dropLineage(room);
     }

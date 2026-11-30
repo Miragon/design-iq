@@ -67,6 +67,7 @@ import type { ConnectedRepo } from "../repos/registry.ts";
 import { modelPath } from "./model-path.ts";
 import { problemsOf } from "./model-problems.ts";
 import { replaceFile } from "./replace-file.ts";
+import type { RoomMigrations } from "./room-migrations.ts";
 import type { StoreHealth } from "./store-health.ts";
 import { modelFileRefusal } from "./workspace-paths.ts";
 
@@ -97,6 +98,40 @@ export interface ContentDeps {
   /** which rooms could not be stored (application/store-health.ts): a save asks
    *  after its store and answers 503 instead of a 200 for a change that is gone */
   storeHealth?: Pick<StoreHealth, "failure">;
+  /** the rooms a rename, a move, a delete or a reset retired (application/room-migrations.ts):
+   *  a write that reaches one refuses (retiredRefusal). Absent: none is */
+  migrations?: Pick<RoomMigrations, "isRetired" | "movedTo">;
+}
+
+/** the codes of retiredRefusal */
+const RETIRED_CODES: ReadonlySet<string> = new Set(["content/moved", "content/closed"]);
+
+/**
+ * A write that reached a RETIRED room's document refuses, inside its transaction:
+ * a rename, a move, a delete or a "Load latest" took the room's state away (to the
+ * new room, with the deleted file, into the reset) and closed it while the write
+ * waited for it. Hocuspocus hands a direct connection the document still loaded,
+ * and no store of it runs any more (collab.ts onStoreDocument), so a change made
+ * there was in none of those places, yet the save answered 200 (review of S1).
+ * Nothing is applied; the caller reads the model again and writes there.
+ */
+function retiredRefusal(opts: ContentDeps, room: string, safePath: string): AppError | undefined {
+  if (!opts.migrations?.isRetired(room)) return undefined;
+  const to = opts.migrations.movedTo(room);
+  if (to !== undefined) {
+    return new AppError(
+      "content/moved",
+      `${safePath} was renamed or moved to ${to} while this write was on its way, so nothing was written: ` +
+        `read it at ${to} and write there`,
+      { status: 409, expose: true },
+    );
+  }
+  return new AppError(
+    "content/closed",
+    `${safePath} was deleted or reset to the default branch while this write was on its way, so nothing was ` +
+      "written: read it again (it may be gone) and write again",
+    { status: 409, expose: true },
+  );
 }
 
 /** a write's change reached the live document; throws when the room could not
@@ -323,7 +358,8 @@ export async function putContent(
     try {
       outcome = await saveOnce(opts, repo, safePath, merged, conflict.baseVersion, body.lint, codec);
     } catch (e) {
-      if (e instanceof AppError && e.status < 500) return attempt.outcome; // the gate refuses the merge
+      // the gate refuses the merge; a room retired meanwhile refuses the save itself
+      if (e instanceof AppError && e.status < 500 && !RETIRED_CODES.has(e.code)) return attempt.outcome;
       throw e;
     }
     if (outcome.ok) {
@@ -391,10 +427,15 @@ async function saveLive(
   saved: Saved,
 ): Promise<PutOutcome> {
   let outcome: PutOutcome | undefined;
+  let refused: AppError | undefined;
+  const room = roomName(repo.fullName, safePath);
   await withDoc(opts, repo, safePath, async (conn) => {
     // CAS + write inside ONE synchronous transact callback — atomic on the event
-    // loop, so no remote update can land between the compare and the write
+    // loop, so no remote update can land between the compare and the write, nor
+    // a retire (its snapshot is synchronous too): one before has the change
     await conn.transact((doc) => {
+      refused = retiredRefusal(opts, room, safePath);
+      if (refused) return;
       const current = codec ? codec.encode(readSnapshot(doc)) : doc.getText(CONTENT_KEY).toString();
       const currentVersion = baseVersionOf(current);
       if (baseVersion !== currentVersion) {
@@ -417,11 +458,12 @@ async function saveLive(
       // minimal diff (the writer web and vscode share), so co-editors see an
       // incremental update, not a replace-all
       const change = codec ? structuredChange(codec.decode(text)) : textChange(current, text);
-      admitChange(opts, roomName(repo.fullName, safePath), doc, change);
+      admitChange(opts, room, doc, change);
       change.apply(doc);
       outcome = saved(current);
     });
   });
+  if (refused) throw refused;
   if (!outcome) throw new Error(`write produced no outcome: ${safePath}`); // unreachable
   if (outcome.ok) assertStored(opts, repo, safePath);
   return outcome;
@@ -600,8 +642,11 @@ export async function editContent(
     }
   };
   const room = roomName(repo.fullName, safePath);
+  let refused: AppError | undefined;
   await withDoc(opts, repo, safePath, async (conn) => {
     await conn.transact((doc) => {
+      refused = retiredRefusal(opts, room, safePath);
+      if (refused) return;
       const current = codec ? codec.encode(readSnapshot(doc)) : doc.getText(CONTENT_KEY).toString();
       const next = edit(current);
       if (next === current) return;
@@ -611,6 +656,7 @@ export async function editContent(
       change.apply(doc);
     });
   });
+  if (refused) throw refused;
   assertStored(opts, repo, safePath);
 }
 

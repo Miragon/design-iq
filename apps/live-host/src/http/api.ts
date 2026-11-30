@@ -159,7 +159,7 @@ import {
   renameModel,
 } from "../application/scaffold.ts";
 import type { StoreHealth } from "../application/store-health.ts";
-import { syncPreview, syncRepo, unstoredPaths } from "../application/sync.ts";
+import { syncDiscardPreview, syncRepo } from "../application/sync.ts";
 import type { TodoJobs } from "../application/todo-jobs.ts";
 import { closeTodoFor, fileTodo, listOpenTodos, listTodoTypesFor, todoListModel } from "../application/todos.ts";
 import type { WsTicketStore } from "../application/ws-tickets.ts";
@@ -224,6 +224,13 @@ export interface ApiOptions {
   lineageFollowsFile: (repo: ConnectedRepo, path: string) => void;
   /** rooms the host could not store (application/store-health.ts): a save answers 503 */
   storeHealth?: Pick<StoreHealth, "failure">;
+  /** the rooms a rename, move, delete or reset retired: a REST or MCP write that reaches
+   *  one answers 409 instead of a 200 for a change that went nowhere (application/content.ts) */
+  migrations?: ContentDeps["migrations"];
+  /** run the debounced stores of these loaded rooms now: "Load latest" lists and
+   *  checks what the checkout holds, an edit of the last seconds included
+   *  (application/sync.ts flushStores). Absent: nothing is flushed */
+  flushStores?: (rooms: string[]) => Promise<void>;
   /** re-key a room's Yjs lineage — a moved model keeps its unreleased history */
   renameLineage: (from: string, to: string) => void;
   /** a renamed model's room migration (#208): retire a loaded room (notice
@@ -1065,14 +1072,9 @@ export function startApi(port: number, opts: ApiOptions): Server {
         // loaded room nobody is in is retired instead (application/sync.ts).
         if (repoRoute[2] === "sync") {
           if (req.method === "GET") {
-            // what the reset would discard now: the confirmation lists all of it
-            await opts.workspaces.ensure(repo);
-            // and a change the host could not store: in no file, yet the reset retires its room
-            const unstored = unstoredPaths({ liveDocs: opts.liveDocs, unstored: unstoredRoom(opts) }, repo);
-            const preview = {
-              branch: repo.defaultBranch,
-              ...syncPreview(await opts.workspaces.discardPreview(repo), unstored),
-            };
+            // what the reset would discard now, an edit still in a store's debounce and a
+            // change the host could not store included: the confirmation lists all of it
+            const preview = await syncDiscardPreview({ ...opts, unstored: unstoredRoom(opts) }, repo);
             return send(res, 200, preview satisfies SyncPreview);
           }
           if (req.method !== "POST") return send(res, 405, { error: "method not allowed" });

@@ -21,6 +21,7 @@ import {
   CLOSED_ROOM_WAIT_MS,
   editorHolds,
   type EditorStatus,
+  linkedRefusalText,
   refusalText,
   shownStatus,
   watchClosedRoom,
@@ -181,4 +182,28 @@ test("a file renamed, moved or deleted while the tab was away: named, never 'acc
     `${gone}. What you changed here since is not saved: copy it from the source view before you leave.`,
   );
   assert.doesNotMatch(typed, /denied|Sign in/);
+});
+
+test("a model of a board the host refused is named in the banner, as the editor's own room would be", () => {
+  const path = "processes/order.bpmn";
+  // an ended session reads as for the editor's own room
+  assert.equal(linkedRefusalText({ path, reason: SESSION_EXPIRED, unsynced: 2 }), refusalText(SESSION_EXPIRED, 2));
+  // the person's connection cap: retried, so no reload is asked for
+  const cap = linkedRefusalText({ path, reason: TOO_MANY_CONNECTIONS, unsynced: 0 });
+  assert.match(cap, /^You have too many live connections open, so the models on this board cannot connect\./);
+  assert.match(cap, /designIQ keeps trying/);
+  assert.doesNotMatch(cap, /reload/);
+  // a file gone while the board was away: named, with what was typed in it since
+  const gone = goneReason(path);
+  assert.equal(linkedRefusalText({ path, reason: gone, unsynced: 0 }), `${gone}.`);
+  assert.equal(
+    linkedRefusalText({ path, reason: gone, unsynced: 1 }),
+    `${gone}. What was changed in it on this board since is not saved.`,
+  );
+  const unreadable = `${path} is not a board ${UNREADABLE_DOCUMENT}: line 3 is no JSON`;
+  assert.equal(linkedRefusalText({ path, reason: unreadable, unsynced: 0 }), unreadable);
+  assert.equal(
+    linkedRefusalText({ path, reason: "permission-denied", unsynced: 0 }),
+    "Access denied to processes/order.bpmn: permission-denied",
+  );
 });
