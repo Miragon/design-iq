@@ -12,7 +12,7 @@ import { AppError } from "@designiq/http-kit";
 
 import { createGitHubIssueTracker } from "../src/adapters/github/issues.ts";
 import { issueDescription, parseGitLabTemplate } from "../src/adapters/gitlab/issue-templates.ts";
-import { createGitLabIssueTracker } from "../src/adapters/gitlab/issues.ts";
+import { createGitLabIssueTracker, undoEditorEscapes } from "../src/adapters/gitlab/issues.ts";
 import { createGitLabProvider, gitlabReason } from "../src/adapters/gitlab/provider.ts";
 import { escapeQuickActions, unescapeQuickActions } from "../src/adapters/gitlab/quick-actions.ts";
 import {
@@ -1812,6 +1812,37 @@ test("only a description GitLab's rich text editor saved has its escapes undone,
   const moved = await read("rich-run-2");
   assert.equal(moved?.anchor?.model, "rich-run-2");
   assert.equal(moved?.body, saved);
+});
+
+test("an inline code span GitLab's rich text editor saved keeps its backslashes, as a fenced block does (review of wave A)", async () => {
+  // the editor writes a code span as it stands and escapes the text around it
+  assert.equal(
+    undoEditorEscapes("Run `grep a\\*b log` first, then \\*all\\* of ``a\\`b`` and \\` alone."),
+    "Run `grep a\\*b log` first, then *all* of ``a\\`b`` and ` alone.",
+  );
+  // CommonMark: a span closes at the next run of backticks exactly as long, a backslash in it is text
+  assert.equal(undoEditorEscapes("`foo\\`bar\\*`"), "`foo\\`bar*`");
+  // a run without a close is text: the escapes after it are the editor's
+  assert.equal(undoEditorEscapes("a `` b \\* c ` d"), "a `` b * c ` d");
+  // spans on one line each; a fenced block as before
+  assert.equal(undoEditorEscapes("`x\\_y`\n```\nz\\_w\n```\nv\\_u"), "`x\\_y`\n```\nz\\_w\n```\nv_u");
+  // many runs that never close stay linear (a description is a stranger's text)
+  const runs = Array.from({ length: 3000 }, (_, i) => "`".repeat(i % 50 || 1)).join(" x ");
+  const started = Date.now();
+  assert.equal(undoEditorEscapes(runs).length, runs.length);
+  assert.ok(Date.now() - started < 1000, "no quadratic search");
+
+  // end to end: a todo whose text holds a code span, then saved in GitLab's rich text editor
+  const tracker = createGitLabIssueTracker({ baseUrl: base, token: TOKEN, publicUrl: "https://designiq.example" });
+  const anchor = { ...ANCHOR, model: "rich-code", file: "processes/rich-code.bpmn" };
+  const written = "Check `a\\*b` in *the* log.";
+  const todo = await tracker.createTodo("acme/models", { title: "Code", body: written, anchor, author: "petra" });
+  const issue = issues.find((i) => String(i.iid) === todo.id)!;
+  issue.description = String(issue.description).replace("📍 [", ":round_pushpin: [").replace("*the*", "\\*the\\*");
+  const back = (await tracker.listTodos("acme/models", { notation: "bpmn", id: "rich-code" })).find(
+    (x) => x.id === todo.id,
+  );
+  assert.equal(back?.body, written, "the span's backslash is the person's; the editor's escape around it is undone");
 });
 
 test("a release on the GitLab while another was pushed a moment before: its merge request is opened once GitLab sees the branch; earlier releases of its files are named, the one it supersedes closed", async (t) => {
