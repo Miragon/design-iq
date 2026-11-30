@@ -103,12 +103,12 @@ type FakeSession = ReturnType<typeof fakeSession>;
 
 /** the shell's dependencies, recording the socket groups it opens */
 function shell(listed: () => ReadonlySet<string> | undefined = () => MODELS, capRetryMs?: number) {
-  const groups: { sessions: FakeSession[]; destroyed: number; failure?: Error }[] = [];
+  const groups: { sessions: FakeSession[]; destroyed: number; reconnected: number; failure?: Error }[] = [];
   const linked = linkedFiles({
     listed,
     room: (path) => `acme/models/${path}`,
     openGroup: () => {
-      const group: (typeof groups)[number] = { sessions: [], destroyed: 0 };
+      const group: (typeof groups)[number] = { sessions: [], destroyed: 0, reconnected: 0 };
       groups.push(group);
       return {
         open: (room) => {
@@ -118,6 +118,9 @@ function shell(listed: () => ReadonlySet<string> | undefined = () => MODELS, cap
         },
         reauthenticate: () => {
           for (const session of group.sessions) session.reauthenticate();
+        },
+        reconnect: () => {
+          group.reconnected++;
         },
         destroy: () => {
           group.destroyed++;
@@ -286,6 +289,7 @@ test("a linked file that moves tells the shell, whose model list then loads agai
           destroy: () => undefined,
         }) as unknown as LiveSession,
       reauthenticate: () => undefined,
+      reconnect: () => undefined,
       destroy: () => undefined,
     }),
     user: USER,
@@ -438,4 +442,16 @@ test("linked files refused at the person's connection cap read refused and sign 
   linked.close();
   await new Promise((resolve) => setTimeout(resolve, 30));
   assert.equal(orderFake!.reauthenticated, 2);
+});
+
+test("a reload that waits for their changes hurries their socket's reconnect, over the group", () => {
+  const { linked, groups } = shell();
+  linked.reconnect();
+  assert.equal(groups.length, 0, "no linked file: no socket opened for it");
+  linked.files.open("processes/order.bpmn");
+  linked.reconnect();
+  assert.equal(groups[0]!.reconnected, 1);
+  linked.close();
+  linked.reconnect();
+  assert.equal(groups[0]!.reconnected, 1, "closed: the socket is ended, nothing tries again");
 });

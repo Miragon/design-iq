@@ -7,7 +7,10 @@
  *     the plugin's lazy diagram-diff component (e.g. the bpmn plugin's two
  *     synced viewers with semantic change markers). If it reports itself
  *     unavailable (invalid intermediate content), the dialog falls back to
- *     the text view with a notice.
+ *     the text view with a notice. If its chunk cannot load (a deploy since
+ *     the tab opened, the network), the dialog says so itself, with the
+ *     reload that brings it: the app's notice of it (lib/new-version.ts) sits
+ *     behind this modal dialog, out of reach until it closes.
  *   text — Monaco diff of the document source (the only view for notations
  *     without a DiffSpec; labelled XML/JSON/Text after the document language)
  *
@@ -18,15 +21,17 @@
  */
 import { Button } from "@designiq/ui-kit/components/button";
 import { cn } from "@designiq/ui-kit/lib/utils";
-import { GitCompare, RotateCcw, X } from "lucide-react";
+import { GitCompare, Loader2, RefreshCw, RotateCcw, TriangleAlert, X } from "lucide-react";
 import * as monaco from "monaco-editor";
-import { Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { ModalDialog } from "@/components/dialog-shell";
 import { RESTORE_CONSEQUENCE } from "@/components/history-panel";
+import { LazyPart } from "@/components/lazy-part";
 import type { FileCommitWire } from "@/lib/api";
 import { installMonacoLanguages } from "@/lib/monaco-languages";
 import { installMonacoTheme, MONACO_OPTIONS } from "@/lib/monaco-theme";
+import { reloadApp } from "@/lib/new-version";
 import type { DiffSpec } from "@/notations/registry";
 
 export function HistoryDiffDialog({
@@ -60,6 +65,10 @@ export function HistoryDiffDialog({
     setDiagramFailed(true);
     setView("text");
   }, []);
+  /** the plugin's diff could not load its chunk: only a reload brings it */
+  const [diagramGone, setDiagramGone] = useState(false);
+  /** the note's Reload waits for the changes the editor holds (reloadApp) */
+  const [reloading, setReloading] = useState(false);
   // restore overwrites live edits for everyone — same two-click confirm as the panel
   const [confirmRestore, setConfirmRestore] = useState(false);
 
@@ -95,7 +104,7 @@ export function HistoryDiffDialog({
             <span className="font-mono">{commit.sha.slice(0, 7)}</span> · {commit.subject}
           </span>
           <div className="flex-1" />
-          {diagramDiff && !diagramFailed && (
+          {diagramDiff && !diagramFailed && !diagramGone && (
             <div className="flex rounded-md border">
               {/* the current view reads as selected: blue-soft, blue text */}
               <Button
@@ -162,10 +171,46 @@ export function HistoryDiffDialog({
             Diagram view unavailable — one side is not importable right now; showing the text diff.
           </div>
         )}
+        {diagramGone && (
+          <div
+            role="alert"
+            className="bg-warning-soft text-foreground flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-4 py-1.5 text-xs"
+          >
+            <TriangleAlert className="text-warning size-4 shrink-0" aria-hidden="true" />
+            <p className="min-w-0 flex-1">
+              The diagram diff could not load: designIQ may have been updated since this tab opened, or the connection
+              dropped. Reload the page to use it; the text diff shows meanwhile.
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 text-xs"
+              disabled={reloading}
+              onClick={() => {
+                setReloading(true);
+                // Stay (changes not saved yet): the dialog keeps its note
+                void reloadApp().then((reloads) => {
+                  if (!reloads) setReloading(false);
+                });
+              }}
+            >
+              {reloading ? <Loader2 className="animate-spin motion-reduce:animate-none" /> : <RefreshCw />}
+              {reloading ? "Reloading…" : "Reload"}
+            </Button>
+          </div>
+        )}
         {showDiagram && diagramDiff ? (
-          <Suspense fallback={null}>
+          // its chunk cannot load: the text diff shows instead, and the note above says why
+          <LazyPart
+            part="The diagram diff"
+            meanwhile="The text diff shows meanwhile."
+            onFailed={() => {
+              setDiagramGone(true);
+              setView("text");
+            }}
+          >
             <diagramDiff.component historical={historical} current={current} onUnavailable={onDiagramUnavailable} />
-          </Suspense>
+          </LazyPart>
         ) : (
           <div ref={monacoHostRef} className="min-h-0 flex-1" />
         )}

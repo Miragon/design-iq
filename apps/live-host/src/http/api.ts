@@ -9,6 +9,7 @@
  * one login; LIVE_AUTH=none is the declared absence of one.
  *
  *   GET  /api/config                             → auth mode, login, app install URL
+ *   GET  /api/version                            → the web app build served (public; http/static.ts)
  *   GET  /auth/oidc(/callback)                   → browser OIDC login (code+PKCE) — THE login
  *        …?editor=<scheme>&editor_state=<nonce> → the SAME login landing in an editor (editor-login.ts)
  *   POST /auth/exchange                          → editor sign-in: one-time code → Me (session id as wsToken)
@@ -49,16 +50,16 @@
  *   GET  /.well-known/oauth-protected-resource(/mcp) → RFC-9728 PRM, per resource (only when OIDC is configured)
  *   POST /webhook/github                         → installation lifecycle (HMAC-verified)
  *   GET  /setup/installed                        → post-install sync + redirect
- *   GET  /healthz, /*                            → liveness, built web app (public)
+ *   GET  /healthz, /*                            → liveness, built web app (public; http/static.ts:
+ *                                                  compressed, a missing /assets/ file and /api/ route a 404)
  *
  * Releases push with the App's installation token and open the PR bot-authored
  * with the human as git author (ADR 0001) — merge rights stay at the provider
  * (CODEOWNERS/branch protection).
  */
 import { createHash, randomBytes } from "node:crypto";
-import { createReadStream, existsSync, statSync } from "node:fs";
+import { createReadStream } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { extname, join, normalize } from "node:path";
 
 import type {
   AppConfig,
@@ -105,6 +106,7 @@ import type {
   TodoJobWire,
   TodoTypeWire,
   TodoWire,
+  VersionWire,
 } from "@designiq/contracts/live-host";
 import { AppError, bearerAuth, errorBody, readBody, redirect, securityHeaders, send } from "@designiq/http-kit";
 
@@ -184,16 +186,7 @@ import {
   unlistedScheme,
 } from "./editor-login.ts";
 import { handleMcp } from "./mcp.ts";
-
-const MIME: Record<string, string> = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript",
-  ".css": "text/css",
-  ".json": "application/json",
-  ".svg": "image/svg+xml",
-  ".woff2": "font/woff2",
-  ".ttf": "font/ttf",
-};
+import { serveStatic, webBuild } from "./static.ts";
 
 export interface ApiOptions {
   webDist: string;
@@ -375,35 +368,6 @@ async function jsonBody<T>(req: IncomingMessage, res: ServerResponse, maxBytes?:
     }
     return undefined;
   }
-}
-
-function serveStatic(dist: string, urlPath: string, res: ServerResponse, spaCsp?: string): void {
-  let decoded: string;
-  try {
-    decoded = decodeURIComponent(urlPath); // `GET /%` etc. throws — a bad path is 400, not a 500
-  } catch {
-    return send(res, 400, { error: "bad path encoding" });
-  }
-  const safe = normalize(decoded).replace(/^(\.\.[/\\])+/, "");
-  for (const file of [join(dist, safe), join(dist, safe, "index.html"), join(dist, "index.html")]) {
-    if (!file.startsWith(dist)) break;
-    if (existsSync(file) && statSync(file).isFile()) {
-      // HTML must never be cached (it references the hashed bundles); the
-      // content-hashed assets themselves are immutable
-      const immutable = file.includes("/assets/");
-      // the web app's document runs only its own scripts (http/browser-guard.ts); the
-      // single-file widget pages beside it inline theirs and keep the baseline
-      const spa = spaCsp !== undefined && file === join(dist, "index.html");
-      res.writeHead(200, {
-        "content-type": MIME[extname(file)] ?? "application/octet-stream",
-        "cache-control": immutable ? "public, max-age=31536000, immutable" : "no-cache",
-        ...(spa ? { "content-security-policy": spaCsp } : {}),
-      });
-      createReadStream(file).pipe(res);
-      return;
-    }
-  }
-  send(res, 404, "not found");
 }
 
 /** the browser-reachable auth surface that answers CORS (public metadata + /mcp) */
@@ -784,6 +748,11 @@ export function startApi(port: number, opts: ApiOptions): Server {
       }
 
       // ── session-facing API ───────────────────────────────────────────
+      // the web app build this host serves (http/static.ts): a tab of another one
+      // offers a reload. Public, like the page that names the same file
+      if (url.pathname === "/api/version") {
+        return send(res, 200, { web: webBuild(opts.webDist) ?? null } satisfies VersionWire);
+      }
       if (url.pathname === "/api/config") {
         return send(res, 200, {
           // the IdP login when configured — the web client renders it generically
@@ -1353,7 +1322,16 @@ export function startApi(port: number, opts: ApiOptions): Server {
       // paths and parse the body as JSON; a 200 HTML fallback crashes them,
       // while a clean 404 lets them conclude "no metadata here" and move on
       if (url.pathname.startsWith("/.well-known/")) return send(res, 404, { error: "not found" });
-      if (req.method === "GET" || req.method === "HEAD") return serveStatic(opts.webDist, url.pathname, res, spaCsp);
+      // an API route this host does not have (a tab of another version asks for it):
+      // an error the client can read, never the app's page with a 200
+      if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {
+        return send(res, 404, {
+          error: "no such API route on this Live Host: if designIQ was updated since the page opened, reload it",
+          code: "api/unknown-route",
+        });
+      }
+      if (req.method === "GET" || req.method === "HEAD")
+        return serveStatic(opts.webDist, url.pathname, req, res, spaCsp);
       return send(res, 405, { error: "method not allowed" });
     } catch (e) {
       // always log the full detail server-side; return it only to an authenticated

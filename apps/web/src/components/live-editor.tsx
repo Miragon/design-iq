@@ -23,6 +23,8 @@
  * imperative — the mounted plugin / Monaco / Yjs live in refs inside one effect
  * whose cleanup tears the whole live session down (provider, sockets, bindings).
  */
+import "@/lib/monaco-environment";
+
 import {
   DOC_TOO_LARGE,
   HISTORY_RENEWED,
@@ -38,7 +40,7 @@ import { cn } from "@designiq/ui-kit/lib/utils";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { History, ListTodo } from "lucide-react";
 import * as monaco from "monaco-editor";
-import { type CSSProperties, Suspense, useEffect, useId, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { MonacoBinding } from "y-monaco";
 import type * as Y from "yjs";
@@ -48,6 +50,7 @@ import { DuplicateModelDialog } from "@/components/duplicate-model-dialog";
 import { type EditorStatus, EditorToolbar, type NotStored, type ToolbarPanelItem } from "@/components/editor-toolbar";
 import { HistoryDiffDialog } from "@/components/history-diff-dialog";
 import { HistoryPanel } from "@/components/history-panel";
+import { LazyPart } from "@/components/lazy-part";
 import { ProblemsIndicator } from "@/components/problems-indicator";
 import { ReleaseDialog } from "@/components/release-dialog";
 import { RenameModelDialog } from "@/components/rename-model-dialog";
@@ -66,6 +69,7 @@ import {
   type TodoModelRef,
   type TodoWire,
 } from "@/lib/api";
+import { isChunkLoadError } from "@/lib/app-version";
 import { type FocusableCanvas, focusCanvasIn, viewSwitchFocus } from "@/lib/canvas-focus";
 import { keepForRoom, listedMove, takeForRoom } from "@/lib/carry-over";
 import { editorHolds, linkedRefusalText, refusalText, shownStatus, watchClosedRoom } from "@/lib/connection-state";
@@ -83,6 +87,7 @@ import { type LiveDocText, liveDocText, textEdits } from "@/lib/live-doc-text";
 import { modelTarget, useOpenModel, wasExpected } from "@/lib/model-target";
 import { installMonacoLanguages } from "@/lib/monaco-languages";
 import { installMonacoTheme, MONACO_OPTIONS } from "@/lib/monaco-theme";
+import { chunkFailed } from "@/lib/new-version";
 import type { PresenceSurface, RemotePresence } from "@/lib/presence-canvas";
 import {
   afterRoomRefused,
@@ -398,16 +403,22 @@ export function LiveEditor({
     });
     let attached = false;
     // what leaving the editor now would lose (lib/connection-state editorHolds), for
-    // the unload guard, the route blocker and the sign-out (lib/unconfirmed-changes)
-    const changes = editorChanges.register(() =>
-      editorHolds({
-        attached,
-        status: shownRef.current,
-        unsynced: unsyncedRef.current,
-        linkedUnsynced: linked.state().unsynced,
-        // the host keeps them in its memory alone: a restart loses them there, this tab would bring them back
-        inMemoryOnly: notStoredRef.current !== null && !notStoredRef.current.inLiveDb,
-      }),
+    // the unload guard, the route blocker, the sign-out and the reload for a new
+    // version (lib/unconfirmed-changes), which hurries the reconnect of its sockets
+    const changes = editorChanges.register(
+      () =>
+        editorHolds({
+          attached,
+          status: shownRef.current,
+          unsynced: unsyncedRef.current,
+          linkedUnsynced: linked.state().unsynced,
+          // the host keeps them in its memory alone: a restart loses them there, this tab would bring them back
+          inMemoryOnly: notStoredRef.current !== null && !notStoredRef.current.inLiveDb,
+        }),
+      () => {
+        session.reconnect();
+        linked.reconnect();
+      },
     );
     changesRef.current = changes;
     const offLinked = linked.onState(() => {
@@ -627,7 +638,15 @@ export function LiveEditor({
           });
           editor = await mounting;
         } catch (e) {
-          if (!cancelled) {
+          if (!cancelled && isChunkLoadError(e)) {
+            // its chunk is not there (a deploy since this tab opened): the notice
+            // offers the reload that brings it (lib/new-version.ts)
+            chunkFailed(
+              `The ${notation?.label ?? "model"} editor`,
+              structuredDoc ? "Its source shows meanwhile, read-only." : "The text view is open meanwhile.",
+            );
+            views.fallBack(); // not a choice: never remembered
+          } else if (!cancelled) {
             const failure = `${notation?.label ?? "Model"} editor failed to load (${e instanceof Error ? e.message : String(e)})`;
             toast.error(
               structuredDoc
@@ -718,7 +737,9 @@ export function LiveEditor({
         try {
           tools = await plugin.attachSource(sourceEditor, { monaco });
         } catch (e) {
-          if (!cancelled) {
+          if (!cancelled && isChunkLoadError(e)) {
+            chunkFailed(`The ${notation?.label ?? "source"} tools`, "Editing works without them.");
+          } else if (!cancelled) {
             toast.error(
               `The ${notation?.label ?? "source"} tools failed to load (${e instanceof Error ? e.message : String(e)}). Editing works without them.`,
             );
@@ -1203,7 +1224,8 @@ export function LiveEditor({
           style={split ? SPLIT_PANES.canvas : undefined}
         />
         {ActivePanel && (
-          <Suspense fallback={null}>
+          // a panel whose chunk cannot load is left out, never the editor with it
+          <LazyPart key={activePanelSpec?.id} part={`The ${activePanelSpec?.label ?? "side"} panel`}>
             <ActivePanel
               repo={repo}
               docPath={docPath}
@@ -1220,7 +1242,7 @@ export function LiveEditor({
               }
               onClose={closePanel}
             />
-          </Suspense>
+          </LazyPart>
         )}
         {panel === "history" && (
           <HistoryPanel

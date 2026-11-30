@@ -104,6 +104,9 @@ export interface ShellLinkedFiles {
   /** every linked file the host refused signs in again with the token as it is
    *  now (a new sign-in: LiveSessionGroup.reauthenticate) */
   reauthenticate(): void;
+  /** their socket is down: it tries again now instead of after its backoff
+   *  (LiveSessionGroup.reconnect); nothing while no linked file was opened */
+  reconnect(): void;
   /** the editor is closing: open() refuses from now on, and the socket ends
    *  once `released` settled (MountedEditor.unmounted), at once without it */
   close(released?: Promise<unknown>): void;
@@ -227,6 +230,9 @@ export function linkedFiles(options: LinkedFilesOptions): ShellLinkedFiles {
     },
     reauthenticate() {
       group?.reauthenticate();
+    },
+    reconnect() {
+      group?.reconnect();
     },
     close(released) {
       closed = true;

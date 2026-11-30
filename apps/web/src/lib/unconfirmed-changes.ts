@@ -11,7 +11,10 @@
  *   root layout keeps the editor, with a banner to sign in again, instead of
  *   putting the login in its place;
  * - the header's Logout: it asks first (lib/sign-out.ts), and once the person
- *   chose to sign out anyway, nothing asks again on the way out (abandon).
+ *   chose to sign out anyway, nothing asks again on the way out (abandon);
+ * - a reload for a new version of the app (lib/new-version.ts): it waits until
+ *   the changes reached the Live Host, the ones held over a socket that is down
+ *   too, whose reconnect it hurries (reconnect), and asks before it drops any.
  *
  * A mounted editor registers its check and says when the answer may have
  * changed. A check answers "none", "sending" (changes on their way over a
@@ -31,14 +34,18 @@ export interface UnconfirmedSource {
 }
 
 export interface UnconfirmedChanges {
-  /** a mounted editor's check */
-  register(check: () => Unconfirmed): UnconfirmedSource;
+  /** a mounted editor's check, and how its sockets that are down try again now */
+  register(check: () => Unconfirmed, reconnect?: () => void): UnconfirmedSource;
   /** the strongest answer of the registered checks ("held" over "sending" over "none") */
   state(): Unconfirmed;
   /** whether an editor is registered (mounted) */
   mounted(): boolean;
   /** called back on every register, release and change; returns the unsubscribe */
   subscribe(listener: () => void): () => void;
+  /** every mounted editor whose socket is down tries again now, instead of after
+   *  its backoff: the host answered (a new version of the app), what the tab
+   *  holds can reach it */
+  reconnect(): void;
   /** whether something is still unconfirmed `withinMs` from now: false at once when
    *  nothing is, or as soon as what was on its way is confirmed; true at once for
    *  changes only this tab has, and for changes still on their way at the end */
@@ -53,6 +60,8 @@ const RANK: Record<Unconfirmed, number> = { none: 0, sending: 1, held: 2 };
 
 export function unconfirmedChanges(): UnconfirmedChanges {
   const checks = new Set<() => Unconfirmed>();
+  /** each check's way to reconnect its editor's sockets */
+  const reconnects = new Map<() => Unconfirmed, () => void>();
   const listeners = new Set<() => void>();
   /** the checks of editors whose changes the person chose to leave */
   const abandoned = new WeakSet<() => Unconfirmed>();
@@ -73,14 +82,16 @@ export function unconfirmedChanges(): UnconfirmedChanges {
     return () => void listeners.delete(listener);
   };
   return {
-    register(check) {
+    register(check, reconnect) {
       // its own identity, so one function registered twice stays two sources
       const entry = (): Unconfirmed => check();
       checks.add(entry);
+      if (reconnect) reconnects.set(entry, reconnect);
       notify();
       return {
         changed: notify,
         release() {
+          reconnects.delete(entry);
           if (checks.delete(entry)) notify();
         },
       };
@@ -88,6 +99,9 @@ export function unconfirmedChanges(): UnconfirmedChanges {
     state,
     mounted: () => checks.size > 0,
     subscribe,
+    reconnect() {
+      for (const reconnect of [...reconnects.values()]) reconnect();
+    },
     unconfirmedAfter(withinMs) {
       const now = state();
       if (now !== "sending") return Promise.resolve(now === "held");

@@ -2,7 +2,9 @@
  * What the mounted editors hold that the Live Host has not confirmed
  * (src/lib/unconfirmed-changes.ts): the one place the unload guard, the route
  * blocker (components/leave-guard.tsx) and the sign-out of routes/root.tsx
- * read (review of the connection state, findings 2 and 4).
+ * read (review of the connection state, findings 2 and 4), and the reload for
+ * a new version of the app, which hurries the reconnect of what the editors
+ * hold (lib/new-version.ts).
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -41,6 +43,26 @@ test("listeners hear every register, change and release, and nothing after they 
   off();
   changes.register(() => "held");
   assert.equal(heard, 3);
+});
+
+test("reconnect: every mounted editor's sockets that are down try again now, an unmounted one's never", () => {
+  const changes = unconfirmedChanges();
+  const asked: string[] = [];
+  const first = changes.register(
+    () => "held",
+    () => void asked.push("first"),
+  );
+  changes.register(
+    () => "held",
+    () => void asked.push("second"),
+  );
+  // an editor without sockets of its own to hurry
+  changes.register(() => "none");
+  changes.reconnect();
+  assert.deepEqual(asked, ["first", "second"]);
+  first.release();
+  changes.reconnect();
+  assert.deepEqual(asked, ["first", "second", "second"], "the unmounted editor is not asked");
 });
 
 test("leaving asks at once for changes only the tab has, and never when nothing is held", async () => {

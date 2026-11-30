@@ -1,7 +1,8 @@
-import { createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
+import { createRootRoute, createRoute, createRouter, lazyRouteComponent } from "@tanstack/react-router";
 
+import { EditorLoadError } from "@/components/editor-load-error";
+import { EDITOR_PENDING_MIN_MS, EDITOR_PENDING_MS, EditorPending } from "@/components/editor-pending";
 import type { ShowFilter, SortOrder } from "@/lib/repo-list";
-import { FileEditorScreen, ProcessEditorScreen } from "@/routes/editor";
 import { Overview } from "@/routes/overview";
 import { ProcessList } from "@/routes/repo";
 import { RootLayout } from "@/routes/root";
@@ -43,18 +44,32 @@ const repoRoute = createRoute({
 const elementSearch = (search: Record<string, unknown>): { element?: string } => ({
   element: typeof search.element === "string" && search.element.length > 0 ? search.element : undefined,
 });
+// the editor loads with its own chunk (Monaco, y-monaco, the shell; ADR 0006):
+// the start page and a repository's page never carry it. A link to an editor
+// fetches it on hover (defaultPreload); while it is still on its way the page
+// says so (EditorPending) instead of keeping the page left behind; a tab of an
+// older build whose chunk is gone reloads once, then shows EditorLoadError
+const editorScreen = () => import("@/routes/editor");
+const editorLoad = {
+  pendingComponent: EditorPending,
+  pendingMs: EDITOR_PENDING_MS,
+  pendingMinMs: EDITOR_PENDING_MIN_MS,
+  errorComponent: EditorLoadError,
+};
 const processEditorRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/r/$owner/$repo/p/$processId",
   validateSearch: elementSearch,
-  component: ProcessEditorScreen,
+  component: lazyRouteComponent(editorScreen, "ProcessEditorScreen"),
+  ...editorLoad,
 });
 const fileEditorRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/r/$owner/$repo/f/$",
   // the same deep link into a model of any other notation (a Wardley component, …)
   validateSearch: elementSearch,
-  component: FileEditorScreen,
+  component: lazyRouteComponent(editorScreen, "FileEditorScreen"),
+  ...editorLoad,
 });
 
 const routeTree = rootRoute.addChildren([overviewRoute, repoRoute, processEditorRoute, fileEditorRoute]);

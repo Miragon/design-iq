@@ -195,6 +195,7 @@ function fakeLinkedFiles(files: Readonly<Record<string, string>>, listed: () => 
     openGroup: () => ({
       open: (path) => group.open(path),
       reauthenticate: () => undefined,
+      reconnect: () => undefined,
       destroy: () => void events.push("destroy the linked socket"),
     }),
     user: ME,
