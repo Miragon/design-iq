@@ -237,6 +237,40 @@ export const parseMovedNotice = (payload: string): MovedNotice | undefined => {
   return { type: MOVED_NOTICE, to: p.to, room: p.room, by: typeof p.by === "string" ? p.by : "" };
 };
 
+// ── main changed a file open here: a stateless message, NEVER in the Y.Doc ──
+
+/**
+ * The default branch has a newer version of this room's file than the room holds
+ * (a commit made in the git host while the file was open): the catch-up writes it
+ * only once nobody has the file open, since the editors' write-through would put
+ * the room's version right back. The room hears so when the catch-up finds it and
+ * when someone joins while it waits; `waiting: false` once it is taken in. An editor
+ * says so and offers to take it in now (POST …/upstream).
+ */
+export const UPSTREAM_NOTICE = "designiq/upstream";
+
+export interface UpstreamNotice {
+  type: typeof UPSTREAM_NOTICE;
+  /** the default branch's name */
+  branch: string;
+  waiting: boolean;
+}
+
+export const upstreamNotice = (branch: string, waiting: boolean): string =>
+  JSON.stringify({ type: UPSTREAM_NOTICE, branch, waiting });
+
+/** a stateless payload read as an UpstreamNotice; undefined for anything else */
+export const parseUpstreamNotice = (payload: string): UpstreamNotice | undefined => {
+  let p: { type?: unknown; branch?: unknown; waiting?: unknown } | undefined;
+  try {
+    p = JSON.parse(payload) as typeof p;
+  } catch {
+    return undefined;
+  }
+  if (p?.type !== UPSTREAM_NOTICE || typeof p.branch !== "string" || typeof p.waiting !== "boolean") return undefined;
+  return { type: UPSTREAM_NOTICE, branch: p.branch.slice(0, 255), waiting: p.waiting };
+};
+
 // ── store state: a stateless message, NEVER in the Y.Doc ────────────────────
 // An editor's unsynced count reaches 0 once the room has its change, whether or
 // not the Live Host could then store it (live.db refused it, the file did, the

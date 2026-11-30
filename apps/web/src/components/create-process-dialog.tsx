@@ -25,7 +25,7 @@ export function CreateProcessDialog({
     <CreateModelForm<ProcessInfo>
       copy={{
         title: "New process",
-        blurb: "Starts as a blank BPMN diagram — model it live, then release it as a pull request.",
+        blurb: "Starts as a blank BPMN diagram: model it live, then release it when it is ready.",
         inputId: "process-name",
         placeholder: "e.g. Order to Cash",
         extension: ".bpmn",

@@ -277,15 +277,38 @@ export function releaseFilesSubject(title?: string): string {
   return headline.length > 0 ? `release: ${headline}` : "release: publish live model state";
 }
 
-/** the PR body: the bot-authored note differs (you can approve your own PR). Every
- *  name in it but the releaser's is a code span: it mentions no one, closes nothing */
-export function releasePrBody(id: string, repoFullName: string, login: string, botAuthored: boolean): string {
+/**
+ * Who merges the request, in the git host's own terms. GitHub: the request is the
+ * App's, so the releaser may approve it (a CODEOWNERS review counts, the merge is the
+ * approval). GitLab: the project's protected branch and approval rules decide (on
+ * GitLab Free a Developer cannot merge into a protected default branch, and code
+ * owners need Premium), so the note claims neither.
+ */
+function approvalNote(providerId: string, botAuthored: boolean): string {
+  if (providerId === "gitlab") {
+    return botAuthored
+      ? "- opened by designIQ on behalf of the releaser: the project's merge rules decide who merges it, and merging it is the approval"
+      : "- merging it is the approval: the project's merge rules decide who may";
+  }
+  return botAuthored
+    ? "- opened by designIQ on behalf of the releaser: **you can approve this pull request yourself** (merge = approval, CODEOWNERS)"
+    : "- merge = approval (CODEOWNERS)";
+}
+
+/** the PR body: the bot-authored note differs (you can approve your own PR), and it is
+ *  worded for the git host (`providerId`, GitHub by default). Every name in it but the
+ *  releaser's is a code span: it mentions no one, closes nothing */
+export function releasePrBody(
+  id: string,
+  repoFullName: string,
+  login: string,
+  botAuthored: boolean,
+  providerId = "github",
+): string {
   return [
     `Release of **${codeSpan(id)}** in ${codeSpan(repoFullName)} from the live collaboration workspace, by @${login}.`,
     "",
-    botAuthored
-      ? "- opened by designIQ on behalf of the releaser — **you can approve this PR yourself** (merge = approval, CODEOWNERS)"
-      : "- merge = approval (CODEOWNERS)",
+    approvalNote(providerId, botAuthored),
   ].join("\n");
 }
 
@@ -295,15 +318,14 @@ export function releaseFilesPrBody(
   repoFullName: string,
   login: string,
   botAuthored: boolean,
+  providerId = "github",
 ): string {
   return [
     `Release from the live collaboration workspace in ${codeSpan(repoFullName)}, by @${login}.`,
     "",
     ...files.map((f) => `- ${codeSpan(f.path)}${f.deleted ? " (deleted)" : ""}`),
     "",
-    botAuthored
-      ? "- opened by designIQ on behalf of the releaser — **you can approve this PR yourself** (merge = approval, CODEOWNERS)"
-      : "- merge = approval (CODEOWNERS)",
+    approvalNote(providerId, botAuthored),
   ].join("\n");
 }
 
@@ -571,6 +593,8 @@ async function publish(
         repo,
         commit,
         args.files.map((f) => f.path),
+        // the files are in review with it: the release dialog says so (ChangedFileWire.inReview)
+        { url: pr.url, number: pr.number, branch: args.branch },
       )
       .catch((e: unknown) => {
         console.log(
@@ -906,7 +930,7 @@ export async function release(
     subject: releaseSubject(id),
     prTitle: releaseSubject(id),
     prBody: async (botAuthored, staged, root, login) =>
-      releasePrBody(id, repo.fullName, login, botAuthored) +
+      releasePrBody(id, repo.fullName, login, botAuthored, provider.id) +
       (await validationSection(root, staged)) +
       (await decisionImpact(opts, repo, root, staged, moveSources(changed))) +
       (await referenceImpact(root, staged)),
@@ -1001,6 +1025,7 @@ export async function releaseFiles(
         repo.fullName,
         login,
         botAuthored,
+        provider.id,
       ) +
       // what the validator says about the models it ships: live edits are never gated (review M20)
       (await validationSection(root, staged)) +

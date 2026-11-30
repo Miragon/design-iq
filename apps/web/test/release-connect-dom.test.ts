@@ -42,6 +42,8 @@ const { ApiError } = await import("@designiq/api-client");
 const { ReleaseDialog, ReleaseRefusal } = await import("../src/components/release-dialog.tsx");
 const { ConnectAiDialog, claudeCodeCommand } = await import("../src/components/connect-ai-dialog.tsx");
 const { TodoPanel } = await import("../src/components/todo-panel.tsx");
+const { RenameFolderDialog } = await import("../src/components/folder-dialogs.tsx");
+const { modelTarget } = await import("../src/lib/model-target.ts");
 const { Overview } = await import("../src/routes/overview.tsx");
 
 const settle = (ms = 40): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -174,8 +176,163 @@ test("Release → PR on a host without a git connection says so up front and can
   const dialog = host.querySelector("dialog")!;
   assert.match(textOf(dialog), /Releases are off on this Live Host: it has no git connection/);
   const submit = dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
-  assert.match(submit.textContent ?? "", /Release 1 file/);
+  assert.match(submit.textContent ?? "", /^Release 1 file as a PR$/);
   assert.equal(submit.disabled, true, "nothing to fail after the click");
+});
+
+/** the repository list as the dialog reads it: a GitLab's repository */
+const gitlabRepo = (client: InstanceType<typeof QueryClient>): void =>
+  void client.setQueryData(["repos"], [{ fullName: "acme/models", defaultBranch: "main", provider: "gitlab" }]);
+
+test("the release dialog on a GitLab's repository speaks of merge requests: its title, its button, its words (acceptance)", async () => {
+  answers = {
+    "/api/config": config({ releases: true }),
+    "/api/repos/acme/models/changes": {
+      status: 200,
+      body: [{ path: "processes/a.bpmn", status: "modified", liveSessions: 0, conflict: false }],
+    },
+  };
+  const host = await render(
+    createElement(ReleaseDialog, { repo: "acme/models", preselect: ["processes/a.bpmn"], onClose: noop }),
+    gitlabRepo,
+  );
+  const dialog = host.querySelector("dialog")!;
+  assert.equal(
+    document.getElementById(dialog.getAttribute("aria-labelledby")!)?.textContent,
+    "Release as a merge request",
+  );
+  assert.match(textOf(dialog), /as one merge request/);
+  assert.match(dialog.querySelector('button[type="submit"]')?.textContent ?? "", /^Release 1 file as an MR$/);
+  assert.doesNotMatch(textOf(dialog), /pull request|\bPR\b/);
+});
+
+test("the release dialog says a file is in review with its request, and that decision tests fail (acceptance)", async () => {
+  answers = {
+    "/api/config": config({ releases: true }),
+    "/api/repos/acme/models/changes": {
+      status: 200,
+      body: [
+        {
+          path: "processes/credit.dmn",
+          status: "modified",
+          liveSessions: 0,
+          conflict: false,
+          decisionTests: { cases: 7, failed: 1 },
+          inReview: { url: "https://gitlab.test/acme/models/-/merge_requests/1", number: 1, edited: false },
+        },
+      ],
+    },
+  };
+  const host = await render(
+    createElement(ReleaseDialog, { repo: "acme/models", preselect: ["processes/credit.dmn"], onClose: noop }),
+    gitlabRepo,
+  );
+  const dialog = host.querySelector("dialog")!;
+  const review = dialog.querySelector<HTMLAnchorElement>(
+    'a[href="https://gitlab.test/acme/models/-/merge_requests/1"]',
+  );
+  assert.ok(review, "a link to the request");
+  assert.equal(textOf(review), "in review !1");
+  assert.match(textOf(dialog), /1 test failing/);
+  assert.match(textOf(dialog), /Decision test cases fail for credit\.dmn/);
+  assert.match(
+    textOf(dialog),
+    /credit\.dmn is in review already, as it is here\. Releasing again opens a second merge request/,
+  );
+});
+
+test("a conflict row shows what differs, says who has the file open, and the person's own editor does not hold it back (acceptance)", async () => {
+  const conflict = { path: "processes/order.bpmn", status: "modified", liveSessions: 1, conflict: true };
+  const versions = (openOnlyByYou: boolean, openBy: string[]) => ({
+    status: 200,
+    body: {
+      path: conflict.path,
+      main: '<a>\n  <task name="Check order"/>\n</a>\n',
+      workspace: '<a>\n  <task name="Check the order"/>\n</a>\n',
+      openBy,
+      openOnlyByYou,
+    },
+  });
+  // a colleague has it open: the button waits, and the reason is written, not hidden in a title
+  answers = {
+    "/api/config": config({ releases: true }),
+    "/api/repos/acme/models/changes": { status: 200, body: [conflict] },
+    "/api/repos/acme/models/conflicts": versions(false, ["Ana Example (@ana)"]),
+  };
+  let host = await render(createElement(ReleaseDialog, { repo: "acme/models", onClose: noop }));
+  let dialog = host.querySelector("dialog")!;
+  const useMain = () => [...dialog.querySelectorAll("button")].find((b) => b.textContent === "Use main's version")!;
+  assert.equal(useMain().disabled, true);
+  assert.match(
+    textOf(dialog),
+    /Open in a live session by Ana Example \(@ana\): main's version can be taken once they close it/,
+  );
+  [...dialog.querySelectorAll("button")].find((b) => b.textContent === "Show what differs")!.click();
+  await settle(40);
+  assert.match(textOf(dialog), /on main · \+ in this workspace/);
+  assert.match(
+    textOf(dialog),
+    /line 2\s*− on main: <task name="Check order"\/>\s*\+ here: <task name="Check the order"\/>/,
+  );
+
+  // only the person's own editor has it open: the button is on, and says what happens to that editor
+  answers["/api/repos/acme/models/conflicts"] = versions(true, ["@petra"]);
+  host = await render(createElement(ReleaseDialog, { repo: "acme/models", onClose: noop }));
+  dialog = host.querySelector("dialog")!;
+  assert.equal(useMain().disabled, false);
+  assert.match(textOf(dialog), /Open only in your editor: using main's version opens it there/);
+});
+
+test("renaming a folder a colleague has a file of open names whom to ask (acceptance: 'close it first' named nobody)", async () => {
+  answers = {
+    "/api/config": config(),
+    "/api/repos/acme/models/folders": {
+      status: 200,
+      body: {
+        path: "subprocesses",
+        files: ["processes/subprocesses/invoice-handling.bpmn"],
+        imageBoards: [],
+        openBy: [{ path: "processes/subprocesses/invoice-handling.bpmn", people: ["Ana Example (@ana)"] }],
+      },
+    },
+  };
+  const folder = {
+    path: "subprocesses",
+    name: "subprocesses",
+    models: [
+      modelTarget("processes/subprocesses/invoice-handling.bpmn", {
+        folder: "subprocesses",
+        liveSessions: 1,
+        dirty: false,
+      }),
+    ],
+    otherFiles: [],
+  };
+  const host = await render(
+    createElement(RenameFolderDialog, { repo: "acme/models", folder, onClose: noop, onRenamed: noop }),
+  );
+  assert.match(
+    textOf(host.querySelector("dialog")!),
+    /'invoice-handling' is open in a live editing session by Ana Example \(@ana\): ask them to close it before renaming the folder/,
+  );
+});
+
+test("Connect an AI client on a host that names no guide (a closed network) links none", async () => {
+  const host = await render(
+    createElement(ConnectAiDialog, { mcpUrl: "https://x/mcp", auth: "oidc", guideUrl: null, onClose: noop }),
+  );
+  assert.equal(host.querySelector("dialog")!.querySelector("a[href]"), null);
+  const pinned = await render(
+    createElement(ConnectAiDialog, {
+      mcpUrl: "https://x/mcp",
+      auth: "oidc",
+      guideUrl: "https://github.com/Miragon/design-iq/blob/v5.17.0/docs/mcp-integration.md",
+      onClose: noop,
+    }),
+  );
+  assert.ok(
+    pinned.querySelector('a[href="https://github.com/Miragon/design-iq/blob/v5.17.0/docs/mcp-integration.md"]'),
+  );
 });
 
 test("Connect an AI client: the MCP server URL, the Claude Code command and the sign-in of the host (review L96)", async () => {

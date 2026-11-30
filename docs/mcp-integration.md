@@ -486,7 +486,13 @@ warns and never blocks: whether to merge a model with errors is the reviewer's c
 release dialog shows the same findings per changed file (`problems` on `GET
 /api/repos/:owner/:repo/changes`), and the editor shows a Problems indicator for the open
 model, read from `GET /api/repos/:owner/:repo/problems?path=<model path>` (the findings
-of the live document).
+of the live document). A shipped decision's test cases (`<stem>.tests.yaml`) run too, as
+`pnpm validate --decisions` runs them: the dialog counts the failing ones per changed
+decision (`decisionTests` on the same rows), and the Validation section names them, so it
+never reads "no problems" above a Decision impact that says FAILING. A row an open release
+of this host ships already carries `inReview` (the request's address and number): the
+dialog and the editor say "in review" instead of offering the same change for a second
+request. On a GitLab's repository both speak of merge requests (`!12`).
 
 ### Todos: work items in your own tracker
 

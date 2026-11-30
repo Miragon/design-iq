@@ -13,6 +13,7 @@ import * as Y from "yjs";
 import {
   diffHunks,
   diffRegion,
+  lineChanges,
   lineDiffHunks,
   mergeLines,
   mergeTexts,
@@ -293,4 +294,13 @@ test("mergeTexts: a change placed into a text that changed elsewhere meanwhile; 
   assert.ok(merged);
   assert.equal(patchText(current, merged), "a\nB\nc\nD\n");
   assert.equal(mergeTexts(base, current, "a\nb2\nc\nd\n"), undefined);
+});
+
+test("lineChanges: each changed run of lines, numbered in the first text, for a person to read", () => {
+  assert.deepEqual(lineChanges("a\nb\nc\nd\n", "a\nB\nc\nd\ne\n"), [
+    { line: 2, removed: ["b"], added: ["B"] },
+    { line: 5, removed: [], added: ["e"] },
+  ]);
+  assert.deepEqual(lineChanges("same\r\n", "same\n"), [], "line breaks of another kind are no change");
+  assert.deepEqual(lineChanges("x\ny\n", "y\n"), [{ line: 1, removed: ["x"], added: [] }]);
 });

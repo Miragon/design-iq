@@ -14,13 +14,14 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 
+import type { AppConfig } from "@designiq/contracts/live-host";
 import { AppError } from "@designiq/http-kit";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 
 import { SessionStore } from "../src/adapters/sqlite/sessions.ts";
 import { makeOidcVerifier } from "../src/auth/oidc.ts";
 import { makeOidcLogin } from "../src/auth/oidc-login.ts";
-import { type ApiOptions, startApi } from "../src/http/api.ts";
+import { type ApiOptions, mcpGuideOf, startApi } from "../src/http/api.ts";
 import type { GitProvider } from "../src/ports/git-provider.ts";
 
 const AUDIENCE = "https://live.example";
@@ -96,6 +97,7 @@ before(async () => {
 function boot(
   cellMode: boolean,
   idpAt: { jwksUrl?: string; tokenUrl?: string; logout?: "idp" | "local"; endSessionUrl?: string } = {},
+  more: Partial<ApiOptions> = {},
 ): { base: string; sessions: SessionStore; ended: string[] } {
   const sessions = new SessionStore(new DatabaseSync(":memory:"));
   /** the sessions whose open room connections a sign-out ended */
@@ -137,6 +139,7 @@ function boot(
       ...(idpAt.endSessionUrl ? { endSessionUrl: idpAt.endSessionUrl } : {}),
       log: () => {},
     }),
+    ...more,
   };
   const httpServer = startApi(0, opts);
   servers.push(httpServer);
@@ -182,6 +185,38 @@ test("/api/config advertises the SSO login ahead of the git providers", async ()
   assert.deepEqual(cfg.providers, [{ id: "oidc", label: "SSO" }]);
   // the copy-to-clipboard URL in the web overview — publicUrl-based, not Host-based
   assert.equal(cfg.mcpUrl, "http://live.test/mcp");
+});
+
+test("/api/config names the AI client guide, and with it the release, only to a signed-in caller (review of combining collab)", async () => {
+  // as server.ts boots it without LIVE_MCP_GUIDE_URL: the guide of its own release
+  const guide = mcpGuideOf("5.17.0");
+  const { base, sessions } = boot(false, {}, { mcpGuideUrl: guide });
+  const config = async (headers: Record<string, string> = {}): Promise<AppConfig> => {
+    const res = await fetch(`${base}/api/config`, { headers });
+    assert.equal(res.status, 200, "the sign-in page reads it before anyone signs in");
+    return (await res.json()) as AppConfig;
+  };
+  const stranger = await config();
+  assert.deepEqual(stranger.providers, [{ id: "oidc", label: "SSO" }]);
+  assert.equal("mcpGuideUrl" in stranger, false);
+  assert.doesNotMatch(JSON.stringify(stranger), /5\.17\.0/, "no answer before the sign-in names the release");
+  // a credential that signs nobody in is a stranger's, and still gets the rest
+  for (const authorization of ["Bearer forged.jwt.value", "Bearer no-such-session"]) {
+    assert.equal("mcpGuideUrl" in (await config({ authorization })), false, authorization);
+  }
+  assert.equal("mcpGuideUrl" in (await config({ cookie: "designiq_sid=no-such-session" })), false);
+
+  // signed in, the web app (its cookie) and a headless client (its bearer) get the link
+  const petra = sessions.create({ login: "petra", name: "Petra", avatarUrl: null, provider: "oidc" });
+  assert.equal((await config({ cookie: `designiq_sid=${petra.id}` })).mcpGuideUrl, guide);
+  assert.equal((await config({ authorization: `Bearer ${petra.id}` })).mcpGuideUrl, guide);
+  // LIVE_MCP_GUIDE_URL=off: no link, said to the signed-in caller
+  const off = boot(false, {}, { mcpGuideUrl: null });
+  const ana = off.sessions.create({ login: "ana", name: "Ana", avatarUrl: null, provider: "oidc" });
+  const answer = (await (
+    await fetch(`${off.base}/api/config`, { headers: { cookie: `designiq_sid=${ana.id}` } })
+  ).json()) as AppConfig;
+  assert.equal(answer.mcpGuideUrl, null);
 });
 
 test("/auth/oidc: discovery-resolved authorize redirect with browser-bound state + S256 PKCE", async () => {

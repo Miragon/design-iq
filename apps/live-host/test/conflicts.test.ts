@@ -4,11 +4,14 @@
  * mechanics of takeUpstream / keepWorkspace are covered in workspaces.test.ts.
  */
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 
 import { AppError } from "@designiq/http-kit";
 
-import { type ConflictDeps, resolveConflict } from "../src/application/conflicts.ts";
+import { type ConflictDeps, conflictVersions, resolveConflict } from "../src/application/conflicts.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
 
 const REPO: ConnectedRepo = {
@@ -147,4 +150,68 @@ test("resolveConflict: main's version over a loaded room nobody is in retires it
     rejectsWith("conflict/live-session", 409),
   );
   assert.deepEqual(open.calls, []);
+});
+
+test("resolveConflict: main's version over a room only the person asking has open closes their editor with it (acceptance: their own tab blocked it)", async () => {
+  const events: string[] = [];
+  const room = "acme/models/processes/order.bpmn";
+  const previews = {
+    attended: () => true,
+    retire: (r: string) => {
+      events.push(`retire:${r}`);
+      return undefined;
+    },
+    hold: () => () => void events.push("release"),
+  };
+  const mine = deps({ liveDocs: () => [room], previews, openBy: () => ({ people: ["@petra"], onlyCaller: true }) });
+  await resolveConflict(mine.deps, REPO, { path: "processes/order.bpmn", keep: "main" });
+  assert.deepEqual(events, [`retire:${room}`, "release"]);
+  assert.deepEqual(mine.calls, ["main:processes/order.bpmn"]);
+
+  // a colleague in it too: refused, naming who
+  const theirs = deps({
+    liveDocs: () => [room],
+    previews,
+    openBy: () => ({ people: ["@petra", "Ana Example (@ana)"], onlyCaller: false }),
+  });
+  await assert.rejects(resolveConflict(theirs.deps, REPO, { path: "processes/order.bpmn", keep: "main" }), (e) => {
+    assert.ok(e instanceof AppError);
+    assert.equal(e.code, "conflict/live-session");
+    assert.match(e.message, /open in a live editing session \(by @petra, Ana Example \(@ana\)\)/);
+    assert.deepEqual(e.details, { people: ["@petra", "Ana Example (@ana)"] });
+    return true;
+  });
+  assert.deepEqual(theirs.calls, []);
+});
+
+test("conflictVersions: both versions of a flagged file and who has it open; an unflagged path, or a link, reads nothing", async () => {
+  const ws = mkdtempSync(join(tmpdir(), "designiq-conflict-"));
+  mkdirSync(join(ws, "processes"));
+  writeFileSync(join(ws, "processes", "order.bpmn"), "<bpmn>ours</bpmn>");
+  writeFileSync(join(tmpdir(), "designiq-secret.txt"), "secret");
+  symlinkSync(join(tmpdir(), "designiq-secret.txt"), join(ws, "processes", "linked.bpmn"));
+  const asked: string[] = [];
+  const d = {
+    ...deps().deps,
+    workspaces: {
+      ...deps().deps.workspaces,
+      ensure: async () => ws,
+      conflicts: async () => ["processes/order.bpmn", "processes/linked.bpmn"],
+      fileAtCommit: async (_repo: ConnectedRepo, path: string, sha: string) => {
+        asked.push(`${sha}:${path}`);
+        return path === "processes/order.bpmn" ? "<bpmn>main's</bpmn>" : null;
+      },
+    },
+    openBy: () => ({ people: ["Ana Example (@ana)"], onlyCaller: false }),
+  };
+  assert.deepEqual(await conflictVersions(d, REPO, "processes/order.bpmn"), {
+    path: "processes/order.bpmn",
+    main: "<bpmn>main's</bpmn>",
+    workspace: "<bpmn>ours</bpmn>",
+    openBy: ["Ana Example (@ana)"],
+    openOnlyByYou: false,
+  });
+  assert.deepEqual(asked, ["origin/main:processes/order.bpmn"]);
+  assert.equal((await conflictVersions(d, REPO, "processes/linked.bpmn")).workspace, null, "a link is not followed");
+  await assert.rejects(conflictVersions(d, REPO, "../../etc/passwd"), rejectsWith("conflict/not-found", 404));
 });

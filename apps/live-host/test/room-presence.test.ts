@@ -1,6 +1,6 @@
 /**
- * Room presence (src/application/room-presence.ts) — peersOfDocument and
- * attendedDocument against a REAL Hocuspocus Document (the awareness +
+ * Room presence (src/application/room-presence.ts): peersOfDocument,
+ * attendedDocument and occupantsOf against a REAL Hocuspocus Document (the awareness +
  * connection bookkeeping the server composes over), roomPresence over raw
  * peers. The move/delete gates over a real server: preview-rooms.test.ts.
  */
@@ -12,7 +12,13 @@ import { applyAwarenessUpdate, Awareness, encodeAwarenessUpdate, removeAwareness
 import * as Y from "yjs";
 
 import { AgentPresence } from "../src/application/agent-presence.ts";
-import { attendedDocument, peersOfDocument, roomPresence } from "../src/application/room-presence.ts";
+import {
+  attendedDocument,
+  occupantsOf,
+  peersOfDocument,
+  peopleOf,
+  roomPresence,
+} from "../src/application/room-presence.ts";
 
 const ROOM = "acme/models/processes/order.bpmn";
 
@@ -177,4 +183,89 @@ test("attendedDocument fails closed: a direct connection of the host's own (a RE
   assert.equal(attendedDocument(doc), true, "a move or delete must not retire the room under the save");
   doc.removeDirectConnection();
   assert.equal(attendedDocument(doc), false, "once it is through, the preview alone is nobody again");
+});
+
+test("peopleOf: each person once, by the login their connection signed in with after the name they announce; never an agent", () => {
+  const user = (name: string, kind?: string) => ({ user: { name, color: "#335de5", ...(kind ? { kind } : {}) } });
+  assert.deepEqual(
+    peopleOf([
+      { clientId: 1, login: "ana", state: user("Ana Example") },
+      { clientId: 2, login: "ana", state: user("Ana Example") }, // a second tab
+      { clientId: 3, login: "ben", state: user("ben") },
+      { clientId: 4, state: user("Claude", "agent") },
+      { clientId: 5, login: "max", state: { cursor: 1 } }, // announces nobody
+      { clientId: 6, state: user("Petra") }, // no connection known
+    ]),
+    ["Ana Example (@ana)", "@ben", "Petra"],
+  );
+});
+
+/** a signed-in editor joins the way a ws message lands: its connection registered, its state
+ *  applied as that connection's (Hocuspocus ties the client to it). Returns the client id */
+function join(doc: Document, login: string, state: Record<string, unknown>) {
+  const connection = { context: { user: { login, provider: "github" } }, messageAddress: doc.name, send: () => {} };
+  doc.addConnection(connection as never);
+  const tab = new Awareness(new Y.Doc());
+  tab.setLocalState(state);
+  applyAwarenessUpdate(doc.awareness, encodeAwarenessUpdate(tab, [tab.clientID]), { source: "connection", connection });
+  const id = tab.clientID;
+  tab.destroy();
+  return { id, connection };
+}
+
+test("occupantsOf decides per connection: a colleague whose presence lapsed, or who has not announced herself, is still in the room (review)", (t) => {
+  const doc = new Document(ROOM);
+  t.after(() => {
+    doc.awareness.destroy(); // the check interval Document.destroy() leaves running (see above)
+    doc.destroy();
+  });
+  assert.deepEqual(occupantsOf(doc, "petra"), { people: [], onlyCaller: false }, "nobody: nobody is alone in it");
+  join(doc, "petra", { user: { name: "Petra", color: "#fa8100" } });
+  assert.deepEqual(occupantsOf(doc, "petra"), { people: ["Petra (@petra)"], onlyCaller: true });
+  assert.equal(occupantsOf(doc, "ana").onlyCaller, false, "asked by someone who is not in it");
+  // a colleague's board shows the model as a preview: no person, and nobody to name
+  join(doc, "ben", { user: null, canvas: null });
+  assert.deepEqual(occupantsOf(doc, "petra"), { people: ["Petra (@petra)"], onlyCaller: true });
+
+  // Ana's editor in a background tab: the room's awareness drops her state after 30 s, her socket stays
+  const ana = join(doc, "ana", { user: { name: "Ana Example", color: "#335de5" } });
+  assert.deepEqual(occupantsOf(doc, "petra"), { people: ["Petra (@petra)", "Ana Example (@ana)"], onlyCaller: false });
+  removeAwarenessStates(doc.awareness, [ana.id], "timeout");
+  assert.equal(attendedDocument(doc), true);
+  assert.deepEqual(
+    occupantsOf(doc, "petra"),
+    { people: ["Petra (@petra)", "@ana"], onlyCaller: false },
+    "her editor is still connected: named by her login, and Petra is not alone",
+  );
+  doc.removeConnection(ana.connection as never);
+  assert.equal(occupantsOf(doc, "petra").onlyCaller, true, "once her editor is gone, Petra is alone again");
+
+  // a connection that has not announced itself yet (an editor still starting), and one without a login
+  const starting = {
+    context: { user: { login: "kai", provider: "github" } },
+    messageAddress: doc.name,
+    send: () => {},
+  };
+  doc.connections.set(starting as never, { clients: new Set() });
+  assert.deepEqual(occupantsOf(doc, "petra"), { people: ["Petra (@petra)", "@kai"], onlyCaller: false });
+  doc.connections.delete(starting as never);
+  const anonymous = { context: {}, messageAddress: doc.name, send: () => {} };
+  doc.connections.set(anonymous as never, { clients: new Set() });
+  assert.deepEqual(
+    occupantsOf(doc, "petra"),
+    { people: ["Petra (@petra)"], onlyCaller: false },
+    "unknown: someone else",
+  );
+  doc.connections.delete(anonymous as never);
+
+  // Petra's own second tab, lapsed the same way, is still Petra
+  const second = join(doc, "petra", { user: { name: "Petra", color: "#fa8100" } });
+  removeAwarenessStates(doc.awareness, [second.id], "timeout");
+  assert.equal(occupantsOf(doc, "petra").onlyCaller, true);
+
+  // a REST or MCP save on its way through the room: Petra is not alone with it
+  doc.addDirectConnection();
+  assert.equal(occupantsOf(doc, "petra").onlyCaller, false);
+  doc.removeDirectConnection();
+  assert.equal(occupantsOf(doc, "petra").onlyCaller, true);
 });

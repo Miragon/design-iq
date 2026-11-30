@@ -22,10 +22,12 @@ import {
   type MovedNotice,
   parseMovedNotice,
   parseStoreNotice,
+  parseUpstreamNotice,
   type PresenceUser,
   roomName,
   STALE_HISTORY,
   type StoreNotice,
+  type UpstreamNotice,
 } from "@designiq/contracts/live";
 import { HocuspocusProvider, HocuspocusProviderWebsocket, WebSocketStatus } from "@hocuspocus/provider";
 import type * as Y from "yjs";
@@ -36,7 +38,15 @@ import { sanitizeCanvas, sanitizeUser } from "./presence.ts";
 export type { FitInsets, PeerAwareness, SyncOptions, UndoOptions } from "./model-sync.ts";
 
 // re-exported so session consumers don't need a second import for the contract
-export { type CanvasPresence, CONTENT_KEY, type MovedNotice, type PresenceUser, roomName, type StoreNotice };
+export {
+  type CanvasPresence,
+  CONTENT_KEY,
+  type MovedNotice,
+  type PresenceUser,
+  roomName,
+  type StoreNotice,
+  type UpstreamNotice,
+};
 
 export interface LiveSessionOptions {
   /** WebSocket URL of the Live Host */
@@ -52,7 +62,16 @@ export interface LiveSessionOptions {
   token: string | ((room: string) => string | Promise<string>);
   /** Node consumers pass the `ws` implementation; browsers omit it */
   WebSocketPolyfill?: unknown;
+  /** where the device says that its network went or came back (followNetwork):
+   *  absent, the browser's window where there is one; null, nowhere */
+  network?: NetworkEvents | null;
   onAuthenticationFailed?: (reason: string) => void;
+}
+
+/** what a session hears of the device's network: a browser window's offline and online */
+export interface NetworkEvents {
+  addEventListener(type: "offline" | "online", listener: () => void): void;
+  removeEventListener(type: "offline" | "online", listener: () => void): void;
 }
 
 /** the provider's awareness handle (y-protocols Awareness | null) */
@@ -152,6 +171,10 @@ export interface LiveSession {
    *  lost its connection hears it anew after it rejoins. Returns the
    *  unsubscribe. */
   onStoreState(cb: (notice: StoreNotice) => void): () => void;
+  /** fires when the default branch has a newer version of the room's file, which waits
+   *  until nobody has the file open (`notice.waiting`), and again once it is taken in.
+   *  A session that joins while it waits hears it at its join. Returns the unsubscribe */
+  onUpstream(cb: (notice: UpstreamNotice) => void): () => void;
   /** promise form: resolves on first sync, rejects on auth failure (at once while the
    *  host refuses the session) or with a SyncTimeoutError once `timeoutMs` passed */
   whenSynced(timeoutMs?: number): Promise<void>;
@@ -248,6 +271,59 @@ const reconnectNow = (socket: HocuspocusProviderWebsocket): void => {
   if (socket.status === WebSocketStatus.Disconnected && socket.shouldConnect) void socket.connect();
 };
 
+/** the close a session gives its socket when the device lost its network (followNetwork) */
+export const NETWORK_GONE = { code: 4499, reason: "the device is offline" } as const;
+
+/** the browser's window, where there is one: Node and the VS Code extension host hear no network events */
+function browserNetwork(): NetworkEvents | undefined {
+  const scope = globalThis as { window?: unknown; addEventListener?: unknown };
+  return typeof scope.window === "object" && typeof scope.addEventListener === "function"
+    ? (scope as unknown as NetworkEvents)
+    : undefined;
+}
+
+/**
+ * The device's own word on its network. A socket whose network is gone stays
+ * open in the browser until its messages time out, half a minute later: the
+ * editor said Live meanwhile, and its peers saw the person. On "offline" the
+ * socket closes now, the way a dropped connection closes it (the session reads
+ * Disconnected, the peers drop out of this tab's view, the changes wait in the
+ * tab), and tries nothing until "online", which reconnects at once instead of
+ * after the provider's backoff. Where the close still reaches the Live Host,
+ * the person leaves the room there too; where it cannot, the host's heartbeat
+ * ends the socket within seconds (its ws-heartbeat). A socket that was told to stop
+ * (destroyed, ended for a message past the host's limit) is left alone.
+ * Returns the unsubscribe.
+ */
+function followNetwork(socket: HocuspocusProviderWebsocket, network: NetworkEvents | null | undefined): () => void {
+  const events = network === undefined ? browserNetwork() : network;
+  if (!events) return () => {};
+  let closedForNetwork = false;
+  const offline = (): void => {
+    if (!socket.shouldConnect) return;
+    closedForNetwork = true;
+    socket.disconnect();
+    // the browser reports the close only once it gave up on the socket: the
+    // session closes now, as the provider's own message timeout does
+    if (socket.status !== WebSocketStatus.Disconnected) {
+      (socket as unknown as { emit(event: "close", data: { event: typeof NETWORK_GONE }): void }).emit("close", {
+        event: NETWORK_GONE,
+      });
+    }
+  };
+  const online = (): void => {
+    if (!closedForNetwork) return reconnectNow(socket);
+    closedForNetwork = false;
+    void socket.connect();
+  };
+  events.addEventListener("offline", offline);
+  events.addEventListener("online", online);
+  return () => {
+    events.removeEventListener("offline", offline);
+    events.removeEventListener("online", online);
+  };
+}
+
 const openSocket = (opts: Pick<LiveSessionOptions, "url" | "WebSocketPolyfill">): HocuspocusProviderWebsocket =>
   new HocuspocusProviderWebsocket({
     url: opts.url,
@@ -258,12 +334,16 @@ const openSocket = (opts: Pick<LiveSessionOptions, "url" | "WebSocketPolyfill">)
 
 export function openLiveSession(opts: LiveSessionOptions): LiveSession {
   const socket = openSocket(opts);
+  const unfollow = followNetwork(socket, opts.network);
   // the session owns its socket: destroy() tears down both
-  return sessionOn(socket, opts, () => socket.destroy());
+  return sessionOn(socket, opts, () => {
+    unfollow();
+    socket.destroy();
+  });
 }
 
 /** what every session of a group shares */
-export type LiveSessionGroupOptions = Pick<LiveSessionOptions, "url" | "token" | "WebSocketPolyfill">;
+export type LiveSessionGroupOptions = Pick<LiveSessionOptions, "url" | "token" | "WebSocketPolyfill" | "network">;
 
 /**
  * Several sessions of ONE client over ONE socket: Hocuspocus carries any
@@ -289,6 +369,7 @@ export interface LiveSessionGroup {
 
 export function openLiveSessionGroup(opts: LiveSessionGroupOptions): LiveSessionGroup {
   const socket = openSocket(opts);
+  const unfollow = followNetwork(socket, opts.network);
   const open = new Set<LiveSession>();
   let destroyed = false;
   return {
@@ -322,6 +403,7 @@ export function openLiveSessionGroup(opts: LiveSessionGroupOptions): LiveSession
           failure ??= err;
         }
       }
+      unfollow();
       socket.destroy();
       if (failure !== undefined) throw failure;
     },
@@ -533,6 +615,15 @@ function sessionOn(
     onStoreState(cb: (notice: StoreNotice) => void): () => void {
       const onStateless = ({ payload }: { payload: string }) => {
         const notice = parseStoreNotice(payload);
+        if (notice) cb(notice);
+      };
+      provider.on("stateless", onStateless);
+      return () => provider.off("stateless", onStateless);
+    },
+
+    onUpstream(cb: (notice: UpstreamNotice) => void): () => void {
+      const onStateless = ({ payload }: { payload: string }) => {
+        const notice = parseUpstreamNotice(payload);
         if (notice) cb(notice);
       };
       provider.on("stateless", onStateless);

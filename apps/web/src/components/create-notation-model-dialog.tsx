@@ -42,7 +42,7 @@ export function CreateNotationModelDialog({
     <CreateModelForm<ModelInfo>
       copy={{
         title: `New ${notation.noun.singular}`,
-        blurb: `Starts as a blank ${notation.label} document — model it live, release it as a PR when ready.`,
+        blurb: `Starts as a blank ${notation.label} document: model it live, then release it when it is ready.`,
         inputId: "model-name",
         placeholder: `e.g. ${EXAMPLE_TITLES[notation.id] ?? "Order to Cash"}`,
         extension: notation.extensions[0] ?? "",

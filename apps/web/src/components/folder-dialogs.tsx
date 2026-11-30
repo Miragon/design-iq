@@ -47,11 +47,26 @@ function fileNames(paths: readonly string[]): string {
 }
 
 /** the models a person has open: they block a rename or a delete of the folder */
-function OpenModels({ open, action }: { open: ModelTarget[]; action: string }) {
+/**
+ * The models a person has open in the folder: the rename or delete waits until they are
+ * closed. Who has them open is named where the Live Host says (FolderUsageWire.openBy,
+ * acceptance: a person cannot close a colleague's editor, but can ask them to)
+ */
+function OpenModels({
+  open,
+  action,
+  openBy = [],
+}: {
+  open: ModelTarget[];
+  action: string;
+  openBy?: Array<{ path: string; people: string[] }>;
+}) {
   if (open.length === 0) return null;
+  const people = [...new Set(openBy.filter((o) => open.some((m) => m.path === o.path)).flatMap((o) => o.people))];
   return (
     <Consequence icon={CircleAlert} tone="danger">
-      {open.length === 1 ? `'${open[0]?.id}' is` : `${ids(open)} are`} open in a live editing session: close{" "}
+      {open.length === 1 ? `'${open[0]?.id}' is` : `${ids(open)} are`} open in a live editing session
+      {people.length > 0 ? ` by ${people.join(", ")}` : ""}: {people.length > 0 ? "ask them to close" : "close"}{" "}
       {open.length === 1 ? "it" : "them"} before {action} the folder.
     </Consequence>
   );
@@ -119,7 +134,7 @@ export function RenameFolderDialog({
         </p>
       )}
       <ul className="mt-3 space-y-1.5" aria-label="What the rename does">
-        <OpenModels open={open} action="renaming" />
+        <OpenModels open={open} action="renaming" openBy={usage.data?.openBy} />
         {folder.models.length > 0 && (
           <Consequence icon={Link2}>
             {folder.models.length === 1
@@ -232,7 +247,7 @@ export function DeleteFolderDialog({
         <p className="text-muted-foreground mt-3 text-sm">It is empty.</p>
       )}
       <ul id={breaksId} className="mt-3 space-y-1.5" aria-label="What the deletion breaks">
-        <OpenModels open={open} action="deleting" />
+        <OpenModels open={open} action="deleting" openBy={usage.data?.openBy} />
         {usage.isLoading && otherFiles.length > 0 && (
           <Consequence icon={ImageOff}>Checking which boards show an image from it…</Consequence>
         )}

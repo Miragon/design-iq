@@ -31,8 +31,12 @@ export function AppHeader({ me }: { me?: Me }) {
   // the menu closing on Logout hands the focus back to its trigger: not while the
   // question takes it (the dialog's Stay), nor on a page about to go
   const loggingOut = useRef(false);
+  const config = useConfig().data;
   // a LIVE_AUTH=none host has nothing to sign out of (ADR 0007)
-  const canLogout = useConfig().data?.auth !== "none";
+  const canLogout = config?.auth !== "none";
+  // the vendor's hosted service names itself; an installation of its own (on-prem,
+  // self-hosted) sends its people to no other site (acceptance)
+  const hosted = config?.hosted === true;
   // inside a repository, home is that repository, not the list of all of them
   // (#184); the route names it, so the logo never points at one left before
   const { owner, repo } = useParams({ strict: false });
@@ -64,14 +68,16 @@ export function AppHeader({ me }: { me?: Me }) {
         </Link>
       )}
       <div className="flex-1" />
-      <a
-        href="https://design.miragon.ai"
-        target="_blank"
-        rel="noreferrer"
-        className="text-muted-foreground hover:text-link hidden text-xs transition-colors sm:inline"
-      >
-        design.miragon.ai
-      </a>
+      {hosted && (
+        <a
+          href="https://design.miragon.ai"
+          target="_blank"
+          rel="noreferrer"
+          className="text-muted-foreground hover:text-link hidden text-xs transition-colors sm:inline"
+        >
+          design.miragon.ai
+        </a>
+      )}
       {me && (
         // one menu behind the avatar: who is signed in, and Logout (#213)
         <DropdownMenu>

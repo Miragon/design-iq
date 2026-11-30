@@ -754,6 +754,61 @@ test("reconcile: an open file waits on its own (main's version once nobody has i
   ]);
 });
 
+test("a file main changed while it is open: its room is told, a take-in reads both versions, and once taken in it waits no more and is no conflict when it closes", async () => {
+  const f = catchUpFixture({ "processes/a.bpmn": "line 1\nline 2\nline 3\n", "processes/b.bpmn": "b0" });
+  const waiting: string[][] = [];
+  f.wm.hooks.onWaiting = (_repo, paths) => void waiting.push(paths);
+  f.live.push("processes/a.bpmn");
+  f.push({ "processes/a.bpmn": "line 1 (main)\nline 2\nline 3\n" });
+  await f.catchUp();
+  assert.deepEqual(waiting.at(-1), ["processes/a.bpmn"], "the room is told it waits");
+  assert.deepEqual(await f.wm.upstreamVersions(f.repo, "processes/a.bpmn"), {
+    base: "line 1\nline 2\nline 3\n",
+    main: "line 1 (main)\nline 2\nline 3\n",
+    mainBlob: git(f.ws, "rev-parse", ":processes/a.bpmn").toString().trim(),
+  });
+  assert.equal(await f.wm.upstreamVersions(f.repo, "processes/b.bpmn"), undefined, "a file that waits for nothing");
+
+  // the room took main's change in, merged with an edit of its own, and wrote it through
+  const mainBlob = (await f.wm.upstreamVersions(f.repo, "processes/a.bpmn"))?.mainBlob ?? null;
+  f.write({ "processes/a.bpmn": "line 1 (main)\nline 2\nline 3 (edited here)\n" });
+  assert.equal(await f.wm.upstreamTaken(f.repo, "processes/a.bpmn", "0".repeat(40)), false, "another main: no");
+  assert.equal(await f.wm.upstreamTaken(f.repo, "processes/a.bpmn", mainBlob), true);
+  assert.deepEqual(await f.wm.pending(f.repo), []);
+  assert.deepEqual(waiting.at(-1), [], "the room is told it waits no more");
+
+  // the editor closes: the edit made on top of main's version is a change, no conflict
+  f.live.splice(0);
+  await f.catchUp();
+  assert.deepEqual(await f.wm.conflicts(f.repo), []);
+  assert.equal(f.read("processes/a.bpmn"), "line 1 (main)\nline 2\nline 3 (edited here)\n");
+  assert.deepEqual(await f.wm.changedFiles(f.repo, "processes"), [{ path: "processes/a.bpmn", status: "modified" }]);
+});
+
+test("openReleases: a released file is in review with its request until its release reaches main; an edit since is said", async () => {
+  const f = catchUpFixture({ "processes/a.bpmn": "a0", "processes/b.bpmn": "b0" });
+  f.write({ "processes/a.bpmn": "a1", "processes/b.bpmn": "b1" });
+  git(f.upstream, "checkout", "-q", "-b", "release-1");
+  writeFiles(f.upstream, { "processes/a.bpmn": "a1", "processes/b.bpmn": "b1" });
+  git(f.upstream, "add", "-A");
+  git(f.upstream, "commit", "-m", "release 1");
+  git(f.upstream, "push", "origin", "release-1");
+  git(f.upstream, "checkout", "-q", "main");
+  git(f.ws, "fetch", "-q", "origin", "release-1");
+  const commit = git(f.ws, "rev-parse", "FETCH_HEAD").toString().trim();
+  const request = { url: "https://git.test/acme/models/-/merge_requests/1", number: 1, branch: "release-1" };
+  await f.wm.markReleased(f.repo, commit, ["processes/a.bpmn", "processes/b.bpmn"], request);
+  f.write({ "processes/b.bpmn": "b2" }); // edited again after the release
+  assert.deepEqual(Object.fromEntries(await f.wm.openReleases(f.repo)), {
+    "processes/a.bpmn": [{ ...request, edited: false }],
+    "processes/b.bpmn": [{ ...request, edited: true }],
+  });
+  // the release merges: nothing is in review any more
+  f.squashMerge("release-1");
+  await f.catchUp();
+  assert.deepEqual(Object.fromEntries(await f.wm.openReleases(f.repo)), {});
+});
+
 test("reconcile: a waiting file main changes again still waits, then takes the newest version", async () => {
   const f = catchUpFixture({ "processes/a.bpmn": "a0" });
   f.live.push("processes/a.bpmn");

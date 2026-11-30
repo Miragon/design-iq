@@ -27,11 +27,20 @@ import {
 import { BookOpen, MessageSquareText } from "lucide-react";
 import { toast } from "sonner";
 
-import type { TodoElementWire } from "@/lib/api";
+import type { AppConfig, TodoElementWire } from "@/lib/api";
 import { useConfig } from "@/lib/queries";
 
-/** how an AI client connects to designIQ: the start page's Connect an AI client links it too */
-export const SETUP_URL = "https://github.com/Miragon/design-iq/blob/main/docs/mcp-integration.md";
+/**
+ * How an AI client connects to designIQ: the guide the Live Host names
+ * (AppConfig.mcpGuideUrl: this release's, or a copy its people can reach),
+ * null where it names none (a closed network). A Live Host older than the
+ * field: main's guide. The start page's Connect an AI client links it too
+ */
+export function setupUrl(config: Pick<AppConfig, "mcpGuideUrl"> | undefined): string | null {
+  if (config?.mcpGuideUrl === undefined)
+    return "https://github.com/Miragon/design-iq/blob/main/docs/mcp-integration.md";
+  return config.mcpGuideUrl;
+}
 
 const copyPrompt = async (prompt: string): Promise<void> => {
   try {
@@ -86,6 +95,7 @@ export function AssistMenu({
   rowName?: string;
 }) {
   const cfg = useConfig();
+  const guide = setupUrl(cfg.data);
   // same-origin by construction — the config round trip only makes it explicit
   const mcpUrl = cfg.data?.mcpUrl ?? `${location.origin}/mcp`;
 
@@ -144,12 +154,18 @@ export function AssistMenu({
         ))}
         <DropdownMenuSeparator />
         {/* the hard prerequisite, stated where the feature lives: no connector, no widget */}
-        <DropdownMenuItem asChild>
-          <a href={SETUP_URL} target="_blank" rel="noreferrer">
-            <BookOpen />
-            Requires the designIQ connector — setup
-          </a>
-        </DropdownMenuItem>
+        {guide !== null ? (
+          <DropdownMenuItem asChild>
+            <a href={guide} target="_blank" rel="noreferrer">
+              <BookOpen />
+              Requires the designIQ connector: setup
+            </a>
+          </DropdownMenuItem>
+        ) : (
+          <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">
+            Requires the designIQ connector: ask your administrator how to connect it
+          </DropdownMenuLabel>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

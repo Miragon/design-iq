@@ -3,6 +3,7 @@ import { api, ApiError } from "@designiq/api-client";
 import type {
   AppConfig,
   ChangedFileWire,
+  ConflictVersionsWire,
   ContentWire,
   CreateDecisionBody,
   CreateFolderBody,
@@ -43,6 +44,8 @@ import type {
   SyncBody,
   SyncPreview,
   SyncResult,
+  TakeUpstreamBody,
+  TakeUpstreamResult,
   TodoJobWire,
   TodoTypeWire,
   TodoWire,
@@ -59,6 +62,7 @@ export type { TodoModelRef } from "@designiq/contracts/todo-anchor";
 export type {
   AppConfig,
   ChangedFileWire,
+  ConflictVersionsWire,
   ContentWire,
   CreateDecisionBody,
   CreateFolderBody,
@@ -66,6 +70,7 @@ export type {
   CreateProcessBody,
   CreateTodoBody,
   DecisionInfo,
+  DecisionTestsWire,
   DeleteFolderBody,
   DeleteFolderResult,
   DeleteModelsBody,
@@ -78,6 +83,8 @@ export type {
   FolderListWire,
   FolderUsageWire,
   FolderWire,
+  GitHostId,
+  InReviewWire,
   Me,
   ModelFindingWire,
   ModelInfo,
@@ -263,6 +270,16 @@ export const fetchChanges = (repo: string): Promise<ChangedFileWire[]> => api(`/
 /** resolve a catch-up conflict: take main's version of the file, or keep the workspace's */
 export const resolveConflict = (repo: string, body: ResolveConflictBody): Promise<ResolveConflictResult> =>
   api(`/api/repos/${repo}/conflicts`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+/** a conflict's two versions (main's and the workspace's) and who has the file open */
+export const fetchConflictVersions = (repo: string, path: string): Promise<ConflictVersionsWire> =>
+  api(`/api/repos/${repo}/conflicts?path=${encodeURIComponent(path)}`);
+/** take main's newer version of a file open live into its room now (it waits until nobody has it open) */
+export const takeUpstream = (repo: string, body: TakeUpstreamBody): Promise<TakeUpstreamResult> =>
+  api(`/api/repos/${repo}/upstream`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),

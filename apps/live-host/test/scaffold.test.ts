@@ -1590,6 +1590,23 @@ test("renameFolder: a file a person has open refuses the rename (409) and nothin
     () => renameFolder(REPO, ws, { path: "sales", name: "deals" }, moveDeps([quote]).deps),
     rejectsWith("folder/live-session", 409),
   );
+  // the refusal names the file and who has it open: the person can ask them
+  const named = { ...spy.previews, people: (room: string) => (room === discount ? ["Ana Example (@ana)"] : []) };
+  await assert.rejects(
+    () => renameFolder(REPO, ws, { path: "sales", name: "deals" }, { ...deps, previews: named }),
+    (e: unknown) => {
+      assert.ok(e instanceof AppError);
+      assert.equal(e.code, "folder/live-session");
+      assert.equal(
+        e.message,
+        "A file in 'sales' is open in a live editing session: 'processes/sales/emea/discount.dmn' (open by Ana " +
+          "Example (@ana)). A folder changes only while nobody has a file in it open: ask Ana Example (@ana) to close " +
+          "it, then try again.",
+      );
+      assert.deepEqual(e.details, { files: ["processes/sales/emea/discount.dmn"], people: ["Ana Example (@ana)"] });
+      return true;
+    },
+  );
   // the board's preview alone: it moves along, told the new path, its live state the moved file
   const alone = previewSpy({ [quote]: { attended: false, content: "<bpmn>live</bpmn>" } });
   await renameFolder(
@@ -1685,6 +1702,11 @@ test("renameFolder: the boards that show an image in the folder follow its new p
     imageBoards: ["processes/overview.board"],
   });
   assert.deepEqual((await listFolders(ws)).otherFiles, ["sales/logo.png"], "the listing counts what is no model");
+  // who has a file in it open: the dialog names whom to ask (acceptance)
+  const usage = await folderUsage(REPO, ws, "sales", (room) =>
+    room === "acme/models/processes/sales/quote.bpmn" ? ["Ana Example (@ana)"] : undefined,
+  );
+  assert.deepEqual(usage.openBy, [{ path: "processes/sales/quote.bpmn", people: ["Ana Example (@ana)"] }]);
 
   const { deps, edited } = boardMoveDeps(ws);
   const out = await renameFolder(REPO, ws, { path: "sales", name: "clients" }, deps);

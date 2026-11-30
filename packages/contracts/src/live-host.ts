@@ -179,6 +179,10 @@ export interface FolderUsageWire {
   /** the boards outside it that show an image in it, repo-relative and sorted: a rename rewrites
    *  them to the new path, after a delete they show nothing there */
   imageBoards: string[];
+  /** the files in it a person has open in a live session now, and who (display names):
+   *  a rename or a delete waits until they close them, so the dialog names whom to ask.
+   *  Absent from older servers */
+  openBy?: Array<{ path: string; people: string[] }>;
 }
 
 /** POST /api/repos/:fullName/folders — response is the created FolderWire */
@@ -438,7 +442,14 @@ export interface RepoInfo {
    *  push for a repository never cloned on the host; null = no signal.
    *  Absent from 5.1 and older servers */
   lastChangeAt?: string | null;
+  /** the git host the repository lives on: its words for a release (a GitLab's merge
+   *  request, `!12`; a GitHub's pull request, `#12`). Absent from 5.17 and older
+   *  servers, which the clients read as "github" */
+  provider?: GitHostId;
 }
+
+/** the git hosts a repository can live on */
+export type GitHostId = "github" | "gitlab";
 
 /** PUT and DELETE /api/me/favorites/:fullName — both idempotent */
 export interface FavoriteWire {
@@ -525,6 +536,19 @@ export interface AppConfig {
    *  false: the clients say todos are off instead of asking for them. Additive:
    *  absent from older servers, read as true */
   todos?: boolean;
+  /** the host is the vendor's hosted service (a cell): the web client names it in its
+   *  header. Absent or false: an installation of its own (on-prem, self-hosted), whose
+   *  people get no link to another site */
+  hosted?: boolean;
+  /** where the web client links the guide to connecting an AI client: the guide of
+   *  this release, or LIVE_MCP_GUIDE_URL; null: no link (a closed network without a
+   *  copy of the guide). Only for a signed-in caller (the default names the release,
+   *  which no stranger learns): absent otherwise, and from 5.17 and older servers */
+  mcpGuideUrl?: string | null;
+  /** the git hosts this Live Host is connected to (a GitHub App, a GitLab): the
+   *  clients word a release by them where no repository names its own yet (the
+   *  sign-in page, a list still loading). Absent from 5.17 and older servers */
+  gitHosts?: GitHostId[];
 }
 
 /** GET /api/version: the web app build the Live Host serves now, named by the
@@ -574,6 +598,31 @@ export interface ChangedFileWire {
    *  for a file without findings, a deleted file, a file that is no model,
    *  and from older servers */
   problems?: ModelProblemsWire;
+  /** the decision's test cases (`<stem>.tests.yaml`) run against the decision as a
+   *  release would ship it, on the `.dmn` row and on its tests' row: how many ran and
+   *  how many failed. Absent for any other file, a decision without test cases, and
+   *  from older servers */
+  decisionTests?: DecisionTestsWire;
+  /** the newest open release (a pull or merge request this host opened) that ships
+   *  this file: the dialog says so instead of offering it as a plain change. Absent
+   *  when no open release ships it, and from older servers */
+  inReview?: InReviewWire;
+}
+
+/** ChangedFileWire.decisionTests */
+export interface DecisionTestsWire {
+  cases: number;
+  failed: number;
+}
+
+/** ChangedFileWire.inReview */
+export interface InReviewWire {
+  /** the request's web address */
+  url: string;
+  /** its number on the git host (`#12` on GitHub, `!12` on GitLab) */
+  number: number;
+  /** the file changed again since the request shipped it: those edits are in no release yet */
+  edited: boolean;
 }
 
 /** the slice of a changed file the move/rename pairing reads */
@@ -721,6 +770,35 @@ export interface ResolveConflictBody {
 export interface ResolveConflictResult {
   path: string;
   keep: "main" | "workspace";
+}
+
+/** GET /api/repos/:fullName/conflicts?path=<path>: the two versions of a file in
+ *  conflict, for the release dialog to show what differs: the default branch's and
+ *  this workspace's. null: the file is not there on that side (deleted) */
+export interface ConflictVersionsWire {
+  path: string;
+  main: string | null;
+  workspace: string | null;
+  /** the people who have the file open in a live session now (display names) */
+  openBy: string[];
+  /** the person asking is the only one who has it open (their own editor): taking
+   *  main's version closes it, as they confirm, instead of being refused */
+  openOnlyByYou: boolean;
+}
+
+/** POST /api/repos/:fullName/upstream: take the default branch's newer version
+ *  of a file that is open in a live session (it waits until nobody has it open:
+ *  UpstreamNotice) into its live document now, merged line by line with the
+ *  edits made there since. 409 `upstream/conflict` where those edits changed
+ *  the same lines: it keeps waiting */
+export interface TakeUpstreamBody {
+  path: string;
+}
+
+export interface TakeUpstreamResult {
+  path: string;
+  /** the live document had edits of its own: main's change was merged with them */
+  merged: boolean;
 }
 
 /** GET /api/repos/:fullName/history?path=<model path>[&limit=<n>] — commits on

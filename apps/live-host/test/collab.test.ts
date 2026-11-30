@@ -29,10 +29,13 @@ import {
   HISTORY_RENEWED,
   isGoneRefusal,
   parseStoreNotice,
+  parseUpstreamNotice,
   SESSION_EXPIRED,
   STALE_HISTORY,
   STORE_NOTICE,
   TOO_MANY_CONNECTIONS,
+  UPSTREAM_NOTICE,
+  upstreamNotice,
 } from "@designiq/contracts/live";
 import * as Y from "yjs";
 
@@ -1052,6 +1055,33 @@ test("a client that joins a room whose store fails hears so at once; one joining
       },
     },
   });
+});
+
+test("a signed-in socket goes on the heartbeat when it joins a room: one whose client vanished is ended", async () => {
+  const watched: unknown[] = [];
+  const { hooks } = setup({ heartbeat: { watch: (socket) => void watched.push(socket) } });
+  const socket = { ping() {}, terminate() {}, on() {}, readyState: 1 };
+  await hooks.connected({
+    documentName: ROOM,
+    connection: { ...joined(), sendStateless: () => {}, webSocket: socket },
+  });
+  assert.deepEqual(watched, [socket]);
+});
+
+test("a client joining a room whose file main changed meanwhile hears that it waits; one joining another room hears nothing", async () => {
+  const { hooks } = setup({
+    upstreamWaiting: (room) => (room === ROOM ? upstreamNotice("main", true) : undefined),
+  });
+  const sent: string[] = [];
+  const connection = { ...joined(), sendStateless: (payload: string) => void sent.push(payload) };
+  await hooks.connected({ documentName: ROOM, connection });
+  assert.deepEqual(
+    sent.map((payload) => parseUpstreamNotice(payload)),
+    [{ type: UPSTREAM_NOTICE, branch: "main", waiting: true }],
+  );
+  sent.length = 0;
+  await hooks.connected({ documentName: `${ROOM}.other`, connection });
+  assert.deepEqual(sent, []);
 });
 
 // ── review M51: a refused sign-in is the host's to log, once and short ─────────

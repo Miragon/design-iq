@@ -1,5 +1,6 @@
 /**
- * "Release → PR" dialog — pick exactly the changed files to ship. The
+ * The release dialog: pick exactly the changed files to ship as one pull
+ * request, or merge request on a GitLab (lib/git-host.ts words it). The
  * workspace is SHARED per repo, so the pool (GET /changes) may contain
  * colleagues' in-progress edits: nothing beyond `preselect` is checked by
  * default, and files somebody currently has open carry a warning badge. A
@@ -23,21 +24,38 @@
  * Host refused is worded by its code, the files it names listed (review
  * L86); on a host without a git connection the dialog says up front that it
  * opens no pull request (review L95).
+ * A file an open release ships already is "in review" with a link to its
+ * request, and the dialog says that releasing it again opens a second one
+ * with the same change; a decision whose test cases fail says how many
+ * (acceptance). A conflict row shows what differs between main's version and
+ * this workspace's, and says who has the file open; the person's own editor
+ * does not hold back taking main's version: it opens main's version then.
  * Mounted on open, so state resets by unmounting (create-dialog convention).
  */
 import { moveUnits } from "@designiq/contracts/live-host";
-import { Badge } from "@designiq/ui-kit/components/badge";
-import { Button } from "@designiq/ui-kit/components/button";
+import { lineChanges } from "@designiq/live-client/text";
+import { Badge, badgeVariants } from "@designiq/ui-kit/components/badge";
+import { Button, focusRing } from "@designiq/ui-kit/components/button";
 import { cn } from "@designiq/ui-kit/lib/utils";
-import { Link2, TriangleAlert } from "lucide-react";
+import { FlaskConical, GitPullRequest, Link2, TriangleAlert } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 
 import { dialogPanel, fieldClass, ModalDialog } from "@/components/dialog-shell";
 import { LoadErrorCard } from "@/components/load-error";
 import { problemCounts } from "@/components/problems-indicator";
 import { ApiError, type ChangedFileWire } from "@/lib/api";
+import type { RequestWords } from "@/lib/git-host";
 import { loadErrorText } from "@/lib/load-error";
-import { useChanges, useConfig, useReferences, useReleaseFiles, useRepos, useResolveConflict } from "@/lib/queries";
+import {
+  useChanges,
+  useConfig,
+  useConflictVersions,
+  useReferences,
+  useReleaseFiles,
+  useRepos,
+  useRequestWords,
+  useResolveConflict,
+} from "@/lib/queries";
 
 const fileName = (path: string): string => path.split("/").pop() ?? path;
 
@@ -71,15 +89,57 @@ function problemsBadge(file: ChangedFileWire) {
   );
 }
 
+/** a decision whose test cases fail: how many, said beside the file (acceptance: the dialog said nothing) */
+function testsBadge(file: ChangedFileWire) {
+  const tests = file.decisionTests;
+  if (!tests || tests.failed === 0) return null;
+  return (
+    <Badge
+      variant="destructive"
+      title={`${tests.failed} of the decision's ${tests.cases} test cases fail. Edits are saved without this check: you can release anyway.`}
+    >
+      <FlaskConical aria-hidden="true" />
+      {tests.failed} {tests.failed === 1 ? "test" : "tests"} failing
+    </Badge>
+  );
+}
+
+/** a file an open release ships already: in review, a link to its request */
+function reviewBadge(file: ChangedFileWire, words: RequestWords) {
+  const review = file.inReview;
+  if (!review) return null;
+  return (
+    <a
+      href={review.url}
+      target="_blank"
+      rel="noreferrer"
+      className={cn(badgeVariants({ variant: "outline" }), "text-link hover:underline", focusRing)}
+      title={
+        review.edited
+          ? `Shipped in ${words.noun} ${words.ref(review.number)}, not merged yet. Edited since: those edits are in no release yet.`
+          : `Shipped in ${words.noun} ${words.ref(review.number)}, not merged yet. Releasing it again opens a second ${words.noun} with the same change.`
+      }
+      onClick={(e) => e.stopPropagation()}
+    >
+      <GitPullRequest aria-hidden="true" />
+      in review {words.ref(review.number)}
+      {review.edited ? ", edited since" : ""}
+    </a>
+  );
+}
+
 export function ReleaseDialog({
   repo,
   preselect = [],
   onClose,
+  onReplaced,
 }: {
   repo: string;
   /** repo-relative paths to check initially (e.g. the file open in the editor) */
   preselect?: string[];
   onClose: () => void;
+  /** a file took main's version over this person's own open editor of it: the editor opens it anew */
+  onReplaced?: (path: string) => void;
 }) {
   const changes = useChanges(repo, true);
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set(preselect));
@@ -90,6 +150,7 @@ export function ReleaseDialog({
   const [discarding, setDiscarding] = useState<string | null>(null);
   const repos = useRepos();
   const branch = repos.data?.find((r) => r.fullName === repo)?.defaultBranch ?? "main";
+  const words = useRequestWords(repo);
   // a host without a git connection opens no pull request: said before a file is picked
   const releases = useConfig().data?.releases !== false;
 
@@ -131,6 +192,9 @@ export function ReleaseDialog({
   const addCallers = () => setSelected((prev) => new Set([...prev, ...callersLeft]));
   // the selected models the validator finds errors in: said, never refused
   const withErrors = pool.filter((c) => files.includes(c.path) && (c.problems?.errors ?? 0) > 0);
+  // ... the decisions whose test cases fail, and the files an open release ships as they are
+  const failingTests = pool.filter((c) => files.includes(c.path) && (c.decisionTests?.failed ?? 0) > 0);
+  const shippedAlready = pool.filter((c) => files.includes(c.path) && c.inReview && !c.inReview.edited);
 
   const toggle = (path: string) =>
     setSelected((prev) => {
@@ -156,17 +220,17 @@ export function ReleaseDialog({
     <ModalDialog labelledBy={titleId} onDismiss={close}>
       <form className={cn(dialogPanel, "flex max-h-[85vh] max-w-lg flex-col")} onSubmit={submit}>
         <h2 id={titleId} className="text-base font-semibold">
-          Release → PR
+          Release as a {words.noun}
         </h2>
         <p className="text-muted-foreground mt-1.5 text-xs">
-          Ship exactly the files you pick as one pull request. The workspace is shared — files marked{" "}
+          Ship exactly the files you pick as one {words.noun}. The workspace is shared: files marked{" "}
           <Badge variant="warning">active</Badge> are open in a live session and may be mid-edit.
         </p>
 
         {!releases && (
           <p role="status" className="bg-muted mt-3 rounded-md px-3 py-2 text-sm">
-            Releases are off on this Live Host: it has no git connection (a GitHub App or a GitLab) to open pull
-            requests with. The changes below stay in the shared workspace; ask your administrator to connect one.
+            Releases are off on this Live Host: it has no git connection (a GitHub App or a GitLab) to open pull or
+            merge requests with. The changes below stay in the shared workspace; ask your administrator to connect one.
           </p>
         )}
 
@@ -205,6 +269,7 @@ export function ReleaseDialog({
               c.conflict ? (
                 <ConflictRow
                   key={c.path}
+                  repo={repo}
                   file={c}
                   badge={statusBadge(c, units.has(c.path), oldNames.has(c.path))}
                   branch={branch}
@@ -213,7 +278,14 @@ export function ReleaseDialog({
                   onKeep={() => resolve.mutate({ path: c.path, keep: "workspace" })}
                   onDiscard={() => setDiscarding(c.path)}
                   onConfirm={() =>
-                    resolve.mutate({ path: c.path, keep: "main" }, { onSettled: () => setDiscarding(null) })
+                    resolve.mutate(
+                      { path: c.path, keep: "main" },
+                      {
+                        onSettled: () => setDiscarding(null),
+                        // the person's own editor of the file was closed with it: it opens main's version
+                        onSuccess: () => onReplaced?.(c.path),
+                      },
+                    )
                   }
                   onCancel={() => setDiscarding(null)}
                 />
@@ -232,7 +304,9 @@ export function ReleaseDialog({
                     {c.path}
                   </span>
                   {statusBadge(c, units.has(c.path), oldNames.has(c.path))}
+                  {reviewBadge(c, words)}
                   {problemsBadge(c)}
+                  {testsBadge(c)}
                   {c.liveSessions > 0 && <Badge variant="warning">{c.liveSessions} active</Badge>}
                 </label>
               ),
@@ -246,8 +320,31 @@ export function ReleaseDialog({
             <p className="min-w-0 flex-1">
               The validator finds errors in{" "}
               <span className="font-mono">{withErrors.map((c) => fileName(c.path)).join(", ")}</span>. Edits in the
-              editor are saved without this check: you can release anyway, and the pull request lists the findings for
+              editor are saved without this check: you can release anyway, and the {words.noun} lists the findings for
               the review.
+            </p>
+          </div>
+        )}
+
+        {failingTests.length > 0 && (
+          <div className="mt-3 flex items-start gap-2 text-xs" role="status">
+            <FlaskConical className="text-destructive mt-px size-3.5 shrink-0" />
+            <p className="min-w-0 flex-1">
+              Decision test cases fail for{" "}
+              <span className="font-mono">{failingTests.map((c) => fileName(c.path)).join(", ")}</span>. You can release
+              anyway: the {words.noun} names the failing cases for the review.
+            </p>
+          </div>
+        )}
+
+        {shippedAlready.length > 0 && (
+          <div className="mt-3 flex items-start gap-2 text-xs" role="status">
+            <GitPullRequest className="text-link mt-px size-3.5 shrink-0" />
+            <p className="min-w-0 flex-1">
+              <span className="font-mono">{shippedAlready.map((c) => fileName(c.path)).join(", ")}</span>{" "}
+              {shippedAlready.length === 1 ? "is" : "are"} in review already, as{" "}
+              {shippedAlready.length === 1 ? "it" : "they"} {shippedAlready.length === 1 ? "is" : "are"} here. Releasing
+              again opens a second {words.noun} with the same change.
             </p>
           </div>
         )}
@@ -275,7 +372,7 @@ export function ReleaseDialog({
         {pool.length > 0 && (
           <>
             <label className="mt-3 block text-xs font-medium" htmlFor="release-title">
-              Title <span className="text-muted-foreground font-normal">(optional — becomes the PR title)</span>
+              Title <span className="text-muted-foreground font-normal">(optional, the {words.short} title)</span>
             </label>
             <input
               id="release-title"
@@ -298,7 +395,9 @@ export function ReleaseDialog({
             Cancel
           </Button>
           <Button type="submit" size="sm" disabled={!releases || release.isPending || loadFailed || files.length === 0}>
-            {release.isPending ? "Creating PR…" : `Release ${files.length} file${files.length === 1 ? "" : "s"} → PR`}
+            {release.isPending
+              ? `Opening the ${words.noun}…`
+              : `Release ${files.length} file${files.length === 1 ? "" : "s"} as ${words.aShort}`}
           </Button>
         </div>
       </form>
@@ -344,8 +443,55 @@ export function ReleaseRefusal({ error, branch }: { error: Error; branch: string
   );
 }
 
+/** the most changed runs of lines the conflict row shows, and lines per run */
+const DIFF_RUNS = 6;
+const DIFF_LINES = 8;
+
+/**
+ * What differs between main's version of a conflicting file and this
+ * workspace's, line by line (acceptance: without it, the choice was between
+ * reverting main's change and losing one's own, blind). Main's lines are
+ * marked with a minus, this workspace's with a plus; long runs are cut.
+ */
+function ConflictDiff({ main, workspace, branch }: { main: string | null; workspace: string | null; branch: string }) {
+  if (main === null || workspace === null) {
+    return <p>{main === null ? `${branch} deleted the file.` : "This workspace deleted the file."}</p>;
+  }
+  const changes = lineChanges(main, workspace);
+  if (!changes) return <p>The two versions differ in too many lines to show here.</p>;
+  if (changes.length === 0) return <p>The two versions read the same.</p>;
+  const line = (sign: "-" | "+", text: string, key: string) => (
+    <div
+      key={key}
+      className={cn("px-1.5 break-all whitespace-pre-wrap", sign === "-" ? "bg-destructive-soft" : "bg-success-soft")}
+    >
+      <span aria-hidden="true">{sign === "-" ? "−" : "+"} </span>
+      <span className="sr-only">{sign === "-" ? `on ${branch}: ` : "here: "}</span>
+      {text.trim() === "" ? " " : text.trim()}
+    </div>
+  );
+  return (
+    <div className="mt-1.5">
+      <p>
+        <span aria-hidden="true">− </span>on {branch} <span aria-hidden="true">· + </span>in this workspace
+      </p>
+      <div className="bg-background mt-1 max-h-48 overflow-auto rounded-sm border font-mono text-[11px] leading-5">
+        {changes.slice(0, DIFF_RUNS).map((change, i) => (
+          <div key={i} className="border-b py-0.5 last:border-b-0">
+            <div className="text-muted-foreground px-1.5">line {change.line}</div>
+            {change.removed.slice(0, DIFF_LINES).map((text, j) => line("-", text, `r${j}`))}
+            {change.added.slice(0, DIFF_LINES).map((text, j) => line("+", text, `a${j}`))}
+          </div>
+        ))}
+      </div>
+      {changes.length > DIFF_RUNS && <p className="mt-1">and {changes.length - DIFF_RUNS} more changes</p>}
+    </div>
+  );
+}
+
 /** a pool row in conflict: not selectable, resolvable in place */
 function ConflictRow({
+  repo,
   file,
   badge,
   branch,
@@ -356,6 +502,7 @@ function ConflictRow({
   onConfirm,
   onCancel,
 }: {
+  repo: string;
   file: ChangedFileWire;
   badge: React.ReactNode;
   branch: string;
@@ -367,6 +514,15 @@ function ConflictRow({
   onCancel: () => void;
 }) {
   const action = "h-7 px-2.5 text-xs";
+  const [showDiff, setShowDiff] = useState(false);
+  const diffId = useId();
+  // who has it open, and both versions: read once the row shows
+  const versions = useConflictVersions(repo, file.path, true);
+  const open = file.liveSessions > 0;
+  const onlyYou = versions.data?.openOnlyByYou === true;
+  const people = versions.data?.openBy ?? [];
+  // main's version can be taken while nobody else has the file open: their editors would write it back
+  const blocked = open && !onlyYou;
   return (
     <div className="border-b px-3 py-2 text-sm last:border-b-0">
       <div className="flex items-center gap-2.5">
@@ -382,13 +538,17 @@ function ConflictRow({
         </span>
         {badge}
         {problemsBadge(file)}
+        {testsBadge(file)}
         <Badge variant="destructive">conflict</Badge>
-        {file.liveSessions > 0 && <Badge variant="warning">{file.liveSessions} active</Badge>}
+        {open && <Badge variant="warning">{file.liveSessions} active</Badge>}
       </div>
       <div className="text-muted-foreground mt-1.5 pl-6.5 text-xs">
         {confirming ? (
           <>
-            <p>Discard this workspace's edits to the file and use the version on {branch}?</p>
+            <p>
+              Discard this workspace's edits to the file and use the version on {branch}?
+              {onlyYou ? " Your editor of it opens that version then." : ""}
+            </p>
             <div className="mt-1.5 flex gap-2">
               <Button
                 type="button"
@@ -415,9 +575,9 @@ function ConflictRow({
         ) : (
           <>
             <p>
-              Changed on {branch} while this workspace had unreleased edits — releasing it now would revert that change.
+              Changed on {branch} while this workspace had unreleased edits: releasing it now would revert that change.
             </p>
-            <div className="mt-1.5 flex gap-2">
+            <div className="mt-1.5 flex flex-wrap gap-2">
               <Button type="button" variant="outline" size="sm" className={action} onClick={onKeep} disabled={pending}>
                 Keep this version
               </Button>
@@ -427,12 +587,43 @@ function ConflictRow({
                 size="sm"
                 className={action}
                 onClick={onDiscard}
-                disabled={pending || file.liveSessions > 0}
-                title={file.liveSessions > 0 ? "Open in a live session — close it first" : undefined}
+                disabled={pending || blocked || (open && versions.isLoading)}
+                aria-describedby={blocked ? `${diffId}-why` : undefined}
               >
                 Use {branch}'s version
               </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className={action}
+                aria-expanded={showDiff}
+                aria-controls={diffId}
+                onClick={() => setShowDiff((shown) => !shown)}
+              >
+                {showDiff ? "Hide what differs" : "Show what differs"}
+              </Button>
             </div>
+            {blocked && (
+              <p id={`${diffId}-why`} className="mt-1.5">
+                {people.length > 0 ? `Open in a live session by ${people.join(", ")}` : "Open in a live session"}:{" "}
+                {branch}'s version can be taken once they close it, or keep this version.
+              </p>
+            )}
+            {open && onlyYou && (
+              <p className="mt-1.5">Open only in your editor: using {branch}'s version opens it there.</p>
+            )}
+            {showDiff && (
+              <div id={diffId}>
+                {versions.isError ? (
+                  <p className="mt-1.5">The two versions could not be loaded: {versions.error.message}</p>
+                ) : versions.data ? (
+                  <ConflictDiff main={versions.data.main} workspace={versions.data.workspace} branch={branch} />
+                ) : (
+                  <p className="mt-1.5">Loading the two versions…</p>
+                )}
+              </div>
+            )}
           </>
         )}
       </div>

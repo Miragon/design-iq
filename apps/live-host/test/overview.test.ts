@@ -598,6 +598,96 @@ test("listChanges: each changed model carries the validator's findings of the fi
   );
 });
 
+test("listChanges: a changed decision carries its test cases' count and failures, on its .dmn and its tests' row (acceptance: the dialog showed none)", async () => {
+  const base = setup();
+  const example = (name: string): string =>
+    readFileSync(new URL(`../../../process-documentation/processes/${name}`, import.meta.url), "utf8");
+  writeFileSync(join(base.ws, "processes", "credit-limit-check.dmn"), example("credit-limit-check.dmn"));
+  writeFileSync(
+    join(base.ws, "processes", "credit-limit-check.tests.yaml"),
+    example("credit-limit-check.tests.yaml").replace(
+      "expect:\n      value: reject\n      rules: [Rule_blocked_customer]",
+      "expect:\n      value: approve\n      rules: [Rule_blocked_customer]",
+    ),
+  );
+  const deps: OverviewDeps = {
+    ...base.deps,
+    workspaces: {
+      ...base.deps.workspaces,
+      changedFiles: async () => [
+        { path: "processes/credit-limit-check.dmn", status: "modified" as const },
+        { path: "processes/credit-limit-check.tests.yaml", status: "modified" as const },
+        { path: "processes/order.bpmn", status: "modified" as const },
+      ],
+    },
+  };
+  const rows = await listChanges(deps, REPO, base.ws);
+  assert.deepEqual(
+    rows.map((r) => [r.path, r.decisionTests]),
+    [
+      ["processes/credit-limit-check.dmn", { cases: 7, failed: 1 }],
+      ["processes/credit-limit-check.tests.yaml", { cases: 7, failed: 1 }],
+      ["processes/order.bpmn", undefined],
+    ],
+  );
+});
+
+test("listChanges: a file an open release ships is in review with its request, the newest open one; a closed request no longer counts", async () => {
+  const base = setup();
+  const asked: string[] = [];
+  const deps: OverviewDeps = {
+    ...base.deps,
+    workspaces: {
+      ...base.deps.workspaces,
+      changedFiles: async () => [
+        { path: "processes/order.bpmn", status: "modified" as const },
+        { path: "processes/rabatt.dmn", status: "modified" as const },
+        { path: "processes/notes.md", status: "modified" as const },
+      ],
+      openReleases: async () =>
+        new Map([
+          [
+            "processes/order.bpmn",
+            [
+              { url: "https://git.test/acme/models/-/merge_requests/3", number: 3, branch: "r3", edited: true },
+              { url: "https://git.test/acme/models/-/merge_requests/1", number: 1, branch: "r1", edited: false },
+            ],
+          ],
+          [
+            "processes/rabatt.dmn",
+            [{ url: "https://git.test/acme/models/-/merge_requests/2", number: 2, branch: "r2", edited: false }],
+          ],
+        ]),
+    },
+    // r3 was closed without a merge; r2 cannot be asked about now, so it counts as open
+    requestOpen: async (_repo, branch) => {
+      asked.push(branch);
+      return branch === "r3" ? false : branch === "r2" ? undefined : true;
+    },
+  };
+  const rows = await listChanges(deps, REPO, base.ws);
+  assert.deepEqual(
+    rows.map((r) => [r.path, r.inReview]),
+    [
+      ["processes/order.bpmn", { url: "https://git.test/acme/models/-/merge_requests/1", number: 1, edited: false }],
+      ["processes/rabatt.dmn", { url: "https://git.test/acme/models/-/merge_requests/2", number: 2, edited: false }],
+      ["processes/notes.md", undefined],
+    ],
+  );
+  assert.deepEqual(asked.sort(), ["r1", "r2", "r3"], "each request asked about once");
+  // without a way to ask, a recorded request counts as open
+  const unasked = await listChanges({ ...deps, requestOpen: undefined }, REPO, base.ws);
+  assert.equal(unasked[0]?.inReview?.number, 3);
+});
+
+test("listRepos: each row names its git host: a GitLab's repository says gitlab, every other github", async () => {
+  const { deps } = setup();
+  assert.equal((await listRepos(deps, session("s1")))[0]?.provider, undefined, "no host known: none named");
+  assert.equal((await listRepos({ ...deps, gitHostOf: () => "github" }, session("s1")))[0]?.provider, "github");
+  const gitlab = await listRepos({ ...deps, gitHostOf: () => "gitlab" }, session("s1"));
+  assert.equal(gitlab[0]?.provider, "gitlab");
+});
+
 // ── duplicate stems ─────────────────────────────────────────────────────────
 
 test("listAllModels: a model another file shadows names it in duplicates (review M11)", async () => {

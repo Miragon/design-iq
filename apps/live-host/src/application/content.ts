@@ -312,6 +312,24 @@ export async function getContent(opts: ContentDeps, repo: ConnectedRepo, path: s
   return out;
 }
 
+/**
+ * A change made elsewhere, `base` → `next`, into the live document as it is now:
+ * the default branch's newer version of a file open here (application/upstream.ts)
+ * goes in as an agent's save of an older version does (putContent), line by line
+ * where the document changed since `base`, and refused (the conflict outcome) where
+ * those edits changed the same lines. The save gate applies.
+ */
+export async function mergeChangeLive(
+  opts: ContentDeps,
+  repo: ConnectedRepo,
+  path: string,
+  base: string,
+  next: string,
+): Promise<PutOutcome> {
+  recent.remember(base);
+  return putContent(opts, repo, path, { content: next, baseVersion: baseVersionOf(base) });
+}
+
 /** the document text of a PUT body: `content`, or the deprecated `xml` alias
  *  (#154) — `content` wins when both are present; undefined = malformed body */
 function bodyText(body: PutContentRequest | undefined): string | undefined {

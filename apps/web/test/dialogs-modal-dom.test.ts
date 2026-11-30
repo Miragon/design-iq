@@ -100,10 +100,10 @@ function assertModalDialog(host: HTMLElement, title: string, focused: (dialog: E
   assert.equal(document.activeElement, target, "takes the focus as it opens");
 }
 
-test("Release → PR is a modal dialog named by its title, which takes the focus itself", () => {
+test("the release dialog is a modal dialog named by its title, which takes the focus itself", () => {
   assertModalDialog(
     render(createElement(ReleaseDialog, { repo: "acme/models", preselect: [], onClose: noop })),
-    "Release → PR",
+    "Release as a pull request",
     (dialog) => dialog,
   );
 });

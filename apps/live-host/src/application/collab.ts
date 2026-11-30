@@ -16,7 +16,9 @@
  *   beforeUnloadDocument → a room whose last store failed stays loaded
  *   connected        → a client joining a room whose store fails hears so; one
  *                      joining once a shutdown began is closed at once; the
- *                      connection ends with its grant from now on
+ *                      connection ends with its grant from now on, and its
+ *                      socket is on the heartbeat (http/ws-heartbeat.ts); one
+ *                      joining a room whose file main changed meanwhile hears so
  *   beforeHandleMessage → nothing from a connection whose grant ended (a
  *                      sign-out, the session's end, a right taken away)
  *   onChange         → the repo's last live edit (repo-activity.ts, #213)
@@ -144,6 +146,13 @@ export interface CollabDeps {
    *  the error thrown on carries the reason the client gets and no message. Absent:
    *  the refusal is thrown as it is */
   refused?: (room: string, why: string) => void;
+  /** the signed-in sockets' heartbeat (http/ws-heartbeat.ts): a socket whose client
+   *  vanished is ended within seconds, and its people leave their peers' view. Absent:
+   *  the host learns of it from its own timeouts, half a minute and more later */
+  heartbeat?: { watch(socket: unknown): void };
+  /** the notice a client joining `room` hears while main's newer version of its file
+   *  waits until nobody has it open (UpstreamNotice), undefined when none waits */
+  upstreamWaiting?: (room: string) => string | undefined;
 }
 
 /** a store that did not happen: why, and whether live.db took the change
@@ -241,6 +250,8 @@ export function makeCollabHooks(deps: CollabDeps) {
     storeHealth,
     grants,
     refused,
+    heartbeat,
+    upstreamWaiting,
   } = deps;
   /** when an edit refused at the size limit last had its room measured, and when a
    *  room at the limit last had its connections closed (closeAtLimit) */
@@ -1009,6 +1020,8 @@ export function makeCollabHooks(deps: CollabDeps) {
       connection: GrantedConnection & {
         sendStateless(payload: string): void;
         close?(event?: { reason: string }): void;
+        /** the socket the room was joined over (a group's carries several rooms) */
+        webSocket?: unknown;
       };
       /** what onAuthenticate returned, with the connection's grant */
       context?: unknown;
@@ -1024,17 +1037,24 @@ export function makeCollabHooks(deps: CollabDeps) {
       // only now: the join passed its sign-in and the room loaded (a name a stranger
       // sends before that is no line of the log, review M51)
       console.log(`connect: ${documentName}`);
+      // a signed-in socket is watched from now on: one whose client vanished is ended
+      heartbeat?.watch(connection.webSocket);
       const grant = grantOf(context);
       if (grant && grants) {
         grants.track(connection, grant);
         if (grant.ended !== undefined) return; // ended before it joined: it hears nothing more
       }
-      const failure = storeHealth?.failure(documentName);
-      if (!failure) return;
-      try {
-        connection.sendStateless(storeNotice(failure));
-      } catch {
-        // the connection is closing: it hears it again when it rejoins
+      const notices = [
+        ...[storeHealth?.failure(documentName)].filter((f) => f !== undefined).map((f) => storeNotice(f)),
+        // main changed the file while it was open: it waits, and the editor offers to take it in
+        ...[upstreamWaiting?.(documentName)].filter((n) => n !== undefined),
+      ];
+      for (const notice of notices) {
+        try {
+          connection.sendStateless(notice);
+        } catch {
+          // the connection is closing: it hears it again when it rejoins
+        }
       }
     },
 

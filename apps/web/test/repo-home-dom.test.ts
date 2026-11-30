@@ -54,8 +54,10 @@ test("the routes here are the app's routes", () => {
 });
 
 /** what the Live Host answers the header and the overview: an empty content repo with two nested folders */
+/** the host is the vendor's hosted service (a cell): its header names it */
+let hosted = false;
 function answer(path: string): unknown {
-  if (path === "/api/config") return { providers: [], auth: "none", installUrl: null, mcpUrl: "" };
+  if (path === "/api/config") return { providers: [], auth: "none", installUrl: null, mcpUrl: "", hosted };
   if (path === "/api/me")
     return { user: { login: "ada", name: "Ada", avatarUrl: null, provider: "local" }, wsToken: "" };
   if (path === "/api/repos") return [];
@@ -176,5 +178,19 @@ test("the overview links to the list of repositories, at its root and in a folde
     assert.equal(list.textContent?.trim(), "Repositories", `${location}: named by its text`);
     for (const ring of focusRing.split(" ")) assert.ok(list.classList.contains(ring), `${location}: ${ring}`);
     for (const cleanup of cleanups.splice(0)) cleanup();
+  }
+});
+
+test("the header names the vendor's hosted service only there: an installation of its own sends its people nowhere else (acceptance)", async () => {
+  const vendor = (host: HTMLElement) => host.querySelector('a[href="https://design.miragon.ai"]');
+  const own = await mount("/");
+  assert.equal(vendor(own.host), null, "on-prem: no link to design.miragon.ai");
+  for (const cleanup of cleanups.splice(0)) cleanup();
+  hosted = true;
+  try {
+    const cell = await mount("/");
+    assert.ok(vendor(cell.host), "the hosted service names itself");
+  } finally {
+    hosted = false;
   }
 });

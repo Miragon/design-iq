@@ -36,9 +36,10 @@ import {
 import { carriedState, carryInto, openLiveSession, openLiveSessionGroup } from "@designiq/live-client";
 import { byExtension, hasTodos as offersTodos, type MediaKind, modelStem } from "@designiq/notations";
 import { docCodecFor } from "@designiq/notations/codecs";
+import { Button } from "@designiq/ui-kit/components/button";
 import { cn } from "@designiq/ui-kit/lib/utils";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { History, ListTodo } from "lucide-react";
+import { GitMerge, History, ListTodo } from "lucide-react";
 import * as monaco from "monaco-editor";
 import { type CSSProperties, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -94,11 +95,14 @@ import {
   afterRoomRefused,
   cachedModelLists,
   invalidateModelLists,
+  useChanges,
   useConfig,
   useDefaultBranch,
   useFileHistory,
   useModelProblems,
   useModels,
+  useRequestWords,
+  useTakeUpstream,
   useTodos,
   useTodoTypes,
 } from "@/lib/queries";
@@ -258,6 +262,11 @@ export function LiveEditor({
   const [sourceMenus, setSourceMenus] = useState<SourceMenu[]>([]);
   /** where a rename moved this document (#208) — set by the session's notice */
   const [movedTo, setMovedTo] = useState<MovedNotice | null>(null);
+  /** the default branch has a newer version of this file, which waits until nobody has it
+   *  open (the session's upstream notice): its branch, or null */
+  const [upstream, setUpstream] = useState<string | null>(null);
+  /** a new session of the same document: the file took main's version over this editor */
+  const [sessionGeneration, setSessionGeneration] = useState(0);
   /** the canvas sync's notice that the shared text stays unrenderable (#296); null while it renders */
   const [unrenderable, setUnrenderable] = useState<string | null>(null);
   /** the canvas sync's notice that the text holds what the canvas cannot show (review H17): it saves nothing meanwhile */
@@ -797,6 +806,10 @@ export function LiveEditor({
     });
     // the room has every change, and the host could not store them (or stored
     // them again): the unsynced count cannot tell
+    // main changed the file while it is open here: it waits, and the editor offers it
+    const offUpstream = session.onUpstream((notice) => {
+      if (!cancelled) setUpstream(notice.waiting ? notice.branch : null);
+    });
     const offStoreState = session.onStoreState((notice) => {
       if (cancelled) return;
       const next = notice.stored ? null : { reason: notice.reason ?? "", inLiveDb: notice.inLiveDb === true };
@@ -827,6 +840,8 @@ export function LiveEditor({
       cancelled = true;
       clearTimeout(slow);
       offSynced();
+      offUpstream();
+      setUpstream(null);
       offPresence?.();
       offAwareness();
       offMoved();
@@ -882,8 +897,10 @@ export function LiveEditor({
       session.destroy(); // provider AND socket
     };
     // NOT the session's reads: a new sign-in signs the open session in again
-    // (reauthenticateRef), a new session would drop its unconfirmed changes
-  }, [repo, docPath]);
+    // (reauthenticateRef), a new session would drop its unconfirmed changes.
+    // sessionGeneration: the file took main's version over this editor (the release
+    // dialog), whose room the Live Host closed: a new session opens that version
+  }, [repo, docPath, sessionGeneration]);
 
   // Feed the open plugin panel from the shared Y.Text — only while it is OPEN,
   // and debounced: re-analysing on every keystroke of a co-editor would be pure
@@ -946,6 +963,14 @@ export function LiveEditor({
   // says so once the host wrote an edit through to the file, so a model the
   // listing still has as released asks again once the edits pause
   const unreleased = listed?.dirty;
+  // where those changes stand in the releases: a conflict with main, or in review
+  const changes = useChanges(repo, unreleased === true);
+  const releaseRow = changes.data?.find((c) => c.path === docPath);
+  const releaseMark = releaseRow
+    ? { conflict: releaseRow.conflict, ...(releaseRow.inReview ? { inReview: releaseRow.inReview } : {}) }
+    : undefined;
+  const words = useRequestWords(repo);
+  const takeUpstream = useTakeUpstream(repo);
   useEffect(() => {
     if (!liveDoc || status !== "live" || unreleased !== false) return undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1178,6 +1203,8 @@ export function LiveEditor({
         status={toolbarStatus}
         notStored={notStored}
         unreleased={unreleased}
+        releaseMark={releaseMark}
+        words={words}
         problems={
           <ProblemsIndicator
             problems={problems.data}
@@ -1232,6 +1259,30 @@ export function LiveEditor({
       {banner && (
         <div role="alert" className="bg-destructive-soft text-destructive border-b px-4 py-2 text-sm">
           {banner}
+        </div>
+      )}
+      {upstream !== null && (
+        // main changed the file while it is open (acceptance: nothing said so, and the
+        // edits made meanwhile became a conflict): said, and offered
+        <div
+          role="status"
+          className="bg-muted flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-4 py-2 text-sm"
+        >
+          <GitMerge className="text-link size-4 shrink-0" aria-hidden="true" />
+          <p className="min-w-0 flex-1">
+            {upstream} has a newer version of this file. It is taken in once nobody has the file open; take it in now to
+            keep working on it.
+            {takeUpstream.error && <span className="text-destructive block">{takeUpstream.error.message}</span>}
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={takeUpstream.isPending}
+            onClick={() => takeUpstream.mutate(docPath)}
+          >
+            {takeUpstream.isPending ? "Taking it in…" : `Take in ${upstream}'s version`}
+          </Button>
         </div>
       )}
       <div
@@ -1352,7 +1403,17 @@ export function LiveEditor({
           onClose={() => setDiff(null)}
         />
       )}
-      {releaseOpen && <ReleaseDialog repo={repo} preselect={[docPath]} onClose={() => setReleaseOpen(false)} />}
+      {releaseOpen && (
+        <ReleaseDialog
+          repo={repo}
+          preselect={[docPath]}
+          onClose={() => setReleaseOpen(false)}
+          // this editor's own file took main's version: its room was closed, a new session opens it
+          onReplaced={(path) => {
+            if (path === docPath) setSessionGeneration((n) => n + 1);
+          }}
+        />
+      )}
       {renameOpen && (
         <RenameModelDialog
           repo={repo}

@@ -48,9 +48,9 @@ export function Login() {
             ))
           )}
           <p className="text-muted-foreground text-xs">
-            Sign-in happens on your identity provider's own pages. Which repositories you see is decided by the app
-            installation + your write access — releases are created under your name, merge rights stay with the
-            repository.
+            Sign-in happens on your identity provider's own pages. You see the repositories you can write to on the git
+            host designIQ is connected to. Releases are created under your name, and who merges them stays the
+            repository's rule.
           </p>
         </CardContent>
       </Card>

@@ -334,10 +334,21 @@ test("hostLogin: the GitLab username on a GitLab with its own claim, the login e
 
 test("releasePrBody: bot-authored PRs advertise self-approval, user-token PRs do not", () => {
   const bot = releasePrBody("order-flow", "acme/models", "ada", true);
-  assert.ok(bot.includes("you can approve this PR yourself"));
+  assert.ok(bot.includes("you can approve this pull request yourself"));
   const user = releasePrBody("order-flow", "acme/models", "ada", false);
-  assert.ok(!user.includes("you can approve this PR yourself"));
+  assert.ok(!user.includes("you can approve this pull request yourself"));
   assert.ok(user.includes("merge = approval (CODEOWNERS)"));
+});
+
+test("a GitLab merge request's body promises no self-approval and no code owners: the project's merge rules decide", () => {
+  for (const body of [
+    releasePrBody("order-flow", "acme/models", "ada", true, "gitlab"),
+    releasePrBody("order-flow", "acme/models", "ada", false, "gitlab"),
+    releaseFilesPrBody([{ path: "processes/a.bpmn", deleted: false }], "acme/models", "ada", true, "gitlab"),
+  ]) {
+    assert.doesNotMatch(body, /\bPR\b|pull request|CODEOWNERS|approve this/, body);
+    assert.match(body, /the project's merge rules decide/);
+  }
 });
 
 test("releaseFilesSlug: title wins, else lone file stem, else 'changes'", () => {
@@ -406,7 +417,7 @@ test("releaseFilesPrBody: lists every shipped file, marks deletions", () => {
   );
   assert.ok(body.includes("- `processes/a.bpmn`"));
   assert.ok(body.includes("- `processes/old.dmn` (deleted)"));
-  assert.ok(body.includes("you can approve this PR yourself"));
+  assert.ok(body.includes("you can approve this pull request yourself"));
 });
 
 test("withoutCredentials: the push goes to the clean URL, its token rides the environment", () => {

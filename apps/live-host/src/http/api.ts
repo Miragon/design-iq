@@ -35,6 +35,9 @@
  *   POST /api/repos/:owner/:repo/delete          → delete models, all or nothing (repo write required)
  *   GET  /api/repos/:owner/:repo/references      → which models point at ?path=… (repo write required)
  *   GET  /api/repos/:owner/:repo/changes         → files differing from origin (release selection pool)
+ *   GET  /api/repos/:owner/:repo/conflicts       → ?path=…: main's and the workspace's version of a conflict
+ *   POST /api/repos/:owner/:repo/conflicts       → resolve a conflict: keep main's or the workspace's version
+ *   POST /api/repos/:owner/:repo/upstream        → take main's newer version of a file open live into its room
  *   POST /api/repos/:owner/:repo/release         → release a FILE SELECTION as one PR (repo write required)
  *   POST /api/repos/:owner/:repo/sync            → hard-reset workspace to origin/<default> (repo write required)
  *   GET  /api/repos/:owner/:repo/history         → default-branch commits of one model file (repo write required)
@@ -68,6 +71,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type {
   AppConfig,
   ChangedFileWire,
+  ConflictVersionsWire,
   ContentConflictWire,
   ContentWire,
   CreateDecisionBody,
@@ -88,6 +92,7 @@ import type {
   FolderListWire,
   FolderUsageWire,
   FolderWire,
+  GitHostId,
   LogoutResult,
   Me,
   ModelInfo,
@@ -111,6 +116,8 @@ import type {
   SyncBody,
   SyncPreview,
   SyncResult,
+  TakeUpstreamBody,
+  TakeUpstreamResult,
   TodoJobWire,
   TodoTypeWire,
   TodoWire,
@@ -140,7 +147,7 @@ import {
 } from "../adapters/sqlite/sessions.ts";
 import type { AgentPresence } from "../application/agent-presence.ts";
 import { authorizeRepo } from "../application/authz.ts";
-import { resolveConflict } from "../application/conflicts.ts";
+import { conflictVersions, resolveConflict } from "../application/conflicts.ts";
 import {
   type ContentDeps,
   type DirectDoc,
@@ -156,7 +163,7 @@ import { listAllModels, listChanges, listDecisions, listProcesses, listRepos } f
 import { referencesTo } from "../application/reference-impact.ts";
 import type { RepoActivity } from "../application/repo-activity.ts";
 import { locateRepoImage, type RepoImage } from "../application/repo-image.ts";
-import type { RoomPresenceDeps } from "../application/room-presence.ts";
+import { peopleOf, type RoomPresenceDeps } from "../application/room-presence.ts";
 import {
   createDecision,
   createFolder,
@@ -184,6 +191,7 @@ import {
   todoListModel,
   todoPerson,
 } from "../application/todos.ts";
+import { takeUpstream } from "../application/upstream.ts";
 import type { WsTicketStore } from "../application/ws-tickets.ts";
 import { isCrossSite } from "../auth/none.ts";
 import { describeError } from "../domain/error-detail.ts";
@@ -278,6 +286,12 @@ export interface ApiOptions {
   /** cell mode: this cell's tenant — the cross-tenant redirect asks the
    * platform to rescope the IdP session to exactly this org (?org=…) */
   tenantInstallationId?: number;
+  /** where the web app links the guide to connecting an AI client (LIVE_MCP_GUIDE_URL):
+   *  null, nowhere. Absent: this release's guide (mcpGuideOf). /api/config names it
+   *  only to a signed-in caller: the default names the release */
+  mcpGuideUrl?: string | null;
+  /** the git hosts connected (AppConfig.gitHosts). Absent: none named */
+  gitHosts?: GitHostId[];
   /** deep liveness (ADR 0002): SQLite writable + disk free, 503 with status
    *  "degraded" when not `ok`. `gitConnections` (a git connection broken: the host
    *  serves and stores, its releases and syncs fail; the GitLab token's state and
@@ -361,6 +375,11 @@ export interface ApiOptions {
    *  the overview does not count it as a live session. Absent: every loaded
    *  room refuses and counts */
   attended?: (room: string) => boolean;
+  /** who may be in a LOADED room (room-presence.ts occupantsOf, per connection like
+   *  `attended`): the people to name, and whether `login` is the only one, so
+   *  "Use main's version" of a conflict closes the editor of the person asking and
+   *  no colleague's. Absent: nobody is named, and a person in it refuses */
+  occupants?: (room: string, login: string) => { people: string[]; onlyCaller: boolean };
   /** a person's favorites and recently opened repositories (#213,
    *  application/favorites.ts) — absent: the /api/me/favorites|recent routes
    *  answer 501 and the overview rows carry neither field */
@@ -389,12 +408,14 @@ function unstoredRoom(opts: ApiOptions): ((room: string) => boolean) | undefined
 function previewRooms(opts: ApiOptions, by: string): PreviewRooms | undefined {
   const attended = opts.attended;
   if (!attended) return undefined;
+  const peersOf = opts.peersOf;
   return {
     attended,
     retire: opts.rooms.retire,
     hold: opts.rooms.hold,
     saveLineage: opts.saveLineage,
     by,
+    ...(peersOf ? { people: (room: string) => peopleOf(peersOf(room)) } : {}),
   };
 }
 
@@ -437,8 +458,49 @@ const EDITOR_LANDING_HEADERS = {
     "frame-ancestors 'none'",
 } as const;
 
+/** the guide to connecting an AI client as this release has it (its tag on GitHub); main's
+ *  for a build without a release version */
+export function mcpGuideOf(version: string | undefined): string {
+  const ref = version !== undefined && /^\d+\.\d+\.\d+$/.test(version) ? `v${version}` : "main";
+  return `https://github.com/Miragon/design-iq/blob/${ref}/docs/mcp-integration.md`;
+}
+
+/** how long the git host's answer whether a release's request is still open is reused */
+const REQUEST_STATE_MS = 60_000;
+/** the most such answers kept */
+const REQUEST_STATES_MAX = 2000;
+
+/**
+ * Whether the request a release opened from `branch` is still open on the git host
+ * (GitProvider.findPullRequest, with the connection's token), for the release dialog's
+ * "in review" (overview.ts listChanges): undefined where it cannot be told. The answer
+ * is reused for a minute: every open of the dialog lists the changes again.
+ */
+function requestStates(opts: ApiOptions): (repo: ConnectedRepo, branch: string) => Promise<boolean | undefined> {
+  const known = new Map<string, { at: number; open: boolean }>();
+  return async (repo, branch) => {
+    const provider = opts.providerFor?.(repo) ?? opts.github;
+    if (!provider.findPullRequest || !opts.connectionSource || repo.installationId === null) return undefined;
+    const key = `${repo.fullName}\0${branch}`;
+    const seen = known.get(key);
+    if (seen && Date.now() - seen.at < REQUEST_STATE_MS) return seen.open;
+    try {
+      const token = await opts.connectionSource.cloneToken(repo.installationId);
+      if (token === undefined) return undefined;
+      const open = (await provider.findPullRequest(token, repo.fullName, branch)) !== undefined;
+      if (known.size >= REQUEST_STATES_MAX) known.delete(known.keys().next().value as string);
+      known.set(key, { at: Date.now(), open });
+      return open;
+    } catch (e) {
+      console.log(`changes ${repo.fullName}: whether ${branch} is still open could not be asked (${describeError(e)})`);
+      return undefined;
+    }
+  };
+}
+
 export function startApi(port: number, opts: ApiOptions): Server {
   const secure = opts.publicUrl.startsWith("https");
+  const requestOpen = requestStates(opts);
   const spaCsp = spaPolicy(opts.publicUrl);
 
   const sessionOf = async (req: IncomingMessage): Promise<Session | undefined> => {
@@ -898,6 +960,9 @@ export function startApi(port: number, opts: ApiOptions): Server {
         return send(res, 200, { web: webBuild(opts.webDist) ?? null } satisfies VersionWire);
       }
       if (url.pathname === "/api/config") {
+        // the AI client guide names this release (mcpGuideOf): only a signed-in caller,
+        // the only one shown the link, gets it, so a stranger learns no version here
+        const signedIn = (await sessionOf(req).catch(() => undefined)) !== undefined;
         return send(res, 200, {
           // the IdP login when configured — the web client renders it generically
           // as a "/auth/<id>" button (empty in none mode: nothing to sign in to)
@@ -914,6 +979,13 @@ export function startApi(port: number, opts: ApiOptions): Server {
           // client says so before the action instead of failing after it
           releases: opts.releases ?? Boolean(opts.connectionSource),
           todos: Boolean(opts.issues),
+          // a cell is the vendor's hosted service: only there does the header name it.
+          // An installation of its own sends its people to no other site
+          hosted: opts.tenantInstallationId !== undefined,
+          ...(signedIn
+            ? { mcpGuideUrl: opts.mcpGuideUrl === undefined ? mcpGuideOf(undefined) : opts.mcpGuideUrl }
+            : {}),
+          gitHosts: opts.gitHosts ?? [],
         } satisfies AppConfig);
       }
       if (url.pathname === "/api/me") {
@@ -1018,7 +1090,9 @@ export function startApi(port: number, opts: ApiOptions): Server {
           // answers stay warm (webhooks still invalidate globally, #212)
           opts.access.invalidate(session.id);
         }
-        return send(res, 200, await listRepos(opts, session));
+        // each row names its git host: the web client words a release in its terms
+        const gitHostOf = (repo: ConnectedRepo): string => (opts.providerFor?.(repo) ?? opts.github).id;
+        return send(res, 200, await listRepos({ ...opts, gitHostOf }, session));
       }
 
       // repo-scoped: processes + history (+ /content) + todos (+ close) + release.
@@ -1038,7 +1112,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
       // release route, so a repo literally named "<owner>/release" cannot
       // address /image or /problems over REST.
       const repoRoute = url.pathname.match(
-        /^\/api\/repos\/(.+)\/(processes|decisions|models|folders|move|rename|duplicate|delete|references|changes|conflicts|sync|history(?:\/content)?|todos(?:\/([0-9A-Za-z-]+)\/close)?|todo-jobs(?:\/retry)?|todo-types|release(?:\/([^/]+))?|(?<!\/release\/)image|(?<!\/history\/)content|(?<!\/release\/)problems)$/,
+        /^\/api\/repos\/(.+)\/(processes|decisions|models|folders|move|rename|duplicate|delete|references|changes|conflicts|upstream|sync|history(?:\/content)?|todos(?:\/([0-9A-Za-z-]+)\/close)?|todo-jobs(?:\/retry)?|todo-types|release(?:\/([^/]+))?|(?<!\/release\/)image|(?<!\/history\/)content|(?<!\/release\/)problems)$/,
       );
       if (repoRoute) {
         const session = await sessionOf(req);
@@ -1169,7 +1243,15 @@ export function startApi(port: number, opts: ApiOptions): Server {
           const folder = url.searchParams.get("path");
           if (folder !== null) {
             if (folder.trim().length === 0) return send(res, 400, { error: "path must be a non-empty string" });
-            return send(res, 200, (await folderUsage(repo, workspace, folder)) satisfies FolderUsageWire);
+            // who has a file in it open: a rename or a delete waits for them, the dialog names them
+            const peersOf = opts.peersOf;
+            const attended = opts.attended;
+            const openBy =
+              peersOf && attended
+                ? (room: string) =>
+                    opts.liveDocs().includes(room) && attended(room) ? peopleOf(peersOf(room)) : undefined
+                : undefined;
+            return send(res, 200, (await folderUsage(repo, workspace, folder, openBy)) satisfies FolderUsageWire);
           }
           return send(res, 200, (await listFolders(workspace)) satisfies FolderListWire);
         }
@@ -1487,11 +1569,27 @@ export function startApi(port: number, opts: ApiOptions): Server {
           const workspace = await opts.workspaces.ensure(repo);
           // a model edited a second ago is in the pool, as the editors have it
           await opts.flush?.(repo).catch((e: unknown) => console.log(`changes ${repo.fullName}: ${describeError(e)}`));
-          return send(res, 200, (await listChanges(opts, repo, workspace)) satisfies ChangedFileWire[]);
+          return send(
+            res,
+            200,
+            (await listChanges({ ...opts, requestOpen }, repo, workspace)) satisfies ChangedFileWire[],
+          );
         }
         // resolve a catch-up conflict (#185): take main's version of ONE file, or
-        // keep the workspace's and clear the flag (application/conflicts.ts)
+        // keep the workspace's and clear the flag (application/conflicts.ts); GET
+        // shows both versions, for the release dialog to show what differs
         if (repoRoute[2] === "conflicts") {
+          const occupants = opts.occupants;
+          const openBy = occupants ? (room: string) => occupants(room, session.user.login) : undefined;
+          if (req.method === "GET") {
+            const path = url.searchParams.get("path") ?? "";
+            if (path.length === 0) return send(res, 400, { error: "path must be a non-empty string" });
+            return send(
+              res,
+              200,
+              (await conflictVersions({ ...opts, openBy }, repo, path)) satisfies ConflictVersionsWire,
+            );
+          }
           if (req.method !== "POST") return send(res, 405, { error: "method not allowed" });
           const body = await jsonBody<ResolveConflictBody>(req, res);
           if (body === undefined) return;
@@ -1502,11 +1600,27 @@ export function startApi(port: number, opts: ApiOptions): Server {
             return send(res, 400, { error: 'keep must be "main" or "workspace"' });
           }
           const previews = previewRooms(opts, session.user.name || session.user.login);
-          const result = await resolveConflict({ ...opts, previews }, repo, { path: body.path, keep: body.keep });
+          const result = await resolveConflict({ ...opts, previews, openBy }, repo, {
+            path: body.path,
+            keep: body.keep,
+          });
           console.log(
             `conflict resolved in ${repo.fullName} by @${session.user.login}: ${result.path} → ${result.keep}`,
           );
           return send(res, 200, result satisfies ResolveConflictResult);
+        }
+        // the default branch's newer version of a file open live, taken into its room
+        // now, merged with the edits made there (application/upstream.ts)
+        if (repoRoute[2] === "upstream") {
+          if (req.method !== "POST") return send(res, 405, { error: "method not allowed" });
+          const body = await jsonBody<TakeUpstreamBody>(req, res);
+          if (body === undefined) return;
+          if (typeof body?.path !== "string" || body.path.length === 0) {
+            return send(res, 400, { error: "path must be a non-empty string" });
+          }
+          const result = await takeUpstream(opts, repo, body.path);
+          console.log(`upstream taken in ${repo.fullName} by @${session.user.login}: ${result.path}`);
+          return send(res, 200, result satisfies TakeUpstreamResult);
         }
         // file-selection release: ship exactly the picked changed files as one PR
         if (repoRoute[2] === "release" && req.method === "POST") {

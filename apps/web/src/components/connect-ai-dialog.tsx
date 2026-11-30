@@ -15,7 +15,7 @@ import { BookOpen, Check, Copy } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { toast } from "sonner";
 
-import { SETUP_URL } from "@/components/assist-menu";
+import { setupUrl } from "@/components/assist-menu";
 import { dialogPanel, ModalDialog } from "@/components/dialog-shell";
 
 /** the command that connects Claude Code to `mcpUrl` under the name the docs use */
@@ -72,13 +72,17 @@ function Snippet({ label, value }: { label: string; value: string }) {
 export function ConnectAiDialog({
   mcpUrl,
   auth,
+  guideUrl,
   onClose,
 }: {
   mcpUrl: string;
   auth: AppConfig["auth"];
+  /** the guide to other clients (setupUrl): null, none (a closed network) */
+  guideUrl?: string | null;
   onClose: () => void;
 }) {
   const titleId = useId();
+  const guide = guideUrl === undefined ? setupUrl(undefined) : guideUrl;
   return (
     <ModalDialog labelledBy={titleId} onDismiss={onClose}>
       <div className={cn(dialogPanel, "flex max-h-[85vh] max-w-lg flex-col overflow-y-auto")}>
@@ -107,12 +111,16 @@ export function ConnectAiDialog({
           )}
         </p>
         <div className="mt-6 flex flex-wrap items-center justify-between gap-2">
-          <Button asChild variant="link" size="sm" className="px-0">
-            <a href={SETUP_URL} target="_blank" rel="noreferrer">
-              <BookOpen aria-hidden="true" />
-              Setup guide for other clients
-            </a>
-          </Button>
+          {guide !== null ? (
+            <Button asChild variant="link" size="sm" className="px-0">
+              <a href={guide} target="_blank" rel="noreferrer">
+                <BookOpen aria-hidden="true" />
+                Setup guide for other clients
+              </a>
+            </Button>
+          ) : (
+            <span />
+          )}
           <Button type="button" size="sm" onClick={onClose} data-autofocus>
             Done
           </Button>
