@@ -46,6 +46,65 @@ Mermaid diagram goes (a `mermaid` fence in a document; a model of any notation i
 created, never redrawn in Mermaid), the tools that work for every notation (start with
 `list_models`; on the Live Host, `list_repos` first), and where BPMN and DMN go deeper.
 
+## Connect an AI client
+
+The Live Host's endpoint is `https://<host>/mcp`. In the web app, **Connect an AI client** on the
+start page shows it together with the Claude Code command for this host. An AI client signs in
+at your identity provider with OAuth, as the person it works for: its first request is answered
+`401` with the address of the host's protected-resource metadata (RFC 9728), the client finds
+the IdP there, opens the IdP's sign-in in the browser, and from then on sends the person's access
+token and renews it by itself with its refresh token. Nobody copies a token.
+
+What a client needs beyond the URL depends on how the IdP registers clients:
+
+- **The IdP registers no clients itself** (the shipped Keycloak realm, most enterprise IdPs). The
+  administrator registers one public client (PKCE, no secret) with the callback address of each
+  client they allow, and people sign in with its client ID. The shipped realm has `designiq-mcp`
+  with Claude Code's callback `http://localhost:8765/callback`
+  ([on-prem/idp-quickstart.md](on-prem/idp-quickstart.md)). Set `LIVE_MCP_CLIENT_ID=designiq-mcp`
+  and `LIVE_MCP_CALLBACK_PORT=8765` on the Live Host, and the dialog's command carries both:
+
+  ```sh
+  claude mcp add --transport http designiq https://design.example.com/mcp \
+    --client-id designiq-mcp --callback-port 8765
+  ```
+
+  The callback port must be the one registered on the client: Keycloak compares redirect URIs
+  exactly. Without `--client-id` Claude Code registers a client of its own, and Keycloak, which
+  advertises registration, refuses it to anonymous callers (its _Trusted Hosts_ policy). The
+  dialog also shows the client ID by itself: claude.ai and Claude Desktop (custom connector,
+  Advanced settings), VS Code, Cursor and ChatGPT take it in their connector settings, each with
+  its own callback registered on the client
+  ([the clients and their callbacks](extending/mcp-idp-setup.md#client-registration-without-dcr-pre-registration)).
+
+- **The IdP registers clients itself** (WorkOS AuthKit with dynamic client registration): the
+  command without either flag; the client registers on its first sign-in. Leave
+  `LIVE_MCP_CLIENT_ID` unset.
+- **Microsoft Entra ID** cannot sign AI clients in directly: it offers no client registration,
+  serves no RFC 8414 metadata where clients look first, names no PKCE method and refuses the
+  `resource` parameter clients send. They sign in through Keycloak brokering Entra ID
+  ([on-prem/entra-id.md](on-prem/entra-id.md#ai-clients-mcp-keycloak-brokering-entra-id)).
+
+`claude mcp list` shows `Needs authentication` until the first sign-in; `claude mcp login designiq`
+signs in from the command line (`--no-browser` prints the address to open elsewhere). Behind an
+internal CA, Claude Code (the native build) takes the CA from `SSL_CERT_FILE` or the system's
+store, not from `NODE_EXTRA_CA_CERTS`
+([on-prem/corporate-network.md](on-prem/corporate-network.md)).
+
+**Scripts and smoke tests** may send an access token as a header instead:
+
+```sh
+claude mcp add --transport http designiq https://design.example.com/mcp \
+  --header "Authorization: Bearer <access token>"
+```
+
+The token must be one the IdP issued for designIQ (its audience and login claim, as the browser
+sign-in's). Nothing renews it: it works for one access-token lifetime (60 minutes in the shipped
+realm, 60 to 90 minutes at Entra ID) and then answers `401 auth/token-expired`. Use it for a
+script, never as the way people connect. Smoke test:
+`node apps/live-host/scripts/mcp-smoke.mjs [mcpUrl] [repo]` (`SMOKE_TOKEN=<token>` against a host
+with sign-in). A `LIVE_AUTH=none` host needs neither flag nor header.
+
 ## MCP server (`packages/mcp/`)
 
 A minimal, read-only [MCP](https://modelcontextprotocol.io) server that exposes a content
@@ -104,7 +163,9 @@ other named elements, with the name in `name`. Read an id from `get_view`, never
 (`Größe` is `cmp_gr_e`, `茶` is `cmp_x`). Notes, annotations, regions and
 drawings are no nodes: the parser takes their ids from the line order, so an edit above them
 moves the id to another element. A link is an edge of kind `dependency` (`A -> B`) or `flow`
-(`A +> B`) between those ids, numbered `dep_1`, `flow_1` by line order in `get_model`. `get_view`
+(`A +> B`) between those ids, numbered `dep_1`, `flow_1` by line order in `get_model`. `meta.title`
+is the map's `title` line (null without one: the parser's "Untitled Map" is no title anyone gave
+it). `get_view`, here and on the Live Host, reports that title as the model's `name` and
 counts `components` and `dependencies` in `stats` and lists the nodes in `detail.elements` (`id`,
 `type`, `name`, the position) and the links in `detail.links` (`from`, `to`, `kind`, `label`,
 with no id: no canvas addresses a link, so a todo cannot anchor to one).
@@ -126,8 +187,8 @@ node's id on the board; `path`; `notation` and `id`, the model's own, which `get
 All tools carry `readOnlyHint` annotations, so clients may auto-approve them, and a short display
 `title` ("List models", "Get BPMN process view") that clients show people instead of the tool
 name (`test/tools.test.ts` pins that every tool has one and no two share it). The content repo
-is configurable: `node server.ts --root /path/to/repo` or the `DESIGNIQ_CONTENT_ROOT` env var.
-The bundled `process-documentation/` is only the default. Outside this monorepo the published
+is configurable: `node server.ts --root /path/to/repo` (`http.ts` takes the same flag) or the
+`DESIGNIQ_CONTENT_ROOT` env var. The bundled `process-documentation/` is only the default. Outside this monorepo the published
 package runs the same server: `npx @miragon/design-iq-mcp --root /path/to/repo` (bin
 `designiq-mcp-server`).
 
@@ -200,6 +261,13 @@ Who may call it is decided before it listens (`packages/mcp/http-access.ts`):
   required wherever the server listens, since `list_todos` asks the tracker with the server's
   own token.
 
+Which content it serves: the checkout `--root <path>` or `DESIGNIQ_CONTENT_ROOT` names (in the
+image, mount the checkout and set `DESIGNIQ_CONTENT_ROOT` to the mount point). Without either it
+serves the bundled example, and its start line says so (`repo root: … (the bundled example …)`).
+With `MCP_TOKEN` set it does not start without one: the token protects content of your own, and a
+deployment that forgot its checkout would otherwise answer its clients with the example's models.
+To serve the example on purpose, name it as the root.
+
 ## Live Host MCP endpoint (`apps/live-host`)
 
 The Live Host serves its own MCP endpoint at `POST /mcp` (official MCP
@@ -269,8 +337,8 @@ shared across notations resolves bpmn-first unless `notation` picks another. The
 as `content` in the notation's own format (XML, the OWM/`.storm` DSL, JSON, Markdown, a board's
 JSON lines). The save
 runs the same `checkModel` gate as `pnpm validate` and the REST PUT (ERROR findings refuse the
-save under the default `lint:"block"` and are reported under `"warn"`) and is compare-and-set
-like `save_bpmn_xml`: a stale `baseVersion` answers `{conflict: true, currentContent, baseVersion}`.
+save under the default `lint:"block"` and are reported under `"warn"`) and is guarded by its
+`baseVersion` like `save_bpmn_xml` ([Saving on a stale baseVersion](#saving-on-a-stale-baseversion)).
 For a Team Topology (`.tt`, `.ttm.json`), a Context Map (`.cm.json`) or a Value Chain (`.vc.json`)
 the gate is the notation's schema model, the one its canvas opens the file with. Whatever the
 model rejects is an ERROR at its JSON path (`nodes.1.id: duplicate id "a"`; rule ids
@@ -434,6 +502,13 @@ the wrong rule still fails. A case with **no** `expect` is legal: it comes back 
 `record: true` freezes exactly that (golden master). That is the one honest way for a
 machine to author expectations: it states what the model does today, which makes the next
 change visible. Expectations about what the model _should_ do belong to the business.
+
+`save_decision_tests` writes the suite into the stored file, not a fresh dump: its
+comments, blank lines and flow style, and the cases the save leaves alone, stay as they
+are, so the release diff shows the cases that changed. A removed case goes with the comment
+lines above it, a moved one takes them along. The host reads the text back before it saves
+it, and where that text would read as anything but the suite (an alias whose anchor a
+removed case held), it writes the file anew. A save without cases writes `cases: []`.
 
 `run_decision_tests` also reports **rule coverage**: `uncoveredRules` lists every rule
 whose result no case ever observed. Note the distinction it draws: under `FIRST` a
@@ -820,21 +895,59 @@ why the menu links to this page. And a prompt is not a protocol: the receiving m
 _should_ open the widget first, but nothing guarantees it. The imperative first step
 with the literal tool call is the lever, honest UI copy is the promise.
 
-`save_bpmn_xml` is compare-and-set: the caller passes the `baseVersion` from a prior
-`get_bpmn_xml`, and if the live document moved in between, the save is refused with a
-retryable `{conflict: true, currentContent}`. Re-read (or rebase onto `currentContent`) and retry;
-nothing is overwritten. Saves are validation-gated (`@miragon/design-iq-validator`: ERROR findings
-refuse the save, WARN findings come back as warnings) and land in the live Yjs state:
-every open editor sees them instantly, exactly like a keystroke.
+### Saving on a stale baseVersion
+
+Every save (`save_model_content`, `save_bpmn_xml`, `save_dmn_xml`, `save_decision_tests`, the REST
+`PUT`) names the `baseVersion` of the text it started from, which the read (`get_model_content`,
+`get_bpmn_xml`, `get_dmn_xml`, `get_decision_tests`) returned. Saves are validation-gated
+(`@miragon/design-iq-validator`: ERROR findings refuse the save, WARN findings come back as
+warnings) and land in the live Yjs state: every open editor sees them at once, like a keystroke.
+When the live document moved on since that read, nothing is overwritten:
+
+- **The others changed other lines**: the save's change (from its `baseVersion` to its text) goes
+  into the document as it is now, line by line, and the answer is `{ok: true, merged: true,
+baseVersion}`. The merged text passes the same save gate as any save; up to three rounds are
+  tried while the document keeps changing.
+- **The others changed the same lines** (or the merged text fails the gate): the save is refused
+  with `{conflict: true, currentContent, baseVersion}` (`currentXml` too for the XML tools). Apply
+  the edit again to `currentContent` and save with that `baseVersion`.
+- **A board** (`.board`) never merges: a stale save is a conflict. Its saves write element by
+  element, so a co-editor's change of another element made before the save's read stays.
+- **A `baseVersion` the host does not know** (its text was not read or saved through this host
+  recently, or the host restarted since): the conflict. The host keeps the texts behind recent
+  versions in memory only.
+
+The `baseVersion` of a merged save names the text the caller sent, not the merged document it has
+not seen. A next save against it is merged again, so the edits the others made meanwhile stay;
+read the document to continue from what everyone wrote.
+
+Merging is the default because it is what an AI client needs in a live session: an agent reads,
+thinks for seconds and writes the whole text back while people keep typing in the same model. A
+strict compare-and-set refused nearly every such save during a workshop, and each refusal cost
+the agent another read and another try against a document that had moved on again. The merge is
+three-way from the agent's own read, so it takes nothing anyone wrote and still refuses where two
+edits meet. A client that wants the strict behaviour sends `merge: false` in the REST body: then
+every stale save is the conflict (`409`).
 
 **Auth** is the Live Host's one auth surface: a browser session cookie,
 `Authorization: Bearer <session-id>`, or an
 **OIDC JWT** from your IdP (`LIVE_OIDC_ISSUER` + `LIVE_OIDC_JWKS_URL`; audience defaults
 to `LIVE_PUBLIC_URL`, and the login claim, by default `github_login`, must carry the
-IdP-verified GitHub login; see [on-prem/configuration.md](on-prem/configuration.md) and
-the verified IdP recipe in [extending/mcp-idp-setup.md](extending/mcp-idp-setup.md)).
-Per-repo authorization runs app-side against real GitHub permissions on every tool
-call; a repository the caller cannot reach at all answers like one that is not connected
+IdP-verified username at the git provider; see [on-prem/configuration.md](on-prem/configuration.md),
+the verified IdP recipe in [extending/mcp-idp-setup.md](extending/mcp-idp-setup.md) and, for
+Microsoft Entra ID, [on-prem/entra-id.md](on-prem/entra-id.md)). The token only says who the
+caller is. What they may do is the git provider's answer, asked on every tool call with the
+platform's own credential, never a token of the person's:
+
+- **A GitHub App**: the person's permission on the repository at GitHub; writing needs write
+  access. The login claim carries their GitHub login.
+- **A GitLab** (self-managed or gitlab.com, `GITLAB_URL` + `GITLAB_TOKEN`): the person's effective
+  membership in the project, inherited from a group included; writing needs Developer or more (a
+  Reporter sees no repository). The login claim carries their GitLab username, or
+  `LIVE_OIDC_GITLAB_LOGIN_CLAIM` does on a host with both a GitHub App and a GitLab
+  ([GitLab](on-prem/configuration.md#gitlab-self-managed-or-gitlabcom)).
+
+A repository the caller cannot reach at all answers like one that is not connected
 (`not a connected repository: <name>`), and after the same wait, so its name cannot be
 probed. A token the host
 refuses gets a `401` whose challenge carries `error="invalid_token"` and the reason
@@ -846,25 +959,31 @@ authorizes everything. It is for local evaluation only, see
 `LIVE_MCP_READONLY=1` registers **no** write tools: they are absent from `tools/list`,
 not erroring.
 
-Connect a client:
+**On a host with a GitLab only** (no GitHub App) the tools work the same; the GitLab's words
+differ in their results. `list_repos` names each connected project by its path as GitLab shows
+it (`acme/models`): the projects below `GITLAB_GROUPS` with a root `designiq.yml` on their default
+branch in which the caller is Developer or more. `release_process` opens a merge request from a
+`release/...` branch, authored by the bot user of `GITLAB_TOKEN` with the person named in its text;
+the result's `pr` is the merge request's address, and merging stays with the project's
+maintainers. Todos are issues of the project labelled `todo` and `<notation>:<id>`;
+`list_todo_types` offers the project's issue templates (`.gitlab/issue_templates/*.md`, then its
+group's or the instance's), and `close_todo` closes only such a todo. While the GitLab refuses
+`GITLAB_TOKEN` (expired, revoked), people keep the access they last had for up to a day, and
+releases and todos fail (todos with `todos/gitlab-token-refused`) until a new token is set
+([When the GitLab token expires](on-prem/configuration.md#when-the-gitlab-token-expires)).
 
-```sh
-claude mcp add --transport http designiq http://localhost:8301/mcp \
-  --header "Authorization: Bearer <token>"
-```
-
-A `LIVE_AUTH=none` host needs no token (drop the header); in production it is an OIDC access token obtained
-via the client's OAuth flow. When OIDC is configured the host publishes RFC-9728
-protected-resource metadata at `/.well-known/oauth-protected-resource`, so clients like
-claude.ai discover the IdP themselves. Manual smoke test:
-`node apps/live-host/scripts/mcp-smoke.mjs [mcpUrl] [repo]` (`SMOKE_TOKEN=<token>` against an
-authenticated host).
+How a client connects and signs in: [Connect an AI client](#connect-an-ai-client). When OIDC is
+configured the host publishes RFC 9728 protected-resource metadata at
+`/.well-known/oauth-protected-resource` (and `/.well-known/oauth-protected-resource/mcp` for the
+endpoint itself), so clients discover the IdP themselves.
 
 Non-MCP clients get the same live content over plain REST:
 `GET/PUT /api/repos/:owner/:repo/content?path=<model path>`. GET returns
-`{repo, path, xml, baseVersion}`; PUT requires `{xml, baseVersion}` and applies the same
-validation + compare-and-set (a stale `baseVersion` → `409` with the current state instead
-of overwriting).
+`{repo, path, content, baseVersion}` (`xml` is the older name of `content`); PUT takes
+`{content, baseVersion}` and optionally `lint` and `merge`, and applies the same validation and
+the same handling of a stale `baseVersion` ([above](#saving-on-a-stale-baseversion)): merged where
+it can be (`200` with `merged: true`), else `409` with the current state. `merge: false` makes
+every stale save the `409`.
 
 Decision record: [ADR 0005](adr/0005-in-process-mcp-and-oidc-resource-server.md).
 

@@ -56,6 +56,13 @@ Two sharp edges:
   audit attribution and revocation at the IdP. One extra line in the admin
   checklist, zero code.
 
+Hand the client to people through designIQ itself: with `LIVE_MCP_CLIENT_ID` (and
+`LIVE_MCP_CALLBACK_PORT`, the fixed loopback port registered for Claude Code) set on the Live
+Host, the web app's **Connect an AI client** dialog puts both into its Claude Code command
+(`--client-id <id> --callback-port <port>`) and shows the client ID for the other clients
+([Connect an AI client](../mcp-integration.md#connect-an-ai-client)). Leave it unset where the
+IdP registers clients itself.
+
 If a user's IdP supports **Client ID Metadata Documents** (CIMD), capable
 clients switch to it by themselves. CIMD is purely AS-side; the Live Host has
 no role in it and needs no change.
@@ -177,13 +184,15 @@ conflict guard, and the validation gate.
 
 ### Failure modes (all fail closed)
 
-| Situation                                               | Response                                                                                                                  |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| token without the login claim (metadata not yet synced) | `401 auth/missing-claim`                                                                                                  |
-| token for another resource / expired token              | `401 auth/wrong-audience` / `401 auth/token-expired`                                                                      |
-| garbage token (no JWT, no session id)                   | `401 auth/invalid-token`                                                                                                  |
-| valid identity without repository permission            | authenticated, but `list_repos` is empty and every repo route answers `404 repo/not-connected`, as for an unconnected one |
-| no credentials                                          | `401` + `WWW-Authenticate: Bearer resource_metadata="…"`                                                                  |
+| Situation                                                | Response                                                                                                                  |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| token without the login claim (metadata not yet synced)  | `401 auth/missing-claim`, naming the claims the token does carry (names only)                                             |
+| token for another resource / expired token               | `401 auth/wrong-audience` (naming the token's audience) / `401 auth/token-expired`                                        |
+| token of another issuer                                  | `401 auth/wrong-issuer`, naming the token's issuer and `LIVE_OIDC_ISSUER` (Entra ID: which token version to set)          |
+| a Microsoft Graph token (Entra ID, no scope of designIQ) | `401 auth/graph-token`, naming `LIVE_OIDC_SCOPE` ([on-prem/entra-id.md](../on-prem/entra-id.md))                          |
+| garbage token (no JWT, no session id)                    | `401 auth/invalid-token`                                                                                                  |
+| valid identity without repository permission             | authenticated, but `list_repos` is empty and every repo route answers `404 repo/not-connected`, as for an unconnected one |
+| no credentials                                           | `401` + `WWW-Authenticate: Bearer resource_metadata="…"`                                                                  |
 
 Every `401` for a token that was sent carries the reason in its challenge as well (RFC 6750):
 `WWW-Authenticate: Bearer resource_metadata="…", error="invalid_token", error_description="token not issued for this resource"`.
@@ -207,10 +216,16 @@ Some directories cannot act as an MCP authorization server at all, no matter
 how registration is handled:
 
 - **Entra ID** rejects the `resource` parameter that MCP clients send once
-  protected-resource metadata exists (`AADSTS901002` / `AADSTS9010010`), and
-  its AS metadata lacks both `code_challenge_methods_supported` and `"none"`
-  in `token_endpoint_auth_methods_supported`, none of which a tenant admin
-  can fix.
+  protected-resource metadata exists (`AADSTS901002` / `AADSTS9010010`), offers
+  no dynamic client registration, serves its metadata only at
+  `<issuer>/.well-known/openid-configuration` (the RFC 8414 address clients try
+  first answers 404), and that metadata lacks both
+  `code_challenge_methods_supported` and `"none"` in
+  `token_endpoint_auth_methods_supported` (checked against the live endpoints on
+  2026-11-30), none of which a tenant admin can fix. The browser sign-in works
+  with Entra ID directly; AI clients need the broker. The Keycloak recipe, proven
+  with a second Keycloak realm playing Entra ID:
+  [on-prem/entra-id.md](../on-prem/entra-id.md#ai-clients-mcp-keycloak-brokering-entra-id).
 - **ADFS** and **SAML-only** directories have no usable OAuth AS for this flow.
 
 The answer is topology, not Live Host code: put a **broker IdP** in front

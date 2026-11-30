@@ -445,7 +445,9 @@ function liveInstructions(on: {
       : "",
     write
       ? "Every save lands in the live document: people with the model open see it at once (`get_presence` shows who), " +
-        "and a stale baseVersion returns a conflict to re-apply your edit to, never an overwrite."
+        "and a save on a stale baseVersion is merged line by line where the others changed other lines " +
+        "(`merged: true`) and returns a conflict to re-apply your edit to where they changed the same ones " +
+        "(a board never merges), never an overwrite."
       : "This host is read-only for assistants: you can read, check and show models but not change or release them.",
     write
       ? "Nothing reaches Git until a release: `list_changes` shows what is not yet released, and `release_process` " +

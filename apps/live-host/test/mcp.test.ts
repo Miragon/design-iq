@@ -437,6 +437,10 @@ test("instructions: present with a title, and every tool they name is registered
     for (const name of ["edit_process", "get_process_outline", "layout_process"]) {
       if (registered.has(name)) assert.ok(mentioned.includes(name), `${mode}: instructions name ${name}`);
     }
+    // a stale save: merged where the others changed other lines, a conflict where not (finding 48)
+    if (registered.has("save_model_content")) {
+      assert.match(instructions, /stale baseVersion is merged line by line .*returns a conflict/, mode);
+    }
   }
 });
 
@@ -1361,6 +1365,81 @@ test("save_decision_tests keeps the suite's own `decision:` key — callers only
   assert.equal(after.suite.decision, "rabatt");
   assert.match(after.raw, /^decision: rabatt$/m);
   assert.equal(after.suite.cases.length, 2);
+});
+
+test("save_decision_tests keeps the sidecar's comments and the cases it leaves alone, byte for byte (finding 13)", async () => {
+  const d = deps();
+  const { callJson } = await connect(d);
+  const ws = await d.workspaces.ensure(REPO);
+  const head =
+    "# Test cases for rabatt.dmn, reviewed with the business.\n" +
+    "# `given` is keyed by variable name.\n" +
+    "decision: rabatt\n" +
+    "cases:\n" +
+    "  # the regular customer\n" +
+    "  - name: Stammkunde\n" +
+    "    given: { kundentyp: stamm }\n" +
+    "    expect:\n" +
+    "      value: 10\n" +
+    "      rules: [Rule_stamm]\n";
+  const doomed = "\n  # dropped below\n  - name: Alt\n    given: { kundentyp: alt }\n";
+  writeFileSync(join(ws, "processes/rabatt.tests.yaml"), head + doomed);
+  const before = await callJson("get_decision_tests", { repo: REPO.fullName, id: "rabatt" });
+
+  // the first case as it was, the second gone, a new one recorded
+  const saved = await callJson("save_decision_tests", {
+    repo: REPO.fullName,
+    id: "rabatt",
+    cases: [before.suite.cases[0], { name: "Neukunde", given: { kundentyp: "neu" } }],
+    baseVersion: before.baseVersion,
+    record: true,
+  });
+  assert.equal(saved.ok, true, JSON.stringify(saved));
+  const after = await callJson("get_decision_tests", { repo: REPO.fullName, id: "rabatt" });
+  assert.ok(after.raw.startsWith(head), `the head, its comments and the first case changed:\n${after.raw}`);
+  assert.doesNotMatch(after.raw, /Alt|dropped below/, "a case no longer in the suite goes with its comment");
+  // the new case in the style of the first: given in flow style, after a blank line like the others
+  assert.equal(
+    after.raw.slice(head.length),
+    "\n  - name: Neukunde\n    given: { kundentyp: neu }\n    expect:\n      value: 0\n      rules: [ Rule_neu ]\n",
+  );
+  assert.deepEqual(after.suite.cases[1].expect, { value: 0, rules: ["Rule_neu"] });
+});
+
+test("save_decision_tests writes a sidecar every tool reads back: no case left, an alias whose anchor goes (review of finding 13)", async () => {
+  const d = deps();
+  const { callJson } = await connect(d);
+  const ws = await d.workspaces.ensure(REPO);
+  const file = join(ws, "processes/rabatt.tests.yaml");
+  writeFileSync(
+    file,
+    "# reviewed\ndecision: rabatt\ncases:\n  # the regular customer\n  - name: Stammkunde\n    given: { kundentyp: stamm }\n",
+  );
+  const before = await callJson("get_decision_tests", { repo: REPO.fullName, id: "rabatt" });
+  const emptied = await callJson("save_decision_tests", {
+    repo: REPO.fullName,
+    id: "rabatt",
+    cases: [],
+    baseVersion: before.baseVersion,
+  });
+  assert.equal(emptied.ok, true, JSON.stringify(emptied));
+  const after = await callJson("get_decision_tests", { repo: REPO.fullName, id: "rabatt" });
+  assert.equal(after.raw, "# reviewed\ndecision: rabatt\ncases: []\n");
+  assert.deepEqual(after.suite.cases, []);
+  assert.equal((await callJson("run_decision_tests", { repo: REPO.fullName, id: "rabatt" })).ok, true);
+
+  // the case holding the anchor goes, the one aliasing it stays
+  writeFileSync(file, "cases:\n  - name: a\n    given: &base { kundentyp: stamm }\n  - name: b\n    given: *base\n");
+  const aliased = await callJson("get_decision_tests", { repo: REPO.fullName, id: "rabatt" });
+  const saved = await callJson("save_decision_tests", {
+    repo: REPO.fullName,
+    id: "rabatt",
+    cases: [aliased.suite.cases[1]],
+    baseVersion: aliased.baseVersion,
+  });
+  assert.equal(saved.ok, true, JSON.stringify(saved));
+  const read = await callJson("get_decision_tests", { repo: REPO.fullName, id: "rabatt" });
+  assert.deepEqual(read.suite.cases, [{ name: "b", given: { kundentyp: "stamm" } }]);
 });
 
 test("save_decision_tests never writes through a link at the sidecar's path, a dangling one included (review M57)", async () => {

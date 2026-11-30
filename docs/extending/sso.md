@@ -4,7 +4,11 @@
 WorkOS, …) can BE the web login: set `LIVE_OIDC_CLIENT_ID` next to the
 resource-server config and the login button runs the IdP's hosted flow
 (authorization code + PKCE, `src/auth/oidc-login.ts`; see
-[on-prem/configuration.md](../on-prem/configuration.md)). This page describes
+[on-prem/configuration.md](../on-prem/configuration.md)). The login verifies the flow's
+**access token**, with the same verifier as an AI client's bearer, never the ID token: one
+identity contract for both entrances. So the IdP must issue an access token for designIQ:
+Entra ID does that only for a scope of designIQ's own app registration (`LIVE_OIDC_SCOPE`, see
+[on-prem/entra-id.md](../on-prem/entra-id.md), which also records why not the ID token). This page describes
 the seam it was built against ([ADR 0004](../adr/0004-open-source-split.md)),
 still the guide for anything beyond OIDC (SAML, a vendor-specific handshake).
 

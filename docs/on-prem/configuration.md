@@ -147,11 +147,14 @@ automatically. A verified, click-by-click IdP setup (WorkOS AuthKit) lives in
 | `LIVE_OIDC_CLIENT_SECRET` | —                 | Optional: set for a confidential client (Keycloak default); unset = public client, PKCE only.                                                                                                      |
 | `LIVE_OIDC_AUTHORIZE_URL` | discovery         | Explicit authorize endpoint. Default: resolved from `<issuer>/.well-known/openid-configuration` (lazily, cached). Set both URL overrides for air-gapped hosts.                                     |
 | `LIVE_OIDC_TOKEN_URL`     | discovery         | Explicit token endpoint (see above).                                                                                                                                                               |
+| `LIVE_OIDC_SCOPE`         | OIDC scopes       | The browser sign-in's authorize scope, default `openid profile email`. Entra ID needs a scope of designIQ's own app registration in it ([entra-id.md](entra-id.md)).                               |
 | `LIVE_OIDC_LOGIN_LABEL`   | `SSO`             | The web client's login-button label (e.g. "Acme SSO").                                                                                                                                             |
 | `LIVE_OIDC_LOGOUT`        | `local`           | `idp`: a browser's sign-out ends the IdP's session too ([Sign-out](#sign-out-session-end-and-revoked-access)); `local`: designIQ's only. Other values refuse startup.                              |
 | `LIVE_OIDC_LOGOUT_URL`    | discovery         | The end-session endpoint for `LIVE_OIDC_LOGOUT=idp`, as the browser reaches it. Default: `end_session_endpoint` from discovery. No absolute http(s) URL: startup refuses.                          |
 | `LIVE_MCP_READONLY`       | `0`               | `1` = the MCP endpoint registers **no** write tools (absent from `tools/list`, not erroring).                                                                                                      |
 | `LIVE_MCP_BPMN_EDIT`      | `0`               | `1` = the MCP endpoint also registers the semantic BPMN tools `get_process_outline`, `edit_process` and `layout_process` (ADR 0009; opt-in until their benchmark gate has run).                    |
+| `LIVE_MCP_CLIENT_ID`      | none              | The IdP's pre-registered client for AI clients (Keycloak: `designiq-mcp`): the Connect an AI client dialog puts it into its Claude Code command. Unset where the IdP registers clients.            |
+| `LIVE_MCP_CALLBACK_PORT`  | none              | The callback port registered on that client (`http://localhost:<port>/callback`, Keycloak: `8765`): the dialog's command passes it as `--callback-port`.                                           |
 
 The IdP-side requirement is identical for both entrances: access tokens must be JWTs
 carrying the audience and the login claim (Keycloak: an audience mapper + a

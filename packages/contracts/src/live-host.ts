@@ -549,6 +549,12 @@ export interface AppConfig {
    *  clients word a release by them where no repository names its own yet (the
    *  sign-in page, a list still loading). Absent from 5.17 and older servers */
   gitHosts?: GitHostId[];
+  /** the OAuth client an AI client signs in with at the IdP, pre-registered by the
+   *  administrator (LIVE_MCP_CLIENT_ID, LIVE_MCP_CALLBACK_PORT): the Connect an AI
+   *  client dialog puts both into its Claude Code command. Only for a signed-in
+   *  caller; absent when none is configured (the IdP registers clients itself, or
+   *  LIVE_AUTH=none) and from 5.17 and older servers */
+  mcpClient?: { clientId?: string; callbackPort?: number };
 }
 
 /** GET /api/version: the web app build the Live Host serves now, named by the

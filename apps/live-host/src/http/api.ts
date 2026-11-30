@@ -292,6 +292,9 @@ export interface ApiOptions {
   mcpGuideUrl?: string | null;
   /** the git hosts connected (AppConfig.gitHosts). Absent: none named */
   gitHosts?: GitHostId[];
+  /** the IdP's pre-registered OAuth client for AI clients (LIVE_MCP_CLIENT_ID,
+   *  LIVE_MCP_CALLBACK_PORT): /api/config names it to a signed-in caller. Absent: none */
+  mcpClient?: AppConfig["mcpClient"];
   /** deep liveness (ADR 0002): SQLite writable + disk free, 503 with status
    *  "degraded" when not `ok`. `gitConnections` (a git connection broken: the host
    *  serves and stores, its releases and syncs fail; the GitLab token's state and
@@ -985,6 +988,9 @@ export function startApi(port: number, opts: ApiOptions): Server {
           ...(signedIn
             ? { mcpGuideUrl: opts.mcpGuideUrl === undefined ? mcpGuideOf(undefined) : opts.mcpGuideUrl }
             : {}),
+          // the client id an AI client signs in with (finding 21): the dialog's command
+          // works against an IdP without dynamic registration (Keycloak, Entra ID behind it)
+          ...(signedIn && opts.mcpClient && !opts.local ? { mcpClient: opts.mcpClient } : {}),
           gitHosts: opts.gitHosts ?? [],
         } satisfies AppConfig);
       }

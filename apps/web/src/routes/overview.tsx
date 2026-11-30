@@ -183,6 +183,7 @@ export function Overview() {
         <ConnectAiDialog
           mcpUrl={mcpUrl}
           auth={cfg.data?.auth ?? "oidc"}
+          client={cfg.data?.mcpClient}
           guideUrl={setupUrl(cfg.data)}
           onClose={() => setConnectOpen(false)}
         />

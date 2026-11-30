@@ -13,7 +13,7 @@
  */
 import { decodeBoard } from "@miragon/board-schema-model";
 import { parseDSL as parseWardleyDsl } from "@miragon/wardley-dsl";
-import { evolutionStage } from "@miragon/wardley-schema-model";
+import { DEFAULT_MAP_TITLE, evolutionStage } from "@miragon/wardley-schema-model";
 import { XMLParser } from "fast-xml-parser";
 
 // re-exported so the validator's raw well-formedness check needs no direct
@@ -554,7 +554,10 @@ function extractWardley(raw: string): ModelGraph {
     kind: link.edgeType,
     ...(link.label ? { name: link.label } : {}),
   }));
-  return { notation: "wardley", nodes, edges };
+  // the map's `title` line; the parser names a map without one "Untitled Map", which
+  // is no title anyone gave it (as a Team Topology without a title has none)
+  const title = map.config.title;
+  return { notation: "wardley", nodes, edges, meta: { title: title && title !== DEFAULT_MAP_TITLE ? title : null } };
 }
 
 // ── the .tt document (Miragon/modeler-suite, modelers/team-topologies) ───────

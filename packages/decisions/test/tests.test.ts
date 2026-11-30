@@ -12,6 +12,7 @@ import {
   runDecisionTests,
   serializeTestSuite,
   testsPathFor,
+  updateTestSuiteText,
 } from "../tests.ts";
 import { FRISTEN, KENNUNGEN, RABATT, VERSAND, view } from "./fixtures.ts";
 
@@ -224,4 +225,168 @@ test("a case's quoted postal or customer number is a string: it passes as the mo
     outcome.cases.map((c) => [c.name, c.status, c.failures]),
     [["Dresden", "pass", []]],
   );
+});
+
+// ── finding 13: a save keeps the sidecar's own text ──────────────────────────
+
+const COMMENTED = `# Rabatt-Tests, mit dem Fachbereich abgestimmt
+decision: rabatt
+cases:
+  - name: Stammkunde ab 500 EUR
+    given: { kundentyp: stamm, bestellwert: 500 } # die Grenze
+    expect:
+      value: 10
+      rules: [Rule_stamm_gross]
+
+  # kleine Bestellungen
+  - name: Stammkunde darunter
+    given: { kundentyp: stamm, bestellwert: 100 }
+    expect: { value: 5 }
+
+  - name: Unbekannter Kundentyp trifft nichts
+    given: { kundentyp: partner, bestellwert: 10 }
+    expect: { value: null, rules: [] }
+# Ende
+`;
+
+test("updateTestSuiteText: the same suite writes the same text, comments, flow style and blank lines included", () => {
+  assert.equal(updateTestSuiteText(COMMENTED, parseTestSuite(COMMENTED)), COMMENTED);
+});
+
+test("updateTestSuiteText: a changed case changes its own lines only and keeps the comment above it", () => {
+  const suite = parseTestSuite(COMMENTED);
+  suite.cases[1] = { ...suite.cases[1]!, given: { kundentyp: "stamm", bestellwert: 99 } };
+  const out = updateTestSuiteText(COMMENTED, suite);
+  assert.equal(out, COMMENTED.replace("bestellwert: 100 }", "bestellwert: 99 }"));
+  assert.deepEqual(parseTestSuite(out).cases[1]?.given, { kundentyp: "stamm", bestellwert: 99 });
+});
+
+test("updateTestSuiteText: a case left out goes with its comment, a new one comes in the file's style", () => {
+  const suite = parseTestSuite(COMMENTED);
+  const out = updateTestSuiteText(COMMENTED, {
+    ...suite,
+    cases: [suite.cases[0]!, suite.cases[2]!, { name: "Neukunde", given: { kundentyp: "neu", bestellwert: 20 } }],
+  });
+  assert.doesNotMatch(out, /kleine Bestellungen|Stammkunde darunter/);
+  assert.ok(out.startsWith(COMMENTED.slice(0, COMMENTED.indexOf("\n\n  # kleine"))), out);
+  assert.match(out, /\n\n {2}- name: Neukunde\n {4}given: \{ kundentyp: neu, bestellwert: 20 \}\n# Ende\n$/);
+  assert.deepEqual(
+    parseTestSuite(out).cases.map((c) => c.name),
+    ["Stammkunde ab 500 EUR", "Unbekannter Kundentyp trifft nichts", "Neukunde"],
+  );
+});
+
+test("updateTestSuiteText: cases move with their comments; a file without a final newline gets one between cases", () => {
+  const suite = parseTestSuite(COMMENTED);
+  const moved = updateTestSuiteText(COMMENTED, { ...suite, cases: [suite.cases[1]!, suite.cases[0]!] });
+  assert.match(moved, /cases:\n {2}# kleine Bestellungen\n {2}- name: Stammkunde darunter\n/);
+  assert.match(moved, /expect: \{ value: 5 \}\n\n {2}- name: Stammkunde ab 500 EUR\n/);
+  assert.deepEqual(
+    parseTestSuite(moved).cases.map((c) => c.name),
+    ["Stammkunde darunter", "Stammkunde ab 500 EUR"],
+  );
+  const bare = "cases:\n  - name: A\n    given: { kundentyp: neu }";
+  const added = updateTestSuiteText(bare, {
+    cases: [...parseTestSuite(bare).cases, { name: "B", given: { kundentyp: "stamm" } }],
+  });
+  assert.deepEqual(
+    parseTestSuite(added).cases.map((c) => c.name),
+    ["A", "B"],
+  );
+});
+
+test("updateTestSuiteText: a new decision key or a flow list is written from the document, comments kept; a broken file anew", () => {
+  const suite = parseTestSuite(COMMENTED);
+  const retargeted = updateTestSuiteText(COMMENTED, { ...suite, decision: "rabatt2" });
+  assert.match(retargeted, /^# Rabatt-Tests, mit dem Fachbereich abgestimmt$/m);
+  assert.match(retargeted, /^ {2}# kleine Bestellungen$/m);
+  assert.equal(parseTestSuite(retargeted).decision, "rabatt2");
+  const flow = "# kurz\ncases: [{ name: A, given: { kundentyp: neu } }]\n";
+  const fromFlow = updateTestSuiteText(flow, { cases: [{ name: "A", given: { kundentyp: "stamm" } }] });
+  assert.match(fromFlow, /^# kurz$/m);
+  assert.deepEqual(parseTestSuite(fromFlow).cases[0]?.given, { kundentyp: "stamm" });
+  const broken = updateTestSuiteText("cases: not-a-list", { cases: [{ name: "A", given: { kundentyp: "neu" } }] });
+  assert.equal(broken, serializeTestSuite({ cases: [{ name: "A", given: { kundentyp: "neu" } }] }));
+});
+
+// ── the review of finding 13: every text is read back before it is written ────
+
+test("updateTestSuiteText: a save that leaves no case writes `cases: []`, the head kept and the first case's comment gone", () => {
+  const raw =
+    "# reviewed\ndecision: rabatt\ncases:\n  # the regular customer\n  - name: Stammkunde\n    given: { kundentyp: stamm }\n";
+  const out = updateTestSuiteText(raw, { decision: "rabatt", cases: [] });
+  assert.equal(out, "# reviewed\ndecision: rabatt\ncases: []\n");
+  assert.deepEqual(parseTestSuite(out), { decision: "rabatt", cases: [] });
+  assert.deepEqual(parseTestSuite(updateTestSuiteText(COMMENTED, { decision: "rabatt", cases: [] })).cases, []);
+});
+
+test("updateTestSuiteText: a file with an anchor and its alias reads as the suite after any save", () => {
+  const raw = "cases:\n  - name: a\n    given: &base { kundentyp: stamm }\n  - name: b\n    given: *base\n";
+  const suite = parseTestSuite(raw);
+  assert.equal(updateTestSuiteText(raw, suite), raw, "an unchanged save leaves the text alone");
+  for (const next of [
+    // the anchored case goes: the alias must not stay behind unresolved
+    { cases: [suite.cases[1]!] },
+    // the anchored case changes: the case that aliased it keeps its values
+    { cases: [{ ...suite.cases[0]!, given: { kundentyp: "neu" } }, suite.cases[1]!] },
+    // the aliasing case changes
+    { cases: [suite.cases[0]!, { ...suite.cases[1]!, expect: { value: 10 } }] },
+  ]) {
+    const out = updateTestSuiteText(raw, next);
+    assert.deepEqual(parseTestSuite(out), next, out);
+    assert.match(out, /given: \{ kundentyp: (stamm|neu) \}\n/, "the flow style stays");
+  }
+});
+
+test("updateTestSuiteText: the first case's comments are its own, they go and move with it", () => {
+  const raw =
+    "# head\ncases:\n  # c1 about one\n  - name: one\n    given: { x: 1 }\n\n" +
+    "  # c2 about two\n  - name: two\n    given: { x: 2 }\n\n  # c3 about three\n  - name: three\n    given: { x: 3 }\n";
+  const [one, two, three] = parseTestSuite(raw).cases;
+  assert.equal(
+    updateTestSuiteText(raw, { cases: [two!, three!] }),
+    "# head\ncases:\n  # c2 about two\n  - name: two\n    given: { x: 2 }\n\n  # c3 about three\n  - name: three\n    given: { x: 3 }\n",
+  );
+  assert.equal(
+    updateTestSuiteText(raw, { cases: [three!, one!, two!] }),
+    "# head\ncases:\n  # c3 about three\n  - name: three\n    given: { x: 3 }\n\n  # c1 about one\n  - name: one\n    given: { x: 1 }\n\n" +
+      "  # c2 about two\n  - name: two\n    given: { x: 2 }\n",
+  );
+  // a comment of the file above its cases, not indented like them, stays the file's
+  const ruled =
+    "cases:\n# ---- the cases\n  # c1\n  - name: one\n    given: { x: 1 }\n  - name: two\n    given: { x: 2 }\n";
+  assert.equal(
+    updateTestSuiteText(ruled, { cases: [parseTestSuite(ruled).cases[1]!] }),
+    "cases:\n# ---- the cases\n  - name: two\n    given: { x: 2 }\n",
+  );
+});
+
+test("updateTestSuiteText: a case the file names by its place gets its name written when it moves", () => {
+  const raw = "cases:\n  - given: { x: 1 }\n  - given: { x: 2 }\n";
+  const suite = parseTestSuite(raw);
+  assert.deepEqual(
+    suite.cases.map((c) => c.name),
+    ["case 1", "case 2"],
+  );
+  assert.equal(updateTestSuiteText(raw, suite), raw);
+  const out = updateTestSuiteText(raw, { cases: [suite.cases[1]!] });
+  assert.equal(out, "cases:\n  - name: case 2\n    given: { x: 2 }\n");
+  assert.deepEqual(parseTestSuite(out).cases, [suite.cases[1]]);
+});
+
+test("updateTestSuiteText: every choice and order of the stored cases reads back as the suite", () => {
+  const all = parseTestSuite(COMMENTED).cases;
+  const orders = (left: number[]): number[][] =>
+    left.length === 0 ? [[]] : [[], ...left.flatMap((i) => orders(left.filter((j) => j !== i)).map((o) => [i, ...o]))];
+  const seen = new Set<string>();
+  for (const order of orders([0, 1, 2])) {
+    const key = order.join(",");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const suite = { decision: "rabatt", cases: order.map((i) => all[i]!) };
+    const out = updateTestSuiteText(COMMENTED, suite);
+    assert.deepEqual(parseTestSuite(out), suite, `${key}:\n${out}`);
+    if (order.length > 0) assert.match(out, /^# Rabatt-Tests, mit dem Fachbereich abgestimmt\n/, key);
+  }
+  assert.equal(seen.size, 16);
 });

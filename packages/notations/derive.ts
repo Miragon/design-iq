@@ -396,9 +396,10 @@ const DERIVERS: Record<string, (graph: ModelGraph) => DerivedView> = {
       components: graph.nodes.filter((n) => n.type === "component").length,
       dependencies: graph.edges.filter((e) => e.kind === "dependency").length,
     };
+    const title = graph.meta?.title;
     return {
       notation: "wardley",
-      name: null,
+      name: typeof title === "string" ? title : null,
       summary: `Wardley Map with ${counted(stats)}`,
       stats,
       // the canvas's own element ids (`cmp_tea`), the ids a todo anchors to; a

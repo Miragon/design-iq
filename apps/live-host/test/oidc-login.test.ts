@@ -219,6 +219,37 @@ test("/api/config names the AI client guide, and with it the release, only to a 
   assert.equal(answer.mcpGuideUrl, null);
 });
 
+test("/api/config names the pre-registered AI client to a signed-in caller, for the dialog's command (finding 21)", async () => {
+  const mcpClient = { clientId: "designiq-mcp", callbackPort: 8765 };
+  const { base, sessions } = boot(false, {}, { mcpClient });
+  const config = async (headers: Record<string, string> = {}): Promise<AppConfig> =>
+    (await (await fetch(`${base}/api/config`, { headers })).json()) as AppConfig;
+  assert.equal("mcpClient" in (await config()), false, "a stranger learns no client of the IdP here");
+  const petra = sessions.create({ login: "petra", name: "Petra", avatarUrl: null, provider: "oidc" });
+  assert.deepEqual((await config({ cookie: `designiq_sid=${petra.id}` })).mcpClient, mcpClient);
+  // a host that names none (an IdP that registers its clients itself) says nothing about it
+  const plain = boot(false);
+  const ana = plain.sessions.create({ login: "ana", name: "Ana", avatarUrl: null, provider: "oidc" });
+  const answer = (await (
+    await fetch(`${plain.base}/api/config`, { headers: { cookie: `designiq_sid=${ana.id}` } })
+  ).json()) as AppConfig;
+  assert.equal("mcpClient" in answer, false);
+});
+
+test("LIVE_OIDC_SCOPE: the authorize request asks for the scope the host is configured with", async () => {
+  const login = makeOidcLogin({
+    issuer: idpBase,
+    clientId: "client-1",
+    scope: "openid profile email api://client-1/designiq.access",
+    log: () => {},
+  });
+  const url = new URL(await login.authorizeUrl("http://live.test/auth/oidc/callback", "st", "ch"));
+  assert.equal(url.searchParams.get("scope"), "openid profile email api://client-1/designiq.access");
+  const plain = makeOidcLogin({ issuer: idpBase, clientId: "client-1", log: () => {} });
+  const unchanged = new URL(await plain.authorizeUrl("http://live.test/auth/oidc/callback", "st", "ch"));
+  assert.equal(unchanged.searchParams.get("scope"), "openid profile email", "the default stays");
+});
+
 test("/auth/oidc: discovery-resolved authorize redirect with browser-bound state + S256 PKCE", async () => {
   const { base } = boot(false);
   const { location, state, nonce, verifier } = await startLogin(base);

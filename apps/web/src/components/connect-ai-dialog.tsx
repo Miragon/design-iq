@@ -4,7 +4,10 @@
  * nor how a client signs in, so the dialog names both: the URL, the command
  * that connects Claude Code to it, and what signing in takes on this host
  * (nothing on a LIVE_AUTH=none host; the organization's sign-in in the
- * browser otherwise), with the setup guide for every other client. Each
+ * browser otherwise), with the setup guide for every other client. An IdP
+ * that registers no clients itself (Keycloak, Entra ID behind a broker) needs
+ * the client the administrator registered: the host names it
+ * (AppConfig.mcpClient), and the command carries it (finding 21). Each
  * snippet is selected whole by a click and copied by its button; a browser
  * that keeps the clipboard from the page (no secure context) says so.
  */
@@ -18,8 +21,14 @@ import { toast } from "sonner";
 import { setupUrl } from "@/components/assist-menu";
 import { dialogPanel, ModalDialog } from "@/components/dialog-shell";
 
-/** the command that connects Claude Code to `mcpUrl` under the name the docs use */
-export const claudeCodeCommand = (mcpUrl: string): string => `claude mcp add --transport http designiq ${mcpUrl}`;
+/** the command that connects Claude Code to `mcpUrl` under the name the docs use, with
+ *  the pre-registered OAuth client and its callback port when the host names them */
+export const claudeCodeCommand = (mcpUrl: string, client?: AppConfig["mcpClient"]): string =>
+  [
+    `claude mcp add --transport http designiq ${mcpUrl}`,
+    ...(client?.clientId ? [`--client-id ${client.clientId}`] : []),
+    ...(client?.callbackPort ? [`--callback-port ${client.callbackPort}`] : []),
+  ].join(" ");
 
 /** a snippet to copy: selected whole by a click, copied by its button */
 function Snippet({ label, value }: { label: string; value: string }) {
@@ -72,11 +81,14 @@ function Snippet({ label, value }: { label: string; value: string }) {
 export function ConnectAiDialog({
   mcpUrl,
   auth,
+  client,
   guideUrl,
   onClose,
 }: {
   mcpUrl: string;
   auth: AppConfig["auth"];
+  /** the OAuth client the administrator registered for AI clients (AppConfig.mcpClient) */
+  client?: AppConfig["mcpClient"];
   /** the guide to other clients (setupUrl): null, none (a closed network) */
   guideUrl?: string | null;
   onClose: () => void;
@@ -95,10 +107,17 @@ export function ConnectAiDialog({
           changes shows up in every open editor at once.
         </p>
         <Snippet label="MCP server URL" value={mcpUrl} />
-        <Snippet label="Claude Code command" value={claudeCodeCommand(mcpUrl)} />
+        <Snippet label="Claude Code command" value={claudeCodeCommand(mcpUrl, auth === "none" ? undefined : client)} />
+        {auth !== "none" && client?.clientId && <Snippet label="OAuth client ID" value={client.clientId} />}
         <p className="text-muted-foreground mt-4 text-sm">
           {auth === "none" ? (
             <>This Live Host signs nobody in, so the client needs no token. Keep it on a network you trust.</>
+          ) : client?.clientId ? (
+            <>
+              The first time the client connects, it opens your organization&apos;s sign-in in the browser, and it signs
+              in again by itself when its access runs out. Other clients take the client ID in their connector settings,
+              once your administrator has allowed their sign-in address for it: the setup guide says where.
+            </>
           ) : (
             <>
               The first time the client connects, it opens your organization&apos;s sign-in in the browser. If your
