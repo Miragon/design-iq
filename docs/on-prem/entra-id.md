@@ -160,7 +160,8 @@ way, so the Live Host has one issuer, Keycloak's. Start from the shipped realm
 1. **In Entra ID, an app registration for Keycloak.** As steps 1, 3 and 8 above, with the Web
    redirect URI `https://<keycloak>/realms/designiq/broker/entra/endpoint`. It needs no exposed
    API: Keycloak verifies Entra ID's ID token, which is issued for this registration's client id.
-   Emit the directory extension in the **ID token** (`optionalClaims.idToken`, step 7), and the
+   Emit the directory extensions of step 7 in the **ID token** (`optionalClaims.idToken`):
+   `gitlabUsername`, on a host with a GitHub App beside the GitLab `githubLogin` too, and the
    `email` optional claim if your people have mailboxes.
 2. **In Keycloak, the identity provider.** Identity providers > OpenID Connect v1.0: alias
    `entra`; discovery endpoint
@@ -169,19 +170,32 @@ way, so the Live Host has one issuer, Keycloak's. Start from the shipped realm
    PKCE S256; scopes `openid profile email`; sync mode _Force_; _Trust email_ on. Turn _Disable
    user info_ on: Entra ID's userinfo endpoint is Microsoft Graph's and carries none of the
    extension claims, the ID token does.
-3. **The login claim.** Realm settings > User profile: an attribute `gitlab_username` that only
-   administrators edit. On the identity provider, a mapper _Attribute Importer_: claim
-   `extn\.gitlabUsername` (the backslash keeps the dot inside the claim name), user attribute
-   `gitlab_username`, sync mode _Force_, so a change in the directory reaches Keycloak at the next
-   sign-in. On the clients `designiq-web` and `designiq-mcp`, a _User Attribute_ mapper that puts
-   `gitlab_username` into the access token as `gitlab_username`.
+3. **The login claims.** The shipped realm declares the user attributes `gitlab_username` and
+   `github_login`, which only administrators edit, and its clients `designiq-web` and
+   `designiq-mcp` put each into the access token under its own name (a realm imported from an
+   older `realm-designiq.json` gets `gitlab_username` by hand:
+   [Keep what you set up](idp-quickstart.md#keep-what-you-set-up)). On the identity provider, add
+   a mapper _Attribute Importer_: claim `extn\.gitlabUsername` (the backslash keeps the dot inside
+   the claim name), user attribute `gitlab_username`, sync mode _Force_, so a change in the
+   directory reaches Keycloak at the next sign-in. On a host with a GitHub App beside the GitLab,
+   add a second one: claim `extn\.githubLogin`, user attribute `github_login`, sync mode _Force_.
+   Without it a person from Entra ID has no GitHub login (the realm's GitHub sign-in is off, and
+   nobody but an administrator sets the attribute), and the Live Host refuses every sign-in.
 4. **Entra ID the only way in.** In Authentication, open the `browser` flow and the settings of
    its _Identity Provider Redirector_ step, and set the default provider to `entra`. Keycloak then
    goes to Entra ID at once; people never see Keycloak's password form.
 5. **The Live Host.** The Keycloak values of idp-quickstart.md (issuer, JWKS, `LIVE_OIDC_AUDIENCE`,
-   `LIVE_OIDC_CLIENT_ID`), plus `LIVE_OIDC_LOGIN_CLAIM=gitlab_username`,
-   `LIVE_MCP_CLIENT_ID=designiq-mcp` and `LIVE_MCP_CALLBACK_PORT=8765`, so the Connect an AI client
-   dialog hands people the working command:
+   `LIVE_OIDC_CLIENT_ID`) and the login claims of step 3:
+
+   - a host with a GitLab only: `LIVE_OIDC_LOGIN_CLAIM=gitlab_username`;
+   - a host with a GitHub App beside the GitLab: `LIVE_OIDC_LOGIN_CLAIM=github_login` (its default)
+     and `LIVE_OIDC_GITLAB_LOGIN_CLAIM=gitlab_username`. Each person then has two identities, and
+     a token without `github_login` is refused; name `gitlab_username` for both only where
+     everyone's logins are the same on both hosts
+     ([a host with both](gitlab-setup.md#a-host-with-github-and-gitlab)).
+
+   Then `LIVE_MCP_CLIENT_ID=designiq-mcp` and `LIVE_MCP_CALLBACK_PORT=8765`, so the Connect an AI
+   client dialog hands people the working command:
 
    ```bash
    claude mcp add --transport http designiq https://<host>/mcp --client-id designiq-mcp --callback-port 8765

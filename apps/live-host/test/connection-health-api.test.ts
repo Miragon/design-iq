@@ -32,10 +32,22 @@ test("webhooks, /healthz and /api/me on a host whose GitLab connection is broken
     ],
     gitlabToken: { state: "refused", reason: "invalid_token", since: "2026-11-30T13:17:35Z" },
   };
+  // the live connections against their caps (finding 38): for the secret's holder only
+  const websockets = {
+    open: 23,
+    signedIn: 23,
+    waitingToSignIn: 0,
+    peakOpen: 60,
+    peakWaitingFromOneAddress: 41,
+    limits: { LIVE_MAX_WS: 400, LIVE_MAX_WS_PER_IP: 100, LIVE_MAX_WS_PENDING: 100, LIVE_MAX_WS_PER_USER: 40 },
+    refused: { LIVE_MAX_WS: 0, LIVE_MAX_WS_PER_IP: 4, LIVE_MAX_WS_PENDING: 0, LIVE_MAX_WS_PER_USER: 0 },
+    since: "2026-11-30T10:00:00.000Z",
+  };
   let health: Awaited<ReturnType<NonNullable<ApiOptions["deepHealth"]>>> = {
     ok: true,
     checks: { tenant: null, sqlite: "ok" },
     gitConnections,
+    websockets,
   };
   const opts: ApiOptions = {
     webDist,
@@ -122,7 +134,7 @@ test("webhooks, /healthz and /api/me on a host whose GitLab connection is broken
   assert.deepEqual(await (await fetch(`${base}/healthz`)).json(), { status: "ok" });
   const behind = await fetch(`${base}/healthz`, { headers: { authorization: "Bearer health-secret" } });
   assert.equal(behind.status, 200);
-  assert.deepEqual(await behind.json(), { status: "ok", tenant: null, sqlite: "ok", ...gitConnections });
+  assert.deepEqual(await behind.json(), { status: "ok", tenant: null, sqlite: "ok", ...gitConnections, websockets });
   // the host cannot store: 503 and degraded, as before
   health = { ok: false, checks: { sqlite: "attempt to write a readonly database" }, gitConnections };
   const broken = await fetch(`${base}/healthz`);

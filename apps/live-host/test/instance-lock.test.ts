@@ -7,14 +7,15 @@
  */
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { DataDirTaken, lockDataDir } from "../src/adapters/sqlite/instance-lock.ts";
+import { DataDirTaken, HOLDER_FILE, lockDataDir } from "../src/adapters/sqlite/instance-lock.ts";
+import { gracefulShutdown, type ShutdownDeps } from "../src/http/shutdown.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SERVER = join(HERE, "..", "src", "server.ts");
@@ -31,9 +32,9 @@ test("a second holder is refused at once with waitMs 0, naming the first; releas
       e.message.startsWith(`another Live Host is running on ${dir} (process ${process.pid} on `) &&
       e.message.includes("One Live Host per data directory"),
   );
-  first.release();
+  first.release(true);
   const second = await lockDataDir(dir, { waitMs: 0, log: () => undefined });
-  second.release();
+  second.release(true);
 });
 
 test("a second Live Host waits for the first to stop (a restart that overlaps), then takes over", async (t) => {
@@ -41,16 +42,16 @@ test("a second Live Host waits for the first to stop (a restart that overlaps), 
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const first = await lockDataDir(dir, { waitMs: 0, log: () => undefined });
   const lines: string[] = [];
-  setTimeout(() => first.release(), 300);
+  setTimeout(() => first.release(true), 300);
   const started = Date.now();
   const second = await lockDataDir(dir, { waitMs: 5_000, pollMs: 50, log: (line) => void lines.push(line) });
   assert.ok(Date.now() - started >= 250);
   assert.match(lines[0] ?? "", /another Live Host runs on .* waiting up to 5s for it to stop/);
   assert.match(lines[1] ?? "", /the other Live Host stopped/);
-  second.release();
+  second.release(true);
   // and one that does not stop: refused once the wait is over
   const holder = await lockDataDir(dir, { waitMs: 0, log: () => undefined });
-  t.after(() => holder.release());
+  t.after(() => holder.release(true));
   await assert.rejects(
     () => lockDataDir(dir, { waitMs: 200, pollMs: 50, log: () => undefined }),
     /did not stop within 200ms/,
@@ -92,7 +93,96 @@ test("across processes: held by another process it is refused; that process kill
   const started = Date.now();
   const lock = await lockDataDir(dir, { waitMs: 0, log: () => undefined });
   assert.ok(Date.now() - started < 1000, "no stale lock to wait out");
-  lock.release();
+  lock.release(true);
+});
+
+test("a release notes the clean stop; a holder killed with -9 is named to the next one; an older release's file says nothing (finding 43)", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "designiq-lock-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  // a fresh data directory: nobody before
+  const first = await lockDataDir(dir, { waitMs: 0, log: () => undefined });
+  assert.equal(first.uncleanStopOf, undefined);
+  assert.equal(JSON.parse(readFileSync(join(dir, HOLDER_FILE), "utf8")).stoppedAt, null, "running: no stop yet");
+  first.release(true);
+  assert.ok(!Number.isNaN(Date.parse(JSON.parse(readFileSync(join(dir, HOLDER_FILE), "utf8")).stoppedAt)));
+  const afterClean = await lockDataDir(dir, { waitMs: 0, log: () => undefined });
+  assert.equal(afterClean.uncleanStopOf, undefined, "a clean stop is no crash");
+  afterClean.release(true);
+
+  // a holder that dies without its release (kill -9, an out-of-memory kill)
+  const holder = await holderProcess(dir);
+  const gone = new Promise((resolve) => holder.once("exit", resolve));
+  holder.kill("SIGKILL");
+  await gone;
+  const afterKill = await lockDataDir(dir, { waitMs: 0, log: () => undefined });
+  assert.match(afterKill.uncleanStopOf ?? "", new RegExp(`^process ${holder.pid} on .*, since \\d{4}-`));
+  afterKill.release(true);
+
+  // the holder file of a release that noted no stop at all: no claim either way
+  writeFileSync(
+    join(dir, HOLDER_FILE),
+    `${JSON.stringify({ pid: 7, host: "old", since: "2026-11-01T00:00:00.000Z" })}\n`,
+  );
+  const afterOld = await lockDataDir(dir, { waitMs: 0, log: () => undefined });
+  assert.equal(afterOld.uncleanStopOf, undefined);
+  afterOld.release(true);
+});
+
+test("a release that is not clean notes no stop: the next start names the holder as after a kill -9", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "designiq-lock-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const first = await lockDataDir(dir, { waitMs: 0, log: () => undefined });
+  first.release(false);
+  assert.equal(JSON.parse(readFileSync(join(dir, HOLDER_FILE), "utf8")).stoppedAt, null);
+  const next = await lockDataDir(dir, { waitMs: 0, log: () => undefined });
+  assert.match(next.uncleanStopOf ?? "", new RegExp(`^process ${process.pid} on .*, since \\d{4}-`));
+  next.release(true);
+});
+
+/** the shutdown of http/shutdown.ts over a held data directory, its release the server's (src/server.ts) */
+async function shutDownOver(dir: string, flush: ShutdownDeps["flush"], failed = false) {
+  const lock = await lockDataDir(dir, { waitMs: 0, log: () => undefined });
+  const lines: string[] = [];
+  const exited = new Promise<number>((resolve) =>
+    gracefulShutdown({
+      flush,
+      closeSockets: () => undefined,
+      closeHttp: (closed) => closed(),
+      closeIdle: () => undefined,
+      release: (clean) => lock.release(clean),
+      exit: resolve,
+      log: (line) => void lines.push(line),
+      hardExitMs: 100,
+      graceMs: 10,
+    })("SIGTERM", failed),
+  );
+  const code = await exited;
+  const next = await lockDataDir(dir, { waitMs: 0, log: () => undefined });
+  next.release(true);
+  return { code, lines, uncleanStopOf: next.uncleanStopOf };
+}
+
+test("a shutdown that met the hard exit before the flush finished, or gave up a document, is no clean stop (finding 43)", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "designiq-lock-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  // the flush still hangs at the hard exit (a slow disk, a store retry)
+  const cut = await shutDownOver(dir, () => new Promise<void>(() => undefined));
+  assert.equal(cut.code, 1);
+  assert.match(cut.lines.join("\n"), /hard exit after 100ms before the flush finished/);
+  assert.match(cut.uncleanStopOf ?? "", new RegExp(`^process ${process.pid} on `), "the next start warns");
+
+  // the flush gave up a document whose store kept failing
+  const lost = await shutDownOver(dir, () => Promise.resolve({ givenUp: ["acme/models/processes/order.bpmn"] }));
+  assert.equal(lost.code, 1);
+  assert.match(lost.uncleanStopOf ?? "", new RegExp(`^process ${process.pid} on `));
+
+  // every document stored: a clean stop, also when a crash started the shutdown (its exit code is 1)
+  const clean = await shutDownOver(dir, () => Promise.resolve({ givenUp: [] }));
+  assert.equal(clean.code, 0);
+  assert.equal(clean.uncleanStopOf, undefined);
+  const crash = await shutDownOver(dir, () => Promise.resolve(), true);
+  assert.equal(crash.code, 1);
+  assert.equal(crash.uncleanStopOf, undefined, "the documents are stored: nothing of theirs to warn about");
 });
 
 async function freePort(): Promise<number> {
@@ -191,4 +281,24 @@ test("the real server: a second Live Host on the same data directory does not st
   assert.equal((await third.outcome).ready, true, third.log.join("\n"));
   assert.ok(Date.now() - started < 15_000);
   assert.ok(!third.log.some((line) => line.includes("instance lock")), "nothing to wait for after a kill -9");
+  // but the start says that the one before did not finish a shutdown (finding 43)
+  const unclean = third.log.filter((line) => line.includes("did not finish a shutdown"));
+  assert.equal(unclean.length, 1, third.log.join("\n"));
+  assert.match(unclean[0]!, new RegExp(`WARN .*the Live Host before this one \\(process ${first.child.pid} on `));
+  assert.match(unclean[0]!, /Edits of its last seconds \(up to 10 s, the store's debounce\) are lost unless an editor/);
+
+  // a stop that finished (SIGTERM) and a boot refused after the lock leave nothing to report
+  const stopped = new Promise((resolve) => third.child.once("exit", resolve));
+  third.child.kill("SIGTERM");
+  await stopped;
+  const refusedAfterLock = liveHost(await freePort(), content, data, { LIVE_AUTH: "neither" });
+  t.after(() => refusedAfterLock.child.kill("SIGKILL"));
+  const refusal = await refusedAfterLock.outcome;
+  assert.equal(refusal.ready, false, refusedAfterLock.log.join("\n"));
+  assert.match(refusedAfterLock.log.join("\n"), /LIVE_AUTH must be "oidc" or "none"/);
+  assert.ok(!refusedAfterLock.log.some((line) => line.includes("did not finish a shutdown")));
+  const fourth = liveHost(await freePort(), content, data, { LIVE_INSTANCE_WAIT_MS: "0" });
+  t.after(() => fourth.child.kill("SIGKILL"));
+  assert.equal((await fourth.outcome).ready, true, fourth.log.join("\n"));
+  assert.ok(!fourth.log.some((line) => line.includes("did not finish a shutdown")), fourth.log.join("\n"));
 });

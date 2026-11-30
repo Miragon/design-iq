@@ -140,7 +140,7 @@ test("a private key without GITHUB_APP_ID: the App connection stays off", () => 
 test("an App without GITHUB_WEBHOOK_SECRET: webhooks are refused", () => {
   const report = startupReport(recommended({ githubApp: { ...fullApp, webhookSecret: undefined } }));
   assert.deepEqual(report.warnings, [
-    "GITHUB_WEBHOOK_SECRET is missing: POST /webhook/github answers 503, so installation changes show up only after Refresh or a restart",
+    "GITHUB_WEBHOOK_SECRET is missing: POST /webhook/github answers 503, so installation changes show up on Refresh or within 10 minutes (the safety-net sync)",
   ]);
 });
 
@@ -225,6 +225,38 @@ test("the discovery URL in that warning is the one the login fetches, also for a
     ],
     "a boot refused for a missing issuer names no discovery URL",
   );
+});
+
+test("an Entra ID issuer: the report names its tenant and token version, and a v2 one warns without LIVE_OIDC_AUDIENCE", () => {
+  const tenant = "6f1d2c3b-4a59-4e8d-9c7b-0a1b2c3d4e5f";
+  const entraOidc = {
+    ...fullOidc,
+    issuer: `https://login.microsoftonline.com/${tenant}/v2.0`,
+    scope: "openid profile email api://designiq/designiq.access",
+    entra: { tenant, version: 2 as const },
+  };
+  const unset = startupReport(recommended({ oidc: entraOidc }));
+  assert.equal(
+    line(unset.lines, "oidc"),
+    `oidc      : Entra ID tenant ${tenant}, v2 tokens, scope "openid profile email api://designiq/designiq.access". ` +
+      "AI clients (MCP) cannot sign in at Entra ID directly: they need a broker IdP in front of it (docs/on-prem/entra-id.md)",
+  );
+  const warning = "warning   : LIVE_OIDC_AUDIENCE is unset, so a token must carry LIVE_PUBLIC_URL as its audience";
+  assert.ok(
+    unset.lines.some((l) => l.startsWith(warning)),
+    unset.lines.join("\n"),
+  );
+  // and in a boot a gate refuses, as the banner's other warnings
+  assert.ok(startupWarningLines(recommended({ oidc: entraOidc })).some((l) => l.startsWith(warning)));
+  // set, no warning; nor on v1, whose values (the App ID URI as the audience) entra-id.md lists
+  const set = startupReport(recommended({ oidc: { ...entraOidc, audience: "client-id" } }));
+  assert.deepEqual(set.warnings, []);
+  const v1 = startupReport(recommended({ oidc: { ...entraOidc, entra: { tenant, version: 1 } } }));
+  assert.deepEqual(v1.warnings, []);
+  assert.match(line(v1.lines, "oidc") ?? "", /, v1 tokens, /);
+  // another IdP has no such line, and LIVE_AUTH=none has no sign-in to describe
+  assert.equal(line(startupReport(recommended()).lines, "oidc"), undefined);
+  assert.equal(line(startupReport(settings({ oidc: entraOidc })).lines, "oidc"), undefined);
 });
 
 test("OIDC without SESSION_ENC_KEY: logins in flight break on a restart", () => {

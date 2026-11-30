@@ -65,7 +65,7 @@ import { allowAllAccess, allowHosts, makeLocalPrincipal } from "./auth/none.ts";
 import { makeOidcVerifier } from "./auth/oidc.ts";
 import { makeOidcLogin } from "./auth/oidc-login.ts";
 import { dataDirProblem } from "./data-dir.ts";
-import { ConnectionLimiter } from "./domain/conn-limit.ts";
+import { CapWarnings, ConnectionLimiter } from "./domain/conn-limit.ts";
 import { DocSizeGuard } from "./domain/doc-size-guard.ts";
 import { EnvValueError, httpUrl, MAX_TIMER_MS, oneOf, onOff, wholeNumber } from "./domain/env-values.ts";
 import { describeError } from "./domain/error-detail.ts";
@@ -103,8 +103,12 @@ setInterval(() => strangers.flush(), 60_000).unref();
 // directory, a gate below): ONE error line through the log, with its time and level, a
 // JSON object under LIVE_LOG_FORMAT=json, then exit 1. Thrown at the top level it was
 // Node's stack trace without either. The handlers at the end of the boot take over
+// A boot refused after the instance lock was taken opened no document: it releases
+// the lock as a stop, so the next start does not report a crash
+const bootState: { releaseLock?: () => void } = {};
 const refusedBoot = (error: unknown): void => {
   console.error(`the Live Host did not start: ${describeError(error)}`);
+  bootState.releaseLock?.();
   process.exit(1);
 };
 process.on("uncaughtException", refusedBoot);
@@ -144,6 +148,8 @@ const WEB_DIST = resolve(MONO_ROOT, "apps", "web", "dist");
 const DATA_DIR = process.env.LIVE_DATA_DIR ?? join(MONO_ROOT, ".live");
 const GH_BASE = process.env.GITHUB_BASE_URL ?? "https://github.com";
 const GH_API = process.env.GITHUB_API_URL ?? "https://api.github.com";
+/** when this Live Host started: what /healthz counts since */
+const STARTED_AT = new Date().toISOString();
 const liveDocs = new Set<string>();
 // the rooms whose load is past its ensure, by that load (Hocuspocus' promise of it):
 // they read and seed from their file until they are in liveDocs (review L16)
@@ -201,7 +207,10 @@ const WS = wsSettings(process.env, Boolean(process.env.TENANT_INSTALLATION_ID));
 const WS_LIMITS = process.env.LIVE_AUTH === "none" ? { ...WS.limits, pending: WS.limits.total } : WS.limits;
 /** how long a connection may take to sign in (send a valid token) after its upgrade */
 const WS_SIGN_IN_MS = 15_000;
-const wsLimit = new ConnectionLimiter(WS_LIMITS);
+// a refusal at a cap is a WARN line naming the setting, once per cap and address (or
+// user) a minute: people turned away reach an alert on WARN (domain/conn-limit.ts)
+const capWarnings = new CapWarnings(WS_LIMITS, (line) => console.warn(line));
+const wsLimit = new ConnectionLimiter(WS_LIMITS, Date.now, (cap, who) => capWarnings.refused(cap, who));
 
 // what the host writes (live.db, the workspaces, the clones its git runs make, the
 // data directory when it creates it) is for its own user only: unreleased models,
@@ -226,6 +235,20 @@ mkdirSync(DATA_DIR, { recursive: true });
 // one Live Host per data directory: a second one waits for the first to stop, then
 // refuses to start (adapters/sqlite/instance-lock.ts)
 const instanceLock = await lockDataDir(DATA_DIR, { waitMs: INSTANCE_WAIT_MS, log: (line) => console.log(line) });
+// a boot refused here opened no document: a clean stop
+bootState.releaseLock = () => instanceLock.release(true);
+// the one before was killed, crashed or stopped without storing every document: what
+// its documents took in their last seconds may be lost (docs/on-prem/README.md,
+// Restarts), and nothing else would say so
+if (instanceLock.uncleanStopOf) {
+  console.warn(
+    `the Live Host before this one (${instanceLock.uncleanStopOf}) did not finish a shutdown with every ` +
+      "document stored: it was killed or crashed (kill -9, out of memory, a power loss), its shutdown met the " +
+      "hard exit after LIVE_SHUTDOWN_MS before the flush finished, or the flush gave up a document. Edits of " +
+      "its last seconds (up to 10 s, the store's debounce) are lost unless an editor that was open then sends " +
+      "them again; its last log lines say more (docs/on-prem/README.md, Restarts)",
+  );
+}
 
 // a corporate network: HTTPS_PROXY / NO_PROXY for Node's own requests too (git reads
 // them itself), and NODE_EXTRA_CA_CERTS for git too (Node reads it itself), before
@@ -283,6 +306,7 @@ async function deepHealth(): Promise<{
   ok: boolean;
   checks: Record<string, unknown>;
   gitConnections?: Record<string, unknown>;
+  websockets?: Record<string, unknown>;
 }> {
   const checks: Record<string, unknown> = {
     tenant: process.env.TENANT_INSTALLATION_ID ?? null,
@@ -318,7 +342,13 @@ async function deepHealth(): Promise<{
       inLiveDb,
     }));
   }
-  return { ok, checks, gitConnections: connectionHealth() };
+  // the live connections against their caps (counted since the start), for sizing
+  return {
+    ok,
+    checks,
+    gitConnections: connectionHealth(),
+    websockets: { ...wsLimit.counts(), since: STARTED_AT },
+  };
 }
 
 /**
@@ -703,6 +733,9 @@ const OIDC_TOKEN_URL = process.env.LIVE_OIDC_TOKEN_URL || undefined;
 // it issues a token for Microsoft Graph, which no other application can verify
 // (auth/entra.ts). Empty or unset: the default every other IdP takes
 const OIDC_SCOPE = (process.env.LIVE_OIDC_SCOPE ?? "").split(/\s+/).filter(Boolean).join(" ") || "openid profile email";
+// Entra ID's tenant and token version, when the issuer is Entra ID's: a line of the
+// startup report, and the warning of an unset LIVE_OIDC_AUDIENCE (docs/on-prem/entra-id.md)
+const OIDC_ENTRA = OIDC_ISSUER ? entraIssuer(OIDC_ISSUER) : undefined;
 // the startup report's half-configured check (#2) reads nothing the gates below
 // decide, so a refused boot can name its warnings too: an upgrade that still
 // sets the retired GITHUB_CLIENT_* is refused by the oidc gate, and hears why
@@ -719,6 +752,8 @@ const startupConfiguration: StartupConfiguration = {
     authorizeUrl: OIDC_AUTHORIZE_URL,
     tokenUrl: OIDC_TOKEN_URL,
     loginLabel: process.env.LIVE_OIDC_LOGIN_LABEL,
+    scope: OIDC_SCOPE,
+    ...(OIDC_ENTRA ? { entra: OIDC_ENTRA } : {}),
   },
   sessionKey: SESSION_ENC_KEY,
   cell: { tenantInstallationId: TENANT_INSTALLATION_ID, tokenMintUrl: MINT_URL, cellSecret: CELL_SECRET },
@@ -808,19 +843,6 @@ if (!NO_AUTH && OIDC_ISSUER) {
     explicitEndpoints: Boolean(OIDC_AUTHORIZE_URL && OIDC_TOKEN_URL),
   });
   if (problem) throw refuseStart(new Error(problem));
-  const entra = entraIssuer(OIDC_ISSUER);
-  if (entra) {
-    console.log(
-      `oidc       : Entra ID tenant ${entra.tenant}, v${entra.version} tokens, scope "${OIDC_SCOPE}". AI clients ` +
-        "(MCP) cannot sign in at Entra ID directly: they need a broker IdP in front of it (docs/on-prem/entra-id.md)",
-    );
-    if (entra.version === 2 && !process.env.LIVE_OIDC_AUDIENCE) {
-      console.warn(
-        "warning    : LIVE_OIDC_AUDIENCE is unset, so a token must carry LIVE_PUBLIC_URL as its audience: Entra ID's " +
-          "v2 tokens carry the app registration's client id, set LIVE_OIDC_AUDIENCE to it",
-      );
-    }
-  }
 }
 if (!NO_AUTH && !connectionSource?.checkUserPermission) {
   throw refuseStart(
@@ -1135,14 +1157,15 @@ const shutdown = gracefulShutdown({
     closing = true;
   },
   // every store is done and every connection gone: what the host holds open closes,
-  // live.db first (its last connection folds the -wal file in), then the instance lock
-  release: () => {
+  // live.db first (its last connection folds the -wal file in), then the instance lock,
+  // which notes a clean stop only when every document was stored
+  release: (clean) => {
     tokens?.stop();
     stopGrants?.();
     // what the throttle held back in the last window too: no later flush tells it
     strangers.flush(true);
     db.close();
-    instanceLock.release();
+    instanceLock.release(clean);
   },
   exit: (code) => process.exit(code),
   // its lines through the log, a loss as an error line (http/shutdown.ts)

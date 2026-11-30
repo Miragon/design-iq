@@ -125,6 +125,9 @@ function normalize(value: string): string | undefined {
   return isIP(v) === 0 ? undefined : v.toLowerCase();
 }
 
+/** LIVE_MAX_WS_PER_IP's default: connections of one address that have not signed in */
+export const PER_ADDRESS_DEFAULT = 100;
+
 /**
  * The connection cap's settings from the env server.ts hands over: the limits (each
  * a positive whole number, or the boot stops with the variable's name) and where the
@@ -138,13 +141,19 @@ export function wsSettings(
   return {
     limits: {
       total: positiveInt(env, "LIVE_MAX_WS", 400),
-      perAddress: positiveInt(env, "LIVE_MAX_WS_PER_IP", 40),
+      // before sign-in only: everyone behind one office NAT or proxy reconnects at once
+      // after a proxy restart, and 40 refused a burst of 30 people with two tabs each
+      // for a moment (acceptance finding 44)
+      perAddress: positiveInt(env, "LIVE_MAX_WS_PER_IP", PER_ADDRESS_DEFAULT),
       perUser: positiveInt(env, "LIVE_MAX_WS_PER_USER", 40),
       // a quarter of the slots, at least one address's worth, may wait for a sign-in
       pending: positiveInt(
         env,
         "LIVE_MAX_WS_PENDING",
-        Math.max(positiveInt(env, "LIVE_MAX_WS_PER_IP", 40), Math.floor(positiveInt(env, "LIVE_MAX_WS", 400) / 4)),
+        Math.max(
+          positiveInt(env, "LIVE_MAX_WS_PER_IP", PER_ADDRESS_DEFAULT),
+          Math.floor(positiveInt(env, "LIVE_MAX_WS", 400) / 4),
+        ),
       ),
     },
     address: {

@@ -22,7 +22,11 @@
  *    platform's kill timeout. The HTTP server closes at once when nothing is
  *    connected (the last tab closed just before the signal, its room still
  *    storing): an exit on that alone would cut the flush off, and leave a
- *    file behind the room's history.
+ *    file behind the room's history. `release` hears whether every document
+ *    was stored: only then does the instance lock note a clean stop, so the
+ *    next start warns after a hard exit that cut the flush off, or a flush
+ *    that gave up a document, as it does after a kill -9 (acceptance finding
+ *    43).
  *
  * The exit code says whether everything was stored: 0 when the flush finished
  * and gave up on nothing, 1 when it failed, gave up on a document (the log
@@ -53,8 +57,11 @@ export interface ShutdownDeps {
   closeIdle(): void;
   /** told first, before anything closes: from now on a request or an upgrade is refused */
   onClosing?(): void;
-  /** close what the host holds open (live.db, the instance lock): once, right before the exit */
-  release?(): void;
+  /** close what the host holds open (live.db, the instance lock): once, right before the
+   *  exit. `clean`: the flush finished and stored every document, also on a crash's
+   *  shutdown (whose exit code is 1 all the same); false after a hard exit before the
+   *  flush finished, a flush that failed, or one that gave up a document */
+  release?(clean: boolean): void;
   exit(code: number): void;
   /** where the shutdown's lines go: `error` for the ones that report a loss (default:
    *  console.error for those, console.log for the rest, through src/log.ts) */
@@ -86,14 +93,16 @@ export function gracefulShutdown(deps: ShutdownDeps): (signal: string, failed?: 
     const startedAt = Date.now();
     // the exit waits for both: the documents on disk, and every connection gone
     let flushed = false;
-    let stored = !failed;
+    // every document of the flush is on disk; the exit code also counts a crash
+    let documentsStored = true;
+    const stored = (): boolean => documentsStored && !failed;
     let httpClosed = false;
     let exited = false;
     const exit = (code: number, line: string): void => {
       if (exited) return;
       exited = true;
       try {
-        deps.release?.();
+        deps.release?.(flushed && documentsStored);
       } catch (e) {
         log(
           `shutdown: could not close live.db or the instance lock: ${e instanceof Error ? e.message : String(e)}`,
@@ -112,13 +121,13 @@ export function gracefulShutdown(deps: ShutdownDeps): (signal: string, failed?: 
         return;
       }
       exit(
-        stored ? 0 : 1,
+        stored() ? 0 : 1,
         `shutdown: hard exit after ${deps.hardExitMs}ms with a request or socket still open; the flush had finished`,
       );
     }, deps.hardExitMs);
     hardExit.unref();
     const exitOnceDone = (): void => {
-      if (flushed && httpClosed) exit(stored ? 0 : 1, `shutdown complete in ${Date.now() - startedAt}ms`);
+      if (flushed && httpClosed) exit(stored() ? 0 : 1, `shutdown complete in ${Date.now() - startedAt}ms`);
     };
     deps.closeHttp(() => {
       httpClosed = true;
@@ -128,7 +137,7 @@ export function gracefulShutdown(deps: ShutdownDeps): (signal: string, failed?: 
       .flush()
       .then((flushed) => {
         const lost = flushed?.givenUp ?? [];
-        if (lost.length > 0) stored = false;
+        if (lost.length > 0) documentsStored = false;
         if (lost.length === 0) log(`flush complete: live documents persisted in ${Date.now() - startedAt}ms`, "info");
         else {
           log(
@@ -138,7 +147,7 @@ export function gracefulShutdown(deps: ShutdownDeps): (signal: string, failed?: 
         }
       })
       .catch((e: unknown) => {
-        stored = false;
+        documentsStored = false;
         log(`shutdown flush failed: ${e instanceof Error ? e.message : String(e)}`, "error");
       })
       .finally(() => {

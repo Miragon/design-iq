@@ -6,8 +6,8 @@ is the only place that reads env); the Docker image overrides two of them (`PORT
 `LIVE_DATA_DIR=/data`). The annotated deployment template is
 [`deploy/.env.example`](https://github.com/Miragon/design-iq/blob/main/deploy/.env.example).
 
-See the [install guide](./) and
-[github-app-setup.md](github-app-setup.md) for obtaining the GitHub App values.
+See the [install guide](./), [github-app-setup.md](github-app-setup.md) for obtaining the
+GitHub App values and [gitlab-setup.md](gitlab-setup.md) for the GitLab ones.
 
 Numbers and switches are read strictly. An unset or empty variable takes its default; any
 other value must read as what the variable is, or the Live Host does not start and names
@@ -21,7 +21,7 @@ longest delay a timer keeps. A switch is `1` or `0` (also `true`/`false`, `yes`/
 
 When the Live Host is up it prints one banner. `mode` is the operating mode your settings
 select, with the names of the [operating modes](./#operating-modes): `no auth (LIVE_AUTH=none)`
-with a single repo, the GitHub App or a GitLab, `OIDC + GitHub App` (recommended),
+with a single repo, the GitHub App or a GitLab, `OIDC + GitHub App`,
 `OIDC + GitLab`, `OIDC + GitHub App + GitLab`, or `cell`. Below the OIDC modes, `next mode`
 lists the settings the one above still needs. With a GitLab, the `gitlab` line names its URL,
 the access token with the day it expires (as GitLab says at the start), and the groups it is
@@ -46,19 +46,20 @@ minting   : local (app key)
 auth      : NONE (LIVE_AUTH=none): every request is @petra, every repository writable; local evaluation or a trusted network only
 mcp       : POST /mcp
 egress    : direct (no HTTPS_PROXY)
-ws limit  : 400 connections; 40 per address until sign-in, 40 per user after (LIVE_AUTH=none: per address throughout)
+ws limit  : 400 connections; 100 per address until sign-in, 40 per user after (LIVE_AUTH=none: per address throughout)
 client ip : the socket address (LIVE_TRUSTED_PROXIES is not set)
 room name = <owner>/<repo>/<path>, Y.Text field 'content'
-warning   : GITHUB_WEBHOOK_SECRET is missing: POST /webhook/github answers 503, so installation changes show up only after Refresh or a restart
+warning   : GITHUB_WEBHOOK_SECRET is missing: POST /webhook/github answers 503, so installation changes show up on Refresh or within 10 minutes (the safety-net sync)
 ──────────────────────────────────────────────────
 ```
 
 | Warned about                                         | When                                                                                           | What stays off                                          |
 | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
 | `GITHUB_APP_ID` and the app private key              | one without the other                                                                          | the GitHub App connection (single-repo mode)            |
-| `GITHUB_WEBHOOK_SECRET`                              | the App is connected, the secret missing                                                       | webhooks (`503`): changes arrive on Refresh only        |
+| `GITHUB_WEBHOOK_SECRET`                              | the App is connected, the secret missing                                                       | webhooks (`503`): changes on Refresh or within 10 min   |
 | `GITHUB_APP_SLUG`                                    | the App is connected, the slug missing                                                         | the overview's "Add repository" button                  |
 | `LIVE_OIDC_AUTHORIZE_URL` and `LIVE_OIDC_TOKEN_URL`  | one without the other                                                                          | skipping discovery: the other endpoint still uses it    |
+| `LIVE_OIDC_AUDIENCE`                                 | an Entra ID v2 issuer without it ([entra-id.md](entra-id.md))                                  | sign-ins: a v2 token's audience is the client id        |
 | `SESSION_ENC_KEY`                                    | `LIVE_AUTH=oidc` without it                                                                    | logins in flight surviving a restart                    |
 | `LIVE_OIDC_*`                                        | set under `LIVE_AUTH=none`                                                                     | all of them: a host without auth has no login           |
 | `CELL_SECRET` and `TOKEN_MINT_URL`                   | the secret without the URL                                                                     | remote token minting                                    |
@@ -78,13 +79,13 @@ warning   : GITHUB_WEBHOOK_SECRET is missing: POST /webhook/github answers 503, 
 | `PORT`                  | `8301` (image: `8080`)          | The one port for everything: REST API + WebSocket sync + web app.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `LIVE_PUBLIC_URL`       | `http://localhost:$PORT`        | **Must be the public HTTPS URL in production.** The OAuth callback and webhook URLs derive from it, and session cookies are only marked `Secure` when it starts with `https`.                                                                                                                                                                                                                                                                                                                                                                                          |
 | `LIVE_DATA_DIR`         | `<repo>/.live` (image: `/data`) | Host-owned state: `live.db` (Yjs lineages, sessions by the hash of their id, repo registry; no working credential, see [Data & backup](./#data--backup)) + `workspaces/` (cloned repos). Mount a volume here.                                                                                                                                                                                                                                                                                                                                                          |
-| `LIVE_AUTH`             | `oidc`                          | **The authentication mode ([ADR 0007](../adr/0007-idp-only-login-and-no-auth-mode.md)).** `oidc`: the identity provider is the one login. It requires the `LIVE_OIDC_*` block below **and** a GitHub App connection (per-repo authorization runs on installation tokens); the server refuses to start without either. `none`: **no authentication**. Every request, WebSocket join and MCP call is the local principal and every registered repository is writable. Local evaluation or a trusted single-team network only. Never inferred from missing configuration. |
+| `LIVE_AUTH`             | `oidc`                          | **The authentication mode ([ADR 0007](../adr/0007-idp-only-login-and-no-auth-mode.md)).** `oidc`: the identity provider is the one login. It requires the `LIVE_OIDC_*` block below **and** a git connection, a GitHub App or a GitLab (per-repo authorization runs on it); the server refuses to start without both. `none`: **no authentication**. Every request, WebSocket join and MCP call is the local principal and every registered repository is writable. Local evaluation or a trusted single-team network only. Never inferred from missing configuration. |
 | `LIVE_LOCAL_USER`       | the OS user name                | `LIVE_AUTH=none` only: the login of the local principal. Release commits and todos are attributed to it, so use your GitHub login. In a container the OS fallback is `root`/`node`: set it.                                                                                                                                                                                                                                                                                                                                                                            |
 | `GITHUB_REPO`           | `Miragon/design-iq`             | Static repository (`<owner>/<repo>`) the host serves without an App: the single-repo mode. Registered when set, and with its default only on a host whose GitHub App cannot enumerate installations. With an App, leave it unset and the installations name the repositories. A static entry an earlier start registered under another name leaves the registry at the next start.                                                                                                                                                                                     |
 | `BASE_BRANCH`           | `main`                          | Default branch recorded for the static fallback repo (release PRs target the repo's default branch).                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `LIVE_HOST_CONTENT_DIR` | `<repo>` (the checkout root)    | Serve a local content checkout in place of cloning `GITHUB_REPO`. Takes effect only when the directory has a root `designiq.yml` (or legacy `bpmiq.yml`). Dev mode; not for production.                                                                                                                                                                                                                                                                                                                                                                                |
 
-## GitHub App mode (recommended on-prem)
+## GitHub App mode
 
 App id + private key switch the server into multi-repo mode: installation enumeration
 drives the repo overview, per-(user,repo) authorization runs on installation tokens
@@ -116,8 +117,9 @@ localhost). The running server always receives webhooks at `/webhook/github`.
 ## OIDC: token auth (MCP & headless) + browser SSO
 
 Connects the Live Host to your identity provider (Keycloak, Entra ID, WorkOS, Auth0, …, with
-GitHub as a social connection behind it), for two things on ONE identity contract. No IdP
-yet? [idp-quickstart.md](idp-quickstart.md) ships a Keycloak realm with these values filled in.
+your directory, GitHub or GitLab behind it), for two things on ONE identity contract. No IdP
+yet? [idp-quickstart.md](idp-quickstart.md) ships a Keycloak realm with these values filled in;
+Microsoft Entra ID: [entra-id.md](entra-id.md).
 
 1. **Token auth**: MCP clients and other headless callers authenticate with an
    audience-bound JWT. The Live Host only **verifies** tokens (a resource server); it
@@ -128,9 +130,10 @@ yet? [idp-quickstart.md](idp-quickstart.md) ships a Keycloak realm with these va
    the only browser login ([ADR 0007](../adr/0007-idp-only-login-and-no-auth-mode.md)):
    in `oidc` mode all three variables are required.
 
-Identity is not authorization: per-repo write permission is still checked app-side
-against real GitHub permissions, which requires the GitHub-App connection source
-(OIDC sessions hold no user token). When configured, the server publishes RFC-9728
+Identity is not authorization: per-repo write permission is still checked app-side against
+the git host's own permissions (the GitHub App's installation token, GitLab membership through
+`GITLAB_TOKEN`), which requires a git connection (OIDC sessions hold no user token). The login
+claim names the person at that git host. When configured, the server publishes RFC-9728
 protected-resource metadata at `/.well-known/oauth-protected-resource` and 401 responses
 carry `WWW-Authenticate: Bearer resource_metadata="…"`, so MCP clients discover your IdP
 automatically. A verified, click-by-click IdP setup (WorkOS AuthKit) lives in
@@ -142,7 +145,7 @@ automatically. A verified, click-by-click IdP setup (WorkOS AuthKit) lives in
 | `LIVE_OIDC_ISSUER`        | —                 | The IdP's issuer URL (expected `iss` claim). Must be set together with `LIVE_OIDC_JWKS_URL`; one without the other refuses startup.                                                                |
 | `LIVE_OIDC_JWKS_URL`      | —                 | The IdP's JWKS endpoint, used to verify token signatures.                                                                                                                                          |
 | `LIVE_OIDC_AUDIENCE`      | `LIVE_PUBLIC_URL` | The audience (`aud`) tokens must be bound to: this instance.                                                                                                                                       |
-| `LIVE_OIDC_LOGIN_CLAIM`   | `github_login`    | The claim carrying the user's GitHub login. **Must be IdP-populated with the verified GitHub login, never user-editable.** A token without it is refused (no `preferred_username`/`sub` fallback). |
+| `LIVE_OIDC_LOGIN_CLAIM`   | `github_login`    | The claim with the login at the git host: the GitHub login, or the GitLab username on a GitLab-only host. **IdP-populated, never user-editable.** A token without it is refused, with no fallback. |
 | `LIVE_OIDC_CLIENT_ID`     | —                 | **Required in `oidc` mode**: the web login runs the IdP's code+PKCE flow; the flow's access token is verified by the issuer/JWKS pair above.                                                       |
 | `LIVE_OIDC_CLIENT_SECRET` | —                 | Optional: set for a confidential client (Keycloak default); unset = public client, PKCE only.                                                                                                      |
 | `LIVE_OIDC_AUTHORIZE_URL` | discovery         | Explicit authorize endpoint. Default: resolved from `<issuer>/.well-known/openid-configuration` (lazily, cached). Set both URL overrides for air-gapped hosts.                                     |
@@ -158,16 +161,20 @@ automatically. A verified, click-by-click IdP setup (WorkOS AuthKit) lives in
 
 The IdP-side requirement is identical for both entrances: access tokens must be JWTs
 carrying the audience and the login claim (Keycloak: an audience mapper + a
-user-attribute mapper on the client; Entra ID: an optional claim fed from a directory
-attribute; WorkOS: a JWT template). What works for `/mcp` works for the browser login
-and vice versa.
+user-attribute mapper on the client; Entra ID: a claim fed from a directory attribute,
+[entra-id.md](entra-id.md); WorkOS: a JWT template). What works for `/mcp` works for the
+browser login and vice versa. MCP clients and how to register them: [Connect an AI
+client](../mcp-integration.md#connect-an-ai-client).
 
 ### Sign-out, session end and revoked access
 
 A designIQ session lasts 12 hours from its sign-in and is not extended. A sign-out (the
-web app's Logout, an editor's sign-out) ends it and every live connection it holds at once:
-an editor open in another tab or in VS Code says the session ended, keeps what it holds and
-sends it once the person signs in again; the web app leaves the page it was on. The end of a
+web app's Logout, an editor's sign-out) ends it and every live connection it holds at once.
+What another tab of the same browser shows depends on what it holds: an editor with changes
+the host has not confirmed yet keeps them, says that the session ended, and sends them once
+the person signs in again (in that tab or another); a tab without such changes turns into the
+sign-in page. VS Code says the session ended and asks to sign in again. The tab that signed
+out leaves the page it was on. The end of a
 session, a person's sessions deleted (`forget-user.ts`) and a write right taken away at
 GitHub or GitLab end the live connections of those sessions as well: their next edit is
 refused, a connection that only reads ends within 30 seconds. A right taken away counts once
@@ -183,7 +190,8 @@ designIQ ends only what it stores. Two things outlive a sign-out and `forget-use
 
 - **An MCP client's access token.** `/mcp` and the REST API check a bearer JWT at every
   request against the token alone (signature, issuer, audience, expiry), so it works until
-  its `exp`, and so does the live room of an MCP-App widget it opened. At that expiry the
+  its `exp` (while the Live Host can check it, [below](#when-the-identity-provider-is-down)),
+  and so does the live room of an MCP-App widget it opened. At that expiry the
   widget mints a new ticket with the client's next token; a client that gets none from the
   IdP ends there.
 - **A sign-out or a disabled account at the IdP.** It stops new sign-ins and new tokens.
@@ -215,6 +223,25 @@ asks for the password.
   out, and signs it out of every Microsoft application in that browser, which is why the
   option is off by default.
 
+### When the identity provider is down
+
+designIQ checks a sign-in and a bearer token at the identity provider's keys, not at every
+request at the IdP itself. While the IdP cannot be reached:
+
+- **Signed-in browsers and VS Code go on.** A stored session needs no IdP until its 12 hours
+  are up, also across a restart of the Live Host.
+- **A new sign-in waits for the IdP**, and so does an MCP client that needs a new token.
+- **An MCP client's current token works while the Live Host holds the IdP's signing keys**,
+  which it fetches at the first token it checks and keeps in memory. A Live Host that
+  restarted during the outage has none yet: every bearer token then gets `502`
+  `auth/idp-unreachable` until the IdP answers again (not `401`, so the client starts no new
+  sign-in that would fail the same way). Avoid restarting the Live Host while the IdP is
+  down.
+
+The log names the cause (`502 auth/idp-unreachable on POST /mcp: ... getaddrinfo EAI_AGAIN
+keycloak`), and [corporate-network.md](corporate-network.md#check-the-setup) has the usual
+ones (a proxy, an untrusted certificate).
+
 ## GitHub Enterprise
 
 | Variable          | Default                  | Meaning                                                                                                                  |
@@ -236,6 +263,9 @@ Walkthrough: [corporate-network.md](corporate-network.md).
 
 ## GitLab (self-managed or gitlab.com)
 
+The setup on the GitLab side, step by step (the token, the system hook, the commit email host
+name, the login claim): [gitlab-setup.md](gitlab-setup.md).
+
 | Variable                       | Default                       | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | ------------------------------ | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GITLAB_URL`                   | none                          | The GitLab's web address, e.g. `https://gitlab.example`. Set together with a token, it connects the GitLab: alone, or next to a GitHub App on the same host.                                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -254,7 +284,8 @@ after each webhook delivery about projects and members (one that comes within 10
 listing gets a listing right after it, so none is lost), when a person presses **Refresh** on
 the start page, and every 10 minutes. A push is no such event: a project whose
 `designiq.yml` is pushed after it was created and its members added shows up with the next of
-these. A listing that fails (GitLab unreachable, its certificate
+these. A project whose `designiq.yml` was removed leaves within an hour (a project's yes is
+kept that long) or at the next start. A listing that fails (GitLab unreachable, its certificate
 not trusted, the token refused) is an `ERROR` line when it starts failing, `/healthz` reports
 it to the holder of `LIVE_HEALTH_SECRET` (`connectionsDegraded` after 5 minutes,
 [Health](./#health)), the start page tells people that the connection is down, and it is tried again after 30
@@ -273,7 +304,9 @@ protected branches on this project`) and that a maintainer has to let the token 
 `release/*`. A refusal of GitLab's that passes on its own (`The repository is temporarily
 read-only`, while GitLab moves the repository, or its internal API unreachable while it
 restarts) says GitLab's reason and to try again in a moment. Each release branch has a name of its own (the title, the time and six random
-characters), so people releasing at the same moment never meet on one; GitLab sees a branch
+characters), so people releasing at the same moment never meet on one (should a release in
+flight hold the name all the same, the other answers `409 release/busy` and asks to release
+again in a moment); GitLab sees a branch
 pushed a moment ago only shortly after, and the merge request is opened on the next try. A
 release that ships every file of an earlier release still open closes that merge request with
 a note naming the new one, and the new description lists the open releases of the same files.
@@ -341,10 +374,10 @@ from GitLab fail until a new token is set. Create one (scope `api`, role Develop
 | Variable                | Default                                                   | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | ----------------------- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `SESSION_ENC_KEY`       | random per boot                                           | HMAC key for the browser-bound login `state`, so a restart or redeploy mid-login keeps in-flight logins valid (the name predates [ADR 0007](../adr/0007-idp-only-login-and-no-auth-mode.md); nothing is encrypted any more, because no credential is stored). Fallback: `CELL_TOKEN_KEY`. **Set it explicitly in production.**                                                                                                                                                                                                                                                                                                                                                                                               |
-| `LIVE_HEALTH_SECRET`    | none                                                      | Secret for the detail of `GET /healthz`: set, a caller without `Authorization: Bearer <secret>` gets only `status` and the `200` or `503`. Unset, the detail is public but for the git connections' state (`connectionsDegraded`, `connections`, `gitlabToken`, `gitlabTokenWarning`), which only the holder of a set secret reads ([Health](./#health)). A liveness probe needs no secret.                                                                                                                                                                                                                                                                                                                                  |
+| `LIVE_HEALTH_SECRET`    | none                                                      | Secret for the detail of `GET /healthz`: set, a caller without `Authorization: Bearer <secret>` gets only `status` and the `200` or `503`. Unset, the detail is public but for the git connections' state (`connectionsDegraded`, `connections`, `gitlabToken`, `gitlabTokenWarning`) and the live connections' counts (`websockets`), which only the holder of a set secret reads ([Health](./#health)). A liveness probe needs no secret.                                                                                                                                                                                                                                                                                  |
 | `LIVE_MAX_DOC_BYTES`    | `8000000`                                                 | Per-room document size cap (DoS guard), enforced at ingest and at persist. A model's history counts, not only its text: once an edit or a write is refused at the cap while the history fills 90 % of it, the history starts anew from the text at the model's next open ([Health](./#model-history-and-the-size-limit)).                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `LIVE_MAX_WS`           | `400`                                                     | Global WebSocket connection ceiling. Every `LIVE_MAX_WS*` value must be a positive whole number, or the Live Host does not start.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `LIVE_MAX_WS_PER_IP`    | `40`                                                      | WebSocket connections from one network address that have not signed in yet. A signed-in connection counts against its user instead. The address is the socket's peer, or, from a proxy in `LIVE_TRUSTED_PROXIES`, the client the proxy names (see [Connection limits behind a proxy](./#connection-limits-behind-a-proxy)).                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `LIVE_MAX_WS`           | `400`                                                     | Global WebSocket connection ceiling. Every `LIVE_MAX_WS*` value must be a positive whole number, or the Live Host does not start. A connection refused at any of these caps is a `WARN` line that names the setting, once per cap and address (or person) a minute.                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `LIVE_MAX_WS_PER_IP`    | `100`                                                     | WebSocket connections from one network address that have not signed in yet. A signed-in connection counts against its user instead. The address is the socket's peer, or, from a proxy in `LIVE_TRUSTED_PROXIES`, the client the proxy names. Behind one NAT or proxy address, set it to that address's peak number of sockets: everyone reconnects at once after a restart ([Connection limits behind a proxy](./#connection-limits-behind-a-proxy)).                                                                                                                                                                                                                                                                       |
 | `LIVE_MAX_WS_PER_USER`  | `40`                                                      | WebSocket connections of one signed-in user. A browser tab with a board open holds two. Above it, the editor asks the person to close other tabs. Not applied under `LIVE_AUTH=none`, where everyone is the one local user.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `LIVE_MAX_WS_PENDING`   | a quarter of `LIVE_MAX_WS`, at least `LIVE_MAX_WS_PER_IP` | WebSocket connections, host-wide, that have not signed in yet. A connection that has not signed in 15 seconds after it opened is closed. Neither applies under `LIVE_AUTH=none`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `LIVE_TRUSTED_PROXIES`  | none (cell: `all`)                                        | Peers whose forwarded client address counts: the proxies' own addresses, comma-separated. Ranges and the words `loopback`, `private`, `all` only where no client sits in them, or behind a proxy that replaces `X-Forwarded-For`. From anyone else, the socket address counts.                                                                                                                                                                                                                                                                                                                                                                                                                                               |

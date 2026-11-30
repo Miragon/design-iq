@@ -48,6 +48,7 @@ export default miragonDocs({
         { text: "IdP quickstart", link: "/on-prem/idp-quickstart" },
         { text: "Microsoft Entra ID", link: "/on-prem/entra-id" },
         { text: "GitHub App setup", link: "/on-prem/github-app-setup" },
+        { text: "GitLab setup", link: "/on-prem/gitlab-setup" },
         { text: "Configuration", link: "/on-prem/configuration" },
         { text: "Corporate network", link: "/on-prem/corporate-network" },
         { text: "Upgrading to 5.0", link: "/upgrading-to-5" },

@@ -7,10 +7,16 @@
  * loopback's, the container refuses to start without an admin password of the operator's,
  * the demo users live in a file of their own that only the quickstart imports, and the realm
  * locks an account after repeated failed logins. test/keycloak-e2e.sh boots it (Docker).
+ *
+ * Acceptance findings 40 and 41: the login attribute takes GitLab usernames ('.', '_' and
+ * '-'), a gitlab_username attribute and claim are there for a host with both git hosts,
+ * KEYCLOAK_DEMO_USERS=0 leaves the demo users out without a compose override, and the
+ * realm with the users made in the console lives in a volume.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 
@@ -39,11 +45,96 @@ test("the demo users are a users file of the designiq realm, which the quickstar
   assert.equal(demo.realm, "designiq");
   assert.deepEqual(demo.users.map((u) => u.username).sort(), ["nobody", "petra"]);
   assert.deepEqual(demo.users.find((u) => u.username === "petra")?.attributes, { github_login: ["petra"] });
-  // Keycloak imports <realm>-users-<n>.json only next to <realm>-realm.json
+  // the entrypoint copies them into data/import (Keycloak imports <realm>-users-<n>.json
+  // only next to <realm>-realm.json), and Keycloak's state is a volume
   assert.deepEqual(keycloak.volumes, [
-    "./keycloak/realm-designiq.json:/opt/keycloak/data/import/designiq-realm.json:ro",
-    "./keycloak/designiq-users-0.json:/opt/keycloak/data/import/designiq-users-0.json:ro",
+    "./keycloak/realm-designiq.json:/opt/keycloak/designiq/realm-designiq.json:ro",
+    "./keycloak/designiq-users-0.json:/opt/keycloak/designiq/designiq-users-0.json:ro",
+    "keycloak-data:/opt/keycloak/data",
   ]);
+  assert.ok("keycloak-data" in ((parse(compose) as { volumes?: Record<string, unknown> }).volumes ?? {}));
+});
+
+/** the keycloak service's entrypoint script run against `home` in place of /opt/keycloak */
+function entrypointIn(home: string, env: Record<string, string>) {
+  const [, , script] = keycloak.entrypoint as [string, string, string];
+  return spawnSync("bash", ["-c", script.replaceAll("$$", "$").replaceAll("/opt/keycloak", home)], {
+    encoding: "utf8",
+    env: { PATH: process.env.PATH, KC_BOOTSTRAP_ADMIN_PASSWORD: "a-password-of-mine", ...env },
+  });
+}
+
+test("KEYCLOAK_DEMO_USERS=0 leaves the demo users out of the import, no override needed (finding 41)", (t) => {
+  const home = mkdtempSync(join(tmpdir(), "designiq-kc-home-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  mkdirSync(join(home, "designiq"));
+  mkdirSync(join(home, "bin"));
+  writeFileSync(join(home, "designiq", "realm-designiq.json"), read("keycloak/realm-designiq.json"));
+  writeFileSync(join(home, "designiq", "designiq-users-0.json"), read("keycloak/designiq-users-0.json"));
+  // kc.sh says what it was started with
+  writeFileSync(join(home, "bin", "kc.sh"), '#!/bin/bash\necho "kc.sh $*"\n');
+  chmodSync(join(home, "bin", "kc.sh"), 0o755);
+  const imported = (name: string) => existsSync(join(home, "data", "import", name));
+  const env = keycloak.environment as Record<string, string>;
+  assert.equal(env.KEYCLOAK_DEMO_USERS, "${KEYCLOAK_DEMO_USERS:-1}", "with them unless told otherwise");
+
+  const withUsers = entrypointIn(home, { KEYCLOAK_DEMO_USERS: "1" });
+  assert.equal(withUsers.status, 0, withUsers.stderr);
+  assert.match(withUsers.stdout, /^kc\.sh start-dev --import-realm$/m);
+  assert.ok(imported("designiq-realm.json"));
+  assert.ok(imported("designiq-users-0.json"));
+  assert.equal(
+    readFileSync(join(home, "data", "import", "designiq-realm.json"), "utf8"),
+    read("keycloak/realm-designiq.json"),
+  );
+
+  // switched off (in any case): the users file goes, the realm stays
+  for (const off of ["0", "false", "No", "OFF"]) {
+    const without = entrypointIn(home, { KEYCLOAK_DEMO_USERS: off });
+    assert.equal(without.status, 0, without.stderr);
+    assert.ok(imported("designiq-realm.json"), off);
+    assert.ok(!imported("designiq-users-0.json"), `${off}: the demo users are left out`);
+    entrypointIn(home, { KEYCLOAK_DEMO_USERS: "1" });
+  }
+});
+
+test("the login attribute takes GitLab usernames, and gitlab_username is an admin-only claim of both clients (finding 40)", () => {
+  interface Attribute {
+    name: string;
+    validations?: { pattern?: { pattern: string }; length?: { max: number } };
+    permissions?: { edit: string[] };
+  }
+  interface Mapper {
+    name: string;
+    config: Record<string, string>;
+  }
+  const realm = JSON.parse(read("keycloak/realm-designiq.json")) as {
+    clients: { clientId: string; protocolMappers: Mapper[] }[];
+    components: Record<string, { config: Record<string, string[]> }[]>;
+  };
+  const profile = JSON.parse(
+    realm.components["org.keycloak.userprofile.UserProfileProvider"]![0]!.config["kc.user.profile.config"]![0]!,
+  ) as { attributes: Attribute[] };
+  for (const name of ["github_login", "gitlab_username"]) {
+    const attribute = profile.attributes.find((a) => a.name === name);
+    assert.ok(attribute, name);
+    assert.deepEqual(attribute.permissions?.edit, ["admin"], `${name}: the person never sets it`);
+    assert.ok((attribute.validations?.length?.max ?? 0) >= 255, `${name}: GitLab allows 255 characters`);
+    const pattern = new RegExp(attribute.validations!.pattern!.pattern);
+    // what the setup role's ben.mueller met: 400 from Keycloak
+    for (const login of ["ben.mueller", "anna_b", "max-m", "petra", "Load07", "a.b_c-d", "_svc"]) {
+      assert.match(login, pattern, `${name} takes ${login}`);
+    }
+    for (const login of ["", "-lead", "a b", "a/b", "a@b", "ü"])
+      assert.doesNotMatch(login, pattern, `${name} refuses "${login}"`);
+  }
+  for (const client of realm.clients) {
+    const mapper = client.protocolMappers.find((m) => m.name === "gitlab_username");
+    assert.ok(mapper, `${client.clientId} carries the gitlab_username claim`);
+    assert.equal(mapper.config["user.attribute"], "gitlab_username");
+    assert.equal(mapper.config["claim.name"], "gitlab_username");
+    assert.equal(mapper.config["access.token.claim"], "true");
+  }
 });
 
 test("Keycloak is published on the loopback only", () => {

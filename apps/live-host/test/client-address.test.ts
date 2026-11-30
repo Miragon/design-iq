@@ -71,7 +71,8 @@ test("an intranet client behind an appending nginx: trusting nginx's own address
 
 test("wsSettings: the limits and the client address source from the env, cell and on-prem defaults", () => {
   assert.deepEqual(wsSettings({}, false), {
-    limits: { total: 400, perAddress: 40, perUser: 40, pending: 100 },
+    // 100 before sign-in: an office behind one NAT reconnects at once (finding 44)
+    limits: { total: 400, perAddress: 100, perUser: 40, pending: 100 },
     address: { trustedProxies: "", header: "x-forwarded-for" },
   });
   assert.deepEqual(wsSettings({}, true).address, { trustedProxies: "all", header: "fly-client-ip" });
@@ -79,9 +80,10 @@ test("wsSettings: the limits and the client address source from the env, cell an
     { LIVE_MAX_WS: "800", LIVE_MAX_WS_PER_IP: " ", LIVE_MAX_WS_PER_USER: "12", LIVE_TRUSTED_PROXIES: "10.0.0.2" },
     false,
   );
-  assert.deepEqual(set.limits, { total: 800, perAddress: 40, perUser: 12, pending: 200 });
+  assert.deepEqual(set.limits, { total: 800, perAddress: 100, perUser: 12, pending: 200 });
   // a small host: still one address's worth may wait to sign in
-  assert.equal(wsSettings({ LIVE_MAX_WS: "60" }, false).limits.pending, 40);
+  assert.equal(wsSettings({ LIVE_MAX_WS: "60" }, false).limits.pending, 100);
+  assert.equal(wsSettings({ LIVE_MAX_WS: "60", LIVE_MAX_WS_PER_IP: "40" }, false).limits.pending, 40);
   assert.equal(wsSettings({ LIVE_MAX_WS_PENDING: "7" }, false).limits.pending, 7);
   assert.equal(set.address.trustedProxies, "10.0.0.2");
   for (const bad of ["0", "-3", "abc", "1.5"]) {

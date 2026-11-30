@@ -8,6 +8,10 @@
  * localhost" named the redirect URI and the web origin but neither the post-logout return
  * nor LIVE_OIDC_LOGOUT_URL, and its step 3 said Logout left Keycloak's session, though the
  * block step 2 has you uncomment as is turns IdP sign-out on.
+ *
+ * The same block names the realm's client for AI clients and its callback port, which the
+ * Connect an AI client dialog puts into its command (finding 21): Keycloak registers no
+ * client itself, so a block without them hands out a command Keycloak refuses.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -46,9 +50,8 @@ interface Client {
   webOrigins: string[];
   attributes: Record<string, string>;
 }
-const web = (JSON.parse(read("deploy/keycloak/realm-designiq.json")) as { clients: Client[] }).clients.find(
-  (c) => c.clientId === "designiq-web",
-)!;
+const clients = (JSON.parse(read("deploy/keycloak/realm-designiq.json")) as { clients: Client[] }).clients;
+const web = clients.find((c) => c.clientId === "designiq-web")!;
 /** the quickstart's LIVE_PUBLIC_URL: the origin of the realm's one browser redirect */
 const PUBLIC_URL = new URL(web.redirectUris[0]!).origin;
 /** where the browser reaches Keycloak: the origin of the issuer the block names */
@@ -66,6 +69,19 @@ test("the realm takes the return the Live Host sends after a sign-out at the qui
     block.get("LIVE_OIDC_LOGOUT_URL"),
     `${block.get("LIVE_OIDC_ISSUER")}/protocol/openid-connect/logout`,
     "the end-session endpoint of the issuer the block names",
+  );
+});
+
+test("the block names the realm's client for AI clients and its callback port, which the Connect dialog hands out", () => {
+  // Keycloak registers no client itself: without both, the dialog's command is one it refuses (finding 21)
+  const mcp = clients.find((c) => c.clientId === "designiq-mcp");
+  assert.ok(mcp, "the realm has a client for AI clients");
+  const block = oidcBlock();
+  assert.equal(block.get("LIVE_MCP_CLIENT_ID"), mcp.clientId);
+  const callbacks = mcp.redirectUris.map((uri) => new URL(uri));
+  assert.ok(
+    callbacks.some((uri) => uri.hostname === "localhost" && uri.port === block.get("LIVE_MCP_CALLBACK_PORT")),
+    `LIVE_MCP_CALLBACK_PORT=${block.get("LIVE_MCP_CALLBACK_PORT")} is the port of a callback of ${mcp.clientId}: ${mcp.redirectUris.join(", ")}`,
   );
 });
 

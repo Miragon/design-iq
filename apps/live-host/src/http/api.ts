@@ -299,12 +299,14 @@ export interface ApiOptions {
    *  "degraded" when not `ok`. `gitConnections` (a git connection broken: the host
    *  serves and stores, its releases and syncs fail; the GitLab token's state and
    *  expiry) never touches the status, which liveness probes and the fleet upgrade
-   *  read: neither a restart nor another image mends it. Shown only to a caller who
-   *  presents `healthAuth`, never publicly */
+   *  read: neither a restart nor another image mends it. `websockets` (the live
+   *  connections against their caps, for sizing them) neither. Both are shown only to a
+   *  caller who presents `healthAuth`, never publicly */
   deepHealth?: () => Promise<{
     ok: boolean;
     checks: Record<string, unknown>;
     gitConnections?: Record<string, unknown>;
+    websockets?: Record<string, unknown>;
   }>;
   /** what a signed-in person should know about the host's git connections (a GitLab
    *  whose token was refused, a connection that cannot be listed): GET /api/me says it */
@@ -832,9 +834,13 @@ export function startApi(port: number, opts: ApiOptions): Server {
         // control-plane fleet poll presents the cell secret to read the detail.
         const authed = !opts.healthAuth || bearerAuth(req, opts.healthAuth);
         // the git connections' part (a token's expiry, an internal address in a reason)
-        // only for the secret's holder, never in a public detail
-        const connections = opts.healthAuth && authed ? h.gitConnections : undefined;
-        return send(res, h.ok ? 200 : 503, authed ? { status, ...h.checks, ...connections } : { status });
+        // and the live connections' counts only for the secret's holder, never in a
+        // public detail
+        const operator =
+          opts.healthAuth && authed
+            ? { ...h.gitConnections, ...(h.websockets ? { websockets: h.websockets } : {}) }
+            : undefined;
+        return send(res, h.ok ? 200 : 503, authed ? { status, ...h.checks, ...operator } : { status });
       }
 
       // RFC 9728 protected-resource metadata (public) — MCP clients resolve the

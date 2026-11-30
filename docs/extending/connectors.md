@@ -118,7 +118,7 @@ every line. A connector that ships standalone graduates to
 (`repos/sources.ts` `composeSources`): every GitLab repository carries the GitLab's one,
 negative connection reference, so it never meets a GitHub installation id, and the composed
 source answers per reference which token, which git host (`gitBaseUrl`) and which release
-half (`providerFor`) a repository has. Configuration: [GitLab](../on-prem/configuration.md#gitlab-self-managed-or-gitlab-com).
+half (`providerFor`) a repository has. Configuration: [GitLab](../on-prem/configuration.md#gitlab-self-managed-or-gitlabcom).
 Its design follows these points:
 
 - People sign in at the IdP, not at GitLab ([ADR 0007](../adr/0007-idp-only-login-and-no-auth-mode.md)):
