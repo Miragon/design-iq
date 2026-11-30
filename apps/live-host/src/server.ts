@@ -35,6 +35,7 @@ import { createGitHubIssueTracker } from "./adapters/github/issues.ts";
 import { createGitHubProvider } from "./adapters/github/provider.ts";
 import { createGitLabIssueTracker } from "./adapters/gitlab/issues.ts";
 import { createGitLabSource, GITLAB_CONNECTION_REF } from "./adapters/gitlab/source.ts";
+import { createGitLabToken } from "./adapters/gitlab/token.ts";
 import { SqliteAccessAnswers } from "./adapters/sqlite/access-answers.ts";
 import { SqliteActivityStore } from "./adapters/sqlite/activity-store.ts";
 import { SqliteFavoritesStore } from "./adapters/sqlite/favorites-store.ts";
@@ -239,7 +240,13 @@ db.exec("CREATE TABLE IF NOT EXISTS health (k INTEGER PRIMARY KEY, at INTEGER)")
 const healthWrite = db.prepare(
   "INSERT INTO health (k, at) VALUES (1, ?) ON CONFLICT(k) DO UPDATE SET at = excluded.at",
 );
-async function deepHealth(): Promise<{ ok: boolean; checks: Record<string, unknown> }> {
+/** how long a connection's listing fails before /healthz says connectionsDegraded */
+const CONNECTION_GRACE_MS = 5 * 60_000;
+async function deepHealth(): Promise<{
+  ok: boolean;
+  checks: Record<string, unknown>;
+  gitConnections?: Record<string, unknown>;
+}> {
   const checks: Record<string, unknown> = {
     tenant: process.env.TENANT_INSTALLATION_ID ?? null,
     liveDocs: liveDocs.size,
@@ -274,7 +281,61 @@ async function deepHealth(): Promise<{ ok: boolean; checks: Record<string, unkno
       inLiveDb,
     }));
   }
-  return { ok, checks };
+  return { ok, checks, gitConnections: connectionHealth() };
+}
+
+/**
+ * The git connections' part of /healthz, apart from `status`: a broken connection (a
+ * listing that fails, a refused GITLAB_TOKEN) leaves the host serving and storing, and
+ * neither a restart nor another image mends it, so it is `connectionsDegraded`, never
+ * the status a liveness probe or a fleet upgrade reads. http/api.ts shows it only to a
+ * caller who presents the health secret: a token's expiry and an internal address in
+ * a reason are nobody else's business. A listing that fails counts once it has failed
+ * for CONNECTION_GRACE_MS (a blip of the provider pages nobody), a refused token at once.
+ */
+function connectionHealth(): Record<string, unknown> | undefined {
+  const out: Record<string, unknown> = {};
+  let degraded = false;
+  const problems = registry.syncHealth().problems;
+  if (problems.length > 0) {
+    degraded = problems.some((p) => Date.now() - p.since >= CONNECTION_GRACE_MS);
+    out.connections = problems.map(({ source, reason, since }) => ({
+      source,
+      reason,
+      since: new Date(since).toISOString(),
+    }));
+  }
+  const token = gitlabToken?.state();
+  if (token) {
+    out.gitlabToken =
+      token.state === "ok"
+        ? { state: "ok", expiresAt: token.info.expiresAt }
+        : token.state === "unchecked"
+          ? { state: "unchecked" }
+          : { state: token.state, reason: token.reason, since: new Date(token.since).toISOString() };
+    if (token.state === "refused") degraded = true;
+    const expiring = gitlabToken?.expiryWarning();
+    if (expiring) out.gitlabTokenWarning = expiring;
+  }
+  if (Object.keys(out).length === 0) return undefined;
+  return { connectionsDegraded: degraded, ...out };
+}
+
+/** what a signed-in person is told about the git connections (GET /api/me) */
+function connectionNotices(): string[] {
+  const tokenProblem = gitlabToken?.problem();
+  const notices = tokenProblem ? [tokenProblem] : [];
+  for (const p of registry.syncHealth().problems) {
+    // the GitLab's own listing (alone, or a composed source's), else the primary's: GitHub
+    const gitlab = p.source === "gitlab";
+    // a refused token says it better
+    if (tokenProblem && gitlab) continue;
+    notices.push(
+      `designIQ cannot reach ${gitlab ? "GitLab" : "GitHub"} right now: repositories added there do not show up ` +
+        "yet, and releases and todos may fail. Your administrator sees why in the host's log.",
+    );
+  }
+  return notices;
 }
 
 // ── Authentication: login authenticates, repos authorize ────────────────────
@@ -359,15 +420,21 @@ const GITLAB_COMMIT_EMAIL_HOSTNAME = process.env.GITLAB_COMMIT_EMAIL_HOSTNAME?.t
 if (GITLAB_COMMIT_EMAIL_HOSTNAME && !/^[A-Za-z0-9.-]+$/.test(GITLAB_COMMIT_EMAIL_HOSTNAME)) {
   throw new Error(`GITLAB_COMMIT_EMAIL_HOSTNAME must be a host name (got "${GITLAB_COMMIT_EMAIL_HOSTNAME}")`);
 }
+// whether the GitLab takes GITLAB_TOKEN, and when it expires: every request of the
+// connector reports to it, a 401 is the token refused (adapters/gitlab/token.ts)
+const gitlabToken =
+  GITLAB_URL && GITLAB_TOKEN ? createGitLabToken({ baseUrl: GITLAB_URL, token: GITLAB_TOKEN }) : undefined;
+const GITLAB_GROUPS = (process.env.GITLAB_GROUPS ?? "")
+  .split(",")
+  .map((g) => g.trim())
+  .filter(Boolean);
 const gitlabSource =
   GITLAB_URL && GITLAB_TOKEN
     ? createGitLabSource({
         baseUrl: GITLAB_URL,
         token: GITLAB_TOKEN,
-        groups: (process.env.GITLAB_GROUPS ?? "")
-          .split(",")
-          .map((g) => g.trim())
-          .filter(Boolean),
+        watch: gitlabToken?.watch,
+        groups: GITLAB_GROUPS,
         webhookSecret: process.env.GITLAB_WEBHOOK_SECRET || undefined,
         commitEmailHostname: GITLAB_COMMIT_EMAIL_HOSTNAME,
       })
@@ -492,7 +559,12 @@ const githubIssues = tokens
 // a GitLab's todos are issues of its projects (adapters/gitlab/issues.ts)
 const gitlabIssues =
   GITLAB_URL && GITLAB_TOKEN
-    ? createGitLabIssueTracker({ baseUrl: GITLAB_URL, token: GITLAB_TOKEN, publicUrl: PUBLIC_URL })
+    ? createGitLabIssueTracker({
+        baseUrl: GITLAB_URL,
+        token: GITLAB_TOKEN,
+        watch: gitlabToken?.watch,
+        publicUrl: PUBLIC_URL,
+      })
     : undefined;
 const issues =
   githubIssues && gitlabIssues
@@ -855,14 +927,16 @@ const httpServer = startApi(PORT, {
   controlPlaneUrl: MINT_URL ? new URL(MINT_URL).origin : undefined,
   tenantInstallationId: TENANT_INSTALLATION_ID,
   deepHealth,
+  connectionNotices,
   // cell mode: gate the /healthz DETAIL behind the cell secret (the control-plane
   // fleet poll presents it). Deliberate reuse of CELL_SECRET (not a dedicated health
   // key): it lets EXISTING cells gate on the next image-upgrade with no new env/
   // re-provision, and exposure is bounded — idle cells aren't polled and active ones
   // already transmit CELL_SECRET; a dedicated derive(masterKey,"health",id) is the
   // least-privilege follow-up when re-provisioning the fleet is on the table.
-  // Unset/empty in standalone → detail stays public (single-tenant box, nothing to gate).
-  healthAuth: CELL_SECRET,
+  // Standalone: LIVE_HEALTH_SECRET, optional. Unset/empty → the detail stays public
+  // (single-tenant box) without the git connections' part, which only a secret shows.
+  healthAuth: CELL_SECRET || process.env.LIVE_HEALTH_SECRET?.trim() || undefined,
   // content routes + MCP tools read/write the SAME live docs the ws rooms edit —
   // server-side, per-request-authorized (no ws client, no second data path)
   openDoc: (room) => server.hocuspocus.openDirectConnection(room),
@@ -965,14 +1039,41 @@ process.on("uncaughtException", (error) => {
   shutdown("uncaught exception", true);
 });
 
+/** what the boot learned of the GitLab connection, for the banner */
+function gitlabAtBoot(url: string): NonNullable<Parameters<typeof startupReport>[0]["gitlab"]> {
+  const token = gitlabToken?.state();
+  const listing = registry.syncHealth().problems.find((p) => p.source === "gitlab");
+  return {
+    url,
+    groups: GITLAB_GROUPS,
+    token:
+      token?.state === "ok"
+        ? { expiresAt: token.info.expiresAt }
+        : token?.state === "refused"
+          ? { refused: token.reason }
+          : token?.state === "unknown"
+            ? { unknown: token.reason }
+            : undefined,
+    expiryWarning: gitlabToken?.expiryWarning(),
+    unreachable: listing?.reason,
+  };
+}
+
 void (async () => {
-  // seed the registry from the connection source (local app key OR remote mint)
+  // seed the registry from the connection source (local app key OR remote mint), and
+  // ask the GitLab about its token meanwhile (its expiry is in the banner)
   if (connectionSource?.canEnumerate) {
-    await registry.sync().catch((e) => console.log(`registry sync failed: ${describeError(e)}`));
+    // a failure is the registry's ERROR line; the safety net below tries again
+    await Promise.all([registry.sync().catch(() => undefined), gitlabToken?.check()]);
     // the sync may have given the static fallback repo its installation — a
     // denial cached against the not-yet-synced row must not outlive it
     access.invalidate();
+    // without webhooks (or with a wrong secret) projects added and removed show up
+    // within 10 minutes; a failed sync is tried again sooner (repos/registry.ts)
+    registry.keepFresh();
   }
+  // the token's expiry, read again once a day (a WARN line within 14 days of it)
+  gitlabToken?.keepChecking();
   // tokens resolve through the synced registry — only now resume todo jobs
   todoJobs?.resume();
   const report = startupReport({
@@ -984,17 +1085,7 @@ void (async () => {
     hostContentInPlace: HOST_CONTENT_IN_PLACE,
     dataDir: DATA_DIR,
     repos: registry.list().map((r) => r.fullName),
-    ...(GITLAB_URL
-      ? {
-          gitlab: {
-            url: GITLAB_URL,
-            groups: (process.env.GITLAB_GROUPS ?? "")
-              .split(",")
-              .map((g) => g.trim())
-              .filter(Boolean),
-          },
-        }
-      : {}),
+    ...(GITLAB_URL ? { gitlab: gitlabAtBoot(GITLAB_URL) } : {}),
     enumeratesInstallations: Boolean(connectionSource?.canEnumerate),
     localUser: local?.user.login,
     mcp: { readOnly: MCP_READONLY, bpmnEdit: MCP_BPMN_EDIT },

@@ -251,7 +251,7 @@ call is gated by the caller's per-repo permission.
 | `save_decision_tests`         | write | Write `<decision>.tests.yaml` next to the model (`record` freezes today's behaviour).    |
 | `list_todo_types`             | read  | Forms a todo is filed with (registered with `create_todo`, not in read-only mode).       |
 | `create_todo`                 | write | File a todo of a type on a model and (optionally) concrete elements of it.               |
-| `close_todo`                  | write | Complete a todo in the tracker (`todoId` from `list_todos`).                             |
+| `close_todo`                  | write | Complete an open todo in the tracker (`todoId` from `list_todos`); a closed one stays.   |
 | `release_process`             | write | Open the release PR. Merge rights stay at the git provider.                              |
 
 Every tool also carries a short display `title` in sentence case, verb first, naming the notation

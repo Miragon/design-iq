@@ -8,11 +8,19 @@ import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { after, before, test } from "node:test";
 
+import { AppError } from "@designiq/http-kit";
+
 import { issueDescription, parseGitLabTemplate } from "../src/adapters/gitlab/issue-templates.ts";
 import { createGitLabIssueTracker } from "../src/adapters/gitlab/issues.ts";
 import { createGitLabProvider, gitlabReason } from "../src/adapters/gitlab/provider.ts";
 import { escapeQuickActions, unescapeQuickActions } from "../src/adapters/gitlab/quick-actions.ts";
-import { createGitLabSource, GITLAB_CONNECTION_REF, permissionOf } from "../src/adapters/gitlab/source.ts";
+import {
+  createGitLabSource,
+  GITLAB_CONNECTION_REF,
+  GitLabTokenRefused,
+  pendingDeletion,
+  permissionOf,
+} from "../src/adapters/gitlab/source.ts";
 import { parseBody, todoBody } from "../src/domain/todo-body.ts";
 import { DefiniteDenial, type RepoConnectionSource } from "../src/ports/connection-source.ts";
 import { GitHostError } from "../src/ports/git-provider.ts";
@@ -27,6 +35,30 @@ const mergeRequests: Array<Record<string, unknown>> = [];
 let base = "";
 /** what the next merge request POST answers (absent: it is opened) */
 let mrAnswer: { status: number; body: unknown; headers?: Record<string, string> } | undefined;
+/** answers the next merge request POSTs take first, one each */
+const mrAnswerQueue: Array<{ status: number; body: unknown }> = [];
+/** open merge requests of earlier releases on acme/models, by the token's bot (user 99) */
+const earlierMrs: Array<{ iid: number; source_branch: string; files: string[]; state: string; notes: string[] }> = [];
+/** projects the listing's second page carries besides other/notes */
+let moreProjects: Array<Record<string, unknown>> = [];
+/** project id → the content files its default branch has (HEAD …/repository/files/<name>) */
+const contentFiles: Record<string, string[]> = { "1": ["designiq.yml"], "3": ["bpmiq.yml"] }; // legacy-name-ok
+/** what HEAD …/repository/files answers instead, per project id */
+const fileAnswer: Record<string, number> = {};
+let fileReads = 0;
+/** what GET /personal_access_tokens/self answers for TOKEN */
+let tokenSelf: { status: number; body: unknown } = {
+  status: 200,
+  body: {
+    id: 14,
+    name: "designiq",
+    revoked: false,
+    active: true,
+    scopes: ["api"],
+    user_id: 99,
+    expires_at: "2027-01-29",
+  },
+};
 
 /** the issue templates of acme/models as GitLab's templates API serves them: the
  *  project's own on the first page, a group template of the same name on the second */
@@ -147,9 +179,26 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   const body = Buffer.concat(chunks).toString();
   const token = String(req.headers["private-token"] ?? "");
   requests.push({ method: req.method ?? "", url: req.url ?? "", body, token });
-  if (token !== TOKEN) return reply(res, 401, { message: "401 Unauthorized" });
+  // a token without the rights for this (GitLab's 403): a definite no
+  if (token === "glpat-noscope") return reply(res, 403, { error: "insufficient_scope" });
+  if (token !== TOKEN) {
+    return reply(res, 401, {
+      error: "invalid_token",
+      error_description: "Token was revoked. You have to re-authorize from the user.",
+    });
+  }
   const url = new URL(req.url ?? "/", "http://stub");
   const path = url.pathname.replace(/^\/api\/v4/, "");
+  if (path === "/personal_access_tokens/self") return reply(res, tokenSelf.status, tokenSelf.body);
+  if (path === "/user") return reply(res, 200, { id: 99, username: "group_4_bot" });
+  const file = /^\/projects\/(\d+)\/repository\/files\/([^/]+)$/.exec(path);
+  if (file && req.method === "HEAD") {
+    fileReads++;
+    const answer = fileAnswer[file[1]!];
+    if (answer) return reply(res, answer, {});
+    const has = (contentFiles[file[1]!] ?? []).includes(decodeURIComponent(file[2]!));
+    return reply(res, has ? 200 : 404, {});
+  }
   if (path === "/projects") {
     const page = url.searchParams.get("page");
     const rows =
@@ -172,7 +221,16 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
               archived: true,
             },
           ]
-        : [{ id: 3, path_with_namespace: "other/notes", default_branch: null, visibility: "public", avatar_url: null }];
+        : [
+            {
+              id: 3,
+              path_with_namespace: "other/notes",
+              default_branch: "main",
+              visibility: "public",
+              avatar_url: null,
+            },
+            ...moreProjects,
+          ];
     return reply(res, 200, rows, page === "1" ? { "x-next-page": "2" } : {});
   }
   if (path === "/users") {
@@ -221,12 +279,60 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       : reply(res, 404, { message: "404 Not found" });
   }
   if (path === "/projects/acme%2Fmodels/merge_requests" && req.method === "POST") {
+    const queued = mrAnswerQueue.shift();
+    if (queued) return reply(res, queued.status, queued.body);
     if (mrAnswer) return reply(res, mrAnswer.status, mrAnswer.body, mrAnswer.headers);
-    const input = JSON.parse(body) as { title: string; description: string };
-    const mr: Record<string, unknown> = { title: input.title, state: "opened", labels: [], assignees: [], ran: [] };
+    const input = JSON.parse(body) as { title: string; description: string; source_branch: string };
+    const mr: Record<string, unknown> = {
+      title: input.title,
+      source_branch: input.source_branch,
+      state: "opened",
+      labels: [],
+      assignees: [],
+      ran: [],
+    };
     mr.description = runQuickActions(mr, input.description);
     mergeRequests.push(mr);
     return reply(res, 201, { iid: 7, web_url: `${base}/acme/models/-/merge_requests/7` });
+  }
+  if (path === "/projects/acme%2Fmodels/merge_requests" && req.method === "GET" && url.searchParams.has("author_id")) {
+    const mine = url.searchParams.get("author_id") === "99" && url.searchParams.get("state") === "opened";
+    return reply(
+      res,
+      200,
+      mine
+        ? earlierMrs
+            .filter((mr) => mr.state === "opened")
+            .map((mr) => ({
+              iid: mr.iid,
+              web_url: `${base}/acme/models/-/merge_requests/${mr.iid}`,
+              source_branch: mr.source_branch,
+              target_branch: "main",
+            }))
+        : [],
+    );
+  }
+  if (path === "/projects/acme%2Fmodels/repository/compare") {
+    // a merge request's own diff is computed after it is opened; the compare of its
+    // branch is there at once
+    const compared = earlierMrs.find((mr) => mr.source_branch === url.searchParams.get("to"));
+    const known = compared && url.searchParams.get("from") === "main";
+    return reply(res, known ? 200 : 404, {
+      diffs: known ? compared.files.map((f) => ({ old_path: f, new_path: f })) : [],
+    });
+  }
+  const earlier = /^\/projects\/acme%2Fmodels\/merge_requests\/(\d+)(\/notes)?$/.exec(path);
+  const earlierMr = earlier ? earlierMrs.find((mr) => mr.iid === Number(earlier[1])) : undefined;
+  if (earlierMr && !earlier![2] && req.method === "GET") {
+    return reply(res, 200, { iid: earlierMr.iid, state: earlierMr.state });
+  }
+  if (earlierMr && earlier![2] === "/notes" && req.method === "POST") {
+    earlierMr.notes.push((JSON.parse(body) as { body: string }).body);
+    return reply(res, 201, { id: 1 });
+  }
+  if (earlierMr && !earlier![2] && req.method === "PUT") {
+    if ((JSON.parse(body) as { state_event?: string }).state_event === "close") earlierMr.state = "closed";
+    return reply(res, 200, { iid: earlierMr.iid });
   }
   if (path === "/projects/acme%2Fmodels/merge_requests" && req.method === "GET") {
     const open = url.searchParams.get("state") === "opened" && url.searchParams.get("source_branch") === "release/x";
@@ -312,6 +418,64 @@ test("listConnectedRepos: every page, archived projects out, the GitLab's one re
     ["acme/models"],
     "GITLAB_GROUPS narrows the set",
   );
+  assert.match(
+    requests.findLast((r) => r.url.includes("/projects?"))!.url,
+    /[?&]active=true(?:&|$)/,
+    "GitLab is asked for active projects only (neither archived nor pending deletion)",
+  );
+});
+
+test("listConnectedRepos: only content repositories, none pending deletion; a project GitLab cannot be asked about stays", async (t) => {
+  moreProjects = [
+    // a code project in the same group: no designiq.yml
+    { id: 4, path_with_namespace: "acme/code", default_branch: "main", visibility: "private", avatar_url: null },
+    // an empty project: no default branch, no file
+    { id: 5, path_with_namespace: "acme/empty", default_branch: null, visibility: "private", avatar_url: null },
+    // deleted in GitLab, kept for its delayed deletion (an older GitLab ignores `active`)
+    {
+      id: 6,
+      path_with_namespace: "acme/gl-extra-deletion_scheduled-6",
+      default_branch: "main",
+      visibility: "private",
+      avatar_url: null,
+      marked_for_deletion_at: "2026-11-30",
+    },
+    // in a group whose deletion is scheduled
+    {
+      id: 7,
+      path_with_namespace: "old-deletion_scheduled-33/flows",
+      default_branch: "main",
+      visibility: "private",
+      avatar_url: null,
+    },
+    // a content repository whose file GitLab could not be asked about
+    { id: 8, path_with_namespace: "acme/flaky", default_branch: "main", visibility: "private", avatar_url: null },
+  ];
+  Object.assign(contentFiles, { "4": [], "6": ["designiq.yml"], "7": ["designiq.yml"], "8": ["designiq.yml"] });
+  t.after(() => {
+    moreProjects = [];
+    delete fileAnswer["8"];
+  });
+  let clock = 1_000_000;
+  const src = createGitLabSource({ baseUrl: base, token: TOKEN, now: () => clock });
+  const names = async () => (await src.listConnectedRepos()).repos.map((r) => r.fullName);
+  assert.deepEqual(await names(), ["acme/models", "other/notes", "acme/flaky"], "designiq.yml, the legacy name too");
+  // a yes is reused for an hour: a sync of many projects stays cheap; a no is asked again
+  const reads = fileReads;
+  assert.deepEqual(await names(), ["acme/models", "other/notes", "acme/flaky"]);
+  assert.equal(fileReads - reads, 2, "only acme/code asked again (designiq.yml, then the legacy name)");
+  // a code project that gains a designiq.yml shows up with the next sync (GitLab does not
+  // move its last activity for the push at once: nothing of it may wait)
+  contentFiles["4"] = ["designiq.yml"];
+  assert.ok((await names()).includes("acme/code"));
+  // GitLab cannot be asked (a 500): the last answer stands, a failure never takes a repository away
+  fileAnswer["8"] = 500;
+  clock += 2 * 60 * 60_000;
+  assert.ok((await names()).includes("acme/flaky"));
+  assert.equal(pendingDeletion({ path_with_namespace: "acme/x-deletion_scheduled-12" }), true);
+  assert.equal(pendingDeletion({ path_with_namespace: "acme-deletion_scheduled-4/sub/x" }), true);
+  assert.equal(pendingDeletion({ path_with_namespace: "acme/deletion_scheduled" }), false);
+  assert.equal(pendingDeletion({ path_with_namespace: "acme/x", marked_for_deletion_on: "2026-12-07" }), true);
 });
 
 test("checkUserPermission: the effective membership; the GitLab username where it differs; a revoked token is a definite no", async () => {
@@ -339,8 +503,16 @@ test("checkUserPermission: the effective membership; the GitLab username where i
     gitlabLogin: null,
   });
   assert.equal(noGitLab, "none");
+  // a token GitLab refuses (401) says nothing about petra: no answer, never a definite no
   const revoked = createGitLabSource({ baseUrl: base, token: "glpat-revoked" });
-  await assert.rejects(revoked.checkUserPermission!(ref, "petra", "acme/models"), DefiniteDenial);
+  await assert.rejects(revoked.checkUserPermission!(ref, "petra", "acme/models"), (e) => {
+    assert.ok(e instanceof GitLabTokenRefused && !(e instanceof DefiniteDenial), String(e));
+    assert.match(String(e), /GITLAB_TOKEN/);
+    return true;
+  });
+  // a token GitLab takes but whose rights do not reach (403): a definite no
+  const noScope = createGitLabSource({ baseUrl: base, token: "glpat-noscope" });
+  await assert.rejects(noScope.checkUserPermission!(ref, "petra", "acme/models"), DefiniteDenial);
   assert.deepEqual([50, 40, 30, 20, 10, 0].map(permissionOf), ["admin", "maintain", "write", "read", "read", "none"]);
 });
 
@@ -358,8 +530,54 @@ test("webhooks: the X-Gitlab-Token decides, a membership event resyncs, a push d
       ?.membershipChanged,
     false,
   );
-  assert.equal(src.verifyWebhook({ "x-gitlab-token": "wrong" }, Buffer.from(""))?.authentic, false);
+  const refused = src.verifyWebhook({ "x-gitlab-token": "wrong", "x-gitlab-event": "System Hook" }, Buffer.from(""));
+  assert.equal(refused?.authentic, false);
+  assert.equal(refused?.refusal, "X-Gitlab-Token does not match GITLAB_WEBHOOK_SECRET (event System Hook)");
+  assert.doesNotMatch(refused?.refusal ?? "", /s3cret|wrong/, "the log line names no secret");
+  assert.equal(src.verifyWebhook({}, Buffer.from(""))?.refusal, "no X-Gitlab-Token (event unnamed)");
   assert.equal(createGitLabSource({ baseUrl: base, token: TOKEN }).verifyWebhook({}, Buffer.from("")), undefined);
+});
+
+test("webhooks: an instance system hook counts by its event_name, so a push anywhere in the GitLab syncs nothing", () => {
+  const src = createGitLabSource({ baseUrl: base, token: TOKEN, webhookSecret: "s3cret" });
+  const system = (body: unknown) =>
+    src.verifyWebhook(
+      { "x-gitlab-token": "s3cret", "x-gitlab-event": "System Hook" },
+      Buffer.from(typeof body === "string" ? body : JSON.stringify(body)),
+    )?.membershipChanged;
+  // GitLab's default triggers of a system hook (repository_update on): every push of every project
+  for (const event_name of [
+    "push",
+    "tag_push",
+    "repository_update",
+    "user_create",
+    "key_create",
+    "user_failed_login",
+  ]) {
+    assert.equal(system({ event_name }), false, event_name);
+  }
+  assert.equal(system({ object_kind: "merge_request" }), false, "a merge request event has no event_name");
+  assert.equal(system("not json"), false);
+  for (const event_name of [
+    "project_create",
+    "project_destroy",
+    "project_rename",
+    "project_transfer",
+    "project_update",
+    "user_add_to_team",
+    "user_remove_from_team",
+    "user_update_for_team",
+    "user_add_to_group",
+    "user_remove_from_group",
+    "user_update_for_group",
+    "group_create",
+    "group_destroy",
+    "group_rename",
+    "user_destroy",
+    "user_rename",
+  ]) {
+    assert.equal(system({ event_name }), true, event_name);
+  }
 });
 
 test("provider: the push URL carries the token as oauth2's password; a release is a merge request", async () => {
@@ -1088,6 +1306,11 @@ test("composeSources: each repository to its connection; a failed GitLab listing
   ]);
   const partial = await gitlabDown.listConnectedRepos();
   assert.ok(partial.knownRefs.has(-1) && !partial.enumeratedRefs.has(-1), "known, not enumerated: nothing pruned");
+  assert.deepEqual(
+    partial.failed?.map((f) => f.source),
+    ["gitlab"],
+    "the registry hears which connection failed (/healthz, the startup report)",
+  );
   const githubDown = composeSources({ ...github, listConnectedRepos: () => Promise.reject(new Error("down")) }, [
     { source: gitlab, owns: (ref) => ref === -1, fixedRefs: [-1] },
   ]);
@@ -1135,4 +1358,569 @@ test("registry: a name GitHub and the GitLab both list stays with the connection
   gitlabUp = true;
   await fresh.sync();
   assert.equal(fresh.get("acme/models")?.installationId, 42);
+});
+
+test("an expired or revoked GITLAB_TOKEN is no one losing access: the access cache keeps the stored answers and ends no connection, the log names GITLAB_TOKEN once (ERROR)", async (t) => {
+  const { AccessCache } = await import("../src/repos/access.ts");
+  const { createGitLabToken } = await import("../src/adapters/gitlab/token.ts");
+  const errors: string[] = [];
+  t.mock.method(console, "error", (...args: unknown[]) => void errors.push(args.join(" ")));
+  t.mock.method(console, "log", () => {});
+  const revoked = "glpat-revoked";
+  const token = createGitLabToken({ baseUrl: base, token: revoked });
+  const src = createGitLabSource({ baseUrl: base, token: revoked, watch: token.watch });
+  // petra could write an hour ago (live.db's access_answers)
+  const stored = new Map([["oidc:petra|acme/models", { ok: true, at: Date.now() - 60 * 60_000 }]]);
+  const access = new AccessCache(src, {
+    get: (user, repo) => stored.get(`${user}|${repo}`),
+    set: (user, repo, ok, at) => void stored.set(`${user}|${repo}`, { ok, at }),
+  });
+  const repo = {
+    fullName: "acme/models",
+    defaultBranch: "main",
+    private: true,
+    avatarUrl: null,
+    installationId: GITLAB_CONNECTION_REF,
+    suspended: false,
+  };
+  const session = (id: string, login: string) => ({
+    id,
+    user: { login, name: login, avatarUrl: null, provider: "oidc" },
+    createdAt: Date.now(),
+  });
+  assert.equal(await access.canWrite(session("s1", "petra"), repo), true, "the stored answer stands in");
+  // the access check's own 401 told the token's watch: refused at once, not at the next daily check
+  assert.equal(token.state().state, "refused");
+  assert.equal(await access.revoked(session("s2", "petra"), repo), false, "an open connection stays");
+  assert.equal(stored.get("oidc:petra|acme/models")?.ok, true, "no denial is stored over it");
+  // someone with no known answer is not let in, and not told no for good either
+  assert.equal(await access.canWrite(session("s3", "max"), repo), false);
+  assert.equal(await access.revoked(session("s4", "max"), repo), false);
+  await token.check();
+  assert.equal(token.state().state, "refused");
+  const named = errors.filter((line) => line.includes("GITLAB_TOKEN"));
+  assert.equal(named.length, 1, errors.join("\n"));
+  assert.match(named[0]!, /^GITLAB_TOKEN was refused by .* \(401: invalid_token; Token was revoked\./);
+  assert.match(token.problem() ?? "", /GitLab refused its access token/);
+});
+
+test("the token's expiry: read from GitLab, a WARN line within 14 days, the state for /healthz; a refused token works again once GitLab takes it", async (t) => {
+  const { createGitLabToken, daysUntil } = await import("../src/adapters/gitlab/token.ts");
+  const warns: string[] = [];
+  const logs: string[] = [];
+  t.mock.method(console, "warn", (...args: unknown[]) => void warns.push(args.join(" ")));
+  t.mock.method(console, "log", (...args: unknown[]) => void logs.push(args.join(" ")));
+  t.mock.method(console, "error", () => {});
+  t.after(() => {
+    tokenSelf = {
+      status: 200,
+      body: { id: 14, name: "designiq", active: true, scopes: ["api"], user_id: 99, expires_at: "2027-01-29" },
+    };
+  });
+  let clock = Date.parse("2026-11-30T09:00:00Z");
+  const token = createGitLabToken({ baseUrl: base, token: TOKEN }, { now: () => clock, recheckMs: 0 });
+  assert.deepEqual(token.state(), { state: "unchecked" });
+  const ok = await token.check();
+  assert.equal(ok.state, "ok");
+  assert.deepEqual(ok.state === "ok" && ok.info, {
+    name: "designiq",
+    expiresAt: "2027-01-29",
+    userId: 99,
+    scopes: ["api"],
+  });
+  assert.equal(token.expiryWarning(), undefined, "60 days ahead: nothing to say");
+  assert.deepEqual(warns, []);
+  // two weeks before it expires
+  clock = Date.parse("2027-01-16T09:00:00Z");
+  await token.check();
+  assert.equal(
+    token.expiryWarning(),
+    "GITLAB_TOKEN expires on 2027-01-29 (in 13 days): create a new one (scope api, role Developer) and set it " +
+      "before then, or designIQ loses its access to GitLab that day",
+  );
+  assert.deepEqual(warns, [token.expiryWarning()], "a warn line (the log marks its level)");
+  assert.equal(daysUntil("2027-01-29", Date.parse("2027-01-29T08:00:00Z")), 0);
+  // a token without an expiry
+  tokenSelf = { status: 200, body: { name: "bot", active: true, scopes: ["api"], user_id: 99, expires_at: null } };
+  await token.check();
+  assert.equal(token.expiryWarning(), undefined);
+  // refused (an odd 401 on one request), then GitLab takes it again
+  token.watch.refused("/projects", JSON.stringify({ message: "401 Unauthorized" }));
+  assert.equal(token.state().state, "refused");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(token.state().state, "ok", "GitLab's own word about its token ends the refusal");
+  assert.ok(logs.some((line) => line.startsWith("GitLab takes GITLAB_TOKEN again")));
+  // GitLab without the endpoint, or no answer: unknown, nothing claimed
+  tokenSelf = { status: 404, body: { message: "404 Not Found" } };
+  const unknown = await token.check();
+  assert.equal(unknown.state, "unknown");
+});
+
+test("a token GitLab did not answer about at boot is asked again once GitLab answers a request: ok with its expiry, named in the log; a GitLab without the endpoint is not asked on every request", async (t) => {
+  const { createGitLabToken } = await import("../src/adapters/gitlab/token.ts");
+  const logs: string[] = [];
+  t.mock.method(console, "log", (...args: unknown[]) => void logs.push(args.join(" ")));
+  const usual = tokenSelf;
+  t.after(() => {
+    tokenSelf = usual;
+  });
+  // the boot of the review's run: GitLab not up yet after a site restart (nothing listens)
+  const closed = createServer();
+  await new Promise<void>((resolve) => closed.listen(0, "127.0.0.1", resolve));
+  const down = `http://127.0.0.1:${(closed.address() as { port: number }).port}`;
+  await new Promise((resolve) => closed.close(resolve));
+  const gitlab = { baseUrl: down, token: TOKEN };
+  const token = createGitLabToken(gitlab, { recheckMs: 0 });
+  // the connector's requests, which reach GitLab once it is up
+  const src = createGitLabSource({ baseUrl: base, token: TOKEN, watch: token.watch });
+  const boot = await token.check();
+  assert.equal(boot.state, "unknown");
+  assert.match(boot.state === "unknown" ? boot.reason : "", /ECONNREFUSED/);
+  // GitLab is up and the registry's retry lists: the token is asked about again, unprompted
+  gitlab.baseUrl = base;
+  await src.listConnectedRepos();
+  for (let i = 0; i < 50 && token.state().state !== "ok"; i++) await new Promise((r) => setTimeout(r, 10));
+  const now = token.state();
+  assert.equal(now.state, "ok", "GitLab answers again: the boot's unknown and its reason are gone");
+  assert.equal(now.state === "ok" && now.info.expiresAt, "2027-01-29");
+  assert.ok(
+    logs.some((line) => /^GitLab takes GITLAB_TOKEN \(.*\): it expires on 2027-01-29$/.test(line)),
+    logs.join("\n"),
+  );
+  // at most once a minute (here 150 ms): an answer within it is asked about at its end, not dropped
+  const late = { baseUrl: down, token: TOKEN };
+  const minute = createGitLabToken(late, { recheckMs: 150 });
+  const lateSrc = createGitLabSource({ baseUrl: base, token: TOKEN, watch: minute.watch });
+  assert.equal((await minute.check()).state, "unknown");
+  late.baseUrl = base;
+  await lateSrc.listConnectedRepos();
+  assert.equal(minute.state().state, "unknown", "within the minute of the boot's check: not yet");
+  for (let i = 0; i < 100 && minute.state().state !== "ok"; i++) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(minute.state().state, "ok", "asked at the minute's end, with no request after it");
+  // GitLab while it starts: its proxy answers 502, the next request it answers asks again
+  tokenSelf = { status: 502, body: { message: "502 Bad Gateway" } };
+  assert.equal((await token.check()).state, "unknown");
+  tokenSelf = usual;
+  await src.listConnectedRepos();
+  for (let i = 0; i < 50 && token.state().state !== "ok"; i++) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(token.state().state, "ok");
+  // a GitLab without the endpoint (before 15.5): unknown, and not asked on every request
+  tokenSelf = { status: 404, body: { message: "404 Not Found" } };
+  assert.equal((await token.check()).state, "unknown");
+  const asks = (): number => requests.filter((r) => r.url.startsWith("/api/v4/personal_access_tokens/self")).length;
+  const before = asks();
+  await src.listConnectedRepos();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(asks(), before);
+});
+
+test("provider: a merge request GitLab refuses because it does not see the pushed branch yet is opened on the next try; another refusal is not tried again", async (t) => {
+  t.mock.method(console, "log", () => {});
+  const waits: number[] = [];
+  const provider = createGitLabProvider({
+    baseUrl: base,
+    retryDelaysMs: [500, 1000, 2000],
+    sleep: async (ms) => void waits.push(ms),
+  });
+  const pr = { branch: "release/x", base: "main", title: "T", body: "B" };
+  const notSeen = { status: 400, body: { message: { source_branch: ["does not exist"] } } };
+  mrAnswerQueue.push(notSeen, notSeen);
+  assert.deepEqual(await provider.createPullRequest(TOKEN, "acme/models", pr), {
+    url: `${base}/acme/models/-/merge_requests/7`,
+    number: 7,
+  });
+  assert.deepEqual(waits, [500, 1000]);
+  // GitLab never sees it: the last refusal is the answer
+  waits.length = 0;
+  mrAnswerQueue.push(notSeen, notSeen, notSeen, notSeen);
+  await assert.rejects(
+    provider.createPullRequest(TOKEN, "acme/models", pr),
+    (e) => e instanceof GitHostError && e.status === 400 && e.reason === "source_branch does not exist",
+  );
+  assert.deepEqual(waits, [500, 1000, 2000]);
+  // any other refusal is the answer at once
+  waits.length = 0;
+  mrAnswerQueue.push({ status: 400, body: { message: { target_branch: ["is invalid"] } } });
+  await assert.rejects(provider.createPullRequest(TOKEN, "acme/models", pr), GitHostError);
+  assert.deepEqual(waits, []);
+});
+
+test("issue tracker: close_todo closes an open todo only, once; an id that is no issue number, an issue that is no todo or none at all is a 404 that names it", async () => {
+  const tracker = createGitLabIssueTracker({ baseUrl: base, token: TOKEN });
+  const anchor = { ...ANCHOR, model: "closing", file: "processes/closing.bpmn" };
+  const todo = await tracker.createTodo("acme/models", { title: "Close me", body: "x", anchor, author: "petra" });
+  const issue = issues.find((i) => String(i.iid) === todo.id)!;
+  await tracker.closeTodo("acme/models", todo.id, "ana");
+  await tracker.closeTodo("acme/models", todo.id, "ana");
+  assert.equal(issue.state, "closed");
+  assert.equal((issue.notes as string[]).length, 1, "a repeated close leaves no second note");
+  // a plain issue of the project (filed by hand, no todo label)
+  issues.push({
+    iid: issues.length + 1,
+    web_url: `${base}/acme/models/-/issues/${issues.length + 1}`,
+    title: "A bug",
+    description: "not a todo",
+    state: "opened",
+    labels: ["bug"],
+    assignees: [],
+    created_at: "2026-11-28T10:00:00Z",
+  });
+  const plain = issues.at(-1)!;
+  const notFound = (code: string, message: RegExp) => (e: unknown) =>
+    e instanceof AppError && e.code === code && e.status === 404 && message.test(e.message);
+  await assert.rejects(
+    tracker.closeTodo("acme/models", String(plain.iid), "ana"),
+    notFound("todos/not-found", /^#\d+ in acme\/models is no designIQ todo/),
+  );
+  assert.equal(plain.state, "opened", "never closed");
+  assert.equal(plain.notes, undefined, "no note on it either");
+  await assert.rejects(
+    tracker.closeTodo("acme/models", "999", "ana"),
+    notFound("todos/not-found", /^todo #999 not found in acme\/models$/),
+  );
+  const before = requests.length;
+  await assert.rejects(
+    tracker.closeTodo("acme/models", "../../projects", "ana"),
+    notFound("todos/not-found", /a todo's id is its issue number/),
+  );
+  assert.equal(requests.length, before, "an id that is no issue number never reaches GitLab");
+});
+
+test("issue tracker: GitLab's failures in a person's words: a refused token, a 5xx and no answer are 502s that say what to do", async () => {
+  const revoked = createGitLabIssueTracker({ baseUrl: base, token: "glpat-revoked" });
+  await assert.rejects(revoked.listTodos("acme/models"), (e) => {
+    assert.ok(e instanceof AppError, String(e));
+    assert.equal(e.code, "todos/gitlab-token-refused");
+    assert.equal(e.status, 502);
+    assert.match(e.message, /GitLab refused designIQ's access token.*GITLAB_TOKEN/);
+    return true;
+  });
+  const down = createGitLabIssueTracker({ baseUrl: "http://127.0.0.1:1", token: TOKEN });
+  await assert.rejects(down.listTodos("acme/models"), (e) => {
+    assert.ok(e instanceof AppError, String(e));
+    assert.equal(e.code, "todos/gitlab-unreachable");
+    assert.equal(e.status, 502);
+    assert.match(e.message, /^GitLab did not answer \(/);
+    assert.doesNotMatch(e.message, /\/api\/v4|127\.0\.0\.1:1\/api/, "no API path");
+    return true;
+  });
+  const server5xx = createServer((_req, res) => reply(res, 502, { message: "502 Bad Gateway" }));
+  await new Promise<void>((resolve) => server5xx.listen(0, "127.0.0.1", resolve));
+  try {
+    const failing = createGitLabIssueTracker({
+      baseUrl: `http://127.0.0.1:${(server5xx.address() as { port: number }).port}`,
+      token: TOKEN,
+    });
+    await assert.rejects(failing.listTodos("acme/models"), (e) => {
+      assert.ok(e instanceof AppError, String(e));
+      assert.equal(e.code, "todos/gitlab-failed");
+      assert.equal(
+        e.message,
+        "GitLab answered 502 (502 Bad Gateway) for the todos of acme/models. Try again in a moment.",
+      );
+      return true;
+    });
+  } finally {
+    server5xx.close();
+  }
+});
+
+test("a todo saved from GitLab's rich text editor reads back as written: its 📍 shortcode is no text, its escapes are undone", async () => {
+  const tracker = createGitLabIssueTracker({ baseUrl: base, token: TOKEN, publicUrl: "https://designiq.example" });
+  const anchor = { ...ANCHOR, model: "rich", file: "processes/rich.bpmn" };
+  const todo = await tracker.createTodo("acme/models", {
+    title: "Rich",
+    body: "Is ~dunning missing? Check *all* of it_now.",
+    anchor,
+    author: "petra",
+  });
+  const issue = issues.find((i) => String(i.iid) === todo.id)!;
+  // what GitLab 19.6's rich text editor saved: the emoji as its shortcode, Markdown's specials escaped
+  issue.description = String(issue.description)
+    .replace("📍 [", ":round_pushpin: [")
+    .replace("~dunning", "\\~dunning")
+    .replace("*all*", "\\*all\\*");
+  const back = (await tracker.listTodos("acme/models", { notation: "bpmn", id: "rich" })).find((x) => x.id === todo.id);
+  assert.equal(back?.body, "Is ~dunning missing? Check *all* of it_now.");
+  assert.equal(back?.author, "petra");
+  assert.equal(back?.anchor?.elements[0]?.id, "Task_a");
+});
+
+test("only a description GitLab's rich text editor saved has its escapes undone, every one of CommonMark's but in code; the person's own backslashes stay, also after a re-anchor", async () => {
+  const tracker = createGitLabIssueTracker({ baseUrl: base, token: TOKEN, publicUrl: "https://designiq.example" });
+  // what petra wrote in the acceptance run of the review, a todo anchored at its model (no 📍 line)
+  const written = [
+    "-> escalate to finance first",
+    "",
+    "Price is 5*3 per unit and the field is order_id_old.",
+    "",
+    "Use the [draft] label ~urgent.",
+    "",
+    "Path C:\\temp\\new and the regex a\\*b as written.",
+    "",
+    "Keep this line.",
+  ].join("\n");
+  const anchor = { ...ANCHOR, model: "rich-run", file: "processes/rich-run.bpmn", elements: [] };
+  const todo = await tracker.createTodo("acme/models", {
+    title: "Review rich text round trip",
+    body: written,
+    anchor,
+    author: "petra",
+  });
+  const read = async (model: string) =>
+    (await tracker.listTodos("acme/models", { notation: "bpmn", id: model })).find((x) => x.id === todo.id);
+  // filed from designIQ and never saved in GitLab: every backslash is petra's
+  assert.equal((await read("rich-run"))?.body, written);
+  // what GitLab 19.6's rich text editor saved once petra typed one sentence there, byte for
+  // byte as on the acceptance stack (but the model's name): the anchor's comment trimmed,
+  // Markdown's specials escaped, the fenced code block as it was
+  const issue = issues.find((i) => String(i.iid) === todo.id)!;
+  issue.description = [
+    "<!--bpmiq:todo v1", // legacy-name-ok: the anchor's marker
+    "notation: bpmn",
+    "model: rich-run",
+    "file: processes/rich-run.bpmn-->",
+    "",
+    "\\-\\> escalate to finance first",
+    "",
+    "Price is 5\\*3 per unit and the field is order_id_old.",
+    "",
+    "Use the \\[draft\\] label \\~urgent.",
+    "",
+    "Path C:\\\\temp\\\\new and the regex a\\*b as written.",
+    "",
+    "Keep this line. Edited in GitLab rich text.",
+    "",
+    "```",
+    "grep 'a\\*b' \\[log\\]",
+    "```",
+    "",
+    "_Created from the designIQ live model by @petra_",
+  ].join("\n");
+  const saved =
+    "-> escalate to finance first\n\nPrice is 5*3 per unit and the field is order_id_old.\n\n" +
+    "Use the [draft] label ~urgent.\n\nPath C:\\temp\\new and the regex a*b as written.\n\n" +
+    "Keep this line. Edited in GitLab rich text.\n\n```\ngrep 'a\\*b' \\[log\\]\n```";
+  const back = await read("rich-run");
+  assert.equal(back?.body, saved, "the editor's `\\-\\>` and `\\\\` too; a code block as it stands");
+  assert.equal(back?.author, "petra");
+  assert.equal(back?.anchor?.model, "rich-run");
+  // a re-anchor writes the anchor in designIQ's form: the todo still reads as saved there
+  assert.equal(
+    await tracker.retargetTodo(
+      "acme/models",
+      todo.id,
+      { notation: "bpmn", id: "rich-run" },
+      { model: "rich-run-2", file: "processes/rich-run-2.bpmn" },
+    ),
+    "moved",
+  );
+  const moved = await read("rich-run-2");
+  assert.equal(moved?.anchor?.model, "rich-run-2");
+  assert.equal(moved?.body, saved);
+});
+
+test("a release on the GitLab while another was pushed a moment before: its merge request is opened once GitLab sees the branch; earlier releases of its files are named, the one it supersedes closed", async (t) => {
+  t.mock.method(console, "log", () => {});
+  const { mkdirSync, mkdtempSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { runGit } = await import("../src/adapters/git/run.ts");
+  const { releaseFiles } = await import("../src/release.ts");
+  const root = mkdtempSync(join(tmpdir(), "designiq-gitlab-race-"));
+  const origin = join(root, "origin.git");
+  const workspace = join(root, "workspace");
+  const id = ["-c", "user.name=t", "-c", "user.email=t@test"];
+  await runGit(["init", "--bare", "-b", "main", origin]);
+  await runGit(["clone", origin, workspace]);
+  mkdirSync(join(workspace, "processes"), { recursive: true });
+  writeFileSync(join(workspace, "designiq.yml"), "models: processes\n");
+  writeFileSync(join(workspace, "processes", "order.bpmn"), "<v1/>");
+  writeFileSync(join(workspace, "processes", "other.bpmn"), "<v1/>");
+  await runGit(["-C", workspace, "add", "--all"]);
+  await runGit(["-C", workspace, ...id, "commit", "-m", "initial"]);
+  await runGit(["-C", workspace, "push", "origin", "main"]);
+  writeFileSync(join(workspace, "processes", "order.bpmn"), "<v2/>");
+  // open releases by the token's bot: one of order.bpmn alone (a conflict resolved since),
+  // one of order.bpmn and another file, one of another file only
+  earlierMrs.push(
+    {
+      iid: 2,
+      source_branch: "release/notify-wording-2026-11-30-09-54-56-aaaaaa",
+      files: ["processes/order.bpmn"],
+      state: "opened",
+      notes: [],
+    },
+    {
+      iid: 3,
+      source_branch: "release/both-2026-11-30-09-55-00-bbbbbb",
+      files: ["processes/order.bpmn", "processes/other.bpmn"],
+      state: "opened",
+      notes: [],
+    },
+    {
+      iid: 4,
+      source_branch: "release/other-2026-11-30-09-56-00-cccccc",
+      files: ["processes/other.bpmn"],
+      state: "opened",
+      notes: [],
+    },
+  );
+  t.after(() => void earlierMrs.splice(0));
+  // GitLab has not seen the pushed branch yet (another release's push is being processed)
+  mrAnswerQueue.push({ status: 400, body: { message: { source_branch: ["does not exist"] } } });
+  const repo = {
+    fullName: "acme/models",
+    defaultBranch: "main",
+    private: true,
+    avatarUrl: null,
+    installationId: GITLAB_CONNECTION_REF,
+    suspended: false,
+  };
+  const deps = {
+    workspaces: {
+      ensure: async () => workspace,
+      changedFiles: async () => [{ path: "processes/order.bpmn", status: "modified" as const }],
+    },
+    connectionSource: { cloneToken: async () => TOKEN },
+  };
+  const session = {
+    id: "s1",
+    user: { login: "ana", name: "Ana", avatarUrl: null, provider: "oidc" },
+    createdAt: Date.now(),
+  };
+  const provider = createGitLabSource({ baseUrl: base, token: TOKEN }).providerFor!(GITLAB_CONNECTION_REF)!;
+  process.env.LIVE_PUSH_URL_OVERRIDE = origin;
+  try {
+    const now = new Date("2026-11-30T09:54:56Z");
+    const result = await releaseFiles(
+      deps,
+      session,
+      provider,
+      repo,
+      { files: ["processes/order.bpmn"], title: "Notify wording" },
+      now,
+    );
+    assert.equal(result.pr, `${base}/acme/models/-/merge_requests/7`, "opened on the second try");
+    assert.match(result.branch, /^release\/notify-wording-2026-11-30-09-54-56-[0-9a-f]{6}$/, "a name of its own");
+    const { stdout: branches } = await runGit(["-C", origin, "branch", "--list", "release/*"]);
+    assert.ok(
+      branches.split("\n").some((line) => line.trim() === result.branch),
+      "its branch was not taken away again",
+    );
+    const description = String(mergeRequests.at(-1)!.description);
+    assert.match(description, /### Earlier releases of these files\n/);
+    assert.match(description, /^- !2: `processes\/order\.bpmn` \(closed: this one ships all of it\)$/m);
+    assert.match(description, /^- !3: `processes\/order\.bpmn`$/m, "!3 ships another file too: named, not closed");
+    assert.doesNotMatch(description, /!4/, "a release of other files only is none of its business");
+    const [two, three, four] = earlierMrs;
+    assert.equal(two!.state, "closed");
+    assert.equal(
+      two!.notes[0],
+      `Superseded by ${base}/acme/models/-/merge_requests/7, released from designIQ by @ana: it ships the same ` +
+        "files in their newer state, so this merge request is closed.",
+    );
+    assert.deepEqual([three!.state, three!.notes, four!.state], ["opened", [], "opened"]);
+    // the same title in the same second again: another name, no collision
+    writeFileSync(join(workspace, "processes", "order.bpmn"), "<v3/>");
+    await runGit(["-C", workspace, "fetch", "origin"]);
+    const again = await releaseFiles(
+      deps,
+      session,
+      provider,
+      repo,
+      { files: ["processes/order.bpmn"], title: "Notify wording" },
+      now,
+    );
+    assert.notEqual(again.branch, result.branch);
+  } finally {
+    delete process.env.LIVE_PUSH_URL_OVERRIDE;
+  }
+});
+
+test("a release whose fetch GitLab refuses for its token (git asks for a user name) asks for a new GITLAB_TOKEN, nothing released", async (t) => {
+  const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { runGit } = await import("../src/adapters/git/run.ts");
+  const { releaseFiles } = await import("../src/release.ts");
+  // GitLab's git over HTTP once the token is revoked: 401 for every request, as the run's
+  const refusing = createServer((_req, res) => {
+    res.writeHead(401, { "www-authenticate": 'Basic realm="GitLab"', "content-type": "text/plain" });
+    res.end("HTTP Basic: Access denied.");
+  });
+  await new Promise<void>((resolve) => refusing.listen(0, "127.0.0.1", resolve));
+  t.after(() => refusing.close());
+  const root = mkdtempSync(join(tmpdir(), "designiq-gitlab-refused-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const workspace = join(root, "workspace");
+  const id = ["-c", "user.name=t", "-c", "user.email=t@test"];
+  await runGit(["init", "-b", "main", workspace]);
+  mkdirSync(join(workspace, "processes"), { recursive: true });
+  writeFileSync(join(workspace, "designiq.yml"), "models: processes\n");
+  writeFileSync(join(workspace, "processes", "order.bpmn"), "<v1/>");
+  await runGit(["-C", workspace, "add", "--all"]);
+  await runGit(["-C", workspace, ...id, "commit", "-m", "initial"]);
+  const port = (refusing.address() as { port: number }).port;
+  await runGit(["-C", workspace, "remote", "add", "origin", `http://127.0.0.1:${port}/acme/models.git`]);
+  writeFileSync(join(workspace, "processes", "order.bpmn"), "<v2/>");
+  const repo = {
+    fullName: "acme/models",
+    defaultBranch: "main",
+    private: true,
+    avatarUrl: null,
+    installationId: GITLAB_CONNECTION_REF,
+    suspended: false,
+  };
+  const deps = {
+    workspaces: {
+      ensure: async () => workspace,
+      changedFiles: async () => [{ path: "processes/order.bpmn", status: "modified" as const }],
+    },
+    connectionSource: { cloneToken: async () => "glpat-revoked" },
+  };
+  const session = { id: "s1", user: { login: "ana", name: "Ana", avatarUrl: null, provider: "oidc" }, createdAt: 0 };
+  const provider = createGitLabSource({ baseUrl: base, token: TOKEN }).providerFor!(GITLAB_CONNECTION_REF)!;
+  const before = mergeRequests.length;
+  await assert.rejects(
+    releaseFiles(deps, session, provider, repo, { files: ["processes/order.bpmn"], title: "Refused" }),
+    (e: unknown) => {
+      assert.ok(e instanceof AppError, String(e));
+      assert.equal(e.code, "release/credential-refused", e.message);
+      assert.equal(e.status, 502);
+      assert.equal(
+        e.message,
+        "GitLab refused designIQ's access token (it expired or was revoked), so nothing was released. " +
+          "Ask your administrator to set a new one (GITLAB_TOKEN).",
+      );
+      return true;
+    },
+  );
+  assert.equal(mergeRequests.length, before, "no merge request");
+});
+
+test("closeTodoFor: an id that is no tracker id is refused before any tracker hears of it (MCP passes any string)", async () => {
+  const { closeTodoFor } = await import("../src/application/todos.ts");
+  const asked: string[] = [];
+  const tracker = { closeTodo: async (_repo: string, id: string) => void asked.push(id) } as unknown as Parameters<
+    typeof closeTodoFor
+  >[1];
+  const session = { id: "s1", user: { login: "ana", name: "Ana", avatarUrl: null, provider: "oidc" }, createdAt: 0 };
+  const repo = {
+    fullName: "acme/models",
+    defaultBranch: "main",
+    private: true,
+    avatarUrl: null,
+    installationId: -1,
+    suspended: false,
+  };
+  for (const bad of ["../../projects", "", "4/notes", "x".repeat(65)]) {
+    await assert.rejects(closeTodoFor({}, tracker, session, repo, bad, "mcp"), (e) => {
+      assert.ok(e instanceof AppError && e.code === "todos/invalid-id" && e.status === 400, String(e));
+      return true;
+    });
+  }
+  assert.deepEqual(asked, []);
+  await closeTodoFor({}, tracker, session, repo, "PROJ-123", "mcp");
+  assert.deepEqual(asked, ["PROJ-123"], "a Jira-style id is one");
 });

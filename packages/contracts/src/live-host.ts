@@ -457,6 +457,10 @@ export interface RepoVisitWire {
 export interface Me {
   user: GitUserWire;
   wsToken: string;
+  /** what the host's git connections cannot do right now, in a sentence each (a
+   *  GitLab whose access token was refused, a connection that cannot be listed):
+   *  the start page shows them. Absent: nothing to tell, or an older server */
+  notices?: string[];
 }
 
 /** POST /api/logout: the session ended, and its open live connections with it */

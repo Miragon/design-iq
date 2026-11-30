@@ -103,4 +103,25 @@ export interface GitProvider {
    *  request was opened while its answer got lost finds it here instead of opening
    *  a second one (review M69). Optional: without it, a failed request is a failure. */
   findPullRequest?(token: string, repo: string, branch: string): Promise<PullRequestRef | undefined>;
+
+  /** The open requests of earlier releases on `repo` (opened with this credential from a
+   *  `release/` branch), newest first, each with its reference as the host writes it
+   *  (GitLab `!12`) and the paths its branch changes (both of a rename): a release that
+   *  ships the same files names them, and closes each it supersedes. Two releases opened
+   *  at the same moment do not see each other. Optional: without it, none is named or
+   *  closed. */
+  openReleases?(token: string, repo: string): Promise<Array<EarlierRelease>>;
+
+  /** Close the request `number` with `note` (the host's own text: it runs no command)
+   *  if it is still open; false: it was not open any more. Optional, with openReleases. */
+  closeRequest?(token: string, repo: string, number: number, note: string): Promise<boolean>;
+}
+
+/** an earlier release's request that is still open (GitProvider.openReleases) */
+export interface EarlierRelease extends PullRequestRef {
+  /** how the host refers to it in a text (GitLab `!12`) */
+  reference: string;
+  branch: string;
+  /** the paths it changes, both of a rename */
+  files: string[];
 }

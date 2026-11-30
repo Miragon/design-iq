@@ -410,3 +410,97 @@ test("the WebSocket limits and where the client address comes from; a bad truste
   assert.deepEqual(startupReport(recommended({ ws: bad })).warnings, [problem]);
   assert.deepEqual(startupWarningLines({ ...recommended(), ws: bad }), [`warning   : ${problem}`]);
 });
+
+test("a GitLab-only host: OIDC + GitLab, its projects name the repositories, its access token with the day it expires", () => {
+  const report = startupReport(
+    recommended({
+      githubApp: {},
+      hostRepo: undefined,
+      gitlab: { url: "https://gitlab.acme.internal", groups: ["acme"], token: { expiresAt: "2027-01-29" } },
+    }),
+  );
+  assert.equal(report.mode, "oidc-gitlab");
+  assert.equal(line(report.lines, "mode"), "mode      : OIDC + GitLab");
+  assert.equal(line(report.lines, "host repo"), "host repo : none, the GitLab's projects name the repositories");
+  assert.equal(
+    line(report.lines, "gitlab"),
+    "gitlab    : https://gitlab.acme.internal (access token, expires 2027-01-29, groups acme)",
+  );
+  assert.equal(line(report.lines, "minting"), "minting   : none (the GitLab connection uses GITLAB_TOKEN)");
+  assert.deepEqual(report.warnings, []);
+  assert.doesNotMatch(report.lines.join("\n"), /GitHub App|group access token/);
+});
+
+test("a host with a GitHub App and a GitLab names both; a token without expiry says so", () => {
+  const report = startupReport(
+    recommended({
+      hostRepo: undefined,
+      gitlab: { url: "https://gitlab.example", groups: [], token: { expiresAt: null } },
+    }),
+  );
+  assert.equal(report.mode, "oidc-github-app-gitlab");
+  assert.equal(line(report.lines, "mode"), "mode      : OIDC + GitHub App + GitLab");
+  assert.equal(
+    line(report.lines, "host repo"),
+    "host repo : none, the GitHub App's installations and the GitLab's projects name the repositories",
+  );
+  assert.equal(
+    line(report.lines, "gitlab"),
+    "gitlab    : https://gitlab.example (access token, no expiry, every project it sees)",
+  );
+});
+
+test("the GitLab at boot: a refused token, an unreachable GitLab and a token about to expire are warnings", () => {
+  const gitlab = { url: "https://gitlab.acme.internal", groups: ["acme"] };
+  const refused = startupReport(
+    recommended({ githubApp: {}, gitlab: { ...gitlab, token: { refused: "invalid_token; Token was revoked." } } }),
+  );
+  assert.equal(
+    line(refused.lines, "gitlab"),
+    "gitlab    : https://gitlab.acme.internal (access token REFUSED (invalid_token; Token was revoked.), groups acme)",
+  );
+  assert.ok(refused.lines.some((l) => /^warning {3}: GITLAB_TOKEN was refused by the GitLab/.test(l)));
+  const unreachable = startupReport(
+    recommended({
+      githubApp: {},
+      gitlab: { ...gitlab, unreachable: "fetch failed (UNABLE_TO_VERIFY_LEAF_SIGNATURE) [add the issuing CA]" },
+    }),
+  );
+  assert.match(
+    line(unreachable.lines, "gitlab") ?? "",
+    /^gitlab {4}: https:\/\/gitlab\.acme\.internal NOT reachable \(fetch failed \(UNABLE_TO_VERIFY_LEAF_SIGNATURE\)/,
+  );
+  // the token could not be asked either: the reason once
+  const both = startupReport(
+    recommended({
+      githubApp: {},
+      gitlab: { ...gitlab, token: { unknown: "fetch failed (X)" }, unreachable: "fetch failed (X)" },
+    }),
+  );
+  assert.equal(
+    line(both.lines, "gitlab"),
+    "gitlab    : https://gitlab.acme.internal NOT reachable (fetch failed (X)) (access token, groups acme)",
+  );
+  assert.ok(unreachable.warnings.some((w) => w.startsWith("the GitLab could not be reached")));
+  const expiring = startupReport(
+    recommended({
+      githubApp: {},
+      gitlab: {
+        ...gitlab,
+        token: { expiresAt: "2026-12-10" },
+        expiryWarning: "GITLAB_TOKEN expires on 2026-12-10 (in 10 days): …",
+      },
+    }),
+  );
+  assert.ok(expiring.lines.includes("warning   : GITLAB_TOKEN expires on 2026-12-10 (in 10 days): …"));
+});
+
+test("no auth with a GitLab: the next mode up is OIDC + GitLab, which needs no GitHub App", () => {
+  const report = startupReport(settings({ gitlab: { url: "https://gitlab.example", groups: [] } }));
+  assert.equal(report.mode, "no-auth-gitlab");
+  assert.equal(line(report.lines, "mode"), "mode      : no auth (LIVE_AUTH=none), GitLab");
+  assert.equal(
+    line(report.lines, "next mode"),
+    "next mode : OIDC + GitLab, missing LIVE_OIDC_ISSUER, LIVE_OIDC_JWKS_URL and LIVE_OIDC_CLIENT_ID; then set LIVE_AUTH=oidc",
+  );
+});

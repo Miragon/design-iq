@@ -37,6 +37,9 @@ export interface ConnectionSnapshot {
   enumeratedRefs: Set<number>;
   /** refs whose connection is suspended (repos stay, flagged) */
   suspendedRefs: Set<number>;
+  /** the connections whose listing failed this round (a composed source keeps their
+   *  repositories as they were), each with why: the registry reports them */
+  failed?: Array<{ source: string; reason: string }>;
 }
 
 export interface WebhookVerdict {
@@ -44,6 +47,8 @@ export interface WebhookVerdict {
   authentic: boolean;
   /** does this event change the connected-repo set (→ resync)? */
   membershipChanged: boolean;
+  /** why a delivery that is not authentic was refused, for the log (never its secret) */
+  refusal?: string;
 }
 
 /** the provider answered "no" for good (the installation is gone, the app's access

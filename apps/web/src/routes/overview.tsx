@@ -26,7 +26,7 @@ import { Skeleton } from "@designiq/ui-kit/components/skeleton";
 import { cn } from "@designiq/ui-kit/lib/utils";
 import { useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { ChevronDown, GitBranch, Loader2, Plug, Plus, RefreshCw, Search, Star, X } from "lucide-react";
+import { ChevronDown, GitBranch, Loader2, Plug, Plus, RefreshCw, Search, Star, TriangleAlert, X } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -64,7 +64,10 @@ export function Overview() {
   const qc = useQueryClient();
   const repos = useRepos();
   const cfg = useConfig();
-  const login = useMe().data?.user.login;
+  const me = useMe();
+  const login = me.data?.user.login;
+  // what the host's git connections cannot do right now (a GitLab token refused)
+  const notices = me.data?.notices ?? [];
   const installUrl = cfg.data?.installUrl ?? null;
   const mcpUrl = cfg.data?.mcpUrl ?? null;
   const [refreshing, setRefreshing] = useState(false);
@@ -90,6 +93,8 @@ export function Overview() {
     setRefreshing(true);
     try {
       const fresh = await loadRepos(true);
+      // the connection notices follow the sync this refresh ran
+      void qc.invalidateQueries({ queryKey: ["me"] });
       // a background revalidation still in flight must not land AFTER this
       // forced result and overwrite it with the pre-sync list
       await qc.cancelQueries({ queryKey: ["repos"] });
@@ -271,8 +276,29 @@ export function Overview() {
         <p className="text-muted-foreground mb-5 text-sm">
           Connected repositories — access follows your permissions at the Git provider.
         </p>
+        {notices.length > 0 && <ConnectionNotices notices={notices} />}
         {body}
       </section>
+    </div>
+  );
+}
+
+/** what the host's git connections cannot do right now, above the list: a warning's
+ *  left edge and icon (colour is never the only signal), the host's own words */
+export function ConnectionNotices({ notices }: { notices: readonly string[] }) {
+  return (
+    <div
+      role="status"
+      className="bg-card text-card-foreground border-l-warning mb-4 flex gap-3 rounded-md border border-l-4 px-3 py-2.5 text-sm"
+    >
+      <TriangleAlert aria-hidden="true" className="text-warning mt-0.5 size-4 shrink-0" />
+      <div className="min-w-0 flex-1 space-y-1">
+        {notices.map((notice) => (
+          <p key={notice} className="break-words">
+            {notice}
+          </p>
+        ))}
+      </div>
     </div>
   );
 }

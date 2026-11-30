@@ -33,6 +33,7 @@ import { LineageStore } from "../src/adapters/sqlite/lineage-store.ts";
 import { type Session, SessionStore } from "../src/adapters/sqlite/sessions.ts";
 import { makeCollabHooks } from "../src/application/collab.ts";
 import { addFavorite, recordVisit } from "../src/application/favorites.ts";
+import { TODO_ID } from "../src/application/todos.ts";
 import { WsTicketStore } from "../src/application/ws-tickets.ts";
 import { newBpmnXml } from "../src/domain/bpmn-template.ts";
 import { DocSizeGuard } from "../src/domain/doc-size-guard.ts";
@@ -327,13 +328,18 @@ test("registration: LIVE_MCP_BPMN_EDIT adds the semantic BPMN tools; read-only k
 
 test("registration: the todo tools appear only WITH a tracker; read-only keeps the listing one", async () => {
   const withTracker = await connect(deps({ issues: fakeIssues() }));
-  const names = (await withTracker.client.listTools()).tools.map((t) => t.name);
+  const listed = (await withTracker.client.listTools()).tools;
+  const names = listed.map((t) => t.name);
   assert.deepEqual(names.filter((n) => n.includes("todo")).sort(), [
     "close_todo",
     "create_todo",
     "list_todo_types",
     "list_todos",
   ]);
+  // close_todo's todoId says what an id is, as the REST route takes it: a client sends no path
+  const todoId = (listed.find((t) => t.name === "close_todo")?.inputSchema.properties ?? {}).todoId as
+    { pattern?: string } | undefined;
+  assert.equal(todoId?.pattern, TODO_ID.source);
 
   // no tracker configured → absent from tools/list, never a call that fails
   const none = await connect(deps());

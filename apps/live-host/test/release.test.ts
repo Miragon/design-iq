@@ -9,14 +9,17 @@ import { test } from "node:test";
 
 import { errorBody } from "@designiq/http-kit";
 
-import { hostLogin } from "../src/ports/git-provider.ts";
+import { GitHostError, hostLogin } from "../src/ports/git-provider.ts";
 import {
   commitName,
+  hostFailure,
   noConnectionError,
   noreplyEmail,
   parseStagedFiles,
+  pushFailure,
   redactToken,
   releaseBranch,
+  releaseBusyError,
   releaseCommitBody,
   releaseCommitMessage,
   releaseConflictError,
@@ -69,11 +72,172 @@ test("a release without a git connection says what is missing, as a typed refusa
   assertEnglish(body.error);
 });
 
-test("releaseBranch: stamps the branch to the minute (UTC)", () => {
+test("releaseBranch: stamps the branch to the minute (UTC), and makes it its own", () => {
   assert.equal(
-    releaseBranch("order-flow", new Date("2026-07-14T08:45:30.123Z")),
-    "release/order-flow-2026-07-14-08-45",
+    releaseBranch("order-flow", new Date("2026-07-14T08:45:30.123Z"), "a1b2c3"),
+    "release/order-flow-2026-07-14-08-45-a1b2c3",
   );
+  const at = new Date("2026-07-14T08:45:30.123Z");
+  assert.match(releaseBranch("order-flow", at), /^release\/order-flow-2026-07-14-08-45-[0-9a-f]{6}$/);
+  assert.notEqual(releaseBranch("order-flow", at), releaseBranch("order-flow", at), "two releases, two names");
+});
+
+test("a release branch name a release in flight holds is a 409 to release again, never a 500 with git's command line", () => {
+  const { status, body } = errorBody(releaseBusyError("release/notify-2026-11-30-09-54-56-a1b2c3"));
+  assert.equal(status, 409);
+  assert.equal(body.code, "release/busy");
+  assert.match(
+    body.error,
+    /^another release is being prepared under the same branch name .* Release again in a moment\.$/,
+  );
+  assertEnglish(body.error);
+});
+
+test("a push the git host refuses (a protected release/* branch) names the host's reason and the fix, and no 'try again'", () => {
+  const repo = {
+    fullName: "acme/journey-gitlab",
+    defaultBranch: "main",
+    private: true,
+    avatarUrl: null,
+    installationId: -1,
+    suspended: false,
+  };
+  // what git printed for the push of the acceptance run (GitLab CE 19.6, release/* protected)
+  const refused = Object.assign(
+    new Error(
+      "Command failed: git -C /tmp/designiq-release-x push https://gitlab.acme.internal/acme/journey-gitlab.git release/a:release/a\n" +
+        "remote: GitLab: You are not allowed to create protected branches on this project.\n" +
+        "To https://gitlab.acme.internal/acme/journey-gitlab.git\n" +
+        " ! [remote rejected] release/a -> release/a (pre-receive hook declined)\n" +
+        "error: failed to push some refs to 'https://gitlab.acme.internal/acme/journey-gitlab.git'\n",
+    ),
+    { code: 1 },
+  );
+  const { status, body } = errorBody(pushFailure(refused, "glpat-x", { id: "gitlab" }, repo, "release/a"));
+  assert.equal(status, 502);
+  assert.equal(body.code, "release/push-refused");
+  assert.equal(
+    body.error,
+    "GitLab refused the release branch release/a: You are not allowed to create protected branches on this project. " +
+      "Nothing was released. Ask a maintainer of acme/journey-gitlab to let designIQ's access token push release/* " +
+      "branches (Settings > Repository > Protected branches and Push rules), then release again.",
+  );
+  assert.doesNotMatch(body.error, /try again|\/tmp\/|Command failed/i);
+  // only the rejection, no words of the hook's own
+  const bare = new Error("remote: \nTo x\n ! [remote rejected] release/a -> release/a (pre-receive hook declined)\n");
+  assert.match(
+    errorBody(pushFailure(bare, "", { id: "gitlab" }, repo, "release/a")).body.error,
+    /: pre-receive hook declined\. /,
+  );
+  // no answer: a push that may work in a moment
+  const offline = new Error(
+    "fatal: unable to access 'https://gitlab.acme.internal/x.git/': Could not resolve host: gitlab.acme.internal",
+  );
+  const down = errorBody(pushFailure(offline, "", { id: "gitlab" }, repo, "release/a"));
+  assert.equal(down.body.code, "release/push-failed");
+  assert.match(down.body.error, /Try again in a moment\.$/);
+});
+
+test("a push GitLab's pre-receive check turns away for a while (a repository it moves, its internal API down) says to try again, no maintainer's setting", () => {
+  const repo = {
+    fullName: "acme/journey-gitlab",
+    defaultBranch: "main",
+    private: true,
+    avatarUrl: null,
+    installationId: -1,
+    suspended: false,
+  };
+  // what git prints for GitLab's own transient refusals (Gitlab::GitAccess, gitaly's hook)
+  const pushed = (said: string): Error =>
+    new Error(
+      "Command failed: git -C /tmp/designiq-release-x push https://gitlab.acme.internal/acme/journey-gitlab.git release/a:release/a\n" +
+        `remote: GitLab: ${said}\n` +
+        "To https://gitlab.acme.internal/acme/journey-gitlab.git\n" +
+        " ! [remote rejected] release/a -> release/a (pre-receive hook declined)\n" +
+        "error: failed to push some refs to 'https://gitlab.acme.internal/acme/journey-gitlab.git'\n",
+    );
+  const moving = errorBody(
+    pushFailure(
+      pushed("The repository is temporarily read-only. Please try again later."),
+      "glpat-x",
+      { id: "gitlab" },
+      repo,
+      "release/a",
+    ),
+  );
+  assert.equal(moving.status, 502);
+  assert.equal(moving.body.code, "release/push-failed");
+  assert.equal(
+    moving.body.error,
+    "GitLab did not take the release branch release/a right now: The repository is temporarily read-only. " +
+      "Please try again later. Nothing was released. Try again in a moment.",
+  );
+  for (const said of ["Internal API unreachable", "Failed to authorize your Git request: internal API unreachable"]) {
+    const { body } = errorBody(pushFailure(pushed(said), "glpat-x", { id: "gitlab" }, repo, "release/a"));
+    assert.equal(body.code, "release/push-failed", said);
+    assert.match(
+      body.error,
+      /right now: .*internal API unreachable\. Nothing was released\. Try again in a moment\.$/i,
+    );
+    assert.doesNotMatch(body.error, /maintainer|Protected branches|\/tmp\/|Command failed/);
+    assertEnglish(body.error);
+  }
+  // a protected branch stays a refusal with its fix
+  assert.equal(
+    errorBody(
+      pushFailure(
+        pushed("You are not allowed to create protected branches on this project."),
+        "glpat-x",
+        { id: "gitlab" },
+        repo,
+        "release/a",
+      ),
+    ).body.code,
+    "release/push-refused",
+  );
+});
+
+test("a push or fetch whose token GitLab refused asks for a new GITLAB_TOKEN, never 'try again'", () => {
+  const repo = {
+    fullName: "acme/m",
+    defaultBranch: "main",
+    private: true,
+    avatarUrl: null,
+    installationId: -1,
+    suspended: false,
+  };
+  // what git said in the acceptance run once the group token was revoked
+  const refused = new Error(
+    "Command failed: git -C /data/workspaces/acme/m fetch origin main\n" +
+      "fatal: could not read Username for 'https://gitlab.acme.internal': terminal prompts disabled\n",
+  );
+  const { status, body } = errorBody(pushFailure(refused, "glpat-x", { id: "gitlab" }, repo, "release/a"));
+  assert.equal(status, 502);
+  assert.equal(body.code, "release/credential-refused");
+  assert.equal(
+    body.error,
+    "GitLab refused designIQ's access token (it expired or was revoked), so nothing was released. " +
+      "Ask your administrator to set a new one (GITLAB_TOKEN).",
+  );
+  // without a token sent, a prompt is no refusal of one
+  assert.equal(
+    errorBody(pushFailure(refused, "", { id: "gitlab" }, repo, "release/a")).body.code,
+    "release/push-failed",
+  );
+});
+
+test("a merge request GitLab refuses for its token (401) asks for a new GITLAB_TOKEN", () => {
+  const repo = {
+    fullName: "acme/m",
+    defaultBranch: "main",
+    private: true,
+    avatarUrl: null,
+    installationId: -1,
+    suspended: false,
+  };
+  const provider = { id: "gitlab" } as Parameters<typeof hostFailure>[1];
+  const { body } = errorBody(hostFailure(new GitHostError("GitLab", 401, "401 Unauthorized"), provider, repo));
+  assert.match(body.error, /GitLab refused designIQ's access token \(it expired or was revoked\).*GITLAB_TOKEN/);
 });
 
 test("parseStagedFiles: trims, drops blanks", () => {
@@ -158,11 +322,14 @@ test("releaseFilesSlug: caps runaway titles so the git ref stays well under NAME
   assert.ok(!slug.endsWith("-"), "no dangling separator after the cut");
 });
 
-test("releaseFilesBranch: stamps to the SECOND (untitled selections share one slug)", () => {
+test("releaseFilesBranch: stamps to the SECOND (untitled selections share one slug), and makes it its own", () => {
   assert.equal(
-    releaseFilesBranch("changes", new Date("2026-07-14T08:45:30.123Z")),
-    "release/changes-2026-07-14-08-45-30",
+    releaseFilesBranch("changes", new Date("2026-07-14T08:45:30.123Z"), "0f0f0f"),
+    "release/changes-2026-07-14-08-45-30-0f0f0f",
   );
+  // two people releasing the same title in the same second (the acceptance run: a 500 on the second)
+  const at = new Date("2026-11-30T09:54:56Z");
+  assert.notEqual(releaseFilesBranch("same-file", at), releaseFilesBranch("same-file", at));
 });
 
 test("releaseFilesSubject: optional title becomes the headline", () => {

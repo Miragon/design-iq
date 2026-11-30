@@ -453,8 +453,10 @@ no fresher answer is in memory, and only if it is at most a day old: a restart d
 outage then does not lock everyone out.
 
 **Repositories no longer connected.** When a repository leaves the host (the GitHub App
-uninstalled or the repository taken off the installation, a project out of `GITLAB_GROUPS`),
-the Live Host forgets it, but keeps its checkout under `/data/workspaces` and its model
+uninstalled or the repository taken off the installation, a project out of `GITLAB_GROUPS`,
+one whose `designiq.yml` was removed, or one deleted in GitLab: GitLab 18 and later keep a
+deleted project for days as `<name>-deletion_scheduled-<id>`, and the Live Host lets it go
+at once), the Live Host forgets it, but keeps its checkout under `/data/workspaces` and its model
 histories in `live.db`: they may hold edits nobody released, which are nowhere else, and a
 repository connected again (an App installed anew after a mistake) goes on with them. It
 never deletes them by itself. Every start names each such repository and what it holds:
@@ -612,6 +614,26 @@ free = degraded). `200` with `status: "ok"`, or `503` with `status: "degraded"`:
 
 `sqlite` is `ok` when a test write to `live.db` went through, else SQLite's error, such as
 `attempt to write a readonly database`.
+
+The detail is public unless `LIVE_HEALTH_SECRET` is set: then a caller without
+`Authorization: Bearer <LIVE_HEALTH_SECRET>` gets only `status` (and the `200` or `503`), as a
+liveness probe needs.
+
+The git connections' state appears only to a caller who presents that secret, never in a public
+detail: it names when the GitLab token stops working and carries internal addresses in its
+reasons. `connectionsDegraded` is `true` while a connection could not be listed for 5 minutes or
+GitLab refuses its token. `connections` lists each connection the last sync could not list (its
+source, the reason, since when). `gitlabToken` says whether the GitLab takes `GITLAB_TOKEN` (`ok`
+with `expiresAt`, `refused`, or `unknown` while GitLab could not be asked), and
+`gitlabTokenWarning` appears within 14 days of its expiry. None of this changes `status`: the
+host still serves and stores what people edit, and neither a restart nor a new image mends a
+broken connection, so a liveness probe must not restart it. Alert on `connectionsDegraded`, or
+on the `ERROR` and `WARN` lines the log writes for the same events. `503` stays for a host that
+cannot store.
+
+```sh
+curl -H "Authorization: Bearer $LIVE_HEALTH_SECRET" https://design.example.com/healthz
+```
 
 `stores` appears, with `degraded`, while a document could not be stored: `live.db` refused
 its history, its file could not be written (a permission, a full disk), or it grew past

@@ -67,6 +67,10 @@ export function parseAuthor(body: string): string | null {
 /** where a line ends for a multiline `^`/`$`: the line terminators */
 const LINE_BREAK = /(\r\n?|[\n\u2028\u2029])/;
 
+/** how a deep-link line starts: as todoBody writes it, and as GitLab's rich text editor
+ *  saves it again (the emoji as its shortcode) */
+const DEEP_LINK_STARTS = ["📍 [", ":round_pushpin: ["] as const;
+
 /**
  * Whether `line` is one 📍 deep-link line as todoBody writes it (below): the
  * line /^📍 \[.*\]\(.*\)$/ reads, greedy on purpose (the link text carries
@@ -76,8 +80,10 @@ const LINE_BREAK = /(\r\n?|[\n\u2028\u2029])/;
  * anyone's text, up to 65 536 characters, read at every todo listing (review M58).
  */
 const isDeepLinkLine = (line: string): boolean => {
-  if (!line.startsWith("📍 [") || !line.endsWith(")")) return false;
-  const close = line.indexOf("](", "📍 [".length);
+  // GitLab's rich text editor writes the 📍 back as its shortcode
+  const start = DEEP_LINK_STARTS.find((prefix) => line.startsWith(prefix));
+  if (!start || !line.endsWith(")")) return false;
+  const close = line.indexOf("](", start.length);
   return close !== -1 && close <= line.length - 3;
 };
 

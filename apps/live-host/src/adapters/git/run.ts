@@ -217,6 +217,60 @@ export function gitReason(e: unknown, token?: string): string {
   return (token ? reason.split(token).join("«redacted»") : reason).slice(0, 300);
 }
 
+/** the git host refused the credential a fetch or push sent (an expired or revoked token):
+ *  git asks for a user name then, and has no terminal to ask on */
+export function gitCredentialRefused(e: unknown): boolean {
+  const message = e instanceof Error ? e.message : String(e);
+  return /could not read Username|Authentication failed for|HTTP Basic: Access denied|returned error: 401/.test(
+    message,
+  );
+}
+
+/**
+ * The git host's own refusal of a push, as a person can read it, or undefined: the
+ * lines its pre-receive hook sent back (`remote: GitLab: You are not allowed to create
+ * protected branches on this project.`, GitHub's rule violations), else the ref's
+ * `! [remote rejected] … (reason)` when the hook said nothing. A push that failed for
+ * any other reason (no answer, a dropped connection) has none. `token` is redacted.
+ */
+export function gitRemoteRefusal(e: unknown, token?: string): string | undefined {
+  const message = e instanceof Error ? e.message : String(e);
+  const lines = message.split("\n").map((l) => l.trim());
+  const said = lines
+    .filter((l) => l.startsWith("remote:"))
+    .map((l) => l.slice("remote:".length).trim())
+    // GitLab's own lines name it; GitHub's rule violations follow an "error:" line
+    .filter(
+      (l) => l !== "" && !/^(?:-+|To [a-z]+:\/\/|Resolving deltas|Counting objects|Compressing objects)/i.test(l),
+    );
+  const rejected = lines.find((l) => l.startsWith("! [remote rejected]"));
+  if (!rejected && said.length === 0) return undefined;
+  const fromHost = said.filter((l) => /^GitLab:|^error:|rule|protected|not allowed|denied|declined/i.test(l));
+  const reason =
+    fromHost.length > 0
+      ? fromHost.map((l) => l.replace(/^GitLab:\s*/, "").replace(/^error:\s*/i, "")).join(" ")
+      : rejected
+        ? rejected.endsWith(")") && rejected.lastIndexOf("(") !== -1
+          ? rejected.slice(rejected.lastIndexOf("(") + 1, -1)
+          : "refused"
+        : undefined;
+  if (reason === undefined) return undefined;
+  return (token ? reason.split(token).join("«redacted»") : reason).slice(0, 300);
+}
+
+/**
+ * Whether a git host's refusal of a push (gitRemoteRefusal) passes on its own: GitLab's
+ * pre-receive check sends these with the same `GitLab:` prefix as a protected branch,
+ * while it moves or transfers the repository ("The repository is temporarily read-only.
+ * Please try again later."), restarts, or cannot reach its own internal API. A
+ * repository read-only for good (archived, a storage limit) says no "temporarily".
+ */
+export function transientRefusal(reason: string): boolean {
+  return /temporarily|try again|internal API|API is not accessible|unable to handle this request|timed out/i.test(
+    reason,
+  );
+}
+
 /** a git command that failed on a lock another git holds in the checkout (index.lock, a
  *  ref's lock): no fault of the command, it passes once that git is done */
 export function gitLocked(e: unknown): boolean {
