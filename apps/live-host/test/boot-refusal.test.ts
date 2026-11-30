@@ -80,6 +80,26 @@ test("LIVE_OIDC_LOGOUT takes idp or local; anything else refuses the boot, namin
   assert.match(boot.stderr, /LIVE_OIDC_LOGOUT must be one of local, idp \(got "always"\)/);
 });
 
+test("GITLAB_COMMIT_EMAIL_HOSTNAME that is no host name refuses the boot: it ends up in every release commit's author", (t) => {
+  const dataDir = mkdtempSync(join(tmpdir(), "live-host-boot-refusal-"));
+  t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+  const boot = spawnSync(process.execPath, [SERVER], {
+    encoding: "utf8",
+    timeout: 60_000,
+    env: {
+      PATH: process.env.PATH,
+      LIVE_DATA_DIR: dataDir,
+      PORT: "0",
+      LIVE_AUTH: "none",
+      GITLAB_URL: "http://127.0.0.1:1",
+      GITLAB_TOKEN: "glpat-x",
+      GITLAB_COMMIT_EMAIL_HOSTNAME: "noreply.example> evil",
+    },
+  });
+  assert.equal(boot.status, 1, `the boot was not refused:\n${boot.stdout}\n${boot.stderr}`);
+  assert.match(boot.stderr, /GITLAB_COMMIT_EMAIL_HOSTNAME must be a host name \(got "noreply\.example> evil"\)/);
+});
+
 test("LIVE_OIDC_LOGOUT_URL that is no absolute http(s) URL refuses the boot, not every sign-out", (t) => {
   const dataDir = mkdtempSync(join(tmpdir(), "live-host-boot-refusal-"));
   t.after(() => rmSync(dataDir, { recursive: true, force: true }));

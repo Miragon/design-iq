@@ -1,14 +1,69 @@
 /**
- * The GitLab release half: the push URL carrying the platform's token, and a merge
- * request instead of a pull request (same PullRequestRef: its web URL and iid).
+ * The GitLab release half: the push URL carrying the platform's token, a merge
+ * request instead of a pull request (same PullRequestRef: its web URL and iid), and
+ * the person's private commit email as the release commit's author.
  */
 import type { GitProvider, PullRequestRef } from "../../ports/git-provider.ts";
 import { encodedPath, gitlabJson } from "./api.ts";
 
-export function createGitLabProvider(cfg: { baseUrl: string }): GitProvider {
+export interface GitLabProviderConfig {
+  baseUrl: string;
+  /** the hostname of the GitLab's private commit emails when it is not GitLab's default,
+   *  `users.noreply.<host>` (GITLAB_COMMIT_EMAIL_HOSTNAME): an administrator changed it,
+   *  or the GitLab moved to another URL and kept the one it was installed with */
+  commitEmailHostname?: string;
+}
+
+/** the host of a GitLab URL, as GitLab names itself (`gitlab.host`: no port) */
+function hostOf(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  try {
+    return new URL(url).hostname || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function createGitLabProvider(cfg: GitLabProviderConfig): GitProvider {
   const base = cfg.baseUrl.replace(/\/$/, "");
+  /** the derived hostnames already named in the log */
+  const named = new Set<string>();
+  /** GitLab keeps the hostname it was installed with (it stores its default once), so
+   *  one that moved to another URL, or whose administrator changed it, is told apart
+   *  from the default only by comparing: the log names the one in use, once */
+  const derived = (hostname: string): string => {
+    if (!named.has(hostname)) {
+      named.add(hostname);
+      console.info(
+        `GitLab release commits are authored by private commit emails at ${hostname}; ` +
+          "set GITLAB_COMMIT_EMAIL_HOSTNAME when the GitLab's custom hostname for private commit emails " +
+          "(Admin area, Settings > Preferences > Email) is another",
+      );
+    }
+    return hostname;
+  };
   return {
     id: "gitlab",
+
+    /**
+     * GitLab's private commit email, `<user id>-<username>@<hostname>`
+     * (Gitlab::PrivateCommitEmail): GitLab attributes a commit carrying it to that
+     * user by the id, whatever their own commit email setting, and it names no
+     * address of theirs. The hostname is GitLab's default, `users.noreply.<host>` with
+     * the host GitLab names itself by (its users' web URLs), unless configured: GitLab
+     * keeps the one it was installed with after a move to another URL. A user GitLab
+     * does not know gets an address that names nobody, never a guess.
+     */
+    async commitEmail(token, login) {
+      const users = await gitlabJson<Array<{ id: number; username: string; web_url?: string }>>(
+        { baseUrl: base, token },
+        `/users?username=${encodeURIComponent(login)}`,
+      );
+      const user = users.find((u) => u.username.toLowerCase() === login.toLowerCase());
+      const hostname =
+        cfg.commitEmailHostname ?? derived(`users.noreply.${hostOf(user?.web_url) ?? new URL(base).hostname}`);
+      return user ? `${user.id}-${user.username}@${hostname}` : `${login}@${hostname}`;
+    },
 
     pushUrl(token, repo) {
       // GitLab takes any user name with a token as the password; `oauth2` is the documented one

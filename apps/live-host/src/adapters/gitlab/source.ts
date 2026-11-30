@@ -39,6 +39,8 @@ export interface GitLabSourceConfig extends GitLabApi {
   groups?: readonly string[];
   /** X-Gitlab-Token the GitLab's webhooks carry (GITLAB_WEBHOOK_SECRET); absent: no webhooks */
   webhookSecret?: string;
+  /** the hostname of its private commit emails, when not GitLab's default (provider.ts) */
+  commitEmailHostname?: string;
 }
 
 interface GitLabProject {
@@ -67,7 +69,7 @@ const definite = (e: unknown): boolean =>
 
 export function createGitLabSource(cfg: GitLabSourceConfig): RepoConnectionSource {
   const base = cfg.baseUrl.replace(/\/$/, "");
-  const provider: GitProvider = createGitLabProvider({ baseUrl: base });
+  const provider: GitProvider = createGitLabProvider({ baseUrl: base, commitEmailHostname: cfg.commitEmailHostname });
   const groups = (cfg.groups ?? []).map((g) => g.replace(/^\/+|\/+$/g, "").toLowerCase()).filter(Boolean);
   const inGroups = (path: string): boolean =>
     groups.length === 0 || groups.some((g) => path.toLowerCase().startsWith(`${g}/`));
