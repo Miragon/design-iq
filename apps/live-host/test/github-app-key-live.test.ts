@@ -9,12 +9,14 @@
  *   shows `githubAppKey: refused` with `connectionsDegraded` to the holder of
  *   LIVE_HEALTH_SECRET, nobody else;
  * - GET /api/me tells a signed-in person that the connection to GitHub is
- *   broken, instead of the vaguer "cannot reach GitHub" a failed listing says.
+ *   broken, instead of the vaguer "cannot reach GitHub" a failed listing says;
+ * - the admin reference (configuration.md, LIVE_HEALTH_SECRET) names every field
+ *   of /healthz that only the secret's holder reads.
  */
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
-import { rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -78,35 +80,40 @@ test("a refused GitHub App key: one ERROR line naming its settings, /healthz beh
   await fetch(`${stubUrl}/_control`, { method: "POST", body: JSON.stringify({ appKeyRefused: true }) });
 
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-  const host = spawn(process.execPath, [SERVER], {
-    stdio: ["ignore", "pipe", "pipe"],
-    env: {
-      PATH: process.env.PATH,
-      PORT: String(port),
-      LIVE_AUTH: "none",
-      LIVE_LOCAL_USER: "petra",
-      LIVE_DATA_DIR: data,
-      LIVE_PUBLIC_URL: `http://127.0.0.1:${port}`,
-      LIVE_HEALTH_SECRET: "health-secret",
-      GITHUB_APP_ID: "4711",
-      GITHUB_APP_PRIVATE_KEY: privateKey.export({ type: "pkcs1", format: "pem" }) as string,
-      GITHUB_API_URL: stubUrl,
-      GITHUB_BASE_URL: stubUrl,
-      // empty instead of unset: a developer's apps/live-host/.env never fills in what is already set
-      GITHUB_REPO: "",
-      GITHUB_APP_SLUG: "",
-      GITHUB_WEBHOOK_SECRET: "",
-      GITLAB_URL: "",
-      GITLAB_TOKEN: "",
-      TOKEN_MINT_URL: "",
-      TENANT_INSTALLATION_ID: "",
-      CELL_SECRET: "",
-      LIVE_OIDC_ISSUER: "",
-      LIVE_OIDC_JWKS_URL: "",
-      LIVE_OIDC_CLIENT_ID: "",
-    },
-  });
-  const log = started(host, t);
+  /** the real server on `port` and `data` against the stub, with this health secret */
+  const boot = (port: number, data: string, healthSecret: string): string[] =>
+    started(
+      spawn(process.execPath, [SERVER], {
+        stdio: ["ignore", "pipe", "pipe"],
+        env: {
+          PATH: process.env.PATH,
+          PORT: String(port),
+          LIVE_AUTH: "none",
+          LIVE_LOCAL_USER: "petra",
+          LIVE_DATA_DIR: data,
+          LIVE_PUBLIC_URL: `http://127.0.0.1:${port}`,
+          LIVE_HEALTH_SECRET: healthSecret,
+          GITHUB_APP_ID: "4711",
+          GITHUB_APP_PRIVATE_KEY: privateKey.export({ type: "pkcs1", format: "pem" }) as string,
+          GITHUB_API_URL: stubUrl,
+          GITHUB_BASE_URL: stubUrl,
+          // empty instead of unset: a developer's apps/live-host/.env never fills in what is already set
+          GITHUB_REPO: "",
+          GITHUB_APP_SLUG: "",
+          GITHUB_WEBHOOK_SECRET: "",
+          GITLAB_URL: "",
+          GITLAB_TOKEN: "",
+          TOKEN_MINT_URL: "",
+          TENANT_INSTALLATION_ID: "",
+          CELL_SECRET: "",
+          LIVE_OIDC_ISSUER: "",
+          LIVE_OIDC_JWKS_URL: "",
+          LIVE_OIDC_CLIENT_ID: "",
+        },
+      }),
+      t,
+    );
+  const log = boot(port, data, "health-secret");
   const base = `http://127.0.0.1:${port}`;
   const detail = await until("the key's state in /healthz", async () => {
     const res = await fetch(`${base}/healthz`, { headers: { authorization: "Bearer health-secret" } });
@@ -119,6 +126,26 @@ test("a refused GitHub App key: one ERROR line naming its settings, /healthz beh
   assert.match(detail.body.githubAppKey?.reason ?? "", /A JSON web token could not be decoded/, "GitHub's reason");
   // nobody without the secret reads it
   assert.deepEqual(await (await fetch(`${base}/healthz`)).json(), { status: "ok" });
+
+  // what only the secret's holder reads: the fields a host without the secret leaves out of
+  // its public detail. The admin reference names each of them
+  const openPort = await freePort();
+  const openData = tempDir("designiq-appkey-open-");
+  t.after(() => rmSync(openData, { recursive: true, force: true }));
+  boot(openPort, openData, "");
+  const open = await until("the public detail of a host without the secret", async () => {
+    const body = (await (await fetch(`http://127.0.0.1:${openPort}/healthz`)).json()) as Record<string, unknown>;
+    return "sqlite" in body ? body : undefined;
+  });
+  const secretOnly = Object.keys(detail.body).filter((field) => !(field in open));
+  assert.ok(secretOnly.includes("githubAppKey"), `the key's state is the secret's holder's: ${secretOnly.join(", ")}`);
+  const row = readFileSync(join(HERE, "../../../docs/on-prem/configuration.md"), "utf8")
+    .split("\n")
+    .find((line) => line.startsWith("| `LIVE_HEALTH_SECRET`"));
+  assert.ok(row, "configuration.md has a row for LIVE_HEALTH_SECRET");
+  for (const field of secretOnly) {
+    assert.ok(row.includes(`\`${field}\``), `configuration.md's LIVE_HEALTH_SECRET row names \`${field}\``);
+  }
 
   const me = (await (await fetch(`${base}/api/me`)).json()) as { notices?: string[] };
   assert.equal(me.notices?.length, 1, JSON.stringify(me.notices));
