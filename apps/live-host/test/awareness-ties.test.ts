@@ -1,11 +1,13 @@
 /**
- * Awareness ties (src/application/awareness-ties.ts, #310): which ws
- * connection announced which awareness client. The room cases run the REAL
- * hooks (makeCollabHooks in a real Hocuspocus server, as server.ts wires
- * them) with real sessions over ws: a peer that reconnected is tied to its
- * new connection, so get_presence names its login and a drop without a close
- * removes it at once instead of after the 30 s awareness timeout. Who may
- * take a client over runs on a real Hocuspocus Document.
+ * Awareness ties (#310): which ws connection announced which awareness
+ * client. Hocuspocus keeps that tie (Document.getClients) and, since 4.9.0
+ * (ueberdosis/hocuspocus#1198), gives a client to the connection that last
+ * sent it a state. The room cases run the REAL hooks (makeCollabHooks in a
+ * real Hocuspocus server, as server.ts wires them) with real sessions over
+ * ws: a peer that reconnected is tied to its new connection, so get_presence
+ * names its login and a drop without a close removes it at once instead of
+ * after the 30 s awareness timeout. Whose login a state carries runs on a
+ * real Hocuspocus Document.
  */
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -23,9 +25,8 @@ import * as Y from "yjs";
 
 import { LineageStore } from "../src/adapters/sqlite/lineage-store.ts";
 import type { Session } from "../src/adapters/sqlite/sessions.ts";
-import { tieAnnouncedClients } from "../src/application/awareness-ties.ts";
 import { makeCollabHooks } from "../src/application/collab.ts";
-import { peersOfDocument } from "../src/application/room-presence.ts";
+import { peersOfDocument, roomPresence } from "../src/application/room-presence.ts";
 import { DocSizeGuard } from "../src/domain/doc-size-guard.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
 
@@ -222,7 +223,7 @@ test("a half-open reconnect: closing the connection the peer left behind keeps t
   assert.equal(loginOf(server, b), "bob");
 });
 
-test("a client tied to an open connection: a connection of another login never takes it over, one of the same login does", () => {
+test("a state carries the login of the connection that sent it: a replay of Petra's client id from another login is the sender's, not Petra's, at the room", () => {
   const doc = new Document(ROOM);
   // context as onAuthenticate admits it; address + send because the document
   // broadcasts its awareness updates to every registered connection
@@ -235,21 +236,37 @@ test("a client tied to an open connection: a connection of another login never t
   const mallory = connection("mallory");
   const petraAgain = connection("petra");
   const tab = new Awareness(new Y.Doc());
-  try {
-    tab.setLocalState({ user: { name: "Petra", color: "#fa8100" } });
+  /** the tab's current state, as it reaches the room over `over` */
+  const send = (over: object) =>
     applyAwarenessUpdate(doc.awareness, encodeAwarenessUpdate(tab, [tab.clientID]), {
       source: "connection",
-      connection: petra,
+      connection: over,
     });
-    assert.equal(doc.getClients(petra as never).has(tab.clientID), true, "Hocuspocus ties a client it has not seen");
+  const connectionName = (c: object) => (c === petra ? "petra" : c === mallory ? "mallory" : "petraAgain");
+  /** the connections the room ties the tab's client to */
+  const holders = () =>
+    [petra, mallory, petraAgain].filter((c) => doc.getClients(c as never).has(tab.clientID)).map(connectionName);
+  /** the peers Petra's agent hears as `you` (get_presence) */
+  const petrasOwn = () => roomPresence({ peersOf: () => peersOfDocument(doc) }, ROOM, "petra").filter((p) => p.you);
+  try {
+    tab.setLocalState({ user: { name: "Petra", color: "#fa8100" } });
+    send(petra);
+    assert.deepEqual(holders(), ["petra"]);
+    assert.equal(petrasOwn().length, 1);
 
-    tieAnnouncedClients({ document: doc, connection: mallory, added: [], updated: [tab.clientID] });
-    assert.equal(doc.getClients(petra as never).has(tab.clientID), true);
-    assert.equal(doc.getClients(mallory as never).has(tab.clientID), false, "nobody wears Petra's login");
+    // the same client id with a newer clock and a selection of Mallory's choice. This is the
+    // room's side only: Petra's own tab, which the room sends the replay to as well, adopts
+    // the newer state for its own client id (y-protocols) and sends it under her login with
+    // its next renewal, 15 to 18 s later (docs/mcp-integration.md names that limit)
+    tab.setLocalState({ user: { name: "Petra", color: "#fa8100" }, canvas: { selection: ["Task_1"] } });
+    send(mallory);
+    assert.deepEqual(holders(), ["mallory"], "the client is the sender's");
+    assert.deepEqual(petrasOwn(), [], "the room does not give Mallory's state Petra's login");
 
-    tieAnnouncedClients({ document: doc, connection: petraAgain, added: [], updated: [tab.clientID] });
-    assert.equal(doc.getClients(petra as never).has(tab.clientID), false);
-    assert.equal(doc.getClients(petraAgain as never).has(tab.clientID), true, "Petra's newer connection holds it");
+    tab.setLocalState({ user: { name: "Petra", color: "#fa8100" } });
+    send(petraAgain);
+    assert.deepEqual(holders(), ["petraAgain"], "Petra's newer state takes it back, on her newer connection");
+    assert.equal(petrasOwn().length, 1);
   } finally {
     tab.destroy();
     // Hocuspocus' Document.destroy() leaves the y-protocols check interval

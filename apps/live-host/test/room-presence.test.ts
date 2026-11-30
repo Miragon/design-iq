@@ -134,13 +134,27 @@ test("attendedDocument fails closed: a connection that has not announced itself,
   doc.connections.delete(silent as never);
 
   // a person in a background tab: the browser throttles its renewals, so the room's awareness
-  // drops the state after 30 s ('timeout') while the connection stays open; Hocuspocus keeps
-  // the client tied to it, since the removal did not come over that connection
-  const alice = announce(doc, { user: { name: "Alice", color: "#335de5" } });
-  connect(doc, "alice", [alice]);
+  // drops the state after 30 s ('timeout') while the connection stays open. Hocuspocus (since
+  // 4.9.0) unties the client from the connection then, which leaves a connection without one
+  const editor = {
+    context: { user: { login: "alice", provider: "github" } },
+    messageAddress: doc.name,
+    send: () => {},
+  };
+  doc.addConnection(editor as never);
+  const tab = new Awareness(new Y.Doc());
+  tab.setLocalState({ user: { name: "Alice", color: "#335de5" } });
+  applyAwarenessUpdate(doc.awareness, encodeAwarenessUpdate(tab, [tab.clientID]), {
+    source: "connection",
+    connection: editor,
+  });
+  const alice = tab.clientID;
+  tab.destroy();
+  assert.deepEqual([...doc.getClients(editor as never)], [alice]);
   assert.equal(attendedDocument(doc), true);
   removeAwarenessStates(doc.awareness, [alice], "timeout");
   assert.equal(doc.awareness.getStates().has(alice), false);
+  assert.deepEqual([...doc.getClients(editor as never)], []);
   assert.equal(attendedDocument(doc), true, "her editor is still connected");
   // a board's preview whose state timed out the same way refuses as well (the old, safe behaviour)
   doc.connections.clear();

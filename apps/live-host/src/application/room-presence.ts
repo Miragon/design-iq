@@ -4,10 +4,13 @@
  * pointer) and the AI clients acting in it (application/agent-presence.ts).
  *
  * The identity behind a peer comes from the SERVER, never from the payload:
- * Hocuspocus records which ws connection announced which awareness clientId,
+ * Hocuspocus records which ws connection last sent each awareness client its state,
  * and the connection carries the user onAuthenticate admitted. That is what
- * makes `you` trustworthy — the caller's own human presence, the person the
- * agent acts for — so "the element I selected" resolves to a real selection.
+ * `you` rests on (the caller's own human presence, the person the agent acts
+ * for), so "the element I selected" resolves to the selection her editor
+ * published. Not proof against a writer of the same repo replaying her client
+ * id on purpose: her tab adopts the replayed state and renews it under her
+ * login (docs/mcp-integration.md, get_presence).
  *
  * Also whether a person may be in a room at all (attendedDocument), for the
  * move/delete gates and the overview counts: a board's preview of a model
@@ -87,8 +90,8 @@ function announcesPerson(state: unknown): boolean {
  * stayed connected. The latter is an editor in a background tab whose timers
  * the browser throttles: it renews its state late, y-protocols drops it after
  * 30 s ('timeout'), and the provider does not re-announce it until its next
- * renewal. Hocuspocus keeps such a client tied to its connection (it unties
- * only on a removal that came over that connection), so the gap shows here.
+ * renewal. Hocuspocus (since 4.9.0) unties such a client from its connection,
+ * which then holds none, so it reads as one that has not announced itself.
  */
 export function attendedDocument(doc: RoomDocLike): boolean {
   const connections = doc.getConnections();

@@ -61,7 +61,7 @@ overrides:
   # Monaco run: the override alone would change nothing in the browser, Monaco bundles
   # a copy of its own. Unblock: a Monaco release on a DOMPurify without advisories
   # that y-monaco works with drops this entry and the patch.
-  monaco-editor>dompurify: 3.4.18
+  monaco-editor>dompurify: 3.5.0
 patchedDependencies:
   # @emaarco/dmn-js-simulation 0.4.0 stopped coercing the value its DRD
   # evaluator hands a decision table to the reading column's typeRef, and

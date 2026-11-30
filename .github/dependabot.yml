@@ -72,6 +72,13 @@ updates:
       # entry and take both in the miragon-board group's PR.
       - dependency-name: "@xyflow/react"
         versions: [">=12.13"]
+      # The one entry here that is no wait for the ecosystem: @types/vscode
+      # follows engines.vscode of apps/vscode (^1.90.0, the oldest VS Code the
+      # extension runs in). vsce refuses to package with API types newer than
+      # that engine, and so does apps/vscode's manifest test (#458), so only
+      # patches of 1.90 can land. Raise this bound together with the engine.
+      - dependency-name: "@types/vscode"
+        versions: [">=1.91.0"]
     groups:
       npm-minor-patch:
         applies-to: version-updates
