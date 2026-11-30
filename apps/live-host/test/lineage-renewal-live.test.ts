@@ -142,8 +142,11 @@ test("a long editing run fills the limit; the next open renews the lineage and e
   await until("the editor heard its room close", () => first.state.closed !== "");
   assert.ok(edits > 200, `the limit came after ${edits} edits (${reloads} reloads)`);
   console.log(`the limit came after ${edits} canvas moves (${reloads} reload(s) after a refusal on the estimate)`);
+  // the unload after the close at the limit: a reload's earlier unload says nothing about this
+  // one, and opening the room before it would join the loaded, unrenewed document
+  const closedAt = log.findLastIndex((line) => line.includes(`${ROOM} is at the size limit (LIVE_MAX_DOC_BYTES)`));
   first.session.destroy();
-  await until("the room unloaded", () => log.some((line) => line.includes(`unloaded: ${ROOM}`)));
+  await until("the room unloaded", () => log.slice(closedAt + 1).some((line) => line.includes(`unloaded: ${ROOM}`)));
 
   // the next open: renewed, the same text, a small history; edits are taken again
   const second = open();
