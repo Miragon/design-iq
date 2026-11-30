@@ -16,6 +16,13 @@
  * A changed model the platform validator finds problems in carries them as a
  * badge (review M20: edits in the editor are never gated): the dialog warns,
  * it never refuses, and the pull request lists the same findings.
+ * A pool that failed to load says why, with Try again, never "No changes"
+ * (review M70), and so does one that failed to load again: the pool the
+ * cache kept from before stays in view under the reason, an empty one does
+ * not, and nothing is released from it until it loads. A release the Live
+ * Host refused is worded by its code, the files it names listed (review
+ * L86); on a host without a git connection the dialog says up front that it
+ * opens no pull request (review L95).
  * Mounted on open, so state resets by unmounting (create-dialog convention).
  */
 import { moveUnits } from "@designiq/contracts/live-host";
@@ -26,9 +33,11 @@ import { Link2, TriangleAlert } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 
 import { dialogPanel, fieldClass, ModalDialog } from "@/components/dialog-shell";
+import { LoadErrorCard } from "@/components/load-error";
 import { problemCounts } from "@/components/problems-indicator";
-import { type ChangedFileWire } from "@/lib/api";
-import { useChanges, useReferences, useReleaseFiles, useRepos, useResolveConflict } from "@/lib/queries";
+import { ApiError, type ChangedFileWire } from "@/lib/api";
+import { loadErrorText } from "@/lib/load-error";
+import { useChanges, useConfig, useReferences, useReleaseFiles, useRepos, useResolveConflict } from "@/lib/queries";
 
 const fileName = (path: string): string => path.split("/").pop() ?? path;
 
@@ -81,6 +90,8 @@ export function ReleaseDialog({
   const [discarding, setDiscarding] = useState<string | null>(null);
   const repos = useRepos();
   const branch = repos.data?.find((r) => r.fullName === repo)?.defaultBranch ?? "main";
+  // a host without a git connection opens no pull request: said before a file is picked
+  const releases = useConfig().data?.releases !== false;
 
   const titleId = useId();
   // no close while the release runs — an unmounted dialog would drop the
@@ -90,6 +101,10 @@ export function ReleaseDialog({
   };
 
   const pool = useMemo(() => changes.data ?? [], [changes.data]);
+  // the pool shown may be the one an earlier load left in the cache: when
+  // loading it again failed, it is not offered as the current one
+  const loadFailed = changes.isError;
+  const retryChanges = () => void changes.refetch();
   const units = useMemo(() => moveUnits(pool), [pool]);
   const oldNames = new Set(pool.filter(isRename).map((c) => c.renamedFrom));
   const unitOf = (path: string) => units.get(path) ?? [path];
@@ -133,7 +148,7 @@ export function ReleaseDialog({
   // mid-release) — this callback only closes the dialog
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (files.length === 0 || release.isPending) return;
+    if (files.length === 0 || release.isPending || loadFailed) return;
     release.mutate({ files, ...(title.trim() ? { title: title.trim() } : {}) }, { onSuccess: () => onClose() });
   };
 
@@ -148,10 +163,38 @@ export function ReleaseDialog({
           <Badge variant="warning">active</Badge> are open in a live session and may be mid-edit.
         </p>
 
+        {!releases && (
+          <p role="status" className="bg-muted mt-3 rounded-md px-3 py-2 text-sm">
+            Releases are off on this Live Host: it has no git connection (a GitHub App or a GitLab) to open pull
+            requests with. The changes below stay in the shared workspace; ask your administrator to connect one.
+          </p>
+        )}
+
+        {loadFailed && pool.length > 0 && (
+          <LoadErrorCard
+            compact
+            className="mt-3"
+            text={{
+              title: "The changes could not be loaded again",
+              ...(changes.error.message ? { reason: changes.error.message } : {}),
+              hint: "The list below is what was loaded last and may be out of date. Release waits until it loads.",
+            }}
+            onRetry={retryChanges}
+            retrying={changes.isFetching}
+          />
+        )}
+
         {changes.isLoading ? (
           <p className="text-muted-foreground mt-4 text-sm">Loading changes…</p>
-        ) : changes.error ? (
-          <p className="text-destructive mt-4 text-sm">{changes.error.message}</p>
+        ) : loadFailed && pool.length === 0 ? (
+          // a pool that failed to load is no empty pool, nor is an empty one
+          // from before that failed to load again
+          <LoadErrorCard
+            className="mt-4"
+            text={loadErrorText(changes.error, { what: "The changes", repo })}
+            onRetry={retryChanges}
+            retrying={changes.isFetching}
+          />
         ) : pool.length === 0 ? (
           <p className="text-muted-foreground mt-4 text-sm">
             No changes to release — the workspace matches the default branch.
@@ -244,18 +287,60 @@ export function ReleaseDialog({
           </>
         )}
 
-        {release.error && <p className="text-destructive mt-3 text-sm">{release.error.message}</p>}
-        {resolve.error && <p className="text-destructive mt-3 text-sm">{resolve.error.message}</p>}
+        {release.error && <ReleaseRefusal error={release.error} branch={branch} />}
+        {resolve.error && (
+          <p role="alert" className="text-destructive mt-3 text-sm">
+            {resolve.error.message}
+          </p>
+        )}
         <div className="mt-6 flex items-center justify-end gap-2">
           <Button type="button" variant="outline" size="sm" onClick={onClose} disabled={release.isPending}>
             Cancel
           </Button>
-          <Button type="submit" size="sm" disabled={release.isPending || files.length === 0}>
+          <Button type="submit" size="sm" disabled={!releases || release.isPending || loadFailed || files.length === 0}>
             {release.isPending ? "Creating PR…" : `Release ${files.length} file${files.length === 1 ? "" : "s"} → PR`}
           </Button>
         </div>
       </form>
     </ModalDialog>
+  );
+}
+
+/** the files a refusal names (`details.files`), where the Live Host sent them */
+const refusedFiles = (error: Error): string[] => {
+  const files = error instanceof ApiError ? error.details?.files : undefined;
+  return Array.isArray(files) ? files.filter((f): f is string => typeof f === "string") : [];
+};
+
+/**
+ * A release the Live Host refused (review L86): its two gates against a silent
+ * revert are worded here by their code, the files listed one per line; any
+ * other refusal shows the host's own sentence.
+ */
+export function ReleaseRefusal({ error, branch }: { error: Error; branch: string }) {
+  const code = error instanceof ApiError ? error.code : undefined;
+  const files = refusedFiles(error);
+  const lead =
+    code === "release/conflict"
+      ? `${files.length === 1 ? "This file" : "These files"} changed on ${branch} while this workspace held ` +
+        "unreleased edits of them. Releasing them now would silently revert those changes: resolve each conflict " +
+        "in the list above first, then release again."
+      : code === "release/upstream-changed"
+        ? `${files.length === 1 ? "This file" : "These files"} changed on ${branch} since this workspace last ` +
+          "caught up. Releasing them now would silently revert those changes. The workspace takes them in on its " +
+          "own once none of them is open in an editor; release again then."
+        : undefined;
+  return (
+    <div role="alert" className="text-destructive mt-3 text-sm">
+      <p>{lead ?? error.message}</p>
+      {lead && files.length > 0 && (
+        <ul className="mt-1.5 list-disc space-y-0.5 pl-5 font-mono text-xs" aria-label="Files">
+          {files.map((file) => (
+            <li key={file}>{file}</li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 

@@ -7,19 +7,62 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { errorBody } from "@designiq/http-kit";
+
 import {
+  noConnectionError,
   noreplyEmail,
   parseStagedFiles,
   redactToken,
   releaseBranch,
   releaseCommitMessage,
+  releaseConflictError,
   releaseFilesBranch,
   releaseFilesPrBody,
   releaseFilesSlug,
   releaseFilesSubject,
   releasePrBody,
+  releaseUpstreamError,
   withoutCredentials,
 } from "../src/release.ts";
+
+/** no German, no em dash as a connector: the API speaks English like the UI (review L86) */
+const assertEnglish = (text: string): void => {
+  assert.doesNotMatch(text, /[äöüß]|Diese|Dateien|geändert|Änderung/, text);
+  assert.doesNotMatch(text, / — /, text);
+};
+
+test("the release gates answer in English, the files they name also as details.files (review L86)", () => {
+  const conflict = errorBody(releaseConflictError(["processes/a.bpmn", "processes/b.dmn"], "main"));
+  assert.equal(conflict.status, 409);
+  assert.equal(conflict.body.code, "release/conflict");
+  assert.deepEqual(conflict.body.details, { files: ["processes/a.bpmn", "processes/b.dmn"] });
+  assert.match(conflict.body.error, /^2 files changed on main while this workspace held unreleased edits of them: /);
+  assert.match(conflict.body.error, /processes\/a\.bpmn, processes\/b\.dmn\./);
+  assertEnglish(conflict.body.error);
+
+  const upstream = errorBody(
+    releaseUpstreamError([{ path: "processes/a.bpmn", commits: ["1a2b3c4 tweak the offer"] }], "trunk"),
+  );
+  assert.equal(upstream.status, 409);
+  assert.equal(upstream.body.code, "release/upstream-changed");
+  assert.deepEqual(upstream.body.details, { files: ["processes/a.bpmn"] });
+  assert.match(
+    upstream.body.error,
+    /^1 file changed on trunk since this workspace last caught up: processes\/a\.bpmn \(1 new commit on trunk: 1a2b3c4 tweak the offer\)\./,
+  );
+  assertEnglish(upstream.body.error);
+  // exposed: an anonymous caller (an MCP client before its token) reads it too
+  assert.equal(errorBody(releaseConflictError(["x.bpmn"], "main")).body.error.startsWith("1 file changed"), true);
+});
+
+test("a release without a git connection says what is missing, as a typed refusal (review L95)", () => {
+  const { status, body } = errorBody(noConnectionError("acme/models"));
+  assert.equal(status, 501);
+  assert.equal(body.code, "release/no-connection");
+  assert.match(body.error, /git connection \(a GitHub App or a GitLab\).*acme\/models/);
+  assertEnglish(body.error);
+});
 
 test("releaseBranch: stamps the branch to the minute (UTC)", () => {
   assert.equal(

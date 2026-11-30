@@ -12,6 +12,17 @@ import { useCreateNotationModel } from "@/lib/queries";
 
 import { CreateModelForm } from "./create-model-dialog";
 
+/** a title of the kind each notation's models carry, for the field's placeholder (review L97) */
+const EXAMPLE_TITLES: Record<string, string> = {
+  wardley: "Platform Landscape",
+  "team-topology": "Payments Teams",
+  "event-storming": "Order to Cash",
+  "context-map": "Commerce Domains",
+  "value-chain": "Order Fulfilment",
+  markdown: "Onboarding Guide",
+  board: "Order Overview",
+};
+
 export function CreateNotationModelDialog({
   repo,
   notation,
@@ -33,10 +44,11 @@ export function CreateNotationModelDialog({
         title: `New ${notation.noun.singular}`,
         blurb: `Starts as a blank ${notation.label} document — model it live, release it as a PR when ready.`,
         inputId: "model-name",
-        placeholder: "e.g. Platform Landscape",
+        placeholder: `e.g. ${EXAMPLE_TITLES[notation.id] ?? "Order to Cash"}`,
         extension: notation.extensions[0] ?? "",
         submitLabel: `Create ${notation.noun.singular}`,
       }}
+      repo={repo}
       folder={folder}
       create={{
         isPending: create.isPending,

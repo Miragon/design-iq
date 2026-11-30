@@ -168,7 +168,11 @@ test("an ended session is named, with the changes it strands, never as a denied 
   assert.match(refusalText(TOO_MANY_CONNECTIONS, 0), /^You have too many live connections open\./);
   const unreadable = `processes/x.board is not a board ${UNREADABLE_DOCUMENT}: line 3 is no JSON`;
   assert.equal(refusalText(unreadable, 0), unreadable, "the reason itself, no 'access denied' before it");
-  assert.equal(refusalText("permission-denied", 0), "Access denied: permission-denied");
+  // the Live Host's bare code is said in a sentence (review L92)
+  const denied = refusalText("permission-denied", 0);
+  assert.match(denied, /^The Live Host does not let you edit this model: you may have lost write access/);
+  assert.doesNotMatch(denied, /permission-denied|Access denied/);
+  assert.equal(refusalText("installation paused", 0), "This model could not be opened: installation paused");
 });
 
 test("a file renamed, moved or deleted while the tab was away: named, never 'access denied'", () => {

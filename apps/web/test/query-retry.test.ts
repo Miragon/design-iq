@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { api, ApiError, isSignedOut, retryTransient } from "@designiq/api-client";
+import { api, ApiError, isSignedOut, retryTransient, statusMessage, UNREACHABLE } from "@designiq/api-client";
 
 test("retryTransient: network failures and 5xx up to three times, never a 4xx", () => {
   assert.equal(retryTransient(0, new TypeError("Failed to fetch")), true);
@@ -64,4 +64,56 @@ test("api: a page in place of data is an error that says to reload, never a JSON
     async () => new Response('{"ok":true}', { status: 200, headers: { "content-type": "application/json" } }),
   );
   assert.deepEqual(await api("/api/x"), { ok: true });
+});
+
+test("api: an answer without the host's own words is said in a sentence, never a bare status (review L86)", async (t) => {
+  const reply = (status: number, body: string) =>
+    t.mock.method(globalThis, "fetch", async () => new Response(body, { status }));
+  // a proxy's error page between deploys: HTML, no JSON
+  reply(502, "<html><body>Bad Gateway</body></html>");
+  await assert.rejects(api("/api/x"), (e: ApiError) => {
+    assert.equal(e.status, 502);
+    assert.equal(e.message, statusMessage(502));
+    assert.match(e.message, /^The Live Host does not answer \(HTTP 502\)\. It may be restarting/);
+    return true;
+  });
+  reply(500, JSON.stringify({ error: "" }));
+  await assert.rejects(api("/api/x"), (e: ApiError) => e.message === statusMessage(500));
+  for (const status of [400, 401, 403, 404, 409, 500, 502, 503, 504]) {
+    assert.doesNotMatch(statusMessage(status), /^API \d+$/, String(status));
+  }
+});
+
+test("api: no answer at all is said as such, and retried like a 5xx", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => {
+    throw new TypeError("Failed to fetch");
+  });
+  await assert.rejects(api("/api/x"), (e: Error) => {
+    assert.equal(e.message, UNREACHABLE);
+    assert.equal(e instanceof ApiError, false);
+    assert.equal(retryTransient(0, e), true);
+    return true;
+  });
+  // a cancelled request stays what it is
+  t.mock.method(globalThis, "fetch", async () => {
+    throw new DOMException("aborted", "AbortError");
+  });
+  await assert.rejects(api("/api/x"), (e: Error) => e.name === "AbortError");
+});
+
+test("api: the host's details ride along (the files a release refused)", async (t) => {
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async () =>
+      new Response(
+        JSON.stringify({ error: "1 file changed on main", code: "release/conflict", details: { files: ["a.bpmn"] } }),
+        { status: 409 },
+      ),
+  );
+  await assert.rejects(api("/api/x"), (e: ApiError) => {
+    assert.equal(e.code, "release/conflict");
+    assert.deepEqual(e.details, { files: ["a.bpmn"] });
+    return true;
+  });
 });

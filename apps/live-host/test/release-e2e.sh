@@ -153,7 +153,13 @@ git -C "$FOREIGN" -c user.name=col -c user.email=c@test commit -qam "upstream tw
 git -C "$FOREIGN" push -q origin main
 edit "$WS1/processes/two-pool/two-pool.bpmn" 'name="Review offer"' 'name="Review final offer"'
 R=$(release "$PORT_A" acme/bpm-processes two-pool)
-echo "$R" | grep -q "changed on main" && ok "A4: upstream guard blocks silent revert (in English)" || bad "A4: expected upstream guard, got: $R"
+# either gate against a silent revert (a conflict the catch-up marked, or upstream commits not
+# taken in): the client branches on the code, the message is English and names the file
+guarded() {
+  echo "$1" | grep -Eq '"code":"release/(conflict|upstream-changed)"' && echo "$1" | grep -q " changed on main " \
+    && echo "$1" | grep -q '"details":{"files":\["processes/two-pool/two-pool.bpmn"\]}'
+}
+guarded "$R" && ok "A4: upstream guard blocks silent revert" || bad "A4: expected upstream guard, got: $R"
 
 # ═══ Case B: monorepo-shaped repo ═══
 start_host "acme/monorepo" "$E2E/data2" "$PORT_B"
@@ -259,7 +265,7 @@ echo "$R" | grep -q "not changed" && ok "E: unchanged file refused (409)" || bad
 # a file that moved UPSTREAM is in the pool but the guard must block it
 R=$(curl -s --max-time 60 -X POST -H "Content-Type: application/json" \
   -d '{"files":["processes/two-pool/two-pool.bpmn"]}' "http://localhost:$PORT_A/api/repos/acme/bpm-processes/release")
-echo "$R" | grep -q "changed on main" && ok "E: upstream guard blocks per selected file" || bad "E: expected upstream guard, got: $R"
+guarded "$R" && ok "E: upstream guard blocks per selected file" || bad "E: expected upstream guard, got: $R"
 
 # release a SELECTION: the new dmn + the deletion, NOT the modified bpmn
 R=$(curl -s --max-time 60 -X POST -H "Content-Type: application/json" \

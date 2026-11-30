@@ -211,9 +211,10 @@ export async function listFolders(workspace: string): Promise<FolderListWire> {
   if (!cfg) return { isContentRepo: false, folders: [] };
   const root = processesRoot(workspace, cfg);
   // a models folder that links out of the checkout or into .git shows nothing (discoverModels)
-  if (modelsFolderRefusal(workspace, cfg.models)) return { isContentRepo: true, folders: [] };
+  const modelsFolder = cfg.processes;
+  if (modelsFolderRefusal(workspace, cfg.models)) return { isContentRepo: true, folders: [], modelsFolder };
   // never through a link: a linked folder is no folder of the models (walkTree)
-  return { isContentRepo: true, folders: (await walkTree(root)).folders };
+  return { isContentRepo: true, folders: (await walkTree(root)).folders, modelsFolder };
 }
 
 /** create a folder under the processes root; returns the normalized path */

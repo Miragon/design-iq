@@ -1,7 +1,16 @@
-import { queryDefaults } from "@designiq/api-client";
+import { isSignedOut, queryDefaults } from "@designiq/api-client";
 import { isGoneRefusal, SESSION_EXPIRED } from "@designiq/contracts/live";
 import { anchorModel } from "@designiq/contracts/todo-anchor";
-import { keepPreviousData, QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  MutationCache,
+  QueryCache,
+  QueryClient,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 
@@ -65,10 +74,31 @@ import {
   readRepoSnapshot,
 } from "@/lib/repos-snapshot";
 import { navigation, signOut } from "@/lib/sign-out";
-import { followTodoJob } from "@/lib/todo-jobs";
+import { followTodoJob, stopTodoJobs, todoJobsInterval } from "@/lib/todo-jobs";
 import { editorChanges } from "@/lib/unconfirmed-changes";
 
+/**
+ * The one way a 401 ends the session in the page (review M70): the session is
+ * read again, and its 401 hands the page to the root layout's sign-in, or to
+ * its banner where an editor holds changes (routes/root.tsx). Every query and
+ * mutation goes through it (the caches' onError below); a call outside them
+ * (the favorite toggle, the forced repository refresh) calls it itself. True
+ * when `error` was the session's end, so the caller says nothing more.
+ */
+export function sessionEnded(error: unknown): boolean {
+  if (!isSignedOut(error)) return false;
+  void queryClient.invalidateQueries({ queryKey: ["me"] });
+  return true;
+}
+
 export const queryClient = new QueryClient({
+  queryCache: new QueryCache({
+    // the session's own 401 IS the signed-out state: reading it again on it would loop
+    onError: (error, query) => {
+      if (query.queryKey[0] !== "me") sessionEnded(error);
+    },
+  }),
+  mutationCache: new MutationCache({ onError: (error) => void sessionEnded(error) }),
   defaultOptions: {
     queries: {
       ...queryDefaults, // transient failures retried; a 401 surfaces immediately (→ login)
@@ -142,24 +172,17 @@ export function useDefaultBranch(repo: string, enabled: boolean): string | undef
  *  rolled back with a toast when the server refuses (the 101st favorite, a
  *  lost access). Deliberately no invalidation of ["repos"] — see lib/personal.ts. */
 export function useToggleFavorite() {
-  const qc = useQueryClient();
-  return useCallback(
-    (repo: string, favorite: boolean) => {
-      personal.toggle(repo, favorite, writeFavorite).catch((e: unknown) => {
-        if (e instanceof ApiError && e.status === 401) {
-          void qc.invalidateQueries({ queryKey: ["me"] }); // session gone → flip to login
-          return;
-        }
-        toast.error(
-          favorite ? `Could not add ${repo} to your favorites` : `Could not remove ${repo} from your favorites`,
-          {
-            description: e instanceof Error ? e.message : undefined,
-          },
-        );
-      });
-    },
-    [qc],
-  );
+  return useCallback((repo: string, favorite: boolean) => {
+    personal.toggle(repo, favorite, writeFavorite).catch((e: unknown) => {
+      if (sessionEnded(e)) return;
+      toast.error(
+        favorite ? `Could not add ${repo} to your favorites` : `Could not remove ${repo} from your favorites`,
+        {
+          description: e instanceof Error ? e.message : undefined,
+        },
+      );
+    });
+  }, []);
 }
 
 /** visits recorded by this tab — at most one request per repository and minute
@@ -182,18 +205,48 @@ export function useRecordVisit(repo: string) {
   }, [repo]);
 }
 
-export function useProcesses(repo: string) {
-  return useQuery({ queryKey: ["processes", repo], queryFn: () => fetchProcesses(repo), enabled: repo.length > 0 });
+/**
+ * A repository's lists as its page shows them (review M73): what colleagues or
+ * an assistant change (a new model, a rename, a model opened or changed, which
+ * the status badges and the Load latest gate read) shows up within half a
+ * minute while the page is in view, and at once when the window gets the
+ * focus back. Polled only while the tab is visible (TanStack's default), so a
+ * page in a background tab costs the host nothing.
+ */
+export const LIVE_LIST = { refetchInterval: 30_000, refetchOnWindowFocus: true, staleTime: 5_000 } as const;
+
+/** `live`: the repository page's lists (LIVE_LIST); an editor reads them as they are */
+interface ListOptions {
+  live?: boolean;
+}
+
+export function useProcesses(repo: string, { live = false }: ListOptions = {}) {
+  return useQuery({
+    queryKey: ["processes", repo],
+    queryFn: () => fetchProcesses(repo),
+    enabled: repo.length > 0,
+    ...(live ? LIVE_LIST : {}),
+  });
 }
 
 /** decisions (.dmn files) under the repo's processes root */
-export function useDecisions(repo: string) {
-  return useQuery({ queryKey: ["decisions", repo], queryFn: () => fetchDecisions(repo), enabled: repo.length > 0 });
+export function useDecisions(repo: string, { live = false }: ListOptions = {}) {
+  return useQuery({
+    queryKey: ["decisions", repo],
+    queryFn: () => fetchDecisions(repo),
+    enabled: repo.length > 0,
+    ...(live ? LIVE_LIST : {}),
+  });
 }
 
 /** every model file of ANY registered notation under the repo's models root */
-export function useModels(repo: string) {
-  return useQuery({ queryKey: ["models", repo], queryFn: () => fetchModels(repo), enabled: repo.length > 0 });
+export function useModels(repo: string, { live = false }: ListOptions = {}) {
+  return useQuery({
+    queryKey: ["models", repo],
+    queryFn: () => fetchModels(repo),
+    enabled: repo.length > 0,
+    ...(live ? LIVE_LIST : {}),
+  });
 }
 
 /** the repository's model lists as this tab holds them now (its models, its processes'
@@ -291,6 +344,12 @@ export function useReleaseFiles(repo: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: ReleaseFilesBody) => releaseFiles(repo, body),
+    // refused for a conflict: the pool loads anew, so the dialog shows the
+    // conflict rows to resolve in place
+    onError: (e) => {
+      if (e instanceof ApiError && e.code === "release/conflict")
+        void qc.invalidateQueries({ queryKey: ["changes", repo] });
+    },
     onSuccess: ({ pr }) => {
       toast.success("Release created", {
         description: pr,
@@ -321,8 +380,13 @@ export function useResolveConflict(repo: string) {
 
 /** folders under the repo's processes root — the repo view shows them as rows
  *  (empty ones included, so a just-created folder survives a reload) */
-export function useFolders(repo: string) {
-  return useQuery({ queryKey: ["folders", repo], queryFn: () => fetchFolders(repo), enabled: repo.length > 0 });
+export function useFolders(repo: string, { live = false }: ListOptions = {}) {
+  return useQuery({
+    queryKey: ["folders", repo],
+    queryFn: () => fetchFolders(repo),
+    enabled: repo.length > 0,
+    ...(live ? LIVE_LIST : {}),
+  });
 }
 
 /** create a folder; the response is authoritative — seed it into the folder
@@ -482,17 +546,20 @@ export function useDeleteModels(repo: string) {
   });
 }
 
-/** background todo work of a repo (#208/#210) — polled every second while a
- *  job runs, so the Todos panel shows its progress */
-export function useTodoJobs(repo: string, enabled = true) {
-  return useQuery({
+/** background todo work of a repo (#208/#210): polled every second while a
+ *  job runs, so the Todos panel shows its progress; after a failure later
+ *  each time, after a refusal no more (todoJobsInterval, review L27) */
+export const todoJobsQuery = (repo: string, enabled = true) =>
+  queryOptions({
     queryKey: ["todo-jobs", repo],
     queryFn: () => fetchTodoJobs(repo),
     enabled: enabled && repo.length > 0,
     staleTime: 0,
-    refetchInterval: (query) =>
-      query.state.data?.some((j) => j.state === "queued" || j.state === "running") ? 1000 : false,
+    refetchInterval: todoJobsInterval,
   });
+
+export function useTodoJobs(repo: string, enabled = true) {
+  return useQuery(todoJobsQuery(repo, enabled));
 }
 
 /** run a failed todo job again — and follow it like the first run */
@@ -641,6 +708,7 @@ export function useLogout(confirm: () => Promise<boolean>) {
         logout,
         forget: () => {
           clearRepoSnapshot(); // the next person at this browser must not see this account's repos
+          stopTodoJobs(); // a follower asks in this session's name no more
           qc.clear();
         },
         navigate: (url) => navigation.assign(url),

@@ -29,10 +29,12 @@
  * a repository without an app installation cannot be released.
  *
  * Error convention: user-actionable release GATES throw typed AppErrors
- * (http-kit) — the http catch-all maps them to 400/404/409 with their message
- * exposed. A failure of the git host (a push, the pull request, a rate limit, no
- * answer) is an AppError too, in English, saying what happened to the release and
- * what to do, never a command line with the checkout's path (review M69).
+ * (http-kit), which the http catch-all maps to 400/404/409/501 with their
+ * message exposed, in English like every API answer, the files a gate names
+ * also as `details.files`. A failure of the git host (a push, the pull request, a
+ * rate limit, no answer) is an AppError too, in English, saying what happened to
+ * the release and what to do, never a command line with the checkout's path
+ * (review M69).
  *
  * The git steps that read or write the workspace (the fetch, the catch-up, the
  * guards, cutting the release branch from the fetched commit, staging, the commit)
@@ -62,6 +64,60 @@ import type { ConnectedRepo } from "./repos/registry.ts";
 import { type HeldRepo, RELEASE_WORKTREE_PREFIX, type WorkspaceManager } from "./repos/workspaces.ts";
 
 // ── pure helpers (unit-tested in test/release.test.ts) ──────────────────────
+
+const fileCount = (n: number): string => `${n} file${n === 1 ? "" : "s"}`;
+
+/**
+ * The release gate for files in CONFLICT (#185): changed on the default branch
+ * while the workspace held unreleased edits of them. Its message names the
+ * files for an API or MCP caller; `details.files` lists them for the web
+ * client, which says the rest in its own words by the code.
+ */
+export function releaseConflictError(files: string[], branch: string): AppError {
+  return new AppError(
+    "release/conflict",
+    `${fileCount(files.length)} changed on ${branch} while this workspace held unreleased edits of them: ` +
+      `${files.join(", ")}. Releasing them now would silently revert those changes on ${branch}. ` +
+      `Resolve each conflict first (take ${branch}'s version, or deliberately keep this one), then release again.`,
+    { status: 409, expose: true, details: { files } },
+  );
+}
+
+/**
+ * The release gate for files whose upstream changes the workspace has not
+ * taken in yet (its catch-up failed or has not run since the fetch, and the
+ * host's own checkout never catches up). `changes` = each file with the commits
+ * on the default branch it has not taken in, newest first; `rewritten`: none to
+ * name, the file's version at HEAD is not the default branch's because its
+ * history was rewritten.
+ */
+export function releaseUpstreamError(
+  changes: Array<{ path: string; commits: string[]; rewritten?: boolean }>,
+  branch: string,
+): AppError {
+  const named = changes.map(({ path, commits, rewritten }) => {
+    if (rewritten) return `${path} (the history of ${branch} was rewritten)`;
+    const n = commits.length;
+    return `${path} (${n} new commit${n === 1 ? "" : "s"} on ${branch}${n > 0 ? `: ${commits.join("; ")}` : ""})`;
+  });
+  return new AppError(
+    "release/upstream-changed",
+    `${fileCount(changes.length)} changed on ${branch} since this workspace last caught up: ${named.join(", ")}. ` +
+      `Releasing them now would silently revert those changes. The workspace takes them in on its own once ` +
+      `none of these files is open in an editor; release again then.`,
+    { status: 409, expose: true, details: { files: changes.map((c) => c.path) } },
+  );
+}
+
+/** a release on a host without a git connection: nothing can push or open the pull request */
+export function noConnectionError(repo: string): AppError {
+  return new AppError(
+    "release/no-connection",
+    `Releases need a git connection (a GitHub App or a GitLab), and this Live Host has none for ${repo}, ` +
+      `so nothing was released. Ask your administrator to connect one.`,
+    { status: 501, expose: true },
+  );
+}
 
 /** the release branch for a slug, stamped to the minute */
 export function releaseBranch(id: string, now: Date): string {
@@ -345,14 +401,7 @@ async function publish(
           expose: true,
         });
       }
-      if (!releaseToken && !process.env.LIVE_PUSH_URL_OVERRIDE) {
-        throw new AppError(
-          "release/no-credential",
-          `${repo.fullName} has no git connection designIQ can release with (a GitHub App installation or a ` +
-            "GitLab token), so nothing was released",
-          { status: 422, expose: true },
-        );
-      }
+      if (!releaseToken && !process.env.LIVE_PUSH_URL_OVERRIDE) throw noConnectionError(repo.fullName);
       // the person as the git host knows them: a GitLab may know them by another name
       const login =
         provider.id === "gitlab" && session.user.gitlabLogin !== undefined
@@ -556,15 +605,7 @@ async function guard(
   const branch = repo.defaultBranch;
   const conflicted = new Set(held ? await held.conflicts() : ((await opts.workspaces.conflicts?.(repo)) ?? []));
   const blocked = files.filter((f) => conflicted.has(f.path)).map((f) => f.path);
-  if (blocked.length > 0) {
-    throw new AppError(
-      "release/conflict",
-      `These files changed on ${branch} while they had unreleased changes here:\n${blocked.join("\n")}\n` +
-        `A release now would quietly undo the change on ${branch}. Resolve the conflict first (take ${branch}'s ` +
-        "version, or keep this one on purpose), then release again.",
-      { status: 409, expose: true },
-    );
-  }
+  if (blocked.length > 0) throw releaseConflictError(blocked, branch);
   const pending = new Set(held ? await held.pending() : []);
   const waiting = files.filter((f) => pending.has(f.path)).map((f) => f.path);
   if (waiting.length > 0) {
@@ -573,7 +614,7 @@ async function guard(
       `These files changed on ${branch} while they were open here:\n${waiting.join("\n")}\n` +
         `A release now would quietly undo that change. They take ${branch}'s version once nobody has them open ` +
         "(close them, or wait until your colleagues do); release again after that.",
-      { status: 409, expose: true },
+      { status: 409, expose: true, details: { files: waiting } },
     );
   }
   // commits on origin touching a selected file that this workspace has never
@@ -581,25 +622,21 @@ async function guard(
   // is the in-place host checkout, which never catches up); a clone's HEAD that
   // holds another version of the file than main does (main's history rewritten)
   // would revert just as well
-  const behind: string[] = [];
+  const behind: Array<{ path: string; commits: string[]; rewritten?: boolean }> = [];
   for (const file of files) {
-    const { stdout: commits } = await runGit(["-C", workspace, "log", "--oneline", `HEAD..${base}`, "--", file.path]);
+    const { stdout: log } = await runGit(["-C", workspace, "log", "--oneline", `HEAD..${base}`, "--", file.path]);
+    const commits = log
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
     const differs =
       held && !held.inPlace
         ? (await runGit(["-C", workspace, "diff", "--name-only", "HEAD", base, "--", file.path])).stdout.trim() !== ""
         : false;
-    if (commits.trim().length > 0) behind.push(`${file.path}:\n${commits.trim()}`);
-    else if (differs) behind.push(`${file.path} (the history of ${branch} was rewritten)`);
+    if (commits.length > 0) behind.push({ path: file.path, commits });
+    else if (differs) behind.push({ path: file.path, commits, rewritten: true });
   }
-  if (behind.length > 0) {
-    throw new AppError(
-      "release/upstream-changed",
-      `These files changed on ${branch} since this workspace last caught up with it:\n${behind.join("\n")}\n` +
-        "A release now would quietly undo those changes. The workspace takes them in at its next catch-up " +
-        "(within a minute, once nobody has the file open); release again after that.",
-      { status: 409, expose: true },
-    );
-  }
+  if (behind.length > 0) throw releaseUpstreamError(behind, branch);
 }
 
 function requireContentRepo(repo: ConnectedRepo, workspace: string): ContentConfig {

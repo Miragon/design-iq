@@ -155,6 +155,11 @@ export interface FolderListWire {
   /** every folder under the processes root (recursive, sorted, includes empty
    * ones), processes-root-relative — [] when there is no config or no folder */
   folders: string[];
+  /** the models folder designiq.yml names, repo-relative ("." = the repository
+   *  root): what a folder's repo-relative path starts with, so a listing shows
+   *  folders and files on one path base. Absent when there is no config, and
+   *  from older servers */
+  modelsFolder?: string;
 }
 
 /** POST /api/repos/:fullName/folders — response is the created FolderWire */
@@ -420,6 +425,15 @@ export interface AppConfig {
    *  a GitHub Enterprise server's): a document's link to a model there opens
    *  in designIQ. Additive: absent from older servers */
   githubBaseUrl?: string;
+  /** the host can open release pull requests: it has a git connection (a GitHub
+   *  App or a GitLab). false on an evaluation host without one, where the web
+   *  client says so before a release instead of failing after it. Additive:
+   *  absent from older servers, which the clients read as true */
+  releases?: boolean;
+  /** the host has an issue tracker to file todos in (the same git connection).
+   *  false: the clients say todos are off instead of asking for them. Additive:
+   *  absent from older servers, read as true */
+  todos?: boolean;
 }
 
 /** GET /api/version: the web app build the Live Host serves now, named by the

@@ -271,11 +271,13 @@ export function LiveEditor({
           ? { notation: notation.id, id: listed.id }
           : undefined;
   const hasTodos = todoModel !== undefined;
+  // a host without an issue tracker files no todos: the panel says so, nothing asks for them (review L95)
+  const todosOn = useConfig().data?.todos !== false;
   /** how the model is called in the todo copy ("process", "Wardley Map", "document", …) */
   const noun = notation?.noun.singular ?? "model";
-  const todosQuery = useTodos(repo, todoModel, hasTodos);
+  const todosQuery = useTodos(repo, todoModel, hasTodos && todosOn);
   // the Add todo dialog opens with the repo's todo types already there
-  useTodoTypes(repo, hasTodos);
+  useTodoTypes(repo, hasTodos && todosOn);
   const [selectedElements, setSelectedElements] = useState<TodoElementWire[]>([]);
   const [todoFilter, setTodoFilter] = useState<string | null>(null);
   const [todoCreateOpen, setTodoCreateOpen] = useState(false);
@@ -1164,7 +1166,9 @@ export function LiveEditor({
         activePanel={panel}
         onTogglePanel={togglePanel}
         addTodo={
-          hasTodos ? { selectionCount: selectedElements.length, noun, onAdd: () => setTodoCreateOpen(true) } : undefined
+          hasTodos && todosOn
+            ? { selectionCount: selectedElements.length, noun, onAdd: () => setTodoCreateOpen(true) }
+            : undefined
         }
         assist={
           plugin?.assistNotation ? (
@@ -1262,6 +1266,7 @@ export function LiveEditor({
             model={todoModel}
             noun={noun}
             todos={todoList}
+            off={!todosOn}
             isLoading={todosQuery.isLoading}
             error={todosQuery.error}
             filterElementId={todoFilter}

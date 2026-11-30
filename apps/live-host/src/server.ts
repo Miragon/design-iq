@@ -844,6 +844,8 @@ const httpServer = startApi(PORT, {
     await Promise.all(rooms.map((room) => storePending(server.hocuspocus, room, storeAgain)));
   },
   connectionSource,
+  // a release pushes with the connection's token, or to the test push override
+  releases: Boolean(connectionSource) || Boolean(process.env.LIVE_PUSH_URL_OVERRIDE),
   issues,
   todoJobs,
   favorites,

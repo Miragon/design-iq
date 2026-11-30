@@ -12,7 +12,8 @@
  * background, one tracker change at a time: the panel lists them all along
  * (the server merges the ones still under the old id) and says how far the
  * move is — or, when the tracker refused some, which old id still holds
- * them, with a Retry.
+ * them, with a Retry. When the progress cannot be loaded (review L27), the
+ * panel says why instead of the last progress it had.
  */
 import { Badge } from "@designiq/ui-kit/components/badge";
 import { Button } from "@designiq/ui-kit/components/button";
@@ -22,7 +23,7 @@ import { Check, CircleAlert, ExternalLink, ListTodo, Loader2 } from "lucide-reac
 import { SidePanel } from "@/components/side-panel";
 import type { TodoModelRef, TodoWire } from "@/lib/api";
 import { useCloseTodo, useRetryTodoJob, useTodoJobs } from "@/lib/queries";
-import { todoCount } from "@/lib/todo-jobs";
+import { refused, todoCount } from "@/lib/todo-jobs";
 import {
   closeInTrackerTitle,
   elementLabel,
@@ -109,6 +110,21 @@ function IncomingTodos({ repo, model }: { repo: string; model: TodoModelRef }) {
     (j) => j.kind === "move" && j.notation === model.notation && j.to === model.id && j.state !== "done",
   );
   if (incoming.length === 0) return null;
+  // the last answer stays in the cache through a failure: the progress it
+  // shows has stopped being true, so the panel says why instead
+  if (jobs.isError) {
+    const from = [...new Set(incoming.map((j) => `'${j.from}'`))].join(", ");
+    return (
+      <div className="flex items-start gap-2 border-b px-3 py-2 text-xs" role="status">
+        <CircleAlert className="text-warning mt-px size-3.5 shrink-0" aria-hidden="true" />
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <p>How far the todos of {from} have moved here could not be loaded.</p>
+          <p className="text-muted-foreground break-words">{jobs.error.message}</p>
+          {!refused(jobs.error) && <p className="text-muted-foreground">It is asked again in a moment.</p>}
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="space-y-1.5 border-b px-3 py-2 text-xs" role="status">
       {incoming.map((j) =>
@@ -151,6 +167,7 @@ export function TodoPanel({
   model,
   noun,
   todos,
+  off = false,
   isLoading,
   error,
   filterElementId,
@@ -165,6 +182,8 @@ export function TodoPanel({
   /** how the model is called ("process", "Wardley Map", "document", …) */
   noun: string;
   todos: TodoWire[] | undefined;
+  /** the Live Host has no issue tracker (AppConfig.todos): the panel says so instead of a list */
+  off?: boolean;
   isLoading: boolean;
   error: Error | null;
   /** element id a canvas badge was clicked on — narrows the list to its todos */
@@ -186,7 +205,7 @@ export function TodoPanel({
     <SidePanel
       icon={ListTodo}
       title="Open todos"
-      badge={!isLoading && !error && <Badge variant="secondary">{list.length}</Badge>}
+      badge={!off && !isLoading && !error && <Badge variant="secondary">{list.length}</Badge>}
       onClose={onClose}
     >
       {filterElementId && (
@@ -200,14 +219,19 @@ export function TodoPanel({
           </Button>
         </div>
       )}
-      <IncomingTodos repo={repo} model={model} />
+      {!off && <IncomingTodos repo={repo} model={model} />}
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
         {closeTodo.error && (
           <p className="text-destructive text-sm">
             Could not close todo #{closeTodo.variables}: {closeTodo.error.message}
           </p>
         )}
-        {error ? (
+        {off ? (
+          <p role="status" className="text-muted-foreground text-sm">
+            Todos are off on this Live Host. They live in the repository&apos;s issue tracker, and this Live Host has no
+            git connection (a GitHub App or a GitLab) to reach one. Ask your administrator to connect one.
+          </p>
+        ) : error ? (
           <p className="text-destructive text-sm">{error.message}</p>
         ) : isLoading ? (
           <p className="text-muted-foreground text-sm">Loading…</p>
