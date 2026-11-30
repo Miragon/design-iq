@@ -9,10 +9,12 @@
  * `you` rests on (the caller's own human presence, the person the agent acts
  * for), so "the element I selected" resolves to the selection her editor
  * published. A writer of the same repo who replays her client id on purpose
- * gets the replayed state under his own login here, and her editor, which the
- * room sends the replay to as well, sends its own state again at once under a
- * newer clock (@designiq/live-client, keepOwnPresence), which ties the client
- * to her connection again (docs/mcp-integration.md, get_presence).
+ * changes nothing: a client id's state comes only from the person whose
+ * connection announced it first while the room is loaded, whatever the
+ * replay's clock (awareness-claims.ts, in collab.ts beforeHandleAwareness).
+ * The limit: a writer who announces her client id first after the room emptied
+ * and unloaded holds it, and her tab stays out of the room until a reload
+ * (docs/mcp-integration.md, get_presence).
  *
  * Also whether a person may be in a room at all (attendedDocument), for the
  * move/delete gates and the overview counts: a board's preview of a model

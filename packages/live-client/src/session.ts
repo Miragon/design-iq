@@ -233,9 +233,10 @@ interface AwarenessChanges {
 }
 
 /**
- * Only this client speaks for its own client id. The Live Host (Hocuspocus
- * 4.9) ties an awareness client to the connection that last sent its state,
- * but it sends a replay of this client's id, from another connection, to every
+ * Only this client speaks for its own client id. A Live Host drops a replay of
+ * it from another person's connection (live-host awareness-claims.ts); a room
+ * that relays one anyway (an older Live Host: Hocuspocus 4.9 alone ties a
+ * client to the connection that last sent its state) sends it to every
  * connection, this one included, and y-protocols takes a newer state for its
  * own id as its own. This client then showed the replayed state as its own
  * and, with its next renewal 15 to 18 s later, sent it under its own login: its
@@ -245,7 +246,9 @@ interface AwarenessChanges {
  * again (null where it holds none), under a newer clock, so every peer takes
  * that and the room ties the id to this connection again. The room's echo of
  * this client's own update carries no newer clock and changes nothing, so the
- * two never answer each other.
+ * two never answer each other. Its limit, which only the room's check covers: a
+ * replay at a clock of 2^53 or more cannot be outbid, as adding 1 to it gives
+ * the same number.
  */
 function keepOwnPresence(provider: HocuspocusProvider): void {
   const awareness = provider.awareness;

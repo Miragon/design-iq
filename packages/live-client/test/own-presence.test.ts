@@ -1,9 +1,10 @@
 /**
- * Only a client speaks for its own client id. The Live Host (Hocuspocus 4.9)
- * ties an awareness client to the connection that last sent its state, but it
- * sends a replay of Ana's client id, from another login's connection, to
- * every connection, hers included, and y-protocols takes a newer state for its
- * own id as its own. Her tab then showed the replayed state as hers and, with
+ * Only a client speaks for its own client id. A Live Host drops a replay of
+ * Ana's client id from another login's connection (live-host
+ * awareness-claims.ts, test/awareness-ties.test.ts); a room that relays one
+ * anyway (Hocuspocus 4.9 alone ties an awareness client to the connection that
+ * last sent its state) sends it to every connection, hers included, and
+ * y-protocols takes a newer state for its own id as its own. Her tab then showed the replayed state as hers and, with
  * its next renewal 15 to 18 s later, sent it under her login; a replay without
  * a state took her out of the room until then (wave A, review of #466).
  *
