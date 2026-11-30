@@ -11,9 +11,13 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 
-import type { AppConfig, Me } from "@designiq/contracts/live-host";
+import type { AppConfig, ConflictVersionsWire, Me } from "@designiq/contracts/live-host";
+import { Document } from "@hocuspocus/server";
+import { applyAwarenessUpdate, Awareness, encodeAwarenessUpdate, removeAwarenessStates } from "y-protocols/awareness";
+import * as Y from "yjs";
 
 import { SessionStore } from "../src/adapters/sqlite/sessions.ts";
+import { attendedDocument, occupantsOf, peersOfDocument } from "../src/application/room-presence.ts";
 import {
   allowAllAccess,
   allowHosts,
@@ -172,6 +176,86 @@ test("the routes of the release dialog and the editor's notice answer: the confl
     assert.equal(take.status, 404);
     assert.equal(((await take.json()) as { code: string }).code, "upstream/not-waiting");
     assert.deepEqual(asked, ["upstream:processes/order.bpmn"]);
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+});
+
+test("Use main's version refuses while a colleague's editor is still connected though her presence lapsed (review)", async (t) => {
+  const path = "processes/order.bpmn";
+  const room = `acme/models/${path}`;
+  // the room as server.ts reads it: a real Hocuspocus document, Petra (this host's local user) and Ana in it
+  const doc = new Document(room);
+  t.after(() => {
+    doc.awareness.destroy(); // the check interval Document.destroy() leaves running
+    doc.destroy();
+  });
+  const join = (login: string, name: string) => {
+    const connection = { context: { user: { login, provider: "github" } }, messageAddress: room, send: () => {} };
+    doc.addConnection(connection as never);
+    const tab = new Awareness(new Y.Doc());
+    tab.setLocalState({ user: { name, color: "#335de5" } });
+    applyAwarenessUpdate(doc.awareness, encodeAwarenessUpdate(tab, [tab.clientID]), {
+      source: "connection",
+      connection,
+    });
+    const id = tab.clientID;
+    tab.destroy();
+    return { id, connection };
+  };
+  join("petra", "Petra");
+  const ana = join("ana", "Ana Example");
+  // her tab went to the background: the room's awareness dropped her state, her socket stays open
+  removeAwarenessStates(doc.awareness, [ana.id], "timeout");
+
+  const taken: string[] = [];
+  const retired: string[] = [];
+  const workspaces = {
+    ensure: async () => "/nowhere",
+    conflicts: async () => [path],
+    fileAtCommit: async () => "<bpmn>main's</bpmn>",
+    takeUpstream: async (_repo: unknown, p: string) => void taken.push(p),
+    keepWorkspace: async () => {},
+  } as unknown as ApiOptions["workspaces"];
+  const server = startApi(0, {
+    ...apiOptions!,
+    workspaces,
+    liveDocs: () => [room],
+    // wired as server.ts wires them
+    peersOf: () => peersOfDocument(doc),
+    attended: () => attendedDocument(doc),
+    occupants: (_room, login) => occupantsOf(doc, login),
+    rooms: { retire: (r: string) => void retired.push(r), hold: () => () => {} },
+  });
+  await new Promise<void>((r) => server.once("listening", r));
+  const at = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const versions = async () =>
+    (await (
+      await fetch(`${at}/api/repos/acme/models/conflicts?path=${encodeURIComponent(path)}`)
+    ).json()) as ConflictVersionsWire;
+  const takeMain = () =>
+    fetch(`${at}/api/repos/acme/models/conflicts`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "http://live.test" },
+      body: JSON.stringify({ path, keep: "main" }),
+    });
+  try {
+    const shown = await versions();
+    assert.equal(shown.openOnlyByYou, false, "the dialog keeps the button off");
+    assert.deepEqual(shown.openBy, ["Petra (@petra)", "@ana"], "and names her by her login");
+    const refused = await takeMain();
+    assert.equal(refused.status, 409);
+    const body = (await refused.json()) as { code: string; error: string };
+    assert.equal(body.code, "conflict/live-session");
+    assert.match(body.error, /\(by Petra \(@petra\), @ana\)/);
+    assert.deepEqual([taken, retired], [[], []], "her editor keeps its room, main's version waits");
+
+    // once her editor is gone, Petra's own is the only one: closed with the room, main's version taken
+    doc.removeConnection(ana.connection as never);
+    assert.equal((await versions()).openOnlyByYou, true);
+    const done = await takeMain();
+    assert.equal(done.status, 200);
+    assert.deepEqual([taken, retired], [[path], [room]]);
   } finally {
     await new Promise((r) => server.close(r));
   }

@@ -353,9 +353,12 @@ Every signed-in WebSocket gets a ping every 5 s; one that answered none of the l
 laptop whose network dropped, a closed lid, a VPN that went down) is ended, so its people leave
 their colleagues' editors within 10 to 15 s, not after the half minute and more of the sync's
 own timeouts. A browser answers pings by itself, a busy or background tab included, and proxies
-pass them through; a client whose network comes back rejoins on its own. The editor itself says
-"No network" the moment the browser reports the network gone, and reconnects the moment it is
-back.
+pass them through; a client whose network comes back rejoins on its own. Every byte that arrives
+counts as an answer: a browser answers a ping only once the message it is sending is out, so a
+large edit on a slow uplink (a pasted model text of a few MB at 1 Mbit/s) is not ended halfway
+(one that takes more than half a minute to send can still meet the sync's own timeouts, as
+before). The editor itself says "No network" the moment the browser reports the network gone,
+and reconnects the moment it is back.
 
 A connection that has not signed in may send at most 2 MiB; a newcomer pushes out the oldest
 waiting connection of the address that holds the most waiting ones (after a second) instead of

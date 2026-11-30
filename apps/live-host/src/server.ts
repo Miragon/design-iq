@@ -56,7 +56,7 @@ import { RepoActivity } from "./application/repo-activity.ts";
 import { followRename, setAside } from "./application/repo-renamed.ts";
 import { restoreUnreleased } from "./application/restore-unreleased.ts";
 import { retireRoom, RoomMigrations, storePending } from "./application/room-migrations.ts";
-import { attendedDocument, peersOfDocument } from "./application/room-presence.ts";
+import { attendedDocument, occupantsOf, peersOfDocument } from "./application/room-presence.ts";
 import { StoreHealth } from "./application/store-health.ts";
 import { TodoJobs } from "./application/todo-jobs.ts";
 import { WsTicketStore } from "./application/ws-tickets.ts";
@@ -918,6 +918,13 @@ const httpServer = startApi(PORT, {
   attended: (room) => {
     const doc = server.hocuspocus.documents.get(room);
     return doc ? attendedDocument(doc) : true;
+  },
+  // ... and who that may be, per connection too: a colleague whose presence lapsed
+  // while her editor stayed connected is still in it. A room still loading has
+  // nobody to name, and nobody is alone in it
+  occupants: (room, login) => {
+    const doc = server.hocuspocus.documents.get(room);
+    return doc ? occupantsOf(doc, login) : { people: [], onlyCaller: false };
   },
   github,
   // a GitLab's repositories release as merge requests on the GitLab

@@ -14,7 +14,9 @@
  *
  * Also whether a person may be in a room at all (attendedDocument), for the
  * move/delete gates and the overview counts: a board's preview of a model
- * holds the room without being in it.
+ * holds the room without being in it. And who that may be (occupantsOf), for
+ * "Use main's version" of a conflict: whether the person asking is the only
+ * one, decided per connection the same way.
  *
  * Reads a LOADED document only (server.ts composes peersOf and attended over
  * hocuspocus.documents): an unloaded room has nobody in it by definition, and
@@ -94,12 +96,6 @@ export function peopleOf(peers: readonly RoomPeer[]): string[] {
   return [...names];
 }
 
-/** whether the people in a loaded room are `login` alone (their tabs), and at least one */
-export function openOnlyBy(peers: readonly RoomPeer[], login: string): boolean {
-  const people = peers.filter((peer) => announcesPerson(peer.state));
-  return people.length > 0 && people.every((peer) => peer.login === login);
-}
-
 /**
  * Whether a PERSON may be in a loaded room; the move/delete gates and the
  * overview counts ask this. It fails closed, per ws connection: only a
@@ -122,12 +118,59 @@ export function attendedDocument(doc: RoomDocLike): boolean {
   // a direct connection is the host's own: a REST or MCP read or save on its
   // way through this room. It announces nobody, and a move or delete that
   // retired the room under it would lose that save, so it attends the room
-  if ((doc.getConnectionsCount?.() ?? connections.length) > connections.length) return true;
+  if (hasDirectConnection(doc, connections)) return true;
   const states = doc.awareness.getStates();
-  return connections.some((connection) => {
-    const clients = [...doc.getClients(connection)];
-    return clients.length === 0 || clients.some((id) => !states.has(id) || announcesPerson(states.get(id)));
-  });
+  return connections.some((connection) => mayBePerson(doc, connection, states));
+}
+
+/** whether the host's own direct connections hold the document (see attendedDocument) */
+function hasDirectConnection(doc: RoomDocLike, connections: readonly unknown[]): boolean {
+  return (doc.getConnectionsCount?.() ?? connections.length) > connections.length;
+}
+
+/** whether a ws connection may be a person (attendedDocument): anything but a preview whose states all stand */
+function mayBePerson(doc: RoomDocLike, connection: { context?: unknown }, states: Map<number, unknown>): boolean {
+  const clients = [...doc.getClients(connection)];
+  return clients.length === 0 || clients.some((id) => !states.has(id) || announcesPerson(states.get(id)));
+}
+
+/**
+ * Who may be in a loaded room, per ws connection as attendedDocument decides
+ * it, for "Use main's version" of a conflict (application/conflicts.ts):
+ *
+ *   people      the people its presence names (peopleOf), then by login each
+ *               connection that may be a person yet names nobody: an editor
+ *               still starting, or one in a background tab whose state the
+ *               room's awareness dropped while it stayed connected
+ *   onlyCaller  whether `login` is the only one: at least one of its
+ *               connections may be a person, every other connection is a
+ *               preview (a board showing the model), and no direct connection
+ *               (a REST or MCP save on its way through the room) holds it
+ *
+ * It fails closed like attendedDocument (review: the awareness states alone
+ * left out a colleague whose state had lapsed, and her open editor was retired
+ * under her): a connection without a login is somebody else.
+ */
+export function occupantsOf(doc: RoomDocLike, login: string): { people: string[]; onlyCaller: boolean } {
+  const peers = peersOfDocument(doc);
+  const people = peopleOf(peers);
+  const named = new Set<string>();
+  for (const peer of peers) if (peer.login !== undefined && announcesPerson(peer.state)) named.add(peer.login);
+  const connections = doc.getConnections();
+  const states = doc.awareness.getStates();
+  let caller = false;
+  let others = hasDirectConnection(doc, connections);
+  for (const connection of connections) {
+    if (!mayBePerson(doc, connection, states)) continue;
+    const who = connectionLogin(connection);
+    if (who === login) caller = true;
+    else others = true;
+    if (who !== undefined && !named.has(who)) {
+      named.add(who);
+      people.push(`@${who}`);
+    }
+  }
+  return { people, onlyCaller: caller && !others };
 }
 
 /** the room's peers as the tool answers them — un-announced peers (no user

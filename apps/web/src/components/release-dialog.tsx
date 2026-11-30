@@ -397,7 +397,7 @@ export function ReleaseDialog({
           <Button type="submit" size="sm" disabled={!releases || release.isPending || loadFailed || files.length === 0}>
             {release.isPending
               ? `Opening the ${words.noun}…`
-              : `Release ${files.length} file${files.length === 1 ? "" : "s"} as a ${words.short}`}
+              : `Release ${files.length} file${files.length === 1 ? "" : "s"} as ${words.aShort}`}
           </Button>
         </div>
       </form>

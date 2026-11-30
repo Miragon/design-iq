@@ -13,14 +13,22 @@ export interface RequestWords {
   noun: string;
   /** "PR" or "MR" */
   short: string;
+  /** the short form after its article, as it is said: "a PR" or "an MR" (review: "as a MR") */
+  aShort: string;
   /** "GitHub" or "GitLab" */
   host: string;
   /** the request's reference: `#12` or `!12` */
   ref(number: number): string;
 }
 
-const GITHUB: RequestWords = { noun: "pull request", short: "PR", host: "GitHub", ref: (n) => `#${n}` };
-const GITLAB: RequestWords = { noun: "merge request", short: "MR", host: "GitLab", ref: (n) => `!${n}` };
+const GITHUB: RequestWords = { noun: "pull request", short: "PR", aShort: "a PR", host: "GitHub", ref: (n) => `#${n}` };
+const GITLAB: RequestWords = {
+  noun: "merge request",
+  short: "MR",
+  aShort: "an MR",
+  host: "GitLab",
+  ref: (n) => `!${n}`,
+};
 
 export function requestWords(provider: GitHostId | undefined): RequestWords {
   return provider === "gitlab" ? GITLAB : GITHUB;

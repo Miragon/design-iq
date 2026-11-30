@@ -121,6 +121,33 @@ test("on a GitLab's repository the bar speaks of merge requests; a conflict and 
   assert.match(link?.title ?? "", /merge request !4\. Edited since/);
 });
 
+test("the ⋯ menu's Release says the request as it is said: as a PR on GitHub, as an MR on a GitLab (review)", async () => {
+  const { requestWords } = await import("../src/lib/git-host.ts");
+  const releaseEntry = async (props: Partial<ToolbarProps>): Promise<string | undefined> => {
+    const { host } = await mount(props);
+    const trigger = host.querySelector<HTMLElement>('button[aria-label="More"]');
+    assert.ok(trigger, "the ⋯ trigger");
+    trigger.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        cancelable: true,
+        button: 0,
+        pointerType: "mouse",
+        pointerId: 1,
+      }),
+    );
+    await settle();
+    const entry = [...document.querySelectorAll('[role="menuitem"]')].find((item) =>
+      item.textContent?.startsWith("Release"),
+    );
+    for (const cleanup of cleanups.splice(0)) cleanup();
+    await settle();
+    return entry?.textContent ?? undefined;
+  };
+  assert.equal(await releaseEntry({}), "Release as a PR…");
+  assert.equal(await releaseEntry({ words: requestWords("gitlab") }), "Release as an MR…");
+});
+
 test("a device without a network says so at once instead of Live or Reconnecting", async () => {
   const onLine = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(navigator), "onLine");
   Object.defineProperty(navigator, "onLine", { configurable: true, get: () => false });

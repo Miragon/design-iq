@@ -146,7 +146,11 @@ Nothing today records where the app is installed; `/setup/installed` discards
   The release dialog shows a conflict's two versions line by line
   (`GET /api/repos/:owner/:repo/conflicts?path=`) and who has the file open; taking
   main's version is refused while a colleague has it open, and closes the editor of
-  the person asking when only they have it open. A release also remembers the
+  the person asking when only they have it open. Who has it open is counted per
+  connection, as for a move or a delete: a colleague's editor that is still starting,
+  or whose presence lapsed while it stayed connected (a background tab), and a REST or
+  MCP save on its way through the room keep refusing it, and the refusal names the
+  colleague by login. A release also remembers the
   request it opened per file (`.git/designiq-release-requests.json`, drained with the
   release list): the dialog and the editor say a file is in review with that request
   while the git host says it is open.

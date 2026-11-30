@@ -176,7 +176,7 @@ test("Release → PR on a host without a git connection says so up front and can
   const dialog = host.querySelector("dialog")!;
   assert.match(textOf(dialog), /Releases are off on this Live Host: it has no git connection/);
   const submit = dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
-  assert.match(submit.textContent ?? "", /Release 1 file/);
+  assert.match(submit.textContent ?? "", /^Release 1 file as a PR$/);
   assert.equal(submit.disabled, true, "nothing to fail after the click");
 });
 
@@ -202,7 +202,7 @@ test("the release dialog on a GitLab's repository speaks of merge requests: its 
     "Release as a merge request",
   );
   assert.match(textOf(dialog), /as one merge request/);
-  assert.match(dialog.querySelector('button[type="submit"]')?.textContent ?? "", /^Release 1 file as a MR$/);
+  assert.match(dialog.querySelector('button[type="submit"]')?.textContent ?? "", /^Release 1 file as an MR$/);
   assert.doesNotMatch(textOf(dialog), /pull request|\bPR\b/);
 });
 

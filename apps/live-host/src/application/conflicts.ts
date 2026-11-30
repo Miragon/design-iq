@@ -57,7 +57,9 @@ export interface ConflictDeps {
   /** the room's file was replaced by main's: its lineage takes it in at the next open */
   lineageFollowsFile: (repo: ConnectedRepo, path: string) => void;
   /** who has a loaded room open: the people (display names), and whether the person
-   *  asking is the only one. Absent: nobody is named, and a person in it refuses */
+   *  asking is the only one, per ws connection (room-presence.ts occupantsOf): a
+   *  colleague whose presence lapsed while her editor stayed connected is still in it.
+   *  Absent: nobody is named, and a person in it refuses */
   openBy?: (room: string) => { people: string[]; onlyCaller: boolean };
 }
 

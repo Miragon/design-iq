@@ -163,7 +163,7 @@ import { listAllModels, listChanges, listDecisions, listProcesses, listRepos } f
 import { referencesTo } from "../application/reference-impact.ts";
 import type { RepoActivity } from "../application/repo-activity.ts";
 import { locateRepoImage, type RepoImage } from "../application/repo-image.ts";
-import { openOnlyBy, peopleOf, type RoomPresenceDeps } from "../application/room-presence.ts";
+import { peopleOf, type RoomPresenceDeps } from "../application/room-presence.ts";
 import {
   createDecision,
   createFolder,
@@ -374,6 +374,11 @@ export interface ApiOptions {
    *  the overview does not count it as a live session. Absent: every loaded
    *  room refuses and counts */
   attended?: (room: string) => boolean;
+  /** who may be in a LOADED room (room-presence.ts occupantsOf, per connection like
+   *  `attended`): the people to name, and whether `login` is the only one, so
+   *  "Use main's version" of a conflict closes the editor of the person asking and
+   *  no colleague's. Absent: nobody is named, and a person in it refuses */
+  occupants?: (room: string, login: string) => { people: string[]; onlyCaller: boolean };
   /** a person's favorites and recently opened repositories (#213,
    *  application/favorites.ts) — absent: the /api/me/favorites|recent routes
    *  answer 501 and the overview rows carry neither field */
@@ -1568,13 +1573,8 @@ export function startApi(port: number, opts: ApiOptions): Server {
         // keep the workspace's and clear the flag (application/conflicts.ts); GET
         // shows both versions, for the release dialog to show what differs
         if (repoRoute[2] === "conflicts") {
-          const peersOf = opts.peersOf;
-          const openBy = peersOf
-            ? (room: string) => {
-                const peers = peersOf(room);
-                return { people: peopleOf(peers), onlyCaller: openOnlyBy(peers, session.user.login) };
-              }
-            : undefined;
+          const occupants = opts.occupants;
+          const openBy = occupants ? (room: string) => occupants(room, session.user.login) : undefined;
           if (req.method === "GET") {
             const path = url.searchParams.get("path") ?? "";
             if (path.length === 0) return send(res, 400, { error: "path must be a non-empty string" });

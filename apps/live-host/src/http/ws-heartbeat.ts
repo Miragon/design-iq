@@ -10,6 +10,12 @@
  * end to end), and one that answered none of the last `missed` pings is
  * ended: Hocuspocus closes its rooms, and its people leave their peers' view.
  * A client whose network comes back reconnects and rejoins on its own.
+ *
+ * Every byte that arrives counts as an answer, not only a pong or a whole
+ * message: a browser answers a ping only once the message it is sending is
+ * out, and one large edit (a pasted or replaced model text) takes longer than
+ * the missed pings on a slow uplink (review: 3 MB at 1 Mbit/s is 24 s). Ended
+ * halfway, it would never arrive, and the resync sends it again the same way.
  */
 
 /** the slice of a `ws` WebSocket (crossws's peer socket) the heartbeat uses */
@@ -18,7 +24,20 @@ export interface HeartbeatSocket {
   ping(): void;
   terminate(): void;
   on(event: "pong" | "message" | "close", listener: () => void): unknown;
+  /** the TCP (or TLS) socket under it (`ws` keeps it there): its data events are the bytes as they arrive */
+  readonly _socket?: unknown;
 }
+
+/** the slice of a `net.Socket` the heartbeat listens on */
+interface RawSocket {
+  on(event: "data", listener: () => void): unknown;
+  off(event: "data", listener: () => void): unknown;
+}
+
+const isRaw = (value: unknown): value is RawSocket => {
+  const raw = value as Partial<RawSocket> | null | undefined;
+  return typeof raw?.on === "function" && typeof raw.off === "function";
+};
 
 /** how often a signed-in socket is pinged */
 export const HEARTBEAT_INTERVAL_MS = 5_000;
@@ -77,7 +96,14 @@ export function wsHeartbeat(
       };
       socket.on("pong", alive);
       socket.on("message", alive);
-      socket.on("close", () => sockets.delete(socket));
+      // a message still arriving keeps it alive with each chunk; a listener more on the
+      // socket `ws` already reads changes nothing of how it flows
+      const raw = isRaw(socket._socket) ? socket._socket : undefined;
+      raw?.on("data", alive);
+      socket.on("close", () => {
+        sockets.delete(socket);
+        raw?.off("data", alive);
+      });
     },
     size: () => sockets.size,
     stop() {

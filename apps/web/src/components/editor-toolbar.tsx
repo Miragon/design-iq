@@ -470,7 +470,7 @@ export function EditorToolbar({
             )}
             <DropdownMenuItem inset onSelect={openDialog(onRelease)}>
               <GitPullRequest />
-              Release as a {words.short}…
+              Release as {words.aShort}…
             </DropdownMenuItem>
             {modelerMenu && modelerMenu.help.length > 0 && (
               <>
