@@ -223,7 +223,7 @@ test("a half-open reconnect: closing the connection the peer left behind keeps t
   assert.equal(loginOf(server, b), "bob");
 });
 
-test("a state carries the login of the connection that sent it: a replay of Petra's client id from another login is never Petra's", () => {
+test("a state carries the login of the connection that sent it: a replay of Petra's client id from another login is the sender's, not Petra's, at the room", () => {
   const doc = new Document(ROOM);
   // context as onAuthenticate admits it; address + send because the document
   // broadcasts its awareness updates to every registered connection
@@ -254,11 +254,14 @@ test("a state carries the login of the connection that sent it: a replay of Petr
     assert.deepEqual(holders(), ["petra"]);
     assert.equal(petrasOwn().length, 1);
 
-    // the same client id with a newer clock and a selection of Mallory's choice
+    // the same client id with a newer clock and a selection of Mallory's choice. This is the
+    // room's side only: Petra's own tab, which the room sends the replay to as well, adopts
+    // the newer state for its own client id (y-protocols) and sends it under her login with
+    // its next renewal, 15 to 18 s later (docs/mcp-integration.md names that limit)
     tab.setLocalState({ user: { name: "Petra", color: "#fa8100" }, canvas: { selection: ["Task_1"] } });
     send(mallory);
     assert.deepEqual(holders(), ["mallory"], "the client is the sender's");
-    assert.deepEqual(petrasOwn(), [], "nobody wears Petra's login: her agent's `you` is not Mallory's state");
+    assert.deepEqual(petrasOwn(), [], "the room does not give Mallory's state Petra's login");
 
     tab.setLocalState({ user: { name: "Petra", color: "#fa8100" } });
     send(petraAgain);

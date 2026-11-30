@@ -361,11 +361,16 @@ an Event Storming note or drawing) is not shared.
 The other direction is `get_presence`: who is in a model's room right now, with every person's name,
 selected element ids and pointer (model coordinates), the AI clients acting in it (`kind: "agent"`),
 and `you` on the caller's own human presence. The identity behind `you` is server-side (the ws
-connection's login, never the payload), so "analyse the element I have selected" resolves to a real
-selection. It holds across reconnects: the Live Host (Hocuspocus) ties a client to the connection
-that last sent its state, so a state carries the login of the connection that sent it, and another
-login that replays a person's client id gets its own login, never theirs. It reads a loaded room
-only and announces nothing itself.
+connection's login, never the payload), so "analyse the element I have selected" resolves to the
+selection the caller's editor published. It holds across reconnects: the Live Host (Hocuspocus) ties
+a client to the connection that last sent its state, so a state carries the login of the connection
+that sent it. That is not proof against a signed-in writer of the same repo who replays a person's
+client id on purpose: the room names the replayed state with the sender's login, but the person's
+tab adopts it too (y-protocols takes a newer state for its own client id) and sends it under her
+login with its next renewal, 15 to 18 s later, so her `you` carries a selection she did not make
+until her editor publishes its own again. A replay without a state, or the sender's disconnect,
+takes her out of the room until that renewal. `get_presence` reads a loaded room only and announces
+nothing itself.
 
 ### Decisions: DMN as a first-class model
 
