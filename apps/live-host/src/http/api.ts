@@ -968,6 +968,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
               recordRenames: (pairs) => opts.workspaces.recordRenames(repo, pairs),
               editContent: (path, edit) => editContent(opts, repo, path, edit),
               previews: previewRooms(opts, session.user.name || session.user.login),
+              serial: (op) => opts.workspaces.withRepo(repo, () => op()),
             });
             console.log(`folder renamed in ${repo.fullName} by @${session.user.login}: ${body.path} → ${result.path}`);
             return send(res, 200, result satisfies RenameFolderResult);
@@ -990,6 +991,16 @@ export function startApi(port: number, opts: ApiOptions): Server {
                 todos: opts.todoJobs && {
                   close: (from) => opts.todoJobs!.close(repo.fullName, from, session.user.login),
                 },
+                // closed once the deletion is on the default branch, as a model's delete
+                closeTodosOnMerge:
+                  opts.todoJobs && !opts.workspaces.isHostRepo(repo.fullName)
+                    ? (closes) =>
+                        opts.workspaces.recordTodoCloses(
+                          repo,
+                          closes.map((c) => ({ ...c, by: session.user.login })),
+                        )
+                    : undefined,
+                serial: (op) => opts.workspaces.withRepo(repo, () => op()),
               },
             );
             for (const file of result.deleted) {

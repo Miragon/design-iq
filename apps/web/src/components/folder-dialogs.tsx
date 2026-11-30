@@ -23,7 +23,7 @@ import { folderNameField, FolderNameHint, validFolderName } from "@/components/c
 import { Consequence, DialogShell, fieldClass } from "@/components/dialog-shell";
 import { isReferenceable, type ModelTarget } from "@/lib/model-target";
 import { useDeleteFolder, useFolderUsage, useReferences, useRenameFolder, useTodos } from "@/lib/queries";
-import { todoCount, todoJobEstimate } from "@/lib/todo-jobs";
+import { todoCount } from "@/lib/todo-jobs";
 
 /** a folder row as its dialogs see it */
 export interface FolderTarget {
@@ -176,7 +176,6 @@ export function DeleteFolderDialog({
     (t) => t.anchor && withTodos.has(`${t.anchor.notation}:${t.anchor.model}`),
   ).length;
   const [closeTodos, setCloseTodos] = useState(false);
-  const estimate = todoJobEstimate(orphaned, "close");
   const open = models.filter((m) => m.liveSessions > 0);
   const dirty = models.filter((m) => m.dirty);
 
@@ -274,7 +273,7 @@ export function DeleteFolderDialog({
                 Close {orphaned === 1 ? "it" : "them"} in the tracker too
                 <span className="text-muted-foreground">
                   {" "}
-                  (in the background{estimate ? `, ${estimate}` : ""}); unticked, they stay open
+                  once the released deletion is merged, at once for a model never released; unticked, they stay open
                 </span>
               </span>
             </label>

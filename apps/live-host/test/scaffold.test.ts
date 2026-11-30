@@ -1602,7 +1602,13 @@ test("renameFolder: a file a person has open refuses the rename (409) and nothin
   assert.match(alone.retired[0]?.[1] ?? "", /processes\/deals\/quote\.bpmn/);
   assert.equal(readFileSync(join(ws, "processes", "deals", "quote.bpmn"), "utf8"), "<bpmn>live</bpmn>");
   assert.deepEqual(alone.saved, ["acme/models/processes/deals/quote.bpmn"]);
-  assert.deepEqual(alone.held, [["acme/models/processes/deals/quote.bpmn"]]);
+  // every new room's loads waited until the files were in place, a load of an old one too
+  assert.deepEqual(alone.held, [
+    SALES_FILES.flatMap((file) => [
+      `acme/models/${file}`,
+      `acme/models/${file.replace("processes/sales/", "processes/deals/")}`,
+    ]),
+  ]);
   assert.equal(alone.released(), 1);
 });
 
@@ -1780,4 +1786,102 @@ test("deleteFolder: the models folder itself, an unknown folder and a linked one
     rejectsWith("scaffold/outside-processes-root", 400),
   );
   assert.ok(existsSync(join(outside, "keep.bpmn")), "nothing outside the workspace was touched");
+});
+
+test("renameFolder, deleteFolder: they check and change in the repository's chain, as a move and a delete do (review L12)", async () => {
+  for (const op of ["rename", "delete"] as const) {
+    const ws = salesWorkspace();
+    let free!: () => void;
+    const busy = new Promise<void>((resolve) => (free = resolve));
+    let asked = 0;
+    // the chain is busy (a catch-up, another operation): the folder op waits behind it
+    const serial = <T>(run: () => Promise<T>): Promise<T> => {
+      asked++;
+      return busy.then(run);
+    };
+    const done: Promise<unknown> =
+      op === "rename"
+        ? renameFolder(REPO, ws, { path: "sales", name: "deals" }, { ...moveDeps().deps, serial })
+        : deleteFolder(REPO, ws, { path: "sales" }, { liveDocs: () => [], dropLineage: () => {}, serial });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(asked, 1, `${op}: in the chain`);
+    assert.ok(existsSync(join(ws, "processes", "sales", "quote.bpmn")), `${op}: nothing changes before its turn`);
+    free();
+    await done;
+    assert.equal(existsSync(join(ws, "processes", "sales")), false, `${op}: done in its turn`);
+  }
+});
+
+test("renameFolder, deleteFolder: a board's preview is retired once its store on its way wrote its file, a room loaded since the check too", async () => {
+  for (const op of ["rename", "delete"] as const) {
+    const ws = salesWorkspace();
+    const quote = "acme/models/processes/sales/quote.bpmn";
+    const spy = previewSpy({ [quote]: { attended: false, content: "<bpmn>stored at the retire</bpmn>" } });
+    // not loaded when the operation looks, loaded when the folder is about to go
+    let checks = 0;
+    const liveDocs = () => (++checks === 1 ? [] : [quote]);
+    // the retire hands its state back once a store still on its way wrote its file
+    const previews: PreviewRooms = {
+      ...spy.previews,
+      retire: async (room, notice) => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        return spy.previews.retire(room, notice);
+      },
+    };
+    if (op === "rename") {
+      await renameFolder(REPO, ws, { path: "sales", name: "deals" }, { ...moveDeps().deps, liveDocs, previews });
+      assert.equal(
+        readFileSync(join(ws, "processes", "deals", "quote.bpmn"), "utf8"),
+        "<bpmn>stored at the retire</bpmn>",
+        "what it held moved with the folder",
+      );
+    } else {
+      await deleteFolder(REPO, ws, { path: "sales" }, { liveDocs, dropLineage: () => {}, previews });
+      assert.equal(existsSync(join(ws, "processes", "sales")), false);
+    }
+    assert.deepEqual(
+      spy.retired.map(([room]) => room),
+      [quote],
+      `${op}: retired`,
+    );
+    assert.equal(spy.released(), 1, `${op}: the loads it held go on`);
+  }
+});
+
+test("deleteFolder: closeTodos with closeTodosOnMerge records its models for the merge and closes nothing now (review L15)", async () => {
+  const ws = salesWorkspace();
+  const closedNow: TodoModelRef[] = [];
+  const recorded: Array<{ path: string } & TodoModelRef> = [];
+  const out = await deleteFolder(
+    REPO,
+    ws,
+    { path: "sales", closeTodos: true },
+    {
+      liveDocs: () => [],
+      dropLineage: () => {},
+      todos: {
+        close: (from) => {
+          closedNow.push(from);
+          return {
+            id: `close:${from.notation}:${from.id}`,
+            kind: "close",
+            notation: from.notation,
+            from: from.id,
+            total: -1,
+            done: 0,
+            failed: 0,
+            state: "queued",
+          };
+        },
+      },
+      closeTodosOnMerge: async (closes) => {
+        recorded.push(...closes);
+        return [];
+      },
+    },
+  );
+  // a model with todos alone: never a decision's tests, the keeper, or a decision or a board (no todos)
+  assert.deepEqual(recorded, [{ path: "processes/sales/quote.bpmn", notation: "bpmn", id: "quote" }]);
+  assert.deepEqual(closedNow, []);
+  assert.equal(out.todoJobs, undefined);
 });

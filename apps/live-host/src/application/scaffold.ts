@@ -684,8 +684,8 @@ export async function moveModels(
   return { moved, updatedReferences, failedReferences };
 }
 
-/** a move or a delete of `file` refused: a person has it open */
-const openRefusal = (op: "move" | "delete", file: string): AppError =>
+/** a move or a delete of `file`, or of its folder, refused: a person has it open */
+const openRefusal = (op: "move" | "delete" | "folder", file: string): AppError =>
   new AppError(`${op}/live-session`, `'${file}' is open in a live editing session — close it first`, {
     status: 409,
     expose: true,
@@ -708,7 +708,7 @@ function roomsToRetire(
   previews: Pick<PreviewRooms, "attended"> | undefined,
   planned: ReadonlyArray<{ room: string; file: string }>,
   previewed: ReadonlySet<string>,
-  op: "move" | "delete",
+  op: "move" | "delete" | "folder",
 ): Set<string> {
   const retiring = new Set<string>();
   if (!previews) return retiring;
@@ -1151,15 +1151,27 @@ export async function deleteModels(
     return planned;
   });
   // asked for: the deleted models' todos are closed (they would point at
-  // nothing otherwise), once the deletion is on the default branch where the
-  // host sees it get there, else now; in the background, one tracker write at a time
+  // nothing otherwise)
+  const todoJobs = body.closeTodos ? await closeDeletedTodos(repo, deps, requested) : [];
+  return { deleted: files, ...(todoJobs.length > 0 ? { todoJobs } : {}) };
+}
+
+/**
+ * The todos of deleted models (`paths`, repo-relative; a path of no notation with
+ * todos is skipped), closed once the deletion is on the default branch where the
+ * host sees it get there, else now; in the background, one tracker write at a time.
+ * Returns the jobs that close now.
+ */
+async function closeDeletedTodos(
+  repo: ConnectedRepo,
+  deps: Pick<DeleteDeps, "todos" | "closeTodosOnMerge">,
+  paths: readonly string[],
+): Promise<TodoJobWire[]> {
   const todoJobs: TodoJobWire[] = [];
-  const closes = body.closeTodos
-    ? requested.flatMap((path) => {
-        const notation = byExtension(path)?.id;
-        return notation && hasTodos(notation) ? [{ path, notation, id: modelStem(path) }] : [];
-      })
-    : [];
+  const closes = paths.flatMap((path) => {
+    const notation = byExtension(path)?.id;
+    return notation && hasTodos(notation) ? [{ path, notation, id: modelStem(path) }] : [];
+  });
   // a record that fails closes them now: what the person asked for, sooner
   const now =
     closes.length > 0 && deps.closeTodosOnMerge
@@ -1179,7 +1191,7 @@ export async function deleteModels(
       }
     }
   }
-  return { deleted: files, ...(todoJobs.length > 0 ? { todoJobs } : {}) };
+  return todoJobs;
 }
 
 /** the most files a folder rename or delete takes: a folder past it is a git job */
@@ -1336,104 +1348,123 @@ export async function renameFolder(
   deps: MoveDeps,
 ): Promise<RenameFolderResult> {
   const cfg = requireConfig(repo, workspace);
-  const folder = await existingFolder(repo, workspace, body.path);
   const name = folderSegments(body.name);
   if (name.length !== 1) {
     throw new AppError("folder/invalid", "a folder's new name is one name, without '/'", { status: 400, expose: true });
   }
-  const parent = folder.path.includes("/") ? folder.path.slice(0, folder.path.lastIndexOf("/")) : "";
-  const path = parent ? `${parent}/${name[0]}` : (name[0] ?? "");
-  if (path === folder.path) {
-    return { path, moved: [], updatedReferences: [], failedReferences: [] };
-  }
-  const root = processesRoot(workspace, cfg);
-  const target = resolve(root, ...path.split("/"));
-  assertInsideRoot(target, root, `folder '${path}'`);
-  assertRealInsideWorkspace(target, workspace, `folder '${path}'`, "scaffold/outside-processes-root");
-  // a name that differs in case alone is the same folder on a case-insensitive disk
-  if (existsSync(target) && path.toLowerCase() !== folder.path.toLowerCase()) {
-    throw new AppError("folder/exists", `'${path}' already exists`, { status: 409, expose: true });
-  }
-  const newPath = repoPath(workspace, target);
-  const to = (file: string): string => `${newPath}${file.slice(folder.repoPath.length)}`;
   const room = (file: string): string => roomName(repo.fullName, file);
-  const plan = folder.files.map((from) => ({ from, to: to(from) }));
-  const live = deps.liveDocs();
-  const previewed = previewedIn(repo, folder, live, deps.previews, "folder/live-session");
-  // a document still loaded under a new name (a file just moved away from there,
-  // unloading) would be served to the next editor instead of the moved one
-  const closing = live.find((r) => r.startsWith(roomName(repo.fullName, `${newPath}/`)));
-  if (closing) {
-    throw new AppError(
-      "folder/exists",
-      `'${closing.slice(repo.fullName.length + 1)}' is still closing in a live session: try again in a moment`,
-      { status: 409, expose: true },
-    );
-  }
+  // the checks and the rename in the repository's chain, as a move's (review L12): no
+  // rename, move, delete or catch-up changes a file of the folder between the two.
+  // The journal and the boards' paths follow once the chain is free again: they open rooms
+  const step = await (deps.serial ?? unchained)(async () => {
+    const folder = await existingFolder(repo, workspace, body.path);
+    const parent = folder.path.includes("/") ? folder.path.slice(0, folder.path.lastIndexOf("/")) : "";
+    const path = parent ? `${parent}/${name[0]}` : (name[0] ?? "");
+    if (path === folder.path) return { folder, path, plan: [], followers: new Map<string, Map<string, string>>() };
+    const root = processesRoot(workspace, cfg);
+    const target = resolve(root, ...path.split("/"));
+    assertInsideRoot(target, root, `folder '${path}'`);
+    assertRealInsideWorkspace(target, workspace, `folder '${path}'`, "scaffold/outside-processes-root");
+    // a name that differs in case alone is the same folder on a case-insensitive disk
+    if (existsSync(target) && path.toLowerCase() !== folder.path.toLowerCase()) {
+      throw new AppError("folder/exists", `'${path}' already exists`, { status: 409, expose: true });
+    }
+    const newPath = repoPath(workspace, target);
+    const to = (file: string): string => `${newPath}${file.slice(folder.repoPath.length)}`;
+    const plan = folder.files.map((from) => ({ from, to: to(from) }));
+    const live = deps.liveDocs();
+    const previewed = previewedIn(repo, folder, live, deps.previews, "folder/live-session");
+    // a document still loaded under a new name (a file just moved away from there,
+    // unloading) would be served to the next editor instead of the moved one
+    const closing = live.find((r) => r.startsWith(roomName(repo.fullName, `${newPath}/`)));
+    if (closing) {
+      throw new AppError(
+        "folder/exists",
+        `'${closing.slice(repo.fullName.length + 1)}' is still closing in a live session: try again in a moment`,
+        { status: 409, expose: true },
+      );
+    }
 
-  // who shows a file in the folder by its path, read BEFORE it moves (the index and the boards
-  // read the tree): a model by the index's references, which also follow a stale path of it
-  const followers = new Map<string, Map<string, string>>();
-  const follow = (board: string, from: string, moved: string): void => {
-    const moves = followers.get(board) ?? new Map<string, string>();
-    followers.set(board, moves.set(from, moved));
-  };
-  if (deps.editContent && plan.length > 0) {
-    const index = await buildRepoIndex(workspace, cfg);
-    for (const { from, to: moved } of plan) {
-      for (const ref of index.incoming(from)) {
-        if (ref.to.path === undefined || ref.to.path === moved) continue;
-        if (!followsByPath(workspace, cfg, from, ref.to.path)) continue;
-        follow(ref.from.path, ref.to.path, moved);
+    // who shows a file in the folder by its path, read BEFORE it moves (the index and the boards
+    // read the tree): a model by the index's references, which also follow a stale path of it
+    const followers = new Map<string, Map<string, string>>();
+    const follow = (board: string, from: string, moved: string): void => {
+      const moves = followers.get(board) ?? new Map<string, string>();
+      followers.set(board, moves.set(from, moved));
+    };
+    if (deps.editContent && plan.length > 0) {
+      const index = await buildRepoIndex(workspace, cfg);
+      for (const { from, to: moved } of plan) {
+        for (const ref of index.incoming(from)) {
+          if (ref.to.path === undefined || ref.to.path === moved) continue;
+          if (!followsByPath(workspace, cfg, from, ref.to.path)) continue;
+          follow(ref.from.path, ref.to.path, moved);
+        }
+      }
+      // an image by every board's image nodes, which no reference names (review L98)
+      const moves = new Map(plan.map(({ from, to: moved }) => [from, moved]));
+      for (const [board, shown] of await boardsShowing(workspace, cfg)) {
+        for (const file of shown.images) {
+          const moved = moves.get(file);
+          if (moved !== undefined) follow(board, file, moved);
+        }
       }
     }
-    // an image by every board's image nodes, which no reference names (review L98)
-    const moves = new Map(plan.map(({ from, to: moved }) => [from, moved]));
-    for (const [board, shown] of await boardsShowing(workspace, cfg)) {
-      for (const file of shown.images) {
-        const moved = moves.get(file);
-        if (moved !== undefined) follow(board, file, moved);
-      }
-    }
-  }
 
-  const previews = deps.previews;
-  // a previewed room's peers head for the new path at once: its load waits
-  // until the file and its lineage are in place (the rename's hold)
-  const release = previews && previewed.size > 0 ? previews.hold([...previewed].map((f) => room(to(f)))) : () => {};
-  try {
-    // retired BEFORE the move: from here on the old rooms never write through again
-    const states = new Map<string, Uint8Array>();
-    for (const file of previewed) {
-      const state = previews?.retire(room(file), movedNotice(repo.fullName, to(file), previews.by));
-      if (state) states.set(file, state);
-    }
+    const previews = deps.previews;
+    // a retired room's peers head for the new path at once: its load waits until the
+    // file and its lineage are in place (the rename's hold). A load of an old room still
+    // on its way waits too, and then finds no file
+    const release = previews ? previews.hold(plan.flatMap((p) => [room(p.from), room(p.to)])) : () => undefined;
     try {
-      await writeGuarded(`folder '${path}'`, () => rename(folder.abs, target));
-    } catch (e) {
-      // the retired rooms no longer persist: what they held stays under the OLD names, where the files still are
-      for (const [file, state] of states) previews?.saveLineage(room(file), state);
-      throw e;
+      // which rooms go, a room loaded since the check included, every one checked
+      // before the folder moves: all or nothing
+      const retiring = roomsToRetire(
+        deps,
+        previews,
+        plan.map(({ from }) => ({ room: room(from), file: from })),
+        previewed,
+        "folder",
+      );
+      // retired BEFORE the move: from here on the old rooms never write through again,
+      // a store still on its way included
+      const states = new Map<string, Uint8Array>();
+      for (const { from } of plan) {
+        if (!retiring.has(room(from))) continue;
+        const state = await previews?.retire(room(from), movedNotice(repo.fullName, to(from), previews.by));
+        if (state) states.set(from, state);
+      }
+      try {
+        await writeGuarded(`folder '${path}'`, () => rename(folder.abs, target));
+      } catch (e) {
+        // the retired rooms no longer persist: what they held stays under the OLD names, where the files still are
+        for (const [file, state] of states) previews?.saveLineage(room(file), state);
+        throw e;
+      }
+      for (const { from, to: moved } of plan) deps.renameLineage(room(from), room(moved));
+      for (const [file, state] of states) {
+        // the live state may be ahead of the last write-through (debounce)
+        await writeFile(resolve(workspace, to(file)), contentOf(state, to(file)));
+        previews?.saveLineage(room(to(file)), state);
+      }
+    } finally {
+      release();
     }
-    for (const { from, to: moved } of plan) deps.renameLineage(room(from), room(moved));
-    for (const [file, state] of states) {
-      // the live state may be ahead of the last write-through (debounce)
-      await writeFile(resolve(workspace, to(file)), contentOf(state, to(file)));
-      previews?.saveLineage(room(to(file)), state);
-    }
-  } finally {
-    release();
-  }
+    return { folder, path, plan, followers };
+  });
+  const { folder, path, plan, followers } = step;
+  if (path === folder.path) return { path, moved: [], updatedReferences: [], failedReferences: [] };
   await journal(deps.recordRenames, repo, plan);
+  const moves = new Map(plan.map(({ from, to: moved }) => [from, moved]));
 
   const updatedReferences: string[] = [];
   const failedReferences: string[] = [];
-  for (const [follower, moves] of followers) {
+  for (const [follower, paths] of followers) {
     // a board in the folder is rewritten at its new path
-    const at = follower.startsWith(`${folder.repoPath}/`) ? to(follower) : follower;
+    const at = moves.get(follower) ?? follower;
     const notation = byExtension(at)?.id ?? "";
     try {
-      await deps.editContent?.(at, (content) => retargetMovedFiles(notation, content, moves));
+      await deps.editContent?.(at, (content) => retargetMovedFiles(notation, content, paths));
       updatedReferences.push(at);
     } catch (e) {
       console.log(`folder rename in ${repo.fullName}: the paths in ${at} not updated: ${(e as Error).message}`);
@@ -1448,8 +1479,9 @@ export async function renameFolder(
  * included. Every file's room is checked first: a file a person has open
  * refuses the delete (409) and nothing goes, as deleteModels refuses it; a
  * room a board only previews is retired with its file. Each file's lineage
- * goes; asked for, the open todos of its models are closed in the
- * background. Nothing is committed: the deletion ships with the next
+ * goes; asked for, the open todos of its models are closed once the released
+ * deletion is merged, at once for a model the default branch never had (as
+ * deleteModels). Nothing is committed: the deletion ships with the next
  * release, and a file that was never released is gone for good.
  */
 export async function deleteFolder(
@@ -1459,25 +1491,35 @@ export async function deleteFolder(
   deps: DeleteDeps,
 ): Promise<DeleteFolderResult> {
   const cfg = requireConfig(repo, workspace);
-  const folder = await existingFolder(repo, workspace, body.path);
-  const previewed = previewedIn(repo, folder, deps.liveDocs(), deps.previews, "folder/live-session");
-  // its models, read before they go: their todos may be closed along
-  const models = new Set((await discoverModels(workspace, cfg)).map((m) => m.path));
-  // a retired room never stores again: an edit still in flight would otherwise write a file back
-  for (const file of previewed) deps.previews?.retire(roomName(repo.fullName, file));
-  await rm(folder.abs, { recursive: true, force: true });
-  for (const file of folder.files) deps.dropLineage(roomName(repo.fullName, file));
-  const todoJobs: TodoJobWire[] = [];
-  if (body.closeTodos && deps.todos) {
-    for (const file of folder.files) {
-      const notation = byExtension(file)?.id;
-      if (!models.has(file) || !notation || !hasTodos(notation)) continue;
-      try {
-        todoJobs.push(deps.todos.close({ notation, id: modelStem(file) }));
-      } catch (e) {
-        console.log(`delete ${file}: todos not closed: ${(e as Error).message}`);
-      }
+  // the checks and the delete in the repository's chain, as a model's delete (review L12)
+  const { folder, models } = await (deps.serial ?? unchained)(async () => {
+    const found = await existingFolder(repo, workspace, body.path);
+    const previewed = previewedIn(repo, found, deps.liveDocs(), deps.previews, "folder/live-session");
+    // its models, read before they go: their todos may be closed along
+    const listed = new Set((await discoverModels(workspace, cfg)).map((m) => m.path));
+    const rooms = found.files.map((file) => ({ room: roomName(repo.fullName, file), file }));
+    // a load of a room of the folder still on its way waits, and then finds no file
+    const release = deps.previews?.hold?.(rooms.map((r) => r.room)) ?? (() => undefined);
+    try {
+      // which rooms go, a room loaded since the check included: all or nothing
+      const retiring = roomsToRetire(deps, deps.previews, rooms, previewed, "folder");
+      // a retired room never stores again, and a store of it still on its way wrote
+      // its file before the retire hands back: an edit would otherwise write a file back
+      for (const { room } of rooms) if (retiring.has(room)) await deps.previews?.retire(room);
+      await rm(found.abs, { recursive: true, force: true });
+      for (const { room } of rooms) deps.dropLineage(room);
+    } finally {
+      release();
     }
-  }
+    return { folder: found, models: listed };
+  });
+  // asked for: its models' todos are closed as a model delete closes them (review L15)
+  const todoJobs = body.closeTodos
+    ? await closeDeletedTodos(
+        repo,
+        deps,
+        folder.files.filter((path) => models.has(path)),
+      )
+    : [];
   return { path: folder.path, deleted: folder.files, ...(todoJobs.length > 0 ? { todoJobs } : {}) };
 }

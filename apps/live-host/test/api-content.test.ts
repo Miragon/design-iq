@@ -92,6 +92,8 @@ before(async () => {
     // HISTORY code — proof the request routed to history, not content
     fileHistory: async () => [],
     fileAtCommit: async () => null,
+    // the repository's chain a rename, a move or a delete checks and changes its files in
+    withRepo: <T>(_r: ConnectedRepo, op: () => Promise<T>) => op(),
   };
   const hp = new HocuspocusServer({
     ...makeCollabHooks({
