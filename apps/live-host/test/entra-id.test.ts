@@ -2,18 +2,19 @@
  * Microsoft Entra ID as the Live Host's identity provider (docs/on-prem/entra-id.md),
  * against a stand-in that behaves like Entra in every point the sign-in depends on
  * (test/entra-idp.ts): a Graph token for the OpenID Connect scopes alone, the app's
- * own token for a scope of its API, v1 and v2 issuers with their own key sets, no
- * email in an access token, no dynamic client registration and no RFC 8414 metadata.
+ * own token for a scope of its API, v1 and v2 issuers (the tenant's keys at both key
+ * addresses), no email in an access token, no dynamic client registration and no RFC
+ * 8414 metadata.
  *
  * A misconfigured app registration or host is told what to change, at boot where
  * the configuration shows it, at the sign-in and on a bearer where only the token does.
  */
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -34,6 +35,8 @@ const PUBLIC_URL = "http://live.test";
 
 let entra: MockEntra;
 const servers: Server[] = [];
+/** the folders the hosts below serve as their web app, removed after the file's last test */
+const webDists: string[] = [];
 before(async () => {
   entra = await startMockEntra();
   entra.app.redirectUris.push(`${PUBLIC_URL}/auth/oidc/callback`);
@@ -41,6 +44,7 @@ before(async () => {
 after(async () => {
   for (const s of servers) await new Promise((r) => s.close(r));
   await entra.close();
+  for (const dir of webDists) rmSync(dir, { recursive: true, force: true });
 });
 
 interface HostConfig {
@@ -56,8 +60,10 @@ interface HostConfig {
 /** the API as server.ts wires it for this configuration of LIVE_OIDC_* */
 function host(cfg: HostConfig): { base: string; sessions: SessionStore } {
   const sessions = new SessionStore(new DatabaseSync(":memory:"));
+  const webDist = mkdtempSync(join(tmpdir(), "designiq-webdist-"));
+  webDists.push(webDist);
   const opts: ApiOptions = {
-    webDist: mkdtempSync(join(tmpdir(), "designiq-webdist-")),
+    webDist,
     publicUrl: PUBLIC_URL,
     github: {} as GitProvider,
     sessions,
@@ -191,7 +197,7 @@ test("a v1 token on a v2 configuration: refused, naming requestedAccessTokenVers
   }
 });
 
-test("a v1 configuration takes v1 tokens: the v1 issuer, its own keys, the App ID URI, the v2.0 endpoints", async () => {
+test("a v1 configuration takes v1 tokens: the v1 issuer, its key address, the App ID URI, the v2.0 endpoints", async () => {
   entra.app.version = 1;
   entra.app.accessTokenClaims = ["extn.gitlabUsername"];
   try {
@@ -206,15 +212,6 @@ test("a v1 configuration takes v1 tokens: the v1 issuer, its own keys, the App I
     const res = await signIn(base);
     assert.equal(res.status, 302, await res.text());
     assert.equal(sessions.get(sessionOf(res))?.user.login, "erika");
-    // a v1 token's key is not among the v2 keys: the v2 key set alone would refuse it
-    const v1 = await entra.token("v1");
-    const onV2Keys = makeOidcVerifier({
-      issuer: entra.issuerV1,
-      jwksUrl: entra.jwksV2,
-      audience: `api://${CLIENT_ID}`,
-      loginClaim: "extn.gitlabUsername",
-    });
-    await assert.rejects(onV2Keys(v1), (e: Error & { code?: string }) => e.code === "auth/invalid-token");
   } finally {
     entra.app.version = 2;
   }
@@ -229,7 +226,7 @@ test("a v2 token on a v1 configuration names the v2 issuer to set", async () => 
   });
   await assert.rejects(verify(await entra.token("v2")), (e: Error & { code?: string }) => {
     assert.equal(e.code, "auth/wrong-issuer");
-    assert.match(e.message, new RegExp(`set LIVE_OIDC_ISSUER to ${entra.issuerV2.replace(/[.]/g, "\\.")}`));
+    assert.ok(e.message.includes(`set LIVE_OIDC_ISSUER to ${entra.issuerV2} `), e.message);
     return true;
   });
 });
@@ -338,19 +335,28 @@ test("entraIssuer, apiScopes: the shapes of Entra's issuers and the scopes that 
 
 // ── the real server: configuration at boot, a sign-in end to end ─────────────
 
-/** boot server.ts in oidc mode against the stand-in; resolves with its output, or rejects with it */
-function bootHost(env: Record<string, string>): Promise<{ child: ChildProcess; log: string[] }> {
+/** boot server.ts in oidc mode against the stand-in; resolves with its output and a stop
+ *  that ends it and removes its data folder (awaited, so a forced exit of the test run
+ *  leaves none behind), or rejects with its output */
+function bootHost(env: Record<string, string>): Promise<{ log: string[]; stop: () => Promise<void> }> {
   const data = mkdtempSync(join(tmpdir(), "designiq-entra-data-"));
   const log: string[] = [];
   const child = spawn(process.execPath, [SERVER], {
     stdio: ["ignore", "pipe", "pipe"],
     env: { ...baseEnv(data), ...env },
   });
-  child.on("exit", () => rmSync(data, { recursive: true, force: true }));
+  const remove = (): void => rmSync(data, { recursive: true, force: true });
+  const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+  void exited.then(remove);
+  const stop = async (): Promise<void> => {
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    await exited;
+    remove();
+  };
   return new Promise((resolve, reject) => {
     const take = (chunk: Buffer): void => {
       for (const line of chunk.toString().split("\n")) if (line.trim()) log.push(line.trim());
-      if (log.some((line) => line.includes("Live Host ready"))) resolve({ child, log });
+      if (log.some((line) => line.includes("Live Host ready"))) resolve({ log, stop });
     };
     child.stdout!.on("data", take);
     child.stderr!.on("data", take);
@@ -428,7 +434,7 @@ test("the real server signs a person in at Entra ID with LIVE_OIDC_SCOPE, LIVE_O
   const port = await freePort();
   const publicUrl = `http://127.0.0.1:${port}`;
   entra.app.redirectUris.push(`${publicUrl}/auth/oidc/callback`);
-  const { child, log } = await bootHost({
+  const { log, stop } = await bootHost({
     PORT: String(port),
     LIVE_PUBLIC_URL: publicUrl,
     LIVE_OIDC_ISSUER: entra.issuerV2,
@@ -437,7 +443,7 @@ test("the real server signs a person in at Entra ID with LIVE_OIDC_SCOPE, LIVE_O
     LIVE_OIDC_SCOPE: `openid profile email ${APP_SCOPE}`,
     LIVE_OIDC_LOGIN_CLAIM: "extn.gitlabUsername",
   });
-  t.after(() => child.kill("SIGKILL"));
+  t.after(stop);
   assert.ok(
     log.some((line) => line.includes(`oidc       : Entra ID tenant ${TENANT}, v2 tokens`)),
     `no Entra line:\n${log.join("\n")}`,
@@ -450,6 +456,27 @@ test("the real server signs a person in at Entra ID with LIVE_OIDC_SCOPE, LIVE_O
   assert.equal(((await me.json()) as { user: { login: string; name: string } }).user.login, "erika");
 });
 
+test("the real server: an empty LIVE_OIDC_LOGIN_CLAIM and LIVE_OIDC_AUDIENCE count as unset, as an env file leaves them", async (t) => {
+  const port = await freePort();
+  const publicUrl = `http://127.0.0.1:${port}`;
+  const { log, stop } = await bootHost({
+    PORT: String(port),
+    LIVE_PUBLIC_URL: publicUrl,
+    LIVE_OIDC_ISSUER: entra.issuerV2,
+    LIVE_OIDC_JWKS_URL: entra.jwksV2,
+    LIVE_OIDC_SCOPE: `openid profile email ${APP_SCOPE}`,
+    // `LIVE_OIDC_LOGIN_CLAIM=` and `LIVE_OIDC_AUDIENCE=` in an env file: empty, not unset
+    LIVE_OIDC_LOGIN_CLAIM: "",
+    LIVE_OIDC_AUDIENCE: "",
+  });
+  t.after(stop);
+  // their defaults: the login from github_login, LIVE_PUBLIC_URL as the audience
+  const bearer = await entra.token("v2", { aud: publicUrl, github_login: "erika" });
+  const me = await fetch(`${publicUrl}/api/me`, { headers: { authorization: `Bearer ${bearer}` } });
+  assert.equal(me.status, 200, `${await me.clone().text()}\n${log.join("\n")}`);
+  assert.equal(((await me.json()) as { user: { login: string } }).user.login, "erika");
+});
+
 async function freePort(): Promise<number> {
   const server = createServer();
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -457,3 +484,25 @@ async function freePort(): Promise<number> {
   await new Promise((resolve) => server.close(resolve));
   return port;
 }
+
+// ── the pages: what an administrator reads is what the page says ─────────────
+
+test("the Entra ID and AI client pages have no wrapped line that starts with `>`, which Markdown reads as a quote", () => {
+  const root = resolve(import.meta.dirname, "../../..");
+  const pages = [
+    "docs/on-prem/entra-id.md",
+    "docs/mcp-integration.md",
+    ...readdirSync(join(root, "docs/extending"))
+      .filter((name) => name.endsWith(".md"))
+      .map((name) => `docs/extending/${name}`),
+  ];
+  for (const page of pages) {
+    readFileSync(join(root, page), "utf8")
+      .split("\n")
+      .forEach((line, n) => {
+        // a menu path (`Authentication > flow > step`) that the wrap split before a `>`
+        const quoted = line.startsWith(" ") && line.trimStart().startsWith(">");
+        assert.ok(!quoted, `${page}:${n + 1} starts a quote inside a list item: ${line.trim()}`);
+      });
+  }
+});

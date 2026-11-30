@@ -1406,6 +1406,42 @@ test("save_decision_tests keeps the sidecar's comments and the cases it leaves a
   assert.deepEqual(after.suite.cases[1].expect, { value: 0, rules: ["Rule_neu"] });
 });
 
+test("save_decision_tests writes a sidecar every tool reads back: no case left, an alias whose anchor goes (review of finding 13)", async () => {
+  const d = deps();
+  const { callJson } = await connect(d);
+  const ws = await d.workspaces.ensure(REPO);
+  const file = join(ws, "processes/rabatt.tests.yaml");
+  writeFileSync(
+    file,
+    "# reviewed\ndecision: rabatt\ncases:\n  # the regular customer\n  - name: Stammkunde\n    given: { kundentyp: stamm }\n",
+  );
+  const before = await callJson("get_decision_tests", { repo: REPO.fullName, id: "rabatt" });
+  const emptied = await callJson("save_decision_tests", {
+    repo: REPO.fullName,
+    id: "rabatt",
+    cases: [],
+    baseVersion: before.baseVersion,
+  });
+  assert.equal(emptied.ok, true, JSON.stringify(emptied));
+  const after = await callJson("get_decision_tests", { repo: REPO.fullName, id: "rabatt" });
+  assert.equal(after.raw, "# reviewed\ndecision: rabatt\ncases: []\n");
+  assert.deepEqual(after.suite.cases, []);
+  assert.equal((await callJson("run_decision_tests", { repo: REPO.fullName, id: "rabatt" })).ok, true);
+
+  // the case holding the anchor goes, the one aliasing it stays
+  writeFileSync(file, "cases:\n  - name: a\n    given: &base { kundentyp: stamm }\n  - name: b\n    given: *base\n");
+  const aliased = await callJson("get_decision_tests", { repo: REPO.fullName, id: "rabatt" });
+  const saved = await callJson("save_decision_tests", {
+    repo: REPO.fullName,
+    id: "rabatt",
+    cases: [aliased.suite.cases[1]],
+    baseVersion: aliased.baseVersion,
+  });
+  assert.equal(saved.ok, true, JSON.stringify(saved));
+  const read = await callJson("get_decision_tests", { repo: REPO.fullName, id: "rabatt" });
+  assert.deepEqual(read.suite.cases, [{ name: "b", given: { kundentyp: "stamm" } }]);
+});
+
 test("save_decision_tests never writes through a link at the sidecar's path, a dangling one included (review M57)", async () => {
   const d = deps();
   const { call } = await connect(d);

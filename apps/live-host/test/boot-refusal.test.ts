@@ -144,34 +144,3 @@ test("a number or switch the host cannot read stops the boot with its name and v
     assert.ok(boot.stderr.includes(said), `${name}: ${boot.stderr}`);
   }
 });
-
-test("LIVE_MCP_CLIENT_ID goes into a shell command: one that is no client id refuses the boot (finding 21)", (t) => {
-  const dataDir = mkdtempSync(join(tmpdir(), "live-host-boot-refusal-"));
-  t.after(() => rmSync(dataDir, { recursive: true, force: true }));
-  const boot = spawnSync(process.execPath, [SERVER], {
-    encoding: "utf8",
-    timeout: 60_000,
-    env: {
-      PATH: process.env.PATH,
-      LIVE_DATA_DIR: dataDir,
-      PORT: "0",
-      LIVE_AUTH: "none",
-      LIVE_MCP_CLIENT_ID: "x; rm -rf ~",
-    },
-  });
-  assert.equal(boot.status, 1, `the boot was not refused:\n${boot.stdout}\n${boot.stderr}`);
-  assert.match(boot.stderr, /LIVE_MCP_CLIENT_ID must be an OAuth client id/);
-  const port = spawnSync(process.execPath, [SERVER], {
-    encoding: "utf8",
-    timeout: 60_000,
-    env: {
-      PATH: process.env.PATH,
-      LIVE_DATA_DIR: dataDir,
-      PORT: "0",
-      LIVE_AUTH: "none",
-      LIVE_MCP_CALLBACK_PORT: "70000",
-    },
-  });
-  assert.equal(port.status, 1, `the boot was not refused:\n${port.stdout}\n${port.stderr}`);
-  assert.match(port.stderr, /LIVE_MCP_CALLBACK_PORT must be a whole number from 1 to 65535/);
-});

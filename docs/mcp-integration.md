@@ -503,6 +503,13 @@ the wrong rule still fails. A case with **no** `expect` is legal: it comes back 
 machine to author expectations: it states what the model does today, which makes the next
 change visible. Expectations about what the model _should_ do belong to the business.
 
+`save_decision_tests` writes the suite into the stored file, not a fresh dump: its
+comments, blank lines and flow style, and the cases the save leaves alone, stay as they
+are, so the release diff shows the cases that changed. A removed case goes with the comment
+lines above it, a moved one takes them along. The host reads the text back before it saves
+it, and where that text would read as anything but the suite (an alias whose anchor a
+removed case held), it writes the file anew. A save without cases writes `cases: []`.
+
 `run_decision_tests` also reports **rule coverage**: `uncoveredRules` lists every rule
 whose result no case ever observed. Note the distinction it draws: under `FIRST` a
 shadowed rule can match in every case without ever deciding anything, so "matched" would

@@ -33,6 +33,7 @@
 import type { DerivedDecision } from "@designiq/notations/derive";
 import {
   Document,
+  isAlias,
   isMap,
   isScalar,
   isSeq,
@@ -40,6 +41,7 @@ import {
   parse as parseYaml,
   parseDocument,
   stringify as stringifyYaml,
+  visit,
   type YAMLMap,
 } from "yaml";
 
@@ -191,23 +193,74 @@ export function serializeTestSuite(suite: TestSuite): string {
  * first unmatched one of the same name. An unchanged case keeps its text; a changed
  * one is written again from its own nodes (its flow style and inner comments kept)
  * after the comment lines above it; a new one is written in the style of the file's
- * first case; a case no longer in the suite goes, with the comment lines above it.
- * A text that does not parse as a suite is written anew (serializeTestSuite); one
- * whose `decision` changes, or whose cases are no block list, is written again from
- * its parsed document, which keeps the comments but not every spacing.
+ * first case; a case no longer in the suite goes, with the comment lines above it
+ * (the first case's are those after the `cases:` line, indented like the cases). A
+ * case the file names by its place (`case 2`, no `name`) gets its name written when
+ * it moves. A save that leaves no case, changes the `decision`, or meets a flow list
+ * is written again from the parsed document, which keeps the comments but not every
+ * spacing; so is a file whose aliases a case lost (its aliases resolved first).
+ *
+ * Every text is read back before it is returned: one that does not read as the suite
+ * (an alias whose anchor went, an anchored value two cases share) is not written, the
+ * next way is tried, and a fresh dump (serializeTestSuite) is the last. A text that
+ * does not parse as a suite is written anew.
  */
 export function updateTestSuiteText(raw: string, suite: TestSuite): string {
+  const fresh = serializeTestSuite(suite);
+  // what the suite reads as once written: the bar every other text must clear
+  let want: TestSuite;
+  try {
+    want = parseTestSuite(fresh);
+  } catch {
+    return fresh;
+  }
+  for (const mode of ["splice", "document"] as const) {
+    let out: string | undefined;
+    try {
+      out = writeInto(raw, suite, mode);
+    } catch {
+      out = undefined;
+    }
+    if (out !== undefined && readsAs(out, want)) return out;
+  }
+  return fresh;
+}
+
+/** whether `text` parses as `want`: the same decision and the same cases in order */
+function readsAs(text: string, want: TestSuite): boolean {
+  let got: TestSuite;
+  try {
+    got = parseTestSuite(text);
+  } catch {
+    return false;
+  }
+  return (
+    (got.decision ?? "") === (want.decision ?? "") &&
+    got.cases.length === want.cases.length &&
+    got.cases.every((c, n) => sameValue(plainCase(c), plainCase(want.cases[n]!)))
+  );
+}
+
+/**
+ * `suite` into the stored text, one way: `splice` keeps the stored text around and
+ * between the cases (undefined where it cannot: no case left, a new `decision`, a
+ * flow list); `document` writes the parsed document again, its aliases resolved.
+ * undefined when the stored text is no suite.
+ */
+function writeInto(raw: string, suite: TestSuite, mode: "splice" | "document"): string | undefined {
   let storedCases: TestCase[];
   let storedDecision: string | undefined;
   try {
     ({ cases: storedCases, decision: storedDecision } = parseTestSuite(raw));
   } catch {
-    return serializeTestSuite(suite);
+    return undefined;
   }
   const parsed = parseDocument(raw);
-  if (parsed.errors.length > 0 || !isMap(parsed.contents)) return serializeTestSuite(suite);
+  if (parsed.errors.length > 0 || !isMap(parsed.contents)) return undefined;
   const doc = parsed as unknown as Document;
-  const root = parsed.contents as unknown as YAMLMap<unknown, unknown>;
+  // each case its own nodes: a changed anchored value must not change the cases that alias it
+  if (mode === "document") resolveAliases(doc);
+  const root = doc.contents as unknown as YAMLMap<unknown, unknown>;
   const list = root.get("cases", true);
   const items = isSeq(list) ? (list.items as Node[]) : [];
 
@@ -217,9 +270,11 @@ export function updateTestSuiteText(raw: string, suite: TestSuite): string {
   const plan = plain.map((value, n) => {
     const at = n < items.length && !used.has(n) && storedCases[n]?.name === value.name ? n : undefined;
     const stored = at ?? storedCases.findIndex((c, i) => !used.has(i) && c.name === value.name && isMap(items[i]));
-    if (stored < 0 || !isMap(items[stored])) return { value, stored: undefined, same: false };
+    if (stored < 0 || !isMap(items[stored])) return { value, stored: undefined, same: false, keepName: false };
     used.add(stored);
-    return { value, stored, same: sameValue(plainCase(storedCases[stored]!), value) };
+    // a case the file names by its place (`case 2`) reads otherwise at another place
+    const keepName = spellsName(items[stored]) || `case ${n + 1}` === value.name;
+    return { value, stored, same: keepName && sameValue(plainCase(storedCases[stored]!), value), keepName };
   });
   const template = items.find((node) => isMap(node));
   const spaced = items.some((item, i) => i > 0 && item.spaceBefore === true);
@@ -231,37 +286,71 @@ export function updateTestSuiteText(raw: string, suite: TestSuite): string {
       return node;
     }
     const node = items[step.stored]!;
-    if (!step.same) writeCase(doc, node, step.value, storedCases[step.stored]!.name, template);
+    if (!step.same)
+      writeCase(doc, node, step.value, step.keepName ? storedCases[step.stored]!.name : undefined, template);
     return node;
   };
 
+  if (mode === "document") {
+    if (suite.decision) root.set("decision", suite.decision);
+    else root.delete("decision");
+    if (!isSeq(list)) {
+      root.set("cases", doc.createNode(plain, { aliasDuplicateObjects: false }));
+      return doc.toString({ lineWidth: 0 });
+    }
+    // the comment lines above the first case are the list's in the document: they are that case's
+    if (list.commentBefore && items[0]) {
+      items[0].commentBefore = [list.commentBefore, items[0].commentBefore].filter(Boolean).join("\n");
+      list.commentBefore = undefined;
+    }
+    const next = plan.map(nodeOf);
+    next.forEach((node, n) => {
+      if (n === 0) node.spaceBefore = false;
+      else if (spaced) node.spaceBefore = true;
+    });
+    list.items = next;
+    return doc.toString({ lineWidth: 0 });
+  }
+
+  const key = root.items.find((pair) => isScalar(pair.key) && pair.key.value === "cases")?.key as Node | undefined;
   const spliceable =
+    plan.length > 0 &&
+    key?.range !== undefined &&
+    key.range !== null &&
     (suite.decision ?? undefined) === storedDecision &&
     isSeq(list) &&
     !list.flow &&
     items.length > 0 &&
     items.every((node) => node.range && raw.slice(lineStart(raw, node.range[0]), node.range[0]).trim() === "-");
-  if (!spliceable) {
-    if (suite.decision) root.set("decision", suite.decision);
-    else root.delete("decision");
-    if (isSeq(list)) list.items = plan.map(nodeOf);
-    else root.set("cases", doc.createNode(plain, { aliasDuplicateObjects: false }));
-    return doc.toString({ lineWidth: 0 });
-  }
+  if (!spliceable) return undefined;
 
+  const first = lineStart(raw, items[0]!.range![0]);
+  const column = raw.slice(first, items[0]!.range![0]).indexOf("-");
+  // the first case's own comment lines: from the first comment line after the `cases:` line
+  // that is indented like the cases. What comes before is the file's head
+  let firstGap = first;
+  let at = raw.indexOf("\n", key.range![1]) + 1;
+  while (at > 0 && at < first) {
+    const end = raw.indexOf("\n", at) + 1 || first;
+    const line = raw.slice(at, end);
+    const text = line.trimStart();
+    if (text.startsWith("#") && line.length - text.length >= column) {
+      firstGap = at;
+      break;
+    }
+    at = end;
+  }
   // the stored text around and between the cases, each case's own span after the
   // comment lines above it (`gap`)
   const span = (i: number): { gapFrom: number; from: number; to: number } => {
     const range = items[i]!.range!;
     return {
-      gapFrom: i === 0 ? lineStart(raw, range[0]) : items[i - 1]!.range![2],
+      gapFrom: i === 0 ? firstGap : items[i - 1]!.range![2],
       from: lineStart(raw, range[0]),
       to: range[2],
     };
   };
-  const first = span(0);
-  const column = first.from === items[0]!.range![0] ? 0 : raw.slice(first.from, items[0]!.range![0]).indexOf("-");
-  const out: string[] = [raw.slice(0, first.from)];
+  const out: string[] = [raw.slice(0, firstGap)];
   // a file that ends without a newline after its last case: the next one starts a line
   const newline = (): void => {
     if (!(out.at(-1) ?? "\n").endsWith("\n")) out.push("\n");
@@ -270,10 +359,10 @@ export function updateTestSuiteText(raw: string, suite: TestSuite): string {
     if (n > 0) newline();
     if (step.stored !== undefined) {
       const { gapFrom, from, to } = span(step.stored);
-      // the comment lines above a case stay with it; the first case's are the file's head.
-      // A case that moves first leaves its blank line behind, the former first takes one
-      const gap = step.stored > 0 ? raw.slice(gapFrom, from) : spaced ? "\n" : "";
-      out.push(n === 0 ? gap.replace(/^\n+/, "") : gap);
+      // the comment lines above a case stay with it. A case that moves first leaves its
+      // blank line behind, the former first takes one
+      const gap = raw.slice(gapFrom, from);
+      out.push(n === 0 ? gap.replace(/^\n+/, "") : step.stored === 0 && spaced ? `\n${gap}` : gap);
       out.push(step.same ? raw.slice(from, to) : renderItem(nodeOf(step, n), column));
       return;
     }
@@ -282,6 +371,34 @@ export function updateTestSuiteText(raw: string, suite: TestSuite): string {
   });
   out.push(raw.slice(items[items.length - 1]!.range![2]));
   return out.join("");
+}
+
+/** every alias replaced by a copy of what it names, and the anchors gone */
+function resolveAliases(doc: Document): void {
+  visit(doc, {
+    Alias(_, alias) {
+      const target = alias.resolve(doc);
+      return target ? (target.clone() as Node) : undefined;
+    },
+  });
+  dropAnchors(doc);
+}
+
+/** `of` and everything in it without an anchor; returns `of` */
+function dropAnchors<T extends Document | Node>(of: T): T {
+  visit(of, {
+    Node(_, node) {
+      if ((isMap(node) || isSeq(node) || isScalar(node)) && node.anchor) node.anchor = undefined;
+    },
+  });
+  return of;
+}
+
+/** whether a stored case node spells its name (else the file names it by its place) */
+function spellsName(node: Node | undefined): boolean {
+  if (!isMap(node)) return false;
+  const name = node.get("name");
+  return typeof name === "string" && name.trim() !== "";
 }
 
 /** the offset where the line holding `offset` starts */
@@ -303,19 +420,23 @@ function renderItem(node: Node, column: number): string {
     .join("\n");
 }
 
-/** a stored case node takes the new values: its name only when it reads otherwise */
+/** a stored case node takes the new values: its name only when it reads otherwise.
+ *  `storedName` is the name the stored case reads as where it stays, undefined when
+ *  the name must be written (it moved from the place that named it) */
 function writeCase(
   doc: Document,
   node: Node,
   value: Record<string, unknown>,
-  storedName: string,
+  storedName: string | undefined,
   like: Node | undefined,
 ): void {
   if (!isMap(node)) return;
   for (const [key, next] of Object.entries(value)) {
     // a name the file spells otherwise (padded, or left out: `case 3`) stays as written
-    if (key === "name" && storedName === next) continue;
-    setKey(doc, node, key, next, like);
+    if (key === "name" && storedName !== undefined && storedName === next) continue;
+    // a name the file left out comes first, where every case has it
+    if (key === "name" && !node.has("name")) node.items.unshift(doc.createPair("name", next));
+    else setKey(doc, node, key, next, like);
   }
   if (!("expect" in value)) node.delete("expect");
 }
@@ -345,6 +466,12 @@ function setKey(doc: Document, map: Node, key: string, value: unknown, like: Nod
 /** `value` into the stored `node`: the same node, changed where it differs, or a new
  *  one (of the same flow style) when the shape changed */
 function assign(doc: Document, node: Node, value: unknown): Node {
+  // an alias: a copy of what it names takes the value, in its style, and no anchor of its own
+  if (isAlias(node)) {
+    const target = node.resolve(doc);
+    if (!target) return doc.createNode(value, { aliasDuplicateObjects: false });
+    return assign(doc, dropAnchors(target.clone() as Node), value);
+  }
   if (isRecord(value) && isMap(node)) {
     for (const [key, next] of Object.entries(value)) setKey(doc, node, key, next, node);
     for (const pair of [...node.items]) {

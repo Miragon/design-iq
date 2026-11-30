@@ -29,9 +29,10 @@ Checked against Microsoft's documentation and Entra ID's live endpoints on 2026-
   `requestedAccessTokenVersion` (`accessTokenAcceptedVersion` in the older manifest format) is
   `null` (v1) on a new registration. A v2 token is issued by
   `https://login.microsoftonline.com/<tenant id>/v2.0` for the client id (`aud`); a v1 token by
-  `https://sts.windows.net/<tenant id>/` for the App ID URI (`api://<client id>`), and signed with
-  keys of the v1 key set (`discovery/keys`), which differs from the v2 one (`discovery/v2.0/keys`).
-  Set the version to 2 and use the v2 values below.
+  `https://sts.windows.net/<tenant id>/` for the App ID URI (`api://<client id>`). The issuer and
+  the audience tell the versions apart, not the keys: for a tenant, Entra ID lists the same
+  signing keys at both key addresses (`discovery/keys` and `discovery/v2.0/keys`). Set the version
+  to 2 and use the v2 values below.
 - **The issuer names the tenant**: a single-tenant app registration, and `LIVE_OIDC_ISSUER` with
   the tenant id, never `common` or `organizations`.
 - **No email in an access token** unless an optional claim asks for it, and none is needed:
@@ -174,9 +175,9 @@ way, so the Live Host has one issuer, Keycloak's. Start from the shipped realm
    `gitlab_username`, sync mode _Force_, so a change in the directory reaches Keycloak at the next
    sign-in. On the clients `designiq-web` and `designiq-mcp`, a _User Attribute_ mapper that puts
    `gitlab_username` into the access token as `gitlab_username`.
-4. **Entra ID the only way in.** Authentication > `browser` flow > _Identity Provider Redirector_
-   > settings: default provider `entra`. Keycloak then goes to Entra ID at once; people never see
-   > Keycloak's password form.
+4. **Entra ID the only way in.** In Authentication, open the `browser` flow and the settings of
+   its _Identity Provider Redirector_ step, and set the default provider to `entra`. Keycloak then
+   goes to Entra ID at once; people never see Keycloak's password form.
 5. **The Live Host.** The Keycloak values of idp-quickstart.md (issuer, JWKS, `LIVE_OIDC_AUDIENCE`,
    `LIVE_OIDC_CLIENT_ID`), plus `LIVE_OIDC_LOGIN_CLAIM=gitlab_username`,
    `LIVE_MCP_CLIENT_ID=designiq-mcp` and `LIVE_MCP_CALLBACK_PORT=8765`, so the Connect an AI client
@@ -201,10 +202,11 @@ realm if that is too long, and remove the person's Keycloak user when they leave
 `test/entra-id.test.ts` in every test run): the Graph token of the OpenID Connect scopes refused
 at the sign-in and as a bearer, with what to change; the app scope's v2 token accepted, the login
 from `extn.gitlabUsername`, no email needed; a v1 token refused on a v2 configuration and accepted
-on the v1 one, with its own key set; the audience and the missing claim named; the boot refusals
-of a scope-less and a v1 configuration; the real server signing a person in with
-`LIVE_OIDC_SCOPE`, `LIVE_OIDC_AUDIENCE` and the claim set; and that the MCP client library cannot
-register at it or find RFC 8414 metadata, and that a request with `resource` is refused.
+on the v1 one (its issuer, its App ID URI); the audience and the missing claim named; the boot
+refusals of a scope-less and a v1 configuration; the real server signing a person in with
+`LIVE_OIDC_SCOPE`, `LIVE_OIDC_AUDIENCE` and the claim set, and with an empty
+`LIVE_OIDC_LOGIN_CLAIM` and `LIVE_OIDC_AUDIENCE` taken as unset; and that the MCP client library
+cannot register at it or find RFC 8414 metadata, and that a request with `resource` is refused.
 
 **For real, on 2026-11-30**, on Keycloak 26.6.3 with GitLab CE 19.6.2: a second Keycloak realm
 played Entra ID (a confidential client for the broker, the directory extension as

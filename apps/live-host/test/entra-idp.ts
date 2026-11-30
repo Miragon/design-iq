@@ -9,8 +9,10 @@
  *   8414 path MCP clients probe first, no `code_challenge_methods_supported` (PKCE
  *   works all the same), `none` not among the token endpoint's auth methods, and no
  *   `registration_endpoint` (no dynamic client registration).
- * - v1 and v2 keys are two key sets, as Entra publishes them (`discovery/keys` and
- *   `discovery/v2.0/keys` differ by a key): a v1 token's key is not among the v2 keys.
+ * - A tenant's keys are published at both key addresses: `discovery/keys` and
+ *   `discovery/v2.0/keys` list the same keys for a tenant (compared on 2026-11-30), the
+ *   signing key and one published ahead of its rollover, and both token versions are
+ *   signed with the same key. The issuer and the audience tell the versions apart.
  * - `scope` decides the access token. With only the OpenID Connect scopes it is a
  *   Microsoft Graph token: `aud` 00000003-0000-0000-c000-000000000000 and a `nonce` in
  *   its header, signed over the nonce's hash, so no one but Graph verifies it. With a
@@ -68,12 +70,14 @@ export interface MockEntra {
 }
 
 export async function startMockEntra(): Promise<MockEntra> {
-  // the key both key sets carry, and the one only the v1 set does
+  // the tenant's signing key, and the next one, published ahead of the rollover
   const shared = await generateKeyPair("RS256");
-  const v1Only = await generateKeyPair("RS256");
+  const next = await generateKeyPair("RS256");
   const jwk = async (key: CryptoKey, kid: string) => ({ ...(await exportJWK(key)), kid, use: "sig", kty: "RSA" });
-  const sharedJwk = await jwk(shared.publicKey as CryptoKey, "shared-key");
-  const v1Jwk = await jwk(v1Only.publicKey as CryptoKey, "v1-only-key");
+  const keys = [
+    await jwk(shared.publicKey as CryptoKey, "shared-key"),
+    await jwk(next.publicKey as CryptoKey, "next-key"),
+  ];
 
   const app: AppRegistration = { version: 2, accessTokenClaims: [], redirectUris: [] };
   const user: EntraUser = {
@@ -175,8 +179,8 @@ export async function startMockEntra(): Promise<MockEntra> {
         ...optional(),
         ...extra,
       },
-      v1Only.privateKey as CryptoKey,
-      "v1-only-key",
+      shared.privateKey as CryptoKey,
+      "shared-key",
     );
   };
 
@@ -213,8 +217,7 @@ export async function startMockEntra(): Promise<MockEntra> {
         token_endpoint_auth_methods_supported: ["client_secret_post", "private_key_jwt", "client_secret_basic"],
       });
     }
-    if (p === `/${TENANT}/discovery/v2.0/keys`) return json(200, { keys: [sharedJwk] });
-    if (p === `/${TENANT}/discovery/keys`) return json(200, { keys: [v1Jwk, sharedJwk] });
+    if (p === `/${TENANT}/discovery/v2.0/keys` || p === `/${TENANT}/discovery/keys`) return json(200, { keys });
     if (p === `/${TENANT}/oauth2/v2.0/authorize`) {
       const q = url.searchParams;
       authorizeRequests.push(q);
