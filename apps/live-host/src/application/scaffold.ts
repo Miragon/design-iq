@@ -20,9 +20,16 @@
  * Error convention (mirrors release.ts): user-actionable gates throw typed
  * AppErrors — the http catch-all maps them to 400/409/422 with the message
  * exposed to the authenticated caller.
+ *
+ * A move, a rename and a delete check and change the files in the repository's
+ * chain (`serial`, WorkspaceManager.withRepo; review L12): two of them, or one and
+ * a catch-up, never interleave between the check and the change, so a rename
+ * cannot write over a model another rename just put there, and a delete never
+ * reports a file a move took away. What follows (the rename journal, the
+ * references, the todos) runs after the chain is free again: it opens rooms.
  */
 import { existsSync } from "node:fs";
-import { mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { link, mkdir, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join, posix, relative, resolve, sep } from "node:path";
 
 import { CONTENT_KEY, movedNotice, roomName } from "@designiq/contracts/live";
@@ -145,6 +152,48 @@ async function writeGuarded<T>(what: string, write: () => Promise<T>): Promise<T
     }
     throw e;
   }
+}
+
+/** the chain a structural operation checks and changes its files in (absent: none) */
+export type Serial = <T>(op: () => Promise<T>) => Promise<T>;
+const unchained: Serial = (op) => op();
+
+/**
+ * Move a file to a path that must be free, never over a file there (fs.rename
+ * replaces one without a word): a hard link to the new path (EEXIST when taken),
+ * then the old name goes. A file system without hard links falls back to a check
+ * and a rename, which the repository's chain keeps safe from the platform's own
+ * writers. ENOENT (the file went meanwhile) and EEXIST are the caller's 409.
+ */
+async function renameNoReplace(from: string, to: string): Promise<void> {
+  try {
+    await link(from, to);
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code !== "EPERM" && code !== "ENOTSUP" && code !== "EOPNOTSUPP" && code !== "EXDEV" && code !== "ENOSYS")
+      throw e;
+    if (existsSync(to)) throw Object.assign(new Error(`${to} exists`), { code: "EEXIST" });
+    await rename(from, to);
+    return;
+  }
+  await unlink(from);
+}
+
+/** a file an operation counted on is gone, or its target taken, meanwhile: a 409 */
+function raced(e: unknown, what: string, code: string): unknown {
+  const errno = (e as NodeJS.ErrnoException).code;
+  if (errno === "ENOENT" || errno === "EEXIST") {
+    return new AppError(
+      code,
+      `${what} changed while this ran (${errno === "ENOENT" ? "it is gone" : "taken"}): look again`,
+      {
+        status: 409,
+        expose: true,
+        cause: e,
+      },
+    );
+  }
+  return e;
 }
 
 /**
@@ -367,6 +416,8 @@ export interface MoveDeps {
   /** the loaded rooms nobody is in (a board's preview of a model) move along
    *  instead of refusing the move. Absent: every loaded room refuses */
   previews?: PreviewRooms;
+  /** the repository's chain: the checks and the moves run in it (review L12) */
+  serial?: Serial;
 }
 
 /** a retired room's final Yjs state, undefined when the room was not loaded */
@@ -467,103 +518,126 @@ export async function moveModels(
   assertInsideRoot(targetDir, root, `folder '${body.folder}'`);
   assertRealInsideWorkspace(targetDir, workspace, `folder '${body.folder}'`, "scaffold/outside-processes-root");
 
-  // discovery is the allow-list: only registered model files under the
-  // processes root — no traversal, no foreign files
-  const models = new Map((await discoverModels(workspace, cfg)).map((m) => [m.path, m]));
-  const live = new Set(deps.liveDocs());
-  const room = (path: string): string => roomName(repo.fullName, path);
-  const plan: Array<{ from: string; to: string }> = [];
-  /** the planned files whose room is loaded as a preview only */
-  const previewed = new Set<string>();
-  for (const path of requested) {
-    const model = models.get(path);
-    if (!model) {
-      throw new AppError("move/unknown-model", `not a model in ${repo.fullName}: ${path}`, {
-        status: 404,
-        expose: true,
-      });
-    }
-    const files = [path];
-    if (model.notation === "dmn" && existsSync(resolve(workspace, testsPathFor(path)))) files.push(testsPathFor(path));
-    for (const from of files) {
-      const to = repoPath(workspace, join(targetDir, basename(from)));
-      if (to === from) continue; // already there
-      assertModelFile(workspace, cfg, from, "move/unsafe-path");
-      assertModelFile(workspace, cfg, to, "move/unsafe-path");
-      if (live.has(room(from))) {
-        if (!deps.previews || deps.previews.attended(room(from))) throw openRefusal("move", from);
-        previewed.add(from);
+  const checkAndMove = async (moved: Array<{ from: string; to: string }>) => {
+    // discovery is the allow-list: only registered model files under the
+    // processes root — no traversal, no foreign files
+    const models = new Map((await discoverModels(workspace, cfg)).map((m) => [m.path, m]));
+    const live = new Set(deps.liveDocs());
+    const room = (path: string): string => roomName(repo.fullName, path);
+    const plan: Array<{ from: string; to: string }> = [];
+    /** the planned files whose room is loaded as a preview only */
+    const previewed = new Set<string>();
+    for (const path of requested) {
+      const model = models.get(path);
+      if (!model) {
+        throw new AppError("move/unknown-model", `not a model in ${repo.fullName}: ${path}`, {
+          status: 404,
+          expose: true,
+        });
       }
-      if (existsSync(resolve(workspace, to)) || plan.some((p) => p.to === to)) {
-        throw new AppError("move/target-exists", `'${to}' already exists`, { status: 409, expose: true });
+      const files = [path];
+      if (model.notation === "dmn" && existsSync(resolve(workspace, testsPathFor(path))))
+        files.push(testsPathFor(path));
+      for (const from of files) {
+        const to = repoPath(workspace, join(targetDir, basename(from)));
+        if (to === from) continue; // already there
+        assertModelFile(workspace, cfg, from, "move/unsafe-path");
+        assertModelFile(workspace, cfg, to, "move/unsafe-path");
+        if (live.has(room(from))) {
+          if (!deps.previews || deps.previews.attended(room(from))) throw openRefusal("move", from);
+          previewed.add(from);
+        }
+        if (existsSync(resolve(workspace, to)) || plan.some((p) => p.to === to)) {
+          throw new AppError("move/target-exists", `'${to}' already exists`, { status: 409, expose: true });
+        }
+        plan.push({ from, to });
       }
-      plan.push({ from, to });
     }
-  }
 
-  // who shows a moved model by its path, read BEFORE the files move (the
-  // index reads the tree): per such model, each path it names the moved
-  // model by, a stale one from an earlier move included (references resolve
-  // by notation and id, and a move keeps the id), never another file with
-  // the same stem (followsByPath)
-  const followers = new Map<string, Map<string, string>>();
-  if (deps.editContent && plan.length > 0) {
-    const index = await buildRepoIndex(workspace, cfg);
-    for (const { from, to } of plan) {
-      for (const ref of index.incoming(from)) {
-        if (ref.to.path === undefined || ref.to.path === to) continue;
-        if (!followsByPath(workspace, cfg, from, ref.to.path)) continue;
-        const moves = followers.get(ref.from.path) ?? new Map<string, string>();
-        followers.set(ref.from.path, moves.set(ref.to.path, to));
+    // who shows a moved model by its path, read BEFORE the files move (the
+    // index reads the tree): per such model, each path it names the moved
+    // model by, a stale one from an earlier move included (references resolve
+    // by notation and id, and a move keeps the id), never another file with
+    // the same stem (followsByPath)
+    const followers = new Map<string, Map<string, string>>();
+    if (deps.editContent && plan.length > 0) {
+      const index = await buildRepoIndex(workspace, cfg);
+      for (const { from, to } of plan) {
+        for (const ref of index.incoming(from)) {
+          if (ref.to.path === undefined || ref.to.path === to) continue;
+          if (!followsByPath(workspace, cfg, from, ref.to.path)) continue;
+          const moves = followers.get(ref.from.path) ?? new Map<string, string>();
+          followers.set(ref.from.path, moves.set(ref.to.path, to));
+        }
       }
     }
-  }
 
-  if (plan.length > 0) {
-    await writeGuarded(`folder '${segments.join("/")}'`, () => mkdir(targetDir, { recursive: true }));
-  }
-  const previews = deps.previews;
-  // a retired room's peers head for the new path at once: its load waits
-  // until the file and lineage are in place (the rename's hold). A load of
-  // an old room still on its way waits too, and then finds no file
-  const release = previews ? previews.hold(plan.flatMap((p) => [room(p.from), room(p.to)])) : () => undefined;
-  const moved: Array<{ from: string; to: string }> = [];
-  try {
-    // which rooms go, every one checked before the first file moves: all or nothing
-    const retiring = roomsToRetire(
-      deps,
-      previews,
-      plan.map(({ from }) => ({ room: room(from), file: from })),
-      previewed,
-      "move",
-    );
-    for (const { from, to } of plan) {
-      // retire BEFORE the move: from here on the old room never writes through
-      // again, a store still on its way included (undefined when the board
-      // closed it meanwhile)
-      const state = retiring.has(room(from))
-        ? await previews?.retire(room(from), movedNotice(repo.fullName, to, previews.by))
-        : undefined;
-      try {
-        await rename(resolve(workspace, from), resolve(workspace, to));
-      } catch (e) {
-        // the retired room no longer persists: keep what it held under the
-        // OLD name, where the file still is
-        if (state) previews?.saveLineage(room(from), state);
-        throw e;
-      }
-      deps.renameLineage(room(from), room(to));
-      if (state) {
-        // the live state may be ahead of the last write-through (debounce)
-        await writeFile(resolve(workspace, to), contentOf(state, to));
-        previews?.saveLineage(room(to), state);
-      }
-      moved.push({ from, to });
+    if (plan.length > 0) {
+      await writeGuarded(`folder '${segments.join("/")}'`, () => mkdir(targetDir, { recursive: true }));
     }
-  } finally {
-    release();
-  }
+    const previews = deps.previews;
+    // a retired room's peers head for the new path at once: its load waits
+    // until the file and lineage are in place (the rename's hold). A load of
+    // an old room still on its way waits too, and then finds no file
+    const release = previews ? previews.hold(plan.flatMap((p) => [room(p.from), room(p.to)])) : () => undefined;
+    try {
+      // which rooms go, every one checked before the first file moves: all or nothing
+      const retiring = roomsToRetire(
+        deps,
+        previews,
+        plan.map(({ from }) => ({ room: room(from), file: from })),
+        previewed,
+        "move",
+      );
+      for (const { from, to } of plan) {
+        // retire BEFORE the move: from here on the old room never writes through
+        // again, a store still on its way included (undefined when the board
+        // closed it meanwhile)
+        const state = retiring.has(room(from))
+          ? await previews?.retire(room(from), movedNotice(repo.fullName, to, previews.by))
+          : undefined;
+        try {
+          await renameNoReplace(resolve(workspace, from), resolve(workspace, to));
+        } catch (e) {
+          // the retired room no longer persists: keep what it held under the
+          // OLD name, where the file still is
+          if (state) previews?.saveLineage(room(from), state);
+          throw e;
+        }
+        deps.renameLineage(room(from), room(to));
+        if (state) {
+          // the live state may be ahead of the last write-through (debounce)
+          await writeFile(resolve(workspace, to), contentOf(state, to));
+          previews?.saveLineage(room(to), state);
+        }
+        moved.push({ from, to });
+      }
+    } finally {
+      release();
+    }
+    return followers;
+  };
+  // the checks and the moves in the repository's chain: nothing moves, renames or
+  // deletes a file of it between the two (review L12). A move cut off part way is
+  // journaled for what moved, then reported
+  const step = await (deps.serial ?? unchained)(async () => {
+    const moved: Array<{ from: string; to: string }> = [];
+    try {
+      const followers = await checkAndMove(moved);
+      return { moved, followers };
+    } catch (e) {
+      return { moved, error: raced(e, "a model of the move", "move/raced") };
+    }
+  });
+  const moved = step.moved;
   await journal(deps.recordRenames, repo, moved);
+  if ("error" in step) {
+    if (moved.length > 0) {
+      console.log(`move in ${repo.fullName}: cut off after ${moved.length} file(s): ${(step.error as Error).message}`);
+    }
+    throw step.error;
+  }
+  const followers = step.followers;
 
   const updatedReferences: string[] = [];
   const failedReferences: string[] = [];
@@ -751,6 +825,8 @@ export interface RenameDeps {
   /** a renamed model's open todos follow its new id — in the background
    *  (application/todo-jobs.ts); absent when the host has no tracker */
   todos?: { move(from: TodoModelRef, to: { model: string; file: string }): TodoJobWire };
+  /** the repository's chain: the checks and the rename run in it (review L12) */
+  serial?: Serial;
 }
 
 /**
@@ -780,64 +856,78 @@ export async function renameModel(
   deps: RenameDeps,
 ): Promise<RenameModelResult> {
   const cfg = requireConfig(repo, workspace);
-  const models = await discoverModels(workspace, cfg);
-  const model = knownModel(repo, models, body.path, "rename/unknown-model");
-  if (processIdFromName(body.name) === model.id) {
-    throw new AppError("rename/unchanged", `'${model.id}' already has this name`, { status: 400, expose: true });
-  }
-  const id = newModelId(models, model, body.name, "rename/model-exists");
-  const live = new Set(deps.liveDocs());
-  const plan = companions(workspace, model).map((from) => ({ from, to: pathUnderId(model, from, id) }));
-  for (const { from, to } of plan) {
-    assertModelFile(workspace, cfg, from, "rename/unsafe-path");
-    assertModelFile(workspace, cfg, to, "rename/unsafe-path");
-    assertFree(repo, workspace, to, live, "rename/target-exists");
-  }
-
-  // who points at the model — read BEFORE the files move (the index reads the
-  // tree). A board names it by path: only the paths that follow the model
-  // are rewritten (followsByPath), and a board that names it by none of them
-  // (another file with the same stem) is no caller
-  const index = await buildRepoIndex(workspace, cfg);
-  const incoming = index
-    .incoming(model.path)
-    .filter((r) => r.to.path === undefined || followsByPath(workspace, cfg, model.path, r.to.path));
-  const callers = [...new Set(incoming.map((r) => r.from.path))];
-  const paths = new Set(incoming.flatMap((r) => (r.to.path === undefined ? [] : [r.to.path])));
-
-  const room = (path: string): string => roomName(repo.fullName, path);
-  // the new rooms' loads wait for their file and lineage; one of the old room
-  // still on its way waits too, and then finds no file
-  const release = deps.rooms.hold(plan.flatMap((f) => [room(f.from), room(f.to)]));
-  const renamed: Array<{ from: string; to: string }> = [];
-  try {
-    for (const { from, to } of plan) {
-      // retire BEFORE the rename: from here on the old room never writes
-      // through again (a store still on its way wrote its file before the
-      // retire hands back), and its peers already head for the new path
-      const state = await deps.rooms.retire(room(from), movedNotice(repo.fullName, to, by));
-      try {
-        await rename(resolve(workspace, from), resolve(workspace, to));
-      } catch (e) {
-        // the retired room no longer persists — keep its unsaved edits under
-        // the OLD name, where the file still is (the next open restores them)
-        if (state) deps.lineage.save(room(from), state);
-        throw e;
-      }
-      if (state) {
-        // the live state may be ahead of the last write-through (debounce)
-        await writeFile(resolve(workspace, to), contentOf(state, to));
-        deps.lineage.save(room(to), state);
-        deps.lineage.drop(room(from));
-      } else {
-        deps.lineage.rename(room(from), room(to));
-      }
-      renamed.push({ from, to });
+  const checkAndRename = async () => {
+    const models = await discoverModels(workspace, cfg);
+    const model = knownModel(repo, models, body.path, "rename/unknown-model");
+    if (processIdFromName(body.name) === model.id) {
+      throw new AppError("rename/unchanged", `'${model.id}' already has this name`, { status: 400, expose: true });
     }
-  } finally {
-    release();
-  }
+    const id = newModelId(models, model, body.name, "rename/model-exists");
+    const live = new Set(deps.liveDocs());
+    const plan = companions(workspace, model).map((from) => ({ from, to: pathUnderId(model, from, id) }));
+    for (const { from, to } of plan) {
+      assertModelFile(workspace, cfg, from, "rename/unsafe-path");
+      assertModelFile(workspace, cfg, to, "rename/unsafe-path");
+      assertFree(repo, workspace, to, live, "rename/target-exists");
+    }
+
+    // who points at the model — read BEFORE the files move (the index reads the
+    // tree). A board names it by path: only the paths that follow the model
+    // are rewritten (followsByPath), and a board that names it by none of them
+    // (another file with the same stem) is no caller
+    const index = await buildRepoIndex(workspace, cfg);
+    const incoming = index
+      .incoming(model.path)
+      .filter((r) => r.to.path === undefined || followsByPath(workspace, cfg, model.path, r.to.path));
+    const callers = [...new Set(incoming.map((r) => r.from.path))];
+    const paths = new Set(incoming.flatMap((r) => (r.to.path === undefined ? [] : [r.to.path])));
+
+    const room = (path: string): string => roomName(repo.fullName, path);
+    // the new rooms' loads wait for their file and lineage; one of the old room
+    // still on its way waits too, and then finds no file
+    const release = deps.rooms.hold(plan.flatMap((f) => [room(f.from), room(f.to)]));
+    try {
+      for (const { from, to } of plan) {
+        // retire BEFORE the rename: from here on the old room never writes
+        // through again (a store still on its way wrote its file before the
+        // retire hands back), and its peers already head for the new path
+        const state = await deps.rooms.retire(room(from), movedNotice(repo.fullName, to, by));
+        try {
+          await renameNoReplace(resolve(workspace, from), resolve(workspace, to));
+        } catch (e) {
+          // the retired room no longer persists — keep its unsaved edits under
+          // the OLD name, where the file still is (the next open restores them)
+          if (state) deps.lineage.save(room(from), state);
+          throw e;
+        }
+        if (state) {
+          // the live state may be ahead of the last write-through (debounce)
+          await writeFile(resolve(workspace, to), contentOf(state, to));
+          deps.lineage.save(room(to), state);
+          deps.lineage.drop(room(from));
+        } else {
+          deps.lineage.rename(room(from), room(to));
+        }
+        renamed.push({ from, to });
+      }
+    } finally {
+      release();
+    }
+    return { model, id, callers, paths };
+  };
+  // the checks and the rename in the repository's chain: a second rename onto the
+  // same name, a move or a delete of the model never slips in between (review L12)
+  const renamed: Array<{ from: string; to: string }> = [];
+  const step = await (deps.serial ?? unchained)(async () => {
+    try {
+      return await checkAndRename();
+    } catch (e) {
+      return { error: raced(e, `'${body.path}'`, "rename/raced") };
+    }
+  });
   await journal(deps.recordRenames, repo, renamed);
+  if ("error" in step) throw step.error;
+  const { model, id, callers, paths } = step;
   const newPath = renamed[0]?.to ?? pathUnderId(model, model.path, id);
 
   // todos are filed under the model id — they follow it (a job: the tracker
@@ -941,6 +1031,16 @@ export interface DeleteDeps {
   /** close a deleted model's open todos in the background (`closeTodos`) —
    *  absent when the host has no tracker */
   todos?: { close(from: TodoModelRef): TodoJobWire };
+  /** close them once the deletion is on the default branch instead (review L15):
+   *  "Load latest" undoes a delete, and its todos stay open then. Answers those
+   *  that close now all the same: a model the default branch never had has no
+   *  deletion to wait for. Absent: all at once (the in-place host checkout, which
+   *  never sees its default branch move) */
+  closeTodosOnMerge?: (
+    closes: Array<{ path: string } & TodoModelRef>,
+  ) => Promise<Array<{ path: string } & TodoModelRef>>;
+  /** the repository's chain: the checks and the deletes run in it (review L12) */
+  serial?: Serial;
 }
 
 /**
@@ -952,7 +1052,11 @@ export interface DeleteDeps {
  * (deps.previews) is retired first: its peers are disconnected, and it can
  * never write the deleted file back. Nothing is committed: a released
  * model's deletion ships with the next release; a never-released one is
- * simply gone.
+ * simply gone. The todos `closeTodos` asks to close close once the deletion is
+ * on the default branch (deps.closeTodosOnMerge): until then it can still be
+ * undone ("Load latest"), and they stay open with it (review L15). Those of a
+ * model the default branch never had close at once: no deletion of it ever gets
+ * there.
  */
 export async function deleteModels(
   repo: ConnectedRepo,
@@ -971,53 +1075,77 @@ export async function deleteModels(
       expose: true,
     });
   }
-  const models = await discoverModels(workspace, cfg);
-  const live = new Set(deps.liveDocs());
-  const files: string[] = [];
-  const previewed = new Set<string>();
-  for (const path of requested) {
-    for (const file of companions(workspace, knownModel(repo, models, path, "delete/unknown-model"))) {
-      // checked for every file before any goes: all or nothing
-      assertModelFile(workspace, cfg, file, "delete/unsafe-path");
-      const room = roomName(repo.fullName, file);
-      if (live.has(room)) {
-        if (!deps.previews || deps.previews.attended(room)) throw openRefusal("delete", file);
-        previewed.add(file);
-      }
-      files.push(file);
-    }
-  }
-  const release = deps.previews?.hold?.(files.map((file) => roomName(repo.fullName, file))) ?? (() => undefined);
-  try {
-    // which rooms go, every one checked before the first file goes: all or nothing
-    const retiring = roomsToRetire(
-      deps,
-      deps.previews,
-      files.map((file) => ({ room: roomName(repo.fullName, file), file })),
-      previewed,
-      "delete",
-    );
-    for (const file of files) {
-      // a retired room never stores again, and a store of it still on its way
-      // wrote its file before the retire hands back: an edit would otherwise
-      // write the deleted file back
-      const room = roomName(repo.fullName, file);
-      if (retiring.has(room)) await deps.previews?.retire(room);
-      await rm(resolve(workspace, file), { force: true });
-      deps.dropLineage(room);
-    }
-  } finally {
-    release();
-  }
-  // asked for: the deleted models' todos are closed (they would point at
-  // nothing otherwise) — in the background, one tracker write at a time
-  const todoJobs: TodoJobWire[] = [];
-  if (body.closeTodos && deps.todos) {
+  // the checks and the deletes in the repository's chain: a file a move takes away
+  // meanwhile is never reported deleted (review L12)
+  const files = await (deps.serial ?? unchained)(async () => {
+    const models = await discoverModels(workspace, cfg);
+    const live = new Set(deps.liveDocs());
+    const planned: string[] = [];
+    const previewed = new Set<string>();
     for (const path of requested) {
-      const notation = byExtension(path)?.id;
-      if (!notation || !hasTodos(notation)) continue;
+      for (const file of companions(workspace, knownModel(repo, models, path, "delete/unknown-model"))) {
+        // checked for every file before any goes: all or nothing
+        assertModelFile(workspace, cfg, file, "delete/unsafe-path");
+        const room = roomName(repo.fullName, file);
+        if (live.has(room)) {
+          if (!deps.previews || deps.previews.attended(room)) throw openRefusal("delete", file);
+          previewed.add(file);
+        }
+        planned.push(file);
+      }
+    }
+    const release = deps.previews?.hold?.(planned.map((file) => roomName(repo.fullName, file))) ?? (() => undefined);
+    try {
+      // which rooms go, every one checked before the first file goes: all or nothing
+      const retiring = roomsToRetire(
+        deps,
+        deps.previews,
+        planned.map((file) => ({ room: roomName(repo.fullName, file), file })),
+        previewed,
+        "delete",
+      );
+      for (const file of planned) {
+        // a retired room never stores again, and a store of it still on its way
+        // wrote its file before the retire hands back: an edit would otherwise
+        // write the deleted file back
+        const room = roomName(repo.fullName, file);
+        if (retiring.has(room)) await deps.previews?.retire(room);
+        try {
+          await rm(resolve(workspace, file));
+        } catch (e) {
+          throw raced(e, `'${file}'`, "delete/raced");
+        }
+        deps.dropLineage(room);
+      }
+    } finally {
+      release();
+    }
+    return planned;
+  });
+  // asked for: the deleted models' todos are closed (they would point at
+  // nothing otherwise), once the deletion is on the default branch where the
+  // host sees it get there, else now; in the background, one tracker write at a time
+  const todoJobs: TodoJobWire[] = [];
+  const closes = body.closeTodos
+    ? requested.flatMap((path) => {
+        const notation = byExtension(path)?.id;
+        return notation && hasTodos(notation) ? [{ path, notation, id: modelStem(path) }] : [];
+      })
+    : [];
+  // a record that fails closes them now: what the person asked for, sooner
+  const now =
+    closes.length > 0 && deps.closeTodosOnMerge
+      ? await deps.closeTodosOnMerge(closes).catch((e: unknown) => {
+          console.log(
+            `delete in ${repo.fullName}: the todos to close were not recorded, closed now: ${(e as Error).message}`,
+          );
+          return closes;
+        })
+      : closes;
+  if (deps.todos) {
+    for (const { path, notation, id } of now) {
       try {
-        todoJobs.push(deps.todos.close({ notation, id: modelStem(path) }));
+        todoJobs.push(deps.todos.close({ notation, id }));
       } catch (e) {
         console.log(`delete ${path}: todos not closed: ${(e as Error).message}`);
       }

@@ -1358,6 +1358,8 @@ export function createLiveMcpServer(
     safe(async ({ repo }: { repo: string }) => {
       const r = await requireRepo(repo);
       const workspace = await opts.workspaces.ensure(r);
+      // a model edited a second ago is listed, as its editors have it (review L26)
+      await opts.flush?.(r).catch(() => undefined);
       return ok({ changes: await listChanges(opts, r, workspace) });
     }),
   );
@@ -1538,7 +1540,8 @@ export function createLiveMcpServer(
         description:
           "Open a pull request that releases live changes to git: either an explicit selection of changed " +
           "files of any notation (`files`, from list_changes) or one BPMN process (`processId`). Merge rights " +
-          "stay at the git provider.",
+          "stay at the git provider. The result's `warnings` name the models a rename or move in it leaves " +
+          "pointing at the old id or path on the default branch: release them too.",
         inputSchema: z.object({
           repo: repoArg,
           processId: z.string().optional().describe("release exactly this process as one PR"),

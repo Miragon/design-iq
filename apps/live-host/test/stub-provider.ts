@@ -12,7 +12,9 @@
  * (incl. PR-shaped ones) and {"issuesForbidden":true} simulates an app missing
  * the Issues permission, {"rateLimitWrites":N} makes the next N issue PATCHes
  * a secondary rate limit, {"addFile":…} seeds a file on the default branch
- * (the contents API, e.g. issue templates) and {"addLabel":…} a repo label. GET /_control returns recorded pull-request
+ * (the contents API, e.g. issue templates) and {"addLabel":…} a repo label. {"failPulls":{"count":N,"status":…,
+ * "message":…,"retryAfter":S}} makes the next N pull-request POSTs fail like that, {"rename":{"from":…,"to":…}}
+ * renames an installation's repository keeping its numeric id. GET /_control returns recorded pull-request
  * payloads, GET /_control/writes every issue PATCH in order.
  */
 import { createServer, type ServerResponse } from "node:http";
@@ -24,7 +26,13 @@ let permission = "write";
 let roleName: string | undefined;
 let lastManifest: { redirect_url?: string; setup_url?: string } | undefined;
 let installationRepos: string[] = ["acme/bpm-processes"];
-const pulls: unknown[] = [];
+const pulls: Array<{ head?: string; [key: string]: unknown }> = [];
+/** the next pull-request POSTs that fail, and how */
+let failPulls: { count: number; status: number; message: string; retryAfter?: number } | undefined;
+/** a renamed repository keeps the id its first name had, like GitHub's */
+const repoIds = new Map<string, number>();
+const idOf = (fullName: string): number =>
+  repoIds.get(fullName) ?? [...fullName].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 1_000_000_007, 7);
 // in-memory issue tracker (todo feature): labels + issues per repo. Issues are
 // GitHub-shaped; only PULL-REQUEST rows carry a pull_request key (like the real
 // list endpoint). `issuesForbidden` simulates an app without the Issues permission.
@@ -142,7 +150,7 @@ createServer(async (req, res) => {
     return json(res, 200, {
       repositories: reposOf(id).map((full_name) => ({
         // a stable numeric id per name, like GitHub's rename-stable repository id
-        id: [...full_name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 1_000_000_007, 7),
+        id: idOf(full_name),
         full_name,
         default_branch: "main",
         private: true,
@@ -172,9 +180,25 @@ createServer(async (req, res) => {
     });
   }
   if (/^\/repos\/[^/]+\/[^/]+\/pulls$/.test(url.pathname) && req.method === "POST") {
+    if (failPulls && failPulls.count > 0) {
+      failPulls.count--;
+      res.writeHead(failPulls.status, {
+        "content-type": "application/json",
+        ...(failPulls.retryAfter ? { "retry-after": String(failPulls.retryAfter) } : {}),
+      });
+      return res.end(JSON.stringify({ message: failPulls.message }));
+    }
     const payload = JSON.parse(body);
     pulls.push(payload);
     return json(res, 201, { html_url: `http://localhost:${PORT}/fake/pr/${pulls.length}`, number: pulls.length });
+  }
+  // the open pull requests from one head (owner:branch)
+  if (/^\/repos\/[^/]+\/[^/]+\/pulls$/.test(url.pathname) && req.method === "GET") {
+    const branch = (url.searchParams.get("head") ?? "").split(":").slice(1).join(":");
+    const found = pulls.flatMap((p, i) =>
+      p.head === branch ? [{ html_url: `http://localhost:${PORT}/fake/pr/${i + 1}`, number: i + 1 }] : [],
+    );
+    return json(res, 200, found);
   }
 
   // Issues + labels (todo feature) — like GitHub: 422 on duplicate label, the
@@ -293,7 +317,15 @@ createServer(async (req, res) => {
       rateLimitWrites?: number;
       addFile?: { repo: string; path: string; text: string };
       addLabel?: { repo: string; name: string };
+      failPulls?: { count: number; status: number; message: string; retryAfter?: number };
+      rename?: { from: string; to: string };
     };
+    if (ctl.failPulls) failPulls = { ...ctl.failPulls };
+    if (ctl.rename) {
+      const { from, to } = ctl.rename;
+      repoIds.set(to, idOf(from));
+      installationRepos = installationRepos.map((r) => (r === from ? to : r));
+    }
     if (ctl.addFile) {
       const files = repoFiles.get(ctl.addFile.repo) ?? new Map<string, string>();
       repoFiles.set(ctl.addFile.repo, files);

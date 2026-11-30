@@ -174,9 +174,13 @@ export function createGitHubAppSource(args: {
         sig.length === expected.length &&
         timingSafeEqual(Buffer.from(sig), Buffer.from(expected));
       const event = headers["x-github-event"];
+      // a repository renamed, transferred, given another default branch, archived or
+      // deleted (`repository`) changes a connected repository too: the sync follows a
+      // rename with its unreleased work (review M9)
       return {
         authentic,
-        membershipChanged: authentic && (event === "installation" || event === "installation_repositories"),
+        membershipChanged:
+          authentic && (event === "installation" || event === "installation_repositories" || event === "repository"),
       };
     },
   };

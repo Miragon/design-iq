@@ -433,6 +433,10 @@ export interface ReleaseResult {
   botAuthored: boolean;
   /** the repo-relative files the release shipped */
   files: string[];
+  /** what the release leaves behind that a person should know (review L14): a model
+   *  that still names a renamed or moved model's old id or path on the default
+   *  branch because its own change is not in this release. Absent when none */
+  warnings?: string[];
 }
 
 /**

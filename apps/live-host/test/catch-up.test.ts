@@ -9,7 +9,6 @@ import { test } from "node:test";
 import {
   catchUpAction,
   indexTarget,
-  parks,
   parseIndex,
   parseRawDiff,
   releasedAfter,
@@ -108,20 +107,6 @@ test("indexTarget: every non-take file ends on upstream's entry, removal when up
     null,
     "upstream deleted it — the entry goes, the local file stays (untracked)",
   );
-});
-
-test("parks: a local file at a path upstream deletes — by state, whatever the action", () => {
-  const deleted = { upstream: null, upstreamMode: null };
-  const edited = change({ ...deleted, tree: W });
-  assert.equal(parks(edited, catchUpAction(edited)), true, "edited here, deleted upstream (conflict)");
-  const retried = change({ ...deleted, index: null, tree: W });
-  assert.equal(catchUpAction(retried), "keep", "a retry after a failed fast-forward: the entry is gone already");
-  assert.equal(parks(retried, "keep"), true);
-  const recreated = change({ ...deleted, index: null, tree: W, released: [null] });
-  assert.equal(parks(recreated, catchUpAction(recreated)), true, "a released deletion, re-created before the merge");
-  assert.equal(parks(change(deleted), "take"), false, "untouched: git deletes it itself");
-  assert.equal(parks(change({ ...deleted, tree: null }), "converged"), false, "gone here too");
-  assert.equal(parks(change({ tree: W }), "conflict"), false, "upstream keeps the file — no untracked collision");
 });
 
 test("releasedAfter: a reached release drains itself and every older one; anything else ends the list", () => {

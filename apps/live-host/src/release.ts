@@ -30,8 +30,16 @@
  *
  * Error convention: user-actionable release GATES throw typed AppErrors
  * (http-kit) — the http catch-all maps them to 400/404/409 with their message
- * exposed. Internal failures (missing credential, git push) stay plain
- * Errors → 500, message only for authenticated sessions.
+ * exposed. A failure of the git host (a push, the pull request, a rate limit, no
+ * answer) is an AppError too, in English, saying what happened to the release and
+ * what to do, never a command line with the checkout's path (review M69).
+ *
+ * The git steps that read or write the workspace (the fetch, the catch-up, the
+ * guards, cutting the release branch from the fetched commit, staging, the commit)
+ * run in the repository's chain (WorkspaceManager.withRepo): no catch-up, mark,
+ * reset, structural operation or second release of the repository runs beside them,
+ * and the guard and the branch see the same origin commit (review L16, L18). The
+ * push and the pull request run outside it.
  */
 import { cp, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -41,17 +49,17 @@ import { moveSources, moveUnits, type ReleaseResult } from "@designiq/contracts/
 import { AppError } from "@designiq/http-kit";
 import { modelStem, processIdFromName } from "@designiq/notations";
 
-import { gitEnv, runGit } from "./adapters/git/run.ts";
+import { gitEnv, gitReason, runGit } from "./adapters/git/run.ts";
 import type { Session } from "./adapters/sqlite/sessions.ts";
 import { decisionImpact } from "./application/decision-impact.ts";
 import { validationSection } from "./application/model-problems.ts";
-import { referenceImpact } from "./application/reference-impact.ts";
+import { referenceImpact, strandedReferences, strandedSection } from "./application/reference-impact.ts";
 import { describeError } from "./domain/error-detail.ts";
 import type { RepoConnectionSource } from "./ports/connection-source.ts";
-import type { GitProvider } from "./ports/git-provider.ts";
+import { GitHostError, type GitProvider, type PullRequestRef } from "./ports/git-provider.ts";
 import { type ContentConfig, discoverProcesses, loadContentConfig, notAContentRepoReason } from "./repos/content.ts";
 import type { ConnectedRepo } from "./repos/registry.ts";
-import type { WorkspaceManager } from "./repos/workspaces.ts";
+import { type HeldRepo, RELEASE_WORKTREE_PREFIX, type WorkspaceManager } from "./repos/workspaces.ts";
 
 // ── pure helpers (unit-tested in test/release.test.ts) ──────────────────────
 
@@ -96,6 +104,45 @@ export function parseStagedFiles(gitOutput: string): string[] {
 /** redact a push token a git error might echo, so it never reaches a client */
 export function redactToken(message: string, token: string | undefined): string {
   return token ? message.split(token).join("«redacted»") : message;
+}
+
+/** "pull request" or GitLab's "merge request" */
+const requestNoun = (provider: GitProvider): string => (provider.id === "gitlab" ? "merge request" : "pull request");
+
+/**
+ * A git host's refusal of the release request, or no answer, as the release's
+ * AppError (review M69): a rate limit with how long to wait, a refusal with the
+ * host's reason, no answer with the network's. Each says that nothing was released.
+ */
+export function hostFailure(e: unknown, provider: GitProvider, repo: ConnectedRepo): AppError {
+  const noun = requestNoun(provider);
+  const host = e instanceof GitHostError ? e.host : provider.id === "gitlab" ? "GitLab" : "GitHub";
+  if (e instanceof GitHostError && e.retryAfterMs !== undefined) {
+    const minutes = Math.max(1, Math.ceil(e.retryAfterMs / 60_000));
+    return new AppError(
+      "release/rate-limited",
+      `${host} is limiting how many requests designIQ may make right now, so the ${noun} was not opened and ` +
+        `nothing was released. Try again in about ${minutes} minute${minutes === 1 ? "" : "s"}.`,
+      { status: 429, expose: true, cause: e },
+    );
+  }
+  if (e instanceof GitHostError && e.status !== 0) {
+    const permission =
+      e.status === 401 || e.status === 403
+        ? ` designIQ may lack the right to open ${noun}s in ${repo.fullName}: ask an administrator to check its ${host} connection.`
+        : "";
+    return new AppError(
+      "release/request-refused",
+      `${host} refused to open the ${noun} (${e.status}: ${e.reason}), so nothing was released.${permission}`,
+      { status: 502, expose: true, cause: e },
+    );
+  }
+  const why = e instanceof GitHostError ? e.reason : describeError(e);
+  return new AppError(
+    "release/host-unreachable",
+    `${host} did not answer (${why}), so the ${noun} was not opened and nothing was released. Try again in a moment.`,
+    { status: 502, expose: true, cause: e },
+  );
 }
 
 /** the noreply attribution email for a releasing user on a provider without its own
@@ -160,12 +207,20 @@ export interface ReleaseDeps {
   workspaces: Pick<WorkspaceManager, "ensure" | "changedFiles"> &
     // optional: without fileAtCommit a release simply ships without its
     // decision-impact section; without the catch-up trio (#185) the upstream
-    // guard alone protects foreign work (tests and in-process fakes)
+    // guard alone protects foreign work; without withRepo the git steps run
+    // unchained (tests and in-process fakes)
     Partial<
-      Pick<WorkspaceManager, "fileAtCommit" | "reconcile" | "conflicts" | "markReleased" | "recordDefaultBranch">
+      Pick<
+        WorkspaceManager,
+        "fileAtCommit" | "reconcile" | "conflicts" | "markReleased" | "recordDefaultBranch" | "withRepo"
+      >
     >;
   /** REST backend for the app installation clone token (bot-authored release) */
   connectionSource?: Pick<RepoConnectionSource, "cloneToken">;
+  /** store the repository's loaded rooms now and wait for it: a release ships what
+   *  the editors see, not what the debounced write-through wrote seconds before
+   *  (review L17, L26). Absent: the files as they are */
+  flush?: (repo: ConnectedRepo) => Promise<void>;
 }
 
 interface ReleaseFileEntry {
@@ -181,17 +236,26 @@ interface PublishArgs {
   /** commit subject line; attribution body is appended with the session user */
   subject: string;
   prTitle: string;
-  /** rendered AFTER staging — `staged` is what the commit actually ships */
-  prBody: (botAuthored: boolean, staged: string[]) => string | Promise<string>;
+  /** rendered after the commit, from it: `staged` is what it ships, `root` the release's
+   *  worktree (the fetched default branch with the shipped files), never the workspace,
+   *  which the editors go on writing meanwhile */
+  prBody: (botAuthored: boolean, staged: string[], root: string) => string | Promise<string>;
+  /** what the release leaves behind (strandedReferences): the result and the PR body say it */
+  warnings?: string[];
 }
 
 /**
  * The shared worktree → push → PR core: fetch origin and catch the workspace
  * up with it, guard against silently reverting upstream changes (per file),
- * stage exactly `files` on a fresh branch off origin/<default>, commit with
- * human attribution, push, open the PR bot-authored when possible, and mark
- * the shipped state in the workspace (#185) — once the PR merges, what it
- * shipped is no longer a change.
+ * stage exactly `files` on a fresh branch off the fetched origin/<default>, commit
+ * with human attribution (all of it in the repository's chain), push, open the PR
+ * bot-authored when possible, and mark the shipped state in the workspace (#185),
+ * so once the PR merges, what it shipped is no longer a change. A PR the host
+ * refuses removes the pushed branch again, unless the PR was opened after all and
+ * only its answer got lost (review M69). The branch is on record from before its
+ * push until its fate is known: a host killed in between leaves it to its next
+ * boot (settleInterruptedReleases). The PR body describes the commit, read from the
+ * release's worktree.
  */
 async function publish(
   opts: ReleaseDeps,
@@ -218,148 +282,163 @@ async function publish(
       );
     }
   }
-  const worktree = await mkdtemp(join(tmpdir(), "designiq-release-"));
+  const releaseToken = instToken ?? "";
+  const botAuthored = Boolean(instToken);
+  const branch = repo.defaultBranch;
+  const worktree = await mkdtemp(join(tmpdir(), RELEASE_WORKTREE_PREFIX));
+  /** the pushed branch's fate on the git host is known (its request is open, or the
+   *  branch was removed again): its record goes */
+  let known = false;
+  // in the repository's chain where the host has one (WorkspaceManager.withRepo)
+  const chained = <T>(op: (held: HeldRepo | undefined) => Promise<T>): Promise<T> =>
+    opts.workspaces.withRepo ? opts.workspaces.withRepo(repo, op) : op(undefined);
   try {
-    // authenticated like every WorkspaceManager fetch (gitEnv → http.extraHeader):
-    // an anonymous fetch of a PRIVATE repo has no credential and no TTY in the
-    // container — git dies on "could not read Username for 'https://github.com'"
-    await runGit(["-C", workspace, "fetch", "origin", repo.defaultBranch], {
-      env: gitEnv(instToken),
-    });
-    // the fetch moved origin/<default> — the start page's "Updated" follows (#213)
-    await opts.workspaces.recordDefaultBranch?.(repo);
-    // absorb what the default branch gained since the last catch-up — a
-    // release merged seconds ago must not read as an upstream change of its
-    // own files. A failed catch-up leaves HEAD behind: the guard below still holds.
-    await opts.workspaces.reconcile?.(repo).catch((e: unknown) => {
-      console.log(`release ${repo.fullName}: catch-up failed (${describeError(e)})`);
-    });
-
-    // conflict guard: files changed upstream while the workspace held
-    // unreleased edits of them — the catch-up kept the local version
-    const conflicted = new Set((await opts.workspaces.conflicts?.(repo)) ?? []);
-    const blocked = args.files.filter((f) => conflicted.has(f.path)).map((f) => f.path);
-    if (blocked.length > 0) {
-      throw new AppError(
-        "release/conflict",
-        `Diese Dateien wurden upstream geändert, während sie hier noch unveröffentlichte Änderungen hatten:\n` +
-          `${blocked.join("\n")}\n` +
-          `Ein Release jetzt würde die Änderungen auf ${repo.defaultBranch} still zurückdrehen. Konflikt zuerst ` +
-          `auflösen (Version von ${repo.defaultBranch} übernehmen oder die eigene bewusst behalten), danach erneut releasen.`,
-        { status: 409, expose: true },
-      );
-    }
-
-    // upstream guard: commits on origin touching a selected file that this
-    // workspace has never absorbed would be silently REVERTED by the copy below
-    // (the catch-up was deferred — a changed file is open in an editor — or
-    // this is the in-place host checkout, which never catches up)
-    const conflicts: string[] = [];
-    for (const file of args.files) {
-      const { stdout: upstream } = await runGit([
-        "-C",
-        workspace,
-        "log",
-        "--oneline",
-        `HEAD..origin/${repo.defaultBranch}`,
-        "--",
-        file.path,
-      ]);
-      if (upstream.trim().length > 0) conflicts.push(`${file.path}:\n${upstream.trim()}`);
-    }
-    if (conflicts.length > 0) {
-      throw new AppError(
-        "release/upstream-changed",
-        `Diese Dateien wurden upstream geändert, seit dieser Workspace zuletzt synchronisiert wurde:\n` +
-          `${conflicts.join("\n")}\n` +
-          `Ein Release jetzt würde diese Änderungen still zurückdrehen. Der Workspace übernimmt sie automatisch, ` +
-          `sobald keine davon betroffene Datei mehr im Editor geöffnet ist — danach erneut releasen.`,
-        { status: 409, expose: true },
-      );
-    }
-
-    await runGit(["-C", workspace, "worktree", "add", "-b", args.branch, worktree, `origin/${repo.defaultBranch}`]);
-
-    for (const file of args.files) {
-      if (file.deleted) {
-        // deleted in the workspace — ship the deletion (tracked on origin by definition)
-        await runGit(["-C", worktree, "rm", "-q", "--ignore-unmatch", "--", file.path]);
-      } else {
-        // a brand-new file may not exist on origin yet — create its folder
-        await mkdir(dirname(join(worktree, file.path)), { recursive: true });
-        await cp(join(workspace, file.path), join(worktree, file.path));
-        await runGit(["-C", worktree, "add", "--", file.path]);
+    const { stagedFiles, commit } = await chained(async (held) => {
+      // authenticated like every WorkspaceManager fetch (gitEnv → http.extraHeader):
+      // an anonymous fetch of a PRIVATE repo has no credential and no TTY in the
+      // container — git dies on "could not read Username for 'https://github.com'"
+      let base: string;
+      try {
+        if (held) {
+          base = await held.fetch(instToken);
+        } else {
+          await runGit(["-C", workspace, "fetch", "origin", branch], { env: gitEnv(instToken) });
+          base = (await runGit(["-C", workspace, "rev-parse", `origin/${branch}^{commit}`])).stdout.trim();
+        }
+      } catch (e) {
+        throw new AppError(
+          "release/fetch-failed",
+          `the latest state of ${branch} could not be fetched (${gitReason(e, releaseToken)}), so nothing was released. ` +
+            "Try again in a moment.",
+          { status: 502, expose: true, cause: e },
+        );
       }
-    }
-    const { stdout: staged } = await runGit(["-C", worktree, "diff", "--cached", "--name-only"]);
-    const stagedFiles = parseStagedFiles(staged);
-    if (stagedFiles.length === 0) {
-      throw new AppError(
-        "release/nothing-to-release",
-        `nothing to release: live state equals origin/${repo.defaultBranch}`,
-        {
+      // the fetch moved origin/<default> — the start page's "Updated" follows (#213)
+      if (!held) await opts.workspaces.recordDefaultBranch?.(repo);
+      // absorb what the default branch gained since the last catch-up — a
+      // release merged seconds ago must not read as an upstream change of its
+      // own files. A failed catch-up leaves HEAD behind: the guard below still holds.
+      await (held ? held.catchUp() : opts.workspaces.reconcile?.(repo))?.catch((e: unknown) => {
+        console.log(`release ${repo.fullName}: catch-up failed (${describeError(e)})`);
+      });
+      await guard(opts, repo, workspace, args.files, base, held);
+
+      // the branch starts at the commit the guard read, not at whatever origin/<default>
+      // points to by now: a fetch in between can no longer make it revert merged work
+      await runGit(["-C", workspace, "worktree", "add", "-b", args.branch, worktree, base]);
+      for (const file of args.files) {
+        if (file.deleted) {
+          // deleted in the workspace — ship the deletion (tracked on origin by definition)
+          await runGit(["-C", worktree, "rm", "-q", "--ignore-unmatch", "--", file.path]);
+        } else {
+          // a brand-new file may not exist on origin yet — create its folder
+          await mkdir(dirname(join(worktree, file.path)), { recursive: true });
+          await cp(join(workspace, file.path), join(worktree, file.path));
+          await runGit(["-C", worktree, "add", "--", file.path]);
+        }
+      }
+      const { stdout: staged } = await runGit(["-C", worktree, "diff", "--cached", "--name-only"]);
+      const stagedFiles = parseStagedFiles(staged);
+      if (stagedFiles.length === 0) {
+        throw new AppError("release/nothing-to-release", `nothing to release: live state equals origin/${branch}`, {
           status: 409,
           expose: true,
-        },
-      );
-    }
+        });
+      }
+      if (!releaseToken && !process.env.LIVE_PUSH_URL_OVERRIDE) {
+        throw new AppError(
+          "release/no-credential",
+          `${repo.fullName} has no git connection designIQ can release with (a GitHub App installation or a ` +
+            "GitLab token), so nothing was released",
+          { status: 422, expose: true },
+        );
+      }
+      // the person as the git host knows them: a GitLab may know them by another name
+      const login =
+        provider.id === "gitlab" && session.user.gitlabLogin !== undefined
+          ? (session.user.gitlabLogin ?? "unknown")
+          : session.user.login;
+      // the address the git host attributes to the person, never one they keep private
+      const email = provider.commitEmail
+        ? await provider.commitEmail(releaseToken, login)
+        : noreplyEmail(login, provider.id);
+      await runGit([
+        "-C",
+        worktree,
+        "-c",
+        `user.name=${session.user.name}`,
+        "-c",
+        `user.email=${email}`,
+        "commit",
+        "--author",
+        `${session.user.name} <${email}>`, // attribution: the human authored it
+        "-m",
+        releaseCommitBody(args.subject, session.user.name, login, email),
+      ]);
+      const { stdout: commit } = await runGit(["-C", worktree, "rev-parse", "HEAD"]);
+      // on record before the push: a host killed before it knows the pull request's
+      // fate leaves the branch to its next boot. A record that fails costs only that
+      await held
+        ?.recordPush(args.branch)
+        .catch((e: unknown) =>
+          console.log(`release ${repo.fullName}: the branch ${args.branch} is not on record (${describeError(e)})`),
+        );
+      return { stagedFiles, commit: commit.trim() };
+    });
+    // what the commit ships, read from the worktree that holds it: the workspace may
+    // have changed since (an editor's store that came after the commit)
+    const body = (await args.prBody(botAuthored, stagedFiles, worktree)) + strandedSection(args.warnings ?? []);
 
-    const releaseToken = instToken ?? "";
-    const botAuthored = Boolean(instToken);
-    if (!releaseToken && !process.env.LIVE_PUSH_URL_OVERRIDE) {
-      throw new Error(
-        `no platform token for ${repo.fullName} — releases need its git connection (GitHub App or GitLab)`,
-      );
-    }
-
-    // the person as the git host knows them: a GitLab may know them by another name
-    const login =
-      provider.id === "gitlab" && session.user.gitlabLogin !== undefined
-        ? (session.user.gitlabLogin ?? "unknown")
-        : session.user.login;
-    // the address the git host attributes to the person, never one they keep private
-    const email = provider.commitEmail
-      ? await provider.commitEmail(releaseToken, login)
-      : noreplyEmail(login, provider.id);
-    await runGit([
-      "-C",
-      worktree,
-      "-c",
-      `user.name=${session.user.name}`,
-      "-c",
-      `user.email=${email}`,
-      "commit",
-      "--author",
-      `${session.user.name} <${email}>`, // attribution: the human authored it
-      "-m",
-      releaseCommitBody(args.subject, session.user.name, login, email),
-    ]);
-    // LIVE_PUSH_URL_OVERRIDE: test/offline escape hatch (stub provider + local bare repo).
-    const pushUrl = process.env.LIVE_PUSH_URL_OVERRIDE ?? provider.pushUrl(releaseToken, repo.fullName);
-    // the token rides the environment (an auth header), never git's arguments, which
-    // every process of the host can read (/proc/<pid>/cmdline) while the push runs
-    const { url: remote, token: pushToken } = withoutCredentials(pushUrl);
+    const { remote, pushEnv } = pushTarget(provider, releaseToken, repo);
     try {
-      await runGit(["-C", worktree, "push", remote, `${args.branch}:${args.branch}`], {
-        ...(pushToken ? { env: gitEnv(pushToken) } : {}),
+      await runGit(["-C", worktree, "push", remote, `${args.branch}:${args.branch}`], pushEnv);
+    } catch (e) {
+      // refused or unreachable: nothing got there. Only a push its time limit ended may
+      // have landed: its branch stays on record for the next start
+      known = !(e as { killed?: unknown }).killed;
+      throw new AppError(
+        "release/push-failed",
+        `the release branch could not be pushed (${gitReason(e, releaseToken)}), so nothing was released. ` +
+          "Try again in a moment.",
+        { status: 502, expose: true, cause: e },
+      );
+    }
+    let pr: PullRequestRef;
+    try {
+      pr = await provider.createPullRequest(releaseToken, repo.fullName, {
+        branch: args.branch,
+        base: branch,
+        title: args.prTitle,
+        body,
       });
     } catch (e) {
-      // the push URL carries a token — it must never reach the client in a 500
-      throw new Error(`push failed: ${redactToken((e as Error).message, releaseToken)}`);
+      // the request may have been opened and only its answer lost: then it is the release
+      const opened = await provider.findPullRequest?.(releaseToken, repo.fullName, args.branch).catch(() => undefined);
+      if (!opened) {
+        // nothing is left behind: a branch without its request is litter, and every
+        // retry would push another one
+        await runGit(["-C", worktree, "push", remote, "--delete", args.branch], pushEnv).then(
+          () => void (known = true),
+          (d: unknown) =>
+            console.log(
+              `release ${repo.fullName}: the branch ${args.branch} could not be removed (${gitReason(d)}), ` +
+                "the next start tries again",
+            ),
+        );
+        throw hostFailure(e, provider, repo);
+      }
+      console.log(
+        `release ${repo.fullName}: the ${requestNoun(provider)} was opened, its answer got lost: ${opened.url}`,
+      );
+      pr = opened;
     }
-    const pr = await provider.createPullRequest(releaseToken, repo.fullName, {
-      branch: args.branch,
-      base: repo.defaultBranch,
-      title: args.prTitle,
-      body: await args.prBody(botAuthored, stagedFiles),
-    });
+    known = true;
     // the PR exists — a failed mark must not fail the release; the only cost is
     // a false conflict on this file once the PR merges (never a silent revert)
-    const { stdout: commit } = await runGit(["-C", worktree, "rev-parse", "HEAD"]);
     await opts.workspaces
       .markReleased?.(
         repo,
-        commit.trim(),
+        commit,
         args.files.map((f) => f.path),
       )
       .catch((e: unknown) => {
@@ -374,11 +453,152 @@ async function publish(
       repo: repo.fullName,
       botAuthored,
       files: stagedFiles,
+      ...(args.warnings && args.warnings.length > 0 ? { warnings: args.warnings } : {}),
     };
   } finally {
-    await runGit(["-C", workspace, "worktree", "remove", "--force", worktree]).catch(() => undefined);
-    await rm(worktree, { recursive: true, force: true }).catch(() => undefined);
-    await runGit(["-C", workspace, "branch", "-D", args.branch]).catch(() => undefined);
+    await chained(async (held) => {
+      await runGit(["-C", workspace, "worktree", "remove", "--force", worktree]).catch(() => undefined);
+      await rm(worktree, { recursive: true, force: true }).catch(() => undefined);
+      await runGit(["-C", workspace, "branch", "-D", args.branch]).catch(() => undefined);
+      // the branch's fate on the git host is known: its request is open, or it is gone
+      // again, or it never got there. Otherwise (a push cut off, a removal that failed)
+      // it stays on record
+      if (known) await held?.forgetPush(args.branch).catch(() => undefined);
+    });
+  }
+}
+
+/** where a release pushes, and the push's environment: the token rides it (an auth
+ *  header), never git's arguments, which every process of the host can read
+ *  (/proc/<pid>/cmdline) while the push runs. LIVE_PUSH_URL_OVERRIDE: test/offline
+ *  escape hatch (stub provider + local bare repo) */
+function pushTarget(
+  provider: GitProvider,
+  token: string,
+  repo: ConnectedRepo,
+): { remote: string; pushEnv: { env?: NodeJS.ProcessEnv } } {
+  const pushUrl = process.env.LIVE_PUSH_URL_OVERRIDE ?? provider.pushUrl(token, repo.fullName);
+  const { url: remote, token: pushToken } = withoutCredentials(pushUrl);
+  return { remote, pushEnv: pushToken ? { env: gitEnv(pushToken) } : {} };
+}
+
+/**
+ * The release branches a host killed between the push and the pull request left on
+ * the git host (review M69; WorkspaceHooks.onInterruptedReleases, at the repository's
+ * first ensure after the restart): one whose request is open is the release and
+ * stays, one without is removed, as a release removes the branch of a request the
+ * host refused. Answers the branches settled; one the host could not be asked about
+ * stays on record for the next start. Without a way to look a request up nothing is
+ * removed: the branch of an open request would close it.
+ */
+export async function settleInterruptedReleases(
+  deps: { connectionSource?: Pick<RepoConnectionSource, "cloneToken"> },
+  provider: GitProvider,
+  repo: ConnectedRepo,
+  dir: string,
+  branches: string[],
+): Promise<string[]> {
+  const find = provider.findPullRequest?.bind(provider);
+  if (!find) {
+    console.log(
+      `WARN: ${repo.fullName}: ${branches.join(", ")} may be on the git host without a ${requestNoun(provider)} ` +
+        "(a release was cut off after its push): remove each one there that has none",
+    );
+    return [];
+  }
+  const token =
+    repo.installationId !== null && deps.connectionSource
+      ? ((await deps.connectionSource.cloneToken(repo.installationId)) ?? "")
+      : "";
+  const { remote, pushEnv } = pushTarget(provider, token, repo);
+  const settled: string[] = [];
+  for (const branch of branches) {
+    try {
+      const open = await find(token, repo.fullName, branch);
+      if (open) {
+        console.log(
+          `${repo.fullName}: the interrupted release ${branch} has its ${requestNoun(provider)}: ${open.url}`,
+        );
+      } else {
+        // a push that never got there left nothing to remove
+        await runGit(["-C", dir, "push", remote, "--delete", branch], pushEnv).catch((e: unknown) => {
+          if (!/remote ref does not exist/.test(String(e))) throw e;
+        });
+        console.log(
+          `${repo.fullName}: removed ${branch} from the git host, pushed by a release that was cut off before ` +
+            `its ${requestNoun(provider)}`,
+        );
+      }
+      settled.push(branch);
+    } catch (e) {
+      const why = e instanceof GitHostError ? e.reason : gitReason(e, token);
+      console.log(`${repo.fullName}: the interrupted release ${branch} stays for the next start (${why})`);
+    }
+  }
+  return settled;
+}
+
+/**
+ * The release's guards, against the fetched commit `base`, in the repository's
+ * chain: a file on the conflict list (changed on both sides), a file main changed
+ * while it was open (pending), and a file whose version at HEAD is not main's
+ * (the catch-up did not get to it, or main's history was rewritten): releasing any
+ * of them would quietly undo main's change.
+ */
+async function guard(
+  opts: ReleaseDeps,
+  repo: ConnectedRepo,
+  workspace: string,
+  files: ReleaseFileEntry[],
+  base: string,
+  held: HeldRepo | undefined,
+): Promise<void> {
+  const branch = repo.defaultBranch;
+  const conflicted = new Set(held ? await held.conflicts() : ((await opts.workspaces.conflicts?.(repo)) ?? []));
+  const blocked = files.filter((f) => conflicted.has(f.path)).map((f) => f.path);
+  if (blocked.length > 0) {
+    throw new AppError(
+      "release/conflict",
+      `These files changed on ${branch} while they had unreleased changes here:\n${blocked.join("\n")}\n` +
+        `A release now would quietly undo the change on ${branch}. Resolve the conflict first (take ${branch}'s ` +
+        "version, or keep this one on purpose), then release again.",
+      { status: 409, expose: true },
+    );
+  }
+  const pending = new Set(held ? await held.pending() : []);
+  const waiting = files.filter((f) => pending.has(f.path)).map((f) => f.path);
+  if (waiting.length > 0) {
+    throw new AppError(
+      "release/upstream-changed",
+      `These files changed on ${branch} while they were open here:\n${waiting.join("\n")}\n` +
+        `A release now would quietly undo that change. They take ${branch}'s version once nobody has them open ` +
+        "(close them, or wait until your colleagues do); release again after that.",
+      { status: 409, expose: true },
+    );
+  }
+  // commits on origin touching a selected file that this workspace has never
+  // absorbed would be silently REVERTED by the copy (the catch-up failed, or this
+  // is the in-place host checkout, which never catches up); a clone's HEAD that
+  // holds another version of the file than main does (main's history rewritten)
+  // would revert just as well
+  const behind: string[] = [];
+  for (const file of files) {
+    const { stdout: commits } = await runGit(["-C", workspace, "log", "--oneline", `HEAD..${base}`, "--", file.path]);
+    const differs =
+      held && !held.inPlace
+        ? (await runGit(["-C", workspace, "diff", "--name-only", "HEAD", base, "--", file.path])).stdout.trim() !== ""
+        : false;
+    if (commits.trim().length > 0) behind.push(`${file.path}:\n${commits.trim()}`);
+    else if (differs) behind.push(`${file.path} (the history of ${branch} was rewritten)`);
+  }
+  if (behind.length > 0) {
+    throw new AppError(
+      "release/upstream-changed",
+      `These files changed on ${branch} since this workspace last caught up with it:\n${behind.join("\n")}\n` +
+        "A release now would quietly undo those changes. The workspace takes them in at its next catch-up " +
+        "(within a minute, once nobody has the file open); release again after that.",
+      { status: 409, expose: true },
+    );
   }
 }
 
@@ -404,6 +624,8 @@ export async function release(
 ): Promise<ReleaseResult> {
   const workspace = await opts.workspaces.ensure(repo);
   const cfg = requireContentRepo(repo, workspace);
+  // what the editors have, in the files: the pool and the copies read them
+  await flushRooms(opts, repo);
   const proc = (await discoverProcesses(workspace, cfg)).find((p) => p.id === id);
   if (!proc) {
     throw new AppError("release/unknown-process", `unknown process: ${id} (${repo.fullName})`, {
@@ -419,14 +641,39 @@ export async function release(
   return publish(opts, session, provider, repo, workspace, {
     branch: releaseBranch(id, now),
     files: paths.map((path) => ({ path, deleted: deleted.has(path) })),
+    warnings: await stranded(opts, repo, workspace, changed, paths),
     subject: `release(${id}): publish live model state`,
     prTitle: `release(${id}): publish live model state`,
-    prBody: async (botAuthored, staged) =>
+    prBody: async (botAuthored, staged, root) =>
       releasePrBody(id, repo.fullName, session.user.login, botAuthored) +
-      (await validationSection(workspace, staged)) +
-      (await decisionImpact(opts, repo, workspace, staged, moveSources(changed))) +
-      (await referenceImpact(workspace, staged)),
+      (await validationSection(root, staged)) +
+      (await decisionImpact(opts, repo, root, staged, moveSources(changed))) +
+      (await referenceImpact(root, staged)),
   });
+}
+
+/** store the repository's loaded rooms (ReleaseDeps.flush): a failure is logged,
+ *  the release goes on with the files as they are */
+async function flushRooms(opts: ReleaseDeps, repo: ConnectedRepo): Promise<void> {
+  await opts
+    .flush?.(repo)
+    .catch((e: unknown) =>
+      console.log(`release ${repo.fullName}: the open models could not be stored first (${describeError(e)})`),
+    );
+}
+
+/** the callers a shipped rename or move leaves naming the old model on the default
+ *  branch (strandedReferences), read against origin's version of each */
+function stranded(
+  opts: ReleaseDeps,
+  repo: ConnectedRepo,
+  workspace: string,
+  pool: Parameters<typeof strandedReferences>[1],
+  shipped: string[],
+): Promise<string[]> {
+  const onMain = async (path: string): Promise<string | null> =>
+    (await opts.workspaces.fileAtCommit?.(repo, path, `origin/${repo.defaultBranch}`)) ?? null;
+  return strandedReferences(workspace, pool, shipped, onMain, repo.defaultBranch);
 }
 
 /** hard cap on one release's selection — far above any real content repo's churn */
@@ -448,6 +695,8 @@ export async function releaseFiles(
 ): Promise<ReleaseResult> {
   const workspace = await opts.workspaces.ensure(repo);
   const cfg = requireContentRepo(repo, workspace);
+  // what the editors have, in the files: a model edited a second ago is in the pool
+  await flushRooms(opts, repo);
   const requested = [...new Set(body.files.map((f) => f.trim()).filter(Boolean))];
   if (requested.length === 0) {
     throw new AppError("release/no-files", "select at least one changed file to release", {
@@ -479,11 +728,12 @@ export async function releaseFiles(
   return publish(opts, session, provider, repo, workspace, {
     branch: releaseFilesBranch(releaseFilesSlug(requested, body.title), now),
     files,
+    warnings: await stranded(opts, repo, workspace, pool, shipped),
     subject: releaseFilesSubject(body.title),
     prTitle: releaseFilesSubject(body.title),
     // list what the commit actually ships — a file that healed to the origin
     // state between the gate and the staging must not be advertised
-    prBody: async (botAuthored, staged) =>
+    prBody: async (botAuthored, staged, root) =>
       releaseFilesPrBody(
         files.filter((f) => staged.includes(f.path)),
         repo.fullName,
@@ -491,10 +741,10 @@ export async function releaseFiles(
         botAuthored,
       ) +
       // what the validator says about the models it ships: live edits are never gated (review M20)
-      (await validationSection(workspace, staged)) +
+      (await validationSection(root, staged)) +
       // a moved decision is compared against its old path, not reported new
-      (await decisionImpact(opts, repo, workspace, staged, moveSources(pool))) +
-      (await referenceImpact(workspace, staged)),
+      (await decisionImpact(opts, repo, root, staged, moveSources(pool))) +
+      (await referenceImpact(root, staged)),
   });
 }
 

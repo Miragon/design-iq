@@ -525,7 +525,9 @@ schema version (5.17 and older) read neither number: on a migration they cannot 
 fail at their first write instead of refusing to start, so roll back to them over such a
 release only with the backup taken before the upgrade. Schema 2, which keeps no credential
 at rest (below), is no such migration: the release before it and 5.17 or older start on it,
-without the backup. Rolling back to 5.13.3 or older runs as root
+without the backup. Neither is schema 3, which adds the hash of the text each model last
+wrote to its file (a file changed outside designIQ is taken into the model at its next
+load instead of written over). Rolling back to 5.13.3 or older runs as root
 again: the files it writes belong to root, and the next upgrade needs the `chown` below once
 more.
 

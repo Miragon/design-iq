@@ -32,6 +32,13 @@ test("forget-repo: refuses a connected repository, lists first, removes only the
   const stars = new SqliteFavoritesStore(db);
   stars.addFavorite("oidc:petra", "acme/old", null, Date.now());
   stars.addFavorite("oidc:petra", "acme/models", null, Date.now());
+  // the id a sync remembered of it when it disconnected it
+  db.prepare("INSERT INTO repos_gone (full_name, provider_id, installation_id, at) VALUES (?, ?, ?, ?)").run(
+    "acme/old",
+    4711,
+    7,
+    Date.now(),
+  );
   db.close();
   for (const repo of ["acme/models", "acme/old"]) {
     mkdirSync(join(data, "workspaces", ...repo.split("/"), ".git"), { recursive: true });
@@ -51,7 +58,7 @@ test("forget-repo: refuses a connected repository, lists first, removes only the
   assert.equal(listed.status, 0, listed.stderr);
   assert.match(
     listed.stdout,
-    /^would remove of acme\/old: 2 documents, 1 favorites, the checkout .*acme\/old\. Run again with --yes/,
+    /^would remove of acme\/old: 2 documents, 1 favorites, 1 repos_gone, the checkout .*acme\/old\. Run again with --yes/,
   );
   assert.ok(existsSync(join(data, "workspaces", "acme", "old")));
 
@@ -63,7 +70,9 @@ test("forget-repo: refuses a connected repository, lists first, removes only the
   const after = openLiveDb(join(data, "live.db"));
   const rooms = new LineageStore(after, "acme/models").rooms().map((r) => r.name);
   const favorites = new SqliteFavoritesStore(after).favorites("oidc:petra");
+  const remembered = after.prepare("SELECT count(*) AS n FROM repos_gone").get() as { n: number };
   after.close();
+  assert.equal(remembered.n, 0, "a repository that comes back with its id finds nothing of it");
   assert.deepEqual(favorites, ["acme/models"]);
   assert.deepEqual(
     rooms,

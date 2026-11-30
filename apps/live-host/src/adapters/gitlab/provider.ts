@@ -3,8 +3,43 @@
  * request instead of a pull request (same PullRequestRef: its web URL and iid), and
  * the person's private commit email as the release commit's author.
  */
-import type { GitProvider, PullRequestRef } from "../../ports/git-provider.ts";
-import { encodedPath, gitlabJson } from "./api.ts";
+import { describeError } from "../../domain/error-detail.ts";
+import { GitHostError, type GitProvider, type PullRequestRef } from "../../ports/git-provider.ts";
+import { encodedPath, GitLabHttpError, gitlabJson } from "./api.ts";
+
+/** GitLab's error body in a line: `message` (a string, a list, or field → list) or `error` */
+export function gitlabReason(text: string): string {
+  try {
+    const body = JSON.parse(text) as { message?: unknown; error?: unknown };
+    const flat = (v: unknown): string[] =>
+      typeof v === "string"
+        ? [v]
+        : Array.isArray(v)
+          ? v.flatMap(flat)
+          : v && typeof v === "object"
+            ? Object.entries(v).flatMap(([k, inner]) => flat(inner).map((m) => `${k} ${m}`))
+            : [];
+    const reason = [...flat(body.message), ...flat(body.error)].join("; ");
+    if (reason) return reason.slice(0, 300);
+  } catch {
+    /* not JSON: the text itself */
+  }
+  return text.trim().slice(0, 300) || "no reason given";
+}
+
+/** a GitLab failure as a GitHostError: its answer, or none at all (the network) */
+function hostError(e: unknown): GitHostError {
+  if (e instanceof GitLabHttpError) {
+    return new GitHostError(
+      "GitLab",
+      e.status,
+      gitlabReason(e.body),
+      e.rateLimited ? (e.retryAfterMs ?? 60_000) : undefined,
+      e,
+    );
+  }
+  return new GitHostError("GitLab", 0, describeError(e), undefined, e);
+}
 
 export interface GitLabProviderConfig {
   baseUrl: string;
@@ -87,8 +122,21 @@ export function createGitLabProvider(cfg: GitLabProviderConfig): GitProvider {
             remove_source_branch: true,
           }),
         },
-      );
+      ).catch((e: unknown) => {
+        throw hostError(e);
+      });
       return { url: mr.web_url, number: mr.iid };
+    },
+
+    async findPullRequest(token, repo, branch) {
+      const open = await gitlabJson<Array<{ web_url: string; iid: number }>>(
+        { baseUrl: base, token },
+        `/projects/${encodedPath(repo)}/merge_requests?state=opened&source_branch=${encodeURIComponent(branch)}&per_page=1`,
+      ).catch((e: unknown) => {
+        throw hostError(e);
+      });
+      const [mr] = open;
+      return mr ? { url: mr.web_url, number: mr.iid } : undefined;
     },
   };
 }

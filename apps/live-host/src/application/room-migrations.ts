@@ -63,6 +63,32 @@ export class RoomMigrations {
   async settled(room: string): Promise<void> {
     await this.holds.get(room);
   }
+
+  /** per room, the stores that wait for the checkout (collab.ts writeThrough) */
+  private readonly checkouts = new Map<string, number>();
+
+  /** a store of `room` waits for the checkout until the returned done() runs */
+  awaitCheckout(room: string): () => void {
+    this.checkouts.set(room, (this.checkouts.get(room) ?? 0) + 1);
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      const left = (this.checkouts.get(room) ?? 1) - 1;
+      if (left > 0) this.checkouts.set(room, left);
+      else this.checkouts.delete(room);
+    };
+  }
+
+  /**
+   * Whether a store of `room` waits for the checkout now. It waits behind whatever
+   * the repository's chain runs (WorkspaceManager.withRepo), a rename, a move or a
+   * delete included, so a retire there must not wait for it: neither would ever go
+   * on. Such a store writes nothing once it finds its room retired (collab.ts).
+   */
+  awaitsCheckout(room: string): boolean {
+    return this.checkouts.has(room);
+  }
 }
 
 /** the surface of a loaded Hocuspocus document a retire uses (Hocuspocus' Document) */
@@ -92,13 +118,16 @@ export interface RetiringHost<D extends RetiringDocument> {
  * the file system) wrote its file AFTER the caller had moved, deleted or reset
  * it: a rename or a move left the old file behind beside the new one, a delete
  * brought the deleted file back. No store begins after the retire (collab.ts
- * onStoreDocument asks isRetired first), so the one that runs is the last.
+ * onStoreDocument asks isRetired first), so the one that runs is the last. A store
+ * that still waits for the checkout is not waited for: a rename, a move or a delete
+ * retires in the repository's chain, which that store waits for, and it writes
+ * nothing once it finds the room retired (collab.ts writeThrough).
  * `forget`: what the store health knows of the room goes, its state moves on
  * with the caller (a store that failed meanwhile included).
  */
 export async function retireRoom<D extends RetiringDocument>(
   host: RetiringHost<D>,
-  migrations: Pick<RoomMigrations, "retire">,
+  migrations: Pick<RoomMigrations, "retire"> & Partial<Pick<RoomMigrations, "awaitsCheckout">>,
   room: string,
   notice?: string,
   forget?: (room: string) => void,
@@ -111,7 +140,7 @@ export async function retireRoom<D extends RetiringDocument>(
   if (notice !== undefined) doc.broadcastStateless(notice);
   host.closeConnections(room);
   const state = Y.encodeStateAsUpdate(doc);
-  if (doc.saveMutex.isLocked()) {
+  if (doc.saveMutex.isLocked() && migrations.awaitsCheckout?.(room) !== true) {
     await doc.saveMutex.waitForUnlock();
     forget?.(room);
   }

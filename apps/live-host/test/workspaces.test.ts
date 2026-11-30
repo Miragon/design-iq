@@ -24,6 +24,7 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 
+import { AppError } from "@designiq/http-kit";
 import * as Y from "yjs";
 
 import { LineageStore } from "../src/adapters/sqlite/lineage-store.ts";
@@ -31,6 +32,7 @@ import { restoreUnreleased } from "../src/application/restore-unreleased.ts";
 import { loadContentConfig } from "../src/repos/content.ts";
 import type { ConnectedRepo, RepoRegistry } from "../src/repos/registry.ts";
 import { ChangesMovedError, NotKeptError, ResetIncompleteError, WorkspaceManager } from "../src/repos/workspaces.ts";
+import { withGitShim } from "./git-shim.ts";
 
 const repo = (fullName: string): ConnectedRepo => ({
   fullName,
@@ -99,7 +101,8 @@ const GIT_ENV = {
   GIT_COMMITTER_NAME: "t",
   GIT_COMMITTER_EMAIL: "t@t.test",
 };
-const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, env: GIT_ENV, stdio: "pipe" });
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync("git", args, { cwd, env: GIT_ENV, stdio: "pipe", maxBuffer: 64 * 1024 * 1024 });
 
 /** a bare "origin" seeded on main with processes/order.bpmn = "v1" */
 function bareOrigin(): string {
@@ -371,6 +374,20 @@ function catchUpFixture(files: Record<string, string>) {
       git(ws, "fetch", "-q", "origin", "main");
       await wm.reconcile(r);
     },
+    /** the last commit on main is amended with `changes` and force-pushed */
+    rewrite(changes: Record<string, string | null>, message: string) {
+      writeFiles(upstreamDir, changes);
+      git(upstreamDir, "add", "-A");
+      git(upstreamDir, "commit", "-q", "--amend", "-m", message);
+      git(upstreamDir, "push", "-q", "--force", "origin", "main");
+    },
+    /** main is force-pushed back to `commit` */
+    forcePush(commit: string) {
+      git(upstreamDir, "reset", "-q", "--hard", commit);
+      git(upstreamDir, "push", "-q", "--force", "origin", "main");
+    },
+    head: () => git(upstreamDir, "rev-parse", "HEAD").toString().trim(),
+    upstream: upstreamDir,
     read: (path: string) => (existsSync(join(ws, path)) ? readFileSync(join(ws, path), "utf8") : null),
     write: (changes: Record<string, string | null>) => writeFiles(ws, changes),
     headIsOrigin: () =>
@@ -383,6 +400,19 @@ function catchUpFixture(files: Record<string, string>) {
  *  workspaces.ts and every literal here in the same breath, and the suite
  *  stays green — this spelling it cannot reach. */
 const hostState = (ws: string, name: string) => join(ws, ".git", "bpm" + "iq-" + name);
+
+/** what `run` logs (console.log), and its outcome */
+async function capture(run: () => Promise<unknown>): Promise<string> {
+  const lines: string[] = [];
+  const log = console.log;
+  console.log = (...args: unknown[]) => void lines.push(args.map(String).join(" "));
+  try {
+    await run();
+  } finally {
+    console.log = log;
+  }
+  return lines.join("\n");
+}
 
 function writeFiles(root: string, changes: Record<string, string | null>) {
   for (const [path, content] of Object.entries(changes)) {
@@ -540,16 +570,18 @@ test("reconcile: a released deletion re-created before the merge does not block 
   assert.deepEqual(await f.wm.changedFiles(f.repo, "processes"), [{ path: "processes/a.bpmn", status: "added" }]);
 });
 
-test("reconcile: a failed fast-forward is retried without getting stuck (edited here, deleted upstream)", async () => {
+test("reconcile: a catch-up cut off before HEAD moved runs again without getting stuck (edited here, deleted upstream)", async () => {
   const f = catchUpFixture({ "processes/g.bpmn": "g0", "processes/b.bpmn": "b0" });
   f.write({ "processes/g.bpmn": "g-local" });
   f.push({ "processes/g.bpmn": null, "processes/b.bpmn": "b1" });
-  // a stale lock fails the merge after the index was prepared (entry of g removed)
-  const lock = join(f.ws, ".git", "ORIG_HEAD.lock");
+  // a lock on the branch (a git of this host at work, not a stale one) fails the
+  // move of HEAD after the files and the index were prepared
+  const lock = join(f.ws, ".git", "refs", "heads", "main.lock");
   writeFileSync(lock, "");
-  await f.catchUp();
+  await assert.rejects(f.catchUp());
   assert.equal(f.headIsOrigin(), false);
-  assert.equal(f.read("processes/g.bpmn"), "g-local", "the parked file is back");
+  assert.equal(f.read("processes/g.bpmn"), "g-local", "the local file was never moved aside");
+  assert.equal(f.read("processes/b.bpmn"), "b1", "main's version was written before HEAD was to move");
   rmSync(lock);
 
   await f.catchUp();
@@ -558,6 +590,449 @@ test("reconcile: a failed fast-forward is retried without getting stuck (edited 
   assert.equal(f.read("processes/g.bpmn"), "g-local");
   assert.equal(f.read("processes/b.bpmn"), "b1");
   assert.deepEqual(await f.wm.conflicts(f.repo), ["processes/g.bpmn"], "still flagged from the first attempt");
+  assert.deepEqual(await f.wm.changedFiles(f.repo, "processes"), [{ path: "processes/g.bpmn", status: "added" }]);
+});
+
+test("reconcile: main's history rewritten (an amended commit force-pushed): caught up file by file, the local edit flagged (review M8)", async () => {
+  const f = catchUpFixture({ "processes/a.bpmn": "a0", "processes/b.bpmn": "b0", "processes/c.bpmn": "c0" });
+  f.push({ "processes/b.bpmn": "b1", "processes/c.bpmn": "c1" }, "to be amended");
+  await f.catchUp();
+  assert.ok(f.headIsOrigin());
+  f.write({ "processes/c.bpmn": "c-local" }); // an unreleased edit on top of c1
+  // the commit is amended and force-pushed: main's history no longer has the one HEAD stands on
+  f.rewrite({ "processes/b.bpmn": "b1-amended", "processes/c.bpmn": "c1-amended" }, "amended");
+  const logged = await capture(() => f.catchUp());
+
+  assert.ok(f.headIsOrigin(), "not stuck on a fast-forward that can never pass");
+  assert.equal(f.read("processes/b.bpmn"), "b1-amended", "an untouched file takes the rewritten version");
+  assert.equal(f.read("processes/c.bpmn"), "c-local", "the unreleased edit is kept");
+  assert.deepEqual(
+    await f.wm.conflicts(f.repo),
+    ["processes/c.bpmn"],
+    "and flagged: it builds on a version main dropped",
+  );
+  assert.deepEqual(await f.wm.changedFiles(f.repo, "processes"), [{ path: "processes/c.bpmn", status: "modified" }]);
+  assert.match(logged, /WARN: acme\/models: the history of main was rewritten/, "the operator hears it");
+});
+
+test("reconcile: a commit dropped from main (force-push back) leaves the workspace too, never released again (review M8)", async () => {
+  const f = catchUpFixture({ "processes/a.bpmn": "a0", "processes/b.bpmn": "b0" });
+  const before = f.head();
+  f.push({ "processes/b.bpmn": "B ACCIDENTAL" }, "accidental");
+  await f.catchUp();
+  assert.equal(f.read("processes/b.bpmn"), "B ACCIDENTAL");
+  f.forcePush(before); // main goes back: the accidental content is gone from it
+
+  await f.catchUp();
+
+  assert.ok(f.headIsOrigin());
+  assert.equal(f.read("processes/b.bpmn"), "b0", "the dropped content left the workspace");
+  assert.deepEqual(await f.wm.changedFiles(f.repo, "processes"), [], "nothing a release could bring back");
+  assert.deepEqual(await f.wm.conflicts(f.repo), []);
+});
+
+test("reconcile: another default branch (main → trunk, its own history) is caught up with like a rewritten one (review M9)", async () => {
+  const f = catchUpFixture({ "processes/a.bpmn": "a0", "processes/b.bpmn": "b0" });
+  f.write({ "processes/b.bpmn": "b-local" });
+  // trunk: a history of its own, made elsewhere
+  git(f.upstream, "checkout", "-q", "--orphan", "trunk");
+  writeFiles(f.upstream, { "processes/a.bpmn": "a-trunk", "processes/b.bpmn": "b-trunk", "processes/t.bpmn": "t" });
+  git(f.upstream, "add", "-A");
+  git(f.upstream, "commit", "-q", "-m", "trunk");
+  git(f.upstream, "push", "-q", "origin", "trunk");
+  git(f.ws, "fetch", "-q", "origin", "trunk");
+  const trunk = { ...f.repo, defaultBranch: "trunk" };
+  await f.wm.reconcile(trunk);
+  assert.equal(
+    git(f.ws, "rev-parse", "HEAD").toString().trim(),
+    git(f.ws, "rev-parse", "origin/trunk").toString().trim(),
+  );
+  assert.equal(f.read("processes/a.bpmn"), "a-trunk");
+  assert.equal(f.read("processes/t.bpmn"), "t");
+  assert.equal(f.read("processes/b.bpmn"), "b-local", "the unreleased edit stays");
+  assert.deepEqual(await f.wm.conflicts(trunk), ["processes/b.bpmn"]);
+  assert.deepEqual(await f.wm.changedFiles(trunk, "processes"), [{ path: "processes/b.bpmn", status: "modified" }]);
+});
+
+test("reconcile: a stale index.lock or an unfinished merge's markers heal at the next catch-up, logged (review L40)", async () => {
+  const f = catchUpFixture({ "processes/a.bpmn": "a0" });
+  f.push({ "processes/a.bpmn": "a1" });
+  // a git killed by the kernel while the host ran on: its lock is minutes old
+  const lock = join(f.ws, ".git", "index.lock");
+  writeFileSync(lock, "");
+  const old = new Date(Date.now() - 10 * 60_000);
+  utimesSync(lock, old, old);
+  writeFileSync(join(f.ws, ".git", "MERGE_HEAD"), `${"0".repeat(40)}\n`);
+  mkdirSync(join(f.ws, ".git", "rebase-merge"));
+  const logged = await capture(() => f.catchUp());
+  assert.ok(f.headIsOrigin(), "the catch-up went through");
+  assert.equal(f.read("processes/a.bpmn"), "a1");
+  assert.equal(existsSync(lock), false);
+  assert.equal(existsSync(join(f.ws, ".git", "MERGE_HEAD")), false);
+  assert.equal(existsSync(join(f.ws, ".git", "rebase-merge")), false);
+  assert.match(logged, /removed a stale git lock: .*index\.lock/);
+  assert.match(logged, /removed MERGE_HEAD, left by a git operation that never finished/);
+
+  // a lock of a git at work right now stays (the catch-up fails, and is tried again)
+  f.push({ "processes/a.bpmn": "a2" });
+  writeFileSync(lock, "");
+  await assert.rejects(f.catchUp());
+  assert.ok(existsSync(lock), "a fresh lock is never taken away");
+  rmSync(lock);
+});
+
+test("reconcile: the index is read for the changed files only, a monorepo's whole index past any buffer (review L41)", async () => {
+  const f = catchUpFixture({ "processes/a.bpmn": "a0" });
+  // ~18 MiB of index: 5000 entries under a path of ~3.7 KB, made without a file
+  // on disk (one blob; the workspace's tree never holds them)
+  const deep = Array.from({ length: 14 }, (_, i) => `${String(i).padStart(2, "0")}${"d".repeat(248)}`).join("/");
+  const blob = execFileSync("git", ["hash-object", "-w", "--stdin"], { cwd: f.upstream, env: GIT_ENV, input: "x" })
+    .toString()
+    .trim();
+  const info = Array.from({ length: 5000 }, (_, i) => `100644 ${blob}\tvendor/${deep}/f${i}.txt`).join("\n");
+  execFileSync("git", ["update-index", "--index-info"], { cwd: f.upstream, env: GIT_ENV, input: info });
+  git(f.upstream, "commit", "-q", "-m", "a monorepo's worth of files");
+  git(f.upstream, "push", "-q", "origin", "main");
+  git(f.ws, "fetch", "-q", "origin", "main");
+  git(f.ws, "reset", "-q", "origin/main"); // into the index, not the tree
+  const index = execFileSync("git", ["ls-files", "-s", "-z"], { cwd: f.ws, env: GIT_ENV, maxBuffer: 64 * 1024 * 1024 });
+  assert.ok(index.length > 16 * 1024 * 1024, `the whole index is past 16 MiB (${index.length} bytes)`);
+  f.push({ "processes/a.bpmn": "a1" });
+
+  await f.catchUp();
+
+  assert.ok(f.headIsOrigin(), "caught up");
+  assert.equal(f.read("processes/a.bpmn"), "a1");
+});
+
+test("reconcile: an open file waits on its own (main's version once nobody has it open), every other file catches up (review M68)", async () => {
+  const f = catchUpFixture({ "processes/a.bpmn": "a0", "processes/b.bpmn": "b0", "processes/x.bpmn": "x0" });
+  f.write({ "processes/b.bpmn": "b-local" });
+  f.push(
+    {
+      "processes/a.bpmn": "a1",
+      "processes/b.bpmn": "b-outside",
+      "processes/c.bpmn": "c-new",
+      "processes/x.bpmn": "x1",
+    },
+    "outside the platform",
+  );
+
+  f.live.push("processes/a.bpmn", "processes/x.bpmn"); // untouched locally, open in an editor (or a board's preview)
+  await f.catchUp();
+  assert.ok(f.headIsOrigin(), "one open file no longer holds the whole repository back");
+  assert.equal(f.read("processes/a.bpmn"), "a0", "the open file is not rewritten under its editor");
+  assert.equal(f.read("processes/c.bpmn"), "c-new", "a model main added arrives");
+  assert.equal(f.read("processes/b.bpmn"), "b-local");
+  assert.deepEqual(
+    await f.wm.conflicts(f.repo),
+    ["processes/b.bpmn"],
+    "the file changed on both sides is flagged at once",
+  );
+  assert.deepEqual(await f.wm.pending(f.repo), ["processes/a.bpmn", "processes/x.bpmn"]);
+  assert.deepEqual(
+    await f.wm.changedFiles(f.repo, "processes"),
+    [{ path: "processes/b.bpmn", status: "modified" }],
+    "no phantom change: the waiting files are nobody's, the new one is no deletion",
+  );
+  assert.deepEqual(f.rewritten, [["processes/c.bpmn"]]);
+
+  // x is edited in the editor that held it (on main's older version), then both close
+  f.write({ "processes/x.bpmn": "x-edited-on-x0" });
+  f.live.splice(0);
+  await f.catchUp(); // no new commit: only the waiting files
+  assert.equal(f.read("processes/a.bpmn"), "a1", "closed: main's version");
+  assert.equal(f.read("processes/x.bpmn"), "x-edited-on-x0", "the edit is kept");
+  assert.deepEqual(await f.wm.conflicts(f.repo), ["processes/b.bpmn", "processes/x.bpmn"], "and flagged");
+  assert.deepEqual(await f.wm.pending(f.repo), []);
+  assert.deepEqual(f.rewritten, [["processes/c.bpmn"], ["processes/a.bpmn"]]);
+  assert.deepEqual(await f.wm.changedFiles(f.repo, "processes"), [
+    { path: "processes/b.bpmn", status: "modified" },
+    { path: "processes/x.bpmn", status: "modified" },
+  ]);
+});
+
+test("reconcile: a waiting file main changes again still waits, then takes the newest version", async () => {
+  const f = catchUpFixture({ "processes/a.bpmn": "a0" });
+  f.live.push("processes/a.bpmn");
+  f.push({ "processes/a.bpmn": "a1" });
+  await f.catchUp();
+  f.push({ "processes/a.bpmn": "a2" });
+  await f.catchUp();
+  assert.ok(f.headIsOrigin());
+  assert.equal(f.read("processes/a.bpmn"), "a0");
+  assert.deepEqual(await f.wm.conflicts(f.repo), [], "no change of anyone's: no conflict");
+  f.live.splice(0);
+  await f.catchUp();
+  assert.equal(f.read("processes/a.bpmn"), "a2");
+  assert.equal(git(f.ws, "status", "--porcelain").toString(), "", "the tree is clean");
+});
+
+test("reconcile: a catch-up cut off while a file waits runs again: main's version once nobody has it open, nothing a release could undo main with (review M8, M68)", async () => {
+  for (const closed of [true, false]) {
+    const f = catchUpFixture({ "processes/a.bpmn": "a0", "processes/b.bpmn": "b0" });
+    f.live.push("processes/a.bpmn");
+    f.push({ "processes/a.bpmn": "a1", "processes/b.bpmn": "b1" });
+    // HEAD cannot move (a git at work on the branch): cut off after the index got main's version
+    const lock = join(f.ws, ".git", "refs", "heads", "main.lock");
+    writeFileSync(lock, "");
+    await assert.rejects(f.catchUp());
+    assert.equal(f.headIsOrigin(), false);
+    assert.deepEqual(await f.wm.pending(f.repo), ["processes/a.bpmn"]);
+    rmSync(lock);
+    if (closed) f.live.splice(0);
+
+    await f.catchUp();
+
+    assert.ok(f.headIsOrigin());
+    assert.equal(f.read("processes/b.bpmn"), "b1");
+    assert.deepEqual(await f.wm.conflicts(f.repo), []);
+    assert.deepEqual(await f.wm.changedFiles(f.repo, "processes"), [], "no change a release could undo main with");
+    if (closed) {
+      assert.equal(f.read("processes/a.bpmn"), "a1", "closed: main's version");
+      assert.deepEqual(await f.wm.pending(f.repo), []);
+      assert.equal(git(f.ws, "status", "--porcelain").toString(), "");
+    } else {
+      assert.equal(f.read("processes/a.bpmn"), "a0", "still open: it goes on waiting");
+      assert.deepEqual(await f.wm.pending(f.repo), ["processes/a.bpmn"]);
+      f.live.splice(0);
+      await f.catchUp();
+      assert.equal(f.read("processes/a.bpmn"), "a1");
+      assert.equal(git(f.ws, "status", "--porcelain").toString(), "");
+    }
+  }
+});
+
+test("reconcile: a waiting file main changed and then reverted waits no more: an edit, before or after the revert, is a change like any other", async () => {
+  const f = catchUpFixture({ "processes/a.bpmn": "a0", "processes/x.bpmn": "x0" });
+  f.live.push("processes/a.bpmn", "processes/x.bpmn");
+  f.push({ "processes/a.bpmn": "a1", "processes/x.bpmn": "x1" });
+  await f.catchUp();
+  assert.deepEqual(await f.wm.pending(f.repo), ["processes/a.bpmn", "processes/x.bpmn"]);
+  f.write({ "processes/x.bpmn": "x0 with an edit" }); // in the editor, on x0, before the revert
+  git(f.upstream, "revert", "--no-edit", "HEAD");
+  git(f.upstream, "push", "-q", "origin", "main");
+  await f.catchUp();
+  assert.deepEqual(await f.wm.pending(f.repo), [], "main is back at the versions the editors have");
+  f.write({ "processes/a.bpmn": "a0 with an edit" }); // after the revert
+  f.live.splice(0);
+  await f.catchUp();
+
+  assert.deepEqual(await f.wm.conflicts(f.repo), [], "no false conflict");
+  assert.equal(f.read("processes/a.bpmn"), "a0 with an edit");
+  assert.equal(f.read("processes/x.bpmn"), "x0 with an edit");
+  assert.deepEqual(await f.wm.changedFiles(f.repo, "processes"), [
+    { path: "processes/a.bpmn", status: "modified" },
+    { path: "processes/x.bpmn", status: "modified" },
+  ]);
+});
+
+test("changedFiles: an open file main deleted is no added change while it waits (review M68)", async () => {
+  const f = catchUpFixture({ "processes/a.bpmn": "a0", "processes/b.bpmn": "b0" });
+  f.live.push("processes/a.bpmn", "processes/b.bpmn");
+  f.push({ "processes/a.bpmn": null, "processes/b.bpmn": "b1" });
+  await f.catchUp();
+  assert.deepEqual(await f.wm.pending(f.repo), ["processes/a.bpmn", "processes/b.bpmn"]);
+  assert.equal(f.read("processes/a.bpmn"), "a0", "the editor's version stays until it is closed");
+  assert.deepEqual(await f.wm.changedFiles(f.repo, "processes"), []);
+  assert.deepEqual(await f.wm.changedPaths(f.repo, "processes"), []);
+  f.live.splice(0);
+  await f.catchUp();
+  assert.equal(f.read("processes/a.bpmn"), null);
+  assert.equal(f.read("processes/b.bpmn"), "b1");
+  assert.deepEqual(await f.wm.changedFiles(f.repo, "processes"), []);
+});
+
+test("reconcile: a commit that changes many files is caught up with one git per step, not one per chunk of paths (review L41)", async () => {
+  const paths = Array.from({ length: 1000 }, (_, i) => `processes/m/f${i}.bpmn`);
+  const f = catchUpFixture(Object.fromEntries(paths.map((p, i) => [p, `v1-${i}`])));
+  f.push(Object.fromEntries(paths.map((p, i) => [p, i % 10 === 0 ? null : `v2-${i}`])));
+  git(f.ws, "fetch", "-q", "origin", "main");
+  const calls = await withGitShim(async (calls) => {
+    await f.wm.reconcile(f.repo);
+    return calls();
+  });
+  assert.ok(f.headIsOrigin());
+  assert.equal(f.read("processes/m/f999.bpmn"), "v2-999");
+  assert.equal(f.read("processes/m/f990.bpmn"), null);
+  assert.equal(git(f.ws, "status", "--porcelain").toString(), "");
+  const count = (sub: string) => calls.filter((c) => ` ${c} `.includes(` ${sub} `)).length;
+  // each git that reads or writes the whole index runs once, whatever the number of files:
+  // one per chunk of paths took minutes on a monorepo
+  assert.equal(count("ls-files"), 1, calls.join("\n"));
+  assert.equal(count("checkout"), 0, "no git checkout matching every path against every entry");
+  assert.equal(count("read-tree"), 1);
+  assert.equal(count("checkout-index"), 1);
+  assert.equal(count("update-index"), 3, "the deletions, the new entries, their stat data");
+});
+
+test("reconcile: a folder main put where a local file with unreleased edits is never takes the file away; its files wait (review M8)", async () => {
+  const f = catchUpFixture({ "processes/claims": "c0", "processes/a.bpmn": "a0" });
+  f.write({ "processes/claims": "c0 with an unreleased edit" });
+  // main turns the file into a folder of models
+  f.push({ "processes/claims": null, "processes/claims/intake.bpmn": "i1", "processes/a.bpmn": "a1" });
+  await f.catchUp();
+  assert.ok(f.headIsOrigin());
+  assert.equal(f.read("processes/claims"), "c0 with an unreleased edit", "the edit is still there");
+  assert.equal(f.read("processes/a.bpmn"), "a1");
+  assert.deepEqual(await f.wm.conflicts(f.repo), ["processes/claims"]);
+  assert.deepEqual(await f.wm.pending(f.repo), ["processes/claims/intake.bpmn"]);
+  await f.catchUp(); // nobody has it open: it still waits for the file in its way
+  assert.equal(f.read("processes/claims"), "c0 with an unreleased edit");
+  // the conflict resolved for main: the file goes, the folder comes
+  await f.wm.takeUpstream(f.repo, "processes/claims");
+  await f.catchUp();
+  assert.equal(f.read("processes/claims/intake.bpmn"), "i1");
+  assert.deepEqual(await f.wm.pending(f.repo), []);
+  assert.equal(git(f.ws, "status", "--porcelain").toString(), "");
+});
+
+test("ensure: a default branch a sync names anew is fetched at once, not a minute later (review M9)", async () => {
+  const f = catchUpFixture({ "processes/a.bpmn": "a0" });
+  f.write({ "processes/a.bpmn": "a-local" });
+  await f.wm.ensure(f.repo); // fetched: the throttle holds for a minute
+  git(f.upstream, "checkout", "-q", "-b", "trunk");
+  writeFiles(f.upstream, { "processes/t.bpmn": "t" });
+  git(f.upstream, "add", "-A");
+  git(f.upstream, "commit", "-q", "-m", "trunk");
+  git(f.upstream, "push", "-q", "origin", "trunk");
+  const trunk = { ...f.repo, defaultBranch: "trunk" };
+
+  await f.wm.ensure(trunk);
+
+  assert.equal(
+    git(f.ws, "rev-parse", "HEAD").toString().trim(),
+    git(f.ws, "rev-parse", "origin/trunk").toString().trim(),
+  );
+  assert.equal(f.read("processes/t.bpmn"), "t");
+  assert.deepEqual(
+    await f.wm.changedFiles(trunk, "processes"),
+    [{ path: "processes/a.bpmn", status: "modified" }],
+    "the unreleased edit is shown against the new default branch",
+  );
+});
+
+test("Load latest and a conflict's resolution beside another git's lock answer 503 in words, never with the checkout's path (review L40)", async () => {
+  const f = catchUpFixture({ "processes/a.bpmn": "a0", "processes/b.bpmn": "b0" });
+  f.write({ "processes/a.bpmn": "a-local", "processes/b.bpmn": "b-local" });
+  f.push({ "processes/b.bpmn": "b1" });
+  await f.catchUp();
+  assert.deepEqual(await f.wm.conflicts(f.repo), ["processes/b.bpmn"]);
+  // a git at work, or one killed a moment ago while the host ran on: the lock is fresh
+  const lock = join(f.ws, ".git", "index.lock");
+  writeFileSync(lock, "");
+  const busy = (e: unknown) => {
+    assert.ok(e instanceof AppError, String(e));
+    assert.equal(e.code, "workspace/busy");
+    assert.equal(e.status, 503);
+    assert.equal(e.expose, true);
+    assert.match(e.message, /^Another git operation of this workspace did not finish, so .+ try again then\.$/);
+    assert.ok(!e.message.includes(f.ws) && !e.message.includes("Command failed"), e.message);
+    return true;
+  };
+  await assert.rejects(f.wm.resetToDefault(f.repo), busy);
+  await assert.rejects(f.wm.takeUpstream(f.repo, "processes/b.bpmn"), busy);
+  assert.equal(f.read("processes/a.bpmn"), "a-local", "nothing was discarded");
+  assert.equal(f.read("processes/b.bpmn"), "b-local");
+  rmSync(lock);
+  await f.wm.takeUpstream(f.repo, "processes/b.bpmn");
+  assert.equal(f.read("processes/b.bpmn"), "b1");
+});
+
+test("Load latest whose fetch outlasts its limit says it timed out, in words, nothing discarded (review L16, L18)", async () => {
+  const f = catchUpFixture({ "processes/a.bpmn": "a0" });
+  f.write({ "processes/a.bpmn": "a-local" });
+  const wm = new WorkspaceManager({
+    dataDir: dirname(dirname(dirname(f.ws))),
+    hostRepo: "Miragon/design-iq",
+    hostRoot: mkdtempSync(join(tmpdir(), "designiq-host-")),
+    registry: { tokenFor: async () => undefined } as unknown as RepoRegistry,
+    githubBaseUrl: "https://github.com",
+    catchUpFetchMs: 300,
+  });
+  await withGitShim(
+    () =>
+      assert.rejects(wm.resetToDefault(f.repo), (e: unknown) => {
+        assert.ok(e instanceof AppError, String(e));
+        assert.equal(e.code, "sync/fetch-failed");
+        assert.equal(e.status, 502);
+        assert.match(e.message, /^the latest state of main could not be fetched \(timed out after 1 s\), so nothing/);
+        assert.ok(!e.message.includes(f.ws), e.message);
+        return true;
+      }),
+    { slowFetchS: 3 },
+  );
+  assert.equal(f.read("processes/a.bpmn"), "a-local");
+});
+
+test("a name that carries another repository now: nothing of it is fetched into the old one's checkout, Load latest refuses (review M9)", async () => {
+  const f = catchUpFixture({ "processes/a.bpmn": "a0" });
+  f.write({ "processes/a.bpmn": "a-local" });
+  const before = git(f.ws, "rev-parse", "origin/main").toString().trim();
+  f.push({ "processes/a.bpmn": "another repository's a" });
+  let refused: string | undefined = "acme/models names another repository on its git host now";
+  f.wm.hooks.fetchRefused = () => refused;
+  await f.wm.ensure(f.repo);
+  assert.equal(git(f.ws, "rev-parse", "origin/main").toString().trim(), before, "not fetched");
+  await assert.rejects(
+    f.wm.resetToDefault(f.repo),
+    (e: unknown) =>
+      e instanceof AppError &&
+      e.code === "sync/fetch-failed" &&
+      /\(acme\/models names another repository on its git host now\), so nothing was discarded/.test(e.message),
+  );
+  assert.equal(f.read("processes/a.bpmn"), "a-local");
+  refused = undefined;
+  await f.wm.resetToDefault(f.repo);
+  assert.equal(f.read("processes/a.bpmn"), "another repository's a");
+});
+
+test("todos of a deleted model main never had close at once; a moved model's wait under the path main knows (review L15)", async () => {
+  const f = catchUpFixture({ "processes/a/claim.bpmn": "c0", "processes/keep.bpmn": "k0" });
+  const closed: Array<{ path: string; id: string }> = [];
+  f.wm.hooks.onDeletedOnDefault = (_repo, closes) => closed.push(...closes);
+  // created in a workshop, never released, deleted: no deletion of it ever reaches main
+  const now = await f.wm.recordTodoCloses(f.repo, [
+    { path: "processes/workshop.bpmn", notation: "bpmn", id: "workshop", by: "petra" },
+  ]);
+  assert.deepEqual(
+    now.map((c) => c.id),
+    ["workshop"],
+  );
+  // moved to b/ by the platform, then deleted: main knows it under a/
+  f.write({ "processes/a/claim.bpmn": null, "processes/b/claim.bpmn": "c0" });
+  await f.wm.recordRenames(f.repo, [{ from: "processes/a/claim.bpmn", to: "processes/b/claim.bpmn" }]);
+  f.write({ "processes/b/claim.bpmn": null });
+  assert.deepEqual(
+    await f.wm.recordTodoCloses(f.repo, [
+      { path: "processes/b/claim.bpmn", notation: "bpmn", id: "claim", by: "petra" },
+    ]),
+    [],
+  );
+  assert.deepEqual(await f.wm.changedFiles(f.repo, "processes"), [
+    { path: "processes/a/claim.bpmn", status: "deleted" },
+  ]);
+  await f.release({ "processes/a/claim.bpmn": null }, "release/delete-claim");
+  f.push({ "processes/keep.bpmn": "k1" });
+  await f.catchUp();
+  assert.equal(closed.length, 0, "not before the deletion is on main");
+  f.squashMerge("release/delete-claim");
+  await f.catchUp();
+  assert.deepEqual(
+    closed.map((c) => [c.path, c.id]),
+    [["processes/a/claim.bpmn", "claim"]],
+  );
+  // a record of a path main does not have (as an earlier host wrote them) closes at the next catch-up
+  writeFileSync(
+    join(f.ws, ".git", "designiq-todo-closes.json"),
+    JSON.stringify([{ path: "processes/never.bpmn", notation: "bpmn", id: "never", by: "max" }]),
+  );
+  await f.catchUp();
+  assert.deepEqual(
+    closed.map((c) => c.id),
+    ["claim", "never"],
+  );
+  assert.equal(existsSync(join(f.ws, ".git", "designiq-todo-closes.json")), false);
 });
 
 test("resetToDefault ends the open releases — one that merges later is plain upstream work", async () => {
@@ -571,25 +1046,6 @@ test("resetToDefault ends the open releases — one that merges later is plain u
   await f.catchUp();
   assert.equal(f.read("processes/a.bpmn"), "a1", "the merged release arrives like anyone's change");
   assert.deepEqual(await f.wm.changedFiles(f.repo, "processes"), []);
-});
-
-test("reconcile: defers while a file it would rewrite is open live — a live CONFLICT file does not block", async () => {
-  const f = catchUpFixture({ "processes/a.bpmn": "a0", "processes/b.bpmn": "b0" });
-  f.write({ "processes/b.bpmn": "b-local" });
-  f.push({ "processes/a.bpmn": "a1", "processes/b.bpmn": "b-outside" });
-
-  f.live.push("processes/a.bpmn"); // untouched locally, would be rewritten under the editor
-  await f.catchUp();
-  assert.equal(f.headIsOrigin(), false, "deferred");
-  assert.equal(f.read("processes/a.bpmn"), "a0", "the open file was not rewritten");
-  assert.deepEqual(await f.wm.conflicts(f.repo), [], "nothing flagged while deferred");
-
-  f.live.splice(0, 1, "processes/b.bpmn"); // only the conflict file is open — its content is never rewritten
-  await f.catchUp();
-  assert.ok(f.headIsOrigin());
-  assert.equal(f.read("processes/a.bpmn"), "a1");
-  assert.equal(f.read("processes/b.bpmn"), "b-local");
-  assert.deepEqual(await f.wm.conflicts(f.repo), ["processes/b.bpmn"]);
 });
 
 test("conflicts: take main's version, keep the workspace's, or heal by converging; a reset clears them all", async () => {
@@ -622,6 +1078,119 @@ test("conflicts: take main's version, keep the workspace's, or heal by convergin
   );
   await f.wm.resetToDefault(f.repo);
   assert.deepEqual(await f.wm.conflicts(f.repo), [], "load-latest leaves nothing to conflict");
+});
+
+test("resetToDefault: a check right before the reset, after its fetch, refuses it: nothing is discarded (review L20)", async () => {
+  const f = catchUpFixture({ "processes/a.bpmn": "a0" });
+  f.write({ "processes/a.bpmn": "a-local" });
+  f.push({ "processes/a.bpmn": "a1" });
+  let fetched = "";
+  await assert.rejects(
+    f.wm.resetToDefault(f.repo, {
+      check: () => {
+        fetched = git(f.ws, "rev-parse", "origin/main").toString().trim();
+        throw new Error("someone opened a model meanwhile");
+      },
+    }),
+    /someone opened a model meanwhile/,
+  );
+  assert.equal(fetched, f.head(), "asked after the fetch");
+  assert.equal(f.read("processes/a.bpmn"), "a-local", "the unreleased edit is still there");
+});
+
+test("a waiting file is nobody's change: not in what Load latest would discard, and the reset ends the wait", async () => {
+  const f = catchUpFixture({ "processes/a.bpmn": "a0", "processes/b.bpmn": "b0" });
+  f.write({ "processes/b.bpmn": "b-local" });
+  f.live.push("processes/a.bpmn");
+  f.push({ "processes/a.bpmn": "a1" });
+  await f.catchUp();
+  assert.deepEqual((await f.wm.discardPreview(f.repo)).discard, ["processes/b.bpmn"]);
+  f.live.splice(0);
+  await f.wm.resetToDefault(f.repo);
+  assert.equal(f.read("processes/a.bpmn"), "a1");
+  assert.deepEqual(await f.wm.pending(f.repo), []);
+});
+
+test("todos a delete asked to close close once the deletion is on main; Load latest undoes the delete and keeps them (review L15)", async () => {
+  const f = catchUpFixture({ "processes/gone.bpmn": "g0", "processes/back.bpmn": "k0", "processes/again.bpmn": "a0" });
+  const closed: Array<{ path: string; id: string; by: string }> = [];
+  f.wm.hooks.onDeletedOnDefault = (_repo, closes) => closed.push(...closes);
+  f.write({ "processes/gone.bpmn": null, "processes/again.bpmn": null });
+  await f.wm.recordTodoCloses(f.repo, [
+    { path: "processes/gone.bpmn", notation: "bpmn", id: "gone", by: "petra" },
+    { path: "processes/again.bpmn", notation: "bpmn", id: "again", by: "petra" },
+  ]);
+  await f.release({ "processes/gone.bpmn": null }, "release/delete-gone");
+  f.write({ "processes/again.bpmn": "created again" }); // a model under the path again keeps its todos
+  f.push({ "processes/back.bpmn": "k1" }); // main moves, the deletion is not merged yet
+  await f.catchUp();
+  assert.equal(closed.length, 0, "nothing closes before the deletion reaches main");
+
+  f.squashMerge("release/delete-gone");
+  await f.catchUp();
+  assert.deepEqual(
+    closed.map((c) => [c.path, c.id, c.by]),
+    [["processes/gone.bpmn", "gone", "petra"]],
+    "the merged deletion closes its model's todos, the model created again keeps its own",
+  );
+  f.push({ "processes/back.bpmn": "k2" });
+  await f.catchUp();
+  assert.equal(closed.length, 1, "once");
+
+  // a delete undone by "Load latest" closes nothing
+  f.write({ "processes/back.bpmn": null });
+  await f.wm.recordTodoCloses(f.repo, [{ path: "processes/back.bpmn", notation: "bpmn", id: "back", by: "max" }]);
+  await f.wm.resetToDefault(f.repo);
+  assert.equal(f.read("processes/back.bpmn"), "k2");
+  f.push({ "processes/back.bpmn": null }, "deleted on main by someone else");
+  await f.catchUp();
+  assert.equal(closed.length, 1, "the undone delete asked for nothing any more");
+});
+
+test("renameCheckout: a repository renamed on its host takes its checkout along, unreleased edits and lists included (review M9)", async () => {
+  const f = catchUpFixture({ "processes/a.bpmn": "a0" });
+  f.write({ "processes/a.bpmn": "a-unreleased" });
+  const data = dirname(dirname(dirname(f.ws)));
+  assert.equal(await f.wm.renameCheckout(f.repo, "acme/flows"), "moved");
+  const moved = join(data, "workspaces", "acme", "flows");
+  assert.equal(readFileSync(join(moved, "processes", "a.bpmn"), "utf8"), "a-unreleased");
+  assert.equal(existsSync(f.ws), false);
+  const renamed = { ...f.repo, fullName: "acme/flows" };
+  assert.deepEqual(await f.wm.changedFiles(renamed, "processes"), [{ path: "processes/a.bpmn", status: "modified" }]);
+  assert.equal(await f.wm.renameCheckout(f.repo, "acme/flows"), "none", "nothing left under the old name");
+  // a name that has a checkout already keeps it, and the old one stays
+  const other = catchUpFixture({ "processes/b.bpmn": "b0" });
+  mkdirSync(join(dirname(dirname(dirname(other.ws))), "workspaces", "acme", "taken", ".git"), { recursive: true });
+  assert.equal(await other.wm.renameCheckout(other.repo, "acme/taken"), "occupied");
+  assert.ok(existsSync(join(other.ws, ".git")));
+});
+
+test("ensure after a rename on the same host: origin points at the new name, never through the old one's redirect", async () => {
+  const bare = bareOrigin();
+  const data = mkdtempSync(join(tmpdir(), "designiq-data-"));
+  const base = mkdtempSync(join(tmpdir(), "designiq-remotes-"));
+  mkdirSync(join(base, "acme"));
+  const ws = join(data, "workspaces", "acme", "flows");
+  mkdirSync(dirname(ws), { recursive: true });
+  git(data, "clone", "-q", `file://${bare}`, ws); // cloned as the old name
+  execFileSync("mv", [bare, join(base, "acme", "flows.git")]); // the host serves it under the new name only
+  const before = process.env.LIVE_GIT_URL_OVERRIDE;
+  process.env.LIVE_GIT_URL_OVERRIDE = `file://${base}`;
+  try {
+    const wm = new WorkspaceManager({
+      dataDir: data,
+      hostRepo: "Miragon/design-iq",
+      hostRoot: mkdtempSync(join(tmpdir(), "designiq-host-")),
+      registry: { tokenFor: async () => undefined } as unknown as RepoRegistry,
+      githubBaseUrl: "https://github.com",
+    });
+    const logged = await capture(() => wm.ensure(repo("acme/flows")));
+    assert.equal(git(ws, "remote", "get-url", "origin").toString().trim(), `file://${base}/acme/flows.git`);
+    assert.doesNotMatch(logged, /fetch acme\/flows failed/);
+  } finally {
+    if (before === undefined) delete process.env.LIVE_GIT_URL_OVERRIDE;
+    else process.env.LIVE_GIT_URL_OVERRIDE = before;
+  }
 });
 
 test("reconcile / markReleased: never touch the in-place host checkout", async () => {

@@ -42,6 +42,7 @@ import { lockDataDir } from "./adapters/sqlite/instance-lock.ts";
 import { LineageStore } from "./adapters/sqlite/lineage-store.ts";
 import { migrateLiveDb } from "./adapters/sqlite/migrate.ts";
 import { openLiveDb } from "./adapters/sqlite/open.ts";
+import { moveRepoRows } from "./adapters/sqlite/repo-rename.ts";
 import { checkSchema } from "./adapters/sqlite/schema.ts";
 import { SessionStore } from "./adapters/sqlite/sessions.ts";
 import { SqliteTodoJobStore } from "./adapters/sqlite/todo-job-store.ts";
@@ -51,6 +52,7 @@ import { lineageFollowsFile } from "./application/lineage-follows-file.ts";
 import { LiveGrants } from "./application/live-grants.ts";
 import { LoginCodeStore } from "./application/login-codes.ts";
 import { RepoActivity } from "./application/repo-activity.ts";
+import { followRename, setAside } from "./application/repo-renamed.ts";
 import { restoreUnreleased } from "./application/restore-unreleased.ts";
 import { retireRoom, RoomMigrations, storePending } from "./application/room-migrations.ts";
 import { attendedDocument, peersOfDocument } from "./application/room-presence.ts";
@@ -76,6 +78,7 @@ import { editorSchemes } from "./http/editor-login.ts";
 import { gracefulShutdown } from "./http/shutdown.ts";
 import { wsGate } from "./http/ws-gate.ts";
 import { asHost, bounded, installLogger, LOG_FORMATS, LOG_LEVELS } from "./log.ts";
+import { settleInterruptedReleases } from "./release.ts";
 import { AccessCache } from "./repos/access.ts";
 import { hasContentConfig, loadContentConfig, notAContentRepoReason } from "./repos/content.ts";
 import { RepoRegistry, staticRepoFor } from "./repos/registry.ts";
@@ -129,6 +132,9 @@ const DATA_DIR = process.env.LIVE_DATA_DIR ?? join(MONO_ROOT, ".live");
 const GH_BASE = process.env.GITHUB_BASE_URL ?? "https://github.com";
 const GH_API = process.env.GITHUB_API_URL ?? "https://api.github.com";
 const liveDocs = new Set<string>();
+// the rooms whose load is past its ensure, by that load (Hocuspocus' promise of it):
+// they read and seed from their file until they are in liveDocs (review L16)
+const reading = new Map<string, unknown>();
 // renames of OPEN models (#208): retired rooms never persist again, a renamed
 // document's new room waits for its migration (application/room-migrations.ts)
 const migrations = new RoomMigrations();
@@ -420,20 +426,49 @@ const followFile = lineageFollowsFile(lineage);
 workspaces.hooks = {
   livePaths: (repo) => {
     const prefix = roomPrefix(repo.fullName);
-    return [...liveDocs].filter((d) => d.startsWith(prefix)).map((d) => d.slice(prefix.length));
+    // a room still loading counts as open once its load is past its ensure: it may have
+    // read its file already, and a file rewritten under it would be written back over at
+    // its first store (review L16). Not before: the catch-up its own ensure runs brings
+    // main's version of its file first, instead of leaving it waiting with the old one
+    const loading = server.hocuspocus.loadingDocuments;
+    for (const [room, load] of reading) if (loading.get(room) !== load) reading.delete(room);
+    const rooms = new Set([...liveDocs, ...reading.keys()]);
+    return [...rooms].filter((d) => d.startsWith(prefix)).map((d) => d.slice(prefix.length));
   },
   onReconciled: (repo, changedPaths) => {
     for (const path of changedPaths) followFile(roomName(repo.fullName, path), join(workspaces.dir(repo), path));
     console.log(`lineages follow the fetched files in ${repo.fullName}: ${changedPaths.join(", ")}`);
   },
   onDefaultBranch: (repo, committedAt) => activity.defaultBranchAt(repo.fullName, committedAt),
+  // a name that carries another repository now: nothing is fetched into the old one's
+  // checkout while it waits to be set aside (review M9)
+  fetchRefused: (repo) => registry.fetchRefused(repo.fullName),
   onCloned: (repo, checkout) =>
     restoreUnreleased(
       { lineage, registry, contentConfig: loadContentConfig, codecOf: docCodecForPath },
       repo,
       checkout,
     ),
+  // a deletion released and merged: the todos its delete asked to close close now,
+  // not when it was deleted in the workspace (review L15)
+  onDeletedOnDefault: (repo, closes) => {
+    for (const c of closes) {
+      todoJobs?.close(repo.fullName, { notation: c.notation, id: c.id }, c.by);
+      console.log(`${repo.fullName}: ${c.path} is deleted on ${repo.defaultBranch}, its todos close`);
+    }
+  },
 };
+// a repository renamed or moved on its git host keeps its unreleased work: the
+// checkout, lineages and rows follow the new name (application/repo-renamed.ts)
+const renameDeps = {
+  liveDocs: () => [...liveDocs],
+  workspaces,
+  moveRows: (a: string, b: string) => moveRepoRows(db, a, b),
+  forgetAccess: () => access.invalidate(),
+};
+registry.renamed = (from, to) => followRename(renameDeps, from, to);
+// ... and a name that carries another repository now sets the old one's aside
+registry.replaced = (old, aside) => setAside(renameDeps, old, aside);
 
 // Issue-tracker seam (model-anchored todos): GitHub Issues, acting with the SAME
 // per-repo installation-token path the connection source uses (bot-authored,
@@ -494,6 +529,16 @@ allowHosts(process.env.LIVE_ALLOWED_HOSTS);
 
 // the release backend (push URL + PR creation on installation tokens passed per call)
 const github = createGitHubProvider({ baseUrl: GH_BASE, apiUrl: GH_API });
+// a release cut off between its push and its pull request (a killed host): its branch
+// is settled at the repository's first ensure after the restart (review M69)
+workspaces.hooks.onInterruptedReleases = (repo, dir, branches) =>
+  settleInterruptedReleases(
+    { connectionSource },
+    connectionSource?.providerFor?.(repo.installationId) ?? github,
+    repo,
+    dir,
+    branches,
+  );
 // authz = the app-side installation-token check (ADR 0001, no user token — the
 // only path since ADR 0007). none mode: everything the registry knows is writable.
 // the provider's last answers outlive a restart: a GitHub outage then does not lock
@@ -701,6 +746,10 @@ const server = new Server({
     local: local?.user,
     publicUrl: PUBLIC_URL,
     liveDocs,
+    reading: (room) => {
+      const load = server.hocuspocus.loadingDocuments.get(room);
+      if (load) reading.set(room, load);
+    },
     wsTickets,
     migrations,
     activity,
@@ -758,6 +807,19 @@ const httpServer = startApi(PORT, {
     storeHealth.forget(room);
   },
   storeHealth,
+  // GET …/changes and a release read the files as the editors have them: each loaded
+  // room of the repository whose debounced store is still to come (up to 10 s behind
+  // the editors) is stored now (review L17, L26)
+  flush: async (repo) => {
+    const prefix = roomPrefix(repo.fullName);
+    const { debouncer } = server.hocuspocus;
+    const due = [...liveDocs].filter(
+      (room) =>
+        room.startsWith(prefix) &&
+        (debouncer.isDebounced(`onStoreDocument-${room}`) || debouncer.isCurrentlyExecuting(`onStoreDocument-${room}`)),
+    );
+    await Promise.all(due.map((room) => storeAgain(room)));
+  },
   lineageFollowsFile: (repo, path) => void followFile(roomName(repo.fullName, path), join(workspaces.dir(repo), path)),
   // a moved model (#182) takes its lineage to the new room; the old room is gone
   renameLineage: (from, to) => {

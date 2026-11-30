@@ -11,6 +11,17 @@
  * Persisted in SQLite so the overview works across restarts even when the
  * provider is briefly unreachable. Deletions only happen for connections that
  * were FULLY enumerated — a transient listing failure never disconnects a repo.
+ *
+ * A repository is known by its full name, and by the provider's rename-stable id
+ * (providerId) once a sync saw it: a listed repository whose id a row of another
+ * name carries was renamed, transferred or moved (review M9). The row takes the
+ * new name once `renamed` (application/repo-renamed.ts) moved everything the host
+ * keeps under the old one; while that waits (a model of it is open) the old row
+ * stays as it is, and the sync is tried again a minute later. A name that carries
+ * another id than its row's is another repository: what the host keeps under it goes
+ * where the old id is listed now, or aside (`replaced`), before the name is
+ * connected anew. The id of a repository a sync disconnects is remembered
+ * (repos_gone), so one that comes back under another name is a rename too.
  */
 import type { DatabaseSync } from "node:sqlite";
 
@@ -59,11 +70,24 @@ export function staticRepoFor(host: {
   return !host.appEnumerates || host.contentInPlace ? host.defaultRepo : undefined;
 }
 
+/** how long a rename that waits for its open models waits before the next sync tries it */
+const RENAME_RETRY_MS = 60_000;
+
 export class RepoRegistry {
   private readonly db: DatabaseSync;
   private readonly source: RepoConnectionSource | undefined;
   private lastSyncAt = 0;
   private inFlight: Promise<void> | null = null;
+  private retry: ReturnType<typeof setTimeout> | undefined;
+  /** the names whose old repository waits to be set aside (fetchRefused), lower case */
+  private readonly asideWaits = new Set<string>();
+  /** a repository renamed on its git host (same providerId, another name): move what
+   *  the host keeps under `from` to `to`; a throw keeps the old name for now */
+  renamed?: (from: ConnectedRepo, to: string) => Promise<void>;
+  /** a name that carries another repository on its git host now: move what the host
+   *  keeps under `old` out of its way, to the name `aside` no repository has; a throw
+   *  keeps it (and the name's new repository out) for now */
+  replaced?: (old: ConnectedRepo, aside: string) => Promise<void>;
 
   constructor(db: DatabaseSync, source: RepoConnectionSource | undefined, staticRepo: string | undefined) {
     this.db = db;
@@ -81,6 +105,14 @@ export class RepoRegistry {
     const cols = new Set((db.prepare("PRAGMA table_info(repos)").all() as Array<{ name: string }>).map((c) => c.name));
     if (!cols.has("provider_id")) db.exec("ALTER TABLE repos ADD COLUMN provider_id INTEGER");
     if (!cols.has("pushed_at")) db.exec("ALTER TABLE repos ADD COLUMN pushed_at INTEGER");
+    // the rename-stable ids of the repositories a sync disconnected (schema 3): one that
+    // comes back under another name takes its checkout and lineages along (review M9)
+    db.exec(`CREATE TABLE IF NOT EXISTS repos_gone (
+      full_name TEXT PRIMARY KEY,
+      provider_id INTEGER NOT NULL,
+      installation_id INTEGER,
+      at INTEGER NOT NULL
+    )`);
     // a static entry an earlier boot registered under another name (GITHUB_REPO
     // changed, or the default an App host used to register) is no repository of
     // this host any more: no sync prunes it, since only a static row has no
@@ -181,6 +213,131 @@ export class RepoRegistry {
       chosen.set(name, r);
     }
     const seen = new Set<string>();
+    let waiting = false;
+    this.asideWaits.clear();
+    /** a move of what the host keeps under a name that has to wait (a model of it is
+     *  open): the name stays as it is, connected, and so do the names it waits with */
+    const wait = (from: { fullName: string; installationId: number | null }, names: string[], e: unknown) => {
+      for (const name of names) chosen.delete(name.toLowerCase());
+      seen.add(`${from.fullName.toLowerCase()}|${connectionOf(from.installationId)}`);
+      waiting = true;
+      return (e as Error).message.split("\n")[0];
+    };
+    // the rename-stable id each listed name carries now, per connection
+    const key = (fullName: string, ref: number | null) => `${fullName.toLowerCase()}|${connectionOf(ref)}`;
+    const listedId = new Map<string, number>();
+    for (const r of chosen.values())
+      if (r.providerId !== undefined) listedId.set(key(r.fullName, r.connectionRef), r.providerId);
+    const carrying = (providerId: number, ref: number | null, besides: string) =>
+      [...chosen.values()].find(
+        (r) =>
+          r.providerId === providerId &&
+          connectionOf(r.connectionRef) === connectionOf(ref) &&
+          r.fullName.toLowerCase() !== besides.toLowerCase(),
+      );
+
+    // 1. a name that carries another repository now (review M9): the old one was
+    // renamed away and a new one made under its name, or deleted and made anew. What
+    // the host keeps under the name (the checkout with its unreleased work, the rooms'
+    // lineages) is the old repository's: it follows the old one's id where a listed
+    // name carries it, else it is set aside under a name of its own (reported at every
+    // boot). Never does a row take another id and keep its checkout and lineages
+    for (const row of this.list()) {
+      if (row.installationId === null || row.providerId === null || row.providerId === undefined) continue;
+      const now = listedId.get(key(row.fullName, row.installationId));
+      if (now === undefined || now === row.providerId) continue;
+      const target = carrying(row.providerId, row.installationId, row.fullName);
+      const free =
+        target && !this.list().some((other) => other.fullName.toLowerCase() === target.fullName.toLowerCase());
+      try {
+        if (target && free) {
+          await this.renamed?.(row, target.fullName);
+          this.db.prepare("UPDATE repos SET full_name = ? WHERE full_name = ?").run(target.fullName, row.fullName);
+          console.log(
+            `repo renamed: ${row.fullName} → ${target.fullName} (the same repository on its git host; ` +
+              `${row.fullName} names another one now)`,
+          );
+        } else {
+          await this.setAside(row, now);
+          this.db.prepare("DELETE FROM repos WHERE full_name = ?").run(row.fullName);
+        }
+      } catch (e) {
+        // meanwhile the name is another repository's on its git host: nothing of it is
+        // fetched into the old one's checkout, nor released from it there (fetchRefused)
+        this.asideWaits.add(row.fullName.toLowerCase());
+        const why = wait(row, [row.fullName, ...(target && free ? [target.fullName] : [])], e);
+        console.log(`repo ${row.fullName} names another repository now; what is kept of the old one waits: ${why}`);
+      }
+    }
+    // ... and a disconnected repository's data under a name another repository has now
+    for (const gone of this.goneRows()) {
+      const now = listedId.get(key(gone.fullName, gone.installationId));
+      if (now === undefined || this.list().some((row) => row.fullName.toLowerCase() === gone.fullName.toLowerCase()))
+        continue;
+      if (now === gone.providerId) {
+        // connected again under its name: its checkout and rows are where they were
+        this.forgetGone(gone.fullName);
+        continue;
+      }
+      try {
+        await this.setAside(gone, now);
+        this.forgetGone(gone.fullName);
+      } catch (e) {
+        const why = wait(gone, [gone.fullName], e);
+        console.log(`repo ${gone.fullName} names another repository now; what is kept of the old one waits: ${why}`);
+      }
+    }
+
+    // 2. renamed, transferred or moved: a listed repository whose rename-stable id a
+    // row of another name has (that name no longer carries it), or a repository that
+    // was disconnected before it came back under its new name (repos_gone, review M9)
+    for (const r of [...chosen.values()]) {
+      const rows = this.list();
+      if (r.providerId === undefined || rows.some((row) => row.fullName === r.fullName)) continue;
+      const sameConnection = (ref: number | null) =>
+        ref !== null && connectionOf(ref) === connectionOf(r.connectionRef);
+      const row = rows.find(
+        (row) =>
+          row.providerId === r.providerId &&
+          sameConnection(row.installationId) &&
+          // the old name carries another repository now or none, or only its case changed
+          (listedId.get(key(row.fullName, row.installationId)) !== r.providerId ||
+            row.fullName.toLowerCase() === r.fullName.toLowerCase()),
+      );
+      const gone = row
+        ? undefined
+        : this.goneRows().find(
+            (g) =>
+              g.providerId === r.providerId &&
+              sameConnection(g.installationId) &&
+              !rows.some((other) => other.fullName.toLowerCase() === g.fullName.toLowerCase()),
+          );
+      const from: ConnectedRepo | undefined =
+        row ??
+        (gone && { ...gone, defaultBranch: r.defaultBranch, private: r.private, avatarUrl: null, suspended: false });
+      if (!from) continue;
+      if (gone && from.fullName === r.fullName) {
+        this.forgetGone(from.fullName); // back under its own name: nothing moves
+        continue;
+      }
+      try {
+        await this.renamed?.(from, r.fullName);
+        if (gone) this.forgetGone(from.fullName);
+        else this.db.prepare("UPDATE repos SET full_name = ? WHERE full_name = ?").run(r.fullName, from.fullName);
+        console.log(`repo renamed: ${from.fullName} → ${r.fullName} (the same repository on its git host)`);
+      } catch (e) {
+        // the old name stays as it is, the new one waits with it
+        const why = wait(from, [r.fullName], e);
+        console.log(`repo renamed: ${from.fullName} → ${r.fullName} waits: ${why}`);
+      }
+    }
+    if (waiting && !this.retry) {
+      this.retry = setTimeout(() => {
+        this.retry = undefined;
+        this.requestSync(true).catch((e: unknown) => console.log(`registry sync failed: ${(e as Error).message}`));
+      }, RENAME_RETRY_MS);
+      this.retry.unref?.();
+    }
     for (const r of chosen.values()) {
       seen.add(`${r.fullName.toLowerCase()}|${connectionOf(r.connectionRef)}`);
       this.db
@@ -216,11 +373,75 @@ export class RepoRegistry {
         snapshot.enumeratedRefs.has(existing.installationId) &&
         !seen.has(`${existing.fullName.toLowerCase()}|${connectionOf(existing.installationId)}`);
       if (uninstalled || removedFromConnection) {
+        // its id is remembered: should it come back under another name (a transfer to
+        // a connection that lists it only later), its checkout and lineages follow it
+        if (existing.providerId !== null && existing.providerId !== undefined) {
+          this.db
+            .prepare(
+              `INSERT INTO repos_gone (full_name, provider_id, installation_id, at) VALUES (?, ?, ?, ?)
+              ON CONFLICT(full_name) DO UPDATE SET provider_id = excluded.provider_id,
+                installation_id = excluded.installation_id, at = excluded.at`,
+            )
+            .run(existing.fullName, existing.providerId, existing.installationId, Date.now());
+        }
         this.db.prepare("DELETE FROM repos WHERE full_name = ?").run(existing.fullName);
         console.log(`repo disconnected: ${existing.fullName}${uninstalled ? " (connection uninstalled)" : ""}`);
       }
     }
     console.log(`registry sync: ${this.list().length} connected repo(s)`);
+  }
+
+  /** the disconnected repositories whose rename-stable id is remembered, newest first */
+  private goneRows(): Array<{ fullName: string; providerId: number; installationId: number | null }> {
+    const rows = this.db
+      .prepare("SELECT full_name, provider_id, installation_id FROM repos_gone ORDER BY at DESC")
+      .all() as Array<{ full_name: string; provider_id: number; installation_id: number | null }>;
+    return rows.map((r) => ({ fullName: r.full_name, providerId: r.provider_id, installationId: r.installation_id }));
+  }
+
+  private forgetGone(fullName: string): void {
+    this.db.prepare("DELETE FROM repos_gone WHERE full_name = ?").run(fullName);
+  }
+
+  /** what the host keeps under `old`'s name moves to a name of its own (replaced), since
+   *  the name carries another repository (`now`) on its git host; a throw keeps it */
+  private async setAside(
+    old: { fullName: string; providerId?: number | null; installationId: number | null },
+    now: number,
+  ): Promise<void> {
+    const aside = `${old.fullName}.replaced-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+    await this.replaced?.(
+      {
+        fullName: old.fullName,
+        defaultBranch: "",
+        private: true,
+        avatarUrl: null,
+        installationId: old.installationId,
+        suspended: false,
+        providerId: old.providerId ?? null,
+      },
+      aside,
+    );
+    console.log(
+      `WARN: ${old.fullName} names another repository on its git host now (id ${now}, was ${old.providerId}): ` +
+        `what designIQ kept of the old one (its checkout, its models' unreleased edits) is kept as ${aside}, ` +
+        "listed at every boot",
+    );
+  }
+
+  /**
+   * Why the default branch of `fullName` must not be fetched now, or undefined: its
+   * name carries another repository on its git host, and what the host keeps of the
+   * old one waits to be moved out of its way (a model of it is open). A fetch would
+   * bring the other repository's history into the old one's checkout, and a release
+   * would push the old one's unreleased work to the other repository.
+   */
+  fetchRefused(fullName: string): string | undefined {
+    if (!this.asideWaits.has(fullName.toLowerCase())) return undefined;
+    return (
+      `${fullName} names another repository on its git host now: nothing is fetched from it or released to it ` +
+      "until the open models of the one designIQ has are closed and it is moved out of the way"
+    );
   }
 
   /** names listed by two connections, logged once each */

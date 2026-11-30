@@ -430,3 +430,45 @@ test("syncRepo: a reset whose cleanup failed after git reset --hard: every reset
   // the renamed model's old file is back: its todos went back with it
   assert.deepEqual(moves, ["processes/old.bpmn <- new"]);
 });
+
+test("syncRepo: a model opened while main was fetched refuses the reset right before it, after the fetch (review L20)", async () => {
+  const live: string[] = [];
+  let resetDone = false;
+  const { deps: d } = deps({
+    liveDocs: () => live,
+    workspaces: {
+      isHostRepo: () => false,
+      ensure: async () => "/ws",
+      resetToDefault: async (_repo, o) => {
+        // the fetch took a while: a colleague opened a model meanwhile
+        live.push("acme/models/processes/order.bpmn");
+        o?.check?.();
+        resetDone = true;
+        return { changed: ["processes/order.bpmn"] };
+      },
+    },
+  });
+  await assert.rejects(syncRepo(d, REPO), (e: unknown) => {
+    assert.ok(e instanceof AppError);
+    assert.equal(e.code, "sync/live-sessions");
+    assert.equal(e.status, 409);
+    return true;
+  });
+  assert.equal(resetDone, false, "nothing was reset under the new editor");
+  // another repository's room, or a preview nobody is in, does not refuse it
+  live.splice(0, live.length);
+  const other = deps({
+    liveDocs: () => live,
+    previews: { attended: () => false, retire: () => undefined, hold: () => () => undefined },
+    workspaces: {
+      isHostRepo: () => false,
+      ensure: async () => "/ws",
+      resetToDefault: async (_repo, o) => {
+        live.push("acme/other/processes/x.bpmn", "acme/models/processes/previewed.bpmn");
+        o?.check?.();
+        return { changed: [] };
+      },
+    },
+  });
+  assert.deepEqual(await syncRepo(other.deps, REPO), { branch: "main", changed: [] });
+});
