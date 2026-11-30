@@ -431,7 +431,7 @@ test("provider: a merge request's description runs no quick action, wherever its
   const sent = String(mr.description);
   assert.doesNotMatch(sent, /^[ \t]*\//m, "no line GitLab could run, nor one an editor takes the blanks off");
   // a word joiner shows nothing: each line reads as written
-  assert.deepEqual(sent.replaceAll("\u2060/", "/").split("\n"), body.replace("\r", "\n").split("\n"));
+  assert.deepEqual(sent.replaceAll("\u2060/", "/").split("\n"), body.replace(/\r\n?/g, "\n").split("\n"));
 });
 
 test("closeTodo: the note that names who closed it runs no quick action", async () => {

@@ -28,7 +28,7 @@ test("withoutClosingKeywords: no keyword of GitHub or GitLab is followed by the 
         const inert = withoutClosingKeywords(text);
         assert.doesNotMatch(inert, GITLAB_CLOSING, JSON.stringify(text));
         assert.doesNotMatch(inert, GITHUB_CLOSING, JSON.stringify(text));
-        assert.equal(inert.replaceAll(NBSP, " "), text.replace("\t", " "), `${JSON.stringify(text)} reads the same`);
+        assert.equal(inert.replaceAll(NBSP, " "), text.replaceAll("\t", " "), `${JSON.stringify(text)} reads the same`);
       }
     }
   }
