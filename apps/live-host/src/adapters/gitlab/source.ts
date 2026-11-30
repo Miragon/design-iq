@@ -32,7 +32,7 @@ import type {
   RepoPermission,
   SourceRepo,
 } from "../../ports/connection-source.ts";
-import { DefiniteDenial } from "../../ports/connection-source.ts";
+import { DefiniteDenial, PlatformCredentialRefused } from "../../ports/connection-source.ts";
 import type { GitProvider, GitUser } from "../../ports/git-provider.ts";
 import {
   encodedPath,
@@ -116,9 +116,9 @@ export function permissionOf(accessLevel: number): RepoPermission {
 const definite = (e: unknown): boolean => e instanceof GitLabHttpError && e.status === 403 && !e.rateLimited;
 
 /** a permission check GitLab could not answer because it refused the platform's token */
-export class GitLabTokenRefused extends Error {
-  constructor(message: string, cause: unknown) {
-    super(message, { cause });
+export class GitLabTokenRefused extends PlatformCredentialRefused {
+  constructor(message: string, cause?: unknown) {
+    super(message, cause === undefined ? undefined : { cause });
     this.name = "GitLabTokenRefused";
   }
 }
@@ -266,6 +266,13 @@ export function createGitLabSource(cfg: GitLabSourceConfig): RepoConnectionSourc
       // login (a GitHub name anyone may pick); only without such a claim is the login GitLab's
       if (user?.gitlabLogin === null) return "none";
       const login = user?.gitlabLogin ?? username;
+      // GitLab refused the token within the last minute and took no request since: this
+      // check would meet the same 401. Every gated request asks about every connected
+      // repository (application/authz.ts), so asking each time sent GitLab N checks per
+      // request while the token was refused; the first check after the minute is sent
+      if (cfg.watch?.refusing?.()) {
+        throw new GitLabTokenRefused("GitLab refused GITLAB_TOKEN within the last minute, not asked again yet");
+      }
       try {
         const id = await userIdOf(login);
         if (id === null) return "none";

@@ -195,3 +195,34 @@ widget's block (bound, as before, to the first such widget's resource, bpmn
 when its bundle is present), so a dist without the BPMN bundle still lets the
 other widgets go live. Still app-visibility, still absent under
 `LIVE_MCP_READONLY=1` and without a served live-capable widget.
+
+## Amendment (2026-11-30): the web app's live connection signs in with tickets too
+
+The pilot acceptance found that `/api/me` handed the browser session's id to page
+script as `wsToken`: the session cookie is HttpOnly, and the same id worked as a 12-hour
+REST bearer and websocket token for any script on the page. Decision: `/api/me` names
+the session only to a caller that sent it as its bearer (an editor's sign-in, a headless
+client), never to a cookie. Each time one of the web app's live connections signs in to
+a room (the first join, a reconnect, a sign-in after the session ended) it asks
+`POST /api/ws-ticket` for a ticket of that room with its cookie: the same single-use,
+room-bound, 60s ticket as the widget's, with one difference. The page's mint checks no
+repository; the join asks the write right then, exactly as a join on the session id
+does, so a refusal carries the join's own reason (`permission-denied`, an ended
+session's `SESSION_EXPIRED`). A ticket is no REST bearer. Authenticating the same-origin
+upgrade by its cookie was the other way; it was not taken because the upgrade's headers
+are fixed for the socket's life: a person who signs in again after the session ended
+could not sign the open socket in again without dropping it (and, on a board, every
+model room on it). The editor (VS Code) and the guest script keep the session id as
+their token.
+
+Since any signed-in person can mint a page's ticket, the store is bounded: one session
+holds at most 256 open tickets (its oldest gives way), a mint sweeps only the expired
+head of the store, so its cost does not grow with the tickets open, and the room must
+have a room's shape (`<repository>/<path of a model>`). The mint does not look the
+repository up: whether it is connected is the join's to say, alike for every name.
+
+What stays open: a script on the page (an XSS) still acts with the cookie while the page
+is open, and it could open the editor sign-in in a popup, which the IdP's single sign-on
+answers at once, and read the one-time code from the landing page of the same origin.
+The landing page sends `Cross-Origin-Opener-Policy: same-origin`, so the page that opened
+it keeps no handle on it, and no page may frame it.

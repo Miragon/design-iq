@@ -39,6 +39,7 @@ import { extractModelGraph } from "@designiq/notations/extract";
 
 import type { Session } from "../adapters/sqlite/sessions.ts";
 import { describeError } from "../domain/error-detail.ts";
+import { mapBounded } from "../domain/map-bounded.ts";
 import {
   discoverDecisions,
   discoverModels,
@@ -71,7 +72,11 @@ export interface OverviewDeps {
      *  optional: fakes without it report no conflicts */
     conflicts?(repo: ConnectedRepo): Promise<string[]>;
   };
-  access: { canWrite(session: Session, repo: ConnectedRepo): Promise<boolean> };
+  access: {
+    canWrite(session: Session, repo: ConnectedRepo): Promise<boolean>;
+    /** for the repo gate (application/authz.ts): absent, nobody without the write right learns of a repository */
+    knowsOf?(session: Session, repo: ConnectedRepo): Promise<boolean>;
+  };
   /** repo-qualified document names of live rooms */
   liveDocs: () => string[];
   /** whether a person may be in a loaded room (room-presence.ts
@@ -304,20 +309,6 @@ export async function listChanges(
  * rate limits) or fork dozens of git processes at once.
  */
 const REPO_CONCURRENCY = 8;
-
-/** Promise.all over `items` with at most `limit` in flight — results keep the input order. */
-async function mapBounded<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
-  const out = new Array<R>(items.length);
-  let next = 0;
-  const worker = async (): Promise<void> => {
-    while (next < items.length) {
-      const i = next++;
-      out[i] = await fn(items[i] as T);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return out;
-}
 
 /** models per notation id, in registry order — a notation without a model is omitted */
 function countByNotation(models: ReadonlyArray<{ notation: string }>): Record<string, number> {

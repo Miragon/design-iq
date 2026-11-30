@@ -988,7 +988,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       const { http } = hostUrls(serverUrl());
       const token = await vscode.window.showInputBox({
         prompt: plainText(
-          `Session token for ${http}: sign in there in the browser, open ${http}/api/me and paste its wsToken`,
+          `Session token for ${http}: sign in there in the browser and paste the value of its session cookie ` +
+            "(__Host-designiq_sid, designiq_sid over http, in the browser's developer tools)",
         ),
         password: true,
         ignoreFocusOut: true,

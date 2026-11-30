@@ -130,10 +130,17 @@ test("webhooks, /healthz and /api/me on a host whose GitLab connection is broken
   assert.deepEqual(await broken.json(), { status: "degraded" });
   opts.healthAuth = undefined;
 
-  // a signed-in person is told
+  // a signed-in person is told, by an editor's bearer and by the start page's cookie
+  // (whose answer carries no session id since it is split by credential)
   const me = await fetch(`${base}/api/me`, { headers: { authorization: `Bearer ${petra.id}` } });
   assert.equal(me.status, 200);
   assert.deepEqual((await me.json()).notices, [
     "designIQ's connection to GitLab is broken: GitLab refused its access token.",
   ]);
+  const page = await fetch(`${base}/api/me`, { headers: { cookie: `designiq_sid=${petra.id}` } });
+  assert.equal(page.status, 200);
+  const byCookie = (await page.json()) as { user: { login: string }; notices?: string[]; wsToken?: string };
+  assert.equal(byCookie.user.login, "petra");
+  assert.equal("wsToken" in byCookie, false, "page script gets no credential");
+  assert.deepEqual(byCookie.notices, ["designIQ's connection to GitLab is broken: GitLab refused its access token."]);
 });

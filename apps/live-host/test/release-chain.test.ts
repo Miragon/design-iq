@@ -416,3 +416,28 @@ test("a release cut off between its push and its pull request: the next start re
   assert.equal(git(f.ws, "branch", "--list", "release/*"), "", "no local release branch is left");
   assert.equal(existsSync(pushes), false, "nothing is left on record");
 });
+
+test("a release whose branch is taken (same title, same second, same nonce) is a 409 in words, not git's command line (finding 2)", async () => {
+  const f = fixture({ "processes/a.bpmn": "<a/>\n" });
+  f.edit({ "processes/a.bpmn": "<a>changed</a>\n" });
+  const now = new Date("2026-11-30T09:54:56Z");
+  // the other release of that name holds its branch in the workspace right now
+  git(f.ws, "branch", "release/same-file-2026-11-30-09-54-56-a1b2c3");
+  const p = provider(async () => assert.fail("no pull request without a branch of its own"));
+  const refused = await pushingTo(f.bare, () =>
+    releaseFiles(deps(f), SESSION, p, REPO, { files: ["processes/a.bpmn"], title: "Same file" }, now, "a1b2c3"),
+  ).then(
+    () => assert.fail("the release went through"),
+    (e: unknown) => e,
+  );
+  assert.ok(refused instanceof AppError);
+  assert.equal(refused.status, 409);
+  assert.equal(refused.code, "release/busy");
+  assert.match(
+    refused.message,
+    /^another release is being prepared under the same branch name .* Release again in a moment\.$/,
+  );
+  assert.doesNotMatch(refused.message, /Command failed|worktree add|designiq-release-|\/tmp\/|workspaces/);
+  // the one under way keeps its branch
+  assert.match(git(f.ws, "branch", "--list", "release/*"), /release\/same-file-2026-11-30-09-54-56-a1b2c3/);
+});

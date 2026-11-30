@@ -60,6 +60,17 @@ export class DefiniteDenial extends Error {
   }
 }
 
+/** the provider refused the platform's own credential (GitLab: an expired or revoked
+ *  GITLAB_TOKEN), so it cannot answer about anyone until a new one is set. No denial:
+ *  the last known answer stands in (repos/access.ts). The adapter's log names the
+ *  credential, so a check that meets it needs no line of its own every time */
+export class PlatformCredentialRefused extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = "PlatformCredentialRefused";
+  }
+}
+
 /** a user's effective permission on a repo (GitHub's collaborator-permission levels) */
 export type RepoPermission = "admin" | "maintain" | "write" | "read" | "none";
 const WRITE_LEVELS: ReadonlySet<RepoPermission> = new Set(["admin", "maintain", "write"]);

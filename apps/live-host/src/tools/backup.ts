@@ -28,6 +28,9 @@ import { dirname, join, resolve } from "node:path";
 
 import { openLiveDb } from "../adapters/sqlite/open.ts";
 
+// the copy holds what live.db holds: for this user only, as the Live Host writes it
+process.umask(0o077);
+
 const dataDir = process.env.LIVE_DATA_DIR ?? resolve(import.meta.dirname, "..", "..", "..", "..", ".live");
 const source = join(dataDir, "live.db");
 if (!existsSync(source)) {

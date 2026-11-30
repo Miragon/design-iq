@@ -121,7 +121,7 @@ test("plainText: ordinary names, reasons and URLs read the same", () => {
   for (const text of [
     "designIQ: Ada Lovelace renamed order-to-cash.bpmn to order (v2) [draft].bpmn.",
     "designIQ: access to acme/models/processes/order.bpmn denied (permission-denied).",
-    "Session token for https://live.example.com: sign in there in the browser, open https://live.example.com/api/me and paste its wsToken",
+    "Session token for https://live.example.com: sign in there in the browser and paste the value of its session cookie (__Host-designiq_sid, designiq_sid over http, in the browser's developer tools)",
     "designIQ: sign-in failed — https://live.example.com has no editor sign-in yet (older Live Host)",
     "Model path in acme/models (repo-relative)",
   ]) {

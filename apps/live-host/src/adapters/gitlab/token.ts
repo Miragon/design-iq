@@ -82,9 +82,14 @@ export function createGitLabToken(
    *  the next request GitLab answers asks again. A GitLab without the endpoint (404) is
    *  not asked on every request */
   let askAgain = false;
+  /** when GitLab last refused the token (a request's 401, or its own word); 0: it took
+   *  a request since. A refusal that sticks (a GitLab without the endpoint that ends it)
+   *  keeps no request from GitLab for longer than recheckMs */
+  let lastRefusal = 0;
   const base = api.baseUrl.replace(/\/$/, "");
 
   function refusedNow(reason: string): void {
+    lastRefusal = now();
     if (current.state === "refused") return;
     current = { state: "refused", reason, since: now() };
     console.error(
@@ -188,11 +193,18 @@ export function createGitLabToken(
       if (now() - lastCheck >= recheckMs) void check();
     },
     answered() {
+      lastRefusal = 0;
       // a request it took while it counts as refused: ask whether it works again; while
       // nothing is known (a boot GitLab did not answer): ask now that it answers
       const ask =
         current.state === "refused" || current.state === "unchecked" || (current.state === "unknown" && askAgain);
       if (ask) askSoon();
+    },
+    refusing() {
+      // within the minute after a refusal: the permission checks every gated request
+      // asks for every connected repository (application/authz.ts) are not sent, each
+      // would meet the same 401. The first after it is, and asks GitLab about its token
+      return current.state === "refused" && now() - lastRefusal < recheckMs;
     },
   };
 

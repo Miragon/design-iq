@@ -52,6 +52,15 @@ test("Keycloak is published on the loopback only", () => {
   for (const port of ports) assert.match(port, /^127\.0\.0\.1:\d+:\d+$/, port);
 });
 
+test("behind the TLS proxy Keycloak reads X-Forwarded-*, so its session cookies are Secure (finding 29)", () => {
+  const env = keycloak.environment as Record<string, string>;
+  assert.equal(env.KC_PROXY_HEADERS, "xforwarded");
+  // the step that moves Keycloak behind the proxy says what the proxy must send
+  const quickstart = readFileSync(resolve(DEPLOY, "../docs/on-prem/idp-quickstart.md"), "utf8");
+  assert.match(quickstart, /KC_PROXY_HEADERS/);
+  assert.match(quickstart, /X-Forwarded-Proto/);
+});
+
 test("the admin password has no default, and nothing but the release pin stops a compose up without the profile", () => {
   const env = keycloak.environment as Record<string, string>;
   assert.equal(env.KC_BOOTSTRAP_ADMIN_PASSWORD, "${KEYCLOAK_ADMIN_PASSWORD:-}");

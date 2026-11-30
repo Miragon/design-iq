@@ -110,7 +110,7 @@ export function makeOidcVerifier(cfg: OidcVerifierConfig): OidcVerify {
     if (typeof login !== "string" || login.length === 0) {
       throw new AppError(
         "auth/missing-claim",
-        `token carries no '${cfg.loginClaim}' claim — configure the IdP to issue the git-provider login`,
+        `token carries no '${cfg.loginClaim}' claim: configure the IdP to issue the git-provider login`,
         { status: 401, expose: true },
       );
     }

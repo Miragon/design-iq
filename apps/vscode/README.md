@@ -97,10 +97,14 @@ the scheme when the host refuses it. Browser-hosted VS Code (vscode.dev) is not
 covered.
 
 **Older hosts, or no way back into the editor:** _designIQ: Sign in with a
-session token…_ takes a token by hand. Sign in to the host in your browser,
-open `<host>/api/me` and paste its `wsToken` — the extension verifies it
-against `/api/me`, shows you in the status bar and reconnects open documents
-under that identity. The browser sign-in probes the host first and points
+session token…_ takes a token by hand. Sign in to the host in your browser and
+paste the value of its session cookie, `__Host-designiq_sid` (`designiq_sid`
+over plain http), from the browser's developer tools (Application or Storage,
+Cookies). The page itself never sees it: the cookie is HttpOnly, and the host
+no longer names the session in `<host>/api/me` (older hosts show it there as
+`wsToken`). The extension verifies it against `/api/me`, shows you in the
+status bar and reconnects open documents under that identity. That session is
+the browser's: signing out there signs the editor out too. The browser sign-in probes the host first and points
 you here when the host has no editor sign-in yet. Whatever credential is in
 use, presence shows the identity the host assigns it.
 

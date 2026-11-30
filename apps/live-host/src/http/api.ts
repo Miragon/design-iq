@@ -14,6 +14,7 @@
  *        …?editor=<scheme>&editor_state=<nonce> → the SAME login landing in an editor (editor-login.ts)
  *   POST /auth/exchange                          → editor sign-in: one-time code → Me (session id as wsToken)
  *   GET  /api/me, POST /api/logout               (logout: cookie session, or the Bearer session id)
+ *   POST /api/ws-ticket                          → a single-use ticket for one live join of a room (pages)
  *   PUT  /api/me/favorites/:owner/:repo          → favorite a repository (repo write required; 409 past the cap)
  *   DELETE /api/me/favorites/:owner/:repo        → un-favorite (session only — always possible)
  *   PUT  /api/me/recent/:owner/:repo             → record a visit of the repository (repo write required)
@@ -114,6 +115,8 @@ import type {
   TodoTypeWire,
   TodoWire,
   VersionWire,
+  WsTicketBody,
+  WsTicketWire,
 } from "@designiq/contracts/live-host";
 import { AppError, bearerAuth, errorBody, readBody, redirect, securityHeaders, send } from "@designiq/http-kit";
 
@@ -184,6 +187,7 @@ import {
 import type { WsTicketStore } from "../application/ws-tickets.ts";
 import { isCrossSite } from "../auth/none.ts";
 import { describeError } from "../domain/error-detail.ts";
+import { roomShaped } from "../domain/rooms.ts";
 import { bounded, inRequest, requestIdOf } from "../log.ts";
 import type { RepoConnectionSource } from "../ports/connection-source.ts";
 import type { GitProvider } from "../ports/git-provider.ts";
@@ -199,10 +203,12 @@ import {
   editorReturnUri,
   editorSchemes,
   encodeEditorCookie,
+  isWebScheme,
   parseEditorLogin,
   unlistedScheme,
 } from "./editor-login.ts";
 import { handleMcp } from "./mcp.ts";
+import { signInRefusal, signInRefusedPage } from "./sign-in-refused.ts";
 import { serveStatic, webBuild } from "./static.ts";
 
 export interface ApiOptions {
@@ -221,7 +227,8 @@ export interface ApiOptions {
   endSession?: (sessionId: string) => void;
   registry: RepoRegistry;
   workspaces: WorkspaceManager;
-  access: Pick<AccessCache, "canWrite" | "invalidate">;
+  /** `knowsOf` absent: a person without the write right is told a repository is not connected (application/authz.ts) */
+  access: Pick<AccessCache, "canWrite" | "invalidate"> & Partial<Pick<AccessCache, "knowsOf">>;
   /** LIVE_AUTH=none (auth/none.ts, ADR 0007): the ONE principal every request
    * resolves to, whatever credential it carries — absent = authenticated mode */
   local?: Session;
@@ -333,8 +340,9 @@ export interface ApiOptions {
    *  before any sign-in, an editor scheme nobody listed): anyone can cause as many as
    *  they like, so server.ts throttles them (review M51). Absent: console.log */
   strangerLine?: (line: string) => void;
-  /** single-use ws tickets for the MCP-App widget's live Yjs connection
-   * (application/ws-tickets.ts) — absent = the widget stays on bridge autosave */
+  /** single-use ws tickets for the MCP-App widget's live Yjs connection and the web
+   * app's (application/ws-tickets.ts); absent = the widget stays on bridge autosave,
+   * and POST /api/ws-ticket answers 501 */
   wsTickets?: WsTicketStore;
   /** single-use sign-in codes for EDITOR logins (application/login-codes.ts,
    * http/editor-login.ts) — absent = a ?editor= login start answers 501 */
@@ -404,12 +412,30 @@ async function jsonBody<T>(req: IncomingMessage, res: ServerResponse, maxBytes?:
   }
 }
 
+/** text inside a quoted challenge parameter (RFC 6750 §3: printable ASCII without " and \\) */
+const challengeText = (text: string): string => text.replace(/["\\]/g, "'").replace(/[^\x20-\x7e]/g, "-");
+
 /** the browser-reachable auth surface that answers CORS (public metadata + /mcp) */
 const CORS_PATHS = new Set([
   "/.well-known/oauth-protected-resource",
   "/.well-known/oauth-protected-resource/mcp",
   "/mcp",
 ]);
+
+/**
+ * The editor sign-in's landing page holds the one-time code its editor exchanges for a
+ * session (http/editor-login.ts), so no other page of this origin may reach into it: a
+ * script there (one XSS) could open the editor sign-in in a popup, read the code from the
+ * landing's link and exchange it with its own verifier (review of finding 1). COOP takes
+ * the opener's handle on the window; no page may frame it (as every answer here), and
+ * the page itself loads and runs nothing (its style and font are inline).
+ */
+const EDITOR_LANDING_HEADERS = {
+  "cross-origin-opener-policy": "same-origin",
+  "content-security-policy":
+    "default-src 'none'; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'; " +
+    "frame-ancestors 'none'",
+} as const;
 
 export function startApi(port: number, opts: ApiOptions): Server {
   const secure = opts.publicUrl.startsWith("https");
@@ -459,6 +485,20 @@ export function startApi(port: number, opts: ApiOptions): Server {
     if (editor === null) {
       const unlisted = unlistedScheme(params, opts.editorSchemes ?? editorSchemes(undefined));
       if (unlisted !== undefined) {
+        // a web scheme is never a return target, whatever LIVE_EDITOR_SCHEMES says (it
+        // would hand the sign-in code to a page): the operator cannot add it either
+        if (isWebScheme(unlisted)) {
+          (opts.strangerLine ?? console.log)(
+            `editor sign-in refused: '${unlisted}' is a web scheme, never an editor's`,
+          );
+          send(res, 400, {
+            error:
+              `an editor sign-in never returns to the web scheme '${unlisted}': it returns to an editor's own ` +
+              "URI scheme (vscode, cursor and the like)",
+            code: "auth/editor-scheme",
+          });
+          return null;
+        }
         // an editor this host does not know yet: say which, so the operator can add it
         (opts.strangerLine ?? console.log)(
           `editor sign-in refused: scheme '${unlisted}' is not in the editors' list or LIVE_EDITOR_SCHEMES`,
@@ -493,9 +533,102 @@ export function startApi(port: number, opts: ApiOptions): Server {
       return send(res, 200, editorReturnPage(editorReturnUri(editor, code), session.user.login), {
         "content-type": "text/html; charset=utf-8",
         "set-cookie": [...clearFlow, clearEditorCookie(secure)],
+        ...EDITOR_LANDING_HEADERS,
       });
     }
     return redirect(res, "/", { "set-cookie": [sessionCookie(session.id, secure), ...clearFlow] });
+  };
+
+  /** the IdP's callback of a browser sign-in: the session, or a typed refusal it throws */
+  const oidcCallback = async (
+    oidcLogin: NonNullable<ApiOptions["oidcLogin"]>,
+    req: IncomingMessage,
+    res: ServerResponse,
+    url: URL,
+    clearFlow: string[],
+  ): Promise<void> => {
+    if (
+      !opts.sessions.verifyState(
+        url.searchParams.get("state"),
+        "oidc",
+        readCookie(req.headers.cookie, cookieName(OAUTH_COOKIE, secure)),
+      )
+    ) {
+      throw new AppError(
+        "auth/invalid-state",
+        "this sign-in is no longer valid: it was finished already, it is older than ten minutes, or it was " +
+          "started in another browser",
+        { status: 400, expose: true },
+      );
+    }
+    const denied = url.searchParams.get("error");
+    if (denied) {
+      throw new AppError("auth/idp-refused", `the identity provider refused the sign-in (${bounded(denied, 100)})`, {
+        status: 401,
+        expose: true,
+      });
+    }
+    const code = url.searchParams.get("code");
+    const verifier = readCookie(req.headers.cookie, cookieName(PKCE_COOKIE, secure));
+    if (!code || !verifier) {
+      throw new AppError("auth/missing-code", "the identity provider sent no sign-in code back", {
+        status: 400,
+        expose: true,
+      });
+    }
+    const { accessToken } = await oidcLogin.exchangeCode(code, `${opts.publicUrl}/auth/oidc/callback`, verifier);
+    // fail closed: signature, issuer, audience, login claim, and in cell
+    // mode the tenant gate. A token for ANOTHER tenant is not an error page
+    // but a routing problem: the platform's login re-routes to the right cell.
+    let id: { login: string; name: string; sub: string; gitlabLogin?: string | null };
+    try {
+      if (!opts.oidc) {
+        throw new AppError("auth/not-configured", "the sign-in is not set up completely on this Live Host", {
+          status: 503,
+          expose: true,
+        });
+      }
+      id = await opts.oidc.verify(accessToken);
+    } catch (e) {
+      if (e instanceof AppError && e.code === "auth/wrong-tenant" && opts.controlPlaneUrl) {
+        // the session is scoped to ANOTHER tenant's org: ask the platform
+        // to rescope it to THIS one (silent with a live IdP session), so a
+        // cross-workspace bookmark self-heals instead of dead-ending
+        const org = opts.tenantInstallationId !== undefined ? `?org=${opts.tenantInstallationId}` : "";
+        return redirect(res, `${opts.controlPlaneUrl}/login${org}`, { "set-cookie": clearFlow });
+      }
+      throw e;
+    }
+    const session = opts.sessions.create({
+      login: id.login,
+      name: id.name,
+      avatarUrl: null,
+      provider: "oidc",
+      ...(id.gitlabLogin !== undefined ? { gitlabLogin: id.gitlabLogin } : {}),
+    });
+    console.log(`oidc login: @${id.login}`);
+    return finishLogin(req, res, session, clearFlow);
+  };
+
+  /** a browser sign-in the callback refused: logged like any refusal, answered with a page */
+  const refuseSignIn = (req: IncomingMessage, res: ServerResponse, url: URL, e: unknown, clearFlow: string[]) => {
+    const refusal = signInRefusal(e);
+    const code = e instanceof AppError ? ` ${e.code}` : "";
+    const line = `${refusal.status}${code} on ${req.method} ${url.pathname}: ${describeError(e)}`;
+    if (refusal.status >= 500) console.error(line);
+    else if (code === " auth/wrong-tenant") console.warn(`security: ${line}`);
+    // anyone can open the callback as often as they like: throttled like every stranger's refusal
+    else (opts.strangerLine ?? console.log)(bounded(line, 1000));
+    const editor = decodeEditorCookie(
+      readCookie(req.headers.cookie, cookieName(EDITOR_COOKIE, secure)),
+      opts.editorSchemes,
+    );
+    const requestId = String(res.getHeader("x-request-id") ?? "");
+    return send(res, refusal.status, signInRefusedPage(refusal, requestId, editor !== undefined), {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "set-cookie": clearFlow,
+    });
   };
 
   // RFC 9728: 401s advertise where the protected-resource metadata lives, so
@@ -507,16 +640,25 @@ export function startApi(port: number, opts: ApiOptions): Server {
     pathname === "/mcp" || pathname.startsWith("/mcp/")
       ? "/.well-known/oauth-protected-resource/mcp"
       : "/.well-known/oauth-protected-resource";
-  const challenge = (pathname: string): Record<string, string> => {
+  // `refused`: the token the request presented and why it was refused. RFC 6750 §3.1:
+  // such a challenge carries error="invalid_token" and the reason, so an MCP client can
+  // tell a token it must replace from a request that had none (§3: then no error)
+  const challenge = (pathname: string, refused?: AppError): Record<string, string> => {
     if (!opts.oidc) return {};
     let v = `Bearer resource_metadata="${opts.publicUrl}${prmPath(pathname)}"`;
     // the challenge scope is authoritative for the client (SEP-835); emit it
     // only when configured, else clients request an empty scope
     if (opts.oidc.scopes?.length) v += `, scope="${opts.oidc.scopes.join(" ")}"`;
+    if (refused) v += `, error="invalid_token", error_description="${challengeText(refused.message)}"`;
     return { "www-authenticate": v };
   };
-  const unauthorized = (res: ServerResponse, body: unknown, pathname: string): void =>
-    send(res, 401, body, challenge(pathname));
+  /** no session: a request without credentials is not logged in; one whose bearer is
+   *  neither a JWT nor a session id (garbage, a session that ended) presented an invalid token */
+  const unauthorized = (req: IncomingMessage, res: ServerResponse, pathname: string): void => {
+    if (!req.headers.authorization) return send(res, 401, { error: "not logged in" }, challenge(pathname));
+    const refused = new AppError("auth/invalid-token", "invalid bearer token", { status: 401, expose: true });
+    return send(res, 401, { error: refused.message, code: refused.code }, challenge(pathname, refused));
+  };
 
   /** RFC 9728 metadata body for one resource identifier (guard `opts.oidc` at the call). */
   const prm = (resource: string): Record<string, unknown> => ({
@@ -555,9 +697,10 @@ export function startApi(port: number, opts: ApiOptions): Server {
     try {
       return await authorizeRepo(opts, session, fullName);
     } catch (e) {
-      const err = e as AppError;
+      // what nobody worded for a caller goes to the catch-all: a 500 with the request id
+      if (!(e instanceof AppError)) throw e;
       // the code too (repo/not-connected, repo/no-write-access): a client words the page by it
-      send(res, err.status ?? 500, { error: err.message, ...(typeof err.code === "string" ? { code: err.code } : {}) });
+      send(res, e.status, { error: e.message, code: e.code });
       return undefined;
     }
   };
@@ -718,58 +861,13 @@ export function startApi(port: number, opts: ApiOptions): Server {
       }
       if (opts.oidcLogin && url.pathname === "/auth/oidc/callback") {
         const clearFlow = [clearOauthCookie(secure), clearPkceCookie(secure), clearEditorCookie(secure)];
-        if (
-          !opts.sessions.verifyState(
-            url.searchParams.get("state"),
-            "oidc",
-            readCookie(req.headers.cookie, cookieName(OAUTH_COOKIE, secure)),
-          )
-        ) {
-          return send(res, 400, { error: "invalid OAuth state" }, { "set-cookie": clearFlow });
-        }
-        const denied = url.searchParams.get("error");
-        if (denied) {
-          return send(
-            res,
-            401,
-            { error: `sign-in refused by the identity provider: ${denied}` },
-            { "set-cookie": clearFlow },
-          );
-        }
-        const code = url.searchParams.get("code");
-        const verifier = readCookie(req.headers.cookie, cookieName(PKCE_COOKIE, secure));
-        if (!code || !verifier) return send(res, 400, { error: "missing code" }, { "set-cookie": clearFlow });
-        const { accessToken } = await opts.oidcLogin.exchangeCode(
-          code,
-          `${opts.publicUrl}/auth/oidc/callback`,
-          verifier,
-        );
-        // fail closed: signature, issuer, audience, login claim — and in cell
-        // mode the tenant gate. A token for ANOTHER tenant is not an error page
-        // but a routing problem: the platform's login re-routes to the right cell.
-        let id: { login: string; name: string; sub: string; gitlabLogin?: string | null };
         try {
-          if (!opts.oidc) return send(res, 503, { error: "OIDC login not configured" });
-          id = await opts.oidc.verify(accessToken);
+          return await oidcCallback(opts.oidcLogin, req, res, url, clearFlow);
         } catch (e) {
-          if (e instanceof AppError && e.code === "auth/wrong-tenant" && opts.controlPlaneUrl) {
-            // the session is scoped to ANOTHER tenant's org — ask the platform
-            // to rescope it to THIS one (silent with a live IdP session), so a
-            // cross-workspace bookmark self-heals instead of dead-ending
-            const org = opts.tenantInstallationId !== undefined ? `?org=${opts.tenantInstallationId}` : "";
-            return redirect(res, `${opts.controlPlaneUrl}/login${org}`, { "set-cookie": clearFlow });
-          }
-          throw e;
+          // a person in a browser reads this: a page with the reason and a way back,
+          // never the REST error JSON (finding 26)
+          return refuseSignIn(req, res, url, e, clearFlow);
         }
-        const session = opts.sessions.create({
-          login: id.login,
-          name: id.name,
-          avatarUrl: null,
-          provider: "oidc",
-          ...(id.gitlabLogin !== undefined ? { gitlabLogin: id.gitlabLogin } : {}),
-        });
-        console.log(`oidc login: @${id.login}`);
-        return finishLogin(req, res, session, clearFlow);
       }
       // the IdP is the only browser login (ADR 0007): unconfigured, its routes
       // are a 404 — never the SPA fallthrough
@@ -820,15 +918,37 @@ export function startApi(port: number, opts: ApiOptions): Server {
       }
       if (url.pathname === "/api/me") {
         const session = await sessionOf(req);
-        if (!session) return unauthorized(res, { error: "not logged in" }, url.pathname);
-        // NB for an OIDC-JWT session wsToken is the synthetic id — NOT a usable
-        // ws token (the ws join stays session-id-only for now)
+        if (!session) return unauthorized(req, res, url.pathname);
+        // the session id only to a caller that holds it already (an editor's or a
+        // headless client's bearer), never to a cookie: page script never holds the
+        // credential the HttpOnly cookie keeps from it, and a page's live connection
+        // signs in with a ticket (POST /api/ws-ticket, finding 1). NB for an OIDC-JWT
+        // session wsToken is the synthetic id, NOT a usable ws token
+        const fromCookie = readCookie(req.headers.cookie, cookieName(COOKIE, secure)) === session.id;
         const notices = opts.connectionNotices?.() ?? [];
         return send(res, 200, {
           user: session.user,
-          wsToken: session.id,
+          ...(fromCookie ? {} : { wsToken: session.id }),
           ...(notices.length > 0 ? { notices } : {}),
         } satisfies Me);
+      }
+      // a page's live connection signs in to one room with a single-use ticket, asked
+      // for with its cookie at each sign-in (application/ws-tickets.ts): no REST bearer,
+      // a minute long, and the join checks the write right as for the session itself
+      if (url.pathname === "/api/ws-ticket") {
+        if (req.method !== "POST") return send(res, 405, { error: "method not allowed" });
+        const session = await sessionOf(req);
+        if (!session) return unauthorized(req, res, url.pathname);
+        if (!opts.wsTickets) return send(res, 501, { error: "live tickets are not available on this host" });
+        const body = await jsonBody<WsTicketBody>(req, res, 4096);
+        if (!body) return;
+        // a room's shape, not more: whether its repository is connected is the join's to
+        // say, alike for every name (finding 17)
+        if (typeof body.room !== "string" || !roomShaped(body.room)) {
+          return send(res, 400, { error: "room must be <repository>/<path of a model>" });
+        }
+        const ticket = opts.wsTickets.issue(session.user, body.room, session, { checked: false });
+        return send(res, 200, { ticket } satisfies WsTicketWire);
       }
       if (url.pathname === "/api/logout" && req.method === "POST") {
         // the cookie session — or, for an editor / headless client, the Bearer
@@ -859,7 +979,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
       const meRoute = url.pathname.match(/^\/api\/me\/(favorites|recent)\/(.+)$/);
       if (meRoute) {
         const session = await sessionOf(req);
-        if (!session) return unauthorized(res, { error: "not logged in" }, url.pathname);
+        if (!session) return unauthorized(req, res, url.pathname);
         if (!opts.favorites) return send(res, 501, { error: "favorites are not available on this host" });
         const deps = { ...opts, favorites: opts.favorites };
         const fullName = meRoute[2] ?? "";
@@ -889,7 +1009,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
       // repo OVERVIEW
       if (url.pathname === "/api/repos") {
         const session = await sessionOf(req);
-        if (!session) return unauthorized(res, { error: "not logged in" }, url.pathname);
+        if (!session) return unauthorized(req, res, url.pathname);
         if (url.searchParams.has("refresh")) {
           // session-gated explicit refresh → force a real sync (bypass the 10s
           // coalesce) so a repo just added on GitHub appears now
@@ -922,7 +1042,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
       );
       if (repoRoute) {
         const session = await sessionOf(req);
-        if (!session) return unauthorized(res, { error: "not logged in" }, url.pathname);
+        if (!session) return unauthorized(req, res, url.pathname);
         const repo = await repoOf(res, session, repoRoute[1] ?? "");
         if (!repo) return;
         if (repoRoute[2] === "processes") {
@@ -1438,7 +1558,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
           );
         }
         const session = await sessionOf(req);
-        if (!session) return unauthorized(res, { error: "not logged in" }, url.pathname);
+        if (!session) return unauthorized(req, res, url.pathname);
         return handleMcp(req, res, opts, session);
       }
 
@@ -1458,9 +1578,10 @@ export function startApi(port: number, opts: ApiOptions): Server {
         return serveStatic(opts.webDist, url.pathname, req, res, spaCsp);
       return send(res, 405, { error: "method not allowed" });
     } catch (e) {
-      // always log the full detail server-side; return it only to an authenticated
-      // session (release conflicts etc. are actionable for the user), never to an
-      // anonymous caller (fs paths / GitHub API bodies are operator information)
+      // always log the full detail server-side; an AppError's message goes to an
+      // authenticated session (release conflicts etc. are actionable for the user),
+      // never to an anonymous caller, and an error nobody worded (a git command line,
+      // a path, a provider's API answer) to nobody: its body names the request id
       // the status the caller gets, and the cause chain with it: a fetch that failed
       // behind a proxy or on an internal CA says so (domain/error-detail.ts). A
       // refusal (4xx: a bearer token that expired, a file that is not there) is no
@@ -1491,10 +1612,19 @@ export function startApi(port: number, opts: ApiOptions): Server {
       else if (!authed) (opts.strangerLine ?? console.log)(bounded(line, 1000));
       else console.log(line);
       // typed AppErrors (release gates: 409/422/404; JWT verify: 401) carry
-      // their own status + machine code; plain Errors map to the 500 body.
+      // their own status + machine code; anything else is the fixed 500 body with
+      // the request id, its detail only in the line above (finding 2).
       // 401s additionally carry the OIDC discovery challenge (RFC 9728).
-      const { status, body } = errorBody(e, { authenticated: authed });
-      return send(res, status, body, status === 401 ? challenge(url.pathname) : {});
+      const { status, body } = errorBody(e, {
+        authenticated: authed,
+        requestId: String(res.getHeader("x-request-id") ?? "") || undefined,
+      });
+      return send(
+        res,
+        status,
+        body,
+        status === 401 ? challenge(url.pathname, e instanceof AppError ? e : undefined) : {},
+      );
     }
   };
   // every request runs under its id (the client's or proxy's X-Request-Id when it is

@@ -128,8 +128,17 @@ test("an SVG opened on its own runs no script and loads nothing", async () => {
 
 test("the content API's authorization: signed in, and write access to the repository", async () => {
   assert.equal((await get(repoImageRoute(MODELS.fullName, "docs/assets/map.png"), {})).status, 401);
-  assert.equal((await image("docs/assets/map.png", SECRET.fullName)).status, 403);
-  assert.equal((await image("docs/assets/map.png", "acme/unknown")).status, 404);
+  // no access and not connected answer alike: no repository name can be probed (finding 17)
+  const secret = await image("docs/assets/map.png", SECRET.fullName);
+  const unknown = await image("docs/assets/map.png", "acme/unknown");
+  assert.deepEqual(
+    [secret.status, await secret.json()],
+    [404, { error: `not a connected repository: ${SECRET.fullName}`, code: "repo/not-connected" }],
+  );
+  assert.deepEqual(
+    [unknown.status, await unknown.json()],
+    [404, { error: "not a connected repository: acme/unknown", code: "repo/not-connected" }],
+  );
 });
 
 test("only images, only the repository's own files, none past the size cap", async () => {

@@ -17,7 +17,8 @@ test("a repository the Live Host does not know, or the person cannot write to, i
     new ApiError("not a connected repository: acme/models", 404, "repo/not-connected"),
     subject,
   );
-  assert.equal(unknown.title, "acme/models is not connected to this Live Host");
+  // also the answer for a repository the person has no access to (finding 17)
+  assert.equal(unknown.title, "acme/models is not connected to this Live Host, or not open to you");
   assert.equal(unknown.reason, undefined, "the title says it already");
   const denied = loadErrorText(
     new ApiError("@ada: no write access to acme/models", 403, "repo/no-write-access"),

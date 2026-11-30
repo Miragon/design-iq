@@ -62,6 +62,7 @@ import {
   fetchFileAtCommit,
   fetchModels,
   type FileCommitWire,
+  liveTicket,
   type Me,
   type ModelInfo,
   presenceColor,
@@ -159,6 +160,7 @@ export function LiveEditor({
   backDir,
   revealElementId,
   me,
+  signedInAt,
 }: {
   repo: string;
   processId: string;
@@ -168,6 +170,9 @@ export function LiveEditor({
   /** deep-link target (?element=<id>) — revealed ONCE after the first diagram import */
   revealElementId?: string;
   me: Me;
+  /** when the person's session was last read (the ["me"] query's dataUpdatedAt): a
+   *  new sign-in reads it anew and signs a refused room in again */
+  signedInAt: number;
 }) {
   const notation = byExtension(docPath);
   const plugin = webPlugin(notation?.id);
@@ -207,17 +212,17 @@ export function LiveEditor({
   shownRef.current = toolbarStatus;
   const unsyncedRef = useRef(0);
   const changesRef = useRef<UnconfirmedSource | undefined>(undefined);
-  // the token the session signs in with, read at every sign-in: a new sign-in (the
-  // person signed in again after the session ended) reaches the open session, which
-  // keeps its document and what is unconfirmed in it, instead of a new one
-  const tokenRef = useRef(me.wsToken);
-  tokenRef.current = me.wsToken;
-  /** signs the editor's rooms in again with the current token, set by the session effect */
+  // each sign-in of a room asks for a ticket of it with the session cookie (lib/api.ts
+  // liveTicket): a new sign-in (the person signed in again after the session ended)
+  // reaches the open session, which keeps its document and what is unconfirmed in it,
+  // instead of a new one. Every read of the session tries it: a room that was not
+  // refused ignores it
+  /** signs the editor's refused rooms in again, set by the session effect */
   const reauthenticateRef = useRef<() => void>(() => undefined);
-  const firstToken = useRef(me.wsToken);
+  const firstRead = useRef(signedInAt);
   useEffect(() => {
-    if (me.wsToken !== firstToken.current) reauthenticateRef.current();
-  }, [me.wsToken]);
+    if (signedInAt !== firstRead.current) reauthenticateRef.current();
+  }, [signedInAt]);
   /** the host could not store the room's latest changes (its store notice): the
    *  room has them, the unsynced count is 0, and they are in no store */
   const [notStored, setNotStored] = useState<NotStored | null>(null);
@@ -371,7 +376,7 @@ export function LiveEditor({
 
   useEffect(() => {
     let cancelled = false;
-    const token = () => tokenRef.current;
+    const token = liveTicket;
     const session = openLiveSession({
       url: config.wsUrl,
       // room name = <repo-full-name>/<repo-relative-path> (@designiq/contracts/live)
@@ -876,7 +881,7 @@ export function LiveEditor({
       keepStateRef.current = null;
       session.destroy(); // provider AND socket
     };
-    // NOT me.wsToken: a new sign-in signs the open session in again
+    // NOT the session's reads: a new sign-in signs the open session in again
     // (reauthenticateRef), a new session would drop its unconfirmed changes
   }, [repo, docPath]);
 

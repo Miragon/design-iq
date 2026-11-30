@@ -18,11 +18,18 @@
  *   - the check ERRORS       → fall back to the last known answer, never cache
  *     (a provider blip must not lock users out for 5 min): this session's, else
  *     the person's last one in live.db (AccessAnswers) if at most a day old, so
- *     a restart during a provider outage does not lock everyone out
+ *     a restart during a provider outage does not lock everyone out. A provider
+ *     that refuses the platform's own credential is logged once per repository
+ *     until it answers again, not once per check
  *
  * Concurrent checks for the same (session, repo) share ONE provider round
  * trip: the overview checks its repos in parallel (#212), and a room join may
  * ask for the same key meanwhile.
+ *
+ * Whether a person without the write right can still READ the repository at the
+ * provider is kept beside the answer (knowsOf): who can read it knows it exists and
+ * hears why they cannot open it, everyone else is told nothing more than of a
+ * repository that is not connected (application/authz.ts, finding 17).
  *
  * An open room connection asks again while it stays open (application/live-grants.ts):
  * `revoked` is true only on a definite no, never because the provider could not
@@ -34,6 +41,7 @@ import { describeError } from "../domain/error-detail.ts";
 import {
   DefiniteDenial,
   permissionGrantsWrite,
+  PlatformCredentialRefused,
   type RepoConnectionSource,
   type RepoPermission,
 } from "../ports/connection-source.ts";
@@ -55,13 +63,21 @@ const personOf = (session: Session): string => `${session.user.provider}:${sessi
 export class AccessCache {
   private readonly source?: RepoConnectionSource;
   private readonly answers?: AccessAnswers;
-  private readonly cache = new Map<string, { ok: boolean; at: number }>();
+  /** `sees`: the provider said the person can read the repository (write or not) */
+  private readonly cache = new Map<string, { ok: boolean; at: number; sees?: boolean }>();
   /** invalidate() drops the entries it covers — a round trip that straddled it
    *  answers its callers but must not repopulate the cache with a
    *  pre-invalidation answer; everyone else's still lands */
   private readonly inflight = new Map<string, Promise<boolean | undefined>>();
   /** called after every invalidate(), with its session id (absent: all of them) */
   private readonly invalidated = new Set<(sessionId?: string) => void>();
+  /** the repositories whose check has logged the provider refusing the platform's
+   *  credential since it last answered for them: every check meets it until a new
+   *  credential is set (each gated request asks for every repository,
+   *  application/authz.ts), and the adapter named it at ERROR already, so a line per
+   *  check filled the log. Per repository: another provider's answers (GitHub's beside
+   *  a GitLab) end no refusal */
+  private readonly refusalLogged = new Set<string>();
 
   constructor(source?: RepoConnectionSource, answers?: AccessAnswers) {
     this.source = source;
@@ -70,6 +86,21 @@ export class AccessCache {
 
   async canWrite(session: Session, repo: ConnectedRepo): Promise<boolean> {
     return (await this.answer(session, repo)) ?? false;
+  }
+
+  /**
+   * Whether the person may learn that the repository is connected: they can write
+   * it, or the provider's last answer said they can read it. A denial that says no
+   * more (no installation, the installation gone, a provider that could not answer
+   * and a stored answer standing in) shows nothing.
+   */
+  async knowsOf(session: Session, repo: ConnectedRepo): Promise<boolean> {
+    if (await this.canWrite(session, repo)) return true;
+    return this.cache.get(this.keyOf(session, repo))?.sees === true;
+  }
+
+  private keyOf(session: Session, repo: ConnectedRepo): string {
+    return `${session.id}:${repo.fullName.toLowerCase()}`;
   }
 
   /**
@@ -84,7 +115,7 @@ export class AccessCache {
 
   /** the answer, or undefined: the provider could not answer and nothing is known */
   private async answer(session: Session, repo: ConnectedRepo): Promise<boolean | undefined> {
-    const key = `${session.id}:${repo.fullName.toLowerCase()}`;
+    const key = this.keyOf(session, repo);
     const hit = this.cache.get(key);
     if (hit && Date.now() - hit.at < TTL_MS) return hit.ok;
 
@@ -99,8 +130,8 @@ export class AccessCache {
     const pending = this.inflight.get(key);
     if (pending) return pending;
     const perm = this.source.checkUserPermission(repo.installationId, session.user.login, repo.fullName, session.user);
-    const check = this.settle(perm, session, repo, hit, (ok) => {
-      if (this.inflight.get(key) === check) this.cache.set(key, { ok, at: Date.now() });
+    const check = this.settle(perm, session, repo, hit, (ok, sees) => {
+      if (this.inflight.get(key) === check) this.cache.set(key, { ok, at: Date.now(), ...(sees ? { sees } : {}) });
     }).finally(() => {
       if (this.inflight.get(key) === check) this.inflight.delete(key);
     });
@@ -113,11 +144,14 @@ export class AccessCache {
     session: Session,
     repo: ConnectedRepo,
     hit: { ok: boolean } | undefined,
-    remember: (ok: boolean) => void,
+    remember: (ok: boolean, sees?: boolean) => void,
   ): Promise<boolean | undefined> {
     try {
-      const ok = permissionGrantsWrite(await pending);
-      remember(ok);
+      const permission = await pending;
+      // the provider answers for the repository: a refusal of its credential is over
+      this.refusalLogged.delete(repo.fullName.toLowerCase());
+      const ok = permissionGrantsWrite(permission);
+      remember(ok, permission !== "none");
       try {
         this.answers?.set(personOf(session), repo.fullName, ok, Date.now());
       } catch (e) {
@@ -128,6 +162,7 @@ export class AccessCache {
       // the provider said no for good (the installation is gone): neither this session's
       // last answer nor the stored one may stand in, and the no is what is kept
       if (e instanceof DefiniteDenial) {
+        this.refusalLogged.delete(repo.fullName.toLowerCase());
         console.log(`app-side access check ${repo.fullName} for @${session.user.login}: ${e.message} — denied`);
         remember(false);
         try {
@@ -138,16 +173,23 @@ export class AccessCache {
         return false;
       }
       const stored = hit ? undefined : this.storedAnswer(session, repo);
-      console.log(
-        `app-side access check ${repo.fullName} for @${session.user.login} errored ` +
-          `(${describeError(e)}) — ${
-            hit
-              ? "reusing last known answer"
-              : stored
-                ? `reusing the stored answer from ${new Date(stored.at).toISOString()}`
-                : "no known answer, not cached: a join is denied, an open connection stays"
-          }`,
-      );
+      // the platform's credential refused: a repository's first check says so, its later
+      // ones say nothing until the provider answers again (refusalLogged)
+      const refused = e instanceof PlatformCredentialRefused;
+      const repoKey = repo.fullName.toLowerCase();
+      if (!refused || !this.refusalLogged.has(repoKey)) {
+        if (refused) this.refusalLogged.add(repoKey);
+        console.log(
+          `app-side access check ${repo.fullName} for @${session.user.login} errored ` +
+            `(${describeError(e)}) — ${
+              hit
+                ? "reusing last known answer"
+                : stored
+                  ? `reusing the stored answer from ${new Date(stored.at).toISOString()}`
+                  : "no known answer, not cached: a join is denied, an open connection stays"
+            }${refused ? `; further checks of ${repo.fullName} are not logged until the provider answers again` : ""}`,
+        );
+      }
       if (!hit && stored) return stored.ok;
       return hit?.ok;
     }

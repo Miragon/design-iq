@@ -163,6 +163,7 @@ export function ProcessEditorScreen() {
         backDir={proc.folder}
         revealElementId={element}
         me={me.data}
+        signedInAt={me.dataUpdatedAt}
       />
     </KeepShown>
   );
@@ -227,6 +228,7 @@ export function FileEditorScreen() {
         backDir={props.backDir}
         revealElementId={element}
         me={me.data}
+        signedInAt={me.dataUpdatedAt}
       />
     </KeepShown>
   );

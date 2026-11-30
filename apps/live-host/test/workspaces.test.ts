@@ -19,6 +19,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -29,6 +30,7 @@ import * as Y from "yjs";
 
 import { LineageStore } from "../src/adapters/sqlite/lineage-store.ts";
 import { restoreUnreleased } from "../src/application/restore-unreleased.ts";
+import { describeError } from "../src/domain/error-detail.ts";
 import { loadContentConfig } from "../src/repos/content.ts";
 import type { ConnectedRepo, RepoRegistry } from "../src/repos/registry.ts";
 import { ChangesMovedError, NotKeptError, ResetIncompleteError, WorkspaceManager } from "../src/repos/workspaces.ts";
@@ -1482,4 +1484,52 @@ test("LineageStore.editedRooms: only edited rows under the prefix, a _ or % in i
   lineage.save("acme/myxrepo/b.bpmn", state);
   lineage.saveSeed("acme/my_repo/seeded.bpmn", state);
   assert.deepEqual(lineage.editedRooms("acme/my_repo/"), ["acme/my_repo/a.bpmn"]);
+});
+
+test("a clone its git host answers 'not found' is a repository not connected and the set is read again; any other a 502 without paths (finding 2)", async (t) => {
+  // a git host over smart HTTP: acme/gone does not exist (404), acme/broken fails (500)
+  const host = createServer((req, res) => {
+    res.writeHead(req.url?.startsWith("/acme/broken.git/") ? 500 : 404);
+    res.end();
+  });
+  await new Promise<void>((resolve) => host.listen(0, "127.0.0.1", resolve));
+  t.after(() => host.close());
+  const data = mkdtempSync(join(tmpdir(), "designiq-data-"));
+  const wm = new WorkspaceManager({
+    dataDir: data,
+    hostRepo: "Miragon/design-iq",
+    hostRoot: mkdtempSync(join(tmpdir(), "designiq-host-")),
+    registry: { tokenFor: async () => undefined } as unknown as RepoRegistry,
+    githubBaseUrl: `http://127.0.0.1:${(host.address() as { port: number }).port}`,
+  });
+  const gone: string[] = [];
+  wm.hooks.onRepoGone = (r) => void gone.push(r.fullName);
+
+  const vanished = await wm.ensure(repo("acme/gone")).then(
+    () => assert.fail("the clone did not fail"),
+    (e: unknown) => e,
+  );
+  assert.ok(vanished instanceof AppError);
+  assert.deepEqual(
+    [vanished.status, vanished.code, vanished.message],
+    [404, "repo/not-connected", "not a connected repository: acme/gone"],
+  );
+  assert.deepEqual(gone, ["acme/gone"], "the connected repositories are read again");
+  // the log keeps git's reason
+  assert.match(describeError(vanished), /repository '[^']*acme\/gone\.git\/' not found/);
+
+  const broken = await wm.ensure(repo("acme/broken")).then(
+    () => assert.fail("the clone did not fail"),
+    (e: unknown) => e,
+  );
+  assert.ok(broken instanceof AppError);
+  assert.equal(broken.status, 502);
+  assert.equal(broken.code, "repo/clone-failed");
+  assert.doesNotMatch(
+    broken.message,
+    new RegExp(`${data}|Command failed|/tmp/|\\.partial`),
+    "no path, no command line",
+  );
+  assert.match(describeError(broken), /500/);
+  assert.deepEqual(gone, ["acme/gone"], "a failing host is no vanished repository");
 });

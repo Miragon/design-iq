@@ -362,7 +362,74 @@ test("over HTTP, an IdP the host cannot reach is a 502 without a login challenge
     `designiq_oauth=${nonce}; designiq_pkce=${verifier}`,
   );
   assert.equal(res.status, 502);
-  assert.equal(((await res.json()) as { code?: string }).code, "auth/idp-unreachable");
+  // a person in a browser reads it: the reason on a page, not the JSON (finding 26)
+  assert.match(res.headers.get("content-type") ?? "", /^text\/html/);
+  assert.match(await res.text(), /The identity provider could not be reached to complete the sign-in\./);
+});
+
+test("a callback the host refuses is a page with the reason, a way back and the request id, not JSON (finding 26)", async () => {
+  const { base } = boot(false);
+  const page = async (res: Response, status: number, reason: RegExp): Promise<string> => {
+    assert.equal(res.status, status);
+    assert.match(res.headers.get("content-type") ?? "", /^text\/html/);
+    const html = await res.text();
+    assert.match(html, /<h1>The sign-in did not work<\/h1>/);
+    assert.match(html, reason);
+    assert.match(html, /<a href="\/auth\/oidc">Sign in again<\/a>/);
+    const id = res.headers.get("x-request-id") ?? "";
+    assert.ok(id && html.includes(`request id ${id}`), "the page names the request id the log has");
+    // every flow cookie goes with it
+    for (const name of ["designiq_oauth", "designiq_pkce", "designiq_editor"]) assert.equal(cookieOf(res, name), "");
+    return html;
+  };
+  // the verifier's own case: a state that was used, is stale or comes from another browser
+  await page(await callback(base, "code=x&state=y", ""), 400, /no longer valid/);
+  // the IdP said no; what it said is the caller's text, so it is escaped
+  const s1 = await startLogin(base);
+  const denied = await page(
+    await callback(
+      base,
+      `error=${encodeURIComponent("<script>alert(1)</script>")}&state=${encodeURIComponent(s1.state)}`,
+      `designiq_oauth=${s1.nonce}; designiq_pkce=${s1.verifier}`,
+    ),
+    401,
+    /The identity provider refused the sign-in/,
+  );
+  assert.ok(!denied.includes("<script>alert"), "the IdP's error text is escaped");
+  assert.match(denied, /&lt;script&gt;/);
+  // a token without the login claim: the reason the administrator needs
+  const s2 = await startLogin(base);
+  await page(
+    await callback(
+      base,
+      `code=no-claim&state=${encodeURIComponent(s2.state)}`,
+      `designiq_oauth=${s2.nonce}; designiq_pkce=${s2.verifier}`,
+    ),
+    401,
+    /Token carries no &#39;github_login&#39; claim/,
+  );
+});
+
+test("the MCP challenge of a token without the login claim: printable ASCII, no quote inside (finding 30)", async () => {
+  const { base } = boot(false);
+  const token = await new SignJWT({ sub: "u-1" })
+    .setProtectedHeader({ alg: "RS256", kid: "login-key" })
+    .setIssuer(idpBase)
+    .setAudience(AUDIENCE)
+    .setExpirationTime("5m")
+    .sign(privateKey);
+  const res = await fetch(`${base}/mcp`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: "{}",
+  });
+  assert.equal(res.status, 401);
+  assert.equal(((await res.json()) as { code?: string }).code, "auth/missing-claim");
+  const challenge = res.headers.get("www-authenticate") ?? "";
+  const description = /error_description="([^"]*)"$/.exec(challenge)?.[1] ?? "";
+  assert.match(challenge, /, error="invalid_token", /);
+  assert.match(description, /^token carries no 'github_login' claim: configure the IdP/);
+  assert.match(description, /^[\x20\x21\x23-\x5b\x5d-\x7e]+$/, "RFC 6750 error_description characters only");
 });
 
 test("a confidential client sends its secret in the token request", async () => {

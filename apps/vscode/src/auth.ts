@@ -90,8 +90,9 @@ export class LiveAuth implements vscode.Disposable {
     return { name: me ? me.name || me.login : login, color: presenceColor(login), avatarUrl: me?.avatarUrl ?? null };
   }
 
-  /** sign in with a pasted session token — the wsToken of <host>/api/me after
-   *  a browser login there — for hosts without the editor sign-in */
+  /** sign in with a pasted session token, the value of the session cookie after a
+   *  browser login there (an older host also shows it as the wsToken of
+   *  <host>/api/me), for hosts without the editor sign-in */
   async useToken(token: string): Promise<Me> {
     const { http } = hostUrls(this.serverUrl());
     const me = await hostJson<Me>(`${http}/api/me`, { token });
@@ -99,7 +100,7 @@ export class LiveAuth implements vscode.Disposable {
     // it cannot open the live websocket (a none-mode host accepts any token)
     if (me.wsToken !== token && me.user.provider !== "local") {
       throw new Error(
-        `this token cannot open the live websocket — paste the wsToken of ${http}/api/me from a browser login`,
+        `this token cannot open the live websocket: paste the session cookie of a browser login at ${http}`,
       );
     }
     await this.remember(token, me.user);
@@ -171,6 +172,8 @@ export class LiveAuth implements vscode.Disposable {
       method: "POST",
       body: { code, verifier } satisfies EditorLoginExchangeBody,
     });
+    // the exchange names the editor's session: its credential for REST and the live rooms
+    if (!me.wsToken) throw new Error(`${http} completed the sign-in without a session`);
     await this.remember(me.wsToken, me.user);
     return me;
   }

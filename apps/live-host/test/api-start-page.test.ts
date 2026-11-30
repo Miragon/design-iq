@@ -2,7 +2,7 @@
  * The start page's HTTP surface (#213) over real HTTP + real Hocuspocus rooms:
  *
  *   PUT/DELETE /api/me/favorites/:fullName — the access gate on adding
- *     (404/403 like every repo route), the always-possible removal, the 409
+ *     (404 like every repo route, for one not connected and one not open to the person), the always-possible removal, the 409
  *     past the cap, and persistence per login across sessions;
  *   PUT /api/me/recent/:fullName — a visit, and only that: listing a repo's
  *     models leaves lastOpenedAt alone;
@@ -160,11 +160,20 @@ test("favorites: PUT in one session shows in another session of the same login, 
   assert.equal((await row(as.petraA))?.favorite, false);
 });
 
-test("favorites: PUT answers 404 unconnected, 403 inaccessible; DELETE succeeds for any name", async () => {
+test("favorites: PUT answers 404 unconnected and inaccessible alike; DELETE succeeds for any name", async () => {
   const unknown = await call("PUT", "/api/me/favorites/acme/unknown", as.petraA);
   assert.equal(unknown.status, 404);
-  assert.match(((await unknown.json()) as { error: string }).error, /not a connected repository/);
-  assert.equal((await call("PUT", "/api/me/favorites/acme/secret", as.petraA)).status, 403);
+  assert.deepEqual(await unknown.json(), {
+    error: "not a connected repository: acme/unknown",
+    code: "repo/not-connected",
+  });
+  // a connected repository the person has no access to answers the same (finding 17)
+  const secret = await call("PUT", "/api/me/favorites/acme/secret", as.petraA);
+  assert.equal(secret.status, 404);
+  assert.deepEqual(await secret.json(), {
+    error: "not a connected repository: acme/secret",
+    code: "repo/not-connected",
+  });
   for (const name of ["acme/unknown", "acme/secret", "group/sub/project"]) {
     const res = await call("DELETE", `/api/me/favorites/${name}`, as.petraA);
     assert.equal(res.status, 200, `DELETE ${name}`);
@@ -197,7 +206,7 @@ test("recent: a PUT records the visit; listing the repo's models does not", asyn
   assert.equal((await row(as.omar))?.lastOpenedAt, null);
   assert.equal((await call("GET", "/api/repos/acme/models/models", as.omar)).status, 200);
   assert.equal((await row(as.omar))?.lastOpenedAt, null, "a GET …/models is not a visit");
-  assert.equal((await call("PUT", "/api/me/recent/acme/secret", as.petraA)).status, 403);
+  assert.equal((await call("PUT", "/api/me/recent/acme/secret", as.petraA)).status, 404);
   assert.equal((await call("PUT", "/api/me/recent/acme/unknown", as.petraA)).status, 404);
   assert.equal((await call("DELETE", "/api/me/recent/acme/models", as.petraA)).status, 405);
 });

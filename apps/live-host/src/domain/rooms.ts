@@ -114,6 +114,25 @@ export function splitRoom(
   return { repo, path };
 }
 
+/** the longest room a client may name (a ticket's, POST /api/ws-ticket) */
+export const MAX_ROOM_LENGTH = 1024;
+
+/**
+ * Whether `room` has the shape of a room, read without the registry: at least
+ * "<owner>/<name>/<file>", no empty, "." or ".." segment, a file that is no dotfile
+ * and has an editable extension, at most MAX_ROOM_LENGTH characters. What a page's
+ * ticket is minted for (http/api.ts): the registry would tell a connected
+ * repository's name from one that is not, which no signed-in person may learn
+ * (finding 17), so the join (splitRoom) decides the rest.
+ */
+export function roomShaped(room: string, editable: readonly string[] = EDITABLE_EXTENSIONS): boolean {
+  if (room.length > MAX_ROOM_LENGTH) return false;
+  const parts = room.split("/");
+  if (parts.length < 3 || parts.some((s) => s === "" || s === "." || s === "..")) return false;
+  if ((parts.at(-1) as string).startsWith(".")) return false;
+  return editable.some((ext) => room.endsWith(ext));
+}
+
 /**
  * Resolve a room to an absolute on-disk path inside the repo's workspace, guarding
  * against filesystem + cross-repo escape (defense-in-depth over splitRoom's rules).

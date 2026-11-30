@@ -20,7 +20,8 @@ import type * as Y from "yjs";
 
 const URL = process.env.LIVE_URL ?? "ws://localhost:8301";
 // the ws token: a LIVE_AUTH=none host accepts any value; against an
-// authenticated host pass a session id (the wsToken of /api/me after a login)
+// authenticated host pass a session id: an editor's (VS Code's sign-in), or the
+// value of a browser login's session cookie (/api/me does not name it to a cookie)
 const TOKEN = process.env.LIVE_TOKEN ?? "local";
 // room = <owner>/<repo>/<repo-relative-path>; the monorepo's root designiq.yml
 // points its processes folder at process-documentation/processes

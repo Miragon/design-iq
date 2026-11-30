@@ -108,10 +108,11 @@ COPY packages/mcp-kit ./packages/mcp-kit
 COPY packages/notations ./packages/notations
 COPY packages/validator ./packages/validator
 COPY --from=build /app/apps/web/dist ./apps/web/dist
-# /data belongs to the user below: a fresh named volume takes this owner from the
-# image, while a bind mount and a volume an older image wrote as root need it handed
-# over once (docs/on-prem/README.md; the server names the command at boot)
-RUN mkdir -p /data && chown 1000:1000 /data
+# /data belongs to the user below, and to nobody else (700): a fresh named volume takes
+# this owner and mode from the image, while a bind mount and a volume an older image
+# wrote as root need it handed over once (docs/on-prem/README.md; the server names the
+# command at boot). What the Live Host writes there is its user's only (umask 077)
+RUN mkdir -p /data && chown 1000:1000 /data && chmod 700 /data
 # git refuses a repository whose owner is not the user running it ("dubious
 # ownership"). The checkouts here are the Live Host's own clones and an operator's
 # bind mount, which Docker Desktop shows as root's and a Kubernetes fsGroup leaves

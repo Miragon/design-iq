@@ -13,6 +13,7 @@
  */
 import type { TodoAnchor, TodoModelRef } from "@designiq/contracts/todo-anchor";
 import type { TodoFieldValues, TodoType } from "@designiq/contracts/todo-types";
+import { AppError } from "@designiq/http-kit";
 
 export interface TodoInput {
   title: string;
@@ -75,6 +76,26 @@ export class TrackerRateLimited extends Error {
     this.name = "TrackerRateLimited";
     this.retryAfterMs = retryAfterMs;
   }
+}
+
+/**
+ * The tracker did not answer: it failed itself (a 5xx), or the network to it did (a
+ * refused connection, an untrusted certificate, a timeout). The caller may try again
+ * in a moment; the answer or the network's reason is the log's (the cause), never the
+ * caller's, as GitLab's API paths and bodies were (finding 2).
+ */
+export function trackerUnavailable(tracker: string, repoFullName: string, cause: unknown): AppError {
+  return new AppError(
+    "todos/provider-unreachable",
+    `${tracker} did not answer the request for the todos of ${repoFullName}: try again in a moment`,
+    { status: 502, expose: true, cause },
+  );
+}
+
+/** a failure of the network itself (fetch's "fetch failed", a timeout), not an answer of the tracker */
+export function networkFailure(e: unknown): boolean {
+  if (e instanceof TypeError && e.message === "fetch failed") return true;
+  return e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
 }
 
 export interface IssueTracker {

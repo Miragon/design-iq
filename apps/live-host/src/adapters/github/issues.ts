@@ -27,7 +27,13 @@ import { AppError } from "@designiq/http-kit";
 import { byId } from "@designiq/notations";
 
 import { closeAttributionLine, parseAuthor, parseBody, retargetBody, todoBody } from "../../domain/todo-body.ts";
-import { type IssueTracker, type Todo, TrackerRateLimited } from "../../ports/issue-tracker.ts";
+import {
+  type IssueTracker,
+  networkFailure,
+  type Todo,
+  TrackerRateLimited,
+  trackerUnavailable,
+} from "../../ports/issue-tracker.ts";
 import { githubApi } from "./app-auth.ts";
 import {
   type IssueTemplateSet,
@@ -100,8 +106,23 @@ export function createGitHubIssueTracker(deps: GitHubIssueRowsDeps): IssueTracke
   const api = deps.apiUrl.replace(/\/$/, "");
   const ghApi = githubApi(api);
 
+  /** GitHub failing (a 5xx) or out of reach: the 502 a caller can word (finding 2) */
+  const unavailable = (e: unknown, repoFullName: string): unknown =>
+    (e instanceof GitHubHttpError && e.status >= 500) || networkFailure(e)
+      ? trackerUnavailable("GitHub", repoFullName, e)
+      : e;
+  /** the repository a REST path is about ("/repos/<owner>/<repo>/…") */
+  const repoOfPath = (path: string): string => /^\/repos\/([^/]+\/[^/?]+)/.exec(path)?.[1] ?? "the repository";
+
   const rest = (token: string, path: string, init: RequestInit = {}): Promise<Response> =>
-    tokenRest(token, ghApi, path, init);
+    tokenRest(token, ghApi, path, init).catch((e: unknown) => {
+      throw unavailable(e, repoOfPath(path));
+    });
+  /** every page of a listing; a page GitHub fails or cannot deliver is a 502 */
+  const pages = (path: string, token: string, repoFullName: string): Promise<unknown[]> =>
+    paginate(ghApi, path, { token }).catch((e: unknown) => {
+      throw unavailable(e, repoFullName);
+    });
 
   /** read the error body and throw — mapping the missing-permission 403 to an
    *  AppError and a rate limit to TrackerRateLimited (the caller waits) */
@@ -110,6 +131,8 @@ export function createGitHubIssueTracker(deps: GitHubIssueRowsDeps): IssueTracke
     if (res.status === 403 && text.includes("Resource not accessible")) throw issuesPermissionError(repoFullName);
     const wait = rateLimitWait(res, text);
     if (wait !== undefined) throw new TrackerRateLimited(wait, `${what} → rate limited (${res.status})`);
+    if (res.status >= 500)
+      throw trackerUnavailable("GitHub", repoFullName, new Error(`${what} → ${res.status} ${text}`));
     throw new Error(`${what} → ${res.status} ${text}`);
   }
 
@@ -200,7 +223,7 @@ export function createGitHubIssueTracker(deps: GitHubIssueRowsDeps): IssueTracke
    *  would create the others, and a todo must not invent a repo's labels */
   async function existingLabels(token: string, repoFullName: string, wanted: string[]): Promise<string[]> {
     if (wanted.length === 0) return [];
-    const rows = (await paginate(ghApi, `/repos/${repoFullName}/labels?per_page=100`, { token })) as Array<{
+    const rows = (await pages(`/repos/${repoFullName}/labels?per_page=100`, token, repoFullName)) as Array<{
       name: string;
     }>;
     const byLowerName = new Map(rows.map((row) => [row.name.toLowerCase(), row.name]));
@@ -271,7 +294,7 @@ export function createGitHubIssueTracker(deps: GitHubIssueRowsDeps): IssueTracke
       const path = `/repos/${repoFullName}/issues?state=open&labels=${encodeURIComponent(todoLabelQuery(model))}&per_page=100`;
       let issues: GitHubIssueRow[];
       try {
-        issues = (await paginate(ghApi, path, { token })) as GitHubIssueRow[];
+        issues = (await pages(path, token, repoFullName)) as GitHubIssueRow[];
       } catch (e) {
         // paginate throws GitHubHttpError with the response status/body attached
         if (e instanceof GitHubHttpError && e.status === 403 && e.body.includes("Resource not accessible")) {

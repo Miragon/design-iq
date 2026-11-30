@@ -56,19 +56,24 @@ test("errorBody: expose=false sanitizes for anonymous but keeps the machine code
   });
 });
 
-test("errorBody: plain Error → 500; message iff authenticated; NO code key (legacy body shape)", () => {
-  const e = new Error("fs path /data/workspaces boom");
+test("errorBody: plain Error → 500 with a fixed text for EVERY caller, signed in too; NO code key", () => {
+  // what the acceptance saw signed in: a git command line with the data and temp paths
+  const e = new Error(
+    "Command failed: git -C /data/workspaces/acme/models worktree add -b release/x /tmp/designiq-release-f8Qlw4 efd40dd",
+  );
   const anon = errorBody(e);
   assert.deepEqual(anon, { status: 500, body: { error: "internal error" } });
-  assert.equal("code" in anon.body, false, "plain-Error bodies must stay byte-identical to before");
-  assert.deepEqual(errorBody(e, { authenticated: true }), {
+  assert.equal("code" in anon.body, false);
+  assert.deepEqual(errorBody(e, { authenticated: true }), { status: 500, body: { error: "internal error" } });
+  // with the request id: the text names it, so a person can hand it to the administrator
+  assert.deepEqual(errorBody(e, { authenticated: true, requestId: "req-1" }), {
     status: 500,
-    body: { error: "fs path /data/workspaces boom" },
+    body: { error: "internal error (request req-1)", requestId: "req-1" },
   });
 });
 
-test("errorBody: non-Error thrown values are String()ed", () => {
-  assert.deepEqual(errorBody("boom", { authenticated: true }), { status: 500, body: { error: "boom" } });
+test("errorBody: non-Error thrown values are hidden alike", () => {
+  assert.deepEqual(errorBody("boom", { authenticated: true }), { status: 500, body: { error: "internal error" } });
   assert.deepEqual(errorBody(42), { status: 500, body: { error: "internal error" } });
-  assert.deepEqual(errorBody(undefined, { authenticated: true }), { status: 500, body: { error: "undefined" } });
+  assert.deepEqual(errorBody(undefined, { authenticated: true }), { status: 500, body: { error: "internal error" } });
 });

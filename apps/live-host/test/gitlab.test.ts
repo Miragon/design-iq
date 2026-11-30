@@ -10,6 +10,7 @@ import { after, before, test } from "node:test";
 
 import { AppError } from "@designiq/http-kit";
 
+import { createGitHubIssueTracker } from "../src/adapters/github/issues.ts";
 import { issueDescription, parseGitLabTemplate } from "../src/adapters/gitlab/issue-templates.ts";
 import { createGitLabIssueTracker } from "../src/adapters/gitlab/issues.ts";
 import { createGitLabProvider, gitlabReason } from "../src/adapters/gitlab/provider.ts";
@@ -1404,6 +1405,92 @@ test("an expired or revoked GITLAB_TOKEN is no one losing access: the access cac
   assert.match(token.problem() ?? "", /GitLab refused its access token/);
 });
 
+test("while GitLab refuses GITLAB_TOKEN, no permission check is sent within a minute of its last refusal: gated requests do not ask GitLab about every connected repository each, and the log names each repository once (review of combining security)", async (t) => {
+  const { AccessCache } = await import("../src/repos/access.ts");
+  const { createGitLabToken } = await import("../src/adapters/gitlab/token.ts");
+  const { authorizeRepo, readEveryAccess } = await import("../src/application/authz.ts");
+  const logs: string[] = [];
+  t.mock.method(console, "log", (...args: unknown[]) => void logs.push(args.join(" ")));
+  t.mock.method(console, "error", () => {});
+  const expired = "glpat-expired";
+  let clock = Date.now();
+  // the token's watch and the connector send the same token, each with its own options
+  const own = { baseUrl: base, token: expired };
+  const token = createGitLabToken(own, { now: () => clock });
+  const cfg = { baseUrl: base, token: expired, watch: token.watch };
+  const src = createGitLabSource(cfg);
+  // ten connected repositories petra could write an hour ago (live.db's access_answers)
+  const names = ["acme/models", ...Array.from({ length: 9 }, (_, i) => `acme/more-${i}`)];
+  const repos = names.map((fullName) => ({
+    fullName,
+    defaultBranch: "main",
+    private: true,
+    avatarUrl: null,
+    installationId: GITLAB_CONNECTION_REF,
+    suspended: false,
+  }));
+  const stored = new Map(names.map((name) => [`oidc:petra|${name}`, { ok: true, at: Date.now() - 60 * 60_000 }]));
+  const access = new AccessCache(src, {
+    get: (user, repo) => stored.get(`${user}|${repo}`),
+    set: (user, repo, ok, at) => void stored.set(`${user}|${repo}`, { ok, at }),
+  });
+  const deps = {
+    registry: { get: (name: string) => repos.find((r) => r.fullName === name), list: () => repos },
+    access,
+  };
+  const petra = {
+    id: "s-petra",
+    user: { login: "petra", name: "Petra", avatarUrl: null, provider: "oidc" },
+    createdAt: Date.now(),
+  };
+  const from = requests.length;
+  /** the permission checks GitLab got, its token's own check aside */
+  const checks = (): number =>
+    requests.slice(from).filter((r) => !r.url.startsWith("/api/v4/personal_access_tokens/")).length;
+  /** the repositories the access cache's lines name as errored, one entry per line */
+  const errored = (): string[] =>
+    logs.flatMap((line) => /^app-side access check (\S+) for @petra errored/.exec(line)?.[1] ?? []);
+  /** one gated request, and the reads of every repository it started */
+  const gated = async (): Promise<void> => {
+    assert.equal((await authorizeRepo(deps, petra, "acme/models")).fullName, "acme/models");
+    await readEveryAccess(deps, petra);
+  };
+
+  // the web app's lists poll gated routes: twenty requests within the minute
+  for (let i = 0; i < 20; i++) await gated();
+  assert.equal(token.state().state, "refused");
+  assert.ok(checks() <= names.length, `${checks()} permission checks for 20 gated requests`);
+  assert.deepEqual(errored().sort(), [...names].sort(), "one line per repository, not one per check");
+  assert.match(logs.find((line) => line.includes(" errored ")) ?? "", /not logged until the provider answers again/);
+
+  // the minute over, GitLab is asked again: a refusal that sticks keeps no check from it for longer
+  clock += 60_000;
+  const before = checks();
+  await gated();
+  assert.ok(checks() > before && checks() - before <= names.length, `${checks() - before} checks after the minute`);
+  assert.equal(errored().length, names.length, "the same refusal: nothing more in the log");
+
+  // GitLab takes the token again: the next check after the minute is answered, and so is the token's
+  own.token = TOKEN;
+  cfg.token = TOKEN;
+  clock += 60_000;
+  await gated();
+  for (let i = 0; i < 50 && token.state().state !== "ok"; i++) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(token.state().state, "ok");
+  assert.equal(await access.canWrite(petra, repos[0]!), true, "acme/models answered by GitLab");
+  assert.ok(stored.get("oidc:petra|acme/models")!.at > Date.now() - 60_000, "a fresh answer is stored");
+  const answered = checks();
+  await gated();
+  assert.equal(checks(), answered, "the answers are cached for five minutes again");
+
+  // a new refusal (after a webhook dropped the answers) is named again, once per repository
+  own.token = expired;
+  cfg.token = expired;
+  access.invalidate();
+  await gated();
+  assert.equal(errored().length, 2 * names.length);
+});
+
 test("the token's expiry: read from GitLab, a WARN line within 14 days, the state for /healthz; a refused token works again once GitLab takes it", async (t) => {
   const { createGitLabToken, daysUntil } = await import("../src/adapters/gitlab/token.ts");
   const warns: string[] = [];
@@ -1586,7 +1673,7 @@ test("issue tracker: close_todo closes an open todo only, once; an id that is no
   assert.equal(requests.length, before, "an id that is no issue number never reaches GitLab");
 });
 
-test("issue tracker: GitLab's failures in a person's words: a refused token, a 5xx and no answer are 502s that say what to do", async () => {
+test("issue tracker: GitLab's failures in a person's words: a refused token, a 5xx, no answer and a refusal are 502s that say what to do", async () => {
   const revoked = createGitLabIssueTracker({ baseUrl: base, token: "glpat-revoked" });
   await assert.rejects(revoked.listTodos("acme/models"), (e) => {
     assert.ok(e instanceof AppError, String(e));
@@ -1595,33 +1682,42 @@ test("issue tracker: GitLab's failures in a person's words: a refused token, a 5
     assert.match(e.message, /GitLab refused designIQ's access token.*GITLAB_TOKEN/);
     return true;
   });
+  // no answer and a 5xx: the reason (GitLab's address, its answer) is the log's alone
   const down = createGitLabIssueTracker({ baseUrl: "http://127.0.0.1:1", token: TOKEN });
   await assert.rejects(down.listTodos("acme/models"), (e) => {
     assert.ok(e instanceof AppError, String(e));
-    assert.equal(e.code, "todos/gitlab-unreachable");
+    assert.equal(e.code, "todos/provider-unreachable");
     assert.equal(e.status, 502);
-    assert.match(e.message, /^GitLab did not answer \(/);
-    assert.doesNotMatch(e.message, /\/api\/v4|127\.0\.0\.1:1\/api/, "no API path");
+    assert.equal(e.message, "GitLab did not answer the request for the todos of acme/models: try again in a moment");
+    assert.doesNotMatch(e.message, /\/api\/v4|127\.0\.0\.1|ECONNREFUSED/, "no API path, no address");
     return true;
   });
-  const server5xx = createServer((_req, res) => reply(res, 502, { message: "502 Bad Gateway" }));
-  await new Promise<void>((resolve) => server5xx.listen(0, "127.0.0.1", resolve));
+  let answer = { status: 502, body: { message: "502 Bad Gateway" } as unknown };
+  const failingServer = createServer((_req, res) => reply(res, answer.status, answer.body));
+  await new Promise<void>((resolve) => failingServer.listen(0, "127.0.0.1", resolve));
   try {
     const failing = createGitLabIssueTracker({
-      baseUrl: `http://127.0.0.1:${(server5xx.address() as { port: number }).port}`,
+      baseUrl: `http://127.0.0.1:${(failingServer.address() as { port: number }).port}`,
       token: TOKEN,
     });
     await assert.rejects(failing.listTodos("acme/models"), (e) => {
       assert.ok(e instanceof AppError, String(e));
+      assert.equal(e.code, "todos/provider-unreachable");
+      assert.equal(e.status, 502);
+      assert.doesNotMatch(e.message, /Bad Gateway/, "GitLab's answer is the log's");
+      return true;
+    });
+    // a refusal of the request itself names GitLab's reason
+    answer = { status: 422, body: { message: { title: ["is too long (maximum is 255 characters)"] } } };
+    await assert.rejects(failing.listTodos("acme/models"), (e) => {
+      assert.ok(e instanceof AppError, String(e));
       assert.equal(e.code, "todos/gitlab-failed");
-      assert.equal(
-        e.message,
-        "GitLab answered 502 (502 Bad Gateway) for the todos of acme/models. Try again in a moment.",
-      );
+      assert.equal(e.status, 502);
+      assert.match(e.message, /^GitLab answered 422 \(.*is too long.*\) for the todos of acme\/models\./);
       return true;
     });
   } finally {
-    server5xx.close();
+    failingServer.close();
   }
 });
 
@@ -1923,4 +2019,38 @@ test("closeTodoFor: an id that is no tracker id is refused before any tracker he
   assert.deepEqual(asked, []);
   await closeTodoFor({}, tracker, session, repo, "PROJ-123", "mcp");
   assert.deepEqual(asked, ["PROJ-123"], "a Jira-style id is one");
+});
+
+test("an issue tracker failing (a 5xx) or out of reach is a 502 in words, its answer only the log's (finding 2)", async (t) => {
+  // a GitLab behind a proxy that answers 502 while it restarts, and a GitHub API that fails too
+  const failing = createServer((_req, res) => {
+    res.writeHead(502, { "content-type": "text/html" });
+    res.end("<html>502 Bad Gateway</html>");
+  });
+  await new Promise<void>((resolve) => failing.listen(0, "127.0.0.1", resolve));
+  t.after(() => failing.close());
+  const at = `http://127.0.0.1:${(failing.address() as { port: number }).port}`;
+  // and one that is not there at all
+  const probe = createServer();
+  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
+  const dead = `http://127.0.0.1:${(probe.address() as { port: number }).port}`;
+  await new Promise((resolve) => probe.close(resolve));
+
+  const refusal = async (call: Promise<unknown>): Promise<AppError> => {
+    const e = await call.then(
+      () => assert.fail("the call went through"),
+      (error: unknown) => error,
+    );
+    assert.ok(e instanceof AppError, String(e));
+    assert.deepEqual([e.status, e.code, e.expose], [502, "todos/provider-unreachable", true]);
+    assert.doesNotMatch(e.message, /\/projects\/|%2F|Bad Gateway|api\/v4|\/repos\//, "no API path, no answer body");
+    return e;
+  };
+  const gitlab = await refusal(createGitLabIssueTracker({ baseUrl: at, token: TOKEN }).listTodos("acme/models"));
+  assert.equal(gitlab.message, "GitLab did not answer the request for the todos of acme/models: try again in a moment");
+  await refusal(createGitLabIssueTracker({ baseUrl: dead, token: TOKEN }).listTodoTypes("acme/models"));
+  const github = createGitHubIssueTracker({ apiUrl: at, tokenFor: async () => "t" });
+  await refusal(github.listTodos("acme/models"));
+  await refusal(github.createTodo("acme/models", { title: "Q", body: "x", anchor: ANCHOR, author: "petra" }));
+  await refusal(createGitHubIssueTracker({ apiUrl: dead, tokenFor: async () => "t" }).listTodos("acme/models"));
 });

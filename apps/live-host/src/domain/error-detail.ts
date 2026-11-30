@@ -55,6 +55,10 @@ export function describeError(e: unknown): string {
   let text = "";
   let current: unknown = e;
   for (let depth = 0; depth < 5 && current !== undefined && current !== null; depth++) {
+    // a cause that is no error but some object says nothing a line can show: jose's
+    // claim failure keeps its claim, its reason and the token's whole payload there
+    // (its message already names the claim), and a payload is nothing for the log
+    if (depth > 0 && typeof current === "object" && !(current instanceof Error)) break;
     const message = messageOf(current);
     text += `\n${message}`;
     const code = codeOf(current);

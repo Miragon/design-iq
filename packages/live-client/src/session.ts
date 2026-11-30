@@ -43,9 +43,13 @@ export interface LiveSessionOptions {
   url: string;
   /** room name — build it with roomName(repoFullName, repoRelativePath) */
   room: string;
-  /** the credential, or a getter read at every sign-in (a reconnect, reauthenticate):
-   *  a client whose person signs in again hands the new one to the session it has */
-  token: string | (() => string);
+  /** the credential, or a getter called at every sign-in (a reconnect, reauthenticate)
+   *  with the room it signs in to: a client whose person signs in again hands the new
+   *  one to the session it has, and a page asks for a single-use ticket of the room
+   *  (POST /api/ws-ticket) instead of holding a credential. A getter's promise that
+   *  rejects is a refused sign-in; a page's resolves to "" instead, which the Live Host
+   *  answers like an ended session */
+  token: string | ((room: string) => string | Promise<string>);
   /** Node consumers pass the `ws` implementation; browsers omit it */
   WebSocketPolyfill?: unknown;
   onAuthenticationFailed?: (reason: string) => void;
@@ -324,6 +328,12 @@ export function openLiveSessionGroup(opts: LiveSessionGroupOptions): LiveSession
   };
 }
 
+/** a token getter as the provider calls it: without arguments, always a promise */
+const tokenOf =
+  (getter: (room: string) => string | Promise<string>, room: string): (() => Promise<string>) =>
+  async () =>
+    getter(room);
+
 /**
  * One document on `socket`; `release` runs after the provider is gone (the
  * socket's teardown for a session that owns it, a group's bookkeeping else),
@@ -344,7 +354,8 @@ function sessionOn(
   const provider = new HocuspocusProvider({
     websocketProvider: socket,
     name: opts.room,
-    token: opts.token,
+    // the provider awaits what a getter answers; the room is this session's
+    token: typeof opts.token === "function" ? tokenOf(opts.token, opts.room) : opts.token,
     sessionAwareness: shared.sessionAwareness === true,
     onAuthenticationFailed: ({ reason }) => {
       authFailure = reason;

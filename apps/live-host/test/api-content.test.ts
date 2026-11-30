@@ -155,6 +155,12 @@ before(async () => {
       issuer: "https://idp.example",
       verify: async (token) => {
         if (token === "good.jwt.token") return { login: "petra", name: "Petra", sub: "sub-1" };
+        if (token === "quoted.jwt.token") {
+          throw new AppError("auth/missing-claim", 'token carries no "login" claim \\ für Grüße', {
+            status: 401,
+            expose: true,
+          });
+        }
         throw new AppError("auth/token-expired", "bearer token expired", { status: 401, expose: true });
       },
     },
@@ -238,6 +244,43 @@ test("RFC 9728: anonymous 401s carry the challenge; the PRM route advertises the
   const probe = await get("/.well-known/oauth-authorization-server", {});
   assert.equal(probe.status, 404);
   assert.match(probe.headers.get("content-type") ?? "", /application\/json/);
+});
+
+test("RFC 6750: a refused token's 401 says error=invalid_token and why; none presented says neither (finding 30)", async () => {
+  const challengeOf = (res: Response): string => res.headers.get("www-authenticate") ?? "";
+  // no credentials: the challenge only points at the metadata (RFC 6750 §3)
+  const anon = await get("/api/me", {});
+  assert.equal(anon.status, 401);
+  assert.deepEqual(await anon.json(), { error: "not logged in" });
+  assert.doesNotMatch(challengeOf(anon), /error=/);
+  // a JWT the verifier refused: the code in the body, the reason in the challenge
+  const expired = await get("/api/me", { authorization: "Bearer expired.jwt.token" });
+  assert.equal(expired.status, 401);
+  assert.match(
+    challengeOf(expired),
+    /^Bearer resource_metadata="[^"]+", error="invalid_token", error_description="bearer token expired"$/,
+  );
+  // a bearer that is no JWT and no session (garbage, a session that ended): typed too,
+  // not "not logged in", which a client reads as "send a token"
+  for (const path of ["/api/me", "/api/repos"]) {
+    const garbage = await get(path, { authorization: "Bearer garbage" });
+    assert.equal(garbage.status, 401, path);
+    assert.deepEqual(await garbage.json(), { error: "invalid bearer token", code: "auth/invalid-token" });
+    assert.match(challengeOf(garbage), /, error="invalid_token", error_description="invalid bearer token"$/);
+  }
+  // a reason with a quote, a backslash or a letter past ASCII still ends its parameter where it should
+  const quoted = await get("/api/me", { authorization: "Bearer quoted.jwt.token" });
+  assert.match(
+    challengeOf(quoted),
+    /, error="invalid_token", error_description="token carries no 'login' claim ' f-r Gr--e"$/,
+  );
+  const mcp = await fetch(`${base}/mcp`, {
+    method: "POST",
+    headers: { authorization: "Bearer garbage", "content-type": "application/json" },
+    body: "{}",
+  });
+  assert.equal(mcp.status, 401);
+  assert.match(challengeOf(mcp), /oauth-protected-resource\/mcp", error="invalid_token"/);
 });
 
 test("sessionOf JWT branch: synthetic identity on /api/me, typed 401 for a bad JWT, cookie wins over a broken bearer", async () => {
@@ -511,4 +554,50 @@ test("a deletion's todo closes on a GitLab name the person by their GitLab usern
     "never the designIQ login, which may name someone else on the GitLab",
   );
   assert.ok(todoCloses.every((c) => c.repo === GITLAB_REPO.fullName));
+});
+
+test("an error nobody worded is a 500 with a fixed text and the request id, signed in too; its detail only in the log (finding 2)", async (t) => {
+  const detail =
+    "Command failed: git -C /data/workspaces/acme/models worktree add -b release/x /tmp/designiq-release-f8Qlw4 efd40dd";
+  const errors: string[] = [];
+  t.mock.method(console, "error", (...args: unknown[]) => void errors.push(args.map(String).join(" ")));
+  const repo: ConnectedRepo = { ...REPOS[0]!, fullName: "acme/broken" };
+  const local = new SessionStore(new DatabaseSync(":memory:"));
+  const who = local.create({ login: "petra", name: "Petra", avatarUrl: null, provider: "oidc" });
+  const server = startApi(0, {
+    webDist: mkdtempSync(join(tmpdir(), "designiq-webdist-")),
+    publicUrl: "http://live.test",
+    github: {} as GitProvider,
+    sessions: local,
+    registry: { get: (n: string) => (n === repo.fullName ? repo : undefined), list: () => [repo] } as never,
+    workspaces: {
+      ensure: async () => {
+        throw new Error(detail);
+      },
+    } as never,
+    access: { canWrite: async () => true, invalidate: () => {} },
+    liveDocs: () => [],
+    dropLineage: () => {},
+    lineageFollowsFile: () => {},
+    renameLineage: () => {},
+    saveLineage: () => {},
+    rooms: { retire: () => undefined, hold: () => () => {} },
+    openDoc: () => Promise.reject(new Error("no live docs here")),
+    maxDocBytes: 8_000_000,
+  });
+  t.after(() => new Promise((r) => server.close(r)));
+  await new Promise<void>((r) => server.once("listening", r));
+  const at = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const res = await fetch(`${at}/api/repos/acme/broken/processes`, { headers: { authorization: `Bearer ${who.id}` } });
+  assert.equal(res.status, 500);
+  const id = res.headers.get("x-request-id") ?? "";
+  assert.ok(id);
+  assert.deepEqual(await res.json(), { error: `internal error (request ${id})`, requestId: id });
+  // the operator's line has it, under the same request id
+  assert.ok(
+    errors.some(
+      (line) => line.includes("500 on GET /api/repos/acme/broken/processes") && line.includes("worktree add"),
+    ),
+    errors.join("\n"),
+  );
 });

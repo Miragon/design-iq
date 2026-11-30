@@ -21,6 +21,10 @@ export interface GitLabWatch {
   refused(path: string, body: string): void;
   /** GitLab answered with another status: it took the token */
   answered(): void;
+  /** whether GitLab refused the token so recently (within the minute after a 401, no
+   *  request answered since) that a request would only meet the same 401: a caller
+   *  that asks often may skip it. Absent: always ask */
+  refusing?(): boolean;
 }
 
 /** how long one request may take */

@@ -69,6 +69,7 @@ import {
 import { growsDocument, syncPayload } from "../domain/sync-message.ts";
 import { asHost, expectedEnd, signedIn } from "../log.ts";
 import type { ConnectedRepo } from "../repos/registry.ts";
+import { readEveryAccess } from "./authz.ts";
 import { ConnectionEnded, type GrantedConnection, type LiveGrant, type LiveGrants } from "./live-grants.ts";
 import { replaceFile } from "./replace-file.ts";
 import type { RepoActivity } from "./repo-activity.ts";
@@ -89,7 +90,9 @@ export interface CollabDeps {
   maxDocBytes: number;
   sessions: { get(id: string | undefined): Session | undefined };
   access: { canWrite(session: Session, repo: ConnectedRepo): Promise<boolean> };
-  registry: RegistryLookup;
+  /** `list`: every connected repository, whose access a refused join waits for
+   *  (application/authz.ts readEveryAccess); absent (tests): a refusal waits for none */
+  registry: RegistryLookup & { list?(): readonly ConnectedRepo[] };
   workspaces: WorkspaceEnsure;
   /** the repo's content config (designiq.yml) — rooms exist only inside its processes folder */
   contentConfig: ContentConfigLookup;
@@ -108,7 +111,10 @@ export interface CollabDeps {
    * (application/ws-tickets.ts); absent: the ticket path is off. `by`: the
    * session that minted it, which the connection lasts no longer than */
   wsTickets?: {
-    redeem(ticket: string, room: string): { login: string; provider: string; by?: Session } | undefined;
+    redeem(
+      ticket: string,
+      room: string,
+    ): { login: string; provider: string; by?: Session; checked?: boolean } | undefined;
   };
   /** what admitted each open connection (live-grants.ts): it ends once its session
    *  ended or its right was taken away. Absent (LIVE_AUTH=none): it lasts as long
@@ -614,6 +620,31 @@ export function makeCollabHooks(deps: CollabDeps) {
   };
 
   /** who a join is: a session, a widget ticket or the local principal, else a refusal */
+  /**
+   * The room's repository for a join of `session`, which may write it, or the refusal.
+   * A repository that is not connected and one the person cannot write are refused
+   * alike, and after the same wait: the person's access to every connected repository
+   * (readEveryAccess), so neither the reason nor the time tells which repositories are
+   * connected (finding 17 and its review).
+   */
+  const everyRepo =
+    registry.list === undefined ? undefined : { list: (): readonly ConnectedRepo[] => registry.list?.() ?? [] };
+  const writableRoom = async (session: Session, documentName: string): Promise<ConnectedRepo> => {
+    const everyAccess = everyRepo && readEveryAccess({ registry: everyRepo, access }, session);
+    let repo: ConnectedRepo;
+    try {
+      repo = splitRoom(documentName, registry).repo;
+    } catch (e) {
+      await everyAccess;
+      throw e;
+    }
+    if (!(await access.canWrite(session, repo))) {
+      await everyAccess;
+      throw new Error(`@${session.user.login}: no write access to ${repo.fullName}`);
+    }
+    return repo;
+  };
+
   const authenticate = async ({
     token,
     documentName,
@@ -623,17 +654,20 @@ export function makeCollabHooks(deps: CollabDeps) {
     documentName: string;
     requestHeaders?: { get(name: string): string | null };
   }) => {
-    const { repo } = splitRoom(documentName, registry); // reject malformed/unknown rooms first
-    // LIVE_AUTH=none: the local principal, whatever token was sent (ADR 0007) —
-    // unless the browser says the page is from another site (auth/none.ts);
-    // such a join can only get in on a widget ticket, below
-    if (local && !isCrossSite((n) => requestHeaders?.get(n), publicUrl)) return { user: local, documentName };
-    // ws token = session id (issued by the login) …
+    // LIVE_AUTH=none: the local principal, whatever token was sent (ADR 0007), once the
+    // room is one (malformed and unknown rooms refused first). Not so when the browser
+    // says the page is from another site (auth/none.ts): such a join can only get in on
+    // a widget ticket, below
+    if (local && !isCrossSite((n) => requestHeaders?.get(n), publicUrl)) {
+      splitRoom(documentName, registry);
+      return { user: local, documentName };
+    }
+    // who first, then the room: a join without a session or a ticket is refused as one
+    // whatever room it names, so it learns nothing of which repositories are connected.
+    // The ws token is a session id (issued by the login) …
     const session = sessions.get(token);
     if (session) {
-      if (!(await access.canWrite(session, repo))) {
-        throw new Error(`@${session.user.login}: no write access to ${repo.fullName}`);
-      }
+      const repo = await writableRoom(session, documentName);
       // the connection lasts as long as the session and its right (beforeHandleMessage,
       // connected); a sign-out while the right was asked refuses the join
       const grant = grants?.ofSession(session, repo.fullName, documentName);
@@ -643,11 +677,20 @@ export function makeCollabHooks(deps: CollabDeps) {
       signIn(session.user.login, requestHeaders);
       return { user: session.user, documentName, ...(grant ? { grant } : {}) };
     }
-    // … or a single-use widget ticket (room-bound; write access was checked
-    // at mint time, seconds ago — see application/ws-tickets.ts)
+    // … or a single-use ticket (room-bound; a widget's write access was checked at
+    // mint time, seconds ago; a page's is asked now: application/ws-tickets.ts)
     const ticket = wsTickets?.redeem(token, documentName);
     if (ticket) {
-      const { by, ...ticketUser } = ticket;
+      const { by, checked, ...ticketUser } = ticket;
+      // a page's ticket (POST /api/ws-ticket) is its session: the join is that session's.
+      // A widget's was minted for a room whose write right was checked then
+      let repo: ConnectedRepo;
+      if (checked === false) {
+        if (!by) throw new Error(`@${ticketUser.login}: a page's ticket names no session`);
+        repo = await writableRoom(by, documentName);
+      } else {
+        repo = splitRoom(documentName, registry).repo;
+      }
       // it lasts as long as the session that minted it, which may have ended since
       const grant = by && grants ? grants.ofTicket(by, repo.fullName, documentName) : undefined;
       if (by && grants && !grant) {

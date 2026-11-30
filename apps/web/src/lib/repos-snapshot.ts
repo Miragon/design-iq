@@ -6,8 +6,8 @@
  * ONE entry per origin, stamped with the login it belongs to: read only for
  * that login, overwritten by the next one, removed on logout — one account
  * never sees another account's (private) repo names. Deliberately NOT a
- * TanStack cache persister: that would persist ["me"] too, whose wsToken IS
- * the session id.
+ * TanStack cache persister: that would persist every other answer too, which
+ * belongs to a session and no page load after it.
  */
 import type { Me, RepoInfo } from "@designiq/contracts/live-host";
 import type { QueryClient } from "@tanstack/react-query";

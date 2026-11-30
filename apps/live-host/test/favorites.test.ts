@@ -44,8 +44,10 @@ const session = (login: string, provider = "oidc", id = `sess-${login}`): Sessio
 });
 
 function setup(opts: { repos?: ConnectedRepo[]; denied?: string[]; now?: () => number } = {}) {
-  let repos = opts.repos ?? [repo("acme/models", 4711), repo("acme/claims"), repo("acme/secret")];
-  const denied = new Set(opts.denied ?? ["acme/secret"]);
+  let repos = opts.repos ?? [repo("acme/models", 4711), repo("acme/claims"), repo("acme/secret"), repo("acme/read")];
+  const denied = new Set(opts.denied ?? ["acme/secret", "acme/read"]);
+  // acme/read: the person can read it at the provider, not write it (AccessCache.knowsOf)
+  const readable = new Set(["acme/read"]);
   const db = new DatabaseSync(":memory:");
   const store = new SqliteFavoritesStore(db);
   const deps: FavoritesDeps = {
@@ -53,7 +55,10 @@ function setup(opts: { repos?: ConnectedRepo[]; denied?: string[]; now?: () => n
       get: (n) => repos.find((r) => r.fullName.toLowerCase() === n.toLowerCase()),
       list: () => repos,
     },
-    access: { canWrite: async (_s, r) => !denied.has(r.fullName) },
+    access: {
+      canWrite: async (_s, r) => !denied.has(r.fullName),
+      knowsOf: async (_s, r) => !denied.has(r.fullName) || readable.has(r.fullName),
+    },
     favorites: store,
     now: opts.now,
   };
@@ -72,10 +77,12 @@ test("addFavorite: an accessible repo becomes a favorite, idempotently, under it
   assert.deepEqual({ ...row }, { user: "oidc:petra", repo: "acme/models", provider_id: 4711 });
 });
 
-test("addFavorite: 404 for an unconnected repo, 403 for one the person cannot access", async () => {
+test("addFavorite: 404 for an unconnected repo and for one the person has no access to, 403 for one they only read", async () => {
   const { deps } = setup();
   await assert.rejects(addFavorite(deps, session("petra"), "acme/unknown"), (e) => status(e) === 404);
-  await assert.rejects(addFavorite(deps, session("petra"), "acme/secret"), (e) => status(e) === 403);
+  // no access at all: the answer of a repository that is not connected (finding 17)
+  await assert.rejects(addFavorite(deps, session("petra"), "acme/secret"), (e) => status(e) === 404);
+  await assert.rejects(addFavorite(deps, session("petra"), "acme/read"), (e) => status(e) === 403);
 });
 
 test("removeFavorite: needs no access and works for any name — connected or not", async () => {
@@ -121,7 +128,8 @@ test("recordVisit: 404/403 like the favorites PUT; at most one stored visit per 
   const { deps, store } = setup({ now: () => now });
   const petra = session("petra");
   await assert.rejects(recordVisit(deps, petra, "acme/unknown"), (e) => status(e) === 404);
-  await assert.rejects(recordVisit(deps, petra, "acme/secret"), (e) => status(e) === 403);
+  await assert.rejects(recordVisit(deps, petra, "acme/secret"), (e) => status(e) === 404);
+  await assert.rejects(recordVisit(deps, petra, "acme/read"), (e) => status(e) === 403);
   assert.deepEqual(await recordVisit(deps, petra, "acme/models"), {
     fullName: "acme/models",
     lastOpenedAt: "2026-10-09T08:00:00.000Z",
