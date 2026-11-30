@@ -1,11 +1,13 @@
 # designIQ Live Host — production-shaped Docker Compose example (on-prem, ADR 0004).
 #
-#   cp .env.example .env    # fill in LIVE_PUBLIC_URL + your GitHub credentials
+#   cp .env.example .env    # fill in LIVE_PUBLIC_URL + your GitHub App or GitLab values
 #   docker compose up -d
 #
 # The release it runs is pinned: DESIGNIQ_VERSION in .env (.env.example carries the
 # current one). An upgrade is a deliberate change of that line, after a backup
 # (docs/on-prem/README.md, Upgrades); there is no `latest` that moves on its own.
+# An upgrade takes the release's copy of this file too: keep your own changes in
+# docker-compose.override.yml, which compose reads on top of it.
 #
 # One Live Host per data directory: do not scale the live-host service. A second
 # one on the same ./data waits LIVE_INSTANCE_WAIT_MS for the first to stop, then
@@ -38,7 +40,7 @@ services:
       # A ./data written by an older image (those ran as root) is handed over once:
       #   docker compose run --rm --user root live-host chown -R 1000:1000 /data
       - ./data:/data
-      # an internal CA for the IdP or GitHub Enterprise: mount it and name it in
+      # an internal CA for the IdP, a GitLab or GitHub Enterprise: mount it and name it in
       # NODE_EXTRA_CA_CERTS (.env); Node and git both trust it then
       # (docs/on-prem/corporate-network.md)
       # - ./certs/company-root.pem:/certs/company-root.pem:ro
@@ -74,12 +76,15 @@ services:
   # 0007): `docker compose --profile keycloak up -d` starts Keycloak next to the
   # Live Host with the designiq realm imported from ./keycloak/realm-designiq.json —
   # two public PKCE clients (designiq-web for the browser, designiq-mcp for MCP
-  # clients), the `github_login` user attribute (admin-only editable) as a
-  # claim and a fixed audience `designiq`. The demo users petra/petra and
-  # nobody/nobody come from a file of their own, ./keycloak/designiq-users-0.json.
-  # Evaluation only as shipped (dev mode, in-memory H2, on this computer only).
-  # For a real deployment run Keycloak the way you run Keycloak and keep the
-  # realm file, never the demo users.
+  # clients), the `github_login` and `gitlab_username` user attributes (admin-only
+  # editable) as claims and a fixed audience `designiq`. The demo users petra/petra
+  # and nobody/nobody come from a file of their own, ./keycloak/designiq-users-0.json,
+  # imported beside the realm unless KEYCLOAK_DEMO_USERS=0 in .env (set it before the
+  # first start: a realm is imported once).
+  # Evaluation only as shipped (dev mode, its H2 database in the volume keycloak-data,
+  # on this computer only): users and settings made in the console survive a container
+  # recreate, `docker compose down -v` starts afresh. For a real deployment run
+  # Keycloak the way you run Keycloak and keep the realm file, never the demo users.
   keycloak:
     image: quay.io/keycloak/keycloak:26.6.3
     profiles: ["keycloak"]
@@ -95,10 +100,21 @@ services:
           echo "Set KEYCLOAK_ADMIN_PASSWORD in deploy/.env (docs/on-prem/idp-quickstart.md): the Keycloak admin console has no default password." >&2
           exit 1
         fi
+        # what --import-realm reads: the realm, and the demo users beside it unless
+        # KEYCLOAK_DEMO_USERS is 0. Keycloak imports a realm only while it does not have
+        # it, so both count at the first start (or after a down -v)
+        mkdir -p /opt/keycloak/data/import
+        cp /opt/keycloak/designiq/realm-designiq.json /opt/keycloak/data/import/designiq-realm.json
+        case "$${KEYCLOAK_DEMO_USERS,,}" in
+          0 | false | no | off) rm -f /opt/keycloak/data/import/designiq-users-0.json ;;
+          *) cp /opt/keycloak/designiq/designiq-users-0.json /opt/keycloak/data/import/designiq-users-0.json ;;
+        esac
         exec /opt/keycloak/bin/kc.sh start-dev --import-realm
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-}
+      # 0: the realm without the demo users petra/petra and nobody/nobody
+      KEYCLOAK_DEMO_USERS: ${KEYCLOAK_DEMO_USERS:-1}
       # The issuer every token carries — MUST equal LIVE_OIDC_ISSUER's origin.
       # Fixed here so a token minted over the container network (the Live Host
       # calls http://keycloak:8080) says the same as one minted by the browser.
@@ -115,10 +131,13 @@ services:
       # Live Host reaches Keycloak over the compose network (http://keycloak:8080)
       - "127.0.0.1:8080:8080"
     volumes:
-      # Keycloak imports <realm>-users-<n>.json only next to <realm>-realm.json, hence
-      # the realm's name inside the container
-      - ./keycloak/realm-designiq.json:/opt/keycloak/data/import/designiq-realm.json:ro
-      - ./keycloak/designiq-users-0.json:/opt/keycloak/data/import/designiq-users-0.json:ro
+      # the entrypoint copies them into data/import: Keycloak imports
+      # <realm>-users-<n>.json only next to <realm>-realm.json
+      - ./keycloak/realm-designiq.json:/opt/keycloak/designiq/realm-designiq.json:ro
+      - ./keycloak/designiq-users-0.json:/opt/keycloak/designiq/designiq-users-0.json:ro
+      # the H2 database of start-dev: the realm, its users and what the console changed
+      # outlive a container recreate (an upgrade, a .env change); down -v deletes it
+      - keycloak-data:/opt/keycloak/data
     restart: unless-stopped
     logging: *logging
     healthcheck:
@@ -131,12 +150,13 @@ services:
 
   # ── Optional: read-only MCP server ───────────────────────────────────────
   # Serves a CONTENT repo checkout (a designiq.yml + .bpmn files) to MCP clients
-  # over POST /mcp. Image published later (ADR 0004 fast-follow) — shown here
-  # for shape. It refuses to start without MCP_TOKEN (set it in .env): it would
-  # give your content repo to anyone who reaches the port (docs/mcp-integration.md).
+  # over POST /mcp, read-only. No published image: build it from the repository's
+  # root Dockerfile at your release (docs/on-prem/README.md, Read-only MCP server).
+  # It refuses to start without MCP_TOKEN (set it in .env): it would give your
+  # content repo to anyone who reaches the port.
   #
   # mcp:
-  #   image: ghcr.io/miragon/designiq-mcp:${DESIGNIQ_VERSION:?set DESIGNIQ_VERSION in .env}
+  #   image: designiq-mcp:${DESIGNIQ_VERSION:?set DESIGNIQ_VERSION in .env} # docker build -t designiq-mcp:<release> <checkout>
   #   environment:
   #     DESIGNIQ_CONTENT_ROOT: /content # content-repo checkout mounted below
   #     MCP_TOKEN: ${MCP_TOKEN} # required: MCP clients send "Authorization: Bearer <token>"
@@ -168,3 +188,7 @@ services:
   #     - ./Caddyfile:/etc/caddy/Caddyfile:ro
   #     - ./caddy-data:/data
   #   restart: unless-stopped
+
+volumes:
+  # Keycloak's own state (profile keycloak); the Live Host keeps its state in ./data
+  keycloak-data:

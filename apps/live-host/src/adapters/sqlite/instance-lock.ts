@@ -17,6 +17,14 @@
  * A second Live Host waits `waitMs` for the first to stop (a restart that overlaps
  * the stop of the old process for a moment), then refuses to start, naming the
  * holder (`instance.json`, written by the holder once it has the lock).
+ *
+ * The holder notes in `instance.json` when it released the lock (`stoppedAt`, written by
+ * a shutdown that finished: http/shutdown.ts calls release() last). A Live Host that
+ * takes over a holder file without it knows that the one before was killed or crashed
+ * (kill -9, an out-of-memory kill, a power loss, a hard exit): what its documents took
+ * in their last seconds may not be stored (the store's debounce), and server.ts says so
+ * at the start (acceptance finding 43). A holder file of a release that wrote no
+ * `stoppedAt` at all says nothing either way.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
@@ -29,8 +37,12 @@ export const HOLDER_FILE = "instance.json";
 const SQLITE_BUSY = 5;
 
 export interface InstanceLock {
-  /** let the next Live Host in (the process's end does it too) */
+  /** let the next Live Host in (the process's end does it too), noting the clean stop */
   release(): void;
+  /** the Live Host before this one did not finish a shutdown: who it was, as it wrote
+   *  down; undefined after a clean stop, on a fresh data directory, and after a release
+   *  that noted no stop */
+  uncleanStopOf?: string;
 }
 
 /** another Live Host holds the data directory */
@@ -65,11 +77,26 @@ export async function lockDataDir(dataDir: string, opts: LockOptions): Promise<I
     const lock = tryLock(join(dataDir, LOCK_FILE));
     if (lock) {
       if (told) opts.log(`instance lock: the other Live Host stopped, ${dataDir} is this one's now`);
-      writeFileSync(
-        join(dataDir, HOLDER_FILE),
-        `${JSON.stringify({ pid: process.pid, host: hostname(), since: new Date().toISOString() })}\n`,
-      );
-      return lock;
+      const before = readHolder(dataDir);
+      const holder = { pid: process.pid, host: hostname(), since: new Date().toISOString(), stoppedAt: null };
+      writeFileSync(join(dataDir, HOLDER_FILE), `${JSON.stringify(holder)}\n`);
+      const release = lock.release;
+      return {
+        release: () => {
+          // best effort: a data directory that refuses the write only costs the next
+          // start's certainty, never the release
+          try {
+            writeFileSync(
+              join(dataDir, HOLDER_FILE),
+              `${JSON.stringify({ ...holder, stoppedAt: new Date().toISOString() })}\n`,
+            );
+          } catch {
+            // the next start then reports an unclean stop, which errs on the side of a look
+          }
+          release();
+        },
+        ...(before && before.stoppedAt === null ? { uncleanStopOf: describeHolder(before) } : {}),
+      };
     }
     const waited = now() - startedAt;
     if (waited >= opts.waitMs) throw new DataDirTaken(dataDir, holderOf(dataDir), opts.waitMs);
@@ -110,16 +137,31 @@ function duration(ms: number): string {
   return ms < 1000 ? `${ms}ms` : `${Math.round(ms / 1000)}s`;
 }
 
+interface Holder {
+  pid?: unknown;
+  host?: unknown;
+  since?: unknown;
+  /** null while it runs, the time it released the lock after; absent: a release that
+   *  did not note its stop */
+  stoppedAt?: unknown;
+}
+
+/** the holder file as it was written, or undefined when there is none or it cannot be read */
+function readHolder(dataDir: string): Holder | undefined {
+  try {
+    const parsed = JSON.parse(readFileSync(join(dataDir, HOLDER_FILE), "utf8")) as unknown;
+    return parsed !== null && typeof parsed === "object" ? (parsed as Holder) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function describeHolder({ pid, host, since }: Holder): string {
+  return `process ${String(pid)} on ${String(host)}, since ${String(since)}`;
+}
+
 /** who holds the lock, as it wrote down when it took it */
 function holderOf(dataDir: string): string {
-  try {
-    const { pid, host, since } = JSON.parse(readFileSync(join(dataDir, HOLDER_FILE), "utf8")) as {
-      pid?: unknown;
-      host?: unknown;
-      since?: unknown;
-    };
-    return `process ${String(pid)} on ${String(host)}, since ${String(since)}`;
-  } catch {
-    return "holder unknown";
-  }
+  const holder = readHolder(dataDir);
+  return holder ? describeHolder(holder) : "holder unknown";
 }

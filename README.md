@@ -100,8 +100,10 @@ Docker Desktop on macOS needs nothing ([the image](docs/on-prem/README.md#the-im
 repo: the host says so at boot and clones `GITHUB_REPO` instead, which is where a made-up
 label then fails.)
 
-A real login is your OIDC identity provider plus a GitHub App for authorization. The
-15-minute path ships a Keycloak: [docs/on-prem/idp-quickstart.md](docs/on-prem/idp-quickstart.md).
+A real login is your OIDC identity provider plus a git connection for authorization: a
+GitHub App, a GitLab (self-managed or gitlab.com), or both. The 15-minute path ships a
+Keycloak: [docs/on-prem/idp-quickstart.md](docs/on-prem/idp-quickstart.md); GitLab:
+[docs/on-prem/gitlab-setup.md](docs/on-prem/gitlab-setup.md).
 
 From source (Node >= 23.6; TypeScript runs directly via type stripping, no build step):
 
@@ -111,6 +113,7 @@ pnpm --filter @designiq/web build  # the Live Host serves apps/web/dist
 LIVE_AUTH=none pnpm live-host    # sync + API + web app on http://localhost:8301, no login
 #   with a login: the IdP quickstart (docs/on-prem/idp-quickstart.md) + your GitHub App
 #   (one-time vendor step): GITHUB_REPO=<owner>/<repo> pnpm --filter @designiq/live-host create-app
+#   or a GitLab (docs/on-prem/gitlab-setup.md): GITLAB_URL + GITLAB_TOKEN
 ```
 
 More entry points: `pnpm web:dev` (web client with hot reload, proxies to the Live Host),
@@ -170,15 +173,15 @@ but the cell mode it drives is. The code you read here is the code the SaaS runs
 ## Self-hosting
 
 Everything the hosted SaaS runs, on your infrastructure: the GHCR image (or your own build),
-the Compose reference under `deploy/`, GitHub App setup, reverse-proxy/WebSocket notes, and
-persistence. Start at [docs/on-prem/](docs/on-prem/). Coming from 4.x (before the rename to
+the Compose reference under `deploy/`, GitHub App and GitLab setup, sizing, reverse-proxy and
+WebSocket notes, persistence, backups and upgrades. Start at [docs/on-prem/](docs/on-prem/). Coming from 4.x (before the rename to
 designIQ)? Read [docs/upgrading-to-5.md](docs/upgrading-to-5.md) first.
 
 ## Extending
 
 The provider layer is a pair of ports (`apps/live-host/src/ports/git-provider.ts` and
-`apps/live-host/src/ports/connection-source.ts`), so a GitLab connector is a new
-`adapters/gitlab/` folder against existing contracts, not a fork. Session issuance has the
+`apps/live-host/src/ports/connection-source.ts`): the GitLab connection is the folder
+`adapters/gitlab/` against them, and another git host is one more such folder, not a fork. Session issuance has the
 same seam for SSO. Boundaries are CI-enforced
 ([ADR 0003](docs/adr/0003-module-architecture-and-shared-packages.md)); guides live in
 [docs/extending/](docs/extending/).

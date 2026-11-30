@@ -140,7 +140,7 @@ test("a private key without GITHUB_APP_ID: the App connection stays off", () => 
 test("an App without GITHUB_WEBHOOK_SECRET: webhooks are refused", () => {
   const report = startupReport(recommended({ githubApp: { ...fullApp, webhookSecret: undefined } }));
   assert.deepEqual(report.warnings, [
-    "GITHUB_WEBHOOK_SECRET is missing: POST /webhook/github answers 503, so installation changes show up only after Refresh or a restart",
+    "GITHUB_WEBHOOK_SECRET is missing: POST /webhook/github answers 503, so installation changes show up on Refresh or within 10 minutes (the safety-net sync)",
   ]);
 });
 

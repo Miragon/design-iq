@@ -1,21 +1,43 @@
 # Corporate network: proxy and internal CA
 
 Inside a company network the Live Host often reaches the outside only through an egress
-proxy, and internal services (the identity provider, a GitHub Enterprise Server) carry
-certificates from the company's own CA. Both need one setting each. The Live Host applies
-each setting to its own requests (GitHub API, token minting, the identity provider's
-discovery, signing keys and token endpoint) **and** to git (clone, fetch, push).
+proxy, and internal services (the identity provider, a GitLab, a GitHub Enterprise Server)
+carry certificates from the company's own CA. Both need one setting each. The Live Host
+applies each setting to its own requests (the GitHub or GitLab API, token minting, the
+identity provider's discovery, signing keys and token endpoint) **and** to git (clone, fetch,
+push). The browsers and AI clients of your people need the CA too: [Client
+machines](#client-machines).
 
 ## What the Live Host connects to
 
-| Target                                                     | Used for                                                        | Protocol    |
-| ---------------------------------------------------------- | --------------------------------------------------------------- | ----------- |
-| `api.github.com` (or `GITHUB_API_URL`)                     | installations, tokens, permission checks, pull requests, issues | HTTPS       |
-| `github.com` (or `GITHUB_BASE_URL`)                        | git clone, fetch, push                                          | HTTPS (git) |
-| the identity provider (`LIVE_OIDC_ISSUER`, `..._JWKS_URL`) | discovery, signing keys, the login's token exchange             | HTTPS       |
+| Target                                                     | Used for                                                          | Protocol    |
+| ---------------------------------------------------------- | ----------------------------------------------------------------- | ----------- |
+| `api.github.com` (or `GITHUB_API_URL`)                     | installations, tokens, permission checks, pull requests, issues   | HTTPS       |
+| `github.com` (or `GITHUB_BASE_URL`)                        | git clone, fetch, push                                            | HTTPS (git) |
+| your GitLab (`GITLAB_URL`), its API under `/api/v4`        | projects, memberships, the token's expiry, merge requests, issues | HTTPS       |
+| your GitLab (`GITLAB_URL`)                                 | git clone, fetch, push (`<GITLAB_URL>/<group>/<project>.git`)     | HTTPS (git) |
+| the identity provider (`LIVE_OIDC_ISSUER`, `..._JWKS_URL`) | discovery, signing keys, the login's token exchange               | HTTPS       |
 
-Nothing else: the Live Host loads no code, fonts or updates at runtime, and git never uses
-SSH.
+Only the rows of the git hosts you connect apply. Nothing else: the Live Host loads no code,
+fonts or updates at runtime, and git never uses SSH.
+
+## Inbound: the webhooks
+
+Besides your people's browsers, editors and AI clients, the git host connects to the Live Host:
+
+| From                        | To                                 | Used for                                               |
+| --------------------------- | ---------------------------------- | ------------------------------------------------------ |
+| GitHub (the GitHub App)     | `<LIVE_PUBLIC_URL>/webhook/github` | installations and their repositories added or removed  |
+| your GitLab (a system hook) | `<LIVE_PUBLIC_URL>/webhook/gitlab` | projects created, renamed, moved, deleted; memberships |
+
+github.com reaches only a host the internet reaches; without it, repositories added show up on
+**Refresh** and the 10-minute sync. A GitLab inside your network sends its system hook
+directly, through your TLS proxy like a browser. With **Enable SSL verification** on the hook
+(keep it on), GitLab must trust your designIQ certificate: put the issuing CA into
+`/etc/gitlab/trusted-certs/` on the GitLab server and run `sudo gitlab-ctl reconfigure`. A
+designIQ host on an internal address also needs **Allow requests to the local network from
+system hooks** (GitLab's Admin area > Settings > Network > Outbound requests, on by default).
+Both are in [gitlab-setup.md](gitlab-setup.md#4-the-system-hook).
 
 ## Egress proxy
 
@@ -26,6 +48,9 @@ directly, typically an identity provider inside the network:
 HTTPS_PROXY=http://proxy.acme.internal:3128
 NO_PROXY=keycloak,.acme.internal,localhost,127.0.0.1
 ```
+
+A GitLab inside the network (`gitlab.acme.internal`) belongs on `NO_PROXY` as well, unless your
+proxy is meant to reach it.
 
 - Credentials go into the URL (`http://user:password@proxy:3128`). Percent-encode reserved
   characters in the user name or password: `/` as `%2F`, `@` as `%40`, `:` as `%3A`. The
@@ -108,6 +133,41 @@ fetch acme/processes failed: fatal: unable to access 'https://github.com/acme/pr
 An identity provider the Live Host cannot reach answers sign-ins and API calls with
 `502` (`auth/idp-unreachable`), not with `401 invalid bearer token`: the token was never
 checked, and an AI client does not start a new login that would fail the same way.
+
+## Client machines
+
+The browsers, VS Code and AI clients of your people open `https://<your designIQ host>` and,
+to sign in, your identity provider. With certificates of an internal CA, every client machine
+must trust that CA, or nothing loads. Usually your device management has put it into the
+operating system's certificate store already; check with one browser before the pilot.
+
+| Client                  | Where it takes the CA from                                                                                                                                                                                       |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Chrome, Edge, Safari    | the operating system's store (Windows certificate store, macOS keychain; on Linux Chrome's NSS database, `~/.pki/nssdb`)                                                                                         |
+| Firefox                 | its own store; on Windows and macOS it also reads the CAs an administrator added to the system (`security.enterprise_roots.enabled`, on by default), or a policy installs it (`Certificates` in `policies.json`) |
+| VS Code (the extension) | the operating system's store: VS Code hands it to extensions (setting `http.systemCertificates`, on by default)                                                                                                  |
+| Claude Code             | the operating system's store; on Linux the OpenSSL bundle, which `SSL_CERT_FILE` (a file of the public roots plus your CA) or `SSL_CERT_DIR` replaces. It does **not** read `NODE_EXTRA_CA_CERTS`                |
+| Node-based MCP clients  | `NODE_EXTRA_CA_CERTS=<your CA file>` in their environment, or `NODE_USE_SYSTEM_CA=1` (Node 23.8 and newer) for the system store                                                                                  |
+
+Claude Code 2.1.332 on Linux, against a designIQ host with a certificate of an internal CA:
+with `NODE_EXTRA_CA_CERTS` set (in the environment or in `settings.json`'s `env`), `claude mcp
+list` fails with `UNABLE_TO_VERIFY_LEAF_SIGNATURE: unable to verify the first certificate`;
+with `SSL_CERT_FILE` naming a bundle of the system's roots and the CA, or `SSL_CERT_DIR` a
+directory holding the CA, it connects and asks to authenticate. `SSL_CERT_FILE` replaces the
+system's bundle rather than adding to it: give it both, as below, or the API connection of
+Claude Code fails instead.
+
+```bash
+cat /etc/ssl/certs/ca-certificates.crt /path/to/acme-root.pem > ~/.config/acme-ca-bundle.pem
+export SSL_CERT_FILE=~/.config/acme-ca-bundle.pem   # in the shell profile Claude Code starts from
+```
+
+Adding the CA to the operating system's store once (`update-ca-certificates` on Debian and
+Ubuntu, the keychain on macOS, the Windows certificate store) covers every row but Firefox
+without its policy and Node-based clients without `NODE_USE_SYSTEM_CA`. Checked here: Claude
+Code and Node on Linux. The rows of the browsers and VS Code (its `fetch` and WebSocket
+requests, `http.fetchAdditionalSupport` on by default as well) are those clients' documented
+behavior, and Claude Code is expected to read the keychain and the Windows store the same way.
 
 ## GitHub Enterprise Server
 

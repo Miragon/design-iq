@@ -83,7 +83,7 @@ After creation:
    and the key via one of
    `GITHUB_APP_PRIVATE_KEY` (raw PEM), `GITHUB_APP_PRIVATE_KEY_FILE` (mounted file), or
    `GITHUB_APP_PRIVATE_KEY_B64` (`base64 -w0 app.pem`); precedence in
-   [configuration.md](configuration.md#github-app-mode-recommended-on-prem).
+   [configuration.md](configuration.md#github-app-mode).
 
 ## First run
 
@@ -102,9 +102,9 @@ branch) resync it too: a renamed repository keeps its unreleased edits, its chec
 history under the new name, recognized by its repository id. An App registered before this
 event was listed: app settings → Permissions & events → Subscribe to events → check
 _Repository_; without it, a rename is followed at the next refresh or restart instead. It is a freshness mechanism, not a correctness requirement: the post-install
-redirect (`/setup/installed`) triggers the same sync when a user connects a repo, and
-workspace checkouts fetch upstream on access (at most every 60 s), so a localhost
-evaluation without a reachable webhook still works.
+redirect (`/setup/installed`) triggers the same sync when a user connects a repo, a sync
+runs every 10 minutes as a safety net, and workspace checkouts fetch upstream on access (at
+most every 60 s), so a localhost evaluation without a reachable webhook still works.
 
 ## Upgrading an App registered before 4.0
 

@@ -3,11 +3,13 @@
 # context = the monorepo root (pnpm workspace).
 #
 # Build (from the repo root):  docker build -t designiq-mcp .
-# Serves any content repo: set DESIGNIQ_CONTENT_ROOT / mount your checkout (docs/on-prem).
+# No image is published. Serves any content repo: set DESIGNIQ_CONTENT_ROOT and mount your
+# checkout read-only (docs/on-prem/README.md, "Read-only MCP server"):
+#   docker run -p 127.0.0.1:8302:8080 -e MCP_TOKEN=<token> -e DESIGNIQ_CONTENT_ROOT=/content \
+#     -v /srv/designiq-content:/content:ro designiq-mcp
 # It listens on every interface of the container, so it starts only with MCP_TOKEN
 # (clients send it as a bearer token), or MCP_PUBLIC=1 for the bundled example or other
-# content meant to be public (packages/mcp/http-access.ts):
-#   docker run -p 127.0.0.1:8302:8080 -e MCP_TOKEN=<token> designiq-mcp
+# content meant to be public (packages/mcp/http-access.ts).
 #
 # Two stages besides the runtime, as in apps/live-host/Dockerfile: `base` (pnpm) and
 # `runtime-deps` (the production dependencies of the server and its workspace packages

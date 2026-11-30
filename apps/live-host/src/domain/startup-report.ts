@@ -325,7 +325,7 @@ function halfConfigured(configuration: StartupConfiguration): string[] {
     }
     if (localApp && !app.webhookSecret) {
       warnings.push(
-        "GITHUB_WEBHOOK_SECRET is missing: POST /webhook/github answers 503, so installation changes show up only after Refresh or a restart",
+        "GITHUB_WEBHOOK_SECRET is missing: POST /webhook/github answers 503, so installation changes show up on Refresh or within 10 minutes (the safety-net sync)",
       );
     }
     if (localApp && !app.slug) {
