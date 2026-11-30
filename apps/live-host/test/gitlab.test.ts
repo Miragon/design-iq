@@ -1389,6 +1389,8 @@ test("an expired or revoked GITLAB_TOKEN is no one losing access: the access cac
     createdAt: Date.now(),
   });
   assert.equal(await access.canWrite(session("s1", "petra"), repo), true, "the stored answer stands in");
+  // the access check's own 401 told the token's watch: refused at once, not at the next daily check
+  assert.equal(token.state().state, "refused");
   assert.equal(await access.revoked(session("s2", "petra"), repo), false, "an open connection stays");
   assert.equal(stored.get("oidc:petra|acme/models")?.ok, true, "no denial is stored over it");
   // someone with no known answer is not let in, and not told no for good either
@@ -1452,6 +1454,64 @@ test("the token's expiry: read from GitLab, a WARN line within 14 days, the stat
   tokenSelf = { status: 404, body: { message: "404 Not Found" } };
   const unknown = await token.check();
   assert.equal(unknown.state, "unknown");
+});
+
+test("a token GitLab did not answer about at boot is asked again once GitLab answers a request: ok with its expiry, named in the log; a GitLab without the endpoint is not asked on every request", async (t) => {
+  const { createGitLabToken } = await import("../src/adapters/gitlab/token.ts");
+  const logs: string[] = [];
+  t.mock.method(console, "log", (...args: unknown[]) => void logs.push(args.join(" ")));
+  const usual = tokenSelf;
+  t.after(() => {
+    tokenSelf = usual;
+  });
+  // the boot of the review's run: GitLab not up yet after a site restart (nothing listens)
+  const closed = createServer();
+  await new Promise<void>((resolve) => closed.listen(0, "127.0.0.1", resolve));
+  const down = `http://127.0.0.1:${(closed.address() as { port: number }).port}`;
+  await new Promise((resolve) => closed.close(resolve));
+  const gitlab = { baseUrl: down, token: TOKEN };
+  const token = createGitLabToken(gitlab, { recheckMs: 0 });
+  // the connector's requests, which reach GitLab once it is up
+  const src = createGitLabSource({ baseUrl: base, token: TOKEN, watch: token.watch });
+  const boot = await token.check();
+  assert.equal(boot.state, "unknown");
+  assert.match(boot.state === "unknown" ? boot.reason : "", /ECONNREFUSED/);
+  // GitLab is up and the registry's retry lists: the token is asked about again, unprompted
+  gitlab.baseUrl = base;
+  await src.listConnectedRepos();
+  for (let i = 0; i < 50 && token.state().state !== "ok"; i++) await new Promise((r) => setTimeout(r, 10));
+  const now = token.state();
+  assert.equal(now.state, "ok", "GitLab answers again: the boot's unknown and its reason are gone");
+  assert.equal(now.state === "ok" && now.info.expiresAt, "2027-01-29");
+  assert.ok(
+    logs.some((line) => /^GitLab takes GITLAB_TOKEN \(.*\): it expires on 2027-01-29$/.test(line)),
+    logs.join("\n"),
+  );
+  // at most once a minute (here 150 ms): an answer within it is asked about at its end, not dropped
+  const late = { baseUrl: down, token: TOKEN };
+  const minute = createGitLabToken(late, { recheckMs: 150 });
+  const lateSrc = createGitLabSource({ baseUrl: base, token: TOKEN, watch: minute.watch });
+  assert.equal((await minute.check()).state, "unknown");
+  late.baseUrl = base;
+  await lateSrc.listConnectedRepos();
+  assert.equal(minute.state().state, "unknown", "within the minute of the boot's check: not yet");
+  for (let i = 0; i < 100 && minute.state().state !== "ok"; i++) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(minute.state().state, "ok", "asked at the minute's end, with no request after it");
+  // GitLab while it starts: its proxy answers 502, the next request it answers asks again
+  tokenSelf = { status: 502, body: { message: "502 Bad Gateway" } };
+  assert.equal((await token.check()).state, "unknown");
+  tokenSelf = usual;
+  await src.listConnectedRepos();
+  for (let i = 0; i < 50 && token.state().state !== "ok"; i++) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(token.state().state, "ok");
+  // a GitLab without the endpoint (before 15.5): unknown, and not asked on every request
+  tokenSelf = { status: 404, body: { message: "404 Not Found" } };
+  assert.equal((await token.check()).state, "unknown");
+  const asks = (): number => requests.filter((r) => r.url.startsWith("/api/v4/personal_access_tokens/self")).length;
+  const before = asks();
+  await src.listConnectedRepos();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(asks(), before);
 });
 
 test("provider: a merge request GitLab refuses because it does not see the pushed branch yet is opened on the next try; another refusal is not tried again", async (t) => {
@@ -1586,6 +1646,80 @@ test("a todo saved from GitLab's rich text editor reads back as written: its ðŸ“
   assert.equal(back?.anchor?.elements[0]?.id, "Task_a");
 });
 
+test("only a description GitLab's rich text editor saved has its escapes undone, every one of CommonMark's but in code; the person's own backslashes stay, also after a re-anchor", async () => {
+  const tracker = createGitLabIssueTracker({ baseUrl: base, token: TOKEN, publicUrl: "https://designiq.example" });
+  // what petra wrote in the acceptance run of the review, a todo anchored at its model (no ðŸ“ line)
+  const written = [
+    "-> escalate to finance first",
+    "",
+    "Price is 5*3 per unit and the field is order_id_old.",
+    "",
+    "Use the [draft] label ~urgent.",
+    "",
+    "Path C:\\temp\\new and the regex a\\*b as written.",
+    "",
+    "Keep this line.",
+  ].join("\n");
+  const anchor = { ...ANCHOR, model: "rich-run", file: "processes/rich-run.bpmn", elements: [] };
+  const todo = await tracker.createTodo("acme/models", {
+    title: "Review rich text round trip",
+    body: written,
+    anchor,
+    author: "petra",
+  });
+  const read = async (model: string) =>
+    (await tracker.listTodos("acme/models", { notation: "bpmn", id: model })).find((x) => x.id === todo.id);
+  // filed from designIQ and never saved in GitLab: every backslash is petra's
+  assert.equal((await read("rich-run"))?.body, written);
+  // what GitLab 19.6's rich text editor saved once petra typed one sentence there, byte for
+  // byte as on the acceptance stack (but the model's name): the anchor's comment trimmed,
+  // Markdown's specials escaped, the fenced code block as it was
+  const issue = issues.find((i) => String(i.iid) === todo.id)!;
+  issue.description = [
+    "<!--bpmiq:todo v1", // legacy-name-ok: the anchor's marker
+    "notation: bpmn",
+    "model: rich-run",
+    "file: processes/rich-run.bpmn-->",
+    "",
+    "\\-\\> escalate to finance first",
+    "",
+    "Price is 5\\*3 per unit and the field is order_id_old.",
+    "",
+    "Use the \\[draft\\] label \\~urgent.",
+    "",
+    "Path C:\\\\temp\\\\new and the regex a\\*b as written.",
+    "",
+    "Keep this line. Edited in GitLab rich text.",
+    "",
+    "```",
+    "grep 'a\\*b' \\[log\\]",
+    "```",
+    "",
+    "_Created from the designIQ live model by @petra_",
+  ].join("\n");
+  const saved =
+    "-> escalate to finance first\n\nPrice is 5*3 per unit and the field is order_id_old.\n\n" +
+    "Use the [draft] label ~urgent.\n\nPath C:\\temp\\new and the regex a*b as written.\n\n" +
+    "Keep this line. Edited in GitLab rich text.\n\n```\ngrep 'a\\*b' \\[log\\]\n```";
+  const back = await read("rich-run");
+  assert.equal(back?.body, saved, "the editor's `\\-\\>` and `\\\\` too; a code block as it stands");
+  assert.equal(back?.author, "petra");
+  assert.equal(back?.anchor?.model, "rich-run");
+  // a re-anchor writes the anchor in designIQ's form: the todo still reads as saved there
+  assert.equal(
+    await tracker.retargetTodo(
+      "acme/models",
+      todo.id,
+      { notation: "bpmn", id: "rich-run" },
+      { model: "rich-run-2", file: "processes/rich-run-2.bpmn" },
+    ),
+    "moved",
+  );
+  const moved = await read("rich-run-2");
+  assert.equal(moved?.anchor?.model, "rich-run-2");
+  assert.equal(moved?.body, saved);
+});
+
 test("a release on the GitLab while another was pushed a moment before: its merge request is opened once GitLab sees the branch; earlier releases of its files are named, the one it supersedes closed", async (t) => {
   t.mock.method(console, "log", () => {});
   const { mkdirSync, mkdtempSync, writeFileSync } = await import("node:fs");
@@ -1670,7 +1804,10 @@ test("a release on the GitLab while another was pushed a moment before: its merg
     assert.equal(result.pr, `${base}/acme/models/-/merge_requests/7`, "opened on the second try");
     assert.match(result.branch, /^release\/notify-wording-2026-11-30-09-54-56-[0-9a-f]{6}$/, "a name of its own");
     const { stdout: branches } = await runGit(["-C", origin, "branch", "--list", "release/*"]);
-    assert.match(branches, new RegExp(result.branch.replace(/[/-]/g, "\\$&")), "its branch was not taken away again");
+    assert.ok(
+      branches.split("\n").some((line) => line.trim() === result.branch),
+      "its branch was not taken away again",
+    );
     const description = String(mergeRequests.at(-1)!.description);
     assert.match(description, /### Earlier releases of these files\n/);
     assert.match(description, /^- !2: `processes\/order\.bpmn` \(closed: this one ships all of it\)$/m);
@@ -1699,6 +1836,67 @@ test("a release on the GitLab while another was pushed a moment before: its merg
   } finally {
     delete process.env.LIVE_PUSH_URL_OVERRIDE;
   }
+});
+
+test("a release whose fetch GitLab refuses for its token (git asks for a user name) asks for a new GITLAB_TOKEN, nothing released", async (t) => {
+  const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { runGit } = await import("../src/adapters/git/run.ts");
+  const { releaseFiles } = await import("../src/release.ts");
+  // GitLab's git over HTTP once the token is revoked: 401 for every request, as the run's
+  const refusing = createServer((_req, res) => {
+    res.writeHead(401, { "www-authenticate": 'Basic realm="GitLab"', "content-type": "text/plain" });
+    res.end("HTTP Basic: Access denied.");
+  });
+  await new Promise<void>((resolve) => refusing.listen(0, "127.0.0.1", resolve));
+  t.after(() => refusing.close());
+  const root = mkdtempSync(join(tmpdir(), "designiq-gitlab-refused-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const workspace = join(root, "workspace");
+  const id = ["-c", "user.name=t", "-c", "user.email=t@test"];
+  await runGit(["init", "-b", "main", workspace]);
+  mkdirSync(join(workspace, "processes"), { recursive: true });
+  writeFileSync(join(workspace, "designiq.yml"), "models: processes\n");
+  writeFileSync(join(workspace, "processes", "order.bpmn"), "<v1/>");
+  await runGit(["-C", workspace, "add", "--all"]);
+  await runGit(["-C", workspace, ...id, "commit", "-m", "initial"]);
+  const port = (refusing.address() as { port: number }).port;
+  await runGit(["-C", workspace, "remote", "add", "origin", `http://127.0.0.1:${port}/acme/models.git`]);
+  writeFileSync(join(workspace, "processes", "order.bpmn"), "<v2/>");
+  const repo = {
+    fullName: "acme/models",
+    defaultBranch: "main",
+    private: true,
+    avatarUrl: null,
+    installationId: GITLAB_CONNECTION_REF,
+    suspended: false,
+  };
+  const deps = {
+    workspaces: {
+      ensure: async () => workspace,
+      changedFiles: async () => [{ path: "processes/order.bpmn", status: "modified" as const }],
+    },
+    connectionSource: { cloneToken: async () => "glpat-revoked" },
+  };
+  const session = { id: "s1", user: { login: "ana", name: "Ana", avatarUrl: null, provider: "oidc" }, createdAt: 0 };
+  const provider = createGitLabSource({ baseUrl: base, token: TOKEN }).providerFor!(GITLAB_CONNECTION_REF)!;
+  const before = mergeRequests.length;
+  await assert.rejects(
+    releaseFiles(deps, session, provider, repo, { files: ["processes/order.bpmn"], title: "Refused" }),
+    (e: unknown) => {
+      assert.ok(e instanceof AppError, String(e));
+      assert.equal(e.code, "release/credential-refused", e.message);
+      assert.equal(e.status, 502);
+      assert.equal(
+        e.message,
+        "GitLab refused designIQ's access token (it expired or was revoked), so nothing was released. " +
+          "Ask your administrator to set a new one (GITLAB_TOKEN).",
+      );
+      return true;
+    },
+  );
+  assert.equal(mergeRequests.length, before, "no merge request");
 });
 
 test("closeTodoFor: an id that is no tracker id is refused before any tracker hears of it (MCP passes any string)", async () => {

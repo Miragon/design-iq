@@ -271,16 +271,23 @@ export interface ApiOptions {
   /** cell mode: this cell's tenant — the cross-tenant redirect asks the
    * platform to rescope the IdP session to exactly this org (?org=…) */
   tenantInstallationId?: number;
-  /** deep liveness (ADR 0002): SQLite writable + disk free, 503 when not `ok`.
-   *  `degraded` alone (a git connection broken: the host serves and stores, its
-   *  releases and syncs fail) answers 200 with status "degraded": a liveness probe
-   *  must not restart a host a restart does not mend */
-  deepHealth?: () => Promise<{ ok: boolean; degraded?: boolean; checks: Record<string, unknown> }>;
+  /** deep liveness (ADR 0002): SQLite writable + disk free, 503 with status
+   *  "degraded" when not `ok`. `gitConnections` (a git connection broken: the host
+   *  serves and stores, its releases and syncs fail; the GitLab token's state and
+   *  expiry) never touches the status, which liveness probes and the fleet upgrade
+   *  read: neither a restart nor another image mends it. Shown only to a caller who
+   *  presents `healthAuth`, never publicly */
+  deepHealth?: () => Promise<{
+    ok: boolean;
+    checks: Record<string, unknown>;
+    gitConnections?: Record<string, unknown>;
+  }>;
   /** what a signed-in person should know about the host's git connections (a GitLab
    *  whose token was refused, a connection that cannot be listed): GET /api/me says it */
   connectionNotices?: () => string[];
-  /** cell mode: secret unlocking the /healthz DETAIL (the control-plane fleet poll
-   * presents it). Unset (standalone) → detail is public (single-tenant box). */
+  /** secret unlocking the /healthz DETAIL: CELL_SECRET in cell mode (the control-plane
+   * fleet poll presents it), LIVE_HEALTH_SECRET on a standalone host. Unset → the
+   * detail is public (single-tenant box), its git connections' part left out. */
   healthAuth?: string;
   /** server-side handle to a live room (Hocuspocus direct connection) — the
    * content routes and MCP tools read/write the SAME docs the ws rooms edit */
@@ -611,12 +618,15 @@ export function startApi(port: number, opts: ApiOptions): Server {
         // unwritable, disk full) must fail the Fly health check, not green-light
         if (!opts.deepHealth) return send(res, 200, "ok");
         const h = await opts.deepHealth();
-        const status = h.ok && !h.degraded ? "ok" : "degraded";
-        // the detail (tenant id, liveDocs, disk) is operator-only in cell mode — a
+        const status = h.ok ? "ok" : "degraded";
+        // the detail (tenant id, liveDocs, disk) is operator-only behind a secret: a
         // public probe (and the Fly health check) gets status + the 200/503 code. The
         // control-plane fleet poll presents the cell secret to read the detail.
         const authed = !opts.healthAuth || bearerAuth(req, opts.healthAuth);
-        return send(res, h.ok ? 200 : 503, authed ? { status, ...h.checks } : { status });
+        // the git connections' part (a token's expiry, an internal address in a reason)
+        // only for the secret's holder, never in a public detail
+        const connections = opts.healthAuth && authed ? h.gitConnections : undefined;
+        return send(res, h.ok ? 200 : 503, authed ? { status, ...h.checks, ...connections } : { status });
       }
 
       // RFC 9728 protected-resource metadata (public) — MCP clients resolve the

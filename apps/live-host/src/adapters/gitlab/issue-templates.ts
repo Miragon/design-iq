@@ -78,11 +78,12 @@ const BLANK = /^[ \t]*$/;
  * The indexes of a template's lines inside a fenced code block, by CommonMark's rules
  * (the closing fence the same character, at least as long, nothing after it; a
  * backtick fence's info string without a backtick). An unclosed fence hides nothing:
- * a field action after it applies. Only a template's own text is read this way, to
- * tell its quick actions from its examples, as GitLab's form would (HTML blocks,
- * lists and quotes aside); the person's text is never read by a guess (escapeQuickActions).
+ * a field action after it applies. A template's own text is read this way, to tell
+ * its quick actions from its examples, as GitLab's form would (HTML blocks, lists and
+ * quotes aside); no quick action of the person's text is ever told by a guess
+ * (escapeQuickActions), only where its code keeps its backslashes (issues.ts).
  */
-function fencedLines(lines: string[]): Set<number> {
+export function fencedLines(lines: string[]): Set<number> {
   // per character, the longest closing fence after each line, in one pass from the end:
   // anyone who writes the repository writes its templates, and a search per opening
   // line took quadratic time on many unclosed ones

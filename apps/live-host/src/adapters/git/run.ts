@@ -258,6 +258,19 @@ export function gitRemoteRefusal(e: unknown, token?: string): string | undefined
   return (token ? reason.split(token).join("«redacted»") : reason).slice(0, 300);
 }
 
+/**
+ * Whether a git host's refusal of a push (gitRemoteRefusal) passes on its own: GitLab's
+ * pre-receive check sends these with the same `GitLab:` prefix as a protected branch,
+ * while it moves or transfers the repository ("The repository is temporarily read-only.
+ * Please try again later."), restarts, or cannot reach its own internal API. A
+ * repository read-only for good (archived, a storage limit) says no "temporarily".
+ */
+export function transientRefusal(reason: string): boolean {
+  return /temporarily|try again|internal API|API is not accessible|unable to handle this request|timed out/i.test(
+    reason,
+  );
+}
+
 /** a git command that failed on a lock another git holds in the checkout (index.lock, a
  *  ref's lock): no fault of the command, it passes once that git is done */
 export function gitLocked(e: unknown): boolean {

@@ -29,6 +29,7 @@ import {
 import { type IssueTracker, type Todo, TrackerRateLimited } from "../../ports/issue-tracker.ts";
 import { encodedPath, type GitLabApi, GitLabHttpError, gitlabJson, gitlabPaginate, gitlabReason } from "./api.ts";
 import {
+  fencedLines,
   type GitLabTemplateFile,
   type GitLabTemplateSet,
   gitlabTemplateSet,
@@ -50,13 +51,49 @@ const modelLabel = (model: TodoModelRef): string => `${model.notation}:${model.i
 /** an issue's id as GitLab numbers them in a project (its iid): digits only */
 const ISSUE_IID = /^[1-9][0-9]{0,9}$/;
 
+/** how the anchor's comment opens once GitLab's rich text editor saved it: trimmed. The
+ *  todo's own (todo-body.ts) opens with `<!-- ` */
+const RICH_ANCHOR_OPEN = "<!--bpmiq:todo"; // legacy-name-ok: stored in customer issue bodies
+
+/** a deep link's line as GitLab's rich text editor saves it: the 📍 as its shortcode */
+const RICH_DEEP_LINK = /^:round_pushpin: \[/m;
+
 /**
- * What GitLab's rich text editor writes back of a person's text that the plain one
- * keeps: it escapes Markdown's `~ * _ \` [ ]` with a backslash (the text renders the
- * same) and writes the 📍 of a deep link as its shortcode (todo-body.ts reads that).
- * The escapes are undone, so a todo reads as the person wrote it.
+ * Whether GitLab's rich text editor saved this description. It writes back Markdown as
+ * it rendered it: the anchor's comment trimmed (`<!--bpmiq:todo`), a deep link's 📍 as
+ * `:round_pushpin:`, and a backslash before Markdown's specials in the text. A todo
+ * filed or re-anchored from designIQ and edited only in GitLab's plain editor has
+ * neither mark, and its backslashes are the person's own.
  */
-export const undoEditorEscapes = (text: string): string => text.replace(/\\([~*_`[\]\\])/g, "$1");
+export const savedByRichEditor = (description: string): boolean =>
+  description.includes(RICH_ANCHOR_OPEN) || RICH_DEEP_LINK.test(description);
+
+/** a backslash escape of CommonMark: a backslash before an ASCII punctuation character */
+const MARKDOWN_ESCAPE = /\\([\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e])/g;
+
+/**
+ * What GitLab's rich text editor wrote of a person's text, as the person wrote it: it
+ * escapes what Markdown could read as markup (`\~`, `\*`, `\[`, a paragraph's leading
+ * `\-\>`, a backslash as `\\`), so every backslash escape of CommonMark is undone,
+ * outside a fenced code block, which that editor keeps as it was. Only for a
+ * description savedByRichEditor: in any other, a backslash is the person's.
+ */
+export function undoEditorEscapes(text: string): string {
+  const lines = text.split("\n");
+  const code = fencedLines(lines);
+  return lines.map((line, i) => (code.has(i) ? line : line.replace(MARKDOWN_ESCAPE, "$1"))).join("\n");
+}
+
+/**
+ * `next` (the description a re-anchor writes) still marked as saved by the rich text
+ * editor when `text` was: the anchor's comment comes back in the todo's own form
+ * (`<!-- `), and without a deep link left to mark it, the editor's escapes would show.
+ */
+function keepRichMark(text: string, next: string): string {
+  if (!savedByRichEditor(text) || savedByRichEditor(next)) return next;
+  const at = next.indexOf("<!-- bpmiq:todo"); // legacy-name-ok: stored in customer issue bodies
+  return at === -1 ? next : `${next.slice(0, at + "<!--".length)}${next.slice(at + "<!-- ".length)}`;
+}
 
 interface GitLabIssue {
   iid: number;
@@ -145,7 +182,7 @@ export function createGitLabIssueTracker(cfg: GitLabIssuesConfig): IssueTracker 
       id: String(issue.iid),
       url: issue.web_url,
       title: issue.title,
-      body: unescapeQuickActions(undoEditorEscapes(parseBody(text))),
+      body: unescapeQuickActions(savedByRichEditor(text) ? undoEditorEscapes(parseBody(text)) : parseBody(text)),
       state: issue.state === "closed" ? "done" : "open",
       anchor: parseAnchor(text),
       author: parseAuthor(text),
@@ -277,7 +314,7 @@ export function createGitLabIssueTracker(cfg: GitLabIssuesConfig): IssueTracker 
       const iid = todoIid(repo, id);
       const issue = await call(repo, () => gitlabJson<GitLabIssue>(cfg, `${issuesOf(repo)}/${iid}`), `todo #${iid}`);
       const text = issue.description ?? "";
-      const body = retargetBody(text, from, to, deepLink(repo));
+      const body = keepRichMark(text, retargetBody(text, from, to, deepLink(repo)));
       const fromLabel = modelLabel(from);
       const toLabel = modelLabel({ notation: from.notation, id: to.model });
       const labels = [

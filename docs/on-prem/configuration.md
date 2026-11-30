@@ -253,7 +253,8 @@ the start page, and every 10 minutes. A push is no such event: a project whose
 `designiq.yml` is pushed after it was created and its members added shows up with the next of
 these. A listing that fails (GitLab unreachable, its certificate
 not trusted, the token refused) is an `ERROR` line when it starts failing, `/healthz` reports
-it (`degraded` after 5 minutes), the start page tells people that the connection is down, and it is tried again after 30
+it to the holder of `LIVE_HEALTH_SECRET` (`connectionsDegraded` after 5 minutes,
+[Health](./#health)), the start page tells people that the connection is down, and it is tried again after 30
 seconds, then at doubling intervals up to the 10 minutes. The repositories stay connected
 meanwhile. A delivery the Live Host refuses (no or a wrong `X-Gitlab-Token`) is a log line
 `webhook refused on /webhook/gitlab: X-Gitlab-Token does not match GITLAB_WEBHOOK_SECRET (event
@@ -266,7 +267,9 @@ example from the same user directory GitLab signs in with. Releases open merge r
 `release/…` branch: Developer is enough for the token unless that branch name is protected or a
 push rule refuses it. Then the release says GitLab's reason (`You are not allowed to create
 protected branches on this project`) and that a maintainer has to let the token push
-`release/*`. Each release branch has a name of its own (the title, the time and six random
+`release/*`. A refusal of GitLab's that passes on its own (`The repository is temporarily
+read-only`, while GitLab moves the repository, or its internal API unreachable while it
+restarts) says GitLab's reason and to try again in a moment. Each release branch has a name of its own (the title, the time and six random
 characters), so people releasing at the same moment never meet on one; GitLab sees a branch
 pushed a moment ago only shortly after, and the merge request is opened on the next try. A
 release that ships every file of an earlier release still open closes that merge request with
@@ -295,7 +298,10 @@ every line of it that starts with `/` (after any blanks) gets a word joiner (U+2
 `/`, which GitLab shows as nothing, in a code block too, and designIQ reads back as written. It
 stays when someone saves the issue from GitLab's rich text editor, and so does the todo's
 anchor, which that editor rewrites; so does the text, whose Markdown characters that editor
-escapes (`\~`) and whose 📍 links it writes as `:round_pushpin:`. The note a closed todo gets is
+escapes (`\~`, `\*`, a paragraph's leading `\-\>`, a backslash as `\\`) and whose 📍 links it
+writes as `:round_pushpin:`. designIQ undoes those escapes only in a description that editor
+saved (it writes the anchor's comment as `<!--bpmiq:todo`, or a link as `:round_pushpin:`), outside
+code blocks: in a todo nobody saved there, a backslash the person wrote stays. The note a closed todo gets is
 escaped the same way. A todo, and the note a close leaves, name the person by their GitLab
 username. Only an open issue labelled `todo` is closed as a todo (once, with one note); any
 other issue number is answered `404` with `todo #<number> not found in <project>`.
@@ -310,10 +316,13 @@ refuses every request with `401`. The Live Host reads the token's expiry from Gi
 (`GET /personal_access_tokens/self`) at its start and once a day: the startup report shows the
 day, and within 14 days of it each check writes a `WARN` line
 `GITLAB_TOKEN expires on <day> (in <n> days): ...` and `/healthz` carries it as
-`gitlabTokenWarning`. Put the renewal in a calendar with the person who does it.
+`gitlabTokenWarning` (for the holder of `LIVE_HEALTH_SECRET`). A start while GitLab did not
+answer (it takes minutes to start after a site restart) asks again as soon as GitLab answers a
+request, and the log names the day then: `GitLab takes GITLAB_TOKEN (<url>): it expires on <day>`. Put the renewal in a calendar with the person who does it.
 
 Once GitLab refuses the token, the Live Host writes one `ERROR` line that names
-`GITLAB_TOKEN`, `/healthz` answers `degraded` with `gitlabToken: { "state": "refused" }`, and
+`GITLAB_TOKEN`, `/healthz` shows `connectionsDegraded: true` with `gitlabToken: { "state": "refused" }`
+to the holder of `LIVE_HEALTH_SECRET` (its `status` stays `ok`: a restart does not mend it), and
 the start page tells everyone that the connection to GitLab is broken. Nobody counts as having
 lost their access: open live connections stay and people keep the access they last had, for up
 to a day ([access answers](./#data--backup)). Listing projects, releases, todos and fetching
@@ -325,6 +334,7 @@ from GitLab fail until a new token is set. Create one (scope `api`, role Develop
 | Variable                | Default                                                   | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | ----------------------- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `SESSION_ENC_KEY`       | random per boot                                           | HMAC key for the browser-bound login `state`, so a restart or redeploy mid-login keeps in-flight logins valid (the name predates [ADR 0007](../adr/0007-idp-only-login-and-no-auth-mode.md); nothing is encrypted any more, because no credential is stored). Fallback: `CELL_TOKEN_KEY`. **Set it explicitly in production.**                                                                                                                                                                                                                                                                                                                                                                                               |
+| `LIVE_HEALTH_SECRET`    | none                                                      | Secret for the detail of `GET /healthz`: set, a caller without `Authorization: Bearer <secret>` gets only `status` and the `200` or `503`. Unset, the detail is public but for the git connections' state (`connectionsDegraded`, `connections`, `gitlabToken`, `gitlabTokenWarning`), which only the holder of a set secret reads ([Health](./#health)). A liveness probe needs no secret.                                                                                                                                                                                                                                                                                                                                  |
 | `LIVE_MAX_DOC_BYTES`    | `8000000`                                                 | Per-room document size cap (DoS guard), enforced at ingest and at persist. A model's history counts, not only its text: once an edit or a write is refused at the cap while the history fills 90 % of it, the history starts anew from the text at the model's next open ([Health](./#model-history-and-the-size-limit)).                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `LIVE_MAX_WS`           | `400`                                                     | Global WebSocket connection ceiling. Every `LIVE_MAX_WS*` value must be a positive whole number, or the Live Host does not start.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `LIVE_MAX_WS_PER_IP`    | `40`                                                      | WebSocket connections from one network address that have not signed in yet. A signed-in connection counts against its user instead. The address is the socket's peer, or, from a proxy in `LIVE_TRUSTED_PROXIES`, the client the proxy names (see [Connection limits behind a proxy](./#connection-limits-behind-a-proxy)).                                                                                                                                                                                                                                                                                                                                                                                                  |

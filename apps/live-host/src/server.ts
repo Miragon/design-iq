@@ -240,9 +240,13 @@ db.exec("CREATE TABLE IF NOT EXISTS health (k INTEGER PRIMARY KEY, at INTEGER)")
 const healthWrite = db.prepare(
   "INSERT INTO health (k, at) VALUES (1, ?) ON CONFLICT(k) DO UPDATE SET at = excluded.at",
 );
-/** how long a connection's listing fails before /healthz says degraded */
+/** how long a connection's listing fails before /healthz says connectionsDegraded */
 const CONNECTION_GRACE_MS = 5 * 60_000;
-async function deepHealth(): Promise<{ ok: boolean; degraded: boolean; checks: Record<string, unknown> }> {
+async function deepHealth(): Promise<{
+  ok: boolean;
+  checks: Record<string, unknown>;
+  gitConnections?: Record<string, unknown>;
+}> {
   const checks: Record<string, unknown> = {
     tenant: process.env.TENANT_INSTALLATION_ID ?? null,
     liveDocs: liveDocs.size,
@@ -277,15 +281,25 @@ async function deepHealth(): Promise<{ ok: boolean; degraded: boolean; checks: R
       inLiveDb,
     }));
   }
-  // a git connection that is broken: the host serves and stores, its releases, todos
-  // and syncs fail. Degraded, and 200: a restart does not mend it (http/api.ts). A
-  // listing that fails is degraded once it has failed for CONNECTION_GRACE_MS (a blip
-  // of the provider pages nobody), a refused token at once
+  return { ok, checks, gitConnections: connectionHealth() };
+}
+
+/**
+ * The git connections' part of /healthz, apart from `status`: a broken connection (a
+ * listing that fails, a refused GITLAB_TOKEN) leaves the host serving and storing, and
+ * neither a restart nor another image mends it, so it is `connectionsDegraded`, never
+ * the status a liveness probe or a fleet upgrade reads. http/api.ts shows it only to a
+ * caller who presents the health secret: a token's expiry and an internal address in
+ * a reason are nobody else's business. A listing that fails counts once it has failed
+ * for CONNECTION_GRACE_MS (a blip of the provider pages nobody), a refused token at once.
+ */
+function connectionHealth(): Record<string, unknown> | undefined {
+  const out: Record<string, unknown> = {};
   let degraded = false;
   const problems = registry.syncHealth().problems;
   if (problems.length > 0) {
     degraded = problems.some((p) => Date.now() - p.since >= CONNECTION_GRACE_MS);
-    checks.connections = problems.map(({ source, reason, since }) => ({
+    out.connections = problems.map(({ source, reason, since }) => ({
       source,
       reason,
       since: new Date(since).toISOString(),
@@ -293,7 +307,7 @@ async function deepHealth(): Promise<{ ok: boolean; degraded: boolean; checks: R
   }
   const token = gitlabToken?.state();
   if (token) {
-    checks.gitlabToken =
+    out.gitlabToken =
       token.state === "ok"
         ? { state: "ok", expiresAt: token.info.expiresAt }
         : token.state === "unchecked"
@@ -301,9 +315,10 @@ async function deepHealth(): Promise<{ ok: boolean; degraded: boolean; checks: R
           : { state: token.state, reason: token.reason, since: new Date(token.since).toISOString() };
     if (token.state === "refused") degraded = true;
     const expiring = gitlabToken?.expiryWarning();
-    if (expiring) checks.gitlabTokenWarning = expiring;
+    if (expiring) out.gitlabTokenWarning = expiring;
   }
-  return { ok, degraded, checks };
+  if (Object.keys(out).length === 0) return undefined;
+  return { connectionsDegraded: degraded, ...out };
 }
 
 /** what a signed-in person is told about the git connections (GET /api/me) */
@@ -919,8 +934,9 @@ const httpServer = startApi(PORT, {
   // re-provision, and exposure is bounded — idle cells aren't polled and active ones
   // already transmit CELL_SECRET; a dedicated derive(masterKey,"health",id) is the
   // least-privilege follow-up when re-provisioning the fleet is on the table.
-  // Unset/empty in standalone → detail stays public (single-tenant box, nothing to gate).
-  healthAuth: CELL_SECRET,
+  // Standalone: LIVE_HEALTH_SECRET, optional. Unset/empty → the detail stays public
+  // (single-tenant box) without the git connections' part, which only a secret shows.
+  healthAuth: CELL_SECRET || process.env.LIVE_HEALTH_SECRET?.trim() || undefined,
   // content routes + MCP tools read/write the SAME live docs the ws rooms edit —
   // server-side, per-request-authorized (no ws client, no second data path)
   openDoc: (room) => server.hocuspocus.openDirectConnection(room),

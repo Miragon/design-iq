@@ -6,7 +6,9 @@
  * ERROR, naming GITLAB_TOKEN. GitLab's `GET /personal_access_tokens/self` (any
  * personal, group or project access token) confirms it and names the token's expiry:
  * read at boot and once a day, a token that expires within 14 days is a WARN line
- * each time, and the startup report shows the date.
+ * each time, and the startup report shows the date. A boot while GitLab did not answer
+ * (it takes minutes to start after a site restart) leaves the token unknown until
+ * GitLab answers a request: then it is asked again, and the log names the expiry.
  *
  * Without this, an expired token looked like every person losing their access: each
  * permission check took GitLab's 401 for a definite no, every live connection ended
@@ -76,6 +78,10 @@ export function createGitLabToken(
   let current: GitLabTokenState = { state: "unchecked" };
   let inFlight: Promise<GitLabTokenState> | undefined;
   let lastCheck = 0;
+  /** the last check failed for a reason that passes (no answer, a 5xx, a rate limit):
+   *  the next request GitLab answers asks again. A GitLab without the endpoint (404) is
+   *  not asked on every request */
+  let askAgain = false;
   const base = api.baseUrl.replace(/\/$/, "");
 
   function refusedNow(reason: string): void {
@@ -105,17 +111,20 @@ export function createGitLabToken(
         return current;
       }
       const was = current.state;
+      const expiresAt = self.expires_at ?? null;
       current = {
         state: "ok",
-        info: {
-          name: self.name ?? null,
-          expiresAt: self.expires_at ?? null,
-          userId: self.user_id ?? null,
-          scopes: self.scopes ?? [],
-        },
+        info: { name: self.name ?? null, expiresAt, userId: self.user_id ?? null, scopes: self.scopes ?? [] },
         at: now(),
       };
       if (was === "refused") console.log(`GitLab takes GITLAB_TOKEN again (${base})`);
+      // not known at boot (GitLab did not answer then): the banner missed what the log says now
+      if (was === "unknown") {
+        console.log(
+          `GitLab takes GITLAB_TOKEN (${base}): it ${expiresAt ? `expires on ${expiresAt}` : "does not expire"}`,
+        );
+      }
+      askAgain = false;
       const warning = expiryWarning();
       // the log writes a console.warn line at its warn level
       if (warning) console.warn(warning);
@@ -128,6 +137,7 @@ export function createGitLabToken(
       // no answer, or a GitLab without the endpoint (before 15.5): a refusal stays
       // what it was, since only GitLab taking the token again ends it
       const reason = e instanceof GitLabHttpError ? `${e.status}: ${gitlabReason(e.body)}` : describeError(e);
+      askAgain = !(e instanceof GitLabHttpError) || e.status >= 500 || e.rateLimited;
       if (current.state !== "refused") current = { state: "unknown", reason, since: now() };
       console.log(`GitLab's token could not be checked (${reason})`);
       return current;
@@ -152,6 +162,25 @@ export function createGitLabToken(
     );
   }
 
+  /** the check askSoon put off to the end of the minute */
+  let later: ReturnType<typeof setTimeout> | undefined;
+  /** ask GitLab whether it takes the token, at most once a minute (recheckMs): an ask
+   *  within the minute is put off to its end, never dropped. Without that, the request
+   *  that first got an answer after a boot whose check met no GitLab (30 s later, the
+   *  registry's retry) asked nothing, and nothing asked again until the daily check */
+  function askSoon(): void {
+    const wait = lastCheck + recheckMs - now();
+    if (wait <= 0) {
+      void check();
+      return;
+    }
+    later ??= setTimeout(() => {
+      later = undefined;
+      if (current.state !== "ok") void check();
+    }, wait);
+    later.unref?.();
+  }
+
   const watch: GitLabWatch = {
     refused(_path, body) {
       // the refusal holds at once; GitLab is asked to confirm it, at most once a minute
@@ -159,8 +188,11 @@ export function createGitLabToken(
       if (now() - lastCheck >= recheckMs) void check();
     },
     answered() {
-      // a request it took while it counts as refused: ask whether it works again
-      if (current.state === "refused" && now() - lastCheck >= recheckMs) void check();
+      // a request it took while it counts as refused: ask whether it works again; while
+      // nothing is known (a boot GitLab did not answer): ask now that it answers
+      const ask =
+        current.state === "refused" || current.state === "unchecked" || (current.state === "unknown" && askAgain);
+      if (ask) askSoon();
     },
   };
 

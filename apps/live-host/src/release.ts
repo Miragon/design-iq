@@ -52,7 +52,14 @@ import { moveSources, moveUnits, type ReleaseResult } from "@designiq/contracts/
 import { AppError } from "@designiq/http-kit";
 import { modelStem, processIdFromName } from "@designiq/notations";
 
-import { gitCredentialRefused, gitEnv, gitReason, gitRemoteRefusal, runGit } from "./adapters/git/run.ts";
+import {
+  gitCredentialRefused,
+  gitEnv,
+  gitReason,
+  gitRemoteRefusal,
+  runGit,
+  transientRefusal,
+} from "./adapters/git/run.ts";
 import type { Session } from "./adapters/sqlite/sessions.ts";
 import { decisionImpact } from "./application/decision-impact.ts";
 import { validationSection } from "./application/model-problems.ts";
@@ -613,8 +620,9 @@ export function releaseBusyError(branch: string): AppError {
 /**
  * A push the git host did not take, as the release's AppError: a refusal of the host's
  * own (a pre-receive hook: a protected branch name, a push rule) names the host's
- * reason and what to change, since trying again does not help; anything else (no
- * answer, a dropped connection) says to try again.
+ * reason and what to change, since trying again does not help; one that passes on its
+ * own (a repository GitLab moves, its internal API down) names the reason and says to
+ * try again, as anything else does (no answer, a dropped connection).
  */
 export function pushFailure(
   e: unknown,
@@ -625,8 +633,16 @@ export function pushFailure(
 ): AppError {
   if (token && gitCredentialRefused(e)) return credentialRefused(provider, e);
   const refusal = gitRemoteRefusal(e, token);
+  const host = provider.id === "gitlab" ? "GitLab" : "GitHub";
+  if (refusal && transientRefusal(refusal)) {
+    return new AppError(
+      "release/push-failed",
+      `${host} did not take the release branch ${branch} right now: ${refusal.replace(/\.$/, "")}. ` +
+        "Nothing was released. Try again in a moment.",
+      { status: 502, expose: true, cause: e },
+    );
+  }
   if (refusal) {
-    const host = provider.id === "gitlab" ? "GitLab" : "GitHub";
     const fix =
       provider.id === "gitlab"
         ? `Ask a maintainer of ${repo.fullName} to let designIQ's access token push release/* branches ` +

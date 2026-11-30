@@ -138,6 +138,65 @@ test("a push the git host refuses (a protected release/* branch) names the host'
   assert.match(down.body.error, /Try again in a moment\.$/);
 });
 
+test("a push GitLab's pre-receive check turns away for a while (a repository it moves, its internal API down) says to try again, no maintainer's setting", () => {
+  const repo = {
+    fullName: "acme/journey-gitlab",
+    defaultBranch: "main",
+    private: true,
+    avatarUrl: null,
+    installationId: -1,
+    suspended: false,
+  };
+  // what git prints for GitLab's own transient refusals (Gitlab::GitAccess, gitaly's hook)
+  const pushed = (said: string): Error =>
+    new Error(
+      "Command failed: git -C /tmp/designiq-release-x push https://gitlab.acme.internal/acme/journey-gitlab.git release/a:release/a\n" +
+        `remote: GitLab: ${said}\n` +
+        "To https://gitlab.acme.internal/acme/journey-gitlab.git\n" +
+        " ! [remote rejected] release/a -> release/a (pre-receive hook declined)\n" +
+        "error: failed to push some refs to 'https://gitlab.acme.internal/acme/journey-gitlab.git'\n",
+    );
+  const moving = errorBody(
+    pushFailure(
+      pushed("The repository is temporarily read-only. Please try again later."),
+      "glpat-x",
+      { id: "gitlab" },
+      repo,
+      "release/a",
+    ),
+  );
+  assert.equal(moving.status, 502);
+  assert.equal(moving.body.code, "release/push-failed");
+  assert.equal(
+    moving.body.error,
+    "GitLab did not take the release branch release/a right now: The repository is temporarily read-only. " +
+      "Please try again later. Nothing was released. Try again in a moment.",
+  );
+  for (const said of ["Internal API unreachable", "Failed to authorize your Git request: internal API unreachable"]) {
+    const { body } = errorBody(pushFailure(pushed(said), "glpat-x", { id: "gitlab" }, repo, "release/a"));
+    assert.equal(body.code, "release/push-failed", said);
+    assert.match(
+      body.error,
+      /right now: .*internal API unreachable\. Nothing was released\. Try again in a moment\.$/i,
+    );
+    assert.doesNotMatch(body.error, /maintainer|Protected branches|\/tmp\/|Command failed/);
+    assertEnglish(body.error);
+  }
+  // a protected branch stays a refusal with its fix
+  assert.equal(
+    errorBody(
+      pushFailure(
+        pushed("You are not allowed to create protected branches on this project."),
+        "glpat-x",
+        { id: "gitlab" },
+        repo,
+        "release/a",
+      ),
+    ).body.code,
+    "release/push-refused",
+  );
+});
+
 test("a push or fetch whose token GitLab refused asks for a new GITLAB_TOKEN, never 'try again'", () => {
   const repo = {
     fullName: "acme/m",

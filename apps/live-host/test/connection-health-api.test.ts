@@ -1,9 +1,11 @@
 /**
  * What the HTTP API says about the host's git connections (src/http/api.ts): a webhook
  * refused for its secret leaves a (throttled) line, an authentic one asks the registry
- * for a sync that is not swallowed by the coalescing window, /healthz is degraded with
- * 200 while a connection is broken (a liveness probe must not restart a host a restart
- * does not mend), and GET /api/me tells a signed-in person.
+ * for a sync that is not swallowed by the coalescing window, /healthz keeps its status
+ * for what a restart or an image can break while a connection is broken (a liveness
+ * probe must not restart a host a restart does not mend, a fleet upgrade must not take
+ * such a cell for a broken one) and shows the connections' state only behind the
+ * health secret, and GET /api/me tells a signed-in person.
  */
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -23,7 +25,18 @@ test("webhooks, /healthz and /api/me on a host whose GitLab connection is broken
   let invalidated = 0;
   const webDist = mkdtempSync(join(tmpdir(), "designiq-webdist-"));
   t.after(() => rmSync(webDist, { recursive: true, force: true }));
-  let health = { ok: true, degraded: true, checks: { gitlabToken: { state: "refused" } } as Record<string, unknown> };
+  const gitConnections = {
+    connectionsDegraded: true,
+    connections: [
+      { source: "gitlab", reason: "fetch failed (connect ECONNREFUSED 127.0.0.1:9443)", since: "2026-11-30T13:17:35Z" },
+    ],
+    gitlabToken: { state: "refused", reason: "invalid_token", since: "2026-11-30T13:17:35Z" },
+  };
+  let health: Awaited<ReturnType<NonNullable<ApiOptions["deepHealth"]>>> = {
+    ok: true,
+    checks: { tenant: null, sqlite: "ok" },
+    gitConnections,
+  };
   const opts: ApiOptions = {
     webDist,
     publicUrl: "http://live.test",
@@ -98,13 +111,24 @@ test("webhooks, /healthz and /api/me on a host whose GitLab connection is broken
   assert.deepEqual(syncs, [[false, true]]);
   assert.equal(invalidated, 1);
 
-  // the connection is broken: degraded, yet 200 (the host serves and stores)
-  const degraded = await fetch(`${base}/healthz`);
-  assert.equal(degraded.status, 200);
-  assert.deepEqual(await degraded.json(), { status: "degraded", gitlabToken: { state: "refused" } });
-  // the host cannot store: 503 as before
-  health = { ok: false, degraded: false, checks: { sqlite: "attempt to write a readonly database" } };
-  assert.equal((await fetch(`${base}/healthz`)).status, 503);
+  // the connection is broken, the host serves and stores: its status stays ok (a liveness
+  // probe, and a fleet upgrade that reads the status, take nothing for broken), and a
+  // public detail (no secret set) says nothing of the token or of addresses inside
+  const open = await fetch(`${base}/healthz`);
+  assert.equal(open.status, 200);
+  assert.deepEqual(await open.json(), { status: "ok", tenant: null, sqlite: "ok" });
+  // behind the health secret (CELL_SECRET, or LIVE_HEALTH_SECRET standalone): only its holder reads the detail
+  opts.healthAuth = "health-secret";
+  assert.deepEqual(await (await fetch(`${base}/healthz`)).json(), { status: "ok" });
+  const behind = await fetch(`${base}/healthz`, { headers: { authorization: "Bearer health-secret" } });
+  assert.equal(behind.status, 200);
+  assert.deepEqual(await behind.json(), { status: "ok", tenant: null, sqlite: "ok", ...gitConnections });
+  // the host cannot store: 503 and degraded, as before
+  health = { ok: false, checks: { sqlite: "attempt to write a readonly database" }, gitConnections };
+  const broken = await fetch(`${base}/healthz`);
+  assert.equal(broken.status, 503);
+  assert.deepEqual(await broken.json(), { status: "degraded" });
+  opts.healthAuth = undefined;
 
   // a signed-in person is told
   const me = await fetch(`${base}/api/me`, { headers: { authorization: `Bearer ${petra.id}` } });
