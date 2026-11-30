@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { errorBody } from "@designiq/http-kit";
+import { AppError, errorBody } from "@designiq/http-kit";
 
 import { GitHostError, hostLogin } from "../src/ports/git-provider.ts";
 import {
@@ -31,6 +31,7 @@ import {
   releaseSubject,
   releaseUpstreamError,
   withoutCredentials,
+  worktreeFailure,
 } from "../src/release.ts";
 import { outsideCode } from "./outside-code.ts";
 
@@ -91,6 +92,36 @@ test("a release branch name a release in flight holds is a 409 to release again,
     /^another release is being prepared under the same branch name .* Release again in a moment\.$/,
   );
   assertEnglish(body.error);
+});
+
+test("a release worktree git cannot make is a 500 in words, git's command line only its cause; a branch name a release in flight holds is release/busy (review of combining security)", () => {
+  const gitError = (fatal: string): Error =>
+    Object.assign(
+      new Error(
+        "Command failed: git -C /data/workspaces/acme/models worktree add -b release/notify-2026-11-30-09-54-56-a1b2c3 " +
+          `/tmp/designiq-release-Xy12/wt deadbeefcafe\n${fatal}`,
+      ),
+      { code: 128 },
+    );
+  const branch = "release/notify-2026-11-30-09-54-56-a1b2c3";
+
+  const broken = gitError("fatal: invalid reference: deadbeefcafe");
+  const failure = worktreeFailure(broken, branch);
+  assert.ok(failure instanceof AppError, String(failure));
+  assert.equal(failure.code, "release/prepare-failed");
+  assert.equal(failure.cause, broken, "git's line is the log's");
+  const { status, body } = errorBody(failure);
+  assert.equal(status, 500);
+  assert.equal(body.code, "release/prepare-failed");
+  assert.match(body.error, /^the release could not be prepared on the Live Host, so nothing was released\./);
+  assert.doesNotMatch(body.error, /worktree add|\/tmp|\/data|deadbeef|fatal/, "no internals");
+  assertEnglish(body.error);
+
+  const taken = gitError(`fatal: a branch named '${branch}' already exists`);
+  const busy = worktreeFailure(taken, branch);
+  assert.equal(busy.code, "release/busy");
+  assert.equal(busy.cause, taken);
+  assert.equal(errorBody(busy).status, 409);
 });
 
 test("a push the git host refuses (a protected release/* branch) names the host's reason and the fix, and no 'try again'", () => {

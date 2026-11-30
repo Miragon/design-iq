@@ -9,7 +9,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { Session } from "../src/adapters/sqlite/sessions.ts";
-import { DefiniteDenial, type RepoConnectionSource, type RepoPermission } from "../src/ports/connection-source.ts";
+import {
+  DefiniteDenial,
+  PlatformCredentialRefused,
+  type RepoConnectionSource,
+  type RepoPermission,
+} from "../src/ports/connection-source.ts";
 import { AccessCache } from "../src/repos/access.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
 
@@ -94,6 +99,48 @@ test("app-side error reuses the last known answer, does not cache the error", as
   assert.equal(await cache.canWrite(s, r), false, "no prior answer after invalidate + error → deny, not cached");
   assert.equal(await cache.canWrite(s, r), false);
   assert.equal(source.calls, 3, "an error is never cached — every call asks again");
+});
+
+test("a refused platform credential is logged once per repository until the provider answers again; an outage at every check; neither is cached (review of combining security)", async (t) => {
+  const lines: string[] = [];
+  t.mock.method(console, "log", (...args: unknown[]) => void lines.push(args.join(" ")));
+  let failure: Error | undefined = new PlatformCredentialRefused("GitLab refused GITLAB_TOKEN (401)");
+  const source = fakeSource(async () => {
+    if (failure) throw failure;
+    return "write";
+  });
+  const cache = new AccessCache(source);
+  const errored = (): string[] =>
+    lines.flatMap((line) => /^app-side access check (\S+) for @\S+ errored/.exec(line)?.[1] ?? []);
+  // each gated request asks for every repository (application/authz.ts): five people, two repositories, twice
+  const people = ["petra", "max", "lena", "jonas", "mia"];
+  for (let round = 0; round < 2; round++) {
+    for (const login of people) {
+      for (const name of ["acme/processes", "acme/decisions"]) {
+        assert.equal(await cache.canWrite(session(login), repo(name)), false);
+      }
+    }
+  }
+  assert.equal(source.calls, 20, "never cached: every check asks again");
+  assert.deepEqual(errored(), ["acme/processes", "acme/decisions"], "the adapter named the credential at ERROR");
+  assert.match(lines[0]!, /further checks of acme\/processes are not logged until the provider answers again$/);
+
+  // the provider answers for acme/processes: its refusal is over, the next one is named
+  // again; acme/decisions (another provider's answer ends none of its refusal) stays quiet
+  failure = undefined;
+  assert.equal(await cache.canWrite(session("noah"), repo("acme/processes")), true);
+  failure = new PlatformCredentialRefused("GitLab refused GITLAB_TOKEN (401)");
+  for (const login of ["emma", "emil"]) {
+    await cache.canWrite(session(login), repo("acme/processes"));
+    await cache.canWrite(session(login), repo("acme/decisions"));
+  }
+  assert.deepEqual(errored(), ["acme/processes", "acme/decisions", "acme/processes"]);
+
+  // a provider that does not answer (an outage) is still a line per check: each says what stood in
+  failure = new Error("connect ETIMEDOUT");
+  await cache.canWrite(session("emma"), repo("acme/processes"));
+  await cache.canWrite(session("emil"), repo("acme/processes"));
+  assert.equal(errored().length, 5);
 });
 
 test("nobody can vouch → closed: no source, a source without the check, a repo without an installation", async () => {

@@ -18,7 +18,9 @@
  *   - the check ERRORS       → fall back to the last known answer, never cache
  *     (a provider blip must not lock users out for 5 min): this session's, else
  *     the person's last one in live.db (AccessAnswers) if at most a day old, so
- *     a restart during a provider outage does not lock everyone out
+ *     a restart during a provider outage does not lock everyone out. A provider
+ *     that refuses the platform's own credential is logged once per repository
+ *     until it answers again, not once per check
  *
  * Concurrent checks for the same (session, repo) share ONE provider round
  * trip: the overview checks its repos in parallel (#212), and a room join may
@@ -39,6 +41,7 @@ import { describeError } from "../domain/error-detail.ts";
 import {
   DefiniteDenial,
   permissionGrantsWrite,
+  PlatformCredentialRefused,
   type RepoConnectionSource,
   type RepoPermission,
 } from "../ports/connection-source.ts";
@@ -68,6 +71,13 @@ export class AccessCache {
   private readonly inflight = new Map<string, Promise<boolean | undefined>>();
   /** called after every invalidate(), with its session id (absent: all of them) */
   private readonly invalidated = new Set<(sessionId?: string) => void>();
+  /** the repositories whose check has logged the provider refusing the platform's
+   *  credential since it last answered for them: every check meets it until a new
+   *  credential is set (each gated request asks for every repository,
+   *  application/authz.ts), and the adapter named it at ERROR already, so a line per
+   *  check filled the log. Per repository: another provider's answers (GitHub's beside
+   *  a GitLab) end no refusal */
+  private readonly refusalLogged = new Set<string>();
 
   constructor(source?: RepoConnectionSource, answers?: AccessAnswers) {
     this.source = source;
@@ -138,6 +148,8 @@ export class AccessCache {
   ): Promise<boolean | undefined> {
     try {
       const permission = await pending;
+      // the provider answers for the repository: a refusal of its credential is over
+      this.refusalLogged.delete(repo.fullName.toLowerCase());
       const ok = permissionGrantsWrite(permission);
       remember(ok, permission !== "none");
       try {
@@ -150,6 +162,7 @@ export class AccessCache {
       // the provider said no for good (the installation is gone): neither this session's
       // last answer nor the stored one may stand in, and the no is what is kept
       if (e instanceof DefiniteDenial) {
+        this.refusalLogged.delete(repo.fullName.toLowerCase());
         console.log(`app-side access check ${repo.fullName} for @${session.user.login}: ${e.message} — denied`);
         remember(false);
         try {
@@ -160,16 +173,23 @@ export class AccessCache {
         return false;
       }
       const stored = hit ? undefined : this.storedAnswer(session, repo);
-      console.log(
-        `app-side access check ${repo.fullName} for @${session.user.login} errored ` +
-          `(${describeError(e)}) — ${
-            hit
-              ? "reusing last known answer"
-              : stored
-                ? `reusing the stored answer from ${new Date(stored.at).toISOString()}`
-                : "no known answer, not cached: a join is denied, an open connection stays"
-          }`,
-      );
+      // the platform's credential refused: a repository's first check says so, its later
+      // ones say nothing until the provider answers again (refusalLogged)
+      const refused = e instanceof PlatformCredentialRefused;
+      const repoKey = repo.fullName.toLowerCase();
+      if (!refused || !this.refusalLogged.has(repoKey)) {
+        if (refused) this.refusalLogged.add(repoKey);
+        console.log(
+          `app-side access check ${repo.fullName} for @${session.user.login} errored ` +
+            `(${describeError(e)}) — ${
+              hit
+                ? "reusing last known answer"
+                : stored
+                  ? `reusing the stored answer from ${new Date(stored.at).toISOString()}`
+                  : "no known answer, not cached: a join is denied, an open connection stays"
+            }${refused ? `; further checks of ${repo.fullName} are not logged until the provider answers again` : ""}`,
+        );
+      }
       if (!hit && stored) return stored.ok;
       return hit?.ok;
     }

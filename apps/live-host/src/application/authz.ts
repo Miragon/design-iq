@@ -22,7 +22,10 @@
  * Every gated request asks for the person's access to every connected repository
  * together (readEveryAccess: cached per session, 5 minutes, as the overview reads
  * it), and both refusals wait for all of it. A request that is let in waits for its
- * own repository's answer only; the rest fills the cache meanwhile.
+ * own repository's answer only; the rest fills the cache meanwhile. A provider that
+ * cannot answer caches nothing: while GitLab refuses the platform's token, its adapter
+ * sends no check within the minute after a refusal (adapters/gitlab/token.ts), else
+ * each gated request sent GitLab one per connected repository.
  */
 import { AppError } from "@designiq/http-kit";
 
