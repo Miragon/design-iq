@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { analyzeDecision } from "../analyze.ts";
-import { RABATT, VERSAND, view } from "./fixtures.ts";
+import { PROVISION, PRUEFUNG, RABATT, UEBERTRAG, VERSAND, view } from "./fixtures.ts";
 
 const codes = (xml: string) => analyzeDecision(view(xml)).findings.map((f) => `${f.severity}:${f.code}`);
 
@@ -122,4 +122,56 @@ test("the variable profile is the raw material for test cases", () => {
     { name: "bestellwert", typeRef: "number", source: "free", literals: [], boundaries: [500] },
   ]);
   assert.deepEqual(analysis.rules, [{ decision: "rabatt", ruleIds: ["Rule_stamm_gross", "Rule_stamm", "Rule_neu"] }]);
+});
+
+// ── review L23: the FEEL is read as written ───────────────────────────────────
+
+test("an entry that only XML would read as a number is checked as the FEEL it is", () => {
+  const hex = RABATT.replace("<text>&gt;= 500</text>", "<text>0x10</text>");
+  const finding = analyzeDecision(view(hex)).findings.find((f) => f.code === "feel-syntax");
+  assert.ok(finding, "0x10 is no FEEL: read as 16 it passed");
+  assert.equal(finding.rule, "Rule_stamm_gross");
+});
+
+test("an allowed value with a comma in it is allowed", () => {
+  assert.deepEqual(analyzeDecision(view(PRUEFUNG)).findings, []);
+});
+
+test("a requirement read under a name beyond ASCII is read", () => {
+  assert.deepEqual(analyzeDecision(view(UEBERTRAG)).findings, []);
+  // …and a longer name that starts or ends with it reads something else
+  const longer = UEBERTRAG.replace("<text>Übertrag * 2</text>", "<text>Übertrage * 2</text>");
+  assert.deepEqual(codes(longer), ["WARN:requirement-unused"]);
+  const suffix = UEBERTRAG.replace("<text>Übertrag * 2</text>", "<text>alterÜbertrag * 2</text>");
+  assert.deepEqual(codes(suffix), ["WARN:requirement-unused"]);
+});
+
+// ── a number with an exponent, which FEEL does not have ───────────────────────
+
+test("a number with an exponent is an ERROR wherever FEEL is written: the engine reads 1e2 as 1", () => {
+  const output = analyzeDecision(view(RABATT.replace("<text>10</text>", "<text>1e2</text>"))).findings;
+  assert.deepEqual(
+    output.map((f) => [f.severity, f.code, f.rule, f.column]),
+    [["ERROR", "feel-exponent", "Rule_stamm_gross", "rabatt"]],
+  );
+  assert.match(output[0]!.message, /'1e2' writes a number with an exponent, .*reads it as 1, write 100$/);
+
+  const entry = analyzeDecision(view(RABATT.replace("<text>&gt;= 500</text>", "<text>&gt;= 1e6</text>"))).findings;
+  assert.deepEqual(
+    entry.map((f) => [f.code, f.rule, f.column]),
+    [["feel-exponent", "Rule_stamm_gross", "Bestellwert"]],
+  );
+  assert.match(entry[0]!.message, /'1e6' .*reads it as 1, write 1000000$/);
+
+  const column = RABATT.replace("<text>bestellwert</text>", "<text>bestellwert * 1E3</text>");
+  assert.deepEqual(codes(column), ["ERROR:feel-exponent"]);
+  const literal = PROVISION.replace("orderValue * 0.1", "orderValue * 1.5e-1");
+  assert.deepEqual(codes(literal), ["ERROR:feel-exponent"], "with a point the engine reads it right, another one not");
+  assert.match(analyzeDecision(view(literal)).findings[0]!.message, /'1.5e-1' .*reads it as 0\.15, write 0\.15$/);
+});
+
+test("a string or a name that spells an exponent is no number", () => {
+  assert.deepEqual(codes(PROVISION.replace("orderValue * 0.1", '"1e2"')), []);
+  assert.deepEqual(codes(PROVISION.replace("orderValue * 0.1", "orderValue1e2 * 0.1")), []);
+  assert.deepEqual(codes(RABATT.replace('<text>"neu"</text>', '<text>"1e2"</text>')), []);
 });

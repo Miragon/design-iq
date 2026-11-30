@@ -15,7 +15,7 @@
  * that would need interval arithmetic to compare.
  */
 import type { DecisionView, DerivedDecision } from "@designiq/notations/derive";
-import { parseExpression, parseUnaryTests } from "feelin";
+import { evaluate, parseExpression, parseUnaryTests } from "feelin";
 
 import { decisionVariables, variableOf } from "./model.ts";
 
@@ -57,9 +57,17 @@ export interface DecisionAnalysis {
 /** "-" and "" both mean "any" in a decision table — never FEEL to parse */
 const isAny = (entry: string): boolean => entry.trim() === "" || entry.trim() === "-";
 
+/** a node of feelin's lezer parse tree, as far as the checks read it */
+interface FeelNode {
+  type: { isError: boolean; name: string };
+  from: number;
+  to: number;
+}
+type FeelParse = () => { iterate(spec: { enter(node: FeelNode): void }): void };
+
 /** does the lezer parse tree contain error nodes? feelin's parsers are
  *  error-tolerant and return a tree with ⚠ nodes rather than throwing */
-function hasSyntaxError(parse: () => { iterate(spec: { enter(node: { type: { isError: boolean } }): void }): void }) {
+function hasSyntaxError(parse: FeelParse) {
   let broken = false;
   try {
     parse().iterate({
@@ -75,6 +83,45 @@ function hasSyntaxError(parse: () => { iterate(spec: { enter(node: { type: { isE
 
 const unaryTestBroken = (text: string) => hasSyntaxError(() => parseUnaryTests(text, {}, undefined));
 const expressionBroken = (text: string) => hasSyntaxError(() => parseExpression(text, {}, undefined));
+
+/**
+ * The first number `text` writes with an exponent (`1e2`), which FEEL has no
+ * notation for. The engine still parses one, and reads it without a point as
+ * the digits before the `e` (`1e2` is 1, `1.5e2` is 150); another engine does
+ * not read it at all. A walk over the number tokens of the parse tree, no
+ * pattern over the text: a string (`"1e2"`) or a name (`x1e2`) holds no number.
+ */
+function exponentIn(parse: FeelParse, text: string): string | undefined {
+  let found: string | undefined;
+  try {
+    parse().iterate({
+      enter(node) {
+        if (found !== undefined || node.type.name !== "NumericLiteral") return;
+        const literal = text.slice(node.from, node.to);
+        if (literal.includes("e") || literal.includes("E")) found = literal;
+      },
+    });
+  } catch {
+    return undefined;
+  }
+  return found;
+}
+
+const unaryTestExponent = (text: string) => exponentIn(() => parseUnaryTests(text, {}, undefined), text);
+const expressionExponent = (text: string) => exponentIn(() => parseExpression(text, {}, undefined), text);
+
+/** what an exponent finding says: what the engine reads, and the number to write instead */
+function exponentMessage(literal: string): string {
+  let read: unknown = null;
+  try {
+    read = evaluate(literal, {}).value;
+  } catch {
+    // the message names what to write all the same
+  }
+  const number = Number(literal);
+  const written = Number.isFinite(number) && !String(number).includes("e") ? `, write ${String(number)}` : "";
+  return `'${literal}' writes a number with an exponent, which FEEL does not have: the engine reads it as ${JSON.stringify(read)}${written}`;
+}
 
 /** every number a unary test compares against — `>= 500` → 500, `[1..5]` → 1,5 */
 function boundariesOf(entry: string): number[] {
@@ -179,6 +226,16 @@ function analyzeTable(view: DecisionView, findings: DecisionFinding[]): void {
         message: `input column '${column}': '${input.expression}' is not valid FEEL`,
         ...at(undefined, column),
       });
+    } else {
+      const literal = expressionExponent(input.expression);
+      if (literal) {
+        findings.push({
+          severity: "ERROR",
+          code: "feel-exponent",
+          message: `input column '${column}': ${exponentMessage(literal)}`,
+          ...at(undefined, column),
+        });
+      }
     }
   });
 
@@ -200,13 +257,26 @@ function analyzeTable(view: DecisionView, findings: DecisionFinding[]): void {
       });
     }
     rule.when.forEach((entry, n) => {
-      if (isAny(entry) || !unaryTestBroken(entry)) return;
-      findings.push({
-        severity: "ERROR",
-        code: "feel-syntax",
-        message: `rule '${rule.id}', column '${view.inputs[n]?.label || `#${n + 1}`}': '${entry}' is not a valid FEEL unary test — it silently matches nothing`,
-        ...at(rule.id, view.inputs[n]?.label),
-      });
+      if (isAny(entry)) return;
+      const column = view.inputs[n]?.label || `#${n + 1}`;
+      if (unaryTestBroken(entry)) {
+        findings.push({
+          severity: "ERROR",
+          code: "feel-syntax",
+          message: `rule '${rule.id}', column '${column}': '${entry}' is not a valid FEEL unary test — it silently matches nothing`,
+          ...at(rule.id, view.inputs[n]?.label),
+        });
+        return;
+      }
+      const literal = unaryTestExponent(entry);
+      if (literal) {
+        findings.push({
+          severity: "ERROR",
+          code: "feel-exponent",
+          message: `rule '${rule.id}', column '${column}': ${exponentMessage(literal)}`,
+          ...at(rule.id, view.inputs[n]?.label),
+        });
+      }
     });
     rule.then.forEach((entry, n) => {
       const output = view.outputs[n]?.name || `#${n + 1}`;
@@ -227,6 +297,15 @@ function analyzeTable(view: DecisionView, findings: DecisionFinding[]): void {
           ...at(rule.id, output),
         });
         return;
+      }
+      const literal = expressionExponent(entry);
+      if (literal) {
+        findings.push({
+          severity: "ERROR",
+          code: "feel-exponent",
+          message: `rule '${rule.id}', output '${output}': ${exponentMessage(literal)}`,
+          ...at(rule.id, output),
+        });
       }
       const allowed = view.outputs[n]?.outputValues ?? [];
       if (allowed.length > 0 && !allowed.some((v) => v.trim() === entry.trim())) {
@@ -276,6 +355,32 @@ function analyzeTable(view: DecisionView, findings: DecisionFinding[]): void {
   }
 }
 
+/** a letter, a digit or `_` of any script: a character a FEEL name runs on with */
+const NAME_CHAR = /[\p{L}\p{N}_]/u;
+
+/** the character before `at` and the one at `at`, by code point (a letter
+ *  beyond the BMP is two UTF-16 units) */
+const charBefore = (text: string, at: number): string =>
+  at > 0 ? (Array.from(text.slice(Math.max(0, at - 2), at)).pop() ?? "") : "";
+const charAt = (text: string, at: number): string => String.fromCodePoint(text.codePointAt(at) ?? 32);
+
+/**
+ * Whether `text` mentions the name `name` on its own: not as a part of a
+ * longer name. A word boundary (`\b`) knows ASCII letters only, so a name
+ * that starts or ends in another letter (`Übertrag`) never matched, and a
+ * requirement it is read through was reported unused (review L23).
+ */
+function mentions(text: string, name: string): boolean {
+  if (name === "") return false;
+  for (let at = text.indexOf(name); at !== -1; at = text.indexOf(name, at + 1)) {
+    const end = at + name.length;
+    const before = charBefore(text, at);
+    const after = end < text.length ? charAt(text, end) : "";
+    if (!(before !== "" && NAME_CHAR.test(before)) && !(after !== "" && NAME_CHAR.test(after))) return true;
+  }
+  return false;
+}
+
 /** wiring: an information requirement whose value nothing reads does nothing */
 function analyzeWiring(view: DerivedDecision, findings: DecisionFinding[]): void {
   const byId = new Map(view.decisions.map((d) => [d.id, d]));
@@ -301,7 +406,7 @@ function analyzeWiring(view: DerivedDecision, findings: DecisionFinding[]): void
       }
       // the variable name is what the expressions must mention — matching on the
       // raw text keeps compound expressions (`upper case(zone)`) in scope
-      if (!new RegExp(`\\b${upstream.variable.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(expressions)) {
+      if (!mentions(expressions, upstream.variable)) {
         findings.push({
           severity: "WARN",
           code: "requirement-unused",
@@ -397,6 +502,16 @@ export function analyzeDecision(view: DerivedDecision): DecisionAnalysis {
           message: `decision '${decision.id}': '${expression}' is not a valid FEEL expression`,
           decision: decision.id,
         });
+      } else {
+        const literal = expressionExponent(expression);
+        if (literal) {
+          findings.push({
+            severity: "ERROR",
+            code: "feel-exponent",
+            message: `decision '${decision.id}': ${exponentMessage(literal)}`,
+            decision: decision.id,
+          });
+        }
       }
     } else {
       findings.push({

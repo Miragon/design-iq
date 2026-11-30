@@ -39,6 +39,10 @@ export interface ModelRef {
   /** "required" refs WARN when unresolved (the callActivity behavior);
    *  "informative" refs never fail validation (e.g. markdown mentions) */
   strength: "required" | "informative";
+  /** the spelling the source names its target in, where it is not the
+   *  notation's usual one (a Camunda 8 call: "zeebe:calledElement processId"),
+   *  so a message about the reference can name it */
+  via?: string;
 }
 
 const REF_EMITTERS: Record<string, (graph: ModelGraph) => ModelRef[]> = {
@@ -49,7 +53,14 @@ const REF_EMITTERS: Record<string, (graph: ModelGraph) => ModelRef[]> = {
     for (const n of graph.nodes) {
       const calls = n.extra?.calledElement;
       if (n.type === "callActivity" && typeof calls === "string" && calls) {
-        refs.push({ fromElement: n.id, rel: "calls", to: { id: calls, notation: "bpmn" }, strength: "required" });
+        const via = n.extra?.calledVia;
+        refs.push({
+          fromElement: n.id,
+          rel: "calls",
+          to: { id: calls, notation: "bpmn" },
+          strength: "required",
+          ...(typeof via === "string" ? { via } : {}),
+        });
       }
     }
     for (const n of graph.nodes) {

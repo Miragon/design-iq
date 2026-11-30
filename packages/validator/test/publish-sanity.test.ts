@@ -134,6 +134,19 @@ const BROKEN_BINS: { bin: string; source: () => string; error: RegExp }[] = [
     error: /exited 1 on the example content repo, expected 0/,
   },
   {
+    bin: "fails the decision gate of the example content repo",
+    source: () =>
+      `${RUN_REAL_CLI}process.stdout.write(run.stdout);\nprocess.exitCode = process.argv.includes("--decisions") ? 1 : run.status;\n`,
+    error: /--decisions exited 1 on the example content repo, expected 0/,
+  },
+  {
+    bin: "runs no decision test case for --decisions",
+    source: () =>
+      `${RUN_REAL_CLI.replace("...process.argv.slice(2)", '...process.argv.slice(2).filter((a) => a !== "--decisions")')}` +
+      "process.stdout.write(run.stdout);\nprocess.exitCode = run.status;\n",
+    error: /--decisions ran no decision test case of the example content repo/,
+  },
+  {
     bin: "exits 0 although the model is invalid",
     source: () => `${RUN_REAL_CLI}process.stdout.write(run.stdout);\n`,
     error: /exited 0 on \S+invalid-content-repo, expected 1/,
@@ -173,7 +186,18 @@ for (const { bin, source, error } of BROKEN_BINS) {
 // publishConfig applied) is unpacked beside its declared dependencies, and a consumer that
 // imports the library is type-checked against it.
 
-test("the packed library carries its types: a strict consumer type-checks against the tarball", () => {
+interface Manifest {
+  version: string;
+  exports: Record<string, { types?: string; default?: string }>;
+  dependencies: Record<string, string>;
+  bin: Record<string, string>;
+}
+
+let packed: { consumer: string; installed: string; manifest: Manifest } | undefined;
+
+/** the tarball pnpm packs, unpacked into a consumer beside only its declared dependencies (once) */
+function installPacked(): NonNullable<typeof packed> {
+  if (packed) return packed;
   const cwd = checkoutWith(realBuild);
   const tarballs = mkdtempSync(join(scratch, "tarball-"));
   const pack = spawnSync("pnpm", ["--filter", "./packages/validator", "pack", "--pack-destination", tarballs], {
@@ -192,16 +216,18 @@ test("the packed library carries its types: a strict consumer type-checks agains
     "--strip-components=1",
   ]);
   assert.equal(untar.status, 0, String(untar.stderr));
-  const manifest = JSON.parse(readFileSync(join(installed, "package.json"), "utf8")) as {
-    version: string;
-    exports: Record<string, { types?: string; default?: string }>;
-    dependencies: Record<string, string>;
-  };
-  assert.deepEqual(manifest.exports["."], { types: "./dist/validate.d.ts", default: "./dist/validate.js" });
+  const manifest = JSON.parse(readFileSync(join(installed, "package.json"), "utf8")) as Manifest;
   for (const dependency of Object.keys(manifest.dependencies)) {
     mkdirSync(dirname(join(consumer, "node_modules", dependency)), { recursive: true });
     symlinkSync(join(PACKAGE, "node_modules", dependency), join(consumer, "node_modules", dependency));
   }
+  packed = { consumer, installed, manifest };
+  return packed;
+}
+
+test("the packed library carries its types: a strict consumer type-checks against the tarball", () => {
+  const { consumer, installed, manifest } = installPacked();
+  assert.deepEqual(manifest.exports["."], { types: "./dist/validate.d.ts", default: "./dist/validate.js" });
   writeFileSync(join(consumer, "package.json"), JSON.stringify({ type: "module" }));
   writeFileSync(
     join(consumer, "consumer.ts"),
@@ -228,4 +254,55 @@ test("the packed library carries its types: a strict consumer type-checks agains
   // and the bin names the version it was packed as
   const bin = spawnSync(process.execPath, [join(installed, "dist/cli.js"), "--version"], { encoding: "utf8" });
   assert.equal(bin.stdout.trim(), manifest.version, bin.stderr);
+});
+
+// ── the decision gate as npm installs it (review M35) ─────────────────────────
+//
+// The gate's engine, @emaarco/dmn-js-simulation, is patched in the workspace (pnpm-workspace.yaml):
+// a column reads its value as its own typeRef. The bundle carries that patched copy, as no npm
+// release has the patch: a modelled string read by a boolean column is a boolean there, and
+// without the patch it is the text "true", which the rule `true` never matches.
+
+const PATCHED = `<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="D" name="Versand" namespace="x">
+  <inputData id="InputData_express" name="Express"><variable id="v1" name="express" typeRef="string" /></inputData>
+  <decision id="versand" name="Versand">
+    <variable id="v2" name="versand" typeRef="string" />
+    <informationRequirement id="ir"><requiredInput href="#InputData_express" /></informationRequirement>
+    <decisionTable id="T" hitPolicy="FIRST">
+      <input id="I" label="Express"><inputExpression id="E" typeRef="boolean"><text>express</text></inputExpression></input>
+      <output id="O" name="versand" typeRef="string" />
+      <rule id="Rule_express"><inputEntry id="a"><text>true</text></inputEntry><outputEntry id="b"><text>"sofort"</text></outputEntry></rule>
+      <rule id="Rule_normal"><inputEntry id="c"><text>-</text></inputEntry><outputEntry id="d"><text>"normal"</text></outputEntry></rule>
+    </decisionTable>
+  </decision>
+</definitions>`;
+
+test("the packed bin runs the decision gate with the workspace's patched engine", () => {
+  const { consumer, installed, manifest } = installPacked();
+  assert.equal(manifest.dependencies["@emaarco/dmn-js-simulation"], undefined, "inlined, never installed from npm");
+  const bin = join(installed, manifest.bin["designiq-validate"]!);
+  const example = spawnSync(process.execPath, [bin, "--root", join(REPO, "process-documentation"), "--decisions"], {
+    cwd: consumer,
+    encoding: "utf8",
+  });
+  assert.equal(example.status, 0, example.stdout + example.stderr);
+  assert.match(example.stdout, /^0 error\(s\), .+ OK \(.+, 7 decision test case\(s\) run\)$/m);
+
+  const root = mkdtempSync(join(scratch, "patched-"));
+  writeFileSync(join(root, "designiq.yml"), "models: decisions\n");
+  mkdirSync(join(root, "decisions"));
+  writeFileSync(join(root, "decisions/versand.dmn"), PATCHED);
+  writeFileSync(
+    join(root, "decisions/versand.tests.yaml"),
+    "cases:\n  - name: Express\n    given: { express: true }\n    expect: { value: sofort, rules: [Rule_express] }\n" +
+      "  - name: Normal\n    given: { express: false }\n    expect: { value: normal, rules: [Rule_normal] }\n",
+  );
+  const run = spawnSync(process.execPath, [bin, "--root", root, "--decisions", "--format", "json"], {
+    cwd: consumer,
+    encoding: "utf8",
+  });
+  const report = JSON.parse(run.stdout) as { ok: boolean; decisionCases: unknown; findings: unknown[] };
+  assert.deepEqual(report.decisionCases, { run: 2, failed: 0 }, JSON.stringify(report.findings));
+  assert.equal(run.status, 0, run.stderr);
 });

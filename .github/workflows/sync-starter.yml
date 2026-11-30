@@ -7,21 +7,23 @@ name: Sync starter
 # Requires the release-please GitHub App installed on the starter repo with
 # Contents write (and Workflows write if the template later ships workflows, then
 # also requested below as permission-workflows).
+#
+# The starter tells agents and its CI to run the published validator
+# (npx @miragon/design-iq-validator@5 … --decisions), so it is mirrored with a
+# release, after npm has that release's validator (release-please.yml, job
+# sync-starter), never from main ahead of it: a flag main documents before npm
+# has it fails every run that follows the starter. By hand, dispatch it on the
+# vX.Y.Z tag of the latest release.
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "process-documentation/**"
-      - ".github/workflows/sync-starter.yml"
+  workflow_call:
+    secrets:
+      RELEASE_PLEASE_APP_PRIVATE_KEY:
+        required: false
   workflow_dispatch:
 
 # No permissions by default: the job asks for what it needs.
 permissions: {}
-
-concurrency:
-  group: sync-starter
-  cancel-in-progress: true
 
 jobs:
   sync:
@@ -31,7 +33,17 @@ jobs:
     environment: release-please
     permissions:
       contents: read
+    concurrency:
+      group: sync-starter
+      cancel-in-progress: true
     steps:
+      # a dispatch mirrors what npm has: the commit of a release tag, never a branch ahead of it
+      - name: Only a release is mirrored
+        if: github.event_name == 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/v')
+        run: |
+          echo "::error::$GITHUB_REF is no release tag: dispatch this workflow on the vX.Y.Z tag of the latest release, so the starter names no validator npm does not have yet"
+          exit 1
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

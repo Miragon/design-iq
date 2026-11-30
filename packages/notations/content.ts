@@ -293,8 +293,12 @@ export async function scanModels(root: string, cfg: ContentConfig): Promise<Mode
   const refused = modelsFolderRefusal(root, cfg.models);
   if (refused) return { models: [], duplicates: [], refused };
   // missing folder or a config that names a FILE (ENOTDIR) is "no files",
-  // never a crash — the config is plausibly mid-edit in a live session
-  const paths = (await walkTree(dir)).files.map((p) => join(cfg.models, p)).sort();
+  // never a crash: the config is plausibly mid-edit in a live session.
+  // A model's path is repo-relative and "/"-separated on every platform
+  // (walkTree's paths are; posix.join keeps them so): node:path's join would
+  // write "processes\order.bpmn" on Windows, and modelStem, every id and every
+  // folder check read "/" (review M15)
+  const paths = (await walkTree(dir)).files.map((p) => posix.join(cfg.models, p)).sort();
   const models: DiscoveredModel[] = [];
   const duplicates: DuplicateModel[] = [];
   const seen = new Map<string, string>();

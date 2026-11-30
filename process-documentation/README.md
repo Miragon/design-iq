@@ -61,7 +61,7 @@ processes/
   order-to-cash.bpmn              ← the process
   order-to-cash.storm             ← same id, other notation: the Event Storming session behind it
   credit-limit-check.dmn          ← called by order-to-cash (businessRuleTask calledDecision)
-  credit-limit-check.tests.yaml   ← its test cases, run by `pnpm validate`
+  credit-limit-check.tests.yaml   ← its test cases, run by the validator's `--decisions`
   subprocesses/
     invoice-handling.bpmn         ← called by order-to-cash (callActivity calledElement)
 ```
@@ -75,8 +75,9 @@ models link to. So:
   `Kreditpruefung v2 final.dmn`.
 - **The stem is the link target**: `calledElement="invoice-handling"` and
   `calledDecision="credit-limit-check"` are file stems. Renaming a file renames
-  the id — fix every reference in the same commit (`pnpm validate` catches the
-  dangling ones).
+  the id: fix every reference in the same commit (the validator catches the
+  dangling ones). A Camunda 8 call activity names the process in
+  `<zeebe:calledElement processId="…">`, and it is a file stem as well.
 - **Same stem, other extension = the same model in another notation**
   (`order-to-cash.bpmn` + `order-to-cash.storm` are one model, two views).
 - **Test cases sit next to their decision** as `<decision>.tests.yaml`.
@@ -91,9 +92,18 @@ models link to. So:
 - **Ask the models**: the MCP server (`packages/mcp`) answers questions over this
   content (`list_models`, `get_view`, `list_processes`, `get_process`, `who_owns`,
   `enumerate_paths`, …).
-- **Validate**: `npx @miragon/design-iq-validator@5 --root .` (from the repo root) checks <!-- x-release-please-major -->
+- **Validate**: `npx @miragon/design-iq-validator@5 --root . --decisions` (from the repo root) checks <!-- x-release-please-major -->
   BPMN and DMN structure, diagram coverage and the links between models, and that
-  every other model file parses.
+  every other model file parses. `--decisions` adds the decision gate: the FEEL of
+  every `.dmn` is analysed and the cases in its `.tests.yaml` run, and a failing
+  case is an error. To gate every pull request on it, run the same command in a CI
+  workflow of this repository, for GitHub Actions a job with `actions/checkout`,
+  `actions/setup-node` (Node 22 or later) and this step:
+
+  ```yaml
+  - run: npx @miragon/design-iq-validator@5 --root . --decisions # x-release-please-major
+  ```
+
 - **Skills**: `.claude/skills/` carries the AI toolset that operates on this repo —
   today the BPMN process skills (navigate, capture, import, scaffold, review,
   feedback, export) and `collaborative-modeling` for workshops in any notation.

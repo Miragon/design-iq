@@ -18,14 +18,14 @@ Nothing it exports touches a Node builtin.
 | Where                                  | What it does                                                     |
 | -------------------------------------- | ---------------------------------------------------------------- |
 | `apps/live-host` (Node)                | the `/mcp` decision tools; the release PR's **Decision impact**  |
-| `packages/decisions/cli.ts` (Node)     | the `pnpm validate` gate — analyses every `.dmn`, runs its cases |
+| `@miragon/design-iq-validator` (Node)  | `--decisions`: the gate (`./gate`), every `.dmn` and its cases   |
 | `apps/web` — live DMN editor (browser) | the **Checks** panel: findings + "try a scenario", no round-trip |
 | `apps/web` — MCP-App widget (browser)  | maps the dmn-js simulator's columns onto scenario variables      |
 
 So a scenario a human clicks, one an agent simulates through MCP and one CI runs are the
-**same computation** — not three implementations that agree until they don't. `cli.ts` is
-the only Node-only module and is deliberately not exported; `pnpm arch` fails the build if
-an exported module ever imports `node:fs` & co. (rule `decisions-lib-stays-isomorphic`).
+**same computation**, not three implementations that agree until they don't. No module of
+the package reads a file: the validator reads them for the gate. `pnpm arch` fails the build
+if one ever imports `node:fs` & co. (rule `decisions-lib-stays-isomorphic`).
 
 One caveat worth knowing when crossing into a dmn-js simulator: it holds a **column's**
 value (what the input expression computed), a scenario holds a **variable's** value (what
@@ -75,15 +75,24 @@ Coverage counts the rules the hit policy actually **reported**, not the ones tha
 matched: under `FIRST` a shadowed rule can match in every case without ever deciding
 anything.
 
-## CLI
+A result is plain data (`plainValue`): a date, a time, a date and time or a duration is its
+ISO text (`2024-03-01`, `P1DT2H`), a number has no binary noise (`0.1 + 0.2` is `0.3`) but
+every digit it has beyond it (`1234567.123456789` stays as it is), and an expectation is
+compared the same way. So a recorded result is the value the next run gives,
+and `value: 2024-03-01` in YAML expects that date.
+
+## The gate in CI
 
 ```sh
-node packages/decisions/cli.ts --root <checkout> [<decision-id>]
+designiq-validate --root <checkout> --decisions   # the bin of @miragon/design-iq-validator
 ```
 
-Analyses every `.dmn` in a content repo and runs its cases; exit code 1 on an error or a
-failing case. `pnpm validate` runs it after the platform validator (which owns the
-mechanical invariants: XML, DMNDI coverage, requirement integrity).
+`checkDecision` (`@designiq/decisions/gate`) turns the analysis and the cases of one `.dmn`
+into findings in the validator's shape; the published validator runs it for every decision
+with `--decisions`, after its own checks (XML, DMNDI coverage, requirement integrity). Exit
+code 1 on an error or a failing case. `pnpm validate` in this repository runs exactly that
+(`node packages/validator/src/cli.ts --root . --decisions`). The validator's bundle carries
+this package and its patched engine, as no npm release of the engine has the patch.
 
 ## Free variables
 
@@ -92,3 +101,18 @@ Most real decision tables are written without modelled `InputData`: a column sim
 engine itself (evaluating against an empty context reports every unresolved name) and fed
 in as synthetic inputs, so such a table simulates exactly like a fully modelled DRD — and
 `decisionVariables()` doubles as the list a test case has to fill in.
+
+A free variable, and an `InputData` of type `Any` (dmn-js's default) or of none, takes the
+type of a typed column that reads it directly. One read only in an expression
+(`amount * quantity`, a literal expression) has no type the model states: its type is `Any`,
+and a simulation reads the value it is given as what it is (`typeRefOfValue`). A number or a
+boolean stays one, and a string stays a string, one that spells a number included: a scenario
+and a test case say what a value is, as JSON and YAML do, so `"01067"` is a postal code and
+keeps its leading zero, its string comparisons and its string functions, while `100` is a
+number to compute with. Before, every such value was read as a string, and FEEL arithmetic on
+a string is null.
+
+A form field holds text alone, so the SPA's Checks panel and the MCP-App widget read the text
+for a variable of no type with `valueOfText`: a number as JSON writes it (`100`, `-4.5`) is
+that number, `true` and `false` are booleans, a text in double quotes is the string in them
+(`"80331"`), and any other text is the string as typed (`01067`).

@@ -20,7 +20,7 @@
 import {
   analyzeDecision,
   type DecisionFinding,
-  type RawValue,
+  isUntyped,
   type Scenario,
   simulateDecision,
   type SimulationResult,
@@ -43,7 +43,7 @@ import { useMemo, useState } from "react";
 
 import { SidePanel } from "@/components/side-panel";
 import { ApiError, fetchContent } from "@/lib/api";
-import { CASE_STATUS_LABEL, pendingActualLine, uncoveredRulesLine } from "@/lib/decision-view";
+import { CASE_STATUS_LABEL, pendingActualLine, scenarioValue, uncoveredRulesLine } from "@/lib/decision-view";
 
 /** the derived view + its findings, or the reason there are none */
 function useDecision(xml: string, docPath: string) {
@@ -106,7 +106,9 @@ function VariableInput({
         className="border-input bg-background placeholder:text-muted-foreground focus-visible:border-primary focus-visible:ring-accent mt-1 h-7 w-full rounded-md border px-2 text-xs transition-[color,border-color,box-shadow] outline-none focus-visible:ring-[3px]"
         value={value}
         list={suggestions.length > 0 ? listId : undefined}
-        placeholder={suggestions.slice(0, 3).join(" / ") || "value"}
+        placeholder={
+          suggestions.slice(0, 3).join(" / ") || (isUntyped(profile.typeRef) ? '100, true or "text"' : "value")
+        }
         onChange={(e) => onChange(e.target.value)}
       />
       {suggestions.length > 0 && (
@@ -118,20 +120,6 @@ function VariableInput({
       )}
     </label>
   );
-}
-
-/** "" = unset (left out of the scenario), else the value in the column's type */
-function coerce(raw: string, typeRef: string): RawValue | undefined {
-  if (raw === "") return undefined;
-  if (typeRef === "number") {
-    const n = Number(raw);
-    return Number.isNaN(n) ? raw : n;
-  }
-  if (typeRef === "boolean") {
-    if (raw === "true") return true;
-    if (raw === "false") return false;
-  }
-  return raw;
 }
 
 function Outcome({ result }: { result: SimulationResult }) {
@@ -242,7 +230,7 @@ export function DecisionChecksPanel({
     if (decision.unparsable) return;
     const scenario: Scenario = {};
     for (const variable of decision.analysis.variables) {
-      const value = coerce(values[variable.name] ?? "", variable.typeRef);
+      const value = scenarioValue(values[variable.name] ?? "", variable.typeRef);
       if (value !== undefined) scenario[variable.name] = value;
     }
     setResult(simulateDecision(decision.view, scenario));

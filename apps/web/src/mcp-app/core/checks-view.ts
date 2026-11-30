@@ -13,7 +13,13 @@
  * (case status names, the golden-master hint) stay in lib/decision-view.
  * Pure: dmn-checks.ts draws, node --test drives this.
  */
-import type { DecisionAnalysis, DecisionFinding, Scenario } from "@designiq/decisions";
+import {
+  type DecisionAnalysis,
+  type DecisionFinding,
+  isUntyped,
+  type Scenario,
+  valueOfText,
+} from "@designiq/decisions";
 import type { CaseOutcome, SuiteOutcome, TestCase } from "@designiq/decisions/tests";
 
 import { type CaseStatus, pendingActualLine } from "../../lib/decision-view.ts";
@@ -244,10 +250,13 @@ export function selectOptions(options: string[], value: ScenarioValue): string[]
 }
 
 /** a form value as a test case states it — the column's type, like the
- *  SPA's coerce: the store holds what the inputs emit ("50000"), the YAML
- *  should read 50000. Anything that does not parse stays as typed. */
+ *  SPA's scenarioValue: the store holds what the inputs emit ("50000"), the
+ *  YAML should read 50000. Anything that does not parse stays as typed. A
+ *  column the model does not type reads it as valueOfText does (`100` a
+ *  number, `01067` a string): the server reads a string as a string. */
 export function typedValue(value: ScenarioValue, typeRef: string): ScenarioValue {
   if (typeof value !== "string") return value;
+  if (isUntyped(typeRef || "")) return valueOfText(value);
   const type = (typeRef || "").toLowerCase();
   if (NUMERIC.has(type)) {
     const n = Number(value);

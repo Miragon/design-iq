@@ -434,18 +434,20 @@ whose result no case ever observed. Note the distinction it draws: under `FIRST`
 shadowed rule can match in every case without ever deciding anything, so "matched" would
 overstate coverage; the metric counts rules the hit policy actually _reported_.
 
-The same suites run headless in CI: `pnpm validate` invokes the platform validator
-(structure, DMNDI, requirement integrity) and then `packages/decisions/cli.ts`, which
-analyses every `.dmn` in the checkout and runs its cases. Exit code 1 on an error or a
-failing case.
+The same suites run headless in CI: the published validator's decision gate,
+`designiq-validate --root . --decisions` (`@miragon/design-iq-validator`, see its README),
+checks structure, DMNDI and requirement integrity, then analyses the FEEL of every `.dmn`
+in the checkout and runs its cases. Exit code 1 on an error or a failing case. A content
+repository runs it in its own CI (the starter's README has the step); `pnpm validate` runs
+it on this repository's example content.
 
 ### Which process uses which decision
 
 A `businessRuleTask` names the decision it delegates to: the platform reads
 `decisionRef` (Camunda 7), `<zeebe:calledDecision decisionId>` (Camunda 8) and a plain
 `calledDecision` or `calledElement` (hand-written models), and in every spelling the
-value is the **`.dmn` file stem**, exactly like `callActivity`'s `calledElement` is a
-`.bpmn` file stem. From that one link:
+value is the **`.dmn` file stem**, exactly like `callActivity`'s `calledElement` (or
+Camunda 8's `<zeebe:calledElement processId>`) is a `.bpmn` file stem. From that one link:
 
 - `get_process` lists the decisions a process delegates to (and each step carries its
   `decides`),

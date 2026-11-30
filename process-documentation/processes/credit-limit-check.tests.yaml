@@ -1,6 +1,7 @@
 # Test cases for credit-limit-check.dmn — the sidecar convention of the
 # platform: <decision>.tests.yaml next to the model, versioned and reviewed
-# with it. Run them with:  pnpm validate  (or node packages/decisions/cli.ts)
+# with it. The validator's decision gate runs them: designiq-validate --root . --decisions
+# (README.md, Validate)
 #
 # `given` is keyed by VARIABLE name (the columns' input expressions).
 # `expect.value` is the decision's result; `expect.rules` pins WHICH rule

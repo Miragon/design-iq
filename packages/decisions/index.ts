@@ -15,14 +15,15 @@
  * answers on every side:
  *
  *   Node    apps/live-host (the /mcp decision tools, the release PR's decision
- *           impact) and packages/decisions/cli.ts (the `pnpm validate` gate)
+ *           impact) and the validator's `--decisions` (./gate, a content
+ *           repo's CI and `pnpm validate`)
  *   Browser apps/web — the SPA's live DMN editor and the MCP-App widget
  *
  * That is the whole point: a scenario a human clicks, one an agent simulates
  * and one CI runs are the SAME computation, not three implementations that
- * agree until they don't. Nothing exported here may import a Node builtin —
- * `pnpm arch` enforces it (rule: decisions-lib-stays-isomorphic); ./cli.ts is
- * the one Node-only module and is not exported.
+ * agree until they don't. Nothing here may import a Node builtin: `pnpm arch`
+ * enforces it (rule: decisions-lib-stays-isomorphic); the validator reads the
+ * files the gate checks.
  */
 export {
   analyzeDecision,
@@ -36,9 +37,11 @@ export {
   decisionVariables,
   FREE_INPUT_PREFIX,
   freeVariablesOf,
+  isUntyped,
   type RawValue,
   toDecisionModel,
   toDrdModel,
+  valueOfText,
   variableOf,
 } from "./model.ts";
 export { type DecisionOutcome, type Scenario, simulateDecision, type SimulationResult } from "./simulate.ts";

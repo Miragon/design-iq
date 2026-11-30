@@ -118,6 +118,40 @@ export interface EngineDrdResult {
   results: Record<string, EngineDecisionEvaluation>;
 }
 
+/**
+ * A FEEL value as plain data, the shape a result travels in (JSON, YAML, a
+ * test's comparison): a date, a time, a date and time or a duration as its
+ * ISO text (what its toJSON gives), a number without the noise of binary
+ * floating point (`0.1 + 0.2` is 0.3, as in FEEL's decimals) but with every
+ * digit it has beyond that noise, a list and a context item by item, anything
+ * else that holds no value (a function) null.
+ * Every result simulateDecision reports goes through it, so the value a test
+ * records is the value the next run compares it to (review M14): before, a
+ * date was recorded as `2024-03-01` and compared, as an object, to the text.
+ */
+export function plainValue(value: unknown): unknown {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "string" || typeof value === "boolean") return value;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) return null;
+    if (Number.isInteger(value)) return value;
+    // binary noise sits in the last bits of a double: its 15 significant
+    // digits stand in for it only where the two differ by about two bits at
+    // most (0.1 + 0.2 is 0.3). A double needs up to 17 digits to come back as
+    // itself, so one of 16 or 17 digits farther off than that
+    // (1234567.123456789) is no noise and keeps every digit
+    const rounded = Number(value.toPrecision(15));
+    return Math.abs(rounded - value) <= 2 * Number.EPSILON * Math.abs(value) ? rounded : value;
+  }
+  if (Array.isArray(value)) return value.map(plainValue);
+  if (typeof value === "object") {
+    const toJSON = (value as { toJSON?: unknown }).toJSON;
+    if (typeof toJSON === "function") return plainValue(toJSON.call(value));
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, plainValue(item)]));
+  }
+  return null;
+}
+
 /** Evaluate a whole DRD. `values` is keyed by InputData ID (not name). */
 export function evaluateDrd(model: EngineDrdModel, values: Record<string, RawValue>): EngineDrdResult {
   return new DecisionRequirementsDiagramEvaluator(model).evaluate(values) as EngineDrdResult;
