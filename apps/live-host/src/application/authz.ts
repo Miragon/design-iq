@@ -78,8 +78,16 @@ export async function authorizeRepo(deps: AuthzDeps, session: Session, fullName:
     await everyAccess;
     throw new AppError("repo/not-connected", notConnectedMessage(fullName), { status: 404, expose: true });
   }
-  if (!(await deps.access.canWrite(session, repo))) {
-    if (!(await deps.access.knowsOf?.(session, repo))) {
+  // the write right and whether the person may know the repository, asked together: a
+  // provider that cannot answer (GitLab refusing the platform's token, an outage) caches
+  // no answer, and asked one after the other it took a second round trip that an unknown
+  // name's refusal never waits for
+  const [writes, knows] = await Promise.all([
+    deps.access.canWrite(session, repo),
+    deps.access.knowsOf?.(session, repo) ?? false,
+  ]);
+  if (!writes) {
+    if (!knows) {
       await everyAccess;
       console.log(`@${session.user.login} has no access to ${repo.fullName}: answered as a repository not connected`);
       throw new AppError("repo/not-connected", notConnectedMessage(fullName), { status: 404, expose: true });

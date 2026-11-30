@@ -527,11 +527,12 @@ workspaces.hooks = {
   // checkout while it waits to be set aside (review M9)
   fetchRefused: (repo) => registry.fetchRefused(repo.fullName),
   // a clone found no such repository at its git host: it was deleted or moved without a
-  // webhook reaching the host, so the connected set is read again (coalesced)
+  // webhook reaching the host, so the connected set is read again (coalesced; like an
+  // authentic webhook, it gets a sync after a window or a listing that would swallow it)
   onRepoGone: (repo) => {
     console.log(`${repo.fullName}: its git host has no such repository, the connected repositories are read again`);
     registry
-      .requestSync()
+      .requestSync(false, true)
       .then(() => access.invalidate())
       .catch((e: unknown) => console.log(`sync after ${repo.fullName} was gone failed: ${describeError(e)}`));
   },

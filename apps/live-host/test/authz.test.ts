@@ -9,8 +9,11 @@ import { test } from "node:test";
 
 import { AppError } from "@designiq/http-kit";
 
+import { GitLabTokenRefused } from "../src/adapters/gitlab/source.ts";
 import type { Session } from "../src/adapters/sqlite/sessions.ts";
 import { authorizeRepo } from "../src/application/authz.ts";
+import type { RepoConnectionSource } from "../src/ports/connection-source.ts";
+import { AccessCache } from "../src/repos/access.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
 
 const repo = (fullName: string): ConnectedRepo => ({
@@ -104,4 +107,41 @@ test("a provider that fails for one repository delays no refusal for good", asyn
     },
   };
   await assert.rejects(authorizeRepo(deps, NOBODY, "acme/nope"), notConnected("acme/nope"));
+});
+
+test("a provider that cannot answer (GitLab refusing the platform's token) is asked once per repository: the hidden repository's refusal ends with an unknown name's", async (t) => {
+  t.mock.method(console, "log", () => {});
+  // every permission check waits until the test lets GitLab refuse the token; the cache
+  // keeps no answer of a check that could not be answered
+  const asked: Array<{ repo: string; refuse: () => void }> = [];
+  const source = {
+    checkUserPermission: (_installation: number, _login: string, fullName: string) =>
+      new Promise<never>((_resolve, reject) => {
+        asked.push({ repo: fullName, refuse: () => reject(new GitLabTokenRefused("401 Unauthorized", null)) });
+      }),
+  } as unknown as RepoConnectionSource;
+  const deps = {
+    registry: {
+      get: (name: string) => [MODELS, SECRET].find((r) => r.fullName === name),
+      list: () => [MODELS, SECRET],
+    },
+    access: new AccessCache(source),
+  };
+  /** GitLab answers every check asked so far; how many there were */
+  const refuseAll = (): number => asked.splice(0).map((a) => a.refuse()).length;
+
+  const unknown = authorizeRepo(deps, NOBODY, "acme/nope");
+  assert.equal(refuseAll(), 2, "one check per connected repository");
+  await assert.rejects(unknown, notConnected("acme/nope"));
+
+  const hidden = authorizeRepo(deps, NOBODY, "acme/secret");
+  assert.deepEqual(
+    asked.map((a) => a.repo),
+    ["acme/models", "acme/secret"],
+    "its own check is the one every repository's read asked",
+  );
+  refuseAll();
+  assert.equal(await settled(hidden), true, "no second round trip for acme/secret");
+  assert.deepEqual(asked, [], "acme/secret was asked once");
+  await assert.rejects(hidden, notConnected("acme/secret"));
 });
