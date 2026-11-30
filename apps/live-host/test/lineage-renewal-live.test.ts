@@ -15,9 +15,8 @@
  */
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
@@ -27,6 +26,8 @@ import { DOC_TOO_LARGE } from "@designiq/contracts/live";
 import { type LiveSession, openLiveSession } from "@designiq/live-client";
 import { updateText } from "@designiq/live-client/text";
 import WebSocket from "ws";
+
+import { tempDir } from "./temp-dir.ts";
 
 const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
 const ROOM = "acme/models/processes/grown.bpmn";
@@ -58,8 +59,8 @@ const moved = (i: number): string => {
 };
 
 test("a long editing run fills the limit; the next open renews the lineage and edits are taken again", async (t) => {
-  const content = mkdtempSync(join(tmpdir(), "designiq-renew-content-"));
-  const data = mkdtempSync(join(tmpdir(), "designiq-renew-data-"));
+  const content = tempDir("designiq-renew-content-");
+  const data = tempDir("designiq-renew-data-");
   t.after(() => {
     rmSync(content, { recursive: true, force: true });
     rmSync(data, { recursive: true, force: true });

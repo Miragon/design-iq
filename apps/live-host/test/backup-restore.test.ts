@@ -16,7 +16,6 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   statSync,
@@ -24,13 +23,13 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { LineageStore } from "../src/adapters/sqlite/lineage-store.ts";
 import { openLiveDb } from "../src/adapters/sqlite/open.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const readme = readFileSync(join(here, "..", "..", "..", "docs", "on-prem", "README.md"), "utf8");
@@ -76,11 +75,11 @@ test("a volume snapshot is restored exactly as taken, its -wal file included", (
   assert.deepEqual(removing, [], "and never says to remove it");
 
   // why: the snapshot of a running host holds its latest stores in -wal alone
-  const live = mkdtempSync(join(tmpdir(), "designiq-live-"));
+  const live = tempDir("designiq-live-");
   const { db } = liveDb(live, "edit A", "edit C, the last store before the snapshot");
-  const snapshot = mkdtempSync(join(tmpdir(), "designiq-snapshot-"));
+  const snapshot = tempDir("designiq-snapshot-");
   for (const file of ["live.db", "live.db-wal", "live.db-shm"]) copyFileSync(join(live, file), join(snapshot, file));
-  const stripped = mkdtempSync(join(tmpdir(), "designiq-stripped-"));
+  const stripped = tempDir("designiq-stripped-");
   copyFileSync(join(live, "live.db"), join(stripped, "live.db"));
   db.close();
   assert.equal(stored(snapshot), "edit C, the last store before the snapshot", "as taken: SQLite replays the -wal");
@@ -138,7 +137,7 @@ function restoreScript(data: string, backups: string): string {
 
 /** a volume as the host leaves it while it runs, with notes.md in live.db and in its file */
 function runningHost(text: string) {
-  const data = mkdtempSync(join(tmpdir(), "designiq-data-"));
+  const data = tempDir("designiq-data-");
   const { db, lineage } = liveDb(data, "edit A", text);
   const models = join(data, "workspaces", "acme", "models", "processes");
   mkdirSync(models, { recursive: true });
@@ -149,7 +148,7 @@ function runningHost(text: string) {
 /** the volume of a host stopped without folding its -wal into live.db */
 function stoppedCopy(data: string): string {
   assert.ok(existsSync(join(data, "live.db-wal")));
-  const stopped = mkdtempSync(join(tmpdir(), "designiq-stopped-"));
+  const stopped = tempDir("designiq-stopped-");
   execFileSync("cp", ["-a", `${data}/.`, stopped]);
   return stopped;
 }
@@ -170,7 +169,7 @@ test("the documented backup archives the workspaces first and copies live.db sec
   backupLine(data, lines[copy] ?? "");
   db.close();
 
-  const restored = mkdtempSync(join(tmpdir(), "designiq-restored-"));
+  const restored = tempDir("designiq-restored-");
   copyFileSync(join(backups, "live.db"), join(restored, "live.db"));
   execFileSync("tar", ["-C", restored, "-xf", join(backups, "workspaces.tar")]);
   assert.equal(stored(restored), "edit C, stored between the archive and the copy", "the copy is the newer side");
@@ -219,7 +218,7 @@ test("a backup.ts copy is restored by the documented commands: the backup read f
 
   // run where the backup folder is empty (another directory, a moved folder):
   // it stops before anything of the current state is removed
-  const empty = mkdtempSync(join(tmpdir(), "designiq-nobackups-"));
+  const empty = tempDir("designiq-nobackups-");
   assert.throws(() => execFileSync("sh", ["-euc", restoreScript(missed, empty)], { stdio: "pipe" }));
   assert.equal(stored(missed), "edit D, after the backup", "the current live.db keeps its -wal");
   assert.equal(
@@ -256,7 +255,7 @@ test("a backup cut short stops the restore before anything of the current state 
   };
   for (const [label, damage] of Object.entries(damages)) {
     const stopped = stoppedCopy(data);
-    const damaged = mkdtempSync(join(tmpdir(), "designiq-damaged-"));
+    const damaged = tempDir("designiq-damaged-");
     execFileSync("cp", ["-a", `${backups}/.`, damaged]);
     damage(damaged);
     assert.throws(() => execFileSync("sh", ["-euc", restoreScript(stopped, damaged)], { stdio: "pipe" }), label);
@@ -290,13 +289,13 @@ test("a backup.ts copy restored without the archive: the tar line left out, the 
 });
 
 test("the documented backup works on a fresh installation, before any repository was cloned", () => {
-  const data = mkdtempSync(join(tmpdir(), "designiq-fresh-"));
+  const data = tempDir("designiq-fresh-");
   const db = openLiveDb(join(data, "live.db"));
   new LineageStore(db, "acme/models");
   const backups = documentedBackup(data);
   db.close();
   for (const file of ["live.db", "workspaces.tar", "SHA256SUMS"]) assert.ok(existsSync(join(backups, file)), file);
-  const restored = mkdtempSync(join(tmpdir(), "designiq-restored-"));
+  const restored = tempDir("designiq-restored-");
   execFileSync("tar", ["-C", restored, "-xf", join(backups, "workspaces.tar")]);
   assert.deepEqual(readdirSync(join(restored, "workspaces")), []);
 });

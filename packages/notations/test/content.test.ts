@@ -5,8 +5,7 @@
  * normalization are pinned here (the canonical copy; live-host re-exports it).
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
@@ -27,8 +26,9 @@ import {
   scanModels,
   walkTree,
 } from "../content.ts";
+import { tempDir } from "./temp-dir.ts";
 
-const ws = (): string => mkdtempSync(join(tmpdir(), "designiq-content-"));
+const ws = (): string => tempDir("designiq-content-");
 /** models and processes always name the same folder (the legacy alias) */
 const cfg = (folder: string): ContentConfig => ({ models: folder, processes: folder });
 
@@ -284,7 +284,7 @@ test("discoverModels: every registry notation, id = modelStem, per-notation name
 
 test("discoverModels: a models folder that links out of the checkout or into .git lists nothing (review H1, H18, L63)", async () => {
   // a checkout next to another repository's, and the host's file system around both
-  const parent = mkdtempSync(join(tmpdir(), "designiq-links-"));
+  const parent = tempDir("designiq-links-");
   const w = join(parent, "acme", "models");
   const other = join(parent, "acme", "other", "processes");
   mkdirSync(join(w, "inside"), { recursive: true });
@@ -314,7 +314,7 @@ test("discoverModels: a models folder that links out of the checkout or into .gi
 });
 
 test("discoverModels: no linked folder below the models folder is entered, no linked file listed, a link loop ends (review of H1)", async () => {
-  const parent = mkdtempSync(join(tmpdir(), "designiq-nested-"));
+  const parent = tempDir("designiq-nested-");
   const w = join(parent, "acme", "models");
   const other = join(parent, "acme", "other", "processes");
   mkdirSync(join(w, "processes", "sub"), { recursive: true });
@@ -354,7 +354,7 @@ test("scanModels: a duplicate stem comes back with the file listed instead, and 
   writeFileSync(join(w, "models", "hr", "onboarding.bpmn"), "<b/>");
   writeFileSync(join(w, "models", "sales", "onboarding.bpmn"), "<b/>");
   writeFileSync(join(w, "models", "sales", "onboarding.dmn"), "<d/>");
-  const outside = mkdtempSync(join(tmpdir(), "designiq-outside-"));
+  const outside = tempDir("designiq-outside-");
   symlinkSync(outside, join(w, "linked"));
   // the MCP server speaks JSON-RPC on stdout: a library line there breaks its clients
   // (the test runner's own protocol shares this process's stdout, so the console is what is watched)

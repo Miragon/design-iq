@@ -9,14 +9,12 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
@@ -49,6 +47,7 @@ import {
 import { escapeXml, newBpmnXml, xmlProcessId } from "../src/domain/bpmn-template.ts";
 import { newDmnXml } from "../src/domain/dmn-template.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const REPO: ConnectedRepo = {
   fullName: "acme/models",
@@ -61,7 +60,7 @@ const REPO: ConnectedRepo = {
 
 /** a content-repo workspace: designiq.yml + one nested process */
 function workspace(): string {
-  const ws = mkdtempSync(join(tmpdir(), "designiq-scaffold-"));
+  const ws = tempDir("designiq-scaffold-");
   writeFileSync(join(ws, "designiq.yml"), "processes: processes\n");
   mkdirSync(join(ws, "processes", "subprocesses"), { recursive: true });
   writeFileSync(join(ws, "processes", "order.bpmn"), "<bpmn/>");
@@ -96,7 +95,7 @@ test("listFolders: every folder under the processes root, empty ones included", 
 });
 
 test("listFolders: no designiq.yml → not a content repo; missing folder still is one", async () => {
-  const empty = mkdtempSync(join(tmpdir(), "designiq-scaffold-empty-"));
+  const empty = tempDir("designiq-scaffold-empty-");
   assert.deepEqual(await listFolders(empty), { isContentRepo: false, folders: [], otherFiles: [] });
   // a designiq.yml whose processes folder does not exist yet is still a content
   // repo — an empty tree, not a missing config (create would just mkdir it)
@@ -153,7 +152,7 @@ test("createFolder/createProcess: a path segment that is a FILE is a 409, not a 
 
 test("createFolder/createProcess: a symlinked folder escaping the checkout is refused", async () => {
   const ws = workspace();
-  const outside = mkdtempSync(join(tmpdir(), "designiq-scaffold-outside-"));
+  const outside = tempDir("designiq-scaffold-outside-");
   symlinkSync(outside, join(ws, "processes", "evil"));
   await assert.rejects(() => createFolder(REPO, ws, "evil/sub"), rejectsWith("scaffold/outside-processes-root", 400));
   await assert.rejects(
@@ -165,7 +164,7 @@ test("createFolder/createProcess: a symlinked folder escaping the checkout is re
 });
 
 test("createFolder: a repo without designiq.yml is a 422", async () => {
-  const empty = mkdtempSync(join(tmpdir(), "designiq-scaffold-nocfg-"));
+  const empty = tempDir("designiq-scaffold-nocfg-");
   await assert.rejects(() => createFolder(REPO, empty, "orders"), rejectsWith("scaffold/not-a-content-repo", 422));
 });
 
@@ -219,7 +218,7 @@ test("createProcess: invalid folder and missing config gate like createFolder", 
     () => createProcess(REPO, ws, { name: "Ok", folder: "../out" }),
     rejectsWith("scaffold/invalid-folder", 400),
   );
-  const empty = mkdtempSync(join(tmpdir(), "designiq-scaffold-nocfg2-"));
+  const empty = tempDir("designiq-scaffold-nocfg2-");
   await assert.rejects(
     () => createProcess(REPO, empty, { name: "Ok" }),
     rejectsWith("scaffold/not-a-content-repo", 422),
@@ -227,7 +226,7 @@ test("createProcess: invalid folder and missing config gate like createFolder", 
 });
 
 test("createProcess: processes root at '.' works (config 'processes: .')", async () => {
-  const ws = mkdtempSync(join(tmpdir(), "designiq-scaffold-root-"));
+  const ws = tempDir("designiq-scaffold-root-");
   writeFileSync(join(ws, "designiq.yml"), "processes: .\n");
   const created = await createProcess(REPO, ws, { name: "Intake" });
   assert.equal(created.bpmn, "intake.bpmn");
@@ -274,7 +273,7 @@ test("createDecision: invalid name/folder and missing config gate like createPro
     () => createDecision(REPO, ws, { name: "Ok", folder: "../out" }),
     rejectsWith("scaffold/invalid-folder", 400),
   );
-  const empty = mkdtempSync(join(tmpdir(), "designiq-scaffold-nocfg3-"));
+  const empty = tempDir("designiq-scaffold-nocfg3-");
   await assert.rejects(
     () => createDecision(REPO, empty, { name: "Ok" }),
     rejectsWith("scaffold/not-a-content-repo", 422),
@@ -283,7 +282,7 @@ test("createDecision: invalid name/folder and missing config gate like createPro
 
 test("createDecision: a symlinked folder escaping the checkout is refused", async () => {
   const ws = workspace();
-  const outside = mkdtempSync(join(tmpdir(), "designiq-scaffold-outside2-"));
+  const outside = tempDir("designiq-scaffold-outside2-");
   symlinkSync(outside, join(ws, "processes", "evil"));
   await assert.rejects(
     () => createDecision(REPO, ws, { name: "Escape", folder: "evil" }),
@@ -790,7 +789,7 @@ test("deleteModels: models go with their tests sidecar and lineage", async () =>
 
 test("deleteModels, moveModels, renameModel: a sidecar that is a link refuses the whole batch, nothing moves or goes (review H1)", async () => {
   const ws = workspace();
-  const outside = mkdtempSync(join(tmpdir(), "designiq-outside-"));
+  const outside = tempDir("designiq-outside-");
   writeFileSync(join(outside, "elsewhere.yaml"), "cases: []\n");
   writeFileSync(join(ws, "processes", "credit.dmn"), "<dmn/>");
   symlinkSync(join(outside, "elsewhere.yaml"), join(ws, "processes", "credit.tests.yaml"));
@@ -815,7 +814,7 @@ test("deleteModels, moveModels, renameModel: a sidecar that is a link refuses th
 
 test("listFolders and every model operation: a models folder linked out of the checkout shows and touches nothing (review H1)", async () => {
   const ws = workspace();
-  const other = mkdtempSync(join(tmpdir(), "designiq-other-"));
+  const other = tempDir("designiq-other-");
   mkdirSync(join(other, "private"));
   writeFileSync(join(other, "private", "salaries.md"), "another repository");
   writeFileSync(join(ws, "designiq.yml"), "processes: linked\n");
@@ -1206,6 +1205,58 @@ test("moveModels: a room a person is in still refuses (409), previews or not —
   await assert.rejects(
     () => moveModels(REPO, ws, { paths: ["processes/order.bpmn"], folder: "archive" }, deps),
     rejectsWith("move/live-session", 409),
+  );
+});
+
+test("moveModels, deleteModels: the refusal names who has the file open, so the person can ask them (review of wave A)", async () => {
+  const credit = "acme/models/processes/subprocesses/check-credit.bpmn";
+  const file = "processes/subprocesses/check-credit.bpmn";
+  const spy = previewSpy({ [credit]: { attended: true } });
+  const named = { ...spy.previews, people: (room: string) => (room === credit ? ["Ana Example (@ana)"] : []) };
+  const refusedNaming = (code: string, people: string[], message: string) => (e: unknown) => {
+    assert.ok(e instanceof AppError);
+    assert.equal(e.code, code);
+    assert.equal(e.message, message);
+    assert.deepEqual(e.details, { files: [file], people });
+    return true;
+  };
+  const byAna = `'${file}' is open in a live editing session by Ana Example (@ana): ask them to close it, then try again`;
+  await assert.rejects(
+    () =>
+      moveModels(
+        REPO,
+        workspace(),
+        { paths: [file], folder: "archive" },
+        { ...moveDeps([credit]).deps, previews: named },
+      ),
+    refusedNaming("move/live-session", ["Ana Example (@ana)"], byAna),
+  );
+  await assert.rejects(
+    () =>
+      deleteModels(
+        REPO,
+        workspace(),
+        { paths: [file] },
+        { liveDocs: () => [credit], dropLineage: () => undefined, previews: named },
+      ),
+    refusedNaming("delete/live-session", ["Ana Example (@ana)"], byAna),
+  );
+  // nobody to name (no presence read): the refusal says what to wait for
+  await assert.rejects(
+    () => moveModels(REPO, workspace(), { paths: [file], folder: "archive" }, moveDeps([credit]).deps),
+    refusedNaming("move/live-session", [], `'${file}' is open in a live editing session: try again once it is closed`),
+  );
+  // a person who opened it after the check is named the same way
+  let checks = 0;
+  await assert.rejects(
+    () =>
+      deleteModels(
+        REPO,
+        workspace(),
+        { paths: [file] },
+        { liveDocs: () => (++checks === 1 ? [] : [credit]), dropLineage: () => undefined, previews: named },
+      ),
+    refusedNaming("delete/live-session", ["Ana Example (@ana)"], byAna),
   );
 });
 
@@ -1654,7 +1705,7 @@ test("renameFolder: the same name changes nothing; a bad name, a taken one, the 
     () => renameFolder(REPO, ws, { path: "order.bpmn", name: "x" }, deps),
     rejectsWith("folder/unknown", 404),
   );
-  const outside = mkdtempSync(join(tmpdir(), "designiq-scaffold-outside-"));
+  const outside = tempDir("designiq-scaffold-outside-");
   symlinkSync(outside, join(ws, "processes", "evil"));
   await assert.rejects(
     () => renameFolder(REPO, ws, { path: "evil", name: "x" }, deps),
@@ -1800,7 +1851,7 @@ test("deleteFolder: the models folder itself, an unknown folder and a linked one
     () => deleteFolder(REPO, ws, { path: "../x" }, deps),
     rejectsWith("scaffold/invalid-folder", 400),
   );
-  const outside = mkdtempSync(join(tmpdir(), "designiq-scaffold-outside-"));
+  const outside = tempDir("designiq-scaffold-outside-");
   writeFileSync(join(outside, "keep.bpmn"), "<bpmn/>");
   symlinkSync(outside, join(ws, "processes", "evil"));
   await assert.rejects(

@@ -407,20 +407,38 @@ function unstoredRoom(opts: ApiOptions): ((room: string) => boolean) | undefined
   return health ? (room) => health.failure(room) !== undefined : undefined;
 }
 
+/** the person a route acts for, as a move or a refusal names them */
+type Actor = { user: { login: string; name?: string | null } };
+
+/**
+ * Who has a loaded room open, for a refusal or a dialog to name them: per ws
+ * connection (`occupants`, room-presence.ts occupantsOf), so a colleague whose
+ * presence lapsed while her editor stayed connected (a background tab) is named
+ * by her login, as the conflict route names her. The awareness states alone
+ * (`peersOf`) left her out: the file was open, by nobody. Those are the
+ * fallback of a host that wires no occupants; undefined: nobody is named.
+ */
+function peopleIn(opts: ApiOptions, login: string): ((room: string) => string[]) | undefined {
+  const occupants = opts.occupants;
+  if (occupants) return (room) => occupants(room, login).people;
+  const peersOf = opts.peersOf;
+  return peersOf ? (room) => peopleOf(peersOf(room)) : undefined;
+}
+
 /** the loaded rooms nobody is in, as a move or delete handles them
  *  (scaffold.ts PreviewRooms); undefined without a presence read, when every
  *  loaded room keeps refusing */
-function previewRooms(opts: ApiOptions, by: string): PreviewRooms | undefined {
+function previewRooms(opts: ApiOptions, actor: Actor): PreviewRooms | undefined {
   const attended = opts.attended;
   if (!attended) return undefined;
-  const peersOf = opts.peersOf;
+  const people = peopleIn(opts, actor.user.login);
   return {
     attended,
     retire: opts.rooms.retire,
     hold: opts.rooms.hold,
     saveLineage: opts.saveLineage,
-    by,
-    ...(peersOf ? { people: (room: string) => peopleOf(peersOf(room)) } : {}),
+    by: actor.user.name || actor.user.login,
+    ...(people ? { people } : {}),
   };
 }
 
@@ -1209,7 +1227,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
               ...opts,
               recordRenames: (pairs) => opts.workspaces.recordRenames(repo, pairs),
               editContent: (path, edit) => editContent(opts, repo, path, edit),
-              previews: previewRooms(opts, session.user.name || session.user.login),
+              previews: previewRooms(opts, session),
               serial: (op) => opts.workspaces.withRepo(repo, () => op()),
             });
             console.log(`folder renamed in ${repo.fullName} by @${session.user.login}: ${body.path} → ${result.path}`);
@@ -1231,7 +1249,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
               { path, closeTodos: closeTodos === "true" },
               {
                 ...opts,
-                previews: previewRooms(opts, session.user.name || session.user.login),
+                previews: previewRooms(opts, session),
                 todos: opts.todoJobs && { close: (from) => opts.todoJobs!.close(repo.fullName, from, by) },
                 // closed once the deletion is on the default branch, as a model's delete
                 closeTodosOnMerge:
@@ -1256,12 +1274,11 @@ export function startApi(port: number, opts: ApiOptions): Server {
           if (folder !== null) {
             if (folder.trim().length === 0) return send(res, 400, { error: "path must be a non-empty string" });
             // who has a file in it open: a rename or a delete waits for them, the dialog names them
-            const peersOf = opts.peersOf;
+            const people = peopleIn(opts, session.user.login);
             const attended = opts.attended;
             const openBy =
-              peersOf && attended
-                ? (room: string) =>
-                    opts.liveDocs().includes(room) && attended(room) ? peopleOf(peersOf(room)) : undefined
+              people && attended
+                ? (room: string) => (opts.liveDocs().includes(room) && attended(room) ? people(room) : undefined)
                 : undefined;
             return send(res, 200, (await folderUsage(repo, workspace, folder, openBy)) satisfies FolderUsageWire);
           }
@@ -1284,7 +1301,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
             ...opts,
             recordRenames: (pairs) => opts.workspaces.recordRenames(repo, pairs),
             editContent: (path, edit) => editContent(opts, repo, path, edit),
-            previews: previewRooms(opts, session.user.name || session.user.login),
+            previews: previewRooms(opts, session),
             serial: (op) => opts.workspaces.withRepo(repo, () => op()),
           });
           for (const m of result.moved) {
@@ -1356,7 +1373,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
           const by = todoPerson(opts, session, repo);
           const result = await deleteModels(repo, workspace, body, {
             ...opts,
-            previews: previewRooms(opts, session.user.name || session.user.login),
+            previews: previewRooms(opts, session),
             todos: opts.todoJobs && { close: (from) => opts.todoJobs!.close(repo.fullName, from, by) },
             // closed once the deletion is on the default branch, where the host sees it get there
             closeTodosOnMerge:
@@ -1408,7 +1425,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
           const token = body?.token;
           if (token !== undefined && typeof token !== "string")
             return send(res, 400, { error: "token must be a string" });
-          const previews = previewRooms(opts, session.user.name || session.user.login);
+          const previews = previewRooms(opts, session);
           const result = await syncRepo(
             { ...opts, previews, unstored: unstoredRoom(opts) },
             repo,
@@ -1611,7 +1628,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
           if (body.keep !== "main" && body.keep !== "workspace") {
             return send(res, 400, { error: 'keep must be "main" or "workspace"' });
           }
-          const previews = previewRooms(opts, session.user.name || session.user.login);
+          const previews = previewRooms(opts, session);
           const result = await resolveConflict({ ...opts, previews, openBy }, repo, {
             path: body.path,
             keep: body.keep,

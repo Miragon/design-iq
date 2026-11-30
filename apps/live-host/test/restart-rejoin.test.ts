@@ -19,9 +19,8 @@
  */
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -29,6 +28,8 @@ import { fileURLToPath } from "node:url";
 import { type LiveSession, openLiveSession, STORE_WINDOW_MS } from "@designiq/live-client";
 import { updateText } from "@designiq/live-client/text";
 import WebSocket from "ws";
+
+import { tempDir } from "./temp-dir.ts";
 
 const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
 const FILE = '<definitions id="restart" />\n';
@@ -85,8 +86,8 @@ function liveHost(port: number, content: string, data: string): Promise<{ child:
 }
 
 test("SIGTERM: the room closes, the socket ends right after the flush, the session rejoins the next host with its edit", async (t) => {
-  const content = mkdtempSync(join(tmpdir(), "designiq-restart-content-"));
-  const data = mkdtempSync(join(tmpdir(), "designiq-restart-data-"));
+  const content = tempDir("designiq-restart-content-");
+  const data = tempDir("designiq-restart-data-");
   t.after(() => {
     rmSync(content, { recursive: true, force: true });
     rmSync(data, { recursive: true, force: true });
@@ -154,8 +155,8 @@ test("SIGTERM: the room closes, the socket ends right after the flush, the sessi
 });
 
 test("SIGTERM right after the last tabs closed: the host exits once their rooms are stored, every edit in its file", async (t) => {
-  const content = mkdtempSync(join(tmpdir(), "designiq-restart-content-"));
-  const data = mkdtempSync(join(tmpdir(), "designiq-restart-data-"));
+  const content = tempDir("designiq-restart-content-");
+  const data = tempDir("designiq-restart-data-");
   t.after(() => {
     rmSync(content, { recursive: true, force: true });
     rmSync(data, { recursive: true, force: true });
@@ -207,8 +208,8 @@ test("SIGTERM right after the last tabs closed: the host exits once their rooms 
 });
 
 test("SIGKILL right after the host confirmed an edit: the session holds it until the rejoin brings it back", async (t) => {
-  const content = mkdtempSync(join(tmpdir(), "designiq-restart-content-"));
-  const data = mkdtempSync(join(tmpdir(), "designiq-restart-data-"));
+  const content = tempDir("designiq-restart-content-");
+  const data = tempDir("designiq-restart-data-");
   t.after(() => {
     rmSync(content, { recursive: true, force: true });
     rmSync(data, { recursive: true, force: true });

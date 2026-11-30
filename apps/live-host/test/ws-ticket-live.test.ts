@@ -14,8 +14,7 @@
  *   sign-in signs the open session in again over its socket.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
@@ -35,6 +34,7 @@ import { type ApiOptions, startApi } from "../src/http/api.ts";
 import type { GitProvider } from "../src/ports/git-provider.ts";
 import { CONTENT_CONFIG_FILE } from "../src/repos/content.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const repo = (fullName: string): ConnectedRepo => ({
   fullName,
@@ -68,7 +68,7 @@ async function until(what: string, condition: () => boolean, timeoutMs = 8000): 
 
 /** a Live Host: its REST side and its WebSocket side on one session store and one ticket store */
 async function host() {
-  const workspace = mkdtempSync(join(tmpdir(), "designiq-ws-ticket-"));
+  const workspace = tempDir("designiq-ws-ticket-");
   mkdirSync(join(workspace, "processes"));
   writeFileSync(join(workspace, CONTENT_CONFIG_FILE), "models: processes\n");
   writeFileSync(join(workspace, PATH), '<definitions id="order" />\n');
@@ -102,7 +102,7 @@ async function host() {
   await ws.listen();
   cleanups.push(() => ws.destroy());
   const http = startApi(0, {
-    webDist: mkdtempSync(join(tmpdir(), "designiq-webdist-")),
+    webDist: tempDir("designiq-webdist-"),
     publicUrl: "http://live.test",
     github: {} as GitProvider,
     sessions,

@@ -21,6 +21,9 @@
  *                      joining a room whose file main changed meanwhile hears so
  *   beforeHandleMessage → nothing from a connection whose grant ended (a
  *                      sign-out, the session's end, a right taken away)
+ *   beforeHandleAwareness → a client id's presence only from the person who
+ *                      announced it (awareness-claims.ts); kind "agent" only
+ *                      from the host
  *   onChange         → the repo's last live edit (repo-activity.ts, #213)
  *
  * Every dependency is injected (no module state); the hook parameter types are
@@ -72,6 +75,7 @@ import { growsDocument, syncPayload } from "../domain/sync-message.ts";
 import { asHost, expectedEnd, signedIn } from "../log.ts";
 import type { ConnectedRepo } from "../repos/registry.ts";
 import { readEveryAccess } from "./authz.ts";
+import { awarenessClaims, type AwarenessRoom, type AwarenessSender } from "./awareness-claims.ts";
 import { ConnectionEnded, type GrantedConnection, type LiveGrant, type LiveGrants } from "./live-grants.ts";
 import { replaceFile } from "./replace-file.ts";
 import type { RepoActivity } from "./repo-activity.ts";
@@ -257,6 +261,8 @@ export function makeCollabHooks(deps: CollabDeps) {
    *  room at the limit last had its connections closed (closeAtLimit) */
   const measuredAtLimit = new Map<string, number>();
   const closedAtLimit = new Map<string, number>();
+  /** who may speak for each awareness client id of a loaded room */
+  const claims = awarenessClaims();
 
   /** count this connection against `login` from now on; a user holding too many is refused */
   const signIn = (login: string, requestHeaders: { get(name: string): string | null } | undefined): void => {
@@ -935,13 +941,30 @@ export function makeCollabHooks(deps: CollabDeps) {
       }
     },
 
-    // ws-originated awareness is PEER INPUT. kind:"agent" is the ONE presence
-    // field with a trust meaning (the roster and the canvas render agents
-    // distinctly, "AI · name"), and only the Live Host asserts it — for the
-    // leases application/agent-presence.ts publishes, which never pass through
-    // here (they are applied to the room's awareness directly). A browser peer
-    // claiming it is downgraded in place; the update is otherwise untouched.
-    async beforeHandleAwareness({ states }: { states: Map<number, Record<string, unknown>> }) {
+    // ws-originated awareness is PEER INPUT. A client id's state and its removal
+    // come from the person whose connection announced it first, nobody else
+    // (awareness-claims.ts: a replay of a colleague's client id is dropped here,
+    // whatever its clock). kind:"agent" is the ONE presence field with a trust
+    // meaning (the roster and the canvas render agents distinctly, "AI · name"),
+    // and only the Live Host asserts it, for the leases
+    // application/agent-presence.ts publishes, which never pass through here
+    // (they are applied to the room's awareness directly). A browser peer
+    // claiming it is downgraded in place.
+    async beforeHandleAwareness({
+      document,
+      connection,
+      states,
+      removedClients,
+    }: {
+      /** the room (absent in unit tests: no claims checked) */
+      document?: AwarenessRoom;
+      /** the ws connection the update came over; absent for the host's own (a direct connection) */
+      connection?: AwarenessSender;
+      states: Map<number, Record<string, unknown>>;
+      /** the client ids the update removes (Hocuspocus 4.9) */
+      removedClients?: Set<number>;
+    }) {
+      if (document && connection) claims.admit(document, connection, states, removedClients);
       for (const state of states.values()) {
         const user = state[AWARENESS_USER_KEY];
         if (user !== null && typeof user === "object" && (user as { kind?: unknown }).kind === "agent") {

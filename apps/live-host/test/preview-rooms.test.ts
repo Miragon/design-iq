@@ -8,8 +8,7 @@
  * their editor stayed connected (a background tab renewing late).
  */
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
@@ -35,6 +34,7 @@ import { deleteModels, moveModels, type PreviewRooms } from "../src/application/
 import { DocSizeGuard } from "../src/domain/doc-size-guard.ts";
 import { CONTENT_CONFIG_FILE } from "../src/repos/content.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const REPO: ConnectedRepo = {
   fullName: "acme/models",
@@ -70,7 +70,7 @@ after(async () => {
 /** a Live Host on a tmpdir content repo, its ws rooms behind the real hooks,
  *  a move and a delete wired as server.ts and http/api.ts wire them */
 async function liveHost() {
-  const workspace = mkdtempSync(join(tmpdir(), "designiq-previews-"));
+  const workspace = tempDir("designiq-previews-");
   mkdirSync(join(workspace, "processes"));
   writeFileSync(join(workspace, CONTENT_CONFIG_FILE), "models: processes\n");
   for (const [path, text] of Object.entries(FILES)) writeFileSync(join(workspace, path), text);

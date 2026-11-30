@@ -19,7 +19,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/*.ts"
+    "test": "node --test --test-timeout=300000 --test-force-exit test/*.ts"
   },
   "dependencies": {
     "@designiq/contracts": "workspace:*",

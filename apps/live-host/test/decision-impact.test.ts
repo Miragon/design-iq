@@ -5,14 +5,14 @@
  * says so.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
 import { decisionImpact } from "../src/application/decision-impact.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
 import { outsideCode } from "./outside-code.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const REPO: ConnectedRepo = {
   fullName: "acme/models",
@@ -57,7 +57,7 @@ cases:
 /** a workspace holding the NEW version, plus a fake git for the old one */
 // `null` = no suite at all; an explicit `undefined` would re-trigger the default
 function setup(current: string, previous?: string, suite: string | null = SUITE) {
-  const ws = mkdtempSync(join(tmpdir(), "designiq-impact-"));
+  const ws = tempDir("designiq-impact-");
   mkdirSync(join(ws, "processes"), { recursive: true });
   writeFileSync(join(ws, DMN_PATH), current);
   if (suite !== null) writeFileSync(join(ws, "processes", "rabatt.tests.yaml"), suite);
@@ -124,7 +124,7 @@ test("only decisions produce a section — and a changed suite alone counts as o
 
 test("a MOVED decision (#182) is compared against its old path — reported once, as a move", async () => {
   const moved = "processes/finance/rabatt.dmn";
-  const ws = mkdtempSync(join(tmpdir(), "designiq-impact-"));
+  const ws = tempDir("designiq-impact-");
   mkdirSync(join(ws, "processes", "finance"), { recursive: true });
   writeFileSync(join(ws, moved), dmn("100"));
   writeFileSync(join(ws, "processes", "finance", "rabatt.tests.yaml"), SUITE);

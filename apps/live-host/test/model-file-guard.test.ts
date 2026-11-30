@@ -15,8 +15,7 @@
  * content.test.ts, so a direct connection runs the actual load/store hooks.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
@@ -42,6 +41,7 @@ import { modelFileRefusal } from "../src/application/workspace-paths.ts";
 import { DocSizeGuard } from "../src/domain/doc-size-guard.ts";
 import { CONTENT_CONFIG_FILE, loadContentConfig } from "../src/repos/content.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const REPO: ConnectedRepo = {
   fullName: "acme/models",
@@ -87,7 +87,7 @@ after(async () => {
 
 /** a content repo with a .git/config beside its models folder */
 function contentRepo(): string {
-  const ws = mkdtempSync(join(tmpdir(), "designiq-guard-"));
+  const ws = tempDir("designiq-guard-");
   mkdirSync(join(ws, "processes"), { recursive: true });
   mkdirSync(join(ws, ".git"), { recursive: true });
   writeFileSync(join(ws, ".git", "config"), GIT_CONFIG);
@@ -159,7 +159,7 @@ test("modelFileRefusal: a regular model file passes; a symlink, a folder, a way 
   assert.equal(at("processes/docs/readme.md"), "leaves the models folder through a symlink");
   assert.equal(at("processes/docs/new.md"), "leaves the models folder through a symlink", "nor a file created there");
   // a folder link out of the workspace
-  const outside = mkdtempSync(join(tmpdir(), "designiq-guard-out-"));
+  const outside = tempDir("designiq-guard-out-");
   writeFileSync(join(outside, "host.md"), "# Host\n");
   symlinkSync(outside, join(ws, "processes", "out"));
   assert.equal(at("processes/out/host.md"), "leaves the workspace through a symlink");
@@ -259,7 +259,7 @@ test("a models folder linked inside the workspace, reached through a linked work
   rmSync(join(real, "processes"), { recursive: true });
   mkdirSync(join(real, "content", "processes"), { recursive: true });
   symlinkSync("content/processes", join(real, "processes"));
-  const linked = join(mkdtempSync(join(tmpdir(), "designiq-guard-link-")), "checkout");
+  const linked = join(tempDir("designiq-guard-link-"), "checkout");
   symlinkSync(real, linked);
   const { deps } = setup(linked);
 

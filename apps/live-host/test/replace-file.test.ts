@@ -5,18 +5,18 @@
  * removed and kept out of the change lists.
  */
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
 import { replaceFile } from "../src/application/replace-file.ts";
 import { isReplaceTemp, replaceTempName } from "../src/domain/temp-file.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const UUID = "3f2b8c1e-9a4d-4e7f-b6c5-0d1e2f3a4b5c";
 
 test("a file named near the 255-byte limit is replaced: the temp name has a fixed length", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "designiq-replace-"));
+  const dir = tempDir("designiq-replace-");
   // 250 bytes: a model the create step writes without trouble. A temp name built
   // from it (`.<basename>.<uuid>.tmp`, 42 bytes more) failed with ENAMETOOLONG
   const name = `${"bearbeitung-".repeat(20)}${"x".repeat(5)}.bpmn`;
@@ -29,7 +29,7 @@ test("a file named near the 255-byte limit is replaced: the temp name has a fixe
 });
 
 test("the temp file keeps the file's permission bits, and goes when the write fails", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "designiq-replace-"));
+  const dir = tempDir("designiq-replace-");
   const file = join(dir, "order.bpmn");
   writeFileSync(file, "<old/>");
   chmodSync(file, 0o755);

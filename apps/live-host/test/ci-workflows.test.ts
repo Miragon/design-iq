@@ -18,11 +18,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { after, before, test } from "node:test";
 
 import { parse } from "yaml";
+
+import { tempDir } from "./temp-dir.ts";
 
 const REPO = resolve(import.meta.dirname, "../../..");
 const WORKFLOWS = join(REPO, ".github/workflows");
@@ -120,7 +121,7 @@ test("only validate.yml reports a check named validate, the one the ruleset of m
 
 // ── a workflow step as a shell script, in a repository of our own ────────────
 
-const scratch = mkdtempSync(join(tmpdir(), "designiq-ci-workflows-"));
+const scratch = tempDir("designiq-ci-workflows-");
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
 // isolated from the developer's git configuration (commit signing, hooks, default branch)

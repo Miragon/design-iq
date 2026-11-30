@@ -8,18 +8,18 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 
 import { runAsWindows } from "../../notations/test/win32.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const CLI = resolve(import.meta.dirname, "../src/cli.ts");
 const EXAMPLE = resolve(import.meta.dirname, "../../../process-documentation");
 
 test("on Windows the example repo validates as on Linux: labels, ids, references and the decision gate", () => {
-  const root = mkdtempSync(join(tmpdir(), "designiq-win-cli-"));
+  const root = tempDir("designiq-win-cli-");
   cpSync(EXAMPLE, root, { recursive: true });
   const linux = spawnSync(process.execPath, [CLI, "--root", root, "--decisions"], { cwd: root, encoding: "utf8" });
   const windows = runAsWindows([CLI, "--root", root, "--decisions"], root);
@@ -34,7 +34,7 @@ test("on Windows the example repo validates as on Linux: labels, ids, references
 });
 
 test("on Windows the one-model filter finds a model by its stem, and findings name its '/' path", () => {
-  const root = mkdtempSync(join(tmpdir(), "designiq-win-cli-"));
+  const root = tempDir("designiq-win-cli-");
   cpSync(EXAMPLE, root, { recursive: true });
   const sub = join(root, "processes/subprocesses/invoice-handling.bpmn");
   writeFileSync(
@@ -51,7 +51,7 @@ test("on Windows the one-model filter finds a model by its stem, and findings na
 });
 
 test("on Windows a models folder at the root leaves node_modules and dot folders out", () => {
-  const root = mkdtempSync(join(tmpdir(), "designiq-win-root-"));
+  const root = tempDir("designiq-win-root-");
   writeFileSync(join(root, "designiq.yml"), "models: .\n");
   cpSync(join(EXAMPLE, "processes/order-to-cash.bpmn"), join(root, "order-to-cash.bpmn"));
   for (const folder of ["node_modules/some-package", ".git", ".github"]) {

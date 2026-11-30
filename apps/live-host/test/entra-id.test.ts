@@ -11,9 +11,8 @@
  */
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
@@ -29,6 +28,7 @@ import { makeOidcLogin } from "../src/auth/oidc-login.ts";
 import { type ApiOptions, startApi } from "../src/http/api.ts";
 import type { GitProvider } from "../src/ports/git-provider.ts";
 import { APP_SCOPE, CLIENT_ID, CLIENT_SECRET, GRAPH, type MockEntra, startMockEntra, TENANT } from "./entra-idp.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
 const PUBLIC_URL = "http://live.test";
@@ -60,7 +60,7 @@ interface HostConfig {
 /** the API as server.ts wires it for this configuration of LIVE_OIDC_* */
 function host(cfg: HostConfig): { base: string; sessions: SessionStore } {
   const sessions = new SessionStore(new DatabaseSync(":memory:"));
-  const webDist = mkdtempSync(join(tmpdir(), "designiq-webdist-"));
+  const webDist = tempDir("designiq-webdist-");
   webDists.push(webDist);
   const opts: ApiOptions = {
     webDist,
@@ -339,7 +339,7 @@ test("entraIssuer, apiScopes: the shapes of Entra's issuers and the scopes that 
  *  that ends it and removes its data folder (awaited, so a forced exit of the test run
  *  leaves none behind), or rejects with its output */
 function bootHost(env: Record<string, string>): Promise<{ log: string[]; stop: () => Promise<void> }> {
-  const data = mkdtempSync(join(tmpdir(), "designiq-entra-data-"));
+  const data = tempDir("designiq-entra-data-");
   const log: string[] = [];
   const child = spawn(process.execPath, [SERVER], {
     stdio: ["ignore", "pipe", "pipe"],
@@ -393,7 +393,7 @@ function baseEnv(data: string): Record<string, string> {
 }
 
 function refusedBoot(env: Record<string, string>): { status: number | null; stderr: string } {
-  const data = mkdtempSync(join(tmpdir(), "designiq-entra-boot-"));
+  const data = tempDir("designiq-entra-boot-");
   try {
     const run = spawnSync(process.execPath, [SERVER], {
       encoding: "utf8",

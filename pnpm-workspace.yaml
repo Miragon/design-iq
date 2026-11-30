@@ -62,6 +62,14 @@ overrides:
   # a copy of its own. Unblock: a Monaco release on a DOMPurify without advisories
   # that y-monaco works with drops this entry and the patch.
   monaco-editor>dompurify: 3.5.0
+  # minimatch before 11.0.1 can take exponential time on a crafted pattern (GHSA:
+  # "potential denial of service via globparts amplification", moderate). Only the
+  # build tools of the desktop apps bring it: electron-builder 26.18.0 (app-builder-lib
+  # ^10.2.5, @electron/universal 2.0.3 ^9.0.3) for Beluga and @vscode/vsce 4.1.1
+  # (^10.2.6) for the VS Code extension, the latest of each, and no 9.x or 10.x release
+  # fixes it. The tree has 11.0.9 already (same API, CommonJS too). Unblock: the day
+  # those tools ask for minimatch 11, this entry goes.
+  "minimatch@>=7.0.0 <11.0.1": 11.0.9
 patchedDependencies:
   # @emaarco/dmn-js-simulation 0.4.0 stopped coercing the value its DRD
   # evaluator hands a decision table to the reading column's typeRef, and

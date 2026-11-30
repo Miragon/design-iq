@@ -15,9 +15,8 @@
  * therefore diffs line-per-element by construction.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
@@ -37,6 +36,7 @@ import { DocSizeGuard } from "../src/domain/doc-size-guard.ts";
 import { UnreadableDocumentError } from "../src/domain/rooms.ts";
 import { CONTENT_CONFIG_FILE, loadContentConfig } from "../src/repos/content.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const REPO: ConnectedRepo = {
   fullName: "acme/models",
@@ -69,7 +69,7 @@ after(async () => {
 /** tmpdir content repo + real Hocuspocus with the INJECTED structured codec
  *  (`registry`: none injected — a path resolves through the notation registry) */
 function setup(existing?: { ws: string; db: DatabaseSync }, opts: { registry?: boolean } = {}) {
-  const ws = existing?.ws ?? mkdtempSync(join(tmpdir(), "designiq-structured-"));
+  const ws = existing?.ws ?? tempDir("designiq-structured-");
   if (!existing) {
     mkdirSync(join(ws, "processes"), { recursive: true });
     writeFileSync(join(ws, CONTENT_CONFIG_FILE), "models: processes\n");
@@ -278,7 +278,7 @@ test("a board its reader refuses is never loaded: the ws client is told the line
 });
 
 test("over ws, a client opening a board its reader refuses is told which line", async () => {
-  const ws = mkdtempSync(join(tmpdir(), "designiq-structured-ws-"));
+  const ws = tempDir("designiq-structured-ws-");
   mkdirSync(join(ws, "processes"));
   writeFileSync(join(ws, CONTENT_CONFIG_FILE), "models: processes\n");
   writeFileSync(join(ws, BOARD_PATH), `${board.encode(WORKSHOP)}not json\n`);

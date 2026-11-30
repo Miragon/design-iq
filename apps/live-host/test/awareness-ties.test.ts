@@ -7,12 +7,13 @@
  * ws: a peer that reconnected is tied to its new connection, so get_presence
  * names its login and a drop without a close removes it at once instead of
  * after the 30 s awareness timeout. Whose login a state carries runs on a
- * real Hocuspocus Document.
+ * real Hocuspocus Document. A replay of a colleague's client id from another
+ * login (any clock, 2^53 included), of an AI client's lease or of the room's
+ * own id changes nothing in a real room (awareness-claims.ts).
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { type AddressInfo, connect, createServer, type Socket } from "node:net";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
@@ -29,6 +30,7 @@ import { makeCollabHooks } from "../src/application/collab.ts";
 import { peersOfDocument, roomPresence } from "../src/application/room-presence.ts";
 import { DocSizeGuard } from "../src/domain/doc-size-guard.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const REPO: ConnectedRepo = {
   fullName: "acme/models",
@@ -40,7 +42,7 @@ const REPO: ConnectedRepo = {
 };
 const ROOM = `${REPO.fullName}/processes/order.bpmn`;
 const SESSIONS = new Map<string, Session>(
-  ["alice", "bob"].map((login) => [
+  ["alice", "bob", "carol"].map((login) => [
     `sess-${login}`,
     { id: `sess-${login}`, user: { login, name: login, avatarUrl: null, provider: "github" }, createdAt: Date.now() },
   ]),
@@ -57,7 +59,7 @@ after(async () => {
 
 /** a Live Host on a tmpdir content repo, its ws rooms behind the real hooks */
 async function liveHost() {
-  const workspace = mkdtempSync(join(tmpdir(), "designiq-ties-"));
+  const workspace = tempDir("designiq-ties-");
   mkdirSync(join(workspace, "processes"));
   writeFileSync(join(workspace, "processes", "order.bpmn"), "<definitions />\n");
   const server = new Server({
@@ -148,7 +150,14 @@ function peer(port: number, token: string, name: string) {
   session.setUser({ name, color: "#335de5" });
   let syncs = 0;
   session.onSynced(() => syncs++);
-  return { session, id: session.doc.clientID, syncs: () => syncs, drop: () => sockets.at(-1)?.terminate() };
+  return {
+    session,
+    id: session.doc.clientID,
+    syncs: () => syncs,
+    drop: () => sockets.at(-1)?.terminate(),
+    /** a frame of the test's own making, over this peer's signed-in socket */
+    sendRaw: (frame: Uint8Array) => sockets.at(-1)!.send(frame),
+  };
 }
 
 type Peer = ReturnType<typeof peer>;
@@ -163,6 +172,28 @@ const roomPeers = (server: Server) => {
 const loginOf = (server: Server, p: Peer): string | undefined =>
   roomPeers(server).find((roomPeer) => roomPeer.clientId === p.id)?.login;
 const connectionsOf = (server: Server): number => server.hocuspocus.documents.get(ROOM)?.getConnections().length ?? 0;
+
+// lib0's variable-length encoding, as y-protocols and Hocuspocus write it (exact up to 2^56)
+const varUint = (n: number): number[] => {
+  const out: number[] = [];
+  while (n > 0x7f) {
+    out.push(0x80 | (n % 128));
+    n = Math.floor(n / 128);
+  }
+  out.push(n);
+  return out;
+};
+const varBytes = (bytes: Uint8Array | number[]): number[] => [...varUint(bytes.length), ...bytes];
+const varString = (text: string): number[] => varBytes(new TextEncoder().encode(text));
+
+/** an awareness message for ROOM, as a client sends it (Hocuspocus message type 1) */
+const awarenessFrame = (entries: Array<{ clientId: number; clock: number; state: unknown }>): Uint8Array => {
+  const update = [...varUint(entries.length)];
+  for (const { clientId, clock, state } of entries) {
+    update.push(...varUint(clientId), ...varUint(clock), ...varString(JSON.stringify(state)));
+  }
+  return new Uint8Array([...varString(ROOM), ...varUint(1), ...varBytes(update)]);
+};
 
 async function until(what: string, condition: () => boolean, timeoutMs: number): Promise<number> {
   const start = Date.now();
@@ -254,10 +285,10 @@ test("a state carries the login of the connection that sent it: a replay of Petr
     assert.deepEqual(holders(), ["petra"]);
     assert.equal(petrasOwn().length, 1);
 
-    // the same client id with a newer clock and a selection of Mallory's choice. This is the
-    // room's side only: Petra's own tab, which the room sends the replay to as well, adopts
-    // the newer state for its own client id (y-protocols) and sends it under her login with
-    // its next renewal, 15 to 18 s later (docs/mcp-integration.md names that limit)
+    // the same client id with a newer clock and a selection of Mallory's choice, applied to the
+    // Document as Hocuspocus alone would. A real room drops it before this point (collab.ts
+    // beforeHandleAwareness, awareness-claims.ts: the next test), and a tab that still gets one
+    // answers it with its own state under a newer clock (live-client test/own-presence.test.ts)
     tab.setLocalState({ user: { name: "Petra", color: "#fa8100" }, canvas: { selection: ["Task_1"] } });
     send(mallory);
     assert.deepEqual(holders(), ["mallory"], "the client is the sender's");
@@ -273,5 +304,79 @@ test("a state carries the login of the connection that sent it: a replay of Petr
     // running: the suite must end its own awareness or the runner never exits
     doc.awareness.destroy();
     doc.destroy();
+  }
+});
+
+test("a replay of a colleague's client id from another login changes nothing in the room, at a clock of 2^53 too: her state, her login, her way back after a page hide", async () => {
+  const { server, port } = await liveHost();
+  const alice = peer(port, "sess-alice", "Alice");
+  const carol = peer(port, "sess-carol", "Carol");
+  const bob = peer(port, "sess-bob", "Bob");
+  await Promise.all([alice, carol, bob].map((p) => p.session.whenSynced()));
+  await until("carol sees alice", () => sees(carol, alice), 5000);
+  const own = alice.session.awareness!.getLocalState();
+  const stateAt = (viewer: Peer, clientId: number) => viewer.session.awareness?.getStates().get(clientId);
+  const ownClock = () => alice.session.awareness!.meta.get(alice.id)!.clock;
+
+  /** Bob's frame, then a state of his own over the same connection: once Carol sees that, the
+   *  room has handled the frame (one connection's messages are handled in order) */
+  let marks = 0;
+  const bobSends = async (frame: Uint8Array) => {
+    bob.sendRaw(frame);
+    const mark = `mark-${++marks}`;
+    bob.session.awareness!.setLocalStateField("canvas", { selection: [mark] });
+    await until(`carol sees ${mark}`, () => JSON.stringify(stateAt(carol, bob.id)).includes(mark), 3000);
+  };
+  const mallorys = { user: { name: "Alice", color: "#335de5" }, canvas: { selection: ["Task_Mallory"] } };
+
+  // a state at 2^53: Alice could not outbid it (2^53 + 1 is 2^53), so the room must not take it
+  await bobSends(awarenessFrame([{ clientId: alice.id, clock: 2 ** 53, state: mallorys }]));
+  assert.deepEqual(stateAt(carol, alice.id), own, "carol still sees alice's own state");
+  assert.ok(clockOf(carol, alice) < 1000, "carol holds alice's own clock");
+  assert.equal(loginOf(server, alice), "alice", "the room still ties her client id to her login");
+  assert.ok(ownClock() < 1000, "alice's tab never got the replay");
+
+  // a removal at 2^53
+  await bobSends(awarenessFrame([{ clientId: alice.id, clock: 2 ** 53, state: null }]));
+  assert.equal(sees(carol, alice), true, "alice is still in the room");
+  assert.equal(loginOf(server, alice), "alice");
+
+  // her tab holds no state for a while (a page hide), so the room holds none for her either
+  alice.session.awareness!.setLocalState(null);
+  await until("the room removes alice", () => !sees(carol, alice), 3000);
+  await bobSends(awarenessFrame([{ clientId: alice.id, clock: 2 ** 53, state: mallorys }]));
+  assert.equal(sees(carol, alice), false, "nobody else announces her client id meanwhile");
+  assert.equal(
+    roomPeers(server).some((roomPeer) => roomPeer.clientId === alice.id),
+    false,
+  );
+  // and back
+  alice.session.awareness!.setLocalState(own);
+  await until("carol sees alice again", () => sees(carol, alice), 3000);
+  assert.deepEqual(stateAt(carol, alice.id), own);
+  assert.equal(loginOf(server, alice), "alice");
+
+  // the states no connection announced: an AI client's lease (agent-presence.ts), the room's own id
+  const doc = server.hocuspocus.documents.get(ROOM)!;
+  const lease = new Awareness(new Y.Doc());
+  try {
+    lease.setLocalState({ user: { name: "Claude", color: "#335de5", kind: "agent" } });
+    applyAwarenessUpdate(doc.awareness, encodeAwarenessUpdate(lease, [lease.clientID]), {
+      source: "local",
+      context: "agent-presence",
+    });
+    await until("carol sees the agent", () => stateAt(carol, lease.clientID) !== undefined, 3000);
+    const agent = stateAt(carol, lease.clientID);
+    await bobSends(
+      awarenessFrame([
+        { clientId: lease.clientID, clock: 2 ** 53, state: mallorys },
+        { clientId: doc.awareness.clientID, clock: 2 ** 53, state: mallorys },
+      ]),
+    );
+    assert.deepEqual(stateAt(carol, lease.clientID), agent, "the agent's lease is the host's");
+    assert.equal(stateAt(carol, doc.awareness.clientID), undefined, "the room's own id is the host's");
+    assert.equal(doc.awareness.getLocalState(), null);
+  } finally {
+    lease.destroy();
   }
 });

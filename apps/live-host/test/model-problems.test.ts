@@ -5,8 +5,7 @@
  * free text (a model's names) neither renders as Markdown nor mentions anyone.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 
@@ -18,6 +17,7 @@ import {
   validationSection,
   workspaceFindings,
 } from "../src/application/model-problems.ts";
+import { tempDir } from "./temp-dir.ts";
 
 test("problemsOf: counted, ERRORs first, the first MODEL_PROBLEMS_SHOWN, long messages clipped", () => {
   const finding = (severity: "ERROR" | "WARN", i: number) => ({ severity, ruleId: "r", file: "f", message: `m${i}` });
@@ -50,7 +50,7 @@ const CREDIT_TESTS_FAILING = CREDIT_TESTS.replace(
 );
 
 function workspace(files: Record<string, string>): string {
-  const ws = mkdtempSync(join(tmpdir(), "designiq-problems-"));
+  const ws = tempDir("designiq-problems-");
   writeFileSync(join(ws, "designiq.yml"), "models: processes\n");
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(dirname(join(ws, path)), { recursive: true });
@@ -132,7 +132,7 @@ test("workspaceFindings: the reference checks see the repository's models", asyn
 });
 
 test("workspaceFindings: a changed path that is a link is not read, whatever it points at", async () => {
-  const outside = mkdtempSync(join(tmpdir(), "designiq-outside-"));
+  const outside = tempDir("designiq-outside-");
   writeFileSync(join(outside, "secret.bpmn"), "<not-a-model>secret text</not-a-model>");
   const ws = workspace({ "processes/order-to-cash.bpmn": ORDER });
   symlinkSync(join(outside, "secret.bpmn"), join(ws, "processes", "linked.bpmn"));

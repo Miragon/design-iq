@@ -13,9 +13,10 @@
  * Windows machines (the skills call it), and no CI job runs Windows.
  */
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+
+import { tempDir } from "./temp-dir.ts";
 
 /** the data: URL of a module with `source`, importable from any module */
 const moduleUrl = (source: string): string => `data:text/javascript,${encodeURIComponent(source)}`;
@@ -80,7 +81,7 @@ registerHooks({
 
 /** run `node <args>` in `cwd` as on Windows (see above) */
 export function runAsWindows(args: string[], cwd: string): SpawnSyncReturns<string> {
-  const dir = mkdtempSync(join(tmpdir(), "designiq-win32-"));
+  const dir = tempDir("designiq-win32-");
   const hooks = join(dir, "hooks.mjs");
   writeFileSync(hooks, HOOKS);
   return spawnSync(process.execPath, ["--import", hooks, ...args], { cwd, encoding: "utf8" });

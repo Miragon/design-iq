@@ -9,11 +9,13 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+
+import { tempDir } from "./temp-dir.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const VALIDATE = resolve(HERE, "..", "src", "cli.ts");
@@ -26,7 +28,7 @@ function run(args: string[]): { status: number; out: string } {
 
 /** copy the fixture into a temp dir so a test can mutate it */
 function mutableFixture(): string {
-  const dir = mkdtempSync(join(tmpdir(), "validator-fixture-"));
+  const dir = tempDir("validator-fixture-");
   cpSync(FIXTURE, dir, { recursive: true });
   return dir;
 }
@@ -232,7 +234,7 @@ test("a sequenceFlow to a missing node is an error", () => {
 
 /** write a self-contained content repo (designiq.yml + one process) and validate it */
 function loneProcess(id: string, bpmn: string): { status: number; out: string } {
-  const dir = mkdtempSync(join(tmpdir(), "validator-lone-"));
+  const dir = tempDir("validator-lone-");
   try {
     writeFileSync(join(dir, "designiq.yml"), "models: processes\n");
     mkdirSync(join(dir, "processes"), { recursive: true });

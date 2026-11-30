@@ -19,8 +19,8 @@
  *     (a provider blip must not lock users out for 5 min): this session's, else
  *     the person's last one in live.db (AccessAnswers) if at most a day old, so
  *     a restart during a provider outage does not lock everyone out. A provider
- *     that refuses the platform's own credential is logged once per repository
- *     until it answers again, not once per check
+ *     that refuses the platform's own credential, or gives no answer at all, is
+ *     logged once per repository until it answers again, not once per check
  *
  * Concurrent checks for the same (session, repo) share ONE provider round
  * trip: the overview checks its repos in parallel (#212), and a room join may
@@ -42,6 +42,7 @@ import {
   DefiniteDenial,
   permissionGrantsWrite,
   PlatformCredentialRefused,
+  ProviderUnreachable,
   type RepoConnectionSource,
   type RepoPermission,
 } from "../ports/connection-source.ts";
@@ -72,11 +73,11 @@ export class AccessCache {
   /** called after every invalidate(), with its session id (absent: all of them) */
   private readonly invalidated = new Set<(sessionId?: string) => void>();
   /** the repositories whose check has logged the provider refusing the platform's
-   *  credential since it last answered for them: every check meets it until a new
-   *  credential is set (each gated request asks for every repository,
-   *  application/authz.ts), and the adapter named it at ERROR already, so a line per
-   *  check filled the log. Per repository: another provider's answers (GitHub's beside
-   *  a GitLab) end no refusal */
+   *  credential, or giving no answer, since it last answered for them: every check
+   *  meets it until a new credential is set or the provider is back (each gated
+   *  request asks for every repository, application/authz.ts), and the adapter told it
+   *  already, so a line per check filled the log. Per repository: another provider's
+   *  answers (GitHub's beside a GitLab) end no refusal */
   private readonly refusalLogged = new Set<string>();
 
   constructor(source?: RepoConnectionSource, answers?: AccessAnswers) {
@@ -173,9 +174,10 @@ export class AccessCache {
         return false;
       }
       const stored = hit ? undefined : this.storedAnswer(session, repo);
-      // the platform's credential refused: a repository's first check says so, its later
-      // ones say nothing until the provider answers again (refusalLogged)
-      const refused = e instanceof PlatformCredentialRefused;
+      // the platform's credential refused, or the provider not answering: a repository's
+      // first check says so, its later ones say nothing until the provider answers again
+      // (refusalLogged)
+      const refused = e instanceof PlatformCredentialRefused || e instanceof ProviderUnreachable;
       const repoKey = repo.fullName.toLowerCase();
       if (!refused || !this.refusalLogged.has(repoKey)) {
         if (refused) this.refusalLogged.add(repoKey);

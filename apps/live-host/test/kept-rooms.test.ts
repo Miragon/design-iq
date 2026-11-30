@@ -12,8 +12,7 @@
  *     retired, its loads held until the reset is done); a person in one does
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
@@ -34,6 +33,7 @@ import { syncRepo } from "../src/application/sync.ts";
 import { DocSizeGuard } from "../src/domain/doc-size-guard.ts";
 import { CONTENT_CONFIG_FILE } from "../src/repos/content.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const REPO: ConnectedRepo = {
   fullName: "acme/models",
@@ -61,7 +61,7 @@ after(async () => {
 /** a Live Host on a tmpdir content repo whose live.db refuses while `refuse` is set */
 async function liveHost(opts: { maxDocBytes?: number; order?: string } = {}) {
   const maxDocBytes = opts.maxDocBytes ?? 8_000_000;
-  const workspace = mkdtempSync(join(tmpdir(), "designiq-kept-"));
+  const workspace = tempDir("designiq-kept-");
   mkdirSync(join(workspace, "processes"));
   writeFileSync(join(workspace, CONTENT_CONFIG_FILE), "models: processes\n");
   writeFileSync(join(workspace, "processes", "order.bpmn"), opts.order ?? '<definitions id="order" />\n');

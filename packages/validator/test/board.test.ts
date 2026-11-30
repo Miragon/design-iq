@@ -6,14 +6,14 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 
 import { templateFor } from "@designiq/notations/templates";
 
 import { checkModel, checkModelBaseline, checkSchemaModel } from "../src/validate.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const CLI = resolve(import.meta.dirname, "../src/cli.ts");
 const runCliIn = (root: string) => spawnSync(process.execPath, [CLI, "--root", root], { encoding: "utf8" });
@@ -183,7 +183,7 @@ test("a board shown on a board is a WARN of its own, with or without a view of t
 });
 
 test("the CLI: a board's ERROR fails the run, its WARNs are reported with the repo's view (moved, gone, outside, nested)", () => {
-  const root = mkdtempSync(join(tmpdir(), "designiq-board-cli-"));
+  const root = tempDir("designiq-board-cli-");
   writeFileSync(join(root, "designiq.yml"), "models: processes\n");
   mkdirSync(join(root, "processes", "sales"), { recursive: true });
   writeFileSync(

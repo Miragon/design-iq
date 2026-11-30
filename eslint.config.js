@@ -102,6 +102,32 @@ export default tseslint.config(
       "@typescript-eslint/no-floating-promises": "off",
     },
   },
+  // A test's temporary directory goes through its package's test/temp-dir.ts, whose
+  // tempDir(prefix) removes it when the test file's process exits (CONTRIBUTING.md).
+  // A raw mkdtemp of the system's temp folder left hundreds behind per run.
+  {
+    files: [
+      "apps/live-host/test/**/*.ts",
+      "apps/beluga/test/*.ts",
+      "packages/github-app/test/**/*.ts",
+      "packages/mcp/test/**/*.ts",
+      "packages/notations/test/**/*.ts",
+      "packages/validator/test/**/*.ts",
+    ],
+    ignores: ["**/test/temp-dir.ts", "packages/validator/test/fixtures/**"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "CallExpression:matches([callee.name=/^mkdtemp(Sync)?$/], [callee.property.name=/^mkdtemp(Sync)?$/]) " +
+            "CallExpression:matches([callee.name='tmpdir'], [callee.property.name='tmpdir'])",
+          message:
+            "Make a test's temporary directory with tempDir(prefix) from ./temp-dir.ts: it is removed when the test file's process exits.",
+        },
+      ],
+    },
+  },
   // ── architecture complement (see .dependency-cruiser.mjs) — rules a dependency
   //    graph can't see, because they're globals/properties, not imports.
   // 1) env access belongs in the composition roots (server.ts) — WARN ratchet:

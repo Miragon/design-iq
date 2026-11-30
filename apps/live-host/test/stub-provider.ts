@@ -14,8 +14,11 @@
  * a secondary rate limit, {"addFile":…} seeds a file on the default branch
  * (the contents API, e.g. issue templates) and {"addLabel":…} a repo label. {"failPulls":{"count":N,"status":…,
  * "message":…,"retryAfter":S}} makes the next N pull-request POSTs fail like that, {"rename":{"from":…,"to":…}}
- * renames an installation's repository keeping its numeric id. GET /_control returns recorded pull-request
- * payloads, GET /_control/writes every issue PATCH in order.
+ * renames an installation's repository keeping its numeric id. {"appKeyRefused":true} answers every request
+ * signed with the app's key (the installation listing, a token's mint) 401, as GitHub answers a revoked key;
+ * {"failPermission":502} answers every collaborator-permission check with that status (null: as before).
+ * GET /_control returns recorded pull-request payloads, GET /_control/writes every issue PATCH in order,
+ * GET /_control/requests every request since the last {"resetRequests":true} ("METHOD /path").
  */
 import { createServer, type ServerResponse } from "node:http";
 
@@ -54,6 +57,12 @@ const repoIssues = new Map<string, StubIssue[]>();
 // comments per issue, keyed "<repo>#<number>" (GitHub keeps them off the issue row)
 const issueComments = new Map<string, Array<{ body: string }>>();
 let issuesForbidden = false;
+/** every request signed with the app's key answers 401 (a revoked key) */
+let appKeyRefused = false;
+/** the status every collaborator-permission check answers; undefined: it answers */
+let failPermission: number | undefined;
+/** every request, "METHOD /path" (GET /_control/requests), the stub's own control aside */
+const requests: string[] = [];
 /** the next N issue PATCHes answer 403 + retry-after (a secondary rate limit) */
 let rateLimitedWrites = 0;
 /** every issue PATCH, in order — GET /_control/writes (re-anchoring tests) */
@@ -94,6 +103,7 @@ createServer(async (req, res) => {
     req.on("data", (c) => (data += c));
     req.on("end", () => r(data));
   });
+  if (!url.pathname.startsWith("/_control")) requests.push(`${req.method} ${url.pathname}`);
 
   // GitHub App manifest flow: "create app" auto-approves, conversion returns credentials
   // (personal AND org-scoped creation URL, like the real thing)
@@ -127,6 +137,9 @@ createServer(async (req, res) => {
 
   // GitHub App server-side API: installations → repositories → tokens
   // (the JWT signature is NOT verified — this is a stub)
+  if (appKeyRefused && (url.pathname === "/app" || url.pathname.startsWith("/app/"))) {
+    return json(res, 401, { message: "A JSON web token could not be decoded" });
+  }
   if (url.pathname === "/app") return json(res, 200, { slug: "designiq-live-host-stub", id: 4711 });
   const reposOf = (id: number): string[] => (id === 1 ? installationRepos : (installations.get(id)?.repos ?? []));
   const instJson = (id: number) => {
@@ -169,6 +182,7 @@ createServer(async (req, res) => {
   // collaborator permission (ADR 0001 authz via installation token)
   const permReq = url.pathname.match(/^\/repos\/[^/]+\/[^/]+\/collaborators\/([^/]+)\/permission$/);
   if (permReq && req.method === "GET") {
+    if (failPermission !== undefined) return json(res, failPermission, { message: "Server Error" });
     return json(res, 200, { permission, role_name: roleName ?? permission, user: { login: permReq[1] } });
   }
 
@@ -319,8 +333,14 @@ createServer(async (req, res) => {
       addLabel?: { repo: string; name: string };
       failPulls?: { count: number; status: number; message: string; retryAfter?: number };
       rename?: { from: string; to: string };
+      appKeyRefused?: boolean;
+      failPermission?: number | null;
+      resetRequests?: boolean;
     };
     if (ctl.failPulls) failPulls = { ...ctl.failPulls };
+    if (typeof ctl.appKeyRefused === "boolean") appKeyRefused = ctl.appKeyRefused;
+    if (ctl.failPermission !== undefined) failPermission = ctl.failPermission ?? undefined;
+    if (ctl.resetRequests) requests.length = 0;
     if (ctl.rename) {
       const { from, to } = ctl.rename;
       repoIds.set(to, idOf(from));
@@ -352,6 +372,7 @@ createServer(async (req, res) => {
     return json(res, 200, { permission, installationRepos, installations: [...installations.keys()] });
   }
   if (url.pathname === "/_control/writes") return json(res, 200, issueWrites);
+  if (url.pathname === "/_control/requests") return json(res, 200, requests);
   if (url.pathname === "/_control") return json(res, 200, { permission, pulls });
 
   json(res, 404, { error: `stub: no route for ${req.method} ${url.pathname}` });

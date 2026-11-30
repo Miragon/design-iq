@@ -22,8 +22,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
@@ -45,6 +44,7 @@ import { DocSizeGuard } from "../src/domain/doc-size-guard.ts";
 import { installLogger, type LogLevel } from "../src/log.ts";
 import { CONTENT_CONFIG_FILE } from "../src/repos/content.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const REPO: ConnectedRepo = {
   fullName: "acme/models",
@@ -108,7 +108,7 @@ function holdable() {
 async function liveHost(files: Record<string, string>, { dataDir }: { dataDir?: string } = {}) {
   const asking = holdable();
   const loading = holdable();
-  const workspace = mkdtempSync(join(tmpdir(), "designiq-session-revoked-"));
+  const workspace = tempDir("designiq-session-revoked-");
   mkdirSync(join(workspace, "processes"));
   writeFileSync(join(workspace, CONTENT_CONFIG_FILE), "models: processes\n");
   for (const [path, text] of Object.entries(files)) writeFileSync(join(workspace, path), text);
@@ -589,7 +589,7 @@ test("a sign-out while a joining room loads: the messages queued behind the sign
 });
 
 test("forget-user.ts ends what designIQ stores, a bearer JWT's widget room lasts until the token expires (as docs/on-prem says)", async () => {
-  const dataDir = mkdtempSync(join(tmpdir(), "designiq-forget-"));
+  const dataDir = tempDir("designiq-forget-");
   stops.push(() => rmSync(dataDir, { recursive: true, force: true }));
   const host = await liveHost({ ...model("tab"), ...model("agent") }, { dataDir });
   const stored = host.signIn();

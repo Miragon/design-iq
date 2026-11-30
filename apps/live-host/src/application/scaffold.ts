@@ -575,7 +575,9 @@ export async function moveModels(
         assertModelFile(workspace, cfg, from, "move/unsafe-path");
         assertModelFile(workspace, cfg, to, "move/unsafe-path");
         if (live.has(room(from))) {
-          if (!deps.previews || deps.previews.attended(room(from))) throw openRefusal("move", from);
+          if (!deps.previews || deps.previews.attended(room(from))) {
+            throw openRefusal("move", from, room(from), deps.previews);
+          }
           previewed.add(from);
         }
         if (existsSync(resolve(workspace, to)) || plan.some((p) => p.to === to)) {
@@ -688,11 +690,27 @@ export async function moveModels(
 }
 
 /** a move or a delete of `file`, or of its folder, refused: a person has it open */
-const openRefusal = (op: "move" | "delete" | "folder", file: string): AppError =>
-  new AppError(`${op}/live-session`, `'${file}' is open in a live editing session — close it first`, {
-    status: 409,
-    expose: true,
-  });
+/**
+ * A move or a delete refused for a file a person has open (409, nothing
+ * changes). It names who has the file's room open where the host knows
+ * (PreviewRooms.people), as a folder's refusal does: a person cannot close a
+ * colleague's editor, but can ask them. Its details carry them for a client.
+ */
+const openRefusal = (
+  op: "move" | "delete" | "folder",
+  file: string,
+  room: string,
+  previews: Pick<PreviewRooms, "people"> | undefined,
+): AppError => {
+  const people = previews?.people?.(room) ?? [];
+  return new AppError(
+    `${op}/live-session`,
+    people.length > 0
+      ? `'${file}' is open in a live editing session by ${people.join(", ")}: ask them to close it, then try again`
+      : `'${file}' is open in a live editing session: try again once it is closed`,
+    { status: 409, expose: true, details: { files: [file], people } },
+  );
+};
 
 /**
  * The rooms of the planned files that are retired right before their files move
@@ -708,7 +726,7 @@ const openRefusal = (op: "move" | "delete" | "folder", file: string): AppError =
  */
 function roomsToRetire(
   deps: { liveDocs: () => string[] },
-  previews: Pick<PreviewRooms, "attended"> | undefined,
+  previews: Pick<PreviewRooms, "attended" | "people"> | undefined,
   planned: ReadonlyArray<{ room: string; file: string }>,
   previewed: ReadonlySet<string>,
   op: "move" | "delete" | "folder",
@@ -717,7 +735,7 @@ function roomsToRetire(
   if (!previews) return retiring;
   const live = new Set(deps.liveDocs());
   for (const { room, file } of planned) {
-    if (live.has(room) && previews.attended(room)) throw openRefusal(op, file);
+    if (live.has(room) && previews.attended(room)) throw openRefusal(op, file, room, previews);
     if (live.has(room) || previewed.has(file)) retiring.add(room);
   }
   return retiring;
@@ -1058,7 +1076,7 @@ export interface DeleteDeps {
    *  retired with their file instead of refusing the delete. Absent:
    *  every loaded room refuses. `hold`: a load of a deleted model's room
    *  still on its way waits until its file went, and then finds none */
-  previews?: Pick<PreviewRooms, "attended" | "retire"> & Partial<Pick<PreviewRooms, "hold">>;
+  previews?: Pick<PreviewRooms, "attended" | "retire" | "people"> & Partial<Pick<PreviewRooms, "hold">>;
   /** close a deleted model's open todos in the background (`closeTodos`) —
    *  absent when the host has no tracker */
   todos?: { close(from: TodoModelRef): TodoJobWire };
@@ -1119,7 +1137,7 @@ export async function deleteModels(
         assertModelFile(workspace, cfg, file, "delete/unsafe-path");
         const room = roomName(repo.fullName, file);
         if (live.has(room)) {
-          if (!deps.previews || deps.previews.attended(room)) throw openRefusal("delete", file);
+          if (!deps.previews || deps.previews.attended(room)) throw openRefusal("delete", file, room, deps.previews);
           previewed.add(file);
         }
         planned.push(file);

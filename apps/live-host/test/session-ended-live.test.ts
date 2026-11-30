@@ -14,8 +14,7 @@
  *   their group.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
@@ -32,6 +31,7 @@ import { makeCollabHooks } from "../src/application/collab.ts";
 import { DocSizeGuard } from "../src/domain/doc-size-guard.ts";
 import { CONTENT_CONFIG_FILE } from "../src/repos/content.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const REPO: ConnectedRepo = {
   fullName: "acme/models",
@@ -68,7 +68,7 @@ async function until(what: string, condition: () => boolean, timeoutMs = 8000): 
 }
 
 async function liveHost(files: Record<string, string>) {
-  const workspace = mkdtempSync(join(tmpdir(), "designiq-session-ended-"));
+  const workspace = tempDir("designiq-session-ended-");
   mkdirSync(join(workspace, "processes"));
   writeFileSync(join(workspace, CONTENT_CONFIG_FILE), "models: processes\n");
   for (const [path, text] of Object.entries(files)) writeFileSync(join(workspace, path), text);

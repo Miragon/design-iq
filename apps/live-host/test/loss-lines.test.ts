@@ -6,8 +6,7 @@
  * only what needs a look would run it, and each such line is still written.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
@@ -21,6 +20,7 @@ import { DocSizeGuard } from "../src/domain/doc-size-guard.ts";
 import { gracefulShutdown, type ShutdownDeps } from "../src/http/shutdown.ts";
 import { installLogger, type LogLevel } from "../src/log.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const written: Array<[LogLevel, string]> = [];
 installLogger({ format: "text", level: "warn", write: (line, level) => void written.push([level, line]) });
@@ -50,7 +50,7 @@ test("a document the shutdown gives up on is an error line", async (t) => {
     installationId: 1,
     suspended: false,
   };
-  const ws = mkdtempSync(join(tmpdir(), "designiq-loss-lines-"));
+  const ws = tempDir("designiq-loss-lines-");
   t.after(() => rmSync(ws, { recursive: true, force: true }));
   mkdirSync(join(ws, "processes"));
   writeFileSync(join(ws, "processes", "order.bpmn"), "<definitions />\n");

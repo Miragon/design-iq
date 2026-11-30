@@ -7,9 +7,7 @@
  * person's refusals stay plain lines.
  */
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 
@@ -17,6 +15,7 @@ import { AppError } from "@designiq/http-kit";
 
 import { SessionStore } from "../src/adapters/sqlite/sessions.ts";
 import { type ApiOptions, startApi } from "../src/http/api.ts";
+import { tempDir } from "./temp-dir.ts";
 
 test("a refused bearer is a stranger's line, its path bounded; a signed-in person's refusal is never one", async (t) => {
   const sessions = new SessionStore(new DatabaseSync(":memory:"));
@@ -28,7 +27,7 @@ test("a refused bearer is a stranger's line, its path bounded; a signed-in perso
   t.after(() => {
     console.log = log;
   });
-  const webDist = mkdtempSync(join(tmpdir(), "designiq-webdist-"));
+  const webDist = tempDir("designiq-webdist-");
   t.after(() => rmSync(webDist, { recursive: true, force: true }));
   const opts: ApiOptions = {
     webDist,

@@ -5,12 +5,12 @@
  * dangling, and everything degrades to "" instead of failing a release.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
 import { referenceImpact, referencesTo } from "../src/application/reference-impact.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const CALLER = `<?xml version="1.0" encoding="UTF-8"?>
 <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL">
@@ -20,7 +20,7 @@ const CALLER = `<?xml version="1.0" encoding="UTF-8"?>
 </definitions>`;
 
 function repo(): string {
-  const ws = mkdtempSync(join(tmpdir(), "designiq-refimpact-"));
+  const ws = tempDir("designiq-refimpact-");
   writeFileSync(join(ws, "designiq.yml"), "models: processes\n");
   mkdirSync(join(ws, "processes"), { recursive: true });
   writeFileSync(join(ws, "processes", "order.bpmn"), CALLER);
@@ -50,7 +50,7 @@ test("referenceImpact: a shipped DELETE flags the referrers it leaves dangling",
 test("referenceImpact: unreferenced files and non-content repos degrade to ''", async () => {
   const ws = repo();
   assert.equal(await referenceImpact(ws, ["processes/order.bpmn"]), "", "order.bpmn has no incoming refs");
-  const bare = mkdtempSync(join(tmpdir(), "designiq-refimpact-bare-"));
+  const bare = tempDir("designiq-refimpact-bare-");
   assert.equal(await referenceImpact(bare, ["anything.bpmn"]), "");
 });
 
@@ -64,6 +64,6 @@ test("referencesTo: who points at each model — what a rename rewrites and a de
     { path: "processes/order.bpmn", referencedBy: [] },
     { path: "nope.bpmn", referencedBy: [] },
   ]);
-  const plain = mkdtempSync(join(tmpdir(), "designiq-refimpact-none-"));
+  const plain = tempDir("designiq-refimpact-none-");
   assert.deepEqual(await referencesTo(plain, ["x.bpmn"]), [{ path: "x.bpmn", referencedBy: [] }]);
 });

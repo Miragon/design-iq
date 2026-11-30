@@ -8,8 +8,7 @@
  * validator and error mapping in bpmn-edit.test.ts.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
@@ -28,6 +27,7 @@ import { createLiveMcpServer, type McpDeps } from "../src/http/mcp.ts";
 import type { GitProvider } from "../src/ports/git-provider.ts";
 import { loadContentConfig } from "../src/repos/content.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const REPO: ConnectedRepo = {
   fullName: "acme/models",
@@ -61,7 +61,7 @@ after(async () => {
 
 /** a tmpdir content repo — the process (`bpmn`, default the fixture), its call and decision targets — with a real direct-connection openDoc */
 function deps(bpmn = EXAMPLE, over: Partial<McpDeps> = {}): McpDeps {
-  const ws = mkdtempSync(join(tmpdir(), "designiq-bpmn-edit-"));
+  const ws = tempDir("designiq-bpmn-edit-");
   mkdirSync(join(ws, "processes", "subprocesses"), { recursive: true });
   writeFileSync(join(ws, "designiq.yml"), "models: processes\n");
   writeFileSync(join(ws, PATH), bpmn);
@@ -102,7 +102,7 @@ function deps(bpmn = EXAMPLE, over: Partial<McpDeps> = {}): McpDeps {
     openDoc: (room) => hp.hocuspocus.openDirectConnection(room),
     maxDocBytes: 8_000_000,
     github: {} as GitProvider,
-    webDist: mkdtempSync(join(tmpdir(), "designiq-webdist-")),
+    webDist: tempDir("designiq-webdist-"),
     publicUrl: "http://live.test",
     bpmnEdit: true,
     ...over,

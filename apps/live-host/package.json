@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node src/server.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/*.test.ts && bash test/release-e2e.sh",
+    "test": "node --test --test-timeout=300000 --test-force-exit test/*.test.ts && bash test/release-e2e.sh",
     "test:sync": "node src/guest-test.ts",
     "create-app": "node src/tools/create-app.ts"
   },

@@ -6,18 +6,18 @@
  */
 import assert from "node:assert/strict";
 import { createVerify, generateKeyPairSync } from "node:crypto";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
 import { appJwt, loadPrivateKey } from "../src/index.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const PEM = privateKey.export({ type: "pkcs8", format: "pem" }) as string;
 const NOW = 1_700_000_000_000; // fixed epoch ms
 
-const mkTmp = () => mkdtempSync(join(tmpdir(), "gh-app-"));
+const mkTmp = () => tempDir("gh-app-");
 
 // ── appJwt ──────────────────────────────────────────────────────────────────
 

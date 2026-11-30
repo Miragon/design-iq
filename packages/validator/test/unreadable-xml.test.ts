@@ -8,12 +8,12 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 
 import { checkBpmnXml, checkDmnXml, checkModel } from "../src/validate.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const CLI = resolve(import.meta.dirname, "../src/cli.ts");
 const EXAMPLE = resolve(import.meta.dirname, "../../../process-documentation/processes");
@@ -21,7 +21,7 @@ const BPMN = readFileSync(join(EXAMPLE, "order-to-cash.bpmn"), "utf8");
 const DMN = readFileSync(join(EXAMPLE, "credit-limit-check.dmn"), "utf8");
 
 /** a secret the external entity names: never read into any finding */
-const SECRET = mkdtempSync(join(tmpdir(), "designiq-xxe-"));
+const SECRET = tempDir("designiq-xxe-");
 writeFileSync(join(SECRET, "secret.txt"), "the-secret-value");
 
 const doctype = (xml: string): string =>
@@ -65,7 +65,7 @@ test("a comment left open is an ERROR <notation>/xml, from the checkers and the 
 });
 
 test("the CLI reports such a file and every other file's findings, without a stack trace", () => {
-  const root = mkdtempSync(join(tmpdir(), "designiq-unreadable-"));
+  const root = tempDir("designiq-unreadable-");
   writeFileSync(join(root, "designiq.yml"), "models: processes\n");
   mkdirSync(join(root, "processes"));
   writeFileSync(join(root, "processes/a-doctype.bpmn"), doctype(BPMN));

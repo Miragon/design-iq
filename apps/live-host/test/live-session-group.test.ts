@@ -16,8 +16,7 @@
  * group's destroy ends every session and the socket.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
@@ -45,6 +44,7 @@ import { renameModel } from "../src/application/scaffold.ts";
 import { DocSizeGuard } from "../src/domain/doc-size-guard.ts";
 import { CONTENT_CONFIG_FILE } from "../src/repos/content.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const REPO: ConnectedRepo = {
   fullName: "acme/models",
@@ -82,7 +82,7 @@ after(async () => {
 
 /** a Live Host on a tmpdir content repo, its ws rooms behind the real hooks, renames wired as server.ts wires them */
 async function liveHost(opts: { maxPayload?: number } = {}) {
-  const workspace = mkdtempSync(join(tmpdir(), "designiq-group-"));
+  const workspace = tempDir("designiq-group-");
   mkdirSync(join(workspace, "processes"));
   writeFileSync(join(workspace, CONTENT_CONFIG_FILE), "models: processes\n");
   for (const [path, text] of Object.entries(FILES)) writeFileSync(join(workspace, path), text);

@@ -5,9 +5,8 @@
  * proxy's credentials.
  */
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -15,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { runGit } from "../src/adapters/git/run.ts";
 import { describeError, PROXY_HINT } from "../src/domain/error-detail.ts";
 import { configureEgress, configureEgressProxy, type EgressOptions, GIT_CA_BUNDLE, maskProxy } from "../src/egress.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "ca");
 const ACME_ROOT = readFileSync(join(FIXTURES, "acme-root.crt"), "utf8").trim();
@@ -27,7 +27,7 @@ after(() => {
   for (const d of dirs) rmSync(d, { recursive: true, force: true });
 });
 function dir(): string {
-  const d = mkdtempSync(join(tmpdir(), "diq-egress-"));
+  const d = tempDir("diq-egress-");
   dirs.push(d);
   return d;
 }

@@ -12,9 +12,8 @@
  */
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { connect, createServer, type Socket } from "node:net";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -22,6 +21,8 @@ import { fileURLToPath } from "node:url";
 import { openLiveSession } from "@designiq/live-client";
 import { updateText } from "@designiq/live-client/text";
 import WebSocket from "ws";
+
+import { tempDir } from "./temp-dir.ts";
 
 const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
 const ROOM = "acme/models/processes/open.bpmn";
@@ -43,8 +44,8 @@ async function freePort(): Promise<number> {
 }
 
 function fixture(t: { after(fn: () => void): void }) {
-  const content = mkdtempSync(join(tmpdir(), "designiq-stop-content-"));
-  const data = mkdtempSync(join(tmpdir(), "designiq-stop-data-"));
+  const content = tempDir("designiq-stop-content-");
+  const data = tempDir("designiq-stop-data-");
   t.after(() => {
     chmodSync(join(content, "processes"), 0o755);
     rmSync(content, { recursive: true, force: true });

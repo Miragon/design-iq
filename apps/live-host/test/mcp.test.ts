@@ -11,8 +11,7 @@
  *      without credentials, -32700 on garbage.
  */
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
@@ -43,6 +42,7 @@ import type { GitProvider } from "../src/ports/git-provider.ts";
 import type { IssueTracker, Todo, TodoInput, TrackerTodoTypes } from "../src/ports/issue-tracker.ts";
 import { loadContentConfig } from "../src/repos/content.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const REPO: ConnectedRepo = {
   fullName: "acme/models",
@@ -127,14 +127,14 @@ const widgetStub = (file: string): string =>
   `<html><head><script>window.DESIGNIQ_BOOT = "__DESIGNIQ_BOOT__";</script></head><body>${file}</body></html>`;
 
 function deps(over: Partial<McpDeps> = {}, widgets: readonly string[] = WIDGET_FILES): McpDeps {
-  const ws = mkdtempSync(join(tmpdir(), "designiq-mcp-"));
+  const ws = tempDir("designiq-mcp-");
   mkdirSync(join(ws, "processes"), { recursive: true });
   writeFileSync(join(ws, "designiq.yml"), "processes: processes\n");
   writeFileSync(join(ws, PATH), VALID);
   writeFileSync(join(ws, DMN_PATH), DMN);
   writeFileSync(join(ws, USER_PATH), USER_BPMN);
   writeFileSync(join(ws, OWM_PATH), OWM);
-  const webDist = mkdtempSync(join(tmpdir(), "designiq-webdist-"));
+  const webDist = tempDir("designiq-webdist-");
   for (const file of widgets) writeFileSync(join(webDist, file), widgetStub(file));
   const registry = { get: (n: string) => (n.toLowerCase() === REPO.fullName ? REPO : undefined), list: () => [REPO] };
   const workspaces = {
@@ -1446,7 +1446,7 @@ test("save_decision_tests never writes through a link at the sidecar's path, a d
   const d = deps();
   const { call } = await connect(d);
   const ws = await d.workspaces.ensure(REPO);
-  const outside = mkdtempSync(join(tmpdir(), "designiq-outside-"));
+  const outside = tempDir("designiq-outside-");
   // the link's target does not exist: existsSync says "no file", the first-save path runs
   symlinkSync(join(outside, "created.txt"), join(ws, "processes/rabatt.tests.yaml"));
   const out = await call("save_decision_tests", { repo: REPO.fullName, id: "rabatt", cases: [] });
@@ -1671,7 +1671,7 @@ test("release_process demands a target; save demands baseVersion by schema", asy
 
 function apiOpts(d: McpDeps, sessions = new SessionStore(new DatabaseSync(":memory:"))): ApiOptions {
   return {
-    webDist: mkdtempSync(join(tmpdir(), "designiq-webdist-")),
+    webDist: tempDir("designiq-webdist-"),
     publicUrl: "http://live.test",
     github: d.github,
     sessions,

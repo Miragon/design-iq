@@ -6,11 +6,12 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+
+import { tempDir } from "./temp-dir.ts";
 
 const dockerfile = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "Dockerfile"), "utf8");
 const runtimeStage = dockerfile.slice(dockerfile.lastIndexOf("\nFROM "));
@@ -158,7 +159,7 @@ test("the root preinstall lets pnpm through and refuses npm, yarn and bun", () =
 });
 
 test("npm install refuses the workspace", () => {
-  const dir = mkdtempSync(join(tmpdir(), "designiq-only-pnpm-"));
+  const dir = tempDir("designiq-only-pnpm-");
   try {
     // the root manifest without its dependencies: npm then has nothing to fetch before the preinstall
     const { devDependencies: _, ...manifest } = JSON.parse(repoFile("package.json")) as Record<string, unknown>;
@@ -172,7 +173,7 @@ test("npm install refuses the workspace", () => {
 });
 
 test("npx and npm still run in the monorepo, in process-documentation/ where the skills run the validator", () => {
-  const cache = mkdtempSync(join(tmpdir(), "designiq-npx-"));
+  const cache = tempDir("designiq-npx-");
   try {
     const where = join(REPO, "process-documentation");
     const npx = npm(

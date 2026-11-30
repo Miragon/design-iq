@@ -31,6 +31,7 @@ import { Server } from "@hocuspocus/server";
 
 import type { AppCredentials } from "./adapters/github/app-auth.ts";
 import { createGitHubAppSource } from "./adapters/github/app-source.ts";
+import { createGitHubAppWatch, watchedMint } from "./adapters/github/app-watch.ts";
 import { createGitHubIssueTracker } from "./adapters/github/issues.ts";
 import { createGitHubProvider } from "./adapters/github/provider.ts";
 import { createGitLabIssueTracker } from "./adapters/gitlab/issues.ts";
@@ -384,6 +385,14 @@ function connectionHealth(): Record<string, unknown> | undefined {
     const expiring = gitlabToken?.expiryWarning();
     if (expiring) out.gitlabTokenWarning = expiring;
   }
+  const key = watchesKey ? githubApp?.state() : undefined;
+  if (key) {
+    out.githubAppKey =
+      key.state === "refused"
+        ? { state: "refused", reason: key.reason, since: new Date(key.since).toISOString() }
+        : { state: key.state };
+    if (key.state === "refused") degraded = true;
+  }
   if (Object.keys(out).length === 0) return undefined;
   return { connectionsDegraded: degraded, ...out };
 }
@@ -391,12 +400,13 @@ function connectionHealth(): Record<string, unknown> | undefined {
 /** what a signed-in person is told about the git connections (GET /api/me) */
 function connectionNotices(): string[] {
   const tokenProblem = gitlabToken?.problem();
-  const notices = tokenProblem ? [tokenProblem] : [];
+  const keyProblem = watchesKey ? githubApp?.problem() : undefined;
+  const notices = [tokenProblem, keyProblem].filter((n): n is string => n !== undefined);
   for (const p of registry.syncHealth().problems) {
     // the GitLab's own listing (alone, or a composed source's), else the primary's: GitHub
     const gitlab = p.source === "gitlab";
-    // a refused token says it better
-    if (tokenProblem && gitlab) continue;
+    // a refused token or key says it better
+    if (gitlab ? tokenProblem : keyProblem) continue;
     notices.push(
       `designIQ cannot reach ${gitlab ? "GitLab" : "GitHub"} right now: repositories added there do not show up ` +
         "yet, and releases and todos may fail. Your administrator sees why in the host's log.",
@@ -447,9 +457,19 @@ const MINT_URL = process.env.TOKEN_MINT_URL;
 const CELL_SECRET = process.env.CELL_SECRET;
 const tokenMintFn =
   MINT_URL && CELL_SECRET ? remoteMintFn(MINT_URL, CELL_SECRET) : appCreds ? localMintFn(appCreds) : undefined;
-const tokens = tokenMintFn
-  ? new TokenService(tokenMintFn, { db, encryptionKey: process.env.CELL_TOKEN_KEY ?? CELL_SECRET, proactive: true })
-  : undefined;
+// whether GitHub takes the GitHub App's key and answers at all (adapters/github/app-watch.ts):
+// the installation listing, every mint and every permission check report to it. A
+// cell's mints are the control plane's, so only a host that holds the key watches it
+const githubApp = tokenMintFn ? createGitHubAppWatch() : undefined;
+const watchesKey = Boolean(githubApp && appCreds && !MINT_URL);
+const tokens =
+  tokenMintFn && githubApp
+    ? new TokenService(watchesKey ? watchedMint(tokenMintFn, githubApp) : tokenMintFn, {
+        db,
+        encryptionKey: process.env.CELL_TOKEN_KEY ?? CELL_SECRET,
+        proactive: true,
+      })
+    : undefined;
 if (MINT_URL && !CELL_SECRET) throw new Error("TOKEN_MINT_URL set but CELL_SECRET missing");
 if (MINT_URL && TENANT_INSTALLATION_ID === undefined) {
   throw new Error("remote token minting requires TENANT_INSTALLATION_ID (a cell serves one tenant)");
@@ -471,6 +491,7 @@ const githubSource = tokens
       webhookSecret: MINT_URL ? CELL_SECRET : WEBHOOK_SECRET,
       baseUrl: GH_BASE,
       tenantInstallationId: TENANT_INSTALLATION_ID,
+      watch: githubApp,
     })
   : undefined;
 // GitLab (self-managed or gitlab.com, adapters/gitlab/source.ts): its URL and a group

@@ -10,7 +10,6 @@ import { execFileSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -18,7 +17,6 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
@@ -34,6 +32,7 @@ import { docCodecForPath } from "../src/domain/rooms.ts";
 import { loadContentConfig } from "../src/repos/content.ts";
 import type { ConnectedRepo, RepoRegistry } from "../src/repos/registry.ts";
 import { type FreshCheckout, type WorkspaceHooks, WorkspaceManager } from "../src/repos/workspaces.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const GIT_ENV = {
   ...process.env,
@@ -91,11 +90,11 @@ const nonCanonical = (text: string): string =>
 
 /** <origins>/acme/models.git seeded on main with `files`, and a clone that plays everyone else */
 function origin(files: Record<string, string>) {
-  const origins = mkdtempSync(join(tmpdir(), "designiq-origins-"));
+  const origins = tempDir("designiq-origins-");
   const bare = join(origins, "acme", "models.git");
   mkdirSync(bare, { recursive: true });
   git(bare, "init", "--bare", "-b", "main");
-  const upstream = mkdtempSync(join(tmpdir(), "designiq-upstream-"));
+  const upstream = tempDir("designiq-upstream-");
   git(upstream, "clone", bare, ".");
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(dirname(join(upstream, path)), { recursive: true });
@@ -115,12 +114,12 @@ const registryOf = (...names: string[]) => ({
 });
 
 function host(origins: string, deps: Omit<RestoreDeps, "contentConfig" | "codecOf">, hooks: WorkspaceHooks = {}) {
-  const data = mkdtempSync(join(tmpdir(), "designiq-data-"));
+  const data = tempDir("designiq-data-");
   const make = () => {
     const wm = new WorkspaceManager({
       dataDir: data,
       hostRepo: "Miragon/design-iq",
-      hostRoot: mkdtempSync(join(tmpdir(), "designiq-host-")),
+      hostRoot: tempDir("designiq-host-"),
       registry: { tokenFor: async () => undefined } as unknown as RepoRegistry,
       githubBaseUrl: "https://github.com",
     });
@@ -228,7 +227,7 @@ test("a fresh clone: versions main has are no unreleased edits; a model main del
 });
 
 test("a fresh clone: a room outside the models folder or behind a symlink stays in live.db and waits for a commit that lets it in", async () => {
-  const victim = mkdtempSync(join(tmpdir(), "designiq-victim-"));
+  const victim = tempDir("designiq-victim-");
   writeFileSync(join(victim, "m.md"), "VICTIM ORIGINAL");
   writeFileSync(join(victim, "link.md"), "VICTIM LINKED");
   const { origins, upstream, push } = origin({
@@ -574,7 +573,7 @@ test("a fresh clone whose restore failed as a whole: the ensure fails, the next 
 });
 
 test("restoreUnreleased: a path goes onto the conflict list before its file is written, also where the write fails", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "designiq-checkout-"));
+  const dir = tempDir("designiq-checkout-");
   writeFileSync(join(dir, "designiq.yml"), "models: processes\n");
   mkdirSync(join(dir, "processes"));
   writeFileSync(join(dir, "processes", "a.md"), "a1");

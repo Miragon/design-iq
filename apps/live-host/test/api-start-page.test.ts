@@ -11,8 +11,7 @@
  *     do not.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
@@ -33,6 +32,7 @@ import { type ApiOptions, startApi } from "../src/http/api.ts";
 import type { GitProvider } from "../src/ports/git-provider.ts";
 import { CONTENT_CONFIG_FILE, loadContentConfig } from "../src/repos/content.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const repo = (fullName: string): ConnectedRepo => ({
   fullName,
@@ -63,7 +63,7 @@ after(async () => {
 });
 
 before(async () => {
-  const ws = mkdtempSync(join(tmpdir(), "designiq-start-"));
+  const ws = tempDir("designiq-start-");
   mkdirSync(join(ws, "processes"), { recursive: true });
   writeFileSync(join(ws, CONTENT_CONFIG_FILE), "models: processes\n");
   writeFileSync(join(ws, PATH), XML);
@@ -107,7 +107,7 @@ before(async () => {
     };
   }
   const opts: ApiOptions = {
-    webDist: mkdtempSync(join(tmpdir(), "designiq-webdist-")),
+    webDist: tempDir("designiq-webdist-"),
     publicUrl: "http://live.test",
     github: {} as GitProvider,
     sessions,

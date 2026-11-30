@@ -10,14 +10,15 @@
  */
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
-import { networkInterfaces, tmpdir } from "node:os";
+import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { httpAccessFromEnv, isLoopback } from "../http-access.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const HTTP = fileURLToPath(new URL("../http.ts", import.meta.url));
 const CONTENT = fileURLToPath(new URL("../../../process-documentation", import.meta.url));
@@ -227,7 +228,7 @@ async function modelIds(url: string): Promise<string> {
 }
 
 test("http.ts serves the checkout --root names, as server.ts does, not the bundled example (finding 36)", async (t) => {
-  const repo = mkdtempSync(join(tmpdir(), "mcp-http-root-"));
+  const repo = tempDir("mcp-http-root-");
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   writeFileSync(join(repo, "designiq.yml"), "models: models\n");
   cpSync(join(CONTENT, "processes", "order-to-cash.bpmn"), join(repo, "models", "only-in-this-checkout.bpmn"));

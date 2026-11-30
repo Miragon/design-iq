@@ -8,8 +8,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
@@ -28,6 +27,7 @@ import {
 } from "../src/adapters/sqlite/schema.ts";
 import { SessionStore } from "../src/adapters/sqlite/sessions.ts";
 import { TokenService } from "../src/repos/token-minter.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
 
@@ -62,7 +62,7 @@ test("a live.db a newer host migrated past this one: refused by number, nothing 
 });
 
 test("the real server refuses to start on it before it writes anything", (t) => {
-  const dataDir = mkdtempSync(join(tmpdir(), "designiq-schema-"));
+  const dataDir = tempDir("designiq-schema-");
   t.after(() => rmSync(dataDir, { recursive: true, force: true }));
   const file = join(dataDir, "live.db");
   const db = openLiveDb(file);

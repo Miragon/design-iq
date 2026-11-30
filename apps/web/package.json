@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build && node scripts/build-widgets.ts && node scripts/precompress.ts",
-    "test": "node --test test/*.test.ts",
+    "test": "node --test --test-timeout=300000 --test-force-exit test/*.test.ts",
     "test:browser": "vitest run --config vitest.browser.config.ts",
     "typecheck": "tsc --noEmit"
   },

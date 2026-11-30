@@ -6,14 +6,14 @@
  * index degrades per broken file instead of failing.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
 import { buildRepoIndex, type ContentConfig } from "../content.ts";
 import { extractModelGraph, type ModelGraph } from "../extract.ts";
 import { hasRefs, refsOf } from "../refs.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const cfg = (folder: string): ContentConfig => ({ models: folder, processes: folder });
 
@@ -49,7 +49,7 @@ test("hasRefs: true exactly for notations with an emitter — the save/check ski
 });
 
 test("buildRepoIndex: artifacts + resolved/dangling refs + incoming/outgoing traversal", async () => {
-  const w = mkdtempSync(join(tmpdir(), "designiq-refs-"));
+  const w = tempDir("designiq-refs-");
   mkdirSync(join(w, "models", "sub"), { recursive: true });
   writeFileSync(join(w, "models", "caller.bpmn"), CALLER);
   writeFileSync(join(w, "models", "sub", "invoice-handling.bpmn"), "<definitions/>");
@@ -75,7 +75,7 @@ test("buildRepoIndex: artifacts + resolved/dangling refs + incoming/outgoing tra
 });
 
 test("buildRepoIndex: a board shows models by path; they resolve by notation and id, wherever they are now", async () => {
-  const w = mkdtempSync(join(tmpdir(), "designiq-board-refs-"));
+  const w = tempDir("designiq-board-refs-");
   mkdirSync(join(w, "models", "sub"), { recursive: true });
   writeFileSync(join(w, "models", "sub", "invoice-handling.bpmn"), "<definitions/>");
   writeFileSync(join(w, "models", "credit-check.dmn"), "<definitions/>");

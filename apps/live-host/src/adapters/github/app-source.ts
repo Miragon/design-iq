@@ -3,20 +3,31 @@
  * installation enumeration (app JWT, local mode) or the single tenant
  * installation (cell mode), installation-token clone credentials, the install
  * picker URL, and HMAC-verified webhooks.
+ *
+ * A 401 to a request signed with the app's key (the installation listing, a
+ * mint) is GitHub refusing the app, never a person: a permission check that meets
+ * it cannot answer (the access cache then keeps the last known answer), and the
+ * app's watch (app-watch.ts) tells the operator. A GitHub that gives no answer
+ * cannot answer either, and within 30 s after it gave none no permission check is
+ * sent.
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { GITHUB_TIMEOUT_MS, GitHubHttpError, paginate } from "@designiq/github-app";
 
+import { describeError } from "../../domain/error-detail.ts";
 import {
   type ConnectionSnapshot,
   DefiniteDenial,
+  PlatformCredentialRefused,
+  ProviderUnreachable,
   type RepoConnectionSource,
   type RepoPermission,
   type SourceRepo,
 } from "../../ports/connection-source.ts";
 import type { TokenService } from "../../repos/token-minter.ts";
 import { type AppCredentials, appRest, githubApi } from "./app-auth.ts";
+import { GitHubAppKeyRefused, type GitHubAppWatch, GitHubUnreachable, noAnswer, tellKeyRequest } from "./app-watch.ts";
 
 export function createGitHubAppSource(args: {
   /** REST base, e.g. https://api.github.com */
@@ -36,8 +47,11 @@ export function createGitHubAppSource(args: {
    * cannot enumerate installations, only list its own tenant's repos.
    */
   tenantInstallationId?: number;
+  /** hears whether GitHub takes the app's key and answers at all (app-watch.ts); the
+   *  token service's mints report to it as well (watchedMint). Absent: nobody listens */
+  watch?: GitHubAppWatch;
 }): RepoConnectionSource {
-  const { apiUrl, tokens, creds, appSlug, webhookSecret, baseUrl, tenantInstallationId } = args;
+  const { apiUrl, tokens, creds, appSlug, webhookSecret, baseUrl, tenantInstallationId, watch } = args;
   const api = apiUrl.replace(/\/$/, "");
 
   /** list a single installation's repos with its installation token */
@@ -90,17 +104,24 @@ export function createGitHubAppSource(args: {
         return snapshot;
       }
 
-      // LOCAL mode: enumerate installations via the app JWT.
+      // LOCAL mode: enumerate installations via the app JWT, which tells the watch
+      // whether GitHub takes the app's key
       let installations: Array<{ id: number; suspended_at: string | null }>;
-      if (tenantInstallationId) {
-        const res = await appRest(creds, `/app/installations/${tenantInstallationId}`);
-        if (!res.ok) throw new Error(`installation ${tenantInstallationId} → ${res.status} ${await res.text()}`);
-        installations = [(await res.json()) as { id: number; suspended_at: string | null }];
-      } else {
-        installations = (await paginate(githubApi(api), "/app/installations?per_page=100", {
-          key: creds,
-        })) as typeof installations;
+      try {
+        if (tenantInstallationId) {
+          const res = await appRest(creds, `/app/installations/${tenantInstallationId}`);
+          if (!res.ok) throw new GitHubHttpError(`installation ${tenantInstallationId}`, res.status, await res.text());
+          installations = [(await res.json()) as { id: number; suspended_at: string | null }];
+        } else {
+          installations = (await paginate(githubApi(api), "/app/installations?per_page=100", {
+            key: creds,
+          })) as typeof installations;
+        }
+      } catch (e) {
+        tellKeyRequest(watch, e);
+        throw e;
       }
+      tellKeyRequest(watch);
       for (const inst of installations) {
         snapshot.knownRefs.add(inst.id);
         if (inst.suspended_at !== null) {
@@ -127,6 +148,13 @@ export function createGitHubAppSource(args: {
     },
 
     async checkUserPermission(connectionRef, username, repo) {
+      // GitHub gave no answer within the last 30 s: this check would most likely get
+      // none either. Every gated request asks about every connected repository
+      // (application/authz.ts), so asking each time sent GitHub N checks per request
+      // while it was down, each waiting for its time-out
+      if (watch?.unreachable()) {
+        throw new GitHubUnreachable("GitHub did not answer within the last 30 s, not asked again yet");
+      }
       // GET /repos/{owner}/{repo}/collaborators/{username}/permission works with
       // Metadata (read) — the mandatory baseline permission — via the installation
       // token, and returns the EFFECTIVE permission incl. team-derived rights.
@@ -134,20 +162,41 @@ export function createGitHubAppSource(args: {
       try {
         token = await tokens.mint(connectionRef);
       } catch (e) {
-        // the installation is gone (404) or the app's key revoked (401): a no, not an outage
-        if (e instanceof GitHubHttpError && (e.status === 404 || e.status === 401)) {
+        // the installation is gone (404): a no, not an outage
+        if (e instanceof GitHubHttpError && e.status === 404) {
           throw new DefiniteDenial(`installation ${connectionRef}: ${e.message.split("\n")[0]}`);
+        }
+        // the mint's pause while GitHub refuses the app's key (app-watch.ts watchedMint)
+        if (e instanceof PlatformCredentialRefused || e instanceof ProviderUnreachable) throw e;
+        // GitHub refused the app's key (401): no answer about this person (the watch says why)
+        if (e instanceof GitHubHttpError && e.status === 401) {
+          throw new GitHubAppKeyRefused(`GitHub refused the GitHub App's key (${e.message.split("\n")[0]})`, e);
+        }
+        if (noAnswer(e)) {
+          throw new GitHubUnreachable(`installation token for ${connectionRef}: no answer (${describeError(e)})`, e);
         }
         throw e;
       }
-      const res = await fetch(`${api}/repos/${repo}/collaborators/${encodeURIComponent(username)}/permission`, {
-        signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS),
-        headers: {
-          accept: "application/vnd.github+json",
-          authorization: `Bearer ${token}`,
-          "user-agent": "designiq-live-host",
-        },
-      });
+      let res: Response;
+      try {
+        res = await fetch(`${api}/repos/${repo}/collaborators/${encodeURIComponent(username)}/permission`, {
+          signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS),
+          headers: {
+            accept: "application/vnd.github+json",
+            authorization: `Bearer ${token}`,
+            "user-agent": "designiq-live-host",
+          },
+        });
+      } catch (e) {
+        watch?.unanswered(describeError(e));
+        throw new GitHubUnreachable(`permission check ${repo}/${username}: no answer (${describeError(e)})`, e);
+      }
+      if (res.status >= 500) {
+        const text = await res.text();
+        watch?.unanswered(`${res.status} ${text.slice(0, 200)}`);
+        throw new GitHubUnreachable(`permission check ${repo}/${username} → ${res.status} ${text}`);
+      }
+      watch?.answered();
       // 404 = user is not a collaborator / app not installed on this repo → no access
       if (res.status === 404) return "none";
       // a revoked token, or a refusal that is no rate limit: a no for good

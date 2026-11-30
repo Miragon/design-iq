@@ -12,8 +12,7 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 
@@ -26,6 +25,7 @@ import { hostFailure, type ReleaseDeps, releaseFiles, settleInterruptedReleases 
 import type { ConnectedRepo, RepoRegistry } from "../src/repos/registry.ts";
 import { WorkspaceManager } from "../src/repos/workspaces.ts";
 import { withGitShim } from "./git-shim.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const GIT_ENV = {
   ...process.env,
@@ -55,9 +55,9 @@ const SESSION: Session = {
 
 /** a bare origin with `files`, a workspace clone under a data dir, its manager */
 function fixture(files: Record<string, string>, catchUpFetchMs?: number) {
-  const bare = mkdtempSync(join(tmpdir(), "designiq-rel-bare-"));
+  const bare = tempDir("designiq-rel-bare-");
   git(bare, "init", "-q", "--bare", "-b", "main");
-  const upstream = mkdtempSync(join(tmpdir(), "designiq-rel-up-"));
+  const upstream = tempDir("designiq-rel-up-");
   git(upstream, "clone", "-q", bare, ".");
   const write = (root: string, changes: Record<string, string>) => {
     for (const [path, text] of Object.entries(changes)) {
@@ -69,7 +69,7 @@ function fixture(files: Record<string, string>, catchUpFetchMs?: number) {
   git(upstream, "add", "-A");
   git(upstream, "commit", "-q", "-m", "initial");
   git(upstream, "push", "-q", "origin", "main");
-  const data = mkdtempSync(join(tmpdir(), "designiq-rel-data-"));
+  const data = tempDir("designiq-rel-data-");
   const ws = join(data, "workspaces", "acme", "models");
   mkdirSync(dirname(ws), { recursive: true });
   git(data, "clone", "-q", bare, ws);
@@ -78,7 +78,7 @@ function fixture(files: Record<string, string>, catchUpFetchMs?: number) {
     new WorkspaceManager({
       dataDir: data,
       hostRepo: "Miragon/design-iq",
-      hostRoot: mkdtempSync(join(tmpdir(), "designiq-rel-host-")),
+      hostRoot: tempDir("designiq-rel-host-"),
       registry: { tokenFor: async () => undefined } as unknown as RepoRegistry,
       githubBaseUrl: "https://github.com",
       ...(catchUpFetchMs !== undefined ? { catchUpFetchMs } : {}),

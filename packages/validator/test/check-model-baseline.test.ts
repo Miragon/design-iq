@@ -7,8 +7,7 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -16,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import { templateFor } from "@designiq/notations/templates";
 
 import { checkModelBaseline } from "../src/validate.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const VALIDATE = resolve(HERE, "..", "src", "cli.ts");
@@ -27,7 +27,7 @@ function run(args: string[]): { status: number; out: string } {
 
 /** a minimal content repo whose models folder holds exactly `files` */
 function repoWith(files: Record<string, string>): string {
-  const dir = mkdtempSync(join(tmpdir(), "validator-baseline-"));
+  const dir = tempDir("validator-baseline-");
   writeFileSync(join(dir, "designiq.yml"), "models: models\n");
   mkdirSync(join(dir, "models"), { recursive: true });
   for (const [name, content] of Object.entries(files)) {

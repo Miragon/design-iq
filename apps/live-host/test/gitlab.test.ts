@@ -12,7 +12,7 @@ import { AppError } from "@designiq/http-kit";
 
 import { createGitHubIssueTracker } from "../src/adapters/github/issues.ts";
 import { issueDescription, parseGitLabTemplate } from "../src/adapters/gitlab/issue-templates.ts";
-import { createGitLabIssueTracker } from "../src/adapters/gitlab/issues.ts";
+import { createGitLabIssueTracker, undoEditorEscapes } from "../src/adapters/gitlab/issues.ts";
 import { createGitLabProvider, gitlabReason } from "../src/adapters/gitlab/provider.ts";
 import { escapeQuickActions, unescapeQuickActions } from "../src/adapters/gitlab/quick-actions.ts";
 import {
@@ -27,6 +27,7 @@ import { DefiniteDenial, type RepoConnectionSource } from "../src/ports/connecti
 import { GitHostError } from "../src/ports/git-provider.ts";
 import { composeSources } from "../src/repos/sources.ts";
 import { outsideCode } from "./outside-code.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const TOKEN = "glpat-test";
 const requests: Array<{ method: string; url: string; body: string; token: string }> = [];
@@ -669,11 +670,10 @@ test("closeTodo: the note that names who closed it runs no quick action", async 
 
 test("a todo on the GitLab names the person as GitLab knows them, filed and closed, and reads their name back whole", async (t) => {
   t.mock.method(console, "log", () => {});
-  const { mkdirSync, mkdtempSync, writeFileSync } = await import("node:fs");
-  const { tmpdir } = await import("node:os");
+  const { mkdirSync, writeFileSync } = await import("node:fs");
   const { join } = await import("node:path");
   const { closeTodoFor, fileTodo, todoPerson } = await import("../src/application/todos.ts");
-  const ws = mkdtempSync(join(tmpdir(), "designiq-gitlab-todo-"));
+  const ws = tempDir("designiq-gitlab-todo-");
   mkdirSync(join(ws, "processes"), { recursive: true });
   writeFileSync(join(ws, "designiq.yml"), "models: processes\n");
   writeFileSync(join(ws, "processes", "who-signs.bpmn"), "<definitions/>");
@@ -1073,12 +1073,11 @@ test("commitEmail: GitLab's private commit email, <id>-<username>@users.noreply.
 });
 
 test("a release on the GitLab: the commit is the person's under their private commit email, the merge request opened", async () => {
-  const { mkdirSync, mkdtempSync, writeFileSync } = await import("node:fs");
-  const { tmpdir } = await import("node:os");
+  const { mkdirSync, writeFileSync } = await import("node:fs");
   const { join } = await import("node:path");
   const { runGit } = await import("../src/adapters/git/run.ts");
   const { release } = await import("../src/release.ts");
-  const root = mkdtempSync(join(tmpdir(), "designiq-gitlab-release-"));
+  const root = tempDir("designiq-gitlab-release-");
   const origin = join(root, "origin.git");
   const workspace = join(root, "workspace");
   const id = ["-c", "user.name=t", "-c", "user.email=t@test"];
@@ -1135,12 +1134,11 @@ const GITLAB_CLOSING =
   /\b(?:[Cc]los(?:e[sd]?|ing)|[Ff]ix(?:e[sd]|ing)?|[Rr]esolv(?:e[sd]?|ing)|[Ii]mplement(?:s|ed|ing)?):? +(?:issues? +)?#\d/;
 
 test("a release on the GitLab: a test case name, a model's text and the title act on nothing there, and the merge request names the releaser as GitLab knows them", async () => {
-  const { mkdirSync, mkdtempSync, writeFileSync } = await import("node:fs");
-  const { tmpdir } = await import("node:os");
+  const { mkdirSync, writeFileSync } = await import("node:fs");
   const { join } = await import("node:path");
   const { runGit } = await import("../src/adapters/git/run.ts");
   const { releaseFiles } = await import("../src/release.ts");
-  const root = mkdtempSync(join(tmpdir(), "designiq-gitlab-release-text-"));
+  const root = tempDir("designiq-gitlab-release-text-");
   const origin = join(root, "origin.git");
   const workspace = join(root, "workspace");
   const id = ["-c", "user.name=t", "-c", "user.email=t@test"];
@@ -1816,14 +1814,44 @@ test("only a description GitLab's rich text editor saved has its escapes undone,
   assert.equal(moved?.body, saved);
 });
 
+test("an inline code span GitLab's rich text editor saved keeps its backslashes, as a fenced block does (review of wave A)", async () => {
+  // the editor writes a code span as it stands and escapes the text around it
+  assert.equal(
+    undoEditorEscapes("Run `grep a\\*b log` first, then \\*all\\* of ``a\\`b`` and \\` alone."),
+    "Run `grep a\\*b log` first, then *all* of ``a\\`b`` and ` alone.",
+  );
+  // CommonMark: a span closes at the next run of backticks exactly as long, a backslash in it is text
+  assert.equal(undoEditorEscapes("`foo\\`bar\\*`"), "`foo\\`bar*`");
+  // a run without a close is text: the escapes after it are the editor's
+  assert.equal(undoEditorEscapes("a `` b \\* c ` d"), "a `` b * c ` d");
+  // spans on one line each; a fenced block as before
+  assert.equal(undoEditorEscapes("`x\\_y`\n```\nz\\_w\n```\nv\\_u"), "`x\\_y`\n```\nz\\_w\n```\nv_u");
+  // many runs that never close stay linear (a description is a stranger's text)
+  const runs = Array.from({ length: 3000 }, (_, i) => "`".repeat(i % 50 || 1)).join(" x ");
+  const started = Date.now();
+  assert.equal(undoEditorEscapes(runs).length, runs.length);
+  assert.ok(Date.now() - started < 1000, "no quadratic search");
+
+  // end to end: a todo whose text holds a code span, then saved in GitLab's rich text editor
+  const tracker = createGitLabIssueTracker({ baseUrl: base, token: TOKEN, publicUrl: "https://designiq.example" });
+  const anchor = { ...ANCHOR, model: "rich-code", file: "processes/rich-code.bpmn" };
+  const written = "Check `a\\*b` in *the* log.";
+  const todo = await tracker.createTodo("acme/models", { title: "Code", body: written, anchor, author: "petra" });
+  const issue = issues.find((i) => String(i.iid) === todo.id)!;
+  issue.description = String(issue.description).replace("📍 [", ":round_pushpin: [").replace("*the*", "\\*the\\*");
+  const back = (await tracker.listTodos("acme/models", { notation: "bpmn", id: "rich-code" })).find(
+    (x) => x.id === todo.id,
+  );
+  assert.equal(back?.body, written, "the span's backslash is the person's; the editor's escape around it is undone");
+});
+
 test("a release on the GitLab while another was pushed a moment before: its merge request is opened once GitLab sees the branch; earlier releases of its files are named, the one it supersedes closed", async (t) => {
   t.mock.method(console, "log", () => {});
-  const { mkdirSync, mkdtempSync, writeFileSync } = await import("node:fs");
-  const { tmpdir } = await import("node:os");
+  const { mkdirSync, writeFileSync } = await import("node:fs");
   const { join } = await import("node:path");
   const { runGit } = await import("../src/adapters/git/run.ts");
   const { releaseFiles } = await import("../src/release.ts");
-  const root = mkdtempSync(join(tmpdir(), "designiq-gitlab-race-"));
+  const root = tempDir("designiq-gitlab-race-");
   const origin = join(root, "origin.git");
   const workspace = join(root, "workspace");
   const id = ["-c", "user.name=t", "-c", "user.email=t@test"];
@@ -1935,8 +1963,7 @@ test("a release on the GitLab while another was pushed a moment before: its merg
 });
 
 test("a release whose fetch GitLab refuses for its token (git asks for a user name) asks for a new GITLAB_TOKEN, nothing released", async (t) => {
-  const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
-  const { tmpdir } = await import("node:os");
+  const { mkdirSync, rmSync, writeFileSync } = await import("node:fs");
   const { join } = await import("node:path");
   const { runGit } = await import("../src/adapters/git/run.ts");
   const { releaseFiles } = await import("../src/release.ts");
@@ -1947,7 +1974,7 @@ test("a release whose fetch GitLab refuses for its token (git asks for a user na
   });
   await new Promise<void>((resolve) => refusing.listen(0, "127.0.0.1", resolve));
   t.after(() => refusing.close());
-  const root = mkdtempSync(join(tmpdir(), "designiq-gitlab-refused-"));
+  const root = tempDir("designiq-gitlab-refused-");
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const workspace = join(root, "workspace");
   const id = ["-c", "user.name=t", "-c", "user.email=t@test"];

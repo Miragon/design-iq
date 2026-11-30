@@ -9,10 +9,9 @@
  * first request.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
@@ -23,6 +22,7 @@ import type { Session } from "../src/adapters/sqlite/sessions.ts";
 import type { GitProvider } from "../src/ports/git-provider.ts";
 import { release } from "../src/release.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const GIT_ID = ["-c", "user.name=t", "-c", "user.email=t@test"];
 
@@ -39,7 +39,7 @@ test("release: the upstream-guard fetch carries the installation token", async (
   const port = (server.address() as AddressInfo).port;
 
   // a content-repo workspace whose origin is that endpoint
-  const workspace = mkdtempSync(join(tmpdir(), "designiq-release-auth-"));
+  const workspace = tempDir("designiq-release-auth-");
   mkdirSync(join(workspace, "processes"), { recursive: true });
   writeFileSync(join(workspace, "designiq.yml"), "models: processes\n");
   writeFileSync(join(workspace, "processes", "order.bpmn"), "<v1/>");
@@ -95,7 +95,7 @@ test("release: a token mint that fails ends the release before any fetch, naming
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const port = (server.address() as AddressInfo).port;
-  const workspace = mkdtempSync(join(tmpdir(), "designiq-release-mint-"));
+  const workspace = tempDir("designiq-release-mint-");
   mkdirSync(join(workspace, "processes"), { recursive: true });
   writeFileSync(join(workspace, "designiq.yml"), "models: processes\n");
   writeFileSync(join(workspace, "processes", "order.bpmn"), "<v1/>");

@@ -7,18 +7,18 @@
  * Windows' path module over the Linux file system.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 
+import { tempDir } from "./temp-dir.ts";
 import { runAsWindows } from "./win32.ts";
 
 const PACKAGE = resolve(import.meta.dirname, "..");
 
 function repo(models: string, files: string[]): string {
-  const root = mkdtempSync(join(tmpdir(), "designiq-win-repo-"));
+  const root = tempDir("designiq-win-repo-");
   writeFileSync(join(root, "designiq.yml"), `models: ${models}\n`);
   for (const file of files) {
     mkdirSync(join(root, file, ".."), { recursive: true });
@@ -33,7 +33,7 @@ function scanAsWindows(root: string): {
   models: Array<{ id: string; path: string; notation: string }>;
   duplicates: Array<{ path: string; kept: string }>;
 } {
-  const script = join(mkdtempSync(join(tmpdir(), "designiq-win-scan-")), "scan.mjs");
+  const script = join(tempDir("designiq-win-scan-"), "scan.mjs");
   writeFileSync(
     script,
     `import { cliRoot } from ${JSON.stringify(pathToFileURL(join(PACKAGE, "cli.ts")).href)};

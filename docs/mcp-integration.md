@@ -432,13 +432,15 @@ and `you` on the caller's own human presence. The identity behind `you` is serve
 connection's login, never the payload), so "analyse the element I have selected" resolves to the
 selection the caller's editor published. It holds across reconnects: the Live Host (Hocuspocus) ties
 a client to the connection that last sent its state, so a state carries the login of the connection
-that sent it. That is not proof against a signed-in writer of the same repo who replays a person's
-client id on purpose: the room names the replayed state with the sender's login, but the person's
-tab adopts it too (y-protocols takes a newer state for its own client id) and sends it under her
-login with its next renewal, 15 to 18 s later, so her `you` carries a selection she did not make
-until her editor publishes its own again. A replay without a state, or the sender's disconnect,
-takes her out of the room until that renewal. `get_presence` reads a loaded room only and announces
-nothing itself.
+that sent it. It also holds against a signed-in writer of the same repo who replays a person's
+client id on purpose. While the room is loaded, a client id's state and its removal come only from
+the person whose connection announced it first (her other connections included), whatever the
+replay's clock, and the room's own 30 s timeout still removes a lapsed one. The room drops anything
+else before applying it (`collab.ts`, `beforeHandleAwareness`). The host's own states, an AI
+client's lease among them, are the host's alone. The limit: a writer who announces a person's client
+id first after the room emptied and unloaded (her tab offline meanwhile, nobody else in it) holds
+that id. Her tab then stays out of the room, and out of `you`, until she reloads it. `get_presence`
+reads a loaded room only and announces nothing itself.
 
 ### Decisions: DMN as a first-class model
 

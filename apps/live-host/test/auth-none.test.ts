@@ -5,13 +5,18 @@
  * (startApi with `local`); the ws join's twin lives in collab.test.ts.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 
-import type { AppConfig, ChangedFileWire, ConflictVersionsWire, Me } from "@designiq/contracts/live-host";
+import type {
+  AppConfig,
+  ChangedFileWire,
+  ConflictVersionsWire,
+  FolderUsageWire,
+  Me,
+} from "@designiq/contracts/live-host";
 import { Document } from "@hocuspocus/server";
 import { applyAwarenessUpdate, Awareness, encodeAwarenessUpdate, removeAwarenessStates } from "y-protocols/awareness";
 import * as Y from "yjs";
@@ -31,6 +36,7 @@ import type { GitProvider } from "../src/ports/git-provider.ts";
 import { CONTENT_CONFIG_FILE } from "../src/repos/content.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
 import type { OpenRelease } from "../src/repos/workspaces.ts";
+import { tempDir } from "./temp-dir.ts";
 
 test("makeLocalPrincipal: LIVE_LOCAL_USER wins, else the OS user — never empty", () => {
   const named = makeLocalPrincipal("  petra ");
@@ -80,7 +86,7 @@ after(async () => {
 
 before(async () => {
   const opts: ApiOptions = {
-    webDist: mkdtempSync(join(tmpdir(), "designiq-webdist-")),
+    webDist: tempDir("designiq-webdist-"),
     publicUrl: "http://live.test",
     githubBaseUrl: "https://ghe.example.com",
     github: {} as GitProvider,
@@ -200,7 +206,7 @@ async function changesHost(
   releases: Map<string, OpenRelease[]>,
   find: GitProvider["findPullRequest"],
 ): Promise<{ at: string; changes: () => Promise<Map<string, ChangedFileWire>>; close: () => Promise<unknown> }> {
-  const ws = mkdtempSync(join(tmpdir(), "designiq-changes-"));
+  const ws = tempDir("designiq-changes-");
   mkdirSync(join(ws, "processes"));
   writeFileSync(join(ws, CONTENT_CONFIG_FILE), "models: processes\n");
   const paths = [...releases.keys()];
@@ -403,6 +409,81 @@ test("Use main's version refuses while a colleague's editor is still connected t
   } finally {
     await new Promise((r) => server.close(r));
   }
+});
+
+test("a move, a delete and a folder's rename or delete refused for a colleague whose presence lapsed name her by her login (review of wave A)", async (t) => {
+  const path = "processes/sales/quote.bpmn";
+  const room = `acme/models/${path}`;
+  const ws = tempDir("designiq-lapsed-");
+  t.after(() => rmSync(ws, { recursive: true, force: true }));
+  mkdirSync(join(ws, "processes", "sales"), { recursive: true });
+  writeFileSync(join(ws, CONTENT_CONFIG_FILE), "models: processes\n");
+  writeFileSync(join(ws, path), "<bpmn/>");
+  // the room as server.ts reads it: Ana has the model open, her tab went to the background,
+  // the room's awareness dropped her state, her socket stays open
+  const doc = new Document(room);
+  t.after(() => {
+    doc.awareness.destroy(); // the check interval Document.destroy() leaves running
+    doc.destroy();
+  });
+  const connection = { context: { user: { login: "ana", provider: "github" } }, messageAddress: room, send: () => {} };
+  doc.addConnection(connection as never);
+  const tab = new Awareness(new Y.Doc());
+  tab.setLocalState({ user: { name: "Ana Example", color: "#335de5" } });
+  applyAwarenessUpdate(doc.awareness, encodeAwarenessUpdate(tab, [tab.clientID]), {
+    source: "connection",
+    connection,
+  });
+  removeAwarenessStates(doc.awareness, [tab.clientID], "timeout");
+  tab.destroy();
+
+  const retired: string[] = [];
+  const workspaces = {
+    ensure: async () => ws,
+    withRepo: <T>(_repo: unknown, op: () => Promise<T>) => op(),
+    recordRenames: async () => {},
+    isHostRepo: () => false,
+  } as unknown as ApiOptions["workspaces"];
+  const server = startApi(0, {
+    ...apiOptions!,
+    workspaces,
+    liveDocs: () => [room],
+    // wired as server.ts wires them
+    peersOf: () => peersOfDocument(doc),
+    attended: () => attendedDocument(doc),
+    occupants: (_room, login) => occupantsOf(doc, login),
+    rooms: { retire: (r: string) => void retired.push(r), hold: () => () => {} },
+  });
+  t.after(() => new Promise((r) => server.close(r)));
+  await new Promise<void>((r) => server.once("listening", r));
+  const at = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const call = (method: string, route: string, body?: unknown) =>
+    fetch(`${at}/api/repos/acme/models/${route}`, {
+      method,
+      headers: { "content-type": "application/json", origin: "http://live.test" },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+
+  // the folder dialog names her
+  const usage = (await (await call("GET", "folders?path=sales")).json()) as FolderUsageWire;
+  assert.deepEqual(usage.openBy, [{ path, people: ["@ana"] }], "the dialog names her by her login");
+
+  // and so does every refusal
+  for (const [what, method, route, body, code] of [
+    ["the folder's rename", "PATCH", "folders", { path: "sales", name: "deals" }, "folder/live-session"],
+    ["the folder's delete", "DELETE", "folders?path=sales", undefined, "folder/live-session"],
+    ["the move", "POST", "move", { paths: [path], folder: "" }, "move/live-session"],
+    ["the delete", "POST", "delete", { paths: [path] }, "delete/live-session"],
+  ] as const) {
+    const refused = await call(method, route, body);
+    assert.equal(refused.status, 409, what);
+    const answer = (await refused.json()) as { code: string; error: string; details?: { people?: string[] } };
+    assert.equal(answer.code, code, what);
+    assert.match(answer.error, /@ana/, `${what} names her`);
+    assert.deepEqual(answer.details?.people, ["@ana"], what);
+  }
+  assert.deepEqual(retired, [], "her editor keeps its room");
+  assert.ok(existsSync(join(ws, path)), "nothing moved or went");
 });
 
 test("a repository route names why it refuses: the code with the message (review M72)", async () => {

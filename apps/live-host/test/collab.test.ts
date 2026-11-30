@@ -9,18 +9,8 @@
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  statSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
@@ -48,6 +38,7 @@ import { CONNECTION_HEADER, ConnectionLimiter } from "../src/domain/conn-limit.t
 import { DocSizeGuard } from "../src/domain/doc-size-guard.ts";
 import { installLogger, type LogLevel } from "../src/log.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const REPO: ConnectedRepo = {
   fullName: "acme/models",
@@ -70,7 +61,7 @@ const joined = () => ({ messageAddress: ROOM, send: () => {}, close: () => {}, o
 
 /** a tmpdir workspace + fully-injected deps; overrides mirror server.ts wiring */
 function setup(over: Partial<CollabDeps> = {}) {
-  const ws = mkdtempSync(join(tmpdir(), "designiq-collab-"));
+  const ws = tempDir("designiq-collab-");
   mkdirSync(join(ws, "processes", "order"), { recursive: true });
   const deps: CollabDeps = {
     lineage: new LineageStore(new DatabaseSync(":memory:"), REPO.fullName),
@@ -498,7 +489,7 @@ test("onLoadDocument: a *.bpmn symlink escaping the checkout is refused (no arbi
   // a symlink inside the processes folder pointing outside the checkout passes
   // the lexical containment but must be caught by resolveRoom's realpath guard
   const { ws, hooks } = setup();
-  const outside = mkdtempSync(join(tmpdir(), "designiq-collab-out-"));
+  const outside = tempDir("designiq-collab-out-");
   writeFileSync(join(outside, "secret"), "not-yours");
   symlinkSync(join(outside, "secret"), join(ws, "processes", "order", "pwn.bpmn"));
   await assert.rejects(

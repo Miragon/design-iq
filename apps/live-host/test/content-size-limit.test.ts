@@ -8,8 +8,7 @@
  * limit is renewed at its next load, where the same write goes in.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
@@ -25,6 +24,7 @@ import { StoreHealth } from "../src/application/store-health.ts";
 import { DocSizeGuard } from "../src/domain/doc-size-guard.ts";
 import { loadContentConfig } from "../src/repos/content.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const REPO: ConnectedRepo = {
   fullName: "acme/models",
@@ -108,7 +108,7 @@ test("the bound of a text write is never less than what it adds to the document"
 
 test("a write near the limit is refused with 413 before it is applied: every write taken is stored, none held", async (t) => {
   const MAX = 40_000;
-  const ws = mkdtempSync(join(tmpdir(), "designiq-size-limit-"));
+  const ws = tempDir("designiq-size-limit-");
   t.after(() => rmSync(ws, { recursive: true, force: true }));
   mkdirSync(join(ws, "processes"));
   writeFileSync(join(ws, "designiq.yml"), "models: processes\n");

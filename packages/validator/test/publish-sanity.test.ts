@@ -10,11 +10,12 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { after, before, test } from "node:test";
 
 import { parse } from "yaml";
+
+import { tempDir } from "./temp-dir.ts";
 
 const PACKAGE = resolve(import.meta.dirname, "..");
 const REPO = resolve(PACKAGE, "../..");
@@ -48,7 +49,7 @@ let scratch = "";
 let realBuild = "";
 
 before(() => {
-  scratch = mkdtempSync(join(tmpdir(), "designiq-publish-sanity-"));
+  scratch = tempDir("designiq-publish-sanity-");
   realBuild = join(scratch, "dist");
   const build = spawnSync(join(PACKAGE, "node_modules/.bin/tsdown"), ["--out-dir", realBuild, "--log-level", "error"], {
     cwd: PACKAGE,

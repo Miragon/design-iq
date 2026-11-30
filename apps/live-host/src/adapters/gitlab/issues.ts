@@ -67,20 +67,83 @@ const RICH_DEEP_LINK = /^:round_pushpin: \[/m;
 export const savedByRichEditor = (description: string): boolean =>
   description.includes(RICH_ANCHOR_OPEN) || RICH_DEEP_LINK.test(description);
 
-/** a backslash escape of CommonMark: a backslash before an ASCII punctuation character */
-const MARKDOWN_ESCAPE = /\\([\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e])/g;
+/** a character CommonMark lets a backslash escape: ASCII punctuation */
+const ESCAPABLE = /^[\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e]$/;
+
+/** where each run of backticks of a line starts (a run is as long as the backticks go,
+ *  backslashes or not: inside a code span a backslash is text), by the run's length */
+function backtickRuns(line: string): Map<number, number[]> {
+  const runs = new Map<number, number[]>();
+  for (let i = 0; i < line.length;) {
+    if (line[i] !== "`") {
+      i++;
+      continue;
+    }
+    let end = i;
+    while (line[end] === "`") end++;
+    const list = runs.get(end - i) ?? [];
+    list.push(i);
+    runs.set(end - i, list);
+    i = end;
+  }
+  return runs;
+}
+
+/** the first of `starts` (ascending) at or after `from`; undefined: none */
+function firstFrom(starts: readonly number[], from: number): number | undefined {
+  let lo = 0;
+  let hi = starts.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (starts[mid]! < from) lo = mid + 1;
+    else hi = mid;
+  }
+  return starts[lo];
+}
+
+/**
+ * A line's backslash escapes undone outside its inline code spans, by CommonMark's rules:
+ * a span opens at a run of backticks and closes at the next run exactly as long, and a
+ * backslash in it is text; a run without such a close is text. In one pass, each close
+ * found by a binary search over the runs of its length.
+ */
+function undoEscapesOutsideCodeSpans(line: string): string {
+  const runs = backtickRuns(line);
+  let out = "";
+  for (let i = 0; i < line.length;) {
+    const char = line[i]!;
+    if (char === "\\" && i + 1 < line.length && ESCAPABLE.test(line[i + 1]!)) {
+      out += line[i + 1];
+      i += 2;
+      continue;
+    }
+    if (char !== "`") {
+      out += char;
+      i++;
+      continue;
+    }
+    let end = i;
+    while (line[end] === "`") end++;
+    const close = firstFrom(runs.get(end - i) ?? [], end);
+    const to = close === undefined ? end : close + (end - i);
+    out += line.slice(i, to);
+    i = to;
+  }
+  return out;
+}
 
 /**
  * What GitLab's rich text editor wrote of a person's text, as the person wrote it: it
  * escapes what Markdown could read as markup (`\~`, `\*`, `\[`, a paragraph's leading
  * `\-\>`, a backslash as `\\`), so every backslash escape of CommonMark is undone,
- * outside a fenced code block, which that editor keeps as it was. Only for a
- * description savedByRichEditor: in any other, a backslash is the person's.
+ * outside a fenced code block and an inline code span, which that editor keeps as they
+ * were. Only for a description savedByRichEditor: in any other, a backslash is the
+ * person's.
  */
 export function undoEditorEscapes(text: string): string {
   const lines = text.split("\n");
   const code = fencedLines(lines);
-  return lines.map((line, i) => (code.has(i) ? line : line.replace(MARKDOWN_ESCAPE, "$1"))).join("\n");
+  return lines.map((line, i) => (code.has(i) ? line : undoEscapesOutsideCodeSpans(line))).join("\n");
 }
 
 /**
