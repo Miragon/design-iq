@@ -6,8 +6,7 @@
  * so that opened on its own it runs no script.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
@@ -19,6 +18,7 @@ import { locateRepoImage } from "../src/application/repo-image.ts";
 import { type ApiOptions, startApi } from "../src/http/api.ts";
 import type { GitProvider } from "../src/ports/git-provider.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const repo = (fullName: string): ConnectedRepo => ({
   fullName,
@@ -45,8 +45,8 @@ after(async () => {
 });
 
 before(async () => {
-  workspace = mkdtempSync(join(tmpdir(), "designiq-image-"));
-  const outside = mkdtempSync(join(tmpdir(), "designiq-host-"));
+  workspace = tempDir("designiq-image-");
+  const outside = tempDir("designiq-host-");
   mkdirSync(join(workspace, "docs", "assets"), { recursive: true });
   mkdirSync(join(workspace, ".github"), { recursive: true });
   writeFileSync(join(workspace, "docs", "assets", "map.png"), PNG);
@@ -71,7 +71,7 @@ before(async () => {
   };
   const registry = { get: (n: string) => [MODELS, SECRET].find((r) => r.fullName === n), list: () => [MODELS, SECRET] };
   const opts: ApiOptions = {
-    webDist: mkdtempSync(join(tmpdir(), "designiq-webdist-")),
+    webDist: tempDir("designiq-webdist-"),
     publicUrl: "http://live.test",
     github: {} as GitProvider,
     sessions,

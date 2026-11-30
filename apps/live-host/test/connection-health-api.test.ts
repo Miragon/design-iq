@@ -8,14 +8,13 @@
  * health secret, and GET /api/me tells a signed-in person.
  */
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 
 import { SessionStore } from "../src/adapters/sqlite/sessions.ts";
 import { type ApiOptions, startApi } from "../src/http/api.ts";
+import { tempDir } from "./temp-dir.ts";
 
 test("webhooks, /healthz and /api/me on a host whose GitLab connection is broken", async (t) => {
   const sessions = new SessionStore(new DatabaseSync(":memory:"));
@@ -23,7 +22,7 @@ test("webhooks, /healthz and /api/me on a host whose GitLab connection is broken
   const strangers: string[] = [];
   const syncs: Array<[boolean | undefined, boolean | undefined]> = [];
   let invalidated = 0;
-  const webDist = mkdtempSync(join(tmpdir(), "designiq-webdist-"));
+  const webDist = tempDir("designiq-webdist-");
   t.after(() => rmSync(webDist, { recursive: true, force: true }));
   const gitConnections = {
     connectionsDegraded: true,

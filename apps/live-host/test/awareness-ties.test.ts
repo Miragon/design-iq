@@ -10,9 +10,8 @@
  * real Hocuspocus Document.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { type AddressInfo, connect, createServer, type Socket } from "node:net";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
@@ -29,6 +28,7 @@ import { makeCollabHooks } from "../src/application/collab.ts";
 import { peersOfDocument, roomPresence } from "../src/application/room-presence.ts";
 import { DocSizeGuard } from "../src/domain/doc-size-guard.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const REPO: ConnectedRepo = {
   fullName: "acme/models",
@@ -57,7 +57,7 @@ after(async () => {
 
 /** a Live Host on a tmpdir content repo, its ws rooms behind the real hooks */
 async function liveHost() {
-  const workspace = mkdtempSync(join(tmpdir(), "designiq-ties-"));
+  const workspace = tempDir("designiq-ties-");
   mkdirSync(join(workspace, "processes"));
   writeFileSync(join(workspace, "processes", "order.bpmn"), "<definitions />\n");
   const server = new Server({

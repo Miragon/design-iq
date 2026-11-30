@@ -7,9 +7,6 @@
  * signed out by bearer. A plain browser login is unchanged.
  */
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 
@@ -19,6 +16,7 @@ import { SessionStore } from "../src/adapters/sqlite/sessions.ts";
 import { LoginCodeStore } from "../src/application/login-codes.ts";
 import { type ApiOptions, startApi } from "../src/http/api.ts";
 import type { GitProvider } from "../src/ports/git-provider.ts";
+import { tempDir } from "./temp-dir.ts";
 
 /** an IdP whose authorize step is a plain redirect and whose code is always good */
 const oidcLogin: NonNullable<ApiOptions["oidcLogin"]> = {
@@ -44,7 +42,7 @@ after(async () => {
 });
 
 const baseOpts = (): ApiOptions => ({
-  webDist: mkdtempSync(join(tmpdir(), "designiq-webdist-")),
+  webDist: tempDir("designiq-webdist-"),
   publicUrl: "http://live.test",
   github: {} as GitProvider,
   sessions: new SessionStore(new DatabaseSync(":memory:")),

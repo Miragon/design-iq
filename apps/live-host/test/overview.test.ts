@@ -6,8 +6,7 @@
  * consumes.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
@@ -28,6 +27,7 @@ import {
 } from "../src/application/overview.ts";
 import { RepoActivity } from "../src/application/repo-activity.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const REPO: ConnectedRepo = {
   fullName: "acme/models",
@@ -46,7 +46,7 @@ const session = (id: string, login = "petra"): Session => ({
 
 /** a workspace with a designiq.yml, two processes (one nested) and noise */
 function setup(over: Partial<OverviewDeps> = {}) {
-  const ws = mkdtempSync(join(tmpdir(), "designiq-overview-"));
+  const ws = tempDir("designiq-overview-");
   writeFileSync(join(ws, "designiq.yml"), "models: processes\n");
   mkdirSync(join(ws, "processes", "sub"), { recursive: true });
   writeFileSync(join(ws, "processes", "order.bpmn"), "<bpmn/>");
@@ -115,20 +115,20 @@ test("listProcesses: one row per .bpmn under the configured folder (recursive)",
 
 test("listProcesses: a workspace without a contract file lists nothing", async () => {
   const { deps } = setup();
-  const empty = mkdtempSync(join(tmpdir(), "designiq-overview-empty-"));
+  const empty = tempDir("designiq-overview-empty-");
   assert.deepEqual(await listProcesses(deps, REPO, empty), []);
 });
 
 test("listProcesses: a config pointing at a missing folder lists nothing", async () => {
   const { deps } = setup();
-  const ws = mkdtempSync(join(tmpdir(), "designiq-overview-missing-"));
+  const ws = tempDir("designiq-overview-missing-");
   writeFileSync(join(ws, "designiq.yml"), "models: not-there\n");
   assert.deepEqual(await listProcesses(deps, REPO, ws), []);
 });
 
 test("listProcesses: an invalid designiq.yml degrades to an empty listing, not a failure", async () => {
   const { deps } = setup();
-  const ws = mkdtempSync(join(tmpdir(), "designiq-overview-invalid-"));
+  const ws = tempDir("designiq-overview-invalid-");
   writeFileSync(join(ws, "designiq.yml"), "models: [unclosed\n");
   assert.deepEqual(await listProcesses(deps, REPO, ws), []);
   writeFileSync(join(ws, "designiq.yml"), "models: ../outside\n");
@@ -137,7 +137,7 @@ test("listProcesses: an invalid designiq.yml degrades to an empty listing, not a
 
 test("listProcesses: duplicate file names — the first (sorted) wins, the shadow is skipped", async () => {
   const { deps } = setup();
-  const ws = mkdtempSync(join(tmpdir(), "designiq-overview-dup-"));
+  const ws = tempDir("designiq-overview-dup-");
   writeFileSync(join(ws, "designiq.yml"), "models: processes\n");
   mkdirSync(join(ws, "processes", "a"), { recursive: true });
   mkdirSync(join(ws, "processes", "b"), { recursive: true });
@@ -309,7 +309,7 @@ test("listRepos: a repo the user cannot write is invisible (private by default)"
 });
 
 test("listRepos: no contract file (workspace absent or plain repo) → null counts", async () => {
-  const empty = mkdtempSync(join(tmpdir(), "designiq-overview-nows-"));
+  const empty = tempDir("designiq-overview-nows-");
   const { deps } = setup({
     workspaces: { dir: () => empty, changedPaths: async () => [], changedFiles: async () => [] },
   });
@@ -323,7 +323,7 @@ test("listRepos: no contract file (workspace absent or plain repo) → null coun
 });
 
 test("listRepos: modelCount/modelCounts cover every notation, keyed by registry id in registry order", async () => {
-  const ws = mkdtempSync(join(tmpdir(), "designiq-overview-notations-"));
+  const ws = tempDir("designiq-overview-notations-");
   writeFileSync(join(ws, "designiq.yml"), "models: models\n");
   mkdirSync(join(ws, "models", "board"), { recursive: true });
   // the sorted file order (storm, value chain, context map, bpmn …) is NOT the
@@ -389,7 +389,7 @@ test("listRepos: a listing that fails leaves every count null — modelCount inc
 });
 
 test("listRepos: checks the repos in parallel, bounded, and keeps the registry order (#212)", async () => {
-  const empty = mkdtempSync(join(tmpdir(), "designiq-overview-par-"));
+  const empty = tempDir("designiq-overview-par-");
   const registry = Array.from({ length: 20 }, (_, i): ConnectedRepo => ({ ...REPO, fullName: `acme/r${i}` }));
   let running = 0;
   let peak = 0;
@@ -424,7 +424,7 @@ test("listRepos: the start page's fields (#213) — private, the caller's favori
     private: true,
     pushedAt: Date.parse("2026-09-01T00:00:00Z"),
   };
-  const never = mkdtempSync(join(tmpdir(), "designiq-overview-never-")) + "/not-cloned";
+  const never = tempDir("designiq-overview-never-") + "/not-cloned";
   const db = new DatabaseSync(":memory:");
   const favorites = new SqliteFavoritesStore(db);
   const activity = new RepoActivity({
@@ -692,7 +692,7 @@ test("listRepos: each row names its git host: a GitLab's repository says gitlab,
 
 test("listAllModels: a model another file shadows names it in duplicates (review M11)", async () => {
   const { deps } = setup();
-  const ws = mkdtempSync(join(tmpdir(), "designiq-overview-dup-"));
+  const ws = tempDir("designiq-overview-dup-");
   writeFileSync(join(ws, "designiq.yml"), "models: processes\n");
   mkdirSync(join(ws, "processes", "hr"), { recursive: true });
   mkdirSync(join(ws, "processes", "sales"), { recursive: true });

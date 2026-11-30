@@ -4,8 +4,7 @@
  * gateways, on the server's one thread.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 
@@ -13,6 +12,7 @@ import { toolText } from "@designiq/mcp-kit/testing";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 
 import { createMcpServer } from "../tools.ts";
+import { tempDir } from "./temp-dir.ts";
 
 /** a Wardley map of `n` diamonds in a row (a → b, a → c, b → next a, c → next a) after an
  *  entry S; `back`: the last one flows to the first, so no path ever ends */
@@ -28,7 +28,7 @@ function diamonds(n: number, back: boolean): string {
 
 let client: Client;
 before(async () => {
-  const root = mkdtempSync(join(tmpdir(), "designiq-mcp-flow-"));
+  const root = tempDir("designiq-mcp-flow-");
   writeFileSync(join(root, "designiq.yml"), "models: processes\n");
   mkdirSync(join(root, "processes"));
   writeFileSync(join(root, "processes", "wide.owm"), diamonds(30, false));

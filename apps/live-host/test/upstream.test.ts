@@ -8,8 +8,7 @@
  * side faked (its mechanics: workspaces.test.ts).
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
@@ -25,6 +24,7 @@ import { newBpmnXml } from "../src/domain/bpmn-template.ts";
 import { DocSizeGuard } from "../src/domain/doc-size-guard.ts";
 import { CONTENT_CONFIG_FILE, loadContentConfig } from "../src/repos/content.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const REPO: ConnectedRepo = {
   fullName: "acme/models",
@@ -47,7 +47,7 @@ const BASE = newBpmnXml("order", "Order");
 const MAIN = BASE.replace('name="Order"', 'name="Order handling"');
 
 function setup() {
-  const ws = mkdtempSync(join(tmpdir(), "designiq-upstream-"));
+  const ws = tempDir("designiq-upstream-");
   mkdirSync(join(ws, "processes"), { recursive: true });
   writeFileSync(join(ws, CONTENT_CONFIG_FILE), "processes: processes\n");
   writeFileSync(join(ws, PATH), BASE);

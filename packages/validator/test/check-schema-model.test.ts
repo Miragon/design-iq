@@ -8,8 +8,7 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -17,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { templateFor } from "@designiq/notations/templates";
 
 import { checkModel, checkModelBaseline, checkSchemaModel, type Finding } from "../src/validate.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const VALIDATE = resolve(HERE, "..", "src", "cli.ts");
@@ -413,7 +413,7 @@ test("the blank templates and the shipped examples are clean", () => {
 });
 
 test("the CLI fails on what a canvas refuses and passes an advisory context-map finding", () => {
-  const dir = mkdtempSync(join(tmpdir(), "validator-schema-"));
+  const dir = tempDir("validator-schema-");
   writeFileSync(join(dir, "designiq.yml"), "models: models\n");
   mkdirSync(join(dir, "models"));
   const write = (name: string, content: string): void => writeFileSync(join(dir, "models", name), content);

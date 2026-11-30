@@ -5,8 +5,7 @@
  * (startApi with `local`); the ws join's twin lives in collab.test.ts.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
@@ -31,6 +30,7 @@ import type { GitProvider } from "../src/ports/git-provider.ts";
 import { CONTENT_CONFIG_FILE } from "../src/repos/content.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
 import type { OpenRelease } from "../src/repos/workspaces.ts";
+import { tempDir } from "./temp-dir.ts";
 
 test("makeLocalPrincipal: LIVE_LOCAL_USER wins, else the OS user — never empty", () => {
   const named = makeLocalPrincipal("  petra ");
@@ -80,7 +80,7 @@ after(async () => {
 
 before(async () => {
   const opts: ApiOptions = {
-    webDist: mkdtempSync(join(tmpdir(), "designiq-webdist-")),
+    webDist: tempDir("designiq-webdist-"),
     publicUrl: "http://live.test",
     githubBaseUrl: "https://ghe.example.com",
     github: {} as GitProvider,
@@ -200,7 +200,7 @@ async function changesHost(
   releases: Map<string, OpenRelease[]>,
   find: GitProvider["findPullRequest"],
 ): Promise<{ at: string; changes: () => Promise<Map<string, ChangedFileWire>>; close: () => Promise<unknown> }> {
-  const ws = mkdtempSync(join(tmpdir(), "designiq-changes-"));
+  const ws = tempDir("designiq-changes-");
   mkdirSync(join(ws, "processes"));
   writeFileSync(join(ws, CONTENT_CONFIG_FILE), "models: processes\n");
   const paths = [...releases.keys()];

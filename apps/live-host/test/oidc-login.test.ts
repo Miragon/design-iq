@@ -7,10 +7,7 @@
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 
@@ -23,6 +20,7 @@ import { makeOidcVerifier } from "../src/auth/oidc.ts";
 import { makeOidcLogin } from "../src/auth/oidc-login.ts";
 import { type ApiOptions, mcpGuideOf, startApi } from "../src/http/api.ts";
 import type { GitProvider } from "../src/ports/git-provider.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const AUDIENCE = "https://live.example";
 const CP_URL = "https://cp.example";
@@ -103,7 +101,7 @@ function boot(
   /** the sessions whose open room connections a sign-out ended */
   const ended: string[] = [];
   const opts: ApiOptions = {
-    webDist: mkdtempSync(join(tmpdir(), "designiq-webdist-")),
+    webDist: tempDir("designiq-webdist-"),
     publicUrl: "http://live.test",
     github: {} as GitProvider,
     sessions,

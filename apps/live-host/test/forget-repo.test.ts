@@ -6,8 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -16,11 +15,12 @@ import { SqliteFavoritesStore } from "../src/adapters/sqlite/favorites-store.ts"
 import { LineageStore } from "../src/adapters/sqlite/lineage-store.ts";
 import { openLiveDb } from "../src/adapters/sqlite/open.ts";
 import { RepoRegistry } from "../src/repos/registry.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const TOOL = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "tools", "forget-repo.ts");
 
 test("forget-repo: refuses a connected repository, lists first, removes only the one named", (t) => {
-  const data = mkdtempSync(join(tmpdir(), "designiq-forget-repo-"));
+  const data = tempDir("designiq-forget-repo-");
   t.after(() => rmSync(data, { recursive: true, force: true }));
   const db = openLiveDb(join(data, "live.db"));
   new RepoRegistry(db, undefined, "acme/models");
@@ -86,7 +86,7 @@ test("forget-repo: refuses a connected repository, lists first, removes only the
 test("forget-repo: never a group of a connected repository, a path inside one, or other checkouts", (t) => {
   // review of L39: forget-repo grp/sub took the histories and the checkout of the connected
   // grp/sub/connected along, and grp/sub/connected/processes passed its check
-  const data = mkdtempSync(join(tmpdir(), "designiq-forget-repo-"));
+  const data = tempDir("designiq-forget-repo-");
   t.after(() => rmSync(data, { recursive: true, force: true }));
   const db = openLiveDb(join(data, "live.db"));
   new RepoRegistry(db, undefined, "grp/sub/connected");

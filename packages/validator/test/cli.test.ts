@@ -6,16 +6,17 @@
  */
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
+
+import { tempDir } from "./temp-dir.ts";
 
 const CLI = resolve(import.meta.dirname, "../src/cli.ts");
 const FIXTURE = resolve(import.meta.dirname, "fixtures/content-repo");
 
 test("bin run through a symlink validates for real (exit 0 AND real output)", () => {
-  const dir = mkdtempSync(join(tmpdir(), "designiq-validate-"));
+  const dir = tempDir("designiq-validate-");
   const link = join(dir, "designiq-validate");
   symlinkSync(CLI, link);
   const r = spawnSync(process.execPath, [link, "--root", FIXTURE], { encoding: "utf8" });
@@ -26,16 +27,16 @@ test("bin run through a symlink validates for real (exit 0 AND real output)", ()
 });
 
 test("bin fails loudly on a non-content root", () => {
-  const dir = mkdtempSync(join(tmpdir(), "designiq-validate-empty-"));
+  const dir = tempDir("designiq-validate-empty-");
   const r = spawnSync(process.execPath, [CLI, "--root", dir], { encoding: "utf8" });
   assert.equal(r.status, 1);
   assert.match(r.stderr, /no designiq\.yml \(or legacy bpmiq\.yml\) at the root/); // legacy-name-ok: pins the legacy wording
 });
 
 test("a models folder linked out of the checkout fails the gate, its files unread (review H18)", () => {
-  const outside = mkdtempSync(join(tmpdir(), "designiq-outside-"));
+  const outside = tempDir("designiq-outside-");
   writeFileSync(join(outside, "other.bpmn"), "<definitions/>");
-  const root = mkdtempSync(join(tmpdir(), "designiq-linked-"));
+  const root = tempDir("designiq-linked-");
   writeFileSync(join(root, "designiq.yml"), "models: processes\n");
   symlinkSync(outside, join(root, "processes"));
   const r = spawnSync(process.execPath, [CLI, "--root", root], { encoding: "utf8" });
@@ -79,7 +80,7 @@ test("--format json: one object with every finding and its rule id, the exit cod
 });
 
 test("--format json: a root that is no content repo still answers with one object", () => {
-  const dir = mkdtempSync(join(tmpdir(), "designiq-validate-json-"));
+  const dir = tempDir("designiq-validate-json-");
   const r = run("--root", dir, "--format", "json");
   assert.equal(r.status, 1);
   const report = JSON.parse(r.stdout) as { ok: boolean; findings: { ruleId: string }[] };

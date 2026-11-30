@@ -8,12 +8,12 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 
 import { CLI_USAGE, type CliReport } from "../src/validate.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const CLI = resolve(import.meta.dirname, "../src/cli.ts");
 const EXAMPLE = resolve(import.meta.dirname, "../../../process-documentation");
@@ -21,7 +21,7 @@ const run = (...args: string[]) => spawnSync(process.execPath, [CLI, ...args], {
 
 /** the example content repo, with `edit` applied to its decision's tests */
 function example(edit: (tests: string) => string = (tests) => tests): string {
-  const root = mkdtempSync(join(tmpdir(), "designiq-gate-"));
+  const root = tempDir("designiq-gate-");
   cpSync(EXAMPLE, root, { recursive: true });
   const tests = join(root, "processes/credit-limit-check.tests.yaml");
   writeFileSync(tests, edit(readFileSync(tests, "utf8")));
@@ -82,7 +82,7 @@ test("--format json carries the cases and the decision rule ids, and stays one J
 
 test("a test file that is a link is not read: no file outside the checkout is printed", () => {
   const root = example();
-  const outside = mkdtempSync(join(tmpdir(), "designiq-gate-outside-"));
+  const outside = tempDir("designiq-gate-outside-");
   writeFileSync(join(outside, "secrets.yaml"), "password: hunter2: oops\n");
   const tests = join(root, "processes/credit-limit-check.tests.yaml");
   rmSync(tests);

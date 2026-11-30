@@ -27,6 +27,7 @@ import { DefiniteDenial, type RepoConnectionSource } from "../src/ports/connecti
 import { GitHostError } from "../src/ports/git-provider.ts";
 import { composeSources } from "../src/repos/sources.ts";
 import { outsideCode } from "./outside-code.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const TOKEN = "glpat-test";
 const requests: Array<{ method: string; url: string; body: string; token: string }> = [];
@@ -669,11 +670,10 @@ test("closeTodo: the note that names who closed it runs no quick action", async 
 
 test("a todo on the GitLab names the person as GitLab knows them, filed and closed, and reads their name back whole", async (t) => {
   t.mock.method(console, "log", () => {});
-  const { mkdirSync, mkdtempSync, writeFileSync } = await import("node:fs");
-  const { tmpdir } = await import("node:os");
+  const { mkdirSync, writeFileSync } = await import("node:fs");
   const { join } = await import("node:path");
   const { closeTodoFor, fileTodo, todoPerson } = await import("../src/application/todos.ts");
-  const ws = mkdtempSync(join(tmpdir(), "designiq-gitlab-todo-"));
+  const ws = tempDir("designiq-gitlab-todo-");
   mkdirSync(join(ws, "processes"), { recursive: true });
   writeFileSync(join(ws, "designiq.yml"), "models: processes\n");
   writeFileSync(join(ws, "processes", "who-signs.bpmn"), "<definitions/>");
@@ -1073,12 +1073,11 @@ test("commitEmail: GitLab's private commit email, <id>-<username>@users.noreply.
 });
 
 test("a release on the GitLab: the commit is the person's under their private commit email, the merge request opened", async () => {
-  const { mkdirSync, mkdtempSync, writeFileSync } = await import("node:fs");
-  const { tmpdir } = await import("node:os");
+  const { mkdirSync, writeFileSync } = await import("node:fs");
   const { join } = await import("node:path");
   const { runGit } = await import("../src/adapters/git/run.ts");
   const { release } = await import("../src/release.ts");
-  const root = mkdtempSync(join(tmpdir(), "designiq-gitlab-release-"));
+  const root = tempDir("designiq-gitlab-release-");
   const origin = join(root, "origin.git");
   const workspace = join(root, "workspace");
   const id = ["-c", "user.name=t", "-c", "user.email=t@test"];
@@ -1135,12 +1134,11 @@ const GITLAB_CLOSING =
   /\b(?:[Cc]los(?:e[sd]?|ing)|[Ff]ix(?:e[sd]|ing)?|[Rr]esolv(?:e[sd]?|ing)|[Ii]mplement(?:s|ed|ing)?):? +(?:issues? +)?#\d/;
 
 test("a release on the GitLab: a test case name, a model's text and the title act on nothing there, and the merge request names the releaser as GitLab knows them", async () => {
-  const { mkdirSync, mkdtempSync, writeFileSync } = await import("node:fs");
-  const { tmpdir } = await import("node:os");
+  const { mkdirSync, writeFileSync } = await import("node:fs");
   const { join } = await import("node:path");
   const { runGit } = await import("../src/adapters/git/run.ts");
   const { releaseFiles } = await import("../src/release.ts");
-  const root = mkdtempSync(join(tmpdir(), "designiq-gitlab-release-text-"));
+  const root = tempDir("designiq-gitlab-release-text-");
   const origin = join(root, "origin.git");
   const workspace = join(root, "workspace");
   const id = ["-c", "user.name=t", "-c", "user.email=t@test"];
@@ -1818,12 +1816,11 @@ test("only a description GitLab's rich text editor saved has its escapes undone,
 
 test("a release on the GitLab while another was pushed a moment before: its merge request is opened once GitLab sees the branch; earlier releases of its files are named, the one it supersedes closed", async (t) => {
   t.mock.method(console, "log", () => {});
-  const { mkdirSync, mkdtempSync, writeFileSync } = await import("node:fs");
-  const { tmpdir } = await import("node:os");
+  const { mkdirSync, writeFileSync } = await import("node:fs");
   const { join } = await import("node:path");
   const { runGit } = await import("../src/adapters/git/run.ts");
   const { releaseFiles } = await import("../src/release.ts");
-  const root = mkdtempSync(join(tmpdir(), "designiq-gitlab-race-"));
+  const root = tempDir("designiq-gitlab-race-");
   const origin = join(root, "origin.git");
   const workspace = join(root, "workspace");
   const id = ["-c", "user.name=t", "-c", "user.email=t@test"];
@@ -1935,8 +1932,7 @@ test("a release on the GitLab while another was pushed a moment before: its merg
 });
 
 test("a release whose fetch GitLab refuses for its token (git asks for a user name) asks for a new GITLAB_TOKEN, nothing released", async (t) => {
-  const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
-  const { tmpdir } = await import("node:os");
+  const { mkdirSync, rmSync, writeFileSync } = await import("node:fs");
   const { join } = await import("node:path");
   const { runGit } = await import("../src/adapters/git/run.ts");
   const { releaseFiles } = await import("../src/release.ts");
@@ -1947,7 +1943,7 @@ test("a release whose fetch GitLab refuses for its token (git asks for a user na
   });
   await new Promise<void>((resolve) => refusing.listen(0, "127.0.0.1", resolve));
   t.after(() => refusing.close());
-  const root = mkdtempSync(join(tmpdir(), "designiq-gitlab-refused-"));
+  const root = tempDir("designiq-gitlab-refused-");
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const workspace = join(root, "workspace");
   const id = ["-c", "user.name=t", "-c", "user.email=t@test"];

@@ -7,22 +7,22 @@
  */
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { DataDirTaken, HOLDER_FILE, lockDataDir } from "../src/adapters/sqlite/instance-lock.ts";
 import { gracefulShutdown, type ShutdownDeps } from "../src/http/shutdown.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SERVER = join(HERE, "..", "src", "server.ts");
 const LOCK_MODULE = join(HERE, "..", "src", "adapters", "sqlite", "instance-lock.ts");
 
 test("a second holder is refused at once with waitMs 0, naming the first; released, the data is free", async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "designiq-lock-"));
+  const dir = tempDir("designiq-lock-");
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const first = await lockDataDir(dir, { waitMs: 0, log: () => undefined });
   await assert.rejects(
@@ -38,7 +38,7 @@ test("a second holder is refused at once with waitMs 0, naming the first; releas
 });
 
 test("a second Live Host waits for the first to stop (a restart that overlaps), then takes over", async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "designiq-lock-"));
+  const dir = tempDir("designiq-lock-");
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const first = await lockDataDir(dir, { waitMs: 0, log: () => undefined });
   const lines: string[] = [];
@@ -79,7 +79,7 @@ function holderProcess(dir: string): Promise<ChildProcess> {
 }
 
 test("across processes: held by another process it is refused; that process killed with -9, it is free at once", async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "designiq-lock-"));
+  const dir = tempDir("designiq-lock-");
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const holder = await holderProcess(dir);
   t.after(() => holder.kill("SIGKILL"));
@@ -97,7 +97,7 @@ test("across processes: held by another process it is refused; that process kill
 });
 
 test("a release notes the clean stop; a holder killed with -9 is named to the next one; an older release's file says nothing (finding 43)", async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "designiq-lock-"));
+  const dir = tempDir("designiq-lock-");
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   // a fresh data directory: nobody before
   const first = await lockDataDir(dir, { waitMs: 0, log: () => undefined });
@@ -129,7 +129,7 @@ test("a release notes the clean stop; a holder killed with -9 is named to the ne
 });
 
 test("a release that is not clean notes no stop: the next start names the holder as after a kill -9", async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "designiq-lock-"));
+  const dir = tempDir("designiq-lock-");
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const first = await lockDataDir(dir, { waitMs: 0, log: () => undefined });
   first.release(false);
@@ -163,7 +163,7 @@ async function shutDownOver(dir: string, flush: ShutdownDeps["flush"], failed = 
 }
 
 test("a shutdown that met the hard exit before the flush finished, or gave up a document, is no clean stop (finding 43)", async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "designiq-lock-"));
+  const dir = tempDir("designiq-lock-");
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   // the flush still hangs at the hard exit (a slow disk, a store retry)
   const cut = await shutDownOver(dir, () => new Promise<void>(() => undefined));
@@ -231,8 +231,8 @@ function liveHost(port: number, content: string, data: string, env: Record<strin
 }
 
 test("the real server: a second Live Host on the same data directory does not start; after a kill -9 the next one does", async (t) => {
-  const content = mkdtempSync(join(tmpdir(), "designiq-lock-content-"));
-  const data = mkdtempSync(join(tmpdir(), "designiq-lock-data-"));
+  const content = tempDir("designiq-lock-content-");
+  const data = tempDir("designiq-lock-data-");
   t.after(() => {
     rmSync(content, { recursive: true, force: true });
     rmSync(data, { recursive: true, force: true });

@@ -11,8 +11,7 @@
  *   merging the deleted model into the new one.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
@@ -30,6 +29,7 @@ import { lineageFollowsFile } from "../src/application/lineage-follows-file.ts";
 import { DocSizeGuard } from "../src/domain/doc-size-guard.ts";
 import { CONTENT_CONFIG_FILE } from "../src/repos/content.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const REPO: ConnectedRepo = {
   fullName: "acme/models",
@@ -66,7 +66,7 @@ async function until(what: string, condition: () => boolean, timeoutMs = 8000): 
 }
 
 async function liveHost(path: string, text: string) {
-  const workspace = mkdtempSync(join(tmpdir(), "designiq-lineage-"));
+  const workspace = tempDir("designiq-lineage-");
   mkdirSync(join(workspace, "processes"));
   writeFileSync(join(workspace, CONTENT_CONFIG_FILE), "models: processes\n");
   writeFileSync(join(workspace, path), text);

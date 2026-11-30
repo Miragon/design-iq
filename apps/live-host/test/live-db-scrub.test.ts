@@ -9,8 +9,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
@@ -19,6 +18,7 @@ import { migrateLiveDb, PENDING_KEY } from "../src/adapters/sqlite/migrate.ts";
 import { openLiveDb } from "../src/adapters/sqlite/open.ts";
 import { SessionStore } from "../src/adapters/sqlite/sessions.ts";
 import { TokenService } from "../src/repos/token-minter.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const user = JSON.stringify({ login: "petra", name: "Petra Muster", avatarUrl: null, provider: "oidc" });
 const hour = 60 * 60_000;
@@ -70,7 +70,7 @@ function earlierHost(path: string): { signedIn: string[]; token: string } {
 }
 
 test("after the upgrade boot, no byte of live.db or its WAL holds a session id or the cleartext token", () => {
-  const dir = mkdtempSync(join(tmpdir(), "designiq-scrub-"));
+  const dir = tempDir("designiq-scrub-");
   try {
     const path = join(dir, "live.db");
     const { signedIn, token } = earlierHost(path);
@@ -115,7 +115,7 @@ test("after the upgrade boot, no byte of live.db or its WAL holds a session id o
 });
 
 test("a host nobody was signed in to loses the cleartext token's bytes with the token cache's cleanup", () => {
-  const dir = mkdtempSync(join(tmpdir(), "designiq-scrub-"));
+  const dir = tempDir("designiq-scrub-");
   try {
     const path = join(dir, "live.db");
     const { token } = earlierHost(path);
@@ -136,7 +136,7 @@ test("a host nobody was signed in to loses the cleartext token's bytes with the 
 });
 
 test("a boot with nothing to take out leaves live.db as it is", () => {
-  const dir = mkdtempSync(join(tmpdir(), "designiq-scrub-"));
+  const dir = tempDir("designiq-scrub-");
   try {
     const path = join(dir, "live.db");
     const db = openLiveDb(path);
@@ -190,7 +190,7 @@ function boot(path: string, during?: (sql: string, db: DatabaseSync) => void, fr
 const note = (db: DatabaseSync): unknown => db.prepare("SELECT value FROM meta WHERE key = ?").get(PENDING_KEY);
 
 test("a first start killed before it rewrote live.db: the next start rewrites it, though nothing is left to take out", () => {
-  const dir = mkdtempSync(join(tmpdir(), "designiq-scrub-"));
+  const dir = tempDir("designiq-scrub-");
   try {
     const path = join(dir, "live.db");
     const { signedIn, token } = earlierHost(path);
@@ -246,7 +246,7 @@ test("a first start killed before it rewrote live.db: the next start rewrites it
 });
 
 test("a rewrite that fails (a full disk) is tried again at every start until one succeeds", () => {
-  const dir = mkdtempSync(join(tmpdir(), "designiq-scrub-"));
+  const dir = tempDir("designiq-scrub-");
   try {
     const path = join(dir, "live.db");
     const { signedIn } = earlierHost(path);
@@ -291,7 +291,7 @@ test("a rewrite that fails (a full disk) is tried again at every start until one
 const walBytes = (path: string): number => (existsSync(`${path}-wal`) ? statSync(`${path}-wal`).size : 0);
 
 test("a volume with less room left than the rewrite takes is not rewritten: the start says what it needs, the next with room rewrites", () => {
-  const dir = mkdtempSync(join(tmpdir(), "designiq-scrub-"));
+  const dir = tempDir("designiq-scrub-");
   try {
     const path = join(dir, "live.db");
     const { signedIn } = earlierHost(path);
@@ -338,7 +338,7 @@ test("a volume with less room left than the rewrite takes is not rewritten: the 
 });
 
 test("a rewrite that fails part way into a full disk gives back the room it took in the WAL", () => {
-  const dir = mkdtempSync(join(tmpdir(), "designiq-scrub-"));
+  const dir = tempDir("designiq-scrub-");
   try {
     const path = join(dir, "live.db");
     const { signedIn } = earlierHost(path);

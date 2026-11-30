@@ -7,13 +7,12 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { contentRootFromEnv } from "../tools.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const SERVER = fileURLToPath(new URL("../server.ts", import.meta.url));
 
@@ -76,7 +75,7 @@ test("DEFAULT_ROOT: an empty value stays '' (the cwd) under either name — neve
 
 test("server.ts: the content root arrives under the old name, the new name, and the new one wins", () => {
   // two roots that cannot exist — the usage exit prints the one the server resolved
-  const dir = mkdtempSync(join(tmpdir(), "designiq-mcp-root-"));
+  const dir = tempDir("designiq-mcp-root-");
   const oldRoot = join(dir, "old");
   const newRoot = join(dir, "new");
 

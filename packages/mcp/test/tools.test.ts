@@ -6,8 +6,7 @@
  * process IS a .bpmn, its view is DERIVED from the BPMN.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 
@@ -17,6 +16,7 @@ import { NOTATIONS } from "@designiq/notations";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 
 import { createMcpServer } from "../tools.ts";
+import { tempDir } from "./temp-dir.ts";
 
 // ── slim content fixture: two BPMN processes, one calling the other ──────────
 const ORDER_BPMN = `<?xml version="1.0" encoding="UTF-8"?>
@@ -58,7 +58,7 @@ const INVOICE_BPMN = `<?xml version="1.0" encoding="UTF-8"?>
 </bpmn:definitions>`;
 
 function slimRepo(): string {
-  const root = mkdtempSync(join(tmpdir(), "designiq-mcp-"));
+  const root = tempDir("designiq-mcp-");
   writeFileSync(join(root, "designiq.yml"), "processes: processes\n");
   mkdirSync(join(root, "processes", "subprocesses"), { recursive: true });
   writeFileSync(join(root, "processes", "order-to-cash.bpmn"), ORDER_BPMN);
@@ -214,7 +214,7 @@ test("list_models: grouped by notation, rows enriched via extract+deriveView", a
 test("list_models: one broken model degrades to its bare row, the listing survives", async () => {
   // a live-edited checkout may hold transiently broken files — a per-row
   // throw must never kill the whole tool call
-  const root = mkdtempSync(join(tmpdir(), "designiq-mcp-broken-"));
+  const root = tempDir("designiq-mcp-broken-");
   writeFileSync(join(root, "designiq.yml"), "models: models\n");
   mkdirSync(join(root, "models"), { recursive: true });
   writeFileSync(join(root, "models", "order-to-cash.bpmn"), ORDER_BPMN);
@@ -298,7 +298,7 @@ test("get_model: any-notation resolution, unknown ids list every model with its 
 });
 
 test("get_model / get_view: a Team Topology carries its flows, annotations and title", async () => {
-  const root = mkdtempSync(join(tmpdir(), "designiq-mcp-tt-"));
+  const root = tempDir("designiq-mcp-tt-");
   writeFileSync(join(root, "designiq.yml"), "models: models\n");
   mkdirSync(join(root, "models"), { recursive: true });
   const box = { position: { x: 0, y: 0 }, size: { width: 9, height: 9 } };
@@ -340,7 +340,7 @@ test("get_model / get_view: a Team Topology carries its flows, annotations and t
 });
 
 test("a board: listed with its title, its graph, its view of the models it shows, and the models it shows know it", async () => {
-  const root = mkdtempSync(join(tmpdir(), "designiq-mcp-board-"));
+  const root = tempDir("designiq-mcp-board-");
   writeFileSync(join(root, "designiq.yml"), "models: models\n");
   mkdirSync(join(root, "models", "boards"), { recursive: true });
   writeFileSync(join(root, "models", "order-to-cash.bpmn"), ORDER_BPMN);
@@ -415,7 +415,7 @@ test("a board: listed with its title, its graph, its view of the models it shows
 });
 
 test("shared stems: bpmn wins by default, the notation arg disambiguates, unknown honors the filter", async () => {
-  const root = mkdtempSync(join(tmpdir(), "designiq-mcp-shared-"));
+  const root = tempDir("designiq-mcp-shared-");
   writeFileSync(join(root, "designiq.yml"), "models: models\n");
   mkdirSync(join(root, "models"), { recursive: true });
   writeFileSync(join(root, "models", "order.bpmn"), ORDER_BPMN);
@@ -454,7 +454,7 @@ test("shared stems: bpmn wins by default, the notation arg disambiguates, unknow
 });
 
 test("graph tools: notations without graphHints opt out gracefully; cyclic-only wardley yields the 0-path note", async () => {
-  const root = mkdtempSync(join(tmpdir(), "designiq-mcp-nohints-"));
+  const root = tempDir("designiq-mcp-nohints-");
   writeFileSync(join(root, "designiq.yml"), "models: models\n");
   mkdirSync(join(root, "models"), { recursive: true });
   writeFileSync(join(root, "models", "teams.tt"), JSON.stringify({ version: 2, nodes: [] }));
@@ -582,7 +582,7 @@ test("which_processes_use: finds the caller of a sub-process; misses succeed wit
 });
 
 test("not a content repo: tools report the missing designiq.yml, never crash", async () => {
-  const bare = mkdtempSync(join(tmpdir(), "designiq-mcp-bare-"));
+  const bare = tempDir("designiq-mcp-bare-");
   const s = createMcpServer(bare);
   const [ct, st] = InMemoryTransport.createLinkedPair();
   const c = new Client({ name: "t", version: "0" });
@@ -599,7 +599,7 @@ test("not a content repo: tools report the missing designiq.yml, never crash", a
 });
 
 test("legacy contract file: a repo with only the pre-rename name is still served", async () => {
-  const root = mkdtempSync(join(tmpdir(), "designiq-mcp-legacy-"));
+  const root = tempDir("designiq-mcp-legacy-");
   writeFileSync(join(root, "bpmiq.yml"), "models: models\n"); // legacy-name-ok: persisted in customer repos, readable forever
   mkdirSync(join(root, "models"), { recursive: true });
   writeFileSync(join(root, "models", "order-to-cash.bpmn"), ORDER_BPMN);

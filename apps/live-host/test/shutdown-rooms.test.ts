@@ -12,8 +12,7 @@
  * joins once the shutdown began is closed at once, and the destroy ends.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
@@ -29,6 +28,7 @@ import { StoreHealth } from "../src/application/store-health.ts";
 import { DocSizeGuard } from "../src/domain/doc-size-guard.ts";
 import { CONTENT_CONFIG_FILE } from "../src/repos/content.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const REPO: ConnectedRepo = {
   fullName: "acme/models",
@@ -48,7 +48,7 @@ async function until(what: string, condition: () => boolean, timeoutMs = 8000): 
 }
 
 test("a room that finishes loading during the flush is closed at once: the flush ends, the edit before it is stored", async (t) => {
-  const workspace = mkdtempSync(join(tmpdir(), "designiq-shutdown-rooms-"));
+  const workspace = tempDir("designiq-shutdown-rooms-");
   t.after(() => rmSync(workspace, { recursive: true, force: true }));
   mkdirSync(join(workspace, "processes"));
   writeFileSync(join(workspace, CONTENT_CONFIG_FILE), "models: processes\n");

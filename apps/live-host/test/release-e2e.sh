@@ -51,6 +51,9 @@ bad() { echo "FAIL  $1"; FAIL=$((FAIL+1)); }
 PIDS=()
 cleanup() { for p in "${PIDS[@]:-}"; do kill "$p" 2>/dev/null; done; rm -rf "$E2E"; }
 trap cleanup EXIT
+# every request is bounded: a host or stub that stops answering fails its case instead of
+# hanging the suite (curl takes the last --max-time a call names, so a call's own wins)
+curl() { command curl --max-time 120 "$@"; }
 
 mkdir -p "$E2E/origin/acme" "$E2E/empty" "$E2E/data1" "$E2E/data2"
 

@@ -21,9 +21,8 @@
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import net from "node:net";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
@@ -47,6 +46,7 @@ import { DocSizeGuard } from "../src/domain/doc-size-guard.ts";
 import { CONTENT_CONFIG_FILE } from "../src/repos/content.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
 import { ChangesMovedError, ResetIncompleteError } from "../src/repos/workspaces.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const REPO: ConnectedRepo = {
   fullName: "acme/models",
@@ -123,7 +123,7 @@ async function tcpProxy(port: number) {
  * (the second time it asks whether a migration holds the room)
  */
 async function liveHost(opts: { debounce?: number } = {}) {
-  const workspace = mkdtempSync(join(tmpdir(), "designiq-retired-"));
+  const workspace = tempDir("designiq-retired-");
   mkdirSync(join(workspace, "processes"));
   writeFileSync(join(workspace, CONTENT_CONFIG_FILE), "models: processes\n");
   writeFileSync(join(workspace, ORDER_PATH), MAIN);
@@ -351,6 +351,17 @@ function repoChain(host: Awaited<ReturnType<typeof liveHost>>) {
   return { serial, entered: entered.promise, go: go.resolve, escape: escape.resolve };
 }
 
+/** `step` (an operation reaching a point the test holds it at), or the operation's own
+ *  failure the moment it ends without reaching it */
+function entering(step: Promise<unknown>, operation: Promise<unknown>): Promise<unknown> {
+  return Promise.race([
+    step,
+    operation.then(() => {
+      throw new Error("the operation ended before it reached the point the test holds it at");
+    }),
+  ]);
+}
+
 /** `done` within `ms`, or a failure naming `what` (a wait that never ends) */
 async function within<T>(what: string, done: Promise<T>, ms = 5000): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
@@ -409,7 +420,9 @@ test("a rename, a move or a delete in the repository's chain while the room's st
                 serial: chain.serial,
               },
             );
-    await chain.entered;
+    // an operation that fails before it enters the chain fails the test at once: awaited
+    // alone, the chain's entry waited for good (a run hung here for 14 hours)
+    await within(`the ${op} enters the repository's chain`, entering(chain.entered, done));
     // an agent's save while the operation holds the chain: its store waits for the checkout
     const direct = await host.server.hocuspocus.openDirectConnection(ORDER);
     await direct.transact((doc) => doc.getText(CONTENT_KEY).insert(0, `<!-- saved before the ${op} -->`));
@@ -504,7 +517,7 @@ test("a delete while a room's load is on its way: the load is refused, and the d
       },
     );
     // the load goes on while the delete holds the room: it asks once the delete let go of it
-    await holding.promise;
+    await within("the delete holds the room", entering(holding.promise, deleted));
     host.gates.loadEnd = undefined;
     loadEnd.resolve();
     assert.deepEqual((await deleted).deleted, [ORDER_PATH]);

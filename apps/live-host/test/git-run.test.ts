@@ -3,13 +3,11 @@
  * remote ends when the remote stalls, a local one never gets a limit (review H10, H12).
  */
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { test } from "node:test";
 
 import { gitSubcommand, NETWORK_LIMIT_MS, runGit } from "../src/adapters/git/run.ts";
+import { tempDir } from "./temp-dir.ts";
 
 test("gitSubcommand: past -C, -c and flags; only remote commands have a limit", () => {
   assert.equal(gitSubcommand(["-C", "/ws", "-c", "core.quotepath=false", "fetch", "origin"]), "fetch");
@@ -27,7 +25,7 @@ test("a remote that accepts the connection and never answers: the fetch ends at 
   const server = createServer((socket) => void held.push(socket));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const port = (server.address() as { port: number }).port;
-  const dir = mkdtempSync(join(tmpdir(), "designiq-gitrun-"));
+  const dir = tempDir("designiq-gitrun-");
   await runGit(["init", "-q", dir]);
   const started = Date.now();
   try {

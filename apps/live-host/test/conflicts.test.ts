@@ -4,8 +4,7 @@
  * mechanics of takeUpstream / keepWorkspace are covered in workspaces.test.ts.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
@@ -13,6 +12,7 @@ import { AppError } from "@designiq/http-kit";
 
 import { type ConflictDeps, conflictVersions, resolveConflict } from "../src/application/conflicts.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const REPO: ConnectedRepo = {
   fullName: "acme/models",
@@ -185,11 +185,13 @@ test("resolveConflict: main's version over a room only the person asking has ope
 });
 
 test("conflictVersions: both versions of a flagged file and who has it open; an unflagged path, or a link, reads nothing", async () => {
-  const ws = mkdtempSync(join(tmpdir(), "designiq-conflict-"));
+  const ws = tempDir("designiq-conflict-");
   mkdirSync(join(ws, "processes"));
   writeFileSync(join(ws, "processes", "order.bpmn"), "<bpmn>ours</bpmn>");
-  writeFileSync(join(tmpdir(), "designiq-secret.txt"), "secret");
-  symlinkSync(join(tmpdir(), "designiq-secret.txt"), join(ws, "processes", "linked.bpmn"));
+  // a file outside the workspace, in a folder of its own that the run removes
+  const secret = join(tempDir("designiq-outside-"), "designiq-secret.txt");
+  writeFileSync(secret, "secret");
+  symlinkSync(secret, join(ws, "processes", "linked.bpmn"));
   const asked: string[] = [];
   const d = {
     ...deps().deps,

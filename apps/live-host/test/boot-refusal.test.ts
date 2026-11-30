@@ -5,17 +5,18 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+
+import { tempDir } from "./temp-dir.ts";
 
 const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
 const OAUTH_SECRET = "oauth-secret-must-not-leak";
 
 test("the oidc gate refuses the boot after the warnings, and no secret value is printed", (t) => {
-  const dataDir = mkdtempSync(join(tmpdir(), "live-host-boot-refusal-"));
+  const dataDir = tempDir("live-host-boot-refusal-");
   t.after(() => rmSync(dataDir, { recursive: true, force: true }));
   const boot = spawnSync(process.execPath, [SERVER], {
     encoding: "utf8",
@@ -51,7 +52,7 @@ test("the oidc gate refuses the boot after the warnings, and no secret value is 
 });
 
 test("a cell does not start without authentication: its tenant boundary would be gone (review L57)", (t) => {
-  const dataDir = mkdtempSync(join(tmpdir(), "live-host-boot-refusal-"));
+  const dataDir = tempDir("live-host-boot-refusal-");
   t.after(() => rmSync(dataDir, { recursive: true, force: true }));
   const boot = spawnSync(process.execPath, [SERVER], {
     encoding: "utf8",
@@ -69,7 +70,7 @@ test("a cell does not start without authentication: its tenant boundary would be
 });
 
 test("LIVE_OIDC_LOGOUT takes idp or local; anything else refuses the boot, naming both", (t) => {
-  const dataDir = mkdtempSync(join(tmpdir(), "live-host-boot-refusal-"));
+  const dataDir = tempDir("live-host-boot-refusal-");
   t.after(() => rmSync(dataDir, { recursive: true, force: true }));
   const boot = spawnSync(process.execPath, [SERVER], {
     encoding: "utf8",
@@ -81,7 +82,7 @@ test("LIVE_OIDC_LOGOUT takes idp or local; anything else refuses the boot, namin
 });
 
 test("GITLAB_COMMIT_EMAIL_HOSTNAME that is no host name refuses the boot: it ends up in every release commit's author", (t) => {
-  const dataDir = mkdtempSync(join(tmpdir(), "live-host-boot-refusal-"));
+  const dataDir = tempDir("live-host-boot-refusal-");
   t.after(() => rmSync(dataDir, { recursive: true, force: true }));
   const boot = spawnSync(process.execPath, [SERVER], {
     encoding: "utf8",
@@ -101,7 +102,7 @@ test("GITLAB_COMMIT_EMAIL_HOSTNAME that is no host name refuses the boot: it end
 });
 
 test("LIVE_OIDC_LOGOUT_URL that is no absolute http(s) URL refuses the boot, not every sign-out", (t) => {
-  const dataDir = mkdtempSync(join(tmpdir(), "live-host-boot-refusal-"));
+  const dataDir = tempDir("live-host-boot-refusal-");
   t.after(() => rmSync(dataDir, { recursive: true, force: true }));
   const boot = spawnSync(process.execPath, [SERVER], {
     encoding: "utf8",
@@ -133,7 +134,7 @@ test("a number or switch the host cannot read stops the boot with its name and v
     ["LIVE_MCP_READONLY", "ture", 'LIVE_MCP_READONLY must be 1 or 0 (also true/false, yes/no, on/off) (got "ture")'],
     ["LIVE_LOG_FORMAT", "xml", 'LIVE_LOG_FORMAT must be one of text, json (got "xml")'],
   ] as const) {
-    const dataDir = mkdtempSync(join(tmpdir(), "live-host-boot-refusal-"));
+    const dataDir = tempDir("live-host-boot-refusal-");
     t.after(() => rmSync(dataDir, { recursive: true, force: true }));
     const boot = spawnSync(process.execPath, [SERVER], {
       encoding: "utf8",

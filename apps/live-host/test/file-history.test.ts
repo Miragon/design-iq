@@ -6,8 +6,7 @@
  * (FileCommitWire/FileAtCommitWire).
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
@@ -19,6 +18,7 @@ import { fileAtCommit, fileHistory, type HistoryDeps } from "../src/application/
 import { isCommitSha, parseFileLog } from "../src/domain/file-history.ts";
 import type { ConnectedRepo, RepoRegistry } from "../src/repos/registry.ts";
 import { WorkspaceManager } from "../src/repos/workspaces.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const REPO: ConnectedRepo = {
   fullName: "acme/models",
@@ -137,7 +137,7 @@ const GIT_ID = ["-c", "user.name=t", "-c", "user.email=t@test"];
 
 /** a checkout at the manager's expected location with two commits on main */
 async function gitWorkspace() {
-  const dataDir = mkdtempSync(join(tmpdir(), "designiq-history-"));
+  const dataDir = tempDir("designiq-history-");
   const checkout = join(dataDir, "workspaces", "acme", "models");
   const rel = "processes/order/order.bpmn";
   mkdirSync(join(checkout, "processes", "order"), { recursive: true });
@@ -151,7 +151,7 @@ async function gitWorkspace() {
   const workspaces = new WorkspaceManager({
     dataDir,
     hostRepo: "other/host",
-    hostRoot: mkdtempSync(join(tmpdir(), "designiq-hostroot-")),
+    hostRoot: tempDir("designiq-hostroot-"),
     registry: { tokenFor: async () => undefined } as unknown as RepoRegistry,
     githubBaseUrl: "https://github.example",
   });
@@ -195,7 +195,7 @@ test("fileHistory: a renamed file lists only fetchable commits (no --follow dead
 });
 
 test("fileHistory: a directory without git yields an empty history", async () => {
-  const dataDir = mkdtempSync(join(tmpdir(), "designiq-history-nogit-"));
+  const dataDir = tempDir("designiq-history-nogit-");
   mkdirSync(join(dataDir, "workspaces", "acme", "models"), { recursive: true });
   const workspaces = new WorkspaceManager({
     dataDir,

@@ -3,10 +3,9 @@
  * main process) and who gets through the endpoint (over real HTTP).
  */
 import assert from "node:assert/strict";
-import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { connect } from "node:net";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -20,9 +19,10 @@ import { INSTRUCTIONS } from "../src/agent/server.ts";
 import type { RemoteResult } from "../src/core/ipc.ts";
 import { defaultPreferences, type Preferences } from "../src/core/preferences.ts";
 import { DEFAULT_TUNING } from "../src/core/settings.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const KEY = "k".repeat(43);
-const work = mkdtempSync(join(tmpdir(), "beluga-agent-"));
+const work = tempDir("beluga-agent-");
 const transcript = join(work, "beluga-2026-11-21-1430.txt");
 
 /** the main process as the tools see it, with a record of what they asked it to do; a start writes to `file` */

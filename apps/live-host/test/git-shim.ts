@@ -6,9 +6,10 @@
  * tests one after another (node:test's default within a file).
  */
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+
+import { tempDir } from "./temp-dir.ts";
 
 const realGit = execFileSync("sh", ["-c", "command -v git"]).toString().trim();
 
@@ -17,7 +18,7 @@ export async function withGitShim<T>(
   fn: (calls: () => string[]) => Promise<T>,
   opts: { slowFetchS?: number } = {},
 ): Promise<T> {
-  const dir = mkdtempSync(join(tmpdir(), "designiq-git-shim-"));
+  const dir = tempDir("designiq-git-shim-");
   const log = join(dir, "calls.log");
   writeFileSync(log, "");
   const slow = opts.slowFetchS ? `case " $* " in *" fetch "*) sleep ${opts.slowFetchS} ;; esac\n` : "";

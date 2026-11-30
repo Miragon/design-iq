@@ -18,9 +18,8 @@
  *   the page on disk changed (a deploy).
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
@@ -30,6 +29,7 @@ import { SessionStore } from "../src/adapters/sqlite/sessions.ts";
 import { type ApiOptions, startApi } from "../src/http/api.ts";
 import { spaPolicy } from "../src/http/browser-guard.ts";
 import { acceptsEncoding, entryScript } from "../src/http/static.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const PUBLIC_URL = "http://live.test";
 const page = (entry: string): string =>
@@ -43,7 +43,7 @@ let base = "";
 let close: () => Promise<void>;
 
 before(async () => {
-  dist = mkdtempSync(join(tmpdir(), "designiq-webdist-"));
+  dist = tempDir("designiq-webdist-");
   mkdirSync(join(dist, "assets"));
   writeFileSync(join(dist, "index.html"), page("/assets/index-OLD1.js"));
   writeFileSync(join(dist, "mermaid-frame.html"), "<!doctype html><title>frame</title>\n");

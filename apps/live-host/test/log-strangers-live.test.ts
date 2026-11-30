@@ -9,9 +9,8 @@
  * sign-in) and everything after the sign-in are logged as any.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
@@ -31,6 +30,7 @@ import { wsGate } from "../src/http/ws-gate.ts";
 import { asHost, installLogger, type LogLevel } from "../src/log.ts";
 import { CONTENT_CONFIG_FILE } from "../src/repos/content.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const REPO: ConnectedRepo = {
   fullName: "acme/models",
@@ -63,7 +63,7 @@ installLogger({
   stranger: (line) => strangers.line("lines of ws connections not signed in", `ws connection not signed in: ${line}`),
 });
 
-const workspace = mkdtempSync(join(tmpdir(), "designiq-strangers-"));
+const workspace = tempDir("designiq-strangers-");
 mkdirSync(join(workspace, "processes"));
 writeFileSync(join(workspace, CONTENT_CONFIG_FILE), "models: processes\n");
 writeFileSync(join(workspace, "processes", "order.bpmn"), '<definitions id="order" />\n');

@@ -9,11 +9,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { after, test } from "node:test";
 
 import { parse } from "yaml";
+
+import { tempDir } from "./temp-dir.ts";
 
 const REPO = resolve(import.meta.dirname, "../../..");
 
@@ -46,7 +47,7 @@ const publishNpm = read("publish-npm.yml");
 const build = publishNpm.jobs.build!;
 const publish = publishNpm.jobs.publish!;
 
-const scratch = mkdtempSync(join(tmpdir(), "designiq-publish-workflow-"));
+const scratch = tempDir("designiq-publish-workflow-");
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
 test("publish-npm.yml grants nothing by default, and only the publish job can mint an OIDC token", () => {

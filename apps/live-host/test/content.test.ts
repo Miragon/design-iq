@@ -11,9 +11,8 @@
  * unlike the vector it survives doc unload/reseed cycles between read and save.
  */
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
@@ -42,6 +41,7 @@ import { newDmnXml } from "../src/domain/dmn-template.ts";
 import { DocSizeGuard } from "../src/domain/doc-size-guard.ts";
 import { CONTENT_CONFIG_FILE, loadContentConfig } from "../src/repos/content.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const REPO: ConnectedRepo = {
   fullName: "acme/models",
@@ -81,7 +81,7 @@ function setup(
     refuse?: { on: boolean };
   } = {},
 ) {
-  const ws = mkdtempSync(join(tmpdir(), "designiq-content-"));
+  const ws = tempDir("designiq-content-");
   mkdirSync(join(ws, "processes"), { recursive: true });
   if (over.contentRepo !== false) {
     writeFileSync(join(ws, over.configFile ?? CONTENT_CONFIG_FILE), "processes: processes\n");

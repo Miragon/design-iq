@@ -5,14 +5,14 @@
  * never call a file missing that the reader just wrote.
  */
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
 import { notContentRepoError } from "../cli.ts";
+import { tempDir } from "./temp-dir.ts";
 
-const ws = (): string => mkdtempSync(join(tmpdir(), "notations-cli-"));
+const ws = (): string => tempDir("notations-cli-");
 
 test("notContentRepoError: no contract file at all names both accepted names", () => {
   const w = ws();

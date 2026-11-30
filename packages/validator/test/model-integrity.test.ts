@@ -25,12 +25,12 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 
 import { checkBpmnXml, checkDmnXml, checkModel, type Finding } from "../src/validate.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const EXAMPLE = resolve(import.meta.dirname, "../../../process-documentation/processes");
 const ORDER = readFileSync(join(EXAMPLE, "order-to-cash.bpmn"), "utf8");
@@ -347,7 +347,7 @@ test("review of M13: a processing instruction inside an element is no element, a
 
 /** a content repo under tmp with `files` (repo-relative path → text) */
 function repo(files: Record<string, string>): string {
-  const root = mkdtempSync(join(tmpdir(), "designiq-validate-dup-"));
+  const root = tempDir("designiq-validate-dup-");
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), text);

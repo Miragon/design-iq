@@ -7,8 +7,7 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
@@ -22,6 +21,7 @@ import { followRename, RenameWaits, setAside } from "../src/application/repo-ren
 import type { RepoConnectionSource, SourceRepo } from "../src/ports/connection-source.ts";
 import { type ConnectedRepo, RepoRegistry } from "../src/repos/registry.ts";
 import { WorkspaceManager } from "../src/repos/workspaces.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const GITLAB = -1;
 
@@ -302,7 +302,7 @@ test("moveRepoRows: lineages, activity, favorites, visits, access answers and to
 
 test("followRename: the checkout and live.db's rows move to the new name, unreleased edits included; an open model makes it wait", async () => {
   const GIT_ENV = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" };
-  const data = mkdtempSync(join(tmpdir(), "designiq-rename-"));
+  const data = tempDir("designiq-rename-");
   const ws = join(data, "workspaces", "acme", "models");
   mkdirSync(join(ws, "processes"), { recursive: true });
   execFileSync("git", ["init", "-q", "-b", "main", ws], { env: GIT_ENV });
@@ -310,7 +310,7 @@ test("followRename: the checkout and live.db's rows move to the new name, unrele
   const wm = new WorkspaceManager({
     dataDir: data,
     hostRepo: "Miragon/design-iq",
-    hostRoot: mkdtempSync(join(tmpdir(), "designiq-host-")),
+    hostRoot: tempDir("designiq-host-"),
     registry: {} as RepoRegistry,
     githubBaseUrl: "https://github.com",
   });
@@ -347,7 +347,7 @@ test("followRename: the checkout and live.db's rows move to the new name, unrele
 
 test("setAside: the checkout and live.db's rows of a name that carries another repository now move out of its way; an open model makes it wait", async () => {
   const GIT_ENV = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" };
-  const data = mkdtempSync(join(tmpdir(), "designiq-aside-"));
+  const data = tempDir("designiq-aside-");
   const ws = join(data, "workspaces", "acme", "models");
   mkdirSync(join(ws, "processes"), { recursive: true });
   execFileSync("git", ["init", "-q", "-b", "main", ws], { env: GIT_ENV });
@@ -355,7 +355,7 @@ test("setAside: the checkout and live.db's rows of a name that carries another r
   const wm = new WorkspaceManager({
     dataDir: data,
     hostRepo: "Miragon/design-iq",
-    hostRoot: mkdtempSync(join(tmpdir(), "designiq-host-")),
+    hostRoot: tempDir("designiq-host-"),
     registry: {} as RepoRegistry,
     githubBaseUrl: "https://github.com",
   });

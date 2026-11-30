@@ -8,8 +8,7 @@
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
@@ -37,6 +36,7 @@ import { installLogger } from "../src/log.ts";
 import type { GitProvider } from "../src/ports/git-provider.ts";
 import { CONTENT_CONFIG_FILE, loadContentConfig } from "../src/repos/content.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const repo = (fullName: string): ConnectedRepo => ({
   fullName,
@@ -79,7 +79,7 @@ after(async () => {
 
 before(async () => {
   for (const r of REPOS) {
-    const ws = mkdtempSync(join(tmpdir(), "designiq-api-"));
+    const ws = tempDir("designiq-api-");
     mkdirSync(join(ws, "processes"), { recursive: true });
     writeFileSync(join(ws, CONTENT_CONFIG_FILE), "models: processes\n");
     writeFileSync(join(ws, PATH), VALID);
@@ -126,7 +126,7 @@ before(async () => {
   const bot = sessions.create({ login: "demo", name: "demo", avatarUrl: null, provider: "github" });
   AUTH = { authorization: `Bearer ${bot.id}` };
   const opts: ApiOptions = {
-    webDist: mkdtempSync(join(tmpdir(), "designiq-webdist-")),
+    webDist: tempDir("designiq-webdist-"),
     publicUrl: "http://live.test",
     github: {} as GitProvider,
     providerFor: (r) =>
@@ -565,7 +565,7 @@ test("an error nobody worded is a 500 with a fixed text and the request id, sign
   const local = new SessionStore(new DatabaseSync(":memory:"));
   const who = local.create({ login: "petra", name: "Petra", avatarUrl: null, provider: "oidc" });
   const server = startApi(0, {
-    webDist: mkdtempSync(join(tmpdir(), "designiq-webdist-")),
+    webDist: tempDir("designiq-webdist-"),
     publicUrl: "http://live.test",
     github: {} as GitProvider,
     sessions: local,

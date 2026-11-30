@@ -12,7 +12,6 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -20,7 +19,6 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
@@ -35,6 +33,7 @@ import { loadContentConfig } from "../src/repos/content.ts";
 import type { ConnectedRepo, RepoRegistry } from "../src/repos/registry.ts";
 import { ChangesMovedError, NotKeptError, ResetIncompleteError, WorkspaceManager } from "../src/repos/workspaces.ts";
 import { withGitShim } from "./git-shim.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const repo = (fullName: string): ConnectedRepo => ({
   fullName,
@@ -56,8 +55,8 @@ function manager(hostRoot: string, dataDir: string) {
 }
 
 test("isHostRepo: true only for the host repo WITH a root contract file (legacy name)", () => {
-  const hostRoot = mkdtempSync(join(tmpdir(), "designiq-host-"));
-  const data = mkdtempSync(join(tmpdir(), "designiq-data-"));
+  const hostRoot = tempDir("designiq-host-");
+  const data = tempDir("designiq-data-");
   const wm = manager(hostRoot, data);
   // no contract file yet → the host checkout is NOT served in place (cloned like any repo)
   assert.equal(wm.isHostRepo("Miragon/design-iq"), false);
@@ -68,8 +67,8 @@ test("isHostRepo: true only for the host repo WITH a root contract file (legacy 
 });
 
 test("isHostRepo: a host root whose contract file is designiq.yml is served in place too", () => {
-  const hostRoot = mkdtempSync(join(tmpdir(), "designiq-host-"));
-  const data = mkdtempSync(join(tmpdir(), "designiq-data-"));
+  const hostRoot = tempDir("designiq-host-");
+  const data = tempDir("designiq-data-");
   const wm = manager(hostRoot, data);
   assert.equal(wm.isHostRepo("Miragon/design-iq"), false);
   // the bind-mount case: a checkout that only carries the new name must not be
@@ -81,8 +80,8 @@ test("isHostRepo: a host root whose contract file is designiq.yml is served in p
 });
 
 test("dir: host repo → its checkout in place; other repos → dataDir/workspaces/<owner>/<name>", () => {
-  const hostRoot = mkdtempSync(join(tmpdir(), "designiq-host-"));
-  const data = mkdtempSync(join(tmpdir(), "designiq-data-"));
+  const hostRoot = tempDir("designiq-host-");
+  const data = tempDir("designiq-data-");
   writeFileSync(join(hostRoot, "designiq.yml"), "models: processes\n");
   const wm = manager(hostRoot, data);
   // the checkout root, NOT a content subdirectory — the designiq.yml folder is the
@@ -108,9 +107,9 @@ const git = (cwd: string, ...args: string[]) =>
 
 /** a bare "origin" seeded on main with processes/order.bpmn = "v1" */
 function bareOrigin(): string {
-  const bare = mkdtempSync(join(tmpdir(), "designiq-bare-"));
+  const bare = tempDir("designiq-bare-");
   git(bare, "init", "--bare", "-b", "main");
-  const seed = mkdtempSync(join(tmpdir(), "designiq-seed-"));
+  const seed = tempDir("designiq-seed-");
   git(seed, "clone", bare, ".");
   writeFileSync(join(seed, "designiq.yml"), "models: processes\n");
   mkdirSync(join(seed, "processes"), { recursive: true });
@@ -123,7 +122,7 @@ function bareOrigin(): string {
 
 test("resetToDefault: discards dirty edits + untracked files, hard-resets onto origin, reports affected paths", async () => {
   const bare = bareOrigin();
-  const data = mkdtempSync(join(tmpdir(), "designiq-data-"));
+  const data = tempDir("designiq-data-");
   const wsDir = join(data, "workspaces", "acme", "models");
   mkdirSync(dirname(wsDir), { recursive: true });
   git(data, "clone", bare, wsDir); // workspace @ v1
@@ -133,13 +132,13 @@ test("resetToDefault: discards dirty edits + untracked files, hard-resets onto o
   writeFileSync(join(wsDir, "processes", "new.bpmn"), "brand new");
 
   // upstream advanced main since the clone (a merged release)
-  const seed = mkdtempSync(join(tmpdir(), "designiq-seed2-"));
+  const seed = tempDir("designiq-seed2-");
   git(seed, "clone", bare, ".");
   writeFileSync(join(seed, "processes", "order.bpmn"), "v2");
   git(seed, "commit", "-am", "v2");
   git(seed, "push", "origin", "main");
 
-  const hostRoot = mkdtempSync(join(tmpdir(), "designiq-host-")); // no contract file → not the host repo
+  const hostRoot = tempDir("designiq-host-"); // no contract file → not the host repo
   const wm = new WorkspaceManager({
     dataDir: data,
     hostRepo: "Miragon/design-iq",
@@ -169,7 +168,7 @@ test("resetToDefault: discards dirty edits + untracked files, hard-resets onto o
 
 test("discardPreview + resetToDefault: only unreleased changes are listed, by their real names; any change since the preview refuses; the copy holds everything (review of H5)", async () => {
   const bare = bareOrigin();
-  const seed = mkdtempSync(join(tmpdir(), "designiq-seed3-"));
+  const seed = tempDir("designiq-seed3-");
   git(seed, "clone", bare, ".");
   writeFileSync(join(seed, "processes", "Rechnungsprüfung.bpmn"), "r1");
   writeFileSync(join(seed, ".gitignore"), "drafts/\n");
@@ -179,7 +178,7 @@ test("discardPreview + resetToDefault: only unreleased changes are listed, by th
   git(seed, "add", "-f", "drafts/plan.md"); // tracked, though the ignore rule matches it
   git(seed, "commit", "-m", "more");
   git(seed, "push", "origin", "main");
-  const data = mkdtempSync(join(tmpdir(), "designiq-data-"));
+  const data = tempDir("designiq-data-");
   const wsDir = join(data, "workspaces", "acme", "models");
   mkdirSync(dirname(wsDir), { recursive: true });
   git(data, "clone", bare, wsDir);
@@ -194,7 +193,7 @@ test("discardPreview + resetToDefault: only unreleased changes are listed, by th
   const wm = new WorkspaceManager({
     dataDir: data,
     hostRepo: "Miragon/design-iq",
-    hostRoot: mkdtempSync(join(tmpdir(), "designiq-host-")),
+    hostRoot: tempDir("designiq-host-"),
     registry: { tokenFor: async () => undefined } as unknown as RepoRegistry,
     githubBaseUrl: "https://github.com",
   });
@@ -231,7 +230,7 @@ test("discardPreview + resetToDefault: only unreleased changes are listed, by th
 
 test("resetToDefault: no copy, no reset: a git that cannot write the copy leaves every edit in place", async () => {
   const bare = bareOrigin();
-  const data = mkdtempSync(join(tmpdir(), "designiq-data-"));
+  const data = tempDir("designiq-data-");
   const wsDir = join(data, "workspaces", "acme", "models");
   mkdirSync(dirname(wsDir), { recursive: true });
   git(data, "clone", bare, wsDir);
@@ -239,7 +238,7 @@ test("resetToDefault: no copy, no reset: a git that cannot write the copy leaves
   const wm = new WorkspaceManager({
     dataDir: data,
     hostRepo: "Miragon/design-iq",
-    hostRoot: mkdtempSync(join(tmpdir(), "designiq-host-")),
+    hostRoot: tempDir("designiq-host-"),
     registry: { tokenFor: async () => undefined } as unknown as RepoRegistry,
     githubBaseUrl: "https://github.com",
   });
@@ -255,7 +254,7 @@ test("resetToDefault: no copy, no reset: a git that cannot write the copy leaves
 
 test("resetToDefault: a cleanup that fails after git reset --hard says the files are main's and names them; a second reset finishes it", async () => {
   const bare = bareOrigin();
-  const data = mkdtempSync(join(tmpdir(), "designiq-data-"));
+  const data = tempDir("designiq-data-");
   const wsDir = join(data, "workspaces", "acme", "models");
   mkdirSync(dirname(wsDir), { recursive: true });
   git(data, "clone", bare, wsDir);
@@ -265,7 +264,7 @@ test("resetToDefault: a cleanup that fails after git reset --hard says the files
   mkdirSync(drafts);
   writeFileSync(join(drafts, "draft.bpmn"), "draft");
   // upstream moved on meanwhile
-  const seed = mkdtempSync(join(tmpdir(), "designiq-seed4-"));
+  const seed = tempDir("designiq-seed4-");
   git(seed, "clone", bare, ".");
   writeFileSync(join(seed, "processes", "order.bpmn"), "v2");
   git(seed, "commit", "-am", "v2");
@@ -273,7 +272,7 @@ test("resetToDefault: a cleanup that fails after git reset --hard says the files
   const wm = new WorkspaceManager({
     dataDir: data,
     hostRepo: "Miragon/design-iq",
-    hostRoot: mkdtempSync(join(tmpdir(), "designiq-host-")),
+    hostRoot: tempDir("designiq-host-"),
     registry: { tokenFor: async () => undefined } as unknown as RepoRegistry,
     githubBaseUrl: "https://github.com",
   });
@@ -301,8 +300,8 @@ test("resetToDefault: a cleanup that fails after git reset --hard says the files
 });
 
 test("resetToDefault: refuses the in-place host checkout (would wipe the operator's tree)", async () => {
-  const hostRoot = mkdtempSync(join(tmpdir(), "designiq-host-"));
-  const data = mkdtempSync(join(tmpdir(), "designiq-data-"));
+  const hostRoot = tempDir("designiq-host-");
+  const data = tempDir("designiq-data-");
   writeFileSync(join(hostRoot, "designiq.yml"), "models: processes\n"); // now it IS the host repo
   const wm = manager(hostRoot, data);
   await assert.rejects(wm.resetToDefault(repo("Miragon/design-iq")), /in-place host checkout/);
@@ -313,16 +312,16 @@ test("resetToDefault: refuses the in-place host checkout (would wipe the operato
 /** a bare origin + a workspace clone + a second clone that plays "everyone
  *  else" (merges, outside edits), wired like server.ts wires the hooks */
 function catchUpFixture(files: Record<string, string>) {
-  const bare = mkdtempSync(join(tmpdir(), "designiq-bare-"));
+  const bare = tempDir("designiq-bare-");
   git(bare, "init", "--bare", "-b", "main");
-  const upstreamDir = mkdtempSync(join(tmpdir(), "designiq-upstream-"));
+  const upstreamDir = tempDir("designiq-upstream-");
   git(upstreamDir, "clone", bare, ".");
   writeFiles(upstreamDir, { "designiq.yml": "models: processes\n", ...files });
   git(upstreamDir, "add", "-A");
   git(upstreamDir, "commit", "-m", "initial");
   git(upstreamDir, "push", "origin", "main");
 
-  const data = mkdtempSync(join(tmpdir(), "designiq-data-"));
+  const data = tempDir("designiq-data-");
   const ws = join(data, "workspaces", "acme", "models");
   mkdirSync(dirname(ws), { recursive: true });
   git(data, "clone", bare, ws);
@@ -330,7 +329,7 @@ function catchUpFixture(files: Record<string, string>) {
   const wm = new WorkspaceManager({
     dataDir: data,
     hostRepo: "Miragon/design-iq",
-    hostRoot: mkdtempSync(join(tmpdir(), "designiq-host-")), // no contract file → not the host repo
+    hostRoot: tempDir("designiq-host-"), // no contract file → not the host repo
     registry: { tokenFor: async () => undefined } as unknown as RepoRegistry,
     githubBaseUrl: "https://github.com",
   });
@@ -1002,7 +1001,7 @@ test("Load latest whose fetch outlasts its limit says it timed out, in words, no
   const wm = new WorkspaceManager({
     dataDir: dirname(dirname(dirname(f.ws))),
     hostRepo: "Miragon/design-iq",
-    hostRoot: mkdtempSync(join(tmpdir(), "designiq-host-")),
+    hostRoot: tempDir("designiq-host-"),
     registry: { tokenFor: async () => undefined } as unknown as RepoRegistry,
     githubBaseUrl: "https://github.com",
     catchUpFetchMs: 300,
@@ -1224,8 +1223,8 @@ test("renameCheckout: a repository renamed on its host takes its checkout along,
 
 test("ensure after a rename on the same host: origin points at the new name, never through the old one's redirect", async () => {
   const bare = bareOrigin();
-  const data = mkdtempSync(join(tmpdir(), "designiq-data-"));
-  const base = mkdtempSync(join(tmpdir(), "designiq-remotes-"));
+  const data = tempDir("designiq-data-");
+  const base = tempDir("designiq-remotes-");
   mkdirSync(join(base, "acme"));
   const ws = join(data, "workspaces", "acme", "flows");
   mkdirSync(dirname(ws), { recursive: true });
@@ -1237,7 +1236,7 @@ test("ensure after a rename on the same host: origin points at the new name, nev
     const wm = new WorkspaceManager({
       dataDir: data,
       hostRepo: "Miragon/design-iq",
-      hostRoot: mkdtempSync(join(tmpdir(), "designiq-host-")),
+      hostRoot: tempDir("designiq-host-"),
       registry: { tokenFor: async () => undefined } as unknown as RepoRegistry,
       githubBaseUrl: "https://github.com",
     });
@@ -1251,9 +1250,9 @@ test("ensure after a rename on the same host: origin points at the new name, nev
 });
 
 test("reconcile / markReleased: never touch the in-place host checkout", async () => {
-  const hostRoot = mkdtempSync(join(tmpdir(), "designiq-host-"));
+  const hostRoot = tempDir("designiq-host-");
   writeFileSync(join(hostRoot, "designiq.yml"), "models: processes\n"); // not even a git repo
-  const wm = manager(hostRoot, mkdtempSync(join(tmpdir(), "designiq-data-")));
+  const wm = manager(hostRoot, tempDir("designiq-data-"));
   await wm.reconcile(repo("Miragon/design-iq")); // would throw on any git call
   await wm.markReleased(repo("Miragon/design-iq"), "deadbeef", ["processes/a.bpmn"]);
   assert.deepEqual(await wm.conflicts(repo("Miragon/design-iq")), []);
@@ -1336,11 +1335,11 @@ test("recordRenames: a rename released and merged ends its pair — renaming the
 
 test("onDefaultBranch: clone and hard reset report origin's tip commit time; recordDefaultBranch on demand (#213)", async () => {
   // LIVE_GIT_URL_OVERRIDE maps the clone URL to <root>/<owner>/<name>.git
-  const root = mkdtempSync(join(tmpdir(), "designiq-remotes-"));
+  const root = tempDir("designiq-remotes-");
   const bare = join(root, "acme", "models.git");
   mkdirSync(bare, { recursive: true });
   git(bare, "init", "--bare", "-b", "main");
-  const seed = mkdtempSync(join(tmpdir(), "designiq-seed-"));
+  const seed = tempDir("designiq-seed-");
   git(seed, "clone", bare, ".");
   const commitAt = (iso: string, message: string) => {
     writeFileSync(join(seed, "designiq.yml"), `models: processes # ${message}\n`);
@@ -1354,9 +1353,9 @@ test("onDefaultBranch: clone and hard reset report origin's tip commit time; rec
   process.env.LIVE_GIT_URL_OVERRIDE = root;
   try {
     const wm = new WorkspaceManager({
-      dataDir: mkdtempSync(join(tmpdir(), "designiq-data-")),
+      dataDir: tempDir("designiq-data-"),
       hostRepo: "Miragon/design-iq",
-      hostRoot: mkdtempSync(join(tmpdir(), "designiq-host-")), // no contract file → not the host repo
+      hostRoot: tempDir("designiq-host-"), // no contract file → not the host repo
       registry: { tokenFor: async () => undefined } as unknown as RepoRegistry,
       githubBaseUrl: "https://github.com",
     });
@@ -1440,37 +1439,31 @@ test("git's lock files a killed host or a restored archive left in .git go at th
 });
 
 test("the in-place host checkout keeps its git locks: they may be the developer's git, running now", async () => {
-  const hostRoot = mkdtempSync(join(tmpdir(), "designiq-host-"));
+  const hostRoot = tempDir("designiq-host-");
   writeFiles(hostRoot, { "designiq.yml": "models: processes\n", "processes/order.bpmn": "v1" });
   git(hostRoot, "init", "-q", "-b", "main");
   const lock = join(hostRoot, ".git", "index.lock");
   writeFileSync(lock, "");
   utimesSync(lock, new Date(0), new Date(0));
-  const wm = manager(hostRoot, mkdtempSync(join(tmpdir(), "designiq-data-")));
+  const wm = manager(hostRoot, tempDir("designiq-data-"));
   await wm.ensure(repo("Miragon/design-iq"));
   assert.equal(existsSync(lock), true);
 });
 
 test("checkouts: every clone under the data directory by full name, a GitLab subgroup's too, none under way", () => {
-  const data = mkdtempSync(join(tmpdir(), "designiq-data-"));
+  const data = tempDir("designiq-data-");
   for (const dir of ["acme/models", "group/sub/project", ".partial/acme/half", "acme/empty-folder/inner"]) {
     mkdirSync(join(data, "workspaces", dir), { recursive: true });
   }
   for (const dir of ["acme/models", "group/sub/project", ".partial/acme/half"]) {
     mkdirSync(join(data, "workspaces", dir, ".git"));
   }
-  assert.deepEqual(manager(mkdtempSync(join(tmpdir(), "designiq-host-")), data).checkouts(), [
-    "acme/models",
-    "group/sub/project",
-  ]);
-  assert.deepEqual(
-    manager(mkdtempSync(join(tmpdir(), "designiq-host-")), mkdtempSync(join(tmpdir(), "x-"))).checkouts(),
-    [],
-  );
+  assert.deepEqual(manager(tempDir("designiq-host-"), data).checkouts(), ["acme/models", "group/sub/project"]);
+  assert.deepEqual(manager(tempDir("designiq-host-"), tempDir("x-")).checkouts(), []);
 });
 
 test("the in-place host checkout is swept of leftover temp files too, only in its models folder", async () => {
-  const hostRoot = mkdtempSync(join(tmpdir(), "designiq-host-"));
+  const hostRoot = tempDir("designiq-host-");
   const UUID = "3f2b8c1e-9a4d-4e7f-b6c5-0d1e2f3a4b5c";
   writeFiles(hostRoot, {
     "designiq.yml": "models: processes\n",
@@ -1478,7 +1471,7 @@ test("the in-place host checkout is swept of leftover temp files too, only in it
     [`processes/.designiq-${UUID}.tmp`]: "half",
     [`src/.designiq-${UUID}.tmp`]: "outside the models folder: not ours to touch",
   });
-  const wm = manager(hostRoot, mkdtempSync(join(tmpdir(), "designiq-data-")));
+  const wm = manager(hostRoot, tempDir("designiq-data-"));
   assert.equal(await wm.ensure(repo("Miragon/design-iq")), hostRoot);
   assert.equal(existsSync(join(hostRoot, "processes", `.designiq-${UUID}.tmp`)), false);
   assert.equal(existsSync(join(hostRoot, "src", `.designiq-${UUID}.tmp`)), true);
@@ -1487,7 +1480,7 @@ test("the in-place host checkout is swept of leftover temp files too, only in it
 
 test("a fresh clone while live.db holds unreleased edits: written back into the tree, on the conflict list where main had the file (review H11)", async () => {
   const bare = bareOrigin();
-  const data = mkdtempSync(join(tmpdir(), "designiq-data-"));
+  const data = tempDir("designiq-data-");
   const lineage = new LineageStore(new DatabaseSync(":memory:"), "acme/models");
   // a restore of live.db without /data/workspaces: an edited lineage of order.bpmn,
   // and one of a file the default branch never had
@@ -1504,7 +1497,7 @@ test("a fresh clone while live.db holds unreleased edits: written back into the 
   const wm = new WorkspaceManager({
     dataDir: data,
     hostRepo: "Miragon/design-iq",
-    hostRoot: mkdtempSync(join(tmpdir(), "designiq-host-")),
+    hostRoot: tempDir("designiq-host-"),
     registry: { tokenFor: async () => undefined } as unknown as RepoRegistry,
     githubBaseUrl: "https://github.com",
   });
@@ -1514,7 +1507,7 @@ test("a fresh clone while live.db holds unreleased edits: written back into the 
       restoreUnreleased({ lineage, registry, contentConfig: loadContentConfig, codecOf: () => undefined }, r, checkout),
   };
   const prev = process.env.LIVE_GIT_URL_OVERRIDE;
-  const origins = mkdtempSync(join(tmpdir(), "designiq-origins-"));
+  const origins = tempDir("designiq-origins-");
   process.env.LIVE_GIT_URL_OVERRIDE = origins; // <override>/<owner>/<name>.git
   const target = join(origins, "acme", "models.git");
   mkdirSync(dirname(target), { recursive: true });
@@ -1549,11 +1542,11 @@ test("a clone its git host answers 'not found' is a repository not connected and
   });
   await new Promise<void>((resolve) => host.listen(0, "127.0.0.1", resolve));
   t.after(() => host.close());
-  const data = mkdtempSync(join(tmpdir(), "designiq-data-"));
+  const data = tempDir("designiq-data-");
   const wm = new WorkspaceManager({
     dataDir: data,
     hostRepo: "Miragon/design-iq",
-    hostRoot: mkdtempSync(join(tmpdir(), "designiq-host-")),
+    hostRoot: tempDir("designiq-host-"),
     registry: { tokenFor: async () => undefined } as unknown as RepoRegistry,
     githubBaseUrl: `http://127.0.0.1:${(host.address() as { port: number }).port}`,
   });

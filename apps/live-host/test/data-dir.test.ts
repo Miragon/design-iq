@@ -5,13 +5,13 @@
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { dataDirProblem } from "../src/data-dir.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const SERVER = resolve(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
 const skip = process.getuid?.() === 0 ? "root writes through any mode bit" : false;
@@ -22,7 +22,7 @@ const IDS = selfIds.uid === 1000 ? { uid: 1001, gid: 1001 } : { uid: 1000, gid: 
 const host = `${IDS.uid}:${IDS.gid}`;
 
 function scratch(t: TestContext): string {
-  const dir = mkdtempSync(join(tmpdir(), "designiq-data-dir-"));
+  const dir = tempDir("designiq-data-dir-");
   t.after(() => {
     for (const path of [dir, join(dir, "data"), join(dir, "workspaces")]) {
       if (existsSync(path)) chmodSync(path, 0o755);
