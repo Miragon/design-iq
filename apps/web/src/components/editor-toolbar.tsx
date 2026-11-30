@@ -21,7 +21,13 @@
  *   panels     what is docked beside the canvas — ONE cluster of toggles that
  *              show their open state. A notation plugin joins the cluster; it
  *              no longer grows the bar by another labelled button.
- *   actions    what you can do here (add todo, analyse with AI)
+ *   storage    where the edits are (review L91), beside the connection: an
+ *              edit is saved live in designIQ at once, and reaches Git only
+ *              with a release, a pull request. While the model has changes
+ *              no release has shipped, an "Unreleased" chip says so and opens
+ *              the release
+ *   actions    what you can do here (add todo, analyse with AI, release as a
+ *              pull request: never only behind the ⋯ menu)
  *   menu       the ⋯ overflow, last: the occasional moves — panel toggles that
  *              earn no permanent button (Notes, History; open state shows as a
  *              check), the model's own Rename… / Duplicate… and Release → PR,
@@ -63,6 +69,7 @@ import { cn } from "@designiq/ui-kit/lib/utils";
 import { Link } from "@tanstack/react-router";
 import {
   ArrowLeft,
+  CloudUpload,
   Code,
   Columns2,
   Copy,
@@ -132,6 +139,7 @@ export function EditorToolbar({
   notationLabel,
   status,
   notStored,
+  unreleased,
   problems,
   presence,
   modeActions,
@@ -152,9 +160,9 @@ export function EditorToolbar({
 }: {
   /** repository full name, "owner/name" */
   repo: string;
-  /** the model's own name — process id, or the file name */
+  /** the model's own name, its id (the file stem), whatever its notation */
   title: string;
-  /** the file behind the title, when it is not the title itself */
+  /** the file behind the title */
   subtitle?: string;
   /** processes-root-relative folder the Back arrow returns to ("" = root) */
   backDir?: string;
@@ -162,6 +170,9 @@ export function EditorToolbar({
   status: EditorStatus;
   /** a live room the host could not store: said instead of "Live" */
   notStored?: NotStored | null;
+  /** the model has changes no release has shipped yet (the listing's dirty
+   *  flag); undefined while that is not known */
+  unreleased?: boolean;
   /** what the validator finds in the model (the Problems indicator), beside the connection */
   problems?: ReactNode;
   presence: PresenceUser[];
@@ -269,6 +280,7 @@ export function EditorToolbar({
           </Badge>
         ) : null}
         <ConnectionState status={status} notStored={notStored} />
+        {unreleased && status === "live" && !notStored && <UnreleasedChip onRelease={onRelease} />}
         {problems}
         {modeActions.map((action) => (
           <ModeAction key={action.id} action={action} canvas={canvas} />
@@ -348,6 +360,18 @@ export function EditorToolbar({
             {assist}
           </div>
         )}
+
+        {/* a release is a pull request: the way a model's edits reach Git, one click away (review L91) */}
+        <Button
+          variant="outline"
+          size="sm"
+          aria-label="Release"
+          title="Release → PR: ship the changed files as one pull request"
+          onClick={onRelease}
+        >
+          <GitPullRequest />
+          <span className="@max-7xl:hidden">Release</span>
+        </Button>
 
         <Divider />
         {/* not modal: a modal menu swallowed the click on the canvas that
@@ -603,13 +627,37 @@ function ConnectionState({ status, notStored }: { status: EditorStatus; notStore
     <span
       role="status"
       title={
-        live ? "Live — every edit syncs to everyone in this document" : "Offline — this document is no longer syncing"
+        live
+          ? "Live: every edit is saved in designIQ at once and syncs to everyone in this document. It reaches Git " +
+            "when a release ships it as a pull request."
+          : "Offline: this document is no longer syncing"
       }
       className={cn("flex shrink-0 items-center gap-1.5 text-xs", live ? "text-muted-foreground" : "text-destructive")}
     >
       <span className={cn("size-1.5 rounded-full", live ? "bg-success" : "bg-destructive")} aria-hidden="true" />
       {live ? "Live" : "Offline"}
     </span>
+  );
+}
+
+/** the model has changes no release has shipped (review L91): saved live in
+ *  designIQ, not yet in Git. A quiet chip in the warning tone, the words its
+ *  own signal; a click opens the release, this model preselected */
+function UnreleasedChip({ onRelease }: { onRelease: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onRelease}
+      title="Saved live in designIQ, not yet in Git. Release ships the changes as a pull request."
+      className={cn(
+        "text-foreground hover:bg-accent hover:text-accent-foreground flex shrink-0 items-center gap-1.5 rounded-sm px-1 text-xs transition-colors",
+        focusRing,
+      )}
+    >
+      <CloudUpload className="text-warning size-3" aria-hidden="true" />
+      Unreleased
+      <span className="sr-only">changes: saved in designIQ, not yet in Git. Release them as a pull request</span>
+    </button>
   );
 }
 

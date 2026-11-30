@@ -27,6 +27,8 @@ import {
   createTodo,
   type CreateTodoBody,
   type DecisionInfo,
+  deleteFolder,
+  type DeleteFolderBody,
   deleteModels,
   type DeleteModelsBody,
   duplicateModel,
@@ -36,6 +38,7 @@ import {
   fetchDecisions,
   fetchFileHistory,
   fetchFolders,
+  fetchFolderUsage,
   fetchMe,
   fetchModels,
   fetchProblems,
@@ -54,6 +57,8 @@ import {
   recordVisit,
   releaseFiles,
   type ReleaseFilesBody,
+  renameFolder,
+  type RenameFolderBody,
   renameModel,
   type RenameModelBody,
   type RepoInfo,
@@ -389,6 +394,16 @@ export function useFolders(repo: string, { live = false }: ListOptions = {}) {
   });
 }
 
+/** what a rename or a delete of the folder touches beyond its models, asked as its dialog opens */
+export function useFolderUsage(repo: string, path: string) {
+  return useQuery({
+    queryKey: ["folder-usage", repo, path],
+    queryFn: () => fetchFolderUsage(repo, path),
+    enabled: repo.length > 0 && path.length > 0,
+    staleTime: 0,
+  });
+}
+
 /** create a folder; the response is authoritative — seed it into the folder
  *  list right away (same rationale as useCreateTodo) and reconcile via refetch */
 export function useCreateFolder(repo: string) {
@@ -403,6 +418,27 @@ export function useCreateFolder(repo: string) {
         return { isContentRepo: true, folders: [...folders, created.path].sort() };
       });
       void qc.invalidateQueries({ queryKey: ["folders", repo] });
+    },
+  });
+}
+
+/** rename a folder, everything in it along: every listing that shows a path changes */
+export function useRenameFolder(repo: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: RenameFolderBody) => renameFolder(repo, body),
+    onSuccess: () => invalidateModelLists(qc, repo),
+  });
+}
+
+/** delete a folder with everything in it; its models' todos may close in the background */
+export function useDeleteFolder(repo: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: DeleteFolderBody) => deleteFolder(repo, body),
+    onSuccess: (result) => {
+      invalidateModelLists(qc, repo);
+      for (const job of result.todoJobs ?? []) followTodoJob(repo, job, qc);
     },
   });
 }

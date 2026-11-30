@@ -160,6 +160,25 @@ export interface FolderListWire {
    *  folders and files on one path base. Absent when there is no config, and
    *  from older servers */
   modelsFolder?: string;
+  /** every file under the processes root that is no model (an image a board
+   *  shows, a decision's tests), processes-root-relative and sorted; hidden
+   *  files are left out, as the folders are. A folder's rename moves them,
+   *  its delete removes them. Absent from a Live Host before it */
+  otherFiles?: string[];
+}
+
+/**
+ * GET /api/repos/:fullName/folders?path=<folder>: what a rename or a delete
+ * of a folder touches beyond its models, asked before either (review L98).
+ */
+export interface FolderUsageWire {
+  /** the folder, processes-root-relative and normalized */
+  path: string;
+  /** every file in it, its subfolders' too, hidden ones included: what a rename moves and a delete removes */
+  files: string[];
+  /** the boards outside it that show an image in it, repo-relative and sorted: a rename rewrites
+   *  them to the new path, after a delete they show nothing there */
+  imageBoards: string[];
 }
 
 /** POST /api/repos/:fullName/folders — response is the created FolderWire */
@@ -171,6 +190,54 @@ export interface CreateFolderBody {
 export interface FolderWire {
   /** the created folder, processes-root-relative and normalized */
   path: string;
+}
+
+/**
+ * PATCH /api/repos/:fullName/folders: give a folder a new name in the same
+ * parent folder, with everything in it. A model keeps its file stem (its id),
+ * so links between models keep resolving; the boards that show a model or an
+ * image in it follow its new path. 409 while a file in it is open in a live session, and
+ * nothing moves then; a board's preview of one moves along. Nothing is
+ * committed: the release ships the renames.
+ */
+export interface RenameFolderBody {
+  /** processes-root-relative path of the folder */
+  path: string;
+  /** its new name: one folder name, no "/" */
+  name: string;
+}
+
+export interface RenameFolderResult {
+  /** the folder's new path, processes-root-relative */
+  path: string;
+  /** every file that moved, repo-relative */
+  moved: Array<{ from: string; to: string }>;
+  /** models whose paths to a model or an image in the folder now name its new path (a board) */
+  updatedReferences: string[];
+  /** models that still name the old path (the validator warns); empty when every one followed */
+  failedReferences: string[];
+}
+
+/**
+ * DELETE /api/repos/:fullName/folders?path=<folder>[&closeTodos=true]: delete
+ * a folder with everything in it. 409 while a file in it is open in a live
+ * session, and nothing goes then. The deletion ships with the next release;
+ * a file that was never released is gone for good.
+ */
+export interface DeleteFolderBody {
+  /** processes-root-relative path of the folder */
+  path: string;
+  /** also close the open todos of every model in it (in the background) */
+  closeTodos?: boolean;
+}
+
+export interface DeleteFolderResult {
+  /** the deleted folder, processes-root-relative */
+  path: string;
+  /** every file that was deleted, repo-relative */
+  deleted: string[];
+  /** the todo-closing jobs `closeTodos` started */
+  todoJobs?: TodoJobWire[];
 }
 
 /**

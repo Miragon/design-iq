@@ -45,7 +45,16 @@ import {
   TriangleAlert,
   Workflow,
 } from "lucide-react";
-import { type DragEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type DragEvent,
+  type MouseEvent,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 
 import { AssistMenu } from "@/components/assist-menu";
@@ -54,8 +63,10 @@ import { CreateFolderDialog } from "@/components/create-folder-dialog";
 import { CreateNotationModelDialog } from "@/components/create-notation-model-dialog";
 import { CreateProcessDialog } from "@/components/create-process-dialog";
 import { DeleteModelsDialog } from "@/components/delete-models-dialog";
+import { modalDialogOpen } from "@/components/dialog-shell";
 import { DuplicateModelDialog } from "@/components/duplicate-model-dialog";
 import { FavoriteToggle } from "@/components/favorite-toggle";
+import { DeleteFolderDialog, type FolderTarget, RenameFolderDialog } from "@/components/folder-dialogs";
 import { LoadErrorCard } from "@/components/load-error";
 import { type MovableModel, MoveModelDialog } from "@/components/move-model-dialog";
 import { notationIcon } from "@/components/notation-icon";
@@ -124,7 +135,34 @@ interface FolderRow {
   /** processes + decisions inside (recursive) */
   modelCount: number;
   dirty: boolean;
+  /** the models inside (recursive), as the folder's Rename… and Delete… name them */
+  models: ModelTarget[];
+  /** the files inside that are no model (recursive): a board's images, a decision's tests (review L98) */
+  otherFiles: string[];
 }
+
+/** what a folder row's type column says it holds: its models and its other files, or that it is empty */
+function folderContents(models: number, others: number): string {
+  if (models === 0 && others === 0) return "empty";
+  const parts: string[] = [];
+  if (models > 0) parts.push(`${models} model${models === 1 ? "" : "s"}`);
+  if (others > 0) parts.push(`${others} ${models > 0 ? "other " : ""}file${others === 1 ? "" : "s"}`);
+  return parts.join(", ");
+}
+
+/** the columns a phone-wide screen hides (review L99): the file path and the
+ *  type, which the name's icon shows; the name, the status and the row's
+ *  actions stay */
+const NARROW_HIDDEN = new Set(["path", "type"]);
+const narrow = (column: string): string | undefined => (NARROW_HIDDEN.has(column) ? "max-sm:hidden" : undefined);
+
+/** a folder row as its Rename… and Delete… dialogs see it */
+const folderTarget = (f: FolderRow): FolderTarget => ({
+  path: f.path,
+  name: f.name,
+  models: f.models,
+  otherFiles: f.otherFiles,
+});
 
 /** parent folder of a processes-root-relative path ("" = root) */
 const parentOf = (path: string): string => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
@@ -252,6 +290,12 @@ export function ProcessList() {
   const [renaming, setRenaming] = useState<ModelTarget | null>(null);
   const [duplicating, setDuplicating] = useState<ModelTarget | null>(null);
   const [deleting, setDeleting] = useState<ModelTarget[] | null>(null);
+  // a folder row's Rename… and Delete… (review L98)
+  const [renamingFolder, setRenamingFolder] = useState<FolderTarget | null>(null);
+  const [deletingFolder, setDeletingFolder] = useState<FolderTarget | null>(null);
+  // where a dialog opened from a menu gives the focus back as it closes (guide §8)
+  const newTrigger = useRef<HTMLButtonElement>(null);
+  const loadLatest = useRef<HTMLButtonElement>(null);
   const openModel = useOpenModel(repo);
   // a duplicated or renamed model's row is marked for a moment (#181's idiom)
   const [highlighted, setHighlighted] = useState<string | null>(null);
@@ -261,6 +305,15 @@ export function ProcessList() {
     const timer = setTimeout(() => setHighlighted(null), 2500);
     return () => clearTimeout(timer);
   }, [highlighted]);
+  // where the focus goes once a dialog closed whose opener is gone (guide §8): a
+  // renamed row is a new row, its ⋯ button a new one. Found once the page
+  // rendered the row, for a moment at most
+  const focusNext = useRef<{ find: () => HTMLElement | null | undefined; until: number } | null>(null);
+  const [focusWanted, setFocusWanted] = useState(0);
+  const focusAfterClose = (find: () => HTMLElement | null | undefined) => {
+    focusNext.current = { find, until: Date.now() + 2000 };
+    setFocusWanted((n) => n + 1);
+  };
   // multi-select (#210): selected model paths of THIS level; shift-click
   // extends from the last toggled row
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -290,7 +343,7 @@ export function ProcessList() {
         .filter((f) => parentOf(f) === dir)
         .sort()
         .map((path) => {
-          const inside = [...list, ...decisions, ...otherModels].filter(
+          const inside = [...list.map((p) => ({ ...p, path: p.bpmn })), ...decisions, ...otherModels].filter(
             (m) => m.folder === path || m.folder.startsWith(`${path}/`),
           );
           return {
@@ -298,9 +351,11 @@ export function ProcessList() {
             path,
             modelCount: inside.length,
             dirty: inside.some((m) => m.dirty),
+            models: inside.map((m) => modelTarget(m.path, m)),
+            otherFiles: (folders.data?.otherFiles ?? []).filter((file) => file.startsWith(`${path}/`)),
           };
         }),
-    [folderSet, list, decisions, otherModels, dir],
+    [folderSet, list, decisions, otherModels, dir, folders.data],
   );
 
   const allFolders = useMemo(() => [...folderSet].sort(), [folderSet]);
@@ -380,6 +435,19 @@ export function ProcessList() {
         })),
     [list, decisions, otherModels, dir],
   );
+  // a dialog whose opener is gone closed: the focus goes where it asked, once the page shows it
+  useEffect(() => {
+    const next = focusNext.current;
+    if (!next) return;
+    if (Date.now() > next.until) {
+      focusNext.current = null;
+      return;
+    }
+    const target = next.find();
+    if (!target?.isConnected) return;
+    focusNext.current = null;
+    target.focus();
+  }, [focusWanted, childFolders, rows]);
   /** a process opens on its /p/<id> route, every other model on /f/<path> */
   const openRow = (row: ModelRow) =>
     row.notation === "bpmn"
@@ -424,13 +492,20 @@ export function ProcessList() {
     });
 
   const onLoadLatest = async () => {
+    // the button stays enabled while the host is asked and while the reset
+    // runs: a disabled one would drop the focus the dialog gives back to it
+    // as it closes, in the very commit that enables it again
+    if (checking || sync.isPending) return;
     sync.reset(); // the dialog shows this attempt's error, not the last one's
     setChecking(true);
     try {
       const next = await fetchSyncPreview(repo);
       setPreview(next);
-      if (next.discard.length > 0) setConfirmOpen(true);
-      else runSync(next.token);
+      if (next.discard.length > 0) {
+        // the browser gives the focus back to the element that had it as the dialog opens
+        loadLatest.current?.focus();
+        setConfirmOpen(true);
+      } else runSync(next.token);
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -513,10 +588,14 @@ export function ProcessList() {
           // never offers the handoff
           const assist =
             m.notation === "bpmn" || m.notation === "dmn" ? m.notation : webPlugin(m.notation)?.assistNotation;
+          // each row's buttons are named by its file: a screen reader lists them apart (review L100)
+          const file = m.path.split("/").pop() ?? m.path;
           return (
             <div className="flex items-center gap-0.5">
-              {assist && <AssistMenu repo={`${owner}/${name}`} path={m.path} notation={assist} variant="row" />}
-              <ModelRowMenu actions={rowActionsRef.current(m.path)} />
+              {assist && (
+                <AssistMenu repo={`${owner}/${name}`} path={m.path} notation={assist} variant="row" rowName={file} />
+              )}
+              <ModelRowMenu name={file} actions={rowActionsRef.current(m.path)} />
             </div>
           );
         },
@@ -570,12 +649,26 @@ export function ProcessList() {
   };
   const allSelected = visibleModels.length > 0 && selectedModels.length === visibleModels.length;
   const toggleAll = () => setSelected(allSelected ? new Set() : new Set(visibleModels.map((m) => m.path)));
-  // Escape drops the selection — unless a dialog is open (it closes first)
-  const dialogOpen = Boolean(renaming || duplicating || deleting || moving);
+  // Escape drops the selection, unless a dialog is open: it closes first. Every
+  // dialog of the page counts, and so does any open modal dialog: the key is its
+  const dialogOpen = Boolean(
+    renaming ||
+    duplicating ||
+    deleting ||
+    moving ||
+    renamingFolder ||
+    deletingFolder ||
+    confirmOpen ||
+    folderOpen ||
+    processOpen ||
+    decisionOpen ||
+    modelNotation ||
+    releaseOpen,
+  );
   useEffect(() => {
     if (selected.size === 0 || dialogOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setSelected(new Set());
+      if (e.key === "Escape" && !e.defaultPrevented && !modalDialogOpen()) setSelected(new Set());
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -629,6 +722,8 @@ export function ProcessList() {
     dir !== "" && folders.data !== undefined && modelsQuery.data !== undefined && !folderSet.has(dir);
   // …and no actions there: a create would make the folder the address names by mistake
   const actionsShown = pageError === null && isContentRepo && !unknownFolder;
+  /** the dialogs the New menu opens, once the menu is gone, with the focus on its trigger */
+  const newMenu = useDialogMenu(newTrigger);
 
   return (
     <div className="mx-auto w-full max-w-5xl px-6 py-8">
@@ -637,28 +732,34 @@ export function ProcessList() {
           <ArrowLeft /> Repositories
         </Link>
       </Button>
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="flex items-center gap-1 text-2xl font-semibold tracking-tight">
-            {repo}
+      {/* the actions wrap below the title where the row is too narrow for both
+          (a phone, review L99): the page never grows wider than the screen */}
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+        <div className="min-w-0">
+          {/* the favorite toggle sits beside the heading, not in it: the heading's name is the repository's */}
+          <div className="flex items-center gap-1">
+            <h1 className="min-w-0 text-2xl font-semibold tracking-tight break-words">{repo}</h1>
             {/* the start page's toggle — same state, no reload (#213) */}
             {typeof repoRow?.favorite === "boolean" && (
               <FavoriteToggle fullName={repoRow.fullName} favorite={repoRow.favorite} />
             )}
-          </h1>
-          <p className="text-muted-foreground mb-6 text-sm">
+          </div>
+          <p className="text-muted-foreground text-sm">
             {releases
               ? "Model live: every release becomes a reviewable pull request."
               : "Model live. Releases are off on this Live Host: it has no git connection (a GitHub App or a GitLab) to open pull requests with."}
           </p>
         </div>
-        <div className="flex shrink-0 flex-wrap justify-end gap-2">
+        <div className="flex flex-wrap gap-2 sm:justify-end">
           {pageError === null && (list.length > 0 || decisions.length > 0 || otherModels.length > 0) && (
             <Button
+              ref={loadLatest}
               variant="outline"
               size="sm"
               onClick={() => void onLoadLatest()}
-              disabled={sync.isPending || checking || activeSessions > 0}
+              aria-busy={checking || sync.isPending || undefined}
+              aria-disabled={sync.isPending || undefined}
+              disabled={activeSessions > 0}
               title={
                 activeSessions > 0
                   ? `Close the ${activeSessions} active editing session${activeSessions === 1 ? "" : "s"} first`
@@ -683,29 +784,29 @@ export function ProcessList() {
               >
                 <ArrowUpToLine /> Release
               </Button>
-              <DropdownMenu>
+              <DropdownMenu onOpenChange={newMenu.onOpenChange}>
                 <DropdownMenuTrigger asChild>
-                  <Button size="sm">
+                  <Button ref={newTrigger} size="sm">
                     <Plus /> New
                   </Button>
                 </DropdownMenuTrigger>
-                {/* the menu items open DIALOGS — mount them a tick AFTER radix
-                    finished its close/focus handling (and suppress the trigger
-                    refocus), or the name field's autoFocus is stolen */}
-                <DropdownMenuContent align="end" onCloseAutoFocus={(e) => e.preventDefault()}>
-                  <DropdownMenuItem onSelect={() => setTimeout(() => setFolderOpen(true), 0)}>
+                {/* the menu items open DIALOGS (useDialogMenu): a tick after
+                    radix closed the menu, with the focus on the trigger, so the
+                    dialog gives it back there as it closes (guide §8) */}
+                <DropdownMenuContent align="end" onCloseAutoFocus={newMenu.onCloseAutoFocus}>
+                  <DropdownMenuItem onSelect={newMenu.open(() => setFolderOpen(true))}>
                     <FolderPlus /> Folder
                   </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => setTimeout(() => setProcessOpen(true), 0)}>
+                  <DropdownMenuItem onSelect={newMenu.open(() => setProcessOpen(true))}>
                     <Workflow /> BPMN process
                   </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => setTimeout(() => setDecisionOpen(true), 0)}>
+                  <DropdownMenuItem onSelect={newMenu.open(() => setDecisionOpen(true))}>
                     <Table2 /> DMN decision
                   </DropdownMenuItem>
                   {CREATABLE_NOTATIONS.map((n) => {
                     const Icon = notationIcon(n.id);
                     return (
-                      <DropdownMenuItem key={n.id} onSelect={() => setTimeout(() => setModelNotation(n), 0)}>
+                      <DropdownMenuItem key={n.id} onSelect={newMenu.open(() => setModelNotation(n))}>
                         <Icon /> {n.label}
                       </DropdownMenuItem>
                     );
@@ -848,7 +949,11 @@ export function ProcessList() {
                     )}
                   </TableHead>
                   {hg.headers.map((header) => (
-                    <TableHead key={header.id}>
+                    <TableHead
+                      key={header.id}
+                      className={narrow(header.column.id)}
+                      aria-sort={header.column.getCanSort() ? ariaSort(header.column.getIsSorted()) : undefined}
+                    >
                       {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
                     </TableHead>
                   ))}
@@ -883,15 +988,15 @@ export function ProcessList() {
                       {f.name}
                     </Link>
                   </TableCell>
-                  <TableCell>
+                  <TableCell className={narrow("path")}>
                     <span className="text-muted-foreground font-mono text-xs">
                       {folderBase}
                       {f.path}/
                     </span>
                   </TableCell>
-                  <TableCell>
+                  <TableCell className={narrow("type")}>
                     <span className="text-muted-foreground">
-                      Folder · {f.modelCount === 0 ? "empty" : `${f.modelCount} model${f.modelCount === 1 ? "" : "s"}`}
+                      Folder · {folderContents(f.modelCount, f.otherFiles.length)}
                     </span>
                   </TableCell>
                   <TableCell>
@@ -901,7 +1006,13 @@ export function ProcessList() {
                       <span className="text-muted-foreground">—</span>
                     )}
                   </TableCell>
-                  <TableCell />
+                  <TableCell>
+                    <FolderRowMenu
+                      name={f.path}
+                      onRename={() => setRenamingFolder(folderTarget(f))}
+                      onDelete={() => setDeletingFolder(folderTarget(f))}
+                    />
+                  </TableCell>
                 </TableRow>
               ))}
               {tableRows.map((row) => {
@@ -922,7 +1033,9 @@ export function ProcessList() {
                   >
                     {selectCell(m.path)}
                     {row.getAllCells().map((cell) => (
-                      <TableCell key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</TableCell>
+                      <TableCell key={cell.id} className={narrow(cell.column.id)}>
+                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                      </TableCell>
                     ))}
                   </TableRow>
                 );
@@ -1028,6 +1141,8 @@ export function ProcessList() {
             setRenaming(null);
             setSelected((prev) => new Set([...prev].filter((p) => p !== renaming.path)));
             setHighlighted(result.path);
+            // the row is a new one under its new path: the focus goes to its ⋯ button
+            focusAfterClose(() => rowMenuTrigger(modelRowId(result.path)));
           }}
         />
       )}
@@ -1061,8 +1176,46 @@ export function ProcessList() {
           }}
         />
       )}
-      {selectedModels.length > 0 && !dialogOpen && (
+      {renamingFolder && (
+        <RenameFolderDialog
+          repo={repo}
+          folder={renamingFolder}
+          onClose={() => setRenamingFolder(null)}
+          onRenamed={(result) => {
+            setRenamingFolder(null);
+            setCreatedFolder(result.path);
+            // the folder's row is a new one under its new path: the focus goes to its ⋯ button
+            focusAfterClose(() => rowMenuTrigger(folderRowId(result.path)));
+            const updated = result.updatedReferences.length;
+            toast.success(`Renamed the folder to '${result.path}'`, {
+              description:
+                result.failedReferences.length > 0
+                  ? `The path in ${result.failedReferences.join(", ")} could not be updated. Fix it by hand.`
+                  : updated > 0
+                    ? `Updated the path in ${updated} board${updated === 1 ? "" : "s"}.`
+                    : "The rename ships with your next release.",
+            });
+          }}
+        />
+      )}
+      {deletingFolder && (
+        <DeleteFolderDialog
+          repo={repo}
+          folder={deletingFolder}
+          onClose={() => setDeletingFolder(null)}
+          onDeleted={(result) => {
+            setDeletingFolder(null);
+            toast.success(`Deleted the folder '${result.path}'`, {
+              description: "The deletion ships with your next release.",
+            });
+          }}
+        />
+      )}
+      {/* mounted under an open dialog too, out of reach (inert): the dialog gives
+          the focus back to the bar's button that opened it (guide §8) */}
+      {selectedModels.length > 0 && (
         <SelectionBar
+          inert={dialogOpen}
           count={selectedModels.length}
           onMove={() => setMoving(selectedModels.map((m) => m.movable))}
           onDelete={() => setDeleting(selectedModels.map((m) => m.target))}
@@ -1076,11 +1229,14 @@ export function ProcessList() {
 /** the bulk action bar (#210) — floats over the list while models are
  *  selected: "N selected · Move to… · Delete… · Clear" */
 function SelectionBar({
+  inert,
   count,
   onMove,
   onDelete,
   onClear,
 }: {
+  /** a dialog is open over it */
+  inert: boolean;
   count: number;
   onMove: () => void;
   onDelete: () => void;
@@ -1088,6 +1244,7 @@ function SelectionBar({
 }) {
   return (
     <div
+      inert={inert}
       role="toolbar"
       aria-label="Selected models"
       className="bg-popover text-popover-foreground animate-in fade-in slide-in-from-bottom-2 ease-out fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 rounded-lg border p-1.5 pl-3.5 shadow-lg motion-reduce:animate-none"
@@ -1155,46 +1312,117 @@ interface RowActions {
   onDelete: () => void;
 }
 
+/**
+ * A menu whose items open dialogs (guide §8): an item's dialog opens a tick
+ * after radix closed the menu, with the focus first on the menu's trigger, so
+ * the dialog gives it back there as it closes; its opener would otherwise be
+ * the item, gone with the menu. Radix's own refocus of the trigger, a task
+ * after the close, would take the focus from the dialog's field, so it is held
+ * back then, and only then: a menu closed by Escape gives the focus back to
+ * its trigger
+ */
+function useDialogMenu(trigger: RefObject<HTMLElement | null>) {
+  /** an item is opening its dialog: radix's refocus is held back once */
+  const opening = useRef(false);
+  return {
+    open: (action: () => void) => () => {
+      opening.current = true;
+      setTimeout(() => {
+        trigger.current?.focus();
+        action();
+      }, 0);
+    },
+    onCloseAutoFocus: (event: Event) => {
+      if (opening.current) event.preventDefault();
+      opening.current = false;
+    },
+    onOpenChange: (open: boolean) => {
+      if (open) opening.current = false;
+    },
+  };
+}
+
+/** the ⋯ button of the row with DOM id `rowId` (a model's or a folder's) */
+const rowMenuTrigger = (rowId: string): HTMLElement | null | undefined =>
+  document.getElementById(rowId)?.querySelector<HTMLElement>('button[aria-label^="More actions"]');
+
 /** the per-row "⋯" menu of a model row — rows navigate on click, so neither
- *  the trigger nor the (portalled) content may let a click bubble into it */
-function ModelRowMenu({ actions }: { actions: RowActions }) {
+ *  the trigger nor the (portalled) content may let a click bubble into it.
+ *  Named by its row's file: every row has one (review L100) */
+function ModelRowMenu({ name, actions }: { name: string; actions: RowActions }) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useDialogMenu(trigger);
   return (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={menu.onOpenChange}>
       <DropdownMenuTrigger asChild>
         <Button
+          ref={trigger}
           variant="ghost"
           size="icon"
           className="size-7"
           title="More actions"
-          aria-label="More actions"
+          aria-label={`More actions for ${name}`}
           onClick={(e) => e.stopPropagation()}
         >
           <Ellipsis />
         </Button>
       </DropdownMenuTrigger>
-      {/* the items open DIALOGS — mount them a tick after radix finished its
-          close/focus handling (the New menu's convention) */}
-      <DropdownMenuContent
-        align="end"
-        onClick={(e) => e.stopPropagation()}
-        onCloseAutoFocus={(e) => e.preventDefault()}
-      >
-        <DropdownMenuItem onSelect={() => setTimeout(actions.onRename, 0)}>
+      {/* the items open DIALOGS (useDialogMenu, the New menu's convention) */}
+      <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()} onCloseAutoFocus={menu.onCloseAutoFocus}>
+        <DropdownMenuItem onSelect={menu.open(actions.onRename)}>
           <Pencil /> Rename…
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => setTimeout(actions.onDuplicate, 0)}>
+        <DropdownMenuItem onSelect={menu.open(actions.onDuplicate)}>
           <Copy /> Duplicate…
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => setTimeout(actions.onMove, 0)}>
+        <DropdownMenuItem onSelect={menu.open(actions.onMove)}>
           <FolderInput /> Move to…
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem variant="destructive" onSelect={() => setTimeout(actions.onDelete, 0)}>
+        <DropdownMenuItem variant="destructive" onSelect={menu.open(actions.onDelete)}>
           <Trash2 /> Delete…
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
+}
+
+/** the ⋯ menu of a folder row (review L98): Rename… and Delete…, named by its folder */
+function FolderRowMenu({ name, onRename, onDelete }: { name: string; onRename: () => void; onDelete: () => void }) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  // a dialog opens once the menu is gone, with the focus on the trigger: it goes back there as it closes
+  const menu = useDialogMenu(trigger);
+  return (
+    <DropdownMenu onOpenChange={menu.onOpenChange}>
+      <DropdownMenuTrigger asChild>
+        <Button
+          ref={trigger}
+          variant="ghost"
+          size="icon"
+          className="size-7"
+          title="More actions"
+          aria-label={`More actions for folder ${name}`}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <Ellipsis />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()} onCloseAutoFocus={menu.onCloseAutoFocus}>
+        <DropdownMenuItem onSelect={menu.open(onRename)}>
+          <Pencil /> Rename…
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem variant="destructive" onSelect={menu.open(onDelete)}>
+          <Trash2 /> Delete…
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** a sortable column's state as aria-sort names it (review L100) */
+function ariaSort(sorted: false | "asc" | "desc"): "ascending" | "descending" | "none" {
+  return sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : "none";
 }
 
 function SortHeader({ column, children }: { column: Column<typeof features, ModelRow>; children: ReactNode }) {

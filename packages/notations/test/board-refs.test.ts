@@ -11,7 +11,7 @@ import { test } from "node:test";
 import { docCodecFor } from "../codecs.ts";
 import { extractModelGraph } from "../extract.ts";
 import { hasRefs, refsOf, shownNotation } from "../refs.ts";
-import { retargetMovedPaths, retargetRefs } from "../retarget.ts";
+import { boardFiles, retargetMovedFiles, retargetMovedPaths, retargetRefs } from "../retarget.ts";
 
 const HEADER = `{"format":"structured-model","meta":{"title":"Workshop","version":1},"version":1}`;
 const LINES = [
@@ -213,6 +213,29 @@ test("retargetMovedPaths(board): a moved model's node gets the new path, every o
     retargetMovedPaths("board", twice, new Map([["m/a.bpmn", "m/x/a.bpmn"]])),
     twice.replaceAll("m/a.bpmn", "m/x/a.bpmn"),
   );
+});
+
+test("retargetMovedFiles(board): a folder renamed with its images moves the image nodes along with the model nodes (review L98)", () => {
+  const moves = new Map([
+    ["processes/order-to-cash.bpmn", "processes/sales/order-to-cash.bpmn"],
+    ["assets/sketch.svg", "assets/old/sketch.svg"],
+  ]);
+  assert.deepEqual(changedLines(BOARD, retargetMovedFiles("board", BOARD, moves)), [
+    `{"file":"assets/old/sketch.svg","height":240,"id":"n_image","kind":"node","type":"image","width":320,"x":0,"y":0,"z":"d"}`,
+    `{"file":"processes/sales/order-to-cash.bpmn","height":540,"id":"n_order","kind":"node","parent":"n_zone","type":"model","width":940,"x":0,"y":0,"z":"a"}`,
+  ]);
+  assert.equal(retargetMovedFiles("board", BOARD, new Map()), BOARD);
+  assert.equal(retargetMovedFiles("bpmn", "<definitions/>", moves), "<definitions/>");
+  const broken = `${HEADER}\n${LINES[2]}\nnot json\n`;
+  assert.equal(retargetMovedFiles("board", broken, moves), broken);
+});
+
+test("boardFiles: the models and the images a board shows by path, a refused board none", () => {
+  assert.deepEqual(boardFiles(BOARD), {
+    models: ["processes/order-to-cash.bpmn", "processes/sub/order-to-cash.storm"],
+    images: ["assets/sketch.svg"],
+  });
+  assert.deepEqual(boardFiles(`${HEADER}\nnot json\n`), { models: [], images: [] });
 });
 
 test("retargetMovedPaths: nothing to move, another notation and a refused board come back unchanged", () => {

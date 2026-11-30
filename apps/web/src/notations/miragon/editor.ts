@@ -31,9 +31,10 @@ import { SHELL } from "@miragon/modeler-shell/core";
 
 import { type ChromeKeyDeps, handleChromeKey, routeCanvasChromeKeys } from "@/lib/chrome-keys";
 import { attachPresenceCanvas } from "@/lib/presence-canvas";
+import { saveFile } from "@/lib/save-file";
 import type { SidePanelRoom } from "@/lib/side-panel-room";
 import { attachSurfaceTodoCanvas } from "@/lib/todo-surface-canvas";
-import type { ExportFile, Insets } from "@/mcp-app/core/engine";
+import type { Insets } from "@/mcp-app/core/engine";
 import { keepWheelZoomDirection } from "@/mcp-app/engines/diagram-js";
 import { miragonView } from "@/mcp-app/engines/miragon";
 
@@ -120,28 +121,6 @@ function canvasReveal(ctx: Pick<EditorContext, "visibility" | "revealCanvas">): 
   };
 }
 
-/** an export as a browser download; a failure is reported, never silent */
-async function saveFile(
-  doc: Document,
-  build: () => Promise<ExportFile>,
-  failed: ((message: string) => void) | undefined,
-): Promise<void> {
-  try {
-    const file = await build();
-    const url = URL.createObjectURL(
-      file.data instanceof Blob ? file.data : new Blob([file.data], { type: file.mimeType }),
-    );
-    const link = doc.createElement("a");
-    link.href = url;
-    link.download = file.name;
-    link.click();
-    // the click starts the download in a later task: revoking now could cancel it
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  } catch (error) {
-    failed?.(`Export failed: ${error instanceof Error ? error.message : String(error)}`);
-  }
-}
-
 export function mountMiragonEditor(
   spec: Pick<MiragonRendererSpec, "contractNotation">,
   renderer: LoadedMiragonRenderer,
@@ -172,7 +151,8 @@ export function mountMiragonEditor(
       ctx.doc,
       ctx.onSyncError,
       ctx.onImportFailed,
-      ctx.sync,
+      // the undo keys on the canvas reach back across a peer's change (review M71)
+      ctx.sync?.undo ? { ...ctx.sync, undo: { ...ctx.sync.undo, host: container } } : ctx.sync,
     );
   } catch (error) {
     todos.destroy();

@@ -10,6 +10,8 @@ import type {
   CreateProcessBody,
   CreateTodoBody,
   DecisionInfo,
+  DeleteFolderBody,
+  DeleteFolderResult,
   DeleteModelsBody,
   DeleteModelsResult,
   DuplicateModelBody,
@@ -18,6 +20,7 @@ import type {
   FileAtCommitWire,
   FileCommitWire,
   FolderListWire,
+  FolderUsageWire,
   FolderWire,
   LogoutResult,
   Me,
@@ -29,6 +32,8 @@ import type {
   ProcessInfo,
   ReleaseFilesBody,
   ReleaseResult,
+  RenameFolderBody,
+  RenameFolderResult,
   RenameModelBody,
   RenameModelResult,
   RepoInfo,
@@ -59,6 +64,8 @@ export type {
   CreateProcessBody,
   CreateTodoBody,
   DecisionInfo,
+  DeleteFolderBody,
+  DeleteFolderResult,
   DeleteModelsBody,
   DeleteModelsResult,
   DuplicateModelBody,
@@ -67,6 +74,7 @@ export type {
   FileAtCommitWire,
   FileCommitWire,
   FolderListWire,
+  FolderUsageWire,
   FolderWire,
   Me,
   ModelFindingWire,
@@ -81,6 +89,8 @@ export type {
   ReferenceWire,
   ReleaseFilesBody,
   ReleaseResult,
+  RenameFolderBody,
+  RenameFolderResult,
   RenameModelBody,
   RenameModelResult,
   RepoInfo,
@@ -147,11 +157,26 @@ export const createDecision = (repo: string, body: CreateDecisionBody): Promise<
   });
 /** folders under the repo's processes root (recursive, includes empty ones) */
 export const fetchFolders = (repo: string): Promise<FolderListWire> => api(`/api/repos/${repo}/folders`);
+/** what a rename or a delete of a folder touches beyond its models (the boards that show an image in it) */
+export const fetchFolderUsage = (repo: string, path: string): Promise<FolderUsageWire> =>
+  api(`/api/repos/${repo}/folders?path=${encodeURIComponent(path)}`);
 export const createFolder = (repo: string, body: CreateFolderBody): Promise<FolderWire> =>
   api(`/api/repos/${repo}/folders`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
+  });
+/** give a folder a new name, everything in it along (the boards that show a model in it follow) */
+export const renameFolder = (repo: string, body: RenameFolderBody): Promise<RenameFolderResult> =>
+  api(`/api/repos/${repo}/folders`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+/** delete a folder with everything in it */
+export const deleteFolder = (repo: string, body: DeleteFolderBody): Promise<DeleteFolderResult> =>
+  api(`/api/repos/${repo}/folders?path=${encodeURIComponent(body.path)}${body.closeTodos ? "&closeTodos=true" : ""}`, {
+    method: "DELETE",
   });
 /** move model files into another folder (a decision's tests sidecar follows) */
 export const moveModels = (repo: string, body: MoveModelsBody): Promise<MoveModelsResult> =>

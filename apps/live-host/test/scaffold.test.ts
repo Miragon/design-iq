@@ -10,6 +10,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -33,13 +34,16 @@ import {
   createFolder,
   createNotationModel,
   createProcess,
+  deleteFolder,
   deleteModels,
   duplicateModel,
+  folderUsage,
   listFolders,
   type MoveDeps,
   moveModels,
   type PreviewRooms,
   type RenameDeps,
+  renameFolder,
   renameModel,
 } from "../src/application/scaffold.ts";
 import { escapeXml, newBpmnXml, xmlProcessId } from "../src/domain/bpmn-template.ts";
@@ -79,21 +83,30 @@ test("listFolders: every folder under the processes root, empty ones included", 
   mkdirSync(join(ws, "processes", "orders", "archive"), { recursive: true }); // empty nested
   mkdirSync(join(ws, "processes", ".hidden")); // dot → invisible
   mkdirSync(join(ws, "processes", "node_modules")); // noise → invisible
+  // what a folder holds beside its models is listed apart (review L98); hidden files are not
+  writeFileSync(join(ws, "processes", "orders", "logo.png"), "png");
+  writeFileSync(join(ws, "processes", "orders", ".gitkeep"), "");
   assert.deepEqual(await listFolders(ws), {
     isContentRepo: true,
     folders: ["orders", "orders/archive", "subprocesses"],
     // the folders' base: a listing shows them on the files' repo-relative paths
     modelsFolder: "processes",
+    otherFiles: ["orders/logo.png"],
   });
 });
 
 test("listFolders: no designiq.yml → not a content repo; missing folder still is one", async () => {
   const empty = mkdtempSync(join(tmpdir(), "designiq-scaffold-empty-"));
-  assert.deepEqual(await listFolders(empty), { isContentRepo: false, folders: [] });
+  assert.deepEqual(await listFolders(empty), { isContentRepo: false, folders: [], otherFiles: [] });
   // a designiq.yml whose processes folder does not exist yet is still a content
   // repo — an empty tree, not a missing config (create would just mkdir it)
   writeFileSync(join(empty, "designiq.yml"), "processes: not-there\n");
-  assert.deepEqual(await listFolders(empty), { isContentRepo: true, folders: [], modelsFolder: "not-there" });
+  assert.deepEqual(await listFolders(empty), {
+    isContentRepo: true,
+    folders: [],
+    otherFiles: [],
+    modelsFolder: "not-there",
+  });
   // models at the repository root
   writeFileSync(join(empty, "designiq.yml"), "models: .\n");
   assert.equal((await listFolders(empty)).modelsFolder, ".");
@@ -105,10 +118,14 @@ test("createFolder: creates (nested) and normalizes the path", async () => {
   const ws = workspace();
   assert.equal(await createFolder(REPO, ws, "orders/archive/"), "orders/archive");
   assert.ok(existsSync(join(ws, "processes", "orders", "archive")));
+  // git keeps no empty folder: the new one holds an empty keeper, so a release ships it and Load latest names it (review L98)
+  assert.deepEqual(readdirSync(join(ws, "processes", "orders", "archive")), [".gitkeep"]);
+  assert.equal(readFileSync(join(ws, "processes", "orders", "archive", ".gitkeep"), "utf8"), "");
   assert.deepEqual(await listFolders(ws), {
     isContentRepo: true,
     folders: ["orders", "orders/archive", "subprocesses"],
     modelsFolder: "processes",
+    otherFiles: [],
   });
 });
 
@@ -803,7 +820,7 @@ test("listFolders and every model operation: a models folder linked out of the c
   writeFileSync(join(other, "private", "salaries.md"), "another repository");
   writeFileSync(join(ws, "designiq.yml"), "processes: linked\n");
   symlinkSync(other, join(ws, "linked"));
-  assert.deepEqual(await listFolders(ws), { isContentRepo: true, folders: [], modelsFolder: "linked" });
+  assert.deepEqual(await listFolders(ws), { isContentRepo: true, folders: [], otherFiles: [], modelsFolder: "linked" });
   await assert.rejects(
     () =>
       deleteModels(REPO, ws, { paths: ["linked/private/salaries.md"] }, { liveDocs: () => [], dropLineage: () => {} }),
@@ -1484,4 +1501,387 @@ test("deleteModels: closeTodos with closeTodosOnMerge records them for the merge
   assert.deepEqual(out, { deleted: ["processes/order.bpmn"] });
   assert.deepEqual(closedNow, []);
   assert.deepEqual(recorded, [{ path: "processes/order.bpmn", notation: "bpmn", id: "order" }]);
+});
+
+// ── folders: rename and delete with everything in them (review L98) ─────────
+
+/** a workspace whose folder sales/ holds a process, a decision with its tests, a board, a subfolder and a keeper */
+function salesWorkspace(): string {
+  const ws = workspace();
+  mkdirSync(join(ws, "processes", "sales", "emea"), { recursive: true });
+  writeFileSync(join(ws, "processes", "sales", ".gitkeep"), "");
+  writeFileSync(join(ws, "processes", "sales", "quote.bpmn"), "<bpmn/>");
+  writeFileSync(join(ws, "processes", "sales", "emea", "discount.dmn"), "<dmn/>");
+  writeFileSync(join(ws, "processes", "sales", "emea", "discount.tests.yaml"), "cases: []\n");
+  // a board inside the folder and one outside it, both showing the quote
+  writeFileSync(join(ws, "processes", "sales", "pipeline.board"), boardShowing("processes/sales/quote.bpmn"));
+  writeFileSync(
+    join(ws, "processes", "wall.board"),
+    boardShowing("processes/sales/quote.bpmn", "processes/order.bpmn"),
+  );
+  return ws;
+}
+
+const SALES_FILES = [
+  "processes/sales/.gitkeep",
+  "processes/sales/emea/discount.dmn",
+  "processes/sales/emea/discount.tests.yaml",
+  "processes/sales/pipeline.board",
+  "processes/sales/quote.bpmn",
+];
+
+test("renameFolder: the folder moves whole, each file's lineage follows, the renames are journaled and the boards follow", async () => {
+  const ws = salesWorkspace();
+  const { deps, edited } = boardMoveDeps(ws);
+  const renamed: Array<[string, string]> = [];
+  const journaled: Array<{ from: string; to: string }> = [];
+  const out = await renameFolder(
+    REPO,
+    ws,
+    { path: "sales", name: "sales-2026" },
+    {
+      ...deps,
+      renameLineage: (from, to) => void renamed.push([from, to]),
+      recordRenames: async (pairs) => void journaled.push(...pairs),
+    },
+  );
+  assert.equal(out.path, "sales-2026");
+  const moved = SALES_FILES.map((from) => ({ from, to: from.replace("processes/sales/", "processes/sales-2026/") }));
+  assert.deepEqual(out.moved, moved);
+  assert.deepEqual(journaled, moved, "the release ships them as renames");
+  assert.deepEqual(
+    renamed,
+    moved.map(({ from, to }) => [`acme/models/${from}`, `acme/models/${to}`]),
+  );
+  assert.ok(!existsSync(join(ws, "processes", "sales")));
+  assert.equal(readFileSync(join(ws, "processes", "sales-2026", "emea", "discount.dmn"), "utf8"), "<dmn/>");
+  assert.ok(existsSync(join(ws, "processes", "sales-2026", ".gitkeep")));
+  // a model keeps its id: the board outside follows the new path, and so does the one that moved along, at its new path
+  assert.deepEqual(out.updatedReferences.sort(), ["processes/sales-2026/pipeline.board", "processes/wall.board"]);
+  assert.deepEqual(edited.sort(), ["processes/sales-2026/pipeline.board", "processes/wall.board"]);
+  assert.deepEqual(shownFiles(readFileSync(join(ws, "processes", "wall.board"), "utf8")), [
+    "processes/sales-2026/quote.bpmn",
+    "processes/order.bpmn",
+  ]);
+  assert.deepEqual(shownFiles(readFileSync(join(ws, "processes", "sales-2026", "pipeline.board"), "utf8")), [
+    "processes/sales-2026/quote.bpmn",
+  ]);
+  assert.deepEqual((await listFolders(ws)).folders, ["sales-2026", "sales-2026/emea", "subprocesses"]);
+});
+
+test("renameFolder: a file a person has open refuses the rename (409) and nothing moves; a board's preview moves along", async () => {
+  const ws = salesWorkspace();
+  const quote = "acme/models/processes/sales/quote.bpmn";
+  const discount = "acme/models/processes/sales/emea/discount.dmn";
+  const spy = previewSpy({
+    [quote]: { attended: false, content: "<bpmn>live</bpmn>" },
+    [discount]: { attended: true },
+  });
+  const { renamed, deps } = moveDeps([quote, discount]);
+  await assert.rejects(
+    () => renameFolder(REPO, ws, { path: "sales", name: "deals" }, { ...deps, previews: spy.previews }),
+    rejectsWith("folder/live-session", 409),
+  );
+  assert.deepEqual(spy.retired, [], "not even the previewed room was retired");
+  assert.deepEqual(renamed, []);
+  assert.ok(existsSync(join(ws, "processes", "sales", "quote.bpmn")), "nothing moved");
+  // without a presence read every loaded room refuses
+  await assert.rejects(
+    () => renameFolder(REPO, ws, { path: "sales", name: "deals" }, moveDeps([quote]).deps),
+    rejectsWith("folder/live-session", 409),
+  );
+  // the board's preview alone: it moves along, told the new path, its live state the moved file
+  const alone = previewSpy({ [quote]: { attended: false, content: "<bpmn>live</bpmn>" } });
+  await renameFolder(
+    REPO,
+    ws,
+    { path: "sales", name: "deals" },
+    { ...moveDeps([quote]).deps, previews: alone.previews },
+  );
+  assert.equal(alone.retired.length, 1);
+  assert.match(alone.retired[0]?.[1] ?? "", /processes\/deals\/quote\.bpmn/);
+  assert.equal(readFileSync(join(ws, "processes", "deals", "quote.bpmn"), "utf8"), "<bpmn>live</bpmn>");
+  assert.deepEqual(alone.saved, ["acme/models/processes/deals/quote.bpmn"]);
+  // every new room's loads waited until the files were in place, a load of an old one too
+  assert.deepEqual(alone.held, [
+    SALES_FILES.flatMap((file) => [
+      `acme/models/${file}`,
+      `acme/models/${file.replace("processes/sales/", "processes/deals/")}`,
+    ]),
+  ]);
+  assert.equal(alone.released(), 1);
+});
+
+test("renameFolder: the same name changes nothing; a bad name, a taken one, the models folder and an unknown or linked folder are refused", async () => {
+  const ws = salesWorkspace();
+  const { deps } = moveDeps();
+  assert.deepEqual(await renameFolder(REPO, ws, { path: "sales", name: "sales" }, deps), {
+    path: "sales",
+    moved: [],
+    updatedReferences: [],
+    failedReferences: [],
+  });
+  for (const name of ["a/b", ".hidden", "node_modules", "a b", ""]) {
+    await assert.rejects(() => renameFolder(REPO, ws, { path: "sales", name }, deps), /folder|name/, name);
+  }
+  await assert.rejects(
+    () => renameFolder(REPO, ws, { path: "sales", name: "subprocesses" }, deps),
+    rejectsWith("folder/exists", 409),
+  );
+  await assert.rejects(() => renameFolder(REPO, ws, { path: "", name: "x" }, deps), rejectsWith("folder/invalid", 400));
+  await assert.rejects(
+    () => renameFolder(REPO, ws, { path: "nope", name: "x" }, deps),
+    rejectsWith("folder/unknown", 404),
+  );
+  await assert.rejects(
+    () => renameFolder(REPO, ws, { path: "order.bpmn", name: "x" }, deps),
+    rejectsWith("folder/unknown", 404),
+  );
+  const outside = mkdtempSync(join(tmpdir(), "designiq-scaffold-outside-"));
+  symlinkSync(outside, join(ws, "processes", "evil"));
+  await assert.rejects(
+    () => renameFolder(REPO, ws, { path: "evil", name: "x" }, deps),
+    rejectsWith("scaffold/outside-processes-root", 400),
+  );
+  assert.ok(existsSync(join(ws, "processes", "sales", "quote.bpmn")), "nothing moved");
+});
+
+/** a board's image nodes, by the file each shows */
+const shownImages = (text: string): string[] =>
+  Object.values(boardCodec.decode(text).elements)
+    .filter((e) => e.type === "image")
+    .map((e) => String(e.file));
+
+/** a board that shows `model` and the image `image` (an image node names a repository file by path, as a model node does) */
+const boardWithImage = (model: string, image: string): string =>
+  boardCodec.encode({
+    meta: { title: "Wall", version: 1 },
+    elements: {
+      n_model: { kind: "node", type: "model", file: model, x: 0, y: 0, width: 280, height: 200, z: "a" },
+      n_logo: { kind: "node", type: "image", file: image, x: 300, y: 0, width: 120, height: 80, z: "b" },
+    },
+  });
+
+test("renameFolder: the boards that show an image in the folder follow its new path, the board moved along with it too (review L98)", async () => {
+  const ws = workspace();
+  mkdirSync(join(ws, "processes", "sales"), { recursive: true });
+  writeFileSync(join(ws, "processes", "sales", "quote.bpmn"), "<bpmn/>");
+  writeFileSync(join(ws, "processes", "sales", "logo.png"), "png");
+  // a board in the folder and one outside it, each showing the quote and the logo
+  writeFileSync(
+    join(ws, "processes", "sales", "sales.board"),
+    boardWithImage("processes/sales/quote.bpmn", "processes/sales/logo.png"),
+  );
+  writeFileSync(
+    join(ws, "processes", "overview.board"),
+    boardWithImage("processes/sales/quote.bpmn", "processes/sales/logo.png"),
+  );
+  // an image on another board, outside the folder: it stays as it is
+  writeFileSync(join(ws, "processes", "elsewhere.board"), boardWithImage("processes/order.bpmn", "assets/logo.png"));
+
+  assert.deepEqual(await folderUsage(REPO, ws, "sales"), {
+    path: "sales",
+    files: ["processes/sales/logo.png", "processes/sales/quote.bpmn", "processes/sales/sales.board"],
+    imageBoards: ["processes/overview.board"],
+  });
+  assert.deepEqual((await listFolders(ws)).otherFiles, ["sales/logo.png"], "the listing counts what is no model");
+
+  const { deps, edited } = boardMoveDeps(ws);
+  const out = await renameFolder(REPO, ws, { path: "sales", name: "clients" }, deps);
+  assert.deepEqual(out.updatedReferences.sort(), ["processes/clients/sales.board", "processes/overview.board"]);
+  assert.deepEqual(edited.sort(), ["processes/clients/sales.board", "processes/overview.board"]);
+  for (const board of [join(ws, "processes", "overview.board"), join(ws, "processes", "clients", "sales.board")]) {
+    const text = readFileSync(board, "utf8");
+    assert.deepEqual(shownFiles(text), ["processes/clients/quote.bpmn"]);
+    assert.deepEqual(shownImages(text), ["processes/clients/logo.png"], "the image node follows too");
+  }
+  assert.deepEqual(shownImages(readFileSync(join(ws, "processes", "elsewhere.board"), "utf8")), ["assets/logo.png"]);
+  await assert.rejects(() => folderUsage(REPO, ws, "sales"), rejectsWith("folder/unknown", 404));
+});
+
+test("deleteFolder: everything in it goes, each file's lineage with it, and its models' todos close only when asked", async () => {
+  const ws = salesWorkspace();
+  const dropped: string[] = [];
+  const closed: TodoModelRef[] = [];
+  const todos = {
+    close: (from: TodoModelRef) => {
+      closed.push(from);
+      return {
+        id: `close:${from.notation}:${from.id}`,
+        kind: "close",
+        notation: from.notation,
+        from: from.id,
+        total: -1,
+        done: 0,
+        failed: 0,
+        state: "queued",
+      } as const;
+    },
+  };
+  const out = await deleteFolder(
+    REPO,
+    ws,
+    { path: "sales", closeTodos: true },
+    { liveDocs: () => [], dropLineage: (room) => void dropped.push(room), todos },
+  );
+  assert.equal(out.path, "sales");
+  assert.deepEqual(out.deleted, SALES_FILES);
+  assert.deepEqual(
+    dropped,
+    SALES_FILES.map((file) => `acme/models/${file}`),
+  );
+  assert.ok(!existsSync(join(ws, "processes", "sales")));
+  assert.ok(existsSync(join(ws, "processes", "order.bpmn")), "the rest stays");
+  // the process has todos, a decision and a board have none
+  assert.deepEqual(closed, [{ notation: "bpmn", id: "quote" }]);
+  assert.deepEqual(
+    out.todoJobs?.map((j) => j.id),
+    ["close:bpmn:quote"],
+  );
+  assert.deepEqual((await listFolders(ws)).folders, ["subprocesses"]);
+});
+
+test("deleteFolder: a file a person has open refuses the delete (409) and nothing goes; a board's preview is retired with it", async () => {
+  const ws = salesWorkspace();
+  const quote = "acme/models/processes/sales/quote.bpmn";
+  const discount = "acme/models/processes/sales/emea/discount.dmn";
+  const spy = previewSpy({ [quote]: { attended: false, content: "<bpmn/>" }, [discount]: { attended: true } });
+  const dropped: string[] = [];
+  const deps = { liveDocs: () => [quote, discount], dropLineage: (room: string) => void dropped.push(room) };
+  await assert.rejects(
+    () => deleteFolder(REPO, ws, { path: "sales" }, { ...deps, previews: spy.previews }),
+    rejectsWith("folder/live-session", 409),
+  );
+  await assert.rejects(() => deleteFolder(REPO, ws, { path: "sales" }, deps), rejectsWith("folder/live-session", 409));
+  assert.deepEqual(spy.retired, []);
+  assert.deepEqual(dropped, []);
+  assert.ok(existsSync(join(ws, "processes", "sales", "quote.bpmn")), "nothing went");
+
+  const alone = previewSpy({ [quote]: { attended: false, content: "<bpmn/>" } });
+  await deleteFolder(
+    REPO,
+    ws,
+    { path: "sales" },
+    { liveDocs: () => [quote], dropLineage: () => {}, previews: alone.previews },
+  );
+  // retired without a notice: there is nowhere to send the board, and it never writes the file back
+  assert.deepEqual(alone.retired, [[quote, undefined]]);
+  assert.ok(!existsSync(join(ws, "processes", "sales")));
+});
+
+test("deleteFolder: the models folder itself, an unknown folder and a linked one are refused", async () => {
+  const ws = salesWorkspace();
+  const deps = { liveDocs: () => [], dropLineage: () => {} };
+  await assert.rejects(() => deleteFolder(REPO, ws, { path: "/" }, deps), rejectsWith("folder/invalid", 400));
+  await assert.rejects(() => deleteFolder(REPO, ws, { path: "nope" }, deps), rejectsWith("folder/unknown", 404));
+  await assert.rejects(
+    () => deleteFolder(REPO, ws, { path: "../x" }, deps),
+    rejectsWith("scaffold/invalid-folder", 400),
+  );
+  const outside = mkdtempSync(join(tmpdir(), "designiq-scaffold-outside-"));
+  writeFileSync(join(outside, "keep.bpmn"), "<bpmn/>");
+  symlinkSync(outside, join(ws, "processes", "evil"));
+  await assert.rejects(
+    () => deleteFolder(REPO, ws, { path: "evil" }, deps),
+    rejectsWith("scaffold/outside-processes-root", 400),
+  );
+  assert.ok(existsSync(join(outside, "keep.bpmn")), "nothing outside the workspace was touched");
+});
+
+test("renameFolder, deleteFolder: they check and change in the repository's chain, as a move and a delete do (review L12)", async () => {
+  for (const op of ["rename", "delete"] as const) {
+    const ws = salesWorkspace();
+    let free!: () => void;
+    const busy = new Promise<void>((resolve) => (free = resolve));
+    let asked = 0;
+    // the chain is busy (a catch-up, another operation): the folder op waits behind it
+    const serial = <T>(run: () => Promise<T>): Promise<T> => {
+      asked++;
+      return busy.then(run);
+    };
+    const done: Promise<unknown> =
+      op === "rename"
+        ? renameFolder(REPO, ws, { path: "sales", name: "deals" }, { ...moveDeps().deps, serial })
+        : deleteFolder(REPO, ws, { path: "sales" }, { liveDocs: () => [], dropLineage: () => {}, serial });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(asked, 1, `${op}: in the chain`);
+    assert.ok(existsSync(join(ws, "processes", "sales", "quote.bpmn")), `${op}: nothing changes before its turn`);
+    free();
+    await done;
+    assert.equal(existsSync(join(ws, "processes", "sales")), false, `${op}: done in its turn`);
+  }
+});
+
+test("renameFolder, deleteFolder: a board's preview is retired once its store on its way wrote its file, a room loaded since the check too", async () => {
+  for (const op of ["rename", "delete"] as const) {
+    const ws = salesWorkspace();
+    const quote = "acme/models/processes/sales/quote.bpmn";
+    const spy = previewSpy({ [quote]: { attended: false, content: "<bpmn>stored at the retire</bpmn>" } });
+    // not loaded when the operation looks, loaded when the folder is about to go
+    let checks = 0;
+    const liveDocs = () => (++checks === 1 ? [] : [quote]);
+    // the retire hands its state back once a store still on its way wrote its file
+    const previews: PreviewRooms = {
+      ...spy.previews,
+      retire: async (room, notice) => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        return spy.previews.retire(room, notice);
+      },
+    };
+    if (op === "rename") {
+      await renameFolder(REPO, ws, { path: "sales", name: "deals" }, { ...moveDeps().deps, liveDocs, previews });
+      assert.equal(
+        readFileSync(join(ws, "processes", "deals", "quote.bpmn"), "utf8"),
+        "<bpmn>stored at the retire</bpmn>",
+        "what it held moved with the folder",
+      );
+    } else {
+      await deleteFolder(REPO, ws, { path: "sales" }, { liveDocs, dropLineage: () => {}, previews });
+      assert.equal(existsSync(join(ws, "processes", "sales")), false);
+    }
+    assert.deepEqual(
+      spy.retired.map(([room]) => room),
+      [quote],
+      `${op}: retired`,
+    );
+    assert.equal(spy.released(), 1, `${op}: the loads it held go on`);
+  }
+});
+
+test("deleteFolder: closeTodos with closeTodosOnMerge records its models for the merge and closes nothing now (review L15)", async () => {
+  const ws = salesWorkspace();
+  const closedNow: TodoModelRef[] = [];
+  const recorded: Array<{ path: string } & TodoModelRef> = [];
+  const out = await deleteFolder(
+    REPO,
+    ws,
+    { path: "sales", closeTodos: true },
+    {
+      liveDocs: () => [],
+      dropLineage: () => {},
+      todos: {
+        close: (from) => {
+          closedNow.push(from);
+          return {
+            id: `close:${from.notation}:${from.id}`,
+            kind: "close",
+            notation: from.notation,
+            from: from.id,
+            total: -1,
+            done: 0,
+            failed: 0,
+            state: "queued",
+          };
+        },
+      },
+      closeTodosOnMerge: async (closes) => {
+        recorded.push(...closes);
+        return [];
+      },
+    },
+  );
+  // a model with todos alone: never a decision's tests, the keeper, or a decision or a board (no todos)
+  assert.deepEqual(recorded, [{ path: "processes/sales/quote.bpmn", notation: "bpmn", id: "quote" }]);
+  assert.deepEqual(closedNow, []);
+  assert.equal(out.todoJobs, undefined);
 });

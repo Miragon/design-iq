@@ -21,9 +21,10 @@
  * rewrite it. It is rewritten as the structured document it is, not by a
  * pattern over its text: read strictly, the `file` of each model node
  * changed, written back canonically. Nothing else changes, not the title, an
- * image's file or an element of a kind the board does not know, and a text
- * the board's reader refuses comes back untouched (rewriting it would drop
- * what the reader skips).
+ * element of a kind the board does not know, nor an image's file, which only
+ * a move of the image itself rewrites (retargetMovedFiles: a folder renamed
+ * with everything in it). A text the board's reader refuses comes back
+ * untouched (rewriting it would drop what the reader skips).
  *
  * Pure + browser-safe: string in, string out. Notations without refs return
  * their content untouched.
@@ -99,6 +100,37 @@ export function retargetMovedPaths(notation: string, content: string, moves: Rea
   return retargetBoard(content, (path) => moves.get(path));
 }
 
+/**
+ * `content` with every file in `moves` (old repo-relative path -> new)
+ * rewritten where a board names it: the `file` of its model nodes and of its
+ * image nodes alike. A folder renamed with everything in it moves its images
+ * along with its models; a move of models alone (retargetMovedPaths) leaves
+ * an image node as it is. Every other notation comes back unchanged.
+ */
+export function retargetMovedFiles(notation: string, content: string, moves: ReadonlyMap<string, string>): string {
+  if (notation !== "board" || moves.size === 0) return content;
+  return retargetBoard(content, (path) => moves.get(path), { images: true });
+}
+
+/**
+ * The files a board shows by path, each once: the `file` of its model nodes
+ * and of its image nodes, as `retargetMovedFiles` would rewrite them. Empty
+ * for a text the board's reader refuses, which no move rewrites either.
+ */
+export function boardFiles(content: string): { models: string[]; images: string[] } {
+  const parsed = parseBoardText(content);
+  const models = new Set<string>();
+  const images = new Set<string>();
+  if (parsed.ok) {
+    for (const attrs of Object.values(parsed.snapshot.elements)) {
+      if (attrs.kind !== "node" || typeof attrs.file !== "string" || attrs.file === "") continue;
+      if (attrs.type === "image") images.add(attrs.file);
+      else if (attrs.type === "model" && shownNotation(attrs.file)) models.add(attrs.file);
+    }
+  }
+  return { models: [...models], images: [...images] };
+}
+
 /** a path of the renamed model with its new stem: its folder and its extension stay, as the rename leaves them */
 function renamedPath(path: string, spec: RetargetSpec): string | undefined {
   if (byExtension(path)?.id !== spec.notation || modelStem(path) !== spec.from) return undefined;
@@ -110,18 +142,25 @@ function renamedPath(path: string, spec: RetargetSpec): string | undefined {
 
 /**
  * A board with the `file` of each model node that shows a model (./refs
- * shownNotation) set to `rewrite(file)`, where that is another path. The
- * content itself when nothing changes, so an unchanged board keeps its bytes
- * whatever their form, and when the board's strict reader refuses the text.
+ * shownNotation), and with `images` of each image node, set to
+ * `rewrite(file)`, where that is another path. The content itself when
+ * nothing changes, so an unchanged board keeps its bytes whatever their form,
+ * and when the board's strict reader refuses the text.
  */
-function retargetBoard(content: string, rewrite: (path: string) => string | undefined): string {
+function retargetBoard(
+  content: string,
+  rewrite: (path: string) => string | undefined,
+  { images = false }: { images?: boolean } = {},
+): string {
   const parsed = parseBoardText(content);
   if (!parsed.ok) return content;
   const elements = { ...parsed.snapshot.elements };
   let changed = false;
   for (const [id, attrs] of Object.entries(elements)) {
     const file = attrs.file;
-    if (attrs.kind !== "node" || attrs.type !== "model" || typeof file !== "string" || !shownNotation(file)) continue;
+    if (attrs.kind !== "node" || typeof file !== "string") continue;
+    const shown = attrs.type === "model" ? shownNotation(file) : images && attrs.type === "image";
+    if (!shown) continue;
     const next = rewrite(file);
     if (next === undefined || next === file) continue;
     elements[id] = { ...attrs, file: next };

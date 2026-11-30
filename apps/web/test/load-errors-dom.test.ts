@@ -263,7 +263,9 @@ test("a model that lands earlier in the list leaves the rows after it alone: the
   answers["/api/repos/acme/models/models"] = ok([models[0], wardley("tea")]);
   const { host, client } = await mount("/r/acme/models");
   const more = (path: string) =>
-    document.getElementById(`model-row:${path}`)?.querySelector<HTMLButtonElement>('button[aria-label="More actions"]');
+    document
+      .getElementById(`model-row:${path}`)
+      ?.querySelector<HTMLButtonElement>('button[aria-label^="More actions"]');
   const button = more("processes/tea.wmap");
   assert.ok(button, "the row's menu button");
   button.focus();

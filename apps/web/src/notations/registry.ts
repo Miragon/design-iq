@@ -15,7 +15,7 @@
  * hand-written manifests: ./miragon holds ONE spec per renderer, and
  * miragonPlugin derives the manifest from it.
  */
-import type { LiveSession, SyncOptions } from "@designiq/live-client";
+import type { LiveSession, SyncOptions, UndoOptions } from "@designiq/live-client";
 import type * as Monaco from "monaco-editor";
 import type { ComponentType, LazyExoticComponent } from "react";
 import type * as Y from "yjs";
@@ -98,6 +98,11 @@ export interface EditorContext {
    *  board shows the repository's models in place). Optional: an editor
    *  mounted without the shell links none */
   linkedFiles?: LinkedFiles;
+  /** what the person is told about their undo across a peer's change in
+   *  another model this editor shows, called `noun` (a model a board shows
+   *  binds its own undo: SyncOptions.undo). Optional: absent = such a model
+   *  keeps no undo across a peer's change */
+  undoNotices?(noun: string): Pick<UndoOptions, "onReset" | "onRefused">;
 }
 
 /** the repository's other files, live, for an editor that shows them */

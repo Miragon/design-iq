@@ -11,6 +11,12 @@
  * the source and the canvas are out of reach behind one, and the focus goes
  * back as it closes, is checked in the built app by
  * test/canvas-focus-chromium.ts.
+ *
+ * The overview's dialogs are the same modal dialog (review M74, L89, L101):
+ * New folder, New process and every other New model (one form), and Load
+ * latest, whose destructive button acts only once the person ticked that
+ * they discard the files it names. A dialog's Escape reaches it also when
+ * the page's own handling of the key re-renders the dialog's parent first.
  */
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
@@ -46,6 +52,10 @@ const { flushSync } = await import("react-dom");
 const { createRoot } = await import("react-dom/client");
 const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
 const { DialogShell } = await import("../src/components/dialog-shell.tsx");
+const { CreateFolderDialog } = await import("../src/components/create-folder-dialog.tsx");
+const { CreateProcessDialog } = await import("../src/components/create-process-dialog.tsx");
+const { SyncRepoDialog } = await import("../src/components/sync-repo-dialog.tsx");
+const { useState } = await import("react");
 const { HistoryDiffDialog } = await import("../src/components/history-diff-dialog.tsx");
 const { ReleaseDialog } = await import("../src/components/release-dialog.tsx");
 const { TodoCreateDialog } = await import("../src/components/todo-create-dialog.tsx");
@@ -217,4 +227,205 @@ test("while the action runs, neither Escape nor the backdrop dismisses a dialog"
   dialog.dispatchEvent(escape);
   assert.deepEqual(dismissed, []);
   assert.equal(escape.defaultPrevented, true, "and the browser does not close it either");
+});
+
+/** which element holds the focus, by tag and text: an element in a failed assertion takes the reporter minutes to print */
+const focusedName = (): string =>
+  `${document.activeElement?.tagName.toLowerCase()}#${document.activeElement?.id}[${document.activeElement?.textContent ?? ""}]`;
+
+test("New folder and New process (the form of every New model) are modal dialogs named by their title, on their name field", () => {
+  for (const [dialog, title, field] of [
+    [
+      createElement(CreateFolderDialog, { repo: "acme/models", parent: "", onClose: noop, onCreated: noop }),
+      "New folder",
+      "folder-name",
+    ],
+    [
+      createElement(CreateProcessDialog, { repo: "acme/models", folder: "sales", onClose: noop, onCreated: noop }),
+      "New process",
+      "process-name",
+    ],
+  ] as const) {
+    const host = render(dialog);
+    const shown = host.querySelector("dialog");
+    assert.ok(shown && shownModal.has(shown), `${title}: shown with showModal()`);
+    assert.equal(shown.getAttribute("aria-modal"), "true", `${title}: aria-modal`);
+    assert.equal(document.getElementById(shown.getAttribute("aria-labelledby") ?? "")?.textContent, title);
+    assert.equal(document.activeElement?.id, field, `${title}: on its name field`);
+    for (const cleanup of cleanups.splice(0)) cleanup();
+  }
+});
+
+test("New folder says how an empty folder reaches Git", () => {
+  const host = render(
+    createElement(CreateFolderDialog, { repo: "acme/models", parent: "", onClose: noop, onCreated: noop }),
+  );
+  assert.match(host.querySelector("dialog")?.textContent ?? "", /\.gitkeep.*next release/);
+});
+
+/** what describes a dialog (aria-describedby), as a screen reader reads it after the title */
+const description = (dialog: Element): string =>
+  (dialog.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .filter(Boolean)
+    .map((id) => document.getElementById(id)?.textContent ?? `(no #${id})`)
+    .join(" ");
+
+test("a dialog is described by its blurb, and Load latest by what it discards (review M74, L101)", () => {
+  const folder = render(
+    createElement(CreateFolderDialog, { repo: "acme/models", parent: "", onClose: noop, onCreated: noop }),
+  );
+  assert.match(description(folder.querySelector("dialog")!), /^Created at the root of the models folder\..*\.gitkeep/);
+  for (const cleanup of cleanups.splice(0)) cleanup();
+
+  const sync = render(
+    createElement(SyncRepoDialog, {
+      branch: "main",
+      discard: ["models/order.bpmn"],
+      pending: false,
+      error: null,
+      onConfirm: noop,
+      onClose: noop,
+    }),
+  );
+  // it opens on Cancel, whose name says nothing of what the dialog does
+  assert.match(
+    description(sync.querySelector("dialog")!),
+    /resets the workspace to main and discards the unreleased changes in this file/,
+  );
+});
+
+test("a folder name the host would refuse is marked invalid, and the hint saying why is its description, said as it appears", async () => {
+  const host = render(
+    createElement(CreateFolderDialog, { repo: "acme/models", parent: "", onClose: noop, onCreated: noop }),
+  );
+  const field = host.querySelector<HTMLInputElement>("#folder-name")!;
+  assert.equal(field.getAttribute("aria-invalid"), null);
+  assert.equal(field.getAttribute("aria-describedby"), null);
+  const set = (value: string): void => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  set("two words");
+  await settle();
+  assert.equal(field.getAttribute("aria-invalid"), "true");
+  const hint = document.getElementById(field.getAttribute("aria-describedby") ?? "");
+  assert.match(hint?.textContent ?? "", /no spaces or slashes/);
+  assert.equal(hint?.getAttribute("aria-live"), "polite", "a live region: said as it appears");
+  set("sales");
+  await settle();
+  assert.equal(field.getAttribute("aria-invalid"), null);
+  assert.equal(hint?.textContent, "", "the hint goes with the invalid name");
+});
+
+test("Load latest is a destructive modal dialog: it names the files, opens on Cancel and acts only once the person ticked the discard", async () => {
+  const confirmed: string[] = [];
+  const host = render(
+    createElement(SyncRepoDialog, {
+      branch: "main",
+      discard: ["models/order.bpmn", "models/sales/.gitkeep"],
+      pending: false,
+      error: null,
+      onConfirm: () => confirmed.push("confirm"),
+      onClose: noop,
+    }),
+  );
+  const dialog = host.querySelector("dialog");
+  assert.ok(dialog && shownModal.has(dialog), "shown with showModal()");
+  assert.equal(
+    document.getElementById(dialog.getAttribute("aria-labelledby") ?? "")?.textContent,
+    "Load latest from main?",
+  );
+  assert.equal(focusedName(), "button#[Cancel]", "opens on Cancel");
+  assert.deepEqual(
+    [...dialog.querySelectorAll('[aria-label="Files whose changes are lost"] li')].map((li) => li.textContent),
+    ["models/order.bpmn", "models/sales/.gitkeep"],
+  );
+  const submit = dialog.querySelector<HTMLButtonElement>('button[type="submit"]');
+  assert.equal(submit?.disabled, true, "the red button waits for the tick");
+  dialog.querySelector("form")?.requestSubmit();
+  await settle();
+  assert.deepEqual(confirmed, [], "a submit before the tick does nothing");
+  const tick = dialog.querySelector<HTMLInputElement>('input[type="checkbox"]');
+  assert.match(tick?.labels?.[0]?.textContent ?? "", /Discard the unreleased changes in these 2 files/);
+  tick?.click();
+  await settle();
+  assert.equal(submit?.disabled, false);
+  submit?.click();
+  await settle();
+  assert.deepEqual(confirmed, ["confirm"]);
+});
+
+test("Escape reaches a dialog whose parent a page's own Escape handler re-renders first (review L89)", async () => {
+  const closed: string[] = [];
+  /**
+   * A page that re-renders on every Escape, as the overview's selection did,
+   * its handler added before the dialog's. A browser runs the microtasks
+   * between the listeners of a key the person pressed, React's render among
+   * them: flushSync renders right there, as a script-dispatched event would not.
+   */
+  function Page() {
+    const [presses, setPresses] = useState(0);
+    useState(() => {
+      const onKey = (event: KeyboardEvent): void => {
+        if (event.key === "Escape") flushSync(() => setPresses((n) => n + 1));
+      };
+      window.addEventListener("keydown", onKey);
+      cleanups.push(() => window.removeEventListener("keydown", onKey));
+      return 0;
+    });
+    return createElement(DialogShell, {
+      title: `Rename model (${presses})`,
+      pending: false,
+      submitLabel: "Rename",
+      pendingLabel: "Renaming…",
+      onSubmit: noop,
+      onClose: () => closed.push("close"),
+    });
+  }
+  const host = render(createElement(Page));
+  const dialog = host.querySelector("dialog")!;
+  dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  await settle();
+  assert.deepEqual(closed, ["close"], "the dialog heard the Escape the page re-rendered on");
+});
+
+test("the focus goes back to an opener that the commit closing the dialog makes reachable again (guide §8)", async () => {
+  /**
+   * The overview's selection bar stays mounted, inert, under an open dialog,
+   * and its Delete… opens one. React runs the closing dialog's cleanup before
+   * it takes `inert` off the bar in that same commit, so the opener refuses
+   * the focus there. jsdom ignores `inert`: a disabled button refuses it as
+   * the inert one does in a browser.
+   */
+  function Page() {
+    const [open, setOpen] = useState(false);
+    return createElement(
+      "div",
+      null,
+      open &&
+        createElement(DialogShell, {
+          title: "Delete models?",
+          pending: false,
+          destructive: true,
+          submitLabel: "Delete",
+          pendingLabel: "Deleting…",
+          onSubmit: noop,
+          onClose: () => setOpen(false),
+        }),
+      createElement("button", { id: "opener", disabled: open, onClick: () => setOpen(true) }, "Delete…"),
+    );
+  }
+  const host = render(createElement(Page));
+  const opener = host.querySelector<HTMLButtonElement>("#opener")!;
+  opener.focus();
+  opener.click();
+  await settle();
+  const dialog = host.querySelector("dialog");
+  assert.ok(dialog, "the dialog is open");
+  assert.equal(focusedName(), "button#[Cancel]", "on Cancel");
+  dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  await settle();
+  assert.equal(host.querySelector("dialog") === null, true, "Escape closed it");
+  assert.equal(focusedName(), "button#opener[Delete…]", "back on the button that opened it");
 });

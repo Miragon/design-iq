@@ -1,18 +1,46 @@
 /**
- * "New folder" dialog — creates a folder under the repo's models root,
- * inside the folder currently shown in the table. Server errors (409 exists,
- * 400 invalid name) surface inline. Mounted on open, so state resets by
+ * "New folder" dialog: creates a folder under the repo's models root, inside
+ * the folder currently shown in the table. A DialogShell (the app's one modal
+ * dialog). Server errors (409 exists, 400 invalid name) surface inline. Git
+ * keeps no empty folder, so the host puts a `.gitkeep` into the new one
+ * (scaffold.ts createFolder): it ships with the next release, and Load latest
+ * names it among what it would discard. Mounted on open, so state resets by
  * unmounting.
  */
-import { Button } from "@designiq/ui-kit/components/button";
-import { cn } from "@designiq/ui-kit/lib/utils";
-import { useEffect, useState } from "react";
+import { useId, useState } from "react";
 
-import { dialogBackdrop, dialogPanel, fieldClass } from "@/components/dialog-shell";
+import { DialogShell, fieldClass } from "@/components/dialog-shell";
 import { useCreateFolder } from "@/lib/queries";
 
-/** mirror of the backend's segment rule — inline feedback, server re-checks */
-const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+/** mirror of the backend's segment rule: inline feedback, the server re-checks */
+export const FOLDER_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/** whether `name` is a folder name the host takes (scaffold.ts folderSegments) */
+export const validFolderName = (name: string): boolean =>
+  FOLDER_SEGMENT.test(name) && name !== "node_modules" && name.length <= 64;
+
+/** the hint under a folder name field the host would refuse */
+export const FOLDER_NAME_HINT = 'Use letters, digits, "-", "_" or "." (not leading), no spaces or slashes.';
+
+/**
+ * The hint under a folder name field: a polite live region, said as it
+ * appears (the submit button is disabled meanwhile, which says nothing of
+ * why), and the field's description while the name is invalid
+ * (folderNameField)
+ */
+export function FolderNameHint({ id, invalid }: { id: string; invalid: boolean }) {
+  return (
+    <p id={id} className="text-muted-foreground mt-1.5 text-xs empty:hidden" aria-live="polite">
+      {invalid ? FOLDER_NAME_HINT : null}
+    </p>
+  );
+}
+
+/** what a folder name field says about its name to assistive technology: invalid, and why */
+export const folderNameField = (hintId: string, invalid: boolean) => ({
+  "aria-invalid": invalid || undefined,
+  "aria-describedby": invalid ? hintId : undefined,
+});
 
 export function CreateFolderDialog({
   repo,
@@ -28,70 +56,51 @@ export function CreateFolderDialog({
 }) {
   const [name, setName] = useState("");
   const create = useCreateFolder(repo);
-
-  // no close while the create runs — an unmounted dialog would drop the
-  // mutation's onSuccess (cache seeding + the caller's toast), same as
-  // SyncRepoDialog
-  const close = () => {
-    if (!create.isPending) onClose();
-  };
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !create.isPending) onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose, create.isPending]);
-
   const trimmed = name.trim();
-  const valid = SEGMENT.test(trimmed) && trimmed !== "node_modules" && trimmed.length <= 64;
-
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!valid || create.isPending) return;
-    create.mutate(parent ? `${parent}/${trimmed}` : trimmed, { onSuccess: (r) => onCreated(r.path) });
-  };
+  const valid = validFolderName(trimmed);
+  const invalid = trimmed.length > 0 && !valid;
+  const hintId = useId();
 
   return (
-    <div className={dialogBackdrop} onClick={close}>
-      <form className={cn(dialogPanel, "max-w-md")} onClick={(e) => e.stopPropagation()} onSubmit={submit}>
-        <h2 className="text-base font-semibold">New folder</h2>
-        <p className="text-muted-foreground mt-1.5 text-xs">
+    <DialogShell
+      title="New folder"
+      blurb={
+        <>
           {parent ? (
             <>
               Created inside <code className="bg-muted rounded-sm px-1">{parent}/</code>.
             </>
           ) : (
             "Created at the root of the models folder."
-          )}
-        </p>
-        <label className="mt-3 block text-xs font-medium" htmlFor="folder-name">
-          Name
-        </label>
-        <input
-          id="folder-name"
-          className={fieldClass}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="e.g. sales"
-          autoFocus
-          required
-        />
-        {trimmed.length > 0 && !valid && (
-          <p className="text-muted-foreground mt-1.5 text-xs">
-            Use letters, digits, "-", "_" or "." (not leading) — no spaces or slashes.
-          </p>
-        )}
-        {create.error && <p className="text-destructive mt-3 text-sm">{create.error.message}</p>}
-        <div className="mt-6 flex justify-end gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={onClose} disabled={create.isPending}>
-            Cancel
-          </Button>
-          <Button type="submit" size="sm" disabled={create.isPending || !valid}>
-            {create.isPending ? "Creating…" : "Create folder"}
-          </Button>
-        </div>
-      </form>
-    </div>
+          )}{" "}
+          Git keeps no empty folder, so it holds a <code className="bg-muted rounded-sm px-1">.gitkeep</code> file,
+          which ships with your next release.
+        </>
+      }
+      pending={create.isPending}
+      error={create.error}
+      submitLabel="Create folder"
+      pendingLabel="Creating…"
+      submitDisabled={!valid}
+      // no close while the create runs (DialogShell): an unmounted dialog would
+      // drop the mutation's onSuccess (cache seeding + the caller's toast)
+      onClose={onClose}
+      onSubmit={() => create.mutate(parent ? `${parent}/${trimmed}` : trimmed, { onSuccess: (r) => onCreated(r.path) })}
+    >
+      <label className="mt-3 block text-xs font-medium" htmlFor="folder-name">
+        Name
+      </label>
+      <input
+        id="folder-name"
+        className={fieldClass}
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        placeholder="e.g. sales"
+        data-autofocus
+        required
+        {...folderNameField(hintId, invalid)}
+      />
+      <FolderNameHint id={hintId} invalid={invalid} />
+    </DialogShell>
   );
 }

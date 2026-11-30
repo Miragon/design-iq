@@ -446,7 +446,11 @@ function RepoRow({ repo: r, onToggled }: { repo: RepoInfo; onToggled: (favorite:
           <Link
             to="/r/$owner/$repo"
             params={{ owner: r.owner, repo: r.name }}
-            className="min-w-0 truncate font-semibold after:absolute after:inset-0 after:content-[''] hover:underline focus-visible:underline focus-visible:outline-none"
+            // the CI focus ring around the name (review L100): the row's tint alone was too weak a mark
+            className={cn(
+              "min-w-0 truncate rounded-sm font-semibold after:absolute after:inset-0 after:content-[''] hover:underline",
+              focusRing,
+            )}
           >
             <span className="text-muted-foreground font-normal">{r.owner} / </span>
             {r.name}

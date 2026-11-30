@@ -356,12 +356,13 @@ test("a release cut off between its push and its pull request: the next start re
     if (branch.startsWith("release/with-request-")) opened.set(branch, { url: `pr/${branch}`, number: 9 });
     return new Promise<PullRequestRef>(() => undefined); // never answers
   });
-  void pushingTo(f.bare, async () => {
+  // awaited: its `finally` restores LIVE_PUSH_URL_OVERRIDE, and a late one would take the push
+  // target away from the restart's settling below ("Could not read from remote repository")
+  await pushingTo(f.bare, async () => {
     void releaseFiles(deps(f), SESSION, killed, REPO, { files: ["processes/a.bpmn"], title: "With request" });
     void releaseFiles(deps(f), SESSION, killed, REPO, { files: ["processes/b.bpmn"], title: "No request" });
     while (reached < 2) await new Promise((r) => setTimeout(r, 20));
   });
-  while (reached < 2) await new Promise((r) => setTimeout(r, 20));
   const pushes = join(f.ws, ".git", "designiq-release-pushes.json");
   assert.equal(
     JSON.parse(readFileSync(pushes, "utf8")).length,

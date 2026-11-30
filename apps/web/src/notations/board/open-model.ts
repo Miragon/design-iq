@@ -22,6 +22,9 @@
  *   on screen: here that is "armed", so of all the editors on a board only the armed one acts. The
  *   person is announced in the model's room (LinkedFiles.present) only while they edit it there,
  *   and not while the shell shows the board's source instead.
+ * - Undo: the model's own, across a peer's change as on its page (SyncOptions.undo, review M71),
+ *   told about as the shell tells it (EditorContext.undoNotices) under the model's own noun. The
+ *   board's history keys stay off an armed node, whose body takes the keys (`nokey`).
  * - Its room closed: a restart closes every room over the open socket before it ends it, and the
  *   session rejoins on the next one, so the node says it loads and turns ready again at the next
  *   sync, its editor and what it holds kept. It fails only on a close nothing brings back (a
@@ -50,6 +53,7 @@ import {
   TOO_MANY_CONNECTIONS,
 } from "@designiq/contracts/live";
 import { type CarriedState, carriedState, carryInto, type LiveSession, SyncTimeoutError } from "@designiq/live-client";
+import { byExtension } from "@designiq/notations";
 import type { EmbeddedEditor, EmbeddedEditorContext } from "@miragon/board-renderer";
 
 import { watchClosedRoom } from "../../lib/connection-state.ts";
@@ -68,7 +72,10 @@ export const LINK_TIMEOUT_MS = 20_000;
 
 export interface OpenModelDeps {
   /** the BOARD's context: its repository, the shell's notices, its layer's visibility, the model list */
-  readonly ctx: Pick<EditorContext, "repo" | "onSyncError" | "onActionFailed" | "models" | "visibility">;
+  readonly ctx: Pick<
+    EditorContext,
+    "repo" | "onSyncError" | "onActionFailed" | "models" | "visibility" | "undoNotices"
+  >;
   readonly linkedFiles: LinkedFiles;
   readonly product: ProductMount;
   readonly paths: ModelPaths;
@@ -399,6 +406,9 @@ export function openModel(context: EmbeddedEditorContext, deps: OpenModelDeps): 
         },
         // bpmn-js and the DRD fit edge to edge without it, under their own palette
         ...(fitInsets ? { fitInsets: () => fitInsets(host) } : {}),
+        // the undo keys in the node reach back across a peer's change, as on the model's page,
+        // and the toasts say whose change it was in this model (review M71)
+        ...(ctx.undoNotices ? { undo: ctx.undoNotices(byExtension(path)?.noun.singular ?? "model") } : {}),
       },
       onBadgeClick: () => undefined,
       onSelectionChanged: () => undefined,

@@ -24,7 +24,10 @@
  *   POST /api/repos/:owner/:repo/decisions       → create a decision from the blank template (repo write required)
  *   POST /api/repos/:owner/:repo/models          → create a model of any template-capable notation (repo write required)
  *   GET  /api/repos/:owner/:repo/folders         → folders under the processes root (repo write required)
+ *   GET  /api/repos/:owner/:repo/folders?path=…  → what a rename or delete of a folder touches (repo write required)
  *   POST /api/repos/:owner/:repo/folders         → create a folder   (repo write required)
+ *   PATCH /api/repos/:owner/:repo/folders        → rename a folder, everything in it along (repo write required)
+ *   DELETE /api/repos/:owner/:repo/folders?path=… → delete a folder with everything in it (repo write required)
  *   POST /api/repos/:owner/:repo/move            → move models into another folder (repo write required)
  *   POST /api/repos/:owner/:repo/rename          → give a model a new id, callers follow (repo write required)
  *   POST /api/repos/:owner/:repo/duplicate       → copy a model's live content under a new id (repo write required)
@@ -72,6 +75,7 @@ import type {
   CreateProcessBody,
   CreateTodoBody,
   DecisionInfo,
+  DeleteFolderResult,
   DeleteModelsBody,
   DeleteModelsResult,
   DuplicateModelBody,
@@ -81,6 +85,7 @@ import type {
   FileAtCommitWire,
   FileCommitWire,
   FolderListWire,
+  FolderUsageWire,
   FolderWire,
   LogoutResult,
   Me,
@@ -94,6 +99,8 @@ import type {
   PutContentResultWire,
   ReleaseFilesBody,
   ReleaseResult,
+  RenameFolderBody,
+  RenameFolderResult,
   RenameModelBody,
   RenameModelResult,
   RepoVisitWire,
@@ -152,12 +159,15 @@ import {
   createFolder,
   createNotationModel,
   createProcess,
+  deleteFolder,
   deleteModels,
   duplicateModel,
+  folderUsage,
   listFolders,
   moveModels,
   type PreviewRooms,
   type RenameDeps,
+  renameFolder,
   renameModel,
 } from "../application/scaffold.ts";
 import type { StoreHealth } from "../application/store-health.ts";
@@ -942,7 +952,69 @@ export function startApi(port: number, opts: ApiOptions): Server {
             console.log(`folder created in ${repo.fullName} by @${session.user.login}: ${path}/`);
             return send(res, 201, { path } satisfies FolderWire);
           }
+          // rename a folder, everything in it along (the boards that show a model
+          // in it follow); 409 while a person has a file in it open live
+          if (req.method === "PATCH") {
+            const body = await jsonBody<RenameFolderBody>(req, res);
+            if (body === undefined) return;
+            if (typeof body?.path !== "string" || body.path.trim().length === 0) {
+              return send(res, 400, { error: "path must be a non-empty string" });
+            }
+            if (typeof body.name !== "string" || body.name.trim().length === 0) {
+              return send(res, 400, { error: "name must be a non-empty string" });
+            }
+            const result = await renameFolder(repo, workspace, body, {
+              ...opts,
+              recordRenames: (pairs) => opts.workspaces.recordRenames(repo, pairs),
+              editContent: (path, edit) => editContent(opts, repo, path, edit),
+              previews: previewRooms(opts, session.user.name || session.user.login),
+              serial: (op) => opts.workspaces.withRepo(repo, () => op()),
+            });
+            console.log(`folder renamed in ${repo.fullName} by @${session.user.login}: ${body.path} → ${result.path}`);
+            return send(res, 200, result satisfies RenameFolderResult);
+          }
+          // delete a folder with everything in it; 409 while a person has a file in it open live
+          if (req.method === "DELETE") {
+            const path = url.searchParams.get("path") ?? "";
+            if (path.trim().length === 0) return send(res, 400, { error: "missing ?path=<folder>" });
+            const closeTodos = url.searchParams.get("closeTodos");
+            if (closeTodos !== null && closeTodos !== "true" && closeTodos !== "false") {
+              return send(res, 400, { error: "closeTodos must be true or false" });
+            }
+            const result = await deleteFolder(
+              repo,
+              workspace,
+              { path, closeTodos: closeTodos === "true" },
+              {
+                ...opts,
+                previews: previewRooms(opts, session.user.name || session.user.login),
+                todos: opts.todoJobs && {
+                  close: (from) => opts.todoJobs!.close(repo.fullName, from, session.user.login),
+                },
+                // closed once the deletion is on the default branch, as a model's delete
+                closeTodosOnMerge:
+                  opts.todoJobs && !opts.workspaces.isHostRepo(repo.fullName)
+                    ? (closes) =>
+                        opts.workspaces.recordTodoCloses(
+                          repo,
+                          closes.map((c) => ({ ...c, by: session.user.login })),
+                        )
+                    : undefined,
+                serial: (op) => opts.workspaces.withRepo(repo, () => op()),
+              },
+            );
+            for (const file of result.deleted) {
+              console.log(`deleted in ${repo.fullName} by @${session.user.login}: ${file}`);
+            }
+            return send(res, 200, result satisfies DeleteFolderResult);
+          }
           if (req.method !== "GET") return send(res, 405, { error: "method not allowed" });
+          // one folder: the files a rename moves and a delete removes, and the boards outside it that show one
+          const folder = url.searchParams.get("path");
+          if (folder !== null) {
+            if (folder.trim().length === 0) return send(res, 400, { error: "path must be a non-empty string" });
+            return send(res, 200, (await folderUsage(repo, workspace, folder)) satisfies FolderUsageWire);
+          }
           return send(res, 200, (await listFolders(workspace)) satisfies FolderListWire);
         }
         // move model files into another folder (#182) — a workspace write like
