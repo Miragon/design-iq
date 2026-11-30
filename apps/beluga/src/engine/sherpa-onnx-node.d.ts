@@ -1,5 +1,5 @@
 // sherpa-onnx-node ships JSDoc only. These are the parts Beluga calls, typed
-// from its types.js (2.0.2).
+// from its types.js (2.0.3).
 //
 // The package is CommonJS: under Node's ESM loader only its default export
 // carries the values. So the classes are declared as types here and reachable as
