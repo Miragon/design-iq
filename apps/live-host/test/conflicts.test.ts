@@ -79,6 +79,38 @@ test("resolveConflict: taking main's version of a file open in a live session is
   assert.deepEqual(calls, ["workspace:processes/order.bpmn"]);
 });
 
+test("resolveConflict: what a retired room held goes into its lineage before main's version replaces the file", async () => {
+  // an edit inside the store's debounce: a "main" that fails keeps it, one that goes through
+  // takes main's file in on top of it, so a board that rejoins with it brings none back
+  const room = "acme/models/processes/order.bpmn";
+  const state = new Uint8Array([1, 2, 3]);
+  for (const fails of [false, true]) {
+    const events: string[] = [];
+    const { deps: d } = deps({
+      liveDocs: () => [room],
+      previews: {
+        attended: () => false,
+        retire: async () => state,
+        hold: () => () => undefined,
+        saveLineage: (r, s) => void events.push(`saved:${r}:${s.length}`),
+      },
+      workspaces: {
+        ensure: async () => "/ws",
+        conflicts: async () => ["processes/order.bpmn"],
+        takeUpstream: async () => {
+          events.push("main");
+          if (fails) throw new Error("git: index.lock exists");
+        },
+        keepWorkspace: async () => undefined,
+      },
+    });
+    const done = resolveConflict(d, REPO, { path: "processes/order.bpmn", keep: "main" });
+    if (fails) await assert.rejects(done, /index\.lock/);
+    else await done;
+    assert.deepEqual(events, [`saved:${room}:3`, "main"]);
+  }
+});
+
 test("resolveConflict: main's version over a loaded room nobody is in retires it first, its loads held meanwhile", async () => {
   const events: string[] = [];
   const room = "acme/models/processes/order.bpmn";

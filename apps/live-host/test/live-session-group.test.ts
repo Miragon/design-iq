@@ -34,12 +34,11 @@ import {
 } from "@designiq/live-client";
 import { Server } from "@hocuspocus/server";
 import WebSocket from "ws";
-import * as Y from "yjs";
 
 import { LineageStore } from "../src/adapters/sqlite/lineage-store.ts";
 import type { Session } from "../src/adapters/sqlite/sessions.ts";
 import { makeCollabHooks } from "../src/application/collab.ts";
-import { RoomMigrations } from "../src/application/room-migrations.ts";
+import { retireRoom, RoomMigrations } from "../src/application/room-migrations.ts";
 import { peersOfDocument, roomPresence } from "../src/application/room-presence.ts";
 import { renameModel } from "../src/application/scaffold.ts";
 import { DocSizeGuard } from "../src/domain/doc-size-guard.ts";
@@ -123,14 +122,7 @@ async function liveHost(opts: { maxPayload?: number } = {}) {
       renameModel(REPO, workspace, { path, name }, "Petra", {
         liveDocs: () => [...liveDocs],
         rooms: {
-          retire: (name, notice) => {
-            const doc = server.hocuspocus.documents.get(name);
-            if (!doc) return undefined;
-            migrations.retire(name);
-            doc.broadcastStateless(notice);
-            server.hocuspocus.closeConnections(name);
-            return Y.encodeStateAsUpdate(doc);
-          },
+          retire: (name, notice) => retireRoom(server.hocuspocus, migrations, name, notice),
           hold: (rooms) => migrations.hold(rooms),
         },
         lineage,

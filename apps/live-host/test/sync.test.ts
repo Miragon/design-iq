@@ -214,6 +214,58 @@ test("syncRepo: a loaded room nobody is in is retired, its loads held until the 
   assert.deepEqual(events, [`hold:${held}`, `retire:${held}`, "release"]);
 });
 
+test("syncRepo: what a retired room held goes into its lineage first; a reset that fails names what live.db refused", async () => {
+  const kept = "acme/models/processes/order.bpmn";
+  const refused = "acme/models/processes/ship.bpmn";
+  const tooLarge = "acme/models/processes/big.bpmn";
+  const events: string[] = [];
+  const states: Record<string, Uint8Array> = {
+    [kept]: new Uint8Array(4),
+    [refused]: new Uint8Array(4),
+    [tooLarge]: new Uint8Array(64),
+  };
+  let resetFails = false;
+  const { deps: d } = deps({
+    liveDocs: () => [kept, refused, tooLarge],
+    maxDocBytes: 32,
+    previews: {
+      attended: () => false,
+      retire: async (room) => states[room],
+      hold: () => () => undefined,
+      saveLineage: (room) => {
+        if (room === refused) throw new Error("database is locked");
+        events.push(`saved:${room}`);
+      },
+    },
+    workspaces: {
+      isHostRepo: () => false,
+      ensure: async () => "/ws",
+      resetToDefault: async () => {
+        events.push("reset");
+        if (resetFails) throw new Error("fetch failed");
+        return { changed: [] };
+      },
+    },
+    lineageFollowsFile: () => undefined,
+  });
+  const errors: string[] = [];
+  const original = console.error;
+  console.error = (line: unknown) => void errors.push(String(line));
+  try {
+    await syncRepo(d, REPO);
+    assert.deepEqual(events, [`saved:${kept}`, "reset"], "kept before the reset, never past the size limit");
+    assert.deepEqual(errors, [], "a reset that went through discarded them as confirmed");
+    events.length = 0;
+    resetFails = true;
+    await assert.rejects(syncRepo(d, REPO), /fetch failed/);
+  } finally {
+    console.error = original;
+  }
+  assert.equal(errors.length, 1);
+  assert.match(errors[0] ?? "", /failed after it closed .*ship\.bpmn.*big\.bpmn.*is lost/);
+  assert.doesNotMatch(errors[0] ?? "", /order\.bpmn/, "the kept one is not lost");
+});
+
 test("syncRepo: a snapshot other than the one confirmed is a 409; no copy is a 503; the kept ref comes back", async () => {
   let fail: "copy" | undefined;
   const { deps: d } = deps({

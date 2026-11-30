@@ -14,7 +14,7 @@ import type { EditorContext } from "../registry.ts";
 import { createBoardImages } from "./images.ts";
 import { createModelTexts } from "./model-texts.ts";
 import { createBoardModels, modelPathsOf } from "./models.ts";
-import { openModel } from "./open-model.ts";
+import { carriedEdits, openModel } from "./open-model.ts";
 import { boardPresence } from "./presence.ts";
 import { type PluginLookup, productMount } from "./product-mount.ts";
 import { createBoardReferences } from "./references.ts";
@@ -32,6 +32,8 @@ export function createBoardHost(ctx: EditorContext, lookup: PluginLookup): Desig
   const shows = (notation: string): boolean => productMount(notation, lookup) !== undefined;
   const paths = modelPathsOf(ctx.models, shows);
   const texts = createModelTexts();
+  // what a node held of a model that moved, for the node at its new path
+  const carried = carriedEdits();
   const { linkedFiles } = ctx;
   /** every node's end, until it came */
   const closing = new Set<Promise<void>>();
@@ -41,7 +43,7 @@ export function createBoardHost(ctx: EditorContext, lookup: PluginLookup): Desig
     // undefined: the node reads "<path> cannot be shown here" (a board, a document, a file of no
     // notation, or a board mounted without the shell's linked files)
     if (!product || !linkedFiles) return undefined;
-    const editor = openModel(context, { ctx, linkedFiles, product, paths, texts });
+    const editor = openModel(context, { ctx, linkedFiles, product, paths, texts, carried });
     closing.add(editor.closed);
     void editor.closed.then(() => closing.delete(editor.closed));
     return editor;

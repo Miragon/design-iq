@@ -23,6 +23,8 @@ function fakeSession(room: string) {
   const announced: (PresenceUser | null)[] = [];
   const unsyncedListeners = new Set<(count: number) => void>();
   const onlineListeners = new Set<(online: boolean) => void>();
+  const refusedListeners = new Set<(reason: string) => void>();
+  const syncedListeners = new Set<() => void>();
   const state = { unsynced: 0, online: false };
   const session = {
     room,
@@ -40,6 +42,14 @@ function fakeSession(room: string) {
       listener(state.online);
       return () => void onlineListeners.delete(listener);
     },
+    onRefused(listener: (reason: string) => void) {
+      refusedListeners.add(listener);
+      return () => void refusedListeners.delete(listener);
+    },
+    onSynced(listener: () => void) {
+      syncedListeners.add(listener);
+      return () => void syncedListeners.delete(listener);
+    },
     reauthenticate() {
       session.reauthenticated++;
     },
@@ -56,7 +66,15 @@ function fakeSession(room: string) {
       state.online = up;
       for (const listener of [...onlineListeners]) listener(up);
     },
-    listening: () => unsyncedListeners.size + onlineListeners.size,
+    /** the test's: the host refused the socket at its connection cap */
+    refused() {
+      for (const listener of [...refusedListeners]) listener("too many live connections");
+    },
+    /** the test's: the session synced */
+    synced() {
+      for (const listener of [...syncedListeners]) listener();
+    },
+    listening: () => unsyncedListeners.size + onlineListeners.size + refusedListeners.size + syncedListeners.size,
   };
   return session;
 }
@@ -240,6 +258,8 @@ test("a linked file that moves tells the shell, whose model list then loads agai
           },
           onUnsynced: () => () => undefined,
           onOnline: () => () => undefined,
+          onRefused: () => () => undefined,
+          onSynced: () => () => undefined,
           destroy: () => undefined,
         }) as unknown as LiveSession,
       reauthenticate: () => undefined,
@@ -264,7 +284,7 @@ test("what the linked files hold: their unconfirmed changes summed, until whoeve
   const { linked, groups } = shell();
   let told = 0;
   linked.onState(() => told++);
-  assert.deepEqual(linked.state(), { unsynced: 0, offline: false }, "nothing open holds nothing");
+  assert.deepEqual(linked.state(), { unsynced: 0, offline: false, refused: false }, "nothing open holds nothing");
   const order = linked.files.open("processes/order.bpmn");
   const route = linked.files.open("processes/route.dmn");
   const [orderFake, routeFake] = groups[0]!.sessions;
@@ -272,17 +292,17 @@ test("what the linked files hold: their unconfirmed changes summed, until whoeve
   routeFake!.online(true);
   orderFake!.unsynced(2);
   routeFake!.unsynced(1);
-  assert.deepEqual(linked.state(), { unsynced: 3, offline: false });
+  assert.deepEqual(linked.state(), { unsynced: 3, offline: false, refused: false });
   assert.ok(told > 0, "the editor is told");
   // the board destroys a node's session: it holds nothing here any more, and is no longer listened to
   route.destroy();
   assert.equal(routeFake!.destroyed, true, "the session itself is destroyed");
   assert.equal(routeFake!.listening(), 0);
-  assert.deepEqual(linked.state(), { unsynced: 2, offline: false });
+  assert.deepEqual(linked.state(), { unsynced: 2, offline: false, refused: false });
   route.destroy();
-  assert.deepEqual(linked.state(), { unsynced: 2, offline: false }, "a second destroy changes nothing");
+  assert.deepEqual(linked.state(), { unsynced: 2, offline: false, refused: false }, "a second destroy changes nothing");
   orderFake!.unsynced(0);
-  assert.deepEqual(linked.state(), { unsynced: 0, offline: false });
+  assert.deepEqual(linked.state(), { unsynced: 0, offline: false, refused: false });
   assert.equal(order.setUser, orderFake!.setUser, "the session the board gets is the group's, destroy aside");
 });
 
@@ -301,6 +321,31 @@ test("their socket reads offline only once it dropped after it was up, while a f
   assert.equal(linked.state().offline, true, "the second session's socket has not said it is up yet");
   groups[0]!.sessions[1]!.online(true);
   assert.equal(linked.state().offline, false, "back up");
+});
+
+test("their socket reads refused while the Live Host refuses it at its connection cap, until a file synced", () => {
+  const { linked, groups } = shell();
+  let told = 0;
+  linked.onState(() => told++);
+  const order = linked.files.open("processes/order.bpmn");
+  const fake = groups[0]!.sessions[0]!;
+  assert.equal(linked.state().refused, false);
+  // the upgrade is taken and closed at once with the cap's code, again at every retry
+  fake.online(true);
+  fake.refused();
+  fake.online(false);
+  assert.equal(linked.state().refused, true, "the editor reads Too many connections, not Reconnecting");
+  assert.ok(told > 0, "the editor is told");
+  // a connection closed elsewhere lets it in: it syncs
+  fake.online(true);
+  fake.synced();
+  assert.equal(linked.state().refused, false);
+  // a refused file the board closes holds nothing any more
+  fake.refused();
+  assert.equal(linked.state().refused, true);
+  order.destroy();
+  assert.equal(linked.state().refused, false);
+  assert.equal(fake.listening(), 0);
 });
 
 test("a new sign-in reaches every linked file the host refused, over the group", () => {

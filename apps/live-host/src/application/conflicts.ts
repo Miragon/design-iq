@@ -10,7 +10,8 @@
  *                     write-through would put the old state right back), the
  *                     same gate the full reset has; a loaded room nobody is in
  *                     (a board's preview, a room kept loaded while its store
- *                     fails) is retired first, as the reset retires it.
+ *                     fails) is retired first, as the reset retires it, and
+ *                     what it held goes into its lineage (sync.ts keepRetired).
  *   keep "workspace"  the local version stays and the flag goes — the next
  *                     release deliberately replaces upstream's change.
  *
@@ -25,6 +26,7 @@ import { AppError } from "@designiq/http-kit";
 
 import type { ConnectedRepo } from "../repos/registry.ts";
 import type { PreviewRooms } from "./scaffold.ts";
+import { keepRetired } from "./sync.ts";
 
 export interface ConflictDeps {
   workspaces: {
@@ -40,8 +42,11 @@ export interface ConflictDeps {
   /** repo-qualified document names of live rooms */
   liveDocs: () => string[];
   /** a loaded room nobody is in is retired instead of refusing "main". Absent:
-   *  every loaded room refuses */
-  previews?: Pick<PreviewRooms, "attended" | "retire" | "hold">;
+   *  every loaded room refuses. `saveLineage`: what it held goes into its
+   *  lineage first (sync.ts keepRetired) */
+  previews?: Pick<PreviewRooms, "attended" | "retire" | "hold"> & Partial<Pick<PreviewRooms, "saveLineage">>;
+  /** LIVE_MAX_DOC_BYTES: a retired room's state past it never goes into live.db */
+  maxDocBytes?: number;
   /** the room's file was replaced by main's: its lineage takes it in at the next open */
   lineageFollowsFile: (repo: ConnectedRepo, path: string) => void;
 }
@@ -73,11 +78,14 @@ export async function resolveConflict(
     // version, and its loads wait until the file is in place
     const release = loaded && previews ? previews.hold([room]) : undefined;
     try {
-      if (release) {
-        previews?.retire(room);
+      if (release && previews) {
+        const state = await previews.retire(room);
         console.log(
           `conflict ${repo.fullName}: retired ${room}, loaded with nobody in it, for ${repo.defaultBranch}'s version`,
         );
+        // a "main" that fails loses nothing of it, one that goes through takes main's
+        // file in on top of it: a board that held the room and rejoins brings none back
+        keepRetired(opts, previews, room, state);
       }
       await opts.workspaces.takeUpstream(repo, body.path);
       opts.lineageFollowsFile(repo, body.path);

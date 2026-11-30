@@ -16,9 +16,11 @@
  * room kept loaded while its store fails, which nobody could close) does not
  * refuse the reset: it is retired first, like a move or a delete retires one,
  * so it never writes its state back over the reset file, and its loads wait
- * until the reset is done. What it held that was not stored is discarded with
- * the rest of the unreleased changes, which the web client confirms first (the
- * model list counts such a room as changed).
+ * until the reset is done. What it held goes into its lineage before the reset
+ * (keepRetired): a reset that fails then loses nothing of it, and one that goes
+ * through discards it with the rest of the unreleased changes, which the web
+ * client confirms first (the model list counts a room whose store failed as
+ * changed).
  *
  * Pure orchestration over injected surfaces (the git subprocess stays behind
  * WorkspaceManager, lineage behind dropLineage). ApiOptions structurally
@@ -57,8 +59,11 @@ export interface SyncDeps {
   /** repo-qualified document names of live rooms: one a person may be in blocks the reset */
   liveDocs: () => string[];
   /** the loaded rooms nobody is in are retired instead of refusing the reset.
-   *  Absent: every loaded room refuses */
-  previews?: Pick<PreviewRooms, "attended" | "retire" | "hold">;
+   *  Absent: every loaded room refuses. `saveLineage`: what a retired room held
+   *  goes into its lineage before the reset (keepRetired) */
+  previews?: Pick<PreviewRooms, "attended" | "retire" | "hold"> & Partial<Pick<PreviewRooms, "saveLineage">>;
+  /** LIVE_MAX_DOC_BYTES: a retired room's state past it never goes into live.db */
+  maxDocBytes?: number;
   /** the host could not store the room's latest change (StoreHealth.failure): it is
    *  in the host's memory or in live.db alone, in no file of the checkout */
   unstored?: (room: string) => boolean;
@@ -147,14 +152,29 @@ export async function syncRepo(
   if (!previews || loaded.length === 0) return reset(opts, repo, by, tree);
   const release = previews.hold(loaded);
   try {
+    /** the retired rooms whose state live.db did not take */
+    const unkept: string[] = [];
     for (const room of loaded) {
-      previews.retire(room);
+      const state = await previews.retire(room);
       console.log(`load latest ${repo.fullName}: retired ${room}, loaded with nobody in it`);
+      if (!keepRetired(opts, previews, room, state)) unkept.push(room);
     }
-    const result = await reset(opts, repo, by, tree);
-    // a retired room's change may be in live.db alone (its file refused it), a
-    // file the reset did not touch: its lineage takes the file in at the next
-    // open too, or that change would come back
+    let result: SyncResult;
+    try {
+      result = await reset(opts, repo, by, tree);
+    } catch (e) {
+      // an error line: a level-keyed alert or LIVE_LOG_LEVEL=warn must not miss a loss
+      if (unkept.length > 0) {
+        console.error(
+          `load latest ${repo.fullName} failed after it closed ${unkept.join(", ")}: ` +
+            "what they held that live.db had not stored is lost",
+        );
+      }
+      throw e;
+    }
+    // a retired room's change may be in live.db alone (kept above, or its file
+    // refused it), a file the reset did not touch: its lineage takes the file in
+    // at the next open too, or that change would come back
     const prefix = roomPrefix(repo.fullName);
     for (const room of loaded) {
       const path = room.slice(prefix.length);
@@ -198,4 +218,38 @@ async function reset(opts: SyncDeps, repo: ConnectedRepo, by: string, token: str
   // hooks.onReconciled)
   for (const path of changed) opts.lineageFollowsFile(repo, path);
   return { branch: repo.defaultBranch, changed, ...(kept ? { kept } : {}) };
+}
+
+/**
+ * What a retired room held goes into its lineage (live.db) before its file is
+ * reset or replaced: an edit inside the store's debounce, which live.db did not
+ * have yet, or one a failed store held in memory. Retired, the room stores
+ * nothing any more, so without this:
+ *   - a reset or a "use main's version" that failed afterwards (the remote did
+ *     not answer, a git lock) lost the edit, while the person heard the
+ *     operation had not happened;
+ *   - one that went through discarded it from the host, but not from a board
+ *     whose preview held the room: its session rejoined at its next socket and
+ *     sent the edit into the reset room, which wrote it back into the file.
+ * Kept here, the lineage that takes the reset file in (lineageFollowsFile) holds
+ * the edit and its undoing, so a client that rejoins with it adds nothing; and a
+ * failed reset leaves the edit in live.db, written through at the room's next
+ * open. False when live.db refused it (or it is past the size limit): then it
+ * is in no place but the closed room.
+ */
+export function keepRetired(
+  opts: { maxDocBytes?: number },
+  previews: Partial<Pick<PreviewRooms, "saveLineage">>,
+  room: string,
+  state: Uint8Array | undefined,
+): boolean {
+  if (!state) return true; // not loaded (any more): nothing was held
+  if (!previews.saveLineage || (opts.maxDocBytes !== undefined && state.length > opts.maxDocBytes)) return false;
+  try {
+    previews.saveLineage(room, state);
+    return true;
+  } catch (e) {
+    console.log(`${room}: its state was not kept, live.db refused it: ${(e as Error).message.split("\n")[0]}`);
+    return false;
+  }
 }

@@ -7,7 +7,9 @@
  *   first, since the shell is told of no model created elsewhere (ModelPaths.recheck); one whose
  *   file is not there then says so and is asked for again when the list changes; one whose model
  *   moved follows it (a moved notice of its room, or a list the shell loaded anew for it:
- *   ModelPaths.relocation).
+ *   ModelPaths.relocation). What its session holds then goes with it: the node that opens the
+ *   new path carries into its room what that room lacks (CarriedEdits), an edit made just
+ *   before the move and still on its way, which the old room never got.
  * - Its editor: the PRODUCT editor of the notation (product-mount.ts), unmodified, into a child of
  *   the node's element, once the room has synced: a live session's text arrives after it opened,
  *   and an editor mounted before would import nothing.
@@ -31,8 +33,9 @@
  * Node-loadable: the shell's parts and the product editor are injected.
  */
 import { DOC_TOO_LARGE, HISTORY_RENEWED, isGoneRefusal, STALE_HISTORY } from "@designiq/contracts/live";
-import type { LiveSession } from "@designiq/live-client";
+import { type CarriedState, carriedState, carryInto, type LiveSession } from "@designiq/live-client";
 import type { EmbeddedEditor, EmbeddedEditorContext } from "@miragon/board-renderer";
+import * as Y from "yjs";
 
 import { watchClosedRoom } from "../../lib/connection-state.ts";
 import type { EditorContext, LayerVisibility, LinkedFiles, MountedEditor } from "../registry.ts";
@@ -43,7 +46,9 @@ import { modelPresence } from "./presence.ts";
 import type { ProductMount } from "./product-mount.ts";
 import { releaseDiagramJs } from "./release.ts";
 
-/** a linked model that does not sync within this time counts as failed: its node says so */
+/** a linked model that does not sync within this time counts as failed: its node says so. Not
+ *  while the Live Host refuses its socket at the connection cap: the provider keeps trying, and the
+ *  shell says why (lib/linked-files.ts refused) */
 export const LINK_TIMEOUT_MS = 20_000;
 
 export interface OpenModelDeps {
@@ -57,6 +62,36 @@ export interface OpenModelDeps {
   readonly log?: (line: string) => void;
   /** how long a room closed over a socket that stays up may wait to be taken back (tests) */
   readonly closedRoomWaitMs?: number;
+  /** what the board's nodes held of a model that moved, for the node at its new path (one per
+   *  board: createBoardHost). Absent: a node that follows a move starts from the new room alone */
+  readonly carried?: CarriedEdits;
+}
+
+/**
+ * A board's nodes follow a renamed or moved model to its new path: the node at the old path goes,
+ * and a new one opens the new room. The Live Host closes the old room right after its notice, so
+ * an edit made in the node just before (still on its way, or made while the notice travelled)
+ * never reached the room whose state became the new one's, and went with the old node's session.
+ * The old node keeps its session's state here, and the node at the new path carries in what its
+ * room lacks once it synced (carryInto of @designiq/live-client), as the shell's own editor does
+ * for its document (lib/carry-over.ts). Two nodes of one model each keep theirs.
+ */
+export interface CarriedEdits {
+  keep(path: string, state: CarriedState): void;
+  /** what was kept for `path`, once */
+  take(path: string): CarriedState[];
+}
+
+export function carriedEdits(): CarriedEdits {
+  const kept = new Map<string, CarriedState[]>();
+  return {
+    keep: (path, state) => void kept.set(path, [...(kept.get(path) ?? []), state]),
+    take(path) {
+      const states = kept.get(path) ?? [];
+      kept.delete(path);
+      return states;
+    },
+  };
 }
 
 export interface OpenedModel extends EmbeddedEditor {
@@ -65,6 +100,9 @@ export interface OpenedModel extends EmbeddedEditor {
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/** whether `doc` holds an edit of its own client (a change made in this node) */
+const editedIn = (doc: Y.Doc): boolean => Y.decodeStateVector(Y.encodeStateVector(doc)).has(doc.clientID);
 
 /** what a close of the room nothing brings back says, or undefined for a close the session
  *  rejoins after (a restart's) */
@@ -159,7 +197,11 @@ export function openModel(context: EmbeddedEditorContext, deps: OpenModelDeps): 
     });
   };
   const relocate = (to: string): void => {
-    if (!ended && to !== path) context.relocate(to);
+    if (ended || to === path) return;
+    // what the session holds goes on in the node at the new path (CarriedEdits): only where
+    // it made edits, a preview nobody edited has nothing to carry
+    if (session && editedIn(session.doc)) deps.carried?.keep(to, carriedState(session.doc));
+    context.relocate(to);
   };
 
   /** the editor first (it unbinds), then the session it was bound to; deferred while one mounts */
@@ -337,6 +379,8 @@ export function openModel(context: EmbeddedEditorContext, deps: OpenModelDeps): 
     });
     /** the room was closed for a restart: the next sync takes it back */
     let rejoining = false;
+    /** the Live Host refused the socket at its connection cap since the node opened */
+    let refusedAtCap = false;
     sessionOffs.push(
       // renamed or moved while the board has it open: the Live Host says where it went, then closes the room
       linked.onMoved((notice) => {
@@ -355,6 +399,7 @@ export function openModel(context: EmbeddedEditorContext, deps: OpenModelDeps): 
         closedRoom.closed();
       }),
       linked.onOnline((online) => closedRoom.online(online)),
+      linked.onRefused(() => (refusedAtCap = true)),
       linked.onSynced(() => {
         closedRoom.synced();
         if (!rejoining) return;
@@ -365,7 +410,18 @@ export function openModel(context: EmbeddedEditorContext, deps: OpenModelDeps): 
     );
     state.show(drawn ? "ready" : "loading");
     try {
-      await Promise.race([linked.whenSynced(LINK_TIMEOUT_MS), new Promise<void>((resolve) => (wake = resolve))]);
+      const woken = new Promise<void>((resolve) => (wake = resolve));
+      for (;;) {
+        try {
+          await Promise.race([linked.whenSynced(LINK_TIMEOUT_MS), woken]);
+          break;
+        } catch (error) {
+          // a socket the Live Host refuses at its connection cap is no failure: the provider
+          // keeps trying, and a connection closed elsewhere lets this one in (it failed after
+          // the wait before, and stayed failed once a connection was free)
+          if (!refusedAtCap || ended || session !== linked) throw error;
+        }
+      }
     } catch (error) {
       if (session === linked) failed(error);
       return;
@@ -373,6 +429,15 @@ export function openModel(context: EmbeddedEditorContext, deps: OpenModelDeps): 
       wake = undefined;
     }
     if (ended || session !== linked) return;
+    // opened where a model moved to: what a node at its old path held and the room lacks
+    for (const state of deps.carried?.take(path) ?? []) {
+      if (carryInto(linked.doc, state) === "diverged") {
+        ctx.onSyncError(
+          `${path}: the edits made on the board just before the model moved could not be carried over, ` +
+            "as its history changed meanwhile. Check the model and make them again if they are missing.",
+        );
+      }
+    }
     present(armed());
     sessionOffs.push(texts.add(path, linked.content));
     mounting = true;

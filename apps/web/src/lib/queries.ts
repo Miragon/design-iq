@@ -195,6 +195,23 @@ export function useModels(repo: string) {
   return useQuery({ queryKey: ["models", repo], queryFn: () => fetchModels(repo), enabled: repo.length > 0 });
 }
 
+/** the repository's model lists as this tab holds them now (its models, its processes'
+ *  models), read without loading anything: where an editor closing finds that its model
+ *  moved (lib/carry-over.ts listedMove) */
+export function cachedModelLists(
+  qc: QueryClient,
+  repo: string,
+): Array<Array<{ path: string; notation: string; id: string }>> {
+  const models = qc.getQueryData<ModelInfo[]>(["models", repo]);
+  const processes = qc.getQueryData<ProcessInfo[]>(["processes", repo]);
+  return [
+    ...(models ? [models] : []),
+    ...(processes
+      ? [processes.flatMap((p) => p.models.map((m) => ({ path: m.path, notation: m.notation, id: p.id })))]
+      : []),
+  ];
+}
+
 /** create a decision from the blank template — cache seeding mirrors
  *  useCreateProcess (the repo view renders from the cached decision list) */
 export function useCreateDecision(repo: string) {

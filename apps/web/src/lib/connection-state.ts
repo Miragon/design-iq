@@ -3,7 +3,8 @@
  * functions the editor runs and test/connection-state.test.ts pins:
  *
  * - shownStatus: the room's own state, and Reconnecting while the socket of
- *   the rooms a board shows in place has dropped (lib/linked-files.ts);
+ *   the rooms a board shows in place has dropped, or Too many connections
+ *   while the Live Host refuses it at its connection cap (lib/linked-files.ts);
  * - editorHolds: what the editor holds that the Live Host has not confirmed,
  *   for the unload guard, the route blocker and the sign-out
  *   (lib/unconfirmed-changes.ts);
@@ -21,9 +22,13 @@ import type { Unconfirmed } from "./unconfirmed-changes.ts";
 export type EditorStatus = "connecting" | "slow" | "busy" | "reconnecting" | "live" | "error";
 
 /** the status the toolbar shows: a live room reads Reconnecting while the
- *  socket of its linked rooms (a board's models) is down after it was up */
-export function shownStatus(own: EditorStatus, linkedOffline: boolean): EditorStatus {
-  return own === "live" && linkedOffline ? "reconnecting" : own;
+ *  socket of its linked rooms (a board's models) is down after it was up, and
+ *  busy while the Live Host refuses that socket at its connection cap (the
+ *  provider keeps trying, as for the room's own socket) */
+export function shownStatus(own: EditorStatus, linkedOffline: boolean, linkedRefused = false): EditorStatus {
+  if (own !== "live") return own;
+  if (linkedRefused) return "busy";
+  return linkedOffline ? "reconnecting" : own;
 }
 
 export interface EditorSyncState {

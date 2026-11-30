@@ -656,6 +656,14 @@ warning.
 A document kept loaded with nobody in it does not block "Load latest": the reset discards
 its change with the other unreleased changes, and the repository page lists it among them
 before it asks. A conflict's "use main's version" retires such a document the same way.
+What such a document holds goes into `live.db` before its file is touched: a reset that
+fails (the remote does not answer, a git lock) loses none of it, and the document's next
+open writes it through. Only a change `live.db` itself refuses is gone then, and the log
+names it in an error line (`load latest <repository> failed after it closed <document>`).
+
+A rename, a move or a delete waits for a store of the document that is still on its way,
+and a document that was loading meanwhile does not open at the old path: neither writes the
+old file back beside the moved one, or brings the deleted one back.
 
 A document's file is written only when its text changed, and in one step (a temp file
 beside it, `.designiq-<uuid>.tmp`, renamed over it), so git, a release or the validator

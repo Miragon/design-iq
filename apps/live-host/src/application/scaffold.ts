@@ -369,6 +369,9 @@ export interface MoveDeps {
   previews?: PreviewRooms;
 }
 
+/** a retired room's final Yjs state, undefined when the room was not loaded */
+export type Retired = Uint8Array | undefined;
+
 /**
  * Loaded rooms no person is in: a board shows each model of its nodes
  * through a live session of the model's room that announces nobody until
@@ -385,7 +388,7 @@ export interface PreviewRooms {
   attended: (room: string) => boolean;
   /** RenameDeps.rooms.retire, the notice optional: a deleted file's room has
    *  nowhere to send its peers, they are disconnected */
-  retire: (room: string, notice?: string) => Uint8Array | undefined;
+  retire: (room: string, notice?: string) => Retired | Promise<Retired>;
   /** RenameDeps.rooms.hold */
   hold: RenameDeps["rooms"]["hold"];
   /** a retired room's final state becomes the moved file's lineage */
@@ -488,12 +491,7 @@ export async function moveModels(
       assertModelFile(workspace, cfg, from, "move/unsafe-path");
       assertModelFile(workspace, cfg, to, "move/unsafe-path");
       if (live.has(room(from))) {
-        if (!deps.previews || deps.previews.attended(room(from))) {
-          throw new AppError("move/live-session", `'${from}' is open in a live editing session — close it first`, {
-            status: 409,
-            expose: true,
-          });
-        }
+        if (!deps.previews || deps.previews.attended(room(from))) throw openRefusal("move", from);
         previewed.add(from);
       }
       if (existsSync(resolve(workspace, to)) || plan.some((p) => p.to === to)) {
@@ -525,16 +523,19 @@ export async function moveModels(
     await writeGuarded(`folder '${segments.join("/")}'`, () => mkdir(targetDir, { recursive: true }));
   }
   const previews = deps.previews;
-  // a previewed room's peers head for the new path at once: its load waits
-  // until the file and lineage are in place (the rename's hold)
-  const release = previews && previewed.size > 0 ? previews.hold(plan.map((p) => room(p.to))) : () => undefined;
+  // a retired room's peers head for the new path at once: its load waits
+  // until the file and lineage are in place (the rename's hold). A load of
+  // an old room still on its way waits too, and then finds no file
+  const release = previews ? previews.hold(plan.flatMap((p) => [room(p.from), room(p.to)])) : () => undefined;
   const moved: Array<{ from: string; to: string }> = [];
   try {
     for (const { from, to } of plan) {
       // retire BEFORE the move: from here on the old room never writes through
-      // again (undefined when the board closed it meanwhile)
-      const state = previewed.has(from)
-        ? previews?.retire(room(from), movedNotice(repo.fullName, to, previews.by))
+      // again, a store still on its way included (undefined when the board
+      // closed it meanwhile)
+      const retiring = retiresNow(deps, previews, room(from), previewed.has(from), () => openRefusal("move", from));
+      const state = retiring
+        ? await previews?.retire(room(from), movedNotice(repo.fullName, to, previews.by))
         : undefined;
       try {
         await rename(resolve(workspace, from), resolve(workspace, to));
@@ -572,6 +573,33 @@ export async function moveModels(
     }
   }
   return { moved, updatedReferences, failedReferences };
+}
+
+/** a move or a delete of `file` refused: a person has it open */
+const openRefusal = (op: "move" | "delete", file: string): AppError =>
+  new AppError(`${op}/live-session`, `'${file}' is open in a live editing session — close it first`, {
+    status: 409,
+    expose: true,
+  });
+
+/**
+ * Whether the room of a file is retired right before the file moves or goes: a
+ * room loaded at the check (`previewed`), or one loaded since. Such a room (a
+ * REST or MCP save, a board that opened the model meanwhile) stored its file
+ * after the move or the delete and brought the old file back; one a person
+ * opened since refuses, as at the check. Without `previews` no room is retired.
+ */
+function retiresNow(
+  deps: { liveDocs: () => string[] },
+  previews: Pick<PreviewRooms, "attended"> | undefined,
+  room: string,
+  previewed: boolean,
+  refusal: () => AppError,
+): boolean {
+  if (previewed) return true;
+  if (!previews || !deps.liveDocs().includes(room)) return false;
+  if (previews.attended(room)) throw refusal();
+  return true;
 }
 
 /** record renames/moves for the release pairing — best effort: a lost entry
@@ -688,8 +716,10 @@ export interface RenameDeps {
   rooms: {
     /** close a LOADED room for good: broadcast `notice` to its peers, disconnect
      *  them, stop it from persisting, and hand back its final Yjs state —
-     *  undefined when the room is not loaded */
-    retire: (room: string, notice: string) => Uint8Array | undefined;
+     *  undefined when the room is not loaded. A promise: the state comes once a
+     *  store of the room still on its way wrote its file (room-migrations.ts
+     *  retireRoom), so the file is moved or deleted after that write, never before */
+    retire: (room: string, notice: string) => Retired | Promise<Retired>;
     /** loads of `rooms` wait until the returned release() runs */
     hold: (rooms: string[]) => () => void;
   };
@@ -760,13 +790,16 @@ export async function renameModel(
   const paths = new Set(incoming.flatMap((r) => (r.to.path === undefined ? [] : [r.to.path])));
 
   const room = (path: string): string => roomName(repo.fullName, path);
-  const release = deps.rooms.hold(plan.map((f) => room(f.to)));
+  // the new rooms' loads wait for their file and lineage; one of the old room
+  // still on its way waits too, and then finds no file
+  const release = deps.rooms.hold(plan.flatMap((f) => [room(f.from), room(f.to)]));
   const renamed: Array<{ from: string; to: string }> = [];
   try {
     for (const { from, to } of plan) {
       // retire BEFORE the rename: from here on the old room never writes
-      // through again, and its peers already head for the new path
-      const state = deps.rooms.retire(room(from), movedNotice(repo.fullName, to, by));
+      // through again (a store still on its way wrote its file before the
+      // retire hands back), and its peers already head for the new path
+      const state = await deps.rooms.retire(room(from), movedNotice(repo.fullName, to, by));
       try {
         await rename(resolve(workspace, from), resolve(workspace, to));
       } catch (e) {
@@ -886,8 +919,9 @@ export interface DeleteDeps {
   dropLineage: (room: string) => void;
   /** the loaded rooms nobody is in (a board's preview of a model) are
    *  retired with their file instead of refusing the delete. Absent:
-   *  every loaded room refuses */
-  previews?: Pick<PreviewRooms, "attended" | "retire">;
+   *  every loaded room refuses. `hold`: a load of a deleted model's room
+   *  still on its way waits until its file went, and then finds none */
+  previews?: Pick<PreviewRooms, "attended" | "retire"> & Partial<Pick<PreviewRooms, "hold">>;
   /** close a deleted model's open todos in the background (`closeTodos`) —
    *  absent when the host has no tracker */
   todos?: { close(from: TodoModelRef): TodoJobWire };
@@ -931,23 +965,27 @@ export async function deleteModels(
       assertModelFile(workspace, cfg, file, "delete/unsafe-path");
       const room = roomName(repo.fullName, file);
       if (live.has(room)) {
-        if (!deps.previews || deps.previews.attended(room)) {
-          throw new AppError("delete/live-session", `'${file}' is open in a live editing session — close it first`, {
-            status: 409,
-            expose: true,
-          });
-        }
+        if (!deps.previews || deps.previews.attended(room)) throw openRefusal("delete", file);
         previewed.add(file);
       }
       files.push(file);
     }
   }
-  for (const file of files) {
-    // a retired room never stores again: an edit still in flight would
-    // otherwise write the deleted file back
-    if (previewed.has(file)) deps.previews?.retire(roomName(repo.fullName, file));
-    await rm(resolve(workspace, file), { force: true });
-    deps.dropLineage(roomName(repo.fullName, file));
+  const release = deps.previews?.hold?.(files.map((file) => roomName(repo.fullName, file))) ?? (() => undefined);
+  try {
+    for (const file of files) {
+      // a retired room never stores again, and a store of it still on its way
+      // wrote its file before the retire hands back: an edit would otherwise
+      // write the deleted file back
+      const room = roomName(repo.fullName, file);
+      if (retiresNow(deps, deps.previews, room, previewed.has(file), () => openRefusal("delete", file))) {
+        await deps.previews?.retire(room);
+      }
+      await rm(resolve(workspace, file), { force: true });
+      deps.dropLineage(room);
+    }
+  } finally {
+    release();
   }
   // asked for: the deleted models' todos are closed (they would point at
   // nothing otherwise) — in the background, one tracker write at a time

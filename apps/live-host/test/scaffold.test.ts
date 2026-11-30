@@ -574,8 +574,11 @@ test("renameModel: a closed process gets a new stem, its lineage follows and its
   assert.deepEqual(out.failedReferences, []);
   assert.match(spy.edits.get("processes/main.bpmn") ?? "", /calledElement="credit-check"/);
   assert.deepEqual(spy.journaled, out.renamed);
-  // the new room was held while the file moved, and released again
-  assert.deepEqual(spy.ws.held, [["acme/models/processes/subprocesses/credit-check.bpmn"]]);
+  // the new room was held while the file moved, and released again, the old one too:
+  // a load of it still on its way finds no file once it goes on
+  assert.deepEqual(spy.ws.held, [
+    ["acme/models/processes/subprocesses/check-credit.bpmn", "acme/models/processes/subprocesses/credit-check.bpmn"],
+  ]);
   assert.equal(spy.ws.released, 1);
 });
 
@@ -1143,8 +1146,8 @@ test("moveModels: a room only a board previews moves along — notice, live stat
   );
   assert.deepEqual(renamed, [[room, "acme/models/processes/sales/order.bpmn"]]);
   assert.deepEqual(spy.saved, ["acme/models/processes/sales/order.bpmn"], "the final state is the new room's lineage");
-  // the new room's loads waited until the file was in place
-  assert.deepEqual(spy.held, [["acme/models/processes/sales/order.bpmn"]]);
+  // the new room's loads waited until the file was in place, a load of the old one too
+  assert.deepEqual(spy.held, [["acme/models/processes/order.bpmn", "acme/models/processes/sales/order.bpmn"]]);
   assert.equal(spy.released(), 1);
 });
 
@@ -1172,6 +1175,61 @@ test("moveModels: a room a person is in still refuses (409), previews or not —
     () => moveModels(REPO, ws, { paths: ["processes/order.bpmn"], folder: "archive" }, deps),
     rejectsWith("move/live-session", 409),
   );
+});
+
+test("moveModels, deleteModels: a room loaded since the check is retired before its file moves or goes", async () => {
+  // a REST or MCP save opened it after the check: its store wrote the old file back
+  for (const op of ["move", "delete"] as const) {
+    const ws = workspace();
+    const order = "acme/models/processes/order.bpmn";
+    const spy = previewSpy({ [order]: { attended: false, content: "<bpmn>saved meanwhile</bpmn>" } });
+    let checks = 0;
+    // not loaded when the operation looks, loaded when the file is about to go
+    const liveDocs = () => (++checks === 1 ? [] : [order]);
+    const dropped: string[] = [];
+    if (op === "move") {
+      await moveModels(
+        REPO,
+        ws,
+        { paths: ["processes/order.bpmn"], folder: "sales" },
+        { liveDocs, renameLineage: () => undefined, previews: spy.previews },
+      );
+      assert.equal(
+        readFileSync(join(ws, "processes", "sales", "order.bpmn"), "utf8"),
+        "<bpmn>saved meanwhile</bpmn>",
+        "what it held moved with the file",
+      );
+    } else {
+      await deleteModels(
+        REPO,
+        ws,
+        { paths: ["processes/order.bpmn"] },
+        { liveDocs, dropLineage: (room) => void dropped.push(room), previews: spy.previews },
+      );
+      assert.deepEqual(spy.held, [[order]], "a load of it on its way waited until its file went");
+      assert.equal(spy.released(), 1);
+    }
+    assert.equal(spy.retired.length, 1, `${op}: retired`);
+    assert.equal(spy.retired[0]?.[0], order);
+    assert.ok(!existsSync(join(ws, "processes", "order.bpmn")));
+  }
+  // one a person opened since refuses, as at the check
+  const ws = workspace();
+  const order = "acme/models/processes/order.bpmn";
+  const spy = previewSpy({ [order]: { attended: true } });
+  let checks = 0;
+  await assert.rejects(
+    () =>
+      deleteModels(
+        REPO,
+        ws,
+        { paths: ["processes/order.bpmn"] },
+        { liveDocs: () => (++checks === 1 ? [] : [order]), dropLineage: () => undefined, previews: spy.previews },
+      ),
+    rejectsWith("delete/live-session", 409),
+  );
+  assert.deepEqual(spy.retired, []);
+  assert.ok(existsSync(join(ws, "processes", "order.bpmn")));
 });
 
 test("deleteModels: a room only a board previews is retired with its file; one a person is in refuses", async () => {

@@ -28,7 +28,6 @@ import { fileURLToPath } from "node:url";
 import { roomName, roomPrefix, storeNotice } from "@designiq/contracts/live";
 import { loadPrivateKey } from "@designiq/github-app";
 import { Server } from "@hocuspocus/server";
-import * as Y from "yjs";
 
 import type { AppCredentials } from "./adapters/github/app-auth.ts";
 import { createGitHubAppSource } from "./adapters/github/app-source.ts";
@@ -53,7 +52,7 @@ import { LiveGrants } from "./application/live-grants.ts";
 import { LoginCodeStore } from "./application/login-codes.ts";
 import { RepoActivity } from "./application/repo-activity.ts";
 import { restoreUnreleased } from "./application/restore-unreleased.ts";
-import { RoomMigrations } from "./application/room-migrations.ts";
+import { retireRoom, RoomMigrations } from "./application/room-migrations.ts";
 import { attendedDocument, peersOfDocument } from "./application/room-presence.ts";
 import { StoreHealth } from "./application/store-health.ts";
 import { TodoJobs } from "./application/todo-jobs.ts";
@@ -768,26 +767,12 @@ const httpServer = startApi(PORT, {
   // a renamed OPEN model (#208): its final live state becomes the new room's
   saveLineage: (room, state) => lineage.save(room, state),
   rooms: {
-    // retire a LOADED room: tell its peers where the document went (a deleted
-    // file's room has no notice), close their connections (no more edits can
-    // land), and hand back the state, synchronous from the notice to the
-    // snapshot, so nothing slips between
-    retire: (room, notice) => {
-      const doc = server.hocuspocus.documents.get(room);
-      if (!doc) return undefined;
-      migrations.retire(room);
-      // its state moves to the new room or goes with the deleted file: a store
-      // that failed is no longer owed, and the room no longer stays loaded for it
-      storeHealth.forget(room);
-      const unattended = doc.getConnectionsCount() === 0;
-      if (notice !== undefined) doc.broadcastStateless(notice);
-      server.hocuspocus.closeConnections(room);
-      const state = Y.encodeStateAsUpdate(doc);
-      // a room nobody is connected to (kept loaded while its store failed) has
-      // no disconnect left to unload it
-      if (unattended) void server.hocuspocus.unloadDocument(doc);
-      return state;
-    },
+    // retire a LOADED room (application/room-migrations.ts retireRoom): its peers
+    // hear where the document went and are closed, its state comes back once a
+    // store still on its way wrote its file. Its state moves to the new room or
+    // goes with the deleted file: a store that failed is no longer owed, and the
+    // room no longer stays loaded for it
+    retire: (room, notice) => retireRoom(server.hocuspocus, migrations, room, notice, (r) => storeHealth.forget(r)),
     hold: (rooms) => migrations.hold(rooms),
   },
   connectionSource,

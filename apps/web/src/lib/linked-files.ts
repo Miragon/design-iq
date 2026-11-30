@@ -18,11 +18,13 @@
  *   model list again (onMoved): the board opens the model at its new path,
  *   which open() takes only once the list has it.
  * - What the linked files hold that the Live Host has not confirmed, and
- *   whether their socket dropped after it was up (state, onState): the
- *   editor's unload guard and route blocker count a board's models too, and
- *   it reads Reconnecting while their socket is down. Two sockets reconnect
- *   apart, each on its own backoff: the editor's own room may be live again
- *   while the edits made in a model on the board still wait for theirs.
+ *   whether their socket dropped after it was up or the Live Host refuses it
+ *   at its connection cap (state, onState): the editor's unload guard and
+ *   route blocker count a board's models too, and it reads Reconnecting while
+ *   their socket is down, Too many connections while it is refused. Two
+ *   sockets reconnect apart, each on its own backoff: the editor's own room
+ *   may be live again while the edits made in a model on the board still wait
+ *   for theirs.
  * - close(): the editor is closing. open() refuses from then on, or a late
  *   open would leave a second socket nobody ends. The socket itself ends
  *   only once the editor let go of its sessions (MountedEditor.unmounted): a
@@ -62,6 +64,10 @@ export interface LinkedState {
   /** their socket dropped after it was up, while a file is open: the provider
    *  reconnects, and the changes made meanwhile wait in the tab */
   readonly offline: boolean;
+  /** the Live Host refused their socket at its connection cap (the person's
+   *  or the address's connections), and an open file has not synced since: the
+   *  provider keeps trying, a connection closed elsewhere lets it in */
+  readonly refused: boolean;
 }
 
 export interface ShellLinkedFiles {
@@ -90,8 +96,9 @@ export function linkedFileRefusal(path: string, listed: ReadonlySet<string> | un
 export function linkedFiles(options: LinkedFilesOptions): ShellLinkedFiles {
   let group: LiveSessionGroup | undefined;
   let closed = false;
-  /** each open session's changes the host has not confirmed, and whether its socket is up */
-  const held = new Set<{ unsynced: number; online: boolean }>();
+  /** each open session's changes the host has not confirmed, whether its socket is up, and
+   *  whether the host refused it at its connection cap since it last synced */
+  const held = new Set<{ unsynced: number; online: boolean; refused: boolean }>();
   /** the socket was up once: a socket still connecting for the first time has dropped nothing */
   let wasUp = false;
   const listeners = new Set<() => void>();
@@ -109,7 +116,7 @@ export function linkedFiles(options: LinkedFilesOptions): ShellLinkedFiles {
         // the board follows the notice itself (it relocates the node); the list has to catch up
         const { onMoved } = options;
         if (onMoved) session.onMoved((notice) => onMoved(notice));
-        const entry = { unsynced: 0, online: false };
+        const entry = { unsynced: 0, online: false, refused: false };
         held.add(entry);
         const offUnsynced = session.onUnsynced((count) => {
           entry.unsynced = count;
@@ -118,6 +125,15 @@ export function linkedFiles(options: LinkedFilesOptions): ShellLinkedFiles {
         const offOnline = session.onOnline((up) => {
           entry.online = up;
           if (up) wasUp = true;
+          notify();
+        });
+        const offRefused = session.onRefused(() => {
+          entry.refused = true;
+          notify();
+        });
+        const offSynced = session.onSynced(() => {
+          if (!entry.refused) return;
+          entry.refused = false;
           notify();
         });
         // whoever opened it destroys it: from then on it holds nothing here
@@ -129,6 +145,8 @@ export function linkedFiles(options: LinkedFilesOptions): ShellLinkedFiles {
               open = false;
               offUnsynced();
               offOnline();
+              offRefused();
+              offSynced();
               held.delete(entry);
               notify();
             }
@@ -141,11 +159,13 @@ export function linkedFiles(options: LinkedFilesOptions): ShellLinkedFiles {
     state() {
       let unsynced = 0;
       let offline = false;
+      let refused = false;
       for (const entry of held) {
         unsynced += entry.unsynced;
         if (wasUp && !entry.online) offline = true;
+        if (entry.refused) refused = true;
       }
-      return { unsynced, offline };
+      return { unsynced, offline, refused };
     },
     onState(listener) {
       listeners.add(listener);

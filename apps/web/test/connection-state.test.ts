@@ -139,6 +139,16 @@ test("a board's models count: an edit in a node is held while the board's own ro
   assert.equal(editorHolds({ attached: true, status, unsynced: 0, linkedUnsynced: 1 }), "held");
 });
 
+test("the toolbar reads Too many connections while the Live Host refuses the linked socket at its cap", () => {
+  assert.equal(shownStatus("live", false, true), "busy");
+  // the cap's retries take the socket up and down: the refusal is what the toolbar names
+  assert.equal(shownStatus("live", true, true), "busy");
+  // the room's own state goes first
+  for (const own of ["connecting", "slow", "reconnecting", "error"] as const)
+    assert.equal(shownStatus(own, true, true), own);
+  assert.equal(shownStatus("live", false, false), "live");
+});
+
 test("the toolbar reads Reconnecting while the linked socket is down, over a live room only", () => {
   assert.equal(shownStatus("live", false), "live");
   for (const status of STATUSES.filter((s) => s !== "live")) assert.equal(shownStatus(status, true), status, status);

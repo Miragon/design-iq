@@ -25,7 +25,7 @@ import { createBoardHost } from "../src/notations/board/host.ts";
 import { MODEL_STATE_TEXT } from "../src/notations/board/model-state.ts";
 import { createModelTexts } from "../src/notations/board/model-texts.ts";
 import { modelPathsOf } from "../src/notations/board/models.ts";
-import { openModel, type OpenModelDeps } from "../src/notations/board/open-model.ts";
+import { type CarriedEdits, carriedEdits, openModel, type OpenModelDeps } from "../src/notations/board/open-model.ts";
 import type { ProductMount } from "../src/notations/board/product-mount.ts";
 import type {
   EditorContext,
@@ -69,6 +69,10 @@ interface FakeSession {
   resynced(): void;
   /** the socket dropped or came back */
   online(up: boolean): void;
+  /** the host refused the socket at its connection cap */
+  refused(): void;
+  /** the waits for a sync with a timeout time out now; how many there were */
+  timeOut(): number;
 }
 
 /** the shell's linked files over fake sessions: one Y.Doc each, a sync the test settles */
@@ -82,6 +86,9 @@ function linkedFiles(log: Log) {
       const closed = new Set<(reason: string) => void>();
       const syncs = new Set<() => void>();
       const onlines = new Set<(up: boolean) => void>();
+      const refusals = new Set<(reason: string) => void>();
+      /** the waits for a sync with a timeout, which the test lets time out */
+      const waits = new Set<(error: Error) => void>();
       const fake: FakeSession = {
         path,
         synced: deferred(),
@@ -99,6 +106,15 @@ function linkedFiles(log: Log) {
         },
         online: (up) => {
           for (const listener of [...onlines]) listener(up);
+        },
+        refused: () => {
+          for (const listener of [...refusals]) listener("too many live connections");
+        },
+        timeOut: () => {
+          const pending = [...waits];
+          waits.clear();
+          for (const reject of pending) reject(new Error("Live Host sync timeout"));
+          return pending.length;
         },
         session: {
           doc,
@@ -121,7 +137,14 @@ function linkedFiles(log: Log) {
             listener(true);
             return () => void onlines.delete(listener);
           },
-          whenSynced: () => fake.synced.promise,
+          onRefused(listener: (reason: string) => void) {
+            refusals.add(listener);
+            return () => void refusals.delete(listener);
+          },
+          whenSynced: (timeoutMs?: number) =>
+            timeoutMs === undefined
+              ? fake.synced.promise
+              : Promise.race([fake.synced.promise, new Promise<never>((_, reject) => void waits.add(reject))]),
           setCanvasPresence(canvas: unknown) {
             fake.canvas = canvas;
             log.push(`canvas ${path} ${JSON.stringify(canvas)}`);
@@ -273,6 +296,7 @@ function setup(
   productOpts: Parameters<typeof product>[1] = {},
   server?: () => readonly string[],
   closedRoomWaitMs?: number,
+  carried?: CarriedEdits,
 ) {
   const log: Log = [];
   const linked = linkedFiles(log);
@@ -293,6 +317,7 @@ function setup(
     texts: createModelTexts(),
     log: (line) => void log.push(`log ${line}`),
     ...(closedRoomWaitMs !== undefined ? { closedRoomWaitMs } : {}),
+    ...(carried ? { carried } : {}),
   };
   const node = nodeContext(path);
   const editor = openModel(node.context, deps);
@@ -427,6 +452,59 @@ test("a node follows a model that moved while the board was closed, and one the 
   assert.deepEqual(log.slice(-1), ["open archive/order.bpmn"]);
   assert.deepEqual(next.relocated, [], "never back to the path the move left");
   assert.equal(models.refreshes(), 0, "a move the Live Host told needs no list");
+});
+
+test("a node that follows a moved model carries the edit still on its way into the room at the new path", async () => {
+  for (const history of ["the same", "another", "unedited"] as const) {
+    const path = "processes/order.bpmn";
+    const carried = carriedEdits();
+    const { linked, node, editor, deps, syncErrors } = setup(path, [path], {}, () => [path], undefined, carried);
+    await flush();
+    // the room, as the Live Host holds it; the node's session syncs with it
+    const room = new Y.Doc();
+    room.getText("content").insert(0, "<definitions />");
+    const old = linked.sessions[0]!;
+    Y.applyUpdate(old.session.doc, Y.encodeStateAsUpdate(room));
+    old.synced.resolve();
+    await flush();
+    // the person edits in the node; the edit is on its way when the model is renamed: the
+    // room the Live Host retires (its state becomes the new room's) never gets it
+    if (history !== "unedited") old.session.content.insert(0, "<!-- on its way -->");
+    old.moved("archive/order.bpmn");
+    assert.deepEqual(node.relocated, ["archive/order.bpmn"]);
+    old.docClosed();
+    editor.destroy();
+    await editor.closed;
+    // the board opens the node at the new path; its room took the old one's history, or (its
+    // lineage lost meanwhile) one of its own that merely reads the same
+    const next = nodeContext("archive/order.bpmn");
+    openModel(next.context, deps);
+    await flush();
+    const moved = linked.sessions[1]!;
+    assert.equal(moved.path, "archive/order.bpmn");
+    const newRoom = history === "the same" ? room : new Y.Doc();
+    if (history !== "the same") newRoom.getText("content").insert(0, "<definitions />");
+    Y.applyUpdate(moved.session.doc, Y.encodeStateAsUpdate(newRoom));
+    moved.synced.resolve();
+    await flush();
+    await flush();
+    if (history === "the same") {
+      assert.equal(moved.session.content.toString(), "<!-- on its way --><definitions />", "the edit goes on there");
+      assert.deepEqual(syncErrors, []);
+    } else if (history === "unedited") {
+      // a preview nobody edited has nothing to carry: no word of edits it never had
+      assert.equal(moved.session.content.toString(), "<definitions />");
+      assert.deepEqual(syncErrors, []);
+    } else {
+      assert.equal(moved.session.content.toString(), "<definitions />", "nothing doubled into another history");
+      assert.equal(syncErrors.length, 1);
+      assert.match(
+        syncErrors[0] ?? "",
+        /^archive\/order\.bpmn: the edits made on the board just before the model moved/,
+      );
+    }
+    assert.deepEqual(carried.take("archive/order.bpmn"), [], "taken once");
+  }
 });
 
 /**
@@ -564,6 +642,36 @@ test("a node at a moved model's new path waits for the shell's list where the sh
   assert.deepEqual(log.slice(-1), ["open archive/order.bpmn"]);
   await flush();
   assert.equal(failed, false);
+});
+
+test("a node whose socket the Live Host refuses at its connection cap waits for a free connection instead of failing", async () => {
+  const path = "processes/order.bpmn";
+  const { log, linked, node, editor } = setup(path, [path]);
+  await flush();
+  const fake = linked.sessions[0]!;
+  let failed: unknown;
+  editor.ready.catch((error: unknown) => (failed = error));
+  // the provider's retries are refused: each wait for the first sync times out
+  fake.refused();
+  assert.equal(fake.timeOut(), 1);
+  await flush();
+  assert.equal(fake.timeOut(), 1, "it waits again after the timeout");
+  await flush();
+  assert.equal(failed, undefined);
+  assert.deepEqual(stateOf(node.element), { state: "loading", text: MODEL_STATE_TEXT.loading });
+  assert.equal(fake.destroyed, false, "its session stays: the provider keeps trying");
+  // a connection is free: it syncs and the editor mounts
+  fake.synced.resolve();
+  await flush();
+  await flush();
+  assert.deepEqual(log.slice(-1), [`mount ${path}`]);
+
+  // without a refusal the wait fails as before
+  const other = setup(path, [path]);
+  await flush();
+  assert.equal(other.linked.sessions[0]!.timeOut(), 1);
+  await assert.rejects(other.editor.ready, /sync timeout/);
+  assert.equal(stateOf(other.node.element).state, "failed");
 });
 
 test("a node takes the keys and announces the person only while it is armed and its board is on screen", async () => {

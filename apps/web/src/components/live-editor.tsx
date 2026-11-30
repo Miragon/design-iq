@@ -68,7 +68,7 @@ import {
   type TodoWire,
 } from "@/lib/api";
 import { type FocusableCanvas, focusCanvasIn, viewSwitchFocus } from "@/lib/canvas-focus";
-import { keepForRoom, takeForRoom } from "@/lib/carry-over";
+import { keepForRoom, listedMove, takeForRoom } from "@/lib/carry-over";
 import { editorHolds, refusalText, shownStatus, watchClosedRoom } from "@/lib/connection-state";
 import {
   editorLayers,
@@ -86,6 +86,7 @@ import { installMonacoLanguages } from "@/lib/monaco-languages";
 import { installMonacoTheme, MONACO_OPTIONS } from "@/lib/monaco-theme";
 import type { PresenceSurface, RemotePresence } from "@/lib/presence-canvas";
 import {
+  cachedModelLists,
   invalidateModelLists,
   useConfig,
   useDefaultBranch,
@@ -181,8 +182,11 @@ export function LiveEditor({
   const [status, setStatus] = useState<EditorStatus>("connecting");
   // the socket of the rooms a board shows in place (lib/linked-files) dropped after it was up
   const [linkedOffline, setLinkedOffline] = useState(false);
-  // the toolbar's: Reconnecting while either socket the editor uses is down
-  const toolbarStatus = shownStatus(status, linkedOffline);
+  // ... or the Live Host refuses it at its connection cap
+  const [linkedRefused, setLinkedRefused] = useState(false);
+  // the toolbar's: Reconnecting while either socket the editor uses is down, Too many
+  // connections while either is refused at the cap
+  const toolbarStatus = shownStatus(status, linkedOffline, linkedRefused);
   // what the unload guard, the route blocker and the sign-out read
   // (lib/unconfirmed-changes): the status, and the changes the rooms have not confirmed
   const statusRef = useRef<EditorStatus>("connecting");
@@ -403,6 +407,7 @@ export function LiveEditor({
     const offLinked = linked.onState(() => {
       if (cancelled) return;
       setLinkedOffline(linked.state().offline);
+      setLinkedRefused(linked.state().refused);
       changes.changed();
     });
     reauthenticateRef.current = () => {
@@ -513,7 +518,7 @@ export function LiveEditor({
       // old room never got, goes on in this one (lib/carry-over)
       const carried = takeForRoom(roomName(repo, docPath));
       if (carried && carryInto(session.doc, carried) === "diverged") {
-        toast.warning(`Your last edits before the rename could not be carried over to ${fileName}`, {
+        toast.warning(`Your last edits before the model moved could not be carried over to ${fileName}`, {
           description: "The model's history changed meanwhile. Check it and redo them if they are missing.",
           duration: 15_000,
         });
@@ -814,8 +819,12 @@ export function LiveEditor({
       offSourceLayout?.();
       sourceEditor?.dispose();
       sourceModel?.dispose();
-      // the editor at the new path carries on what this document held
-      if (moved) keepForRoom(moved.room, carriedState(session.doc));
+      // the editor at the new path carries on what this document held: told by the
+      // room's notice, or by a model list loaded since that shows the model in another
+      // folder (moved while this tab's socket was down; the screen follows it there)
+      const listed = moved ? undefined : listedMove(docPath, cachedModelLists(qc, repo));
+      const to = moved?.room ?? (listed === undefined ? undefined : roomName(repo, listed));
+      if (to) keepForRoom(to, carriedState(session.doc));
       keepStateRef.current = null;
       session.destroy(); // provider AND socket
     };
