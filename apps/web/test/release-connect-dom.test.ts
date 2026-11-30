@@ -186,7 +186,10 @@ test("Connect an AI client: the MCP server URL, the Claude Code command and the 
   assert.equal(dialog.getAttribute("aria-modal"), "true");
   assert.equal(document.getElementById(dialog.getAttribute("aria-labelledby")!)?.textContent, "Connect an AI client");
   const snippets = [...dialog.querySelectorAll("code")].map((c) => c.textContent);
-  assert.ok(snippets.includes("http://live.test/mcp"), "the URL");
+  assert.ok(
+    snippets.some((s) => s === "http://live.test/mcp"),
+    "the URL",
+  );
   assert.ok(snippets.includes("claude mcp add --transport http designiq http://live.test/mcp"), "the command");
   assert.equal(claudeCodeCommand("https://x/mcp"), "claude mcp add --transport http designiq https://x/mcp");
   assert.match(textOf(dialog), /needs no token/);
