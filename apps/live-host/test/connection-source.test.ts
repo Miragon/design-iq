@@ -202,3 +202,153 @@ test("webhook verification: valid HMAC authentic, bad signature rejected, no sec
   const noSecret = src();
   assert.equal(noSecret.verifyWebhook({ "x-github-event": "installation" }, body), undefined);
 });
+
+/** ten connected repositories of installation 3 that petra could write an hour ago
+ *  (live.db's access_answers), and the gate the REST and MCP routes share */
+async function gatedHost(source: ReturnType<typeof src>) {
+  const { AccessCache } = await import("../src/repos/access.ts");
+  const { authorizeRepo, readEveryAccess } = await import("../src/application/authz.ts");
+  const names = Array.from({ length: 10 }, (_, i) => `initech/models-${i}`);
+  const repos = names.map((fullName) => ({
+    fullName,
+    defaultBranch: "main",
+    private: true,
+    avatarUrl: null,
+    installationId: 3,
+    suspended: false,
+  }));
+  const stored = new Map(names.map((name) => [`oidc:petra|${name}`, { ok: true, at: Date.now() - 60 * 60_000 }]));
+  const access = new AccessCache(source, {
+    get: (user, repo) => stored.get(`${user}|${repo}`),
+    set: (user, repo, ok, at) => void stored.set(`${user}|${repo}`, { ok, at }),
+  });
+  const deps = {
+    registry: { get: (name: string) => repos.find((r) => r.fullName === name), list: () => repos },
+    access,
+  };
+  const session = (id: string, login: string) => ({
+    id,
+    user: { login, name: login, avatarUrl: null, provider: "oidc" },
+    createdAt: Date.now(),
+  });
+  const petra = session("s-petra", "petra");
+  /** one gated request, and the reads of every repository it started */
+  const gated = async (): Promise<void> => {
+    assert.equal((await authorizeRepo(deps, petra, names[0]!)).fullName, names[0]);
+    await readEveryAccess(deps, petra);
+  };
+  return { names, repos, stored, access, petra, session, gated };
+}
+
+/** the requests the stub got since the last reset, "METHOD /path" */
+async function stubRequests(): Promise<string[]> {
+  return (await (await fetch(`${STUB_URL}/_control/requests`)).json()) as string[];
+}
+
+test("while GitHub refuses the app's key, no installation token is minted within a minute of its last refusal: people keep their stored answers, gated requests do not ask GitHub about every repository each, and the log names the key once and each repository once (review of wave A)", async (t) => {
+  const { createGitHubAppWatch, watchedMint } = await import("../src/adapters/github/app-watch.ts");
+  const logs: string[] = [];
+  const errors: string[] = [];
+  t.mock.method(console, "log", (...args: unknown[]) => void logs.push(args.join(" ")));
+  t.mock.method(console, "error", (...args: unknown[]) => void errors.push(args.join(" ")));
+  await control({ setInstallation: { id: 3, repos: ["initech/models-0"], account: "initech" } });
+  await control({ appKeyRefused: true, resetRequests: true });
+  t.after(() => control({ appKeyRefused: false, removeInstallation: 3 }));
+  let clock = Date.now();
+  const watch = createGitHubAppWatch({ now: () => clock });
+  // wired as server.ts wires them: the mints and the source report to one watch
+  const source = src({ tokens: new TokenService(watchedMint(localMintFn(creds), watch)), watch });
+  const host = await gatedHost(source);
+  const mints = async (): Promise<number> =>
+    (await stubRequests()).filter((r) => r === "POST /app/installations/3/access_tokens").length;
+  const checks = async (): Promise<number> =>
+    (await stubRequests()).filter((r) => r.includes("/collaborators/")).length;
+  /** the repositories the access cache's lines name as errored, one entry per line */
+  const errored = (): string[] =>
+    logs.flatMap((line) => /^app-side access check (\S+) for @petra errored/.exec(line)?.[1] ?? []);
+
+  // the web app's lists poll gated routes: twenty requests within the minute
+  for (let i = 0; i < 20; i++) await host.gated();
+  assert.equal(await mints(), 1, "one mint met the refusal; the rest waited for the minute");
+  assert.equal(await checks(), 0);
+  assert.equal(watch.state().state, "refused");
+  // the mint's 401 is no person's no: the stored answers stand in, none is overwritten
+  assert.equal(await host.access.canWrite(host.session("s2", "petra"), host.repos[0]!), true);
+  assert.equal(
+    await host.access.revoked(host.session("s3", "petra"), host.repos[0]!),
+    false,
+    "an open connection stays",
+  );
+  assert.ok(host.stored.get(`oidc:petra|${host.names[0]}`)!.ok, "no denial is stored over the answer");
+  // someone with no known answer is not let in, and not told no for good either
+  assert.equal(await host.access.canWrite(host.session("s4", "max"), host.repos[0]!), false);
+  assert.equal(await host.access.revoked(host.session("s5", "max"), host.repos[0]!), false);
+  assert.deepEqual(errored().sort(), [...host.names].sort(), "one line per repository, not one per check");
+  const named = errors.filter((line) => line.includes("GITHUB_APP_PRIVATE_KEY"));
+  assert.equal(named.length, 1, errors.join("\n"));
+  assert.match(named[0]!, /^GitHub refused the GitHub App's key \(401: A JSON web token could not be decoded\)/);
+  assert.match(watch.problem() ?? "", /GitHub refused the GitHub App's key/);
+
+  // the listing of the app's installations meets the same refusal: told to the watch, no second line
+  await assert.rejects(() => source.listConnectedRepos(), /401/);
+  assert.equal(errors.filter((line) => line.includes("GITHUB_APP_PRIVATE_KEY")).length, 1);
+
+  // the minute over, GitHub is asked again: a refusal that sticks keeps no mint from it for longer
+  clock += 60_000;
+  await host.gated();
+  assert.equal(await mints(), 2);
+  assert.equal(errored().length, host.names.length, "the same refusal: nothing more in the log");
+
+  // GitHub takes the key again: the next mint after the minute is answered, and so are the checks
+  await control({ appKeyRefused: false });
+  clock += 60_000;
+  await host.gated();
+  assert.equal(watch.state().state, "ok");
+  assert.equal(watch.problem(), undefined);
+  assert.ok(logs.includes("GitHub takes the GitHub App's key again"), logs.join("\n"));
+  assert.ok((await checks()) > 0, "permission checks are sent again");
+  assert.ok(host.stored.get(`oidc:petra|${host.names[0]}`)!.at > Date.now() - 60_000, "a fresh answer is stored");
+});
+
+test("while GitHub gives no answer, no permission check is sent within 30 s of the last one it left unanswered: people keep their stored answers and the log names each repository once (review of wave A)", async (t) => {
+  const { createGitHubAppWatch, watchedMint } = await import("../src/adapters/github/app-watch.ts");
+  const logs: string[] = [];
+  const warns: string[] = [];
+  t.mock.method(console, "log", (...args: unknown[]) => void logs.push(args.join(" ")));
+  t.mock.method(console, "warn", (...args: unknown[]) => void warns.push(args.join(" ")));
+  await control({ setInstallation: { id: 3, repos: ["initech/models-0"], account: "initech" } });
+  await control({ failPermission: 502, resetRequests: true });
+  t.after(() => control({ failPermission: null, removeInstallation: 3 }));
+  let clock = Date.now();
+  const watch = createGitHubAppWatch({ now: () => clock });
+  const source = src({ tokens: new TokenService(watchedMint(localMintFn(creds), watch)), watch });
+  const host = await gatedHost(source);
+  const checks = async (): Promise<number> =>
+    (await stubRequests()).filter((r) => r.includes("/collaborators/")).length;
+  const errored = (): string[] =>
+    logs.flatMap((line) => /^app-side access check (\S+) for @petra errored/.exec(line)?.[1] ?? []);
+
+  for (let i = 0; i < 20; i++) await host.gated();
+  // the first request's reads run 8 at a time: those meet the 502s, the rest wait for the 30 s
+  assert.ok((await checks()) <= 8, `${await checks()} permission checks for 20 gated requests`);
+  assert.ok(watch.unreachable());
+  assert.equal(await host.access.canWrite(host.session("s2", "petra"), host.repos[0]!), true, "the stored answer");
+  assert.deepEqual(errored().sort(), [...host.names].sort(), "one line per repository, not one per check");
+  assert.equal(warns.filter((line) => line.startsWith("GitHub did not answer")).length, 1, warns.join("\n"));
+  assert.equal(watch.state().state, "ok", "GitHub took the key: the mint went through");
+
+  // 30 s later GitHub is asked again
+  clock += 30_000;
+  const before = await checks();
+  await host.gated();
+  assert.ok((await checks()) > before, "asked again after the 30 s");
+  assert.equal(errored().length, host.names.length, "the same outage: nothing more in the log");
+
+  // GitHub answers again: the pause ends, the checks are answered and stored
+  await control({ failPermission: null });
+  clock += 30_000;
+  await host.gated();
+  assert.equal(watch.unreachable(), false);
+  assert.ok(logs.includes("GitHub answers again"), logs.join("\n"));
+  assert.ok(host.stored.get(`oidc:petra|${host.names[0]}`)!.at > Date.now() - 60_000, "a fresh answer is stored");
+});

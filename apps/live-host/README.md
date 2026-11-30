@@ -206,7 +206,14 @@ repo/not-connected`, REST and MCP; the websocket refuses both with `permission-d
   for the person's access to every connected repository, read together and, while the
   provider answers, cached for five minutes like the overview's. While GitLab refuses
   `GITLAB_TOKEN`, no permission check is sent within a minute of its last refusal, so both
-  answer at once, and the log names each repository once. A websocket join without a
+  answer at once, and the log names each repository once. GitHub the same: while it
+  refuses the GitHub App's key (an app JWT or a mint answered `401`: the key revoked or
+  replaced, `GITHUB_APP_ID` naming another app, the host's clock off), no installation token
+  is minted within a minute of its last refusal, people keep their stored answers, the log
+  names the key's settings once at `ERROR`, `GET /api/me` carries a notice and `/healthz`
+  shows `githubAppKey` behind the health secret (`src/adapters/github/app-watch.ts`); within
+  30 s after GitHub gave no answer (no connection, a time-out, a 5xx), no permission check
+  is sent, and the log names each repository once. A websocket join without a
   session or ticket is refused as an ended session whatever room it names. Who can read it
   but not write gets `403
 repo/no-write-access`, which says why it does not open. The log keeps the difference.

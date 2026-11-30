@@ -71,6 +71,17 @@ export class PlatformCredentialRefused extends Error {
   }
 }
 
+/** the provider gave no answer (no connection, a time-out, a 5xx), or the adapter did
+ *  not ask it while it gives none. No denial: the last known answer stands in
+ *  (repos/access.ts). The adapter's log says the provider is not answering, so a check
+ *  that meets it needs no line of its own every time */
+export class ProviderUnreachable extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = "ProviderUnreachable";
+  }
+}
+
 /** a user's effective permission on a repo (GitHub's collaborator-permission levels) */
 export type RepoPermission = "admin" | "maintain" | "write" | "read" | "none";
 const WRITE_LEVELS: ReadonlySet<RepoPermission> = new Set(["admin", "maintain", "write"]);

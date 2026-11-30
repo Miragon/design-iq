@@ -24,8 +24,11 @@
  * it), and both refusals wait for all of it. A request that is let in waits for its
  * own repository's answer only; the rest fills the cache meanwhile. A provider that
  * cannot answer caches nothing: while GitLab refuses the platform's token, its adapter
- * sends no check within the minute after a refusal (adapters/gitlab/token.ts), else
- * each gated request sent GitLab one per connected repository.
+ * sends no check within the minute after a refusal (adapters/gitlab/token.ts); while
+ * GitHub refuses the app's key, no installation token is minted within the minute
+ * after a refusal, and within 30 s after GitHub gave no answer no check is sent
+ * (adapters/github/app-watch.ts). Else each gated request sent the provider one check
+ * per connected repository.
  */
 import { AppError } from "@designiq/http-kit";
 
