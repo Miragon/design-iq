@@ -19,11 +19,6 @@ export default miragonDocs({
   // widget chrome spec the sources cite as `spec §n`.
   srcExclude: ["platform-concept.md", "multi-repo-architecture.md", "mcp-app-widget-chrome.md"],
 
-  // docs/on-prem/entra-id.md (Microsoft Entra ID as the IdP) is written beside the on-prem
-  // pages that link it, in a change of its own: until both are on main, the build lets this
-  // one link to it pass. Remove the entry once on-prem/entra-id.md exists.
-  ignoreDeadLinks: ["./entra-id"],
-
   // A folder's README.md is its index page on GitHub; here it becomes the section's index
   // (/on-prem/, /adr/). Links to it are written as `./` or `../on-prem/`, which resolve on both.
   rewrites: {

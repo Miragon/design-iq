@@ -16,9 +16,13 @@ IdP must provide, and a **verified, click-by-click WorkOS AuthKit setup**
 | **The login claim** (`LIVE_OIDC_LOGIN_CLAIM`, default `github_login`) carrying the **IdP-verified git-provider username** | authorization runs against real git-provider permissions per request; the claim must never be user-editable (no `preferred_username`!). A token without the claim is refused fail-closed (`auth/missing-claim`)                                                                                                                                                                                             |
 | PKCE (S256), public client (`token_endpoint_auth_method=none`)                                                            | required by the MCP authorization flow; a `client_secret` handed to end users has zero confidentiality                                                                                                                                                                                                                                                                                                      |
 
-The git provider stays the **only** login method at the IdP. That is what
-guarantees the claim is populated and the identity maps to real repository
-permissions. Identity ≠ authorization: see [sso.md](sso.md).
+The claim must come from a source the person cannot edit: the git provider as the
+**only** login method at the IdP (its verified login copied at every sign-in), or an
+attribute that only administrators or the directory sync set (the shipped Keycloak
+realm's `github_login` and `gitlab_username`, an Entra ID directory extension:
+[on-prem/entra-id.md](../on-prem/entra-id.md)). That is what guarantees the claim is
+populated and the identity maps to real repository permissions. Identity ≠
+authorization: see [sso.md](sso.md).
 
 ## Client registration without DCR (pre-registration)
 

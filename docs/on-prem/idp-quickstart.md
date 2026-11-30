@@ -114,7 +114,10 @@ claude mcp add --transport http designiq http://localhost:8301/mcp \
 
 The client hits `/mcp` → 401 + `WWW-Authenticate` → reads the protected-resource metadata
 → discovers Keycloak → runs the code+PKCE flow on the pre-registered `designiq-mcp` client →
-presents an access token with `aud: designiq` and `github_login`. Other clients and their
+presents an access token with `aud: designiq` and `github_login`. With
+`LIVE_MCP_CLIENT_ID=designiq-mcp` and `LIVE_MCP_CALLBACK_PORT=8765` on the Live Host (both in the
+`.env.example` block of step 2), the **Connect an AI client** dialog of the start page hands
+people exactly this command. Other clients and their
 redirect URIs: [extending/mcp-idp-setup.md](../extending/mcp-idp-setup.md#client-registration-without-dcr-pre-registration).
 Register each client's callback on `designiq-mcp` (or one client per surface). What to tell
 the people who connect their AI client: [Connect an AI client](../mcp-integration.md#connect-an-ai-client).

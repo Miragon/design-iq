@@ -89,7 +89,7 @@ What a client needs beyond the URL depends on how the IdP registers clients:
 signs in from the command line (`--no-browser` prints the address to open elsewhere). Behind an
 internal CA, Claude Code (the native build) takes the CA from `SSL_CERT_FILE` or the system's
 store, not from `NODE_EXTRA_CA_CERTS`
-([on-prem/corporate-network.md](on-prem/corporate-network.md)).
+([client machines](on-prem/corporate-network.md#client-machines)).
 
 **Scripts and smoke tests** may send an access token as a header instead:
 

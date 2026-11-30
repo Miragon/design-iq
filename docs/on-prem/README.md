@@ -215,8 +215,11 @@ claude mcp add --transport http designiq https://<your-host>/mcp \
 ```
 
 Each person runs this once on their computer, then `/mcp` in Claude Code signs them in in the
-browser. How to register the client at Keycloak, Entra ID and others, and other MCP clients:
-[Connect an AI client](../mcp-integration.md#connect-an-ai-client). A `LIVE_AUTH=none` host
+browser. With `LIVE_MCP_CLIENT_ID` and `LIVE_MCP_CALLBACK_PORT` set to that client
+([configuration.md](configuration.md#oidc-token-auth-mcp--headless--browser-sso)), the start
+page's **Connect an AI client** dialog hands people this command for your host. How to register
+the client at Keycloak and others, why Entra ID needs a Keycloak broker for AI clients, and other
+MCP clients: [Connect an AI client](../mcp-integration.md#connect-an-ai-client). A `LIVE_AUTH=none` host
 needs no sign-in at all. A computer that does not trust your internal CA cannot connect:
 [client machines](corporate-network.md#client-machines). Set `LIVE_MCP_READONLY=1` to serve
 the read tools only, `LIVE_MCP_BPMN_EDIT=1` to add the semantic BPMN tools (ADR 0009). Tool
@@ -1140,7 +1143,9 @@ claude mcp add --transport http designiq-content https://mcp.example.com/mcp --h
 ```
 
 - **Content.** `DESIGNIQ_CONTENT_ROOT` names the checkout (a root `designiq.yml`). Always set
-  it: without it the server has only the example content baked into the image to serve. Clone
+  it: without it the server has only the example content baked into the image to serve, and
+  behind `MCP_TOKEN` it refuses to start rather than serve that. Outside the image,
+  `node packages/mcp/http.ts --root <path>` names the checkout as well. Clone
   a private repository with a read-only credential (a GitLab deploy token or a GitHub
   fine-grained token with `contents: read`). The server reads the files at every request, so a
   `git -C /srv/designiq-content pull` (a cron job, every few minutes) is all a refresh takes,

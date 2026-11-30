@@ -169,17 +169,19 @@ way, so the Live Host has one issuer, Keycloak's. Start from the shipped realm
    PKCE S256; scopes `openid profile email`; sync mode _Force_; _Trust email_ on. Turn _Disable
    user info_ on: Entra ID's userinfo endpoint is Microsoft Graph's and carries none of the
    extension claims, the ID token does.
-3. **The login claim.** Realm settings > User profile: an attribute `gitlab_username` that only
-   administrators edit. On the identity provider, a mapper _Attribute Importer_: claim
-   `extn\.gitlabUsername` (the backslash keeps the dot inside the claim name), user attribute
-   `gitlab_username`, sync mode _Force_, so a change in the directory reaches Keycloak at the next
-   sign-in. On the clients `designiq-web` and `designiq-mcp`, a _User Attribute_ mapper that puts
-   `gitlab_username` into the access token as `gitlab_username`.
+3. **The login claim.** The shipped realm declares the user attribute `gitlab_username`, which
+   only administrators edit, and its clients `designiq-web` and `designiq-mcp` put it into the
+   access token as `gitlab_username` (a realm imported from an older `realm-designiq.json` gets
+   both by hand: [Keep what you set up](idp-quickstart.md#keep-what-you-set-up)). On the identity
+   provider, add a mapper _Attribute Importer_: claim `extn\.gitlabUsername` (the backslash keeps
+   the dot inside the claim name), user attribute `gitlab_username`, sync mode _Force_, so a
+   change in the directory reaches Keycloak at the next sign-in.
 4. **Entra ID the only way in.** In Authentication, open the `browser` flow and the settings of
    its _Identity Provider Redirector_ step, and set the default provider to `entra`. Keycloak then
    goes to Entra ID at once; people never see Keycloak's password form.
 5. **The Live Host.** The Keycloak values of idp-quickstart.md (issuer, JWKS, `LIVE_OIDC_AUDIENCE`,
-   `LIVE_OIDC_CLIENT_ID`), plus `LIVE_OIDC_LOGIN_CLAIM=gitlab_username`,
+   `LIVE_OIDC_CLIENT_ID`), plus `LIVE_OIDC_LOGIN_CLAIM=gitlab_username` (on a host with a GitHub
+   App beside the GitLab, `LIVE_OIDC_GITLAB_LOGIN_CLAIM=gitlab_username` instead),
    `LIVE_MCP_CLIENT_ID=designiq-mcp` and `LIVE_MCP_CALLBACK_PORT=8765`, so the Connect an AI client
    dialog hands people the working command:
 

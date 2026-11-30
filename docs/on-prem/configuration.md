@@ -59,6 +59,7 @@ warning   : GITHUB_WEBHOOK_SECRET is missing: POST /webhook/github answers 503, 
 | `GITHUB_WEBHOOK_SECRET`                              | the App is connected, the secret missing                                                       | webhooks (`503`): changes on Refresh or within 10 min   |
 | `GITHUB_APP_SLUG`                                    | the App is connected, the slug missing                                                         | the overview's "Add repository" button                  |
 | `LIVE_OIDC_AUTHORIZE_URL` and `LIVE_OIDC_TOKEN_URL`  | one without the other                                                                          | skipping discovery: the other endpoint still uses it    |
+| `LIVE_OIDC_AUDIENCE`                                 | an Entra ID v2 issuer without it ([entra-id.md](entra-id.md))                                  | sign-ins: a v2 token's audience is the client id        |
 | `SESSION_ENC_KEY`                                    | `LIVE_AUTH=oidc` without it                                                                    | logins in flight surviving a restart                    |
 | `LIVE_OIDC_*`                                        | set under `LIVE_AUTH=none`                                                                     | all of them: a host without auth has no login           |
 | `CELL_SECRET` and `TOKEN_MINT_URL`                   | the secret without the URL                                                                     | remote token minting                                    |
