@@ -7,11 +7,14 @@
  * DELETE leaves dangling.
  *
  * Degrades quietly: no config, no refs, unreadable files → empty string. A
- * release must never fail because its commentary could not be produced.
+ * release must never fail because its commentary could not be produced. A path,
+ * an element id and a model's id are a person's text in the PR: code spans
+ * (domain/inert-markdown.ts).
  */
 import { type ModelReferencesWire, moveSources } from "@designiq/contracts/live-host";
 import { byExtension, modelStem } from "@designiq/notations";
 
+import { codeSpan } from "../domain/inert-markdown.ts";
 import { buildRepoIndex, loadContentConfig } from "../repos/content.ts";
 
 /**
@@ -56,15 +59,35 @@ export async function referenceImpact(workspace: string, files: string[]): Promi
       if (incoming.length === 0) continue;
       const dangling = incoming.every((r) => !r.resolved);
       const by = incoming
-        .map((r) => `\`${r.from.path}\`${r.from.element ? ` (${r.from.element} ${r.rel})` : ` (${r.rel})`}`)
+        .map((r) => `${codeSpan(r.from.path)} (${r.from.element ? `${codeSpan(r.from.element)} ` : ""}${r.rel})`)
         .join(", ");
-      lines.push(`- \`${path}\` is referenced by ${by}${dangling ? " — **left dangling by this release**" : ""}`);
+      lines.push(`- ${codeSpan(path)} is referenced by ${by}${dangling ? " — **left dangling by this release**" : ""}`);
     }
     if (lines.length === 0) return "";
     return `\n\n### Referenced by\n\nModels that point at what this release ships — review them for impact:\n\n${lines.join("\n")}`;
   } catch {
     return "";
   }
+}
+
+/** a model a release leaves naming what it removes from the default branch (strandedReferences) */
+export interface StrandedReference {
+  /** the model that still names the old one there */
+  caller: string;
+  /** what it names: the old id (a rename) or path (a move) */
+  old: string;
+  /** the model's id or path in the release */
+  now: string;
+  branch: string;
+}
+
+/** a stranded reference as one English line: the release's result says it as is,
+ *  its PR body with each name a code span (strandedSection) */
+export function strandedLine(s: StrandedReference, name: (text: string) => string = (text) => text): string {
+  return (
+    `${name(s.caller)} still names ${name(s.old)} on ${name(s.branch)}: its change to ${name(s.now)} is not in ` +
+    `this release, so once it merges, that reference points nowhere. Release ${name(s.caller)} with it.`
+  );
 }
 
 /**
@@ -75,7 +98,7 @@ export async function referenceImpact(workspace: string, files: string[]): Promi
  * breaks a reference by id (calledElement, decisionRef, a board's node), a move only
  * one by path (a board's node). Read from what `onMain` gives for the caller on the
  * default branch: a caller that never named the old model there is left alone.
- * One English line per caller, for the release's result and its PR body.
+ * One per caller, for the release's result and its PR body (strandedLine).
  */
 export async function strandedReferences(
   workspace: string,
@@ -83,7 +106,7 @@ export async function strandedReferences(
   shipped: readonly string[],
   onMain: (path: string) => Promise<string | null>,
   branch: string,
-): Promise<string[]> {
+): Promise<StrandedReference[]> {
   try {
     const cfg = loadContentConfig(workspace);
     if (!cfg) return [];
@@ -92,7 +115,7 @@ export async function strandedReferences(
     const moves = [...moveSources(pool)].filter(([to, from]) => ships.has(to) && ships.has(from));
     if (moves.length === 0) return [];
     const index = await buildRepoIndex(workspace, cfg);
-    const lines: string[] = [];
+    const stranded: StrandedReference[] = [];
     for (const [to, from] of moves) {
       const renamed = modelStem(to) !== modelStem(from);
       const old = renamed ? modelStem(from) : from;
@@ -102,20 +125,17 @@ export async function strandedReferences(
       for (const caller of callers.sort()) {
         const main = await onMain(caller);
         if (main === null || !main.includes(old)) continue;
-        lines.push(
-          `${caller} still names ${old} on ${branch}: its change to ${renamed ? modelStem(to) : to} is not in this ` +
-            `release, so once it merges, that reference points nowhere. Release ${caller} with it.`,
-        );
+        stranded.push({ caller, old, now: renamed ? modelStem(to) : to, branch });
       }
     }
-    return lines;
+    return stranded;
   } catch {
     return [];
   }
 }
 
 /** the PR body's section for strandedReferences, empty without any */
-export function strandedSection(lines: readonly string[]): string {
-  if (lines.length === 0) return "";
-  return `\n\n### Not in this release\n\n${lines.map((l) => `- ${l}`).join("\n")}`;
+export function strandedSection(stranded: readonly StrandedReference[]): string {
+  if (stranded.length === 0) return "";
+  return `\n\n### Not in this release\n\n${stranded.map((s) => `- ${strandedLine(s, codeSpan)}`).join("\n")}`;
 }

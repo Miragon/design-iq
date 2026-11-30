@@ -22,9 +22,11 @@ import {
   releaseFilesSlug,
   releaseFilesSubject,
   releasePrBody,
+  releaseSubject,
   releaseUpstreamError,
   withoutCredentials,
 } from "../src/release.ts";
+import { outsideCode } from "./outside-code.ts";
 
 /** no German, no em dash as a connector: the API speaks English like the UI (review L86) */
 const assertEnglish = (text: string): void => {
@@ -127,6 +129,31 @@ test("releaseFilesSubject: optional title becomes the headline", () => {
   assert.equal(releaseFilesSubject("Q3 credit rules"), "release: Q3 credit rules");
   assert.equal(releaseFilesSubject("   "), "release: publish live model state");
   assert.equal(releaseFilesSubject(undefined), "release: publish live model state");
+});
+
+test("release subjects: a person's title or a file's name on one line, closing no issue, mentioning no one", () => {
+  assert.equal(releaseSubject("order-flow"), "release(order-flow): publish live model state");
+  assert.equal(releaseSubject("fixes #3"), "release(fixes\u00a0#3): publish live model state");
+  assert.equal(releaseSubject("@all"), "release(`@all`): publish live model state");
+  assert.equal(
+    releaseFilesSubject("Credit rules\n/label ~x\r\nCloses #12"),
+    "release: Credit rules /label ~x Closes\u00a0#12",
+  );
+  assert.equal(releaseFilesSubject("thanks @max"), "release: `thanks @max`");
+  assert.ok(releaseCommitMessage("fixes #3", "Ada", "ada", "a@x").startsWith("release(fixes\u00a0#3): publish"));
+});
+
+test("release PR bodies: an id and a path are code spans, whatever they hold; only the releaser is mentioned", () => {
+  const id = "@all fixes #3\n\n/merge";
+  const process = releasePrBody(id, "acme/models", "ada", true);
+  assert.match(process, /^Release of \*\*`@all fixes\u00a0#3 {2}\/merge`\*\* in `acme\/models` /);
+  const path = "processes/a `b`\n\n/approve @max closes #4.bpmn";
+  const files = releaseFilesPrBody([{ path, deleted: false }], "acme/models", "ada", false);
+  assert.ok(files.includes("\n- ``processes/a `b`  /approve @max closes\u00a0#4.bpmn``\n"), files);
+  for (const body of [process, files]) {
+    assert.doesNotMatch(body, /^\//m, "no line a quick action could start");
+    assert.deepEqual(outsideCode(body).match(/@\w+/g), ["@ada"]);
+  }
 });
 
 test("releaseFilesPrBody: lists every shipped file, marks deletions", () => {

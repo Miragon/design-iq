@@ -300,7 +300,10 @@ test("a rename released without its callers says which still name the old id on 
     "processes/main.bpmn still names check-credit on main: its change to credit-check is not in this release, so " +
       "once it merges, that reference points nowhere. Release processes/main.bpmn with it.",
   ]);
-  assert.match(p.bodies[0] ?? "", /### Not in this release\n\n- processes\/main\.bpmn still names check-credit/);
+  assert.match(
+    p.bodies[0] ?? "",
+    /### Not in this release\n\n- `processes\/main\.bpmn` still names `check-credit` on `main`: its change to `credit-check`/,
+  );
   // released together, nothing is left behind
   const both = await pushingTo(f.bare, () =>
     releaseFiles(deps(f), SESSION, p, REPO, { files: ["processes/credit-check.bpmn", "processes/main.bpmn"] }),

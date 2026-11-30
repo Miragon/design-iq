@@ -130,10 +130,20 @@ Its design follows these points:
   (the user id from `/users?username=`, the host from their web URL, or
   `GITLAB_COMMIT_EMAIL_HOSTNAME`, as GitLab keeps the host name it was installed with):
   GitLab attributes a commit to a user by that id.
-- The todo types are the project's issue templates (GitLab's project templates API), and
-  every line of a person's text that starts with `/` is escaped, in a code block too:
-  GitLab would run a quick action there as the token's bot, and which lines it reads as
-  paragraphs is its Markdown parser's call. A template's own field actions open the text.
+- GitLab runs a quick action on a line of a description or a note that starts with `/`,
+  as the token's bot. So every line designIQ sends there that starts with `/` gets a
+  space before it, in a code block too (`adapters/gitlab/quick-actions.ts`): the merge
+  request's description, a todo's text, the note a close leaves. Which lines GitLab reads
+  as paragraphs is its Markdown parser's call, never guessed. Titles, labels and commit
+  messages run none.
+- The todo types are the project's issue templates (GitLab's project templates API). A
+  template's own field actions open the text.
+- A person's text in a release (test case names, model names, paths, findings, the title)
+  is a code span or a text block (`domain/inert-markdown.ts`), on both hosts: no mention
+  notifies anyone, no reference links. GitLab reads closing keywords from the raw text of
+  the title, the description and the commits, in a code span too, so the spaces after one
+  are no-break spaces. A new connector gets this for free and adds its host's own
+  commands to escape, as the GitLab one does.
 - Webhook verification is token-compare (`X-Gitlab-Token`), not HMAC. That is why
   `verifyWebhook` owns the whole verdict instead of the HTTP layer assuming a scheme.
 - Known open item: repo RENAMES change the identity key (rooms, lineage PKs,

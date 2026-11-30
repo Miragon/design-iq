@@ -76,11 +76,11 @@ test("validationSection: the shipped models' ERRORs and WARNs per file, in text 
   assert.match(section, /WARN refs\/dangling: callActivity calls '@octocat \[x\]\(http:\/\/e\.test\) `tick`'/);
   assert.match(
     section,
-    /`processes\/order-to-cash\.bpmn`: 1 error, 1 warning\n\n```text\nERROR bpmn\/ids: id 'Task_validate_order' is used by 2 elements \(userTask, task\)/,
+    /`processes\/order-to-cash\.bpmn`: 1 error, 1 warning\n\n ```text\nERROR bpmn\/ids: id 'Task_validate_order' is used by 2 elements \(userTask, task\)/,
   );
   assert.doesNotMatch(section, /credit-limit-check|invoice-handling/, "a file without findings is not listed");
   // a message carries a model's free text: only ever inside the text block
-  const outside = section.replace(/```text\n[\s\S]*?\n```/g, "");
+  const outside = section.replace(/ ```text\n[\s\S]*?\n ```/g, "");
   assert.doesNotMatch(outside, /@octocat|\]\(http/);
 });
 
@@ -102,7 +102,7 @@ test("validationSection: one line when nothing is found, nothing without a model
   assert.ok(section.length < 25_000, `${section.length} characters`);
   assert.match(section, /… and \d+ more files with findings: run the validator for all of them\.$/);
   // each file lists its first MODEL_PROBLEMS_SHOWN findings and counts the rest
-  const listed = section.split("```text\n")[1]?.split("\n```")[0]?.split("\n") ?? [];
+  const listed = section.split(" ```text\n")[1]?.split("\n ```")[0]?.split("\n") ?? [];
   assert.equal(listed.length, MODEL_PROBLEMS_SHOWN + 1);
   assert.match(listed.at(-1) ?? "", /^… and \d+ more$/);
 });

@@ -25,6 +25,7 @@ import { byExtension } from "@designiq/notations";
 import { hasRefs } from "@designiq/notations/refs";
 import { checkModel, type Finding } from "@miragon/design-iq-validator";
 
+import { codeSpan, textBlock } from "../domain/inert-markdown.ts";
 import { discoverModels, loadContentConfig } from "../repos/content.ts";
 import { modelFileRefusal } from "./workspace-paths.ts";
 
@@ -79,29 +80,15 @@ export async function workspaceFindings(workspace: string, paths: readonly strin
   return out;
 }
 
-/** `text` as one inline code span, whatever backticks it holds: a model's names never render as Markdown or mention anyone */
-function code(text: string): string {
-  const longest = Math.max(0, ...[...text.matchAll(/`+/g)].map((m) => m[0].length));
-  const fence = "`".repeat(longest + 1);
-  const pad = text.startsWith("`") || text.endsWith("`") ? " " : "";
-  return `${fence}${pad}${text}${pad}${fence}`;
-}
-
-/** a fenced text block of `lines` whose fence no line can close */
-function block(lines: readonly string[]): string {
-  const longest = Math.max(2, ...lines.flatMap((line) => [...line.matchAll(/`+/g)].map((m) => m[0].length)));
-  const fence = "`".repeat(longest + 1);
-  return [`${fence}text`, ...lines, fence].join("\n");
-}
-
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /**
  * The release PR's Validation section: the platform validator over every
  * model the release ships (`staged`, repo-relative, as the workspace holds
  * them), each file's ERRORs and WARNs in a text block (a model's names are
- * free text: no Markdown, no mention). Empty when the release ships no model,
- * one line when nothing is found; bounded in size.
+ * free text: no Markdown, no mention, no closing keyword: domain/inert-markdown.ts).
+ * Empty when the release ships no model, one line when nothing is found; bounded
+ * in size.
  */
 export async function validationSection(workspace: string, staged: readonly string[]): Promise<string> {
   try {
@@ -129,7 +116,7 @@ export async function validationSection(workspace: string, staged: readonly stri
       const lines = problems.findings.map((f) => `${f.severity} ${f.ruleId}: ${f.message}`);
       const more = problems.errors + problems.warnings - problems.findings.length;
       if (more > 0) lines.push(`… and ${more} more`);
-      const part = `${code(path)}: ${counts}\n\n${block(lines)}`;
+      const part = `${codeSpan(path)}: ${counts}\n\n${textBlock(lines)}`;
       if (size + part.length > SECTION_MAX) break;
       parts.push(part);
       size += part.length;

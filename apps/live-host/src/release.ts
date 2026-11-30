@@ -55,8 +55,15 @@ import { gitEnv, gitReason, runGit } from "./adapters/git/run.ts";
 import type { Session } from "./adapters/sqlite/sessions.ts";
 import { decisionImpact } from "./application/decision-impact.ts";
 import { validationSection } from "./application/model-problems.ts";
-import { referenceImpact, strandedReferences, strandedSection } from "./application/reference-impact.ts";
+import {
+  referenceImpact,
+  strandedLine,
+  type StrandedReference,
+  strandedReferences,
+  strandedSection,
+} from "./application/reference-impact.ts";
 import { describeError } from "./domain/error-detail.ts";
+import { codeSpan, titleText } from "./domain/inert-markdown.ts";
 import type { RepoConnectionSource } from "./ports/connection-source.ts";
 import { GitHostError, type GitProvider, type PullRequestRef } from "./ports/git-provider.ts";
 import { type ContentConfig, discoverProcesses, loadContentConfig, notAContentRepoReason } from "./repos/content.ts";
@@ -216,21 +223,29 @@ export function releaseCommitBody(subject: string, name: string, login: string, 
   );
 }
 
+/** the per-process release subject, of its PR and its commit: the process id is a
+ *  file's name, a person's text (titleText) */
+export function releaseSubject(id: string): string {
+  return `release(${titleText(id)}): publish live model state`;
+}
+
 /** the per-process release commit message (subject keyed by the process id) */
 export function releaseCommitMessage(id: string, name: string, login: string, email: string): string {
-  return releaseCommitBody(`release(${id}): publish live model state`, name, login, email);
+  return releaseCommitBody(releaseSubject(id), name, login, email);
 }
 
-/** the file-selection release subject — the optional title becomes the headline */
+/** the file-selection release subject: the optional title becomes the headline, on
+ *  one line, and closes no issue and mentions no one on the git host (titleText) */
 export function releaseFilesSubject(title?: string): string {
-  const trimmed = title?.trim() ?? "";
-  return trimmed.length > 0 ? `release: ${trimmed}` : "release: publish live model state";
+  const headline = titleText(title ?? "");
+  return headline.length > 0 ? `release: ${headline}` : "release: publish live model state";
 }
 
-/** the PR body — the bot-authored note differs (you can approve your own PR) */
+/** the PR body: the bot-authored note differs (you can approve your own PR). Every
+ *  name in it but the releaser's is a code span: it mentions no one, closes nothing */
 export function releasePrBody(id: string, repoFullName: string, login: string, botAuthored: boolean): string {
   return [
-    `Release of **${id}** in \`${repoFullName}\` from the live collaboration workspace, by @${login}.`,
+    `Release of **${codeSpan(id)}** in ${codeSpan(repoFullName)} from the live collaboration workspace, by @${login}.`,
     "",
     botAuthored
       ? "- opened by designIQ on behalf of the releaser — **you can approve this PR yourself** (merge = approval, CODEOWNERS)"
@@ -246,9 +261,9 @@ export function releaseFilesPrBody(
   botAuthored: boolean,
 ): string {
   return [
-    `Release from the live collaboration workspace in \`${repoFullName}\`, by @${login}.`,
+    `Release from the live collaboration workspace in ${codeSpan(repoFullName)}, by @${login}.`,
     "",
-    ...files.map((f) => `- \`${f.path}\`${f.deleted ? " (deleted)" : ""}`),
+    ...files.map((f) => `- ${codeSpan(f.path)}${f.deleted ? " (deleted)" : ""}`),
     "",
     botAuthored
       ? "- opened by designIQ on behalf of the releaser — **you can approve this PR yourself** (merge = approval, CODEOWNERS)"
@@ -294,10 +309,11 @@ interface PublishArgs {
   prTitle: string;
   /** rendered after the commit, from it: `staged` is what it ships, `root` the release's
    *  worktree (the fetched default branch with the shipped files), never the workspace,
-   *  which the editors go on writing meanwhile */
-  prBody: (botAuthored: boolean, staged: string[], root: string) => string | Promise<string>;
+   *  which the editors go on writing meanwhile; `login` the releaser as the git host
+   *  knows them, whom the body names */
+  prBody: (botAuthored: boolean, staged: string[], root: string, login: string) => string | Promise<string>;
   /** what the release leaves behind (strandedReferences): the result and the PR body say it */
-  warnings?: string[];
+  stranded?: StrandedReference[];
 }
 
 /**
@@ -340,6 +356,12 @@ async function publish(
   }
   const releaseToken = instToken ?? "";
   const botAuthored = Boolean(instToken);
+  // the person as the git host knows them: a GitLab may know them by another name, and
+  // the PR body's mention of the releaser must name them there, nobody else
+  const login =
+    provider.id === "gitlab" && session.user.gitlabLogin !== undefined
+      ? (session.user.gitlabLogin ?? "unknown")
+      : session.user.login;
   const branch = repo.defaultBranch;
   const worktree = await mkdtemp(join(tmpdir(), RELEASE_WORKTREE_PREFIX));
   /** the pushed branch's fate on the git host is known (its request is open, or the
@@ -402,11 +424,6 @@ async function publish(
         });
       }
       if (!releaseToken && !process.env.LIVE_PUSH_URL_OVERRIDE) throw noConnectionError(repo.fullName);
-      // the person as the git host knows them: a GitLab may know them by another name
-      const login =
-        provider.id === "gitlab" && session.user.gitlabLogin !== undefined
-          ? (session.user.gitlabLogin ?? "unknown")
-          : session.user.login;
       // the address the git host attributes to the person, never one they keep private
       const email = provider.commitEmail
         ? await provider.commitEmail(releaseToken, login)
@@ -436,7 +453,7 @@ async function publish(
     });
     // what the commit ships, read from the worktree that holds it: the workspace may
     // have changed since (an editor's store that came after the commit)
-    const body = (await args.prBody(botAuthored, stagedFiles, worktree)) + strandedSection(args.warnings ?? []);
+    const body = (await args.prBody(botAuthored, stagedFiles, worktree, login)) + strandedSection(args.stranded ?? []);
 
     const { remote, pushEnv } = pushTarget(provider, releaseToken, repo);
     try {
@@ -502,7 +519,7 @@ async function publish(
       repo: repo.fullName,
       botAuthored,
       files: stagedFiles,
-      ...(args.warnings && args.warnings.length > 0 ? { warnings: args.warnings } : {}),
+      ...(args.stranded && args.stranded.length > 0 ? { warnings: args.stranded.map((s) => strandedLine(s)) } : {}),
     };
   } finally {
     await chained(async (held) => {
@@ -678,11 +695,11 @@ export async function release(
   return publish(opts, session, provider, repo, workspace, {
     branch: releaseBranch(id, now),
     files: paths.map((path) => ({ path, deleted: deleted.has(path) })),
-    warnings: await stranded(opts, repo, workspace, changed, paths),
-    subject: `release(${id}): publish live model state`,
-    prTitle: `release(${id}): publish live model state`,
-    prBody: async (botAuthored, staged, root) =>
-      releasePrBody(id, repo.fullName, session.user.login, botAuthored) +
+    stranded: await stranded(opts, repo, workspace, changed, paths),
+    subject: releaseSubject(id),
+    prTitle: releaseSubject(id),
+    prBody: async (botAuthored, staged, root, login) =>
+      releasePrBody(id, repo.fullName, login, botAuthored) +
       (await validationSection(root, staged)) +
       (await decisionImpact(opts, repo, root, staged, moveSources(changed))) +
       (await referenceImpact(root, staged)),
@@ -707,7 +724,7 @@ function stranded(
   workspace: string,
   pool: Parameters<typeof strandedReferences>[1],
   shipped: string[],
-): Promise<string[]> {
+): Promise<StrandedReference[]> {
   const onMain = async (path: string): Promise<string | null> =>
     (await opts.workspaces.fileAtCommit?.(repo, path, `origin/${repo.defaultBranch}`)) ?? null;
   return strandedReferences(workspace, pool, shipped, onMain, repo.defaultBranch);
@@ -765,16 +782,16 @@ export async function releaseFiles(
   return publish(opts, session, provider, repo, workspace, {
     branch: releaseFilesBranch(releaseFilesSlug(requested, body.title), now),
     files,
-    warnings: await stranded(opts, repo, workspace, pool, shipped),
+    stranded: await stranded(opts, repo, workspace, pool, shipped),
     subject: releaseFilesSubject(body.title),
     prTitle: releaseFilesSubject(body.title),
     // list what the commit actually ships — a file that healed to the origin
     // state between the gate and the staging must not be advertised
-    prBody: async (botAuthored, staged, root) =>
+    prBody: async (botAuthored, staged, root, login) =>
       releaseFilesPrBody(
         files.filter((f) => staged.includes(f.path)),
         repo.fullName,
-        session.user.login,
+        login,
         botAuthored,
       ) +
       // what the validator says about the models it ships: live edits are never gated (review M20)

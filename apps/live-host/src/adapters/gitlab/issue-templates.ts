@@ -6,22 +6,19 @@
  * fetches the templates.
  *
  * Quick actions: GitLab runs a description's quick actions (`/label ~bug`, `/close`,
- * `/move other/project`) when an issue is created or edited, through the API too, and
- * with the rights of the token's bot user, never the person's. So a todo's text
- * (the person's, and the anchor block's paths and ids) never runs one: every line of
- * it that starts with `/` is escaped (`\/`, shown as `/`), wherever it stands, and
- * unescaped again when the todo is read back. GitLab looks for them in the
- * paragraphs of its own Markdown reading (code blocks, HTML blocks and quotes left
- * out), and no guess at that reading is safe: a fence closed by a longer or indented
- * line, a ``` inside an HTML block or a `~~~` block, a carriage return each fooled one.
- * The price is a `\/` GitLab shows inside a code block. A template's own quick actions
- * that set the issue's fields (labels, confidential, milestone, …) are applied on
- * filing, as GitLab's form applies them, as the text's first paragraph, where nothing
- * after them (an unclosed code block or HTML comment in the person's text) can hide
- * them; the others (closing, moving, relabelling the todo away) and those naming `me`
- * (the bot here, not the person) are left out. They never reach the dialog's text.
+ * `/move other/project`) as the token's bot, never the person (quick-actions.ts). So a
+ * todo's text (the person's, and the anchor block's paths and ids) never runs one: all
+ * of it is escaped, and unescaped again when the todo is read back. A template's own
+ * quick actions that set the issue's fields (labels, confidential, milestone, …) are
+ * applied on filing, as GitLab's form applies them, as the text's first paragraph,
+ * where nothing after them (an unclosed code block or HTML comment in the person's
+ * text) can hide them; the others (closing, moving, relabelling the todo away) and
+ * those naming `me` (the bot here, not the person) are left out. They never reach the
+ * dialog's text.
  */
 import { fieldValue, type TodoFieldValues, type TodoType } from "@designiq/contracts/todo-types";
+
+import { escapeQuickActions, lineFeeds } from "./quick-actions.ts";
 
 export interface GitLabIssueTemplate {
   type: TodoType;
@@ -63,10 +60,6 @@ const FIELD_ACTIONS = new Set([
 ]);
 
 const COMMAND_NAME = /^[a-z_]+$/i;
-
-/** `text` with GitLab's line ends: it drops every carriage return before it looks for
- *  quick actions, so a lone `\r` ends no line here and starts one there */
-const lineFeeds = (text: string): string => text.replace(/\r\n?/g, "\n");
 
 /** a fence line of CommonMark: up to three spaces, then three or more ` or ~ */
 function fenceOf(line: string): { char: string; length: number; rest: string } | null {
@@ -116,24 +109,6 @@ function fencedLines(lines: string[]): Set<number> {
     }
   }
   return code;
-}
-
-/** `text` with no line GitLab could run as a quick action: every line that starts with
- *  `/` is escaped, `\/`, which reads as `/`, inside a code block too (see above) */
-export function escapeQuickActions(text: string): string {
-  return lineFeeds(text)
-    .split("\n")
-    .map((line) => (line.startsWith("/") ? `\\${line}` : line))
-    .join("\n");
-}
-
-/** what escapeQuickActions escaped, as the person wrote it (a line of their own that
- *  started with `\/` comes back as `/`, as Markdown showed it) */
-export function unescapeQuickActions(text: string): string {
-  return text
-    .split("\n")
-    .map((line) => (line.startsWith("\\/") ? line.slice(1) : line))
-    .join("\n");
 }
 
 /** one quick-action line split into its command and its arguments; null when it is none */

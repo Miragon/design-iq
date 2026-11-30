@@ -241,6 +241,13 @@ example from the same user directory GitLab signs in with. Releases open merge r
 The release commit is the person's: its author is their private commit email
 (`<user id>-<username>@users.noreply.<GitLab host>`), which GitLab shows with their avatar and
 profile link whatever commit email they chose, and which names no address of theirs.
+A merge request's description quotes what people wrote: test case names, model names and
+paths, validation findings. None of it acts on the GitLab: a line that starts with `/` gets a
+space before it, so no quick action runs with the token's rights, and each name is a code span
+whose closing keywords have no-break spaces (`fixes #12` closes nothing on merge) and in which
+no `@mention` notifies anyone. The release's title and commit subject keep to one line, with
+the same closing keywords inert, and a title that mentions someone is a code span. The merge
+request names the releaser by their GitLab username.
 
 **Todos on a GitLab project** are its issues, filed by the token's bot user with the person
 named in the text. The project's issue templates (`.gitlab/issue_templates/*.md`, and any the
@@ -250,8 +257,9 @@ template's quick actions that set the issue's fields (`/label`, `/confidential`,
 apply when the todo is filed, as in GitLab's own form: they open the issue's text, where nothing
 the person writes after them can hide them. The others, and any naming `me` (the bot here), do
 not. A quick action in a person's own text never runs: it would run with the bot's rights, so
-every line of it that starts with `/` is escaped with a backslash, which GitLab shows as `/`
-(inside a code block as `\/`) and designIQ reads back as written.
+every line of it that starts with `/` gets a space before it, which GitLab shows as the line
+itself (inside a code block, the line is indented by that space) and designIQ reads back as
+written. The note a closed todo gets is escaped the same way.
 Projects in subgroups (`acme/modeling/flows`) open like any other. A repository name that a
 GitHub App and the GitLab both list stays with the connection that had it first; the log names
 it, and one of the two should be renamed.
