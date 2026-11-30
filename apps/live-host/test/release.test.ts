@@ -9,12 +9,15 @@ import { test } from "node:test";
 
 import { errorBody } from "@designiq/http-kit";
 
+import { hostLogin } from "../src/ports/git-provider.ts";
 import {
+  commitName,
   noConnectionError,
   noreplyEmail,
   parseStagedFiles,
   redactToken,
   releaseBranch,
+  releaseCommitBody,
   releaseCommitMessage,
   releaseConflictError,
   releaseFilesBranch,
@@ -22,9 +25,11 @@ import {
   releaseFilesSlug,
   releaseFilesSubject,
   releasePrBody,
+  releaseSubject,
   releaseUpstreamError,
   withoutCredentials,
 } from "../src/release.ts";
+import { outsideCode } from "./outside-code.ts";
 
 /** no German, no em dash as a connector: the API speaks English like the UI (review L86) */
 const assertEnglish = (text: string): void => {
@@ -95,6 +100,43 @@ test("releaseCommitMessage: subject + human attribution + Co-authored-by trailer
   assert.ok(msg.includes("Co-authored-by: Ada Lovelace <ada@users.noreply.github.com>"));
 });
 
+/** GitLab's default issue_closing_pattern (config/initializers/1_settings.rb), for `#<n>` */
+const GITLAB_CLOSING =
+  /\b(?:[Cc]los(?:e[sd]?|ing)|[Ff]ix(?:e[sd]|ing)?|[Rr]esolv(?:e[sd]?|ing)|[Ii]mplement(?:s|ed|ing)?):? +(?:issues? +)?#\d/;
+
+test("releaseCommitBody: the releaser's name (theirs to edit at the IdP) closes nothing, adds no line, names no other address", () => {
+  const msg = releaseCommitBody(
+    "release: x",
+    "Petra Pilot, fixes #12\nCloses #13 <max@evil.example>",
+    "petra",
+    "2-petra@users.noreply.gitlab.example",
+  );
+  const name = "Petra Pilot, fixes\u00a0#12 Closes\u00a0#13 max@evil.example";
+  assert.equal(
+    msg,
+    `release: x\n\nReleased by ${name} (@petra) from the live workspace.\n\n` +
+      `Co-authored-by: ${name} <2-petra@users.noreply.gitlab.example>`,
+  );
+  assert.doesNotMatch(msg, GITLAB_CLOSING, "GitLab reads every commit of a merge request for them");
+  assert.equal(msg.split("\n").length, 5, "subject, blank, attribution, blank, trailer");
+  assert.match(msg.split("\n").at(-1)!, /^Co-authored-by: [^<>]+ <[^<>]+>$/, "a trailer of one name and one address");
+  assert.equal(commitName(" \n <> ", "petra"), "petra", "nothing left of the name: the login");
+  assert.equal(commitName("Ada Lovelace", "ada"), "Ada Lovelace");
+});
+
+test("hostLogin: the GitLab username on a GitLab with its own claim, the login everywhere else", () => {
+  const user = { login: "petra-gh", gitlabLogin: "petra.pilot" };
+  assert.equal(hostLogin(user, "gitlab"), "petra.pilot");
+  assert.equal(hostLogin(user, "github"), "petra-gh");
+  assert.equal(hostLogin(user, undefined), "petra-gh");
+  assert.equal(hostLogin({ login: "petra" }, "gitlab"), "petra", "no claim configured: the login is GitLab's");
+  assert.equal(
+    hostLogin({ login: "petra", gitlabLogin: null }, "gitlab"),
+    "unknown",
+    "never the login of another host",
+  );
+});
+
 test("releasePrBody: bot-authored PRs advertise self-approval, user-token PRs do not", () => {
   const bot = releasePrBody("order-flow", "acme/models", "ada", true);
   assert.ok(bot.includes("you can approve this PR yourself"));
@@ -127,6 +169,31 @@ test("releaseFilesSubject: optional title becomes the headline", () => {
   assert.equal(releaseFilesSubject("Q3 credit rules"), "release: Q3 credit rules");
   assert.equal(releaseFilesSubject("   "), "release: publish live model state");
   assert.equal(releaseFilesSubject(undefined), "release: publish live model state");
+});
+
+test("release subjects: a person's title or a file's name on one line, closing no issue, mentioning no one", () => {
+  assert.equal(releaseSubject("order-flow"), "release(order-flow): publish live model state");
+  assert.equal(releaseSubject("fixes #3"), "release(fixes\u00a0#3): publish live model state");
+  assert.equal(releaseSubject("@all"), "release(`@all`): publish live model state");
+  assert.equal(
+    releaseFilesSubject("Credit rules\n/label ~x\r\nCloses #12"),
+    "release: Credit rules /label ~x Closes\u00a0#12",
+  );
+  assert.equal(releaseFilesSubject("thanks @max"), "release: `thanks @max`");
+  assert.ok(releaseCommitMessage("fixes #3", "Ada", "ada", "a@x").startsWith("release(fixes\u00a0#3): publish"));
+});
+
+test("release PR bodies: an id and a path are code spans, whatever they hold; only the releaser is mentioned", () => {
+  const id = "@all fixes #3\n\n/merge";
+  const process = releasePrBody(id, "acme/models", "ada", true);
+  assert.match(process, /^Release of \*\*`@all fixes\u00a0#3 {2}\/merge`\*\* in `acme\/models` /);
+  const path = "processes/a `b`\n\n/approve @max closes #4.bpmn";
+  const files = releaseFilesPrBody([{ path, deleted: false }], "acme/models", "ada", false);
+  assert.ok(files.includes("\n- ``processes/a `b`  /approve @max closes\u00a0#4.bpmn``\n"), files);
+  for (const body of [process, files]) {
+    assert.doesNotMatch(body, /^\//m, "no line a quick action could start");
+    assert.deepEqual(outsideCode(body).match(/@\w+/g), ["@ada"]);
+  }
 });
 
 test("releaseFilesPrBody: lists every shipped file, marks deletions", () => {

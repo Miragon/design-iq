@@ -340,6 +340,10 @@ test("parseAuthor: today's wording and the legacy wording both name the author",
   // the login pattern is the same in both wordings
   assert.equal(parseAuthor(`_Created from the ${LEGACY_NAME} live model by @octo-cat99_`), "octo-cat99");
   assert.equal(parseAuthor("_Created from the designIQ live model by @octo-cat99_"), "octo-cat99");
+  // a GitLab username may hold a dot and an underscore: the whole name, the line's `_` ends it
+  assert.equal(parseAuthor(attributionLine("max.mustermann")), "max.mustermann");
+  assert.equal(parseAuthor(attributionLine("max_mustermann")), "max_mustermann");
+  assert.equal(parseAuthor(storedWith(attributionLine("petra.pilot_2"))), "petra.pilot_2");
 });
 
 test("parseAuthor: a body with neither wording has no platform author", () => {

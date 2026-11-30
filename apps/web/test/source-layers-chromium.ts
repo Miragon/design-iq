@@ -79,7 +79,7 @@ interface Browser {
 }
 interface Playwright {
   chromium: {
-    launch(options: { headless: boolean; ignoreDefaultArgs?: string[] }): Promise<Browser>;
+    launch(options: { headless: boolean; chromiumSandbox: boolean; ignoreDefaultArgs?: string[] }): Promise<Browser>;
   };
 }
 interface Box {
@@ -176,7 +176,7 @@ if (!existsSync(join(DIST, "index.html"))) {
 const work = mkdtempSync(join(tmpdir(), "designiq-source-layers-"));
 writeContentRepo(join(work, "content"));
 const host = await startLiveHost(join(work, "content"), join(work, "data"));
-const browser = await playwright.chromium.launch({ headless: true });
+const browser = await playwright.chromium.launch({ headless: true, chromiumSandbox: true });
 const pageErrors: string[] = [];
 
 const boxOf = (page: Page, selector: string): Promise<Box | null> =>
@@ -405,7 +405,11 @@ async function zoomed(view: string, scrollbars: "classic" | "hidden"): Promise<v
   const scenario = `zoomed ${view.toLowerCase()}, ${scrollbars}`;
   const from =
     scrollbars === "classic"
-      ? await playwright.chromium.launch({ headless: true, ignoreDefaultArgs: ["--hide-scrollbars"] })
+      ? await playwright.chromium.launch({
+          headless: true,
+          chromiumSandbox: true,
+          ignoreDefaultArgs: ["--hide-scrollbars"],
+        })
       : browser;
   try {
     const { page, context } = await open(PROCESS, view, { from, viewport: { width: 1280, height: 800 } });

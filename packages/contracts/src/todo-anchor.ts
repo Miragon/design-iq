@@ -26,7 +26,10 @@
  * todo without it is a built-in `Todo` (#313). Labels can be edited by hand,
  * the block cannot drift with them.
  * Parsing is tolerant: unknown lines are skipped; a missing block, or one
- * without its notation or model, yields null.
+ * without its notation or model, yields null. The block is found with any blanks
+ * between `<!--` and the marker, and its last line may end in `-->`: GitLab's rich
+ * text editor saves an issue's HTML comment trimmed, `<!--bpmiq:todo v1` up to
+ * `…bpmn-->`, and a todo saved there keeps its anchor.
  */
 
 /** the model a todo belongs to — ids are file stems, unique per notation */
@@ -77,8 +80,22 @@ export const anchorsModel = (anchor: Pick<TodoAnchor, "notation" | "model">, mod
 // ADR 0008): it opens the block in the issues todos are filed as, and the
 // repo's manual todo form pre-fills it. Pinned by
 // apps/live-host/test/todo-anchor.test.ts.
-const OPEN = "<!-- bpmiq:todo v1"; // legacy-name-ok: stored in customer issue bodies
+const MARKER = "bpmiq:todo v1"; // legacy-name-ok: stored in customer issue bodies
+const OPEN = `<!-- ${MARKER}`;
 const CLOSE = "-->";
+/** where a block opens, as written (OPEN) or as an editor saved it again: GitLab's
+ *  rich text editor trims the comment's text (`<!--bpmiq…`). Linear: blanks, then a letter */
+const OPENS = new RegExp(`<!--\\s*${MARKER}`);
+
+/** the block in `text`: from its `<!--` (start) and after its marker (fields) to its
+ *  `-->` (end); undefined without one, or without its end */
+function blockOf(text: string): { start: number; fields: number; end: number } | undefined {
+  const open = OPENS.exec(text);
+  if (!open) return undefined;
+  const fields = open.index + open[0].length;
+  const end = text.indexOf(CLOSE, fields);
+  return end === -1 ? undefined : { start: open.index, fields, end };
+}
 
 /** newlines/pipe would break the line format and `--` could end the HTML
  *  comment early — flatten them out of names */
@@ -102,31 +119,23 @@ export function encodeAnchor(anchor: TodoAnchor): string {
  *  inline in the tracker, so anything that shows a body to a human or an agent
  *  drops it first. Text without a block comes back unchanged. */
 export function stripAnchor(text: string): string {
-  const start = text.indexOf(OPEN);
-  if (start === -1) return text;
-  const end = text.indexOf(CLOSE, start);
-  if (end === -1) return text;
-  return text.slice(0, start) + text.slice(end + CLOSE.length);
+  const block = blockOf(text);
+  return block ? text.slice(0, block.start) + text.slice(block.end + CLOSE.length) : text;
 }
 
 /** the text with its anchor block replaced by `anchor`'s — everything around
  *  the block stays byte for byte (a re-anchored todo, #208); text without a
  *  block comes back unchanged */
 export function replaceAnchor(text: string, anchor: TodoAnchor): string {
-  const start = text.indexOf(OPEN);
-  if (start === -1) return text;
-  const end = text.indexOf(CLOSE, start);
-  if (end === -1) return text;
-  return text.slice(0, start) + encodeAnchor(anchor) + text.slice(end + CLOSE.length);
+  const block = blockOf(text);
+  return block ? text.slice(0, block.start) + encodeAnchor(anchor) + text.slice(block.end + CLOSE.length) : text;
 }
 
 export function parseAnchor(text: string): TodoAnchor | null {
-  const start = text.indexOf(OPEN);
-  if (start === -1) return null;
-  const end = text.indexOf(CLOSE, start);
-  if (end === -1) return null;
+  const block = blockOf(text);
+  if (!block) return null;
   const anchor: TodoAnchor = { notation: "", model: "", file: null, elements: [], processVersion: null };
-  for (const raw of text.slice(start + OPEN.length, end).split("\n")) {
+  for (const raw of text.slice(block.fields, block.end).split("\n")) {
     const line = raw.trim();
     const sep = line.indexOf(": ");
     if (sep === -1) continue;

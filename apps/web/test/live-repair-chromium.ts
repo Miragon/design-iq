@@ -93,7 +93,7 @@ interface Route {
 }
 interface Playwright {
   chromium: {
-    launch(options: { headless: boolean }): Promise<{
+    launch(options: { headless: boolean; chromiumSandbox: boolean }): Promise<{
       newContext(options: { viewport: { width: number; height: number } }): Promise<BrowserContext>;
       close(): Promise<void>;
     }>;
@@ -217,7 +217,7 @@ for (const file of ["index.html", "mcp-app.html"]) {
 const work = mkdtempSync(join(tmpdir(), "designiq-live-repair-"));
 writeContentRepo(join(work, "content"));
 const host = await startLiveHost(join(work, "content"), join(work, "data"));
-const browser = await playwright.chromium.launch({ headless: true });
+const browser = await playwright.chromium.launch({ headless: true, chromiumSandbox: true });
 const pageErrors: string[] = [];
 
 const newContext = (): Promise<BrowserContext> => browser.newContext({ viewport: { width: 1440, height: 900 } });

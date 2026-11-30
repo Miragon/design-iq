@@ -43,7 +43,8 @@ export interface TodoJobSpec {
   from: string;
   /** move: where they go */
   to?: TodoTarget;
-  /** platform login the tracker writes are attributed to (close) */
+  /** whom the tracker writes are attributed to (close): the person as the repository's
+   *  git host knows them (todoPerson of application/todos.ts) */
   by: string;
 }
 

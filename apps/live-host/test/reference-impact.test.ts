@@ -32,7 +32,10 @@ test("referenceImpact: incoming references of a shipped model render as a sectio
   const ws = repo();
   const section = await referenceImpact(ws, ["processes/credit-check.dmn"]);
   assert.match(section, /### Referenced by/);
-  assert.match(section, /`processes\/credit-check\.dmn` is referenced by `processes\/order\.bpmn` \(Rule_1 decides\)/);
+  assert.match(
+    section,
+    /`processes\/credit-check\.dmn` is referenced by `processes\/order\.bpmn` \(`Rule_1` decides\)/,
+  );
   assert.doesNotMatch(section, /dangling/);
 });
 

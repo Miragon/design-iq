@@ -471,7 +471,10 @@ A DMN diff is unreadable (reordered rules, renamed ids, a `>=` that became a `>`
 table of changed answers is a review a business reader can actually do. The section also
 carries the static findings and, when a decision has no cases at all, says so plainly.
 It degrades quietly (new decision, no suite, no git access): a release never fails
-because its commentary could not be produced.
+because its commentary could not be produced. A case's name and what the findings quote
+from the model are a person's text: each is a code span, so on GitHub and GitLab it
+mentions no one, links nothing and closes no issue (a `fixes #12` in it gets a no-break
+space), and on a GitLab no line of it runs a quick action.
 
 ### The release PR says what the validator finds
 
@@ -545,10 +548,10 @@ template's labels that exist in the repo. On a GitLab project the types are its 
 (`.gitlab/issue_templates/*.md`), each one prefilled `description`; the template's quick actions
 that set the issue's fields (labels, confidential, milestone, …) apply when the todo is filed
 (they open the issue's text, so an unclosed code block in it cannot hide them), and a quick
-action in the text an agent or a person writes never runs: every line that starts with `/` is
-escaped, and read back as written. The type rides in the anchor block, so the lists
-show it after a label was edited by hand and after a rename. Templates are read at most every
-five minutes per repo.
+action in the text an agent or a person writes never runs: every line that starts with `/` gets
+an invisible word joiner (U+2060) before the `/`, and is read back as written. The type rides in
+the anchor block, so the lists show it after a label was edited by hand and after a rename.
+Templates are read at most every five minutes per repo.
 
 ### MCP Apps: the embedded modelers
 

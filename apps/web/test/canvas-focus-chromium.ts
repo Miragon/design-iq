@@ -102,7 +102,7 @@ interface Page {
   on(event: "console", listener: (message: { type(): string; text(): string }) => void): void;
 }
 interface BrowserType {
-  launch(options: { headless: boolean }): Promise<{
+  launch(options: { headless: boolean; chromiumSandbox: boolean }): Promise<{
     newContext(options: { viewport: { width: number; height: number } }): Promise<{
       addInitScript(script: () => void): Promise<void>;
       newPage(): Promise<Page>;
@@ -790,7 +790,7 @@ mkdirSync(join(work, "content", "models"), { recursive: true });
 writeFileSync(join(work, "content", "designiq.yml"), "models: models\n");
 for (const model of MODELS) writeFileSync(join(work, "content", "models", model.fileName), model.text);
 const host = await startLiveHost(join(work, "content"), join(work, "data"));
-const browser = await playwright[engine].launch({ headless: true });
+const browser = await playwright[engine].launch({ headless: true, chromiumSandbox: true });
 
 const picked = process.env.NOTATIONS?.split(",");
 try {

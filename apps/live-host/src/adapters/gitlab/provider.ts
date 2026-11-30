@@ -1,11 +1,14 @@
 /**
  * The GitLab release half: the push URL carrying the platform's token, a merge
  * request instead of a pull request (same PullRequestRef: its web URL and iid), and
- * the person's private commit email as the release commit's author.
+ * the person's private commit email as the release commit's author. The merge
+ * request's description runs no quick action (quick-actions.ts): it quotes test case
+ * names, model names and paths, and GitLab would run a line of them as the token's bot.
  */
 import { describeError } from "../../domain/error-detail.ts";
 import { GitHostError, type GitProvider, type PullRequestRef } from "../../ports/git-provider.ts";
 import { encodedPath, GitLabHttpError, gitlabJson } from "./api.ts";
+import { escapeQuickActions } from "./quick-actions.ts";
 
 /** GitLab's error body in a line: `message` (a string, a list, or field → list) or `error` */
 export function gitlabReason(text: string): string {
@@ -118,7 +121,7 @@ export function createGitLabProvider(cfg: GitLabProviderConfig): GitProvider {
             source_branch: args.branch,
             target_branch: args.base,
             title: args.title,
-            description: args.body,
+            description: escapeQuickActions(args.body),
             remove_source_branch: true,
           }),
         },

@@ -21,7 +21,8 @@ import {
 export interface TodoText {
   body: string;
   anchor: TodoAnchor;
-  /** platform login of the human author */
+  /** the human author as the repository's git host knows them (a GitLab username may
+   *  hold `.` and `_`) */
   author: string;
 }
 
@@ -35,9 +36,11 @@ export const attributionLine = (author: string): string => `_Created from the de
  * customer trackers and are never rewritten. Only the new name matches
  * case-insensitively (`(?i:…)` scopes the flag to it): a line re-cased by hand
  * must not lose its author, while the legacy spelling and the rest of the
- * sentence keep matching exactly as they always did.
+ * sentence keep matching exactly as they always did. A login is GitHub's (letters,
+ * digits, `-`) or GitLab's, which may hold `.` and `_` as well (`max.mustermann`,
+ * `max_mustermann`); the line's closing `_` ends it.
  */
-const ATTRIBUTION_RE = /_Created from the (?:bpmiq|(?i:designiq)) live model by @([A-Za-z0-9-]+)_/; // legacy-name-ok: stored in customer trackers
+const ATTRIBUTION_RE = /_Created from the (?:bpmiq|(?i:designiq)) live model by @([A-Za-z0-9_.-]+)_/; // legacy-name-ok: stored in customer trackers
 
 /** attribution comment posted before closing (the close itself is bot-authored) */
 export const closeAttributionLine = (closedBy: string): string =>

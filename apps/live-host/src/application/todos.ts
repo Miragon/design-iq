@@ -34,10 +34,22 @@ import { byExtension, byId, hasTodos, modelStem, NOTATIONS } from "@designiq/not
 import { closestElements, type ModelElement, modelElements } from "@designiq/notations/elements";
 
 import type { Session } from "../adapters/sqlite/sessions.ts";
+import { type GitProvider, hostLogin } from "../ports/git-provider.ts";
 import type { IssueTracker, Todo } from "../ports/issue-tracker.ts";
 import type { ConnectedRepo } from "../repos/registry.ts";
 import { type ContentDeps, getContent } from "./content.ts";
 import { type FindModelDeps, findModelNotation, findModelPath, findModelPaths } from "./find-model.ts";
+
+/** which git host a repository is on (http/api.ts and mcp.ts know it): absent, GitHub */
+export interface TodoHostDeps {
+  providerFor?: (repo: ConnectedRepo) => Pick<GitProvider, "id"> | undefined;
+}
+
+/** whom a repository's tracker names for `session` (the todo's author, who closed it):
+ *  the person as its git host knows them, never a GitHub login on a GitLab (hostLogin) */
+export function todoPerson(opts: TodoHostDeps, session: Session, repo: ConnectedRepo): string {
+  return hostLogin(session.user, opts.providerFor?.(repo)?.id);
+}
 
 /** the model a repo-relative path names — id IS the file stem (the content
  *  contract); undefined for a path of no registered notation */
@@ -192,7 +204,7 @@ async function requireModelElements(
 
 /** validate, resolve the anchor, file the todo, write the audit line */
 export async function fileTodo(
-  opts: FindModelDeps & ContentDeps,
+  opts: FindModelDeps & ContentDeps & TodoHostDeps,
   issues: IssueTracker,
   session: Session,
   repo: ConnectedRepo,
@@ -262,9 +274,9 @@ export async function fileTodo(
       processVersion: typeof input.processVersion === "string" ? input.processVersion : null,
       ...(builtIn ? {} : { type: { id: type.id, name: type.name } }),
     },
-    // attribution: the platform login of the SESSION is authoritative,
-    // never a client-supplied author field
-    author: session.user.login,
+    // attribution: the SESSION's person is authoritative, never a client-supplied
+    // author field, named as the repository's git host knows them
+    author: todoPerson(opts, session, repo),
   });
   console.log(
     `todo created in ${repo.fullName} by @${session.user.login}${via === "mcp" ? " via mcp" : ""}: #${todo.id} "${todo.title}"`,
@@ -272,15 +284,17 @@ export async function fileTodo(
   return todo;
 }
 
-/** close in the tracker (bot-authored, the session user attributed) + audit line */
+/** close in the tracker (bot-authored, the session user attributed as the git host
+ *  knows them) + audit line */
 export async function closeTodoFor(
+  opts: TodoHostDeps,
   issues: IssueTracker,
   session: Session,
   repo: ConnectedRepo,
   todoId: string,
   via: "rest" | "mcp",
 ): Promise<void> {
-  await issues.closeTodo(repo.fullName, todoId, session.user.login);
+  await issues.closeTodo(repo.fullName, todoId, todoPerson(opts, session, repo));
   console.log(
     `todo closed in ${repo.fullName} by @${session.user.login}${via === "mcp" ? " via mcp" : ""}: #${todoId}`,
   );

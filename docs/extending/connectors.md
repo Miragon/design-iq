@@ -130,10 +130,34 @@ Its design follows these points:
   (the user id from `/users?username=`, the host from their web URL, or
   `GITLAB_COMMIT_EMAIL_HOSTNAME`, as GitLab keeps the host name it was installed with):
   GitLab attributes a commit to a user by that id.
-- The todo types are the project's issue templates (GitLab's project templates API), and
-  every line of a person's text that starts with `/` is escaped, in a code block too:
-  GitLab would run a quick action there as the token's bot, and which lines it reads as
-  paragraphs is its Markdown parser's call. A template's own field actions open the text.
+- GitLab runs a quick action on a line of a description or a note that starts with `/`,
+  as the token's bot. So every line designIQ sends there whose first character after its
+  blanks is `/` gets a word joiner (U+2060) right before the `/`, in a code block too
+  (`adapters/gitlab/quick-actions.ts`): the merge request's description, a todo's text,
+  the note a close leaves. It shows nothing, and it survives a save from GitLab's rich
+  text editor, which writes a paragraph's line back without the blanks before it (a
+  space before the line ran its `/label` there). Which lines GitLab reads as paragraphs
+  is its Markdown parser's call, never guessed. Titles, labels and commit messages run
+  none.
+- A todo's anchor block is an HTML comment, and GitLab's rich text editor saves it
+  trimmed (`<!--bpmiq:todo v1` … `-->` at the end of its last line): the anchor codec
+  (`@designiq/contracts/todo-anchor`) reads it either way.
+- The todo types are the project's issue templates (GitLab's project templates API). A
+  template's own field actions open the text.
+- A person's text in a release's description (test case names, model names, paths,
+  findings) is a code span or a text block (`domain/inert-markdown.ts`), on both hosts:
+  no mention notifies anyone, no reference links. The title and the commit subject stay
+  on one line and become a code span only when they hold an `@`: a reference in a title
+  (`#12`, `!3`, `~label`) links what it names. The releaser's name in the commit is one
+  line without `<` or `>`. GitLab reads closing keywords from the raw text of the title,
+  the description and the commits, in a code span too, so the spaces after one are
+  no-break spaces, in the title, the subject and the releaser's name as well. A new
+  connector gets this for free and adds its host's own commands to escape, as the
+  GitLab one does.
+- What designIQ writes to a git host names the person as that host knows them
+  (`hostLogin`, `ports/git-provider.ts`): on a GitLab with its own login claim the
+  release's request, a todo's attribution and the note a close leaves name their GitLab
+  username, never the designIQ login.
 - Webhook verification is token-compare (`X-Gitlab-Token`), not HMAC. That is why
   `verifyWebhook` owns the whole verdict instead of the HTTP layer assuming a scheme.
 - Known open item: repo RENAMES change the identity key (rooms, lineage PKs,

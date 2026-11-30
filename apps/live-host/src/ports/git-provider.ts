@@ -31,6 +31,17 @@ export interface GitUser {
   gitlabLogin?: string | null;
 }
 
+/**
+ * The person as a repository's git host knows them (`hostId`: the GitProvider's id),
+ * whom what designIQ writes there names: a release's request (`by @…`), a todo's
+ * attribution, the note a close leaves. A GitLab with its own login claim knows them
+ * by their GitLab username (`gitlabLogin`): there the designIQ login would mention
+ * whoever has that name. Everywhere else it is the login.
+ */
+export function hostLogin(user: Pick<GitUser, "login" | "gitlabLogin">, hostId: string | undefined): string {
+  return hostId === "gitlab" && user.gitlabLogin !== undefined ? (user.gitlabLogin ?? "unknown") : user.login;
+}
+
 export interface PullRequestRef {
   url: string;
   number: number;

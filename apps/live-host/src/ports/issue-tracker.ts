@@ -19,7 +19,8 @@ export interface TodoInput {
   /** free text from the author — tracker-agnostic; adapters add their own markup */
   body: string;
   anchor: TodoAnchor;
-  /** platform login of the human author (items are bot-authored, attribution is textual) */
+  /** the human author as the repository's git host knows them (hostLogin of
+   *  ports/git-provider.ts): items are bot-authored, attribution is textual */
   author: string;
   /** the values of the tracker's own todo type `anchor.type` names
    *  (listTodoTypes), already checked — absent: a plain todo, `body` is the whole text */
@@ -46,7 +47,7 @@ export interface Todo {
   /** null = item carries no parseable anchor (e.g. created by hand) — still a
    *  model-level todo when the tracker-side filter matched */
   anchor: TodoAnchor | null;
-  /** attributed platform login when known */
+  /** the attributed person (as the git host knows them) when known */
   author: string | null;
   assignees: string[];
   /** ISO timestamp */
@@ -85,7 +86,8 @@ export interface IssueTracker {
   createTodo(repoFullName: string, input: TodoInput): Promise<Todo>;
   /** OPEN todos for one repo, optionally narrowed to one model */
   listTodos(repoFullName: string, model?: TodoModelRef): Promise<Todo[]>;
-  /** close one todo; closedBy = platform login (attribution is textual, items stay bot-authored) */
+  /** close one todo; closedBy = the person as the git host knows them (attribution is
+   *  textual, items stay bot-authored) */
   closeTodo(repoFullName: string, id: string, closedBy: string): Promise<void>;
   /** re-anchor ONE todo from model `from` to `to` (a rename, #208): the
    *  tracker-side model filter and the anchor both name `to` afterwards.

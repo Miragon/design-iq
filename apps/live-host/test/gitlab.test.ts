@@ -8,23 +8,22 @@ import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { after, before, test } from "node:test";
 
-import {
-  escapeQuickActions,
-  issueDescription,
-  parseGitLabTemplate,
-  unescapeQuickActions,
-} from "../src/adapters/gitlab/issue-templates.ts";
+import { issueDescription, parseGitLabTemplate } from "../src/adapters/gitlab/issue-templates.ts";
 import { createGitLabIssueTracker } from "../src/adapters/gitlab/issues.ts";
 import { createGitLabProvider, gitlabReason } from "../src/adapters/gitlab/provider.ts";
+import { escapeQuickActions, unescapeQuickActions } from "../src/adapters/gitlab/quick-actions.ts";
 import { createGitLabSource, GITLAB_CONNECTION_REF, permissionOf } from "../src/adapters/gitlab/source.ts";
 import { parseBody, todoBody } from "../src/domain/todo-body.ts";
 import { DefiniteDenial, type RepoConnectionSource } from "../src/ports/connection-source.ts";
 import { GitHostError } from "../src/ports/git-provider.ts";
 import { composeSources } from "../src/repos/sources.ts";
+import { outsideCode } from "./outside-code.ts";
 
 const TOKEN = "glpat-test";
 const requests: Array<{ method: string; url: string; body: string; token: string }> = [];
 const issues: Array<Record<string, unknown>> = [];
+/** the merge requests opened on the stub, each with the quick actions its description ran */
+const mergeRequests: Array<Record<string, unknown>> = [];
 let base = "";
 /** what the next merge request POST answers (absent: it is opened) */
 let mrAnswer: { status: number; body: unknown; headers?: Record<string, string> } | undefined;
@@ -55,13 +54,16 @@ function fenceLine(line: string): { char: string; length: number; rest: string }
 }
 
 /**
- * What GitLab (19.6) does with a description's quick actions on POST and PUT, as far
- * as these tests need it: it drops every carriage return; then a line `/close`,
- * `/label ~a ~"b c"`, `/confidential` or `/assign @x` runs (with the token's rights)
- * and leaves the text, unless it is inside a fenced code block or an HTML comment by
- * CommonMark's rules (a closing fence of the same character, at least as long, with
- * nothing after it; a backtick fence's info string without a backtick; a comment to
- * the line with `-->`; either one unclosed to the end); every other line stays.
+ * What GitLab (19.6) does with the quick actions of a description (POST and PUT) or a
+ * note, as far as these tests need it: it drops every carriage return; then a line
+ * that starts with `/` and a command runs (with the token's rights) and leaves the
+ * text, unless it is inside a fenced code block or an HTML comment by CommonMark's
+ * rules (a closing fence of the same character, at least as long, with nothing after
+ * it; a backtick fence's info string without a backtick; a comment to the line with
+ * `-->`; either one unclosed to the end); every other line stays. `/close`,
+ * `/label ~a ~"b c"`, `/confidential` and `/assign @x` act on the record, and every
+ * command that runs is listed in its `ran`. Stricter than GitLab, which runs only a
+ * top-level paragraph's line (none in a list item or a table).
  */
 function runQuickActions(issue: Record<string, unknown>, description: string): string {
   const kept: string[] = [];
@@ -78,12 +80,13 @@ function runQuickActions(issue: Record<string, unknown>, description: string): s
     } else if (line.trimStart().startsWith("<!--")) {
       if (!line.slice(line.indexOf("<!--") + 4).includes("-->")) open = "comment";
     } else {
-      command = /^\/(close|label|labels|confidential|assign)(?: (.*))?$/.exec(line);
+      command = /^\/([a-z_]+)(?: (.*))?$/i.exec(line);
     }
     if (!command) {
       kept.push(line);
       continue;
     }
+    ((issue.ran ??= []) as string[]).push(line);
     const args = (command[2] ?? "").match(/~"[^"]*"|~\S+|@\S+/g) ?? [];
     if (command[1] === "close") issue.state = "closed";
     if (command[1] === "confidential") issue.confidential = true;
@@ -93,6 +96,44 @@ function runQuickActions(issue: Record<string, unknown>, description: string): s
     if (command[1] === "assign") (issue.assignees as Array<{ username: string }>).push({ username: "group_bot" });
   }
   return kept.join("\n");
+}
+
+/**
+ * What GitLab's rich text editor (19.6) saves of a description it opened, as far as
+ * these tests need it: Markdown's reading written back, so a paragraph's lines become
+ * one line, each without the blanks before it (a fenced code block's lines keep
+ * theirs), and an HTML comment's text is trimmed, `<!--` and `-->` right at it (the
+ * content editor's extensions/html_comment.js and serializer/html_comment.js). Seen on
+ * a real GitLab 19.6: a line escaped with a space ran its `/label` on that save, an
+ * escaped line came back joined to the line before it, and the anchor as
+ * `<!--bpmiq:todo v1` … `-->` at the end of its last field.
+ */
+function richTextSave(description: string): string {
+  let text = description;
+  const open = text.indexOf("<!--");
+  const close = open === -1 ? -1 : text.indexOf("-->", open + 4);
+  if (close !== -1) text = `${text.slice(0, open)}<!--${text.slice(open + 4, close).trim()}-->${text.slice(close + 3)}`;
+  const out: string[] = [];
+  let comment = false;
+  let fenced = false;
+  let paragraph = false;
+  for (const line of text.split("\n")) {
+    const kept = comment || fenced || fenceLine(line) !== null || line.startsWith("<!--");
+    if (comment) comment = !line.includes("-->");
+    else if (fenced) fenced = fenceLine(line) === null;
+    else if (fenceLine(line)) fenced = true;
+    else if (line.startsWith("<!--")) comment = !line.includes("-->");
+    if (kept || line.trim() === "") {
+      out.push(kept ? line : "");
+      paragraph = false;
+    } else if (paragraph) {
+      out[out.length - 1] += ` ${line.trimStart()}`;
+    } else {
+      out.push(line.trimStart());
+      paragraph = true;
+    }
+  }
+  return out.join("\n");
 }
 
 function reply(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
@@ -181,6 +222,10 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   }
   if (path === "/projects/acme%2Fmodels/merge_requests" && req.method === "POST") {
     if (mrAnswer) return reply(res, mrAnswer.status, mrAnswer.body, mrAnswer.headers);
+    const input = JSON.parse(body) as { title: string; description: string };
+    const mr: Record<string, unknown> = { title: input.title, state: "opened", labels: [], assignees: [], ran: [] };
+    mr.description = runQuickActions(mr, input.description);
+    mergeRequests.push(mr);
     return reply(res, 201, { iid: 7, web_url: `${base}/acme/models/-/merge_requests/7` });
   }
   if (path === "/projects/acme%2Fmodels/merge_requests" && req.method === "GET") {
@@ -208,10 +253,19 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   if (one && !issue) return reply(res, 404, { message: "404 Issue Not Found" });
   if (issue && req.method === "GET") return reply(res, 200, issue);
   if (issue && req.method === "PUT") {
-    const input = JSON.parse(body) as { description?: string; labels?: string };
+    const input = JSON.parse(body) as { description?: string; labels?: string; state_event?: string };
+    if (input.state_event === "close") issue.state = "closed";
     if (input.labels !== undefined) issue.labels = input.labels.split(",");
     if (input.description !== undefined) issue.description = runQuickActions(issue, input.description);
     return reply(res, 200, issue);
+  }
+  const notes = /^\/projects\/acme%2Fmodels\/issues\/(\d+)\/notes$/.exec(path);
+  const noted = notes ? issues.find((i) => i.iid === Number(notes[1])) : undefined;
+  if (noted && req.method === "POST") {
+    // a note's quick actions act on its issue
+    const note = runQuickActions(noted, (JSON.parse(body) as { body: string }).body);
+    ((noted.notes ??= []) as string[]).push(note);
+    return reply(res, 201, { id: 1, body: note });
   }
   if (path === "/projects/acme%2Fmodels/issues" && req.method === "GET") {
     const wanted = (url.searchParams.get("labels") ?? "").split(",");
@@ -328,6 +382,117 @@ test("provider: the push URL carries the token as oauth2's password; a release i
   });
 });
 
+/** every quick action GitLab documents that a merge request's text could carry, CE and EE */
+const MR_ACTIONS = [
+  "/merge",
+  "/approve",
+  "/close",
+  "/assign @max",
+  "/assign_reviewer @max",
+  "/label ~secret",
+  "/unlabel ~todo",
+  "/target_branch elsewhere",
+  "/title Hijacked",
+  "/draft",
+  "/copy_metadata !1",
+  "/relate #1",
+  "/spend 1d",
+  "/due tomorrow",
+  "/lock",
+  "/rebase",
+  "/submit_review",
+];
+
+test("provider: a merge request's description runs no quick action, wherever its lines stand, and reads as written", async () => {
+  const provider = createGitLabProvider({ baseUrl: base });
+  const body = [
+    "Release of **`order`**.",
+    ...MR_ACTIONS,
+    "",
+    "| Case | Before | After |",
+    "| --- | --- | --- |",
+    "| x",
+    "",
+    "/merge | `1` | `2` |",
+    "",
+    "- a finding",
+    "",
+    "/approve",
+    "```",
+    "/close",
+    "````",
+    "/label ~fooled",
+    "\r/lock",
+  ].join("\n");
+  await provider.createPullRequest(TOKEN, "acme/models", { branch: "release/x", base: "main", title: "T", body });
+  const mr = mergeRequests.at(-1)!;
+  assert.deepEqual(mr.ran, [], "no quick action ran as the token's bot");
+  assert.deepEqual([mr.labels, mr.assignees, mr.state], [[], [], "opened"]);
+  const sent = String(mr.description);
+  assert.doesNotMatch(sent, /^[ \t]*\//m, "no line GitLab could run, nor one an editor takes the blanks off");
+  // a word joiner shows nothing: each line reads as written
+  assert.deepEqual(sent.replaceAll("\u2060/", "/").split("\n"), body.replace(/\r\n?/g, "\n").split("\n"));
+});
+
+test("closeTodo: the note that names who closed it runs no quick action", async () => {
+  const tracker = createGitLabIssueTracker({ baseUrl: base, token: TOKEN });
+  const todo = await tracker.createTodo("acme/models", { title: "Q", body: "x", anchor: ANCHOR, author: "petra" });
+  await tracker.closeTodo("acme/models", todo.id, "petra\n/label ~secret\n/assign @max\n/move other/notes");
+  const issue = issues.find((i) => String(i.iid) === todo.id)!;
+  assert.equal(issue.state, "closed");
+  assert.deepEqual(issue.ran ?? [], []);
+  assert.deepEqual([issue.labels, issue.assignees], [["todo", "bpmn:order-to-cash"], []]);
+  assert.match(
+    String((issue.notes as string[])[0]),
+    /^_Closed from the designIQ live model by @petra\n\u2060\/label ~secret/,
+  );
+});
+
+test("a todo on the GitLab names the person as GitLab knows them, filed and closed, and reads their name back whole", async (t) => {
+  t.mock.method(console, "log", () => {});
+  const { mkdirSync, mkdtempSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { closeTodoFor, fileTodo, todoPerson } = await import("../src/application/todos.ts");
+  const ws = mkdtempSync(join(tmpdir(), "designiq-gitlab-todo-"));
+  mkdirSync(join(ws, "processes"), { recursive: true });
+  writeFileSync(join(ws, "designiq.yml"), "models: processes\n");
+  writeFileSync(join(ws, "processes", "who-signs.bpmn"), "<definitions/>");
+  const repo = {
+    fullName: "acme/models",
+    defaultBranch: "main",
+    private: true,
+    avatarUrl: null,
+    installationId: GITLAB_CONNECTION_REF,
+    suspended: false,
+  };
+  const gitlab = createGitLabSource({ baseUrl: base, token: TOKEN }).providerFor!(GITLAB_CONNECTION_REF)!;
+  // a designIQ login (GitHub's) and a GitLab username with a dot, as GitLab allows
+  const session = {
+    id: "s1",
+    user: { login: "petra-gh", name: "Petra Pilot", avatarUrl: null, provider: "oidc", gitlabLogin: "petra.pilot" },
+    createdAt: Date.now(),
+  };
+  const deps = { workspaces: { ensure: async () => ws }, providerFor: () => gitlab } as unknown as Parameters<
+    typeof fileTodo
+  >[0];
+  const tracker = createGitLabIssueTracker({ baseUrl: base, token: TOKEN });
+  const todo = await fileTodo(deps, tracker, session, repo, { title: "Who signs?", model: "who-signs" }, "rest");
+  const issue = issues.find((i) => String(i.iid) === todo.id)!;
+  assert.match(String(issue.description), /\n_Created from the designIQ live model by @petra\.pilot_$/);
+  assert.doesNotMatch(String(issue.description), /petra-gh/, "never the name of another host");
+  assert.equal(todo.author, "petra.pilot", "read back whole, its dot too");
+  await closeTodoFor(deps, tracker, session, repo, todo.id, "mcp");
+  assert.equal(issue.state, "closed");
+  assert.equal((issue.notes as string[]).at(-1), "_Closed from the designIQ live model by @petra.pilot_");
+  // the one helper a deletion's closes name the person with (http/api.ts): GitHub's
+  // repositories, and a GitLab without its own claim, name the login
+  assert.equal(todoPerson(deps, session, repo), "petra.pilot");
+  assert.equal(todoPerson({}, session, repo), "petra-gh");
+  assert.equal(todoPerson({ providerFor: () => ({ id: "github" }) }, session, repo), "petra-gh");
+  assert.equal(todoPerson(deps, { ...session, user: { ...session.user, gitlabLogin: undefined } }, repo), "petra-gh");
+});
+
 test("provider: a refused merge request is a GitHostError with GitLab's reason, a rate limit with its wait; an open one is found by its branch (review M69)", async () => {
   const provider = createGitLabProvider({ baseUrl: base });
   const pr = { branch: "release/x", base: "main", title: "T", body: "B" };
@@ -427,7 +592,7 @@ test("a todo filed with a template: the person's text runs no quick action, the 
   assert.equal(issue.confidential, true, "the template's /confidential applies");
   assert.deepEqual(issue.assignees, [], "the template's `/assign me` would assign the bot: left out");
   assert.doesNotMatch(String(issue.description), /^\/(close|relabel)/m, "nothing left to run on a later edit");
-  assert.match(String(issue.description), /^\\\/close$/m, "the person's line is escaped, which reads as /close");
+  assert.match(String(issue.description), /^\u2060\/close$/m, "the person's line is escaped, which reads as /close");
   assert.equal(
     todo.body,
     "## Summary\n\nThe total is off.\n/close\n/label ~wontfix\n\n```\n/kept as code\n```",
@@ -538,6 +703,57 @@ test("a person's text runs no quick action however it opens and closes its code 
   }
 });
 
+test("a todo saved again from GitLab's rich text editor runs none of its lines and keeps its anchor and its text", async () => {
+  const tracker = createGitLabIssueTracker({ baseUrl: base, token: TOKEN });
+  const text = "Ask Max.\n/label ~secret\n\n /close\n\n\t/assign @max\n\n```\n/in code\n```";
+  // a model of its own: the todo stays open, and no other test lists it
+  const anchor = { ...ANCHOR, model: "edited", file: "processes/edited.bpmn" };
+  const todo = await tracker.createTodo("acme/models", { title: "Q", body: text, anchor, author: "petra" });
+  const issue = issues.find((i) => String(i.iid) === todo.id)!;
+  // a person opens the issue on the GitLab, in its rich text editor, and saves it
+  const saved = richTextSave(String(issue.description));
+  assert.match(saved, /^<!--bpm/m, "the editor's own form of the anchor");
+  const put = await fetch(`${base}/api/v4/projects/acme%2Fmodels/issues/${todo.id}`, {
+    method: "PUT",
+    headers: { "private-token": TOKEN, "content-type": "application/json" },
+    body: JSON.stringify({ description: saved }),
+  });
+  assert.equal(put.status, 200);
+  assert.deepEqual(issue.ran ?? [], [], "no escaped line ran, its blanks gone");
+  assert.deepEqual([issue.state, issue.labels, issue.assignees], ["opened", ["todo", "bpmn:edited"], []]);
+  const listed = await tracker.listTodos("acme/models", { notation: "bpmn", id: "edited" });
+  const back = listed.find((t) => t.id === todo.id);
+  assert.deepEqual(back?.anchor, {
+    notation: "bpmn",
+    model: "edited",
+    file: "processes/edited.bpmn",
+    elements: [{ id: "Task_a", name: "A" }],
+    processVersion: null,
+  });
+  assert.equal(back?.author, "petra");
+  assert.equal(
+    back?.body,
+    "Ask Max. /label ~secret\n\n/close\n\n/assign @max\n\n```\n/in code\n```",
+    "as the person wrote it, as Markdown showed it (a paragraph's lines one line), no word joiner left",
+  );
+  // and a rename re-anchors it: the editor's form of the block is found and replaced
+  assert.equal(
+    await tracker.retargetTodo(
+      "acme/models",
+      todo.id,
+      { notation: "bpmn", id: "edited" },
+      { model: "edited-again", file: "processes/edited-again.bpmn" },
+    ),
+    "moved",
+  );
+  assert.deepEqual(issue.ran ?? [], []);
+  const moved = (await tracker.listTodos("acme/models", { notation: "bpmn", id: "edited-again" })).find(
+    (t) => t.id === todo.id,
+  );
+  assert.equal(moved?.anchor?.file, "processes/edited-again.bpmn");
+  assert.equal(moved?.body, back?.body);
+});
+
 test("issueDescription: no line starts with / but the template's field actions, which open the text", () => {
   const template = parseGitLabTemplate({ key: "S", content: TEMPLATES["Security report"]! });
   assert.deepEqual(template.quickActions, ["/confidential", "/label ~security"]);
@@ -554,37 +770,43 @@ test("issueDescription: no line starts with / but the template's field actions, 
     "",
     "\r/move a/b",
     "\\/x",
+    " /own",
   ];
   const texts = [...Object.values(FOOLED), "Stack trace:\n```\nat x", "Draft:\n\n<!-- left open"];
   for (const a of fragments) for (const b of fragments) for (const c of fragments) texts.push([a, b, c].join("\n"));
   for (const text of texts) {
     const body = todoBody({ body: text, anchor: ANCHOR, author: "petra" });
     const plain = issueDescription(body, undefined);
-    assert.ok(!/^\//m.test(plain), `${JSON.stringify(text)}: no line GitLab could run`);
+    assert.ok(!/^[ \t]*\//m.test(plain), `${JSON.stringify(text)}: no line GitLab could run, nor its rich text editor`);
     assert.ok(!plain.includes("\r"), `${JSON.stringify(text)}: no carriage return, GitLab drops them`);
     const filed = issueDescription(body, template);
     assert.ok(filed.startsWith("/confidential\n/label ~security\n\n"), "the template's actions, a paragraph first");
     assert.equal(filed.slice("/confidential\n/label ~security\n\n".length), plain);
-    if (!text.includes("\\/")) {
-      const asWritten = text
-        .replace(/\r\n?/g, "\n")
-        .replace(/\n{3,}/g, "\n\n")
-        .trim();
-      assert.equal(unescapeQuickActions(parseBody(plain)), asWritten, `${JSON.stringify(text)}: read back`);
-    }
+    // every text reads back as written, a line of the person's own that starts with ` /` too
+    const asWritten = text
+      .replace(/\r\n?/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+    assert.equal(unescapeQuickActions(parseBody(plain)), asWritten, `${JSON.stringify(text)}: read back`);
   }
 });
 
-test("escapeQuickActions: every line that starts with /, in a code block too, GitLab's line ends; linear", () => {
-  const text = "a\n/close\n```js\n/in code\n```\n/after\n  /indented\n\\/own\n/unclosed\r\n/x\r/y";
+test("escapeQuickActions: a word joiner before every line's leading /, after its blanks, in a code block too, GitLab's line ends", () => {
+  const text = "a\n/close\n```js\n/in code\n```\n/after\n  /indented\n\t/tab\n\\/own\n /own\nx /y\n/unclosed\r\n/x\r/y";
   const escaped = escapeQuickActions(text);
-  assert.equal(escaped, "a\n\\/close\n```js\n\\/in code\n```\n\\/after\n  /indented\n\\/own\n\\/unclosed\n\\/x\n\\/y");
+  const WJ = "\u2060";
   assert.equal(
-    unescapeQuickActions(escaped),
-    "a\n/close\n```js\n/in code\n```\n/after\n  /indented\n/own\n/unclosed\n/x\n/y",
-    "as written, a line of the person's own `\\/` as Markdown shows it",
+    escaped,
+    `a\n${WJ}/close\n\`\`\`js\n${WJ}/in code\n\`\`\`\n${WJ}/after\n  ${WJ}/indented\n\t${WJ}/tab\n\\/own\n ${WJ}/own\nx /y\n` +
+      `${WJ}/unclosed\n${WJ}/x\n${WJ}/y`,
   );
+  assert.equal(unescapeQuickActions(escaped), text.replace(/\r\n?/g, "\n"), "as written, GitLab's line ends");
   assert.equal(escapeQuickActions(escaped), escaped, "escaping an escaped text again (a re-anchor) changes nothing");
+  assert.equal(
+    unescapeQuickActions(`Ask Max. ${WJ}/label ~x`),
+    "Ask Max. /label ~x",
+    "an escaped line GitLab's rich text editor joined to the line before it",
+  );
 });
 
 test("a template's quick actions are told from its code examples by CommonMark's fences; linear", () => {
@@ -677,10 +899,152 @@ test("a release on the GitLab: the commit is the person's under their private co
       "order",
     );
     assert.equal(result.pr, `${base}/acme/models/-/merge_requests/7`);
+    const description = String(mergeRequests.at(-1)!.description);
+    assert.match(description, /, by @petra\.\n/, "the releaser by their GitLab name, never the GitHub one");
+    assert.doesNotMatch(description, /@petra-gh/);
     const { stdout } = await runGit(["-C", origin, "log", "-1", "--format=%an <%ae>%n%B", result.branch]);
     assert.match(stdout, /^Petra Pilot <2-petra@users\.noreply\.gitlab\.example>\n/);
     assert.match(stdout, /Co-authored-by: Petra Pilot <2-petra@users\.noreply\.gitlab\.example>/);
     assert.doesNotMatch(stdout, /users\.noreply\.gitlab\.com/, "never the address of another GitLab");
+  } finally {
+    delete process.env.LIVE_PUSH_URL_OVERRIDE;
+  }
+});
+
+/** GitLab's default issue_closing_pattern (config/initializers/1_settings.rb), for `#<n>` */
+const GITLAB_CLOSING =
+  /\b(?:[Cc]los(?:e[sd]?|ing)|[Ff]ix(?:e[sd]|ing)?|[Rr]esolv(?:e[sd]?|ing)|[Ii]mplement(?:s|ed|ing)?):? +(?:issues? +)?#\d/;
+
+test("a release on the GitLab: a test case name, a model's text and the title act on nothing there, and the merge request names the releaser as GitLab knows them", async () => {
+  const { mkdirSync, mkdtempSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { runGit } = await import("../src/adapters/git/run.ts");
+  const { releaseFiles } = await import("../src/release.ts");
+  const root = mkdtempSync(join(tmpdir(), "designiq-gitlab-release-text-"));
+  const origin = join(root, "origin.git");
+  const workspace = join(root, "workspace");
+  const id = ["-c", "user.name=t", "-c", "user.email=t@test"];
+  /** a decision whose threshold moves, and a column whose label and expression a person wrote */
+  const dmn = (threshold: string, label: string, expression: string): string => `<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="Definitions_rabatt" name="Rabatt" namespace="http://bpmiq.dev/dmn/rabatt">
+  <decision id="rabatt" name="Rabatt">
+    <decisionTable id="DT_rabatt" hitPolicy="FIRST">
+      <input id="Input_1" label="Bestellwert">
+        <inputExpression id="IE_1" typeRef="number"><text>bestellwert</text></inputExpression>
+      </input>
+      <input id="Input_2" label="${label}">
+        <inputExpression id="IE_2" typeRef="string"><text>${expression}</text></inputExpression>
+      </input>
+      <output id="Output_1" name="rabatt" typeRef="number" />
+      <rule id="Rule_gross">
+        <inputEntry id="e1"><text>&gt;= ${threshold}</text></inputEntry>
+        <inputEntry id="e2"><text>-</text></inputEntry>
+        <outputEntry id="e3"><text>10</text></outputEntry>
+      </rule>
+      <rule id="Rule_klein">
+        <inputEntry id="e4"><text>-</text></inputEntry>
+        <inputEntry id="e5"><text>-</text></inputEntry>
+        <outputEntry id="e6"><text>0</text></outputEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+</definitions>`;
+  const caseName = "Big order, ask @max: fixes #12\n\n/label ~secret\n/assign @max\n/merge\n\n| end |";
+  await runGit(["init", "--bare", "-b", "main", origin]);
+  await runGit(["clone", origin, workspace]);
+  mkdirSync(join(workspace, "processes"), { recursive: true });
+  writeFileSync(join(workspace, "designiq.yml"), "models: processes\n");
+  writeFileSync(join(workspace, "processes", "rabatt.dmn"), dmn("1000", "Kanal", "kanal"));
+  writeFileSync(
+    join(workspace, "processes", "rabatt.tests.yaml"),
+    `decision: rabatt\ncases:\n  - name: ${JSON.stringify(caseName)}\n    given: { bestellwert: 500 }\n`,
+  );
+  await runGit(["-C", workspace, "add", "--all"]);
+  await runGit(["-C", workspace, ...id, "commit", "-m", "initial"]);
+  await runGit(["-C", workspace, "push", "origin", "main"]);
+  // the person's edit: the threshold moves, the column's label mentions and closes, its
+  // expression (no valid FEEL: the analysis quotes it) carries quick actions on lines of their own
+  writeFileSync(
+    join(workspace, "processes", "rabatt.dmn"),
+    dmn("100", "Order value @max, closes #13", "bestellwert ??\n\n/approve\n/target_branch elsewhere\n\nend"),
+  );
+  process.env.LIVE_PUSH_URL_OVERRIDE = origin;
+  const opened = mergeRequests.length;
+  try {
+    const result = await releaseFiles(
+      {
+        workspaces: {
+          ensure: async () => workspace,
+          changedFiles: async () => [{ path: "processes/rabatt.dmn", status: "modified" }],
+          fileAtCommit: async (_repo, path, ref) =>
+            (await runGit(["-C", workspace, "show", `${ref}:${path}`]).catch(() => null))?.stdout ?? null,
+        },
+        connectionSource: { cloneToken: async () => TOKEN },
+      },
+      {
+        id: "s1",
+        // the name is the IdP's, which the person may edit: it closes, adds lines, names an address
+        user: {
+          login: "petra-gh",
+          name: "Petra Pilot, fixes #15\nCloses #16 <max@evil.example>",
+          avatarUrl: null,
+          provider: "oidc",
+          gitlabLogin: "petra",
+        },
+        createdAt: Date.now(),
+      },
+      createGitLabSource({ baseUrl: base, token: TOKEN }).providerFor!(GITLAB_CONNECTION_REF)!,
+      {
+        fullName: "acme/models",
+        defaultBranch: "main",
+        private: true,
+        avatarUrl: null,
+        installationId: GITLAB_CONNECTION_REF,
+        suspended: false,
+      },
+      { files: ["processes/rabatt.dmn"], title: "Rabatt: resolves #14\n/label ~secret @max" },
+    );
+    assert.equal(result.pr, `${base}/acme/models/-/merge_requests/7`);
+    assert.equal(mergeRequests.length, opened + 1);
+    const mr = mergeRequests.at(-1)!;
+    assert.deepEqual(mr.ran, [], "no line of the case name or the model ran as the token's bot");
+    assert.deepEqual([mr.labels, mr.assignees], [[], []]);
+    const description = String(mr.description);
+    assert.match(description, /## Decision impact/);
+    assert.match(
+      description,
+      /\| `Big order, ask @max: fixes\u00a0#12 {2}\/label ~secret \/assign @max \/merge {2}\\\| end \\\|` \| `0` \| `10` \|/,
+      "the case name in one table cell: one line, its pipes escaped, its closing keyword inert",
+    );
+    assert.match(
+      description,
+      /- ❌ `input column 'Order value @max, closes\u00a0#13': 'bestellwert \?\? {2}\/approve /,
+      "the model's text too, in a code span",
+    );
+    assert.doesNotMatch(outsideCode(description), /@max/, "no mention outside a code span");
+    assert.doesNotMatch(description, GITLAB_CLOSING, "no closing keyword GitLab reads, in code or not");
+    assert.match(description, /, by @petra\.\n/, "the releaser by their GitLab name, never the GitHub one");
+    assert.doesNotMatch(description, /@petra-gh/);
+    assert.equal(
+      mr.title,
+      "release: `Rabatt: resolves\u00a0#14 /label ~secret @max`",
+      "one line, no mention, closes nothing",
+    );
+    const { stdout } = await runGit(["-C", origin, "log", "-1", "--format=%s", result.branch]);
+    assert.equal(
+      stdout.trim(),
+      String(mr.title),
+      "the commit says the same, which GitLab reads for closing keywords too",
+    );
+    // the releaser's name in the commit: one line, closing nothing, no address of its own
+    const commit = (await runGit(["-C", origin, "log", "-1", "--format=%an <%ae>%n%B", result.branch])).stdout;
+    const name = "Petra Pilot, fixes\u00a0#15 Closes\u00a0#16 max@evil.example";
+    assert.ok(commit.startsWith(`${name} <2-petra@users.noreply.gitlab.example>\n`), commit);
+    assert.ok(commit.includes(`\nReleased by ${name} (@petra) from the live workspace.\n`), commit);
+    assert.ok(commit.includes(`\nCo-authored-by: ${name} <2-petra@users.noreply.gitlab.example>\n`), commit);
+    assert.doesNotMatch(commit, GITLAB_CLOSING, "no closing keyword in the whole message");
+    assert.doesNotMatch(commit, /^Closes/m, "no line of its own");
   } finally {
     delete process.env.LIVE_PUSH_URL_OVERRIDE;
   }

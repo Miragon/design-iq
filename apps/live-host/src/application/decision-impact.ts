@@ -13,6 +13,10 @@
  * test cases, no `fileAtCommit` on the injected workspace manager → the
  * section shrinks or disappears. A release must never fail because its
  * commentary could not be produced.
+ *
+ * A test case's name, a path and the analysis' findings (which quote a model's
+ * labels and expressions) are a person's text: each is a code span, which
+ * mentions no one, references nothing and closes no issue (domain/inert-markdown.ts).
  */
 import { lstatSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -23,6 +27,7 @@ import { parseTestSuite, runDecisionTests, type SuiteOutcome, testsPathFor } fro
 import { type DerivedDecision, deriveDecision } from "@designiq/notations/derive";
 import { extractModelGraph } from "@designiq/notations/extract";
 
+import { codeSpan } from "../domain/inert-markdown.ts";
 import type { ConnectedRepo } from "../repos/registry.ts";
 
 export interface DecisionImpactDeps {
@@ -37,8 +42,9 @@ const view = (path: string, xml: string): DerivedDecision | undefined => {
   return graph && graph.notation === "dmn" ? deriveDecision(graph) : undefined;
 };
 
+/** a case's answer in a table cell */
 const show = (value: unknown): string =>
-  value === null || value === undefined ? "_(no match)_" : `\`${JSON.stringify(value)}\``;
+  value === null || value === undefined ? "_(no match)_" : codeSpan(JSON.stringify(value), { cell: true });
 
 /**
  * A markdown section for the release PR body — empty string when the release
@@ -85,17 +91,17 @@ async function one(
   from: string | undefined,
 ): Promise<string | undefined> {
   const xml = await readFile(join(workspace, path), "utf8").catch(() => undefined);
-  if (xml === undefined) return `**\`${path}\`** — deleted.`;
+  if (xml === undefined) return `**${codeSpan(path)}** — deleted.`;
   const next = view(path, xml);
   if (!next) return undefined;
 
-  const lines: string[] = [`**\`${path}\`**${from ? ` — moved from \`${from}\`` : ""}`];
+  const lines: string[] = [`**${codeSpan(path)}**${from ? ` — moved from ${codeSpan(from)}` : ""}`];
 
   // the static findings of the NEW version — a released decision with broken
   // FEEL is worth a line in the PR, not a surprise in production
   const findings = analyzeDecision(next).findings.filter((f) => f.severity !== "INFO");
   for (const finding of findings.slice(0, 5)) {
-    lines.push(`- ${finding.severity === "ERROR" ? "❌" : "⚠️"} ${finding.message}`);
+    lines.push(`- ${finding.severity === "ERROR" ? "❌" : "⚠️"} ${codeSpan(finding.message)}`);
   }
   if (findings.length > 5) lines.push(`- …and ${findings.length - 5} more finding(s)`);
 
@@ -106,7 +112,7 @@ async function one(
     ? await readFile(sidecar, "utf8").catch(() => undefined)
     : undefined;
   if (suiteRaw === undefined) {
-    lines.push(`- no test cases (\`${testsPathFor(path)}\`) — nothing pins this decision's behaviour`);
+    lines.push(`- no test cases (${codeSpan(testsPathFor(path))}) — nothing pins this decision's behaviour`);
     return lines.join("\n");
   }
   const suite = parseTestSuite(suiteRaw, testsPathFor(path));
@@ -134,10 +140,11 @@ async function one(
     lines.push("- every existing case decides exactly as before");
     return lines.join("\n");
   }
-  lines.push("", `${changed.length} case(s) decide differently than on \`${repo.defaultBranch}\`:`, "");
+  lines.push("", `${changed.length} case(s) decide differently than on ${codeSpan(repo.defaultBranch)}:`, "");
   lines.push("| Case | Before | After |", "| --- | --- | --- |");
   for (const c of changed.slice(0, 20)) {
-    lines.push(`| ${c.name} | ${show(beforeByName.get(c.name)?.actual.value)} | ${show(c.actual.value)} |`);
+    const name = codeSpan(c.name, { cell: true });
+    lines.push(`| ${name} | ${show(beforeByName.get(c.name)?.actual.value)} | ${show(c.actual.value)} |`);
   }
   if (changed.length > 20) lines.push(`| …and ${changed.length - 20} more | | |`);
   return lines.join("\n");

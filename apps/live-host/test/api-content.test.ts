@@ -46,8 +46,10 @@ const repo = (fullName: string): ConnectedRepo => ({
   installationId: 1,
   suspended: false,
 });
-// two repos: the normal one and one whose NAME ends in "history" (regex regression)
-const REPOS = [repo("acme/models"), repo("acme/order-history")];
+/** a repository of a GitLab connection (providerFor): its tracker knows people by their GitLab username */
+const GITLAB_REPO: ConnectedRepo = { ...repo("acme/gitlab-models"), installationId: 2 };
+// the normal one, one whose NAME ends in "history" (regex regression), and a GitLab's
+const REPOS = [repo("acme/models"), repo("acme/order-history"), GITLAB_REPO];
 const PATH = "processes/order.bpmn";
 const VALID = newBpmnXml("order", "Order");
 const VALID_V2 = newBpmnXml("order", "Order v2");
@@ -56,6 +58,10 @@ let base = "";
 /** the workspace of each repo, by full name */
 const workspaces = new Map<string, string>();
 let sessions: SessionStore;
+/** the todo closes a deletion asked for: closed now (todoJobs.close) or recorded for the merge */
+const todoCloses: Array<{ via: "now" | "merge"; repo: string; id: string; by: string }> = [];
+/** which repositories are the host's own checkout, whose todos close at once */
+const hostRepos = new Set<string>();
 /** the sessions' database: a test ages a session there, as twelve hours would */
 const sessionsDb = new DatabaseSync(":memory:");
 /** the headless caller's Bearer header — a real session row, minted in before() */
@@ -94,6 +100,12 @@ before(async () => {
     fileAtCommit: async () => null,
     // the repository's chain a rename, a move or a delete checks and changes its files in
     withRepo: <T>(_r: ConnectedRepo, op: () => Promise<T>) => op(),
+    isHostRepo: (fullName: string) => hostRepos.has(fullName),
+    // every one waits for the merge (the default branch has each model): none closes now
+    recordTodoCloses: async (r: ConnectedRepo, closes: Array<{ id: string; by: string }>) => {
+      for (const c of closes) todoCloses.push({ via: "merge", repo: r.fullName, id: c.id, by: c.by });
+      return [];
+    },
   };
   const hp = new HocuspocusServer({
     ...makeCollabHooks({
@@ -117,6 +129,15 @@ before(async () => {
     webDist: mkdtempSync(join(tmpdir(), "designiq-webdist-")),
     publicUrl: "http://live.test",
     github: {} as GitProvider,
+    providerFor: (r) =>
+      r.installationId === GITLAB_REPO.installationId ? ({ id: "gitlab" } as GitProvider) : undefined,
+    // a deletion's closes only (todoCloses): no other route of these tests reaches the jobs
+    todoJobs: {
+      close: (repoName: string, from: { notation: string; id: string }, by: string) => {
+        todoCloses.push({ via: "now", repo: repoName, id: from.id, by });
+        return { id: `close:${from.notation}:${from.id}`, kind: "close", notation: from.notation, from: from.id };
+      },
+    } as unknown as ApiOptions["todoJobs"],
     sessions,
     registry: registry as ApiOptions["registry"],
     workspaces: wsFns as unknown as ApiOptions["workspaces"],
@@ -432,4 +453,62 @@ test("a folder over HTTP (review L98): created with its keeper, renamed with PAT
     "processes/deals/quote.bpmn",
   ]);
   assert.equal(existsSync(join(ws, "processes", "deals")), false);
+});
+
+test("a deletion's todo closes on a GitLab name the person by their GitLab username, a model's and a folder's alike", async () => {
+  // a designIQ login (GitHub's) and the GitLab username its own login claim gave
+  const petra = sessions.create({
+    login: "petra-gh",
+    name: "Petra Pilot",
+    avatarUrl: null,
+    provider: "oidc",
+    gitlabLogin: "petra.pilot",
+  });
+  const send = (method: string, path: string, body?: unknown) =>
+    fetch(`${base}${path}`, {
+      method,
+      headers: { authorization: `Bearer ${petra.id}`, "content-type": "application/json" },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  const ws = workspaces.get(GITLAB_REPO.fullName) ?? "";
+  const models = (...names: string[]) => {
+    for (const name of names) writeFileSync(join(ws, "processes", `${name}.bpmn`), newBpmnXml(name, name));
+  };
+  mkdirSync(join(ws, "processes", "sales"), { recursive: true });
+  models("gone", "closed-now", "sales/quote", "sales/offer");
+  todoCloses.length = 0;
+  // closed once the deletion is on the default branch: recorded with the person's name
+  const deleted = await send("POST", `/api/repos/${GITLAB_REPO.fullName}/delete`, {
+    paths: ["processes/gone.bpmn"],
+    closeTodos: true,
+  });
+  assert.equal(deleted.status, 200);
+  const folder = await send("DELETE", `/api/repos/${GITLAB_REPO.fullName}/folders?path=sales&closeTodos=true`);
+  assert.equal(folder.status, 200);
+  // the host's own checkout closes them at once
+  hostRepos.add(GITLAB_REPO.fullName);
+  try {
+    assert.equal(
+      (
+        await send("POST", `/api/repos/${GITLAB_REPO.fullName}/delete`, {
+          paths: ["processes/closed-now.bpmn"],
+          closeTodos: true,
+        })
+      ).status,
+      200,
+    );
+  } finally {
+    hostRepos.delete(GITLAB_REPO.fullName);
+  }
+  assert.deepEqual(
+    todoCloses.map((c) => `${c.via} ${c.id} by ${c.by}`).sort(),
+    [
+      "merge gone by petra.pilot",
+      "merge offer by petra.pilot",
+      "merge quote by petra.pilot",
+      "now closed-now by petra.pilot",
+    ],
+    "never the designIQ login, which may name someone else on the GitLab",
+  );
+  assert.ok(todoCloses.every((c) => c.repo === GITLAB_REPO.fullName));
 });

@@ -5,7 +5,8 @@
  * narrows a listing to one model. GitLab creates a label on the first issue that
  * names it. Issues are authored by the token's bot user, the person is named in the
  * text, as on GitHub (ADR 0001). The project's issue templates are its todo types
- * (issue-templates.ts), and no quick action in a person's text runs as that bot.
+ * (issue-templates.ts), and no quick action in a person's text runs as that bot: not
+ * in a description, not in the note a close leaves (quick-actions.ts).
  */
 import { anchorModel, parseAnchor, type TodoModelRef } from "@designiq/contracts/todo-anchor";
 import { AppError } from "@designiq/http-kit";
@@ -26,8 +27,8 @@ import {
   gitlabTemplateSet,
   issueDescription,
   templateDescription,
-  unescapeQuickActions,
 } from "./issue-templates.ts";
+import { escapeQuickActions, unescapeQuickActions } from "./quick-actions.ts";
 
 const TODO_LABEL = "todo";
 
@@ -181,7 +182,8 @@ export function createGitLabIssueTracker(cfg: GitLabIssuesConfig): IssueTracker 
       await call(repo, () =>
         gitlabJson(cfg, `${issuesOf(repo)}/${encodeURIComponent(id)}/notes`, {
           method: "POST",
-          body: JSON.stringify({ body: closeAttributionLine(closedBy) }),
+          // a note runs quick actions too: the name of who closed it is no command
+          body: JSON.stringify({ body: escapeQuickActions(closeAttributionLine(closedBy)) }),
         }),
       );
       await call(repo, () =>

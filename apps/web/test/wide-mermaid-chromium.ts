@@ -55,7 +55,7 @@ interface Page {
 }
 interface Playwright {
   chromium: {
-    launch(options: { headless: boolean }): Promise<{
+    launch(options: { headless: boolean; chromiumSandbox: boolean }): Promise<{
       newContext(options: { viewport: { width: number; height: number } }): Promise<{ newPage(): Promise<Page> }>;
       close(): Promise<void>;
     }>;
@@ -249,7 +249,7 @@ mkdirSync(join(work, "content", "docs"), { recursive: true });
 writeFileSync(join(work, "content", "designiq.yml"), "models: docs\n");
 writeFileSync(join(work, "content", PATH), DOCUMENT);
 const host = await startLiveHost(join(work, "content"), join(work, "data"));
-const browser = await playwright.chromium.launch({ headless: true });
+const browser = await playwright.chromium.launch({ headless: true, chromiumSandbox: true });
 
 try {
   const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
