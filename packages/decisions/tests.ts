@@ -31,7 +31,17 @@
  * a SET against the rules the hit policy reported.
  */
 import type { DerivedDecision } from "@designiq/notations/derive";
-import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
+import {
+  Document,
+  isMap,
+  isScalar,
+  isSeq,
+  type Node,
+  parse as parseYaml,
+  parseDocument,
+  stringify as stringifyYaml,
+  type YAMLMap,
+} from "yaml";
 
 import { plainValue, type RawValue } from "./engine.ts";
 import { type Scenario, simulateDecision } from "./simulate.ts";
@@ -171,6 +181,211 @@ export function serializeTestSuite(suite: TestSuite): string {
     })),
   };
   return stringifyYaml(doc, { lineWidth: 0 });
+}
+
+/**
+ * The suite written into the sidecar's own text (finding 13): what a save does not
+ * change stays as it was, byte for byte, its comments, blank lines and flow style
+ * (`given: { a: 1 }`) included, so the release diff shows the cases that changed and
+ * nothing else. A case is matched to the stored one at its place, or else to the
+ * first unmatched one of the same name. An unchanged case keeps its text; a changed
+ * one is written again from its own nodes (its flow style and inner comments kept)
+ * after the comment lines above it; a new one is written in the style of the file's
+ * first case; a case no longer in the suite goes, with the comment lines above it.
+ * A text that does not parse as a suite is written anew (serializeTestSuite); one
+ * whose `decision` changes, or whose cases are no block list, is written again from
+ * its parsed document, which keeps the comments but not every spacing.
+ */
+export function updateTestSuiteText(raw: string, suite: TestSuite): string {
+  let storedCases: TestCase[];
+  let storedDecision: string | undefined;
+  try {
+    ({ cases: storedCases, decision: storedDecision } = parseTestSuite(raw));
+  } catch {
+    return serializeTestSuite(suite);
+  }
+  const parsed = parseDocument(raw);
+  if (parsed.errors.length > 0 || !isMap(parsed.contents)) return serializeTestSuite(suite);
+  const doc = parsed as unknown as Document;
+  const root = parsed.contents as unknown as YAMLMap<unknown, unknown>;
+  const list = root.get("cases", true);
+  const items = isSeq(list) ? (list.items as Node[]) : [];
+
+  // each case of the suite: the stored node it continues (changed or not), or a new one
+  const plain = suite.cases.map(plainCase);
+  const used = new Set<number>();
+  const plan = plain.map((value, n) => {
+    const at = n < items.length && !used.has(n) && storedCases[n]?.name === value.name ? n : undefined;
+    const stored = at ?? storedCases.findIndex((c, i) => !used.has(i) && c.name === value.name && isMap(items[i]));
+    if (stored < 0 || !isMap(items[stored])) return { value, stored: undefined, same: false };
+    used.add(stored);
+    return { value, stored, same: sameValue(plainCase(storedCases[stored]!), value) };
+  });
+  const template = items.find((node) => isMap(node));
+  const spaced = items.some((item, i) => i > 0 && item.spaceBefore === true);
+  const nodeOf = (step: (typeof plan)[number], n: number): Node => {
+    if (step.stored === undefined) {
+      const node = doc.createNode(step.value, { aliasDuplicateObjects: false });
+      if (template) mimic(node, template);
+      if (n > 0 && spaced) node.spaceBefore = true;
+      return node;
+    }
+    const node = items[step.stored]!;
+    if (!step.same) writeCase(doc, node, step.value, storedCases[step.stored]!.name, template);
+    return node;
+  };
+
+  const spliceable =
+    (suite.decision ?? undefined) === storedDecision &&
+    isSeq(list) &&
+    !list.flow &&
+    items.length > 0 &&
+    items.every((node) => node.range && raw.slice(lineStart(raw, node.range[0]), node.range[0]).trim() === "-");
+  if (!spliceable) {
+    if (suite.decision) root.set("decision", suite.decision);
+    else root.delete("decision");
+    if (isSeq(list)) list.items = plan.map(nodeOf);
+    else root.set("cases", doc.createNode(plain, { aliasDuplicateObjects: false }));
+    return doc.toString({ lineWidth: 0 });
+  }
+
+  // the stored text around and between the cases, each case's own span after the
+  // comment lines above it (`gap`)
+  const span = (i: number): { gapFrom: number; from: number; to: number } => {
+    const range = items[i]!.range!;
+    return {
+      gapFrom: i === 0 ? lineStart(raw, range[0]) : items[i - 1]!.range![2],
+      from: lineStart(raw, range[0]),
+      to: range[2],
+    };
+  };
+  const first = span(0);
+  const column = first.from === items[0]!.range![0] ? 0 : raw.slice(first.from, items[0]!.range![0]).indexOf("-");
+  const out: string[] = [raw.slice(0, first.from)];
+  // a file that ends without a newline after its last case: the next one starts a line
+  const newline = (): void => {
+    if (!(out.at(-1) ?? "\n").endsWith("\n")) out.push("\n");
+  };
+  plan.forEach((step, n) => {
+    if (n > 0) newline();
+    if (step.stored !== undefined) {
+      const { gapFrom, from, to } = span(step.stored);
+      // the comment lines above a case stay with it; the first case's are the file's head.
+      // A case that moves first leaves its blank line behind, the former first takes one
+      const gap = step.stored > 0 ? raw.slice(gapFrom, from) : spaced ? "\n" : "";
+      out.push(n === 0 ? gap.replace(/^\n+/, "") : gap);
+      out.push(step.same ? raw.slice(from, to) : renderItem(nodeOf(step, n), column));
+      return;
+    }
+    const node = nodeOf(step, n);
+    out.push(`${node.spaceBefore ? "\n" : ""}${renderItem(node, column)}`);
+  });
+  out.push(raw.slice(items[items.length - 1]!.range![2]));
+  return out.join("");
+}
+
+/** the offset where the line holding `offset` starts */
+const lineStart = (text: string, offset: number): number => text.lastIndexOf("\n", offset - 1) + 1;
+
+/** one case as a block list item at `column`, the comment lines above it left to the caller */
+function renderItem(node: Node, column: number): string {
+  const { commentBefore, spaceBefore } = node;
+  node.commentBefore = undefined;
+  node.spaceBefore = false;
+  const one = new Document([node]);
+  const text = one.toString({ lineWidth: 0 });
+  node.commentBefore = commentBefore;
+  node.spaceBefore = spaceBefore;
+  const pad = " ".repeat(column);
+  return text
+    .split("\n")
+    .map((line) => (line === "" ? line : pad + line))
+    .join("\n");
+}
+
+/** a stored case node takes the new values: its name only when it reads otherwise */
+function writeCase(
+  doc: Document,
+  node: Node,
+  value: Record<string, unknown>,
+  storedName: string,
+  like: Node | undefined,
+): void {
+  if (!isMap(node)) return;
+  for (const [key, next] of Object.entries(value)) {
+    // a name the file spells otherwise (padded, or left out: `case 3`) stays as written
+    if (key === "name" && storedName === next) continue;
+    setKey(doc, node, key, next, like);
+  }
+  if (!("expect" in value)) node.delete("expect");
+}
+
+/** a case as the file holds it: name, given, then expect when there is one */
+const plainCase = (c: TestCase): Record<string, unknown> => ({
+  name: c.name,
+  given: c.given,
+  ...(c.expect ? { expect: c.expect } : {}),
+});
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Date);
+
+/** `key` of `map` set to `value` in place: the node it has keeps its style and comments */
+function setKey(doc: Document, map: Node, key: string, value: unknown, like: Node | undefined): void {
+  if (!isMap(map)) return;
+  const current = map.get(key, true);
+  const next = current === undefined ? undefined : assign(doc, current as Node, value);
+  if (next === current && current !== undefined) return;
+  const node = next ?? doc.createNode(value, { aliasDuplicateObjects: false });
+  const model = isMap(like) ? like.get(key, true) : undefined;
+  if (current === undefined && model) mimic(node as Node, model as Node);
+  map.set(key, node);
+}
+
+/** `value` into the stored `node`: the same node, changed where it differs, or a new
+ *  one (of the same flow style) when the shape changed */
+function assign(doc: Document, node: Node, value: unknown): Node {
+  if (isRecord(value) && isMap(node)) {
+    for (const [key, next] of Object.entries(value)) setKey(doc, node, key, next, node);
+    for (const pair of [...node.items]) {
+      const key = isScalar(pair.key) ? pair.key.value : pair.key;
+      if (typeof key !== "string" || !(key in value)) node.delete(pair.key);
+    }
+    return node;
+  }
+  if (Array.isArray(value) && isSeq(node)) {
+    const like = node.items[0] as Node | undefined;
+    node.items = value.map((item, n) => {
+      const stored = node.items[n] as Node | undefined;
+      if (stored !== undefined) return assign(doc, stored, item);
+      const created = doc.createNode(item, { aliasDuplicateObjects: false });
+      if (like) mimic(created, like);
+      return created;
+    });
+    return node;
+  }
+  const scalar = value === null || ["string", "number", "boolean"].includes(typeof value);
+  if (scalar && isScalar(node)) {
+    if (!sameValue(node.value, value) || typeof node.value !== typeof value) node.value = value;
+    return node;
+  }
+  const created = doc.createNode(value, { aliasDuplicateObjects: false });
+  mimic(created, node);
+  return created;
+}
+
+/** give a new node the flow style of the stored one it stands in for, key by key */
+function mimic(node: Node, like: Node): void {
+  if ((isMap(node) || isSeq(node)) && (isMap(like) || isSeq(like)) && like.flow) node.flow = true;
+  if (isMap(node) && isMap(like)) {
+    for (const pair of node.items) {
+      const model = like.get(pair.key, true);
+      if (model && pair.value) mimic(pair.value as Node, model as Node);
+    }
+  }
+  if (isSeq(node) && isSeq(like) && like.items[0]) {
+    for (const item of node.items) mimic(item as Node, like.items[0] as Node);
+  }
 }
 
 /** DMN numbers are decimals; YAML gives us JS numbers. Compare structurally,

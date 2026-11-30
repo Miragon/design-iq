@@ -44,7 +44,8 @@ Or register it in an MCP client config (e.g. `.mcp.json`):
 ```
 
 The content root can also be set via `DESIGNIQ_CONTENT_ROOT`. A Streamable-HTTP entry point
-ships as `@miragon/design-iq-mcp/http` (`PORT`, default 8080). It binds `127.0.0.1` and then
+ships as `@miragon/design-iq-mcp/http` (`PORT`, default 8080; the content root as above, by
+`--root` or `DESIGNIQ_CONTENT_ROOT`). It binds `127.0.0.1` and then
 answers only requests that name the loopback as their host, so a web page cannot reach it by
 DNS rebinding. On another address (`MCP_HOST=0.0.0.0`) it starts only with `MCP_TOKEN`, which
 clients send as `Authorization: Bearer <token>`, or with `MCP_PUBLIC=1` for content meant to be

@@ -60,13 +60,14 @@ import { attendedDocument, occupantsOf, peersOfDocument } from "./application/ro
 import { StoreHealth } from "./application/store-health.ts";
 import { TodoJobs } from "./application/todo-jobs.ts";
 import { WsTicketStore } from "./application/ws-tickets.ts";
+import { entraBootProblem, entraIssuer } from "./auth/entra.ts";
 import { allowAllAccess, allowHosts, makeLocalPrincipal } from "./auth/none.ts";
 import { makeOidcVerifier } from "./auth/oidc.ts";
 import { makeOidcLogin } from "./auth/oidc-login.ts";
 import { dataDirProblem } from "./data-dir.ts";
 import { ConnectionLimiter } from "./domain/conn-limit.ts";
 import { DocSizeGuard } from "./domain/doc-size-guard.ts";
-import { httpUrl, MAX_TIMER_MS, oneOf, onOff, wholeNumber } from "./domain/env-values.ts";
+import { EnvValueError, httpUrl, MAX_TIMER_MS, oneOf, onOff, wholeNumber } from "./domain/env-values.ts";
 import { describeError } from "./domain/error-detail.ts";
 import { LogThrottle } from "./domain/log-throttle.ts";
 import { orphanedData } from "./domain/orphaned-data.ts";
@@ -170,6 +171,19 @@ const OIDC_LOGOUT = oneOf(process.env, "LIVE_OIDC_LOGOUT", ["local", "idp"] as c
 // the browser goes there after a sign-out: a URL it cannot open would fail every sign-out
 // with a 500 after the session had already ended
 const OIDC_LOGOUT_URL = httpUrl(process.env, "LIVE_OIDC_LOGOUT_URL");
+// the OAuth client AI clients sign in with, when the IdP registers none itself (Keycloak's
+// designiq-mcp): the Connect an AI client dialog puts it into the Claude Code command, with
+// the callback port registered for it (finding 21). Unset: the command names neither
+const MCP_CLIENT_ID = process.env.LIVE_MCP_CLIENT_ID?.trim() || undefined;
+// it goes into a command line people paste into a shell: an id, nothing a shell reads
+if (MCP_CLIENT_ID !== undefined && !/^[A-Za-z0-9._:@/+=-]{1,256}$/.test(MCP_CLIENT_ID)) {
+  throw new EnvValueError(
+    "LIVE_MCP_CLIENT_ID",
+    MCP_CLIENT_ID,
+    "an OAuth client id (letters, digits and . _ : @ / + = -, no spaces)",
+  );
+}
+const MCP_CALLBACK_PORT = wholeNumber(process.env, "LIVE_MCP_CALLBACK_PORT", 0, { min: 1, max: 65_535 }) || undefined;
 // where the web app links the guide to connecting an AI client: this release's guide
 // on GitHub, a copy the installation's people can reach, or none (`off`, a closed network)
 const MCP_GUIDE_URL =
@@ -677,11 +691,18 @@ const stopGrants = grants?.start();
 // ready-made IdP issues audience-bound JWTs, the Live Host only VERIFIES them
 // (auth/oidc.ts — no self-built authorization server, ADR 0005). Both vars must
 // come together; audience defaults to this host's public URL (RFC 8707).
-const OIDC_ISSUER = process.env.LIVE_OIDC_ISSUER;
-const OIDC_JWKS_URL = process.env.LIVE_OIDC_JWKS_URL;
-const OIDC_CLIENT_ID = process.env.LIVE_OIDC_CLIENT_ID;
-const OIDC_AUTHORIZE_URL = process.env.LIVE_OIDC_AUTHORIZE_URL;
-const OIDC_TOKEN_URL = process.env.LIVE_OIDC_TOKEN_URL;
+// an empty value is an unset one: an env file's `LIVE_OIDC_TOKEN_URL=` took the place of
+// discovery's endpoint, and an empty login claim refused every token
+const OIDC_ISSUER = process.env.LIVE_OIDC_ISSUER || undefined;
+const OIDC_JWKS_URL = process.env.LIVE_OIDC_JWKS_URL || undefined;
+const OIDC_CLIENT_ID = process.env.LIVE_OIDC_CLIENT_ID || undefined;
+const OIDC_AUTHORIZE_URL = process.env.LIVE_OIDC_AUTHORIZE_URL || undefined;
+const OIDC_TOKEN_URL = process.env.LIVE_OIDC_TOKEN_URL || undefined;
+// the browser sign-in's authorize scope. Entra ID needs a scope of designIQ's own app
+// registration in it (api://<client id>/<scope>): with the OpenID Connect scopes alone
+// it issues a token for Microsoft Graph, which no other application can verify
+// (auth/entra.ts). Empty or unset: the default every other IdP takes
+const OIDC_SCOPE = (process.env.LIVE_OIDC_SCOPE ?? "").split(/\s+/).filter(Boolean).join(" ") || "openid profile email";
 // the startup report's half-configured check (#2) reads nothing the gates below
 // decide, so a refused boot can name its warnings too: an upgrade that still
 // sets the retired GITHUB_CLIENT_* is refused by the oidc gate, and hears why
@@ -729,13 +750,13 @@ const oidc =
           // the /mcp PRM tells clients to request as their resource. Comma-split
           // so an operator can pin several fixed IdP audiences.
           audience: [
-            ...(process.env.LIVE_OIDC_AUDIENCE ?? PUBLIC_URL)
+            ...(process.env.LIVE_OIDC_AUDIENCE || PUBLIC_URL)
               .split(",")
               .map((s) => s.trim())
               .filter(Boolean),
             `${PUBLIC_URL}/mcp`,
           ],
-          loginClaim: process.env.LIVE_OIDC_LOGIN_CLAIM ?? "github_login",
+          loginClaim: process.env.LIVE_OIDC_LOGIN_CLAIM || "github_login",
           // a host that serves github.com and a GitLab: the person's GitLab username, if
           // the IdP issues it in another claim than their GitHub login
           gitlabLoginClaim: process.env.LIVE_OIDC_GITLAB_LOGIN_CLAIM || undefined,
@@ -757,10 +778,11 @@ const oidcLogin = ((): ReturnType<typeof makeOidcLogin> | undefined => {
   return makeOidcLogin({
     issuer: OIDC_ISSUER!,
     clientId: OIDC_CLIENT_ID,
-    clientSecret: process.env.LIVE_OIDC_CLIENT_SECRET,
+    clientSecret: process.env.LIVE_OIDC_CLIENT_SECRET || undefined,
     authorizeUrl: OIDC_AUTHORIZE_URL,
     tokenUrl: OIDC_TOKEN_URL,
-    label: process.env.LIVE_OIDC_LOGIN_LABEL,
+    label: process.env.LIVE_OIDC_LOGIN_LABEL || undefined,
+    scope: OIDC_SCOPE,
     logout: OIDC_LOGOUT,
     endSessionUrl: OIDC_LOGOUT_URL,
   });
@@ -776,6 +798,29 @@ if (!NO_AUTH && (!oidc || !oidcLogin)) {
         "or LIVE_AUTH=none for an unauthenticated host (local evaluation only)",
     ),
   );
+}
+// Entra ID as the IdP: a configuration whose sign-in cannot work is refused here, with
+// the change it needs, not at every sign-in (docs/on-prem/entra-id.md)
+if (!NO_AUTH && OIDC_ISSUER) {
+  const problem = entraBootProblem({
+    issuer: OIDC_ISSUER,
+    scope: OIDC_SCOPE,
+    explicitEndpoints: Boolean(OIDC_AUTHORIZE_URL && OIDC_TOKEN_URL),
+  });
+  if (problem) throw refuseStart(new Error(problem));
+  const entra = entraIssuer(OIDC_ISSUER);
+  if (entra) {
+    console.log(
+      `oidc       : Entra ID tenant ${entra.tenant}, v${entra.version} tokens, scope "${OIDC_SCOPE}". AI clients ` +
+        "(MCP) cannot sign in at Entra ID directly: they need a broker IdP in front of it (docs/on-prem/entra-id.md)",
+    );
+    if (entra.version === 2 && !process.env.LIVE_OIDC_AUDIENCE) {
+      console.warn(
+        "warning    : LIVE_OIDC_AUDIENCE is unset, so a token must carry LIVE_PUBLIC_URL as its audience: Entra ID's " +
+          "v2 tokens carry the app registration's client id, set LIVE_OIDC_AUDIENCE to it",
+      );
+    }
+  }
 }
 if (!NO_AUTH && !connectionSource?.checkUserPermission) {
   throw refuseStart(
@@ -993,6 +1038,14 @@ const httpServer = startApi(PORT, {
   controlPlaneUrl: MINT_URL ? new URL(MINT_URL).origin : undefined,
   tenantInstallationId: TENANT_INSTALLATION_ID,
   mcpGuideUrl: MCP_GUIDE_URL,
+  ...(MCP_CLIENT_ID || MCP_CALLBACK_PORT
+    ? {
+        mcpClient: {
+          ...(MCP_CLIENT_ID ? { clientId: MCP_CLIENT_ID } : {}),
+          ...(MCP_CALLBACK_PORT ? { callbackPort: MCP_CALLBACK_PORT } : {}),
+        },
+      }
+    : {}),
   // the web app words a release by them before a repository names its own host
   gitHosts: [...(githubSource ? (["github"] as const) : []), ...(gitlabSource ? (["gitlab"] as const) : [])],
   deepHealth,

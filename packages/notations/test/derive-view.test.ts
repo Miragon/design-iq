@@ -122,8 +122,20 @@ test("deriveView(team-topology): detail lists every element by the .tt file's ow
   ]);
 });
 
+test("deriveView(wardley): the map's title is its name; a map without a title line has none (finding 34)", () => {
+  const titled = deriveView(
+    extractModelGraph("maps/shop.owm", "title Tea Shop\ncomponent Tea [0.5, 0.5]\n") as ModelGraph,
+  );
+  assert.equal(titled?.name, "Tea Shop");
+  // the parser calls such a map "Untitled Map": nobody gave it that title
+  const untitled = deriveView(extractModelGraph("maps/blank.owm", "component Tea [0.5, 0.5]\n") as ModelGraph);
+  assert.equal(untitled?.name, null);
+});
+
 test("deriveView(wardley/tt/vc): node/edge stats from the shipped fixtures", () => {
   const wardley = deriveView(extractModelGraph("maps/tea.owm", fixture("tea.owm")) as ModelGraph);
+  // the map's `title` line (finding 34: it was always null)
+  assert.equal(wardley?.name, "Tea Shop");
   assert.deepEqual(wardley?.stats, { components: 7, dependencies: 8 });
   assert.equal(wardley?.summary, "Wardley Map with 7 components, 8 dependencies");
   const { elements, links } = wardley?.detail as {

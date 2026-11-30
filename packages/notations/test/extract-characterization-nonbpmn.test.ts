@@ -104,6 +104,7 @@ test("extractWardley: the shipped tea.owm example is pinned", () => {
       { id: "dep_7", from: "cmp_hot_water", to: "cmp_kettle", kind: "dependency" },
       { id: "dep_8", from: "cmp_kettle", to: "cmp_power", kind: "dependency" },
     ],
+    meta: { title: "Tea Shop" },
   });
 });
 

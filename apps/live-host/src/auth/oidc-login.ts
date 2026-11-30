@@ -3,7 +3,9 @@
  * resident of the auth/ landing zone (docs/extending/sso.md), next to the
  * bearer-JWT resource server (oidc.ts). Vendor-neutral by construction: no
  * provider SDK, only the standard endpoints — Keycloak, Entra ID, WorkOS
- * AuthKit and any other OIDC-conformant IdP are pure configuration.
+ * AuthKit and any other OIDC-conformant IdP are pure configuration. Entra ID needs
+ * `scope` to name a scope of designIQ's own app registration, or its access token is
+ * Microsoft Graph's (LIVE_OIDC_SCOPE, auth/entra.ts).
  *
  * This module owns the OAuth mechanics ONLY (authorize URL, code→token
  * exchange, endpoint discovery). What comes back is an ACCESS TOKEN that the

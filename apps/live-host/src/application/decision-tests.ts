@@ -26,6 +26,7 @@ import {
   type SuiteOutcome,
   testsPathFor,
   type TestSuite,
+  updateTestSuiteText,
 } from "@designiq/decisions/tests";
 import { AppError } from "@designiq/http-kit";
 import type { DerivedDecision } from "@designiq/notations/derive";
@@ -114,11 +115,12 @@ export async function saveTestsFor(
   // the suite's own `decision:` key. Carry the stored one over, or a save
   // would silently retarget the top-level expectations to mainDecisionOf(),
   // which is a DIFFERENT decision in a chained DRD.
-  const kept: TestSuite = suite.decision
-    ? suite
-    : { ...suite, ...(exists ? await storedDecision(opts, repo, dmnPath) : {}) };
+  const stored = exists ? await readDecisionTests(opts, repo, dmnPath) : undefined;
+  const kept: TestSuite = suite.decision ? suite : { ...suite, ...storedDecision(stored) };
   const final = opt.record ? recordExpectations(kept, runDecisionTests(view, kept)) : kept;
-  const yaml = serializeTestSuite(final);
+  // into the stored text, not a fresh dump: its comments and the cases the save leaves
+  // alone stay as they are, so the release diff shows what changed (finding 13)
+  const yaml = stored ? updateTestSuiteText(stored.raw, final) : serializeTestSuite(final);
   const outcome = runDecisionTests(view, final);
 
   if (!exists) {
@@ -157,13 +159,8 @@ export async function saveTestsFor(
 
 /** the `decision:` key of the stored sidecar, or `{}` — a file that no longer
  *  parses has none to carry over, and the save replacing it is the fix */
-async function storedDecision(
-  opts: DecisionTestsDeps,
-  repo: ConnectedRepo,
-  dmnPath: string,
-): Promise<{ decision?: string }> {
+function storedDecision(stored: { raw: string; path: string } | undefined): { decision?: string } {
   try {
-    const stored = await readDecisionTests(opts, repo, dmnPath);
     const decision = stored ? parseTestSuite(stored.raw, stored.path).decision : undefined;
     return decision ? { decision } : {};
   } catch {

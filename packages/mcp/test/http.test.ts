@@ -10,8 +10,9 @@
  */
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
-import { networkInterfaces } from "node:os";
+import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -77,16 +78,31 @@ after(() => {
   for (const child of running) child.kill();
 });
 
-/** starts http.ts and resolves with the URL its first line names */
-function start(vars: Record<string, string>): Promise<string> {
-  const child = spawn(process.execPath, [HTTP], { env: envOf(vars), stdio: ["ignore", "pipe", "pipe"] });
+/** the environment of a spawned server that names no content root (neither variable) */
+function envWithoutRoot(vars: Record<string, string>): NodeJS.ProcessEnv {
+  const { DESIGNIQ_CONTENT_ROOT: _unset, ...env } = envOf(vars);
+  return env;
+}
+
+/** starts http.ts and resolves with the URL its first line names (and that line) */
+function start(
+  vars: Record<string, string>,
+  opts: { args?: string[]; env?: NodeJS.ProcessEnv; line?: (text: string) => void } = {},
+): Promise<string> {
+  const child = spawn(process.execPath, [HTTP, ...(opts.args ?? [])], {
+    env: opts.env ?? envOf(vars),
+    stdio: ["ignore", "pipe", "pipe"],
+  });
   running.push(child);
   return new Promise((resolve, reject) => {
     let out = "";
     child.stdout!.on("data", (chunk: Buffer) => {
       out += chunk.toString();
       const url = /listening on (http:\/\/\S+\/mcp)/.exec(out)?.[1];
-      if (url) resolve(url);
+      if (url) {
+        opts.line?.(out);
+        resolve(url);
+      }
     });
     child.stderr!.on("data", (chunk: Buffer) => (out += chunk.toString()));
     child.on("exit", (code) => reject(new Error(`http.ts exited ${code}: ${out}`)));
@@ -178,4 +194,67 @@ test("http.ts refuses a content root that is not there", () => {
   });
   assert.equal(run.status, 2, run.stdout + run.stderr);
   assert.match(run.stderr, /content root not found/);
+});
+
+/** tools/call list_models on `url` (the loopback, no token): the ids it lists */
+async function modelIds(url: string): Promise<string> {
+  const body = JSON.stringify({
+    jsonrpc: "2.0",
+    id: 2,
+    method: "tools/call",
+    params: { name: "list_models", arguments: {} },
+  });
+  return new Promise((resolve, reject) => {
+    const req = request(
+      url,
+      {
+        method: "POST",
+        headers: {
+          host: new URL(url).host,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+      },
+      (res) => {
+        let text = "";
+        res.on("data", (chunk: Buffer) => (text += chunk.toString()));
+        res.on("end", () => resolve(text));
+      },
+    );
+    req.on("error", reject);
+    req.end(body);
+  });
+}
+
+test("http.ts serves the checkout --root names, as server.ts does, not the bundled example (finding 36)", async (t) => {
+  const repo = mkdtempSync(join(tmpdir(), "mcp-http-root-"));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  writeFileSync(join(repo, "designiq.yml"), "models: models\n");
+  cpSync(join(CONTENT, "processes", "order-to-cash.bpmn"), join(repo, "models", "only-in-this-checkout.bpmn"));
+  let line = "";
+  const url = await start({}, { args: ["--root", repo], env: envWithoutRoot({ PORT: "0" }), line: (l) => (line = l) });
+  assert.ok(line.includes(`repo root: ${repo}`), line);
+  assert.doesNotMatch(line, /bundled example/);
+  const listed = await modelIds(url);
+  assert.match(listed, /only-in-this-checkout/);
+  assert.doesNotMatch(listed, /invoice-handling/, "the bundled example's models");
+});
+
+test("http.ts without a content root names the bundled example it serves, and refuses it behind MCP_TOKEN", async () => {
+  let line = "";
+  await start({}, { env: envWithoutRoot({ PORT: "0" }), line: (l) => (line = l) });
+  assert.match(
+    line,
+    /repo root: .*process-documentation \(the bundled example: --root or DESIGNIQ_CONTENT_ROOT names your own\)/,
+  );
+  // a token protects content of one's own: a deployment that forgot its checkout must not look as if it worked
+  const run = spawnSync(process.execPath, [HTTP], {
+    env: envWithoutRoot({ PORT: "0", MCP_HOST: "0.0.0.0", MCP_TOKEN: "s3cret" }),
+    encoding: "utf8",
+    timeout: 20_000,
+  });
+  assert.equal(run.status, 2, run.stdout + run.stderr);
+  assert.match(run.stderr, /no content repo given, so this server would answer with the bundled example/);
+  assert.match(run.stderr, /--root <path> or DESIGNIQ_CONTENT_ROOT=<path>/);
+  assert.doesNotMatch(run.stdout, /listening/);
 });

@@ -16,11 +16,15 @@
  * user-editable in many IdPs; falling back would let anyone who can rename
  * themselves at the IdP authorize as an arbitrary GitHub identity.
  *
- * The interactive browser-SSO login (authorize-redirect flow) is a separate,
- * still-open contribution seam — see docs/extending/sso.md.
+ * The interactive browser login (auth/oidc-login.ts) hands its access token to this
+ * same verifier. A token that cannot pass is refused with the change that would let it
+ * (refusalOf): a Microsoft Graph token, Entra ID's other token version, an audience
+ * not configured, a login claim missing (naming the claims it has); see auth/entra.ts.
  */
 import { AppError } from "@designiq/http-kit";
-import { createRemoteJWKSet, errors as joseErrors, jwtVerify } from "jose";
+import { createRemoteJWKSet, decodeJwt, decodeProtectedHeader, errors as joseErrors, jwtVerify } from "jose";
+
+import { entraIssuerHint, isGraphToken } from "./entra.ts";
 
 export interface OidcVerifierConfig {
   /** expected `iss` claim (the IdP) */
@@ -89,6 +93,10 @@ export function makeOidcVerifier(cfg: OidcVerifierConfig): OidcVerify {
   );
   const audience = expandAudienceTwins(cfg.audience);
   return async (token) => {
+    // what the token says before its signature is checked: it can only refuse it, with
+    // the change that would make it pass (an IdP misconfigured, docs/on-prem/entra-id.md)
+    const refusal = refusalOf(token, cfg.issuer, audience);
+    if (refusal) throw refusal;
     let payload: Record<string, unknown>;
     try {
       // a token without an expiry would be valid for good (review L67)
@@ -110,7 +118,8 @@ export function makeOidcVerifier(cfg: OidcVerifierConfig): OidcVerify {
     if (typeof login !== "string" || login.length === 0) {
       throw new AppError(
         "auth/missing-claim",
-        `token carries no '${cfg.loginClaim}' claim: configure the IdP to issue the git-provider login`,
+        `token carries no '${cfg.loginClaim}' claim: configure the IdP to issue the git-provider login ` +
+          `(the token's claims: ${claimNames(payload)}), or name the claim that carries it in LIVE_OIDC_LOGIN_CLAIM`,
         { status: 401, expose: true },
       );
     }
@@ -124,6 +133,66 @@ export function makeOidcVerifier(cfg: OidcVerifierConfig): OidcVerify {
       ...(typeof payload.exp === "number" ? { expiresAt: payload.exp * 1000 } : {}),
     };
   };
+}
+
+/**
+ * The refusal a token earns by what it says, read before its signature: a Microsoft
+ * Graph token (Entra ID asked for no scope of designIQ's), another issuer (Entra's
+ * other token version) or another audience, each worded with what to change. The
+ * verification after it checks all of this again on the signed claims; a token that
+ * does not even decode is left to it.
+ */
+function refusalOf(token: string, issuer: string, audience: string[]): AppError | undefined {
+  let payload: Record<string, unknown>;
+  let header: Record<string, unknown>;
+  try {
+    payload = decodeJwt(token);
+    header = decodeProtectedHeader(token) as Record<string, unknown>;
+  } catch {
+    return undefined;
+  }
+  if (isGraphToken(payload, header)) {
+    return new AppError(
+      "auth/graph-token",
+      "the identity provider issued this token for Microsoft Graph, which only Graph can verify, not for designIQ: " +
+        "Entra ID does so when the sign-in asks for no scope of designIQ's own app registration. Set " +
+        "LIVE_OIDC_SCOPE=openid profile email api://<client id>/<scope> (docs/on-prem/entra-id.md)",
+      { status: 401, expose: true },
+    );
+  }
+  const iss = payload.iss;
+  if (typeof iss === "string" && iss !== issuer) {
+    const hint = entraIssuerHint(iss, [issuer]);
+    return new AppError(
+      "auth/wrong-issuer",
+      `token not issued by the configured IdP (its issuer: ${shown(iss)}; LIVE_OIDC_ISSUER: ${issuer})` +
+        (hint ? `: ${hint}` : ""),
+      { status: 401, expose: true },
+    );
+  }
+  const aud = (Array.isArray(payload.aud) ? payload.aud : [payload.aud]).filter((a) => typeof a === "string");
+  if (aud.length > 0 && !aud.some((a) => audience.includes(a))) {
+    return new AppError(
+      "auth/wrong-audience",
+      `token not issued for this resource (its audience: ${aud.slice(0, 3).map(shown).join(", ")}): ` +
+        "LIVE_OIDC_AUDIENCE must name it if it is designIQ's (Entra ID: the client id for a v2 token, the App ID " +
+        "URI for a v1 token)",
+      { status: 401, expose: true },
+    );
+  }
+  return undefined;
+}
+
+/** a value from an unverified token as a refusal names it: bounded, one line */
+const shown = (value: string): string => (value.length > 120 ? `${value.slice(0, 120)}...` : value).replace(/\s/g, " ");
+
+/** the names of a token's claims, for a refusal that says which one to configure:
+ *  names only (never a value), the ones a claim name looks like, at most 30 */
+function claimNames(payload: Record<string, unknown>): string {
+  const names = Object.keys(payload)
+    .filter((name) => /^[\w.:-]{1,64}$/.test(name))
+    .sort();
+  return names.length === 0 ? "none" : names.slice(0, 30).join(", ") + (names.length > 30 ? ", ..." : "");
 }
 
 /** distinct 401 codes for the actionable failures; everything else (bad

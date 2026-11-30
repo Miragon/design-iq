@@ -8,7 +8,11 @@ verification of audience-bound bearer JWTs from a ready-made IdP, used by
 `github_login`) must carry the IdP-verified GitHub login — no
 `preferred_username`/`sub` fallback — and the host only VERIFIES tokens, it
 never runs its own authorization server (ADR 0005). Interactive login flows
-(authorize redirect + callback) land beside it.
+(authorize redirect + callback) land beside it: `oidc-login.ts`, the browser
+login, whose access token `oidc.ts` verifies. `entra.ts` knows Microsoft Entra
+ID's shapes (its issuers, its Microsoft Graph token, the scope it needs) so a
+misconfigured app registration is refused at boot or sign-in with the change it
+needs (docs/on-prem/entra-id.md).
 
 `none.ts` is the deliberate absence of all of the above (`LIVE_AUTH=none`,
 ADR 0007): one local principal for every request plus an allow-all

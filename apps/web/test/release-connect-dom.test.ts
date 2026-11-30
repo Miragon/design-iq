@@ -356,6 +356,41 @@ test("Connect an AI client: the MCP server URL, the Claude Code command and the 
   assert.match(textOf(oidc.querySelector("dialog")!), /--client-id <id> --callback-port <port>/);
 });
 
+test("Connect an AI client: the client the administrator registered goes into the command (finding 21)", async () => {
+  const client = { clientId: "designiq-mcp", callbackPort: 8765 };
+  assert.equal(
+    claudeCodeCommand("https://design.acme.example/mcp", client),
+    "claude mcp add --transport http designiq https://design.acme.example/mcp --client-id designiq-mcp --callback-port 8765",
+  );
+  assert.equal(
+    claudeCodeCommand("https://x/mcp", { clientId: "0f9e2b7c-1d2e-4c5b-9a8f-112233445566" }),
+    "claude mcp add --transport http designiq https://x/mcp --client-id 0f9e2b7c-1d2e-4c5b-9a8f-112233445566",
+  );
+  const host = await render(
+    createElement(ConnectAiDialog, { mcpUrl: "https://design.acme.example/mcp", auth: "oidc", client, onClose: noop }),
+  );
+  const dialog = host.querySelector("dialog")!;
+  const snippets = [...dialog.querySelectorAll("code")].map((c) => c.textContent);
+  assert.ok(
+    snippets.includes(
+      "claude mcp add --transport http designiq https://design.acme.example/mcp --client-id designiq-mcp --callback-port 8765",
+    ),
+    snippets.join("\n"),
+  );
+  assert.ok(snippets.includes("designiq-mcp"), "the client id for other clients");
+  assert.doesNotMatch(textOf(dialog), /<id>/, "no placeholder to fill in");
+  assert.match(textOf(dialog), /signs in again by itself when its access runs out/);
+  // a host without authentication needs no client, whatever it names
+  const none = await render(
+    createElement(ConnectAiDialog, { mcpUrl: "http://live.test/mcp", auth: "none", client, onClose: noop }),
+  );
+  assert.ok(
+    [...none.querySelectorAll("code")].some(
+      (c) => c.textContent === "claude mcp add --transport http designiq http://live.test/mcp",
+    ),
+  );
+});
+
 /** the start page in a router, as the app routes it */
 async function mountOverview(): Promise<HTMLElement> {
   const rootRoute = createRootRoute({ component: () => createElement("main", null, createElement(Outlet)) });
