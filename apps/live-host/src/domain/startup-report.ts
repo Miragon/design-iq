@@ -74,6 +74,10 @@ export interface StartupSettings {
     authorizeUrl?: string;
     tokenUrl?: string;
     loginLabel?: string;
+    /** the browser sign-in's scope (LIVE_OIDC_SCOPE, or its default) */
+    scope?: string;
+    /** the tenant and token version of an Entra ID issuer (auth/entra.ts entraIssuer) */
+    entra?: { tenant: string; version: 1 | 2 };
   };
   /** SESSION_ENC_KEY, else CELL_TOKEN_KEY */
   sessionKey?: string;
@@ -146,6 +150,7 @@ export function startupReport(settings: StartupSettings): StartupReport {
     settings.auth === "none"
       ? `auth      : NONE (LIVE_AUTH=none): every request is @${settings.localUser}, every repository writable; local evaluation or a trusted network only`
       : `auth      : OIDC, browser SSO + bearer JWT (${settings.oidc.issuer})`,
+    ...(settings.auth === "oidc" && settings.oidc.entra ? [entraLine(settings.oidc.entra, settings.oidc.scope)] : []),
     `mcp       : POST /mcp${mcp.readOnly ? " (read-only: write tools not registered)" : ""}`,
     ...(mcp.bpmnEdit
       ? [
@@ -173,6 +178,15 @@ export function startupReport(settings: StartupSettings): StartupReport {
     RULE,
   ];
   return { mode, warnings: [...warnings, ...gitlabWarnings(settings.gitlab)], lines };
+}
+
+/** Entra ID as the IdP: its tenant, its token version and the scope the sign-in asks for,
+ *  and that AI clients need a broker in front of it (docs/on-prem/entra-id.md) */
+function entraLine(entra: { tenant: string; version: 1 | 2 }, scope: string | undefined): string {
+  return (
+    `oidc      : Entra ID tenant ${entra.tenant}, v${entra.version} tokens${scope ? `, scope "${scope}"` : ""}. ` +
+    "AI clients (MCP) cannot sign in at Entra ID directly: they need a broker IdP in front of it (docs/on-prem/entra-id.md)"
+  );
 }
 
 /** who names the repositories of a host without a host repository */
@@ -370,6 +384,13 @@ function halfConfigured(configuration: StartupConfiguration): string[] {
       const discovery = oidc.issuer ? ` at ${oidc.issuer.replace(/\/+$/, "")}/.well-known/openid-configuration` : "";
       warnings.push(
         `${given} is set but ${absent} is missing: the ${endpoint} endpoint still comes from OIDC discovery${discovery}`,
+      );
+    }
+    // a v2 token's audience is the app registration's client id, never LIVE_PUBLIC_URL
+    if (oidc.entra?.version === 2 && !oidc.audience) {
+      warnings.push(
+        "LIVE_OIDC_AUDIENCE is unset, so a token must carry LIVE_PUBLIC_URL as its audience: Entra ID's v2 tokens " +
+          "carry the app registration's client id, set LIVE_OIDC_AUDIENCE to it",
       );
     }
     if (!configuration.sessionKey) {

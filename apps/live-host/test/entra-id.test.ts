@@ -387,6 +387,8 @@ function baseEnv(data: string): Record<string, string> {
     LIVE_OIDC_TOKEN_URL: "",
     LIVE_OIDC_CLIENT_ID: CLIENT_ID,
     LIVE_OIDC_CLIENT_SECRET: CLIENT_SECRET,
+    // the startup report is read line by line
+    LIVE_LOG_FORMAT: "text",
   };
 }
 
@@ -444,9 +446,10 @@ test("the real server signs a person in at Entra ID with LIVE_OIDC_SCOPE, LIVE_O
     LIVE_OIDC_LOGIN_CLAIM: "extn.gitlabUsername",
   });
   t.after(stop);
+  const report = await until("the startup report", () => banner(log));
   assert.ok(
-    log.some((line) => line.includes(`oidc       : Entra ID tenant ${TENANT}, v2 tokens`)),
-    `no Entra line:\n${log.join("\n")}`,
+    report.some((line) => line.startsWith(`oidc      : Entra ID tenant ${TENANT}, v2 tokens`)),
+    `no Entra line in the startup report:\n${log.join("\n")}`,
   );
   const res = await signIn(publicUrl);
   assert.equal(res.status, 302, `${await res.text()}\n${log.join("\n")}`.replace(/<style>[\s\S]*<\/style>/, ""));
@@ -470,12 +473,43 @@ test("the real server: an empty LIVE_OIDC_LOGIN_CLAIM and LIVE_OIDC_AUDIENCE cou
     LIVE_OIDC_AUDIENCE: "",
   });
   t.after(stop);
+  // the startup report warns of the audience in a warning line of its own (configuration.md).
+  // A warning goes to stderr and the rest of the report to stdout, so only the line is read
+  await until("the audience warning of the startup report", () =>
+    messages(log).find((line) =>
+      line.startsWith("warning   : LIVE_OIDC_AUDIENCE is unset, so a token must carry LIVE_PUBLIC_URL"),
+    ),
+  );
   // their defaults: the login from github_login, LIVE_PUBLIC_URL as the audience
   const bearer = await entra.token("v2", { aud: publicUrl, github_login: "erika" });
   const me = await fetch(`${publicUrl}/api/me`, { headers: { authorization: `Bearer ${bearer}` } });
   assert.equal(me.status, 200, `${await me.clone().text()}\n${log.join("\n")}`);
   assert.equal(((await me.json()) as { user: { login: string } }).user.login, "erika");
 });
+
+/** a host's output lines without their time and level */
+function messages(log: readonly string[]): string[] {
+  return log.map((line) => line.replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z [A-Z]+ +/, ""));
+}
+
+/** the startup report's lines on stdout, from "Live Host ready" to its closing rule (its
+ *  warnings go to stderr); undefined until the closing rule is there */
+function banner(log: readonly string[]): string[] | undefined {
+  const lines = messages(log);
+  const start = lines.indexOf("Live Host ready (single port)");
+  const end = lines.findIndex((line, n) => n > start && line.startsWith("─"));
+  return start < 0 || end < 0 ? undefined : lines.slice(start, end + 1);
+}
+
+async function until<T>(what: string, probe: () => T | undefined, timeoutMs = 10_000): Promise<T> {
+  const end = Date.now() + timeoutMs;
+  for (;;) {
+    const value = probe();
+    if (value !== undefined) return value;
+    if (Date.now() > end) throw new Error(`timed out: ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
 
 async function freePort(): Promise<number> {
   const server = createServer();
@@ -505,4 +539,76 @@ test("the Entra ID and AI client pages have no wrapped line that starts with `>`
         assert.ok(!quoted, `${page}:${n + 1} starts a quote inside a list item: ${line.trim()}`);
       });
   }
+});
+
+test("the broker steps, followed as written, give every host shape a token its Live Host takes", async () => {
+  const root = resolve(import.meta.dirname, "../../..");
+  const page = readFileSync(join(root, "docs/on-prem/entra-id.md"), "utf8");
+  const start = page.indexOf("\n## AI clients (MCP): Keycloak brokering Entra ID\n");
+  assert.ok(start >= 0, "a section on Keycloak brokering Entra ID");
+  const end = page.indexOf("\n## ", start + 1);
+  const broker = page.slice(start, end < 0 ? undefined : end);
+  /** a numbered step of the section, up to the next one */
+  const step = (n: number): string => {
+    const from = broker.indexOf(`\n${n}. `);
+    assert.ok(from >= 0, `a step ${n}`);
+    const to = broker.indexOf(`\n${n + 1}. `, from);
+    return broker.slice(from, to < 0 ? undefined : to);
+  };
+  // step 3: the user attributes the identity provider's importers fill from Entra ID's claims
+  const imported = [...step(3).matchAll(/user attribute `([a-z_]+)`/g)].map((m) => m[1]!);
+  assert.ok(imported.includes("gitlab_username"), `step 3 imports ${imported.join(", ")}`);
+  // the realm's clients put a user attribute into the access token under a claim name
+  interface Mapper {
+    protocolMapper: string;
+    config: Record<string, string>;
+  }
+  const realm = JSON.parse(readFileSync(join(root, "deploy/keycloak/realm-designiq.json"), "utf8")) as {
+    clients: Array<{ clientId: string; protocolMappers?: Mapper[] }>;
+  };
+  // step 5: one bullet per host shape, each with the LIVE_OIDC_* login claims it sets
+  const hosts = step(5)
+    .split("\n   - ")
+    .slice(1)
+    .map((bullet) => bullet.split("\n\n")[0]!);
+  assert.equal(hosts.length, 2, `a GitLab-only host and one with a GitHub App beside it:\n${step(5)}`);
+  for (const clientId of ["designiq-web", "designiq-mcp"]) {
+    const client = realm.clients.find((c) => c.clientId === clientId);
+    assert.ok(client, `the realm has ${clientId}`);
+    // what Keycloak issues a person brokered from Entra ID: the claims of the attributes step 3 fills
+    const claims: Record<string, string> = {};
+    for (const attribute of imported) {
+      const mapper: Mapper | undefined = client.protocolMappers?.find(
+        (m) =>
+          m.protocolMapper === "oidc-usermodel-attribute-mapper" &&
+          m.config["user.attribute"] === attribute &&
+          m.config["access.token.claim"] === "true",
+      );
+      assert.ok(mapper, `${clientId} puts ${attribute} into the access token`);
+      claims[mapper.config["claim.name"]!] = "erika";
+    }
+    for (const host of hosts) {
+      const env = Object.fromEntries([...host.matchAll(/`(LIVE_OIDC_[A-Z_]+)=([a-z_]+)`/g)].map((m) => [m[1]!, m[2]!]));
+      assert.ok(Object.keys(env).length > 0, `the bullet names its claims: ${host}`);
+      // the claims as server.ts reads them: LIVE_OIDC_LOGIN_CLAIM's default is github_login
+      const gitlabLoginClaim = env.LIVE_OIDC_GITLAB_LOGIN_CLAIM;
+      const verify = makeOidcVerifier({
+        // the stand-in's keys sign Keycloak's token here: only its claims count
+        issuer: entra.issuerV2,
+        jwksUrl: entra.jwksV2,
+        audience: "designiq",
+        loginClaim: env.LIVE_OIDC_LOGIN_CLAIM ?? "github_login",
+        ...(gitlabLoginClaim ? { gitlabLoginClaim } : {}),
+      });
+      const identity = await verify(await entra.token("v2", { aud: "designiq", ...claims })).catch((e: Error) =>
+        assert.fail(`${clientId}, ${host.replace(/\s+/g, " ")}: ${e.message}`),
+      );
+      assert.equal(identity.login, "erika");
+      if (gitlabLoginClaim) assert.equal(identity.gitlabLogin, "erika", "and a GitLab identity");
+    }
+  }
+  assert.ok(
+    hosts.some((host) => host.includes("`LIVE_OIDC_GITLAB_LOGIN_CLAIM=")),
+    "a host with a GitHub App beside the GitLab names LIVE_OIDC_GITLAB_LOGIN_CLAIM",
+  );
 });

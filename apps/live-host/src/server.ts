@@ -733,6 +733,9 @@ const OIDC_TOKEN_URL = process.env.LIVE_OIDC_TOKEN_URL || undefined;
 // it issues a token for Microsoft Graph, which no other application can verify
 // (auth/entra.ts). Empty or unset: the default every other IdP takes
 const OIDC_SCOPE = (process.env.LIVE_OIDC_SCOPE ?? "").split(/\s+/).filter(Boolean).join(" ") || "openid profile email";
+// Entra ID's tenant and token version, when the issuer is Entra ID's: a line of the
+// startup report, and the warning of an unset LIVE_OIDC_AUDIENCE (docs/on-prem/entra-id.md)
+const OIDC_ENTRA = OIDC_ISSUER ? entraIssuer(OIDC_ISSUER) : undefined;
 // the startup report's half-configured check (#2) reads nothing the gates below
 // decide, so a refused boot can name its warnings too: an upgrade that still
 // sets the retired GITHUB_CLIENT_* is refused by the oidc gate, and hears why
@@ -749,6 +752,8 @@ const startupConfiguration: StartupConfiguration = {
     authorizeUrl: OIDC_AUTHORIZE_URL,
     tokenUrl: OIDC_TOKEN_URL,
     loginLabel: process.env.LIVE_OIDC_LOGIN_LABEL,
+    scope: OIDC_SCOPE,
+    ...(OIDC_ENTRA ? { entra: OIDC_ENTRA } : {}),
   },
   sessionKey: SESSION_ENC_KEY,
   cell: { tenantInstallationId: TENANT_INSTALLATION_ID, tokenMintUrl: MINT_URL, cellSecret: CELL_SECRET },
@@ -838,19 +843,6 @@ if (!NO_AUTH && OIDC_ISSUER) {
     explicitEndpoints: Boolean(OIDC_AUTHORIZE_URL && OIDC_TOKEN_URL),
   });
   if (problem) throw refuseStart(new Error(problem));
-  const entra = entraIssuer(OIDC_ISSUER);
-  if (entra) {
-    console.log(
-      `oidc       : Entra ID tenant ${entra.tenant}, v${entra.version} tokens, scope "${OIDC_SCOPE}". AI clients ` +
-        "(MCP) cannot sign in at Entra ID directly: they need a broker IdP in front of it (docs/on-prem/entra-id.md)",
-    );
-    if (entra.version === 2 && !process.env.LIVE_OIDC_AUDIENCE) {
-      console.warn(
-        "warning    : LIVE_OIDC_AUDIENCE is unset, so a token must carry LIVE_PUBLIC_URL as its audience: Entra ID's " +
-          "v2 tokens carry the app registration's client id, set LIVE_OIDC_AUDIENCE to it",
-      );
-    }
-  }
 }
 if (!NO_AUTH && !connectionSource?.checkUserPermission) {
   throw refuseStart(
