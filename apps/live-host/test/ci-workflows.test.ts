@@ -384,11 +384,47 @@ test("validate.yml tests the published packages on the oldest Node their engines
 test("validate.yml's validate job passes only when every gate passed, and always reports", () => {
   const job = validate.jobs.validate!;
   assert.equal(job.if, "always()");
-  assert.deepEqual([job.needs].flat().sort(), ["checks", "image", "packages-node-22"]);
+  assert.deepEqual([job.needs].flat().sort(), ["checks", "image", "packages-node-22", "vscode"]);
   const [step] = steps(job);
   const run = (results: string) => runStep(step!, scratch, { RESULTS: results, NEEDS: "{}" }).status;
-  assert.equal(run("success success success"), 0);
-  for (const other of ["failure", "cancelled", "skipped"]) assert.equal(run(`success ${other} success`), 1, other);
+  assert.equal(run("success success success success"), 0);
+  for (const other of ["failure", "cancelled", "skipped"])
+    assert.equal(run(`success ${other} success success`), 1, other);
+});
+
+test("validate.yml packages the VS Code extension and runs both of its suites in a real VS Code", () => {
+  const job = validate.jobs.vscode ?? assert.fail("validate.yml has no vscode job");
+  assert.deepEqual(job.permissions, { contents: "read" });
+  const runs = steps(job).map((step) => step.run ?? "");
+  assert.ok(
+    runs.some((run) => /^pnpm --filter design-iq package --out /.test(run)),
+    "the .vsix is packaged",
+  );
+  assert.ok(
+    steps(job).some((step) => uses(step, "actions/upload-artifact") && step.with?.name === "vsix"),
+    "and kept as the run's artifact",
+  );
+  assert.ok(runs.includes("xvfb-run -a pnpm --filter design-iq test:e2e"), "the sync suite");
+  assert.ok(runs.includes("xvfb-run -a pnpm --filter design-iq test:e2e:auth"), "the sign-in suite (M37)");
+});
+
+test("release-please.yml attaches the extension to a release: the job that packages it cannot write", () => {
+  const { jobs } = workflow("release-please.yml");
+  const pack = jobs.vsix ?? assert.fail("release-please.yml has no vsix job");
+  const attach = jobs["vsix-release"] ?? assert.fail("release-please.yml has no vsix-release job");
+  assert.equal(pack.if, "${{ needs.release-please.outputs.released == 'true' }}");
+  assert.deepEqual(pack.permissions, { contents: "read" });
+  const checkout = steps(pack).find((step) => uses(step, "actions/checkout"));
+  assert.equal(checkout?.with?.ref, "${{ needs.release-please.outputs.tag }}", "the tag release-please cut");
+  assert.ok(!steps(pack).some((step) => uses(step, "actions/setup-node") && step.with?.cache), "no Actions cache");
+  assert.deepEqual(attach.permissions, { contents: "write" });
+  assert.deepEqual([attach.needs].flat().sort(), ["release-please", "vsix"]);
+  // the job that holds a write token runs none of the repository's code: no checkout, no install
+  for (const step of steps(attach)) {
+    assert.ok(!uses(step, "actions/checkout"), "no checkout where the token writes");
+    assert.doesNotMatch(step.run ?? "", /\bpnpm\b|\bnode\b/);
+  }
+  assert.ok(steps(attach).some((step) => /^gh release upload "\$TAG" /.test(step.run ?? "")));
 });
 
 test("validate.yml boots the image release.yml builds, with the script release.yml boots it with", () => {

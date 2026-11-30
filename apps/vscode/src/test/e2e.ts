@@ -28,13 +28,18 @@ import { hostJson } from "../host-api.ts";
 import { modelItems } from "../model-picker.ts";
 import { SCHEME } from "../scheme.ts";
 
-const HOST_REPO = process.env.GITHUB_REPO ?? "Miragon/design-iq";
+/** what runTest.mts hands the suite */
+const { GITHUB_REPO, DESIGNIQ_E2E_HOST, LIVE_HOST_CONTENT_DIR } = process.env;
+const HOST_REPO = GITHUB_REPO ?? "Miragon/design-iq";
+/** the Live Host the extension's settings point at (runTest.mts writes them) */
+const HOST = DESIGNIQ_E2E_HOST ?? "http://localhost:8301";
+const WS = HOST.replace(/^http/, "ws");
 const FILE = "process-documentation/processes/order-to-cash.bpmn";
 /** room name on the Live Host = <owner>/<repo>/<repo-relative-path> */
 const DOC = `${HOST_REPO}/${FILE}`;
 /** where that file lives on disk (the host serves the checkout in place);
  *  set by runTest.mts (repo-relative default) or overridden via the environment */
-const CONTENT_ROOT = process.env.LIVE_HOST_CONTENT_DIR;
+const CONTENT_ROOT = LIVE_HOST_CONTENT_DIR;
 if (!CONTENT_ROOT)
   throw new Error("LIVE_HOST_CONTENT_DIR must point at the content-repo checkout the Live Host serves");
 const MIRAGON = "miragon-gmbh.vs-code-bpmn-modeler";
@@ -59,7 +64,7 @@ export async function run(): Promise<void> {
   try {
     // headless guest, connected to the same live host
     const socket = new HocuspocusProviderWebsocket({
-      url: "ws://localhost:8301",
+      url: WS,
       WebSocketPolyfill: WebSocket as never,
     });
     const guest = new HocuspocusProvider({ websocketProvider: socket, name: DOC, token: "e2e-guest" });
@@ -74,7 +79,7 @@ export async function run(): Promise<void> {
     // (GET /models through the extension's own client — the host runs
     // LIVE_AUTH=none, so no credential is needed)
     try {
-      const models = await hostJson<ModelInfo[]>(`http://localhost:8301/api/repos/${HOST_REPO}/models`);
+      const models = await hostJson<ModelInfo[]>(`${HOST}/api/repos/${HOST_REPO}/models`);
       const item = modelItems(models).find((i) => i.value.path === FILE);
       if (item) pass(`picker: the host lists the model (${item.label} — ${item.description})`);
       else fail(`picker: ${FILE} not among the host's ${models.length} models`);
@@ -93,7 +98,7 @@ export async function run(): Promise<void> {
     // 1b — presence: the extension announced its identity in the room (on a
     // LIVE_AUTH=none host the local principal /api/me reports; a signed-in
     // person shows up under their own name)
-    const expected = await hostJson<Me>("http://localhost:8301/api/me")
+    const expected = await hostJson<Me>(`${HOST}/api/me`)
       .then((m) => m.user.name || m.user.login)
       .catch(() => "anonymous");
     const roster = () =>
@@ -228,7 +233,7 @@ async function boardStep(): Promise<void> {
     meta: { title: "VS Code e2e" },
   });
   writeFileSync(disk, text);
-  const socket = new HocuspocusProviderWebsocket({ url: "ws://localhost:8301", WebSocketPolyfill: WebSocket as never });
+  const socket = new HocuspocusProviderWebsocket({ url: WS, WebSocketPolyfill: WebSocket as never });
   const guest = new HocuspocusProvider({
     websocketProvider: socket,
     name: `${HOST_REPO}/${BOARD}`,

@@ -1,5 +1,10 @@
 # designIQ for VS Code
 
+> **Developer Preview.** The extension works against a Live Host of the same release and
+> is used in pilots, but it is not in the Visual Studio Marketplace or Open VSX yet, and
+> its behavior can still change between releases. Each release carries it as
+> `design-iq-<version>.vsix` among the assets of its GitHub release.
+
 [designIQ](https://github.com/Miragon/design-iq) is collaborative modeling and
 architecture with AI — live, Git-native, with every model a file in your repo.
 This extension brings its live models into the editor: it opens the Live Host's
@@ -10,6 +15,24 @@ every other notation opens as text. A board (`.board`) has no such text: it
 syncs element by element, so it opens read-only, as its file's text (one JSON
 line per element), and follows the live board. Boards are edited in the web
 app.
+
+## Install
+
+Take `design-iq-<version>.vsix` from the GitHub release of the Live Host you work with
+(the extension and the host share their version), then:
+
+```
+code --install-extension design-iq-<version>.vsix
+```
+
+or **Extensions: Install from VSIX…** in the Command Palette. Set `designiq.serverUrl` to
+the Live Host's `https://` address and run **designIQ: Sign in**. A plain `http://`
+address of another machine works, but the extension warns about it and asks before it
+signs in: the session would travel unencrypted. Every pull request builds the VSIX too
+(the `vsix` artifact of its Validate run).
+
+Build one yourself with `pnpm --filter design-iq package`: a bundle without sourcemaps,
+packaged by vsce with the README, the manifest and the license, and nothing else.
 
 ## Run it (development)
 
@@ -45,6 +68,17 @@ Commands:
   status-bar item runs the sign-in while signed out and the open command once
   signed in.
 
+Listing the repositories and models shows a notification with a Cancel button; a Live
+Host that does not answer within 30 seconds ends the call with a message instead of
+leaving the command waiting.
+
+The status bar says how the live document in front stands: `· live` behind your name
+while it syncs, **offline** while the Live Host cannot be reached (what you type is kept
+and sent once it is back), and **sign in to sync** while a document holds changes the
+Live Host does not have yet because your session ended. A document whose session ended
+with nothing of it pending only waits for the sign-in: the status bar offers it, without
+the warning.
+
 ## Sign-in
 
 _designIQ: Sign in_ opens the host's own login (GitHub OAuth, or the SSO login
@@ -74,9 +108,27 @@ use, presence shows the identity the host assigns it.
 
 An open document is bound two-way to its room: what you type (or the Miragon
 modeler writes) goes into the shared document at once as a minimal diff, what
-others change comes back as an edit into your open document — dirty or not —
-and the document is kept clean, because a live document has no unsaved state
-(the Live Host holds the working copy; releases go through git).
+others change comes back as an edit into your open document, dirty or not,
+and the document is saved on its own once the Live Host has confirmed every change
+(the Live Host holds the working copy; releases go through git). Until then it
+shows as unsaved, so VS Code keeps it when it quits or reloads, and asks before it
+is closed. A save ends once the Live Host has your changes; offline, or with a
+session the host refused, it fails and the document stays unsaved.
+
+What you type is never replaced by the room's text without your say:
+
+- When your session ends while a document is open (its 12 hours are over, you signed out
+  elsewhere, your write access was taken away), the document stays editable and keeps
+  what you type, unsaved. The status bar asks you to sign in; the sign-in sends it. A
+  document you close meanwhile keeps its changes for that sign-in too.
+- A sign-in or sign-out while the network is gone, or before the Live Host confirmed your
+  last change, keeps the document's unsent changes. VS Code shows it as unsaved
+  meanwhile, and the next connection merges them into the room, together with what
+  others changed.
+- A document with changes the room cannot merge (a window restored with it unsaved, or a
+  model whose history the Live Host renewed meanwhile) asks you: **Keep mine** writes
+  your version into the live model, **Use the live model** keeps the room's and opens
+  yours beside it as an unsaved copy. Until you chose, a save is refused.
 
 A board is the exception. Its live document is a set of elements, not a text,
 so nothing is bound: the file system serves the board's canonical text (the
@@ -107,12 +159,24 @@ its local principal (`LIVE_LOCAL_USER`) — no sign-in needed there.
 
 ## Tests
 
-- `pnpm --filter design-iq test` — unit tests of the sign-in, picker and
-  settings helpers, of the board's read-only lane (`structured-room.ts`), and
-  of the manifest against the ids the code relies on.
-- `pnpm --filter design-iq test:e2e` — a real VS Code (downloaded once) with
+- `pnpm --filter design-iq test`: unit tests of the sign-in, picker and
+  settings helpers, of the board's read-only lane (`structured-room.ts`), of the
+  file system's held changes across a session's end, a sign-in and a sign-out,
+  of the REST time limit, and of the manifest against the ids the code and the
+  release rely on.
+- `pnpm --filter design-iq test:e2e`: a real VS Code (downloaded once) with
   the Miragon modeler, against a running Live Host on `localhost:8301` with
-  `LIVE_AUTH=none`; asserts the picker's data path, content sync both
-  ways, presence and the custom editor. Its board step writes a board into the
-  content checkout, removes it afterwards, and asserts that it opens read-only
-  as its canonical text, follows a guest's element edit and refuses a write.
+  `LIVE_AUTH=none` (`DESIGNIQ_E2E_HOST` for another one); asserts the picker's
+  data path, content sync both ways, presence and the custom editor. Its board
+  step writes a board into the content checkout, removes it afterwards, and
+  asserts that it opens read-only as its canonical text, follows a guest's
+  element edit and refuses a write.
+- `pnpm --filter design-iq test:e2e:auth`: a real VS Code against a Live Host
+  with `LIVE_AUTH=oidc` that the suite starts itself (ports 8650 to 8652), with
+  an identity provider of its own and the live-host tests' GitHub stub. It signs
+  in through the editor sign-in's URI callback, ends the session under an open
+  model, and signs out and in while the host is away, and asserts that every
+  edit reaches the file and nothing is pulled over the document.
+
+Both need a display: `xvfb-run -a` on a machine without one. CI runs both, and
+packages the `.vsix`, on every pull request.

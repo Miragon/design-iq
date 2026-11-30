@@ -23,6 +23,11 @@
         },
         {
           "type": "json",
+          "path": "apps/vscode/package.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
           "path": "process-documentation/.claude/.claude-plugin/plugin.json",
           "jsonpath": "$.version"
         },

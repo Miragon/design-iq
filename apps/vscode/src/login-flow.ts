@@ -19,6 +19,27 @@ export function hostUrls(configured: string): { http: string; ws: string } {
   return { http, ws: http.replace(/^http(s?):\/\//, "ws$1://") };
 }
 
+/**
+ * Whether the configured host is reached over plain http on another machine:
+ * the session id (the credential of the websocket and the REST calls) then
+ * travels unencrypted. localhost and the loopback addresses are this machine,
+ * where that is fine; an unparseable URL is no host to send anything to.
+ */
+export function plainHttpRemote(httpBase: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(httpBase);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "http:") return false;
+  const host = url.hostname.toLowerCase();
+  if (host === "localhost" || host.endsWith(".localhost") || host === "[::1]") return false;
+  const octets = host.split(".");
+  const loopbackV4 = octets.length === 4 && octets[0] === "127" && octets.every((o) => /^\d{1,3}$/.test(o));
+  return !loopbackV4;
+}
+
 export function loginStartUrl(
   httpBase: string,
   providerId: string,

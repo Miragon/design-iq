@@ -4,6 +4,8 @@ directories:
   output: release
 files:
   - out/**
+  # the sourcemaps of the main process (build:main) are for debugging from source, not for the app
+  - "!out/**/*.map"
   - dist/**
   - resources/icon.png
   - resources/icon-macos.png
@@ -15,6 +17,22 @@ files:
 # the speech engine is a native addon: it cannot be loaded from inside the archive
 asarUnpack:
   - "**/node_modules/sherpa-onnx-*/**"
+# Electron's fuses, flipped in the packaged binary: it cannot be run as Node, or be handed
+# NODE_OPTIONS or inspector flags; it loads its code only from its archive, whose hash macOS
+# and Windows check at every start (the archive's integrity: no effect on Linux); cookies are
+# encrypted with the system's key store. They do not cover Chromium's switches: remote
+# debugging and the launchers of the helper processes are refused by the app itself
+# (src/main/launch-switches.ts). Nor do they keep a program of the same user from loading a
+# library into the app on a Mac, and so from its microphone and system audio permissions:
+# that takes the hardened runtime below. They hold for what is built with `pnpm package`; a
+# build for other computers still needs the signature below.
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
 mac:
   target: dir
   icon: resources/icon-macos.png

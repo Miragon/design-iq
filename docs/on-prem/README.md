@@ -169,6 +169,24 @@ The token: in production, an OIDC access token from your identity provider. Set 
 to serve the read tools only, `LIVE_MCP_BPMN_EDIT=1` to add the semantic BPMN tools (ADR 0009).
 Tool list and semantics: [docs/mcp-integration.md](../mcp-integration.md).
 
+## VS Code (Developer Preview)
+
+The VS Code extension opens the live models in the editor ([`apps/vscode`](https://github.com/Miragon/design-iq/blob/main/apps/vscode/README.md)).
+It is a Developer Preview: it is in no extension marketplace, and each release carries it
+as `design-iq-<version>.vsix` among the assets of its GitHub release, with the version of
+the image. Install it on each computer and point it at the host's `https://` address:
+
+```bash
+code --install-extension design-iq-<version>.vsix
+```
+
+Then set `designiq.serverUrl` in the editor's settings to `https://<your-host>`.
+**designIQ: Sign in** signs in through your IdP in the browser and comes back into the
+editor through its own URI scheme (`vscode://`, a fork's own: `LIVE_EDITOR_SCHEMES` in
+[configuration.md](configuration.md)). A `designiq.serverUrl` with plain `http://` to
+another machine makes the extension warn and ask before it signs in: the session would
+travel unencrypted.
+
 ## Reverse proxy / TLS
 
 One port carries plain HTTP **and** the WebSocket upgrade (Hocuspocus rides the same

@@ -43,8 +43,15 @@ import type { Preferences } from "../core/preferences.ts";
 import { fileName, headerLine, lineParts, lineText, type SpeakerLabels, type Utterance } from "../core/transcript.ts";
 import { missingFiles } from "../engine/files.ts";
 import { hotwords, PieceEncoder } from "../engine/hotwords.ts";
+import { refuseForeignSwitches } from "./launch-switches.ts";
 import { installModel } from "./models.ts";
+import { claimSingleInstance } from "./single-instance.ts";
 import { AgentKey, PreferenceStore } from "./store.ts";
+
+// a packaged Beluga started with a switch that would hand it to another program
+// (remote debugging, a launcher of its helper processes) exits here, before
+// Chromium acts on it (launch-switches.ts)
+const foreign = refuseForeignSwitches(app);
 
 const PAGE = join(__dirname, "../../dist/index.html");
 /** the app icon for the window (Windows, Linux); a packaged app also has it in its bundle */
@@ -66,6 +73,8 @@ const agentPort = Number(process.env.BELUGA_AGENT_PORT ?? AGENT_PORT);
 const REMOTE_START_MS = 120_000;
 /** how long an agent's stop may take: the engine catches up first */
 const REMOTE_STOP_MS = 15 * 60_000;
+/** how long the person at the computer has to answer an agent's request to start: then it is refused */
+const CONFIRM_START_MS = 45_000;
 
 let window: BrowserWindow | null = null;
 
@@ -215,10 +224,46 @@ function remote(action: RemoteCommand["action"]): Promise<RemoteResult> {
   });
 }
 
+/** Beluga's window in front: a request of an agent, a second start of Beluga */
+function showWindow(): void {
+  if (!window) return;
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
+  if (MAC) app.focus({ steal: true });
+}
+
+/**
+ * An agent asks to start listening: the person at the computer decides, in
+ * Beluga's window. The question comes from the main process, so nothing the
+ * agent reaches can answer it; Enter, Escape and no answer within
+ * CONFIRM_START_MS do not start.
+ */
+async function confirmStart(): Promise<boolean> {
+  if (!window) return false;
+  showWindow();
+  const { withSystem, folder } = store.get();
+  const { response } = await dialog.showMessageBox(window, {
+    type: "question",
+    buttons: ["Start listening", "Don't start"],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+    title: "Start listening?",
+    message: "An agent asks Beluga to start listening.",
+    detail:
+      `Beluga would transcribe ${withSystem ? "the microphone and what this computer plays" : "the microphone"} ` +
+      `into a file in ${folder}. Start only when everyone in the meeting has agreed to be transcribed.`,
+    signal: AbortSignal.timeout(CONFIRM_START_MS),
+  });
+  return response === 0;
+}
+
 const control = createControl({
   preferences: () => store.get(),
   updatePreferences,
   phase,
+  confirmStart,
   transcriptPath: () => current?.path ?? lastPath,
   behind: () => current?.behind ?? null,
   installed,
@@ -494,7 +539,12 @@ function createWindow(): void {
   void window.loadFile(PAGE);
 }
 
+// one Beluga at a time: a second start shows this one's window and quits
+const first = !foreign && claimSingleInstance(app, showWindow);
+
 void app.whenReady().then(() => {
+  // a second Beluga quits at once (claimSingleInstance): it opens no window and no endpoint
+  if (!first) return;
   // without it, a Beluga started from source shows Electron's icon in the Dock
   if (MAC) app.dock?.setIcon(DOCK_ICON);
   store = new PreferenceStore(
@@ -593,10 +643,11 @@ const quit = (): void =>
     });
 
 // closing the window ends the session and the app
-app.on("window-all-closed", quit);
+if (first) app.on("window-all-closed", quit);
 // Quit from the menu, the Dock, a logout: Electron closes no window first, so the
-// session is ended here, then the quit goes on
+// session is ended here, then the quit goes on. A second Beluga, quitting at once, has no store
 app.on("before-quit", (event) => {
+  if (!first) return;
   store.flushSync();
   if (quitting || (!current && !stopping)) return;
   event.preventDefault();

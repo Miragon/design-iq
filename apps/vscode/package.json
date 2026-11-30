@@ -1,14 +1,33 @@
 {
   "name": "design-iq",
   "displayName": "designIQ",
-  "description": "Collaborative modeling and architecture with AI, in your editor: opens the live models of a designIQ Live Host (designiq://), synced in real time — BPMN in the Miragon BPMN Modeler, a board read-only (it is edited in the web app), every other notation as text.",
-  "version": "0.0.1",
+  "description": "Developer Preview. Collaborative modeling and architecture with AI, in your editor: opens the live models of a designIQ Live Host (designiq://), synced in real time. BPMN opens in the Miragon BPMN Modeler, a board read-only (it is edited in the web app), every other notation as text.",
+  "version": "5.17.0",
+  "preview": true,
   "private": true,
   "publisher": "miragon-gmbh",
+  "license": "MIT",
+  "homepage": "https://github.com/Miragon/design-iq/tree/main/apps/vscode#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Miragon/design-iq.git",
+    "directory": "apps/vscode"
+  },
+  "bugs": {
+    "url": "https://github.com/Miragon/design-iq/issues"
+  },
+  "categories": [
+    "Visualization",
+    "Other"
+  ],
   "engines": {
     "vscode": "^1.90.0"
   },
   "main": "./out/extension.js",
+  "files": [
+    "out/extension.js",
+    "LICENSE"
+  ],
   "activationEvents": [
     "onFileSystem:designiq",
     "onUri"
@@ -49,9 +68,12 @@
   },
   "scripts": {
     "compile": "esbuild src/extension.ts --bundle --platform=node --format=cjs --external:vscode --sourcemap --outfile=out/extension.js",
+    "bundle": "esbuild src/extension.ts --bundle --platform=node --format=cjs --external:vscode --outfile=out/extension.js",
+    "package": "pnpm bundle && node scripts/package.mjs",
     "typecheck": "tsc -p .",
     "test": "node --test src/test/unit/*.test.ts",
-    "test:e2e": "pnpm compile && esbuild src/test/e2e.ts --bundle --platform=node --format=cjs --external:vscode --outfile=out/test-e2e.js && node src/test/runTest.mts"
+    "test:e2e": "pnpm compile && esbuild src/test/e2e.ts --bundle --platform=node --format=cjs --external:vscode --outfile=out/test-e2e.js && node src/test/runTest.mts",
+    "test:e2e:auth": "pnpm compile && esbuild src/test/e2e-auth.ts --bundle --platform=node --format=cjs --external:vscode --outfile=out/test-e2e-auth.js && node src/test/runTest.mts auth"
   },
   "dependencies": {
     "@designiq/contracts": "workspace:*",
@@ -62,9 +84,10 @@
     "yjs": "13.6.33"
   },
   "devDependencies": {
-    "@types/vscode": "1.146.0",
+    "@types/vscode": "1.90.0",
     "@types/ws": "8.18.2",
     "@vscode/test-electron": "3.1.0",
+    "@vscode/vsce": "4.1.1",
     "esbuild": "0.28.2",
     "typescript": "6.0.3"
   }

@@ -15,6 +15,7 @@
     "package": "pnpm build && electron-builder --dir",
     "test": "node --test test/*.test.ts",
     "test:e2e": "pnpm build && install-electron && node test/e2e/listen.e2e.ts",
+    "test:e2e:agent": "pnpm build && install-electron && node test/e2e/agent-start.e2e.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -40,6 +41,7 @@
     "tailwindcss": "4.3.5",
     "typescript": "6.0.3",
     "vite": "8.3.8",
+    "yaml": "2.9.1",
     "zod": "4.6.7"
   }
 }

@@ -31,6 +31,12 @@ export interface ControlDeps {
   glossaryToSession(entries: string[]): Promise<string[] | null>;
   /** what the running session does not listen for; null when none runs */
   sessionLeft(): string[] | null;
+  /**
+   * asks the person at the computer, in Beluga's window, whether to start the
+   * session an agent asked for; true only once they clicked Start. An agent can
+   * request a recording, never start one on its own
+   */
+  confirmStart(): Promise<boolean>;
   /** asks the window to start or stop listening, as if the person had clicked */
   remote(action: "start" | "stop"): Promise<RemoteResult>;
   /** settles when a session that is finishing has finished */
@@ -38,6 +44,14 @@ export interface ControlDeps {
 }
 
 export function createControl(deps: ControlDeps): Control {
+  /**
+   * whether the person at the computer is being asked to start (confirmStart):
+   * the question says what would be recorded, so the options stay as it says
+   * until they answered, and one question is open at a time. An agent's calls
+   * run side by side (one MCP server per request)
+   */
+  let asking = false;
+
   const status = (): BelugaStatus => {
     const p = deps.preferences();
     const entries = parseGlossary(p.glossary);
@@ -77,6 +91,11 @@ export function createControl(deps: ControlDeps): Control {
     },
 
     async setOptions(options: Options): Promise<BelugaStatus> {
+      if (asking) {
+        throw new Error(
+          "Beluga is asking the person at the computer to start listening, with the options as they are. They can change once the person answered.",
+        );
+      }
       const phase = deps.phase();
       if (phase !== "idle") {
         throw new Error(
@@ -102,6 +121,11 @@ export function createControl(deps: ControlDeps): Control {
     },
 
     async start(): Promise<StartResult> {
+      if (asking) {
+        throw new Error(
+          "Beluga is asking the person at the computer to start listening already. Wait for their answer.",
+        );
+      }
       const phase = deps.phase();
       if (phase !== "idle") throw new Error(`Beluga is not idle but ${phase}.`);
       const { model } = deps.preferences();
@@ -110,6 +134,21 @@ export function createControl(deps: ControlDeps): Control {
           `The model ${model} is not downloaded. The person at the computer downloads it in Beluga's window.`,
         );
       }
+      asking = true;
+      let confirmed: boolean;
+      try {
+        confirmed = await deps.confirmStart();
+      } finally {
+        asking = false;
+      }
+      if (!confirmed) {
+        throw new Error(
+          "The person at the computer did not start listening in Beluga's window. Ask the facilitator; call start_listening again only once everyone present has agreed to be transcribed.",
+        );
+      }
+      // the person may have started or changed something while the question was open
+      const now = deps.phase();
+      if (now !== "idle") throw new Error(`Beluga is not idle but ${now}.`);
       const result = await deps.remote("start");
       if (!result.ok) throw new Error(result.message);
       return {
