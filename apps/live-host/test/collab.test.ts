@@ -152,6 +152,63 @@ test("onAuthenticate: an ended session is refused as SESSION_EXPIRED, a missing 
   );
 });
 
+test("onAuthenticate: who first, then the room: without a session every room is refused alike (review of finding 17)", async () => {
+  const { hooks } = setup();
+  const reasonOf = (documentName: string) =>
+    hooks.onAuthenticate({ token: "never-issued", documentName }).then(
+      () => assert.fail("the join was not refused"),
+      (e: unknown) => (e as { reason?: string }).reason ?? "permission-denied",
+    );
+  // a connected repository and one that is not: the same reason, so a stranger with no
+  // session learns nothing of which repositories are connected
+  assert.equal(await reasonOf(ROOM), SESSION_EXPIRED);
+  assert.equal(await reasonOf("stranger/repo/processes/x.bpmn"), SESSION_EXPIRED);
+  assert.equal(await reasonOf("not a room"), SESSION_EXPIRED);
+});
+
+test("onAuthenticate: a refused join waits for the person's access to every connected repository (review of finding 17)", async () => {
+  const s = session("nobody");
+  const SECRET: ConnectedRepo = { ...REPO, fullName: "acme/secret" };
+  const release = new Map<string, () => void>();
+  const answers = new Map<string, Promise<boolean>>();
+  const { hooks } = setup({
+    sessions: { get: (id) => (id === s.id ? s : undefined) },
+    registry: {
+      get: (n) => [REPO, SECRET].find((r) => r.fullName === n.toLowerCase()),
+      list: () => [REPO, SECRET],
+    },
+    access: {
+      canWrite: (_s, r) => {
+        let answer = answers.get(r.fullName);
+        if (!answer) {
+          answer = new Promise<boolean>((resolve) => release.set(r.fullName, () => resolve(false)));
+          answers.set(r.fullName, answer);
+        }
+        return answer;
+      },
+    },
+  });
+  const tick = () => new Promise((r) => setImmediate(r));
+  for (const room of ["stranger/repo/processes/x.bpmn", "acme/secret/processes/x.bpmn"]) {
+    answers.clear();
+    release.clear();
+    let done = false;
+    const join = hooks.onAuthenticate({ token: s.id, documentName: room }).finally(() => (done = true));
+    join.catch(() => {});
+    await tick();
+    assert.equal(done, false, `${room}: no refusal before the provider answers`);
+    release.get("acme/secret")?.();
+    await tick();
+    assert.equal(done, false, `${room}: nor before every repository answered`);
+    release.get("acme/models")?.();
+    const reason = await join.then(
+      () => "admitted",
+      (e: unknown) => (e as { reason?: string }).reason ?? "permission-denied",
+    );
+    assert.equal(reason, "permission-denied", room);
+  }
+});
+
 test("onAuthenticate: an unknown token is invalid; LIVE_AUTH=none makes every join the local principal", async () => {
   const { hooks } = setup();
   await assert.rejects(() => hooks.onAuthenticate({ token: "wrong", documentName: ROOM }), /invalid session/);

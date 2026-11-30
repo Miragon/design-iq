@@ -829,7 +829,8 @@ IdP-verified GitHub login; see [on-prem/configuration.md](on-prem/configuration.
 the verified IdP recipe in [extending/mcp-idp-setup.md](extending/mcp-idp-setup.md)).
 Per-repo authorization runs app-side against real GitHub permissions on every tool
 call; a repository the caller cannot reach at all answers like one that is not connected
-(`not a connected repository: <name>`), so its name cannot be probed. A token the host
+(`not a connected repository: <name>`), and after the same wait, so its name cannot be
+probed. A token the host
 refuses gets a `401` whose challenge carries `error="invalid_token"` and the reason
 (RFC 6750). The session id itself never reaches a web page: `/api/me` names it only to a
 bearer that sent it (an editor's), and the web app's live connection signs in with a

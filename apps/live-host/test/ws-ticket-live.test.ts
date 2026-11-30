@@ -206,6 +206,31 @@ test("a ticket signs one join of its room in, once, and is no REST bearer", asyn
   assert.equal((await ticketOf(api, cookie, "")).status, 400);
 });
 
+test("a ticket is minted for a room's shape only, alike for every repository name (review of finding 1)", async () => {
+  const { api, sessions } = await host();
+  const nobody = sessions.create({ login: "nobody", name: "Nobody", avatarUrl: null, provider: "oidc" });
+  const cookie = `designiq_sid=${nobody.id}`;
+  for (const room of [
+    "x",
+    MODELS.fullName,
+    `${MODELS.fullName}/`,
+    `${MODELS.fullName}//order.bpmn`,
+    `${MODELS.fullName}/processes/../order.bpmn`,
+    `${MODELS.fullName}/processes/.order.bpmn`,
+    `${MODELS.fullName}/processes/order.txt`,
+    `${MODELS.fullName}/processes/${"a".repeat(1024)}.bpmn`,
+  ]) {
+    assert.equal((await ticketOf(api, cookie, room)).status, 400, `no ticket for ${room.slice(0, 60)}`);
+  }
+  // a connected repository and one that is not get the same answer: the mint tells
+  // nobody which repositories are connected, the join decides (finding 17)
+  for (const room of [ROOM, `${SECRET.fullName}/${PATH}`, `acme/nope/${PATH}`, `acme/.github/${PATH}`]) {
+    const res = await ticketOf(api, cookie, room);
+    assert.equal(res.status, 200, room);
+    assert.equal(typeof ((await res.json()) as WsTicketWire).ticket, "string");
+  }
+});
+
 test("a ticket's join checks the write right as the session's would, and an ended session gets none", async () => {
   const { api, wsUrl, sessions } = await host();
   const petra = sessions.create({ login: "petra", name: "Petra", avatarUrl: null, provider: "oidc" });

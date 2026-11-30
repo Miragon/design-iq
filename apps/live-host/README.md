@@ -202,7 +202,10 @@ Recipe: [docs/extending/mcp-idp-setup.md](../../docs/extending/mcp-idp-setup.md)
 - A person who cannot reach a connected repository at all (no membership, no read access
   at the provider) is answered as for a repository that is not connected (`404
 repo/not-connected`, REST and MCP; the websocket refuses both with `permission-denied`):
-  repository names cannot be probed. Who can read it but not write gets `403
+  repository names cannot be probed. Nor does the time tell them apart: both refusals wait
+  for the person's access to every connected repository, read together and cached for five
+  minutes like the overview's. A websocket join without a session or ticket is refused as
+  an ended session whatever room it names. Who can read it but not write gets `403
 repo/no-write-access`, which says why it does not open. The log keeps the difference.
 - `test/stub-provider.ts` fakes GitHub's OAuth+REST endpoints (plus a `_control` endpoint for
   the permission gate) — full login/release flow without internet, also used by the E2E.

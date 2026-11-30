@@ -117,6 +117,13 @@ test("editor sign-in: start → callback lands in the editor with a one-time cod
   assert.equal(landed.designiq_editor, "", "the flow cookie is cleared");
   assert.equal(landed.designiq_oauth, "", "the state nonce cookie is cleared");
   assert.equal(landed.designiq_pkce, "", "the PKCE cookie is cleared");
+  // the landing holds the code: a page of this origin that opened it (a popup) keeps
+  // no handle on it, none may frame it, and it loads nothing (review of finding 1)
+  assert.equal(cb.headers.get("cross-origin-opener-policy"), "same-origin");
+  const csp = cb.headers.get("content-security-policy") ?? "";
+  assert.match(csp, /default-src 'none'/);
+  assert.match(csp, /frame-ancestors 'none'/);
+  assert.equal(cb.headers.get("cache-control"), "no-store");
 
   const ex = await exchange(m[1]);
   assert.equal(ex.status, 200);

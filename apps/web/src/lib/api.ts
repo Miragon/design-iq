@@ -1,5 +1,5 @@
 /** Live-Host API client — session-based (git-provider OAuth), same-origin. */
-import { api } from "@designiq/api-client";
+import { api, ApiError } from "@designiq/api-client";
 import type {
   AppConfig,
   ChangedFileWire,
@@ -122,23 +122,37 @@ export { presenceColor } from "@designiq/contracts/live";
 
 export const fetchConfig = (): Promise<AppConfig> => api("/api/config");
 export const fetchMe = (): Promise<Me> => api("/api/me");
+/** the pauses before each new try of a ticket the host could not give just then */
+const TICKET_RETRY_MS: readonly number[] = [250, 500, 1000, 2000, 4000];
+
 /**
  * The token a live connection signs in to `room` with: a single-use ticket the
  * session cookie asks for at each sign-in (POST /api/ws-ticket). The page holds no
  * credential of its own: the cookie is HttpOnly, and /api/me does not name the
- * session. No ticket (the session ended, the host is away) is "": the Live Host
- * answers that join like an ended session, and the sign-in follows (lib/queries.ts
- * afterRoomRefused).
+ * session. A host that cannot give one just then (a 5xx while it restarts, a proxy
+ * between deploys, no answer) is asked again after `pauses`; a person whose session
+ * is valid is never told it ended for that. No ticket (a 401: the session ended, or
+ * the host still away after the last pause) is "": the Live Host answers that join
+ * like an ended session, and the sign-in follows (lib/queries.ts afterRoomRefused),
+ * whose read of the session signs the room in again where it is still valid.
  */
-export const liveTicket = (room: string): Promise<string> =>
-  api<WsTicketWire>("/api/ws-ticket", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ room } satisfies WsTicketBody),
-  }).then(
-    (answer) => answer.ticket,
-    () => "",
-  );
+export async function liveTicket(room: string, pauses: readonly number[] = TICKET_RETRY_MS): Promise<string> {
+  for (let tries = 0; ; tries++) {
+    try {
+      const answer = await api<WsTicketWire>("/api/ws-ticket", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ room } satisfies WsTicketBody),
+      });
+      return answer.ticket;
+    } catch (e) {
+      // a 4xx is the host's answer (401: the session ended); a 5xx or no answer may pass
+      const passing = !(e instanceof ApiError) || e.status >= 500;
+      if (!passing || tries >= pauses.length) return "";
+      await new Promise((resolve) => setTimeout(resolve, pauses[tries]));
+    }
+  }
+}
 /** the session ends, its live connections with it; `redirect`: the IdP's sign-out comes next */
 export const logout = (): Promise<LogoutResult> => api("/api/logout", { method: "POST" });
 export const fetchRepos = (refresh = false): Promise<RepoInfo[]> => api(`/api/repos${refresh ? "?refresh=1" : ""}`);

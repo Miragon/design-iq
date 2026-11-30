@@ -187,6 +187,7 @@ import {
 import type { WsTicketStore } from "../application/ws-tickets.ts";
 import { isCrossSite } from "../auth/none.ts";
 import { describeError } from "../domain/error-detail.ts";
+import { roomShaped } from "../domain/rooms.ts";
 import { bounded, inRequest, requestIdOf } from "../log.ts";
 import type { RepoConnectionSource } from "../ports/connection-source.ts";
 import type { GitProvider } from "../ports/git-provider.ts";
@@ -421,6 +422,21 @@ const CORS_PATHS = new Set([
   "/mcp",
 ]);
 
+/**
+ * The editor sign-in's landing page holds the one-time code its editor exchanges for a
+ * session (http/editor-login.ts), so no other page of this origin may reach into it: a
+ * script there (one XSS) could open the editor sign-in in a popup, read the code from the
+ * landing's link and exchange it with its own verifier (review of finding 1). COOP takes
+ * the opener's handle on the window; no page may frame it (as every answer here), and
+ * the page itself loads and runs nothing (its style and font are inline).
+ */
+const EDITOR_LANDING_HEADERS = {
+  "cross-origin-opener-policy": "same-origin",
+  "content-security-policy":
+    "default-src 'none'; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'; " +
+    "frame-ancestors 'none'",
+} as const;
+
 export function startApi(port: number, opts: ApiOptions): Server {
   const secure = opts.publicUrl.startsWith("https");
   const spaCsp = spaPolicy(opts.publicUrl);
@@ -517,6 +533,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
       return send(res, 200, editorReturnPage(editorReturnUri(editor, code), session.user.login), {
         "content-type": "text/html; charset=utf-8",
         "set-cookie": [...clearFlow, clearEditorCookie(secure)],
+        ...EDITOR_LANDING_HEADERS,
       });
     }
     return redirect(res, "/", { "set-cookie": [sessionCookie(session.id, secure), ...clearFlow] });
@@ -925,8 +942,10 @@ export function startApi(port: number, opts: ApiOptions): Server {
         if (!opts.wsTickets) return send(res, 501, { error: "live tickets are not available on this host" });
         const body = await jsonBody<WsTicketBody>(req, res, 4096);
         if (!body) return;
-        if (typeof body.room !== "string" || body.room.length === 0 || body.room.length > 1024) {
-          return send(res, 400, { error: "room must be a room name" });
+        // a room's shape, not more: whether its repository is connected is the join's to
+        // say, alike for every name (finding 17)
+        if (typeof body.room !== "string" || !roomShaped(body.room)) {
+          return send(res, 400, { error: "room must be <repository>/<path of a model>" });
         }
         const ticket = opts.wsTickets.issue(session.user, body.room, session, { checked: false });
         return send(res, 200, { ticket } satisfies WsTicketWire);

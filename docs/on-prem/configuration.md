@@ -369,7 +369,10 @@ What the browser may do is fixed, not configured:
 - **The session stays out of the page:** the sign-in cookie is HttpOnly, and no answer names
   the session to a page's script: `/api/me` gives the session id only to a bearer that sent
   it (the VS Code extension's), and the web app's live connection signs in to each model with
-  a single-use ticket of a minute (`POST /api/ws-ticket`), which no REST route accepts.
+  a single-use ticket of a minute (`POST /api/ws-ticket`), which no REST route accepts. One
+  session holds at most 256 open tickets. The editor sign-in's landing page, which holds the
+  one-time code, sends `Cross-Origin-Opener-Policy: same-origin`: the page that opened it
+  keeps no handle on it.
 - **`LIVE_AUTH=none`:** every request, an MCP client's or the editor's too, must address a host
   name of this host: `LIVE_PUBLIC_URL`'s, `localhost` or a `*.localhost` name, an IP address,
   or one `LIVE_ALLOWED_HOSTS` names (comma-separated: a compose service name such as

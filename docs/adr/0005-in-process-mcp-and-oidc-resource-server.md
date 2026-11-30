@@ -214,3 +214,15 @@ are fixed for the socket's life: a person who signs in again after the session e
 could not sign the open socket in again without dropping it (and, on a board, every
 model room on it). The editor (VS Code) and the guest script keep the session id as
 their token.
+
+Since any signed-in person can mint a page's ticket, the store is bounded: one session
+holds at most 256 open tickets (its oldest gives way), a mint sweeps only the expired
+head of the store, so its cost does not grow with the tickets open, and the room must
+have a room's shape (`<repository>/<path of a model>`). The mint does not look the
+repository up: whether it is connected is the join's to say, alike for every name.
+
+What stays open: a script on the page (an XSS) still acts with the cookie while the page
+is open, and it could open the editor sign-in in a popup, which the IdP's single sign-on
+answers at once, and read the one-time code from the landing page of the same origin.
+The landing page sends `Cross-Origin-Opener-Policy: same-origin`, so the page that opened
+it keeps no handle on it, and no page may frame it.
