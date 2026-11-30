@@ -65,7 +65,7 @@ interface BrowserContext {
 }
 interface Playwright {
   chromium: {
-    launch(options: { headless: boolean }): Promise<{
+    launch(options: { headless: boolean; chromiumSandbox: boolean }): Promise<{
       newContext(options: { viewport: { width: number; height: number } }): Promise<BrowserContext>;
       close(): Promise<void>;
     }>;
@@ -282,7 +282,7 @@ const work = mkdtempSync(join(tmpdir(), "designiq-hostile-mermaid-"));
 const documents = hostileDocuments();
 writeContentRepo(join(work, "content"), documents);
 const host = await startLiveHost(join(work, "content"), join(work, "data"));
-const browser = await playwright.chromium.launch({ headless: true });
+const browser = await playwright.chromium.launch({ headless: true, chromiumSandbox: true });
 
 try {
   const context = await browser.newContext({ viewport: { width: 1280, height: 1000 } });

@@ -9,12 +9,15 @@ import { test } from "node:test";
 
 import { errorBody } from "@designiq/http-kit";
 
+import { hostLogin } from "../src/ports/git-provider.ts";
 import {
+  commitName,
   noConnectionError,
   noreplyEmail,
   parseStagedFiles,
   redactToken,
   releaseBranch,
+  releaseCommitBody,
   releaseCommitMessage,
   releaseConflictError,
   releaseFilesBranch,
@@ -95,6 +98,43 @@ test("releaseCommitMessage: subject + human attribution + Co-authored-by trailer
   assert.ok(msg.startsWith("release(order-flow): publish live model state"));
   assert.ok(msg.includes("Released by Ada Lovelace (@ada)"));
   assert.ok(msg.includes("Co-authored-by: Ada Lovelace <ada@users.noreply.github.com>"));
+});
+
+/** GitLab's default issue_closing_pattern (config/initializers/1_settings.rb), for `#<n>` */
+const GITLAB_CLOSING =
+  /\b(?:[Cc]los(?:e[sd]?|ing)|[Ff]ix(?:e[sd]|ing)?|[Rr]esolv(?:e[sd]?|ing)|[Ii]mplement(?:s|ed|ing)?):? +(?:issues? +)?#\d/;
+
+test("releaseCommitBody: the releaser's name (theirs to edit at the IdP) closes nothing, adds no line, names no other address", () => {
+  const msg = releaseCommitBody(
+    "release: x",
+    "Petra Pilot, fixes #12\nCloses #13 <max@evil.example>",
+    "petra",
+    "2-petra@users.noreply.gitlab.example",
+  );
+  const name = "Petra Pilot, fixes\u00a0#12 Closes\u00a0#13 max@evil.example";
+  assert.equal(
+    msg,
+    `release: x\n\nReleased by ${name} (@petra) from the live workspace.\n\n` +
+      `Co-authored-by: ${name} <2-petra@users.noreply.gitlab.example>`,
+  );
+  assert.doesNotMatch(msg, GITLAB_CLOSING, "GitLab reads every commit of a merge request for them");
+  assert.equal(msg.split("\n").length, 5, "subject, blank, attribution, blank, trailer");
+  assert.match(msg.split("\n").at(-1)!, /^Co-authored-by: [^<>]+ <[^<>]+>$/, "a trailer of one name and one address");
+  assert.equal(commitName(" \n <> ", "petra"), "petra", "nothing left of the name: the login");
+  assert.equal(commitName("Ada Lovelace", "ada"), "Ada Lovelace");
+});
+
+test("hostLogin: the GitLab username on a GitLab with its own claim, the login everywhere else", () => {
+  const user = { login: "petra-gh", gitlabLogin: "petra.pilot" };
+  assert.equal(hostLogin(user, "gitlab"), "petra.pilot");
+  assert.equal(hostLogin(user, "github"), "petra-gh");
+  assert.equal(hostLogin(user, undefined), "petra-gh");
+  assert.equal(hostLogin({ login: "petra" }, "gitlab"), "petra", "no claim configured: the login is GitLab's");
+  assert.equal(
+    hostLogin({ login: "petra", gitlabLogin: null }, "gitlab"),
+    "unknown",
+    "never the login of another host",
+  );
 });
 
 test("releasePrBody: bot-authored PRs advertise self-approval, user-token PRs do not", () => {

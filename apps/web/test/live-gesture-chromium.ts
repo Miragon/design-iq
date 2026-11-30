@@ -90,7 +90,7 @@ interface BrowserContext {
 }
 interface Playwright {
   chromium: {
-    launch(options: { headless: boolean }): Promise<{
+    launch(options: { headless: boolean; chromiumSandbox: boolean }): Promise<{
       newContext(options: { viewport: { width: number; height: number } }): Promise<BrowserContext>;
       close(): Promise<void>;
     }>;
@@ -509,7 +509,7 @@ for (const model of MODELS) {
   writeFileSync(join(work, "content", "models", touchFile(model)), model.text);
 }
 const host = await startLiveHost(join(work, "content"), join(work, "data"));
-const browser = await playwright.chromium.launch({ headless: true });
+const browser = await playwright.chromium.launch({ headless: true, chromiumSandbox: true });
 const summary: Array<Record<string, string | number>> = [];
 const touching: Array<Record<string, string | number>> = [];
 

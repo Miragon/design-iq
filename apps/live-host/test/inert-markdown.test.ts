@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { codeSpan, textBlock, titleText, withoutClosingKeywords } from "../src/domain/inert-markdown.ts";
+import { codeSpan, lineText, textBlock, titleText, withoutClosingKeywords } from "../src/domain/inert-markdown.ts";
 
 const NBSP = "\u00a0";
 
@@ -56,10 +56,10 @@ test("codeSpan in a table cell: its pipes escaped, which GFM shows as pipes insi
   assert.equal(row.replaceAll("\\|", "").split("|").length - 1, 3, "three cell borders");
 });
 
-test("textBlock: a fence indented by a space that no line closes, each line's closing keywords inert", () => {
-  assert.equal(textBlock(["ERROR a: b", "WARN c"]), " ```text\nERROR a: b\nWARN c\n ```");
-  const block = textBlock(["x ``` y", "````", "fixes #12\n/close\r\nend"]);
-  assert.equal(block, ` \`\`\`\`\`text\nx \`\`\` y\n\`\`\`\`\nfixes${NBSP}#12\n/close\nend\n \`\`\`\`\``);
+test("textBlock: a fence no line closes, each line's closing keywords inert, its lines' blanks kept", () => {
+  assert.equal(textBlock(["ERROR a: b", "WARN c"]), "```text\nERROR a: b\nWARN c\n```");
+  const block = textBlock(["x ``` y", "````", "fixes #12\n/close\r\nend", " indented"]);
+  assert.equal(block, `\`\`\`\`\`text\nx \`\`\` y\n\`\`\`\`\nfixes${NBSP}#12\n/close\nend\n indented\n\`\`\`\`\``);
   // no line inside is as long a fence as the block's own
   const lines = block.split("\n");
   assert.ok(lines.slice(1, -1).every((line) => !line.trimStart().startsWith("`````")));
@@ -70,6 +70,15 @@ test("titleText: one line, closing keywords inert, a code span only when it ment
   assert.equal(titleText("Credit check:\n closes #12\r\n/label ~x"), `Credit check: closes${NBSP}#12 /label ~x`);
   assert.equal(titleText("thanks @max, fixes #3"), `\`thanks @max, fixes${NBSP}#3\``);
   assert.equal(titleText("\n \n"), "");
+  // a reference is as written (docs/extending/connectors.md says so): it links, it closes nothing
+  assert.equal(titleText("Rabatt for #12, ~urgent and !3"), "Rabatt for #12, ~urgent and !3");
+});
+
+test("lineText: one line, closing keywords inert, never a code span (a name in a commit trailer)", () => {
+  assert.equal(lineText("Petra Pilot, fixes #12\nCloses #13"), `Petra Pilot, fixes${NBSP}#12 Closes${NBSP}#13`);
+  assert.equal(lineText("  Petra @max  "), "Petra @max");
+  assert.equal(lineText(" \r\n "), "");
+  assert.equal(titleText("Petra @max"), `\`${lineText("Petra @max")}\``, "a title of it is its code span");
 });
 
 test("each is linear in its text: a long line of backticks, blanks or keywords", () => {
@@ -79,6 +88,7 @@ test("each is linear in its text: a long line of backticks, blanks or keywords",
   codeSpan(long("fix "), { cell: true });
   textBlock([long("`"), long(" "), long("close")]);
   titleText(long("fixes\t"));
+  lineText(long("fixes\n"));
   withoutClosingKeywords(`close${long(" ")}x`);
   assert.ok(performance.now() - started < 2000, `${Math.round(performance.now() - started)} ms`);
 });

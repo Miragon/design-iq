@@ -173,7 +173,14 @@ import {
 import type { StoreHealth } from "../application/store-health.ts";
 import { syncDiscardPreview, syncRepo } from "../application/sync.ts";
 import type { TodoJobs } from "../application/todo-jobs.ts";
-import { closeTodoFor, fileTodo, listOpenTodos, listTodoTypesFor, todoListModel } from "../application/todos.ts";
+import {
+  closeTodoFor,
+  fileTodo,
+  listOpenTodos,
+  listTodoTypesFor,
+  todoListModel,
+  todoPerson,
+} from "../application/todos.ts";
 import type { WsTicketStore } from "../application/ws-tickets.ts";
 import { isCrossSite } from "../auth/none.ts";
 import { describeError } from "../domain/error-detail.ts";
@@ -1102,17 +1109,19 @@ export function startApi(port: number, opts: ApiOptions): Server {
           if (body.closeTodos !== undefined && typeof body.closeTodos !== "boolean") {
             return send(res, 400, { error: "closeTodos must be a boolean" });
           }
+          // the note each close leaves names the person as the repository's git host knows them
+          const by = todoPerson(opts, session, repo);
           const result = await deleteModels(repo, workspace, body, {
             ...opts,
             previews: previewRooms(opts, session.user.name || session.user.login),
-            todos: opts.todoJobs && { close: (from) => opts.todoJobs!.close(repo.fullName, from, session.user.login) },
+            todos: opts.todoJobs && { close: (from) => opts.todoJobs!.close(repo.fullName, from, by) },
             // closed once the deletion is on the default branch, where the host sees it get there
             closeTodosOnMerge:
               opts.todoJobs && !opts.workspaces.isHostRepo(repo.fullName)
                 ? (closes) =>
                     opts.workspaces.recordTodoCloses(
                       repo,
-                      closes.map((c) => ({ ...c, by: session.user.login })),
+                      closes.map((c) => ({ ...c, by })),
                     )
                 : undefined,
             serial: (op) => opts.workspaces.withRepo(repo, () => op()),
@@ -1282,7 +1291,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
           const todoId = repoRoute[3];
           if (todoId) {
             if (req.method !== "POST") return send(res, 405, { error: "method not allowed" });
-            await closeTodoFor(opts.issues, session, repo, todoId, "rest");
+            await closeTodoFor(opts, opts.issues, session, repo, todoId, "rest");
             return send(res, 200, { ok: true });
           }
           if (req.method === "GET") {

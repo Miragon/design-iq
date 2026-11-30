@@ -1723,7 +1723,7 @@ export function createLiveMcpServer(
         },
         safe(async ({ repo, todoId }: { repo: string; todoId: string }) => {
           const r = await requireRepo(repo);
-          await closeTodoFor(issues, session, r, todoId, "mcp");
+          await closeTodoFor(opts, issues, session, r, todoId, "mcp");
           return ok({ ok: true, repo: r.fullName, todoId });
         }),
       );

@@ -31,7 +31,10 @@ below), `test/live-gesture-chromium.ts`, `test/canvas-focus-chromium.ts` and
 `test/live-repair-chromium.ts`, the live merge repair and its notice with real peers (issue 296):
 two tabs dropping moves at once, the first-ranked writer closing its tab, a link that drops and
 comes back, a half-typed tag seen from the canvas tabs, a reload during it, and the BPMN widget
-live in a minimal MCP-Apps host. From the repository root:
+live in a minimal MCP-Apps host. Each launches Chromium with its sandbox (`chromiumSandbox: true`;
+Playwright's default is `--no-sandbox`), as the browser suite does outside CI, so a Linux machine
+needs unprivileged user namespaces for it (`test/browser-sandbox.test.ts` holds both to that). From
+the repository root:
 `pnpm build`, once `npx -y playwright@1.56.1 install --only-shell chromium`, then
 `npx -y -p playwright@1.56.1 -c "node apps/web/test/live-repair-chromium.ts"` (`PORT` sets the
 Live Host's port, 8392 unless set; `ONLY` and `SHOTS` are in its header).

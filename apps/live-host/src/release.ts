@@ -63,9 +63,9 @@ import {
   strandedSection,
 } from "./application/reference-impact.ts";
 import { describeError } from "./domain/error-detail.ts";
-import { codeSpan, titleText } from "./domain/inert-markdown.ts";
+import { codeSpan, lineText, titleText } from "./domain/inert-markdown.ts";
 import type { RepoConnectionSource } from "./ports/connection-source.ts";
-import { GitHostError, type GitProvider, type PullRequestRef } from "./ports/git-provider.ts";
+import { GitHostError, type GitProvider, hostLogin, type PullRequestRef } from "./ports/git-provider.ts";
 import { type ContentConfig, discoverProcesses, loadContentConfig, notAContentRepoReason } from "./repos/content.ts";
 import type { ConnectedRepo } from "./repos/registry.ts";
 import { type HeldRepo, RELEASE_WORKTREE_PREFIX, type WorkspaceManager } from "./repos/workspaces.ts";
@@ -214,12 +214,26 @@ export function noreplyEmail(login: string, providerId: string): string {
   return `${login}@users.noreply.${providerId}.com`;
 }
 
-/** a release commit message: subject + attribution body + Co-authored-by trailer */
+/**
+ * The releaser's name in their release commit: their IdP's `name`, which they may edit
+ * themselves, so a person's text (lineText): one line, its closing keywords inert
+ * (GitLab reads every commit of a merge request for them, and a `fixes #12` in the
+ * name closed #12 on merge), without the angle brackets git and a Co-authored-by
+ * trailer read an address from. No code span: a trailer is `Name <email>`. Empty, it
+ * is the login.
+ */
+export function commitName(name: string, login: string): string {
+  return lineText(name.replace(/[<>]/g, "")) || login;
+}
+
+/** a release commit message: subject + attribution body + Co-authored-by trailer, the
+ *  name in both as commitName has it */
 export function releaseCommitBody(subject: string, name: string, login: string, email: string): string {
+  const who = commitName(name, login);
   return (
     `${subject}\n\n` +
-    `Released by ${name} (@${login}) from the live workspace.\n\n` +
-    `Co-authored-by: ${name} <${email}>`
+    `Released by ${who} (@${login}) from the live workspace.\n\n` +
+    `Co-authored-by: ${who} <${email}>`
   );
 }
 
@@ -358,10 +372,9 @@ async function publish(
   const botAuthored = Boolean(instToken);
   // the person as the git host knows them: a GitLab may know them by another name, and
   // the PR body's mention of the releaser must name them there, nobody else
-  const login =
-    provider.id === "gitlab" && session.user.gitlabLogin !== undefined
-      ? (session.user.gitlabLogin ?? "unknown")
-      : session.user.login;
+  const login = hostLogin(session.user, provider.id);
+  // the git identity's name as the message has it: git reads an address from `<…>`
+  const name = commitName(session.user.name, login);
   const branch = repo.defaultBranch;
   const worktree = await mkdtemp(join(tmpdir(), RELEASE_WORKTREE_PREFIX));
   /** the pushed branch's fate on the git host is known (its request is open, or the
@@ -432,12 +445,12 @@ async function publish(
         "-C",
         worktree,
         "-c",
-        `user.name=${session.user.name}`,
+        `user.name=${name}`,
         "-c",
         `user.email=${email}`,
         "commit",
         "--author",
-        `${session.user.name} <${email}>`, // attribution: the human authored it
+        `${name} <${email}>`, // attribution: the human authored it
         "-m",
         releaseCommitBody(args.subject, session.user.name, login, email),
       ]);

@@ -74,26 +74,37 @@ export function codeSpan(text: string, { cell = false }: { cell?: boolean } = {}
 
 /**
  * `lines` as one fenced text block no line of it can close, each line's closing
- * keywords inert. The fence is indented by a space: Markdown then takes a space off
- * each line of the block, so a line the GitLab adapter escapes with a leading space
- * reads as written there too.
+ * keywords inert. A line the GitLab adapter escapes keeps its word joiner, which a
+ * code block shows as nothing.
  */
 export function textBlock(lines: readonly string[]): string {
   const all = lines.flatMap((line) => line.split(LINE_BREAK)).map(withoutClosingKeywords);
   const fence = "`".repeat(all.reduce((n, line) => Math.max(n, longestBackticks(line) + 1), 3));
-  return [` ${fence}text`, ...all, ` ${fence}`].join("\n");
+  return [`${fence}text`, ...all, fence].join("\n");
+}
+
+/**
+ * A person's text on one line (its line breaks and the blanks around them one space),
+ * its closing keywords inert: what a commit message may quote of it, a name in a
+ * trailer too. Its references (`#12`, `!3`, `~label`) and mentions stay as written.
+ */
+export function lineText(text: string): string {
+  return withoutClosingKeywords(
+    text
+      .split(LINE_BREAK)
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .join(" "),
+  );
 }
 
 /**
  * A person's text in a title or a commit subject: one line, its closing keywords
- * inert, and a code span when it has an `@` (GitLab notifies a mention in a merge
- * request's title, and none in a code span there). A title without one reads as written.
+ * inert (lineText), and a code span when it has an `@` (GitLab notifies a mention in a
+ * merge request's title, and none in a code span there). A title without one reads as
+ * written, and a reference in it (`#12`, `!3`, `~label`) links what it names.
  */
 export function titleText(text: string): string {
-  const line = text
-    .split(LINE_BREAK)
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .join(" ");
-  return line.includes("@") ? codeSpan(line) : withoutClosingKeywords(line);
+  const line = lineText(text);
+  return line.includes("@") ? codeSpan(line) : line;
 }

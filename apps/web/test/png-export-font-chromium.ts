@@ -71,7 +71,7 @@ interface BrowserContext {
   close(): Promise<void>;
 }
 interface BrowserType {
-  launch(options: { headless: boolean }): Promise<{
+  launch(options: { headless: boolean; chromiumSandbox: boolean }): Promise<{
     newContext(options: { viewport: { width: number; height: number } }): Promise<BrowserContext>;
     close(): Promise<void>;
   }>;
@@ -431,7 +431,7 @@ writeFileSync(join(work, "content", "designiq.yml"), "models: models\n");
 for (const model of MODELS) writeFileSync(join(work, "content", "models", model.file), model.text);
 const host = await startLiveHost(join(work, "content"), join(work, "data"));
 const engine = process.env.BROWSER === "webkit" ? "webkit" : "chromium";
-const browser = await playwright[engine].launch({ headless: true });
+const browser = await playwright[engine].launch({ headless: true, chromiumSandbox: true });
 console.log(`in headless ${engine}`);
 const geist = referenceGeist();
 

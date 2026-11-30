@@ -549,9 +549,9 @@ template's labels that exist in the repo. On a GitLab project the types are its 
 that set the issue's fields (labels, confidential, milestone, …) apply when the todo is filed
 (they open the issue's text, so an unclosed code block in it cannot hide them), and a quick
 action in the text an agent or a person writes never runs: every line that starts with `/` gets
-a space before it, and is read back as written. The type rides in the anchor block, so the lists
-show it after a label was edited by hand and after a rename. Templates are read at most every
-five minutes per repo.
+an invisible word joiner (U+2060) before the `/`, and is read back as written. The type rides in
+the anchor block, so the lists show it after a label was edited by hand and after a rename.
+Templates are read at most every five minutes per repo.
 
 ### MCP Apps: the embedded modelers
 

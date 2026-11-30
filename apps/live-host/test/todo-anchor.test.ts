@@ -178,6 +178,39 @@ test("the marker is frozen: a todo filed before any product rename keeps its anc
   assert.equal(stripAnchor(body), "Limit check is missing here.\n\n\n\n_Created by @petra_");
 });
 
+test("a todo saved from GitLab's rich text editor keeps its anchor: the comment trimmed, its end on the last field", () => {
+  const anchor: TodoAnchor = {
+    notation: "bpmn",
+    model: "order-to-cash",
+    file: "processes/order-to-cash.bpmn",
+    elements: [{ id: "Task_CheckCredit", name: "Bonität prüfen" }],
+    processVersion: null,
+  };
+  // what GitLab 19.6 writes back (content editor: html_comment trims the comment's
+  // text, its serializer writes `<!--` + text + `-->`), as read from a real GitLab
+  const saved = [
+    "Limit check is missing here.",
+    "",
+    "<!--" + "bpm" + "iq:todo v1",
+    "notation: bpmn",
+    "model: order-to-cash",
+    "file: processes/order-to-cash.bpmn",
+    "element: Task_CheckCredit | Bonität prüfen-->",
+    "",
+    "_Created by @petra_",
+  ].join("\n");
+  assert.deepEqual(parseAnchor(saved), anchor);
+  assert.equal(stripAnchor(saved), "Limit check is missing here.\n\n\n\n_Created by @petra_", "the block goes");
+  const moved = replaceAnchor(saved, { ...anchor, model: "order" });
+  assert.equal(parseAnchor(moved)?.model, "order", "a re-anchoring finds it");
+  assert.equal(moved.split("\n").filter((line) => line.includes("todo v1")).length, 1, "and replaces it whole");
+  assert.ok(moved.startsWith("Limit check is missing here.\n\n<!-- "));
+  // any blanks between `<!--` and the marker, a line break too
+  assert.equal(parseAnchor(saved.replace("<!--", "<!--\t\n "))?.model, "order-to-cash");
+  // a marker GitLab never wrote stays none
+  assert.equal(parseAnchor(saved.replace("<!--", "<!-- x ")), null);
+});
+
 test("the marker is frozen in the content repo's issue template too (the second writer)", () => {
   // todos filed BY HAND go through this form, which pre-fills the block — and
   // the template is mirrored into the starter, so customer repos carry it

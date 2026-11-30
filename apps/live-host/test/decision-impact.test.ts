@@ -167,3 +167,20 @@ test("a case's name and a model's text are a person's text: code spans in one ro
   assert.doesNotMatch(body, /(?:fixes|closes) #\d/i);
   assert.doesNotMatch(body, /^\//m, "no line a quick action could start");
 });
+
+test("an answer a person wrote (an output entry's string) is a code span of its own in its cell: a backtick in it closes nothing", async () => {
+  /** the decision answering `text` (a FEEL string) where it answered 10 */
+  const answering = (text: string): string =>
+    dmn("100").replace('typeRef="number" />', 'typeRef="string" />').replace("<text>10</text>", `<text>${text}</text>`);
+  const answer = "x` @max fixes #12 | `y";
+  const { ws, deps } = setup(answering(JSON.stringify(answer)), answering('"before"'));
+  const body = await decisionImpact(deps, REPO, ws, [DMN_PATH]);
+  const row = body.split("\n").find((line) => line.startsWith("| `Grosser Auftrag`"));
+  assert.equal(
+    row,
+    '| `Grosser Auftrag` | `"before"` | ``"x` @max fixes #12 \\| `y"`` |',
+    "one row of three cells, the answer whole in the last",
+  );
+  assert.doesNotMatch(outsideCode(body), /@max|#12/, "no mention, no reference outside a code span");
+  assert.doesNotMatch(body, /fixes #\d/i, "no closing keyword GitLab reads, in code or not");
+});
