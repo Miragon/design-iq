@@ -988,6 +988,8 @@ export function startApi(port: number, opts: ApiOptions): Server {
             if (closeTodos !== null && closeTodos !== "true" && closeTodos !== "false") {
               return send(res, 400, { error: "closeTodos must be true or false" });
             }
+            // the note each close leaves names the person as the repository's git host knows them
+            const by = todoPerson(opts, session, repo);
             const result = await deleteFolder(
               repo,
               workspace,
@@ -995,16 +997,14 @@ export function startApi(port: number, opts: ApiOptions): Server {
               {
                 ...opts,
                 previews: previewRooms(opts, session.user.name || session.user.login),
-                todos: opts.todoJobs && {
-                  close: (from) => opts.todoJobs!.close(repo.fullName, from, session.user.login),
-                },
+                todos: opts.todoJobs && { close: (from) => opts.todoJobs!.close(repo.fullName, from, by) },
                 // closed once the deletion is on the default branch, as a model's delete
                 closeTodosOnMerge:
                   opts.todoJobs && !opts.workspaces.isHostRepo(repo.fullName)
                     ? (closes) =>
                         opts.workspaces.recordTodoCloses(
                           repo,
-                          closes.map((c) => ({ ...c, by: session.user.login })),
+                          closes.map((c) => ({ ...c, by })),
                         )
                     : undefined,
                 serial: (op) => opts.workspaces.withRepo(repo, () => op()),
