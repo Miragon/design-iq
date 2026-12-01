@@ -74,6 +74,15 @@ test("client id lists: separated by commas or blanks, unset is none; a value no 
   assert.deepEqual(clientIds({ [name]: "https://claude.ai/oauth/claude-code-client-metadata" }, name), [
     "https://claude.ai/oauth/claude-code-client-metadata",
   ]);
+  // an Entra ID GUID in lower case, as its tokens name it (Entra ID takes it in any case);
+  // the same GUID in two cases is one client. Any other id keeps its case
+  assert.deepEqual(
+    clientIds(
+      { [name]: "0F9E2B7C-1D2E-4C5B-9A8F-112233445566,0f9e2b7c-1d2e-4c5b-9a8f-112233445566 Designiq-Web" },
+      name,
+    ),
+    ["0f9e2b7c-1d2e-4c5b-9a8f-112233445566", "Designiq-Web"],
+  );
   for (const bad of [",", "designiq-web;rm -rf", 'a"b', "x".repeat(257)]) {
     assert.throws(
       () => clientIds({ [name]: bad }, name),

@@ -8,6 +8,7 @@
  * come in only to be tested for presence; the report says whether one is set,
  * never what it is, because boot logs end up in log aggregators.
  */
+import { clientKey } from "./client-id.ts";
 
 /** the mode names of docs/on-prem (README "Operating modes", configuration.md): the
  *  authentication, and the git connections that name the repositories */
@@ -414,7 +415,11 @@ function halfConfigured(configuration: StartupConfiguration): string[] {
     // AI clients on Entra ID: the scope, the identifier URI, their own client
     warnings.push(...(oidc.entra?.mcpProblems ?? []));
     // the client the dialog hands out, refused by the allowlist: every AI client given it fails
-    if (oidc.allowedClients?.length && oidc.mcpClientId && !oidc.allowedClients.includes(oidc.mcpClientId)) {
+    if (
+      oidc.allowedClients?.length &&
+      oidc.mcpClientId &&
+      !oidc.allowedClients.map(clientKey).includes(clientKey(oidc.mcpClientId))
+    ) {
       warnings.push(
         `LIVE_MCP_CLIENT_ID (${oidc.mcpClientId}) is not in LIVE_OIDC_ALLOWED_CLIENTS: the tokens of the AI clients ` +
           "the Connect an AI client dialog hands it to are refused (auth/client-not-allowed)",

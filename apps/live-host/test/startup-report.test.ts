@@ -307,6 +307,24 @@ test("LIVE_OIDC_ALLOWED_CLIENTS: the auth line names the clients, a dialog clien
     "LIVE_MCP_CLIENT_ID (designiq-mcp) is not in LIVE_OIDC_ALLOWED_CLIENTS: the tokens of the AI clients the " +
       "Connect an AI client dialog hands it to are refused (auth/client-not-allowed)",
   ]);
+  // an Entra ID GUID in another case is the same client (Entra ID takes it in any case);
+  // any other id keeps its case
+  const guid = "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d";
+  for (const [allowedClients, mcpClientId] of [
+    [[guid], guid.toUpperCase()],
+    [[guid.toUpperCase()], guid],
+  ] as const) {
+    assert.deepEqual(
+      startupReport(recommended({ oidc: { ...fullOidc, allowedClients, mcpClientId } })).warnings,
+      [],
+      `${allowedClients[0]} / ${mcpClientId}`,
+    );
+  }
+  assert.equal(
+    startupReport(recommended({ oidc: { ...fullOidc, allowedClients: ["designiq-mcp"], mcpClientId: "DESIGNIQ-MCP" } }))
+      .warnings.length,
+    1,
+  );
   // unset: the line as before, no warning
   assert.equal(
     line(startupReport(recommended({ oidc: { ...fullOidc, mcpClientId: "designiq-mcp" } })).lines, "auth"),

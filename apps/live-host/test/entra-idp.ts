@@ -40,6 +40,9 @@
  *   resource is refused (AADSTS90009, Microsoft's error reference).
  * - No `email` in an access token unless an optional claim asks for it; a directory
  *   extension attribute is emitted as `extn.<name>`. A refresh token for `offline_access`.
+ * - A client id is matched in any case (an upper-case GUID signs in like the lower-case
+ *   one), and a token names the client as registered: `azp` and `appid` in lower case
+ *   (an assumption, see sameId).
  * - Errors as Entra shows them: one it cannot send back (an unknown client or redirect
  *   URI, no scope) on its own page, the rest back to the redirect URI as `error` and
  *   `error_description` (`AADSTS<n>: ...`); the token endpoint's as JSON.
@@ -114,6 +117,13 @@ export interface MockEntra {
 
 /** text from a request inside an HTML element: no markup of its own (an apostrophe stays one) */
 const escapeHtml = (text: string): string => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** a client id as Entra ID matches it: a GUID in any case (Microsoft's live device code
+ *  endpoint took an upper-case client_id like the lower-case one, probed 2026-11-30); a
+ *  token names the client as registered, in lower case (an assumption: only a tenant's
+ *  real tokens show it) */
+const sameId = (registered: string, sent: string | null): boolean =>
+  sent !== null && registered.toLowerCase() === sent.toLowerCase();
 
 /** the scopes of OpenID Connect itself, which name no API */
 const OIDC_SCOPES = new Set(["openid", "profile", "email", "offline_access"]);
@@ -414,7 +424,7 @@ export async function startMockEntra(): Promise<MockEntra> {
     if (p === `/${TENANT}/oauth2/v2.0/authorize`) {
       const q = url.searchParams;
       authorizeRequests.push(q);
-      const client = apps.find((a) => a.appId === q.get("client_id"));
+      const client = apps.find((a) => sameId(a.appId, q.get("client_id")));
       if (!client) {
         return errorPage(
           "AADSTS700016",
@@ -503,7 +513,7 @@ export async function startMockEntra(): Promise<MockEntra> {
       if (form.get("grant_type") === "authorization_code") {
         grant = codes.get(form.get("code") ?? "");
         codes.delete(form.get("code") ?? "");
-        if (!grant || grant.clientId !== clientId) {
+        if (!grant || !sameId(grant.clientId, clientId)) {
           return tokenError(400, [
             "AADSTS70008",
             "invalid_grant",
@@ -524,7 +534,7 @@ export async function startMockEntra(): Promise<MockEntra> {
         }
       } else if (form.get("grant_type") === "refresh_token") {
         grant = refreshTokens.get(form.get("refresh_token") ?? "");
-        if (!grant || grant.clientId !== clientId) {
+        if (!grant || !sameId(grant.clientId, clientId)) {
           return tokenError(400, [
             "AADSTS70008",
             "invalid_grant",

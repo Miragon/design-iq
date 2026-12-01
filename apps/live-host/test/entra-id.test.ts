@@ -15,7 +15,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -39,6 +39,7 @@ import { SessionStore } from "../src/adapters/sqlite/sessions.ts";
 import { apiScopes, entraBootProblem, entraIssuer, entraMcpProblems } from "../src/auth/entra.ts";
 import { makeOidcVerifier } from "../src/auth/oidc.ts";
 import { makeOidcLogin } from "../src/auth/oidc-login.ts";
+import { startupWarningLines } from "../src/domain/startup-report.ts";
 import { type ApiOptions, startApi } from "../src/http/api.ts";
 import type { GitProvider } from "../src/ports/git-provider.ts";
 import {
@@ -80,6 +81,8 @@ interface HostConfig {
   scope?: string;
   /** the v2.0 endpoints, named because a v1 issuer's discovery names v1 ones */
   explicitEndpoints?: boolean;
+  /** LIVE_OIDC_ALLOWED_CLIENTS */
+  allowedClients?: string[];
 }
 
 /** the API as server.ts wires it for this configuration of LIVE_OIDC_* */
@@ -111,6 +114,7 @@ function host(cfg: HostConfig): { base: string; sessions: SessionStore } {
         jwksUrl: cfg.jwksUrl,
         audience: [...(Array.isArray(cfg.audience) ? cfg.audience : [cfg.audience]), `${PUBLIC_URL}/mcp`],
         loginClaim: cfg.loginClaim,
+        ...(cfg.allowedClients ? { allowedClients: cfg.allowedClients } : {}),
       }),
     },
     oidcLogin: makeOidcLogin({
@@ -277,6 +281,30 @@ test("an audience the host does not accept is named, with the forms Entra ID use
   const page = await res.text();
   assert.match(page, new RegExp(`its audience: ${CLIENT_ID}`));
   assert.match(page, /the client id for a v2 token, the App ID URI for a v1 token/);
+});
+
+test("a browser sign-in whose client LIVE_OIDC_ALLOWED_CLIENTS does not list: 401 at the callback, and a security line", async (t) => {
+  entra.app.version = 2;
+  entra.app.accessTokenClaims = ["extn.gitlabUsername"];
+  // the callback's refusals go to the throttled stranger line, all but this one: a token
+  // the IdP signed for designIQ's audience, issued to a client the host does not take
+  const warned: string[] = [];
+  t.mock.method(console, "warn", (line: unknown) => void warned.push(String(line)));
+  // server.ts refuses to start with such a list (it lacks LIVE_OIDC_CLIENT_ID); the API
+  // alone shows what a token of an unlisted client meets at the callback
+  const { base } = host(v2({ allowedClients: [AI_CLIENT_ID] }));
+  const res = await signIn(base);
+  assert.equal(res.status, 401);
+  assert.equal(sessionOf(res), undefined);
+  assert.match(await res.text(), /LIVE_OIDC_ALLOWED_CLIENTS does not list/);
+  assert.ok(
+    warned.some((line) =>
+      line.startsWith(
+        `security: 401 auth/client-not-allowed on GET /auth/oidc/callback: token issued to the client application ${CLIENT_ID}`,
+      ),
+    ),
+    warned.join("\n"),
+  );
 });
 
 test("a Graph token as an AI client's bearer: 401 with the reason in the challenge (RFC 6750)", async () => {
@@ -544,33 +572,47 @@ test("entraMcpProblems: what AI clients still need on an Entra ID issuer, named 
     entraMcpProblems({ ...cfg, issuer: "https://keycloak.acme.internal/realms/designiq", mcpScopes: [] }),
     [],
   );
-  // LIVE_MCP_SCOPES unset: refused for want of a scope, and the settings that fix it
+  // LIVE_MCP_SCOPES unset: refused for want of a scope, and the settings that fix it. The
+  // identifier URI goes into the manifest beside api://<client id>: an administrator who
+  // edited the one Application ID URI of Expose an API instead would end the browser sign-in
+  const beside =
+    "https://designiq.acme.example/mcp to identifierUris in the Manifest of designIQ's app registration, beside " +
+    `api://${CLIENT_ID}, which stays (the browser sign-in's scope names it)`;
   assert.deepEqual(entraMcpProblems({ ...cfg, mcpScopes: [] }), [
     "LIVE_OIDC_ISSUER is Entra ID and LIVE_MCP_SCOPES is unset: AI clients (MCP) ask Entra ID for no scope, and it " +
-      "refuses them (AADSTS900144). Give designIQ's app registration the Application ID URI " +
-      "https://designiq.acme.example/mcp (Expose an API), set " +
+      `refuses them (AADSTS900144). Add ${beside}, set ` +
       "LIVE_MCP_SCOPES=https://designiq.acme.example/mcp/designiq.access and LIVE_MCP_CLIENT_ID to the AI clients' " +
       "app registration (docs/on-prem/entra-id.md)",
   ]);
+  // without LIVE_OIDC_CLIENT_ID the warning names the default identifier URI by its placeholder
+  assert.match(
+    entraMcpProblems({ ...cfg, clientId: undefined, mcpScopes: [] })[0] ?? "",
+    /, beside api:\/\/<client id>, which stays \(/,
+  );
   // a scope of another resource: the identifier URI the app registration needs
   for (const scope of ["https://designiq.acme.example/designiq.access", "api://another-app/designiq.access"]) {
     const [problem = "", ...rest] = entraMcpProblems({ ...cfg, mcpScopes: [scope] });
     assert.deepEqual(rest, []);
     assert.ok(problem.startsWith(`LIVE_MCP_SCOPES names ${scope}, a scope of `), problem);
     assert.ok(
-      problem.includes(
-        "Give designIQ's app registration the Application ID URI https://designiq.acme.example/mcp (Expose an API) " +
-          "and set LIVE_MCP_SCOPES=https://designiq.acme.example/mcp/designiq.access",
-      ),
+      problem.includes(`Add ${beside}, and set LIVE_MCP_SCOPES=https://designiq.acme.example/mcp/designiq.access`),
       problem,
     );
     assert.match(problem, /\(AADSTS9010010\)/);
   }
   // only OpenID Connect scopes, or Graph's: no scope of designIQ's
-  assert.match(
-    entraMcpProblems({ ...cfg, mcpScopes: ["openid", "User.Read"] })[0] ?? "",
-    /^LIVE_MCP_SCOPES \("openid User\.Read"\) names no scope of designIQ's app registration/,
-  );
+  const [bare = ""] = entraMcpProblems({ ...cfg, mcpScopes: ["openid", "User.Read"] });
+  assert.match(bare, /^LIVE_MCP_SCOPES \("openid User\.Read"\) names no scope of designIQ's app registration/);
+  assert.ok(bare.includes(`and add ${beside} (docs/on-prem/entra-id.md)`), bare);
+  // no warning sends an administrator to Expose an API, whose Application ID URI field
+  // holds the api:// URI the browser sign-in needs
+  for (const problem of [
+    ...entraMcpProblems({ ...cfg, mcpScopes: [] }),
+    ...entraMcpProblems({ ...cfg, mcpScopes: ["designiq.access"] }),
+    ...entraMcpProblems({ ...cfg, mcpScopes: ["api://another-app/designiq.access"] }),
+  ]) {
+    assert.doesNotMatch(problem, /Expose an API/, problem);
+  }
   // no client id for AI clients, or designIQ's own (a token for itself, AADSTS90009)
   assert.deepEqual(
     entraMcpProblems({ ...cfg, mcpClientId: undefined }).map((p) => p.split(":")[0]),
@@ -978,7 +1020,8 @@ test("today's documented values (no LIVE_MCP_SCOPES): the startup report says wh
   );
   assert.ok(
     warning.includes(
-      `Give designIQ's app registration the Application ID URI ${publicUrl}/mcp (Expose an API), set ` +
+      `Add ${publicUrl}/mcp to identifierUris in the Manifest of designIQ's app registration, beside ` +
+        `api://${CLIENT_ID}, which stays (the browser sign-in's scope names it), set ` +
         `LIVE_MCP_SCOPES=${publicUrl}/mcp/designiq.access and LIVE_MCP_CLIENT_ID`,
     ),
     warning,
@@ -989,6 +1032,63 @@ test("today's documented values (no LIVE_MCP_SCOPES): the startup report says wh
   assert.equal(first.callback, undefined);
   assert.match(first.page, /Sorry, but we're having trouble signing you in\./);
   assert.match(first.page, /AADSTS900144: The request body must contain the following parameter: 'scope'\./);
+});
+
+test("the client ids in upper case, as Entra ID takes them: the host boots without a warning, and the browser and AI clients sign in", async (t) => {
+  entra.app.version = 2;
+  entra.app.accessTokenClaims = ["extn.gitlabUsername"];
+  const port = await freePort();
+  const publicUrl = `http://127.0.0.1:${port}`;
+  const resource = `${publicUrl}/mcp`;
+  entra.app.redirectUris.push(`${publicUrl}/auth/oidc/callback`);
+  const identifierUris = [...entra.app.identifierUris];
+  t.after(() => entra.app.identifierUris.splice(0, entra.app.identifierUris.length, ...identifierUris));
+  entra.app.identifierUris.push(resource);
+  // the documented values, every client id copied in upper case (the stand-in, as Entra ID,
+  // signs in with either and names the client in lower case in the token)
+  const env = {
+    ...documentedValues("### The Live Host's values", publicUrl),
+    ...documentedValues("### The Live Host's values for AI clients", publicUrl),
+  };
+  const upper = (value: string): string =>
+    value.replaceAll(CLIENT_ID, CLIENT_ID.toUpperCase()).replaceAll(AI_CLIENT_ID, AI_CLIENT_ID.toUpperCase());
+  const shouted = {
+    ...env,
+    LIVE_OIDC_CLIENT_ID: upper(env.LIVE_OIDC_CLIENT_ID!),
+    LIVE_MCP_CLIENT_ID: upper(env.LIVE_MCP_CLIENT_ID!),
+    LIVE_OIDC_ALLOWED_CLIENTS: upper(env.LIVE_OIDC_ALLOWED_CLIENTS!),
+  };
+  assert.notEqual(shouted.LIVE_OIDC_ALLOWED_CLIENTS, env.LIVE_OIDC_ALLOWED_CLIENTS);
+  const { log, stop } = await bootHost({ PORT: String(port), ...shouted });
+  t.after(stop);
+  const report = await until("the startup report", () => banner(log));
+  assert.ok(
+    report.some((line) =>
+      line.endsWith(`only tokens issued to ${CLIENT_ID}, ${AI_CLIENT_ID} (LIVE_OIDC_ALLOWED_CLIENTS)`),
+    ),
+    report.join("\n"),
+  );
+  // the browser sign-in: its token names designIQ's client in lower case, and is taken
+  const signedIn = await signIn(publicUrl);
+  assert.equal(signedIn.status, 302, `${await signedIn.text()}\n${log.join("\n")}`);
+  // an AI client with the id the dialog hands out, as configured
+  const provider = new PreRegistered(AI_CLIENT_ID.toUpperCase());
+  const first = await firstConnection(resource, provider);
+  assert.equal(first.authorize.get("client_id"), AI_CLIENT_ID.toUpperCase());
+  assert.ok(first.callback?.searchParams.get("code"), first.page || String(first.callback));
+  await first.transport.finishAuth(first.callback!.searchParams);
+  assert.equal(decodeJwt(provider.saved!.access_token).azp, AI_CLIENT_ID);
+  const client = new Client({ name: "entra-id.test", version: "1.0.0" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(resource), { authProvider: provider }));
+  t.after(() => client.close());
+  assert.ok((await client.listTools()).tools.length > 0);
+  // and nothing in the report took the case for another client
+  assert.deepEqual(
+    messages(log).filter(
+      (line) => /LIVE_OIDC_ALLOWED_CLIENTS|LIVE_MCP_CLIENT_ID/.test(line) && line.startsWith("warning"),
+    ),
+    [],
+  );
 });
 
 test("boot: LIVE_OIDC_ALLOWED_CLIENTS without the browser sign-in's own client refuses to start, naming it", () => {
@@ -1139,4 +1239,180 @@ test("the broker steps, followed as written, give every host shape a token its L
     hosts.some((host) => host.includes("`LIVE_OIDC_GITLAB_LOGIN_CLAIM=")),
     "a host with a GitHub App beside the GitLab names LIVE_OIDC_GITLAB_LOGIN_CLAIM",
   );
+});
+
+/** a page's list item or paragraph: from the line that holds `first` up to the next item, a
+ *  blank line or a heading, its lines folded into one (indentation and breaks as one space) */
+function itemOf(page: string, first: string): string {
+  const lines = page.split("\n");
+  const start = lines.findIndex((line) => line.includes(first));
+  assert.ok(start >= 0, `the page has "${first}"`);
+  const item = [lines[start]!.trim()];
+  for (const line of lines.slice(start + 1)) {
+    const text = line.trim();
+    if (text === "" || text.startsWith("#") || /^(?:- |\d+\. )/.test(text)) break;
+    item.push(text);
+  }
+  return item.join(" ");
+}
+
+test("entra-id.md: what the Live Host warns of has its row in the table, in the words the host uses", () => {
+  const page = readFileSync(join(ROOT, "docs/on-prem/entra-id.md"), "utf8");
+  const start = page.indexOf("\n### What the Live Host says when something is off\n");
+  assert.ok(start >= 0, "the table of what the Live Host says");
+  const table = page.slice(start, page.indexOf("\n#", start + 1));
+  // what the rows quote, `...` (a cut, so the blank before it too) and a <placeholder>
+  // standing for any text the host fills in
+  const quoted = table
+    .split("\n")
+    .filter((row) => row.startsWith("| warning"))
+    .flatMap((row) => [...(row.split("|")[2] ?? "").matchAll(/`([^`]+)`/g)].map((m) => m[1]!));
+  const matcher = (quote: string): RegExp =>
+    new RegExp(
+      "^" +
+        quote
+          .split(/( ?\.\.\.|<[^<>]+>)/)
+          .map((part, n) => (n % 2 === 1 ? ".*?" : part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+          .join(""),
+    );
+  const patterns = quoted.map(matcher);
+  // each warning the host can give on an Entra ID issuer: AI clients' gaps and the allowlist's
+  const resource = "https://designiq.acme.example/mcp";
+  const cfg = {
+    issuer: `https://login.microsoftonline.com/${TENANT}/v2.0`,
+    clientId: CLIENT_ID,
+    mcpScopes: [`${resource}/designiq.access`],
+    mcpClientId: AI_CLIENT_ID,
+    resource,
+  };
+  const problems = [
+    ...entraMcpProblems({ ...cfg, mcpScopes: [] }),
+    ...entraMcpProblems({ ...cfg, mcpScopes: ["designiq.access"] }),
+    ...entraMcpProblems({ ...cfg, mcpScopes: ["api://another-app/designiq.access"] }),
+    ...entraMcpProblems({ ...cfg, mcpClientId: undefined }),
+    ...entraMcpProblems({ ...cfg, mcpClientId: CLIENT_ID }),
+  ];
+  assert.equal(problems.length, 5, problems.join("\n"));
+  // the half-configured check server.ts runs before the boot gates, as it wires it
+  const lines = startupWarningLines({
+    auth: "oidc",
+    githubApp: {},
+    oidc: {
+      issuer: cfg.issuer,
+      jwksUrl: `https://login.microsoftonline.com/${TENANT}/discovery/v2.0/keys`,
+      clientId: CLIENT_ID,
+      audience: CLIENT_ID,
+      allowedClients: [CLIENT_ID],
+      mcpClientId: AI_CLIENT_ID,
+      entra: { tenant: TENANT, version: 2, mcpProblems: problems },
+    },
+    sessionKey: "session-key",
+    cell: {},
+    retiredGitHubOAuth: {},
+  });
+  const warnings = lines
+    .map((line) => line.replace(/^warning {3}: /, ""))
+    .filter((w) => /LIVE_MCP_|LIVE_OIDC_ALLOWED_CLIENTS/.test(w));
+  assert.equal(warnings.length, problems.length + 1, warnings.join("\n"));
+  for (const warning of warnings) {
+    assert.ok(
+      patterns.some((pattern) => pattern.test(warning)),
+      `entra-id.md's table has no row for the warning:\n${warning}`,
+    );
+  }
+});
+
+test("entra-id.md: no public client of someone else's preauthorized or allowlisted, and the AI clients' app takes no device code flow", () => {
+  const page = readFileSync(join(ROOT, "docs/on-prem/entra-id.md"), "utf8");
+  // VS Code's client id answers the device code flow: preauthorized and allowlisted, anyone
+  // could phish a designIQ token with it that LIVE_OIDC_ALLOWED_CLIENTS then takes
+  const vscode = itemOf(page, "- **VS Code**");
+  assert.doesNotMatch(vscode, /_Authorized client applications_ takes it/);
+  assert.doesNotMatch(vscode, /`LIVE_OIDC_ALLOWED_CLIENTS` needs it/);
+  assert.match(vscode, /^- \*\*VS Code\*\*: not for the pilot\./);
+  assert.match(
+    vscode,
+    /keep it out of designIQ > Expose an API > _Authorized client applications_ and out of `LIVE_OIDC_ALLOWED_CLIENTS`/,
+  );
+  assert.match(vscode, /a Conditional Access policy must block the device code flow for designIQ/);
+  assert.match(vscode, /the pentest tries a device code sign-in with VS Code's id/);
+  // the AI clients' own app: public client flows off, so no device code sign-in with its id
+  const aiApp = itemOf(page, "2. **App registrations > New registration: `designIQ AI clients`.**");
+  assert.match(aiApp, /Leave _Allow public client flows_ at \*\*No\*\*/);
+  assert.match(aiApp, /anyone anywhere could start a device code sign-in with this app's id/);
+  // and the allowlist says what it limits
+  const limits = itemOf(page, "The setting limits app registrations, not software.");
+  assert.match(limits, /any program can sign in with a listed one, through a localhost redirect/);
+  assert.match(limits, /or through the device code flow from anywhere when that app allows it/);
+});
+
+test("entra-id.md step 7: whoever can write the login claim is listed as at least, and a freed name harms the person whose claim names it", () => {
+  const page = readFileSync(join(ROOT, "docs/on-prem/entra-id.md"), "utf8");
+  // the pentest's inventory of writers: no list that reads as complete
+  const writers = itemOf(page, "- **Who can write the value decides whose GitLab rights a person gets.**");
+  assert.doesNotMatch(writers, /That is every User Administrator and every application/);
+  assert.match(writers, /the pentest's list of writers names at least: every Global Administrator;/);
+  assert.match(
+    writers,
+    /everyone holding a role with `microsoft\.directory\/users\/basic\/update` \(User Administrator, Directory Writers,/,
+  );
+  assert.match(writers, /every application with a delegated grant of either/);
+  assert.match(writers, /Which of these roles can write an extension value, and whether people can set their own/);
+  // a GitLab username taken over: the person whose claim names it acts with the taker's rights
+  const gitlab = itemOf(page, "- **GitLab usernames must stay put.**");
+  assert.doesNotMatch(gitlab, /who then gets the rights of every claim/);
+  assert.match(
+    gitlab,
+    /every person whose claim names it then acts with that account's GitLab rights and under its name/,
+  );
+  // a GitHub login can be renamed and claimed, which no setting prevents
+  const github = itemOf(page, "- **A host with a GitHub App beside the GitLab** takes");
+  assert.match(
+    github,
+    /A GitHub login can be renamed, and "your old username becomes available for anyone else to claim"/,
+  );
+  assert.match(
+    github,
+    /compare the directory's values with the organization's member list regularly and when someone leaves/,
+  );
+  // Entra Connect's extension through a claims mapping: the audience condition, and untested
+  const mapped = itemOf(page, "- **Entra Connect does not fill this attribute.**");
+  assert.match(mapped, /\(`AADSTS501461`, the same page\)/);
+  assert.match(mapped, /designIQ's v2 tokens meet that .* the v1 path below \(`aud` `api:\/\/<client id>`\) does not/);
+  assert.match(itemOf(page, "**Only a real tenant shows**"), /the claims mapping route for an Entra Connect extension/);
+});
+
+test("entra-id.md: what only a tenant proves is not stated as proven, and the portal's words and the quotes are the sources'", () => {
+  const page = readFileSync(join(ROOT, "docs/on-prem/entra-id.md"), "utf8");
+  const anchor = "#what-was-proven-and-what-only-a-real-tenant-can-prove";
+  assert.ok(page.includes("\n## What was proven, and what only a real tenant can prove\n"), anchor);
+  // Claude Code's refresh at Entra ID ran against the stand-in only
+  const person = itemOf(page, "The Connect an AI client dialog hands people the first line");
+  assert.doesNotMatch(person, /renews its token by itself/);
+  assert.ok(
+    person.includes(
+      `renews its token with a refresh, which the first sign-in in your tenant must confirm ([below](${anchor}))`,
+    ),
+    person,
+  );
+  // the admin center's current words for adding a redirect URI, the old ones beside them
+  const aiApp = itemOf(page, "2. **App registrations > New registration: `designIQ AI clients`.**");
+  assert.match(aiApp, /\*\*Authentication > Add Redirect URI\*\* \(the older view: _Add a platform_\)/);
+  // an issue's title is paraphrased, not quoted short
+  const claudeAi = itemOf(page, "- **claude.ai and Claude Desktop**");
+  assert.match(
+    claudeAi,
+    /\[anthropics\/claude-ai-mcp#977\]\(https:\/\/github\.com\/anthropics\/claude-ai-mcp\/issues\/977\)/,
+  );
+  assert.doesNotMatch(claudeAi, /#977 "/);
+});
+
+test("ADR 0005 and the Connect an AI client dialog no longer send Entra ID through a broker for AI clients", () => {
+  const adr = readFileSync(join(ROOT, "docs/adr/0005-in-process-mcp-and-oidc-resource-server.md"), "utf8");
+  const directories = itemOf(adr, "- **Directories that cannot front MCP at all**");
+  assert.match(directories, /_Amended 2026-11-30:_ Entra ID is no longer one of them\./);
+  assert.ok(directories.includes("(../on-prem/entra-id.md#ai-clients-mcp-at-entra-id-directly)"), directories);
+  // the dialog lives in apps/web, which a checkout of the Live Host alone may not have
+  const dialog = join(ROOT, "apps/web/src/components/connect-ai-dialog.tsx");
+  if (existsSync(dialog)) assert.doesNotMatch(readFileSync(dialog, "utf8"), /Entra ID behind a broker/);
 });

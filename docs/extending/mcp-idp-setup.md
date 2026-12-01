@@ -194,7 +194,7 @@ conflict guard, and the validation gate.
 | token for another resource / expired token                    | `401 auth/wrong-audience` (naming the token's audience) / `401 auth/token-expired`                                        |
 | token of another issuer                                       | `401 auth/wrong-issuer`, naming the token's issuer and `LIVE_OIDC_ISSUER` (Entra ID: which token version to set)          |
 | a Microsoft Graph token (Entra ID, no scope of designIQ)      | `401 auth/graph-token`, naming `LIVE_OIDC_SCOPE` ([on-prem/entra-id.md](../on-prem/entra-id.md))                          |
-| a token of a client `LIVE_OIDC_ALLOWED_CLIENTS` does not list | `401 auth/client-not-allowed`, naming the client (`azp`, Entra ID v1: `appid`), and a `security:` log line                |
+| a token of a client `LIVE_OIDC_ALLOWED_CLIENTS` does not list | `401 auth/client-not-allowed`, naming the client (`azp`, else `appid`, else `client_id`), and a `security:` log line      |
 | garbage token (no JWT, no session id)                         | `401 auth/invalid-token`                                                                                                  |
 | valid identity without repository permission                  | authenticated, but `list_repos` is empty and every repo route answers `404 repo/not-connected`, as for an unconnected one |
 | no credentials                                                | `401` + `WWW-Authenticate: Bearer resource_metadata="…"`                                                                  |

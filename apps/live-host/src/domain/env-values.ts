@@ -6,6 +6,7 @@
  * what the variable is, or the boot stops with the variable's name and its value.
  * Pure: the env is a parameter (server.ts hands it over).
  */
+import { clientKey } from "./client-id.ts";
 
 /** a value that cannot be what its variable is: the boot stops with this message */
 export class EnvValueError extends Error {
@@ -82,7 +83,8 @@ export function httpUrl(env: Env, name: string): string | undefined {
  *  . _ : @ / + = - (an Entra ID GUID, a Keycloak client, a URL-shaped id), no spaces */
 const CLIENT_ID = /^[A-Za-z0-9._:@/+=-]{1,256}$/;
 
-/** a list of OAuth client ids, separated by commas or blanks; unset or empty is undefined */
+/** a list of OAuth client ids, separated by commas or blanks; unset or empty is undefined.
+ *  A GUID (Entra ID's) comes back in lower case, as its tokens name it (domain/client-id.ts) */
 export function clientIds(env: Env, name: string): string[] | undefined {
   const raw = given(env, name);
   if (raw === undefined) return undefined;
@@ -94,5 +96,5 @@ export function clientIds(env: Env, name: string): string[] | undefined {
       "OAuth client ids separated by commas (letters, digits and . _ : @ / + = -)",
     );
   }
-  return [...new Set(ids)];
+  return [...new Set(ids.map(clientKey))];
 }

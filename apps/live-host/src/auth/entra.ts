@@ -158,12 +158,17 @@ export function entraMcpProblems(cfg: {
   if (!entraIssuer(cfg.issuer)) return [];
   const { resource } = cfg;
   const recommended = `${resource}/designiq.access`;
+  // a second identifier URI, never a replacement of the first: the browser sign-in's scope
+  // (api://<client id>/designiq.access) names the app by it, so editing it away would end
+  // every sign-in that works (AI clients' step 1 of docs/on-prem/entra-id.md)
+  const identifierUri =
+    `${resource} to identifierUris in the Manifest of designIQ's app registration, beside ` +
+    `api://${cfg.clientId ?? "<client id>"}, which stays (the browser sign-in's scope names it)`;
   if (cfg.mcpScopes.length === 0) {
     return [
       "LIVE_OIDC_ISSUER is Entra ID and LIVE_MCP_SCOPES is unset: AI clients (MCP) ask Entra ID for no scope, and it " +
-        `refuses them (AADSTS900144). Give designIQ's app registration the Application ID URI ${resource} (Expose an ` +
-        `API), set LIVE_MCP_SCOPES=${recommended} and LIVE_MCP_CLIENT_ID to the AI clients' app registration ` +
-        "(docs/on-prem/entra-id.md)",
+        `refuses them (AADSTS900144). Add ${identifierUri}, set LIVE_MCP_SCOPES=${recommended} and ` +
+        "LIVE_MCP_CLIENT_ID to the AI clients' app registration (docs/on-prem/entra-id.md)",
     ];
   }
   const problems: string[] = [];
@@ -177,16 +182,16 @@ export function entraMcpProblems(cfg: {
   if (scopes.length === 0) {
     problems.push(
       `LIVE_MCP_SCOPES ("${cfg.mcpScopes.join(" ")}") names no scope of designIQ's app registration: Entra ID refuses ` +
-        `the resource AI clients (MCP) send beside it (AADSTS9010010). Set LIVE_MCP_SCOPES=${recommended}, with ` +
-        `${resource} an Application ID URI of designIQ's app registration (docs/on-prem/entra-id.md)`,
+        `the resource AI clients (MCP) send beside it (AADSTS9010010). Set LIVE_MCP_SCOPES=${recommended}, and add ` +
+        `${identifierUri} (docs/on-prem/entra-id.md)`,
     );
   } else if (foreign !== undefined) {
     const named = foreign.slice(0, foreign.lastIndexOf("/"));
     problems.push(
       `LIVE_MCP_SCOPES names ${foreign}, a scope of ${named}, and AI clients (MCP) send the resource ${resource}: ` +
         "Entra ID takes it only when it is an Application ID URI of the application the scope belongs to " +
-        `(AADSTS9010010). Give designIQ's app registration the Application ID URI ${resource} (Expose an API) and ` +
-        `set LIVE_MCP_SCOPES=${resource}/${foreign.slice(foreign.lastIndexOf("/") + 1)} (docs/on-prem/entra-id.md)`,
+        `(AADSTS9010010). Add ${identifierUri}, and set ` +
+        `LIVE_MCP_SCOPES=${resource}/${foreign.slice(foreign.lastIndexOf("/") + 1)} (docs/on-prem/entra-id.md)`,
     );
   }
   if (!cfg.mcpClientId) {

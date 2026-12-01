@@ -66,6 +66,7 @@ import { allowAllAccess, allowHosts, makeLocalPrincipal } from "./auth/none.ts";
 import { makeOidcVerifier } from "./auth/oidc.ts";
 import { makeOidcLogin } from "./auth/oidc-login.ts";
 import { dataDirProblem } from "./data-dir.ts";
+import { clientKey } from "./domain/client-id.ts";
 import { CapWarnings, ConnectionLimiter } from "./domain/conn-limit.ts";
 import { DocSizeGuard } from "./domain/doc-size-guard.ts";
 import { clientIds, EnvValueError, httpUrl, MAX_TIMER_MS, oneOf, onOff, wholeNumber } from "./domain/env-values.ts";
@@ -761,7 +762,8 @@ const OIDC_SCOPE = (process.env.LIVE_OIDC_SCOPE ?? "").split(/\s+/).filter(Boole
 // (docs/on-prem/entra-id.md): without it, it refuses every AI client.
 const MCP_SCOPES = (process.env.LIVE_MCP_SCOPES ?? "").split(/[\s,]+/).filter(Boolean);
 // pentest hardening, opt-in: only tokens issued to these client applications (their azp,
-// Entra ID's v1 tokens: appid), the browser sign-in's own client and the AI clients'.
+// Entra ID's v1 tokens: appid, RFC 9068's client_id), the browser sign-in's own client and
+// the AI clients'. A GUID comes back in lower case, as Entra ID's tokens name it.
 // Unset: any client the issuer and the audience admit, as before (auth/oidc.ts)
 const OIDC_ALLOWED_CLIENTS = clientIds(process.env, "LIVE_OIDC_ALLOWED_CLIENTS");
 // Entra ID's tenant and token version, when the issuer is Entra ID's: a line of the
@@ -879,8 +881,9 @@ if (!NO_AUTH && (!oidc || !oidcLogin)) {
   );
 }
 // an allowlist without the browser sign-in's own client refuses every sign-in: that
-// token is issued to LIVE_OIDC_CLIENT_ID (its azp), so no one could sign in at all
-if (!NO_AUTH && OIDC_ALLOWED_CLIENTS && OIDC_CLIENT_ID && !OIDC_ALLOWED_CLIENTS.includes(OIDC_CLIENT_ID)) {
+// token is issued to LIVE_OIDC_CLIENT_ID (its azp), so no one could sign in at all.
+// A GUID in either is compared in lower case, as the token names it (domain/client-id.ts)
+if (!NO_AUTH && OIDC_ALLOWED_CLIENTS && OIDC_CLIENT_ID && !OIDC_ALLOWED_CLIENTS.includes(clientKey(OIDC_CLIENT_ID))) {
   throw refuseStart(
     new Error(
       `LIVE_OIDC_ALLOWED_CLIENTS does not list LIVE_OIDC_CLIENT_ID (${OIDC_CLIENT_ID}): the browser sign-in's token is ` +

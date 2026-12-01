@@ -233,7 +233,7 @@ test("cell mode: a required claim gates the tenant — wrong installation_id →
   assert.equal(id.login, "petra");
 });
 
-test("LIVE_OIDC_ALLOWED_CLIENTS: only tokens issued to a listed client (azp, Entra ID v1: appid); unset, any", async () => {
+test("LIVE_OIDC_ALLOWED_CLIENTS: only tokens issued to a listed client (azp, Entra ID v1: appid, RFC 9068: client_id); unset, any", async () => {
   const port = (jwks.address() as { port: number }).port;
   const allowing = (allowedClients?: string[]) =>
     makeOidcVerifier({
@@ -268,17 +268,68 @@ test("LIVE_OIDC_ALLOWED_CLIENTS: only tokens issued to a listed client (azp, Ent
     await codeOf(listed(await token({ claims: { azp: "some-other-app", appid: "designiq-web" } }))),
     "auth/client-not-allowed",
   );
-  await assert.rejects(listed(await token({})), /token names no client application \(no azp or appid claim\)/);
+  await assert.rejects(
+    listed(await token({})),
+    /token names no client application \(no azp, appid or client_id claim\)/,
+  );
   // checked on a verified token only: a forged one stays an invalid token
   assert.equal(
     await codeOf(listed(await token({ claims: { azp: "some-other-app" }, key: rogueKey }))),
     "auth/invalid-token",
+  );
+  // RFC 9068 tokens (WorkOS AuthKit's) name the client in client_id and carry no azp
+  const workos = allowing(["client_01JABCDEF"]);
+  assert.equal((await workos(await token({ claims: { client_id: "client_01JABCDEF" } }))).login, "petra");
+  assert.equal(
+    await codeOf(workos(await token({ claims: { client_id: "client_01JOTHER" } }))),
+    "auth/client-not-allowed",
+  );
+  // ...behind azp and appid, which a token that has them is judged by
+  assert.equal(
+    await codeOf(listed(await token({ claims: { azp: "some-other-app", client_id: "designiq-web" } }))),
+    "auth/client-not-allowed",
   );
   // unset or empty: today's behaviour, any client and none
   for (const verifier of [allowing(), allowing([])]) {
     assert.equal((await verifier(await token({ claims: { azp: "some-other-app" } }))).login, "petra");
     assert.equal((await verifier(await token({}))).login, "petra");
   }
+});
+
+test("LIVE_OIDC_ALLOWED_CLIENTS: an Entra ID GUID in any case, as Entra ID takes it; any other id compared exactly", async () => {
+  const port = (jwks.address() as { port: number }).port;
+  const allowing = (allowedClients: string[]) =>
+    makeOidcVerifier({
+      issuer: ISSUER,
+      jwksUrl: `http://127.0.0.1:${port}/jwks`,
+      audience: AUDIENCE,
+      loginClaim: "github_login",
+      allowedClients,
+    });
+  const lower = "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d";
+  const upper = lower.toUpperCase();
+  // copied in upper case from somewhere; Entra ID's tokens name the client in lower case
+  for (const [listed, named] of [
+    [upper, lower],
+    [lower, upper],
+    [upper, upper],
+  ] as const) {
+    const verifier = allowing([listed]);
+    assert.equal((await verifier(await token({ claims: { azp: named } }))).login, "petra", `${listed} / azp ${named}`);
+    assert.equal((await verifier(await token({ claims: { appid: named } }))).login, "petra", `${listed} / appid`);
+  }
+  // still the whole GUID: another one, or one digit short, is refused
+  const verifier = allowing([upper]);
+  assert.equal(
+    await codeOf(verifier(await token({ claims: { azp: "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8e" } }))),
+    "auth/client-not-allowed",
+  );
+  assert.equal(await codeOf(verifier(await token({ claims: { azp: lower.slice(0, -1) } }))), "auth/client-not-allowed");
+  // a client id that is no GUID keeps its case (Keycloak may tell designiq-web from DESIGNIQ-WEB)
+  assert.equal(
+    await codeOf(allowing(["DESIGNIQ-WEB"])(await token({ claims: { azp: "designiq-web" } }))),
+    "auth/client-not-allowed",
+  );
 });
 
 test("a token without an expiry is refused (review L67)", async () => {

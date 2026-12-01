@@ -137,34 +137,56 @@ Administrator:
      ([the same page](https://learn.microsoft.com/en-us/entra/identity-platform/schema-extensions)).
      A claims mapping policy needs `acceptMappedClaims` (single tenant) or a custom signing key,
      else Entra ID answers `AADSTS50146`
-     ([Microsoft: claims customization](https://learn.microsoft.com/en-us/entra/identity-platform/jwt-claims-customization)),
-     and the mapped claim needs a name without the `extn.` prefix, which Entra ID reserves
+     ([Microsoft: claims customization](https://learn.microsoft.com/en-us/entra/identity-platform/jwt-claims-customization)).
+     `acceptMappedClaims` also bounds the token's audience: "AcceptMappedClaims is only supported
+     for a token audience matching the application GUID or an audience within the tenant's
+     verified domains" (`AADSTS501461`, the same page). designIQ's v2 tokens meet that (their
+     `aud` is the client id); the v1 path below (`aud` `api://<client id>`) does not. The mapped
+     claim needs a name without the `extn.` prefix, which Entra ID reserves
      ([Microsoft: claims customization reference](https://learn.microsoft.com/en-us/entra/identity-platform/reference-claims-customization));
-     set `LIVE_OIDC_LOGIN_CLAIM` to that name. This step's optional claim works only for an
-     extension registered on designIQ's own app registration.
+     set `LIVE_OIDC_LOGIN_CLAIM` to that name. Untested here: only your tenant shows the mapped
+     claim in a token ([below](#what-was-proven-and-what-only-a-real-tenant-can-prove)). This
+     step's optional claim works only for an extension registered on designIQ's own app
+     registration.
    - **Who can write the value decides whose GitLab rights a person gets.** Not only your
      administrators: "All authorized applications in the tenant can read and write data on any
-     extension properties defined on an instance of the target directory object", and writing it
-     takes "the same privileges it uses to read from or write to that resource instance"
+     extension properties defined on an instance of the target directory object", and "in a
+     delegated scenario, an app can update any user's extension data only if it's granted the
+     User.ReadWrite.All permission and the signed-in user has a supported Microsoft Entra
+     administrator role"
      ([Microsoft Graph: extensibility overview](https://learn.microsoft.com/en-us/graph/extensibility-overview)).
-     That is every User Administrator and every application holding `User.ReadWrite.All` or
-     `Directory.ReadWrite.All`: list them for the pentest. Whether people can set their own value
-     (`PATCH /me` with no more than `User.ReadWrite`) Microsoft does not say. Test it in your tenant
-     before the pilot, as a person without an administrator role in Graph Explorer, with a client
-     that person may consent to; only `403 Authorization_RequestDenied` from the directory counts
-     as a pass, a consent refusal proves nothing.
+     Microsoft does not list those roles, so the pentest's list of writers names at least: every
+     Global Administrator; everyone holding a role with `microsoft.directory/users/basic/update`
+     (User Administrator, Directory Writers, Intune Administrator, Authentication Administrator,
+     Privileged Authentication Administrator, the deprecated Partner Tier1 and Tier2 Support, and
+     any custom role with it:
+     [Microsoft: built-in roles](https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/permissions-reference));
+     every application holding the application permission `User.ReadWrite.All` or
+     `Directory.ReadWrite.All`; and every application with a delegated grant of either, in the
+     hands of anyone holding one of those roles. Which of these roles can write an extension
+     value, and whether people can set their own (`PATCH /me` with no more than `User.ReadWrite`),
+     Microsoft does not say. Test both in your tenant before the pilot, in Graph Explorer: someone
+     in each of those roles your tenant assigns writes another person's value, and a person
+     without an administrator role writes their own, with a client that person may consent to.
+     Only `403 Authorization_RequestDenied` from the directory counts as a refusal; a consent
+     refusal proves nothing.
    - **GitLab usernames must stay put.** "By default, users can change their usernames"
      ([GitLab: user settings](https://docs.gitlab.com/administration/user_settings/)), and a name
-     freed that way can be taken by someone else, who then gets the rights of every claim that
-     names it. Set `gitlab_rails['gitlab_username_changing_enabled'] = false` in
-     `/etc/gitlab/gitlab.rb` (the same page), and block the GitLab accounts of people who leave
-     instead of deleting them, which would free their names.
+     freed that way can be taken by someone else: every person whose claim names it then acts
+     with that account's GitLab rights and under its name. Set
+     `gitlab_rails['gitlab_username_changing_enabled'] = false` in `/etc/gitlab/gitlab.rb` (the
+     same page), and block the GitLab accounts of people who leave instead of deleting them, which
+     would free their names.
    - **A host with a GitHub App beside the GitLab** takes the GitHub login the same way
      (`githubLogin`) and names two claims: `LIVE_OIDC_LOGIN_CLAIM=extn.githubLogin` and
      `LIVE_OIDC_GITLAB_LOGIN_CLAIM=extn.gitlabUsername`. Everyone then needs a GitHub login in the
      directory: a token without it is refused, so a person with only a GitLab account cannot sign
      in at all. Copy each login from your GitHub organization's member list, never a guess:
-     anyone can register a free GitHub login.
+     anyone can register a free GitHub login. A GitHub login can be renamed, and "your old
+     username becomes available for anyone else to claim"
+     ([GitHub: username changes](https://docs.github.com/en/account-and-profile/concepts/username-changes)),
+     which no setting of yours prevents: compare the directory's values with the organization's
+     member list regularly and when someone leaves.
 
 8. **Enterprise applications > designIQ > Properties: Assignment required = Yes**, then **Users
    and groups**: assign the group of the pilot's people. Without assignment everyone in the tenant
@@ -207,7 +229,9 @@ not start without them.
 | boot      | `LIVE_OIDC_ALLOWED_CLIENTS does not list LIVE_OIDC_CLIENT_ID (...)`                                                     | Add designIQ's client id: the browser sign-in's token is issued to it                                  |
 | warning   | `LIVE_OIDC_ISSUER is Entra ID and LIVE_MCP_SCOPES is unset: AI clients (MCP) ask Entra ID for no scope ...`             | [The AI clients' steps and values](#ai-clients-mcp-at-entra-id-directly)                               |
 | warning   | `LIVE_MCP_SCOPES names <scope>, a scope of <resource>, and AI clients (MCP) send the resource https://<host>/mcp ...`   | The Application ID URI it names (AI clients' step 1), and the scope under it                           |
+| warning   | `LIVE_MCP_SCOPES (...) names no scope of designIQ's app registration ...`                                               | The full scope `https://<host>/mcp/designiq.access` (AI clients' step 1); a bare scope is Graph's      |
 | warning   | `LIVE_MCP_CLIENT_ID is unset ...`, `LIVE_MCP_CLIENT_ID is designIQ's own app registration ...`                          | The AI clients' app registration (AI clients' step 2) and its id                                       |
+| warning   | `LIVE_MCP_CLIENT_ID (...) is not in LIVE_OIDC_ALLOWED_CLIENTS ...`                                                      | The AI clients' app id in `LIVE_OIDC_ALLOWED_CLIENTS`                                                  |
 | sign-in   | `the identity provider issued this token for Microsoft Graph ...`                                                       | `LIVE_OIDC_SCOPE` (a host whose issuer the check did not recognise)                                    |
 | sign-in   | `token not issued by the configured IdP (its issuer: https://sts.windows.net/...)`, `Entra ID issued a v1 access token` | `requestedAccessTokenVersion` 2 (step 6)                                                               |
 | sign-in   | `token not issued for this resource (its audience: <id>)`                                                               | `LIVE_OIDC_AUDIENCE`: the client id (v2) or the App ID URI (v1)                                        |
@@ -244,13 +268,25 @@ On top of the browser sign-in's steps 1 to 8 above:
    The same scope now has a second name, `https://<host>/mcp/designiq.access`, which AI clients ask
    for; the browser sign-in keeps `api://<client id>/designiq.access`.
 2. **App registrations > New registration: `designIQ AI clients`.** Single tenant, no redirect URI
-   yet. Then **Authentication > Add a platform > Mobile and desktop applications**, custom redirect
-   URI `http://localhost/callback`. Claude Code listens on a port of its own
+   yet. Then **Authentication > Add Redirect URI** (the older view: _Add a platform_), the tile
+   **Mobile and desktop applications**, custom redirect URI `http://localhost/callback`
+   ([Microsoft: add a redirect URI](https://learn.microsoft.com/en-us/entra/identity-platform/how-to-add-redirect-uri)).
+   Claude Code listens on a port of its own
    (`http://localhost:<port>/callback`), and "the port component (for example, :5001 or :443) is
    ignored for the purposes of matching a localhost redirect URI"
    ([Microsoft: redirect URI restrictions](https://learn.microsoft.com/en-us/entra/identity-platform/reply-url));
-   the path must match. No client secret: it is a public client. Note its _Application (client)
-   ID_: it becomes `LIVE_MCP_CLIENT_ID`. It has to be an app registration of its own: designIQ's
+   the path must match. No client secret: it is a public client. Leave _Allow public client
+   flows_ at **No**: Claude Code signs in with the authorization code and PKCE, and the redirect
+   URI already makes this app a public client ("Microsoft Entra ID infers the application type
+   from the replyUrlsWithType by default",
+   [Microsoft: app manifest](https://learn.microsoft.com/en-us/entra/identity-platform/reference-app-manifest)).
+   The setting would add the device code flow, and "By default, allow public client flow in your
+   app registration should be disabled unless" an app needs that flow
+   ([Microsoft: public and confidential clients](https://learn.microsoft.com/en-us/entra/identity-platform/msal-client-applications)):
+   with it on, anyone anywhere could start a device code sign-in with this app's id, have a
+   person enter the code, and get a designIQ token in that person's name that
+   `LIVE_OIDC_ALLOWED_CLIENTS` takes. Note its _Application (client) ID_: it becomes
+   `LIVE_MCP_CLIENT_ID`. It has to be an app registration of its own: designIQ's
    asking for its own scope with the resource `https://<host>/mcp` is refused, "This scenario is
    supported only if the resource that's specified is using the GUID-based application ID"
    (`AADSTS90009`,
@@ -285,6 +321,13 @@ clients listed (the token's `azp`; `appid` in a v1 token): designIQ's own client
 browser sign-in gets, and the AI clients' app. Any other is refused with
 `401 auth/client-not-allowed` and a `security: 401 auth/client-not-allowed ...` line in the log.
 An AI client you add later (claude.ai's own app registration, below) needs its id there too.
+The ids are compared in any case, as Entra ID takes them.
+
+The setting limits app registrations, not software. The id of a public client is no secret: any
+program can sign in with a listed one, through a localhost redirect on the person's own machine,
+or through the device code flow from anywhere when that app allows it. That is why the AI
+clients' app keeps _Allow public client flows_ at **No** (step 2), and why no client of someone
+else's that answers the device code flow (VS Code's, below) belongs in the list.
 
 ### Each person
 
@@ -297,7 +340,8 @@ The Connect an AI client dialog hands people the first line for your host. `clau
 opens the browser: Entra ID's sign-in, with your conditional access and MFA, then back to Claude
 Code (`--no-browser` prints the address to open elsewhere); `claude mcp list` shows designiq
 connected. Claude Code asks for `https://<host>/mcp/designiq.access offline_access` and renews its
-token by itself.
+token with a refresh, which the first sign-in in your tenant must confirm
+([below](#what-was-proven-and-what-only-a-real-tenant-can-prove)).
 
 ### Which AI clients, for the pilot
 
@@ -311,13 +355,25 @@ token by itself.
   `https://claude.ai/api/mcp/auth_callback`, a client secret, `designiq.access` with admin consent)
   entered under _Use your own OAuth client_, its id in `LIVE_OIDC_ALLOWED_CLIENTS`. Someone else
   reported this working with Entra ID in
-  [anthropics/claude-ai-mcp#977 "Entra ID (v2.0): authorize request rejected with AADSTS9010010 when scopes_supported advertises short scope names"](https://github.com/anthropics/claude-ai-mcp/issues/977).
-- **VS Code**: unverified. It signs in with its own Microsoft account provider and its own client
-  id, which Microsoft's guide for App Service has the API preauthorize: "In the Client ID field,
-  enter the Visual Studio Code client ID: aebc6443-996d-45c2-90f0-388ff96faa56"
+  [anthropics/claude-ai-mcp#977](https://github.com/anthropics/claude-ai-mcp/issues/977)
+  (`AADSTS9010010` with short scope names, the fully qualified scope confirmed as the fix).
+- **VS Code**: not for the pilot. It signs in with its own Microsoft account provider and its own
+  client id, which Microsoft's guide for App Service has the API preauthorize: "In the Client ID
+  field, enter the Visual Studio Code client ID: aebc6443-996d-45c2-90f0-388ff96faa56"
   ([Microsoft: MCP server with VS Code](https://learn.microsoft.com/en-us/azure/app-service/configure-authentication-mcp-server-vscode)).
-  designIQ > Expose an API > _Authorized client applications_ takes it, and
-  `LIVE_OIDC_ALLOWED_CLIENTS` needs it. Whether it sends the resource only a try shows.
+  Do not do that for designIQ: keep it out of designIQ > Expose an API > _Authorized client
+  applications_ and out of `LIVE_OIDC_ALLOWED_CLIENTS`. That client id answers the device code
+  flow (Microsoft's device code endpoint gave a user code for it on 2026-11-30), and
+  preauthorized it needs no consent: "Pre-authorize only those client applications you trust
+  since your users won't have the opportunity to decline consent"
+  ([Microsoft: expose a web API](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-configure-app-expose-web-apis)).
+  Anyone anywhere could then start a device code sign-in for designIQ's scope with it, have a
+  person enter the code, and get a designIQ token in that person's name, which the allowlist
+  takes. If VS Code is preauthorized all the same, a Conditional Access policy must block the
+  device code flow for designIQ (_Conditions > Authentication flows > Device code flow_, grant
+  _Block access_:
+  [Microsoft: block authentication flows](https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-block-authentication-flows)),
+  and the pentest tries a device code sign-in with VS Code's id against it.
 - **Clients without a registered client id** (Client ID Metadata Documents): Entra ID serves them
   at a versioned authority, `https://login.microsoftonline.com/<tenant id>/oauth21/2026-08`, in
   preview: "This preview is provided without a service-level agreement and isn't recommended for
@@ -408,7 +464,8 @@ Manager) standing in for designIQ's: a request without a scope refused (`AADSTS9
 resource beside the scope taken when it is an identifier URI of the scope's application (with or
 without a trailing slash, another identifier URI of the same application, its client id) and
 refused with `AADSTS9010010` when it is another URL, a path under an identifier URI or another
-application's; a localhost redirect URI on any port. That an identifier URI with a path, such as
+application's; a localhost redirect URI on any port; the device code endpoint giving a user code
+for VS Code's client id. That an identifier URI with a path, such as
 `https://<host>/mcp`, behaves the same for your own app registration is the reading of these
 probes, not a probe.
 
@@ -454,15 +511,18 @@ that Entra ID's token endpoint issues the token for the code with `resource=http
 and renews it with a refresh that sends the resource again (the stand-in and the mock assume it
 checks the resource as the authorize endpoint does; Microsoft's token endpoint refuses a made-up
 code before it looks at the resource, so it could not be probed); that your tenant's identifier
-URI policy takes `https://<host>/mcp`; consent and assignment for the AI clients' app; and that
+URI policy takes `https://<host>/mcp`; consent and assignment for the AI clients' app; that it
+signs in with _Allow public client flows_ at **No** and refuses a device code sign-in; and that
 tokens the AI clients' app asks for carry `extn.gitlabUsername` (designIQ's optional claim). An
 hour in any tenant with a verified domain settles the first before the pilot: an app registration
 with such an identifier URI, a public client with consent for its scope, a manual sign-in with
 PKCE, the token request with the resource, then a refresh.
 
 **Only a real tenant shows** besides: the claims of Entra ID's real tokens (the optional claims,
-the directory extension's `extn.` name, the v1 path), consent and assignment prompts, the `AADSTS`
-codes of an expired secret, Keycloak's handling of Entra ID's real ID token, conditional access
-and MFA in both flows, RP-initiated sign-out at Entra ID, the lifetime of refresh tokens and their
-end when a person is disabled, and the clients marked unverified above. Try the sign-in with one
-test person before the pilot's people.
+the directory extension's `extn.` name, the v1 path, the client id in lower case in `azp`), the
+claims mapping route for an Entra Connect extension (the mapped claim in the token, `AADSTS50146`
+and `AADSTS501461`), consent and assignment prompts, the `AADSTS` codes of an expired secret,
+Keycloak's handling of Entra ID's real ID token, conditional access and MFA in both flows,
+RP-initiated sign-out at Entra ID, the lifetime of refresh tokens and their end when a person is
+disabled, and the clients marked unverified above. Try the sign-in with one test person before
+the pilot's people.
