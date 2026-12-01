@@ -218,8 +218,9 @@ Each person runs this once on their computer, then `/mcp` in Claude Code signs t
 browser. With `LIVE_MCP_CLIENT_ID` and `LIVE_MCP_CALLBACK_PORT` set to that client
 ([configuration.md](configuration.md#oidc-token-auth-mcp--headless--browser-sso)), the start
 page's **Connect an AI client** dialog hands people this command for your host. How to register
-the client at Keycloak and others, why Entra ID needs a Keycloak broker for AI clients, and other
-MCP clients: [Connect an AI client](../mcp-integration.md#connect-an-ai-client). A `LIVE_AUTH=none` host
+the client at Keycloak and others, how AI clients sign in at Entra ID directly (an Application ID
+URI and an app registration for them, [entra-id.md](entra-id.md#ai-clients-mcp-at-entra-id-directly)),
+and other MCP clients: [Connect an AI client](../mcp-integration.md#connect-an-ai-client). A `LIVE_AUTH=none` host
 needs no sign-in at all. A computer that does not trust your internal CA cannot connect:
 [client machines](corporate-network.md#client-machines). Set `LIVE_MCP_READONLY=1` to serve
 the read tools only, `LIVE_MCP_BPMN_EDIT=1` to add the semantic BPMN tools (ADR 0009). Tool

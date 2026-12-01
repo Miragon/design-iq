@@ -135,6 +135,14 @@ Re-evaluated after two facts changed:
   answer, not code: a broker IdP (WorkOS AuthKit, Keycloak with identity
   brokering) in front of the corporate directory. This transfers operating
   cost to the customer and must be stated as such.
+  _Amended 2026-11-30:_ Entra ID is no longer one of them. It takes the
+  `resource` when it is an Application ID URI of the scope's application, so
+  it fronts MCP directly once designIQ's app registration has
+  `https://<host>/mcp` as a second identifier URI and AI clients have an app
+  registration of their own
+  ([on-prem/entra-id.md](../on-prem/entra-id.md#ai-clients-mcp-at-entra-id-directly)).
+  The broker stays the answer for a host name on no domain verified in the
+  tenant and for clients that need dynamic registration or PKCE metadata.
 - **The resource-server surface was hardened for exact-match clients**
   (per-resource RFC 9728 metadata for `/mcp`, audience literal-set with
   trailing-slash twins, optional challenge scopes, CORS on the public auth

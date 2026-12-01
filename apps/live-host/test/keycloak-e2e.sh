@@ -14,6 +14,10 @@
 #       stub, the human (IdP name) as git author
 #   K5  fail closed: a token without github_login (user "nobody") is refused
 #       at /api/me, at /mcp and at the browser login's callback
+#   K6  the client allowlist (LIVE_OIDC_ALLOWED_CLIENTS) on Keycloak's real tokens:
+#       designiq-web and designiq-mcp listed, the browser login and the MCP bearer
+#       go on; designiq-mcp left out, its bearer is refused (auth/client-not-allowed,
+#       a security line in the log) while the browser login still works
 #
 # Run: bash test/keycloak-e2e.sh   (not part of `pnpm test` — needs Docker;
 # ports 8080, 8301 and 8399 must be free)
@@ -98,7 +102,8 @@ grep -q 'LIVE_AUTH=oidc needs LIVE_OIDC_ISSUER' "$E2E/host-noidp.log" \
   || bad "K1: expected the prerequisite error, got: $(tail -3 "$E2E/host-noidp.log")"
 
 host "${OIDC[@]}" >"$E2E/host.log" 2>&1 &
-PIDS+=($!)
+HOST_PID=$!
+PIDS+=("$HOST_PID")
 curl -sf --retry 30 --retry-delay 1 --retry-all-errors -o /dev/null "$HOST/healthz" \
   || { echo "the Live Host did not come up:"; tail -20 "$E2E/host.log"; exit 2; }
 CFG=$(curl -s "$HOST/api/config")
@@ -156,10 +161,42 @@ NMCP=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer 
 NLOGIN=$(node "$HERE/keycloak-flows.ts" login "$HOST" nobody nobody 2>&1 >/dev/null)
 echo "$NLOGIN" | grep -q 'callback → HTTP 401' && ok "K5c: the browser login refuses nobody at the callback" || bad "K5c: $NLOGIN"
 
+# ═══ K6: the client allowlist on Keycloak's real tokens ═══
+# the realm's access tokens name their client in azp: designiq-web for the browser login,
+# designiq-mcp for AI clients. The host restarts on the same data with the allowlist set
+restart() {
+  local log="$1"; shift
+  kill "$HOST_PID" 2>/dev/null; wait "$HOST_PID" 2>/dev/null
+  host "${OIDC[@]}" "$@" >"$log" 2>&1 &
+  HOST_PID=$!
+  PIDS+=("$HOST_PID")
+  curl -sf --retry 30 --retry-delay 1 --retry-all-errors -o /dev/null "$HOST/healthz" \
+    || { echo "the Live Host did not come up:"; tail -20 "$log"; exit 2; }
+}
+restart "$E2E/host-allow-both.log" LIVE_OIDC_ALLOWED_CLIENTS=designiq-web,designiq-mcp
+ASID=$(flow login "$HOST" petra petra) || ASID=""
+AME=$(curl -s -H "cookie: designiq_sid=$ASID" "$HOST/api/me")
+ABME=$(curl -s -H "Authorization: Bearer $TOKEN" "$HOST/api/me")
+echo "$AME" | grep -q '"login": *"petra"' && echo "$ABME" | grep -q '"login": *"petra"' \
+  && grep -q 'only tokens issued to designiq-web, designiq-mcp (LIVE_OIDC_ALLOWED_CLIENTS)' "$E2E/host-allow-both.log" \
+  && ok "K6: both realm clients listed: the browser login and the designiq-mcp bearer go on" \
+  || bad "K6: browser $AME / bearer $ABME"
+restart "$E2E/host-allow-web.log" LIVE_OIDC_ALLOWED_CLIENTS=designiq-web
+WME=$(curl -s -w '\n%{http_code}' -H "Authorization: Bearer $TOKEN" "$HOST/api/me")
+WMCP=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H "content-type: application/json" -d '{}' "$HOST/mcp")
+echo "$WME" | grep -q '"code": *"auth/client-not-allowed"' && [ "$(echo "$WME" | tail -1)" = 401 ] && [ "$WMCP" = 401 ] \
+  && grep -q 'security: 401 auth/client-not-allowed on GET /api/me: token issued to the client application designiq-mcp' "$E2E/host-allow-web.log" \
+  && ok "K6b: designiq-mcp left out: its bearer is refused at /api/me and /mcp, with a security line" \
+  || bad "K6b: /api/me $WME, /mcp $WMCP; log: $(grep -c client-not-allowed "$E2E/host-allow-web.log")"
+WSID=$(flow login "$HOST" petra petra) || WSID=""
+WSME=$(curl -s -H "cookie: designiq_sid=$WSID" "$HOST/api/me")
+echo "$WSME" | grep -q '"login": *"petra"' && ok "K6c: …while the browser login (designiq-web) still works" || bad "K6c: $WSME"
+
 echo
 echo "── $PASS passed, $FAIL failed ──"
 if [ "$FAIL" -ne 0 ]; then
   echo "── flow helper stderr ──"; cat "$E2E/flows.log" 2>/dev/null
   echo "── host log (tail) ──"; tail -30 "$E2E/host.log"
+  for log in "$E2E"/host-allow-*.log; do [ -f "$log" ] && { echo "── $(basename "$log") (tail) ──"; tail -15 "$log"; }; done
 fi
 [ "$FAIL" -eq 0 ]

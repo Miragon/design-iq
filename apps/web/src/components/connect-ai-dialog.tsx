@@ -5,8 +5,8 @@
  * that connects Claude Code to it, and what signing in takes on this host
  * (nothing on a LIVE_AUTH=none host; the organization's sign-in in the
  * browser otherwise), with the setup guide for every other client. An IdP
- * that registers no clients itself (Keycloak, Entra ID behind a broker) needs
- * the client the administrator registered: the host names it
+ * that registers no clients itself (Keycloak, Entra ID) needs the client the
+ * administrator registered: the host names it
  * (AppConfig.mcpClient), and the command carries it (finding 21). Each
  * snippet is selected whole by a click and copied by its button; a browser
  * that keeps the clipboard from the page (no secure context) says so.

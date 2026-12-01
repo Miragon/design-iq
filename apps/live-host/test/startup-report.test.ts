@@ -233,14 +233,21 @@ test("an Entra ID issuer: the report names its tenant and token version, and a v
     ...fullOidc,
     issuer: `https://login.microsoftonline.com/${tenant}/v2.0`,
     scope: "openid profile email api://designiq/designiq.access",
+    mcpScopes: ["http://localhost:8301/mcp/designiq.access"],
+    mcpClientId: "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d",
     entra: { tenant, version: 2 as const },
   };
   const unset = startupReport(recommended({ oidc: entraOidc }));
   assert.equal(
     line(unset.lines, "oidc"),
     `oidc      : Entra ID tenant ${tenant}, v2 tokens, scope "openid profile email api://designiq/designiq.access". ` +
-      "AI clients (MCP) cannot sign in at Entra ID directly: they need a broker IdP in front of it (docs/on-prem/entra-id.md)",
+      'AI clients (MCP): scope "http://localhost:8301/mcp/designiq.access", resource http://localhost:8301/mcp, ' +
+      "client 5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d (docs/on-prem/entra-id.md)",
   );
+  // the line keeps its place: right after the auth line, before the MCP endpoint's
+  const auth = unset.lines.findIndex((l) => l.startsWith("auth      : "));
+  assert.ok(unset.lines[auth + 1]?.startsWith("oidc      : Entra ID tenant"), unset.lines.join("\n"));
+  assert.ok(unset.lines[auth + 2]?.startsWith("mcp       : "), unset.lines.join("\n"));
   const warning = "warning   : LIVE_OIDC_AUDIENCE is unset, so a token must carry LIVE_PUBLIC_URL as its audience";
   assert.ok(
     unset.lines.some((l) => l.startsWith(warning)),
@@ -257,6 +264,76 @@ test("an Entra ID issuer: the report names its tenant and token version, and a v
   // another IdP has no such line, and LIVE_AUTH=none has no sign-in to describe
   assert.equal(line(startupReport(recommended()).lines, "oidc"), undefined);
   assert.equal(line(startupReport(settings({ oidc: entraOidc })).lines, "oidc"), undefined);
+});
+
+test("AI clients on an Entra ID issuer: the line says what they ask for, and each gap entraMcpProblems finds is a warning", () => {
+  const tenant = "6f1d2c3b-4a59-4e8d-9c7b-0a1b2c3d4e5f";
+  const problem =
+    "LIVE_OIDC_ISSUER is Entra ID and LIVE_MCP_SCOPES is unset: AI clients (MCP) ask Entra ID for no scope";
+  const oidc = {
+    ...fullOidc,
+    issuer: `https://login.microsoftonline.com/${tenant}/v2.0`,
+    audience: "client-id",
+    entra: { tenant, version: 2 as const, mcpProblems: [`${problem} ...`] },
+  };
+  const report = startupReport(recommended({ oidc }));
+  assert.match(
+    line(report.lines, "oidc") ?? "",
+    /\. AI clients \(MCP\): no scope advertised \(LIVE_MCP_SCOPES\), so Entra ID refuses them \(docs\/on-prem\/entra-id\.md\)$/,
+  );
+  assert.doesNotMatch(line(report.lines, "oidc") ?? "", /cannot sign in/);
+  assert.deepEqual(report.warnings, [`${problem} ...`]);
+  assert.ok(report.lines.includes(`warning   : ${problem} ...`));
+  // a boot refused before the banner names it too
+  assert.ok(startupWarningLines(recommended({ oidc })).includes(`warning   : ${problem} ...`));
+});
+
+test("LIVE_OIDC_ALLOWED_CLIENTS: the auth line names the clients, a dialog client outside them is warned of", () => {
+  const allowed = startupReport(
+    recommended({
+      oidc: { ...fullOidc, allowedClients: ["designiq-web", "designiq-mcp"], mcpClientId: "designiq-mcp" },
+    }),
+  );
+  assert.equal(
+    line(allowed.lines, "auth"),
+    "auth      : OIDC, browser SSO + bearer JWT (https://idp.example.com/realms/designiq), only tokens issued to " +
+      "designiq-web, designiq-mcp (LIVE_OIDC_ALLOWED_CLIENTS)",
+  );
+  assert.deepEqual(allowed.warnings, []);
+  const outside = startupReport(
+    recommended({ oidc: { ...fullOidc, allowedClients: ["designiq-web"], mcpClientId: "designiq-mcp" } }),
+  );
+  assert.deepEqual(outside.warnings, [
+    "LIVE_MCP_CLIENT_ID (designiq-mcp) is not in LIVE_OIDC_ALLOWED_CLIENTS: the tokens of the AI clients the " +
+      "Connect an AI client dialog hands it to are refused (auth/client-not-allowed)",
+  ]);
+  // an Entra ID GUID in another case is the same client (Entra ID takes it in any case);
+  // any other id keeps its case
+  const guid = "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d";
+  for (const [allowedClients, mcpClientId] of [
+    [[guid], guid.toUpperCase()],
+    [[guid.toUpperCase()], guid],
+  ] as const) {
+    assert.deepEqual(
+      startupReport(recommended({ oidc: { ...fullOidc, allowedClients, mcpClientId } })).warnings,
+      [],
+      `${allowedClients[0]} / ${mcpClientId}`,
+    );
+  }
+  assert.equal(
+    startupReport(recommended({ oidc: { ...fullOidc, allowedClients: ["designiq-mcp"], mcpClientId: "DESIGNIQ-MCP" } }))
+      .warnings.length,
+    1,
+  );
+  // unset: the line as before, no warning
+  assert.equal(
+    line(startupReport(recommended({ oidc: { ...fullOidc, mcpClientId: "designiq-mcp" } })).lines, "auth"),
+    "auth      : OIDC, browser SSO + bearer JWT (https://idp.example.com/realms/designiq)",
+  );
+  // LIVE_AUTH=none ignores it, as every LIVE_OIDC_* setting
+  assert.deepEqual(startupReport(settings({ oidc: { allowedClients: ["designiq-web"] } })).warnings, [
+    "LIVE_OIDC_ALLOWED_CLIENTS is set but LIVE_AUTH=none ignores it: an unauthenticated host has no login",
+  ]);
 });
 
 test("OIDC without SESSION_ENC_KEY: logins in flight break on a restart", () => {

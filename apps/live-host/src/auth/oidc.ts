@@ -16,6 +16,16 @@
  * user-editable in many IdPs; falling back would let anyone who can rename
  * themselves at the IdP authorize as an arbitrary GitHub identity.
  *
+ * CLIENT ALLOWLIST (optional, LIVE_OIDC_ALLOWED_CLIENTS): the audience says the token is
+ * for designIQ, not which application asked for it. Every client the IdP lets ask for
+ * designIQ's audience gets tokens this host takes (at Entra ID: any app of the tenant
+ * that has consent for designIQ's scope). With `allowedClients`, a token whose `azp`
+ * (OIDC, Keycloak, Entra ID v2), else `appid` (Entra ID v1), else `client_id` (RFC 9068,
+ * WorkOS AuthKit) is not listed is refused, auth/client-not-allowed. A GUID is compared
+ * in any case, as Entra ID takes it (domain/client-id.ts). Unset: not checked, as before.
+ * It names app registrations, not software: any program can use a listed public client's
+ * id (docs/on-prem/entra-id.md).
+ *
  * The interactive browser login (auth/oidc-login.ts) hands its access token to this
  * same verifier. A token that cannot pass is refused with the change that would let it
  * (refusalOf): a Microsoft Graph token, Entra ID's other token version, an audience
@@ -24,6 +34,7 @@
 import { AppError } from "@designiq/http-kit";
 import { createRemoteJWKSet, decodeJwt, decodeProtectedHeader, errors as joseErrors, jwtVerify } from "jose";
 
+import { clientKey } from "../domain/client-id.ts";
 import { entraIssuerHint, isGraphToken } from "./entra.ts";
 
 export interface OidcVerifierConfig {
@@ -50,6 +61,11 @@ export interface OidcVerifierConfig {
    * tenant A replayed at cell B fails here (the claim is IdP-injected from the
    * org membership, not client-influencable). Empty/absent → not enforced. */
   requiredClaims?: Record<string, string>;
+  /** the client applications whose tokens are taken (LIVE_OIDC_ALLOWED_CLIENTS): a token's
+   *  `azp`, else its `appid` (Entra ID's v1 tokens), else its `client_id` (RFC 9068), must
+   *  be one of them, compared exactly but for the case of a GUID (domain/client-id.ts).
+   *  Absent or empty: any client the issuer and audience admit (not checked) */
+  allowedClients?: readonly string[];
   /** how long one JWKS fetch may take (jose's default: 5 s) */
   jwksTimeoutMs?: number;
 }
@@ -92,6 +108,7 @@ export function makeOidcVerifier(cfg: OidcVerifierConfig): OidcVerify {
     cfg.jwksTimeoutMs === undefined ? undefined : { timeoutDuration: cfg.jwksTimeoutMs },
   );
   const audience = expandAudienceTwins(cfg.audience);
+  const allowedClients = cfg.allowedClients?.length ? new Set(cfg.allowedClients.map(clientKey)) : undefined;
   return async (token) => {
     // what the token says before its signature is checked: it can only refuse it, with
     // the change that would make it pass (an IdP misconfigured, docs/on-prem/entra-id.md)
@@ -112,6 +129,20 @@ export function makeOidcVerifier(cfg: OidcVerifierConfig): OidcVerify {
           status: 401,
           expose: true,
         });
+      }
+    }
+    // the client application the token was issued to, checked on the signed claims only
+    if (allowedClients) {
+      const client = clientOf(payload);
+      if (client === undefined || !allowedClients.has(clientKey(client))) {
+        throw new AppError(
+          "auth/client-not-allowed",
+          client === undefined
+            ? "token names no client application (no azp, appid or client_id claim), and LIVE_OIDC_ALLOWED_CLIENTS " +
+                "takes only the tokens of the clients it lists"
+            : `token issued to the client application ${shown(client)}, which LIVE_OIDC_ALLOWED_CLIENTS does not list`,
+          { status: 401, expose: true },
+        );
       }
     }
     const login = payload[cfg.loginClaim];
@@ -179,6 +210,16 @@ function refusalOf(token: string, issuer: string, audience: string[]): AppError 
         "URI for a v1 token)",
       { status: 401, expose: true },
     );
+  }
+  return undefined;
+}
+
+/** the client application a token was issued to: `azp` (OIDC; Keycloak, Entra ID's v2
+ *  tokens), else `appid` (Entra ID's v1 tokens), else `client_id` (RFC 9068 section 2.2;
+ *  WorkOS AuthKit names no `azp`); undefined when it names none */
+function clientOf(payload: Record<string, unknown>): string | undefined {
+  for (const claim of [payload.azp, payload.appid, payload.client_id]) {
+    if (typeof claim === "string" && claim.length > 0) return claim;
   }
   return undefined;
 }

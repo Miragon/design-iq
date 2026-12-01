@@ -80,10 +80,24 @@ What a client needs beyond the URL depends on how the IdP registers clients:
 - **The IdP registers clients itself** (WorkOS AuthKit with dynamic client registration): the
   command without either flag; the client registers on its first sign-in. Leave
   `LIVE_MCP_CLIENT_ID` unset.
-- **Microsoft Entra ID** cannot sign AI clients in directly: it offers no client registration,
-  serves no RFC 8414 metadata where clients look first, names no PKCE method and refuses the
-  `resource` parameter clients send. They sign in through Keycloak brokering Entra ID
-  ([on-prem/entra-id.md](on-prem/entra-id.md#ai-clients-mcp-keycloak-brokering-entra-id)).
+- **Microsoft Entra ID** registers no clients either, and takes the `resource` parameter clients
+  send only when it is an Application ID URI of designIQ's app registration. So that app
+  registration gets `https://<host>/mcp` as a second Application ID URI, and AI clients an app
+  registration of their own: a public client with the redirect URI `http://localhost/callback`
+  and admin consent for designIQ's scope. Set `LIVE_MCP_SCOPES=https://<host>/mcp/designiq.access`
+  and `LIVE_MCP_CLIENT_ID` to that app's id, and the dialog's command carries `--client-id`, with
+  no callback port (Entra ID ignores the port of a localhost redirect):
+
+  ```sh
+  claude mcp add --transport http designiq https://design.example.com/mcp \
+    --client-id <AI clients application id>
+  ```
+
+  The steps, what was proven and what the first sign-in in your tenant must confirm:
+  [on-prem/entra-id.md](on-prem/entra-id.md#ai-clients-mcp-at-entra-id-directly). Claude Code is
+  the AI client supported there for now. A host name on no domain verified in the tenant (the
+  Application ID URI needs one) signs AI clients in through Keycloak brokering Entra ID
+  ([the alternative](on-prem/entra-id.md#ai-clients-mcp-keycloak-brokering-entra-id)).
 
 `claude mcp list` shows `Needs authentication` until the first sign-in; `claude mcp login designiq`
 signs in from the command line (`--no-browser` prints the address to open elsewhere). Behind an

@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { EnvValueError, httpUrl, oneOf, onOff, wholeNumber } from "../src/domain/env-values.ts";
+import { clientIds, EnvValueError, httpUrl, oneOf, onOff, wholeNumber } from "../src/domain/env-values.ts";
 
 test("whole numbers: unset or empty is the default, digits are the number, anything else stops the boot by name", () => {
   assert.equal(wholeNumber({}, "LIVE_SHUTDOWN_MS", 25_000), 25_000);
@@ -56,5 +56,38 @@ test("URLs: an absolute http(s) URL, unset is none; anything a browser cannot op
     assert.throws(() => httpUrl({ LIVE_OIDC_LOGOUT_URL: bad }, "LIVE_OIDC_LOGOUT_URL"), {
       message: `LIVE_OIDC_LOGOUT_URL must be an absolute http(s) URL (got "${bad}")`,
     });
+  }
+});
+
+test("client id lists: separated by commas or blanks, unset is none; a value no client id can be stops the boot", () => {
+  const name = "LIVE_OIDC_ALLOWED_CLIENTS";
+  assert.equal(clientIds({}, name), undefined);
+  assert.equal(clientIds({ [name]: " " }, name), undefined);
+  assert.deepEqual(
+    clientIds({ [name]: "0f9e2b7c-1d2e-4c5b-9a8f-112233445566, 5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d" }, name),
+    ["0f9e2b7c-1d2e-4c5b-9a8f-112233445566", "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d"],
+  );
+  assert.deepEqual(clientIds({ [name]: "designiq-web designiq-mcp,designiq-web" }, name), [
+    "designiq-web",
+    "designiq-mcp",
+  ]);
+  assert.deepEqual(clientIds({ [name]: "https://claude.ai/oauth/claude-code-client-metadata" }, name), [
+    "https://claude.ai/oauth/claude-code-client-metadata",
+  ]);
+  // an Entra ID GUID in lower case, as its tokens name it (Entra ID takes it in any case);
+  // the same GUID in two cases is one client. Any other id keeps its case
+  assert.deepEqual(
+    clientIds(
+      { [name]: "0F9E2B7C-1D2E-4C5B-9A8F-112233445566,0f9e2b7c-1d2e-4c5b-9a8f-112233445566 Designiq-Web" },
+      name,
+    ),
+    ["0f9e2b7c-1d2e-4c5b-9a8f-112233445566", "Designiq-Web"],
+  );
+  for (const bad of [",", "designiq-web;rm -rf", 'a"b', "x".repeat(257)]) {
+    assert.throws(
+      () => clientIds({ [name]: bad }, name),
+      (e: unknown) => e instanceof EnvValueError && e.message.startsWith(`${name} must be OAuth client ids`),
+      bad,
+    );
   }
 });
