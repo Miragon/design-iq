@@ -74,8 +74,13 @@ interface EvaluationLike {
   reportedRuleIndices: number[];
   outputs: Array<Record<string, unknown>>;
   aggregation?: { fn: string; output: string; value: number | null };
-  violation?: string;
+  /** since 0.5.0 an English template and the values of its `{placeholders}` */
+  violation?: { template: string; replacements?: Record<string, string> };
 }
+
+/** the add-on's violation as the text a scenario outcome carries */
+const violationText = ({ template, replacements = {} }: NonNullable<EvaluationLike["violation"]>): string =>
+  template.replace(/{([^}]+)}/g, (placeholder, key: string) => replacements[key] ?? placeholder);
 
 /** the simulation store of the ACTIVE decision-table view (add-on internals we
  *  depend on deliberately — its published surface, see SimulationStore.d.ts) */
@@ -145,7 +150,7 @@ const outcome = (r: EvaluationLike | null | undefined): ScenarioOutcome | undefi
         reported: [...r.reportedRuleIndices],
         outputs: r.outputs,
         ...(r.aggregation ? { aggregation: r.aggregation } : {}),
-        ...(r.violation ? { violation: r.violation } : {}),
+        ...(r.violation ? { violation: violationText(r.violation) } : {}),
       }
     : undefined;
 

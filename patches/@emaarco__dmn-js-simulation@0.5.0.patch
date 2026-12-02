@@ -1,5 +1,5 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index e79f8764e4833d2accd417b18b63ba4600a7b898..7adf0eae3581ab2a30e2a09ecd2e15cbe0690c10 100644
+index e79f8764e4833d2accd417b18b63ba4600a7b898..3b8c6930d0228aa440f6c15ca9daeff9559cc35e 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
 @@ -13919,8 +13919,9 @@ class DecisionRequirementsDiagramEvaluator {
@@ -14,8 +14,26 @@ index e79f8764e4833d2accd417b18b63ba4600a7b898..7adf0eae3581ab2a30e2a09ecd2e15cb
              const inputs = values;
              return { decisionId: decision.id, value: this.decisionTableValue(logic.model, table), table, inputs };
          }
+@@ -14909,8 +14910,15 @@ class RuleRowHighlighter {
+             this.scheduled = undefined;
+             this.apply();
+         };
+-        const id = requestAnimationFrame(apply);
+-        this.scheduled = { cancel: () => cancelAnimationFrame(id) };
++        // designIQ: without requestAnimationFrame (jsdom) fall back to a timeout, as 0.4.0 did (see pnpm-workspace.yaml)
++        if (typeof requestAnimationFrame === 'function') {
++            const id = requestAnimationFrame(apply);
++            this.scheduled = { cancel: () => cancelAnimationFrame(id) };
++        }
++        else {
++            const id = setTimeout(apply, 0);
++            this.scheduled = { cancel: () => clearTimeout(id) };
++        }
+     }
+     dispose() {
+         this.disposed = true;
 diff --git a/dist/index.js b/dist/index.js
-index 5b520609663804721ff247d36d11a422b3bbb3cc..c87b40148d2990e7ca8c9d6ecbcbdf1c293e6a5f 100644
+index 5b520609663804721ff247d36d11a422b3bbb3cc..8e2e56cc052491388c1a2baa8474b147759226de 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -13915,8 +13915,9 @@ class DecisionRequirementsDiagramEvaluator {
@@ -30,3 +48,21 @@ index 5b520609663804721ff247d36d11a422b3bbb3cc..c87b40148d2990e7ca8c9d6ecbcbdf1c
              const inputs = values;
              return { decisionId: decision.id, value: this.decisionTableValue(logic.model, table), table, inputs };
          }
+@@ -14905,8 +14906,15 @@ class RuleRowHighlighter {
+             this.scheduled = undefined;
+             this.apply();
+         };
+-        const id = requestAnimationFrame(apply);
+-        this.scheduled = { cancel: () => cancelAnimationFrame(id) };
++        // designIQ: without requestAnimationFrame (jsdom) fall back to a timeout, as 0.4.0 did (see pnpm-workspace.yaml)
++        if (typeof requestAnimationFrame === 'function') {
++            const id = requestAnimationFrame(apply);
++            this.scheduled = { cancel: () => cancelAnimationFrame(id) };
++        }
++        else {
++            const id = setTimeout(apply, 0);
++            this.scheduled = { cancel: () => clearTimeout(id) };
++        }
+     }
+     dispose() {
+         this.disposed = true;

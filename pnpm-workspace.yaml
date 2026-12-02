@@ -85,6 +85,10 @@ patchedDependencies:
   # and packages/decisions/test/simulate.test.ts and
   # apps/web/test/browser/dmn-simulation.browser.test.ts fail without it.
   # 0.5.0 still evaluates this way, so the patch is carried forward to it.
+  # Since 0.4.1 the add-on's rule highlighting also calls requestAnimationFrame
+  # without the timeout 0.4.0 fell back to, which jsdom lacks: the patch puts
+  # the fallback back, and apps/web/test/canvas-zoom-keys-dom.test.ts (a DMN
+  # table opened under jsdom) fails without it.
   # Unblock: an add-on release that coerces by column again drops this entry;
   # until then a new add-on version needs the patch carried forward by hand.
   "@emaarco/dmn-js-simulation@0.5.0": patches/@emaarco__dmn-js-simulation@0.5.0.patch
