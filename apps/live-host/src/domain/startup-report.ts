@@ -70,6 +70,9 @@ export interface StartupSettings {
     jwksUrl?: string;
     audience?: string;
     loginClaim?: string;
+    /** LIVE_OIDC_GITLAB_ID_CLAIM: the claim with each person's GitLab user id, which names
+     *  the GitLab user they are; undefined = a username names them (unchanged report) */
+    gitlabIdClaim?: string;
     clientId?: string;
     clientSecret?: string;
     authorizeUrl?: string;
@@ -147,6 +150,12 @@ export function startupReport(settings: StartupSettings): StartupReport {
       settings.enumeratesInstallations ? "" : "  (static: no connection source, installations not enumerated)"
     }`,
     ...(settings.gitlab ? [gitlabLine(settings.gitlab)] : []),
+    ...(settings.gitlab && settings.auth === "oidc" && settings.oidc.gitlabIdClaim
+      ? [
+          `gitlab id : people are the GitLab user of the user id in the claim ${settings.oidc.gitlabIdClaim} ` +
+            "(LIVE_OIDC_GITLAB_ID_CLAIM), whatever its username; a token without one has no GitLab project",
+        ]
+      : []),
     `minting   : ${
       cell.tokenMintUrl
         ? `remote (control plane, tenant ${cell.tenantInstallationId})`
@@ -380,6 +389,7 @@ function halfConfigured(configuration: StartupConfiguration): string[] {
       LIVE_OIDC_JWKS_URL: oidc.jwksUrl,
       LIVE_OIDC_AUDIENCE: oidc.audience,
       LIVE_OIDC_LOGIN_CLAIM: oidc.loginClaim,
+      LIVE_OIDC_GITLAB_ID_CLAIM: oidc.gitlabIdClaim,
       LIVE_OIDC_CLIENT_ID: oidc.clientId,
       LIVE_OIDC_CLIENT_SECRET: oidc.clientSecret,
       LIVE_OIDC_AUTHORIZE_URL: oidc.authorizeUrl,

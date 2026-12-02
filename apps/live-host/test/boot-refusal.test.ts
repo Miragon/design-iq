@@ -4,7 +4,8 @@
  * stops, and it is the operator of that upgrade who needs the hint.
  */
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { generateKeyPairSync } from "node:crypto";
 import { rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -144,4 +145,117 @@ test("a number or switch the host cannot read stops the boot with its name and v
     assert.equal(boot.status, 1, `${name}=${value} was not refused:\n${boot.stdout}\n${boot.stderr}`);
     assert.ok(boot.stderr.includes(said), `${name}: ${boot.stderr}`);
   }
+});
+
+/** a host on OIDC and an unreachable GitLab (it boots all the same: the listing is retried),
+ *  `env` on top; every variable named empty, so a developer's apps/live-host/.env fills none */
+function gitlabHostEnv(dataDir: string, env: Record<string, string>): NodeJS.ProcessEnv {
+  return {
+    PATH: process.env.PATH,
+    LIVE_DATA_DIR: dataDir,
+    PORT: "0",
+    LIVE_AUTH: "oidc",
+    LIVE_OIDC_ISSUER: "http://127.0.0.1:9/realms/designiq",
+    LIVE_OIDC_JWKS_URL: "http://127.0.0.1:9/realms/designiq/certs",
+    LIVE_OIDC_CLIENT_ID: "designiq-web",
+    LIVE_OIDC_GITLAB_ID_CLAIM: "",
+    LIVE_OIDC_GITLAB_LOGIN_CLAIM: "",
+    LIVE_OIDC_ALLOWED_CLIENTS: "",
+    GITLAB_URL: "http://127.0.0.1:9",
+    GITLAB_TOKEN: "glpat-test",
+    GITHUB_APP_ID: "",
+    GITHUB_APP_PRIVATE_KEY: "",
+    GITHUB_API_URL: "http://127.0.0.1:9",
+    GITHUB_BASE_URL: "http://127.0.0.1:9",
+    GITHUB_REPO: "",
+    TOKEN_MINT_URL: "",
+    TENANT_INSTALLATION_ID: "",
+    CELL_SECRET: "",
+    LIVE_LOG_FORMAT: "text",
+    ...env,
+  };
+}
+
+test("LIVE_OIDC_GITLAB_ID_CLAIM beside LIVE_OIDC_GITLAB_LOGIN_CLAIM refuses the boot: one claim names a person's GitLab user", (t) => {
+  const dataDir = tempDir("live-host-boot-refusal-");
+  t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+  const boot = spawnSync(process.execPath, [SERVER], {
+    encoding: "utf8",
+    timeout: 60_000,
+    env: gitlabHostEnv(dataDir, {
+      LIVE_OIDC_GITLAB_ID_CLAIM: "extn.gitlabUserId",
+      LIVE_OIDC_GITLAB_LOGIN_CLAIM: "extn.gitlabUsername",
+    }),
+  });
+  assert.equal(boot.status, 1, `the boot was not refused:\n${boot.stdout}\n${boot.stderr}`);
+  assert.match(
+    boot.stderr,
+    /LIVE_OIDC_GITLAB_ID_CLAIM and LIVE_OIDC_GITLAB_LOGIN_CLAIM are both set: a person is one GitLab user, named by one claim\. Keep LIVE_OIDC_GITLAB_ID_CLAIM/,
+  );
+});
+
+/** the real server until its startup report's closing rule, or its exit: the lines it wrote, and
+ *  whether it was refused */
+async function bootUntilReady(env: NodeJS.ProcessEnv): Promise<{ refused: boolean; log: string[] }> {
+  const child = spawn(process.execPath, [SERVER], { env, stdio: ["ignore", "pipe", "pipe"] });
+  const log: string[] = [];
+  try {
+    return await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`no startup report:\n${log.join("\n")}`)), 60_000);
+      const take = (chunk: Buffer): void => {
+        log.push(...chunk.toString().split("\n").filter(Boolean));
+        const ready = log.findIndex((line) => line.includes("Live Host ready"));
+        if (ready >= 0 && log.slice(ready + 1).some((line) => line.includes("─".repeat(50)))) {
+          clearTimeout(timer);
+          resolve({ refused: false, log });
+        }
+      };
+      child.stdout.on("data", take);
+      child.stderr.on("data", take);
+      child.on("exit", () => {
+        clearTimeout(timer);
+        resolve({ refused: true, log });
+      });
+    });
+  } finally {
+    child.kill("SIGKILL");
+  }
+}
+
+test("a host with a GitHub App and a GitLab: refused without a GitLab claim, naming both; the user id claim alone lets it start", async (t) => {
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const app = {
+    GITHUB_APP_ID: "4711",
+    GITHUB_APP_PRIVATE_KEY: privateKey.export({ type: "pkcs1", format: "pem" }) as string,
+  };
+  const neither = tempDir("live-host-boot-refusal-");
+  t.after(() => rmSync(neither, { recursive: true, force: true }));
+  const refused = spawnSync(process.execPath, [SERVER], {
+    encoding: "utf8",
+    timeout: 60_000,
+    env: gitlabHostEnv(neither, app),
+  });
+  assert.equal(refused.status, 1, `the boot was not refused:\n${refused.stdout}\n${refused.stderr}`);
+  assert.match(
+    refused.stderr,
+    /a host with a GitHub App and a GitLab needs LIVE_OIDC_GITLAB_ID_CLAIM, the IdP claim that carries each person's GitLab user id, or LIVE_OIDC_GITLAB_LOGIN_CLAIM/,
+  );
+  const withId = tempDir("live-host-boot-gitlab-id-");
+  t.after(() => rmSync(withId, { recursive: true, force: true }));
+  const boot = await bootUntilReady(
+    gitlabHostEnv(withId, {
+      ...app,
+      LIVE_OIDC_LOGIN_CLAIM: "github_login",
+      LIVE_OIDC_GITLAB_ID_CLAIM: "gitlab_user_id",
+    }),
+  );
+  assert.equal(boot.refused, false, boot.log.join("\n"));
+  const lines = boot.log.map((line) => line.replace(/^\S+ [A-Z]+ +/, ""));
+  assert.ok(lines.includes("mode      : OIDC + GitHub App + GitLab"), lines.join("\n"));
+  assert.ok(
+    lines.some((line) =>
+      line.startsWith("gitlab id : people are the GitLab user of the user id in the claim gitlab_user_id"),
+    ),
+    lines.join("\n"),
+  );
 });

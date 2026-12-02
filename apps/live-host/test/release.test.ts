@@ -9,7 +9,7 @@ import { test } from "node:test";
 
 import { AppError, errorBody } from "@designiq/http-kit";
 
-import { GitHostError, hostLogin } from "../src/ports/git-provider.ts";
+import { currentHostLogin, GitHostError, hostLogin } from "../src/ports/git-provider.ts";
 import {
   commitName,
   hostFailure,
@@ -330,6 +330,32 @@ test("hostLogin: the GitLab username on a GitLab with its own claim, the login e
     "unknown",
     "never the login of another host",
   );
+});
+
+test("currentHostLogin: a GitLab that knows the person by their user id names them by its username now, else unknown", async () => {
+  const oid = "11111111-2222-4333-8444-555555555555";
+  const asked: number[] = [];
+  const gitlab = {
+    id: "gitlab",
+    usernameOf: async (id: number) => {
+      asked.push(id);
+      return id === 8 ? "rena.neu" : undefined;
+    },
+  };
+  assert.equal(await currentHostLogin({ login: oid, gitlabId: 8 }, gitlab), "rena.neu");
+  assert.deepEqual(asked, [8]);
+  // GitLab knows no such user, cannot be asked, or the token had no id: never the login
+  assert.equal(await currentHostLogin({ login: oid, gitlabId: 7 }, gitlab), "unknown");
+  const failing = { id: "gitlab", usernameOf: () => Promise.reject(new Error("GitLab did not answer")) };
+  assert.equal(await currentHostLogin({ login: oid, gitlabId: 8 }, failing), "unknown");
+  assert.equal(await currentHostLogin({ login: oid, gitlabId: null }, gitlab), "unknown");
+  assert.equal(hostLogin({ login: oid, gitlabId: 8 }, "gitlab"), "unknown", "only the GitLab can tell the name");
+  // GitHub's repositories name the login; without an id, hostLogin as before
+  assert.equal(await currentHostLogin({ login: "petra-gh", gitlabId: 8 }, { id: "github" }), "petra-gh");
+  assert.equal(await currentHostLogin({ login: "petra-gh", gitlabLogin: "petra.pilot" }, gitlab), "petra.pilot");
+  assert.equal(await currentHostLogin({ login: "petra" }, gitlab), "petra");
+  assert.equal(await currentHostLogin({ login: "petra" }, undefined), "petra");
+  assert.deepEqual(asked, [8, 7], "asked for a user id only");
 });
 
 test("releasePrBody: bot-authored PRs advertise self-approval, user-token PRs do not", () => {

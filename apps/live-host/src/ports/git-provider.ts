@@ -29,6 +29,11 @@ export interface GitUser {
    *  configured and the person has none, so no GitLab identity at all (never `login`, a
    *  GitHub name anyone may pick); absent: no such claim configured, `login` is GitLab's */
   gitlabLogin?: string | null;
+  /** the person's GitLab user id (LIVE_OIDC_GITLAB_ID_CLAIM): the GitLab user they are,
+   *  by an id a rename does not change; null: that claim is configured and the person has
+   *  none (or one that is no user id), so no GitLab identity at all, never `login`; absent:
+   *  no such claim configured. Never set beside `gitlabLogin` */
+  gitlabId?: number | null;
 }
 
 /**
@@ -36,10 +41,34 @@ export interface GitUser {
  * whom what designIQ writes there names: a release's request (`by @…`), a todo's
  * attribution, the note a close leaves. A GitLab with its own login claim knows them
  * by their GitLab username (`gitlabLogin`): there the designIQ login would mention
- * whoever has that name. Everywhere else it is the login.
+ * whoever has that name. One that knows them by their user id (`gitlabId`) names them
+ * by the username only the GitLab can tell (currentHostLogin): here, "unknown".
+ * Everywhere else it is the login.
  */
-export function hostLogin(user: Pick<GitUser, "login" | "gitlabLogin">, hostId: string | undefined): string {
-  return hostId === "gitlab" && user.gitlabLogin !== undefined ? (user.gitlabLogin ?? "unknown") : user.login;
+export function hostLogin(
+  user: Pick<GitUser, "login" | "gitlabLogin" | "gitlabId">,
+  hostId: string | undefined,
+): string {
+  if (hostId !== "gitlab") return user.login;
+  if (user.gitlabId !== undefined) return "unknown";
+  return user.gitlabLogin !== undefined ? (user.gitlabLogin ?? "unknown") : user.login;
+}
+
+/**
+ * hostLogin, with the username a GitLab gives the person's user id NOW (`usernameOf`):
+ * a rename in GitLab is followed, so a text never mentions the name someone else may
+ * have taken since. A GitLab that cannot tell it (no such user, no answer) leaves
+ * hostLogin's "unknown". Without a user id, hostLogin as it is.
+ */
+export async function currentHostLogin(
+  user: Pick<GitUser, "login" | "gitlabLogin" | "gitlabId">,
+  provider: Pick<GitProvider, "id" | "usernameOf"> | undefined,
+): Promise<string> {
+  if (provider?.id === "gitlab" && typeof user.gitlabId === "number" && provider.usernameOf) {
+    const username = await provider.usernameOf(user.gitlabId).catch(() => undefined);
+    if (username) return username;
+  }
+  return hostLogin(user, provider?.id);
 }
 
 export interface PullRequestRef {
@@ -75,6 +104,12 @@ export class GitHostError extends Error {
 export interface GitProvider {
   /** provider id ("github", "gitlab") */
   readonly id: string;
+
+  /** The username the host's user `id` has now (GitUser.gitlabId), read with the
+   * platform's own credential: what designIQ writes names the person by it
+   * (currentHostLogin), so a rename on the host is followed. undefined: the host knows no
+   * such user. Optional: a host that knows people by their login only has none. */
+  usernameOf?(id: number): Promise<string | undefined>;
 
   /** The address a release commit names the releasing person by: one the git host
    * attributes to that person's account (their avatar, a link to their profile)

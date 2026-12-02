@@ -34,7 +34,7 @@ import { byExtension, byId, hasTodos, modelStem, NOTATIONS } from "@designiq/not
 import { closestElements, type ModelElement, modelElements } from "@designiq/notations/elements";
 
 import type { Session } from "../adapters/sqlite/sessions.ts";
-import { type GitProvider, hostLogin } from "../ports/git-provider.ts";
+import { currentHostLogin, type GitProvider } from "../ports/git-provider.ts";
 import type { IssueTracker, Todo } from "../ports/issue-tracker.ts";
 import type { ConnectedRepo } from "../repos/registry.ts";
 import { type ContentDeps, getContent } from "./content.ts";
@@ -42,13 +42,14 @@ import { type FindModelDeps, findModelNotation, findModelPath, findModelPaths } 
 
 /** which git host a repository is on (http/api.ts and mcp.ts know it): absent, GitHub */
 export interface TodoHostDeps {
-  providerFor?: (repo: ConnectedRepo) => Pick<GitProvider, "id"> | undefined;
+  providerFor?: (repo: ConnectedRepo) => Pick<GitProvider, "id" | "usernameOf"> | undefined;
 }
 
 /** whom a repository's tracker names for `session` (the todo's author, who closed it):
- *  the person as its git host knows them, never a GitHub login on a GitLab (hostLogin) */
-export function todoPerson(opts: TodoHostDeps, session: Session, repo: ConnectedRepo): string {
-  return hostLogin(session.user, opts.providerFor?.(repo)?.id);
+ *  the person as its git host knows them, never a GitHub login on a GitLab, and by the
+ *  username their GitLab user id has now (currentHostLogin) */
+export function todoPerson(opts: TodoHostDeps, session: Session, repo: ConnectedRepo): Promise<string> {
+  return currentHostLogin(session.user, opts.providerFor?.(repo));
 }
 
 /** the model a repo-relative path names — id IS the file stem (the content
@@ -279,7 +280,7 @@ export async function fileTodo(
     },
     // attribution: the SESSION's person is authoritative, never a client-supplied
     // author field, named as the repository's git host knows them
-    author: todoPerson(opts, session, repo),
+    author: await todoPerson(opts, session, repo),
   });
   console.log(
     `todo created in ${repo.fullName} by @${session.user.login}${via === "mcp" ? " via mcp" : ""}: #${todo.id} "${todo.title}"`,
@@ -301,7 +302,7 @@ export async function closeTodoFor(
   if (!TODO_ID.test(todoId)) {
     throw badRequest("todos/invalid-id", "todoId must be a todo's id as list_todos names it (letters, digits and -)");
   }
-  await issues.closeTodo(repo.fullName, todoId, todoPerson(opts, session, repo));
+  await issues.closeTodo(repo.fullName, todoId, await todoPerson(opts, session, repo));
   console.log(
     `todo closed in ${repo.fullName} by @${session.user.login}${via === "mcp" ? " via mcp" : ""}: #${todoId}`,
   );

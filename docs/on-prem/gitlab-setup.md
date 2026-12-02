@@ -133,12 +133,53 @@ When it is not `users.noreply.<the host of GITLAB_URL>` (a GitLab installed unde
 URL, or an administrator changed it), set `GITLAB_COMMIT_EMAIL_HOSTNAME` to it. Otherwise
 GitLab attributes the release commits to nobody.
 
-## 6. The person's GitLab username: the login claim
+## 6. Who each person is on GitLab: a claim
 
 designIQ learns who someone is from your identity provider's token, and which GitLab user
-that is from one of its claims: the IdP must put each person's **GitLab username** in the
-access token, from a source the person cannot edit. On a host that connects only a GitLab,
-that claim is the login itself:
+that is from one of its claims, from a source the person cannot edit. There are two ways, and
+a host takes one of them: it does not start with both `LIVE_OIDC_GITLAB_ID_CLAIM` and
+`LIVE_OIDC_GITLAB_LOGIN_CLAIM`.
+
+**Their GitLab user id (recommended).** `LIVE_OIDC_GITLAB_ID_CLAIM` names the claim with each
+person's numeric GitLab user id, as a JSON number or as its digits in a string. The id stays
+with the account when it is renamed. A username does not: it can be renamed, and a name freed
+that way can be taken by someone else ("The redirects are available as long as the original
+path is not claimed by another group, user, or project",
+[GitLab: repository path changes](https://docs.gitlab.com/user/project/repository/#repository-path-changes)),
+who then gets the rights of everyone whose claim names it. designIQ asks GitLab about the user
+of the id directly, and names them on merge requests and todos by the username the id has at
+that moment. The login claim is then designIQ's own login only (favorites, presence, the log),
+any claim that stays the same for a person, such as Entra ID's object id:
+
+```bash
+LIVE_OIDC_LOGIN_CLAIM=oid                     # designIQ's own login (Entra ID's object id)
+LIVE_OIDC_GITLAB_ID_CLAIM=extn.gitlabUserId   # each person's GitLab user id
+```
+
+A GitLab administrator exports everyone's id with their username and email once
+([GitLab: list users](https://docs.gitlab.com/api/users/#list-all-users)), page by page:
+
+```bash
+curl --header "PRIVATE-TOKEN: <an administrator's token>" \
+  "https://gitlab.example.com/api/v4/users?humans=true&active=true&per_page=100&page=1"
+```
+
+A person finds their own id on their GitLab profile, **Actions** then **Copy user ID**
+([GitLab: find the user ID](https://docs.gitlab.com/user/profile/#find-the-user-id)). How the
+IdP gets it into the token:
+
+- **Microsoft Entra ID**: an Integer directory extension per person, written with Microsoft
+  Graph ([entra-id.md, step 7](entra-id.md#the-app-registration-step-by-step)).
+- **Keycloak** and any other IdP: an attribute only administrators edit, mapped into the access
+  token under a claim name of your choice (`gitlab_user_id`). The realm this repository ships
+  declares one for the username only.
+
+A token without the claim, or with a value that is no user id, has no GitLab identity: the
+person signs in and sees no GitLab project, and the log says `oidc login: @<login>, no GitLab
+user id in the token: no GitLab project`.
+
+**Their GitLab username**, where the IdP already holds it from the directory GitLab signs
+people in with. On a host that connects only a GitLab, that claim is the login itself:
 
 ```bash
 LIVE_OIDC_LOGIN_CLAIM=gitlab_username
@@ -151,7 +192,8 @@ LIVE_OIDC_LOGIN_CLAIM=gitlab_username
   attribute GitLab takes its usernames from (`uid` of the `ldap_servers` block in
   `gitlab.rb`, often `sAMAccountName` or `uid`) to `gitlab_username`. See
   [idp-quickstart.md](idp-quickstart.md#the-gitlab-username).
-- **Microsoft Entra ID**: [entra-id.md](entra-id.md).
+- **Microsoft Entra ID**: `onPremisesSamAccountName` through a claims mapping policy
+  ([entra-id.md, step 7](entra-id.md#the-app-registration-step-by-step), the username route).
 - **Any other IdP**: a claim fed from the directory attribute GitLab uses, or one an
   administrator sets. Never a field people edit themselves (`preferred_username` of a
   self-service profile, an email): the claim decides which projects someone may write.
@@ -159,7 +201,17 @@ LIVE_OIDC_LOGIN_CLAIM=gitlab_username
 GitLab usernames may hold `.`, `_` and `-` (`ben.mueller`). GitLab changes a username when
 it would clash with another one (it appends a digit), so compare a few people's claims with
 their GitLab profile once. A person whose token lacks the claim is refused at sign-in
-(`Token carries no 'gitlab_username' claim`).
+(`Token carries no 'gitlab_username' claim`). Keep usernames from changing hands:
+`gitlab_rails['gitlab_username_changing_enabled'] = false` in `/etc/gitlab/gitlab.rb`
+([GitLab: user settings](https://docs.gitlab.com/administration/user_settings/)), and block the
+accounts of people who leave instead of deleting them, which would free their names.
+
+Either way, an account that is not active (blocked, banned, deactivated), the bot user of a
+group or project access token (which holds the token's role, Maintainer included) and GitLab's
+ghost user (which an administrator can make a member) get no project, also when a claim names
+them: designIQ asks GitLab for people only (`humans=true` of
+[GitLab's user list](https://docs.gitlab.com/api/users/#list-all-users), and a user id's `bot`
+and `state`).
 
 ## 7. The Live Host's settings
 
@@ -172,7 +224,7 @@ GITLAB_TOKEN=glpat-...                      # step 3; or GITLAB_TOKEN_FILE=/run/
 GITLAB_GROUPS=acme/modeling                 # step 1; comma-separated, unset: every project the token sees
 GITLAB_WEBHOOK_SECRET=...                   # step 4
 #GITLAB_COMMIT_EMAIL_HOSTNAME=...           # step 5, only when it differs
-LIVE_OIDC_LOGIN_CLAIM=gitlab_username       # step 6
+LIVE_OIDC_GITLAB_ID_CLAIM=extn.gitlabUserId # step 6, or LIVE_OIDC_LOGIN_CLAIM=gitlab_username
 ```
 
 plus the `LIVE_OIDC_*` block of your identity provider, `LIVE_PUBLIC_URL`, `SESSION_ENC_KEY`
@@ -190,7 +242,10 @@ host repo : none, the GitLab's projects name the repositories
 repos     : acme/modeling/models
 gitlab    : https://gitlab.example.com (access token, expires 2027-01-29, groups acme/modeling)
 minting   : none (the GitLab connection uses GITLAB_TOKEN)
+gitlab id : people are the GitLab user of the user id in the claim extn.gitlabUserId (LIVE_OIDC_GITLAB_ID_CLAIM), whatever its username; a token without one has no GitLab project
 ```
+
+(the last line with `LIVE_OIDC_GITLAB_ID_CLAIM` only)
 
 - `access token REFUSED`: GitLab does not take the token (expired, revoked, a typo).
 - `NOT reachable` with a reason: the Live Host could not list the projects (DNS, a proxy, an
@@ -224,15 +279,16 @@ identities, and the IdP must issue both:
 
 ```bash
 LIVE_OIDC_LOGIN_CLAIM=github_login            # the GitHub login (the default)
-LIVE_OIDC_GITLAB_LOGIN_CLAIM=gitlab_username  # the GitLab username
+LIVE_OIDC_GITLAB_ID_CLAIM=gitlab_user_id      # the GitLab user id (step 6)
 ```
 
-The Live Host does not start without `LIVE_OIDC_GITLAB_LOGIN_CLAIM` on such a host: a GitHub
-login (anyone picks their own) must never be taken for a GitLab user. Name the same claim
-twice when the logins are the same on both. designIQ knows the person by their GitHub login
-(favorites, presence, `forget-user.ts`); the GitLab username decides their GitLab projects and
-names them on merge requests and todos. A person whose token lacks the GitLab claim sees the
-GitHub repositories only. A repository name both list stays with the connection that had it
+or, the username route, `LIVE_OIDC_GITLAB_LOGIN_CLAIM=gitlab_username` in place of the second
+line. The Live Host does not start without one of the two GitLab claims on such a host: a
+GitHub login (anyone picks their own) must never be taken for a GitLab user. On the username
+route, name the same claim twice when the logins are the same on both. designIQ knows the
+person by their GitHub login (favorites, presence, `forget-user.ts`); the GitLab claim decides
+their GitLab projects, and what designIQ writes there names them by their GitLab username. A
+person whose token lacks the GitLab claim sees the GitHub repositories only. A repository name both list stays with the connection that had it
 first; the log names it.
 
 ## Verified
@@ -249,3 +305,10 @@ a project created and given a `designiq.yml` showed up 0.7 s after a member was 
 the push; an MCP client signed in with `designiq-mcp`. The same host with a GitHub App beside
 it refused to start without `LIVE_OIDC_GITLAB_LOGIN_CLAIM` and, with it, listed each person
 the repositories of both hosts their two identities allow.
+
+The user id route was followed on 2026-12-02 on the same GitLab, with a token signed by a key
+of the test's own: a Developer known by `LIVE_OIDC_GITLAB_ID_CLAIM` released and filed a todo
+under their username, a Reporter read only, a person renamed in GitLab kept their rights and
+was named by the new username although someone else took the old one, and a blocked user, a
+deleted user's id, the bot users of a group and a project access token and the ghost user got
+no project ([entra-id.md](entra-id.md#what-was-proven-and-what-only-a-real-tenant-can-prove)).

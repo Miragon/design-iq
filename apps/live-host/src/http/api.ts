@@ -328,9 +328,14 @@ export interface ApiOptions {
    * The verifier throws typed AppErrors (401) on every failure; api.ts stays
    * adapter-free, the implementation is injected from server.ts (auth/oidc.ts). */
   oidc?: {
-    verify: (
-      token: string,
-    ) => Promise<{ login: string; name: string; sub: string; gitlabLogin?: string | null; expiresAt?: number }>;
+    verify: (token: string) => Promise<{
+      login: string;
+      name: string;
+      sub: string;
+      gitlabLogin?: string | null;
+      gitlabId?: number | null;
+      expiresAt?: number;
+    }>;
     /** advertised in the RFC-9728 protected-resource metadata */
     issuer: string;
     /** OAuth scopes advertised in the PRM (scopes_supported) and the 401
@@ -557,6 +562,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
           avatarUrl: null,
           provider: "oidc",
           ...(id.gitlabLogin !== undefined ? { gitlabLogin: id.gitlabLogin } : {}),
+          ...(id.gitlabId !== undefined ? { gitlabId: id.gitlabId } : {}),
         },
         createdAt: Date.now(),
         // what this bearer admits beyond the request (a widget's ws ticket) ends with it
@@ -671,7 +677,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
     // fail closed: signature, issuer, audience, login claim, and in cell
     // mode the tenant gate. A token for ANOTHER tenant is not an error page
     // but a routing problem: the platform's login re-routes to the right cell.
-    let id: { login: string; name: string; sub: string; gitlabLogin?: string | null };
+    let id: { login: string; name: string; sub: string; gitlabLogin?: string | null; gitlabId?: number | null };
     try {
       if (!opts.oidc) {
         throw new AppError("auth/not-configured", "the sign-in is not set up completely on this Live Host", {
@@ -696,8 +702,18 @@ export function startApi(port: number, opts: ApiOptions): Server {
       avatarUrl: null,
       provider: "oidc",
       ...(id.gitlabLogin !== undefined ? { gitlabLogin: id.gitlabLogin } : {}),
+      ...(id.gitlabId !== undefined ? { gitlabId: id.gitlabId } : {}),
     });
-    console.log(`oidc login: @${id.login}`);
+    // with LIVE_OIDC_GITLAB_ID_CLAIM, which GitLab user the sign-in is (the first sign-in's check)
+    console.log(
+      `oidc login: @${id.login}${
+        id.gitlabId === undefined
+          ? ""
+          : id.gitlabId === null
+            ? ", no GitLab user id in the token: no GitLab project"
+            : `, GitLab user ${id.gitlabId}`
+      }`,
+    );
     return finishLogin(req, res, session, clearFlow);
   };
 
@@ -1248,7 +1264,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
               return send(res, 400, { error: "closeTodos must be true or false" });
             }
             // the note each close leaves names the person as the repository's git host knows them
-            const by = todoPerson(opts, session, repo);
+            const by = await todoPerson(opts, session, repo);
             const result = await deleteFolder(
               repo,
               workspace,
@@ -1376,7 +1392,7 @@ export function startApi(port: number, opts: ApiOptions): Server {
             return send(res, 400, { error: "closeTodos must be a boolean" });
           }
           // the note each close leaves names the person as the repository's git host knows them
-          const by = todoPerson(opts, session, repo);
+          const by = await todoPerson(opts, session, repo);
           const result = await deleteModels(repo, workspace, body, {
             ...opts,
             previews: previewRooms(opts, session),

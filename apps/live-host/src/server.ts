@@ -770,6 +770,12 @@ const OIDC_ALLOWED_CLIENTS = clientIds(process.env, "LIVE_OIDC_ALLOWED_CLIENTS")
 // startup report, the warning of an unset LIVE_OIDC_AUDIENCE, and what AI clients still
 // need there (docs/on-prem/entra-id.md)
 const OIDC_ENTRA = OIDC_ISSUER ? entraIssuer(OIDC_ISSUER) : undefined;
+// which GitLab user a person is, from a claim of their token: their numeric user id
+// (LIVE_OIDC_GITLAB_ID_CLAIM), which stays with their account when it is renamed, or their
+// username (LIVE_OIDC_GITLAB_LOGIN_CLAIM). One of them at most (a boot gate below). Empty
+// counts as unset, as an env file leaves it. Neither: the login is the GitLab username
+const OIDC_GITLAB_ID_CLAIM = process.env.LIVE_OIDC_GITLAB_ID_CLAIM || undefined;
+const OIDC_GITLAB_LOGIN_CLAIM = process.env.LIVE_OIDC_GITLAB_LOGIN_CLAIM || undefined;
 // the startup report's half-configured check (#2) reads nothing the gates below
 // decide, so a refused boot can name its warnings too: an upgrade that still
 // sets the retired GITHUB_CLIENT_* is refused by the oidc gate, and hears why
@@ -781,6 +787,7 @@ const startupConfiguration: StartupConfiguration = {
     jwksUrl: OIDC_JWKS_URL,
     audience: process.env.LIVE_OIDC_AUDIENCE,
     loginClaim: process.env.LIVE_OIDC_LOGIN_CLAIM,
+    ...(OIDC_GITLAB_ID_CLAIM ? { gitlabIdClaim: OIDC_GITLAB_ID_CLAIM } : {}),
     clientId: OIDC_CLIENT_ID,
     clientSecret: process.env.LIVE_OIDC_CLIENT_SECRET,
     authorizeUrl: OIDC_AUTHORIZE_URL,
@@ -839,7 +846,9 @@ const oidc =
           loginClaim: process.env.LIVE_OIDC_LOGIN_CLAIM || "github_login",
           // a host that serves github.com and a GitLab: the person's GitLab username, if
           // the IdP issues it in another claim than their GitHub login
-          gitlabLoginClaim: process.env.LIVE_OIDC_GITLAB_LOGIN_CLAIM || undefined,
+          gitlabLoginClaim: OIDC_GITLAB_LOGIN_CLAIM,
+          // or their GitLab user id, which a rename in GitLab leaves as it is
+          ...(OIDC_GITLAB_ID_CLAIM ? { gitlabIdClaim: OIDC_GITLAB_ID_CLAIM } : {}),
           // cell mode: the SaaS audience is a shared fleet value, so THIS is the
           // tenant boundary — a token must carry our installation_id (IdP-injected
           // from the org membership; a cross-tenant token fails auth/wrong-tenant)
@@ -911,14 +920,26 @@ if (!NO_AUTH && !connectionSource?.checkUserPermission) {
     ),
   );
 }
-// github.com and a GitLab on one host: whose GitLab username is whose must be said, or a
-// GitHub login (anyone picks their own) would be taken for a GitLab user. Logins that are
-// the same in both name the same claim twice
-if (!NO_AUTH && githubSource && gitlabSource && !process.env.LIVE_OIDC_GITLAB_LOGIN_CLAIM) {
+// a person is one GitLab user, named by one claim: two could name two users, and which
+// one decides would be a rule nobody configured
+if (!NO_AUTH && OIDC_GITLAB_ID_CLAIM && OIDC_GITLAB_LOGIN_CLAIM) {
   throw refuseStart(
     new Error(
-      "a host with a GitHub App and a GitLab needs LIVE_OIDC_GITLAB_LOGIN_CLAIM: the IdP claim that carries " +
-        "each person's GitLab username (the same as LIVE_OIDC_LOGIN_CLAIM if their logins are the same on both)",
+      "LIVE_OIDC_GITLAB_ID_CLAIM and LIVE_OIDC_GITLAB_LOGIN_CLAIM are both set: a person is one GitLab user, named " +
+        "by one claim. Keep LIVE_OIDC_GITLAB_ID_CLAIM (a user id stays with its account, a username can be renamed " +
+        "and taken by someone else) and remove LIVE_OIDC_GITLAB_LOGIN_CLAIM (docs/on-prem/configuration.md)",
+    ),
+  );
+}
+// github.com and a GitLab on one host: who is which GitLab user must be said, or a GitHub
+// login (anyone picks their own) would be taken for a GitLab username. Logins that are the
+// same in both name the same claim twice
+if (!NO_AUTH && githubSource && gitlabSource && !OIDC_GITLAB_LOGIN_CLAIM && !OIDC_GITLAB_ID_CLAIM) {
+  throw refuseStart(
+    new Error(
+      "a host with a GitHub App and a GitLab needs LIVE_OIDC_GITLAB_ID_CLAIM, the IdP claim that carries each " +
+        "person's GitLab user id, or LIVE_OIDC_GITLAB_LOGIN_CLAIM, the one with their GitLab username (the same as " +
+        "LIVE_OIDC_LOGIN_CLAIM if their logins are the same on both)",
     ),
   );
 }

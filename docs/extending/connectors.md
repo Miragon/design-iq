@@ -155,9 +155,12 @@ Its design follows these points:
   connector gets this for free and adds its host's own commands to escape, as the
   GitLab one does.
 - What designIQ writes to a git host names the person as that host knows them
-  (`hostLogin`, `ports/git-provider.ts`): on a GitLab with its own login claim the
-  release's request, a todo's attribution and the note a close leaves name their GitLab
-  username, never the designIQ login.
+  (`hostLogin` and `currentHostLogin`, `ports/git-provider.ts`): on a GitLab with its own
+  login claim the release's request, a todo's attribution and the note a close leaves name
+  their GitLab username, never the designIQ login. On a GitLab that knows them by their user
+  id (`LIVE_OIDC_GITLAB_ID_CLAIM`) it is the username of that id at the time, which the
+  provider's optional `usernameOf` reads with the platform's credential: a rename on the host
+  is followed. A connector whose host has stable user ids implements it the same way.
 - Webhook verification is token-compare (`X-Gitlab-Token`), not HMAC. That is why
   `verifyWebhook` owns the whole verdict instead of the HTTP layer assuming a scheme.
 - Known open item: repo RENAMES change the identity key (rooms, lineage PKs,

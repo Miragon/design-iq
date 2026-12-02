@@ -74,10 +74,10 @@ import { describeError } from "./domain/error-detail.ts";
 import { codeSpan, lineText, titleText } from "./domain/inert-markdown.ts";
 import type { RepoConnectionSource } from "./ports/connection-source.ts";
 import {
+  currentHostLogin,
   type EarlierRelease,
   GitHostError,
   type GitProvider,
-  hostLogin,
   type PullRequestRef,
 } from "./ports/git-provider.ts";
 import { type ContentConfig, discoverProcesses, loadContentConfig, notAContentRepoReason } from "./repos/content.ts";
@@ -431,8 +431,9 @@ async function publish(
   const releaseToken = instToken ?? "";
   const botAuthored = Boolean(instToken);
   // the person as the git host knows them: a GitLab may know them by another name, and
-  // the PR body's mention of the releaser must name them there, nobody else
-  const login = hostLogin(session.user, provider.id);
+  // the PR body's mention of the releaser must name them there, nobody else (by their user
+  // id's username now, where the GitLab knows them by their id)
+  const login = await currentHostLogin(session.user, provider);
   // the git identity's name as the message has it: git reads an address from `<…>`
   const name = commitName(session.user.name, login);
   const branch = repo.defaultBranch;

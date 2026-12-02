@@ -67,7 +67,8 @@ export interface AppRegistration {
   appId: string;
   /** requestedAccessTokenVersion of the API: null and 1 give v1 tokens, 2 gives v2 */
   version: 1 | 2;
-  /** optional claims of the access token, by claim name (`email`, `upn`, `extn.gitlabUsername`) */
+  /** optional claims of the access token, by claim name (`email`, `upn`, `extn.gitlabUsername`,
+   *  `extn.gitlabUserId`) */
   accessTokenClaims: string[];
   /** Authentication > Web: the redirect URIs of a confidential client */
   redirectUris: string[];
@@ -90,6 +91,9 @@ export interface EntraUser {
   email: string;
   /** the directory extension attribute `gitlabUsername` */
   gitlabUsername: string;
+  /** the directory extension attribute `gitlabUserId`, an Integer: Microsoft does not say
+   *  whether its claim is a JSON number or a string, so a test sets either */
+  gitlabUserId: number | string;
 }
 
 export interface MockEntra {
@@ -183,6 +187,7 @@ export async function startMockEntra(): Promise<MockEntra> {
     upn: "erika.mustermann@acme.example",
     email: "erika.mustermann@acme.example",
     gitlabUsername: "erika",
+    gitlabUserId: 42,
   };
   const authorizeRequests: URLSearchParams[] = [];
   const tokenRequests: URLSearchParams[] = [];
@@ -198,6 +203,7 @@ export async function startMockEntra(): Promise<MockEntra> {
       if (claim === "email") out.email = user.email;
       else if (claim === "upn") out.upn = user.upn;
       else if (claim === "extn.gitlabUsername") out["extn.gitlabUsername"] = user.gitlabUsername;
+      else if (claim === "extn.gitlabUserId") out["extn.gitlabUserId"] = user.gitlabUserId;
     }
     return out;
   };

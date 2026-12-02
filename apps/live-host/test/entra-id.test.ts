@@ -671,6 +671,8 @@ function baseEnv(data: string): Record<string, string> {
     LIVE_OIDC_AUDIENCE: "",
     LIVE_OIDC_SCOPE: "",
     LIVE_OIDC_LOGIN_CLAIM: "",
+    LIVE_OIDC_GITLAB_ID_CLAIM: "",
+    LIVE_OIDC_GITLAB_LOGIN_CLAIM: "",
     LIVE_OIDC_AUTHORIZE_URL: "",
     LIVE_OIDC_TOKEN_URL: "",
     LIVE_OIDC_CLIENT_ID: CLIENT_ID,
@@ -885,7 +887,7 @@ async function firstConnection(mcpUrl: string, provider: PreRegistered) {
 
 test("AI clients at Entra ID directly, as entra-id.md configures them: the MCP client library signs in with the AI clients' app, lists the tools and refreshes", async (t) => {
   entra.app.version = 2;
-  entra.app.accessTokenClaims = ["extn.gitlabUsername"];
+  entra.app.accessTokenClaims = ["extn.gitlabUserId"];
   const port = await freePort();
   const publicUrl = `http://127.0.0.1:${port}`;
   const resource = `${publicUrl}/mcp`;
@@ -934,8 +936,8 @@ test("AI clients at Entra ID directly, as entra-id.md configures them: the MCP c
   assert.equal(entra.tokenRequests.at(-1)?.get("resource"), resource, "the resource again at the token endpoint");
   const claims = decodeJwt(provider.saved!.access_token);
   assert.deepEqual(
-    [claims.aud, claims.azp, claims.iss, claims["extn.gitlabUsername"]],
-    [CLIENT_ID, AI_CLIENT_ID, entra.issuerV2, "erika"],
+    [claims.aud, claims.azp, claims.iss, claims.oid, claims["extn.gitlabUserId"]],
+    [CLIENT_ID, AI_CLIENT_ID, entra.issuerV2, entra.user.oid, 42],
   );
   const client = new Client({ name: "entra-id.test", version: "1.0.0" });
   await client.connect(new StreamableHTTPClientTransport(new URL(resource), { authProvider: provider }));
@@ -996,7 +998,7 @@ test("AI clients at Entra ID directly, as entra-id.md configures them: the MCP c
 
 test("today's documented values (no LIVE_MCP_SCOPES): the startup report says what AI clients miss, and Entra ID shows the person AADSTS900144", async (t) => {
   entra.app.version = 2;
-  entra.app.accessTokenClaims = ["extn.gitlabUsername"];
+  entra.app.accessTokenClaims = ["extn.gitlabUserId"];
   const port = await freePort();
   const publicUrl = `http://127.0.0.1:${port}`;
   entra.app.redirectUris.push(`${publicUrl}/auth/oidc/callback`);
@@ -1034,9 +1036,58 @@ test("today's documented values (no LIVE_MCP_SCOPES): the startup report says wh
   assert.match(first.page, /AADSTS900144: The request body must contain the following parameter: 'scope'\./);
 });
 
+test("this page's values: a person signs in by their object id, with the GitLab user id of the directory extension as a number, a string of digits or none", async (t) => {
+  entra.app.version = 2;
+  entra.app.accessTokenClaims = ["extn.gitlabUserId"];
+  t.after(() => {
+    entra.user.gitlabUserId = 42;
+  });
+  const port = await freePort();
+  const publicUrl = `http://127.0.0.1:${port}`;
+  entra.app.redirectUris.push(`${publicUrl}/auth/oidc/callback`);
+  const env = documentedValues("### The Live Host's values", publicUrl);
+  assert.deepEqual([env.LIVE_OIDC_LOGIN_CLAIM, env.LIVE_OIDC_GITLAB_ID_CLAIM], ["oid", "extn.gitlabUserId"]);
+  const { log, stop } = await bootHost({ PORT: String(port), LIVE_PUBLIC_URL: publicUrl, ...env });
+  t.after(stop);
+  const report = await until("the startup report", () => banner(log));
+  assert.ok(
+    report.includes(
+      "gitlab id : people are the GitLab user of the user id in the claim extn.gitlabUserId " +
+        "(LIVE_OIDC_GITLAB_ID_CLAIM), whatever its username; a token without one has no GitLab project",
+    ),
+    report.join("\n"),
+  );
+  /** a browser sign-in and who the session is */
+  const person = async (): Promise<{ login: string; gitlabId?: number | null }> => {
+    const res = await signIn(publicUrl);
+    assert.equal(res.status, 302, `${await res.text()}\n${log.join("\n")}`);
+    const me = await fetch(`${publicUrl}/api/me`, { headers: { cookie: `designiq_sid=${sessionOf(res)}` } });
+    return ((await me.json()) as { user: { login: string; gitlabId?: number | null } }).user;
+  };
+  // Microsoft does not say how an Integer extension comes: a number and its digits are one id
+  const first = await person();
+  assert.deepEqual([first.login, first.gitlabId], [entra.user.oid, 42]);
+  await until("the sign-in's line", () =>
+    messages(log).find((line) => line.startsWith(`oidc login: @${entra.user.oid}, GitLab user 42`)),
+  );
+  entra.user.gitlabUserId = "42";
+  assert.equal((await person()).gitlabId, 42);
+  // a value that is no id, or none at all: signed in, no GitLab identity (never the login)
+  entra.user.gitlabUserId = "042";
+  assert.equal((await person()).gitlabId, null);
+  entra.app.accessTokenClaims = [];
+  const without = await person();
+  assert.deepEqual([without.login, without.gitlabId], [entra.user.oid, null]);
+  await until("the sign-in's line without an id", () =>
+    messages(log).find((line) =>
+      line.startsWith(`oidc login: @${entra.user.oid}, no GitLab user id in the token: no GitLab project`),
+    ),
+  );
+});
+
 test("the client ids in upper case, as Entra ID takes them: the host boots without a warning, and the browser and AI clients sign in", async (t) => {
   entra.app.version = 2;
-  entra.app.accessTokenClaims = ["extn.gitlabUsername"];
+  entra.app.accessTokenClaims = ["extn.gitlabUserId"];
   const port = await freePort();
   const publicUrl = `http://127.0.0.1:${port}`;
   const resource = `${publicUrl}/mcp`;

@@ -14,7 +14,7 @@ import { after, before, test } from "node:test";
 import { AppError } from "@designiq/http-kit";
 import { errors as joseErrors, exportJWK, generateKeyPair, SignJWT } from "jose";
 
-import { expandAudienceTwins, makeOidcVerifier, type OidcVerify } from "../src/auth/oidc.ts";
+import { expandAudienceTwins, gitlabUserId, makeOidcVerifier, type OidcVerify } from "../src/auth/oidc.ts";
 import { describeError } from "../src/domain/error-detail.ts";
 
 const ISSUER = "https://idp.example";
@@ -363,4 +363,84 @@ test("gitlabLoginClaim: the GitLab username from its own claim, when the IdP iss
     loginClaim: "github_login",
   });
   assert.equal((await notConfigured(await token({}))).gitlabLogin, undefined, "no such claim: the login is GitLab's");
+});
+
+test("gitlabUserId: a positive whole number as a JSON number or its digits as a string, nothing else", () => {
+  // an IdP writes a number either way (Entra ID's Integer directory extension: Microsoft does not say which)
+  assert.equal(gitlabUserId(42), 42);
+  assert.equal(gitlabUserId("42"), 42);
+  assert.equal(gitlabUserId(1), 1);
+  assert.equal(gitlabUserId("999999999999999"), 999_999_999_999_999, "15 digits, a safe integer");
+  assert.equal(gitlabUserId(Number.MAX_SAFE_INTEGER), Number.MAX_SAFE_INTEGER);
+  for (const malformed of [
+    0,
+    -42,
+    4.2,
+    Number.MAX_SAFE_INTEGER + 1,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    "",
+    "0",
+    "042",
+    "+42",
+    "-42",
+    " 42",
+    "42 ",
+    "4 2",
+    "42\n",
+    "\t42",
+    "4.2",
+    "42.0",
+    "4e1",
+    "0x2a",
+    "٤٢",
+    "１２",
+    "1000000000000000",
+    "42abc",
+    "abc",
+    true,
+    null,
+    undefined,
+    [42],
+    ["42"],
+    { id: 42 },
+  ]) {
+    assert.equal(gitlabUserId(malformed), null, `no user id: ${JSON.stringify(malformed) ?? String(malformed)}`);
+  }
+  // linear on a long run of digits (CodeQL: no polynomial regular expression on token text)
+  const started = performance.now();
+  assert.equal(gitlabUserId(`${"9".repeat(100_000)}x`), null);
+  assert.ok(performance.now() - started < 100, "a long claim is refused at once");
+});
+
+test("gitlabIdClaim: the GitLab user id from the signed claims; missing or malformed is no GitLab identity, never the username or the login", async () => {
+  const port = (jwks.address() as { port: number }).port;
+  const byId = makeOidcVerifier({
+    issuer: ISSUER,
+    jwksUrl: `http://127.0.0.1:${port}/jwks`,
+    audience: AUDIENCE,
+    loginClaim: "oid",
+    gitlabIdClaim: "extn.gitlabUserId",
+  });
+  const oid = "11111111-2222-4333-8444-555555555555";
+  const number = await byId(await token({ claims: { oid, "extn.gitlabUserId": 42 } }));
+  assert.deepEqual([number.login, number.gitlabId, number.gitlabLogin], [oid, 42, undefined]);
+  const string = await byId(await token({ claims: { oid, "extn.gitlabUserId": "42" } }));
+  assert.equal(string.gitlabId, 42, "the same id as a string of digits");
+  // a person whose token lacks it, or holds no user id: no GitLab identity, and nothing else stands in
+  for (const claims of [
+    { oid },
+    { oid, "extn.gitlabUserId": "042" },
+    { oid, "extn.gitlabUserId": "42 " },
+    { oid, "extn.gitlabUserId": -42 },
+    { oid, "extn.gitlabUserId": [42] },
+    { oid, "extn.gitlabUserId": "petra", gitlab_username: "petra", github_login: "petra" },
+  ]) {
+    const id = await byId(await token({ claims }));
+    assert.equal(id.gitlabId, null, JSON.stringify(claims));
+    assert.equal(id.gitlabLogin, undefined, "the username claim is not read");
+    assert.equal(id.login, oid);
+  }
+  // unset: no such field at all, as before
+  assert.equal("gitlabId" in (await verify(await token({ claims: { "extn.gitlabUserId": 42 } }))), false);
 });

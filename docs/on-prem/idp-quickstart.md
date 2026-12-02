@@ -147,8 +147,11 @@ With a GitLab, the token must carry each person's **GitLab username**, from a so
 cannot edit: the realm's admin-only attribute `gitlab_username`, mapped into the token by both
 clients. Name it in the Live Host: `LIVE_OIDC_LOGIN_CLAIM=gitlab_username` when the host
 connects only a GitLab, `LIVE_OIDC_GITLAB_LOGIN_CLAIM=gitlab_username` when a GitHub App is
-connected beside it ([gitlab-setup.md](gitlab-setup.md#6-the-persons-gitlab-username-the-login-claim)).
-Ways to fill the attribute:
+connected beside it ([gitlab-setup.md](gitlab-setup.md#6-who-each-person-is-on-gitlab-a-claim)).
+The recommended claim on GitLab is the person's numeric GitLab user id instead
+(`LIVE_OIDC_GITLAB_ID_CLAIM`, which a rename in GitLab does not change): the shipped realm has no
+attribute for it, so it takes one more admin-only attribute and a mapper on each client, as
+`gitlab_username` has. Ways to fill the username attribute:
 
 - **By hand**, per person: admin console → Users → the user → Attributes → `gitlab_username`.
   Fine for a pilot of a few dozen people.

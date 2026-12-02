@@ -16,6 +16,13 @@
  * user-editable in many IdPs; falling back would let anyone who can rename
  * themselves at the IdP authorize as an arbitrary GitHub identity.
  *
+ * WHO ON GITLAB (optional, one of two claims): LIVE_OIDC_GITLAB_ID_CLAIM names the claim
+ * with the person's numeric GitLab user id, which stays with their account when it is
+ * renamed; LIVE_OIDC_GITLAB_LOGIN_CLAIM the one with their GitLab username, which a rename
+ * frees for someone else. Read from the signed claims only. A configured claim the token
+ * lacks, or one that holds no user id (gitlabUserId), is no GitLab identity (null): never
+ * the username claim, never the login.
+ *
  * CLIENT ALLOWLIST (optional, LIVE_OIDC_ALLOWED_CLIENTS): the audience says the token is
  * for designIQ, not which application asked for it. Every client the IdP lets ask for
  * designIQ's audience gets tokens this host takes (at Entra ID: any app of the tenant
@@ -54,6 +61,10 @@ export interface OidcVerifierConfig {
   /** JWT claim carrying the person's GitLab username, when it is another claim than
    *  `loginClaim` (LIVE_OIDC_GITLAB_LOGIN_CLAIM); absent: the login is the GitLab one too */
   gitlabLoginClaim?: string;
+  /** JWT claim carrying the person's numeric GitLab user id (LIVE_OIDC_GITLAB_ID_CLAIM):
+   *  the GitLab user they are, by an id a rename does not change. server.ts never sets it
+   *  beside `gitlabLoginClaim` */
+  gitlabIdClaim?: string;
   /** exact-match claims the token MUST carry (cell mode: installation_id ==
    * TENANT_INSTALLATION_ID). Needed because in the SaaS the audience is a shared
    * fleet value (WorkOS resource indicators are dashboard-only, no per-tenant
@@ -77,6 +88,10 @@ export interface VerifiedIdentity {
   /** the GitLab username from `gitlabLoginClaim`; null when the claim is configured and
    *  the token has none (no GitLab identity); absent when no such claim is configured */
   gitlabLogin?: string | null;
+  /** the GitLab user id from `gitlabIdClaim`; null when the claim is configured and the
+   *  token has none or one that is no user id (no GitLab identity); absent when no such
+   *  claim is configured */
+  gitlabId?: number | null;
   /** when the token expires (its `exp`, in ms): what it admitted ends then too
    *  (a widget's live connection, application/live-grants.ts) */
   expiresAt?: number;
@@ -161,9 +176,24 @@ export function makeOidcVerifier(cfg: OidcVerifierConfig): OidcVerify {
       name,
       sub: typeof payload.sub === "string" ? payload.sub : login,
       ...(cfg.gitlabLoginClaim ? { gitlabLogin: typeof gitlab === "string" && gitlab.length > 0 ? gitlab : null } : {}),
+      ...(cfg.gitlabIdClaim ? { gitlabId: gitlabUserId(payload[cfg.gitlabIdClaim]) } : {}),
       ...(typeof payload.exp === "number" ? { expiresAt: payload.exp * 1000 } : {}),
     };
   };
+}
+
+/**
+ * A GitLab user id as a claim carries it, or null. An IdP writes a number as a JSON
+ * number or as its digits in a string, depending on how the attribute is typed and
+ * mapped (Entra ID's Integer directory extension: Microsoft does not say which), so both
+ * are taken: a positive safe integer, or a string of 1 to 15 decimal digits without a
+ * sign, a leading zero or white space. Anything else (a fraction, 0, a negative, a list,
+ * "42 ", "042", "+42", "4e1") is no user id: the person has no GitLab identity, never a
+ * guess at the one they meant.
+ */
+export function gitlabUserId(value: unknown): number | null {
+  if (typeof value === "number") return Number.isSafeInteger(value) && value > 0 ? value : null;
+  return typeof value === "string" && /^[1-9][0-9]{0,14}$/.test(value) ? Number(value) : null;
 }
 
 /**
