@@ -257,10 +257,10 @@ Administrator:
      refusal proves nothing.
    - **At the first sign-in**, check with one person: the startup report says
      `gitlab id : people are the GitLab user of the user id in the claim extn.gitlabUserId ...`,
-     the Live Host's log says `oidc login: @<object id>, GitLab user <id>` (or `, no GitLab user
-id in the token: no GitLab project` for a token without the claim or with a value that is no
-     id), `/api/me` shows the same `gitlabId`, and the start page lists the projects the person
-     is a Developer or more of in GitLab. Compare the id with their GitLab profile.
+     the Live Host's log says `oidc login: @<object id>, GitLab user <id>` (or
+     `, no GitLab user id in the token: no GitLab project` for a token without the claim or with
+     a value that is no id), `/api/me` shows the same `gitlabId`, and the start page lists the
+     projects the person is a Developer or more of in GitLab. Compare the id with their GitLab profile.
    - **designIQ's own login: the object id.** `LIVE_OIDC_LOGIN_CLAIM=oid`. With the GitLab user
      id in a claim of its own, the login names the person inside designIQ only: their favorites
      and recently opened repositories, their presence beside their display name (`name`), the

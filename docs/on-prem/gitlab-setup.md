@@ -187,11 +187,11 @@ IdP gets it into the token:
   a claim name of your choice, and a login claim as above.
 
 A token without the claim, or with a value that is no user id, has no GitLab identity: the
-person signs in and sees no GitLab project, and the log says `oidc login: @<login>, no GitLab
-user id in the token: no GitLab project`. A host that switches from the username route to the
-user id gives the people signed in before no GitLab project until they sign in again (a
-session lasts at most 12 hours), and the same the other way round: each route reads
-only its own claim.
+person signs in and sees no GitLab project, and the log says
+`oidc login: @<login>, no GitLab user id in the token: no GitLab project`. A host that switches
+from the username route to the user id gives the people signed in before no GitLab project
+until they sign in again (a session lasts at most 12 hours), and the same the other way round:
+each route reads only its own claim.
 
 **Their GitLab username**, where the IdP already holds it from the directory GitLab signs
 people in with. On a host that connects only a GitLab, that claim is the login itself:
@@ -334,7 +334,7 @@ under their username, a Reporter read only, a person renamed in GitLab kept thei
 was named by the new username although someone else took the old one, and a blocked user, a
 deleted user's id, the bot users of a group and a project access token and the ghost user got
 no project ([entra-id.md](entra-id.md#what-was-proven-and-what-only-a-real-tenant-can-prove)).
-After the review of that route, on the same GitLab: the checks asked the project's membership
+A second run on the same GitLab: the checks asked the project's membership
 and GitLab's listing of people only, never `GET /users/:id` (350 checks of a fresh Live Host
 each, 700 requests, all answered); a blocked and a deactivated member and the token's bot got
 no project; a release by a person renamed a moment before, whose old name someone else had

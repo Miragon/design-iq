@@ -870,7 +870,7 @@ test("a GitLab user renamed: their rights stay with their id, and what designIQ 
   assert.equal((issue.notes as string[]).at(-1), "_Closed from the designIQ live model by @rena.neu_");
   assert.equal(await todoPerson(deps, session, repo), "rena.neu", "the note a deletion's closes leave");
   // GitLab names no such member (removed, deleted) or does not answer: nothing is filed,
-  // and no text names a placeholder such as "@unknown"
+  // and no text names a placeholder such as `@unknown`
   const filed = issues.length;
   memberAnswer["8"] = { status: 404, body: { message: "404 Not found" } };
   await assert.rejects(
@@ -1572,7 +1572,7 @@ test("a release on the GitLab by a person known by their user id: the request an
     // the commit email by the id, no user looked up by a name, no GET /users/:id
     assert.deepEqual(userLookups(before), []);
     // GitLab does not answer for their membership: refused before anything is done, no
-    // merge request, no "@unknown"
+    // merge request, no `@unknown`
     memberAnswer["8"] = { status: 503, body: { message: "503 Service Unavailable" } };
     const opened = mergeRequests.length;
     await assert.rejects(

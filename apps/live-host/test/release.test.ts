@@ -354,7 +354,7 @@ test("hostPerson: a GitLab that knows the person by their user id names them by 
     account: { id: 8, username: "rena.neu", webUrl: "https://gitlab.example/rena.neu" },
   });
   assert.deepEqual(asked, [[8, "acme/models"]]);
-  // GitLab names no such active member (removed, blocked, deleted): refused, never "@unknown"
+  // GitLab names no such active member (removed, blocked, deleted): refused, never `@unknown`
   await assert.rejects(hostPerson({ login: oid, gitlabId: 7 }, gitlab, "acme/models"), (e) => {
     assert.ok(e instanceof AppError && e.status === 403 && e.code === "repo/no-write-access", String(e));
     assert.match(e.message, /GitLab user 7 as no active member of acme\/models/);
