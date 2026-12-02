@@ -34,6 +34,7 @@ import {
   typedValue,
 } from "../src/mcp-app/core/checks-view.ts";
 import type { ScenarioInput } from "../src/mcp-app/core/engine.ts";
+import { scenarioOutcome } from "../src/mcp-app/engines/dmn-outcome.ts";
 
 const RULES = ["Rule_blocked", "Rule_overdue", "Rule_key_account", "Rule_small", "Rule_review"];
 const coverage: SuiteOutcome["coverage"] = RULES.map((rule) => ({
@@ -140,6 +141,19 @@ test("the scenario outcome: rule number and value, a miss, several outputs, an a
   });
   assert.equal(broken.line, "Rules 1, 2 → 1, 2");
   assert.equal(broken.violation, "UNIQUE");
+});
+
+test("the dmn widget's outcome carries the add-on's violation message as its text", () => {
+  const outcome = scenarioOutcome({
+    matchedRuleIndices: [0, 1],
+    reportedRuleIndices: [0],
+    outputs: [{ v: 1 }],
+    violation: {
+      template: "UNIQUE hit policy violated: {count} rules matched (expected at most one)",
+      replacements: { count: "2" },
+    },
+  });
+  assert.equal(outcome?.violation, "UNIQUE hit policy violated: 2 rules matched (expected at most one)");
 });
 
 test("form controls follow the add-on's mapping; a reflected value is never dropped", () => {

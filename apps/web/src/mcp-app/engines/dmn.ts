@@ -60,27 +60,13 @@ import type {
   Insets,
   PaletteControls,
   ScenarioInput,
-  ScenarioOutcome,
   ScenarioSurface,
   ScenarioValue,
   ViewControls,
   WidgetEngine,
 } from "../core/engine.ts";
 import { type DiagramView, diagramView, keepWheelZoomDirection } from "./diagram-js.ts";
-
-/** an evaluation as the add-on's store reports it (EvaluationResult) */
-interface EvaluationLike {
-  matchedRuleIndices: number[];
-  reportedRuleIndices: number[];
-  outputs: Array<Record<string, unknown>>;
-  aggregation?: { fn: string; output: string; value: number | null };
-  /** since 0.5.0 an English template and the values of its `{placeholders}` */
-  violation?: { template: string; replacements?: Record<string, string> };
-}
-
-/** the add-on's violation as the text a scenario outcome carries */
-const violationText = ({ template, replacements = {} }: NonNullable<EvaluationLike["violation"]>): string =>
-  template.replace(/{([^}]+)}/g, (placeholder, key: string) => replacements[key] ?? placeholder);
+import { type EvaluationLike, scenarioOutcome } from "./dmn-outcome.ts";
 
 /** the simulation store of the ACTIVE decision-table view (add-on internals we
  *  depend on deliberately — its published surface, see SimulationStore.d.ts) */
@@ -142,17 +128,6 @@ export interface DmnEngine extends WidgetEngine, DmnSimulator, DecisionViews {
    *  the table's view — a replayed case lands on its row, not off-screen */
   revealMatch(): void;
 }
-
-const outcome = (r: EvaluationLike | null | undefined): ScenarioOutcome | undefined =>
-  r
-    ? {
-        matched: [...r.matchedRuleIndices],
-        reported: [...r.reportedRuleIndices],
-        outputs: r.outputs,
-        ...(r.aggregation ? { aggregation: r.aggregation } : {}),
-        ...(r.violation ? { violation: violationText(r.violation) } : {}),
-      }
-    : undefined;
 
 export const mountDmnEngine: EngineFactory<DmnEngine> = (container, readonly, opts) => {
   // the CI DRD, exactly as the web editor renders it (lib/canvas-theme.ts)
@@ -341,8 +316,8 @@ export const mountDmnEngine: EngineFactory<DmnEngine> = (container, readonly, op
       }),
     values: () => store()?.getValues() ?? [],
     set: (index, value) => store()?.setValue(index, value),
-    run: () => outcome(store()?.run()),
-    result: () => outcome(store()?.getResult()),
+    run: () => scenarioOutcome(store()?.run()),
+    result: () => scenarioOutcome(store()?.getResult()),
     reset: () => store()?.reset(),
     subscribe(cb) {
       scenarioSubs.add(cb);
