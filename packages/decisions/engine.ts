@@ -119,6 +119,27 @@ export interface EngineDrdResult {
 }
 
 /**
+ * A text as the engine hands it out since 0.5.0, a hit-policy violation for
+ * one: an English template and the values of its `{placeholders}`, for
+ * dmn-js's `translate`. evaluateDrd turns it into text with messageText, so
+ * everything past this module reads text.
+ */
+export interface EngineMessage {
+  template: string;
+  replacements?: Record<string, string>;
+}
+
+/** what the engine's evaluate returns, before evaluateDrd turns its violations into text */
+interface EngineRawDrdResult {
+  order: string[];
+  results: Record<string, EngineRawDecisionEvaluation>;
+}
+
+type EngineRawDecisionEvaluation = Omit<EngineDecisionEvaluation, "table"> & {
+  table?: Omit<EngineTableResult, "violation"> & { violation?: EngineMessage };
+};
+
+/**
  * A FEEL value as plain data, the shape a result travels in (JSON, YAML, a
  * test's comparison): a date, a time, a date and time or a duration as its
  * ISO text (what its toJSON gives), a number without the noise of binary
@@ -152,7 +173,28 @@ export function plainValue(value: unknown): unknown {
   return null;
 }
 
-/** Evaluate a whole DRD. `values` is keyed by InputData ID (not name). */
+/**
+ * Evaluate a whole DRD. `values` is keyed by InputData ID (not name).
+ *
+ * The engine's own result types are not used here: under NodeNext they resolve
+ * to `any` (see the head of this file), so they would gate nothing. The
+ * annotation below is what holds the engine to the shapes declared here.
+ */
 export function evaluateDrd(model: EngineDrdModel, values: Record<string, RawValue>): EngineDrdResult {
-  return new DecisionRequirementsDiagramEvaluator(model).evaluate(values) as EngineDrdResult;
+  const { order, results }: EngineRawDrdResult = new DecisionRequirementsDiagramEvaluator(model).evaluate(values);
+  const withViolationText = Object.entries(results).map(
+    ([id, evaluation]) => [id, violationAsText(evaluation)] as const,
+  );
+  return { order, results: Object.fromEntries(withViolationText) };
+}
+
+function violationAsText(evaluation: EngineRawDecisionEvaluation): EngineDecisionEvaluation {
+  const { table } = evaluation;
+  if (!table?.violation) return evaluation as EngineDecisionEvaluation;
+  return { ...evaluation, table: { ...table, violation: messageText(table.violation) } };
+}
+
+/** A message's text, its `{placeholders}` filled in: what dmn-js's translate gives without a translation. */
+export function messageText({ template, replacements = {} }: EngineMessage): string {
+  return template.replace(/{([^{}]+)}/g, (placeholder, key: string) => replacements[key] ?? placeholder);
 }

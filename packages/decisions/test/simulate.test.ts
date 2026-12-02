@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { plainValue } from "../engine.ts";
+import { messageText, plainValue } from "../engine.ts";
 import { decisionVariables, freeVariablesOf, typeRefOfValue, valueOfText, variableOf } from "../model.ts";
 import { simulateDecision } from "../simulate.ts";
 import { ANY_INPUTS, FREIGABE, GESAMT, KENNUNGEN, PROVISION, PRUEFUNG, RABATT, VERSAND, view } from "./fixtures.ts";
@@ -113,6 +113,7 @@ test("simulate: a UNIQUE violation is reported with the offending rules", () => 
   const zone = result.decisions[0];
   assert.deepEqual(zone?.matchedRules, ["Rule_inland", "Rule_eu"]);
   assert.match(zone?.violation ?? "", /UNIQUE/);
+  assert.match(zone?.violation ?? "", /2 rules matched/, "the engine's {placeholders} are filled in");
 });
 
 test("simulate: a column reads its value as its own typeRef, whatever the InputData declares", () => {
@@ -271,4 +272,10 @@ test("PRIORITY ranks by the allowed values as FEEL lists them, a comma in a stri
   assert.deepEqual(result.decisions[0]?.matchedRules, ["Rule_approve", "Rule_reject"]);
   assert.deepEqual(result.decisions[0]?.reportedRules, ["Rule_reject"], "'reject, block' ranks first");
   assert.equal(result.decisions[0]?.value, "reject, block");
+});
+
+test("messageText: unclosed braces stay as they are, in linear time", () => {
+  const unclosed = "{".repeat(100_000);
+  assert.equal(messageText({ template: unclosed, replacements: {} }), unclosed);
+  assert.equal(messageText({ template: "{count} rules", replacements: { count: "2" } }), "2 rules");
 });

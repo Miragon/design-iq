@@ -32,6 +32,7 @@ export {
   type Severity,
   type VariableProfile,
 } from "./analyze.ts";
+export { type EngineMessage, messageText } from "./engine.ts";
 export {
   type DecisionVariable,
   decisionVariables,
