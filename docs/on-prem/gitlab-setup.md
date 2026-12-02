@@ -328,16 +328,17 @@ the push; an MCP client signed in with `designiq-mcp`. The same host with a GitH
 it refused to start without `LIVE_OIDC_GITLAB_LOGIN_CLAIM` and, with it, listed each person
 the repositories of both hosts their two identities allow.
 
-The user id route was followed on 2026-12-02 on the same GitLab, with a token signed by a key
-of the test's own: a Developer known by `LIVE_OIDC_GITLAB_ID_CLAIM` released and filed a todo
-under their username, a Reporter read only, a person renamed in GitLab kept their rights and
-was named by the new username although someone else took the old one, and a blocked user, a
-deleted user's id, the bot users of a group and a project access token and the ghost user got
-no project ([entra-id.md](entra-id.md#what-was-proven-and-what-only-a-real-tenant-can-prove)).
-A second run on the same GitLab: the checks asked the project's membership
-and GitLab's listing of people only, never `GET /users/:id` (350 checks of a fresh Live Host
-each, 700 requests, all answered); a blocked and a deactivated member and the token's bot got
-no project; a release by a person renamed a moment before, whose old name someone else had
-taken, named the new username and was committed as `<their id>-<new username>@users.noreply.<host>`,
-and their todo and its close note named the new username too; a person removed from the group
-was refused before anything was written.
+The user id route was followed on 2026-12-02 on the same GitLab, with a token signed by a key of
+the test's own: a Developer known by `LIVE_OIDC_GITLAB_ID_CLAIM` released and filed a todo under
+their username, a Reporter was refused (`403 repo/no-write-access`), a person renamed in GitLab
+kept their rights and was named by the new username although someone else took the old one, and
+a blocked user, a deleted user's id, the bot users of a group and a project access token and the
+ghost user got no project
+([entra-id.md](entra-id.md#what-was-proven-and-what-only-a-real-tenant-can-prove)). A second run
+on the same GitLab: the checks asked the project's membership and GitLab's listing of people
+only, never `GET /users/:id` (350 checks of a fresh Live Host each, 700 requests, all answered);
+a blocked and a deactivated member and the token's bot got no project; a release by a person
+renamed a moment before, whose old name someone else had taken, named the new username and was
+committed as `<their id>-<new username>@users.noreply.<host>`, and their todo and its close note
+named the new username too; a person removed from the group was refused before anything was
+written.

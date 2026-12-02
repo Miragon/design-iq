@@ -654,8 +654,8 @@ listed that repository; a person without the claim was refused with the token's 
 (no Entra ID): the Live Host of this release with this page's two claims, people known by their
 GitLab user id and an object id as their login. A Developer listed the project, created a model,
 released it (the merge request said `by @<their username>`, the commit was
-`<id>-<username>@users.noreply.<host>`) and filed a todo under their username; a Reporter read
-only (`403 repo/no-write-access`); a person renamed in GitLab, whose old name someone else took
+`<id>-<username>@users.noreply.<host>`) and filed a todo under their username; a Reporter was
+refused (`403 repo/no-write-access`); a person renamed in GitLab, whose old name someone else took
 at once, kept their rights and was named by the new username; a blocked user, a deleted user's
 id, the bot users of a group access token (Developer) and of a project access token
 (Maintainer), GitLab's ghost user made a Developer, and a token without the claim or with `078`
