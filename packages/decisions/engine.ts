@@ -196,5 +196,5 @@ function violationAsText(evaluation: EngineRawDecisionEvaluation): EngineDecisio
 
 /** A message's text, its `{placeholders}` filled in: what dmn-js's translate gives without a translation. */
 export function messageText({ template, replacements = {} }: EngineMessage): string {
-  return template.replace(/{([^}]+)}/g, (placeholder, key: string) => replacements[key] ?? placeholder);
+  return template.replace(/{([^{}]+)}/g, (placeholder, key: string) => replacements[key] ?? placeholder);
 }
