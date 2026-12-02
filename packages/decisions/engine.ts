@@ -3,31 +3,27 @@
  * engine the dmn-js modeler add-on also runs in the browser. Everything else
  * in this package talks to the shapes declared here.
  *
- * Why the shapes are re-declared instead of imported: the package publishes a
- * single bundle whose .d.ts uses EXTENSIONLESS relative imports, which this
- * workspace's NodeNext resolution cannot follow — every exported type silently
- * degrades to `any`, which would leak straight through our own API. The shapes
- * below are DMN-spec shapes (inputs, outputs, rules, hit policy), not vendor
- * inventions, so re-declaring them costs nothing and buys a real type gate.
- * Verified against the package's own d.ts and its runtime behaviour in
- * test/simulate.test.ts.
+ * The shapes below are this package's own API: DMN-spec shapes (inputs,
+ * outputs, rules, hit policy), not vendor inventions. What the engine returns
+ * is typed by the package's own declarations, which resolve under NodeNext
+ * since 0.5.1 (emaarco/dmn-js-simulation#97), so evaluateDrd's mapping is
+ * checked against the engine as it is.
  *
  * It also keeps the engine swappable at one seam: an upstream `/core`
  * subexport (which would also drop the inferno import the bundle pulls in) or
  * a fork changes this file and nothing else.
  *
- * Why the workspace patches the package's DecisionRequirementsDiagramEvaluator
- * (`patchedDependencies` in pnpm-workspace.yaml): since 0.4.0 it hands each
- * table the FEEL value its input expression resolved to, no longer coerced to
- * the column's typeRef, and an unresolved one as `undefined`. An InputData
- * without a type, or with dmn-js's default `Any`, would then compare as a
- * string in a number column ("x" passes `>= 500`), a boolean column would
- * match nothing, and simulateDecision would drop an unset column instead of
- * reporting it as null. Patched, it evaluates as 0.3 did, here and in the
- * add-on's Simulate DRD card alike; the last two cases of
- * test/simulate.test.ts fail without the patch.
+ * The engine reads a string a DRD hands a decision table as the type of the
+ * column that compares it (0.5.1, emaarco/dmn-js-simulation#95): an InputData
+ * without a type, or with dmn-js's default `Any`, still compares as a number,
+ * boolean or date there, and an unresolved column is reported as null. The
+ * last cases of test/simulate.test.ts pin this.
  */
-import { DecisionRequirementsDiagramEvaluator } from "@emaarco/dmn-js-simulation";
+import {
+  type DecisionEvaluation,
+  DecisionRequirementsDiagramEvaluator,
+  type Message,
+} from "@emaarco/dmn-js-simulation";
 
 /** a value before the engine coerces it to its DMN type */
 export type RawValue = string | number | boolean | null | undefined;
@@ -124,20 +120,7 @@ export interface EngineDrdResult {
  * dmn-js's `translate`. evaluateDrd turns it into text with messageText, so
  * everything past this module reads text.
  */
-export interface EngineMessage {
-  template: string;
-  replacements?: Record<string, string>;
-}
-
-/** what the engine's evaluate returns, before evaluateDrd turns its violations into text */
-interface EngineRawDrdResult {
-  order: string[];
-  results: Record<string, EngineRawDecisionEvaluation>;
-}
-
-type EngineRawDecisionEvaluation = Omit<EngineDecisionEvaluation, "table"> & {
-  table?: Omit<EngineTableResult, "violation"> & { violation?: EngineMessage };
-};
+export type EngineMessage = Message;
 
 /**
  * A FEEL value as plain data, the shape a result travels in (JSON, YAML, a
@@ -173,25 +156,19 @@ export function plainValue(value: unknown): unknown {
   return null;
 }
 
-/**
- * Evaluate a whole DRD. `values` is keyed by InputData ID (not name).
- *
- * The engine's own result types are not used here: under NodeNext they resolve
- * to `any` (see the head of this file), so they would gate nothing. The
- * annotation below is what holds the engine to the shapes declared here.
- */
+/** Evaluate a whole DRD. `values` is keyed by InputData ID (not name). */
 export function evaluateDrd(model: EngineDrdModel, values: Record<string, RawValue>): EngineDrdResult {
-  const { order, results }: EngineRawDrdResult = new DecisionRequirementsDiagramEvaluator(model).evaluate(values);
+  const { order, results } = new DecisionRequirementsDiagramEvaluator(model).evaluate(values);
   const withViolationText = Object.entries(results).map(
     ([id, evaluation]) => [id, violationAsText(evaluation)] as const,
   );
   return { order, results: Object.fromEntries(withViolationText) };
 }
 
-function violationAsText(evaluation: EngineRawDecisionEvaluation): EngineDecisionEvaluation {
-  const { table } = evaluation;
-  if (!table?.violation) return evaluation as EngineDecisionEvaluation;
-  return { ...evaluation, table: { ...table, violation: messageText(table.violation) } };
+function violationAsText({ table, ...evaluation }: DecisionEvaluation): EngineDecisionEvaluation {
+  if (!table) return evaluation;
+  const { violation, ...result } = table;
+  return { ...evaluation, table: { ...result, ...(violation ? { violation: messageText(violation) } : {}) } };
 }
 
 /** A message's text, its `{placeholders}` filled in: what dmn-js's translate gives without a translation. */

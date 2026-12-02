@@ -17,7 +17,7 @@ export default defineConfig({
   // are workspace-only (never published): inline them into the bundle; every
   // other DECLARED dependency stays external and installs from npm. The
   // decisions' engine, @emaarco/dmn-js-simulation, is left undeclared on
-  // purpose, so its patched workspace copy is inlined (package.json "//").
+  // purpose, so the workspace's version of it is inlined (package.json "//").
   // onlyBundle names every npm package the bundle may carry, so the build fails
   // instead of copying in one whose declaration was forgotten.
   deps: {

@@ -45,9 +45,10 @@ minimumReleaseAgeExclude:
   # the Miragon docs kit as a package (@miragon/docs-starter 1.0.0, kit 1.32.0,
   # Miragon/corporate-identity#102): published 2026-11-19, adopted on 2026-11-19
   - "@miragon/docs-starter@1.0.0"
-  # the DMN simulation add-on 0.5.0, its texts through dmn-js's translate
-  # (emaarco/dmn-js-simulation#90): published 2026-12-02, adopted on 2026-12-02
-  - "@emaarco/dmn-js-simulation@0.5.0"
+  # the DMN simulation add-on 0.5.1, which reads a DRD value by its column's
+  # type and highlights without requestAnimationFrame again, so its patch went
+  # (emaarco/dmn-js-simulation#95, #96): published 2026-12-02, adopted on 2026-12-02
+  - "@emaarco/dmn-js-simulation@0.5.1"
 overrides:
   # vitepress 1.6.4 (docs/) is the latest release and still requests vite
   # ^5.4.14, which is stuck below the dev-server fixes; 6.4.5 also closes the
@@ -74,25 +75,6 @@ overrides:
   # those tools ask for minimatch 11, this entry goes.
   "minimatch@>=7.0.0 <11.0.1": 11.0.9
 patchedDependencies:
-  # @emaarco/dmn-js-simulation 0.4.0 stopped coercing the value its DRD
-  # evaluator hands a decision table to the reading column's typeRef, and
-  # reports an unresolved column as undefined instead of null. dmn-js gives
-  # every new InputData the type "Any", read as a string, so in a DRD drawn in
-  # designIQ a number, boolean or date column would compare that string: in
-  # the add-on's Simulate DRD card and in @designiq/decisions (simulate_decision,
-  # run_decision_tests, pnpm validate). The patch restores the 0.3 evaluation,
-  # two lines in each bundle; the Dockerfiles copy it before their install,
-  # and packages/decisions/test/simulate.test.ts and
-  # apps/web/test/browser/dmn-simulation.browser.test.ts fail without it.
-  # 0.5.0 still evaluates this way, so the patch is carried forward to it.
-  # Since 0.4.1 the add-on's rule highlighting also calls requestAnimationFrame
-  # without the timeout 0.4.0 fell back to, which jsdom lacks: the patch puts
-  # the fallback back, and apps/web/test/canvas-zoom-keys-dom.test.ts (a DMN
-  # table opened under jsdom) fails without it.
-  # Unblock: an add-on release that coerces by column again and falls back
-  # without requestAnimationFrame drops this entry;
-  # until then a new add-on version needs the patch carried forward by hand.
-  "@emaarco/dmn-js-simulation@0.5.0": patches/@emaarco__dmn-js-simulation@0.5.0.patch
   # Monaco's sanitizer (hover, suggest details and every other Markdown Monaco
   # renders) imports the copy of DOMPurify 3.2.7 that monaco-editor vendors under
   # esm/vs/base/browser/dompurify. The patch has it import the package instead,
