@@ -34,7 +34,7 @@ import { byExtension, byId, hasTodos, modelStem, NOTATIONS } from "@designiq/not
 import { closestElements, type ModelElement, modelElements } from "@designiq/notations/elements";
 
 import type { Session } from "../adapters/sqlite/sessions.ts";
-import { currentHostLogin, type GitProvider } from "../ports/git-provider.ts";
+import { type GitProvider, hostPerson } from "../ports/git-provider.ts";
 import type { IssueTracker, Todo } from "../ports/issue-tracker.ts";
 import type { ConnectedRepo } from "../repos/registry.ts";
 import { type ContentDeps, getContent } from "./content.ts";
@@ -42,14 +42,15 @@ import { type FindModelDeps, findModelNotation, findModelPath, findModelPaths } 
 
 /** which git host a repository is on (http/api.ts and mcp.ts know it): absent, GitHub */
 export interface TodoHostDeps {
-  providerFor?: (repo: ConnectedRepo) => Pick<GitProvider, "id" | "usernameOf"> | undefined;
+  providerFor?: (repo: ConnectedRepo) => Pick<GitProvider, "id" | "memberAccount"> | undefined;
 }
 
 /** whom a repository's tracker names for `session` (the todo's author, who closed it):
  *  the person as its git host knows them, never a GitHub login on a GitLab, and by the
- *  username their GitLab user id has now (currentHostLogin) */
-export function todoPerson(opts: TodoHostDeps, session: Session, repo: ConnectedRepo): Promise<string> {
-  return currentHostLogin(session.user, opts.providerFor?.(repo));
+ *  username their GitLab user id has at this moment (hostPerson: a GitLab that cannot
+ *  tell it refuses, so no todo names a placeholder) */
+export async function todoPerson(opts: TodoHostDeps, session: Session, repo: ConnectedRepo): Promise<string> {
+  return (await hostPerson(session.user, opts.providerFor?.(repo), repo.fullName)).login;
 }
 
 /** the model a repo-relative path names — id IS the file stem (the content

@@ -33,8 +33,9 @@ Companion documents:
   in, on a GitHub organization (or GitHub Enterprise), on a GitLab (self-managed, any
   edition, or gitlab.com), or on both.
 - An OIDC identity provider, the one login ([ADR 0007](../adr/0007-idp-only-login-and-no-auth-mode.md)),
-  that can put each person's login at the git host into the access token: the GitHub login,
-  the GitLab username, or both. None yet? The compose file ships a Keycloak with a ready realm
+  that can put who each person is at the git host into the access token: their GitHub login,
+  their numeric GitLab user id (recommended, beside a login of designIQ's own such as Entra
+  ID's object id) or GitLab username, or both hosts' ([gitlab-setup.md](gitlab-setup.md#6-who-each-person-is-on-gitlab-a-claim)). None yet? The compose file ships a Keycloak with a ready realm
   for an evaluation on one computer ([idp-quickstart.md](idp-quickstart.md)); evaluating
   without any login is `LIVE_AUTH=none`.
 - Docker with the compose plugin, on a machine sized as in [Sizing](#sizing) (one vCPU and

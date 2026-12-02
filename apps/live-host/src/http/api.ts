@@ -1263,8 +1263,9 @@ export function startApi(port: number, opts: ApiOptions): Server {
             if (closeTodos !== null && closeTodos !== "true" && closeTodos !== "false") {
               return send(res, 400, { error: "closeTodos must be true or false" });
             }
-            // the note each close leaves names the person as the repository's git host knows them
-            const by = await todoPerson(opts, session, repo);
+            // the note each close leaves names the person as the repository's git host knows
+            // them, read only when todos are closed (a GitLab may have to be asked)
+            const by = closeTodos === "true" ? await todoPerson(opts, session, repo) : "";
             const result = await deleteFolder(
               repo,
               workspace,
@@ -1391,8 +1392,9 @@ export function startApi(port: number, opts: ApiOptions): Server {
           if (body.closeTodos !== undefined && typeof body.closeTodos !== "boolean") {
             return send(res, 400, { error: "closeTodos must be a boolean" });
           }
-          // the note each close leaves names the person as the repository's git host knows them
-          const by = await todoPerson(opts, session, repo);
+          // the note each close leaves names the person as the repository's git host knows
+          // them, read only when todos are closed (a GitLab may have to be asked)
+          const by = body.closeTodos === true ? await todoPerson(opts, session, repo) : "";
           const result = await deleteModels(repo, workspace, body, {
             ...opts,
             previews: previewRooms(opts, session),

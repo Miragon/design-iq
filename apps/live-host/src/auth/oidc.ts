@@ -42,7 +42,7 @@ import { AppError } from "@designiq/http-kit";
 import { createRemoteJWKSet, decodeJwt, decodeProtectedHeader, errors as joseErrors, jwtVerify } from "jose";
 
 import { clientKey } from "../domain/client-id.ts";
-import { entraIssuerHint, isGraphToken } from "./entra.ts";
+import { entraIssuer, entraIssuerHint, isGraphToken, PROFILE_CLAIMS } from "./entra.ts";
 
 export interface OidcVerifierConfig {
   /** expected `iss` claim (the IdP) */
@@ -162,10 +162,18 @@ export function makeOidcVerifier(cfg: OidcVerifierConfig): OidcVerify {
     }
     const login = payload[cfg.loginClaim];
     if (typeof login !== "string" || login.length === 0) {
+      // the login is the git host's name on one route, designIQ's own on the other (a
+      // GitLab user id in a claim of its own): the message names the setting, not a route
+      const profile =
+        PROFILE_CLAIMS.has(cfg.loginClaim) && entraIssuer(cfg.issuer)
+          ? `; Entra ID issues it only to a token asked for with the profile scope (LIVE_OIDC_SCOPE, and ` +
+            "LIVE_MCP_SCOPES for AI clients)"
+          : "";
       throw new AppError(
         "auth/missing-claim",
-        `token carries no '${cfg.loginClaim}' claim: configure the IdP to issue the git-provider login ` +
-          `(the token's claims: ${claimNames(payload)}), or name the claim that carries it in LIVE_OIDC_LOGIN_CLAIM`,
+        `token carries no '${cfg.loginClaim}' claim, which LIVE_OIDC_LOGIN_CLAIM names: configure the IdP to ` +
+          `issue it${profile} (the token's claims: ${claimNames(payload)}), or set LIVE_OIDC_LOGIN_CLAIM to the ` +
+          "claim that carries the login",
         { status: 401, expose: true },
       );
     }

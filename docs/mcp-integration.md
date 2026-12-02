@@ -949,7 +949,8 @@ every stale save is the conflict (`409`).
 `Authorization: Bearer <session-id>`, or an
 **OIDC JWT** from your IdP (`LIVE_OIDC_ISSUER` + `LIVE_OIDC_JWKS_URL`; audience defaults
 to `LIVE_PUBLIC_URL`, and the login claim, by default `github_login`, must carry the
-IdP-verified username at the git provider; see [on-prem/configuration.md](on-prem/configuration.md),
+IdP-verified username at the git provider, or, where `LIVE_OIDC_GITLAB_ID_CLAIM` names the
+GitLab user id, a login of designIQ's own that stays the same for the person; see [on-prem/configuration.md](on-prem/configuration.md),
 the verified IdP recipe in [extending/mcp-idp-setup.md](extending/mcp-idp-setup.md) and, for
 Microsoft Entra ID, [on-prem/entra-id.md](on-prem/entra-id.md)). The token only says who the
 caller is. What they may do is the git provider's answer, asked on every tool call with the

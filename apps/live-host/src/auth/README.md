@@ -5,8 +5,10 @@ authenticate a PERSON and mint a session (`SessionStore.create(identity)` — th
 grant is optional by design). First resident: `oidc.ts` — resource-server
 verification of audience-bound bearer JWTs from a ready-made IdP, used by
 `/mcp` and the REST content routes. It fails closed: the login claim (default
-`github_login`) must carry the IdP-verified GitHub login — no
-`preferred_username`/`sub` fallback — and the host only VERIFIES tokens, it
+`github_login`) must carry the IdP-verified login at the git host (the GitHub
+login, a GitLab username), or designIQ's own login where a claim of its own names
+the GitLab user id (LIVE_OIDC_GITLAB_ID_CLAIM), with no `preferred_username` or
+`sub` fallback, and the host only VERIFIES tokens, it
 never runs its own authorization server (ADR 0005). Interactive login flows
 (authorize redirect + callback) land beside it: `oidc-login.ts`, the browser
 login, whose access token `oidc.ts` verifies. `entra.ts` knows Microsoft Entra

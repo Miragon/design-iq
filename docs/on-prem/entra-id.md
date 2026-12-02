@@ -43,7 +43,10 @@ Checked against Microsoft's documentation and Entra ID's live endpoints on 2026-
   on `preferred_username` (it can change). The person's GitLab user id comes from a directory
   extension attribute, emitted as the claim `extn.<name>`; who can write it is more than your
   administrators ([step 7](#the-app-registration-step-by-step)). designIQ's own login is the
-  object id (`oid`).
+  object id (`oid`), which Microsoft issues to a person's token only with the `profile` scope
+  ("to receive this claim for users use the profile scope",
+  [Microsoft: access token claims](https://learn.microsoft.com/en-us/entra/identity-platform/access-token-claims-reference)):
+  the browser sign-in asks for it, and so do AI clients (`LIVE_MCP_SCOPES` below).
 - **AI clients need a scope, and their resource must be an Application ID URI.** MCP clients ask
   for the scopes the Live Host advertises (`LIVE_MCP_SCOPES`) and send the resource
   `<LIVE_PUBLIC_URL>/mcp` beside them (RFC 8707, which the MCP specification requires). Entra ID
@@ -136,9 +139,10 @@ Administrator:
    deactivated account, the bot user of a group or project access token
    ([GitLab: bot users for groups](https://docs.gitlab.com/user/group/settings/group_access_tokens/#bot-users-for-groups))
    and GitLab's ghost user get no project, whatever role they hold. What designIQ writes on
-   GitLab (a merge request's "by @...", a todo, the note a close leaves) names the person by the
-   username their id has at that moment. What decides how to fill the attribute, and whether it
-   can be trusted:
+   GitLab (a merge request's "by @...", its commit, a todo, the note a close leaves) names the
+   person by the username the project's membership shows for their id when it writes, read
+   then and never kept, and the commit by the id itself; when GitLab cannot tell it, nothing is
+   written. What decides how to fill the attribute, and whether it can be trusted:
 
    - **Integer, not String.** An `Integer` directory extension holds a 32-bit value
      ([Microsoft Graph: extensionProperty](https://learn.microsoft.com/en-us/graph/api/resources/extensionproperty)),
@@ -151,15 +155,19 @@ Administrator:
      knows strings (a claims mapping of an on-premises attribute); its value must then be
      exactly those digits. A value that is no id gives the person no GitLab project, never a
      guess at the one meant.
-   - **Filling it once.** A GitLab administrator exports each person's id, username and email
-     ([GitLab: list users](https://docs.gitlab.com/api/users/#list-all-users); the email is in an
-     administrator's answer only), page by page while a page has 100 rows:
+   - **Filling it once.** A GitLab administrator exports each person's id, username, state and
+     email ([GitLab: list users](https://docs.gitlab.com/api/users/#list-all-users); the email is
+     in an administrator's answer only), page by page while a page has 100 rows:
 
      ```bash
      curl --header "PRIVATE-TOKEN: <an administrator's token>" \
-       "https://gitlab.example.com/api/v4/users?humans=true&active=true&per_page=100&page=1" \
-       | jq -r '.[] | [.id, .username, .email] | @tsv'
+       "https://gitlab.example.com/api/v4/users?humans=true&per_page=100&page=1" \
+       | jq -r '.[] | [.id, .username, .state, .email] | @tsv'
      ```
+
+     Write the id of a person whose state is `deactivated` too: GitLab reactivates a dormant
+     account when its person signs in again, and without the id they would see no project then.
+     Leave out `blocked` and `banned` accounts on purpose.
 
      A person also finds their own id on their GitLab profile, **Actions** then **Copy user ID**
      ([GitLab: find the user ID](https://docs.gitlab.com/user/profile/#find-the-user-id)). Match
@@ -187,7 +195,9 @@ Administrator:
      ```
 
      A changed value reaches designIQ with the person's next token: their next sign-in, an AI
-     client's next refresh.
+     client's next refresh. A host that switches to the user id from the username route gives
+     the people signed in before no GitLab project until they sign in again (a session lasts at
+     most 12 hours): each route reads only its own claim.
 
    - **New joiners and leavers.** A new person's GitLab account comes first (with GitLab signing
      people in through LDAP or SAML, their first GitLab sign-in creates it), then their id goes
@@ -341,13 +351,14 @@ not start without them.
 | warning   | `LIVE_OIDC_ISSUER is Entra ID and LIVE_MCP_SCOPES is unset: AI clients (MCP) ask Entra ID for no scope ...`             | [The AI clients' steps and values](#ai-clients-mcp-at-entra-id-directly)                               |
 | warning   | `LIVE_MCP_SCOPES names <scope>, a scope of <resource>, and AI clients (MCP) send the resource https://<host>/mcp ...`   | The Application ID URI it names (AI clients' step 1), and the scope under it                           |
 | warning   | `LIVE_MCP_SCOPES (...) names no scope of designIQ's app registration ...`                                               | The full scope `https://<host>/mcp/designiq.access` (AI clients' step 1); a bare scope is Graph's      |
+| warning   | `LIVE_OIDC_LOGIN_CLAIM is oid, which Microsoft issues to a person's token only with the profile scope ...`              | `profile` in `LIVE_MCP_SCOPES` ([the values for AI clients](#the-live-hosts-values-for-ai-clients))    |
 | warning   | `LIVE_MCP_CLIENT_ID is unset ...`, `LIVE_MCP_CLIENT_ID is designIQ's own app registration ...`                          | The AI clients' app registration (AI clients' step 2) and its id                                       |
 | warning   | `LIVE_MCP_CLIENT_ID (...) is not in LIVE_OIDC_ALLOWED_CLIENTS ...`                                                      | The AI clients' app id in `LIVE_OIDC_ALLOWED_CLIENTS`                                                  |
 | sign-in   | `the identity provider issued this token for Microsoft Graph ...`                                                       | `LIVE_OIDC_SCOPE` (a host whose issuer the check did not recognise)                                    |
 | sign-in   | `token not issued by the configured IdP (its issuer: https://sts.windows.net/...)`, `Entra ID issued a v1 access token` | `requestedAccessTokenVersion` 2 (step 6)                                                               |
 | sign-in   | `token not issued for this resource (its audience: <id>)`                                                               | `LIVE_OIDC_AUDIENCE`: the client id (v2) or the App ID URI (v1)                                        |
 | boot      | `LIVE_OIDC_GITLAB_ID_CLAIM and LIVE_OIDC_GITLAB_LOGIN_CLAIM are both set ...`                                           | Keep the user id claim (step 7) and remove the username claim                                          |
-| sign-in   | `token carries no 'oid' claim ... (the token's claims: ...)`                                                            | The login claim (`LIVE_OIDC_LOGIN_CLAIM`, step 7); the list names claims, never values                 |
+| sign-in   | `token carries no 'oid' claim ... profile scope ... (the token's claims: ...)`                                          | `profile` in `LIVE_OIDC_SCOPE` and `LIVE_MCP_SCOPES`; the list names claims, never values              |
 | log       | `oidc login: @<object id>, no GitLab user id in the token: no GitLab project`                                           | The optional claim (step 7), or the person's attribute value; the person signs in and sees no project  |
 | sign-in   | `sign-in could not be completed`; the log has Entra ID's `AADSTS...` code                                               | `AADSTS7000222`: the secret expired (step 3); `AADSTS7000215`: a wrong secret                          |
 | bearer    | `401 auth/client-not-allowed`, `token issued to the client application <id> ...`; a `security:` line in the log         | That application's id in `LIVE_OIDC_ALLOWED_CLIENTS`, if it is one of yours                            |
@@ -417,15 +428,18 @@ On top of the browser sign-in's values above:
 
 ```bash
 LIVE_PUBLIC_URL=https://<host>
-LIVE_MCP_SCOPES=https://<host>/mcp/designiq.access
+LIVE_MCP_SCOPES=openid profile https://<host>/mcp/designiq.access
 LIVE_MCP_CLIENT_ID=<AI clients application id>
 LIVE_OIDC_ALLOWED_CLIENTS=<application (client) id>,<AI clients application id>
 ```
 
 `LIVE_MCP_SCOPES` is what the Live Host's `401` and its protected resource metadata tell AI
-clients to ask for; `LIVE_MCP_CLIENT_ID` goes into the Connect an AI client dialog's command.
+clients to ask for: designIQ's scope, and `profile` for the person's object id, the login
+(without it Microsoft may leave `oid` out of their tokens, and the host refuses them with
+`auth/missing-claim`; the startup report warns of a login claim that needs it).
+`LIVE_MCP_CLIENT_ID` goes into the Connect an AI client dialog's command.
 Leave `LIVE_MCP_CALLBACK_PORT` unset: Entra ID ignores the port. The startup report then reads
-`AI clients (MCP): scope "https://<host>/mcp/designiq.access", resource https://<host>/mcp, client <id>`.
+`AI clients (MCP): scope "openid profile https://<host>/mcp/designiq.access", resource https://<host>/mcp, client <id>`.
 
 `LIVE_OIDC_ALLOWED_CLIENTS` is optional, and with a pentest ahead we recommend it. Every
 application in your tenant that has consent for `designiq.access` gets tokens for designIQ, and
@@ -452,7 +466,7 @@ claude mcp login designiq
 The Connect an AI client dialog hands people the first line for your host. `claude mcp login`
 opens the browser: Entra ID's sign-in, with your conditional access and MFA, then back to Claude
 Code (`--no-browser` prints the address to open elsewhere); `claude mcp list` shows designiq
-connected. Claude Code asks for `https://<host>/mcp/designiq.access offline_access` and renews its
+connected. Claude Code asks for `openid profile https://<host>/mcp/designiq.access offline_access` and renews its
 token with a refresh, which the first sign-in in your tenant must confirm
 ([below](#what-was-proven-and-what-only-a-real-tenant-can-prove)).
 
@@ -514,11 +528,12 @@ Live Host has one issuer, Keycloak's. Start from the shipped realm
 1. **In Entra ID, an app registration for Keycloak.** As steps 1, 3 and 8 above, with the Web
    redirect URI `https://<keycloak>/realms/designiq/broker/entra/endpoint`. It needs no exposed
    API: Keycloak verifies Entra ID's ID token, which is issued for this registration's client id.
-   Emit directory extensions in the **ID token** (`optionalClaims.idToken`): `gitlabUsername`,
-   on a host with a GitHub App beside the GitLab `githubLogin` too, and the `email` optional
-   claim if your people have mailboxes. This route carries the GitLab username (the username
-   route of step 7, with its rules): the shipped realm has no attribute for the user id. Create
-   `gitlabUsername` as step 7 creates `gitlabUserId`, with `"dataType": "String"`.
+   Emit directory extensions in the **ID token** (`optionalClaims.idToken`): `gitlabUserId`
+   (step 7, recommended: a rename in GitLab moves no rights) or, on the username route of step
+   7 with its rules, `gitlabUsername`; on a host with a GitHub App beside the GitLab
+   `githubLogin` too; and the `email` optional claim if your people have mailboxes. Create
+   them on this registration as step 7 creates `gitlabUserId` (`"dataType": "Integer"`), the
+   other two with `"dataType": "String"`, and fill them as step 7 says.
 2. **In Keycloak, the identity provider.** Identity providers > OpenID Connect v1.0: alias
    `entra`; discovery endpoint
    `https://login.microsoftonline.com/<tenant id>/v2.0/.well-known/openid-configuration`; client
@@ -526,15 +541,17 @@ Live Host has one issuer, Keycloak's. Start from the shipped realm
    PKCE S256; scopes `openid profile email`; sync mode _Force_; _Trust email_ on. Turn _Disable
    user info_ on: Entra ID's userinfo endpoint is Microsoft Graph's and carries none of the
    extension claims, the ID token does.
-3. **The login claims.** The shipped realm declares the user attributes `gitlab_username` and
-   `github_login`, which only administrators edit, and its clients `designiq-web` and
-   `designiq-mcp` put each into the access token under its own name (a realm imported from an
-   older `realm-designiq.json` gets `gitlab_username` by hand:
+3. **The login claims.** The shipped realm declares the user attributes `gitlab_user_id`,
+   `gitlab_username` and `github_login`, which only administrators edit, and its clients
+   `designiq-web` and `designiq-mcp` put each into the access token under its own name (a realm
+   imported from an older `realm-designiq.json` gets them by hand:
    [Keep what you set up](idp-quickstart.md#keep-what-you-set-up)). On the identity provider, add
-   a mapper _Attribute Importer_: claim `extn\.gitlabUsername` (the backslash keeps the dot inside
-   the claim name), user attribute `gitlab_username`, sync mode _Force_, so a change in the
-   directory reaches Keycloak at the next sign-in. On a host with a GitHub App beside the GitLab,
-   add a second one: claim `extn\.githubLogin`, user attribute `github_login`, sync mode _Force_.
+   a mapper _Attribute Importer_: claim `extn\.gitlabUserId` (the backslash keeps the dot inside
+   the claim name), user attribute `gitlab_user_id`, sync mode _Force_, so a change in the
+   directory reaches Keycloak at the next sign-in; on the username route the same with claim
+   `extn\.gitlabUsername` and user attribute `gitlab_username`. On a host with a GitHub App
+   beside the GitLab, add one more: claim `extn\.githubLogin`, user attribute `github_login`,
+   sync mode _Force_.
    Without it a person from Entra ID has no GitHub login (the realm's GitHub sign-in is off, and
    nobody but an administrator sets the attribute), and the Live Host refuses every sign-in.
 4. **Entra ID the only way in.** In Authentication, open the `browser` flow and the settings of
@@ -543,11 +560,18 @@ Live Host has one issuer, Keycloak's. Start from the shipped realm
 5. **The Live Host.** The Keycloak values of idp-quickstart.md (issuer, JWKS, `LIVE_OIDC_AUDIENCE`,
    `LIVE_OIDC_CLIENT_ID`) and the login claims of step 3:
 
-   - a host with a GitLab only: `LIVE_OIDC_LOGIN_CLAIM=gitlab_username`;
-   - a host with a GitHub App beside the GitLab: `LIVE_OIDC_LOGIN_CLAIM=github_login` (its default)
-     and `LIVE_OIDC_GITLAB_LOGIN_CLAIM=gitlab_username`. Each person then has two identities, and
-     a token without `github_login` is refused; name `gitlab_username` for both only where
-     everyone's logins are the same on both hosts
+   - a host with a GitLab only, people by their GitLab user id (recommended):
+     `LIVE_OIDC_LOGIN_CLAIM=sub` and `LIVE_OIDC_GITLAB_ID_CLAIM=gitlab_user_id`. `sub` is the id
+     of the person's Keycloak user, which stays the same and which they cannot edit: designIQ's
+     own login (favorites, presence, the log);
+   - a host with a GitLab only, on the username route: `LIVE_OIDC_LOGIN_CLAIM=gitlab_username`;
+   - a host with a GitHub App beside the GitLab, people by their GitLab user id:
+     `LIVE_OIDC_LOGIN_CLAIM=github_login` (its default) and
+     `LIVE_OIDC_GITLAB_ID_CLAIM=gitlab_user_id`;
+   - a host with a GitHub App beside the GitLab, on the username route:
+     `LIVE_OIDC_LOGIN_CLAIM=github_login` and `LIVE_OIDC_GITLAB_LOGIN_CLAIM=gitlab_username`.
+     Each person then has two identities, and a token without `github_login` is refused; name
+     `gitlab_username` for both only where everyone's logins are the same on both hosts
      ([a host with both](gitlab-setup.md#a-host-with-github-and-gitlab)).
 
    Then `LIVE_MCP_CLIENT_ID=designiq-mcp` and `LIVE_MCP_CALLBACK_PORT=8765`, so the Connect an AI
@@ -596,9 +620,12 @@ server signing a person in with `LIVE_OIDC_SCOPE`, `LIVE_OIDC_AUDIENCE` and the 
 with an empty `LIVE_OIDC_LOGIN_CLAIM` and `LIVE_OIDC_AUDIENCE` taken as unset. For AI clients:
 the authorize rules above, a scope under an `api://` name beside the `https` resource refused
 (`AADSTS9010010`) until the app registration has both identifier URIs, and the token endpoint
-checking the resource again at the code and at a refresh; then the real server with this page's
+checking the resource again at the code and at a refresh; `oid` and `name` in a token only when
+`profile` was asked for, as Microsoft documents; then the real server with this page's
 values, the MCP client library (`@modelcontextprotocol/client` 2.4.0) signing in with the AI
-clients' app registration, listing the tools and renewing its token with a refresh; the values
+clients' app registration, listing the tools and, from a GitLab stand-in, the project its person
+is a Developer of by their user id, and renewing its token with a refresh; a token without `oid`
+refused with the profile scope named; the values
 this page had before (no `LIVE_MCP_SCOPES`) answered with the startup report's warning and Entra
 ID's `AADSTS900144` page; without the `https` identifier URI `AADSTS500011`; a token of another
 application refused by `LIVE_OIDC_ALLOWED_CLIENTS`. Claude Code 2.1.333 (an isolated
@@ -644,7 +671,9 @@ checks the resource as the authorize endpoint does; Microsoft's token endpoint r
 code before it looks at the resource, so it could not be probed); that your tenant's identifier
 URI policy takes `https://<host>/mcp`; consent and assignment for the AI clients' app; that it
 signs in with _Allow public client flows_ at **No** and refuses a device code sign-in; and that
-tokens the AI clients' app asks for carry `extn.gitlabUserId` (designIQ's optional claim). An
+tokens the AI clients' app asks for carry `oid` (with `profile` in `LIVE_MCP_SCOPES`, which
+Microsoft names as the condition for it) and `extn.gitlabUserId` (designIQ's optional claim):
+`claude mcp login`, then a tool call, and the Live Host's log shows no `auth/missing-claim`. An
 hour in any tenant with a verified domain settles the first before the pilot: an app registration
 with such an identifier URI, a public client with consent for its scope, a manual sign-in with
 PKCE, the token request with the resource, then a refresh.

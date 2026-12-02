@@ -12,11 +12,13 @@
  *   clone and push          that token over HTTPS
  *   who may write           the person's effective project membership (members/all,
  *                           inherited from groups too), Developer or more; the person
- *                           is the GitLab user of their user id (GitUser.gitlabId), else
- *                           of their username (GitUser.gitlabLogin, else login). A bot
- *                           (an access token's, which can hold Maintainer), an internal
- *                           account (the ghost user, which an administrator can make a
- *                           member) and a user who is not active are nobody's
+ *                           is the GitLab user of their user id (GitUser.gitlabId, with
+ *                           byUserId), else of their username (GitUser.gitlabLogin, else
+ *                           login). A bot (an access token's, which can hold Maintainer),
+ *                           an internal account (the ghost user, which an administrator
+ *                           can make a member) and a user who is not active are nobody's.
+ *                           Asked: members/all and the user listing, never GET /users/:id,
+ *                           which GitLab limits to 300 requests in 10 minutes per token user
  *   webhooks                X-Gitlab-Token compared with GITLAB_WEBHOOK_SECRET; a
  *                           system hook counts by its event_name (a push does not)
  *   releases                merge requests (provider.ts)
@@ -30,7 +32,6 @@
  */
 import { timingSafeEqual } from "node:crypto";
 
-import { describeError } from "../../domain/error-detail.ts";
 import type {
   ConnectionSnapshot,
   RepoConnectionSource,
@@ -48,14 +49,14 @@ import {
   gitlabPaginate,
   tokenRefused,
 } from "./api.ts";
-import { createGitLabProvider } from "./provider.ts";
+import { createGitLabProvider, gitlabHostError } from "./provider.ts";
 
 /** the one connection reference of the GitLab's repositories */
 export const GITLAB_CONNECTION_REF = -1;
 
 /** GitLab access levels (Guest 10, Reporter 20, Developer 30, Maintainer 40, Owner 50) */
 const DEVELOPER = 30;
-/** how long what GitLab said about a user (their id, their username, whether they act) is reused */
+/** how long what GitLab said about a user (their id, whether the account is a person's) is reused */
 const USER_TTL_MS = 10 * 60_000;
 
 export interface GitLabSourceConfig extends GitLabApi {
@@ -65,6 +66,11 @@ export interface GitLabSourceConfig extends GitLabApi {
   webhookSecret?: string;
   /** the hostname of its private commit emails, when not GitLab's default (provider.ts) */
   commitEmailHostname?: string;
+  /** people are the GitLab user of their user id (LIVE_OIDC_GITLAB_ID_CLAIM set): a session
+   *  without one (GitUser.gitlabId), such as one stored before the switch, has no GitLab
+   *  identity. Unset: a username names them (GitUser.gitlabLogin, else the login), and a
+   *  stored user id is not read */
+  byUserId?: boolean;
   now?: () => number;
 }
 
@@ -138,20 +144,15 @@ export const pendingDeletion = (p: {
 }): boolean =>
   Boolean(p.marked_for_deletion_at || p.marked_for_deletion_on) || DELETION_SCHEDULED.test(p.path_with_namespace);
 
-/** a GitLab user as GET /users/:id shows it to the platform's token, which is no
- *  administrator's: its username now, its state, whether it is a bot */
-interface GitLabUser {
+/** a project member as members/all/:id shows them to the platform's token, which is no
+ *  administrator's: the user's id, their username and state now (active, blocked,
+ *  deactivated, ...), their profile, and their effective role in the project */
+interface GitLabMember {
   id: number;
-  username: string;
+  username?: string;
   state?: string;
-  bot?: boolean;
-}
-
-/** a GitLab user id as a person: the username it has now, and whether it acts as one */
-interface GitLabPerson {
-  username: string;
-  /** active, no bot, no internal account: a membership of theirs counts */
-  acts: boolean;
+  web_url?: string;
+  access_level: number;
 }
 
 export function createGitLabSource(cfg: GitLabSourceConfig): RepoConnectionSource {
@@ -159,68 +160,85 @@ export function createGitLabSource(cfg: GitLabSourceConfig): RepoConnectionSourc
   const now = cfg.now ?? Date.now;
 
   /**
-   * The user id of the active human account named `username`, or null. GitLab's own
-   * filter `humans=true` leaves out every bot (the bot users of group and project access
-   * tokens, members with the token's role, Maintainer included) and every internal
-   * account (the ghost user, which an administrator can add as a member): the listing
-   * names neither as a bot. A non-administrator's listing has no blocked or banned user.
-   * A GitLab that does not know the filter ignores it.
+   * What GitLab said about users, each answer reused for USER_TTL_MS. Every gated request
+   * checks every connected repository at once (application/authz.ts), so misses asked at
+   * the same time share one request; a failure is kept by nobody, the next check asks again.
    */
-  async function humanIdOf(username: string): Promise<number | null> {
-    const found = await gitlabJson<Array<{ id: number; username: string; state?: string; bot?: boolean }>>(
+  function userAnswers<T>(): (key: string, ask: () => Promise<T>) => Promise<T> {
+    const kept = new Map<string, { value: T; at: number }>();
+    const asking = new Map<string, Promise<T>>();
+    return (key, ask) => {
+      const hit = kept.get(key);
+      if (hit && now() - hit.at < USER_TTL_MS) return Promise.resolve(hit.value);
+      let pending = asking.get(key);
+      if (!pending) {
+        pending = ask()
+          .then((value) => {
+            kept.set(key, { value, at: now() });
+            return value;
+          })
+          .finally(() => asking.delete(key));
+        asking.set(key, pending);
+      }
+      return pending;
+    };
+  }
+
+  /**
+   * The GitLab's people named `username`. GitLab's own filter `humans=true` leaves out
+   * every bot (the bot users of group and project access tokens, members with the token's
+   * role, Maintainer included) and every internal account (the ghost user, which an
+   * administrator can add as a member): the listing names neither as a bot. A
+   * non-administrator's listing has no blocked or banned user. No rate limit of GitLab's
+   * covers it, unlike GET /users/:id (300 in 10 minutes per token user), which designIQ
+   * never asks.
+   */
+  const peopleNamed = (username: string) =>
+    gitlabJson<Array<{ id: number; username: string; state?: string }>>(
       cfg,
       `/users?username=${encodeURIComponent(username)}&humans=true`,
     );
-    const key = username.toLowerCase();
-    const user = found.find(
-      (u) => u.username.toLowerCase() === key && (u.state ?? "active") === "active" && u.bot !== true,
-    );
-    return user?.id ?? null;
-  }
 
-  /** username → user id, for ten minutes (a membership check needs the id) */
-  const userIds = new Map<string, { id: number | null; at: number }>();
-  async function userIdOf(username: string): Promise<number | null> {
+  /** username → the user id of the active person of that name, or null (the username route) */
+  const userIds = userAnswers<number | null>();
+  const userIdOf = (username: string): Promise<number | null> => {
     const key = username.toLowerCase();
-    const hit = userIds.get(key);
-    if (hit && now() - hit.at < USER_TTL_MS) return hit.id;
-    const id = await humanIdOf(username);
-    userIds.set(key, { id, at: now() });
-    return id;
-  }
+    return userIds(key, async () => {
+      const found = await peopleNamed(username);
+      return found.find((u) => u.username.toLowerCase() === key && (u.state ?? "active") === "active")?.id ?? null;
+    });
+  };
 
-  /** user id → the person (their username now, whether they act), or null when GitLab
-   *  knows no such user (a deleted one), for ten minutes: the permission check and the
-   *  mention (usernameOf) share it */
-  const people = new Map<number, { person: GitLabPerson | null; at: number }>();
-  async function personOf(id: number): Promise<GitLabPerson | null> {
-    const hit = people.get(id);
-    if (hit && now() - hit.at < USER_TTL_MS) return hit.person;
-    let person: GitLabPerson | null = null;
+  /** whether the user `id`, named `username` now, is a person's account: GitLab's listing
+   *  of people names it (the user id route). Its state is the membership's to say. Kept
+   *  per id and username, so a rename is asked about again */
+  const persons = userAnswers<boolean>();
+  const isPerson = (id: number, username: string): Promise<boolean> =>
+    persons(`${id}:${username.toLowerCase()}`, async () => (await peopleNamed(username)).some((u) => u.id === id));
+
+  /** the membership of the user `id` in `repo` (members/all: inherited from groups too), or
+   *  undefined when GitLab names no such member (404) */
+  async function memberOf(id: number, repo: string): Promise<GitLabMember | undefined> {
     try {
-      const user = await gitlabJson<GitLabUser>(cfg, `/users/${id}`);
-      // GET /users/:id tells a bot and a blocked, banned or deactivated user apart, but
-      // not the ghost user: the human listing does, asked for the username the id has now
-      const acts =
-        user.bot !== true && (user.state ?? "active") === "active" && (await humanIdOf(user.username)) === id;
-      person = { username: user.username, acts };
+      return await gitlabJson<GitLabMember>(cfg, `/projects/${encodedPath(repo)}/members/all/${id}`);
     } catch (e) {
-      if (!(e instanceof GitLabHttpError && e.status === 404)) throw e;
+      if (e instanceof GitLabHttpError && e.status === 404) return undefined;
+      throw e;
     }
-    people.set(id, { person, at: now() });
-    return person;
   }
+  const active = (member: { state?: string }): boolean => (member.state ?? "active") === "active";
 
   const provider: GitProvider = {
     ...createGitLabProvider({ baseUrl: base, commitEmailHostname: cfg.commitEmailHostname, watch: cfg.watch }),
-    // whom a release or a todo names, by the user id the person's token carries
-    async usernameOf(id) {
-      try {
-        return (await personOf(id))?.username;
-      } catch (e) {
-        console.log(`GitLab user ${id}: no username read (${describeError(e)}), named as unknown`);
-        return undefined;
-      }
+    // whom a release or a todo names: the user of the id the person's token carries, as the
+    // repository's membership shows them at this moment (kept by nobody, so a rename is
+    // seen at once; members/all has no rate limit of its own)
+    async memberAccount(id, repo) {
+      const member = await memberOf(id, repo).catch((e: unknown) => {
+        throw gitlabHostError(e);
+      });
+      if (!member || !active(member) || typeof member.username !== "string") return undefined;
+      return { id, username: member.username, ...(member.web_url ? { webUrl: member.web_url } : {}) };
     },
   };
   const groups = (cfg.groups ?? []).map((g) => g.replace(/^\/+|\/+$/g, "").toLowerCase()).filter(Boolean);
@@ -331,13 +349,16 @@ export function createGitLabSource(cfg: GitLabSourceConfig): RepoConnectionSourc
 
     async checkUserPermission(connectionRef, username, repo, user?: GitUser) {
       if (connectionRef !== GITLAB_CONNECTION_REF) return "none";
+      // the route in force decides who the person is: by the user id their token carries,
+      // whatever its username is now, or by a username. A session made on the other route
+      // (signed in before the switch) has no GitLab identity until the person signs in again
+      const byId = cfg.byUserId ? user?.gitlabId : undefined;
+      if (cfg.byUserId && typeof byId !== "number") return "none";
       // a configured GitLab claim the person lacks is no GitLab identity, never the
       // login (a GitHub name anyone may pick); only without such a claim is the login GitLab's
-      if (user?.gitlabId === null || user?.gitlabLogin === null) return "none";
-      // the user id the token carries is the GitLab user they are, whatever its username is now
-      const byId = typeof user?.gitlabId === "number" ? user.gitlabId : undefined;
+      if (!cfg.byUserId && user?.gitlabLogin === null) return "none";
       const login = user?.gitlabLogin ?? username;
-      const who = byId === undefined ? login : `user ${byId}`;
+      const who = typeof byId === "number" ? `user ${byId}` : login;
       // GitLab refused the token within the last minute and took no request since: this
       // check would meet the same 401. Every gated request asks about every connected
       // repository (application/authz.ts), so asking each time sent GitLab N checks per
@@ -346,13 +367,18 @@ export function createGitLabSource(cfg: GitLabSourceConfig): RepoConnectionSourc
         throw new GitLabTokenRefused("GitLab refused GITLAB_TOKEN within the last minute, not asked again yet");
       }
       try {
-        const id = byId === undefined ? await userIdOf(login) : (await personOf(byId))?.acts ? byId : null;
+        if (typeof byId === "number") {
+          // the membership names the user of the id as GitLab knows them now (username,
+          // state, effective role); GitLab's listing of people says whether the account is
+          // a person's. GET /users/:id is never asked: GitLab limits it per token user
+          const member = await memberOf(byId, repo);
+          if (!member || !active(member) || typeof member.username !== "string") return "none";
+          return (await isPerson(byId, member.username)) ? permissionOf(member.access_level) : "none";
+        }
+        const id = await userIdOf(login);
         if (id === null) return "none";
-        const member = await gitlabJson<{ access_level: number; state?: string }>(
-          cfg,
-          `/projects/${encodedPath(repo)}/members/all/${id}`,
-        );
-        return member.state === undefined || member.state === "active" ? permissionOf(member.access_level) : "none";
+        const member = await memberOf(id, repo);
+        return member && active(member) ? permissionOf(member.access_level) : "none";
       } catch (e) {
         if (e instanceof GitLabHttpError && e.status === 404) return "none";
         // GitLab refused the platform's token: no answer about this person (token.ts says why)

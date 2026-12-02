@@ -17,6 +17,9 @@
  *   application the scope belongs to (AADSTS9010010), and it registers no clients: the
  *   app registration needs `<LIVE_PUBLIC_URL>/mcp` as an identifier URI, and AI clients
  *   a public client app registration of their own (entraMcpProblems).
+ * - A person's `oid`, `name` and `preferred_username` come only with the `profile` scope
+ *   ("to receive this claim for users use the profile scope", Microsoft's access token
+ *   claims reference): the scopes AI clients ask for carry it (PROFILE_CLAIMS).
  *
  * Pure: no env, no I/O. server.ts reads the configuration, auth/oidc.ts words the
  * refusals of a token with these helpers.
@@ -24,6 +27,10 @@
 
 /** the scopes of OpenID Connect itself: requested alone, Entra mints a Graph token */
 const OIDC_SCOPES = new Set(["openid", "profile", "email", "offline_access"]);
+
+/** the claims Microsoft issues to a person's token only when the `profile` scope was asked
+ *  for (access token claims reference: `oid`, `name`, `preferred_username`) */
+export const PROFILE_CLAIMS: ReadonlySet<string> = new Set(["oid", "name", "preferred_username"]);
 
 /** the `aud` values of a Microsoft Graph token (Microsoft's troubleshooting guide) */
 const GRAPH_AUDIENCES = new Set([
@@ -140,7 +147,9 @@ export function entraBootProblem(cfg: {
  * `clientId` designIQ's app registration (LIVE_OIDC_CLIENT_ID), `mcpScopes` what the host
  * advertises to AI clients (LIVE_MCP_SCOPES), `mcpClientId` the client the Connect an AI
  * client dialog hands out (LIVE_MCP_CLIENT_ID), `resource` the resource AI clients send
- * (`<LIVE_PUBLIC_URL>/mcp`, the protected resource metadata's).
+ * (`<LIVE_PUBLIC_URL>/mcp`, the protected resource metadata's), `loginClaim` the claim
+ * with the login (LIVE_OIDC_LOGIN_CLAIM): one of PROFILE_CLAIMS needs `profile` among the
+ * scopes AI clients ask for.
  *
  * Warnings, not a refused start: the browser sign-in works without any of this, the host
  * cannot see the app registration (whether the resource is one of its identifier URIs, or
@@ -154,10 +163,13 @@ export function entraMcpProblems(cfg: {
   mcpScopes: readonly string[];
   mcpClientId?: string;
   resource: string;
+  loginClaim?: string;
 }): string[] {
   if (!entraIssuer(cfg.issuer)) return [];
   const { resource } = cfg;
-  const recommended = `${resource}/designiq.access`;
+  // `profile`: the person's oid and name (PROFILE_CLAIMS), which the login may be
+  const recommend = (scope: string): string => `openid profile ${resource}/${scope}`;
+  const recommended = recommend("designiq.access");
   // a second identifier URI, never a replacement of the first: the browser sign-in's scope
   // (api://<client id>/designiq.access) names the app by it, so editing it away would end
   // every sign-in that works (AI clients' step 1 of docs/on-prem/entra-id.md)
@@ -191,7 +203,14 @@ export function entraMcpProblems(cfg: {
       `LIVE_MCP_SCOPES names ${foreign}, a scope of ${named}, and AI clients (MCP) send the resource ${resource}: ` +
         "Entra ID takes it only when it is an Application ID URI of the application the scope belongs to " +
         `(AADSTS9010010). Add ${identifierUri}, and set ` +
-        `LIVE_MCP_SCOPES=${resource}/${foreign.slice(foreign.lastIndexOf("/") + 1)} (docs/on-prem/entra-id.md)`,
+        `LIVE_MCP_SCOPES=${recommend(foreign.slice(foreign.lastIndexOf("/") + 1))} (docs/on-prem/entra-id.md)`,
+    );
+  } else if (cfg.loginClaim && PROFILE_CLAIMS.has(cfg.loginClaim) && !cfg.mcpScopes.includes("profile")) {
+    problems.push(
+      `LIVE_OIDC_LOGIN_CLAIM is ${cfg.loginClaim}, which Microsoft issues to a person's token only with the profile ` +
+        "scope, and LIVE_MCP_SCOPES does not ask for it: AI clients (MCP) may get tokens without it, which the host " +
+        `refuses (auth/missing-claim). Set LIVE_MCP_SCOPES=${[...new Set(["openid", "profile", ...cfg.mcpScopes])].join(" ")} ` +
+        "(docs/on-prem/entra-id.md)",
     );
   }
   if (!cfg.mcpClientId) {

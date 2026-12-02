@@ -146,23 +146,32 @@ with the account when it is renamed. A username does not: it can be renamed, and
 that way can be taken by someone else ("The redirects are available as long as the original
 path is not claimed by another group, user, or project",
 [GitLab: repository path changes](https://docs.gitlab.com/user/project/repository/#repository-path-changes)),
-who then gets the rights of everyone whose claim names it. designIQ asks GitLab about the user
-of the id directly, and names them on merge requests and todos by the username the id has at
-that moment. The login claim is then designIQ's own login only (favorites, presence, the log),
-any claim that stays the same for a person, such as Entra ID's object id:
+who then gets the rights of everyone whose claim names it. designIQ asks GitLab for the
+membership of the id in the project directly, and names the person on merge requests and todos
+by the username the project's membership shows for the id when it writes (read then, never
+kept: a rename is followed at once). When GitLab cannot tell it (no answer, or the id is no
+member any more), nothing is written, rather than a name it could not read. The login claim is
+then designIQ's own login only (favorites, presence, the log): a claim that is unique to a
+person, stays the same for them, and that they cannot edit, such as Entra ID's object id `oid`
+or Keycloak's `sub` (the id of the Keycloak user):
 
 ```bash
-LIVE_OIDC_LOGIN_CLAIM=oid                     # designIQ's own login (Entra ID's object id)
+LIVE_OIDC_LOGIN_CLAIM=oid                     # designIQ's own login (Entra ID's object id; sub at Keycloak)
 LIVE_OIDC_GITLAB_ID_CLAIM=extn.gitlabUserId   # each person's GitLab user id
 ```
 
-A GitLab administrator exports everyone's id with their username and email once
+A GitLab administrator exports everyone's id with their username, state and email once
 ([GitLab: list users](https://docs.gitlab.com/api/users/#list-all-users)), page by page:
 
 ```bash
 curl --header "PRIVATE-TOKEN: <an administrator's token>" \
-  "https://gitlab.example.com/api/v4/users?humans=true&active=true&per_page=100&page=1"
+  "https://gitlab.example.com/api/v4/users?humans=true&per_page=100&page=1" \
+  | jq -r '.[] | [.id, .username, .state, .email] | @tsv'
 ```
+
+Write the id of every person who is to work in designIQ, also of one whose state is
+`deactivated`: GitLab reactivates a dormant account when its person signs in again. Leave out
+`blocked` and `banned` accounts on purpose.
 
 A person finds their own id on their GitLab profile, **Actions** then **Copy user ID**
 ([GitLab: find the user ID](https://docs.gitlab.com/user/profile/#find-the-user-id)). How the
@@ -170,13 +179,19 @@ IdP gets it into the token:
 
 - **Microsoft Entra ID**: an Integer directory extension per person, written with Microsoft
   Graph ([entra-id.md, step 7](entra-id.md#the-app-registration-step-by-step)).
-- **Keycloak** and any other IdP: an attribute only administrators edit, mapped into the access
-  token under a claim name of your choice (`gitlab_user_id`). The realm this repository ships
-  declares one for the username only.
+- **Keycloak**: the user attribute `gitlab_user_id` of the realm this repository ships, which
+  only administrators edit and both clients put into the access token
+  ([idp-quickstart.md](idp-quickstart.md#the-gitlab-user-id)); `LIVE_OIDC_GITLAB_ID_CLAIM=gitlab_user_id`
+  and `LIVE_OIDC_LOGIN_CLAIM=sub`.
+- **Any other IdP**: an attribute only administrators edit, mapped into the access token under
+  a claim name of your choice, and a login claim as above.
 
 A token without the claim, or with a value that is no user id, has no GitLab identity: the
 person signs in and sees no GitLab project, and the log says `oidc login: @<login>, no GitLab
-user id in the token: no GitLab project`.
+user id in the token: no GitLab project`. A host that switches from the username route to the
+user id gives the people signed in before no GitLab project until they sign in again (a
+session lasts at most 12 hours), and the same the other way round: each route reads
+only its own claim.
 
 **Their GitLab username**, where the IdP already holds it from the directory GitLab signs
 people in with. On a host that connects only a GitLab, that claim is the login itself:
@@ -209,9 +224,13 @@ accounts of people who leave instead of deleting them, which would free their na
 Either way, an account that is not active (blocked, banned, deactivated), the bot user of a
 group or project access token (which holds the token's role, Maintainer included) and GitLab's
 ghost user (which an administrator can make a member) get no project, also when a claim names
-them: designIQ asks GitLab for people only (`humans=true` of
-[GitLab's user list](https://docs.gitlab.com/api/users/#list-all-users), and a user id's `bot`
-and `state`).
+them: designIQ reads the account's state from the project's membership and asks GitLab for
+people only (`humans=true` of
+[GitLab's user list](https://docs.gitlab.com/api/users/#list-all-users), which leaves out every
+bot and internal account and was verified on GitLab CE 19.6.2; a GitLab that ignores the
+filter would not tell them apart, so keep GitLab on a version GitLab still maintains). It never
+asks `GET /users/:id`, which GitLab limits to 300 requests in 10 minutes per token user
+(`users_get_by_id_limit`): the membership checks of many people would meet that limit.
 
 ## 7. The Live Host's settings
 
@@ -224,8 +243,11 @@ GITLAB_TOKEN=glpat-...                      # step 3; or GITLAB_TOKEN_FILE=/run/
 GITLAB_GROUPS=acme/modeling                 # step 1; comma-separated, unset: every project the token sees
 GITLAB_WEBHOOK_SECRET=...                   # step 4
 #GITLAB_COMMIT_EMAIL_HOSTNAME=...           # step 5, only when it differs
-LIVE_OIDC_GITLAB_ID_CLAIM=extn.gitlabUserId # step 6, or LIVE_OIDC_LOGIN_CLAIM=gitlab_username
+LIVE_OIDC_LOGIN_CLAIM=oid                   # step 6: designIQ's own login (sub at Keycloak)
+LIVE_OIDC_GITLAB_ID_CLAIM=extn.gitlabUserId # step 6; gitlab_user_id at Keycloak
 ```
+
+or, on the username route, `LIVE_OIDC_LOGIN_CLAIM=gitlab_username` in place of both lines.
 
 plus the `LIVE_OIDC_*` block of your identity provider, `LIVE_PUBLIC_URL`, `SESSION_ENC_KEY`
 and, with an internal CA, `NODE_EXTRA_CA_CERTS` ([corporate-network.md](corporate-network.md#internal-ca)):
@@ -241,11 +263,11 @@ mode      : OIDC + GitLab
 host repo : none, the GitLab's projects name the repositories
 repos     : acme/modeling/models
 gitlab    : https://gitlab.example.com (access token, expires 2027-01-29, groups acme/modeling)
-minting   : none (the GitLab connection uses GITLAB_TOKEN)
 gitlab id : people are the GitLab user of the user id in the claim extn.gitlabUserId (LIVE_OIDC_GITLAB_ID_CLAIM), whatever its username; a token without one has no GitLab project
+minting   : none (the GitLab connection uses GITLAB_TOKEN)
 ```
 
-(the last line with `LIVE_OIDC_GITLAB_ID_CLAIM` only)
+(the `gitlab id` line with `LIVE_OIDC_GITLAB_ID_CLAIM` only)
 
 - `access token REFUSED`: GitLab does not take the token (expired, revoked, a typo).
 - `NOT reachable` with a reason: the Live Host could not list the projects (DNS, a proxy, an
@@ -312,3 +334,10 @@ under their username, a Reporter read only, a person renamed in GitLab kept thei
 was named by the new username although someone else took the old one, and a blocked user, a
 deleted user's id, the bot users of a group and a project access token and the ghost user got
 no project ([entra-id.md](entra-id.md#what-was-proven-and-what-only-a-real-tenant-can-prove)).
+After the review of that route, on the same GitLab: the checks asked the project's membership
+and GitLab's listing of people only, never `GET /users/:id` (350 checks of a fresh Live Host
+each, 700 requests, all answered); a blocked and a deactivated member and the token's bot got
+no project; a release by a person renamed a moment before, whose old name someone else had
+taken, named the new username and was committed as `<their id>-<new username>@users.noreply.<host>`,
+and their todo and its close note named the new username too; a person removed from the group
+was refused before anything was written.

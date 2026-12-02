@@ -40,6 +40,9 @@
  *   resource is refused (AADSTS90009, Microsoft's error reference).
  * - No `email` in an access token unless an optional claim asks for it; a directory
  *   extension attribute is emitted as `extn.<name>`. A refresh token for `offline_access`.
+ * - A person's `oid`, `name` and `preferred_username` only when `profile` was among the
+ *   scopes ("to receive this claim for users use the profile scope", Microsoft's access
+ *   token claims reference: what Microsoft documents, not probed).
  * - A client id is matched in any case (an upper-case GUID signs in like the lower-case
  *   one), and a token names the client as registered: `azp` and `appid` in lower case
  *   (an assumption, see sameId).
@@ -219,7 +222,16 @@ export async function startMockEntra(): Promise<MockEntra> {
     return (claims.exp === undefined ? jwt.setNotBefore("0s").setExpirationTime("75m") : jwt).sign(key);
   };
 
-  /** an access token of `api` (designIQ's unless said), requested by `client` */
+  /** the claims a person's token carries only when the `profile` scope was asked for: "to
+   *  receive this claim for users use the profile scope" (`oid`), "To receive this claim,
+   *  use the profile scope" (`name`, `preferred_username`), Microsoft's access token claims
+   *  reference */
+  const profileClaims = (version: 1 | 2, profile: boolean): Record<string, unknown> =>
+    profile ? { oid: user.oid, name: user.name, ...(version === 2 ? { preferred_username: user.upn } : {}) } : {};
+
+  /** an access token of `api` (designIQ's unless said), requested by `client`, with the
+   *  profile claims when `profile` was among the scopes asked for (a test's direct token:
+   *  the browser sign-in's scopes, which have it) */
   const apiToken = (
     version: 1 | 2,
     api: AppRegistration,
@@ -227,6 +239,7 @@ export async function startMockEntra(): Promise<MockEntra> {
     identifier: string,
     scp: string,
     extra: Record<string, unknown> = {},
+    profile = true,
   ): Promise<string> =>
     version === 2
       ? sign(
@@ -234,11 +247,9 @@ export async function startMockEntra(): Promise<MockEntra> {
             aud: api.appId,
             iss: issuerV2(),
             tid: TENANT,
-            oid: user.oid,
             sub: "pairwise-subject-v2",
             azp: client,
-            name: user.name,
-            preferred_username: user.upn,
+            ...profileClaims(2, profile),
             scp,
             ver: "2.0",
             ...optional(api),
@@ -252,10 +263,9 @@ export async function startMockEntra(): Promise<MockEntra> {
             aud: identifier,
             iss: issuerV1(),
             tid: TENANT,
-            oid: user.oid,
             sub: "pairwise-subject-v1",
             appid: client,
-            name: user.name,
+            ...profileClaims(1, profile),
             upn: user.upn,
             unique_name: user.upn,
             scp,
@@ -580,7 +590,15 @@ export async function startMockEntra(): Promise<MockEntra> {
       const scopes = grant.scope.split(" ").filter(Boolean);
       const api = grant.api;
       const access = api
-        ? await apiToken(api.app.version, api.app, client.appId, api.identifier, api.names.join(" "))
+        ? await apiToken(
+            api.app.version,
+            api.app,
+            client.appId,
+            api.identifier,
+            api.names.join(" "),
+            {},
+            scopes.includes("profile"),
+          )
         : await graphToken();
       const body: Record<string, unknown> = {
         token_type: "Bearer",

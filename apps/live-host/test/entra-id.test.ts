@@ -581,8 +581,8 @@ test("entraMcpProblems: what AI clients still need on an Entra ID issuer, named 
   assert.deepEqual(entraMcpProblems({ ...cfg, mcpScopes: [] }), [
     "LIVE_OIDC_ISSUER is Entra ID and LIVE_MCP_SCOPES is unset: AI clients (MCP) ask Entra ID for no scope, and it " +
       `refuses them (AADSTS900144). Add ${beside}, set ` +
-      "LIVE_MCP_SCOPES=https://designiq.acme.example/mcp/designiq.access and LIVE_MCP_CLIENT_ID to the AI clients' " +
-      "app registration (docs/on-prem/entra-id.md)",
+      "LIVE_MCP_SCOPES=openid profile https://designiq.acme.example/mcp/designiq.access and LIVE_MCP_CLIENT_ID to " +
+      "the AI clients' app registration (docs/on-prem/entra-id.md)",
   ]);
   // without LIVE_OIDC_CLIENT_ID the warning names the default identifier URI by its placeholder
   assert.match(
@@ -595,7 +595,9 @@ test("entraMcpProblems: what AI clients still need on an Entra ID issuer, named 
     assert.deepEqual(rest, []);
     assert.ok(problem.startsWith(`LIVE_MCP_SCOPES names ${scope}, a scope of `), problem);
     assert.ok(
-      problem.includes(`Add ${beside}, and set LIVE_MCP_SCOPES=https://designiq.acme.example/mcp/designiq.access`),
+      problem.includes(
+        `Add ${beside}, and set LIVE_MCP_SCOPES=openid profile https://designiq.acme.example/mcp/designiq.access`,
+      ),
       problem,
     );
     assert.match(problem, /\(AADSTS9010010\)/);
@@ -619,6 +621,25 @@ test("entraMcpProblems: what AI clients still need on an Entra ID issuer, named 
     ["LIVE_MCP_CLIENT_ID is unset"],
   );
   assert.match(entraMcpProblems({ ...cfg, mcpClientId: CLIENT_ID })[0] ?? "", /\(AADSTS90009\)/);
+  // a login Microsoft issues only with the profile scope (oid, name, preferred_username):
+  // AI clients have to ask for it, or their tokens may come without the login
+  const profiled = { ...cfg, mcpScopes: ["openid", "profile", `${resource}/designiq.access`] };
+  for (const loginClaim of ["oid", "name", "preferred_username"]) {
+    assert.deepEqual(entraMcpProblems({ ...profiled, loginClaim }), [], `${loginClaim} with profile`);
+    assert.deepEqual(entraMcpProblems({ ...cfg, loginClaim }), [
+      `LIVE_OIDC_LOGIN_CLAIM is ${loginClaim}, which Microsoft issues to a person's token only with the profile ` +
+        "scope, and LIVE_MCP_SCOPES does not ask for it: AI clients (MCP) may get tokens without it, which the host " +
+        "refuses (auth/missing-claim). Set LIVE_MCP_SCOPES=openid profile " +
+        "https://designiq.acme.example/mcp/designiq.access (docs/on-prem/entra-id.md)",
+    ]);
+  }
+  // a directory extension or another IdP's claim needs no profile scope
+  assert.deepEqual(entraMcpProblems({ ...cfg, loginClaim: "extn.gitlabUsername" }), []);
+  assert.match(
+    entraMcpProblems({ ...cfg, mcpScopes: ["openid", `${resource}/designiq.access`], loginClaim: "oid" })[0] ?? "",
+    /Set LIVE_MCP_SCOPES=openid profile https:\/\/designiq\.acme\.example\/mcp\/designiq\.access \(/,
+    "openid named once",
+  );
 });
 
 // ── the real server: configuration at boot, a sign-in end to end ─────────────
@@ -885,6 +906,55 @@ async function firstConnection(mcpUrl: string, provider: PreRegistered) {
   return { transport, authorize: authorize.searchParams, callback, page: callback ? "" : await atEntra.text() };
 }
 
+/**
+ * A GitLab for the real server, as GitLab CE 19.6 answers a group access token, as far as
+ * listing a person's project needs: the token's expiry, one content project (acme/models),
+ * the membership of the stand-in's person (user 42, `erika`, a Developer) and GitLab's
+ * listing of people. Every request it takes is in `asked`.
+ */
+async function gitlabForTheHost(): Promise<{ url: string; asked: string[]; close: () => Promise<void> }> {
+  const asked: string[] = [];
+  const server = createServer((req, res) => {
+    const url = new URL(req.url ?? "/", "http://gitlab");
+    asked.push(`${req.method} ${url.pathname}${url.search}`);
+    const json = (status: number, body: unknown, headers: Record<string, string> = {}): void => {
+      res.writeHead(status, { "content-type": "application/json", ...headers });
+      res.end(JSON.stringify(body));
+    };
+    if (req.headers["private-token"] !== "glpat-test") return json(401, { message: "401 Unauthorized" });
+    const path = url.pathname.replace(/^\/api\/v4/, "");
+    if (path === "/personal_access_tokens/self") {
+      return json(200, { id: 1, name: "designiq", active: true, revoked: false, scopes: ["api"], user_id: 99 });
+    }
+    if (path === "/projects") {
+      return json(200, [
+        { id: 1, path_with_namespace: "acme/models", default_branch: "main", visibility: "private", avatar_url: null },
+      ]);
+    }
+    if (path === "/projects/1/repository/files/designiq.yml") return json(200, {});
+    if (path === "/projects/acme%2Fmodels/members/all/42") {
+      return json(200, {
+        id: 42,
+        username: "erika",
+        state: "active",
+        web_url: "https://gitlab.acme.example/erika",
+        access_level: 30,
+      });
+    }
+    if (path === "/users" && url.searchParams.get("humans") === "true") {
+      const name = url.searchParams.get("username");
+      return json(200, name === "erika" ? [{ id: 42, username: "erika", state: "active" }] : []);
+    }
+    return json(404, { message: "404 Not Found" });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return {
+    url: `http://127.0.0.1:${(server.address() as { port: number }).port}`,
+    asked,
+    close: () => new Promise((resolve) => server.close(() => resolve())),
+  };
+}
+
 test("AI clients at Entra ID directly, as entra-id.md configures them: the MCP client library signs in with the AI clients' app, lists the tools and refreshes", async (t) => {
   entra.app.version = 2;
   entra.app.accessTokenClaims = ["extn.gitlabUserId"];
@@ -898,20 +968,24 @@ test("AI clients at Entra ID directly, as entra-id.md configures them: the MCP c
     ...documentedValues("### The Live Host's values for AI clients", publicUrl),
   };
   assert.equal(env.LIVE_PUBLIC_URL, publicUrl);
-  assert.equal(env.LIVE_MCP_SCOPES, `${resource}/designiq.access`);
+  assert.equal(env.LIVE_MCP_SCOPES, `openid profile ${resource}/designiq.access`);
   assert.equal(env.LIVE_MCP_CLIENT_ID, AI_CLIENT_ID);
   assert.equal(env.LIVE_OIDC_ALLOWED_CLIENTS, `${CLIENT_ID},${AI_CLIENT_ID}`);
   const identifierUris = [...entra.app.identifierUris];
   t.after(() => entra.app.identifierUris.splice(0, entra.app.identifierUris.length, ...identifierUris));
   // Expose an API: the Application ID URI the resource of AI clients names
   entra.app.identifierUris.push(resource);
-  const { log, stop } = await bootHost({ PORT: String(port), ...env });
+  // a GitLab with a project the person is a Developer of, by their user id
+  const gitlab = await gitlabForTheHost();
+  t.after(gitlab.close);
+  const { log, stop } = await bootHost({ PORT: String(port), ...env, GITLAB_URL: gitlab.url });
   t.after(stop);
   const report = await until("the startup report", () => banner(log));
   assert.ok(
     report.includes(
       `oidc      : Entra ID tenant ${TENANT}, v2 tokens, scope "openid profile email ${APP_SCOPE}". AI clients ` +
-        `(MCP): scope "${resource}/designiq.access", resource ${resource}, client ${AI_CLIENT_ID} (docs/on-prem/entra-id.md)`,
+        `(MCP): scope "openid profile ${resource}/designiq.access", resource ${resource}, client ${AI_CLIENT_ID} ` +
+        "(docs/on-prem/entra-id.md)",
     ),
     report.join("\n"),
   );
@@ -929,7 +1003,7 @@ test("AI clients at Entra ID directly, as entra-id.md configures them: the MCP c
   const provider = new PreRegistered(AI_CLIENT_ID);
   const first = await firstConnection(resource, provider);
   assert.equal(first.authorize.get("client_id"), AI_CLIENT_ID);
-  assert.equal(first.authorize.get("scope"), `${resource}/designiq.access offline_access`);
+  assert.equal(first.authorize.get("scope"), `openid profile ${resource}/designiq.access offline_access`);
   assert.equal(first.authorize.get("resource"), resource, "the resource every MCP client sends");
   assert.ok(first.callback?.searchParams.get("code"), first.page || String(first.callback));
   await first.transport.finishAuth(first.callback!.searchParams);
@@ -944,6 +1018,40 @@ test("AI clients at Entra ID directly, as entra-id.md configures them: the MCP c
   t.after(() => client.close());
   const tools = (await client.listTools()).tools.map((tool) => tool.name);
   assert.ok(tools.includes("list_repos"), tools.join(", "));
+  // the AI client's token (asked for with profile: its oid is the login) carries the GitLab
+  // user id, and the host asks GitLab about that user: the project of theirs is listed
+  const repos = async (): Promise<string[]> => {
+    const listed = (await client.callTool({ name: "list_repos", arguments: {} })) as {
+      content: Array<{ type: string; text?: string }>;
+    };
+    const { repos } = JSON.parse(listed.content[0]?.text ?? "{}") as { repos?: Array<{ fullName: string }> };
+    return (repos ?? []).map((r) => r.fullName);
+  };
+  let listed: string[] = [];
+  for (const end = Date.now() + 10_000; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) {
+    listed = await repos();
+    if (listed.length > 0) break;
+  }
+  assert.deepEqual(listed, ["acme/models"], `${log.join("\n")}\n${gitlab.asked.join("\n")}`);
+  assert.ok(gitlab.asked.includes("GET /api/v4/projects/acme%2Fmodels/members/all/42"), gitlab.asked.join("\n"));
+  assert.ok(gitlab.asked.includes("GET /api/v4/users?username=erika&humans=true"), gitlab.asked.join("\n"));
+  assert.ok(!gitlab.asked.some((line) => /\/users\/\d|11111111/.test(line)), "by the id, never the object id");
+  // a token asked for without the profile scope has no oid: refused, the profile scope named
+  const noProfile = await entra.token("v2", { azp: AI_CLIENT_ID, oid: undefined, name: undefined });
+  const missing = await fetch(resource, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${noProfile}`,
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+  });
+  assert.equal(missing.status, 401);
+  assert.match(
+    missing.headers.get("www-authenticate") ?? "",
+    /token carries no 'oid' claim, which LIVE_OIDC_LOGIN_CLAIM names: configure the IdP to issue it; Entra ID issues it only to a token asked for with the profile scope \(LIVE_OIDC_SCOPE, and LIVE_MCP_SCOPES for AI clients\)/,
+  );
 
   // the access token runs out: the library refreshes it, the resource sent again, and goes on
   const expired = await entra.token("v2", { azp: AI_CLIENT_ID, exp: Math.floor(Date.now() / 1000) - 60 });
@@ -1024,7 +1132,7 @@ test("today's documented values (no LIVE_MCP_SCOPES): the startup report says wh
     warning.includes(
       `Add ${publicUrl}/mcp to identifierUris in the Manifest of designIQ's app registration, beside ` +
         `api://${CLIENT_ID}, which stays (the browser sign-in's scope names it), set ` +
-        `LIVE_MCP_SCOPES=${publicUrl}/mcp/designiq.access and LIVE_MCP_CLIENT_ID`,
+        `LIVE_MCP_SCOPES=openid profile ${publicUrl}/mcp/designiq.access and LIVE_MCP_CLIENT_ID`,
     ),
     warning,
   );
@@ -1236,7 +1344,11 @@ test("the broker steps, followed as written, give every host shape a token its L
   };
   // step 3: the user attributes the identity provider's importers fill from Entra ID's claims
   const imported = [...step(3).matchAll(/user attribute `([a-z_]+)`/g)].map((m) => m[1]!);
-  assert.ok(imported.includes("gitlab_username"), `step 3 imports ${imported.join(", ")}`);
+  for (const attribute of ["gitlab_user_id", "gitlab_username"]) {
+    assert.ok(imported.includes(attribute), `step 3 imports ${imported.join(", ")}`);
+  }
+  /** what Entra ID's directory holds for the person, as each attribute carries it */
+  const valueOf = (attribute: string): string => (attribute === "gitlab_user_id" ? "42" : "erika");
   // the realm's clients put a user attribute into the access token under a claim name
   interface Mapper {
     protocolMapper: string;
@@ -1250,7 +1362,11 @@ test("the broker steps, followed as written, give every host shape a token its L
     .split("\n   - ")
     .slice(1)
     .map((bullet) => bullet.split("\n\n")[0]!);
-  assert.equal(hosts.length, 2, `a GitLab-only host and one with a GitHub App beside it:\n${step(5)}`);
+  assert.equal(
+    hosts.length,
+    4,
+    `a GitLab-only host and one with a GitHub App beside it, each on both routes:\n${step(5)}`,
+  );
   for (const clientId of ["designiq-web", "designiq-mcp"]) {
     const client = realm.clients.find((c) => c.clientId === clientId);
     assert.ok(client, `the realm has ${clientId}`);
@@ -1264,31 +1380,43 @@ test("the broker steps, followed as written, give every host shape a token its L
           m.config["access.token.claim"] === "true",
       );
       assert.ok(mapper, `${clientId} puts ${attribute} into the access token`);
-      claims[mapper.config["claim.name"]!] = "erika";
+      claims[mapper.config["claim.name"]!] = valueOf(attribute);
     }
+    // Keycloak's own id of the person
+    claims.sub = "keycloak-user-1";
     for (const host of hosts) {
       const env = Object.fromEntries([...host.matchAll(/`(LIVE_OIDC_[A-Z_]+)=([a-z_]+)`/g)].map((m) => [m[1]!, m[2]!]));
       assert.ok(Object.keys(env).length > 0, `the bullet names its claims: ${host}`);
       // the claims as server.ts reads them: LIVE_OIDC_LOGIN_CLAIM's default is github_login
       const gitlabLoginClaim = env.LIVE_OIDC_GITLAB_LOGIN_CLAIM;
+      const gitlabIdClaim = env.LIVE_OIDC_GITLAB_ID_CLAIM;
+      assert.ok(!(gitlabLoginClaim && gitlabIdClaim), `one GitLab claim, as the host starts: ${host}`);
+      const loginClaim = env.LIVE_OIDC_LOGIN_CLAIM ?? "github_login";
       const verify = makeOidcVerifier({
         // the stand-in's keys sign Keycloak's token here: only its claims count
         issuer: entra.issuerV2,
         jwksUrl: entra.jwksV2,
         audience: "designiq",
-        loginClaim: env.LIVE_OIDC_LOGIN_CLAIM ?? "github_login",
+        loginClaim,
         ...(gitlabLoginClaim ? { gitlabLoginClaim } : {}),
+        ...(gitlabIdClaim ? { gitlabIdClaim } : {}),
       });
       const identity = await verify(await entra.token("v2", { aud: "designiq", ...claims })).catch((e: Error) =>
         assert.fail(`${clientId}, ${host.replace(/\s+/g, " ")}: ${e.message}`),
       );
-      assert.equal(identity.login, "erika");
+      assert.equal(identity.login, loginClaim === "sub" ? "keycloak-user-1" : "erika");
       if (gitlabLoginClaim) assert.equal(identity.gitlabLogin, "erika", "and a GitLab identity");
+      if (gitlabIdClaim) assert.equal(identity.gitlabId, 42, "and the GitLab user id, from Keycloak's string");
     }
   }
   assert.ok(
     hosts.some((host) => host.includes("`LIVE_OIDC_GITLAB_LOGIN_CLAIM=")),
     "a host with a GitHub App beside the GitLab names LIVE_OIDC_GITLAB_LOGIN_CLAIM",
+  );
+  assert.equal(
+    hosts.filter((host) => host.includes("`LIVE_OIDC_GITLAB_ID_CLAIM=gitlab_user_id`")).length,
+    2,
+    "the GitLab user id on both host shapes",
   );
 });
 
@@ -1342,8 +1470,9 @@ test("entra-id.md: what the Live Host warns of has its row in the table, in the 
     ...entraMcpProblems({ ...cfg, mcpScopes: ["api://another-app/designiq.access"] }),
     ...entraMcpProblems({ ...cfg, mcpClientId: undefined }),
     ...entraMcpProblems({ ...cfg, mcpClientId: CLIENT_ID }),
+    ...entraMcpProblems({ ...cfg, loginClaim: "oid" }),
   ];
-  assert.equal(problems.length, 5, problems.join("\n"));
+  assert.equal(problems.length, 6, problems.join("\n"));
   // the half-configured check server.ts runs before the boot gates, as it wires it
   const lines = startupWarningLines({
     auth: "oidc",

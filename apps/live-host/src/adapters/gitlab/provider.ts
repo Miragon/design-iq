@@ -19,7 +19,7 @@ import { escapeQuickActions } from "./quick-actions.ts";
 export { gitlabReason };
 
 /** a GitLab failure as a GitHostError: its answer, or none at all (the network) */
-function hostError(e: unknown): GitHostError {
+export function gitlabHostError(e: unknown): GitHostError {
   if (e instanceof GitLabHttpError) {
     return new GitHostError(
       "GitLab",
@@ -113,20 +113,23 @@ export function createGitLabProvider(cfg: GitLabProviderConfig): GitProvider {
      * user by the id, whatever their own commit email setting, and it names no
      * address of theirs. The hostname is GitLab's default, `users.noreply.<host>` with
      * the host GitLab names itself by (its users' web URLs), unless configured: GitLab
-     * keeps the one it was installed with after a move to another URL. A user GitLab
-     * does not know gets an address that names nobody, never a guess.
+     * keeps the one it was installed with after a move to another URL. A person known
+     * by their user id (`account`) is named by that id, no user looked up by a name:
+     * a username someone else took since would credit them. By a username, a user
+     * GitLab does not know gets an address that names nobody, never a guess.
      */
-    async commitEmail(token, login) {
+    async commitEmail(token, login, account) {
+      const hostname = (webUrl: string | undefined): string =>
+        cfg.commitEmailHostname ?? derived(`users.noreply.${hostOf(webUrl) ?? new URL(base).hostname}`);
+      if (account) return `${account.id}-${account.username}@${hostname(account.webUrl)}`;
       const users = await gitlabJson<Array<{ id: number; username: string; web_url?: string }>>(
         api(token),
         `/users?username=${encodeURIComponent(login)}`,
       ).catch((e: unknown) => {
-        throw hostError(e);
+        throw gitlabHostError(e);
       });
       const user = users.find((u) => u.username.toLowerCase() === login.toLowerCase());
-      const hostname =
-        cfg.commitEmailHostname ?? derived(`users.noreply.${hostOf(user?.web_url) ?? new URL(base).hostname}`);
-      return user ? `${user.id}-${user.username}@${hostname}` : `${login}@${hostname}`;
+      return user ? `${user.id}-${user.username}@${hostname(user.web_url)}` : `${login}@${hostname(undefined)}`;
     },
 
     pushUrl(token, repo) {
@@ -162,7 +165,7 @@ export function createGitLabProvider(cfg: GitLabProviderConfig): GitProvider {
             await sleep(delays[attempt]!);
             continue;
           }
-          throw hostError(e);
+          throw gitlabHostError(e);
         }
       }
     },
@@ -172,7 +175,7 @@ export function createGitLabProvider(cfg: GitLabProviderConfig): GitProvider {
         api(token),
         `/projects/${encodedPath(repo)}/merge_requests?state=opened&source_branch=${encodeURIComponent(branch)}&per_page=1`,
       ).catch((e: unknown) => {
-        throw hostError(e);
+        throw gitlabHostError(e);
       });
       const [mr] = open;
       return mr ? { url: mr.web_url, number: mr.iid } : undefined;
@@ -188,7 +191,7 @@ export function createGitLabProvider(cfg: GitLabProviderConfig): GitProvider {
         api(token),
         `${project}/merge_requests?state=opened&author_id=${author}&order_by=created_at&sort=desc&per_page=${EARLIER_RELEASES}`,
       ).catch((e: unknown) => {
-        throw hostError(e);
+        throw gitlabHostError(e);
       });
       const releases = open.filter((mr) => mr.source_branch.startsWith("release/"));
       return Promise.all(
@@ -202,7 +205,7 @@ export function createGitLabProvider(cfg: GitLabProviderConfig): GitProvider {
             api(token),
             `${project}/repository/compare?from=${encodeURIComponent(mr.target_branch)}&to=${encodeURIComponent(mr.source_branch)}`,
           ).catch((e: unknown) => {
-            throw hostError(e);
+            throw gitlabHostError(e);
           });
           const files = (compared.diffs ?? []).flatMap((d) =>
             d.renamed_file ? [d.old_path, d.new_path] : [d.deleted_file ? d.old_path : d.new_path],
@@ -226,7 +229,7 @@ export function createGitLabProvider(cfg: GitLabProviderConfig): GitProvider {
         await gitlabJson(api(token), path, { method: "PUT", body: JSON.stringify({ state_event: "close" }) });
         return true;
       } catch (e) {
-        throw hostError(e);
+        throw gitlabHostError(e);
       }
     },
   };

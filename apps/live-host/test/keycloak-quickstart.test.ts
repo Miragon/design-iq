@@ -99,7 +99,7 @@ test("KEYCLOAK_DEMO_USERS=0 leaves the demo users out of the import, no override
   }
 });
 
-test("the login attribute takes GitLab usernames, and gitlab_username is an admin-only claim of both clients (finding 40)", () => {
+test("the login attribute takes GitLab usernames, and gitlab_username and gitlab_user_id are admin-only claims of both clients (finding 40)", () => {
   interface Attribute {
     name: string;
     validations?: { pattern?: { pattern: string }; length?: { max: number } };
@@ -130,11 +130,23 @@ test("the login attribute takes GitLab usernames, and gitlab_username is an admi
       assert.doesNotMatch(login, pattern, `${name} refuses "${login}"`);
   }
   for (const client of realm.clients) {
-    const mapper = client.protocolMappers.find((m) => m.name === "gitlab_username");
-    assert.ok(mapper, `${client.clientId} carries the gitlab_username claim`);
-    assert.equal(mapper.config["user.attribute"], "gitlab_username");
-    assert.equal(mapper.config["claim.name"], "gitlab_username");
-    assert.equal(mapper.config["access.token.claim"], "true");
+    for (const name of ["gitlab_username", "gitlab_user_id"]) {
+      const mapper = client.protocolMappers.find((m) => m.name === name);
+      assert.ok(mapper, `${client.clientId} carries the ${name} claim`);
+      assert.equal(mapper.config["user.attribute"], name);
+      assert.equal(mapper.config["claim.name"], name);
+      assert.equal(mapper.config["access.token.claim"], "true");
+    }
+  }
+  // the GitLab user id (LIVE_OIDC_GITLAB_ID_CLAIM=gitlab_user_id): admin-only, and only what
+  // the Live Host takes as a user id (gitlabUserId of auth/oidc.ts) can be set at all
+  const id = profile.attributes.find((a) => a.name === "gitlab_user_id");
+  assert.ok(id, "gitlab_user_id");
+  assert.deepEqual(id.permissions?.edit, ["admin"], "gitlab_user_id: the person never sets it");
+  const digits = new RegExp(id.validations!.pattern!.pattern);
+  for (const good of ["1", "42", "123456789012345"]) assert.match(good, digits, `takes ${good}`);
+  for (const bad of ["", "0", "042", "4 2", "+42", "-1", "42 ", "4e1", "abc", "1234567890123456"]) {
+    assert.doesNotMatch(bad, digits, `refuses "${bad}"`);
   }
 });
 

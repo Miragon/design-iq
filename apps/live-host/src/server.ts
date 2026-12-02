@@ -517,6 +517,12 @@ const GITLAB_GROUPS = (process.env.GITLAB_GROUPS ?? "")
   .split(",")
   .map((g) => g.trim())
   .filter(Boolean);
+// which GitLab user a person is, from a claim of their token: their numeric user id
+// (LIVE_OIDC_GITLAB_ID_CLAIM), which stays with their account when it is renamed, or their
+// username (LIVE_OIDC_GITLAB_LOGIN_CLAIM). One of them at most (a boot gate below). Empty
+// counts as unset, as an env file leaves it. Neither: the login is the GitLab username
+const OIDC_GITLAB_ID_CLAIM = process.env.LIVE_OIDC_GITLAB_ID_CLAIM || undefined;
+const OIDC_GITLAB_LOGIN_CLAIM = process.env.LIVE_OIDC_GITLAB_LOGIN_CLAIM || undefined;
 const gitlabSource =
   GITLAB_URL && GITLAB_TOKEN
     ? createGitLabSource({
@@ -526,6 +532,9 @@ const gitlabSource =
         groups: GITLAB_GROUPS,
         webhookSecret: process.env.GITLAB_WEBHOOK_SECRET || undefined,
         commitEmailHostname: GITLAB_COMMIT_EMAIL_HOSTNAME,
+        // people are their GitLab user id: a session without one (stored before the
+        // switch from the username route) has no GitLab project until the next sign-in
+        byUserId: Boolean(OIDC_GITLAB_ID_CLAIM),
       })
     : undefined;
 // both at once: one source routes each repository to its connection (repos/sources.ts)
@@ -770,12 +779,6 @@ const OIDC_ALLOWED_CLIENTS = clientIds(process.env, "LIVE_OIDC_ALLOWED_CLIENTS")
 // startup report, the warning of an unset LIVE_OIDC_AUDIENCE, and what AI clients still
 // need there (docs/on-prem/entra-id.md)
 const OIDC_ENTRA = OIDC_ISSUER ? entraIssuer(OIDC_ISSUER) : undefined;
-// which GitLab user a person is, from a claim of their token: their numeric user id
-// (LIVE_OIDC_GITLAB_ID_CLAIM), which stays with their account when it is renamed, or their
-// username (LIVE_OIDC_GITLAB_LOGIN_CLAIM). One of them at most (a boot gate below). Empty
-// counts as unset, as an env file leaves it. Neither: the login is the GitLab username
-const OIDC_GITLAB_ID_CLAIM = process.env.LIVE_OIDC_GITLAB_ID_CLAIM || undefined;
-const OIDC_GITLAB_LOGIN_CLAIM = process.env.LIVE_OIDC_GITLAB_LOGIN_CLAIM || undefined;
 // the startup report's half-configured check (#2) reads nothing the gates below
 // decide, so a refused boot can name its warnings too: an upgrade that still
 // sets the retired GITHUB_CLIENT_* is refused by the oidc gate, and hears why
@@ -807,6 +810,7 @@ const startupConfiguration: StartupConfiguration = {
               mcpScopes: MCP_SCOPES,
               mcpClientId: MCP_CLIENT_ID,
               resource: `${PUBLIC_URL}/mcp`,
+              loginClaim: process.env.LIVE_OIDC_LOGIN_CLAIM || "github_login",
             }),
           },
         }
