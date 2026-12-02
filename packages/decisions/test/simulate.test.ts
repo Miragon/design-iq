@@ -113,6 +113,7 @@ test("simulate: a UNIQUE violation is reported with the offending rules", () => 
   const zone = result.decisions[0];
   assert.deepEqual(zone?.matchedRules, ["Rule_inland", "Rule_eu"]);
   assert.match(zone?.violation ?? "", /UNIQUE/);
+  assert.match(zone?.violation ?? "", /2 rules matched/, "the engine's {placeholders} are filled in");
 });
 
 test("simulate: a column reads its value as its own typeRef, whatever the InputData declares", () => {

@@ -1,8 +1,8 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index ffa85768ea4b6c59598792717d4e73bfe41251a4..c9106d7501a7f2e11256b07d23427ccdf08c5035 100644
+index e79f8764e4833d2accd417b18b63ba4600a7b898..7adf0eae3581ab2a30e2a09ecd2e15cbe0690c10 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
-@@ -14024,8 +14024,9 @@ class DecisionRequirementsDiagramEvaluator {
+@@ -13919,8 +13919,9 @@ class DecisionRequirementsDiagramEvaluator {
          const { logic } = decision;
          if (logic.kind === 'decisionTable') {
              // Resolve each table input from the context via its FEEL input expression.
@@ -15,10 +15,10 @@ index ffa85768ea4b6c59598792717d4e73bfe41251a4..c9106d7501a7f2e11256b07d23427ccd
              return { decisionId: decision.id, value: this.decisionTableValue(logic.model, table), table, inputs };
          }
 diff --git a/dist/index.js b/dist/index.js
-index 25ed7ebccae7c0e485b11aac6c2443aa632cdc13..c97e4ce2ae31113dacd5e56398f71c6322869a5b 100644
+index 5b520609663804721ff247d36d11a422b3bbb3cc..c87b40148d2990e7ca8c9d6ecbcbdf1c293e6a5f 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -14020,8 +14020,9 @@ class DecisionRequirementsDiagramEvaluator {
+@@ -13915,8 +13915,9 @@ class DecisionRequirementsDiagramEvaluator {
          const { logic } = decision;
          if (logic.kind === 'decisionTable') {
              // Resolve each table input from the context via its FEEL input expression.

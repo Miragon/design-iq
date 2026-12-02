@@ -119,6 +119,20 @@ export interface EngineDrdResult {
 }
 
 /**
+ * A hit-policy violation as the engine reports it since 0.5.0: an English
+ * template and the values of its `{placeholders}`, for dmn-js's `translate`.
+ * evaluateDrd fills it in once, so everything past this module reads text.
+ */
+interface EngineViolation {
+  template: string;
+  replacements?: Record<string, string>;
+}
+
+type EngineRawDecisionEvaluation = Omit<EngineDecisionEvaluation, "table"> & {
+  table?: Omit<EngineTableResult, "violation"> & { violation?: EngineViolation };
+};
+
+/**
  * A FEEL value as plain data, the shape a result travels in (JSON, YAML, a
  * test's comparison): a date, a time, a date and time or a duration as its
  * ISO text (what its toJSON gives), a number without the noise of binary
@@ -154,5 +168,20 @@ export function plainValue(value: unknown): unknown {
 
 /** Evaluate a whole DRD. `values` is keyed by InputData ID (not name). */
 export function evaluateDrd(model: EngineDrdModel, values: Record<string, RawValue>): EngineDrdResult {
-  return new DecisionRequirementsDiagramEvaluator(model).evaluate(values) as EngineDrdResult;
+  const { order, results } = new DecisionRequirementsDiagramEvaluator(model).evaluate(values) as {
+    order: string[];
+    results: Record<string, EngineRawDecisionEvaluation>;
+  };
+  const withViolationText = Object.entries(results).map(([id, evaluation]) => [id, violationAsText(evaluation)]);
+  return { order, results: Object.fromEntries(withViolationText) };
+}
+
+function violationAsText(evaluation: EngineRawDecisionEvaluation): EngineDecisionEvaluation {
+  const { table } = evaluation;
+  if (!table?.violation) return evaluation as EngineDecisionEvaluation;
+  return { ...evaluation, table: { ...table, violation: violationText(table.violation) } };
+}
+
+function violationText({ template, replacements = {} }: EngineViolation): string {
+  return template.replace(/{([^}]+)}/g, (placeholder, key: string) => replacements[key] ?? placeholder);
 }

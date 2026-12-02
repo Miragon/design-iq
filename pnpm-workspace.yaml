@@ -45,6 +45,9 @@ minimumReleaseAgeExclude:
   # the Miragon docs kit as a package (@miragon/docs-starter 1.0.0, kit 1.32.0,
   # Miragon/corporate-identity#102): published 2026-11-19, adopted on 2026-11-19
   - "@miragon/docs-starter@1.0.0"
+  # the DMN simulation add-on 0.5.0, its texts through dmn-js's translate
+  # (emaarco/dmn-js-simulation#90): published 2026-12-02, adopted on 2026-12-02
+  - "@emaarco/dmn-js-simulation@0.5.0"
 overrides:
   # vitepress 1.6.4 (docs/) is the latest release and still requests vite
   # ^5.4.14, which is stuck below the dev-server fixes; 6.4.5 also closes the
@@ -81,9 +84,10 @@ patchedDependencies:
   # two lines in each bundle; the Dockerfiles copy it before their install,
   # and packages/decisions/test/simulate.test.ts and
   # apps/web/test/browser/dmn-simulation.browser.test.ts fail without it.
+  # 0.5.0 still evaluates this way, so the patch is carried forward to it.
   # Unblock: an add-on release that coerces by column again drops this entry;
   # until then a new add-on version needs the patch carried forward by hand.
-  "@emaarco/dmn-js-simulation@0.4.0": patches/@emaarco__dmn-js-simulation@0.4.0.patch
+  "@emaarco/dmn-js-simulation@0.5.0": patches/@emaarco__dmn-js-simulation@0.5.0.patch
   # Monaco's sanitizer (hover, suggest details and every other Markdown Monaco
   # renders) imports the copy of DOMPurify 3.2.7 that monaco-editor vendors under
   # esm/vs/base/browser/dompurify. The patch has it import the package instead,
