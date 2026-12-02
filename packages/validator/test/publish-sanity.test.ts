@@ -259,12 +259,12 @@ test("the packed library carries its types: a strict consumer type-checks agains
 
 // ── the decision gate as npm installs it (review M35) ─────────────────────────
 //
-// The gate's engine, @emaarco/dmn-js-simulation, is patched in the workspace (pnpm-workspace.yaml):
-// a column reads its value as its own typeRef. The bundle carries that patched copy, as no npm
-// release has the patch: a modelled string read by a boolean column is a boolean there, and
-// without the patch it is the text "true", which the rule `true` never matches.
+// The gate's engine, @emaarco/dmn-js-simulation, is inlined into the bundle, the version the
+// workspace runs. Since 0.5.1 a column reads a string as its own typeRef (until then a workspace
+// patch did): a modelled string read by a boolean column is a boolean there, and without that it
+// is the text "true", which the rule `true` never matches.
 
-const PATCHED = `<?xml version="1.0" encoding="UTF-8"?>
+const READ_BY_COLUMN_TYPE = `<?xml version="1.0" encoding="UTF-8"?>
 <definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="D" name="Versand" namespace="x">
   <inputData id="InputData_express" name="Express"><variable id="v1" name="express" typeRef="string" /></inputData>
   <decision id="versand" name="Versand">
@@ -279,7 +279,7 @@ const PATCHED = `<?xml version="1.0" encoding="UTF-8"?>
   </decision>
 </definitions>`;
 
-test("the packed bin runs the decision gate with the workspace's patched engine", () => {
+test("the packed bin runs the decision gate with the workspace's engine", () => {
   const { consumer, installed, manifest } = installPacked();
   assert.equal(manifest.dependencies["@emaarco/dmn-js-simulation"], undefined, "inlined, never installed from npm");
   const bin = join(installed, manifest.bin["designiq-validate"]!);
@@ -290,10 +290,10 @@ test("the packed bin runs the decision gate with the workspace's patched engine"
   assert.equal(example.status, 0, example.stdout + example.stderr);
   assert.match(example.stdout, /^0 error\(s\), .+ OK \(.+, 7 decision test case\(s\) run\)$/m);
 
-  const root = mkdtempSync(join(scratch, "patched-"));
+  const root = mkdtempSync(join(scratch, "column-type-"));
   writeFileSync(join(root, "designiq.yml"), "models: decisions\n");
   mkdirSync(join(root, "decisions"));
-  writeFileSync(join(root, "decisions/versand.dmn"), PATCHED);
+  writeFileSync(join(root, "decisions/versand.dmn"), READ_BY_COLUMN_TYPE);
   writeFileSync(
     join(root, "decisions/versand.tests.yaml"),
     "cases:\n  - name: Express\n    given: { express: true }\n    expect: { value: sofort, rules: [Rule_express] }\n" +

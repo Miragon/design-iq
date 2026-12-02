@@ -3,8 +3,8 @@
  * DRD whose InputData carry the type dmn-js gives every new one, `Any`, which the card reads as a
  * string. A decision table has to read such a value as its own column's type, as the add-on's
  * decision-table form and @designiq/decisions do: "1" matches `1` in a number column, "true"
- * matches `true` in a boolean one. The add-on stopped doing that in 0.4.0 and the workspace
- * patches it back (patchedDependencies in pnpm-workspace.yaml), so this fails without the patch.
+ * matches `true` in a boolean one. The add-on stopped doing that in 0.4.0 and does it again
+ * since 0.5.1 (emaarco/dmn-js-simulation#95), for strings that parse as the column's type.
  */
 import DmnModeler from "dmn-js/lib/Modeler";
 import { afterEach, expect, test } from "vitest";

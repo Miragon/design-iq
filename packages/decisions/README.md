@@ -92,7 +92,7 @@ into findings in the validator's shape; the published validator runs it for ever
 with `--decisions`, after its own checks (XML, DMNDI coverage, requirement integrity). Exit
 code 1 on an error or a failing case. `pnpm validate` in this repository runs exactly that
 (`node packages/validator/src/cli.ts --root . --decisions`). The validator's bundle carries
-this package and its patched engine, as no npm release of the engine has the patch.
+this package and its engine, the version this workspace runs.
 
 ## Free variables
 

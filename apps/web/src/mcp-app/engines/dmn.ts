@@ -46,6 +46,7 @@
  */
 import { type Scenario, variableOf } from "@designiq/decisions";
 import { xmlLosses } from "@designiq/live-client/xml-losses";
+import type { EvaluationResult } from "@emaarco/dmn-js-simulation";
 import DmnModeler from "dmn-js/lib/Modeler";
 import DmnViewer from "dmn-js/lib/Viewer";
 
@@ -66,7 +67,7 @@ import type {
   WidgetEngine,
 } from "../core/engine.ts";
 import { type DiagramView, diagramView, keepWheelZoomDirection } from "./diagram-js.ts";
-import { type EvaluationLike, scenarioOutcome } from "./dmn-outcome.ts";
+import { scenarioOutcome } from "./dmn-outcome.ts";
 
 /** the simulation store of the ACTIVE decision-table view (add-on internals we
  *  depend on deliberately — its published surface, see SimulationStore.d.ts) */
@@ -86,9 +87,9 @@ interface SimulationStoreLike {
     rules: Array<{ id: string }>;
   } | null;
   getValues(): ScenarioValue[];
-  getResult(): EvaluationLike | null;
+  getResult(): EvaluationResult | null;
   setValue(index: number, value: ScenarioValue): void;
-  run(): EvaluationLike | null;
+  run(): EvaluationResult | null;
   reset(): void;
   subscribe(listener: () => void): () => void;
 }

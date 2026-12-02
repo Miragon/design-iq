@@ -4,20 +4,11 @@
  * dmn-js, so a test reads it without a DOM.
  */
 import { messageText } from "@designiq/decisions";
-import type { Message } from "@emaarco/dmn-js-simulation";
+import type { EvaluationResult } from "@emaarco/dmn-js-simulation";
 
 import type { ScenarioOutcome } from "../core/engine.ts";
 
-/** an evaluation as the add-on's store reports it (EvaluationResult) */
-export interface EvaluationLike {
-  matchedRuleIndices: number[];
-  reportedRuleIndices: number[];
-  outputs: Array<Record<string, unknown>>;
-  aggregation?: { fn: string; output: string; value: number | null };
-  violation?: Message;
-}
-
-export const scenarioOutcome = (r: EvaluationLike | null | undefined): ScenarioOutcome | undefined =>
+export const scenarioOutcome = (r: EvaluationResult | null | undefined): ScenarioOutcome | undefined =>
   r
     ? {
         matched: [...r.matchedRuleIndices],
