@@ -663,19 +663,30 @@ test("checkUserPermission: the checks a gated request sends for every repository
   const named = await Promise.all(repos.map((repo) => byName.checkUserPermission!(ref, "petra", repo)));
   assert.deepEqual(new Set(named), new Set(["write"]));
   assert.deepEqual(userLookups(before), ["/users?username=petra&humans=true"]);
-  // a lookup that fails: every check waiting on it has no answer, and the next one asks again
-  const fresh = createGitLabSource({ baseUrl: base, token: TOKEN, byUserId: true });
+  // a lookup that fails: every check waiting on it has no answer, and the next one asks
+  // again. On the username route every check asks for the user first, in the same tick, so
+  // all of them wait on the one failing lookup. (On the id route each check asks after its
+  // own membership answer, so one that comes after the failure asks again: no guess either)
+  const fresh = createGitLabSource({ baseUrl: base, token: TOKEN });
   usersAnswerQueue.push({ status: 500, body: { message: "500 Internal Server Error" } });
   before = requests.length;
-  const failed = await Promise.allSettled(
-    repos.map((repo) => fresh.checkUserPermission!(ref, "x", repo, byGitLabId(2))),
-  );
+  const failed = await Promise.allSettled(repos.map((repo) => fresh.checkUserPermission!(ref, "petra", repo)));
   assert.ok(
     failed.every((r) => r.status === "rejected"),
     "no answer, never a guess",
   );
   assert.equal(userLookups(before).length, 1, "the failing lookup was shared too");
-  assert.equal(await fresh.checkUserPermission!(ref, "x", "acme/models", byGitLabId(2)), "write", "asked again");
+  assert.equal(await fresh.checkUserPermission!(ref, "petra", "acme/models"), "write", "asked again");
+  assert.equal(userLookups(before).length, 2);
+  // the id route keeps no failed lookup either: the check after it asks again
+  const freshById = createGitLabSource({ baseUrl: base, token: TOKEN, byUserId: true });
+  usersAnswerQueue.push({ status: 500, body: { message: "500 Internal Server Error" } });
+  before = requests.length;
+  await assert.rejects(
+    freshById.checkUserPermission!(ref, "x", "acme/models", byGitLabId(2)),
+    "no answer, never a guess",
+  );
+  assert.equal(await freshById.checkUserPermission!(ref, "x", "acme/models", byGitLabId(2)), "write", "asked again");
   assert.equal(userLookups(before).length, 2);
 });
 
