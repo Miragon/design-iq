@@ -16,8 +16,10 @@
  * The engine reads a string a DRD hands a decision table as the type of the
  * column that compares it (0.5.1, emaarco/dmn-js-simulation#95): an InputData
  * without a type, or with dmn-js's default `Any`, still compares as a number,
- * boolean or date there, and an unresolved column is reported as null. The
- * last cases of test/simulate.test.ts pin this.
+ * boolean or date there, and an unresolved column is reported as null. Only a
+ * string that parses as the column's type is read so ("abc" stays text, a
+ * boolean column reads only "true"/"false"); a non-string value keeps its own
+ * type, unlike 0.3. The last cases of test/simulate.test.ts pin this.
  */
 import {
   type DecisionEvaluation,
