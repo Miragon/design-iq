@@ -1,5 +1,54 @@
 # Changelog
 
+## [5.18.0](https://github.com/Miragon/design-iq/compare/v5.17.0...v5.18.0) (2026-12-02)
+
+
+### Features
+
+* **live-host, docs, deploy:** a GitLab user id claim names each person, not their username ([#481](https://github.com/Miragon/design-iq/issues/481)) ([ecd5386](https://github.com/Miragon/design-iq/commit/ecd53860913eb40515014e9a3c90e04782f39a91))
+* **live-host, web, docs:** AI clients sign in with Entra ID directly, and a client allowlist ([#475](https://github.com/Miragon/design-iq/issues/475)) ([c8668fc](https://github.com/Miragon/design-iq/commit/c8668fc1ddbef0a9f6010c4c7031a03c134b5463))
+* **live-host, web, mcp, decisions:** AI clients connect with OAuth, Entra ID signs people in ([#472](https://github.com/Miragon/design-iq/issues/472)) ([1a6ab5d](https://github.com/Miragon/design-iq/commit/1a6ab5d7a3a1d2bb8956730c78128aca4a631aa6))
+* **live-host:** connect a GitLab, alone or next to the GitHub App ([#446](https://github.com/Miragon/design-iq/issues/446)) ([46bdcdd](https://github.com/Miragon/design-iq/commit/46bdcdd301fddba09139e87901554d50efebbdcf))
+
+
+### Bug Fixes
+
+* **ci, docker:** only main is released, after its image boots, with attested provenance ([#450](https://github.com/Miragon/design-iq/issues/450)) ([30a22e2](https://github.com/Miragon/design-iq/commit/30a22e2f3c9857014ffb0a87af8f3378e17b7ac0))
+* **decisions, notations, validator:** correct decisions, Camunda 8 calls and a CI decision gate ([#457](https://github.com/Miragon/design-iq/issues/457)) ([fc85678](https://github.com/Miragon/design-iq/commit/fc85678299eed33a26e305f7e4dce8e2574fe64c))
+* **deps:** update @emaarco/dmn-js-simulation to 0.5.0 ([#476](https://github.com/Miragon/design-iq/issues/476)) ([2bd876f](https://github.com/Miragon/design-iq/commit/2bd876f60dcdd1f0aadab302d9e72aab16f4c565))
+* **deps:** update @emaarco/dmn-js-simulation to 0.5.1 and drop its patch ([#479](https://github.com/Miragon/design-iq/issues/479)) ([d97fcb2](https://github.com/Miragon/design-iq/commit/d97fcb2262e7c65da0fa523ce6001028c6d391fe))
+* **deps:** update cross-spawn to 7.1.2 for GHSA-ghv9-86vm-4v8m ([#477](https://github.com/Miragon/design-iq/issues/477)) ([fc7eea1](https://github.com/Miragon/design-iq/commit/fc7eea133a24023e39693a438f10aba5f1372bd3))
+* **docker, live-host, mcp:** a lean image, closed defaults and no credential at rest ([#453](https://github.com/Miragon/design-iq/issues/453)) ([3c9bdef](https://github.com/Miragon/design-iq/commit/3c9bdef4394f087fa55304bd88eae3ebb61071d6))
+* **docs, live-host, deploy:** on-prem GitLab install, sizing, upgrades and unclean stops ([#473](https://github.com/Miragon/design-iq/issues/473)) ([f7332cb](https://github.com/Miragon/design-iq/commit/f7332cbe0f01d60bbb3963e00f31427fe3d7106a))
+* **live-client, live-host:** write line by line, merge stale agent saves ([#436](https://github.com/Miragon/design-iq/issues/436)) ([e6e2d41](https://github.com/Miragon/design-iq/commit/e6e2d4162cdf699ad7f835dc36163defcfb50d0c))
+* **live-client:** a session destroyed while it connects throws no unheard error in Node ([#448](https://github.com/Miragon/design-iq/issues/448)) ([ddcbfdd](https://github.com/Miragon/design-iq/commit/ddcbfdda470ba00b55aba63fda2467004db1390f))
+* **live-host, deploy:** stops in a second, one host per data dir, pinned upgrades, safe logs ([#452](https://github.com/Miragon/design-iq/issues/452)) ([fc375b0](https://github.com/Miragon/design-iq/commit/fc375b08d908989463bb67f42b7bb1d6d9329aad))
+* **live-host, github-app:** a stalled git remote or GitHub no longer holds a repository ([#444](https://github.com/Miragon/design-iq/issues/444)) ([f9a213e](https://github.com/Miragon/design-iq/commit/f9a213e9c9bc6b0a869f7dc0a236ebec4756b5b9))
+* **live-host, live-client, web:** presence replays, named refusals, a refused GitHub key, tests ([#474](https://github.com/Miragon/design-iq/issues/474)) ([38b4709](https://github.com/Miragon/design-iq/commit/38b47095671b3184df84fb00b192a7b212ce7a24))
+* **live-host, notations, mcp:** one user can no longer freeze the host ([#443](https://github.com/Miragon/design-iq/issues/443)) ([63c9bef](https://github.com/Miragon/design-iq/commit/63c9befd77be91228430d84509338196e8494269))
+* **live-host, notations, validator:** no link in a content repo leads out of it ([#442](https://github.com/Miragon/design-iq/issues/442)) ([01feadd](https://github.com/Miragon/design-iq/commit/01feadd6c86d6791a760bc75ed9a0d9d386d8ed0))
+* **live-host, vscode:** browser and sign-in hardening for the pentest ([#445](https://github.com/Miragon/design-iq/issues/445)) ([1ef5507](https://github.com/Miragon/design-iq/commit/1ef55077b8f87d64537907dad1aa7774a58ce653))
+* **live-host, web, contracts:** an expired GitLab token, releases at once and an outage are told ([#469](https://github.com/Miragon/design-iq/issues/469)) ([ee66b90](https://github.com/Miragon/design-iq/commit/ee66b9038555428b76d75a1f1d30d4060b679d62))
+* **live-host, web, contracts:** what a release or a todo quotes acts on nothing on GitLab or GitHub ([#467](https://github.com/Miragon/design-iq/issues/467)) ([1616105](https://github.com/Miragon/design-iq/commit/1616105cff7a9c6a8998ee91ce78bb63a9dacb99))
+* **live-host, web, live-client:** live editing keeps up and releases say where each change stands ([#471](https://github.com/Miragon/design-iq/issues/471)) ([6da94b6](https://github.com/Miragon/design-iq/commit/6da94b645be9bbf2cd6006300d75c6b7cb5f0536))
+* **live-host, web, live-client:** renames and resets keep every edit, boards say when they wait ([#460](https://github.com/Miragon/design-iq/issues/460)) ([0389ad9](https://github.com/Miragon/design-iq/commit/0389ad931de52188cae554c18c4ebde9634f4f24))
+* **live-host, web, live-client:** safety nets for discarding, restoring, renaming and a file gone while offline ([#441](https://github.com/Miragon/design-iq/issues/441)) ([6ebebce](https://github.com/Miragon/design-iq/commit/6ebebce0fe92a09d4957b6fdb91b252b3d3bb76d))
+* **live-host, web, vscode:** a sign-out, a session's end or a lost right ends open live rooms ([#451](https://github.com/Miragon/design-iq/issues/451)) ([b6cc2de](https://github.com/Miragon/design-iq/commit/b6cc2de5643d1e47e98a4f773b6a1fac79cb6bef))
+* **live-host, web:** the catch-up survives force-pushes and open files, renames keep their work ([#461](https://github.com/Miragon/design-iq/issues/461)) ([1616dd4](https://github.com/Miragon/design-iq/commit/1616dd48f15d3ef9f5b9fce396cfa67d09ab8eec))
+* **live-host, web:** the page holds no session, errors name no internals, repos cannot be probed ([#470](https://github.com/Miragon/design-iq/issues/470)) ([10d87fe](https://github.com/Miragon/design-iq/commit/10d87fe009ceb0bbf609dc001e6d4fa9d50424e5))
+* **live-host:** continue a room's lineage with a rewritten file, refuse another document's history ([#437](https://github.com/Miragon/design-iq/issues/437)) ([78efa64](https://github.com/Miragon/design-iq/commit/78efa649aab0a064c8d6d1adeebe8bbd7439dc89))
+* **live-host:** count WebSocket connections per user after sign-in, trust a forwarded address only from named proxies ([#435](https://github.com/Miragon/design-iq/issues/435)) ([a75ca54](https://github.com/Miragon/design-iq/commit/a75ca542391edd750857547c9061061f4acbd364))
+* **live-host:** GitLab todos file with the project's templates, releases credit the GitLab user ([#459](https://github.com/Miragon/design-iq/issues/459)) ([43b06b1](https://github.com/Miragon/design-iq/commit/43b06b155b0d80b4477e45da55ace243173742f1))
+* **live-host:** run in a corporate network, proxy and internal CA for Node and git ([#434](https://github.com/Miragon/design-iq/issues/434)) ([279d506](https://github.com/Miragon/design-iq/commit/279d506a6a68e5534fc49e565d71de4e060a7ebd))
+* **live-host:** store honestly, write files in one step and only when they changed ([#439](https://github.com/Miragon/design-iq/issues/439)) ([bc4cf2e](https://github.com/Miragon/design-iq/commit/bc4cf2e736d05cda2b67719302c5df5d11036c45))
+* **live-host:** WAL for live.db, backups that run in the image, unreleased edits survive a lost checkout ([#440](https://github.com/Miragon/design-iq/issues/440)) ([72bac66](https://github.com/Miragon/design-iq/commit/72bac66a777642bf4ed23f27910b24a42605735f))
+* **validator, live-client, live-host, web:** broken models are flagged, never saved incomplete ([#449](https://github.com/Miragon/design-iq/issues/449)) ([cf02b85](https://github.com/Miragon/design-iq/commit/cf02b85e7838281a8b6891920d18af91a991caf7))
+* **vscode, beluga, ci:** edits survive a sign-in, a .vsix per release, recording needs a click ([#458](https://github.com/Miragon/design-iq/issues/458)) ([3914931](https://github.com/Miragon/design-iq/commit/3914931b94fe1bb0af22423d29ea52484890f178))
+* **web, live-client:** show a dropped connection, guard unsaved changes, sign out only on a 401 ([#438](https://github.com/Miragon/design-iq/issues/438)) ([0880f03](https://github.com/Miragon/design-iq/commit/0880f03e06c43bd481e053892200676413ea4589))
+* **web, live-host, api-client:** a failed load says why, a missing model says so, lists stay live ([#463](https://github.com/Miragon/design-iq/issues/463)) ([f87650c](https://github.com/Miragon/design-iq/commit/f87650c8273e043b6807f74488fbfa75a69cfac6))
+* **web, live-host, live-client:** modal dialogs, undo across peers, folder rename and delete ([#464](https://github.com/Miragon/design-iq/issues/464)) ([86c47f5](https://github.com/Miragon/design-iq/commit/86c47f5cf80e8e3518fe8757f840ea7a1c61d1b1))
+* **web, live-host:** a small start page, compressed assets and a reload after a deploy ([#462](https://github.com/Miragon/design-iq/issues/462)) ([ee4e854](https://github.com/Miragon/design-iq/commit/ee4e854edfc8f36da437d2e781427abc93595b20))
+
 ## [5.17.0](https://github.com/Miragon/design-iq/compare/v5.16.0...v5.17.0) (2026-11-23)
 
 
