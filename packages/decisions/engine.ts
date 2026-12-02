@@ -172,7 +172,9 @@ export function evaluateDrd(model: EngineDrdModel, values: Record<string, RawVal
     order: string[];
     results: Record<string, EngineRawDecisionEvaluation>;
   };
-  const withViolationText = Object.entries(results).map(([id, evaluation]) => [id, violationAsText(evaluation)]);
+  const withViolationText = Object.entries(results).map(
+    ([id, evaluation]) => [id, violationAsText(evaluation)] as const,
+  );
   return { order, results: Object.fromEntries(withViolationText) };
 }
 
