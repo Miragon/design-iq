@@ -949,7 +949,8 @@ every stale save is the conflict (`409`).
 `Authorization: Bearer <session-id>`, or an
 **OIDC JWT** from your IdP (`LIVE_OIDC_ISSUER` + `LIVE_OIDC_JWKS_URL`; audience defaults
 to `LIVE_PUBLIC_URL`, and the login claim, by default `github_login`, must carry the
-IdP-verified username at the git provider; see [on-prem/configuration.md](on-prem/configuration.md),
+IdP-verified username at the git provider, or, where `LIVE_OIDC_GITLAB_ID_CLAIM` names the
+GitLab user id, a login of designIQ's own that stays the same for the person; see [on-prem/configuration.md](on-prem/configuration.md),
 the verified IdP recipe in [extending/mcp-idp-setup.md](extending/mcp-idp-setup.md) and, for
 Microsoft Entra ID, [on-prem/entra-id.md](on-prem/entra-id.md)). The token only says who the
 caller is. What they may do is the git provider's answer, asked on every tool call with the
@@ -959,8 +960,9 @@ platform's own credential, never a token of the person's:
   access. The login claim carries their GitHub login.
 - **A GitLab** (self-managed or gitlab.com, `GITLAB_URL` + `GITLAB_TOKEN`): the person's effective
   membership in the project, inherited from a group included; writing needs Developer or more (a
-  Reporter sees no repository). The login claim carries their GitLab username, or
-  `LIVE_OIDC_GITLAB_LOGIN_CLAIM` does on a host with both a GitHub App and a GitLab
+  Reporter sees no repository). `LIVE_OIDC_GITLAB_ID_CLAIM` carries their GitLab user id, else
+  the login claim their GitLab username (`LIVE_OIDC_GITLAB_LOGIN_CLAIM` on a host with both a
+  GitHub App and a GitLab); a bot user or GitLab's ghost user is nobody
   ([GitLab](on-prem/configuration.md#gitlab-self-managed-or-gitlabcom)).
 
 A repository the caller cannot reach at all answers like one that is not connected

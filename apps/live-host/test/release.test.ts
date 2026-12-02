@@ -9,7 +9,7 @@ import { test } from "node:test";
 
 import { AppError, errorBody } from "@designiq/http-kit";
 
-import { GitHostError, hostLogin } from "../src/ports/git-provider.ts";
+import { GitHostError, hostPerson } from "../src/ports/git-provider.ts";
 import {
   commitName,
   hostFailure,
@@ -319,17 +319,73 @@ test("releaseCommitBody: the releaser's name (theirs to edit at the IdP) closes 
   assert.equal(commitName("Ada Lovelace", "ada"), "Ada Lovelace");
 });
 
-test("hostLogin: the GitLab username on a GitLab with its own claim, the login everywhere else", () => {
+test("hostPerson: the GitLab username on a GitLab with its own claim, the login everywhere else", async () => {
   const user = { login: "petra-gh", gitlabLogin: "petra.pilot" };
-  assert.equal(hostLogin(user, "gitlab"), "petra.pilot");
-  assert.equal(hostLogin(user, "github"), "petra-gh");
-  assert.equal(hostLogin(user, undefined), "petra-gh");
-  assert.equal(hostLogin({ login: "petra" }, "gitlab"), "petra", "no claim configured: the login is GitLab's");
-  assert.equal(
-    hostLogin({ login: "petra", gitlabLogin: null }, "gitlab"),
-    "unknown",
-    "never the login of another host",
+  const gitlab = { id: "gitlab" };
+  assert.deepEqual(await hostPerson(user, gitlab, "acme/models"), { login: "petra.pilot" });
+  assert.deepEqual(await hostPerson(user, { id: "github" }, "acme/models"), { login: "petra-gh" });
+  assert.deepEqual(await hostPerson(user, undefined, "acme/models"), { login: "petra-gh" });
+  assert.deepEqual(
+    await hostPerson({ login: "petra" }, gitlab, "acme/models"),
+    { login: "petra" },
+    "no claim configured: the login is GitLab's",
   );
+  // the claim configured and the person has none: nothing is written, never a placeholder
+  // after the @ and never the login of another host
+  await assert.rejects(hostPerson({ login: "petra", gitlabLogin: null }, gitlab, "acme/models"), (e) => {
+    assert.ok(e instanceof AppError && e.status === 403 && e.code === "repo/no-write-access", String(e));
+    assert.match(e.message, /no GitLab identity/);
+    return true;
+  });
+});
+
+test("hostPerson: a GitLab that knows the person by their user id names them by its username in the repository now, or nothing is written", async () => {
+  const oid = "11111111-2222-4333-8444-555555555555";
+  const asked: Array<[number, string]> = [];
+  const gitlab = {
+    id: "gitlab",
+    memberAccount: async (id: number, repo: string) => {
+      asked.push([id, repo]);
+      return id === 8 ? { id, username: "rena.neu", webUrl: "https://gitlab.example/rena.neu" } : undefined;
+    },
+  };
+  assert.deepEqual(await hostPerson({ login: oid, gitlabId: 8 }, gitlab, "acme/models"), {
+    login: "rena.neu",
+    account: { id: 8, username: "rena.neu", webUrl: "https://gitlab.example/rena.neu" },
+  });
+  assert.deepEqual(asked, [[8, "acme/models"]]);
+  // GitLab names no such active member (removed, blocked, deleted): refused, never `@unknown`
+  await assert.rejects(hostPerson({ login: oid, gitlabId: 7 }, gitlab, "acme/models"), (e) => {
+    assert.ok(e instanceof AppError && e.status === 403 && e.code === "repo/no-write-access", String(e));
+    assert.match(e.message, /GitLab user 7 as no active member of acme\/models/);
+    assert.doesNotMatch(e.message, /11111111/, "the designIQ login is no GitLab name");
+    return true;
+  });
+  // GitLab does not answer: a 502 that says to try again, nothing written
+  const failing = {
+    id: "gitlab",
+    memberAccount: () => Promise.reject(new GitHostError("GitLab", 429, "Retry later", 60_000)),
+  };
+  await assert.rejects(hostPerson({ login: oid, gitlabId: 8 }, failing, "acme/models"), (e) => {
+    assert.ok(e instanceof AppError && e.status === 502 && e.code === "repo/host-unreachable", String(e));
+    assert.match(
+      e.message,
+      /GitLab did not say which username the GitLab user 8 has now \(GitLab answered 429: Retry later\)/,
+    );
+    assert.match(e.message, /Try again in a moment/);
+    return true;
+  });
+  // the token had no id, or a GitLab connector that cannot read members: refused too
+  await assert.rejects(hostPerson({ login: oid, gitlabId: null }, gitlab, "acme/models"), /no GitLab identity/);
+  await assert.rejects(hostPerson({ login: oid, gitlabId: 8 }, { id: "gitlab" }, "acme/models"), /no GitLab identity/);
+  // GitHub's repositories name the login, unasked
+  assert.deepEqual(await hostPerson({ login: "petra-gh", gitlabId: 8 }, { id: "github" }, "acme/x"), {
+    login: "petra-gh",
+  });
+  assert.deepEqual(asked, [
+    [8, "acme/models"],
+    [7, "acme/models"],
+  ]);
 });
 
 test("releasePrBody: bot-authored PRs advertise self-approval, user-token PRs do not", () => {

@@ -33,7 +33,7 @@ import { newBpmnXml } from "../src/domain/bpmn-template.ts";
 import { DocSizeGuard } from "../src/domain/doc-size-guard.ts";
 import { type ApiOptions, startApi } from "../src/http/api.ts";
 import { installLogger } from "../src/log.ts";
-import type { GitProvider } from "../src/ports/git-provider.ts";
+import { GitHostError, type GitProvider } from "../src/ports/git-provider.ts";
 import { CONTENT_CONFIG_FILE, loadContentConfig } from "../src/repos/content.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
 import { tempDir } from "./temp-dir.ts";
@@ -48,6 +48,14 @@ const repo = (fullName: string): ConnectedRepo => ({
 });
 /** a repository of a GitLab connection (providerFor): its tracker knows people by their GitLab username */
 const GITLAB_REPO: ConnectedRepo = { ...repo("acme/gitlab-models"), installationId: 2 };
+/** that GitLab: it names user 8 (`rena.neu`) a member of it, and does not answer for user 66 */
+const GITLAB = {
+  id: "gitlab",
+  memberAccount: async (id: number) => {
+    if (id === 66) throw new GitHostError("GitLab", 503, "Service Unavailable");
+    return id === 8 ? { id, username: "rena.neu" } : undefined;
+  },
+} as unknown as GitProvider;
 // the normal one, one whose NAME ends in "history" (regex regression), and a GitLab's
 const REPOS = [repo("acme/models"), repo("acme/order-history"), GITLAB_REPO];
 const PATH = "processes/order.bpmn";
@@ -129,8 +137,7 @@ before(async () => {
     webDist: tempDir("designiq-webdist-"),
     publicUrl: "http://live.test",
     github: {} as GitProvider,
-    providerFor: (r) =>
-      r.installationId === GITLAB_REPO.installationId ? ({ id: "gitlab" } as GitProvider) : undefined,
+    providerFor: (r) => (r.installationId === GITLAB_REPO.installationId ? GITLAB : undefined),
     // a deletion's closes only (todoCloses): no other route of these tests reaches the jobs
     todoJobs: {
       close: (repoName: string, from: { notation: string; id: string }, by: string) => {
@@ -554,6 +561,60 @@ test("a deletion's todo closes on a GitLab name the person by their GitLab usern
     "never the designIQ login, which may name someone else on the GitLab",
   );
   assert.ok(todoCloses.every((c) => c.repo === GITLAB_REPO.fullName));
+});
+
+test("a deletion on a GitLab that knows people by their user id: its closes name the username GitLab shows now; GitLab asked only when todos close, and no answer deletes nothing", async () => {
+  const person = (gitlabId: number) =>
+    sessions.create({
+      login: "11111111-2222-4333-8444-555555555555",
+      name: "Rena",
+      avatarUrl: null,
+      provider: "oidc",
+      gitlabId,
+    });
+  const send = (who: { id: string }, method: string, path: string, body?: unknown) =>
+    fetch(`${base}${path}`, {
+      method,
+      headers: { authorization: `Bearer ${who.id}`, "content-type": "application/json" },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  const ws = workspaces.get(GITLAB_REPO.fullName) ?? "";
+  for (const name of ["by-id", "kept-todos", "unnamed", "sales/one"]) {
+    mkdirSync(join(ws, "processes", "sales"), { recursive: true });
+    writeFileSync(join(ws, "processes", `${name}.bpmn`), newBpmnXml(name.replace("/", "-"), name));
+  }
+  todoCloses.length = 0;
+  const rena = person(8);
+  const named = await send(rena, "POST", `/api/repos/${GITLAB_REPO.fullName}/delete`, {
+    paths: ["processes/by-id.bpmn"],
+    closeTodos: true,
+  });
+  assert.equal(named.status, 200);
+  assert.deepEqual(
+    todoCloses.map((c) => c.by),
+    ["rena.neu"],
+  );
+  // GitLab does not answer for this person: a deletion that closes no todos asks it nothing
+  // and goes ahead; one that would close them under a name it cannot read deletes nothing
+  const unanswered = person(66);
+  const kept = await send(unanswered, "POST", `/api/repos/${GITLAB_REPO.fullName}/delete`, {
+    paths: ["processes/kept-todos.bpmn"],
+  });
+  assert.equal(kept.status, 200);
+  const folder = await send(unanswered, "DELETE", `/api/repos/${GITLAB_REPO.fullName}/folders?path=sales`);
+  assert.equal(folder.status, 200);
+  const refused = await send(unanswered, "POST", `/api/repos/${GITLAB_REPO.fullName}/delete`, {
+    paths: ["processes/unnamed.bpmn"],
+    closeTodos: true,
+  });
+  assert.equal(refused.status, 502);
+  assert.equal(((await refused.json()) as { code?: string }).code, "repo/host-unreachable");
+  assert.ok(existsSync(join(ws, "processes", "unnamed.bpmn")), "nothing deleted");
+  assert.deepEqual(
+    todoCloses.map((c) => c.by),
+    ["rena.neu"],
+    "no close under a placeholder",
+  );
 });
 
 test("an error nobody worded is a 500 with a fixed text and the request id, signed in too; its detail only in the log (finding 2)", async (t) => {

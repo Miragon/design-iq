@@ -492,7 +492,10 @@ test("the MCP challenge of a token without the login claim: printable ASCII, no 
   const challenge = res.headers.get("www-authenticate") ?? "";
   const description = /error_description="([^"]*)"$/.exec(challenge)?.[1] ?? "";
   assert.match(challenge, /, error="invalid_token", /);
-  assert.match(description, /^token carries no 'github_login' claim: configure the IdP/);
+  assert.match(
+    description,
+    /^token carries no 'github_login' claim, which LIVE_OIDC_LOGIN_CLAIM names: configure the IdP/,
+  );
   assert.match(description, /^[\x20\x21\x23-\x5b\x5d-\x7e]+$/, "RFC 6750 error_description characters only");
 });
 

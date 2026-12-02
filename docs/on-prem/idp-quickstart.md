@@ -15,16 +15,17 @@ Evaluating without any login at all? That is `LIVE_AUTH=none`
 
 `deploy/keycloak/realm-designiq.json`, imported on Keycloak's first start:
 
-| Item                                     | What / why                                                                                                                                                                                                                                                                                                                          |
-| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| realm `designiq`                         | one realm for the platform; self-registration off                                                                                                                                                                                                                                                                                   |
-| client `designiq-web`                    | the browser login: public client, PKCE S256, redirect `http://localhost:8301/auth/oidc/callback`                                                                                                                                                                                                                                    |
-| client `designiq-mcp`                    | MCP clients: public client, PKCE S256, redirect `http://localhost:8765/callback` (Claude Code: `--client-id designiq-mcp --callback-port 8765`)                                                                                                                                                                                     |
-| three protocol mappers on each client    | **audience**: a fixed `aud: designiq` (Keycloak does not honor RFC 8707 resource indicators, so the Live Host is told the fixed value: `LIVE_OIDC_AUDIENCE=designiq`); **`github_login`** and **`gitlab_username`**: the user attributes as claims in the access token (`LIVE_OIDC_LOGIN_CLAIM`'s default, and the GitLab username) |
-| user profile attribute `github_login`    | declared, **editable by admins only**: the claim decides which repositories a person may write, so the person must never be able to set it (the Live Host refuses tokens without it, and never falls back to `preferred_username`). Letters, digits, `.`, `_` and `-`, so a GitLab username fits too                                |
-| user profile attribute `gitlab_username` | the same for the GitLab username: `LIVE_OIDC_LOGIN_CLAIM=gitlab_username` on a host that connects only a GitLab, `LIVE_OIDC_GITLAB_LOGIN_CLAIM=gitlab_username` on one with a GitHub App beside it ([The GitLab username](#the-gitlab-username))                                                                                    |
-| identity provider `github` (disabled)    | the production path: GitHub as the login method behind Keycloak, with a mapper that copies the verified GitHub `login` into `github_login` at every sign-in (sync mode FORCE). Enable it with your own GitHub OAuth App, see below                                                                                                  |
-| brute force detection                    | on, with Keycloak's defaults: an account is locked for a while after repeated failed logins                                                                                                                                                                                                                                         |
+| Item                                     | What / why                                                                                                                                                                                                                                                                                                                                                                |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| realm `designiq`                         | one realm for the platform; self-registration off                                                                                                                                                                                                                                                                                                                         |
+| client `designiq-web`                    | the browser login: public client, PKCE S256, redirect `http://localhost:8301/auth/oidc/callback`                                                                                                                                                                                                                                                                          |
+| client `designiq-mcp`                    | MCP clients: public client, PKCE S256, redirect `http://localhost:8765/callback` (Claude Code: `--client-id designiq-mcp --callback-port 8765`)                                                                                                                                                                                                                           |
+| four protocol mappers on each client     | **audience**: a fixed `aud: designiq` (Keycloak does not honor RFC 8707 resource indicators, so the Live Host is told the fixed value: `LIVE_OIDC_AUDIENCE=designiq`); **`github_login`**, **`gitlab_username`** and **`gitlab_user_id`**: the user attributes as claims in the access token (`LIVE_OIDC_LOGIN_CLAIM`'s default, the GitLab username, the GitLab user id) |
+| user profile attribute `github_login`    | declared, **editable by admins only**: the claim decides which repositories a person may write, so the person must never be able to set it (the Live Host refuses tokens without it, and never falls back to `preferred_username`). Letters, digits, `.`, `_` and `-`, so a GitLab username fits too                                                                      |
+| user profile attribute `gitlab_username` | the same for the GitLab username: `LIVE_OIDC_LOGIN_CLAIM=gitlab_username` on a host that connects only a GitLab, `LIVE_OIDC_GITLAB_LOGIN_CLAIM=gitlab_username` on one with a GitHub App beside it ([The GitLab username](#the-gitlab-username))                                                                                                                          |
+| user profile attribute `gitlab_user_id`  | the same for the numeric GitLab user id, digits only: `LIVE_OIDC_GITLAB_ID_CLAIM=gitlab_user_id`, the recommended way, which a rename in GitLab does not change ([The GitLab user id](#the-gitlab-user-id))                                                                                                                                                               |
+| identity provider `github` (disabled)    | the production path: GitHub as the login method behind Keycloak, with a mapper that copies the verified GitHub `login` into `github_login` at every sign-in (sync mode FORCE). Enable it with your own GitHub OAuth App, see below                                                                                                                                        |
+| brute force detection                    | on, with Keycloak's defaults: an account is locked for a while after repeated failed logins                                                                                                                                                                                                                                                                               |
 
 Next to it, `deploy/keycloak/designiq-users-0.json` holds the two demo users, which the
 compose profile imports as well: `petra`/`petra` carries `github_login = petra`, `nobody`/`nobody`
@@ -147,8 +148,9 @@ With a GitLab, the token must carry each person's **GitLab username**, from a so
 cannot edit: the realm's admin-only attribute `gitlab_username`, mapped into the token by both
 clients. Name it in the Live Host: `LIVE_OIDC_LOGIN_CLAIM=gitlab_username` when the host
 connects only a GitLab, `LIVE_OIDC_GITLAB_LOGIN_CLAIM=gitlab_username` when a GitHub App is
-connected beside it ([gitlab-setup.md](gitlab-setup.md#6-the-persons-gitlab-username-the-login-claim)).
-Ways to fill the attribute:
+connected beside it ([gitlab-setup.md](gitlab-setup.md#6-who-each-person-is-on-gitlab-a-claim)).
+The recommended claim on GitLab is the person's numeric GitLab user id instead
+([The GitLab user id](#the-gitlab-user-id)). Ways to fill the username attribute:
 
 - **By hand**, per person: admin console → Users → the user → Attributes → `gitlab_username`.
   Fine for a pilot of a few dozen people.
@@ -168,6 +170,29 @@ Compare a few people's claims with their GitLab profile once: GitLab gives a per
 through LDAP or SSO another username when theirs is taken. A person without the attribute is
 refused at sign-in on a GitLab-only host (`Token carries no 'gitlab_username' claim`), and sees
 no GitLab project on a host with both.
+
+## The GitLab user id
+
+The recommended way: the token carries each person's numeric GitLab user id, which stays with
+their GitLab account when it is renamed, while a freed username can be taken by someone else
+([gitlab-setup.md](gitlab-setup.md#6-who-each-person-is-on-gitlab-a-claim)). The realm declares
+the admin-only attribute `gitlab_user_id` (digits only, no leading zero), and both clients put it
+into the access token. Set it per person (admin console → Users → the user → Attributes →
+`gitlab_user_id`; GitLab's administrator exports the ids as gitlab-setup.md shows, and a person
+finds theirs on their GitLab profile), or let an identity provider fill it (an _Attribute
+Importer_, as [entra-id.md](entra-id.md#ai-clients-mcp-keycloak-brokering-entra-id) does from
+Entra ID). The Live Host then names two claims:
+
+```bash
+LIVE_OIDC_LOGIN_CLAIM=sub                  # designIQ's own login: the Keycloak user's id
+LIVE_OIDC_GITLAB_ID_CLAIM=gitlab_user_id   # who the person is on GitLab
+```
+
+beside a GitHub App, keep `LIVE_OIDC_LOGIN_CLAIM=github_login` instead of `sub`. A person
+without the attribute signs in and sees no GitLab project. Checked against Keycloak 26.6.3: the
+claim comes as a string of digits (`"gitlab_user_id": "42"`), which the Live Host takes as the
+number, a value such as `042` or `4 2` is refused when it is set, and a person cannot set it
+from their account page.
 
 ## 6. Beyond localhost
 
@@ -208,17 +233,18 @@ Keycloak imports the realm only while it does not have it. A newer `realm-design
 designIQ release changed it) therefore does not reach a Keycloak that imported an older one,
 and neither does `KEYCLOAK_DEMO_USERS` once the realm is there. The admin password is set at
 the first start too: change it in the console (realm `master` → Users → `admin`), not in
-`.env`. A realm imported from an older `realm-designiq.json`, one without `gitlab_username`, gets
-it by hand in three steps:
+`.env`. A realm imported from an older `realm-designiq.json`, one without `gitlab_username` or
+`gitlab_user_id`, gets them by hand in three steps:
 
 1. Realm settings → User profile → Create attribute: name `gitlab_username`, who can edit:
    admin only, a validator _pattern_ `^[A-Za-z0-9_.][A-Za-z0-9_.-]*$`. While there, open
    `github_login` and give it the same pattern and a length up to 255, so it takes GitLab
-   usernames with `.` and `_`.
+   usernames with `.` and `_`. Then `gitlab_user_id` the same way, with the pattern
+   `^[1-9][0-9]{0,14}$`.
 2. Clients → `designiq-web` → Client scopes → `designiq-web-dedicated` → Add mapper → By
    configuration → _User Attribute_: user attribute and token claim name `gitlab_username`,
-   _Add to access token_ on.
-3. The same mapper on `designiq-mcp`.
+   _Add to access token_ on; a second one for `gitlab_user_id`.
+3. The same mappers on `designiq-mcp`.
 
 ## Verified
 

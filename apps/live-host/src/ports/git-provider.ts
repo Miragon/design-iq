@@ -16,6 +16,9 @@
  * takes the target repo's full path per call (GitHub "owner/name", GitLab
  * "group/sub/project" — multi-segment paths are supported end to end).
  */
+import { AppError } from "@designiq/http-kit";
+
+import { describeError } from "../domain/error-detail.ts";
 
 export interface GitUser {
   /** provider-unique login, e.g. "dominikhorn93" */
@@ -29,17 +32,83 @@ export interface GitUser {
    *  configured and the person has none, so no GitLab identity at all (never `login`, a
    *  GitHub name anyone may pick); absent: no such claim configured, `login` is GitLab's */
   gitlabLogin?: string | null;
+  /** the person's GitLab user id (LIVE_OIDC_GITLAB_ID_CLAIM): the GitLab user they are,
+   *  by an id a rename does not change; null: that claim is configured and the person has
+   *  none (or one that is no user id), so no GitLab identity at all, never `login`; absent:
+   *  no such claim configured. Never set beside `gitlabLogin` */
+  gitlabId?: number | null;
+}
+
+/** a person a git host knows by the user id their token carries (GitUser.gitlabId), as
+ *  the host shows them now (GitProvider.memberAccount) */
+export interface HostAccount {
+  /** the user id */
+  id: number;
+  /** the username the id has now: what a text mentions them by */
+  username: string;
+  /** their profile's address, which names the host as the host names itself */
+  webUrl?: string;
+}
+
+/** whom what designIQ writes on a repository's git host names (hostPerson) */
+export interface HostPerson {
+  /** the name a text mentions them by: `by @<login>` */
+  login: string;
+  /** their account, where the host knows them by their user id: the release commit is
+   *  attributed by that id (GitProvider.commitEmail), never by a name looked up */
+  account?: HostAccount;
 }
 
 /**
- * The person as a repository's git host knows them (`hostId`: the GitProvider's id),
- * whom what designIQ writes there names: a release's request (`by @…`), a todo's
- * attribution, the note a close leaves. A GitLab with its own login claim knows them
- * by their GitLab username (`gitlabLogin`): there the designIQ login would mention
- * whoever has that name. Everywhere else it is the login.
+ * The person as a repository's git host knows them, whom what designIQ writes there
+ * names: a release's request and commit (`by @…`), a todo's attribution, the note a
+ * close leaves. A GitLab with its own login claim knows them by their GitLab username
+ * (`gitlabLogin`): there the designIQ login would mention whoever has that name. One
+ * that knows them by their user id (`gitlabId`) names them by the username that id has
+ * in `repo` at this moment (GitProvider.memberAccount), so a rename is followed and a
+ * name someone took since is never mentioned. Everywhere else it is the login.
+ *
+ * Nothing is written under a name it could not read: a person with no GitLab identity,
+ * or whose id GitLab names as no active member of `repo` (any more), is refused (403);
+ * a GitLab that does not answer refuses the write too (502), never an `@unknown`.
  */
-export function hostLogin(user: Pick<GitUser, "login" | "gitlabLogin">, hostId: string | undefined): string {
-  return hostId === "gitlab" && user.gitlabLogin !== undefined ? (user.gitlabLogin ?? "unknown") : user.login;
+export async function hostPerson(
+  user: Pick<GitUser, "login" | "gitlabLogin" | "gitlabId">,
+  provider: Pick<GitProvider, "id" | "memberAccount"> | undefined,
+  repo: string,
+): Promise<HostPerson> {
+  if (provider?.id !== "gitlab" || (user.gitlabId === undefined && user.gitlabLogin === undefined)) {
+    return { login: user.login };
+  }
+  if (user.gitlabId === undefined && typeof user.gitlabLogin === "string") return { login: user.gitlabLogin };
+  if (typeof user.gitlabId !== "number" || !provider.memberAccount) {
+    throw new AppError(
+      "repo/no-write-access",
+      `@${user.login} has no GitLab identity (their sign-in carries no GitLab user), so nothing was written to ${repo}`,
+      { status: 403, expose: true },
+    );
+  }
+  let account: HostAccount | undefined;
+  try {
+    account = await provider.memberAccount(user.gitlabId, repo);
+  } catch (e) {
+    const why = e instanceof GitHostError ? e.message : describeError(e);
+    throw new AppError(
+      "repo/host-unreachable",
+      `GitLab did not say which username the GitLab user ${user.gitlabId} has now (${why}), so nothing was ` +
+        `written to ${repo}: designIQ names nobody by a name it could not read. Try again in a moment.`,
+      { status: 502, expose: true, cause: e },
+    );
+  }
+  if (!account) {
+    throw new AppError(
+      "repo/no-write-access",
+      `GitLab names the GitLab user ${user.gitlabId} as no active member of ${repo} (any more), so nothing was ` +
+        "written there",
+      { status: 403, expose: true },
+    );
+  }
+  return { login: account.username, account };
 }
 
 export interface PullRequestRef {
@@ -76,11 +145,20 @@ export interface GitProvider {
   /** provider id ("github", "gitlab") */
   readonly id: string;
 
+  /** The account of the host's user `id` (GitUser.gitlabId) as `repo`'s membership shows
+   * it now, read with the platform's own credential at each call: what designIQ writes
+   * names the person by its username (hostPerson), so a rename on the host is followed.
+   * undefined: the host names no such active member of `repo`; a GitHostError: it did not
+   * answer. Optional: a host that knows people by their login only has none. */
+  memberAccount?(id: number, repo: string): Promise<HostAccount | undefined>;
+
   /** The address a release commit names the releasing person by: one the git host
    * attributes to that person's account (their avatar, a link to their profile)
    * and that exposes no address they did not make public. `login` is their name on
-   * this host. Absent: GitHub's noreply form, `<login>@users.noreply.<id>.com`. */
-  commitEmail?(token: string, login: string): Promise<string>;
+   * this host; `account` their account by its user id, where the host knows them by it
+   * (hostPerson): the address names that id, no user is looked up by a name. Absent:
+   * GitHub's noreply form, `<login>@users.noreply.<id>.com`. */
+  commitEmail?(token: string, login: string, account?: HostAccount): Promise<string>;
 
   /** HTTPS remote URL for the given repo carrying the credential (`git push`). */
   pushUrl(token: string, repo: string): string;

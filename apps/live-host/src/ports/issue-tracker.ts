@@ -20,7 +20,7 @@ export interface TodoInput {
   /** free text from the author — tracker-agnostic; adapters add their own markup */
   body: string;
   anchor: TodoAnchor;
-  /** the human author as the repository's git host knows them (hostLogin of
+  /** the human author as the repository's git host knows them (hostPerson of
    *  ports/git-provider.ts): items are bot-authored, attribution is textual */
   author: string;
   /** the values of the tracker's own todo type `anchor.type` names

@@ -540,6 +540,40 @@ test("a GitLab-only host: OIDC + GitLab, its projects name the repositories, its
   assert.doesNotMatch(report.lines.join("\n"), /GitHub App|group access token/);
 });
 
+test("LIVE_OIDC_GITLAB_ID_CLAIM: the report names the claim that says which GitLab user a person is; unset, the lines are today's", () => {
+  const gitlab = { url: "https://gitlab.acme.internal", groups: ["acme"], token: { expiresAt: "2027-01-29" } };
+  const without = startupReport(recommended({ githubApp: {}, hostRepo: undefined, gitlab }));
+  const withId = startupReport(
+    recommended({
+      githubApp: {},
+      hostRepo: undefined,
+      gitlab,
+      oidc: { ...fullOidc, loginClaim: "oid", gitlabIdClaim: "extn.gitlabUserId" },
+    }),
+  );
+  assert.equal(
+    line(withId.lines, "gitlab id"),
+    "gitlab id : people are the GitLab user of the user id in the claim extn.gitlabUserId " +
+      "(LIVE_OIDC_GITLAB_ID_CLAIM), whatever its username; a token without one has no GitLab project",
+  );
+  assert.deepEqual(withId.warnings, []);
+  // unset: not a line more or less (a cell, every host without the claim)
+  assert.deepEqual(
+    withId.lines.filter((l) => !l.startsWith("gitlab id : ")),
+    without.lines,
+    "the claim adds its one line and changes no other",
+  );
+  assert.equal(line(without.lines, "gitlab id"), undefined);
+  // no GitLab connected: nothing to name; LIVE_AUTH=none: ignored, and said so
+  assert.equal(
+    line(startupReport(recommended({ oidc: { ...fullOidc, gitlabIdClaim: "x" } })).lines, "gitlab id"),
+    undefined,
+  );
+  assert.deepEqual(startupReport(settings({ gitlab, oidc: { gitlabIdClaim: "extn.gitlabUserId" } })).warnings, [
+    "LIVE_OIDC_GITLAB_ID_CLAIM is set but LIVE_AUTH=none ignores it: an unauthenticated host has no login",
+  ]);
+});
+
 test("a host with a GitHub App and a GitLab names both; a token without expiry says so", () => {
   const report = startupReport(
     recommended({

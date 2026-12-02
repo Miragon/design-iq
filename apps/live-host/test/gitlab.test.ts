@@ -24,7 +24,7 @@ import {
 } from "../src/adapters/gitlab/source.ts";
 import { parseBody, todoBody } from "../src/domain/todo-body.ts";
 import { DefiniteDenial, type RepoConnectionSource } from "../src/ports/connection-source.ts";
-import { GitHostError } from "../src/ports/git-provider.ts";
+import { GitHostError, hostPerson } from "../src/ports/git-provider.ts";
 import { composeSources } from "../src/repos/sources.ts";
 import { outsideCode } from "./outside-code.ts";
 import { tempDir } from "./temp-dir.ts";
@@ -75,6 +75,28 @@ const TEMPLATES: Record<string, string> = {
   "Don't panic! *now* ~v2": "Keep calm.\n",
 };
 let templateReads = 0;
+
+/** the GitLab's users by id: the username each has now, their state, whether they are a bot
+ *  (an access token's) or an internal account (the ghost user, which GitLab names no bot) */
+const glUsers: Record<number, { username: string; state: string; bot?: boolean; internal?: boolean }> = {
+  2: { username: "petra", state: "active" },
+  3: { username: "max", state: "active" },
+  4: { username: "blocked.bea", state: "blocked" },
+  5: { username: "group_4_bot_5f2c0a", state: "active", bot: true },
+  6: { username: "ghost", state: "active", internal: true },
+  8: { username: "rena", state: "active" },
+  10: { username: "dormant.dora", state: "deactivated" },
+};
+/** answers the next user listings (GET /users) take first, one each */
+const usersAnswerQueue: Array<{ status: number; body: unknown }> = [];
+/** what members/all answers for a user id instead of the membership */
+const memberAnswer: Record<string, { status: number; body: unknown }> = {};
+/** the user lookups a test's requests made: the listing by a username, GET /users/:id */
+const userLookups = (from: number) =>
+  requests
+    .slice(from)
+    .map((r) => r.url.replace(/^\/api\/v4/, ""))
+    .filter((url) => /^\/users(?:\?|\/\d)/.test(url));
 
 /** a fence line of CommonMark: up to three spaces, then three or more ` or ~, and what follows */
 function fenceLine(line: string): { char: string; length: number; rest: string } | null {
@@ -236,17 +258,39 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     return reply(res, 200, rows, page === "1" ? { "x-next-page": "2" } : {});
   }
   if (path === "/users") {
+    const queued = usersAnswerQueue.shift();
+    if (queued) return reply(res, queued.status, queued.body);
     // GitLab finds a username in any case and answers with its own spelling; web_url
-    // carries the host GitLab names itself by (its external URL, not the API's address)
+    // carries the host GitLab names itself by (its external URL, not the API's address).
+    // As GitLab CE 19.6 answers a token that is no administrator's: no blocked or banned
+    // user, no `bot` field; `humans=true` leaves out the bots and the internal accounts
     const name = url.searchParams.get("username")?.toLowerCase() ?? "";
-    const users: Record<string, number> = { petra: 2, max: 3 };
+    const humans = url.searchParams.get("humans") === "true";
+    const found = Object.entries(glUsers).filter(
+      ([, u]) =>
+        u.username.toLowerCase() === name &&
+        u.state !== "blocked" &&
+        u.state !== "banned" &&
+        !(humans && (u.bot || u.internal)),
+    );
     return reply(
       res,
       200,
-      users[name]
-        ? [{ id: users[name], username: name, state: "active", web_url: `https://gitlab.example:8443/${name}` }]
-        : [],
+      found.map(([id, u]) => ({
+        id: Number(id),
+        username: u.username,
+        state: u.state,
+        web_url: `https://gitlab.example:8443/${u.username}`,
+      })),
     );
+  }
+  const glUser = /^\/users\/(\d+)$/.exec(path);
+  if (glUser) {
+    // GET /users/:id: a bot says so, a blocked user too; the ghost user is no bot
+    const u = glUsers[Number(glUser[1])];
+    return u
+      ? reply(res, 200, { id: Number(glUser[1]), username: u.username, state: u.state, bot: u.bot === true })
+      : reply(res, 404, { message: "404 User Not Found" });
   }
   if (path === "/projects/acme%2Fmodels/templates/issues") {
     templateReads++;
@@ -272,12 +316,34 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       ? reply(res, 200, { name: key, content: TEMPLATES[key] })
       : reply(res, 404, { message: "404 Template Not Found" });
   }
-  const member = /^\/projects\/acme%2Fmodels\/members\/all\/(\d+)$/.exec(path);
+  // acme/models, and acme/team-1 to acme/team-8 with the same members
+  const member = /^\/projects\/acme%2F(?:models|team-[1-8])\/members\/all\/(\d+)$/.exec(path);
   if (member) {
-    const levels: Record<string, number> = { "2": 30, "3": 20 };
+    const answer = memberAnswer[member[1]!];
+    if (answer) return reply(res, answer.status, answer.body);
+    // as GitLab CE 19.6 answers (UserBasic and the role): a blocked or deactivated user with
+    // their state; a bot (an access token's) and the ghost user an administrator added as
+    // active as anyone; a deleted user not at all
+    const levels: Record<string, number> = {
+      "2": 30,
+      "3": 20,
+      "4": 30,
+      "5": 40,
+      "6": 30,
+      "8": 30,
+      "9": 30,
+      "10": 30,
+    };
     const level = levels[member[1]!];
-    return level
-      ? reply(res, 200, { access_level: level, state: "active" })
+    const u = glUsers[Number(member[1])];
+    return level && u
+      ? reply(res, 200, {
+          id: Number(member[1]),
+          username: u.username,
+          state: u.state,
+          web_url: `https://gitlab.example:8443/${u.username}`,
+          access_level: level,
+        })
       : reply(res, 404, { message: "404 Not found" });
   }
   if (path === "/projects/acme%2Fmodels/merge_requests" && req.method === "POST") {
@@ -518,6 +584,323 @@ test("checkUserPermission: the effective membership; the GitLab username where i
   assert.deepEqual([50, 40, 30, 20, 10, 0].map(permissionOf), ["admin", "maintain", "write", "read", "read", "none"]);
 });
 
+/** a person signed in with LIVE_OIDC_GITLAB_ID_CLAIM: their designIQ login (an Entra ID
+ *  object id) and the GitLab user id their token carries */
+const byGitLabId = (gitlabId: number | null) => ({
+  login: "11111111-2222-4333-8444-555555555555",
+  name: "Somebody",
+  avatarUrl: null,
+  provider: "oidc",
+  gitlabId,
+});
+
+test("checkUserPermission by the GitLab user id: the membership first, then GitLab's word that the account is a person's; never GET /users/:id", async () => {
+  const src = createGitLabSource({ baseUrl: base, token: TOKEN, byUserId: true });
+  const ref = GITLAB_CONNECTION_REF;
+  const check = (gitlabId: number | null, repo = "acme/models") =>
+    src.checkUserPermission!(ref, "11111111-2222-4333-8444-555555555555", repo, byGitLabId(gitlabId));
+  const before = requests.length;
+  assert.equal(await check(2), "write", "petra, a Developer, by their id");
+  const asked = requests.slice(before).map((r) => r.url.replace(/^\/api\/v4/, ""));
+  assert.deepEqual(asked, [
+    // the membership names the user of the id now (username, state, role), then GitLab's
+    // listing of people says the account is a person's
+    "/projects/acme%2Fmodels/members/all/2",
+    "/users?username=petra&humans=true",
+  ]);
+  assert.ok(!asked.some((url) => url.includes("11111111")), "the designIQ login is never taken for a GitLab username");
+  assert.equal(await check(3), "read", "max, a Reporter: reads, writes nothing");
+  const elsewhere = requests.length;
+  assert.equal(await check(2, "elsewhere/x"), "none", "no membership there");
+  assert.deepEqual(userLookups(elsewhere), [], "no member: no user asked about");
+  // a membership GitLab shows as active all the same: the bot of an access token holds
+  // Maintainer, an administrator made the ghost user a Developer. The listing of people
+  // names neither
+  assert.equal(await check(5), "none", "a bot user is nobody's GitLab identity");
+  assert.equal(await check(6), "none", "the ghost user neither");
+  // the membership's state decides on its own: GitLab's listing names a deactivated person
+  const dormant = requests.length;
+  assert.equal(await check(10), "none", "a deactivated user");
+  assert.deepEqual(userLookups(dormant), [], "a state that is not active: nothing else asked");
+  assert.equal(await check(4), "none", "a blocked user");
+  assert.equal(await check(7), "none", "a deleted user (GitLab names no such member)");
+  // the claim is configured and the token had none: no request at all
+  const quiet = requests.length;
+  assert.equal(await check(null), "none");
+  assert.equal(requests.length, quiet, "no GitLab identity, nothing to ask");
+  // that the account is a person's stays known for ten minutes: the next check asks for
+  // the membership only
+  const again = requests.length;
+  assert.equal(await check(2), "write");
+  assert.deepEqual(
+    requests.slice(again).map((r) => r.url.replace(/^\/api\/v4/, "")),
+    ["/projects/acme%2Fmodels/members/all/2"],
+  );
+  assert.ok(
+    !requests.slice(before).some((r) => /\/users\/\d/.test(r.url)),
+    "GET /users/:id (300 in 10 minutes per token user) is never asked",
+  );
+  // the existing rules: a refused token is no answer, a token whose rights do not reach a definite no
+  const revoked = createGitLabSource({ baseUrl: base, token: "glpat-revoked", byUserId: true });
+  await assert.rejects(revoked.checkUserPermission!(ref, "x", "acme/models", byGitLabId(2)), GitLabTokenRefused);
+  const noScope = createGitLabSource({ baseUrl: base, token: "glpat-noscope", byUserId: true });
+  await assert.rejects(noScope.checkUserPermission!(ref, "x", "acme/models", byGitLabId(2)), DefiniteDenial);
+});
+
+test("checkUserPermission: the checks a gated request sends for every repository at once share one user lookup, and a failed one is kept by nobody", async () => {
+  const ref = GITLAB_CONNECTION_REF;
+  const repos = ["acme/models", ...Array.from({ length: 8 }, (_, i) => `acme/team-${i + 1}`)];
+  // by the user id: one listing of people for nine memberships
+  const byId = createGitLabSource({ baseUrl: base, token: TOKEN, byUserId: true });
+  let before = requests.length;
+  const answers = await Promise.all(repos.map((repo) => byId.checkUserPermission!(ref, "x", repo, byGitLabId(2))));
+  assert.deepEqual(new Set(answers), new Set(["write"]));
+  assert.deepEqual(userLookups(before), ["/users?username=petra&humans=true"], "one user lookup, no GET /users/:id");
+  assert.equal(requests.slice(before).filter((r) => r.url.includes("/members/all/2")).length, repos.length);
+  // by a username: one listing too
+  const byName = createGitLabSource({ baseUrl: base, token: TOKEN });
+  before = requests.length;
+  const named = await Promise.all(repos.map((repo) => byName.checkUserPermission!(ref, "petra", repo)));
+  assert.deepEqual(new Set(named), new Set(["write"]));
+  assert.deepEqual(userLookups(before), ["/users?username=petra&humans=true"]);
+  // a lookup that fails: every check waiting on it has no answer, and the next one asks
+  // again. On the username route every check asks for the user first, in the same tick, so
+  // all of them wait on the one failing lookup. (On the id route each check asks after its
+  // own membership answer, so one that comes after the failure asks again: no guess either)
+  const fresh = createGitLabSource({ baseUrl: base, token: TOKEN });
+  usersAnswerQueue.push({ status: 500, body: { message: "500 Internal Server Error" } });
+  before = requests.length;
+  const failed = await Promise.allSettled(repos.map((repo) => fresh.checkUserPermission!(ref, "petra", repo)));
+  assert.ok(
+    failed.every((r) => r.status === "rejected"),
+    "no answer, never a guess",
+  );
+  assert.equal(userLookups(before).length, 1, "the failing lookup was shared too");
+  assert.equal(await fresh.checkUserPermission!(ref, "petra", "acme/models"), "write", "asked again");
+  assert.equal(userLookups(before).length, 2);
+  // the id route keeps no failed lookup either: the check after it asks again
+  const freshById = createGitLabSource({ baseUrl: base, token: TOKEN, byUserId: true });
+  usersAnswerQueue.push({ status: 500, body: { message: "500 Internal Server Error" } });
+  before = requests.length;
+  await assert.rejects(
+    freshById.checkUserPermission!(ref, "x", "acme/models", byGitLabId(2)),
+    "no answer, never a guess",
+  );
+  assert.equal(await freshById.checkUserPermission!(ref, "x", "acme/models", byGitLabId(2)), "write", "asked again");
+  assert.equal(userLookups(before).length, 2);
+});
+
+test("checkUserPermission: the route in force decides, so a session stored on the other one has no GitLab project until the next sign-in", async () => {
+  const ref = GITLAB_CONNECTION_REF;
+  const oid = "11111111-2222-4333-8444-555555555555";
+  // LIVE_OIDC_GITLAB_ID_CLAIM set: a session from the username route carries no user id
+  const byId = createGitLabSource({ baseUrl: base, token: TOKEN, byUserId: true });
+  const stored = { login: "petra", name: "Petra", avatarUrl: null, provider: "oidc", gitlabLogin: "petra" };
+  let before = requests.length;
+  assert.equal(await byId.checkUserPermission!(ref, "petra", "acme/models", stored), "none");
+  assert.equal(await byId.checkUserPermission!(ref, "petra", "acme/models"), "none", "no claims at all");
+  const { gitlabLogin: _, ...noClaim } = stored;
+  assert.equal(await byId.checkUserPermission!(ref, "petra", "acme/models", noClaim), "none");
+  assert.equal(requests.length, before, "nothing asked: no user id, no GitLab identity");
+  // the username route in force: a stored user id is not read, the username decides
+  const byName = createGitLabSource({ baseUrl: base, token: TOKEN });
+  before = requests.length;
+  assert.equal(await byName.checkUserPermission!(ref, oid, "acme/models", byGitLabId(2)), "none");
+  assert.ok(!requests.slice(before).some((r) => r.url.includes("/members/all/2")), "the id is not asked about");
+  assert.equal(
+    await byName.checkUserPermission!(ref, "petra", "acme/models", { ...byGitLabId(2), login: "petra" }),
+    "write",
+    "the login is GitLab's on that route, as before",
+  );
+});
+
+test("a bearer token (an AI client's) with the GitLab user id: its session carries the id to GitLab's membership check; one without it has no GitLab project and its login is never asked about", async (t) => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { generateKeyPair, exportJWK, SignJWT } = await import("jose");
+  const { SessionStore } = await import("../src/adapters/sqlite/sessions.ts");
+  const { makeOidcVerifier } = await import("../src/auth/oidc.ts");
+  const { startApi } = await import("../src/http/api.ts");
+  const { AccessCache } = await import("../src/repos/access.ts");
+  type Api = Parameters<typeof startApi>[1];
+  t.mock.method(console, "log", () => {});
+  // the IdP's key and the verifier with this route's claims (docs/on-prem/entra-id.md)
+  const pair = await generateKeyPair("RS256");
+  const jwk = { ...(await exportJWK(pair.publicKey)), kid: "k1", alg: "RS256", use: "sig" };
+  const jwks = createServer((_req, res) => reply(res, 200, { keys: [jwk] }));
+  await new Promise<void>((resolve) => jwks.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => jwks.close(resolve)));
+  const verify = makeOidcVerifier({
+    issuer: "https://idp.example",
+    jwksUrl: `http://127.0.0.1:${(jwks.address() as { port: number }).port}/jwks`,
+    audience: "designiq",
+    loginClaim: "oid",
+    gitlabIdClaim: "extn.gitlabUserId",
+  });
+  const jwt = (claims: Record<string, unknown>) =>
+    new SignJWT({ name: "Petra", ...claims })
+      .setProtectedHeader({ alg: "RS256", kid: "k1" })
+      .setIssuer("https://idp.example")
+      .setAudience("designiq")
+      .setSubject(`pairwise-${String(claims.oid)}-${String(claims["extn.gitlabUserId"])}`)
+      .setIssuedAt()
+      .setExpirationTime("5m")
+      .sign(pair.privateKey);
+  // the GitLab connection as server.ts builds it with LIVE_OIDC_GITLAB_ID_CLAIM, its checks recorded
+  const source = createGitLabSource({ baseUrl: base, token: TOKEN, byUserId: true });
+  const checked: unknown[] = [];
+  const recorded: RepoConnectionSource = {
+    ...source,
+    checkUserPermission: (ref, username, repo, user) => {
+      checked.push(user?.gitlabId);
+      return source.checkUserPermission!(ref, username, repo, user);
+    },
+  };
+  const models = {
+    fullName: "acme/models",
+    defaultBranch: "main",
+    private: true,
+    avatarUrl: null,
+    installationId: GITLAB_CONNECTION_REF,
+    suspended: false,
+  };
+  const webDist = tempDir("designiq-gitlab-bearer-");
+  const server = startApi(0, {
+    webDist,
+    publicUrl: "http://live.test",
+    github: { id: "github" } as unknown as Api["github"],
+    sessions: new SessionStore(new DatabaseSync(":memory:")),
+    registry: {
+      list: () => [models],
+      get: (name: string) => (name.toLowerCase() === models.fullName ? models : undefined),
+    } as unknown as Api["registry"],
+    workspaces: { dir: () => `${webDist}/none`, changedPaths: async () => [] } as unknown as Api["workspaces"],
+    access: new AccessCache(recorded),
+    providerFor: () => source.providerFor!(GITLAB_CONNECTION_REF),
+    liveDocs: () => [],
+    dropLineage: () => {},
+    lineageFollowsFile: () => {},
+    renameLineage: () => {},
+    saveLineage: () => {},
+    rooms: { retire: () => undefined, hold: () => () => {} },
+    openDoc: async () => {
+      throw new Error("no rooms here");
+    },
+    maxDocBytes: 8_000_000,
+    oidc: { issuer: "https://idp.example", verify },
+  });
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  await new Promise<void>((resolve) => server.once("listening", resolve));
+  const api = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const repos = async (claims: Record<string, unknown>) => {
+    const res = await fetch(`${api}/api/repos`, { headers: { authorization: `Bearer ${await jwt(claims)}` } });
+    assert.equal(res.status, 200);
+    return ((await res.json()) as Array<{ fullName: string }>).map((r) => r.fullName);
+  };
+  const oid = "11111111-2222-4333-8444-555555555555";
+  let before = requests.length;
+  assert.deepEqual(await repos({ oid, "extn.gitlabUserId": 2 }), ["acme/models"], "petra, a Developer, by their id");
+  assert.deepEqual(checked, [2], "the bearer's session carries the user id");
+  assert.ok(requests.slice(before).some((r) => r.url.endsWith("/projects/acme%2Fmodels/members/all/2")));
+  // a token without the claim (or with no user id in it): no GitLab project, and the login
+  // ("petra", a GitLab username too) is never asked about as one
+  before = requests.length;
+  assert.deepEqual(await repos({ oid: "petra" }), []);
+  assert.deepEqual(await repos({ oid: "petra", "extn.gitlabUserId": "042" }), []);
+  assert.deepEqual(checked, [2, null, null]);
+  assert.deepEqual(requests.slice(before), [], "nothing asked of GitLab");
+});
+
+test("checkUserPermission by a username: GitLab is asked for people only, so a claim naming a bot or the ghost user is nobody", async () => {
+  const src = createGitLabSource({ baseUrl: base, token: TOKEN });
+  const ref = GITLAB_CONNECTION_REF;
+  assert.equal(await src.checkUserPermission!(ref, "group_4_bot_5f2c0a", "acme/models"), "none", "a bot's username");
+  assert.equal(await src.checkUserPermission!(ref, "ghost", "acme/models"), "none", "the ghost user's");
+  assert.equal(await src.checkUserPermission!(ref, "blocked.bea", "acme/models"), "none", "a blocked user's");
+  assert.equal(await src.checkUserPermission!(ref, "dormant.dora", "acme/models"), "none", "a deactivated user's");
+  assert.equal(await src.checkUserPermission!(ref, "petra", "acme/models"), "write", "a person's, as before");
+  assert.ok(
+    requests.some((r) => r.url.endsWith("/users?username=group_4_bot_5f2c0a&humans=true")),
+    "the username asked for with GitLab's filter for people",
+  );
+});
+
+test("a GitLab user renamed: their rights stay with their id, and what designIQ writes names their new username at once", async (t) => {
+  t.after(() => {
+    glUsers[8] = { username: "rena", state: "active" };
+    delete glUsers[9];
+    delete memberAnswer["8"];
+  });
+  const src = createGitLabSource({ baseUrl: base, token: TOKEN, byUserId: true });
+  const gitlab = src.providerFor!(GITLAB_CONNECTION_REF)!;
+  const rena = byGitLabId(8);
+  assert.deepEqual(await hostPerson(rena, gitlab, "acme/models"), {
+    login: "rena",
+    account: { id: 8, username: "rena", webUrl: "https://gitlab.example:8443/rena" },
+  });
+  // GitLab renames them, and someone else takes their old name, with a role of their own
+  glUsers[8] = { username: "rena.neu", state: "active" };
+  glUsers[9] = { username: "rena", state: "active" };
+  assert.equal(await src.checkUserPermission!(GITLAB_CONNECTION_REF, rena.login, "acme/models", rena), "write");
+  const before = requests.length;
+  assert.equal(
+    (await hostPerson(rena, gitlab, "acme/models")).login,
+    "rena.neu",
+    "their username now, never the taken one",
+  );
+  assert.deepEqual(
+    requests.slice(before).map((r) => r.url.replace(/^\/api\/v4/, "")),
+    ["/projects/acme%2Fmodels/members/all/8"],
+    "read from the repository's membership at the write, no user looked up by a name",
+  );
+  // a todo filed and closed on the GitLab names them by it
+  const { closeTodoFor, fileTodo, todoPerson } = await import("../src/application/todos.ts");
+  const { mkdirSync, writeFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  t.mock.method(console, "log", () => {});
+  const ws = tempDir("designiq-gitlab-id-todo-");
+  mkdirSync(join(ws, "processes"), { recursive: true });
+  writeFileSync(join(ws, "designiq.yml"), "models: processes\n");
+  writeFileSync(join(ws, "processes", "who-signs.bpmn"), "<definitions/>");
+  const repo = {
+    fullName: "acme/models",
+    defaultBranch: "main",
+    private: true,
+    avatarUrl: null,
+    installationId: GITLAB_CONNECTION_REF,
+    suspended: false,
+  };
+  const session = { id: "s-rena", user: rena, createdAt: Date.now() };
+  const deps = { workspaces: { ensure: async () => ws }, providerFor: () => gitlab } as unknown as Parameters<
+    typeof fileTodo
+  >[0];
+  const tracker = createGitLabIssueTracker({ baseUrl: base, token: TOKEN });
+  const todo = await fileTodo(deps, tracker, session, repo, { title: "Who signs?", model: "who-signs" }, "rest");
+  const issue = issues.find((i) => String(i.iid) === todo.id)!;
+  assert.match(String(issue.description), /\n_Created from the designIQ live model by @rena\.neu_$/);
+  await closeTodoFor(deps, tracker, session, repo, todo.id, "rest");
+  assert.equal((issue.notes as string[]).at(-1), "_Closed from the designIQ live model by @rena.neu_");
+  assert.equal(await todoPerson(deps, session, repo), "rena.neu", "the note a deletion's closes leave");
+  // GitLab names no such member (removed, deleted) or does not answer: nothing is filed,
+  // and no text names a placeholder such as `@unknown`
+  const filed = issues.length;
+  memberAnswer["8"] = { status: 404, body: { message: "404 Not found" } };
+  await assert.rejects(
+    fileTodo(deps, tracker, session, repo, { title: "Gone?", model: "who-signs" }, "rest"),
+    (e) => e instanceof AppError && e.status === 403 && /GitLab user 8 as no active member/.test(e.message),
+  );
+  memberAnswer["8"] = { status: 503, body: { message: "503 Service Unavailable" } };
+  await assert.rejects(
+    closeTodoFor(deps, tracker, session, repo, todo.id, "rest"),
+    (e) => e instanceof AppError && e.status === 502 && /Try again in a moment/.test(e.message),
+  );
+  assert.equal(issues.length, filed, "no todo filed");
+  assert.ok(
+    !issues.some((i) => /@unknown/.test(`${String(i.description)} ${(i.notes as string[] | undefined)?.join(" ")}`)),
+  );
+  await assert.rejects(hostPerson(byGitLabId(7), gitlab, "acme/models"), /GitLab user 7 as no active member/);
+  await assert.rejects(hostPerson(byGitLabId(null), gitlab, "acme/models"), /no GitLab identity/);
+});
+
 test("webhooks: the X-Gitlab-Token decides, a membership event resyncs, a push does not", () => {
   const src = createGitLabSource({ baseUrl: base, token: TOKEN, webhookSecret: "s3cret" });
   assert.deepEqual(
@@ -706,10 +1089,13 @@ test("a todo on the GitLab names the person as GitLab knows them, filed and clos
   assert.equal((issue.notes as string[]).at(-1), "_Closed from the designIQ live model by @petra.pilot_");
   // the one helper a deletion's closes name the person with (http/api.ts): GitHub's
   // repositories, and a GitLab without its own claim, name the login
-  assert.equal(todoPerson(deps, session, repo), "petra.pilot");
-  assert.equal(todoPerson({}, session, repo), "petra-gh");
-  assert.equal(todoPerson({ providerFor: () => ({ id: "github" }) }, session, repo), "petra-gh");
-  assert.equal(todoPerson(deps, { ...session, user: { ...session.user, gitlabLogin: undefined } }, repo), "petra-gh");
+  assert.equal(await todoPerson(deps, session, repo), "petra.pilot");
+  assert.equal(await todoPerson({}, session, repo), "petra-gh");
+  assert.equal(await todoPerson({ providerFor: () => ({ id: "github" }) }, session, repo), "petra-gh");
+  assert.equal(
+    await todoPerson(deps, { ...session, user: { ...session.user, gitlabLogin: undefined } }, repo),
+    "petra-gh",
+  );
 });
 
 test("provider: a refused merge request is a GitHostError with GitLab's reason, a rate limit with its wait; an open one is found by its branch (review M69)", async () => {
@@ -1070,6 +1456,18 @@ test("commitEmail: GitLab's private commit email, <id>-<username>@users.noreply.
   assert.equal(await custom.commitEmail!(TOKEN, "petra"), "2-petra@noreply.acme.example");
   assert.equal(named().length, 2, "a configured hostname is the operator's own: nothing to name");
   await assert.rejects(provider.commitEmail!("glpat-revoked", "petra"), /401/);
+  // a person known by their user id: the address names that id, and no user is looked up
+  // by a name (a username someone else took since would credit them)
+  const before = requests.length;
+  const rena = { id: 8, username: "rena.neu", webUrl: "https://gitlab.example:8443/rena.neu" };
+  assert.equal(await provider.commitEmail!(TOKEN, "rena", rena), "8-rena.neu@users.noreply.gitlab.example");
+  assert.equal(await custom.commitEmail!(TOKEN, "rena", rena), "8-rena.neu@noreply.acme.example");
+  assert.equal(
+    await provider.commitEmail!(TOKEN, "rena", { id: 8, username: "rena.neu" }),
+    "8-rena.neu@users.noreply.127.0.0.1",
+    "no profile address: the GitLab's own host",
+  );
+  assert.equal(requests.length, before, "nothing asked");
 });
 
 test("a release on the GitLab: the commit is the person's under their private commit email, the merge request opened", async () => {
@@ -1126,6 +1524,95 @@ test("a release on the GitLab: the commit is the person's under their private co
     assert.doesNotMatch(stdout, /users\.noreply\.gitlab\.com/, "never the address of another GitLab");
   } finally {
     delete process.env.LIVE_PUSH_URL_OVERRIDE;
+  }
+});
+
+test("a release on the GitLab by a person known by their user id: the request and the commit name their username now", async (t) => {
+  const { mkdirSync, writeFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { runGit } = await import("../src/adapters/git/run.ts");
+  const { release } = await import("../src/release.ts");
+  // renamed in GitLab before the release; their old name is someone else's now
+  glUsers[8] = { username: "rena.neu", state: "active" };
+  glUsers[9] = { username: "rena", state: "active" };
+  t.after(() => {
+    glUsers[8] = { username: "rena", state: "active" };
+    delete glUsers[9];
+  });
+  const root = tempDir("designiq-gitlab-id-release-");
+  const origin = join(root, "origin.git");
+  const workspace = join(root, "workspace");
+  const id = ["-c", "user.name=t", "-c", "user.email=t@test"];
+  await runGit(["init", "--bare", "-b", "main", origin]);
+  await runGit(["clone", origin, workspace]);
+  mkdirSync(join(workspace, "processes"), { recursive: true });
+  writeFileSync(join(workspace, "designiq.yml"), "models: processes\n");
+  writeFileSync(join(workspace, "processes", "order.bpmn"), "<v1/>");
+  await runGit(["-C", workspace, "add", "--all"]);
+  await runGit(["-C", workspace, ...id, "commit", "-m", "initial"]);
+  await runGit(["-C", workspace, "push", "origin", "main"]);
+  writeFileSync(join(workspace, "processes", "order.bpmn"), "<v2/>");
+  process.env.LIVE_PUSH_URL_OVERRIDE = origin;
+  const before = requests.length;
+  try {
+    const result = await release(
+      {
+        workspaces: {
+          ensure: async () => workspace,
+          changedFiles: async () => [{ path: "processes/order.bpmn", status: "modified" }],
+        },
+        connectionSource: { cloneToken: async () => TOKEN },
+      },
+      { id: "s-rena", user: { ...byGitLabId(8), name: "Rena Neu" }, createdAt: Date.now() },
+      createGitLabSource({ baseUrl: base, token: TOKEN, byUserId: true }).providerFor!(GITLAB_CONNECTION_REF)!,
+      {
+        fullName: "acme/models",
+        defaultBranch: "main",
+        private: true,
+        avatarUrl: null,
+        installationId: GITLAB_CONNECTION_REF,
+        suspended: false,
+      },
+      "order",
+    );
+    const description = String(mergeRequests.at(-1)!.description);
+    assert.match(description, /, by @rena\.neu\.\n/, "the releaser by the username their id has now");
+    assert.doesNotMatch(description, /@rena\.\n|11111111/, "never their old name, never the designIQ login");
+    const { stdout } = await runGit(["-C", origin, "log", "-1", "--format=%an <%ae>", result.branch]);
+    assert.equal(stdout.trim(), "Rena Neu <8-rena.neu@users.noreply.gitlab.example>");
+    // the commit email by the id, no user looked up by a name, no GET /users/:id
+    assert.deepEqual(userLookups(before), []);
+    // GitLab does not answer for their membership: refused before anything is done, no
+    // merge request, no `@unknown`
+    memberAnswer["8"] = { status: 503, body: { message: "503 Service Unavailable" } };
+    const opened = mergeRequests.length;
+    await assert.rejects(
+      release(
+        {
+          workspaces: {
+            ensure: async () => workspace,
+            changedFiles: async () => [{ path: "processes/order.bpmn", status: "modified" }],
+          },
+          connectionSource: { cloneToken: async () => TOKEN },
+        },
+        { id: "s-rena", user: { ...byGitLabId(8), name: "Rena Neu" }, createdAt: Date.now() },
+        createGitLabSource({ baseUrl: base, token: TOKEN, byUserId: true }).providerFor!(GITLAB_CONNECTION_REF)!,
+        {
+          fullName: "acme/models",
+          defaultBranch: "main",
+          private: true,
+          avatarUrl: null,
+          installationId: GITLAB_CONNECTION_REF,
+          suspended: false,
+        },
+        "order",
+      ),
+      (e) => e instanceof AppError && e.status === 502 && e.code === "repo/host-unreachable",
+    );
+    assert.equal(mergeRequests.length, opened, "nothing released");
+  } finally {
+    delete process.env.LIVE_PUSH_URL_OVERRIDE;
+    delete memberAnswer["8"];
   }
 });
 

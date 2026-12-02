@@ -35,6 +35,25 @@ test("a session is identity-only: created, read back, deleted — no credential 
   assert.equal(store.get(undefined), undefined);
 });
 
+test("the GitLab user id rides the session as its user's field; a session stored before it reads back as it was", () => {
+  const db = new DatabaseSync(":memory:");
+  const store = new SessionStore(db);
+  const withId = store.create({ ...user, login: "11111111-2222-4333-8444-555555555555", gitlabId: 42 });
+  assert.equal(store.get(withId.id)?.user.gitlabId, 42);
+  const noId = store.create({ ...user, gitlabId: null });
+  assert.equal(store.get(noId.id)?.user.gitlabId, null, "configured and missing stays missing, never the login");
+  // a row an earlier version wrote (no such field): the same identity, no GitLab id
+  const id = "earlier-session-id-000000000000000";
+  db.prepare("INSERT INTO sessions (id, user, created_at) VALUES (?, ?, ?)").run(
+    createHash("sha256").update(id).digest("hex"),
+    JSON.stringify({ ...user, gitlabLogin: "petra.pilot" }),
+    Date.now(),
+  );
+  const earlier = store.get(id);
+  assert.deepEqual(earlier?.user, { ...user, gitlabLogin: "petra.pilot" });
+  assert.equal("gitlabId" in (earlier?.user ?? {}), false);
+});
+
 test("upgrade: a pre-0007 sessions table loses its grant columns in place, its rows stay valid", () => {
   const db = new DatabaseSync(":memory:");
   db.exec(`CREATE TABLE sessions (
