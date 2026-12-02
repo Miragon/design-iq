@@ -12,12 +12,11 @@ import { closeDom } from "./component-dom.ts";
 after(closeDom);
 
 const { createElement } = await import("react");
+const { flushSync } = await import("react-dom");
 const { createRoot } = await import("react-dom/client");
 const { ConnectionNotices } = await import("../src/routes/overview.tsx");
 
-const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 20));
-
-test("each notice of the host is a line of one status above the list, with a warning icon", async () => {
+test("each notice of the host is a line of one status above the list, with a warning icon", () => {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -25,8 +24,8 @@ test("each notice of the host is a line of one status above the list, with a war
     "designIQ's connection to GitLab is broken: GitLab refused its access token (it expired or was revoked).",
     "designIQ cannot reach GitHub right now.",
   ];
-  root.render(createElement(ConnectionNotices, { notices }));
-  await settle();
+  // a concurrent root commits on React's scheduler, which a fixed wait can lose to on a busy runner
+  flushSync(() => root.render(createElement(ConnectionNotices, { notices })));
   const status = host.querySelector('[role="status"]');
   assert.ok(status, "a status a screen reader announces");
   assert.deepEqual(
