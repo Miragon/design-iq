@@ -16,7 +16,9 @@
  * "message":…,"retryAfter":S}} makes the next N pull-request POSTs fail like that, {"rename":{"from":…,"to":…}}
  * renames an installation's repository keeping its numeric id. {"appKeyRefused":true} answers every request
  * signed with the app's key (the installation listing, a token's mint) 401, as GitHub answers a revoked key;
- * {"failPermission":502} answers every collaborator-permission check with that status (null: as before).
+ * {"failPermission":502} answers every collaborator-permission check with that status (null: as before);
+ * {"limitPermission":{"count":N,"status":403,"headers":{…},"message":…}} answers the next N of them as a
+ * rate limit (default: 403, no header, GitHub's secondary-limit message; null: as before).
  * GET /_control returns recorded pull-request payloads, GET /_control/writes every issue PATCH in order,
  * GET /_control/requests every request since the last {"resetRequests":true} ("METHOD /path").
  */
@@ -61,6 +63,8 @@ let issuesForbidden = false;
 let appKeyRefused = false;
 /** the status every collaborator-permission check answers; undefined: it answers */
 let failPermission: number | undefined;
+/** the next permission checks that answer a rate limit, and how */
+let limitPermission: { count: number; status: number; headers: Record<string, string>; message: string } | undefined;
 /** every request, "METHOD /path" (GET /_control/requests), the stub's own control aside */
 const requests: string[] = [];
 /** the next N issue PATCHes answer 403 + retry-after (a secondary rate limit) */
@@ -183,6 +187,11 @@ createServer(async (req, res) => {
   const permReq = url.pathname.match(/^\/repos\/[^/]+\/[^/]+\/collaborators\/([^/]+)\/permission$/);
   if (permReq && req.method === "GET") {
     if (failPermission !== undefined) return json(res, failPermission, { message: "Server Error" });
+    if (limitPermission && limitPermission.count > 0) {
+      limitPermission.count--;
+      res.writeHead(limitPermission.status, { "content-type": "application/json", ...limitPermission.headers });
+      return res.end(JSON.stringify({ message: limitPermission.message }));
+    }
     return json(res, 200, { permission, role_name: roleName ?? permission, user: { login: permReq[1] } });
   }
 
@@ -335,11 +344,24 @@ createServer(async (req, res) => {
       rename?: { from: string; to: string };
       appKeyRefused?: boolean;
       failPermission?: number | null;
+      limitPermission?: { count: number; status?: number; headers?: Record<string, string>; message?: string } | null;
       resetRequests?: boolean;
     };
     if (ctl.failPulls) failPulls = { ...ctl.failPulls };
     if (typeof ctl.appKeyRefused === "boolean") appKeyRefused = ctl.appKeyRefused;
     if (ctl.failPermission !== undefined) failPermission = ctl.failPermission ?? undefined;
+    if (ctl.limitPermission !== undefined) {
+      limitPermission = ctl.limitPermission
+        ? {
+            count: ctl.limitPermission.count,
+            status: ctl.limitPermission.status ?? 403,
+            headers: ctl.limitPermission.headers ?? {},
+            message:
+              ctl.limitPermission.message ??
+              "You have exceeded a secondary rate limit. Please wait a few minutes before you try again.",
+          }
+        : undefined;
+    }
     if (ctl.resetRequests) requests.length = 0;
     if (ctl.rename) {
       const { from, to } = ctl.rename;

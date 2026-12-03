@@ -48,6 +48,26 @@ export function localMintFn(creds: AppCredentials): MintFn {
   return (installationId) => mintInstallationToken(creds, githubApi(creds.apiUrl), installationId);
 }
 
+/**
+ * The control plane answered a cell's mint with an error: its status, body and headers,
+ * so the permission checks read a rate limit it relays from GitHub (a 429, a 403 with
+ * retry-after or GitHub's message) as one and pause, and a 5xx as no answer
+ * (adapters/github/app-source.ts), where a plain error asked the control plane again
+ * with every check.
+ */
+export class ControlPlaneMintError extends Error {
+  readonly status: number;
+  readonly body: string;
+  readonly headers: Headers;
+  constructor(installationId: number, status: number, body: string, headers: Headers) {
+    super(`control-plane token mint for ${installationId} failed: ${status} ${body}`);
+    this.name = "ControlPlaneMintError";
+    this.status = status;
+    this.body = body;
+    this.headers = headers;
+  }
+}
+
 /** REMOTE: ask the control plane to mint a token for THIS cell's tenant.
  * A hung control plane must not block room-joins indefinitely and mask the
  * degraded-mode fallback — so the request is bounded by a timeout. */
@@ -59,8 +79,7 @@ export function remoteMintFn(mintUrl: string, cellSecret: string, timeoutMs = 10
       body: JSON.stringify({ installationId }),
       signal: AbortSignal.timeout(timeoutMs),
     });
-    if (!res.ok)
-      throw new Error(`control-plane token mint for ${installationId} failed: ${res.status} ${await res.text()}`);
+    if (!res.ok) throw new ControlPlaneMintError(installationId, res.status, await res.text(), res.headers);
     const body = (await res.json()) as { token: string; expiresAt: number };
     return { token: body.token, expiresAt: body.expiresAt };
   };

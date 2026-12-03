@@ -7,8 +7,11 @@
  *
  *   access_answers (user, repo) → ok, at
  *
- * `user` is `<provider>:<login>` (lowercased) as for favorites, `repo` compares
- * case-insensitively. Deleting one person's rows: tools/forget-user.ts.
+ * `user` is the person's key (domain/person-key.ts): `<provider>:<login>` (lowercased)
+ * as for favorites (a `%` or `#` in it escaped), followed by the GitLab identity the
+ * session carried where it has one, so an answer about one GitLab user id never stands
+ * in for another. `repo` compares case-insensitively. Deleting one person's rows, their
+ * 5.18.0 rows too: tools/forget-user.ts.
  */
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 

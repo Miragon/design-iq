@@ -42,6 +42,7 @@ import {
   TEMPLATE_FILE,
   type TemplateFile,
 } from "./issue-templates.ts";
+import { rateLimitWait } from "./rate-limit.ts";
 
 const TEMPLATE_DIR = ".github/ISSUE_TEMPLATE";
 
@@ -56,25 +57,6 @@ export {
   stripDeepLinks,
   todoBody,
 } from "../../domain/todo-body.ts";
-
-/** GitHub's "slow down": a 403/429 carrying retry-after, an exhausted primary
- *  quota, or the secondary-rate-limit message — the wait it asks for, else
- *  undefined (a real refusal). */
-export function rateLimitWait(
-  res: Pick<Response, "status" | "headers">,
-  text: string,
-  now = Date.now(),
-): number | undefined {
-  if (res.status !== 403 && res.status !== 429) return undefined;
-  const retryAfter = Number(res.headers.get("retry-after"));
-  if (Number.isFinite(retryAfter) && retryAfter > 0) return retryAfter * 1000;
-  if (res.headers.get("x-ratelimit-remaining") === "0") {
-    const reset = Number(res.headers.get("x-ratelimit-reset")) * 1000;
-    return Number.isFinite(reset) && reset > now ? reset - now : 60_000;
-  }
-  // secondary limits without headers: GitHub asks for at least a minute
-  return /rate limit/i.test(text) ? 60_000 : undefined;
-}
 
 export interface GitHubIssueRowsDeps {
   /** REST base, e.g. https://api.github.com */

@@ -6,9 +6,10 @@
  * this audited one, so a change to the security boundary happens exactly once.
  *
  * Deliberately NOT the WebSocket entrance (collab.ts): its lookup is the
- * room-based splitRoom (longest registry prefix, canonical casing, suspension)
- * — only the denial WORDING is shared there. A LIVE_AUTH=none host needs no
- * branch here either: its injected `access` allows everything (auth/none.ts).
+ * room-based splitRoom (longest registry prefix, canonical casing, suspension):
+ * only the denial WORDING and the refusal's wait (refusalWait) are shared there.
+ * A LIVE_AUTH=none host needs no branch here either: its injected `access` allows
+ * everything (auth/none.ts).
  *
  * A person with no access to a connected repository gets exactly the answer of a
  * repository that is not connected (404 repo/not-connected, the same text with
@@ -19,51 +20,59 @@
  *
  * Nor does the time an answer takes tell them apart (review of finding 17): the
  * no-access answer waits for the provider, the unknown name used to answer at once.
- * Every gated request asks for the person's access to every connected repository
- * together (readEveryAccess: cached per session, 5 minutes, as the overview reads
- * it), and both refusals wait for all of it. A request that is let in waits for its
- * own repository's answer only; the rest fills the cache meanwhile. A provider that
- * cannot answer caches nothing: while GitLab refuses the platform's token, its adapter
- * sends no check within the minute after a refusal (adapters/gitlab/token.ts); while
- * GitHub refuses the app's key, no installation token is minted within the minute
- * after a refusal, and within 30 s after GitHub gave no answer no check is sent
- * (adapters/github/app-watch.ts). Else each gated request sent the provider one check
- * per connected repository.
+ * A refusal of either kind answers no sooner than the slowest connection's access
+ * checks lately took (refusalDeadline, repos/access.ts checkTime), read and counted
+ * from the request's start: the hidden repository's own check fits in that time on any
+ * connection, and the unknown name asks the provider nothing. So neither the
+ * repository's connection (GitHub beside a slower GitLab) nor what was cached tells
+ * them apart, nor another request of the same person running at the same time: the
+ * wait reads no cache, and what it reads, it reads before the request asks anything.
+ * A request that is let in asks for its own repository only and waits for nothing
+ * more. Refusals used to read the person's access to every connected repository and
+ * wait for it: each sent the provider up to one check per connected repository, and
+ * with connections of different latency the time still told the hidden repository's
+ * connection.
  */
 import { AppError } from "@designiq/http-kit";
 
 import type { Session } from "../adapters/sqlite/sessions.ts";
-import { mapBounded } from "../domain/map-bounded.ts";
 import type { ConnectedRepo } from "../repos/registry.ts";
 
-/** how many access checks readEveryAccess runs at once (the overview's bound) */
-const ACCESS_CONCURRENCY = 8;
+/** the access a refusal reads: the write check, whether an answer was known
+ *  (repos/access.ts AccessCache.known; absent: always), and how long the slowest
+ *  connection's checks take (AccessCache.checkTime; absent: a refusal waits for none) */
+export interface RefusalAccess {
+  canWrite(session: Session, repo: ConnectedRepo): Promise<boolean>;
+  known?(session: Session, repo: ConnectedRepo): boolean;
+  checkTime?(repos: readonly ConnectedRepo[]): number;
+}
 
 /**
- * The person's access to every connected repository, read together: resolves once
- * each is known (from the cache, or from the provider), never rejects. A refusal that
- * hides a connected repository awaits it, and so does the refusal of a name that is
- * not connected, so neither answers sooner than the other.
+ * When a refusal of a request that begins now may answer, the same for a name that is
+ * not connected and a connected repository the person may not learn of (the module
+ * comment): now (performance.now()) plus the time the slowest connection of the
+ * registry's checks take. Read at the request's start, before it asks anything: read
+ * once the hidden repository's own check was in, it counted the connection that check
+ * had just timed, which an unknown name's refusal had not (a connection not timed since
+ * the start counts as UNMEASURED_CHECK_MS, its check far less).
  */
-export function readEveryAccess(
-  deps: {
-    registry: { list(): readonly ConnectedRepo[] };
-    access: { canWrite(session: Session, repo: ConnectedRepo): Promise<boolean> };
-  },
-  session: Session,
-): Promise<void> {
-  return mapBounded(deps.registry.list(), ACCESS_CONCURRENCY, (repo) =>
-    deps.access.canWrite(session, repo).catch(() => false),
-  ).then(
-    () => undefined,
-    () => undefined,
-  );
+export function refusalDeadline(deps: {
+  registry: { list(): readonly ConnectedRepo[] };
+  access: RefusalAccess;
+}): number {
+  return performance.now() + (deps.access.checkTime?.(deps.registry.list()) ?? 0);
+}
+
+/** what a refusal waits for before it answers: until `deadline` (refusalDeadline).
+ *  Resolves, never rejects */
+export async function refusalWait(deadline: number): Promise<void> {
+  const left = deadline - performance.now();
+  if (left > 0) await new Promise((resolve) => setTimeout(resolve, left));
 }
 
 export interface AuthzDeps {
   registry: { get(fullName: string): ConnectedRepo | undefined; list(): readonly ConnectedRepo[] };
-  access: {
-    canWrite(session: Session, repo: ConnectedRepo): Promise<boolean>;
+  access: RefusalAccess & {
     /** whether a person without the write right may learn the repository is
      *  connected (repos/access.ts); absent: nobody without it does */
     knowsOf?(session: Session, repo: ConnectedRepo): Promise<boolean>;
@@ -77,11 +86,11 @@ export const noWriteAccessMessage = (login: string, fullName: string): string =>
 /** resolve + authorize a repo; throws typed errors the transports map
  *  (REST: status + message body, MCP: safe() surfaces the message) */
 export async function authorizeRepo(deps: AuthzDeps, session: Session, fullName: string): Promise<ConnectedRepo> {
-  // asked on every request, awaited by both refusals only (the module comment)
-  const everyAccess = readEveryAccess(deps, session);
+  // when a refusal may answer, read before anything is asked (refusalDeadline)
+  const refuseAt = refusalDeadline(deps);
   const repo = deps.registry.get(fullName);
   if (!repo) {
-    await everyAccess;
+    await refusalWait(refuseAt);
     throw new AppError("repo/not-connected", notConnectedMessage(fullName), { status: 404, expose: true });
   }
   // the write right and whether the person may know the repository, asked together: a
@@ -94,8 +103,14 @@ export async function authorizeRepo(deps: AuthzDeps, session: Session, fullName:
   ]);
   if (!writes) {
     if (!knows) {
-      await everyAccess;
-      console.log(`@${session.user.login} has no access to ${repo.fullName}: answered as a repository not connected`);
+      // the provider's no, or no answer while it could not give one (an outage, a rate
+      // limit) and no fresh one known: the log keeps which
+      const refusal =
+        (deps.access.known?.(session, repo) ?? true)
+          ? `@${session.user.login} has no access to ${repo.fullName}`
+          : `@${session.user.login}'s access to ${repo.fullName} could not be checked (the provider gave no answer)`;
+      await refusalWait(refuseAt);
+      console.log(`${refusal}: answered as a repository not connected`);
       throw new AppError("repo/not-connected", notConnectedMessage(fullName), { status: 404, expose: true });
     }
     throw new AppError("repo/no-write-access", noWriteAccessMessage(session.user.login, repo.fullName), {

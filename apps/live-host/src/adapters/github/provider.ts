@@ -14,7 +14,7 @@ import { withTimeout } from "@designiq/github-app";
 
 import { describeError } from "../../domain/error-detail.ts";
 import { GitHostError, type GitProvider, type PullRequestRef } from "../../ports/git-provider.ts";
-import { rateLimitWait } from "./issues.ts";
+import { rateLimitWait } from "./rate-limit.ts";
 
 /** GitHub's error body in a line: its message and the field errors it names */
 export function githubReason(text: string): string {

@@ -806,7 +806,9 @@ test("a bearer token (an AI client's) with the GitLab user id: its session carri
   before = requests.length;
   assert.deepEqual(await repos({ oid: "petra" }), []);
   assert.deepEqual(await repos({ oid: "petra", "extn.gitlabUserId": "042" }), []);
-  assert.deepEqual(checked, [2, null, null]);
+  // "042" is no user id either: the same person as the token before (no GitLab identity),
+  // whose answer stands, so the source is not asked again (a user id would have been)
+  assert.deepEqual(checked, [2, null]);
   assert.deepEqual(requests.slice(before), [], "nothing asked of GitLab");
 });
 
@@ -1890,10 +1892,10 @@ test("an expired or revoked GITLAB_TOKEN is no one losing access: the access cac
   assert.match(token.problem() ?? "", /GitLab refused its access token/);
 });
 
-test("while GitLab refuses GITLAB_TOKEN, no permission check is sent within a minute of its last refusal: gated requests do not ask GitLab about every connected repository each, and the log names each repository once (review of combining security)", async (t) => {
+test("while GitLab refuses GITLAB_TOKEN, no permission check is sent within a minute of its last refusal: overviews do not ask GitLab about every connected repository each, and the log names the refusal once per connection (review of combining security, review of the access cache)", async (t) => {
   const { AccessCache } = await import("../src/repos/access.ts");
   const { createGitLabToken } = await import("../src/adapters/gitlab/token.ts");
-  const { authorizeRepo, readEveryAccess } = await import("../src/application/authz.ts");
+  const { authorizeRepo } = await import("../src/application/authz.ts");
   const logs: string[] = [];
   t.mock.method(console, "log", (...args: unknown[]) => void logs.push(args.join(" ")));
   t.mock.method(console, "error", () => {});
@@ -1935,17 +1937,17 @@ test("while GitLab refuses GITLAB_TOKEN, no permission check is sent within a mi
   /** the repositories the access cache's lines name as errored, one entry per line */
   const errored = (): string[] =>
     logs.flatMap((line) => /^app-side access check (\S+) for @petra errored/.exec(line)?.[1] ?? []);
-  /** one gated request, and the reads of every repository it started */
+  /** one gated request, and an overview, which reads every repository */
   const gated = async (): Promise<void> => {
     assert.equal((await authorizeRepo(deps, petra, "acme/models")).fullName, "acme/models");
-    await readEveryAccess(deps, petra);
+    for (const repo of repos) await access.canWrite(petra, repo);
   };
 
   // the web app's lists poll gated routes: twenty requests within the minute
   for (let i = 0; i < 20; i++) await gated();
   assert.equal(token.state().state, "refused");
   assert.ok(checks() <= names.length, `${checks()} permission checks for 20 gated requests`);
-  assert.deepEqual(errored().sort(), [...names].sort(), "one line per repository, not one per check");
+  assert.deepEqual(errored(), ["acme/models"], "one line for the connection, not one per check or repository");
   assert.match(logs.find((line) => line.includes(" errored ")) ?? "", /not logged until the provider answers again/);
 
   // the minute over, GitLab is asked again: a refusal that sticks keeps no check from it for longer
@@ -1953,7 +1955,7 @@ test("while GitLab refuses GITLAB_TOKEN, no permission check is sent within a mi
   const before = checks();
   await gated();
   assert.ok(checks() > before && checks() - before <= names.length, `${checks() - before} checks after the minute`);
-  assert.equal(errored().length, names.length, "the same refusal: nothing more in the log");
+  assert.equal(errored().length, 1, "the same refusal: nothing more in the log");
 
   // GitLab takes the token again: the next check after the minute is answered, and so is the token's
   own.token = TOKEN;
@@ -1968,12 +1970,12 @@ test("while GitLab refuses GITLAB_TOKEN, no permission check is sent within a mi
   await gated();
   assert.equal(checks(), answered, "the answers are cached for five minutes again");
 
-  // a new refusal (after a webhook dropped the answers) is named again, once per repository
+  // a new refusal (after a webhook dropped the answers) is named again, once for the connection
   own.token = expired;
   cfg.token = expired;
   access.invalidate();
   await gated();
-  assert.equal(errored().length, 2 * names.length);
+  assert.equal(errored().length, 2);
 });
 
 test("the token's expiry: read from GitLab, a WARN line within 14 days, the state for /healthz; a refused token works again once GitLab takes it", async (t) => {

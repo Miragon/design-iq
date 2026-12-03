@@ -16,10 +16,12 @@
  *
  * Without this, a refused key looked like every person losing their access (each
  * permission check took the mint's 401 for a definite no, and stored it), and
- * while GitHub did not answer, every gated request asked GitHub once per connected
- * repository (application/authz.ts) and wrote a line per check.
+ * while GitHub did not answer, each request that asks about every connected
+ * repository (the overview: application/overview.ts) asked GitHub once per
+ * repository and wrote a line per check.
  *
- * Two pauses keep the checks from asking GitHub over and over:
+ * Two pauses keep the checks from asking GitHub over and over (a third, while GitHub
+ * asks to slow down, is rate-limit.ts's):
  *   refusing     within the minute after GitHub last refused the key, no
  *                installation token is minted (watchedMint): each mint would meet
  *                the same 401. The first after the minute is sent

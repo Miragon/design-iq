@@ -189,8 +189,17 @@ Today the OAuth callback denies login entirely without write access to _the_ rep
   user's per-repo permission. A user with access to _any_ connected repo gets in.
 - **Per-(user,repo) authorization at request/room-join time**: HTTP routes and ws
   `onAuthenticate` derive the repo from the route/room and check permission, cached
-  per session+repo (invalidated by installation webhooks). `#/denied` dies as a global
-  route; "no access" becomes a per-repo state (hidden/read-only card).
+  per person+repo for 5 minutes, a no that the person cannot even read it for an hour
+  (invalidated by installation webhooks, and by the person's Refresh at most every 5
+  minutes). A person is
+  everything the provider is asked with: the provider and login, and the GitLab user id
+  or username a session carries, so a browser, an editor and each AI client of one person
+  (every token an AI client refreshes may bring a new session) share one answer. A request
+  that is let in asks for its own repository only; a refusal answers no sooner than the
+  slowest connection's checks lately took, whether the repository is connected or not
+  (`apps/live-host/src/application/authz.ts`, the timing of finding 17).
+  `#/denied` dies as a global route; "no access" becomes a per-repo state
+  (hidden/read-only card).
 - `GitProvider` interface change (ripples into github.ts + stub): `pushUrl` and
   `createPullRequest` take the repo per call; the app-level capabilities (installations
   listing, per-user permission) live beside it in `RepoConnectionSource`, since they are

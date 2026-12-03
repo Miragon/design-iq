@@ -115,7 +115,7 @@ async function liveHost(files: Record<string, string>, { dataDir }: { dataDir?: 
   const db = dataDir ? openLiveDb(join(dataDir, "live.db")) : new DatabaseSync(":memory:");
   const store = new SessionStore(db);
   const rights = new Map<string, Right>();
-  const listeners = new Set<(sessionId?: string) => void>();
+  const listeners = new Set<(covers?: (session: Session) => boolean) => void>();
   const access = {
     checks: 0,
     canWrite: async (session: Session) => {
@@ -128,9 +128,13 @@ async function liveHost(files: Record<string, string>, { dataDir }: { dataDir?: 
       if (right === "error") throw new Error("the provider does not answer");
       return right === false;
     },
-    onInvalidate: (listener: (sessionId?: string) => void) => listeners.add(listener),
-    /** what AccessCache.invalidate() does for the open connections */
-    invalidate: (sessionId?: string) => listeners.forEach((listener) => listener(sessionId)),
+    onInvalidate: (listener: (covers?: (session: Session) => boolean) => void) => listeners.add(listener),
+    /** what AccessCache.invalidate() does for the open connections: all of them, or
+     *  every one of the person `of` is (the answers are the person's) */
+    invalidate: (of?: Session) =>
+      listeners.forEach((listener) =>
+        listener(of === undefined ? undefined : (session) => session.user.login === of.user.login),
+      ),
   };
   const registry = { get: (name: string) => (name.toLowerCase() === REPO.fullName ? REPO : undefined) };
   const grants = new LiveGrants({ sessions: store, access, registry, log: () => {} });
@@ -409,17 +413,21 @@ test("a right taken away ends the connection; a provider that cannot answer ends
   assert.doesNotMatch(host.text(ROOM("rights")), /after the revocation/);
 });
 
-test("an invalidation for one session checks that session's connections only", async () => {
+test("an invalidation for one person checks that person's connections only, those of each of their sessions", async () => {
   const host = await liveHost({ ...model("one"), ...model("other") });
   const a = host.signIn();
   const b = host.signIn(BOB);
+  // bob in a second browser (or an editor): another session of the same person
+  const b2 = host.signIn(BOB);
   const alice = open(host.url, ROOM("one"), () => a.id);
   const bob = open(host.url, ROOM("other"), () => b.id);
-  await until("both synced", () => alice.heard.syncs === 1 && bob.heard.syncs === 1);
+  const bobElsewhere = open(host.url, ROOM("one"), () => b2.id);
+  await until("all synced", () => alice.heard.syncs === 1 && bob.heard.syncs === 1 && bobElsewhere.heard.syncs === 1);
   host.rights.set("alice", false);
   host.rights.set("bob", false);
-  host.access.invalidate(b.id); // bob's overview refresh
+  host.access.invalidate(b); // bob's overview refresh, in his first browser
   await until("bob ended", () => bob.heard.refusals.length === 1);
+  await until("bob's other session ended too", () => bobElsewhere.heard.refusals.length === 1);
   await pause(200);
   assert.deepEqual(alice.heard.refusals, [], "alice's connection was not asked about");
 });

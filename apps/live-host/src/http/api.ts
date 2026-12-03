@@ -202,7 +202,7 @@ import type { GitProvider } from "../ports/git-provider.ts";
 import type { IssueTracker } from "../ports/issue-tracker.ts";
 import { release, releaseFiles } from "../release.ts";
 import type { AccessCache } from "../repos/access.ts";
-import type { ConnectedRepo, RepoRegistry } from "../repos/registry.ts";
+import { type ConnectedRepo, REFRESH_SYNC_MS, type RepoRegistry } from "../repos/registry.ts";
 import type { WorkspaceManager } from "../repos/workspaces.ts";
 import { crossOriginWrite, spaPolicy } from "./browser-guard.ts";
 import {
@@ -235,8 +235,11 @@ export interface ApiOptions {
   endSession?: (sessionId: string) => void;
   registry: RepoRegistry;
   workspaces: WorkspaceManager;
-  /** `knowsOf` absent: a person without the write right is told a repository is not connected (application/authz.ts) */
-  access: Pick<AccessCache, "canWrite" | "invalidate"> & Partial<Pick<AccessCache, "knowsOf">>;
+  /** `knowsOf` absent: a person without the write right is told a repository is not connected; `checkTime`
+   *  absent: a refusal waits for nothing more (application/authz.ts refusalWait); `mayRefresh` absent: a person's
+   *  Refresh drops their answers each time */
+  access: Pick<AccessCache, "canWrite" | "invalidate"> &
+    Partial<Pick<AccessCache, "knowsOf" | "known" | "checkTime" | "mayRefresh">>;
   /** LIVE_AUTH=none (auth/none.ts, ADR 0007): the ONE principal every request
    * resolves to, whatever credential it carries — absent = authenticated mode */
   local?: Session;
@@ -1134,13 +1137,21 @@ export function startApi(port: number, opts: ApiOptions): Server {
       if (url.pathname === "/api/repos") {
         const session = await sessionOf(req);
         if (!session) return unauthorized(req, res, url.pathname);
+        // session-gated explicit refresh: each one made the overview ask the git host
+        // about every connected repository again, and listed every connection again, so
+        // a Refresh in a loop used up the installation's quota for everyone
         if (url.searchParams.has("refresh")) {
-          // session-gated explicit refresh → force a real sync (bypass the 10s
-          // coalesce) so a repo just added on GitHub appears now
-          await opts.registry.requestSync(true).catch((e) => console.log(`refresh sync failed: ${describeError(e)}`));
-          // re-check THIS session's permissions only — everyone else's cached
-          // answers stay warm (webhooks still invalidate globally, #212)
-          opts.access.invalidate(session.id);
+          // a real sync so a repo just added on GitHub appears now, unless one ran within
+          // the last minute (any person may ask for one, and each lists every connection).
+          // A repository it adds has no answer yet: the overview asks about it at once
+          await opts.registry
+            .requestSync(false, false, REFRESH_SYNC_MS)
+            .catch((e) => console.log(`refresh sync failed: ${describeError(e)}`));
+          // re-check THIS person's permissions only (every session of theirs shares
+          // them), at most once per 5 minutes (repos/access.ts mayRefresh): within them
+          // every answer of theirs is younger than their last Refresh. Everyone else's
+          // cached answers stay warm (webhooks still invalidate globally, #212)
+          if (opts.access.mayRefresh?.(session) ?? true) opts.access.invalidate(session);
         }
         // each row names its git host: the web client words a release in its terms
         const gitHostOf = (repo: ConnectedRepo): string => (opts.providerFor?.(repo) ?? opts.github).id;
