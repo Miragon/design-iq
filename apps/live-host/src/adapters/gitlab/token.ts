@@ -201,9 +201,9 @@ export function createGitLabToken(
       if (ask) askSoon();
     },
     refusing() {
-      // within the minute after a refusal: the permission checks every gated request
-      // asks for every connected repository (application/authz.ts) are not sent, each
-      // would meet the same 401. The first after it is, and asks GitLab about its token
+      // within the minute after a refusal: the permission checks the overview asks for
+      // every connected repository (application/overview.ts) are not sent, each would
+      // meet the same 401. The first after it is, and asks GitLab about its token
       return current.state === "refused" && now() - lastRefusal < recheckMs;
     },
   };

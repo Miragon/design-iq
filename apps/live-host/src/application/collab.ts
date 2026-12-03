@@ -74,7 +74,7 @@ import {
 import { growsDocument, syncPayload } from "../domain/sync-message.ts";
 import { asHost, expectedEnd, signedIn } from "../log.ts";
 import type { ConnectedRepo } from "../repos/registry.ts";
-import { readEveryAccess } from "./authz.ts";
+import { refusalDeadline, refusalWait } from "./authz.ts";
 import { awarenessClaims, type AwarenessRoom, type AwarenessSender } from "./awareness-claims.ts";
 import { ConnectionEnded, type GrantedConnection, type LiveGrant, type LiveGrants } from "./live-grants.ts";
 import { replaceFile } from "./replace-file.ts";
@@ -95,9 +95,14 @@ export interface CollabDeps {
   docGuard: DocSizeGuard;
   maxDocBytes: number;
   sessions: { get(id: string | undefined): Session | undefined };
-  access: { canWrite(session: Session, repo: ConnectedRepo): Promise<boolean> };
-  /** `list`: every connected repository, whose access a refused join waits for
-   *  (application/authz.ts readEveryAccess); absent (tests): a refusal waits for none */
+  /** `checkTime` (repos/access.ts): how long a refused join waits (application/authz.ts
+   *  refusalWait); absent: it waits for nothing */
+  access: {
+    canWrite(session: Session, repo: ConnectedRepo): Promise<boolean>;
+    checkTime?(repos: readonly ConnectedRepo[]): number;
+  };
+  /** `list`: every connected repository, whose connections' check time a refused join
+   *  waits for (application/authz.ts refusalWait); absent (tests): a refusal waits for none */
   registry: RegistryLookup & { list?(): readonly ConnectedRepo[] };
   workspaces: WorkspaceEnsure;
   /** the repo's content config (designiq.yml) — rooms exist only inside its processes folder */
@@ -640,23 +645,26 @@ export function makeCollabHooks(deps: CollabDeps) {
   /**
    * The room's repository for a join of `session`, which may write it, or the refusal.
    * A repository that is not connected and one the person cannot write are refused
-   * alike, and after the same wait: the person's access to every connected repository
-   * (readEveryAccess), so neither the reason nor the time tells which repositories are
-   * connected (finding 17 and its review).
+   * alike, and after the same wait (application/authz.ts refusalDeadline: from the
+   * join's start, as long as the slowest connection's access checks take, read before
+   * the join asks anything), so neither the
+   * reason nor the time tells which repositories are connected (finding 17 and its
+   * review). A join that is let in asks for its own repository only.
    */
   const everyRepo =
     registry.list === undefined ? undefined : { list: (): readonly ConnectedRepo[] => registry.list?.() ?? [] };
   const writableRoom = async (session: Session, documentName: string): Promise<ConnectedRepo> => {
-    const everyAccess = everyRepo && readEveryAccess({ registry: everyRepo, access }, session);
+    // when a refusal may answer, read before anything is asked
+    const refuseAt = everyRepo ? refusalDeadline({ registry: everyRepo, access }) : 0;
     let repo: ConnectedRepo;
     try {
       repo = splitRoom(documentName, registry).repo;
     } catch (e) {
-      await everyAccess;
+      await refusalWait(refuseAt);
       throw e;
     }
     if (!(await access.canWrite(session, repo))) {
-      await everyAccess;
+      await refusalWait(refuseAt);
       throw new Error(`@${session.user.login}: no write access to ${repo.fullName}`);
     }
     return repo;

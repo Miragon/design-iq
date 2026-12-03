@@ -116,6 +116,29 @@ The **app private key** is resolved by the shared loader
 app manifest, defaulting to `$LIVE_PUBLIC_URL/webhook/github` when the public URL isn't
 localhost). The running server always receives webhooks at `/webhook/github`.
 
+**Permission checks and GitHub's rate limits.** Whether a person may write a repository is
+asked once per person and repository and kept for 5 minutes: a person's browser, editors and
+AI clients share that answer. GitHub's answer that the person cannot even read the repository
+is kept for an hour: the start page asks for every connected repository (it lists them), and
+with an App installed on all of an organization's repositories most of those answers are such
+a no. A person given access sees the repository within that hour, or at once after **Refresh**
+on the start page, which drops that person's answers at most once per 5 minutes (and lists
+the repositories again at most once a minute). A request that is let in asks for its own
+repository only. A refused request answers no sooner than the slowest connection's permission
+checks lately took (a second while one was not asked since the start, at most 30 seconds), so
+its answer takes as long whether the repository is connected or not, and on whichever
+connection. A GitHub that asks
+to slow down, with `retry-after`, an exhausted quota or only the message of its secondary rate
+limit (a `403` or `429` without either header), says nothing about anyone: people keep the
+access they last had (for up to a day) and open connections stay. No permission check of that
+installation is sent until the wait GitHub asked for is over: the `retry-after`, else until
+`x-ratelimit-reset`, else a minute, doubled each time the first check after a pause meets the
+limit again, up to 15 minutes. The log writes one `WARN` line per pause,
+`GitHub rate-limited the permission checks of installation <id> (...)`, and one line when GitHub
+answers them again; the access lines name it once per connection, not per repository. A
+failing repository listing tells people on the start page only once a listing 5 minutes after
+it began to fail fails too (one is made then); a refused GitHub App key at once.
+
 ## OIDC: token auth (MCP & headless) + browser SSO
 
 Connects the Live Host to your identity provider (Keycloak, Entra ID, WorkOS, Auth0, …, with
@@ -287,14 +310,16 @@ GitLab's delayed deletion (GitLab 18 and later rename such a project to
 `<name>-deletion_scheduled-<id>` and keep it for days). The Live Host lists them at its start,
 after each webhook delivery about projects and members (one that comes within 10 seconds of a
 listing gets a listing right after it, so none is lost), when a person presses **Refresh** on
-the start page, and every 10 minutes. A push is no such event: a project whose
+the start page (unless a listing ran within the minute before), and every 10 minutes. A push is no such event: a project whose
 `designiq.yml` is pushed after it was created and its members added shows up with the next of
 these. A project whose `designiq.yml` was removed leaves within an hour (a project's yes is
 kept that long) or at the next start. A listing that fails (GitLab unreachable, its certificate
 not trusted, the token refused) is an `ERROR` line when it starts failing, `/healthz` reports
 it to the holder of `LIVE_HEALTH_SECRET` (`connectionsDegraded` after 5 minutes,
-[Health](./#health)), the start page tells people that the connection is down, and it is tried again after 30
-seconds, then at doubling intervals up to the 10 minutes. The repositories stay connected
+[Health](./#health)), once a listing 5 minutes after it began to fail fails too the start
+page tells people that the connection is down (a blip mended by an earlier listing tells
+nobody), and it is tried again after 30 seconds, then at doubling intervals up to the 10
+minutes, and once more when the 5 minutes are over. The repositories stay connected
 meanwhile. A delivery the Live Host refuses (no or a wrong `X-Gitlab-Token`) is a log line
 `webhook refused on /webhook/gitlab: X-Gitlab-Token does not match GITLAB_WEBHOOK_SECRET (event
 ...)`, throttled like other refused requests.

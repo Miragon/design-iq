@@ -160,9 +160,10 @@ export function createGitLabSource(cfg: GitLabSourceConfig): RepoConnectionSourc
   const now = cfg.now ?? Date.now;
 
   /**
-   * What GitLab said about users, each answer reused for USER_TTL_MS. Every gated request
-   * checks every connected repository at once (application/authz.ts), so misses asked at
-   * the same time share one request; a failure is kept by nobody, the next check asks again.
+   * What GitLab said about users, each answer reused for USER_TTL_MS. The overview
+   * checks every connected repository at once (application/overview.ts), so misses
+   * asked at the same time share one request; a failure is kept by nobody, the
+   * next check asks again.
    */
   function userAnswers<T>(): (key: string, ask: () => Promise<T>) => Promise<T> {
     const kept = new Map<string, { value: T; at: number }>();
@@ -360,9 +361,9 @@ export function createGitLabSource(cfg: GitLabSourceConfig): RepoConnectionSourc
       const login = user?.gitlabLogin ?? username;
       const who = typeof byId === "number" ? `user ${byId}` : login;
       // GitLab refused the token within the last minute and took no request since: this
-      // check would meet the same 401. Every gated request asks about every connected
-      // repository (application/authz.ts), so asking each time sent GitLab N checks per
-      // request while the token was refused; the first check after the minute is sent
+      // check would meet the same 401. The overview asks about every connected
+      // repository (application/overview.ts), so asking each time sent GitLab N checks
+      // per overview while the token was refused; the first check after the minute is sent
       if (cfg.watch?.refusing?.()) {
         throw new GitLabTokenRefused("GitLab refused GITLAB_TOKEN within the last minute, not asked again yet");
       }

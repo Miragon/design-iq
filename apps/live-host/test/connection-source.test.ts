@@ -207,7 +207,7 @@ test("webhook verification: valid HMAC authentic, bad signature rejected, no sec
  *  (live.db's access_answers), and the gate the REST and MCP routes share */
 async function gatedHost(source: ReturnType<typeof src>) {
   const { AccessCache } = await import("../src/repos/access.ts");
-  const { authorizeRepo, readEveryAccess } = await import("../src/application/authz.ts");
+  const { authorizeRepo } = await import("../src/application/authz.ts");
   const names = Array.from({ length: 10 }, (_, i) => `initech/models-${i}`);
   const repos = names.map((fullName) => ({
     fullName,
@@ -232,10 +232,12 @@ async function gatedHost(source: ReturnType<typeof src>) {
     createdAt: Date.now(),
   });
   const petra = session("s-petra", "petra");
-  /** one gated request, and the reads of every repository it started */
+  /** one gated request, and an overview, which reads every repository 8 at a time */
   const gated = async (): Promise<void> => {
     assert.equal((await authorizeRepo(deps, petra, names[0]!)).fullName, names[0]);
-    await readEveryAccess(deps, petra);
+    for (let i = 0; i < repos.length; i += 8) {
+      await Promise.all(repos.slice(i, i + 8).map((repo) => access.canWrite(petra, repo)));
+    }
   };
   return { names, repos, stored, access, petra, session, gated };
 }
@@ -245,7 +247,7 @@ async function stubRequests(): Promise<string[]> {
   return (await (await fetch(`${STUB_URL}/_control/requests`)).json()) as string[];
 }
 
-test("while GitHub refuses the app's key, no installation token is minted within a minute of its last refusal: people keep their stored answers, gated requests do not ask GitHub about every repository each, and the log names the key once and each repository once (review of wave A)", async (t) => {
+test("while GitHub refuses the app's key, no installation token is minted within a minute of its last refusal: people keep their stored answers, overviews do not ask GitHub about every repository each, and the log names the key once and the refusal once per connection (review of wave A, review of the access cache)", async (t) => {
   const { createGitHubAppWatch, watchedMint } = await import("../src/adapters/github/app-watch.ts");
   const logs: string[] = [];
   const errors: string[] = [];
@@ -283,7 +285,7 @@ test("while GitHub refuses the app's key, no installation token is minted within
   // someone with no known answer is not let in, and not told no for good either
   assert.equal(await host.access.canWrite(host.session("s4", "max"), host.repos[0]!), false);
   assert.equal(await host.access.revoked(host.session("s5", "max"), host.repos[0]!), false);
-  assert.deepEqual(errored().sort(), [...host.names].sort(), "one line per repository, not one per check");
+  assert.deepEqual(errored(), [host.names[0]], "one line for the connection, not one per check or repository");
   const named = errors.filter((line) => line.includes("GITHUB_APP_PRIVATE_KEY"));
   assert.equal(named.length, 1, errors.join("\n"));
   assert.match(named[0]!, /^GitHub refused the GitHub App's key \(401: A JSON web token could not be decoded\)/);
@@ -297,7 +299,7 @@ test("while GitHub refuses the app's key, no installation token is minted within
   clock += 60_000;
   await host.gated();
   assert.equal(await mints(), 2);
-  assert.equal(errored().length, host.names.length, "the same refusal: nothing more in the log");
+  assert.equal(errored().length, 1, "the same refusal: nothing more in the log");
 
   // GitHub takes the key again: the next mint after the minute is answered, and so are the checks
   await control({ appKeyRefused: false });
@@ -310,7 +312,7 @@ test("while GitHub refuses the app's key, no installation token is minted within
   assert.ok(host.stored.get(`oidc:petra|${host.names[0]}`)!.at > Date.now() - 60_000, "a fresh answer is stored");
 });
 
-test("while GitHub gives no answer, no permission check is sent within 30 s of the last one it left unanswered: people keep their stored answers and the log names each repository once (review of wave A)", async (t) => {
+test("while GitHub gives no answer, no permission check is sent within 30 s of the last one it left unanswered: people keep their stored answers and the log names the outage once per connection (review of wave A, review of the access cache)", async (t) => {
   const { createGitHubAppWatch, watchedMint } = await import("../src/adapters/github/app-watch.ts");
   const logs: string[] = [];
   const warns: string[] = [];
@@ -333,7 +335,7 @@ test("while GitHub gives no answer, no permission check is sent within 30 s of t
   assert.ok((await checks()) <= 8, `${await checks()} permission checks for 20 gated requests`);
   assert.ok(watch.unreachable());
   assert.equal(await host.access.canWrite(host.session("s2", "petra"), host.repos[0]!), true, "the stored answer");
-  assert.deepEqual(errored().sort(), [...host.names].sort(), "one line per repository, not one per check");
+  assert.equal(errored().length, 1, "one line for the connection, not one per check or repository");
   assert.equal(warns.filter((line) => line.startsWith("GitHub did not answer")).length, 1, warns.join("\n"));
   assert.equal(watch.state().state, "ok", "GitHub took the key: the mint went through");
 
@@ -342,7 +344,7 @@ test("while GitHub gives no answer, no permission check is sent within 30 s of t
   const before = await checks();
   await host.gated();
   assert.ok((await checks()) > before, "asked again after the 30 s");
-  assert.equal(errored().length, host.names.length, "the same outage: nothing more in the log");
+  assert.equal(errored().length, 1, "the same outage: nothing more in the log");
 
   // GitHub answers again: the pause ends, the checks are answered and stored
   await control({ failPermission: null });
@@ -351,4 +353,112 @@ test("while GitHub gives no answer, no permission check is sent within 30 s of t
   assert.equal(watch.unreachable(), false);
   assert.ok(logs.includes("GitHub answers again"), logs.join("\n"));
   assert.ok(host.stored.get(`oidc:petra|${host.names[0]}`)!.at > Date.now() - 60_000, "a fresh answer is stored");
+});
+
+test("a burst of GitHub's secondary rate limit (403 with neither header, only its message): nobody who could write loses it, no no is stored, permission checks pause for the wait and resume, logged once per pause", async (t) => {
+  const logs: string[] = [];
+  const warns: string[] = [];
+  t.mock.method(console, "log", (...args: unknown[]) => void logs.push(args.join(" ")));
+  t.mock.method(console, "warn", (...args: unknown[]) => void warns.push(args.join(" ")));
+  // the access cache's five minutes and the pause read one clock the test moves
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  await control({ setInstallation: { id: 3, repos: ["initech/models-0"], account: "initech" } });
+  await control({ limitPermission: null, resetRequests: true });
+  t.after(() => control({ limitPermission: null, removeInstallation: 3 }));
+  const host = await gatedHost(src());
+  const checks = async (): Promise<number> =>
+    (await stubRequests()).filter((r) => r.includes("/collaborators/")).length;
+  const limited = (): string[] => warns.filter((line) => line.startsWith("GitHub rate-limited the permission checks"));
+  const errored = (): string[] =>
+    logs.flatMap((line) => /^app-side access check (\S+) for @\S+ errored/.exec(line)?.[1] ?? []);
+  const max = host.session("s-max", "max");
+  const nora = host.session("s-nora", "nora");
+  const models = host.repos[0]!;
+
+  // before the burst: max's answer is in memory, older than its five minutes by the time it starts
+  assert.equal(await host.access.canWrite(max, models), true);
+  t.mock.timers.tick(6 * 60_000);
+  const before = await checks();
+
+  // the burst: every check answered 403 "You have exceeded a secondary rate limit", no header
+  await control({ limitPermission: { count: 1000 } });
+  for (let i = 0; i < 20; i++) await host.gated();
+  assert.equal((await checks()) - before, 1, "one check met the limit; the rest waited for its minute");
+  assert.equal(await host.access.canWrite(host.session("s-petra-mcp", "petra"), models), true, "petra's stored answer");
+  assert.equal(await host.access.canWrite(max, models), true, "max's last answer in memory");
+  assert.equal(await host.access.revoked(max, models), false, "an open connection stays");
+  // someone with no known answer is not let in, and not told no for good either
+  assert.equal(await host.access.canWrite(nora, models), false);
+  assert.equal(await host.access.revoked(nora, models), false);
+  for (const name of host.names) assert.equal(host.stored.get(`oidc:petra|${name}`)?.ok, true, `${name}: no no stored`);
+  assert.equal(host.stored.get(`oidc:nora|${models.fullName}`), undefined, "nothing stored for nora");
+  assert.equal((await checks()) - before, 1);
+  assert.equal(limited().length, 1, warns.join("\n"));
+  assert.match(
+    limited()[0]!,
+    /installation 3 \(403: You have exceeded a secondary rate limit.*\): none is sent for 60 s/,
+  );
+  assert.equal(errored().length, 1, "one line for the pause, not one per check or repository");
+
+  // within the minute nothing is sent; after it the next check goes out, meets the limit
+  // again and the pause doubles, as GitHub asks
+  t.mock.timers.tick(59_000);
+  await host.gated();
+  assert.equal((await checks()) - before, 1, "still within the minute");
+  t.mock.timers.tick(1_000);
+  await host.gated();
+  assert.equal((await checks()) - before, 2, "asked again after the minute");
+  assert.equal(limited().length, 2);
+  assert.match(limited()[1]!, /again after its pause, so none is sent for 120 s/);
+
+  // GitHub answers again: the pause ends after its wait, the checks are answered and stored
+  await control({ limitPermission: null });
+  t.mock.timers.tick(119_000);
+  await host.gated();
+  assert.equal((await checks()) - before, 2, "still within the doubled pause");
+  t.mock.timers.tick(1_000);
+  await host.gated();
+  assert.ok((await checks()) - before > 2, "asked again");
+  assert.ok(logs.includes("GitHub answers the permission checks of installation 3 again"), logs.join("\n"));
+  assert.equal(await host.access.canWrite(nora, models), true, "nora is let in once GitHub answers");
+  assert.ok(host.stored.get(`oidc:petra|${models.fullName}`)!.at >= Date.now() - 1_000, "a fresh answer is stored");
+  assert.equal(errored().length, 1, "the same limit: nothing more in the access log");
+});
+
+test("a rate limit that names its wait pauses for that wait; a 429 without anything is a rate limit too (60 s); another installation's checks go on", async (t) => {
+  t.mock.method(console, "log", () => {});
+  const warns: string[] = [];
+  t.mock.method(console, "warn", (...args: unknown[]) => void warns.push(args.join(" ")));
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  t.after(() => control({ limitPermission: null }));
+  const source = src();
+  const checks = async (): Promise<number> =>
+    (await stubRequests()).filter((r) => r.includes("/collaborators/")).length;
+  const rateLimited = (p: Promise<unknown>) => assert.rejects(p, { name: "GitHubRateLimited" });
+
+  await control({
+    limitPermission: { count: 1, headers: { "retry-after": "5" }, message: "slow down" },
+    resetRequests: true,
+  });
+  await rateLimited(source.checkUserPermission!(1, "carol", "acme/processes"));
+  assert.match(warns.at(-1)!, /installation 1 \(403: slow down\): none is sent for 5 s/);
+  await rateLimited(source.checkUserPermission!(1, "carol", "acme/processes"));
+  assert.equal(await checks(), 1, "not sent within the 5 s");
+  // installation 2 has limits of its own
+  assert.equal(await source.checkUserPermission!(2, "carol", "globex/ops"), "write");
+  t.mock.timers.tick(5_000);
+  assert.equal(await source.checkUserPermission!(1, "carol", "acme/processes"), "write", "answered after the 5 s");
+
+  await control({ limitPermission: { count: 1, status: 429, message: "" }, resetRequests: true });
+  await rateLimited(source.checkUserPermission!(1, "carol", "acme/processes"));
+  assert.match(warns.at(-1)!, /installation 1 \(429: no reason given\): none is sent for 60 s/);
+  t.mock.timers.tick(59_000);
+  await rateLimited(source.checkUserPermission!(1, "carol", "acme/processes"));
+  assert.equal(await checks(), 1);
+  t.mock.timers.tick(1_000);
+  assert.equal(await source.checkUserPermission!(1, "carol", "acme/processes"), "write");
+
+  // a 403 that is no rate limit stays a no for good
+  await control({ limitPermission: { count: 1, message: "Resource not accessible by integration" } });
+  await assert.rejects(source.checkUserPermission!(1, "carol", "acme/processes"), { name: "DefiniteDenial" });
 });

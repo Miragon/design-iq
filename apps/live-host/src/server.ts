@@ -50,6 +50,11 @@ import { SessionStore } from "./adapters/sqlite/sessions.ts";
 import { SqliteTodoJobStore } from "./adapters/sqlite/todo-job-store.ts";
 import { AgentPresence } from "./application/agent-presence.ts";
 import { makeCollabHooks } from "./application/collab.ts";
+import {
+  CONNECTION_GRACE_MS,
+  connectionNotices as tellConnections,
+  listingDegraded,
+} from "./application/connection-notices.ts";
 import { lineageFollowsFile } from "./application/lineage-follows-file.ts";
 import { LiveGrants } from "./application/live-grants.ts";
 import { LoginCodeStore } from "./application/login-codes.ts";
@@ -302,8 +307,6 @@ db.exec("CREATE TABLE IF NOT EXISTS health (k INTEGER PRIMARY KEY, at INTEGER)")
 const healthWrite = db.prepare(
   "INSERT INTO health (k, at) VALUES (1, ?) ON CONFLICT(k) DO UPDATE SET at = excluded.at",
 );
-/** how long a connection's listing fails before /healthz says connectionsDegraded */
-const CONNECTION_GRACE_MS = 5 * 60_000;
 async function deepHealth(): Promise<{
   ok: boolean;
   checks: Record<string, unknown>;
@@ -359,15 +362,17 @@ async function deepHealth(): Promise<{
  * neither a restart nor another image mends it, so it is `connectionsDegraded`, never
  * the status a liveness probe or a fleet upgrade reads. http/api.ts shows it only to a
  * caller who presents the health secret: a token's expiry and an internal address in
- * a reason are nobody else's business. A listing that fails counts once it has failed
- * for CONNECTION_GRACE_MS (a blip of the provider pages nobody), a refused token at once.
+ * a reason are nobody else's business. A listing that fails counts once a listing made
+ * CONNECTION_GRACE_MS after it began to fail failed too (a blip of the provider pages
+ * nobody; keepFresh lists again then), a refused token at once, as the start page's
+ * notices do (application/connection-notices.ts).
  */
 function connectionHealth(): Record<string, unknown> | undefined {
   const out: Record<string, unknown> = {};
   let degraded = false;
-  const problems = registry.syncHealth().problems;
+  const { at, problems } = registry.syncHealth();
   if (problems.length > 0) {
-    degraded = problems.some((p) => Date.now() - p.since >= CONNECTION_GRACE_MS);
+    degraded = problems.some((p) => listingDegraded(p, at));
     out.connections = problems.map(({ source, reason, since }) => ({
       source,
       reason,
@@ -398,22 +403,17 @@ function connectionHealth(): Record<string, unknown> | undefined {
   return { connectionsDegraded: degraded, ...out };
 }
 
-/** what a signed-in person is told about the git connections (GET /api/me) */
+/** what a signed-in person is told about the git connections (GET /api/me): a refused
+ *  token or key at once, a listing that fails once a listing CONNECTION_GRACE_MS after
+ *  it began to fail failed too, as /healthz counts it (application/connection-notices.ts) */
 function connectionNotices(): string[] {
-  const tokenProblem = gitlabToken?.problem();
-  const keyProblem = watchesKey ? githubApp?.problem() : undefined;
-  const notices = [tokenProblem, keyProblem].filter((n): n is string => n !== undefined);
-  for (const p of registry.syncHealth().problems) {
-    // the GitLab's own listing (alone, or a composed source's), else the primary's: GitHub
-    const gitlab = p.source === "gitlab";
-    // a refused token or key says it better
-    if (gitlab ? tokenProblem : keyProblem) continue;
-    notices.push(
-      `designIQ cannot reach ${gitlab ? "GitLab" : "GitHub"} right now: repositories added there do not show up ` +
-        "yet, and releases and todos may fail. Your administrator sees why in the host's log.",
-    );
-  }
-  return notices;
+  const { at, problems } = registry.syncHealth();
+  return tellConnections({
+    problems,
+    checkedAt: at,
+    tokenProblem: gitlabToken?.problem(),
+    keyProblem: watchesKey ? githubApp?.problem() : undefined,
+  });
 }
 
 // ── Authentication: login authenticates, repos authorize ────────────────────
@@ -1300,7 +1300,7 @@ void (async () => {
     access.invalidate();
     // without webhooks (or with a wrong secret) projects added and removed show up
     // within 10 minutes; a failed sync is tried again sooner (repos/registry.ts)
-    registry.keepFresh();
+    registry.keepFresh(undefined, undefined, CONNECTION_GRACE_MS);
   }
   // the token's expiry, read again once a day (a WARN line within 14 days of it)
   gitlabToken?.keepChecking();

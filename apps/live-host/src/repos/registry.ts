@@ -84,6 +84,12 @@ const RENAME_RETRY_MS = 60_000;
 export const SAFETY_SYNC_MS = 10 * 60_000;
 /** the first wait after a failed sync */
 const FIRST_RETRY_MS = 30_000;
+/** how long after a sync a person's Refresh reuses it (http/api.ts): any signed-in
+ *  person may ask for one, and each lists every connection again */
+export const REFRESH_SYNC_MS = 60_000;
+/** how long after a failure reaches keepFresh's grace its listing is tried (a timer may
+ *  fire a little early): what the grace tells then rests on a listing made after it */
+const GRACE_SLACK_MS = 1_000;
 
 /** a connection the last sync could not list: whose, why, and since when */
 export interface SyncProblem {
@@ -216,9 +222,10 @@ export class RepoRegistry {
    * passes `trailing`: one that the window or a sync in flight would swallow gets a
    * sync after it instead, one for every event that came meanwhile, so a project
    * created seconds after another is not missed (the in-flight listing may have
-   * started before it existed).
+   * started before it existed). `withinMs`: the window an unforced request reuses a
+   * sync in, instead of coalesceMs (a person's Refresh: REFRESH_SYNC_MS).
    */
-  requestSync(force = false, trailing = false): Promise<void> {
+  requestSync(force = false, trailing = false, withinMs = this.coalesceMs): Promise<void> {
     if (this.inFlight) {
       if (!trailing) return this.inFlight;
       const running = this.inFlight;
@@ -230,7 +237,7 @@ export class RepoRegistry {
         });
       return this.trailing;
     }
-    const wait = this.coalesceMs - (Date.now() - this.lastSyncAt);
+    const wait = withinMs - (Date.now() - this.lastSyncAt);
     if (!force && wait > 0) {
       if (!trailing) return Promise.resolve();
       this.trailing ??= new Promise<void>((resolve) => setTimeout(resolve, wait).unref?.()).then(() => {
@@ -256,9 +263,13 @@ export class RepoRegistry {
    * The safety net under the webhooks: a sync every `everyMs` (10 minutes), and after
    * one that failed, or could not list a connection, another after 30 s, then at
    * doubling intervals up to `everyMs`. A host without webhooks (or whose secret is
-   * wrong) learns of projects added and removed with it. Returns the stop.
+   * wrong) learns of projects added and removed with it. `graceMs`: how long a listing
+   * fails before /healthz and the start page tell it (application/connection-notices.ts),
+   * which count the listings that still failed once it was over: one is tried when it
+   * is, so they tell what a listing then says, not one made before GitHub recovered.
+   * Returns the stop.
    */
-  keepFresh(everyMs = SAFETY_SYNC_MS, firstRetryMs = FIRST_RETRY_MS): () => void {
+  keepFresh(everyMs = SAFETY_SYNC_MS, firstRetryMs = FIRST_RETRY_MS, graceMs?: number): () => void {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let retry = firstRetryMs;
     let stopped = false;
@@ -280,10 +291,17 @@ export class RepoRegistry {
         retry = firstRetryMs;
         schedule(everyMs);
       } else {
+        // the next failure whose grace ends before the next try: a listing just after it
+        const now = Date.now();
+        const graceEnds =
+          graceMs === undefined
+            ? []
+            : this.health.problems.map((p) => p.since + graceMs + GRACE_SLACK_MS - now).filter((ms) => ms > 0);
+        const wait = Math.min(retry, ...graceEnds);
         const names = this.health.problems.map((p) => p.source).join(", ");
-        console.log(`registry sync: ${names} still cannot be listed, next try in ${Math.round(retry / 1000)} s`);
-        schedule(retry);
-        retry = Math.min(retry * 2, everyMs);
+        console.log(`registry sync: ${names} still cannot be listed, next try in ${Math.round(wait / 1000)} s`);
+        schedule(wait);
+        if (wait === retry) retry = Math.min(retry * 2, everyMs);
       }
     };
     const run = () => {

@@ -15,7 +15,9 @@
  *     (AccessCache.revoked, cached for its TTL); a provider that cannot answer
  *     ends nothing, only a definite no does;
  *   - an access invalidation (a webhook, /setup/installed, an overview refresh)
- *     checks the connections it covers at once (AccessCache.onInvalidate);
+ *     checks the connections it covers at once (AccessCache.onInvalidate): all of
+ *     them, or every connection of the person who refreshed, from any of their
+ *     sessions (the access answers are the person's, not a session's);
  *   - a message from a connection whose grant ended is refused before it is
  *     applied (refusal, from beforeHandleMessage); a document change re-reads
  *     its stored session, at most once a second, so a session ended by any
@@ -88,8 +90,9 @@ export interface LiveGrantsDeps {
   sessions: { get(id: string | undefined): Session | undefined };
   access: {
     revoked(session: Session, repo: ConnectedRepo): Promise<boolean>;
-    /** the connections an invalidation covers are checked again at once */
-    onInvalidate?(listener: (sessionId?: string) => void): unknown;
+    /** the connections an invalidation covers are checked again at once: those whose
+     *  identity `covers` accepts (absent: every one) */
+    onInvalidate?(listener: (covers?: (session: Session) => boolean) => void): unknown;
   };
   registry: { get(fullName: string): ConnectedRepo | undefined };
   now?: () => number;
@@ -127,8 +130,8 @@ export class LiveGrants {
     this.deps = deps;
     this.now = deps.now ?? Date.now;
     this.log = deps.log ?? ((line) => console.log(line));
-    deps.access.onInvalidate?.((sessionId) => {
-      this.check(sessionId === undefined ? undefined : (grant) => grant.session.id === sessionId).catch((e) =>
+    deps.access.onInvalidate?.((covers) => {
+      this.check(covers === undefined ? undefined : (grant) => covers(grant.session)).catch((e) =>
         this.log(`live connections not checked again: ${(e as Error).message}`),
       );
     });

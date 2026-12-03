@@ -160,11 +160,13 @@ test("onAuthenticate: who first, then the room: without a session every room is 
   assert.equal(await reasonOf("not a room"), SESSION_EXPIRED);
 });
 
-test("onAuthenticate: a refused join waits for the person's access to every connected repository (review of finding 17)", async () => {
+test("onAuthenticate: a refused join answers once the slowest connection's check time has passed since it began, asking about its own repository at most; a join let in asks for its own only and waits for nothing more (review of finding 17, review of the access cache)", async () => {
   const s = session("nobody");
   const SECRET: ConnectedRepo = { ...REPO, fullName: "acme/secret" };
+  const CHECK_TIME = 80;
   const release = new Map<string, () => void>();
   const answers = new Map<string, Promise<boolean>>();
+  const writes = new Set<string>();
   const { hooks } = setup({
     sessions: { get: (id) => (id === s.id ? s : undefined) },
     registry: {
@@ -175,32 +177,46 @@ test("onAuthenticate: a refused join waits for the person's access to every conn
       canWrite: (_s, r) => {
         let answer = answers.get(r.fullName);
         if (!answer) {
-          answer = new Promise<boolean>((resolve) => release.set(r.fullName, () => resolve(false)));
+          answer = new Promise<boolean>((resolve) => release.set(r.fullName, () => resolve(writes.has(r.fullName))));
           answers.set(r.fullName, answer);
         }
         return answer;
       },
+      checkTime: () => CHECK_TIME,
     },
   });
   const tick = () => new Promise((r) => setImmediate(r));
+  const asked: Record<string, string[]> = {};
   for (const room of ["stranger/repo/processes/x.bpmn", "acme/secret/processes/x.bpmn"]) {
     answers.clear();
     release.clear();
-    let done = false;
-    const join = hooks.onAuthenticate({ token: s.id, documentName: room }).finally(() => (done = true));
+    const began = performance.now();
+    const join = hooks.onAuthenticate({ token: s.id, documentName: room });
     join.catch(() => {});
     await tick();
-    assert.equal(done, false, `${room}: no refusal before the provider answers`);
-    release.get("acme/secret")?.();
-    await tick();
-    assert.equal(done, false, `${room}: nor before every repository answered`);
-    release.get("acme/models")?.();
+    for (const answer of release.values()) answer();
+    asked[room] = [...release.keys()];
     const reason = await join.then(
       () => "admitted",
       (e: unknown) => (e as { reason?: string }).reason ?? "permission-denied",
     );
     assert.equal(reason, "permission-denied", room);
+    assert.ok(performance.now() - began >= CHECK_TIME - 1, `${room}: refused after ${performance.now() - began} ms`);
   }
+  assert.deepEqual(asked["stranger/repo/processes/x.bpmn"], [], "a room of no connected repository asks nothing");
+  assert.deepEqual(asked["acme/secret/processes/x.bpmn"], ["acme/secret"], "a hidden one its own repository only");
+
+  // a join let in: its own repository's answer, nothing else asked, no refusal's wait
+  answers.clear();
+  release.clear();
+  writes.add("acme/models");
+  const began = performance.now();
+  const admitted = hooks.onAuthenticate({ token: s.id, documentName: ROOM });
+  await tick();
+  release.get("acme/models")?.();
+  assert.equal((await admitted).user.login, "nobody");
+  assert.ok(performance.now() - began < CHECK_TIME, "no refusal's wait");
+  assert.deepEqual([...release.keys()], ["acme/models"], "no other repository was asked about");
 });
 
 test("onAuthenticate: an unknown token is invalid; LIVE_AUTH=none makes every join the local principal", async () => {

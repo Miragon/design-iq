@@ -9,7 +9,10 @@
  * it cannot answer (the access cache then keeps the last known answer), and the
  * app's watch (app-watch.ts) tells the operator. A GitHub that gives no answer
  * cannot answer either, and within 30 s after it gave none no permission check is
- * sent.
+ * sent. Nor can a GitHub that asks to slow down: a rate limit (a 403 or 429 with
+ * retry-after, an exhausted quota, or only the secondary limit's message) is no
+ * person's no, and no permission check of that installation is sent until the wait
+ * GitHub asked for is over (rate-limit.ts).
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 
@@ -25,9 +28,10 @@ import {
   type RepoPermission,
   type SourceRepo,
 } from "../../ports/connection-source.ts";
-import type { TokenService } from "../../repos/token-minter.ts";
+import { ControlPlaneMintError, type TokenService } from "../../repos/token-minter.ts";
 import { type AppCredentials, appRest, githubApi } from "./app-auth.ts";
 import { GitHubAppKeyRefused, type GitHubAppWatch, GitHubUnreachable, noAnswer, tellKeyRequest } from "./app-watch.ts";
+import { createRateLimitPause, GitHubRateLimited, namedWait, rateLimitWait } from "./rate-limit.ts";
 
 export function createGitHubAppSource(args: {
   /** REST base, e.g. https://api.github.com */
@@ -50,9 +54,14 @@ export function createGitHubAppSource(args: {
   /** hears whether GitHub takes the app's key and answers at all (app-watch.ts); the
    *  token service's mints report to it as well (watchedMint). Absent: nobody listens */
   watch?: GitHubAppWatch;
+  /** the clock of the rate-limit pause (tests) */
+  now?: () => number;
 }): RepoConnectionSource {
   const { apiUrl, tokens, creds, appSlug, webhookSecret, baseUrl, tenantInstallationId, watch } = args;
   const api = apiUrl.replace(/\/$/, "");
+  const now = args.now ?? Date.now;
+  /** while GitHub asks an installation's permission checks to wait (a rate limit), none is sent */
+  const limits = createRateLimitPause({ what: "permission checks", now });
 
   /** list a single installation's repos with its installation token */
   async function reposFor(installationId: number): Promise<SourceRepo[]> {
@@ -149,16 +158,25 @@ export function createGitHubAppSource(args: {
 
     async checkUserPermission(connectionRef, username, repo) {
       // GitHub gave no answer within the last 30 s: this check would most likely get
-      // none either. Every gated request asks about every connected repository
-      // (application/authz.ts), so asking each time sent GitHub N checks per request
-      // while it was down, each waiting for its time-out
+      // none either. The overview asks about every connected repository
+      // (application/overview.ts), so asking each time sent GitHub N checks while it
+      // was down, each waiting for its time-out
       if (watch?.unreachable()) {
         throw new GitHubUnreachable("GitHub did not answer within the last 30 s, not asked again yet");
+      }
+      // GitHub asked this installation's checks to wait (a rate limit): one sent now only
+      // prolongs it. The access cache keeps the last known answer meanwhile
+      const waiting = limits.waiting(connectionRef);
+      if (waiting > 0) {
+        throw new GitHubRateLimited(
+          `GitHub asked installation ${connectionRef} to slow down, not asked again for ${Math.ceil(waiting / 1000)} s`,
+        );
       }
       // GET /repos/{owner}/{repo}/collaborators/{username}/permission works with
       // Metadata (read) — the mandatory baseline permission — via the installation
       // token, and returns the EFFECTIVE permission incl. team-derived rights.
       let token: string;
+      const mintedAt = now();
       try {
         token = await tokens.mint(connectionRef);
       } catch (e) {
@@ -175,8 +193,30 @@ export function createGitHubAppSource(args: {
         if (noAnswer(e)) {
           throw new GitHubUnreachable(`installation token for ${connectionRef}: no answer (${describeError(e)})`, e);
         }
+        // the mint itself rate-limited: GitHub's own (its error keeps the body, not the
+        // headers), or a cell's control plane relaying GitHub's (ADR 0002), with its headers
+        const refused =
+          e instanceof GitHubHttpError
+            ? { status: e.status, headers: new Headers(), body: e.body }
+            : e instanceof ControlPlaneMintError
+              ? e
+              : undefined;
+        const wait = refused && rateLimitWait(refused, refused.body);
+        if (refused && wait !== undefined) {
+          const by = e instanceof ControlPlaneMintError ? "the control plane's mint of its token" : "its token's mint";
+          limits.limited(connectionRef, wait, mintedAt, namedWait(refused), `${refused.status} on ${by}`);
+          throw new GitHubRateLimited(`installation token for ${connectionRef}: rate limited`, e);
+        }
+        // the control plane gave no token (a 5xx): no answer about this person, and the
+        // persisted token is all a cell has meanwhile (TokenService)
+        if (e instanceof ControlPlaneMintError && e.status >= 500) {
+          throw new ProviderUnreachable(`installation token for ${connectionRef}: ${e.message.split("\n")[0]}`, {
+            cause: e,
+          });
+        }
         throw e;
       }
+      const sentAt = now();
       let res: Response;
       try {
         res = await fetch(`${api}/repos/${repo}/collaborators/${encodeURIComponent(username)}/permission`, {
@@ -197,11 +237,24 @@ export function createGitHubAppSource(args: {
         throw new GitHubUnreachable(`permission check ${repo}/${username} → ${res.status} ${text}`);
       }
       watch?.answered();
+      if (res.status === 403 || res.status === 429) {
+        const text = await res.text();
+        // a rate limit, also the secondary one GitHub may send with neither header and
+        // only its message: no answer about this person, and no check for the wait it asks
+        const wait = rateLimitWait(res, text, now());
+        if (wait !== undefined) {
+          limits.limited(connectionRef, wait, sentAt, namedWait(res), `${res.status}: ${githubMessage(text)}`);
+          throw new GitHubRateLimited(`permission check ${repo}/${username} → ${res.status}: rate limited`);
+        }
+        // a refusal that is no rate limit: a no for good
+        limits.answered(connectionRef, sentAt);
+        throw new DefiniteDenial(`permission check ${repo}/${username} → ${res.status} ${text}`);
+      }
+      limits.answered(connectionRef, sentAt);
       // 404 = user is not a collaborator / app not installed on this repo → no access
       if (res.status === 404) return "none";
-      // a revoked token, or a refusal that is no rate limit: a no for good
-      const rateLimited = res.headers.get("x-ratelimit-remaining") === "0" || res.headers.has("retry-after");
-      if (res.status === 401 || (res.status === 403 && !rateLimited)) {
+      // a revoked token: a no for good
+      if (res.status === 401) {
         throw new DefiniteDenial(`permission check ${repo}/${username} → ${res.status} ${await res.text()}`);
       }
       if (!res.ok) throw new Error(`permission check ${repo}/${username} → ${res.status} ${await res.text()}`);
@@ -233,6 +286,17 @@ export function createGitHubAppSource(args: {
       };
     },
   };
+}
+
+/** GitHub's error body in a line: its `message`, else the text */
+function githubMessage(text: string): string {
+  try {
+    const message = (JSON.parse(text) as { message?: unknown }).message;
+    if (typeof message === "string") return message.trim().slice(0, 200) || "no reason given";
+  } catch {
+    /* not JSON: the text itself */
+  }
+  return text.trim().slice(0, 200) || "no reason given";
 }
 
 const ROLES: ReadonlySet<string> = new Set(["admin", "maintain", "write", "read"]);

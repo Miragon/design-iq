@@ -547,23 +547,25 @@ repository (a lost checkout) starts without them.
 **Per-user rows.** Besides the session, `live.db` keeps two non-credential tables per person
 (ADR 0001 as amended): `favorites` (the repositories someone marked as favorites) and
 `repo_visits` (the repositories they opened last, at most 20, none older than 90 days). Both
-are keyed `<provider>:<login>` in lower case, such as `oidc:petra` for an IdP login. Deleting one
-person's rows (e.g. on a data-subject request):
+are keyed `<provider>:<login>` in lower case, such as `oidc:petra` for an IdP login (a stored
+access answer, below, also names the GitLab user id or username the session carried, such as
+`oidc:petra#gitlab-id=42`). Deleting one person's rows (e.g. on a data-subject request):
 
 ```bash
 docker compose exec live-host node apps/live-host/src/tools/forget-user.ts oidc:petra
 ```
 
-It deletes the person's favorites, recently opened repositories, stored access answers and
-sessions (they are signed out). Their edits stay: they are part of the models, attributed in git.
+It deletes the person's favorites, recently opened repositories, stored access answers (of
+every GitLab identity their login had, and those 5.18.0 stored) and sessions (they are signed out). Their edits stay: they are part of the models, attributed in git.
 A session lasts a working day (12 hours); the Live Host deletes the expired ones at its start
 and every hour, so no login and name stays in `live.db` longer than that after the last
 sign-in.
 
 `access_answers` keeps, per person and repository, the provider's last answer to "may write"
-with its time. It is read only when the provider cannot answer (an outage, a rate limit) and
-no fresher answer is in memory, and only if it is at most a day old: a restart during a GitHub
-outage then does not lock everyone out.
+with its time. A person is their login and the GitLab identity their session carries: an answer
+about one GitLab user id never stands in for another under the same login. It is read only when
+the provider cannot answer (an outage, a rate limit) and no fresher answer is in memory, and only
+if it is at most a day old: a restart during a GitHub outage then does not lock everyone out.
 
 **Repositories no longer connected.** When a repository leaves the host (the GitHub App
 uninstalled or the repository taken off the installation, a project out of `GITLAB_GROUPS`,
@@ -620,7 +622,9 @@ default branch, file by file:
 
 Which repositories exist and who may write them reaches the Live Host by webhook (the GitHub
 App's installation events, GitLab's system hook) at once, else within 10 minutes or when
-someone presses **Refresh** on the start page. A right taken away ends that person's live
+someone presses **Refresh** on the start page. A person given access to a repository they
+could not even read sees it within the hour, or at once after their own **Refresh** (at most
+once per 5 minutes). A right taken away ends that person's live
 connections ([Sign-out, session end and revoked access](configuration.md#sign-out-session-end-and-revoked-access)).
 Details of the catch-up: [multi-repo-architecture.md](https://github.com/Miragon/design-iq/blob/main/docs/multi-repo-architecture.md).
 
@@ -880,7 +884,9 @@ monitoring, which then reads the rest:
 
 The git connections' state appears only to a caller who presents that secret, never in a public
 detail: it names when the GitLab token stops working and carries internal addresses in its
-reasons. `connectionsDegraded` is `true` while a connection could not be listed for 5 minutes,
+reasons. `connectionsDegraded` is `true` while a connection could not be listed by a listing
+made 5 minutes or more after it began to fail (one is made then; from then on the start page
+tells people too),
 GitLab refuses its token or GitHub refuses the GitHub App's key. `connections` lists each
 connection the last sync could not list (its source, the reason, since when). `gitlabToken` says
 whether the GitLab takes `GITLAB_TOKEN` (`ok` with `expiresAt`, `refused`, or `unknown` while

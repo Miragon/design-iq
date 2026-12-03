@@ -202,18 +202,30 @@ Recipe: [docs/extending/mcp-idp-setup.md](../../docs/extending/mcp-idp-setup.md)
 - A person who cannot reach a connected repository at all (no membership, no read access
   at the provider) is answered as for a repository that is not connected (`404
 repo/not-connected`, REST and MCP; the websocket refuses both with `permission-denied`):
-  repository names cannot be probed. Nor does the time tell them apart: both refusals wait
-  for the person's access to every connected repository, read together and, while the
-  provider answers, cached for five minutes like the overview's. While GitLab refuses
-  `GITLAB_TOKEN`, no permission check is sent within a minute of its last refusal, so both
-  answer at once, and the log names each repository once. GitHub the same: while it
+  repository names cannot be probed. Nor does the time tell them apart: both refusals
+  answer no sooner, counted from the request's start, than the slowest connection's
+  access checks lately took (the slowest of the last two 10-minute windows, a second for a
+  connection never asked since the start, at most 30 s; `src/repos/access.ts` checkTime). A
+  hidden repository's own check fits in that time on any connection, and an unknown name
+  asks the provider nothing, so neither the connection (GitHub beside a slower GitLab),
+  nor what was cached, nor another request of the person at the same time tells them
+  apart. A request that is let in asks for its own repository only. An answer is the
+  person's, kept five minutes, a no that they cannot even read the repository an hour
+  (dropped by a webhook, or by their Refresh at most every five minutes). While GitLab
+  refuses `GITLAB_TOKEN`, no permission check is sent within a minute of its last refusal,
+  and the log names the refusal once for the connection. GitHub the same: while it
   refuses the GitHub App's key (an app JWT or a mint answered `401`: the key revoked or
   replaced, `GITHUB_APP_ID` naming another app, the host's clock off), no installation token
   is minted within a minute of its last refusal, people keep their stored answers, the log
   names the key's settings once at `ERROR`, `GET /api/me` carries a notice and `/healthz`
   shows `githubAppKey` behind the health secret (`src/adapters/github/app-watch.ts`); within
   30 s after GitHub gave no answer (no connection, a time-out, a 5xx), no permission check
-  is sent, and the log names each repository once. A websocket join without a
+  is sent, and the log names the outage once for the connection. A rate limit (`retry-after`, an exhausted
+  quota, or a `403`/`429` with only the secondary limit's message) is no one's no: no
+  permission check of that installation is sent for the wait GitHub asked for (a minute when
+  it names none, doubled while it persists, up to 15 minutes; a cell's control plane relaying
+  one on a token's mint as well), people keep their last answers, and the log has one line per
+  pause (`src/adapters/github/rate-limit.ts`). A websocket join without a
   session or ticket is refused as an ended session whatever room it names. Who can read it
   but not write gets `403
 repo/no-write-access`, which says why it does not open. The log keeps the difference.

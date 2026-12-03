@@ -23,7 +23,6 @@ import {
   createGitHubIssueTracker,
   parseAuthor,
   parseBody,
-  rateLimitWait,
   retargetBody,
   stripDeepLinks,
   todoBody,
@@ -525,18 +524,6 @@ test("retargetBody: only a body anchored to `from` changes — anchor block and 
     "the same id of another notation is another model",
   );
   assert.equal(retargetBody("hand-written", bpmn("order-to-cash"), { model: "o2c", file: "x" }), "hand-written");
-});
-
-test("rateLimitWait: retry-after, an exhausted quota and the secondary message are waits; a plain 403 is not", () => {
-  const res = (status: number, headers: Record<string, string>) => ({ status, headers: new Headers(headers) });
-  assert.equal(rateLimitWait(res(403, { "retry-after": "30" }), ""), 30_000);
-  assert.equal(rateLimitWait(res(429, {}), "You have exceeded a secondary rate limit"), 60_000);
-  assert.equal(
-    rateLimitWait(res(403, { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1010" }), "", 1_000_000),
-    10_000,
-  );
-  assert.equal(rateLimitWait(res(403, {}), "Resource not accessible by integration"), undefined);
-  assert.equal(rateLimitWait(res(500, { "retry-after": "5" }), ""), undefined);
 });
 
 // ── todo types: the repo's issue templates (#313) ─────────────────────────────
