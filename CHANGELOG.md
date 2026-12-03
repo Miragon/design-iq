@@ -1,5 +1,13 @@
 # Changelog
 
+## [5.18.1](https://github.com/Miragon/design-iq/compare/v5.18.0...v5.18.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **deps:** Markdown diagrams draw on Mermaid 12.4.1 and read `agentflow`; Vite 8.4.0, ws 8.23.1 ([#485](https://github.com/Miragon/design-iq/issues/485)) ([b9bee6d](https://github.com/Miragon/design-iq/commit/b9bee6d8da9fe928f555a2cbdadd7945f883d058))
+* **live-host:** a GitHub rate limit locks nobody out, and permission checks ask GitHub far less ([#483](https://github.com/Miragon/design-iq/issues/483)) ([5016ad7](https://github.com/Miragon/design-iq/commit/5016ad74510a47b4f67c1e56e050f6c893f5082d))
+
 ## [5.18.0](https://github.com/Miragon/design-iq/compare/v5.17.0...v5.18.0) (2026-12-02)
 
 
