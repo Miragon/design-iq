@@ -191,6 +191,13 @@ test("describeMermaidError: no diagram type names the line that should have name
     line: 2,
     message: '"flowchrt" is not a Mermaid diagram type. Start with one, for example flowchart LR.',
   });
+  // a keyword before a ":" its detector does not read (agentflow's, since mermaid 12.4):
+  // the notice quotes the ":" too, as the keyword alone is a type
+  const colon = new Error("No diagram type detected matching given configuration for text: agentflow-beta: TB");
+  assert.deepEqual(describeMermaidError(colon, 'agentflow-beta: TB\n  brief["Brief"]'), {
+    line: 1,
+    message: '"agentflow-beta:" is not a Mermaid diagram type. Start with one, for example flowchart LR.',
+  });
   const empty = new Error("No diagram type detected matching given configuration for text: ");
   assert.deepEqual(describeMermaidError(empty, ""), {
     message: "The diagram is empty. Start it with a diagram type, for example flowchart LR.",

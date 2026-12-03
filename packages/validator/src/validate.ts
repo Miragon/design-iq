@@ -38,7 +38,7 @@ import {
   XMLValidator,
 } from "@designiq/notations/extract";
 import { markdownFences } from "@designiq/notations/markdown";
-import { mermaidHeader } from "@designiq/notations/mermaid";
+import { mermaidHeader, mermaidHeaderWord } from "@designiq/notations/mermaid";
 import { hasRefs, type ModelRef, refsOf } from "@designiq/notations/refs";
 import {
   parseDocumentText as parseContextMap,
@@ -786,8 +786,7 @@ function mermaidFenceProblem(content: string, line: number): string | undefined 
     return `line ${line}: empty Mermaid diagram: the first line must name a diagram type (${COMMON_MERMAID_TYPES}, …)`;
   }
   if (header.diagramType) return undefined;
-  const word = header.text.split(/[\s:;]/, 1)[0];
-  return `line ${line + header.line}: '${word}' is not a Mermaid diagram type (${COMMON_MERMAID_TYPES}, …)`;
+  return `line ${line + header.line}: '${mermaidHeaderWord(header.text)}' is not a Mermaid diagram type (${COMMON_MERMAID_TYPES}, …)`;
 }
 
 /**

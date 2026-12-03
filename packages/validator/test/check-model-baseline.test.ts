@@ -78,6 +78,13 @@ test("checkModelBaseline: every ```mermaid fence of a document names its type fi
   assert.deepEqual(doc("```mermaid\nIshikawa\n  Late delivery\n    Supplier\n```\n"), []);
   assert.deepEqual(doc("```mermaid\nstateDiagram-V2\n  [*] --> Placed\n```\n"), []);
   assert.match(doc("```mermaid\nWardley-beta\n```\n")[0]?.message ?? "", /^line 2: 'Wardley-beta' is not a Mermaid/);
+  // a keyword before a ":" its detector does not read: mermaid detects no type in it
+  // (agentflow's detector, since mermaid 12.4), and the message quotes the ":"
+  assert.match(
+    doc("```mermaid\nagentflow-beta: TB\n```\n")[0]?.message ?? "",
+    /^line 2: 'agentflow-beta:' is not a Mermaid/,
+  );
+  assert.deepEqual(doc("```mermaid\nagentflow-beta TB\n```\n"), []);
 
   // a WARN with the DOCUMENT's line: the line of the fence's first line
   // that names no type (front matter included), the fence's own when empty

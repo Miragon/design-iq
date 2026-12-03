@@ -14,10 +14,14 @@
  *                        the lines the front matter takes: the errors
  *                        agentflow raises itself count them as well
  *   - mermaidHeader      the first line, the one that names the diagram type,
- *                        in a casing mermaid draws (ANY_CASE_AFTER)
- *   - mermaidKeywordPattern
- *                        a type's header keyword in those casings, for a
- *                        reader that matches it itself (the source editor)
+ *                        in a casing mermaid draws (ANY_CASE_AFTER), followed
+ *                        by what its detector reads after it (HEADER_ENDS)
+ *   - mermaidHeaderWord  the word of a header that names no type, as a
+ *                        message quotes it
+ *   - mermaidKeywordPattern, mermaidHeaderPattern
+ *                        a type's header keyword in those casings, alone and
+ *                        with what may follow it, for a reader that matches
+ *                        it itself (the source editor)
  *
  * Syntax knowledge, not a checker: the validator turns an unknown header
  * into a finding, the web renderer (apps/web/src/lib/mermaid-render.ts) words
@@ -30,7 +34,7 @@
  */
 
 /** the mermaid release this file mirrors: apps/web's exact pin */
-export const MERMAID_VERSION = "12.3.0";
+export const MERMAID_VERSION = "12.4.1";
 
 /**
  * Every diagram type MERMAID_VERSION renders, spelled as its header keyword
@@ -88,6 +92,7 @@ export const MERMAID_DIAGRAM_TYPES: readonly string[] = [
   "railroad-abnf-beta",
   "railroad-peg-beta",
   "usecase-beta",
+  "agentflow",
   "agentflow-beta",
 ];
 
@@ -102,9 +107,10 @@ const DIRECTIVE = /%{2}{\s*(?:(\w+)\s*:|(\w+))\s*(?:(\w+)|((?:(?!}%{2}).|\r?\n)*
  * The diagram types whose parser reads the comment lines too: their db sets
  * preserveCommentsWhenParsing (src/Diagram.ts), so their errors count those
  * lines. mermaid's detectors for them (src/diagrams/eventmodeling/detector.ts,
- * src/diagrams/agentflow/afDetector.ts), against the header line.
+ * src/diagrams/agentflow/afDetector.ts: `agentflow`, and `agentflow-beta` as
+ * its alias since 12.4), against the header line.
  */
-const KEEPS_COMMENTS = /^(?:eventmodeling|agentflow-beta\b)/;
+const KEEPS_COMMENTS = /^(?:eventmodeling|agentflow(?:-beta)?(?=\s|;|$))/;
 
 /** mermaid's default maxTextSize, which apps/web keeps (a secure key): past
  *  it, mermaid parses even those types without their comment lines */
@@ -145,18 +151,50 @@ const anyCase = (text: string): string =>
 /**
  * The header keyword `type` (a MERMAID_DIAGRAM_TYPES entry) in every casing
  * MERMAID_VERSION draws it in, as the source of a regular expression without
- * flags or anchors. mermaidHeader reads a header with it, and so does the web
- * app's source editor (apps/web/src/lib/mermaid-monarch.ts): the two never
- * disagree about a header.
+ * flags or anchors: what the web app's source editor
+ * (apps/web/src/lib/mermaid-monarch.ts) picks a header's family by.
  */
 export function mermaidKeywordPattern(type: string): string {
   const asWritten = ANY_CASE_AFTER.get(type) ?? type;
   return escapeRegExp(asWritten) + anyCase(type.slice(asWritten.length));
 }
 
-/** a header keyword in a casing mermaid draws, followed by the end of the
- *  line, a space, ":" or ";" */
-const HEADER = new RegExp(`^(?:${MERMAID_DIAGRAM_TYPES.map(mermaidKeywordPattern).join("|")})(?=$|[\\s:;])`);
+/** what may follow a header keyword: the end of the line, a space, ":" or
+ *  ";", as most detectors match the keyword alone and leave the rest to
+ *  the grammar */
+const HEADER_END = "(?=$|[\\s:;])";
+
+/**
+ * The detectors that read fewer characters after their keyword than
+ * HEADER_END: agentflow's (src/diagrams/agentflow/afDetector.ts, since 12.4)
+ * takes no ":", usecase-beta's (src/diagrams/usecase/usecaseDetector.ts)
+ * neither ":" nor ";", cynefin-beta's
+ * (src/diagrams/cynefin/cynefinDetector.ts) no ";". Mermaid detects no type
+ * in `agentflow-beta: TB`, so the validator must not read one there either.
+ */
+const HEADER_ENDS: ReadonlyMap<string, string> = new Map([
+  ["agentflow", "(?=$|[\\s;])"],
+  ["agentflow-beta", "(?=$|[\\s;])"],
+  ["usecase-beta", "(?=$|\\s)"],
+  ["cynefin-beta", "(?=$|[\\s:])"],
+]);
+
+/**
+ * mermaidKeywordPattern(type) followed by what its detector reads after the
+ * keyword (the end of the line, a space, ":" or ";", fewer for some), as the
+ * source of a regular expression without flags or anchors that matches the
+ * keyword alone. mermaidHeader reads a header with it, and so does the web
+ * app's source editor: the two never disagree about a header.
+ */
+export function mermaidHeaderPattern(type: string): string {
+  return mermaidKeywordPattern(type) + (HEADER_ENDS.get(type) ?? HEADER_END);
+}
+
+/** a header keyword in a casing mermaid draws, followed by what its detector reads after it */
+const HEADER = new RegExp(`^(?:${MERMAID_DIAGRAM_TYPES.map(mermaidHeaderPattern).join("|")})`);
+
+/** a whole word that is a header keyword in a casing mermaid draws */
+const KEYWORD = new RegExp(`^(?:${MERMAID_DIAGRAM_TYPES.map(mermaidKeywordPattern).join("|")})$`);
 
 /** the listed keyword of a header keyword HEADER read in another casing */
 const LISTED_BY_LOWER_CASE = new Map(MERMAID_DIAGRAM_TYPES.map((type) => [type.toLowerCase(), type]));
@@ -450,8 +488,9 @@ export interface MermaidHeader {
   line: number;
   /** the header line's text, trimmed */
   text: string;
-  /** the MERMAID_DIAGRAM_TYPES keyword it starts with, spelled as listed
-   *  (`Ishikawa` names `ishikawa`), undefined when none */
+  /** the MERMAID_DIAGRAM_TYPES keyword it starts with, before what that
+   *  type's detector reads after it, spelled as listed (`Ishikawa` names
+   *  `ishikawa`), undefined when none (`agentflow-beta: TB` names none) */
   diagramType: string | undefined;
 }
 
@@ -472,4 +511,15 @@ export function mermaidHeader(source: string): MermaidHeader | undefined {
     text,
     diagramType: keyword === undefined ? undefined : LISTED_BY_LOWER_CASE.get(keyword.toLowerCase()),
   };
+}
+
+/**
+ * The word of a header line (MermaidHeader.text) that a message quotes when
+ * the header names no type: the text up to a space, ":" or ";", one
+ * character further where a keyword stands before a ":" or ";" its detector
+ * does not read (`agentflow-beta:`), since the keyword alone is a type.
+ */
+export function mermaidHeaderWord(text: string): string {
+  const word = /^[^\s:;]*/.exec(text)![0];
+  return KEYWORD.test(word) && !HEADER.test(text) ? text.slice(0, word.length + 1) : word;
 }

@@ -9,8 +9,9 @@
  * loads this module the first time a fence needs it (ADR 0006).
  *
  * Pure data. The first word names the diagram, read as the validator reads it
- * (mermaidKeywordPattern: a MERMAID_DIAGRAM_TYPES keyword in every casing
- * mermaid draws, so `Ishikawa` and `stateDiagram-V2` name one). A word that
+ * (mermaidHeaderPattern: a MERMAID_DIAGRAM_TYPES keyword in every casing
+ * mermaid draws, so `Ishikawa` and `stateDiagram-V2` name one, followed by
+ * what its detector reads after it, so `agentflow-beta:` names none). A word that
  * names none shows as invalid, since mermaid draws no such diagram and the
  * preview's error notice says so in the same danger colour; the validator
  * only warns, so that a save goes through. The keyword picks the family the
@@ -40,7 +41,7 @@
  * closed by its own end: the stack never grows past three.
  * test/mermaid-monarch.test.ts runs it all through Monaco's own lexer.
  */
-import { MERMAID_DIAGRAM_TYPES, mermaidKeywordPattern } from "@designiq/notations/mermaid";
+import { MERMAID_DIAGRAM_TYPES, mermaidHeaderPattern, mermaidKeywordPattern } from "@designiq/notations/mermaid";
 import type { languages } from "monaco-editor";
 
 type Rule = languages.IMonarchLanguageRule;
@@ -363,7 +364,7 @@ export const language: languages.IMonarchLanguage = {
       { include: "@meta" },
       [/\s+/, ""],
       [
-        new RegExp(`(?:${headerKeywords(MERMAID_DIAGRAM_TYPES)})(?=$|[\\s:;])`),
+        new RegExp(`(?:${MERMAID_DIAGRAM_TYPES.map(mermaidHeaderPattern).join("|")})`),
         {
           // a `~` case matches the header against a pattern, so a family
           // takes its keywords in every casing the validator reads

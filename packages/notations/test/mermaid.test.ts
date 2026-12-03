@@ -14,6 +14,8 @@ import {
   mermaidCode,
   mermaidFrontMatterLines,
   mermaidHeader,
+  mermaidHeaderPattern,
+  mermaidHeaderWord,
   mermaidSourceHazard,
   mermaidSourceLine,
   requoteTags,
@@ -56,14 +58,17 @@ test("mermaidSourceLine: a line of the parsed code back in the source", () => {
   assert.equal(mermaidSourceLine("", 1), 1);
 });
 
-test("eventmodeling and agentflow-beta keep their comment lines: mermaid 12 parses them with the code", () => {
+test("eventmodeling and agentflow keep their comment lines: mermaid 12 parses them with the code", () => {
   const COMMENTS = "%% one\n%% two\n%% three\n";
   // the line numbers mermaid 12.2 reports for the bad line of each (mermaid-engine.test.ts)
   const EVENTS = "eventmodeling\n\ntf 01 ui CartUI\ntf 02 cmd AddItem\ntf 03 evt ItemAdded\ntf 01 ??? !!!\n";
-  const AGENTS = 'agentflow-beta TB\n  brief["Brief"]@{ shape: input }\n\n  brief --> --> ]]\n';
+  const AGENTS = 'agentflow TB\n  brief["Brief"]@{ shape: input }\n\n  brief --> --> ]]\n';
+  // agentflow-beta, the keyword of the beta, is its alias since mermaid 12.4
+  const AGENTS_BETA = AGENTS.replace("agentflow", "agentflow-beta");
   for (const [diagram, codeLine] of [
     [EVENTS, 6],
     [AGENTS, 4],
+    [AGENTS_BETA, 4],
   ] as const) {
     assert.equal(mermaidCode(COMMENTS + diagram), COMMENTS + diagram);
     assert.equal(mermaidSourceLine(diagram, codeLine), codeLine);
@@ -82,6 +87,11 @@ test("eventmodeling and agentflow-beta keep their comment lines: mermaid 12 pars
     text: "eventmodeling",
     diagramType: "eventmodeling",
   });
+  // a longer word or another suffix is no agentflow header: mermaid's detector
+  // (src/diagrams/agentflow/afDetector.ts) refuses it, and the comment lines go
+  for (const header of ["agentflows TB", "agentflow_beta TB", "agentflow-alpha TB", "agentflow-beta-x TB"]) {
+    assert.equal(mermaidCode(`${COMMENTS}${header}\n  a --> b\n`), `${header}\n  a --> b\n`, header);
+  }
   // every other type still parses without them
   const flow = `${COMMENTS}flowchart LR\n  %% the happy path\n  A --> B\n  B -->\n`;
   assert.equal(mermaidCode(flow), "flowchart LR\n  A --> B\n  B -->\n");
@@ -155,6 +165,53 @@ test("mermaidHeader: another casing names the type only where mermaid draws it, 
     "SEQUENCEDIAGRAM",
   ]) {
     assert.equal(mermaidHeader(`${text}\n  x`)?.diagramType, undefined, text);
+  }
+});
+
+test("mermaidHeader: a keyword names its type only before what its detector reads after it", () => {
+  // most detectors match the keyword alone: the end, a space, ":" or ";" may follow
+  for (const [text, diagramType] of [
+    ["flowchart: LR", "flowchart"],
+    ["graph;", "graph"],
+    ["cynefin-beta: x", "cynefin-beta"],
+    ["agentflow; TB", "agentflow"],
+    ["agentflow-beta;TB", "agentflow-beta"],
+    ["usecase-beta\tx", "usecase-beta"],
+  ] as const) {
+    assert.equal(mermaidHeader(`${text}\n  x`)?.diagramType, diagramType, text);
+  }
+  // agentflow's detector (12.4) takes no ":", usecase-beta's neither ":" nor
+  // ";", cynefin-beta's no ";": mermaid detects no type, and a message quotes
+  // the character with the keyword
+  for (const [text, word] of [
+    ["agentflow: TB", "agentflow:"],
+    ["agentflow-beta:TB", "agentflow-beta:"],
+    ["usecase-beta: x", "usecase-beta:"],
+    ["usecase-beta;", "usecase-beta;"],
+    ["cynefin-beta;", "cynefin-beta;"],
+  ] as const) {
+    const header = mermaidHeader(`${text}\n  x`);
+    assert.deepEqual(header, { line: 1, text, diagramType: undefined }, text);
+    assert.equal(mermaidHeaderWord(text), word, text);
+  }
+  // the source editor's pattern: the keyword alone, where mermaidHeader reads one
+  const pattern = new RegExp(`^(?:${MERMAID_DIAGRAM_TYPES.map(mermaidHeaderPattern).join("|")})`);
+  assert.equal(pattern.exec("agentflow-beta; TB")?.[0], "agentflow-beta");
+  assert.equal(pattern.exec("agentflow-beta: TB"), null);
+});
+
+test("mermaidHeaderWord: the word of a header that names no type, as a message quotes it", () => {
+  for (const [text, word] of [
+    ["flowchrt LR", "flowchrt"],
+    ["flowchrt:LR", "flowchrt"],
+    ["flowchrt;", "flowchrt"],
+    ["zenuml", "zenuml"],
+    // a casing mermaid does not draw is no keyword: the word ends before the ":"
+    ["Flowchart: LR", "Flowchart"],
+    ["Agentflow: TB", "Agentflow"],
+    ["", ""],
+  ] as const) {
+    assert.equal(mermaidHeaderWord(text), word, text);
   }
 });
 

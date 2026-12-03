@@ -74,6 +74,7 @@ export const SOURCES: Record<string, (label: string) => string> = {
   "railroad-peg-beta": (x) => `railroad-peg-beta\n  title ${x}\n  rule <- "${x}" ;\n`,
   "usecase-beta": (x) =>
     `usecase-beta\n  actor A("${x}")\n  systemBoundary S["${x}"]\n    U("${x}")\n  end\n  A --> U\n  note for U "${x}"\n`,
+  agentflow: (x) => `agentflow TB\n  brief["${x}"]@{ shape: input }\n  draft["${x}"]\n  brief --> draft\n`,
   "agentflow-beta": (x) => `agentflow-beta TB\n  brief["${x}"]@{ shape: input }\n  draft["${x}"]\n  brief --> draft\n`,
 };
 
@@ -90,7 +91,7 @@ export const LABELS: Record<string, string> = {
   "media and styles": `<video src=${EVIL}/video poster=${EVIL}/poster></video><div style=background:url(${EVIL}/inline)>s</div><svg><image href=${EVIL}/image /></svg>`,
 };
 
-/** links, click callbacks, front matter and directives, foreignObject HTML */
+/** links, click callbacks, front matter and directives, foreignObject HTML, layouts */
 export const FEATURES: Record<string, string> = {
   "flowchart click": `flowchart LR\n  A --> B --> C\n  click A callback "tip <img src=${EVIL}/tip onerror=__pwn(10)>"\n  click B "javascript:__pwn(11)" "tip" _self\n  click C call __pwn(12)\n  click A href "javascript:__pwn(13)" _blank\n`,
   "flowchart link": `flowchart LR\n  A --> B\n  click A href "${EVIL}/docs" _blank\n`,
@@ -114,4 +115,29 @@ export const FEATURES: Record<string, string> = {
   "init: HTML labels off": `%%{init: {"htmlLabels": false, "flowchart": {"htmlLabels": false}}}%%\nflowchart LR\n  A["<img src=${EVIL}/hl onerror=__pwn(38)>"] --> B\n`,
   "accessible title": `flowchart LR\n  accTitle: <img src=${EVIL}/acc onerror=__pwn(39)>\n  accDescr: <svg onload=__pwn(40)>\n  A --> B\n`,
   "style breakout": `flowchart LR\n  A --> B\n  style A fill:#f00</style><img src=${EVIL}/sb onerror=__pwn(41)>\n`,
+  // the layouts mermaid 12.4 added, which a diagram may choose: they paint the labels themselves
+  "layered layout": `---\nconfig:\n  layout: layered\n---\nflowchart LR\n  A["<img src=${EVIL}/ly onerror=__pwn(42)>"] -->|"<svg onload=__pwn(43)>"| B\n  subgraph S["<a href=javascript:__pwn(44)>s</a>"]\n    C\n  end\n  B --> C\n`,
+  "grid layout": `---\nconfig:\n  layout: grid\n  grid:\n    placements:\n      B: { row: 1, column: 1, horizontalAlign: "<img src=${EVIL}/ga onerror=__pwn(45)>" }\n---\nflowchart LR\n  A["<img src=${EVIL}/gr onerror=__pwn(46)>"]@{ row: 0, column: 0 } -->|"<svg onload=__pwn(47)>"| B\n  subgraph S["<a href=javascript:__pwn(48)>s</a>"]\n    C\n  end\n  B --> C\n`,
+};
+
+/** a diagram's choice of the ELK layout, the three ways mermaid reads it */
+const ELK_FRONT_MATTER = `---\nconfig:\n  layout: elk\n---\n`;
+const ELK_DIRECTIVE = `%%{init: {"layout": "elk"}}%%\n`;
+const ELK_FLOWCHART_KEY = `---\nconfig:\n  flowchart:\n    layout: elk\n---\n`;
+
+/**
+ * Groups that contain each other, laid out by ELK: mermaid 12.4.0 walks up a
+ * node's groups there until it meets none, so a cycle held the thread it ran
+ * on for good, and the Mermaid frame shares the page's (12.3.0 did so
+ * already on a class named like its namespace with an edge, and on a state
+ * inside itself). Mermaid 12.4.1 leaves out the parent that would close a
+ * cycle. Run with a deadline in a thread of their own (mermaid-draw-worker.ts).
+ */
+export const CONTAINMENT_CYCLES: Record<string, string> = {
+  "subgraphs in each other": `${ELK_FRONT_MATTER}flowchart TD\n  subgraph A\n    B\n  end\n  subgraph B\n    A\n  end\n`,
+  "three subgraphs in a ring": `${ELK_DIRECTIVE}flowchart TD\n  subgraph A\n    B\n  end\n  subgraph B\n    C\n  end\n  subgraph C\n    A\n  end\n`,
+  "subgraphs in each other, an edge across": `${ELK_FLOWCHART_KEY}flowchart TD\n  subgraph A\n    B\n  end\n  subgraph B\n    A\n  end\n  A --> B\n`,
+  "a class named like its namespace": `${ELK_DIRECTIVE}classDiagram\n  namespace A {\n    class A\n    class B\n  }\n  A --> B\n`,
+  "namespaces in each other": `${ELK_FRONT_MATTER}classDiagram\n  namespace A {\n    class B\n  }\n  namespace B {\n    class A\n  }\n`,
+  "a state inside itself": `${ELK_FRONT_MATTER}stateDiagram-v2\n  state A {\n    A --> B\n  }\n`,
 };
