@@ -248,6 +248,22 @@ test("a first word that names no diagram is invalid, as the validator warns, and
   assert.deepEqual(diagram("graph-beta TD"), ["graph-beta‹invalid› TD‹C›"]);
 });
 
+test("a keyword names a diagram only before what its detector reads after it, as the validator reads it", () => {
+  for (const type of MERMAID_DIAGRAM_TYPES) {
+    for (const end of [":", ";", ": TB", "; TB"]) {
+      const named = mermaidHeader(type + end)?.diagramType;
+      const first = diagram(type + end)[0] ?? "";
+      assert.ok(
+        first.startsWith(named === undefined ? `${type}${end[0]}‹invalid›` : `${type}‹K›`),
+        `${type}${end}: ${first}`,
+      );
+    }
+  }
+  // agentflow's detector takes no ":" since mermaid 12.4, a ";" it does
+  assert.deepEqual(diagram("agentflow-beta: TB"), ["agentflow-beta:‹invalid› TB‹C›"]);
+  assert.deepEqual(diagram("agentflow-beta; TB"), ["agentflow-beta‹K› ;‹D› TB‹C›"]);
+});
+
 test("comments, directives and the fence's own front matter", () => {
   assert.deepEqual(
     diagram(

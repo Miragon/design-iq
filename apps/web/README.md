@@ -242,7 +242,10 @@ own chunk when a document opens (ADR 0006). `pnpm arch` holds every other module
   MCP-App widgets draw no Mermaid (`widgets-draw-no-mermaid`).
   `test/mermaid-engine-hostile.test.ts`, next to the version mirror, runs hostile labels in every
   diagram type, links, click callbacks, front matter, `%%{init}%%` directives and foreignObject
-  HTML through the pinned mermaid (the sources: `test/mermaid-hostile-sources.ts`);
+  HTML through the pinned mermaid (the sources: `test/mermaid-hostile-sources.ts`), and groups
+  that contain each other under `layout: elk`, each drawn in a worker with a deadline
+  (`test/mermaid-draw-worker.ts`): the frame runs on the page's thread, so a layout that never
+  ends would freeze the reader's tab (mermaid 12.4.0 never ended one);
   `test/mermaid-frame.test.ts` pins the frame's policy. What a browser makes of that policy is
   checked by hand, outside CI: `test/hostile-mermaid-chromium.ts` starts a Live Host
   of its own on the same sources, opens them in the built SPA and in the BPMN and DMN widgets in
@@ -308,16 +311,19 @@ own chunk when a document opens (ADR 0006). `pnpm arch` holds every other module
   language before Monaco makes a model, its grammar (`src/lib/mermaid-monarch.ts`) loads with
   the first fence. Only a fence of three backticks: Monaco's Markdown grammar embeds no other,
   so a `~~~` or a longer fence gets no Mermaid highlighting, though it draws and is checked as
-  a diagram. The grammar reads the header with the validator's pattern (`mermaidKeywordPattern`
-  of `@designiq/notations/mermaid`): a casing mermaid draws, such as `Ishikawa`, is a keyword,
+  a diagram. The grammar reads the header with the validator's pattern (`mermaidHeaderPattern`
+  of `@designiq/notations/mermaid`): a casing mermaid draws, such as `Ishikawa`, is a keyword
+  where its detector reads what follows it (`agentflow-beta;` is one, `agentflow-beta:` none),
   and a word the validator warns on shows as invalid. `test/mermaid-monarch.test.ts` runs it
   through Monaco's own Monarch lexer.
 - `@designiq/notations/mermaid` holds the reading of a diagram's text the validator and the
   renderer share (the diagram types, the code mermaid's parser sees, the error lines). It
   mirrors mermaid `MERMAID_VERSION`; `test/mermaid-engine.test.ts` fails on a mermaid bump
-  until it is re-read, checks every listed type against mermaid's own detection, and has
+  until it is re-read, checks every listed type against mermaid's own detection (also with a
+  space, `:` or `;` after it, which some detectors refuse), and has
   mermaid parse broken diagrams below comment lines to check the line each notice names
-  (eventmodeling and agentflow-beta parse their comment lines, every other type drops them).
+  (eventmodeling and agentflow, its beta keyword agentflow-beta too, parse their comment lines,
+  every other type drops them).
   It also spells every type in other casings: where mermaid detects one, it parses it, and the
   validator must accept exactly the casings that parse (`Ishikawa` and `stateDiagram-V2` draw,
   `Wardley-beta` does not).

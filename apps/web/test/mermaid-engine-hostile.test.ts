@@ -19,6 +19,10 @@
  * 3. The SVG mermaid returns, through the page's diagram sanitizer, holds
  *    nothing that runs or loads but a link, and drawn through the frame, the
  *    page's own document never holds anything else of a diagram.
+ * 4. No source holds the reader's tab: the frame shares the page's thread,
+ *    so a layout that never ends would freeze it. Groups that contain each
+ *    other (CONTAINMENT_CYCLES) draw in time, each in a worker with a
+ *    deadline (./mermaid-draw-worker.ts).
  *
  * jsdom runs a handler that does reach its document (runScripts), so a
  * `__pwn` call would also show; it loads nothing, so loading is read off the
@@ -26,6 +30,7 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { Worker } from "node:worker_threads";
 
 import { MERMAID_DIAGRAM_TYPES } from "@designiq/notations/mermaid";
 import { JSDOM, VirtualConsole } from "jsdom";
@@ -34,7 +39,8 @@ import type { Mermaid } from "mermaid";
 import { createMermaidFrameRenderer } from "../src/lib/mermaid-frame.ts";
 import { describeMermaidError, mermaidRenderId, type MermaidRenderResult } from "../src/lib/mermaid-render.ts";
 import { loadMermaidUnderJsdom } from "./mermaid-dom.ts";
-import { FEATURES, LABELS, SOURCES } from "./mermaid-hostile-sources.ts";
+import type { DrawWorkerMessage } from "./mermaid-draw-worker.ts";
+import { CONTAINMENT_CYCLES, FEATURES, LABELS, SOURCES } from "./mermaid-hostile-sources.ts";
 
 // the Markdown view's modules load once jsdom is mermaid's window: DOMPurify,
 // which mermaid shares, binds to the window it first meets
@@ -298,4 +304,42 @@ test("drawn through the frame, the page's own document holds nothing of a diagra
   assert.ok(frame, "the page started its frame");
   assert.deepEqual([...diagram.flatMap(scripts), ...diagram.flatMap(loads)], []);
   assert.equal(window.document.body.children.length, 0, "the frame's document is left empty");
+});
+
+/** how long a drawing may take once mermaid has loaded: each of these draws in under a second */
+const LAYOUT_DEADLINE_MS = 20_000;
+
+/**
+ * What drawing `source` through the app's renderer ends in: "drawn", the
+ * error it shows, or "still drawing" past the deadline. In a worker
+ * (./mermaid-draw-worker.ts): a layout that never ends holds the thread it
+ * runs on, node --test's own timers included, so the deadline runs here and
+ * ends the worker.
+ */
+async function drawnInTime(source: string): Promise<string> {
+  const worker = new Worker(new URL("./mermaid-draw-worker.ts", import.meta.url), { workerData: source });
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await new Promise<string>((resolve, reject) => {
+      worker.on("message", (message: DrawWorkerMessage) => {
+        if ("ready" in message) {
+          const late = `still drawing after ${LAYOUT_DEADLINE_MS / 1000} s`;
+          deadline = setTimeout(() => resolve(late), LAYOUT_DEADLINE_MS);
+        } else resolve("drawn" in message ? "drawn" : message.error);
+      });
+      worker.on("error", reject);
+      worker.on("exit", (code) => reject(new Error(`the worker stopped (exit ${code}) before the drawing ended`)));
+    });
+  } finally {
+    clearTimeout(deadline);
+    await worker.terminate();
+  }
+}
+
+test("groups that contain each other draw in time under ELK: no layout holds the reader's tab", async () => {
+  // mermaid 12.4.0 never ended any of these (its ELK layout walked up the
+  // cycle), 12.3.0 two of them; the Mermaid frame runs on the page's thread
+  const ended: Record<string, string> = {};
+  for (const [name, source] of Object.entries(CONTAINMENT_CYCLES)) ended[name] = await drawnInTime(source);
+  assert.deepEqual(ended, Object.fromEntries(Object.keys(CONTAINMENT_CYCLES).map((name) => [name, "drawn"])));
 });

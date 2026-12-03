@@ -19,6 +19,7 @@ import {
   mermaidCode,
   mermaidFrontMatterLines,
   mermaidHeader,
+  mermaidHeaderWord,
   mermaidSourceHazard,
   mermaidSourceLine,
 } from "@designiq/notations/mermaid";
@@ -367,10 +368,9 @@ export function describeMermaidError(error: unknown, source: string): MermaidRen
   if (raw.startsWith("No diagram type detected")) {
     const header = mermaidHeader(source);
     if (!header) return { message: "The diagram is empty. Start it with a diagram type, for example flowchart LR." };
-    const word = header.text.split(/[\s:;]/, 1)[0];
     return {
       line: header.line,
-      message: `"${word}" is not a Mermaid diagram type. Start with one, for example flowchart LR.`,
+      message: `"${mermaidHeaderWord(header.text)}" is not a Mermaid diagram type. Start with one, for example flowchart LR.`,
     };
   }
   const line = sourceLineOf(error, raw, source);

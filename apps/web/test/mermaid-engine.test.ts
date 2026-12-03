@@ -77,10 +77,11 @@ async function drawingError(source: string): Promise<unknown> {
 }
 
 test("an error names the line it is on, whatever comment lines stand above it", async () => {
-  // mermaid 12 parses eventmodeling and agentflow-beta with their comment
-  // lines, every other type without them
+  // mermaid 12 parses eventmodeling and agentflow (agentflow-beta, its alias
+  // since 12.4, too) with their comment lines, every other type without them
   const diagrams: [diagram: string, onTheBadLine: string][] = [
     ["eventmodeling\n\ntf 01 ui CartUI\ntf 02 cmd AddItem\ntf 01 ??? !!!\ntf 03 evt Done\n", "tf 01 ???"],
+    ['agentflow TB\n  brief["Brief"]@{ shape: input }\n\n  brief --> --> ]]\n', "brief --> -->"],
     ['agentflow-beta TB\n  brief["Brief"]@{ shape: input }\n\n  brief --> --> ]]\n', "brief --> -->"],
     // agentflow's own error in an @{…} block
     ['agentflow-beta TB\n  brief["Brief"]@{ shape: input }\n  draft["Draft"]@{ shape: nosuchshape }\n', "nosuchshape"],
@@ -952,9 +953,26 @@ test("every diagram type the validator knows is one mermaid detects", () => {
     assert.doesNotThrow(() => mermaid.detectType(source), type);
   }
   // and a type the list leaves out is one mermaid does not draw either
-  for (const text of ["zenuml", "flowchrt LR", "Flowchart LR"]) {
+  for (const text of ["zenuml", "flowchrt LR", "Flowchart LR", "agentflows TB", "agentflow-alpha TB"]) {
+    assert.equal(mermaidHeader(`${text}\n  x\n`)?.diagramType, undefined, text);
     assert.throws(() => mermaid.detectType(`${text}\n  x\n`), /No diagram type detected/, text);
   }
+  // with what follows the keyword: the validator reads a type exactly where
+  // mermaid detects one (agentflow's detector takes no ":" since 12.4)
+  const refused: string[] = [];
+  for (const type of MERMAID_DIAGRAM_TYPES) {
+    for (const end of [" TB", "\tTB", "\u00a0TB", ":", ": TB", ":TB", ";", "; TB"]) {
+      const source = `${type}${end}\n  x\n`;
+      const detected = detects(source);
+      if (!detected) refused.push(type + end);
+      assert.equal(mermaidHeader(source)?.diagramType, detected ? type : undefined, JSON.stringify(type + end));
+    }
+  }
+  // the detectors that refuse a ":" or ";", so the loop is known to meet both outcomes
+  for (const text of ["agentflow:", "agentflow-beta: TB", "usecase-beta:", "usecase-beta;", "cynefin-beta;"]) {
+    assert.ok(refused.includes(text), text);
+  }
+  assert.ok(!refused.includes("cynefin-beta:") && !refused.includes("agentflow-beta;"));
 });
 
 function detects(source: string): boolean {
