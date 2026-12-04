@@ -251,6 +251,73 @@ test("mcpb kind: having used two roots needs root for a write too; the plugin ki
   }
 });
 
+test("mcpb kind: a roots change between a read and a write does not carry the write into the new folder", async () => {
+  const { home, repo } = sandbox();
+  const a = repo("home/a");
+  const b = repo("home/b");
+  let current = a;
+  const folders = state(
+    { home },
+    {
+      kind: "mcpb",
+      roots: async () => ({ supported: true, listChanged: true, uris: [pathToFileURL(current).href] }),
+    },
+  );
+  const read = await folders.resolve();
+  assert.ok(read.ok && read.root === a && read.via === "c");
+  current = b;
+  await folders.rootsChanged();
+  const write = await folders.resolve({ write: true });
+  assert.ok(!write.ok && write.code === "folder/root-required", "the first write after the switch needs root");
+  assert.match(write.message, /serves more than one folder/);
+  const named = await folders.resolve({ write: true, root: b });
+  assert.ok(named.ok && named.root === b);
+  // a process that has used one folder only keeps writing there without root
+  const fresh = state({ home, cwd: a }, { kind: "mcpb" });
+  assert.ok((await fresh.resolve()).ok);
+  const again = await fresh.resolve({ write: true });
+  assert.ok(again.ok && again.root === a);
+});
+
+test("mcpb kind: a pin on the folder already in use still needs root for a write, and says the pin is why", async () => {
+  const { home, repo } = sandbox();
+  const only = repo("home/only");
+  const folders = state({ home, cwd: only }, { kind: "mcpb" });
+  assert.ok((await folders.resolve({ write: true })).ok, "one folder, no pin: a write without root");
+  assert.ok(folders.pin(only).ok);
+  assert.equal(folders.usedCount, 1, "still one folder");
+  const write = await folders.resolve({ write: true });
+  assert.ok(!write.ok && write.code === "folder/root-required");
+  assert.match(write.message, /pinned with use_folder in this designIQ process, possibly by another conversation/);
+  assert.doesNotMatch(write.message, /more than one folder/, "not the reason here");
+});
+
+test("a pin or root is held against the client's roots even when no detection ran before", async () => {
+  const { home, repo } = sandbox();
+  const offered = repo("home/offered");
+  const elsewhere = repo("home/elsewhere");
+  const pinnedFirst = state({ home }, { roots: roots(offered) });
+  assert.ok(pinnedFirst.pin(elsewhere).ok, "use_folder is the first folder call");
+  const write = await pinnedFirst.resolve({ write: true });
+  assert.ok(!write.ok && write.code === "folder/outside-roots", "the same as after a detection");
+  const explicitFirst = state({ home }, { roots: roots(offered) });
+  const read = await explicitFirst.resolve({ root: elsewhere });
+  assert.ok(read.ok && read.outsideRoots, "root as the first call: outside the roots, and it says so");
+  // a pinned process asks for the roots again after list_changed
+  let current = offered;
+  const moving = state(
+    { home },
+    { roots: async () => ({ supported: true, listChanged: true, uris: [pathToFileURL(current).href] }) },
+  );
+  assert.ok((await moving.resolve()).ok);
+  assert.ok(moving.pin(elsewhere).ok);
+  assert.ok(!(await moving.resolve({ write: true })).ok, "outside the roots");
+  current = elsewhere;
+  await moving.rootsChanged();
+  const inside = await moving.resolve({ write: true });
+  assert.ok(inside.ok && inside.root === elsewhere && !inside.outsideRoots, "inside the new roots");
+});
+
 test("a repository outside every root the client offers needs root for a write", async () => {
   const { home, repo } = sandbox();
   const offered = repo("home/offered");

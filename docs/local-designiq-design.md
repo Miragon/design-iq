@@ -359,8 +359,12 @@ out of the VM onto the host ([engineering blog][doc-contain], 2026-05-25), and t
   survives roots changes. One extension process may serve several conversations (pending B checks
   it), so the pin is per process; the `root` argument is per call. A pin set in one conversation
   must not steer another's writes: in the `mcpb` kind, `edit_text`, `edit_model`, `create_model`
-  and `init_content_repo` require `root` as soon as the process has a pin or has used more than
-  one root, and every model-visible result names the root it acted on. A self-test runs two
+  and `init_content_repo` require `root` as soon as the process has a pin (the refusal says a
+  folder was pinned with `use_folder`, possibly by another conversation), or when the folder the
+  call resolves to is not the only root the process used so far (so the first write after a roots
+  change is refused too), and every model-visible result names the root it acted on. A pin or a
+  `root` is held against the client's roots asked afresh, as detection is, so whether a write
+  lies outside them does not depend on a detection having run before. A self-test runs two
   simulated conversations, sets a pin in one and checks that a write without `root` in the other
   is refused.
 - **An open modeler stays with its folder.** A save goes to the root the widget loaded from; a
