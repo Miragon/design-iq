@@ -227,6 +227,21 @@ test("wardley element: the item, its links and its own DSL lines with their line
   );
 });
 
+test("wardley element: another component's evolve line is not one of its own, though its name begins with it", () => {
+  const map: Model = {
+    notation: "wardley",
+    path: "processes/cups.owm",
+    text: "component Tea [0.5, 0.5]\ncomponent Tea Cup [0.6, 0.4]\nevolve Tea Cup 0.8\nevolve Tea->Leaf Tea 0.7\n",
+  };
+  const lines = (id: string): string[] => {
+    const result = run(map, { kind: "element", id });
+    assert.ok(result.ok, `wardley element ${id}: answered`);
+    return result.text.split("\n").filter((l) => /^ {2}L\d+: /.test(l));
+  };
+  assert.deepEqual(lines("cmp_tea"), ["  L1: component Tea [0.5, 0.5]", "  L4: evolve Tea->Leaf Tea 0.7"]);
+  assert.deepEqual(lines("cmp_tea_cup"), ["  L2: component Tea Cup [0.6, 0.4]", "  L3: evolve Tea Cup 0.8"]);
+});
+
 test("wardley around, scope and find", () => {
   const around = ok("wardley", { kind: "around", id: "cmp_tea" });
   has(around.lines, "around cmp_tea, depth 1: 1 neighbour, 1 link", "wardley around");
