@@ -1,0 +1,262 @@
+# ADR 0010. designIQ local: a stdio MCP server on the content repository the user has open
+
+- **Status:** proposed (2026-12-04); accepted only after the [pending checks](#pending-checks).
+- **Context:** the user's request and interviews (2026-12-03 and 2026-12-04), three spikes (branch
+  `spike/local-plugin`), research on where MCP Apps render, an unpublished design note (2026-12-03).
+- **Related:** [0003](0003-module-architecture-and-shared-packages.md) (`no-app-to-app`),
+  [0005](0005-in-process-mcp-and-oidc-resource-server.md) (the `/mcp` widget contract, here without
+  its live part), [0006](0006-notation-plugins-and-structured-doc-shape.md) (the notation registry),
+  [0009](0009-bpmn-editing-through-bpmn-cli.md) (bpmn-cli, the BPMN engine here too)
+- **Design:** [designIQ local: design details][design] (evidence, details, tables, sources; linked
+  per decision). Evidence is **verified** (by us or on the user's Mac), **reported** or **pending**.
+
+## Context
+
+designIQ has two MCP servers, and neither works on the folder a person has open in Claude without a
+host ([details][d-servers]): the Live Host's `/mcp` (ADR 0005) needs a login and live rooms and lets
+an agent read a model's full text; `packages/mcp` is read-only, without widgets.
+
+**The request.** On 2026-12-03 (09:22 UTC) the user asked for a radically simplified designIQ on the
+files of the folder they open: no login, no git, no live modeling, no release as a pull request;
+keep the MCP-App widgets, the semantic outline and edit tools, and validation. The hard rule, in the
+user's words: "was nicht passieren soll ist, dass auf einmal alle XMLs und Dokumente 1:1 durchs LLM
+fließen" (what must not happen is that all the XML files and documents suddenly flow through the LLM
+one to one). At 09:37 UTC the user corrected a BPMN-centred first draft: "es soll nicht […] um bpmn
+gehen, sondern um alle Modeler" (it should not be about BPMN but about all modelers). All nine
+notations get the same generic tools; bpmn-cli is the BPMN instance.
+
+**Evidence** ([where MCP Apps render][d-render], [spikes][d-spikes]):
+
+- Rendering depends on who owns the MCP connection and on the route, not on the tab (research,
+  2026-12-03): Desktop's own client renders (`.mcpb`, config file; the Code tab since v1.37937.0,
+  2026-08-25); plugin servers ([claude-ai-mcp#274][cam274]) and bridged routes such as Cowork
+  ([ext-apps#825][ea825]) show no widget (reported).
+- Spikes 1 and 2 (verified 2026-12-03): app-only load and save work in Desktop Chat; headless Claude
+  Code 2.1.335 hides app-only tools from the model, but asked for a model's first line, Claude
+  printed the canary with its own Bash (run r5).
+- Spike 3 (verified 2026-12-04, Desktop Code tab, `.mcpb`): a textarea widget rendered, loaded (881
+  chars) and saved with key and root; the folder came from MCP roots. Its self-test (2026-12-03,
+  Node 20 and 24) found no canary in 112 model-visible results, 85 error texts and 1166 stderr
+  lines; the canary sat in a file that parses. No real widget has run locally yet.
+
+## Decision
+
+### 1. What designIQ local is, and the content contract
+
+A stdio MCP server (`designiq-local`) that a Claude client starts on the user's machine, on one
+content repository (a root `designiq.yml`, legacy `bpmiq.yml` still read) and all nine notations. It
+keeps widgets, outlines, semantic edits and validation; no login (the OS user), git (the user's
+own), live sync, release, todos, multi-repo, web app, port or service call ([contract][d-contract]).
+
+- **A `designiq.yml` is required**, found by an upward search like git: the user rejected "any
+  folder" (2026-12-03), and with it the design note's fallback. Without one, every tool says why.
+  `init_content_repo` writes one only after the user confirmed, through elicitation wherever the
+  client declares it: `confirmed: true` is only the model's promise, and a cloned repo can steer it.
+- **Discovery is the platform's own** (`@designiq/notations/content`), so a repository that
+  validates in CI is one designIQ local opens.
+
+### 2. The hard rule: no model file flows through the model
+
+The file text of every model and of a decision's `<stem>.tests.yaml` never reaches the model whole.
+Derived text (outline lines, FEEL cells, rule rows, change reports, findings) is allowed but has
+volume too, so every model-visible result has a budget ([outline budget][d-budget]); there is no
+`view: "source"`. Two bounded exceptions, decided by the user on 2026-12-04:
+
+- **Markdown:** `get_outline` shows the text of one section per call, paged at 8 KB, beside the
+  section-wise `edit_text` and Claude's own Edit (both 2026-12-03).
+- **One element's DSL line:** for Wardley and Event Storming, `view: "element"` may show that
+  element's own DSL line or lines (`component Tea [0.63, 0.81]`), never the whole file, counted
+  toward the budget, so `edit_text` gets an exact `find`. Overviews keep the `evo`/`vis` spelling.
+  The CI leak test and canary sweep exempt only the section or line a call asks for.
+
+**Layer 1, the server, on every surface, tested in CI** ([server guarantees][d-guarantees]):
+
+- No model-visible result, `structuredContent`, error text or log line carries file text beyond
+  these two views; whole files leave the server only in app-only results. Parser messages lose their
+  quotes; `structuredContent` repeats the text, since Claude Code hands it to the model. A widget
+  tells the model only that the user saved a path, at most 1 KB ([widgets][d-widgets]).
+- **App-only calls need a widget key** in the widget HTML: only the host enforces
+  `visibility: ["app"]`, and basic-host forwards every widget call (spike 1). **The app-only tools
+  are gated on the kind**, never on the declared UI capability (basic-host renders without it,
+  Cowork declares it without rendering; superseding the design note): `mcpb` registers them,
+  `plugin` does not ("plugin (text only)", 2026-12-03), as no plugin widget renders today.
+
+**Layer 2, Claude's own tools, best effort.** The server alone cannot keep the rule (spike 2 r5).
+The plugin's strict PreToolUse [guard hook][d-hook] (2026-12-03) denies Claude's file tools, Bash
+and patch-printing git on model files, allows Markdown's Edit, and fails closed, as Claude Code runs
+the tool anyway when a hook crashes (without Node on `PATH` it cannot start; the tool runs). The
+server's instructions carry the rule where no hook runs; [gaps][d-gaps] stay documented, not closed.
+
+### 3. One server, two artifacts
+
+One npm package, `@miragon/design-iq-local`, is the server on every surface; `--kind plugin|mcpb`
+changes only the `open_*` hint, `whereami`, the app-only tools and which writes need `root`. Two
+artifacts (interview, 2026-12-03; [surfaces][d-surfaces]):
+
+- **The Claude Code plugin `design-iq-local`** (server, hook, skill) for terminal, IDE, Desktop Code
+  tab and Cowork's tools: only a plugin brings the hook, and terminal and IDE load no `.mcpb`.
+- **The Desktop extension "designIQ desktop" (`.mcpb`)**: only a server Desktop connects itself
+  renders widgets. No folder setting: "beim installieren des plugins den ordner auszuwählen macht
+  doch keinen sinn" (picking the folder at plugin install makes no sense; 2026-12-03).
+
+The modeler is only an MCP-App widget; Cowork gets the tools but no modeler for now (round 5,
+2026-12-03). In the Code tab both artifacts load: two sets of the same tools behind one lock (a
+consequence of the split, not a user decision); the plugin's `open_*` hint points to the extension.
+
+### 4. The folder
+
+The first rule that finds a content repository decides: `DESIGNIQ_ROOT`, `CLAUDE_PROJECT_DIR` (the
+launch folder, verified 2026-12-03), MCP roots (verified 2026-12-04 in the Code tab), the working
+directory (`/` for a desktop extension on macOS, 2026-12-04). Several candidates give a list, and
+Claude asks the user ([folder detection][d-folder]).
+
+- **An explicit `root` argument wins**, then the `use_folder` pin, then detection. Roots are a hint,
+  not proof: Desktop lends one session's roots to others, Cowork passes none (reported).
+- **The upward search stops below `$HOME`**, and a root at or above `$HOME` is refused.
+- **One extension process may serve several conversations** (pending B), so in the `mcpb` kind
+  writes need `root` once a pin or a second root exists; an open modeler saves where it loaded.
+- **Startup only `stat`s**, because an account-installed plugin starts in every project.
+
+### 5. Every write: one path gate, a lock, compare-and-set, the save gate
+
+Normative for every writer ([write path][d-write]). One path gate keeps every write inside the
+models folder, also after `realpath`. Files that do not round-trip through UTF-8 and read-only files
+are refused, so no save rewrites bytes nobody edited. A lock file per file (`O_EXCL`, atomic stale
+takeover): without it two processes on one base version lost 310 updates in 400 rounds (spike 1),
+with it none; spike 3 had one winner in 400 of 400 rounds. Compare-and-set on the sha256
+`baseVersion`, spelled as the Live Host's, gives a stale widget save the widgets' conflict card. The
+save gate runs in the Live Host's order (widgets `lint: "warn"`, AI edits `"block"`); a Wardley save
+goes through `patchDSL`, so a move plus a rename changes 3 lines, not 10.
+
+### 6. Tools
+
+Every notation gets `list_models`, `get_outline`, `validate` and `create_model` in phase 1, plus the
+folder tools and one `open_*` tool per widget ([tools][d-tools], [per notation][d-notation]).
+
+- **The text lane** `edit_text(path, find, replace)` for Wardley, Event Storming and Markdown
+  (accepted 2026-12-03): one exact, unique match; a graph diff (Wardley, Event Storming) or a
+  heading-tree and fence check (Markdown) that refuses silent losses; new `*/parse` warnings, since
+  the validator only checks that extraction does not throw ([text lane][d-text]).
+- **The op lane** `edit_model(path, ops[])`: one engine per notation, ops on ids, never coordinates.
+  BPMN through bpmn-cli (ADR 0009) in phase 1, the other structured notations later.
+- **DMN in phase 1** (2026-12-03): Claude reads, simulates, analyzes and tests; a person edits, in
+  the widget. No `xml` argument, which would invite the model to send XML.
+- **The `open_*` hint** says plainly when no modeler shows and that Claude must never read the file
+  (on 2026-12-03 Claude claimed an open modeler and improvised); it is worded per kind and
+  conditional, since Cowork declares the UI capability without rendering.
+- **The app-only tools** keep the Live Host's names and wire shapes, so the real widgets run
+  unchanged. Todo, live, release and git tools are not registered.
+
+### 7. Widgets: the `apps/web` bundles, with local-mode changes
+
+The seven `apps/web/dist` widgets (2026-12-03), with six [local-mode changes][d-widgets]. Board and
+Markdown get none in phase 1: the arch rules `widgets-carry-no-board` and `widgets-draw-no-mermaid`
+forbid both, and lifting them is a decision of its own.
+
+### 8. Where the code lives
+
+A new `apps/local` (not the design note's `apps/local-mcp`); `packages/mcp` stays as it is
+([Alternatives](#alternatives-considered)). What it reuses from the Live Host moves to `packages/`
+first (`no-app-to-app`); the engines go to a new `packages/model-engines` and, once real sessions
+settle the op vocabulary, to Miragon/modeler-suite (2026-12-03). stdout is the protocol, so every
+reused module logs to stderr ([code layout][d-code]).
+
+### 9. Distribution
+
+The npm package follows designIQ's major. The plugin, a new `design-iq-local` in the Miragon/skills
+marketplace (2026-12-03), starts it with `npx` and so needs Node 20 or later; the `design-iq` skills
+plugin is unchanged. The `.mcpb` bundles it and runs in Claude.app's own Node (verified 2026-12-04),
+a release asset, since the directory no longer accepts `.mcpb` submissions. Windows is a risk, not a
+claim, until a Windows run passes the spike 3 plan ([distribution][d-dist]).
+
+### 10. Phases
+
+Phase 1 (about 2 to 3 weeks, inferred), after the pending checks, this ADR revised and accepted, and
+the moves of decision 8 ([phases][d-phases]): decisions 1 to 9, `edit_model` for BPMN and the [CI
+tests][d-ci]. Phase 2 (about 3 to 4 weeks, inferred): the other op engines. Later: engines upstream;
+the generic tools on the Live Host in their own PR (2026-12-03), deciding whether the Live Host's
+content tools become app-only; Board and Markdown widgets; Wardley and Event Storming op engines
+where the text lane falls short.
+
+## Pending checks
+
+Before acceptance, from the spike 3 plan ([in full][d-pending]): **A2**, the plugin's `whereami` in
+the Code tab; **A4 to A6**, the Code-tab canary run and whether the host logs hold message bodies
+(if the model can read the `ui://` resource, the key becomes a per-open nonce); the **guard hook**,
+which no spike has shipped; **B**, Chat without a folder setting, and whether Chat and Code tab
+share a process; **C**, Cowork with the `.mcpb`; the **versions** of the 2026-12-04 run, then the
+comment on [claude-ai-mcp#274][cam274]; the **real widgets** in a local run, and the `.mcpb`'s size.
+
+## Consequences
+
+- designIQ runs without a host (one `npx` command or one `.mcpb`, models on disk, history in the
+  user's own git), and the hard rule is a property of the server that CI checks, not a prompt
+  convention: on the Live Host an agent can read a model's whole text, here it cannot. Paging
+  through every Markdown section still reads the whole document.
+- The guard hook is best effort and known to run only in Claude Code; in Chat with a filesystem
+  extension and in Cowork, only the server's instructions ask Claude to keep its tools off model
+  files, and nothing enforces it.
+- In phase 1 nobody edits a board through designIQ local, and people alone edit DMN, Team Topology,
+  Context Map and Value Chain, in the widget.
+- The full Code-tab experience needs both artifacts, with two sets of the same tools in view. The
+  widgets depend on undocumented Desktop behaviour and a `.mcpb` route the directory deprecated.
+- Collaboration is out: two people meet in git. Two local processes on one file are safe, an outside
+  editor up to the gap between hash and rename. The Live Host gives modules to `packages/`, release
+  plumbing grows by one package, and engines here can drift from upstream.
+
+## Alternatives considered
+
+- **Grow `packages/mcp`:** it breaks its read-only contract, adds write tools to its HTTP entry,
+  loads widgets and engines onto every read-only user, inverts the layering ([code layout][d-code]).
+- **One plugin for everything:** plugin widgets do not render ([claude-ai-mcp#274][cam274],
+  [claude-code#112594][cc112594]). **Only a `.mcpb`:** no hooks, no terminal or IDE. **A modeler in
+  the browser on localhost** (rejected by the user, 2026-12-03): also a port and a second write
+  path. **A remote connector:** the files would leave the machine ([rejected routes][d-routes]).
+- **A folder setting at install time**, **any folder as a repository:** rejected by the user. **No
+  text edits for Wardley and Event Storming** (design note): replaced by the text lane. **Raw read
+  or write of the text DSLs as a fallback:** breaks the hard rule.
+- **Markdown as headings and summaries only, a byte budget per document and conversation, or the
+  find and replace lane alone:** the user chose the 8 KB section view (2026-12-04).
+- **One edit tool per notation:** 9 to 11 KB of descriptions against about 9 KB for the generic set
+  (inferred); per-notation op vocabularies behind `edit_model` stay possible.
+- **A separate repository:** the user leaned towards an app in this monorepo (2026-12-03); it would
+  need the shared packages and the widget build published and pinned first.
+
+## Open questions and follow-ups
+
+- **Markdown and Claude Code's Edit**, which needs a prior Read: does a ranged Read satisfy it?
+- **`record` for decision tests** (CLAUDE.md hard rule 5): model-visible, though only people edit
+  DMN in phase 1? Until decided, recording runs in the widget's Checks panel only.
+- **Where the moved modules live** (`packages/model-engines` and a content-core package, or one);
+  **`packages/mcp` long term** (read-only server with fly.io and `list_todos`, or a mode of
+  `designiq-local`); **the root id's form** (the absolute path, or a display id the server maps).
+- **Does a plugin PreToolUse hook fire for Cowork's own file tools?** What does the eye-with-slash
+  icon on the Code tab's tool row mean? Does `whereami` ship, or only in a diagnostics build?
+- **Will Anthropic answer** [claude-ai-mcp#274][cam274] and [claude-code#112594][cc112594], and
+  document how a server learns a session's folder? **Delete** `spike/local-plugin` after the tests.
+
+[design]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md
+[d-servers]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#the-existing-mcp-servers
+[d-render]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#where-mcp-apps-render
+[d-spikes]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#spikes
+[d-contract]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#content-contract
+[d-budget]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#outline-budget
+[d-guarantees]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#server-guarantees
+[d-hook]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#guard-hook
+[d-gaps]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#what-nothing-covers
+[d-surfaces]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#surfaces
+[d-routes]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#rejected-routes
+[d-folder]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#folder-detection
+[d-write]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#write-path
+[d-tools]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#tools
+[d-notation]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#per-notation
+[d-text]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#text-lane
+[d-widgets]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#widget-changes
+[d-code]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#code-layout
+[d-dist]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#distribution
+[d-phases]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#phases
+[d-ci]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#ci-tests
+[d-pending]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#pending-checks
+[cam274]: https://github.com/anthropics/claude-ai-mcp/issues/274
+[cc112594]: https://github.com/anthropics/claude-code/issues/112594
+[ea825]: https://github.com/modelcontextprotocol/ext-apps/issues/825
