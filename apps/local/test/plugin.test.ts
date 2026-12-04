@@ -58,6 +58,26 @@ test("the package and the plugin are at the release's version: release-please ra
   }
 });
 
+test("the skill and the README name this package's major on lines release-please raises", () => {
+  const major = pkg.version.split(".")[0];
+  const files = {
+    "apps/local/plugin/skills/designiq-local/SKILL.md": join(PLUGIN, "skills/designiq-local/SKILL.md"),
+    "apps/local/README.md": fileURLToPath(new URL("../README.md", import.meta.url)),
+  };
+  const config = readFileSync(new URL("../../../release-please-config.json", import.meta.url), "utf8");
+  for (const [repoPath, file] of Object.entries(files)) {
+    assert.ok(config.includes(`"path": "${repoPath}"`), `release-please-config.json lists ${repoPath}`);
+    const pins = readFileSync(file, "utf8")
+      .split("\n")
+      .filter((line) => line.includes(`${pkg.name}@`) || /`@\d+`/.test(line));
+    assert.ok(pins.length > 0, repoPath);
+    for (const line of pins) {
+      assert.match(line, /<!-- x-release-please-major -->$/, `${repoPath}: ${line}`);
+      for (const m of line.matchAll(/@(\d+)\b/g)) assert.equal(m[1], major, `${repoPath}: ${line}`);
+    }
+  }
+});
+
 test(".mcp.json starts the server designiq-local with npx, this package's major, in the plugin kind", () => {
   assert.deepEqual(Object.keys(mcp.mcpServers), ["designiq-local"]);
   const server = mcp.mcpServers["designiq-local"]!;

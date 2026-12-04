@@ -83,9 +83,12 @@ with the manifest's command line, driven over stdio) and skips when there is no 
 ## npm
 
 Publishing `@miragon/design-iq-local` to npm is not part of this slice: the package stays
-`"private": true`, and neither `publish-npm.yml` nor release-please name it yet. Until it is
-published, the plugin's `.mcp.json` (`npx -y @miragon/design-iq-local@5 --kind plugin`) has nothing
-to start outside the monorepo; from a checkout, point a Claude Code MCP entry at
+`"private": true` and `publish-npm.yml` does not name it yet. release-please already raises its
+version and the plugin's with designIQ's, and the major in this README and the plugin's skill with
+a major release. The `@5` in the plugin's `.mcp.json` is raised by hand: JSON has no place for <!-- x-release-please-major -->
+release-please's marker, and `test/plugin.test.ts` fails until it names the package's major.
+Until the package is published, that `.mcp.json` (`npx -y @miragon/design-iq-local@5 --kind plugin`) <!-- x-release-please-major -->
+has nothing to start outside the monorepo; from a checkout, point a Claude Code MCP entry at
 `node apps/local/src/server.ts --kind plugin` instead.
 
 ## Tests
