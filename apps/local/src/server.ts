@@ -16,8 +16,9 @@
  *            next to this file, its widgets/ folder, or apps/web/dist in the monorepo
  * --key-dir  the folder of the widget key file; default: next to this file
  * --engine-worker  the BPMN engine's worker script (@designiq/model-engines
- *            engine-worker.ts, or a bundle's own worker entry); default: the one
- *            next to the engine's module (ENGINE_WORKER_URL)
+ *            engine-worker.ts, or a bundle's own worker entry); default: the
+ *            bundled worker next to this file in the .mcpb, else the one next to
+ *            the engine's module (ENGINE_WORKER_URL)
  *
  * Environment: DESIGNIQ_ROOT, CLAUDE_PROJECT_DIR (the launch folder of Claude Code),
  * DESIGNIQ_DEBUG (an unexpected error's stack goes to stderr).
@@ -54,6 +55,12 @@ const log = (line: string): void => {
 
 /** the folder of this file: __dirname in a CommonJS bundle, import.meta.url when run as ESM (source or bundle) */
 const HERE = typeof __dirname === "string" ? __dirname : dirname(fileURLToPath(import.meta.url));
+
+/** set by the .mcpb build (scripts/build-mcpb.ts): the file name of the bundled BPMN
+ *  worker next to this file; undefined when run from source */
+declare const DESIGNIQ_BUNDLED_ENGINE_WORKER: string | undefined;
+const BUNDLED_ENGINE_WORKER =
+  typeof DESIGNIQ_BUNDLED_ENGINE_WORKER === "string" ? join(HERE, DESIGNIQ_BUNDLED_ENGINE_WORKER) : undefined;
 
 interface Options {
   readonly command: "serve" | "rotate-key";
@@ -153,7 +160,8 @@ async function main(): Promise<void> {
   }
 
   // one engine per process; its worker thread starts with the first BPMN call
-  const bpmnEngine = new BpmnEngine(opts.engineWorker ? { workerUrl: pathToFileURL(resolve(opts.engineWorker)) } : {});
+  const engineWorker = opts.engineWorker ?? BUNDLED_ENGINE_WORKER;
+  const bpmnEngine = new BpmnEngine(engineWorker ? { workerUrl: pathToFileURL(resolve(engineWorker)) } : {});
   let closing = false;
   const closeEngine = async (): Promise<void> => {
     if (closing) return;
