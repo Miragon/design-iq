@@ -26,6 +26,7 @@ import {
   type OutlineInput,
   type OutlineRefusalCode,
   type OutlineResult,
+  SECTION_PAGE,
 } from "./types.ts";
 import { wardleyModel } from "./wardley.ts";
 
@@ -123,12 +124,14 @@ export function outline(input: OutlineInput): OutlineResult {
         : `${path}: no outline for the notation "${cut(input.notation, ITEM_TEXT_CAP)}".`,
     );
   }
-  const budget = input.budget ?? OUTLINE_BUDGET;
+  const reserved = Math.max(0, input.reserved ?? 0);
+  const budget = (input.budget ?? OUTLINE_BUDGET) - reserved;
   const refuse: Refuse = (code, message) => refusal(code, message);
   const contextFor = (counts: Record<string, number>): ViewContext => ({
     header: `${path} · ${descriptor.label} · ${countsLine(counts)}`,
     path,
     budget,
+    page: SECTION_PAGE - reserved,
     counts,
     refuse,
   });
