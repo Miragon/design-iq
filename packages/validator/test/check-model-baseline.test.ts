@@ -43,9 +43,14 @@ test("checkModelBaseline: json parses or errors, dsl stays lenient", () => {
   assert.equal(broken[0]?.severity, "ERROR");
   assert.equal(broken[0]?.file, "models/t.tt");
   assert.match(broken[0]?.message ?? "", /not parseable as JSON/);
-  // wardley's regex parser ignores garbage lines — no throw, no finding
-  assert.deepEqual(checkModelBaseline("!!! not a map !!!", { notation: "wardley" }), []);
-  // same for the .storm DSL — uninterpretable lines are passthrough there too
+  // wardley's parser keeps a garbage line as written and draws nothing for it:
+  // no ERROR, the canvas opens the map; its own reader's finding is a WARN
+  // (test/dsl-parse.test.ts)
+  assert.deepEqual(
+    checkModelBaseline("!!! not a map !!!", { notation: "wardley" }).map((f) => [f.severity, f.ruleId]),
+    [["WARN", "wardley/parse"]],
+  );
+  // the .storm DSL keeps a line without a keyword as passthrough, silently
   assert.deepEqual(
     checkModelBaseline("!!! not a board !!!\nevent Order Placed [1, 2]", { notation: "event-storming" }),
     [],

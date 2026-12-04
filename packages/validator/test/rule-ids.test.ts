@@ -87,6 +87,17 @@ test("baseline rule family", () => {
   );
 });
 
+test("dsl rule families", () => {
+  assert.equal(
+    ruleOf(checkModel("component Tea [0.5, 0.5]\nTea -> Water\n", { path: "m.owm" }) ?? [], /^line 2: /),
+    "wardley/parse",
+  );
+  assert.equal(
+    ruleOf(checkModel("event Placed [0, 0]\nPlaced -> Shipped\n", { path: "b.storm" }) ?? [], /^line 2: /),
+    "event-storming/parse",
+  );
+});
+
 test("board rule families", () => {
   const header = `{"format":"structured-model","meta":{},"version":1}`;
   assert.equal(
