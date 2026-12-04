@@ -17,6 +17,7 @@ const readJson = (path: string): unknown => JSON.parse(readFileSync(join(PLUGIN,
 const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
   name: string;
   version: string;
+  private?: boolean;
 };
 const manifest = readJson(".claude-plugin/plugin.json") as {
   name: string;
@@ -36,6 +37,25 @@ test("plugin.json: design-iq-local by Miragon, MIT, at the version of @miragon/d
   assert.equal(manifest.license, "MIT");
   assert.equal(manifest.author.name, "Miragon");
   assert.ok(manifest.description.length > 0);
+});
+
+test("the package and the plugin are at the release's version: release-please raises both with designIQ's", () => {
+  const root = (path: string): string => readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8");
+  const released = (JSON.parse(root(".release-please-manifest.json")) as Record<string, string>)["."];
+  assert.equal(pkg.version, released);
+  assert.equal(manifest.version, released);
+  assert.equal(pkg.private, true, "private until publish-npm.yml names it");
+  const config = JSON.parse(root("release-please-config.json")) as {
+    packages: Record<string, { "extra-files": { type: string; path: string; jsonpath?: string }[] }>;
+  };
+  for (const path of ["apps/local/package.json", "apps/local/plugin/.claude-plugin/plugin.json"]) {
+    assert.ok(
+      config.packages["."]?.["extra-files"].some(
+        (f) => f.type === "json" && f.path === path && f.jsonpath === "$.version",
+      ),
+      `release-please-config.json lists ${path}`,
+    );
+  }
 });
 
 test(".mcp.json starts the server designiq-local with npx, this package's major, in the plugin kind", () => {
