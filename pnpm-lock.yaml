@@ -206,6 +206,64 @@ importers:
         specifier: 8.23.1
         version: 8.23.1
 
+  apps/local:
+    dependencies:
+      '@designiq/content-core':
+        specifier: workspace:*
+        version: link:../../packages/content-core
+      '@designiq/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@designiq/decisions':
+        specifier: workspace:*
+        version: link:../../packages/decisions
+      '@designiq/http-kit':
+        specifier: workspace:*
+        version: link:../../packages/http-kit
+      '@designiq/mcp-kit':
+        specifier: workspace:*
+        version: link:../../packages/mcp-kit
+      '@designiq/model-engines':
+        specifier: workspace:*
+        version: link:../../packages/model-engines
+      '@designiq/notations':
+        specifier: workspace:*
+        version: link:../../packages/notations
+      '@miragon/design-iq-validator':
+        specifier: workspace:*
+        version: link:../../packages/validator
+      '@miragon/event-storming-dsl':
+        specifier: 0.4.0
+        version: 0.4.0(zod@4.6.7)
+      '@miragon/wardley-dsl':
+        specifier: 0.10.0
+        version: 0.10.0(zod@4.6.7)
+      '@modelcontextprotocol/ext-apps':
+        specifier: 2.0.4
+        version: 2.0.4(@modelcontextprotocol/client@2.4.0)(@modelcontextprotocol/core@2.4.0)(@modelcontextprotocol/server@2.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)
+      '@modelcontextprotocol/server':
+        specifier: 2.4.0
+        version: 2.4.0
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@modelcontextprotocol/client':
+        specifier: 2.4.0
+        version: 2.4.0
+      '@types/node':
+        specifier: 26.6.11
+        version: 26.6.11
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+
   apps/vscode:
     dependencies:
       '@designiq/contracts':

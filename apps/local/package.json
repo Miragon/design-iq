@@ -1,0 +1,42 @@
+{
+  "name": "@miragon/design-iq-local",
+  "version": "5.18.1",
+  "private": true,
+  "description": "designIQ local: a stdio MCP server on the content repository you have open, for all nine notations, with the MCP-App modelers, outlines, semantic edits and validation, and without login, git or live sync (ADR 0010).",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=23.6"
+  },
+  "//": "Runs from source on Node >= 23.6 (type stripping) in the monorepo; the .mcpb (scripts/) bundles it for Claude.app's own Node. Private until publish-npm.yml names it. stdout is the MCP protocol: nothing in src/ writes to it but the stdio transport (eslint no-console).",
+  "bin": {
+    "designiq-local": "./src/server.ts"
+  },
+  "scripts": {
+    "start": "node src/server.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --test-timeout=300000 --test-force-exit test/*.test.ts"
+  },
+  "dependencies": {
+    "@designiq/content-core": "workspace:*",
+    "@designiq/contracts": "workspace:*",
+    "@designiq/decisions": "workspace:*",
+    "@designiq/http-kit": "workspace:*",
+    "@designiq/mcp-kit": "workspace:*",
+    "@designiq/model-engines": "workspace:*",
+    "@designiq/notations": "workspace:*",
+    "@miragon/design-iq-validator": "workspace:*",
+    "@miragon/event-storming-dsl": "0.4.0",
+    "@miragon/wardley-dsl": "0.10.0",
+    "@modelcontextprotocol/ext-apps": "2.0.4",
+    "@modelcontextprotocol/server": "2.4.0",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.4.0",
+    "@types/node": "26.6.11",
+    "esbuild": "0.28.2",
+    "typescript": "6.0.3"
+  }
+}
