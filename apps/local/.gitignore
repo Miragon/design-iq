@@ -1,3 +1,6 @@
 # the widget key of 'pnpm start --kind mcpb', kept next to src/server.ts (--key-dir)
 .designiq-widget-key
 .designiq-widget-key.*.tmp
+
+# the .mcpb build (pnpm build:mcpb): staging folder, bundle and its hash
+dist/
