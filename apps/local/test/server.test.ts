@@ -12,10 +12,11 @@
  * key or the file's text.
  */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { baseVersionOf } from "@designiq/content-core";
 import { byId } from "@designiq/notations";
@@ -38,6 +39,7 @@ import {
 } from "./mcp-session.ts";
 import { tempDir } from "./temp-dir.ts";
 
+const PLUGIN = fileURLToPath(new URL("../plugin/", import.meta.url));
 const BPMN = "processes/order-to-cash.bpmn";
 const DMN = "processes/credit-limit-check.dmn";
 const STORM = "processes/order-to-cash.storm";
@@ -553,6 +555,93 @@ test("a write to a repository outside the client's roots needs `root`, or the us
   assert.ok(!existsSync(join(a, "processes/z.bpmn")), "and nothing is written");
 });
 
+test("two conversations on one mcpb process: a pin set in one makes a write without `root` in the other a refusal", async () => {
+  // Claude Desktop serves every conversation from one process of the extension: a Code-tab session
+  // whose roots name repository a, and a chat that pins repository b with use_folder
+  const repo = (name: string): string =>
+    realpathSync.native(
+      makeRepo({
+        [`processes/${name}.bpmn`]: bpmnProcess(name, name),
+        [`processes/${name}-notes.md`]: `# Notes ${name}\n\nFirst draft.\n`,
+      }),
+    );
+  const [a, b] = [repo("a"), repo("b")];
+  const desk = await open("mcpb two conversations", { kind: "mcpb", ui: true, roots: [a] });
+  const files = (): string => [a, b].map((r) => JSON.stringify(readdirSync(join(r, "processes")).sort())).join(" ");
+
+  // conversation 1 works in a, and opens a modeler there
+  const listed = await desk.call("list_models");
+  assert.equal(listed.structured?.root, a, "conversation 1: the roots name a");
+  const opened = await desk.call("open_modeler", { path: "processes/a.bpmn" });
+  const idA = opened.meta?.["designiq/repo"];
+  assert.equal(idA, rootIdOf(a), "conversation 1: the modeler is bound to a");
+  const early = await desk.call("edit_text", {
+    path: "processes/a-notes.md",
+    find: "First draft.",
+    replace: "Draft 2.",
+  });
+  assert.ok(!early.isError, "conversation 1: a write without root while the process knows one folder");
+
+  // conversation 2 pins b
+  const pinned = await desk.call("use_folder", { path: b });
+  assert.equal(pinned.structured?.root, b, "conversation 2: use_folder pins b");
+
+  // conversation 1 writes without root: refused, whatever the tool, and nothing is written anywhere
+  const before = files();
+  const notesA = readFileSync(join(a, "processes/a-notes.md"), "utf8");
+  const writes: Array<[string, Record<string, unknown>]> = [
+    ["create_model", { path: "processes/c.owm" }],
+    ["edit_text", { path: "processes/a-notes.md", find: "Draft 2.", replace: "Draft 3." }],
+    ["edit_model", { path: "processes/a.bpmn", ops: [{ op: "set", id: "Task_1", set: { name: "Check it" } }] }],
+    ["layout_model", { path: "processes/a.bpmn", mode: "tidy" }],
+  ];
+  for (const [tool, args] of writes) {
+    const refused = await desk.call(tool, args);
+    assert.equal(refused.structured?.code, "folder/root-required", `conversation 1 ${tool} without root: refused`);
+    assert.match(refused.text, /`root`/, `conversation 1 ${tool} without root: names the argument`);
+  }
+  assert.equal(files(), before, "the refused writes created nothing in a or b");
+  assert.equal(readFileSync(join(a, "processes/a-notes.md"), "utf8"), notesA, "the refused edit left a's file alone");
+
+  // a read without root follows the pin and says which folder it read
+  const read = await desk.call("list_models");
+  assert.equal(read.structured?.root, b, "a read without root follows the pin");
+  assert.ok(read.text.includes(b), "the read names the folder it read");
+
+  // the modeler conversation 1 opened before the pin keeps saving into a
+  const model = await desk.app<{ content: string; baseVersion: string; repo: string }>("get_model_content", {
+    repo: idA,
+    path: "processes/a.bpmn",
+  });
+  const saved = await desk.app<{ ok: boolean }>("save_model_content", {
+    repo: idA,
+    path: "processes/a.bpmn",
+    content: model.content.replace('name="Check order"', 'name="Check the order"'),
+    baseVersion: model.baseVersion,
+  });
+  assert.equal(saved.ok, true, "the modeler bound to a saves after the pin");
+  assert.match(readFileSync(join(a, "processes/a.bpmn"), "utf8"), /name="Check the order"/, "into a");
+
+  // with root each conversation writes into its own folder
+  const own1 = await desk.call("edit_text", {
+    path: "processes/a-notes.md",
+    find: "Draft 2.",
+    replace: "Draft 3.",
+    root: a,
+  });
+  assert.ok(!own1.isError, "conversation 1 with root a: written");
+  const own2 = await desk.call("create_model", { path: "processes/d.owm", root: b });
+  assert.ok(!own2.isError, "conversation 2 with root b: written");
+  assert.ok(existsSync(join(b, "processes/d.owm")) && !existsSync(join(a, "processes/d.owm")), "each in its folder");
+
+  // the plugin kind serves one conversation per process: there a pin moves its writes
+  const code = await open("plugin one conversation", { kind: "plugin", roots: [a] });
+  await code.call("use_folder", { path: b });
+  const moved = await code.call("create_model", { path: "processes/e.owm" });
+  assert.ok(!moved.isError, "plugin: after a pin a write without root goes to the pinned folder");
+  assert.ok(existsSync(join(b, "processes/e.owm")), "plugin: into b");
+});
+
 test("init_content_repo writes designiq.yml and .gitignore only after the user agreed, never over one", async () => {
   const home = homeDir();
   const project = tempDir("designiq-init-");
@@ -684,12 +773,40 @@ test("the server instructions name the tools it has and keep Claude's own tools 
   for (const tool of MODEL_VISIBLE) {
     assert.ok(named.includes(tool), `the instructions name ${tool}`);
   }
+  // against tools/list itself, in both kinds: every tool the model sees is one the instructions name
+  for (const kind of ["mcpb ui", "plugin ui=false"]) {
+    const listed = await sessions.find((x) => x.label === kind)!.client.listTools();
+    const visible = listed.tools.filter(
+      (t) => !((t._meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility ?? []).includes("app"),
+    );
+    for (const t of visible) assert.ok(named.includes(t.name), `${kind}: the instructions name ${t.name}`);
+  }
   assert.match(
     INSTRUCTIONS,
     /Never use your own Read, Edit, Write, Grep or Bash/,
     "the sentence on Claude's own tools",
   );
   assert.match(INSTRUCTIONS, /\.tests\.yaml/, "it covers a decision's test file too");
+});
+
+test("the plugin's skill and guard name only tools the plugin kind registers", async () => {
+  const s = sessions.find((x) => x.label === "plugin ui=false")!;
+  const registered = new Set((await s.client.listTools()).tools.map((t) => t.name));
+  const skill = readFileSync(join(PLUGIN, "skills/designiq-local/SKILL.md"), "utf8");
+  // a backticked span that starts with a snake_case word names a tool (`get_outline`, `edit_text {path, ...}`)
+  const named = new Set([...skill.matchAll(/`([a-z]+(?:_[a-z]+)+)\b/g)].map((m) => m[1]!));
+  assert.ok(named.size > 10, "the skill names the tools");
+  for (const name of named) assert.ok(registered.has(name), `the skill names ${name}, which the plugin kind has`);
+  const prefix = /`mcp__plugin_design-iq-local_designiq-local__([a-z_]+)/g;
+  for (const [, name] of skill.matchAll(prefix)) {
+    assert.ok(registered.has(name!), `the skill's full name of ${name}`);
+  }
+  const run = spawnSync(process.execPath, [join(PLUGIN, "hooks/guard.mjs"), "--tables"], { encoding: "utf8" });
+  assert.equal(run.status, 0, "guard --tables answered");
+  const tables = JSON.parse(run.stdout) as { notations: Record<string, { openTool?: string }> };
+  for (const [notation, { openTool }] of Object.entries(tables.notations)) {
+    if (openTool !== undefined) assert.ok(registered.has(openTool), `the guard's ${notation} modeler ${openTool}`);
+  }
 });
 
 test(
