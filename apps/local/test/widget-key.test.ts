@@ -1,0 +1,109 @@
+/**
+ * The widget key (src/adapters/fs/widget-key.ts, docs/local-designiq-design.md#widget-key):
+ * 32 random bytes in a file of mode 0600 whatever the umask, kept across starts of
+ * one version, rotated by a new version and by rotate-key, a key for this process
+ * only where the folder takes no file, one key for two processes that start at
+ * once, and a comparison in constant time. Keys are compared with assert.ok, so a
+ * failure never prints one.
+ */
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { chmodSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+
+import { KEY_FILE_NAME, keyMatches, loadWidgetKey, rotateWidgetKey } from "../src/adapters/fs/widget-key.ts";
+import { startContenders } from "./contenders.ts";
+import { tempDir } from "./temp-dir.ts";
+
+const digest = (key: string): string => createHash("sha256").update(key).digest("hex");
+
+/** the key the file holds */
+function fileKey(dir: string): string {
+  return readFileSync(join(dir, KEY_FILE_NAME), "utf8").split(" ")[0] ?? "";
+}
+
+test("a new key is 32 random bytes in a file of mode 0600, even under umask 0", async () => {
+  const dir = tempDir("designiq-key-");
+  const before = process.umask(0);
+  let key;
+  try {
+    key = await loadWidgetKey(dir, "5.18.1");
+  } finally {
+    process.umask(before);
+  }
+  assert.match(key.key, /^[0-9a-f]{64}$/);
+  assert.equal(statSync(join(dir, KEY_FILE_NAME)).mode & 0o777, 0o600);
+  assert.ok(fileKey(dir) === key.key, "the file holds the key");
+  assert.ok(!key.source.includes(key.key), "the source names no key");
+  assert.deepEqual(readdirSync(dir), [KEY_FILE_NAME], "no temp file left");
+});
+
+test("the key is kept across starts of one version and rotated by a new version or rotate-key", async () => {
+  const dir = tempDir("designiq-key-");
+  const first = await loadWidgetKey(dir, "5.18.1");
+  const again = await loadWidgetKey(dir, "5.18.1");
+  assert.ok(again.key === first.key, "kept across a restart");
+  assert.match(again.source, /^kept in /);
+  const upgraded = await loadWidgetKey(dir, "5.19.0");
+  assert.ok(upgraded.key !== first.key, "a new version rotates the key");
+  const rotated = await rotateWidgetKey(dir, "5.19.0");
+  assert.ok(rotated.key !== upgraded.key, "rotate-key rotates the key");
+  assert.ok(fileKey(dir) === rotated.key);
+  assert.deepEqual(readdirSync(dir), [KEY_FILE_NAME], "the old keys are removed");
+});
+
+test("a key file that holds no key is replaced; one copied with looser bits goes back to 0600", async () => {
+  const dir = tempDir("designiq-key-");
+  writeFileSync(join(dir, KEY_FILE_NAME), "garbage\n", { mode: 0o644 });
+  const key = await loadWidgetKey(dir, "5.18.1");
+  assert.ok(fileKey(dir) === key.key);
+  chmodSync(join(dir, KEY_FILE_NAME), 0o644);
+  const kept = await loadWidgetKey(dir, "5.18.1");
+  assert.ok(kept.key === key.key);
+  assert.equal(statSync(join(dir, KEY_FILE_NAME)).mode & 0o777, 0o600);
+});
+
+test("a folder that takes no new file gives a key for this process only, and keeps one it has", async (t) => {
+  const dir = tempDir("designiq-key-");
+  chmodSync(dir, 0o500);
+  t.after(() => chmodSync(dir, 0o700));
+  const a = await loadWidgetKey(dir, "5.18.1");
+  const b = await loadWidgetKey(dir, "5.18.1");
+  assert.match(a.key, /^[0-9a-f]{64}$/);
+  assert.match(a.source, /^this process only/);
+  assert.ok(a.key !== b.key, "nothing was kept");
+  // a key written before the folder became read-only is still used
+  const kept = tempDir("designiq-key-");
+  const written = await loadWidgetKey(kept, "5.18.1");
+  chmodSync(kept, 0o500);
+  t.after(() => chmodSync(kept, 0o700));
+  assert.ok((await loadWidgetKey(kept, "5.18.1")).key === written.key);
+});
+
+test("keyMatches: the key matches, anything else does not, a non-string included", async () => {
+  const { key } = await loadWidgetKey(tempDir("designiq-key-"), "5.18.1");
+  assert.ok(keyMatches(key, key));
+  assert.ok(!keyMatches(`${key.slice(0, 63)}${key.endsWith("0") ? "1" : "0"}`, key), "the last digit changed");
+  assert.ok(!keyMatches(key.slice(0, 32), key), "a prefix");
+  assert.ok(!keyMatches(`${key}0`, key), "a longer string");
+  assert.ok(!keyMatches(key.toUpperCase(), key), "another spelling");
+  assert.ok(!keyMatches("", key));
+  for (const value of [undefined, null, 42, { key }, [key]]) assert.ok(!keyMatches(value, key));
+});
+
+test("two processes that start at once agree on one key", async (t) => {
+  const contenders = await startContenders(2);
+  t.after(() => contenders.stop());
+  for (let round = 0; round < 10; round++) {
+    const dir = tempDir("designiq-key-");
+    // even rounds: no file yet; odd rounds: an old version's key to rotate
+    if (round % 2 === 1) writeFileSync(join(dir, KEY_FILE_NAME), `${"a".repeat(64)} 5.0.0\n`, { mode: 0o600 });
+    const task = { kind: "widget-key", round, dir, version: "5.18.1" } as const;
+    const reports = await contenders.round([task, task]);
+    const digests = reports.map((r) => (r.kind === "widget-key" ? r.digest : ""));
+    assert.equal(new Set(digests).size, 1, `round ${round}: one key`);
+    assert.equal(digests[0], digest(fileKey(dir)), `round ${round}: the file's key`);
+    assert.deepEqual(readdirSync(dir), [KEY_FILE_NAME], `round ${round}: leftovers`);
+  }
+});

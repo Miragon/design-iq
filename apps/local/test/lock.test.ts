@@ -1,0 +1,187 @@
+/**
+ * The lock of one file across designIQ processes (src/adapters/fs/lock.ts,
+ * docs/local-designiq-design.md#lock): a held lock makes a saver wait and then
+ * refuse, a stale lock (old, or of a process that is gone) is taken over, and two
+ * processes that both find one stale lock never hold it at once: exactly one wins.
+ */
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+
+import { lockPathFor, withFileLock } from "../src/adapters/fs/lock.ts";
+import { Refusal } from "../src/domain/refusal.ts";
+import { startContenders } from "./contenders.ts";
+import { tempDir } from "./temp-dir.ts";
+
+const SHOWN = "processes/order.bpmn";
+
+function target(): string {
+  const file = join(tempDir("designiq-lock-"), "order.bpmn");
+  writeFileSync(file, "x");
+  return file;
+}
+
+/** a lock file as another process leaves it, `ageMs` old */
+function plantLock(file: string, owner: { pid: number; host?: string; nonce?: string } | string, ageMs = 0): void {
+  const lock = lockPathFor(file);
+  writeFileSync(
+    lock,
+    typeof owner === "string"
+      ? owner
+      : JSON.stringify({ host: hostname(), nonce: "planted0001", start: new Date().toISOString(), ...owner }),
+  );
+  if (ageMs > 0) {
+    const t = new Date(Date.now() - ageMs);
+    utimesSync(lock, t, t);
+  }
+}
+
+/** a pid that is surely gone: a child that has exited */
+function deadPid(): number {
+  const child = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" });
+  return Number(child.stdout);
+}
+
+test("a held lock makes the next saver wait, and refuse when it is not released in time", async () => {
+  const file = target();
+  let release!: () => void;
+  const held = new Promise<void>((done) => (release = done));
+  const first = withFileLock(file, SHOWN, () => held);
+  await assert.rejects(
+    withFileLock(file, SHOWN, async () => "second", { waitMs: 100 }),
+    (e) =>
+      e instanceof Refusal &&
+      e.code === "content/locked" &&
+      e.message === "processes/order.bpmn is being saved by another designIQ process; try again.",
+  );
+  const waiting = withFileLock(file, SHOWN, async () => "third", { waitMs: 2000 });
+  setTimeout(release, 50);
+  assert.equal(await waiting, "third");
+  await first;
+  assert.equal(existsSync(lockPathFor(file)), false, "the lock is removed on release");
+});
+
+test("the lock is released when the work throws", async () => {
+  const file = target();
+  await assert.rejects(
+    withFileLock(file, SHOWN, async () => {
+      throw new Error("boom");
+    }),
+    /boom/,
+  );
+  assert.equal(existsSync(lockPathFor(file)), false);
+});
+
+test("a lock older than the stale age is taken over, even of a live process", async () => {
+  const file = target();
+  plantLock(file, { pid: process.pid }, 20_000);
+  assert.equal(await withFileLock(file, SHOWN, async () => "mine", { waitMs: 200 }), "mine");
+  assert.equal(existsSync(lockPathFor(file)), false);
+});
+
+test("a fresh lock of a process of this host that is gone is taken over at once", async () => {
+  const file = target();
+  plantLock(file, { pid: deadPid() });
+  assert.equal(await withFileLock(file, SHOWN, async () => "mine", { waitMs: 200 }), "mine");
+});
+
+test("a fresh lock of a live process, of another host, or that holds no owner yet is respected", async () => {
+  for (const [what, owner] of [
+    ["live process", { pid: process.pid }],
+    ["other host", { pid: deadPid(), host: "another-host.example" }],
+    ["no owner yet", ""],
+  ] as const) {
+    const file = target();
+    plantLock(file, owner);
+    await assert.rejects(
+      withFileLock(file, SHOWN, async () => "mine", { waitMs: 100 }),
+      (e) => e instanceof Refusal && e.code === "content/locked",
+      what,
+    );
+    assert.ok(existsSync(lockPathFor(file)), `${what}: the lock is kept`);
+  }
+});
+
+test("a garbage lock goes stale by age", async () => {
+  const file = target();
+  plantLock(file, "not json", 20_000);
+  assert.equal(await withFileLock(file, SHOWN, async () => "mine", { waitMs: 200 }), "mine");
+});
+
+test("a takeover marker left by a crashed waiter goes stale too; a fresh one holds the takeover off", async () => {
+  const fresh = target();
+  plantLock(fresh, { pid: process.pid, nonce: "planted0001" }, 20_000);
+  writeFileSync(join(fresh, "..", ".designiq-takeover-planted0001.designiq-lock"), "{}");
+  await assert.rejects(
+    withFileLock(fresh, SHOWN, async () => "mine", { waitMs: 100 }),
+    (e) => e instanceof Refusal && e.code === "content/locked",
+  );
+  const crashed = target();
+  plantLock(crashed, { pid: process.pid, nonce: "planted0001" }, 20_000);
+  const marker = join(crashed, "..", ".designiq-takeover-planted0001.designiq-lock");
+  writeFileSync(marker, "{}");
+  const t = new Date(Date.now() - 20_000);
+  utimesSync(marker, t, t);
+  assert.equal(await withFileLock(crashed, SHOWN, async () => "mine", { waitMs: 500 }), "mine");
+  assert.equal(existsSync(marker), false);
+});
+
+test("the holder refreshes its lock, and leaves a lock that is no longer its own", async () => {
+  const file = target();
+  const lock = lockPathFor(file);
+  await withFileLock(
+    file,
+    SHOWN,
+    async () => {
+      const t = new Date(Date.now() - 5000);
+      utimesSync(lock, t, t);
+      await new Promise((done) => setTimeout(done, 120));
+      assert.ok(Date.now() - statSync(lock).mtimeMs < 1000, "the lock was refreshed");
+      // someone took it over meanwhile
+      writeFileSync(lock, JSON.stringify({ pid: process.pid, host: hostname(), nonce: "someoneelse" }));
+    },
+    { refreshMs: 20 },
+  );
+  assert.equal(JSON.parse(readFileSync(lock, "utf8")).nonce, "someoneelse");
+});
+
+test("two processes that find one stale lock: exactly one wins, never both at once", async (t) => {
+  const contenders = await startContenders(2);
+  t.after(() => contenders.stop());
+  const rounds = 8;
+  for (let round = 0; round < rounds; round++) {
+    const file = target();
+    plantLock(file, { pid: process.pid, nonce: `stale${round}` }, 20_000);
+    const task = { kind: "lock", round, file, holdMs: 400, waitMs: 100 } as const;
+    const reports = await contenders.round([task, task]);
+    const won = reports.filter((r) => r.kind === "lock" && r.won);
+    const lost = reports.filter((r) => r.kind === "lock" && !r.won);
+    assert.equal(won.length, 1, `round ${round}: winners`);
+    assert.equal(lost.length, 1, `round ${round}: refused`);
+    assert.ok(
+      won.every((r) => r.kind === "lock" && r.won && !r.overlap),
+      `round ${round}: overlap`,
+    );
+    assert.ok(
+      lost.every((r) => r.kind === "lock" && !r.won && r.code === "content/locked"),
+      `round ${round}`,
+    );
+    assert.equal(existsSync(lockPathFor(file)), false, `round ${round}: lock left behind`);
+  }
+});
+
+test("three processes queuing on one stale lock each get it in turn, one at a time", async (t) => {
+  const contenders = await startContenders(3);
+  t.after(() => contenders.stop());
+  const file = target();
+  plantLock(file, { pid: deadPid(), nonce: "stalequeue" });
+  const task = { kind: "lock", round: 0, file, holdMs: 60, waitMs: 3000 } as const;
+  const reports = await contenders.round([task, task, task]);
+  assert.ok(
+    reports.every((r) => r.kind === "lock" && r.won && !r.overlap),
+    "every contender held the lock alone",
+  );
+});

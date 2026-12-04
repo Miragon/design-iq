@@ -1,0 +1,298 @@
+/**
+ * The content store on disk (ports/content-store.ts): the write path of
+ * docs/local-designiq-design.md#write-path, normative for every writer of a model
+ * (widget saves, the text lane, the op lane, create_model).
+ *
+ * A save, in order:
+ *   1. the size cap (sizeRefusal), before anything else
+ *   2. the server's own checks of the target: the path gate (path-gate.ts), then,
+ *      inside the file's lock (lock.ts), that the bytes on disk are kept (bytes.ts)
+ *   3. a Wardley map's text becomes patchDSL(disk, parseDSL(text)), so the lines
+ *      nobody edited stay as they are (the canvas exports canonical DSL)
+ *   4. the content checks of @designiq/content-core (contentGate): a structured
+ *      notation's strict read whatever `lint` says, then the validator, whose
+ *      ERRORs refuse unless `lint` is "warn" ("block" is the default: AI edits;
+ *      the widgets save with "warn")
+ *   5. compare-and-set: the disk's version against the caller's baseVersion
+ *   6. replaceFile with fsync, the exact mode and a second hash of the target right
+ *      before the rename; the new version is the hash of the text written, never
+ *      re-read after the rename
+ * The gate runs before the compare-and-set, as on the Live Host, so a stale save
+ * of a text the gate refuses gets the refusal. Against an editor, which takes no
+ * lock, the window is the gap between the second hash and the rename.
+ */
+import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+
+import { baseVersionOf, contentGate, type RefContext, sizeRefusal } from "@designiq/content-core";
+import { replaceFile } from "@designiq/content-core/replace";
+import type { ContentConflictWire } from "@designiq/contracts/live-host";
+import { docCodecForPath } from "@designiq/notations/codecs";
+import { scanModels } from "@designiq/notations/content";
+import { parseDSL, patchDSL } from "@miragon/wardley-dsl";
+
+import { Refusal } from "../../domain/refusal.ts";
+import type {
+  CheckOutcome,
+  ContentRepo,
+  ContentStore,
+  CreateOutcome,
+  Lint,
+  ModelListing,
+  SaveOutcome,
+  SaveRequest,
+  StoredText,
+} from "../../ports/content-store.ts";
+import { bytesKeptRefusal } from "./bytes.ts";
+import { openContentRepo } from "./content-repo.ts";
+import { type LockOptions, withFileLock } from "./lock.ts";
+import { type GatedFile, gatePath } from "./path-gate.ts";
+
+/** the Live Host's default document cap (LIVE_MAX_DOC_BYTES) */
+export const MAX_DOC_BYTES = 8_000_000;
+
+export interface FileStoreOptions {
+  /** the size cap of a save, in UTF-8 bytes */
+  readonly maxBytes?: number;
+  /** the lock's timings (tests) */
+  readonly lock?: LockOptions;
+}
+
+/** the target changed between the compare-and-set and the rename */
+class Changed extends Error {
+  readonly current: string;
+  constructor(current: string) {
+    super("the file changed before the rename");
+    this.current = current;
+  }
+}
+
+const CONFLICT_MESSAGE =
+  "the document changed since your last read; re-derive your edit against currentContent and retry";
+
+function conflictOf(path: string, current: string): ContentConflictWire {
+  return {
+    error: CONFLICT_MESSAGE,
+    code: "content/conflict",
+    path,
+    currentContent: current,
+    currentXml: current,
+    baseVersion: baseVersionOf(current),
+  };
+}
+
+export class FileContentStore implements ContentStore {
+  readonly #maxBytes: number;
+  readonly #lock: LockOptions;
+
+  constructor(options: FileStoreOptions = {}) {
+    this.#maxBytes = options.maxBytes ?? MAX_DOC_BYTES;
+    this.#lock = options.lock ?? {};
+  }
+
+  open(root: string): ContentRepo {
+    return openContentRepo(root);
+  }
+
+  async list(repo: ContentRepo): Promise<ModelListing> {
+    return scanModels(repo.root, { models: repo.models, processes: repo.models });
+  }
+
+  async read(repo: ContentRepo, path: string): Promise<StoredText> {
+    const file = gatePath(repo, path, { intent: "read" });
+    const content = readFileSync(file.real, "utf8");
+    return { path, content, baseVersion: baseVersionOf(content) };
+  }
+
+  async version(repo: ContentRepo, path: string): Promise<string | null> {
+    try {
+      return (await this.read(repo, path)).baseVersion;
+    } catch (e) {
+      if (e instanceof Refusal && e.code === "path/not-found") return null;
+      throw e;
+    }
+  }
+
+  async save(repo: ContentRepo, path: string, request: SaveRequest): Promise<SaveOutcome> {
+    const tooLarge = sizeRefusal(request.content, this.#maxBytes);
+    if (tooLarge) return { ok: false, refused: tooLarge };
+    const file = gatePath(repo, path, { intent: "write" });
+    return this.#locked(file, async () => {
+      const disk = this.#keptText(file);
+      const text =
+        file.notation === "wardley" && request.wardley !== "as-is"
+          ? patchDSL(disk, parseDSL(request.content))
+          : request.content;
+      const patchedTooLarge = text === request.content ? undefined : sizeRefusal(text, this.#maxBytes);
+      if (patchedTooLarge) return { ok: false, refused: patchedTooLarge };
+      const gate = await this.#gate(repo, path, text, request.lint ?? "block");
+      if (!gate.ok) {
+        const { findings, ...refused } = gate;
+        return { ok: false, refused, ...(findings ? { findings } : {}) };
+      }
+      const current = baseVersionOf(disk);
+      if (current !== request.baseVersion) return { ok: false, conflict: conflictOf(path, disk) };
+      const next = gate.canonical;
+      try {
+        await this.#replace(file, next, current);
+      } catch (e) {
+        if (e instanceof Changed) return { ok: false, conflict: conflictOf(path, e.current) };
+        throw e;
+      }
+      return {
+        ok: true,
+        result: {
+          path,
+          baseVersion: baseVersionOf(next),
+          warnings: gate.warnings,
+          ...(gate.errors.length > 0 ? { errors: gate.errors } : {}),
+        },
+        previous: disk,
+        next,
+        findings: gate.findings,
+      };
+    });
+  }
+
+  async check(
+    repo: ContentRepo,
+    path: string,
+    request: { content: string; lint?: Lint; wardley?: "patch" | "as-is" },
+  ): Promise<CheckOutcome> {
+    const tooLarge = sizeRefusal(request.content, this.#maxBytes);
+    if (tooLarge) return { ok: false, refused: tooLarge };
+    const file = gatePath(repo, path, { intent: "write" });
+    const disk = this.#keptText(file);
+    const text =
+      file.notation === "wardley" && request.wardley !== "as-is"
+        ? patchDSL(disk, parseDSL(request.content))
+        : request.content;
+    const gate = await this.#gate(repo, path, text, request.lint ?? "block");
+    if (!gate.ok) {
+      const { findings, ...refused } = gate;
+      return { ok: false, refused, ...(findings ? { findings } : {}) };
+    }
+    return {
+      ok: true,
+      warnings: gate.warnings,
+      ...(gate.errors.length > 0 ? { errors: gate.errors } : {}),
+      findings: gate.findings,
+    };
+  }
+
+  async create(repo: ContentRepo, path: string, content: string): Promise<CreateOutcome> {
+    const tooLarge = sizeRefusal(content, this.#maxBytes);
+    if (tooLarge) return { ok: false, refused: tooLarge };
+    const file = gatePath(repo, path, { intent: "create" });
+    const gate = await this.#gate(repo, path, content, "block");
+    if (!gate.ok) {
+      const { findings, ...refused } = gate;
+      return { ok: false, refused, ...(findings ? { findings } : {}) };
+    }
+    this.#createFile(file, gate.canonical, path);
+    return {
+      ok: true,
+      file: { path, content: gate.canonical, baseVersion: baseVersionOf(gate.canonical) },
+      findings: gate.findings,
+    };
+  }
+
+  async readTests(repo: ContentRepo, path: string): Promise<StoredText | undefined> {
+    let file: GatedFile;
+    try {
+      file = gatePath(repo, path, { intent: "read", kind: "tests" });
+    } catch (e) {
+      // "no tests yet" is a normal state
+      if (e instanceof Refusal && e.code === "path/not-found") return undefined;
+      throw e;
+    }
+    const raw = readFileSync(file.real, "utf8");
+    return { path, content: raw, baseVersion: baseVersionOf(raw) };
+  }
+
+  async createTests(repo: ContentRepo, path: string, text: string): Promise<StoredText> {
+    const tooLarge = sizeRefusal(text, this.#maxBytes);
+    if (tooLarge) throw new Refusal(tooLarge.code, `${path}: ${tooLarge.message}`);
+    const file = gatePath(repo, path, { intent: "create", kind: "tests" });
+    this.#createFile(file, text, path);
+    return { path, content: text, baseVersion: baseVersionOf(text) };
+  }
+
+  async replaceTests(
+    repo: ContentRepo,
+    path: string,
+    text: string,
+    baseVersion: string,
+  ): Promise<{ ok: true; baseVersion: string } | { ok: false; conflict: ContentConflictWire }> {
+    const tooLarge = sizeRefusal(text, this.#maxBytes);
+    if (tooLarge) throw new Refusal(tooLarge.code, `${path}: ${tooLarge.message}`);
+    const file = gatePath(repo, path, { intent: "write", kind: "tests" });
+    return this.#locked(file, async () => {
+      const disk = this.#keptText(file);
+      const current = baseVersionOf(disk);
+      if (current !== baseVersion) return { ok: false, conflict: conflictOf(path, disk) };
+      try {
+        await this.#replace(file, text, current);
+      } catch (e) {
+        if (e instanceof Changed) return { ok: false, conflict: conflictOf(path, e.current) };
+        throw e;
+      }
+      return { ok: true, baseVersion: baseVersionOf(text) };
+    });
+  }
+
+  async refContext(repo: ContentRepo): Promise<RefContext> {
+    return { models: (await this.list(repo)).models, modelsFolder: repo.models };
+  }
+
+  // ── internals ──
+
+  /** `fn` holding the lock of the gated file's real file */
+  #locked<T>(file: GatedFile, fn: () => Promise<T>): Promise<T> {
+    return withFileLock(file.real, file.path, fn, this.#lock);
+  }
+
+  /** the file's text, refused when its bytes would not survive a save */
+  #keptText(file: GatedFile): string {
+    const bytes = readFileSync(file.real);
+    const refused = bytesKeptRefusal(file.path, bytes);
+    if (refused) throw refused;
+    return bytes.toString("utf8");
+  }
+
+  #gate(repo: ContentRepo, path: string, text: string, lint: Lint) {
+    return contentGate(text, { path, lint, codec: docCodecForPath(path), refs: () => this.refContext(repo) });
+  }
+
+  /** the rename, after a second hash of the target: unchanged since the compare-and-set, or Changed */
+  async #replace(file: GatedFile, next: string, current: string): Promise<void> {
+    await replaceFile(file.real, next, {
+      fsync: true,
+      exactMode: true,
+      beforeRename: () => {
+        const now = readFileSync(file.real, "utf8");
+        if (baseVersionOf(now) !== current) throw new Changed(now);
+      },
+    });
+  }
+
+  /** a new file: its folders, then the file itself with O_EXCL (never over an existing one) */
+  #createFile(file: GatedFile, text: string, path: string): void {
+    mkdirSync(dirname(file.abs), { recursive: true });
+    let fd: number;
+    try {
+      fd = openSync(file.abs, "wx", 0o644);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "EEXIST") {
+        throw new Refusal("path/exists", `Refused: ${path} exists already; it is never replaced by a create.`);
+      }
+      throw e;
+    }
+    try {
+      writeFileSync(fd, text);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+  }
+}
