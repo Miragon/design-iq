@@ -1,0 +1,709 @@
+/**
+ * designIQ local's model tools over stdio (src/mcp/outline-tools.ts, edit-tools.ts,
+ * decision-tools.ts): get_outline per notation and view, edit_text round trips on
+ * the three text-lane notations with their refusals, edit_model and layout_model on
+ * BPMN processes, describe_operations, the DMN tools on process-documentation's
+ * decision and its tests, the BPMN engine's worker (its URL injectable, the process
+ * ending with the connection), and at the end a sweep: no model-visible result and
+ * no stderr line carries file syntax or a canary. The two bounded views are exempt
+ * as the design says: a Wardley or Event Storming element's own DSL line may carry
+ * its brackets, a Markdown section its own text; the canaries sit where neither
+ * shows them.
+ *
+ * Fixtures: a temp copy of process-documentation plus one model of every other
+ * notation (packages/notations' fixtures, a board, a Markdown guide), canaries in
+ * comments, foreign fields and extension elements, and broken files with the
+ * canary on the broken line. A failing assertion names the fixture, the tool and
+ * the view, never a canary or the file's text.
+ */
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { baseVersionOf } from "@designiq/content-core";
+
+import { rootIdOf } from "../src/domain/folder.ts";
+import { OUTLINE_BUDGET, SECTION_PAGE } from "../src/domain/outline/types.ts";
+import { ANSWER_LIMIT } from "../src/domain/text-edit/index.ts";
+import { canary } from "./fixtures.ts";
+import {
+  exampleCopy,
+  FILE_SYNTAX,
+  homeDir,
+  leaks,
+  type Recorded,
+  SERVER,
+  Session,
+  type SessionOptions,
+  type ToolAnswer,
+} from "./mcp-session.ts";
+import { tempDir } from "./temp-dir.ts";
+
+const REPO = fileURLToPath(new URL("../../..", import.meta.url));
+const fixture = (path: string): string => readFileSync(join(REPO, path), "utf8");
+
+const BPMN = "processes/order-to-cash.bpmn";
+const SUB = "processes/subprocesses/invoice-handling.bpmn";
+const DMN = "processes/credit-limit-check.dmn";
+const STORM = "processes/order-to-cash.storm";
+const OWM = "processes/tea.owm";
+const TT = "processes/sample.tt";
+const CM = "processes/conference.cm.json";
+const VC = "processes/porter.vc.json";
+const BOARD = "processes/discovery.board";
+const GUIDE = "processes/guide.md";
+const LARGE = "processes/large.bpmn";
+const BROKEN_BPMN = "processes/broken.bpmn";
+const LOSSY_BPMN = "processes/lossy.bpmn";
+const BROKEN_TT = "processes/broken.tt";
+const BROKEN_OWM = "processes/broken.owm";
+
+const NEW_TOOLS = [
+  "get_outline",
+  "edit_text",
+  "edit_model",
+  "describe_operations",
+  "layout_model",
+  "simulate_decision",
+  "analyze_decision",
+  "run_decision_tests",
+];
+
+const recorded: Recorded[] = [];
+const sessions: Session[] = [];
+/** canaries where no result may show them */
+const hidden: string[] = [];
+/** the raw answers exempt from the bracket check only: the bounded views (a DSL element's own line) and the
+ *  DMN tools' JSON, whose number arrays ("boundaries":[0,3]) are no coordinates */
+const boundedViews = new Set<string>();
+let content = "";
+let rootId = "";
+let plugin: Session;
+
+async function open(label: string, opts: SessionOptions = {}): Promise<Session> {
+  const s = await Session.open(label, recorded, opts);
+  sessions.push(s);
+  return s;
+}
+
+const disk = (path: string): string => readFileSync(join(content, path), "utf8");
+const bytes = (text: string): number => Buffer.byteLength(text, "utf8");
+const hide = (): string => {
+  const c = canary();
+  hidden.push(c);
+  return c;
+};
+
+/** a BPMN chain of `n` user tasks between a start and an end event, all drawn */
+function chain(n: number): string {
+  const ids = ["Start", ...Array.from({ length: n }, (_, i) => `Task_${i + 1}`), "End"];
+  const nodes = ids.map((id, i) => {
+    const kind = i === 0 ? "startEvent" : i === ids.length - 1 ? "endEvent" : "userTask";
+    const name = i === 0 ? "Request received" : i === ids.length - 1 ? "Request done" : `Check item ${i}`;
+    const io = [
+      ...(i > 0 ? [`<bpmn:incoming>Flow_${i}</bpmn:incoming>`] : []),
+      ...(i < ids.length - 1 ? [`<bpmn:outgoing>Flow_${i + 1}</bpmn:outgoing>`] : []),
+    ].join("");
+    return `<bpmn:${kind} id="${id}" name="${name}">${io}</bpmn:${kind}>`;
+  });
+  const flows = ids
+    .slice(1)
+    .map((id, i) => `<bpmn:sequenceFlow id="Flow_${i + 1}" sourceRef="${ids[i]}" targetRef="${id}" />`);
+  const shapes = ids.map((id, i) => {
+    const event = i === 0 || i === ids.length - 1;
+    return (
+      `<bpmndi:BPMNShape id="${id}_di" bpmnElement="${id}"><dc:Bounds x="${100 + i * 150}" y="${event ? 102 : 80}" ` +
+      `width="${event ? 36 : 100}" height="${event ? 36 : 80}" /></bpmndi:BPMNShape>`
+    );
+  });
+  const edges = ids.slice(1).map((_, i) => {
+    const x1 = 100 + i * 150 + (i === 0 ? 36 : 100);
+    const x2 = 100 + (i + 1) * 150;
+    return (
+      `<bpmndi:BPMNEdge id="Flow_${i + 1}_di" bpmnElement="Flow_${i + 1}"><di:waypoint x="${x1}" y="120" />` +
+      `<di:waypoint x="${x2}" y="120" /></bpmndi:BPMNEdge>`
+    );
+  });
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="Definitions_large" targetNamespace="http://bpmn.io/schema/bpmn">
+<bpmn:process id="large" name="Large" isExecutable="false">
+${[...nodes, ...flows].join("\n")}
+</bpmn:process>
+<bpmndi:BPMNDiagram id="BPMNDiagram_1"><bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="large">
+${[...shapes, ...edges].join("\n")}
+</bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
+</bpmn:definitions>
+`;
+}
+
+const BOARD_TEXT = (extra: string): string =>
+  [
+    { format: "structured-model", meta: { title: "Discovery board", version: 1, extra }, version: 1 },
+    { id: "e_1", kind: "edge", label: "feeds", source: "n_model", target: "n_note" },
+    { id: "n_model", kind: "node", type: "model", file: BPMN, x: 10, y: 20, width: 300, height: 200, z: "b" },
+    {
+      id: "n_note",
+      kind: "node",
+      type: "text",
+      text: "Ask finance about the limit",
+      x: 400,
+      y: 20,
+      width: 200,
+      height: 100,
+      z: "c",
+    },
+  ]
+    .map((line) => JSON.stringify(line))
+    .join("\n") + "\n";
+
+before(async () => {
+  content = exampleCopy();
+  const write = (path: string, text: string): void => writeFileSync(join(content, path), text);
+  const plant = (path: string, edit: (text: string) => string): void => write(path, edit(disk(path)));
+  plant(BPMN, (t) => t.replace("?>\n", () => `?>\n<!-- ${hide()} -->\n`));
+  plant(SUB, (t) => t.replace("?>\n", () => `?>\n<!-- ${hide()} -->\n`));
+  plant(DMN, (t) => t.replace("?>\n", () => `?>\n<!-- ${hide()} -->\n`));
+  plant("processes/credit-limit-check.tests.yaml", (t) => `${t}# ${hide()}\n`);
+  plant(STORM, (t) => `${t}// ${hide()}\n`);
+  write(OWM, `${fixture("packages/notations/test/fixtures/tea.owm")}// ${hide()}\n`);
+  const foreign = (path: string): string => {
+    const data = JSON.parse(fixture(path)) as Record<string, unknown>;
+    return `${JSON.stringify({ ...data, "x-designiq-test": hide() }, null, 2)}\n`;
+  };
+  write(TT, foreign("packages/notations/test/fixtures/sample.tt"));
+  write(CM, foreign("packages/notations/test/fixtures/conference.cm.json"));
+  write(VC, foreign("packages/notations/test/fixtures/porter.vc.json"));
+  write(BOARD, BOARD_TEXT(hide()));
+  write(
+    GUIDE,
+    `# Guide\n\nIntro for everyone.\n\n## Install\n\nRun it. ${hide()}\n\n## Use\n\nOpen the modeler and draw.\n\n` +
+      "## Notes\n\nThe modeler saves on its own.\n",
+  );
+  write(LARGE, chain(300));
+  // broken files, the canary on the broken line
+  write(BROKEN_BPMN, `${hide()} hello\n`);
+  const lossy = hide();
+  write(
+    LOSSY_BPMN,
+    disk(SUB).replace(/<bpmn:userTask ([^>]*)>/, (m) => `${m}<bpmn:${lossy}>x</bpmn:${lossy}>`),
+  );
+  write(BROKEN_TT, `{"version": 3, "title": ${hide()}}\n`);
+  write(BROKEN_OWM, `title Broken\ncomponent Tea [0.63, 0.81]\ncomponent ${hide()} [0.5\n`);
+  const files = [BPMN, SUB, DMN, "processes/credit-limit-check.tests.yaml", STORM, OWM, TT, CM, VC, BOARD, GUIDE];
+  const planted = [...files, BROKEN_BPMN, LOSSY_BPMN, BROKEN_TT, BROKEN_OWM].map(disk).join("\n");
+  assert.ok(
+    hidden.every((c) => planted.includes(c)),
+    "fixture: every canary is planted",
+  );
+  rootId = rootIdOf(realpathSync.native(content));
+  plugin = await open("plugin", { kind: "plugin", env: { DESIGNIQ_ROOT: content } });
+});
+
+after(async () => {
+  for (const s of sessions) await s.close().catch(() => undefined);
+});
+
+const outline = (s: Session, path: string, view?: Record<string, unknown>): Promise<ToolAnswer> =>
+  s.call("get_outline", view === undefined ? { path } : { path, view });
+
+/** the version get_outline names on its second line */
+const versionOf = (answer: ToolAnswer): string => /^baseVersion (\S+)$/m.exec(answer.text)?.[1] ?? "";
+
+// ── registration ────────────────────────────────────────────────────────────
+
+test("both kinds list the model tools, each description names designIQ", async () => {
+  const mcpb = await open("mcpb", { kind: "mcpb", ui: true, env: { DESIGNIQ_ROOT: content } });
+  for (const s of [plugin, mcpb]) {
+    const { tools } = await s.client.listTools();
+    for (const name of NEW_TOOLS) {
+      const t = tools.find((x) => x.name === name);
+      assert.ok(t, `${s.label}: ${name} is listed`);
+      assert.ok(t.description?.includes("designIQ"), `${s.label}: ${name} names designIQ`);
+      assert.equal((t._meta as { ui?: unknown } | undefined)?.ui, undefined, `${s.label}: ${name} is model-visible`);
+      assert.ok(bytes(t.description ?? "") < 1200, `${s.label}: ${name}'s description stays short`);
+    }
+  }
+});
+
+// ── get_outline ─────────────────────────────────────────────────────────────
+
+test("get_outline: an overview of every notation within the budget, with its counts and version, never the file", async () => {
+  const cases: Array<[string, string, RegExp]> = [
+    [BPMN, "bpmn", /userTask Task_validate_order "Validate order"/],
+    [DMN, "dmn", /Rule_key_account/],
+    [OWM, "wardley", /Cup of Tea/],
+    [STORM, "event-storming", /event event_order_placed "Order Placed"/],
+    [TT, "team-topology", /Checkout & Payments/],
+    [CM, "context-map", /User Access/],
+    [VC, "value-chain", /\S/],
+    [BOARD, "board", /Ask finance about the limit/],
+    [GUIDE, "markdown", /## Install/],
+  ];
+  for (const [path, notation, shows] of cases) {
+    const answer = await outline(plugin, path);
+    assert.equal(answer.isError, false, `${notation} overview: answered`);
+    assert.ok(answer.text.startsWith(`${path} · `), `${notation} overview: the header names the path`);
+    assert.equal(versionOf(answer), baseVersionOf(disk(path)), `${notation} overview: the version line`);
+    assert.match(answer.text, shows, `${notation} overview: shows the model`);
+    assert.ok(bytes(answer.text) <= OUTLINE_BUDGET, `${notation} overview: within the budget`);
+    const structured = answer.structured as { notation?: string; text?: string; counts?: object; view?: string };
+    assert.equal(structured.notation, notation, `${notation} overview: structured notation`);
+    assert.equal(structured.view, "overview", `${notation} overview: structured view`);
+    assert.equal(structured.text, answer.text, `${notation} overview: structuredContent repeats the text`);
+    assert.ok(Object.keys(structured.counts ?? {}).length > 0, `${notation} overview: counts`);
+  }
+});
+
+test("get_outline: the views per notation, and the views a notation does not have refused", async () => {
+  const ok = async (path: string, view: Record<string, unknown>, shows: RegExp, label: string): Promise<ToolAnswer> => {
+    const answer = await outline(plugin, path, view);
+    assert.equal(answer.isError, false, `${label}: answered`);
+    assert.match(answer.text, shows, `${label}: shows what it asks for`);
+    assert.ok(bytes(answer.text) <= OUTLINE_BUDGET, `${label}: within the budget`);
+    return answer;
+  };
+  const refused = async (path: string, view: Record<string, unknown>, code: string, label: string): Promise<void> => {
+    const answer = await outline(plugin, path, view);
+    assert.equal(answer.isError, true, `${label}: refused`);
+    assert.equal(answer.structured?.code, code, `${label}: code`);
+  };
+
+  await ok(BPMN, { kind: "element", id: "Task_check_credit" }, /calledDecision=credit-limit-check/, "bpmn element");
+  await ok(BPMN, { kind: "around", id: "Task_check_credit", depth: 1 }, /around Task_check_credit/, "bpmn around");
+  await ok(BPMN, { kind: "scope", id: "EventSubProcess_customer_support" }, /Task_handle_inquiry/, "bpmn scope");
+  await ok(BPMN, { kind: "find", text: "invoice" }, /CallActivity_invoice_handling/, "bpmn find");
+  await refused(BPMN, { kind: "rules" }, "outline/view-not-supported", "bpmn rules");
+  await refused(BPMN, { kind: "section", id: "s1" }, "outline/view-not-supported", "bpmn section");
+  await refused(BPMN, { kind: "element", id: "Task_nope" }, "bpmn-edit/not-found", "bpmn unknown element");
+
+  await ok(DMN, { kind: "rules", from: 2, to: 3 }, /Rule_too_many_overdue[\s\S]*Rule_key_account/, "dmn rules");
+  await ok(DMN, { kind: "element", id: "Rule_key_account" }, /Rule_key_account/, "dmn element");
+  await ok(DMN, { kind: "find", text: "segment" }, /Customer segment/, "dmn find");
+
+  const tea = await ok(OWM, { kind: "element", id: "Tea" }, /L\d+: component Tea \[0\.63, 0\.81\]/, "wardley element");
+  boundedViews.add(tea.raw);
+  await ok(OWM, { kind: "around", id: "Cup of Tea" }, /Hot Water/, "wardley around");
+  await ok(OWM, { kind: "find", text: "water" }, /Hot Water/, "wardley find");
+  await refused(OWM, { kind: "rules" }, "outline/view-not-supported", "wardley rules");
+
+  const shipped = await ok(
+    STORM,
+    { kind: "element", id: "Order Shipped" },
+    /L\d+: event Order Shipped \[/,
+    "storm element",
+  );
+  boundedViews.add(shipped.raw);
+  await ok(TT, { kind: "find", text: "checkout" }, /Checkout/, "team topology find");
+  await ok(CM, { kind: "find", text: "access" }, /User Access/, "context map find");
+  await ok(BOARD, { kind: "find", text: "note" }, /n_note/, "board find");
+  await refused(TT, { kind: "section", id: "s1" }, "outline/view-not-supported", "team topology section");
+
+  const overview = await outline(plugin, GUIDE);
+  const use = /\b(s\d+) ## Use\b/.exec(overview.text)?.[1];
+  assert.ok(use, "markdown overview: names the Use section");
+  const section = await outline(plugin, GUIDE, { kind: "section", id: use });
+  assert.equal(section.isError, false, "markdown section: answered");
+  assert.match(section.text, /Open the modeler and draw\./, "markdown section: the section's own text");
+  assert.ok(bytes(section.text) <= SECTION_PAGE + 80, "markdown section: one page and the version line");
+  await refused(GUIDE, { kind: "section", id: "s99" }, "outline/unknown", "markdown unknown section");
+});
+
+test("get_outline: a large BPMN process is cut to the budget and names the views that show the rest", async () => {
+  const answer = await outline(plugin, LARGE);
+  assert.equal(answer.isError, false, "large bpmn: answered");
+  assert.ok(bytes(answer.text) <= OUTLINE_BUDGET, "large bpmn: within the budget");
+  assert.equal(answer.structured?.truncated, true, "large bpmn: truncated");
+  assert.match(answer.text.split("\n").at(-1) ?? "", /^\+\d+ more lines \(use view element, around, scope or find\)$/);
+  const around = await outline(plugin, LARGE, { kind: "around", id: "Task_150", depth: 2 });
+  assert.match(around.text, /Task_148[\s\S]*Task_152/, "large bpmn around: the neighbourhood");
+});
+
+test("get_outline: a file that does not read is refused with rule ids and lines, never the parser's words", async () => {
+  const [broken, lossy, json] = [
+    await outline(plugin, BROKEN_BPMN),
+    await outline(plugin, LOSSY_BPMN),
+    await outline(plugin, BROKEN_TT),
+  ];
+  assert.equal(broken.isError, true, "broken bpmn: refused");
+  assert.match(broken.text, /validate names the line/, "broken bpmn: points to validate");
+  assert.equal(lossy.isError, false, "lossy bpmn: outlined");
+  assert.match(
+    lossy.text,
+    /^import: the engine cannot read 1 part of the file/m,
+    "lossy bpmn: the import line counted",
+  );
+  assert.equal(json.structured?.code, "outline/unreadable", "broken team topology: refused");
+  assert.match(json.text, /json\/parse line 1/, "broken team topology: the rule and the line");
+});
+
+// ── edit_text ───────────────────────────────────────────────────────────────
+
+/** the exact DSL line view element names for `id` */
+async function dslLine(path: string, id: string): Promise<string> {
+  const answer = await outline(plugin, path, { kind: "element", id });
+  boundedViews.add(answer.raw);
+  const line = /^\s+L\d+: (.*)$/m.exec(answer.text)?.[1];
+  assert.ok(line, `${path} element ${id}: a DSL line`);
+  return line;
+}
+
+test("edit_text: a Wardley Map, an Event Storming board and a Markdown document round trip, the report derived", async () => {
+  // Wardley: a component added after an anchor line taken from view element
+  const anchor = await dslLine(OWM, "Public");
+  const before = disk(OWM);
+  const added = await plugin.call("edit_text", {
+    path: OWM,
+    find: anchor,
+    replace: `${anchor}\ncomponent Milk [0.6, 0.5]`,
+  });
+  assert.equal(added.isError, false, "wardley edit_text: saved");
+  assert.deepEqual((added.structured as { report: { added: string[] } }).report.added, ["Milk"], "wardley: the report");
+  assert.equal(added.structured?.baseVersion, baseVersionOf(disk(OWM)), "wardley: the new version is the disk's");
+  assert.equal(disk(OWM).split("\n").length, before.split("\n").length + 1, "wardley: one line more, nothing else");
+  assert.ok(!added.text.includes("[0.6, 0.5]"), "wardley: the answer holds no replaced text");
+  const milk = await outline(plugin, OWM, { kind: "find", text: "milk" });
+  assert.match(milk.text, /Milk/, "wardley: the outline shows the new component");
+
+  // Event Storming: the hotspot renamed through its own DSL line
+  const hotspot = await dslLine(STORM, "Double payment on retry?");
+  const renamed = await plugin.call("edit_text", {
+    path: STORM,
+    find: hotspot,
+    replace: hotspot.replace("Double payment on retry?", "Payment charged twice?"),
+  });
+  assert.equal(renamed.isError, false, "storm edit_text: saved");
+  assert.deepEqual(
+    (renamed.structured as { report: { renamed: unknown[] } }).report.renamed,
+    [{ from: "Double payment on retry?", to: "Payment charged twice?" }],
+    "storm: the rename in the report",
+  );
+
+  // Markdown: one sentence in one section
+  const notes = await plugin.call("edit_text", {
+    path: GUIDE,
+    find: "The modeler saves on its own.",
+    replace: "The modeler saves on its own, 1.5 s after the last edit.",
+  });
+  assert.equal(notes.isError, false, "markdown edit_text: saved");
+  assert.match(String((notes.structured as { report: { section?: string } }).report.section), /^s\d+$/);
+  assert.match(disk(GUIDE), /1\.5 s after the last edit/, "markdown: the disk has the edit");
+  for (const answer of [added, renamed, notes]) {
+    assert.ok(bytes(JSON.stringify(answer.structured)) <= ANSWER_LIMIT, "edit_text: the answer within 4 KB");
+  }
+});
+
+test("edit_text: refusals leave the file as it was and carry counts and ids, never text", async () => {
+  const refuse = async (
+    path: string,
+    find: string,
+    replace: string,
+    code: string,
+    label: string,
+  ): Promise<ToolAnswer> => {
+    const before = disk(path);
+    const answer = await plugin.call("edit_text", { path, find, replace });
+    assert.equal(answer.isError, true, `${label}: refused`);
+    assert.equal(answer.structured?.code, code, `${label}: code`);
+    assert.equal(disk(path), before, `${label}: the file is unchanged`);
+    return answer;
+  };
+  const hotWater = await dslLine(OWM, "Hot Water");
+  const loss = await refuse(
+    OWM,
+    hotWater,
+    hotWater.replace("Hot Water", "Boiling Water"),
+    "text-edit/loss",
+    "wardley rename that leaves links dangling",
+  );
+  assert.ok(Array.isArray(loss.structured?.ids), "loss: names what got lost");
+  const tea = await dslLine(OWM, "Tea");
+  await refuse(OWM, tea, tea.replace(/\]$/, ""), "text-edit/parse", "wardley line that no longer reads");
+  const nowhere = await refuse(STORM, "no such sticky anywhere", "x", "text-edit/no-match", "storm no match");
+  assert.equal(nowhere.structured?.count, 0, "no match: count 0");
+  const ambiguous = await refuse(GUIDE, "modeler", "editor", "text-edit/ambiguous", "markdown ambiguous");
+  assert.ok(Number(ambiguous.structured?.count) >= 2, "ambiguous: the count");
+  assert.ok(
+    (ambiguous.structured?.ids as string[]).every((id) => /^s\d+$/.test(id)),
+    "ambiguous: section ids",
+  );
+  await refuse(
+    GUIDE,
+    "Intro for everyone.\n\n## Install",
+    "Intro.\n\n## Setup",
+    "text-edit/spans-sections",
+    "markdown spans",
+  );
+  const bpmn = await refuse(BPMN, "Validate order", "Check order", "text-edit/not-text-lane", "bpmn edit_text");
+  assert.match(bpmn.text, /edit_model/, "bpmn edit_text: points to edit_model");
+
+  // a pinned version that is not the file's is a conflict: nothing written
+  const before = disk(STORM);
+  const stale = await plugin.call("edit_text", {
+    path: STORM,
+    find: "title Order to Cash",
+    replace: "title Order to Cash (draft)",
+    baseVersion: baseVersionOf("an older text"),
+  });
+  assert.equal(stale.structured?.conflict, true, "pinned stale version: a conflict");
+  assert.equal(disk(STORM), before, "pinned stale version: nothing written");
+
+  // a file that already has a parse problem: the edit elsewhere saves, the old problem is listed by line
+  const mended = await plugin.call("edit_text", {
+    path: BROKEN_OWM,
+    find: "title Broken",
+    replace: "title Mended later",
+  });
+  assert.equal(mended.isError, false, "broken wardley: an edit elsewhere saves");
+  assert.match(mended.text, /wardley\/parse line \d+/, "broken wardley: the problem the file already had, by line");
+});
+
+// ── edit_model, layout_model, describe_operations ───────────────────────────
+
+test("edit_model on a BPMN process: add a task, rename one, a dry run, a refused op, a pinned conflict", async () => {
+  const add = await plugin.call("edit_model", {
+    path: BPMN,
+    ops: [{ op: "add", kind: "userTask", name: "Pack goods", after: "Task_fulfill_order", as: "$pack" }],
+  });
+  assert.equal(add.isError, false, "add: answered");
+  const added = add.structured as { written: boolean; created: string[]; aliases: string[]; baseVersion: string };
+  assert.equal(added.written, true, "add: saved");
+  assert.ok(
+    added.created.some((c) => c.startsWith('userTask userTask_packGoods "Pack goods"')),
+    "add: created",
+  );
+  assert.deepEqual(added.aliases, ["$pack = userTask_packGoods"], "add: the alias");
+  assert.equal(added.baseVersion, baseVersionOf(disk(BPMN)), "add: the new version is the disk's");
+  const shown = await outline(plugin, BPMN, { kind: "element", id: "userTask_packGoods" });
+  assert.match(shown.text, /userTask userTask_packGoods "Pack goods"/, "add: the outline shows it");
+
+  const rename = await plugin.call("edit_model", {
+    path: BPMN,
+    ops: [{ op: "set", id: "Task_validate_order", set: { name: "Check order" } }],
+  });
+  assert.ok(
+    (rename.structured as { changed: string[] }).changed.some((c) => c.includes("Task_validate_order")),
+    "rename: changed",
+  );
+  assert.match(disk(BPMN), /name="Check order"/, "rename: on disk");
+
+  const before = disk(BPMN);
+  const dry = await plugin.call("edit_model", {
+    path: BPMN,
+    ops: [{ op: "add", kind: "userTask", name: "Wrap goods", after: "userTask_packGoods" }],
+    dryRun: true,
+  });
+  const dryOut = dry.structured as { written: boolean; dryRun: boolean; wouldSave: boolean; created: string[] };
+  assert.deepEqual([dryOut.written, dryOut.dryRun, dryOut.wouldSave], [false, true, true], "dry run: not written");
+  assert.ok(dryOut.created.length > 0, "dry run: the same report as an edit");
+  assert.equal(disk(BPMN), before, "dry run: the file is unchanged");
+
+  const unknown = await plugin.call("edit_model", {
+    path: BPMN,
+    ops: [{ op: "set", id: "Task_nope", set: { name: "x" } }],
+  });
+  assert.equal(unknown.isError, true, "refused op: an error");
+  assert.equal(unknown.structured?.code, "bpmn-edit/not-found", "refused op: the engine's code");
+  assert.match(unknown.text, /get_outline/, "refused op: local tool words");
+  assert.ok(!/get_process_outline|edit_process|validate_bpmn/.test(unknown.text), "refused op: no Live Host words");
+  const badOp = await plugin.call("edit_model", { path: BPMN, ops: [{ op: "rename", id: "Task_1" }] });
+  assert.equal(badOp.structured?.code, "bpmn-edit/usage", "an unknown op: the engine's usage refusal");
+  assert.equal(disk(BPMN), before, "refused ops: the file is unchanged");
+
+  const stale = await plugin.call("edit_model", {
+    path: BPMN,
+    ops: [{ op: "set", id: "Task_fulfill_order", set: { name: "Ship order" } }],
+    baseVersion: baseVersionOf("an older text"),
+  });
+  assert.deepEqual([stale.structured?.ok, stale.structured?.conflict], [false, true], "pinned stale: conflict");
+  assert.equal(disk(BPMN), before, "pinned stale: nothing written");
+
+  const storm = await plugin.call("edit_model", { path: STORM, ops: [{ op: "add" }] });
+  assert.equal(storm.structured?.code, "edit-model/no-engine", "event storming: no engine in phase 1");
+  assert.match(storm.text, /edit_text/, "event storming: points to edit_text");
+  const tt = await plugin.call("edit_model", { path: TT, ops: [{ op: "add" }] });
+  assert.match(tt.text, /open_team_topology_modeler/, "team topology: points to its modeler");
+});
+
+test("edit_model: an engine that cannot read or would drop content says so without quoting the file", async () => {
+  for (const path of [BROKEN_BPMN, LOSSY_BPMN]) {
+    const before = disk(path);
+    for (const tool of ["edit_model", "layout_model"] as const) {
+      const answer =
+        tool === "edit_model"
+          ? await plugin.call(tool, { path, ops: [{ op: "set", id: "Task_x", set: { name: "x" } }] })
+          : await plugin.call(tool, { path, mode: "tidy" });
+      assert.equal(answer.isError, true, `${path} ${tool}: refused`);
+      assert.match(answer.text, /validate names/, `${path} ${tool}: points to validate`);
+      assert.equal(disk(path), before, `${path} ${tool}: unchanged`);
+    }
+  }
+});
+
+test("layout_model: tidy and redraw on a BPMN process; expand only with redraw", async () => {
+  const tidy = await plugin.call("layout_model", { path: SUB, mode: "tidy" });
+  assert.equal(tidy.isError, false, "tidy: answered");
+  const before = disk(SUB);
+  const redraw = await plugin.call("layout_model", { path: SUB, mode: "redraw" });
+  assert.equal(redraw.isError, false, "redraw: answered");
+  const out = redraw.structured as { written: boolean; drawing: string[]; baseVersion: string };
+  assert.ok(out.drawing.length > 0, "redraw: what the drawing ops did");
+  if (out.written) assert.notEqual(disk(SUB), before, "redraw: the geometry changed");
+  assert.equal(out.baseVersion, baseVersionOf(disk(SUB)), "redraw: the version is the disk's");
+  const usage = await plugin.call("layout_model", { path: SUB, mode: "tidy", expand: ["x"] });
+  assert.equal(usage.structured?.code, "bpmn-edit/usage", "expand with tidy: refused");
+
+  const large = await plugin.call("layout_model", { path: LARGE, mode: "redraw", dryRun: true });
+  assert.equal(large.isError, false, "large redraw dry run: answered");
+  assert.ok(bytes(JSON.stringify(large.structured)) <= ANSWER_LIMIT, "large redraw: the report within 4 KB");
+  assert.ok(bytes(large.text) <= ANSWER_LIMIT, "large redraw: the text within 4 KB");
+});
+
+test("describe_operations: the BPMN operations from the pinned engine; other notations say what to use", async () => {
+  const bpmn = await plugin.call("describe_operations", { notation: "bpmn" });
+  assert.equal(bpmn.structured?.engine, true, "bpmn: an engine");
+  assert.match(bpmn.text, /^add\s+kind\*/m, "bpmn: the ops table");
+  assert.match(bpmn.text, /Kinds: /, "bpmn: the kinds");
+  assert.ok(!/edit_process|get_process_outline|layout_process/.test(bpmn.text), "bpmn: local tool words");
+  for (const [notation, points] of [
+    ["wardley", /edit_text/],
+    ["dmn", /simulate_decision/],
+    ["board", /text editor/],
+  ] as const) {
+    const answer = await plugin.call("describe_operations", { notation });
+    assert.equal(answer.structured?.engine, false, `${notation}: no engine yet`);
+    assert.match(answer.text, points, `${notation}: what to use instead`);
+  }
+});
+
+// ── DMN ─────────────────────────────────────────────────────────────────────
+
+test("the DMN tools: simulate, analyze and run the tests of process-documentation's decision", async () => {
+  const exempt = (answer: ToolAnswer): ToolAnswer => (boundedViews.add(answer.raw), answer);
+  const sim = await plugin.call("simulate_decision", {
+    path: DMN,
+    given: { customerSegment: "blocked", orderValue: 50, overdueInvoices: 0 },
+  });
+  assert.equal(sim.isError, false, "simulate: answered");
+  const simulated = JSON.parse(sim.text) as { decisions: Array<{ value: unknown; matchedRules: string[] }> };
+  assert.equal(simulated.decisions[0]?.value, "reject", "simulate: the outcome");
+  assert.ok(simulated.decisions[0]?.matchedRules.includes("Rule_blocked_customer"), "simulate: the rule that fired");
+  assert.deepEqual(sim.structured, simulated, "simulate: structuredContent repeats the text");
+
+  exempt(sim);
+  const analysis = exempt(await plugin.call("analyze_decision", { path: DMN }));
+  const analyzed = JSON.parse(analysis.text) as { ok: boolean; baseVersion: string; variables: unknown[] };
+  assert.equal(analyzed.ok, true, "analyze: no findings");
+  assert.equal(analyzed.baseVersion, baseVersionOf(disk(DMN)), "analyze: the version it analysed");
+  assert.equal(analyzed.variables.length, 3, "analyze: three variables");
+
+  const run = exempt(await plugin.call("run_decision_tests", { path: DMN }));
+  const ran = JSON.parse(run.text) as { cases: Array<{ status: string; name: string }>; testsPath: string };
+  assert.equal(ran.cases.length, 7, "run: the stored suite's seven cases");
+  assert.ok(
+    ran.cases.every((c) => c.status === "pass"),
+    "run: all pass",
+  );
+  assert.equal(ran.testsPath, "processes/credit-limit-check.tests.yaml", "run: the suite it ran");
+  assert.ok(!/^\s*(cases|- name|given|expect):/m.test(run.text), "run: parsed cases, never the YAML");
+
+  const trial = exempt(
+    await plugin.call("run_decision_tests", {
+      path: DMN,
+      cases: [{ name: "a trial", given: { customerSegment: "standard", orderValue: 10, overdueInvoices: 0 } }],
+    }),
+  );
+  const tried = JSON.parse(trial.text) as { testsPath: string | null; cases: Array<{ status: string }> };
+  assert.equal(tried.testsPath, null, "trial: nothing stored");
+  assert.equal(tried.cases[0]?.status, "pending", "trial: a case without an expectation is pending");
+
+  const notDmn = await plugin.call("simulate_decision", { path: BPMN, given: {} });
+  assert.equal(notDmn.structured?.code, "decision/not-dmn", "simulate on a BPMN process: refused");
+
+  // the decision modeler's calls: {repo: <root id>, path}, no key, the Live Host's JSON as the first text block
+  const mcpb = sessions.find((s) => s.label === "mcpb")!;
+  await mcpb.app("get_model_content", { path: DMN });
+  const widget = exempt(await mcpb.call("analyze_decision", { repo: rootId, path: DMN }));
+  assert.equal(widget.isError, false, "the modeler's analyze_decision: answered");
+  assert.equal((JSON.parse(widget.text) as { path: string }).path, DMN, "the modeler's analyze_decision: JSON");
+  const widgetRun = exempt(await mcpb.call("run_decision_tests", { repo: rootId, path: DMN }));
+  assert.equal((JSON.parse(widgetRun.text) as { cases: unknown[] }).cases.length, 7, "the modeler's run");
+});
+
+// ── the BPMN engine's worker ────────────────────────────────────────────────
+
+test("the BPMN engine: its worker URL is injectable, and the server ends with the connection after a BPMN call", async () => {
+  const worker = fileURLToPath(new URL("../../../packages/model-engines/src/bpmn/engine-worker.ts", import.meta.url));
+  const given = await open("plugin worker", {
+    kind: "plugin",
+    env: { DESIGNIQ_ROOT: content },
+    extraArgs: ["--engine-worker", worker],
+  });
+  const answer = await outline(given, SUB);
+  assert.equal(answer.isError, false, "--engine-worker: the engine runs on the named worker");
+  const missing = await open("plugin no worker", {
+    kind: "plugin",
+    env: { DESIGNIQ_ROOT: content },
+    extraArgs: ["--engine-worker", join(tempDir("designiq-worker-"), "missing-worker.js")],
+  });
+  const failed = await outline(missing, SUB);
+  assert.equal(failed.isError, true, "a missing worker: refused");
+  assert.equal(failed.structured?.code, "bpmn-engine/failed", "a missing worker: the engine did not start");
+
+  const child = spawn(process.execPath, [SERVER, "--kind", "plugin", "--root", content], {
+    env: { PATH: process.env.PATH ?? "", HOME: homeDir() },
+    cwd: tempDir("designiq-cwd-"),
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  let stdout = "";
+  child.stdout.on("data", (d: Buffer) => (stdout += String(d)));
+  child.stderr.on("data", () => undefined);
+  const exited = new Promise<number | null>((done) => child.once("exit", (code) => done(code)));
+  const send = (m: object): void => {
+    child.stdin.write(`${JSON.stringify(m)}\n`);
+  };
+  const answered = (id: number): Promise<void> =>
+    new Promise((done, fail) => {
+      const timer = setInterval(() => {
+        if (stdout.split("\n").some((l) => l.includes(`"id":${id}`))) {
+          clearInterval(timer);
+          done();
+        }
+      }, 50);
+      setTimeout(() => (clearInterval(timer), fail(new Error(`no answer to request ${id}`))), 60_000);
+    });
+  send({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "initialize",
+    params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "raw", version: "0" } },
+  });
+  await answered(1);
+  send({ jsonrpc: "2.0", method: "notifications/initialized" });
+  send({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "get_outline", arguments: { path: SUB } } });
+  await answered(2);
+  assert.match(stdout, /callActivity|userTask/, "the BPMN call answered through the worker");
+  child.stdin.end();
+  const timeout = new Promise<"timeout">((done) => setTimeout(() => done("timeout"), 15_000).unref());
+  const code = await Promise.race([exited, timeout]);
+  if (code === "timeout") child.kill("SIGKILL");
+  assert.notEqual(code, "timeout", "the server ends once the client closes, its engine worker with it");
+});
+
+// ── the sweep ───────────────────────────────────────────────────────────────
+
+test("no model-visible result or stderr line carries file syntax or a canary", () => {
+  assert.ok(recorded.filter((r) => r.visible).length > 60, "the sweep has results to look at");
+  const brackets = FILE_SYNTAX.filter((n) => n instanceof RegExp);
+  const syntax = FILE_SYNTAX.filter((n) => !(n instanceof RegExp));
+  assert.deepEqual(leaks(recorded, syntax), [], "file syntax in a model-visible result");
+  const outsideBounded = recorded.filter((r) => !boundedViews.has(r.text));
+  assert.deepEqual(leaks(outsideBounded, brackets), [], "coordinate brackets outside an element's own DSL line");
+  assert.deepEqual(leaks(recorded, hidden), [], "a canary in a model-visible result");
+  for (const s of sessions) {
+    const bad = s.stderr.filter((line) => hidden.some((x) => line.includes(x)) || /^\s+at /.test(line));
+    assert.equal(bad.length, 0, `${s.label}: stderr carries a canary or a stack`);
+  }
+});
