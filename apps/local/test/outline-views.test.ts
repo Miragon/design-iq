@@ -401,6 +401,23 @@ test("dmn element, around, scope and find", () => {
   assert.ok(find.text.includes("InputData_segment") && find.text.includes("Input_segment"), "dmn find");
 });
 
+test("dmn element on a column whose id begins another column's id shows its own column", () => {
+  // Input_order follows Input_order_value: a match by the id's prefix found the longer one first
+  const prefixed: Model = {
+    notation: "dmn",
+    path: "processes/prefixed.dmn",
+    text: DMN.replace('id="Input_overdue"', 'id="Input_order"'),
+  };
+  const shorter = run(prefixed, { kind: "element", id: "Input_order" });
+  assert.ok(shorter.ok, "dmn element Input_order: answered");
+  assert.equal(shorter.text.split("\n")[1], 'in Input_order "Overdue invoices" overdueInvoices: number');
+  const longer = run(prefixed, { kind: "element", id: "Input_order_value" });
+  assert.ok(
+    longer.ok && longer.text.split("\n")[1]!.startsWith("in Input_order_value "),
+    "dmn element Input_order_value",
+  );
+});
+
 // ── Markdown ────────────────────────────────────────────────────────────────
 
 test("markdown overview: the section tree with ids, headings, line ranges and fences", () => {

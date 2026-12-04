@@ -72,20 +72,22 @@ function decisionHead(model: DerivedDecision, decision: DecisionView, rows: read
     lines.push(
       `  table ${policy} · ${decision.inputs.length} ${decision.inputs.length === 1 ? "input" : "inputs"} · ${decision.outputs.length} ${decision.outputs.length === 1 ? "output" : "outputs"} · ${range}`,
     );
-    for (const input of decision.inputs) {
-      const label = input.label && input.label !== input.expression ? ` "${cut(input.label)}"` : "";
-      lines.push(
-        `  in ${cut(input.id, ITEM_TEXT_CAP)}${label} ${cut(input.expression || "-")}: ${cut(input.typeRef, 40)}${values(input.inputValues)}`,
-      );
-    }
-    for (const output of decision.outputs) {
-      const label = output.label && output.label !== output.name ? ` "${cut(output.label)}"` : "";
-      lines.push(
-        `  out ${cut(output.id, ITEM_TEXT_CAP)}${label} ${cut(output.name || "-")}: ${cut(output.typeRef, 40)}${values(output.outputValues)}`,
-      );
-    }
+    for (const input of decision.inputs) lines.push(`  ${inputLine(input)}`);
+    for (const output of decision.outputs) lines.push(`  ${outputLine(output)}`);
   }
   return lines;
+}
+
+/** an input column: `in <id> "<label>" <expression>: <type>` */
+function inputLine(input: DecisionView["inputs"][number]): string {
+  const label = input.label && input.label !== input.expression ? ` "${cut(input.label)}"` : "";
+  return `in ${cut(input.id, ITEM_TEXT_CAP)}${label} ${cut(input.expression || "-")}: ${cut(input.typeRef, 40)}${values(input.inputValues)}`;
+}
+
+/** an output column: `out <id> "<label>" <name>: <type>` */
+function outputLine(output: DecisionView["outputs"][number]): string {
+  const label = output.label && output.label !== output.name ? ` "${cut(output.label)}"` : "";
+  return `out ${cut(output.id, ITEM_TEXT_CAP)}${label} ${cut(output.name || "-")}: ${cut(output.typeRef, 40)}${values(output.outputValues)}`;
 }
 
 function inputDataLine(model: DerivedDecision, input: DerivedDecision["inputData"][number]): string {
@@ -135,29 +137,11 @@ function resolve(
   for (const decision of model.decisions) add({ kind: "decision", decision }, decision.id, decision.name);
   for (const input of model.inputData) add({ kind: "inputData", input }, input.id, input.name);
   for (const decision of model.decisions) {
-    const head = decisionHead(model, decision, rows);
-    for (const input of decision.inputs) {
-      add(
-        {
-          kind: "column",
-          decision,
-          line: head.find((l) => l.startsWith(`  in ${cut(input.id, ITEM_TEXT_CAP)}`))?.trim() ?? input.id,
-        },
-        input.id,
-        input.label,
-      );
-    }
-    for (const output of decision.outputs) {
-      add(
-        {
-          kind: "column",
-          decision,
-          line: head.find((l) => l.startsWith(`  out ${cut(output.id, ITEM_TEXT_CAP)}`))?.trim() ?? output.id,
-        },
-        output.id,
-        output.label,
-      );
-    }
+    // the column's own line, as the decision's head words it (never a line found by an id's prefix)
+    for (const input of decision.inputs)
+      add({ kind: "column", decision, line: inputLine(input) }, input.id, input.label);
+    for (const output of decision.outputs)
+      add({ kind: "column", decision, line: outputLine(output) }, output.id, output.label);
   }
   for (const row of rows) add({ kind: "rule", row }, row.rule.id);
   const resolved = resolveIn(candidates, wanted, ctx);
