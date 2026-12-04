@@ -535,7 +535,10 @@ from `view: "element"` (Wardley, Event Storming) and `view: "section"` (Markdown
 - **Wardley and Event Storming.** The server diffs `extractModelGraph` before and after and
   reports every element, edge and label the edit added, removed or renamed. It refuses a loss
   outside the replaced lines (an arrow that pointed at a renamed label, a duplicate name that
-  becomes "X 2") and a new parse diagnostic.
+  becomes "X 2") and a new parse diagnostic. Both DSLs bind an arrow or a link by name to the
+  first element that has it, so an edge's identity is the kind and name of each end: an untouched
+  arrow that a rename would move to another element of the same name (a read model, a Wardley
+  pipeline) is a loss too, and so is a pipeline whose component the edit renamed or removed.
 - **Parse diagnostics.** They are needed because the validator checks these two notations only
   for "extract does not throw", which in practice never fails, and the Event Storming graph comes
   from designIQ's lenient reader. So the validator gains `wardley/parse` and

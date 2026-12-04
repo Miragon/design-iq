@@ -46,15 +46,50 @@ const labelOf = (node: ModelNode): string => (node.name !== undefined && node.na
 /** an element's identity across the edit: its kind and name (ids follow names in both DSLs) */
 const nodeKey = (node: ModelNode): string => `${node.type}\u0000${labelOf(node)}`;
 
-/** a graph's edges as "<from> -> <to>" by element names (a Wardley flow marked, a label after
- *  a colon, as an outline shows them), with their full identity as key */
-function edgesOf(graph: ModelGraph): Array<{ key: string; text: string }> {
-  const names = new Map(graph.nodes.map((n) => [n.id, labelOf(n)]));
+/** an edge as the guard compares it */
+interface Edge {
+  /** by the identity of its ends (kind and name of each element), its kind and label */
+  readonly key: string;
+  /** by the names of its ends only, as its line spells it: a line outside the edit keeps it */
+  readonly name: string;
+  /** "<from> -> <to>" by element names, as an outline shows it; a name on two elements gets the kind */
+  readonly text: string;
+  /** the identity of its two ends (nodeKey) */
+  readonly ends: readonly [string, string];
+}
+
+/**
+ * A graph's edges as "<from> -> <to>" by element names (a Wardley flow marked, a
+ * label after a colon, as an outline shows them). Both DSLs bind an arrow or a
+ * link by name to the first element that has it, so an edge's identity is the
+ * kind and name of each end: a rename can move an untouched arrow to another
+ * element of the same name, which the names alone would not show.
+ */
+function edgesOf(graph: ModelGraph): Edge[] {
+  const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+  const labels = countBy(graph.nodes, labelOf);
+  const nameOf = (id: string): string => {
+    const node = byId.get(id);
+    return node ? labelOf(node) : id;
+  };
+  const shown = (id: string): string => {
+    const node = byId.get(id);
+    return node && (labels.get(labelOf(node)) ?? 0) > 1 ? `${labelOf(node)} (${node.type})` : nameOf(id);
+  };
+  const end = (id: string): string => {
+    const node = byId.get(id);
+    return node ? nodeKey(node) : `\u0000${id}`;
+  };
   return graph.edges.map((edge: ModelEdge) => {
     const flow = edge.kind === "flow" ? " (flow)" : "";
     const label = edge.name !== undefined && edge.name !== "" ? `: ${edge.name}` : "";
-    const text = `${names.get(edge.from) ?? edge.from} -> ${names.get(edge.to) ?? edge.to}${flow}${label}`;
-    return { key: `${text}\u0000${edge.kind}`, text };
+    const ends = [end(edge.from), end(edge.to)] as const;
+    return {
+      key: `${ends[0]}\u0001${ends[1]}${flow}${label}\u0000${edge.kind}`,
+      name: `${nameOf(edge.from)} -> ${nameOf(edge.to)}${flow}${label}\u0000${edge.kind}`,
+      text: `${shown(edge.from)} -> ${shown(edge.to)}${flow}${label}`,
+      ends,
+    };
   });
 }
 
@@ -219,11 +254,45 @@ export function checkDslEdit(edit: DslEdit): TextEditResult {
   const edgesNow = edgesOf(now.graph);
   const edgeCountBefore = countBy(edgesWere, (e) => e.key);
   const edgeCountAfter = countBy(edgesNow, (e) => e.key);
-  const outsideEdges = edgesOf(outside);
-  for (const [key, own] of countBy(outsideEdges, (e) => e.key)) {
-    const missing = kept(key, own, edgeCountBefore) - (edgeCountAfter.get(key) ?? 0);
-    const edge = outsideEdges.find((e) => e.key === key)!;
-    for (let i = 0; i < missing; i++) lost.push(edge.text);
+  // an arrow or link an untouched line spells keeps its spelling (its names): with it
+  // the edit must keep the elements it is bound to, or bind it to one the edit made
+  // (a kind changed), never to another element of that name that was there already
+  const keysBefore = new Set(was.graph.nodes.map(nodeKey));
+  const moved: string[] = [];
+  for (const [name, own] of countBy(edgesOf(outside), (e) => e.name)) {
+    const were = edgesWere.filter((e) => e.name === name);
+    const now = edgesNow.filter((e) => e.name === name);
+    const missing = beyond(
+      were,
+      countBy(now, (e) => e.key),
+      (e) => e.key,
+    ).slice(0, own);
+    const elsewhere = beyond(
+      now,
+      countBy(were, (e) => e.key),
+      (e) => e.key,
+    );
+    missing.forEach((edge, i) => {
+      const bound = elsewhere[i];
+      if (bound === undefined) lost.push(edge.text);
+      else if (bound.ends.some((e, k) => e !== edge.ends[k] && keysBefore.has(e))) moved.push(edge.text);
+    });
+  }
+  // a Wardley pipeline belongs to the component of its name: renaming or removing the
+  // component alone leaves an untouched pipeline without it
+  if (notation === "wardley") {
+    const named = (graph: ModelGraph, type: string): Set<string> =>
+      new Set(graph.nodes.filter((n) => n.type === type).map(labelOf));
+    const componentsBefore = named(was.graph, "component");
+    const componentsAfter = named(now.graph, "component");
+    for (const pipeline of named(outside, "pipeline")) {
+      if (
+        componentsBefore.has(pipeline) &&
+        !componentsAfter.has(pipeline) &&
+        named(now.graph, "pipeline").has(pipeline)
+      )
+        moved.push(`pipeline ${pipeline}`);
+    }
   }
 
   // 3. a name on the canvas twice: Wardley renames the second one ("X 2", a
@@ -255,7 +324,7 @@ export function checkDslEdit(edit: DslEdit): TextEditResult {
   //    evolve naming an element the edit renamed or removed
   const dangling = fresh.outside.filter((d) => d.kind !== "duplicate");
 
-  if (lost.length > 0 || duplicates.length > 0 || dangling.length > 0) {
+  if (lost.length > 0 || moved.length > 0 || duplicates.length > 0 || dangling.length > 0) {
     const removedEdges = beyond(edgesWere, edgeCountAfter, (e) => e.key).map((e) => e.text);
     const reasons: string[] = [];
     if (dangling.length > 0) {
@@ -273,6 +342,13 @@ export function checkDslEdit(edit: DslEdit): TextEditResult {
         `a name would be on the ${words.canvas} twice, and ${effect}: choose a name the ${words.canvas} does not have yet`,
       );
     }
+    if (moved.length > 0) {
+      const what = notation === "wardley" ? "links or pipelines" : "arrows";
+      reasons.push(
+        `${what} that lines outside the edit define would belong to another element of the same name: ` +
+          "change those lines in the same edit, or keep the name",
+      );
+    }
     if (lost.length > 0) {
       reasons.push("elements or arrows that lines outside the edit define would be gone, as after an unclosed comment");
     }
@@ -280,7 +356,12 @@ export function checkDslEdit(edit: DslEdit): TextEditResult {
       ok: false,
       code: "text-edit/loss",
       message: `edit_text refused for ${shownPath}: ${reasons.join("; ")}. Nothing was changed; ids lists what would be lost.`,
-      ids: [...lost, ...duplicates, ...(dangling.length > 0 ? [...removedEdges, ...uniqueTexts(dangling)] : [])],
+      ids: [
+        ...lost,
+        ...moved,
+        ...duplicates,
+        ...(dangling.length > 0 ? [...removedEdges, ...uniqueTexts(dangling)] : []),
+      ],
     };
   }
 
