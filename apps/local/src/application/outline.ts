@@ -11,11 +11,17 @@
  * Markdown section per call (view section) and one Wardley or Event Storming
  * element's own DSL lines (view element). BPMN has neither.
  */
-import { type BpmnEngineRunner, outlineProcess, type OutlineRequest } from "@designiq/model-engines";
+import {
+  type BpmnEngineRunner,
+  type EngineResults,
+  outlineProcess,
+  type OutlineRequest,
+} from "@designiq/model-engines";
 import { byExtension, byId } from "@designiq/notations";
 import { deriveView } from "@designiq/notations/derive";
 import { extractModelGraph } from "@designiq/notations/extract";
 
+import { type EngineSeen, withoutVendorValues } from "../domain/bpmn-vendor.ts";
 import { engineOutlineLines } from "../domain/engine-words.ts";
 import {
   cut,
@@ -128,6 +134,16 @@ async function bpmnOutline(
   const io = bpmnEditIo(ctx);
   // the engine reads the file through `io`: what it read gives the counts and the ids the sanitizer keeps
   let read: { path: string; content: string; baseVersion: string } | undefined;
+  // and what it saw (show's view, find's hits) names the vendor attributes and extension elements
+  let seen: EngineSeen | undefined;
+  const watched: BpmnEngineRunner = {
+    async run(task, owner) {
+      const result = await engine.run(task, owner);
+      if (task.kind === "show") seen = { view: (result as EngineResults["show"]).view };
+      if (task.kind === "find") seen = { hits: (result as EngineResults["find"]).hits };
+      return result;
+    },
+  };
   const wire = await asRefusal(() =>
     outlineProcess(
       {
@@ -135,7 +151,7 @@ async function bpmnOutline(
         write: (p, body) => io.write(p, body),
         check: (p, body) => io.check(p, body),
         modelIds: () => io.modelIds(),
-        engine,
+        engine: watched,
       },
       path,
       request,
@@ -157,7 +173,9 @@ async function bpmnOutline(
   const lines = [
     versionLine(wire.baseVersion),
     gateLine,
-    ...engineOutlineLines(wire.outline, idsOf(path, text)).map((l) => capLine(l, ELEMENT_TEXT_CAP)),
+    ...engineOutlineLines(withoutVendorValues(wire.outline, seen), idsOf(path, text)).map((l) =>
+      capLine(l, ELEMENT_TEXT_CAP),
+    ),
   ];
   const fitted = fitBudget(header, lines, OUTLINE_BUDGET);
   return {

@@ -794,9 +794,14 @@ Phase 1 ships these in CI:
   through `validate`, `edit_text`, `edit_model` and the save gate. Per notation the canary goes
   where nothing is meant to be shown (comments, DI and geometry, extension elements, unused
   attributes); the slots an outline shows on purpose (names, FEEL cells, notes) are held to the
-  budget instead. The two bounded views are exempt the same way as in the leak test: a canary
-  inside the requested Markdown section (`view: "section"`) or on the requested element's own DSL
-  line (`view: "element"`) may appear in that one result, and nowhere else.
+  budget instead. A BPMN element's vendor attributes and extension elements are in its outline
+  by name only (`[x:note, ext: x:prop]` on a node line, `attrs: x:note` and
+  `ext 0: x:prop (attributes value; a body)` in `view: "element"`), never with their values or
+  bodies: bpmn-cli's lines spell those, so get_outline rewrites them from the engine's own view
+  data, and a line it could not rewrite is left out. The two bounded views are exempt the same
+  way as in the leak test: a canary inside the requested Markdown section (`view: "section"`) or
+  on the requested element's own DSL line (`view: "element"`) may appear in that one result, and
+  nowhere else.
 - **The leak test**, per fixture and operation. It fails on file syntax (`<bpmn:`, `<dmn:`,
   `"position"`, `"waypoints"`, `"bounds"`, `{"kind":"node"`); on the DSLs' coordinate brackets
   (Wardley's `[visibility, evolution]`, Event Storming's `[x, y]`), except on the requested

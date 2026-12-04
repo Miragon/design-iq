@@ -58,7 +58,7 @@ function breakAt(name: string, text: string, pattern: RegExp, replace: (canary: 
 /** broken on the canary's line, per notation: path → how it breaks */
 const BROKEN: Record<string, string> = {};
 const VENDOR_BPMN = "processes/vendor-slots.bpmn";
-/** canaries in a BPMN element's vendor attribute and extension element, swept by the todo test only */
+/** canaries in a BPMN element's vendor attribute and extension element, swept by their own test */
 const vendor = { attribute: canary(), value: canary(), body: canary() };
 const vendorRecorded: Recorded[] = [];
 
@@ -146,7 +146,7 @@ before(async () => {
       ),
   );
   // bpmn-cli's show lines spell an element's vendor attributes and extension elements with their
-  // values; the design lists both as slots nothing shows (see the todo test below)
+  // values; the design lists both as slots nothing shows, so get_outline names them only
   write(
     VENDOR_BPMN,
     bpmnProcess("vendor_slots", "Vendor slots").replace(
@@ -349,26 +349,37 @@ test("the modeler's save through the save gate: a broken text is refused or save
   }
 });
 
-test(
-  "a BPMN element's vendor attributes and extension elements stay out of the outline",
-  {
-    todo:
-      "bpmn-cli's show lines (the BPMN outline the design names) spell vendor attributes and extension elements " +
-      "with their values, while the design's canary sweep lists both as slots nothing shows: a decision on " +
-      "keeping their names only is open",
-  },
-  async () => {
-    const s = await Session.open("plugin vendor", vendorRecorded, { kind: "plugin", env: { DESIGNIQ_ROOT: content } });
-    sessions.push(s);
-    await s.call("get_outline", { path: VENDOR_BPMN });
-    await s.call("get_outline", { path: VENDOR_BPMN, view: { kind: "element", id: "Task_1" } });
-    await s.call("edit_model", { path: VENDOR_BPMN, ops: [{ op: "set", id: "Task_1", set: { name: "Check it" } }] });
-    await s.call("validate", { path: VENDOR_BPMN });
-    for (const [slot, value] of Object.entries(vendor)) {
-      assert.deepEqual(leaks(vendorRecorded, [value]), [], `vendor slots: the ${slot} in a model-visible result`);
-    }
-  },
-);
+test("a BPMN element's vendor attributes and extension elements show by name, never their values or bodies", async () => {
+  const s = await Session.open("plugin vendor", vendorRecorded, { kind: "plugin", env: { DESIGNIQ_ROOT: content } });
+  sessions.push(s);
+  const views = [
+    undefined,
+    { kind: "element", id: "Task_1" },
+    { kind: "around", id: "Task_1" },
+    { kind: "scope", id: "vendor_slots" },
+    { kind: "find", text: vendor.attribute },
+    { kind: "find", text: vendor.body },
+  ];
+  const outlines: string[] = [];
+  for (const view of views) {
+    const answer = await s.call("get_outline", view ? { path: VENDOR_BPMN, view } : { path: VENDOR_BPMN });
+    assert.equal(answer.isError, false, `get_outline ${JSON.stringify(view)}: answered`);
+    outlines.push(answer.text);
+  }
+  await s.call("edit_model", { path: VENDOR_BPMN, ops: [{ op: "set", id: "Task_1", set: { name: "Check it" } }] });
+  await s.call("validate", { path: VENDOR_BPMN });
+  for (const [slot, value] of Object.entries(vendor)) {
+    assert.deepEqual(leaks(vendorRecorded, [value]), [], `vendor slots: the ${slot} in a model-visible result`);
+  }
+  // by name: the attribute, the extension element's type, the hits on a vendor value
+  const [overview, element, around, , byAttribute, byBody] = outlines;
+  assert.match(overview!, /task Task_1 "Check order" \[x:note, ext: x:prop\]/);
+  assert.match(element!, /^attrs: x:note$/m);
+  assert.match(element!, /^ext 0: x:prop \(attributes value; a body\)$/m);
+  assert.match(around!, /task Task_1 "Check order" \[x:note, x:prop\]/);
+  assert.match(byAttribute!, /task Task_1 "Check order" \(in vendor_slots\) \[x:note\]/);
+  assert.match(byBody!, /task Task_1 "Check order" \(in vendor_slots\) \[x:prop\]/);
+});
 
 // ── the sweep ───────────────────────────────────────────────────────────────
 
