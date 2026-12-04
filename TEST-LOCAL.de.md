@@ -1,6 +1,6 @@
 # designIQ local: Modeler und Bearbeitung in Claude Desktop testen
 
-Test der Erweiterung "designIQ local" 5.18.1 auf deinem Mac mit dem aktuellen Claude Desktop. Das ist der Stand von Phase 1 (Branch dominikhorn93/local-app, Commit 9b49f87), noch ohne Review. Dauer etwa 30 bis 45 Minuten.
+Test der Erweiterung "designIQ local" 5.18.1 auf deinem Mac mit dem aktuellen Claude Desktop. Das ist der Stand von Phase 1 (Branch dominikhorn93/local-app, Commit a59b6f0), mit den Korrekturen aus dem Review. Dauer etwa 30 bis 45 Minuten.
 
 Neu gegenüber Spike 3:
 - die echten Modeler statt des Textfelds: bpmn-js für BPMN, dmn-js für DMN und die fünf Miragon-Renderer für Wardley Map, Team Topology, Event Storming, Context Map und Value Chain;
@@ -18,9 +18,9 @@ Board und Markdown haben in Phase 1 keinen Modeler, die Tools lesen und prüfen 
 
 ## 1. Datei holen
 
-Die Erweiterung ist design-iq-local.mcpb, 4458665 Bytes, SHA-256:
+Die Erweiterung ist design-iq-local.mcpb, 4466126 Bytes, SHA-256:
 
-    a3a82d697b769b1fd446fa5cb4dd5543ca1c970c4256bb46e400b74a34b3c41f
+    4303df50310f319e4fdde84bd6c0acf1d67c342f6f5449592ece2a29c0be7985
 
 **Terminal**
 
