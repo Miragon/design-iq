@@ -270,7 +270,7 @@ run yet.
   `--name-only` or `--name-status` or a pathspec that leaves out the models folder, and points to
   `git diff --stat` plus `get_outline` and `validate`: Claude runs `git diff` routinely to write
   commit messages.
-- **The validator** (`designiq-validate`, `npx @miragon/design-iq-validator`) stays allowed only
+- **The validator** (its bin `designiq-validate`, also when started through `npx`) stays allowed only
   with a new flag that strips quoted source from its messages ([Server
   guarantees](#server-guarantees)); its output for people is unchanged.
 - **Markdown** is the exception: Edit is allowed; Write over an existing `.md` and a Read without
