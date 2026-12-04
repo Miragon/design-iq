@@ -46,12 +46,15 @@ const labelOf = (node: ModelNode): string => (node.name !== undefined && node.na
 /** an element's identity across the edit: its kind and name (ids follow names in both DSLs) */
 const nodeKey = (node: ModelNode): string => `${node.type}\u0000${labelOf(node)}`;
 
-/** a graph's edges as "<from> -> <to>" by element names, with their full identity as key */
+/** a graph's edges as "<from> -> <to>" by element names (a Wardley flow marked, a label after
+ *  a colon, as an outline shows them), with their full identity as key */
 function edgesOf(graph: ModelGraph): Array<{ key: string; text: string }> {
   const names = new Map(graph.nodes.map((n) => [n.id, labelOf(n)]));
   return graph.edges.map((edge: ModelEdge) => {
-    const text = `${names.get(edge.from) ?? edge.from} -> ${names.get(edge.to) ?? edge.to}${edge.kind === "flow" ? " (flow)" : ""}`;
-    return { key: `${text}\u0000${edge.kind}\u0000${edge.name ?? ""}`, text };
+    const flow = edge.kind === "flow" ? " (flow)" : "";
+    const label = edge.name !== undefined && edge.name !== "" ? `: ${edge.name}` : "";
+    const text = `${names.get(edge.from) ?? edge.from} -> ${names.get(edge.to) ?? edge.to}${flow}${label}`;
+    return { key: `${text}\u0000${edge.kind}`, text };
   });
 }
 

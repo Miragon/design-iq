@@ -115,6 +115,12 @@ test("added and removed elements and edges", () => {
     edgesAdded: ["Cup of Tea -> Tea (flow)"],
     edgesRemoved: ["Cup of Tea -> Tea"],
   });
+  // an arrow's label is part of it
+  assert.deepEqual(storm("Order Placed -> Ship Order", "Order Placed -> Ship Order; when paid").report, {
+    ...EMPTY,
+    edgesAdded: ["Order Placed -> Ship Order: when paid"],
+    edgesRemoved: ["Order Placed -> Ship Order"],
+  });
 });
 
 test("a move, a comment or a title changes no element: the report is empty", () => {
