@@ -40,12 +40,19 @@ export function modelsFolderOf(raw: string | undefined): ModelsFolder {
   return { ok: true, folder: normalized };
 }
 
-/** the .gitignore text with the patterns it lacks appended; undefined when it has them all */
-export function gitignoreWith(existing: string, patterns: readonly string[] = GITIGNORE_PATTERNS): string | undefined {
+/**
+ * What to append to a .gitignore holding `existing` so that it lists every
+ * pattern (a line break first when its last line has none, the file's own line
+ * ending); undefined when it has them all.
+ */
+export function gitignoreAppendix(
+  existing: string,
+  patterns: readonly string[] = GITIGNORE_PATTERNS,
+): string | undefined {
   const lines = new Set(existing.split(/\r?\n/).map((l) => l.trim()));
   const missing = patterns.filter((p) => !lines.has(p));
   if (missing.length === 0) return undefined;
   const eol = existing.includes("\r\n") ? "\r\n" : "\n";
   const lead = existing === "" || existing.endsWith("\n") ? "" : eol;
-  return `${existing}${lead}# designIQ: lock and temporary files of a save${eol}${missing.join(eol)}${eol}`;
+  return `${lead}# designIQ: lock and temporary files of a save${eol}${missing.join(eol)}${eol}`;
 }

@@ -21,7 +21,7 @@
  * of a text the gate refuses gets the refusal. Against an editor, which takes no
  * lock, the window is the gap between the second hash and the rename.
  */
-import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 import { baseVersionOf, contentGate, type RefContext, sizeRefusal } from "@designiq/content-core";
@@ -45,6 +45,7 @@ import type {
 } from "../../ports/content-store.ts";
 import { bytesKeptRefusal } from "./bytes.ts";
 import { openContentRepo } from "./content-repo.ts";
+import { createExclusive } from "./create-file.ts";
 import { type LockOptions, withFileLock } from "./lock.ts";
 import { type GatedFile, gatePath } from "./path-gate.ts";
 
@@ -276,23 +277,11 @@ export class FileContentStore implements ContentStore {
     });
   }
 
-  /** a new file: its folders, then the file itself with O_EXCL (never over an existing one) */
+  /** a new file: its folders, then the file itself, whole or not at all and never over an existing one */
   #createFile(file: GatedFile, text: string, path: string): void {
     mkdirSync(dirname(file.abs), { recursive: true });
-    let fd: number;
-    try {
-      fd = openSync(file.abs, "wx", 0o644);
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "EEXIST") {
-        throw new Refusal("path/exists", `Refused: ${path} exists already; it is never replaced by a create.`);
-      }
-      throw e;
-    }
-    try {
-      writeFileSync(fd, text);
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
+    if (!createExclusive(file.abs, text)) {
+      throw new Refusal("path/exists", `Refused: ${path} exists already; it is never replaced by a create.`);
     }
   }
 }

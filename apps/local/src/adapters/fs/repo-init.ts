@@ -1,29 +1,24 @@
 /**
- * init_content_repo on disk (ports/repo-init.ts): `<dir>/designiq.yml` created with
- * O_EXCL and synced, never over an existing contract file (designiq.yml or the
- * legacy bpmiq.yml), naming a models folder that stays inside the repository
- * (modelsFolderRefusal), and .gitignore given the write path's lock and temporary
- * file patterns. A .gitignore that is no regular file (a symlink, a folder) is left
- * alone.
+ * init_content_repo on disk (ports/repo-init.ts): `<dir>/designiq.yml` created
+ * whole and synced (create-file.ts), never over an existing contract file
+ * (designiq.yml or the legacy bpmiq.yml), naming a models folder that stays inside
+ * the repository (modelsFolderRefusal), and .gitignore given the write path's lock
+ * and temporary file patterns. Those are appended (O_APPEND), so the bytes already
+ * there stay as they are, whatever their encoding, and a failed write cannot
+ * truncate the file. A .gitignore that is no regular file (a symlink, a folder) or
+ * cannot be written is left alone and reported as skipped: designiq.yml exists by
+ * then, so the init has succeeded.
  */
-import {
-  closeSync,
-  fsyncSync,
-  lstatSync,
-  openSync,
-  readFileSync,
-  realpathSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { appendFileSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { CONTENT_CONFIG_FILE, modelsFolderRefusal, resolveContentConfigFile } from "@designiq/notations/content";
 import { stringify } from "yaml";
 
-import { gitignoreWith } from "../../domain/content-config.ts";
+import { gitignoreAppendix } from "../../domain/content-config.ts";
 import { Refusal } from "../../domain/refusal.ts";
 import type { InitOutcome, RepoInit } from "../../ports/repo-init.ts";
+import { createExclusive } from "./create-file.ts";
 
 const HEADER =
   "# designiq.yml marks this folder as a designIQ content repository; `models` names the folder the models live in\n";
@@ -50,20 +45,8 @@ export const fsRepoInit: RepoInit = {
     }
 
     const file = join(root, CONTENT_CONFIG_FILE);
-    let fd: number;
-    try {
-      fd = openSync(file, "wx", 0o644);
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "EEXIST") {
-        throw new Refusal("init/exists", `${root} is a designIQ content repository already (${CONTENT_CONFIG_FILE}).`);
-      }
-      throw e;
-    }
-    try {
-      writeFileSync(fd, `${HEADER}${stringify({ models })}`);
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
+    if (!createExclusive(file, `${HEADER}${stringify({ models })}`)) {
+      throw new Refusal("init/exists", `${root} is a designIQ content repository already (${CONTENT_CONFIG_FILE}).`);
     }
     return {
       root,
@@ -85,16 +68,22 @@ function entryKind(path: string): "dir" | "other" | undefined {
 }
 
 function updateGitignore(file: string): InitOutcome["gitignore"] {
-  let existing: string | undefined;
+  let existing: Buffer | undefined;
   try {
     const stat = lstatSync(file);
     if (!stat.isFile()) return "skipped";
-    existing = readFileSync(file, "utf8");
+    existing = readFileSync(file);
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") return "skipped";
   }
-  const next = gitignoreWith(existing ?? "");
-  if (next === undefined) return "unchanged";
-  writeFileSync(file, next);
+  // latin1 maps each byte to one character: the ASCII patterns compare as they
+  // are, and no byte is decoded into anything, since nothing is written back
+  const appendix = gitignoreAppendix(existing?.toString("latin1") ?? "");
+  if (appendix === undefined) return "unchanged";
+  try {
+    appendFileSync(file, appendix, { mode: 0o644 });
+  } catch {
+    return "skipped";
+  }
   return existing === undefined ? "created" : "updated";
 }
