@@ -43,6 +43,17 @@ import { parseTestSuite, type TestCase, testsPathFor } from "@designiq/decisions
 import { DIAGRAMS_IN_DOCUMENTS, fail, ok, READ, safe, WRITE } from "@designiq/mcp-kit";
 import { mountStatelessMcp } from "@designiq/mcp-kit/mount";
 import { MCP_APP_WIDGETS, type McpAppWidget } from "@designiq/mcp-kit/widgets";
+import {
+  type BpmnEditIo,
+  type ChangeOptions,
+  kindsList,
+  type LayoutRequest,
+  OP_NAMES,
+  opsTable,
+  type OutlineRequest,
+  triggersList,
+} from "@designiq/model-engines";
+import { editProcess, engineFindings, layoutProcess, outlineProcess } from "@designiq/model-engines/node";
 import { byExtension, byId, hasTodos, modelStem, NOTATIONS } from "@designiq/notations";
 import { docCodecForPath } from "@designiq/notations/codecs";
 import { deriveDecision, deriveProcess, deriveView, hasDeriver } from "@designiq/notations/derive";
@@ -56,20 +67,6 @@ import { z } from "zod";
 import type { Session } from "../adapters/sqlite/sessions.ts";
 import type { AgentPresence } from "../application/agent-presence.ts";
 import { authorizeRepo } from "../application/authz.ts";
-import {
-  type BpmnEditIo,
-  type ChangeOptions,
-  editProcess,
-  engineFindings,
-  kindsList,
-  layoutProcess,
-  type LayoutRequest,
-  OP_NAMES,
-  opsTable,
-  outlineProcess,
-  type OutlineRequest,
-  triggersList,
-} from "../application/bpmn-edit.ts";
 import {
   checkContent,
   type ContentDeps,
@@ -739,7 +736,7 @@ export function createLiveMcpServer(
   };
 
   // ── semantic BPMN editing (ADR 0009, opt-in: LIVE_MCP_BPMN_EDIT=1) — the
-  // engine is @miragon/bpmn-cli (application/bpmn-edit.ts); the change is
+  // engine is @miragon/bpmn-cli (@designiq/model-engines); the change is
   // saved through writeContent like save_bpmn_xml, so the save gate, the
   // minimal-diff write and the agent presence apply unchanged ───────────────
   const registerBpmnEditTools = (): void => {

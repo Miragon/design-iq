@@ -1,0 +1,65 @@
+/**
+ * The Node entry of @designiq/model-engines (./node): the BPMN engine's worker
+ * thread runner (BpmnEngine, bpmn/engine.ts, which loads bpmn/engine-worker.ts
+ * by URL) and the edit use-cases of '.' bound to one shared engine, with the
+ * signatures the Live Host calls them with.
+ *
+ * The shared engine starts its worker with the first call, not at import.
+ */
+import type { Finding as PlatformFinding } from "@miragon/design-iq-validator";
+
+import {
+  type BpmnEditIo,
+  type BpmnEditResult,
+  type ChangeOptions,
+  editProcess as editWith,
+  engineFindings as engineFindingsWith,
+  layoutProcess as layoutWith,
+  type LayoutRequest,
+  outlineProcess as outlineWith,
+  type OutlineRequest,
+  type OutlineWire,
+} from "./bpmn/edit.ts";
+import { BpmnEngine } from "./bpmn/engine.ts";
+
+export { BpmnEngine };
+
+/** the engine's worker thread, started with the first call (bpmn/engine.ts) */
+let shared: BpmnEngine | undefined;
+
+/** the one BpmnEngine of this process, with the default limits */
+export const sharedBpmnEngine = (): BpmnEngine => (shared ??= new BpmnEngine());
+
+/** `ops`: bpmn-cli's batch (an array of {op, …}); checked by the engine */
+export function editProcess(
+  io: BpmnEditIo,
+  path: string,
+  ops: unknown,
+  options: ChangeOptions = {},
+): Promise<BpmnEditResult> {
+  return editWith({ ...io, engine: sharedBpmnEngine() }, path, ops, options);
+}
+
+export function layoutProcess(
+  io: BpmnEditIo,
+  path: string,
+  request: LayoutRequest,
+  options: ChangeOptions = {},
+): Promise<BpmnEditResult> {
+  return layoutWith({ ...io, engine: sharedBpmnEngine() }, path, request, options);
+}
+
+/** the model as text (bpmn-cli's `show`, or `find`): no XML, no geometry */
+export function outlineProcess(
+  io: BpmnEditIo,
+  path: string,
+  request: OutlineRequest,
+  owner?: string,
+): Promise<OutlineWire> {
+  return outlineWith({ ...io, engine: sharedBpmnEngine() }, path, request, owner);
+}
+
+/** the engine's own checks (Camunda, lint, layout) as platform findings; none for XML it cannot read */
+export function engineFindings(xml: string, file: string, owner?: string): Promise<PlatformFinding[]> {
+  return engineFindingsWith(sharedBpmnEngine(), xml, file, owner);
+}

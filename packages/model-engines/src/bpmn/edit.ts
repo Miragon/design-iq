@@ -13,9 +13,11 @@
  * save. A dry run asks the save gate too (checkContent), so it never says ok
  * to a save the gate would refuse.
  *
- * Adapter implementations are injected (the content read/write/check of
- * content.ts), never imported — the use-cases only know the engine and the
- * port they are handed.
+ * Adapter implementations are injected (the content read/write/check of the
+ * Live Host's application/content.ts), never imported — the use-cases only know
+ * the engine and the port they are handed. The engine is handed in too
+ * (BpmnEngineRunner): this module starts no thread; ./node binds these
+ * use-cases to one shared BpmnEngine.
  */
 import type { PutOutcome, SaveCheck } from "@designiq/content-core";
 import type { ContentWire, PutContentResultWire } from "@designiq/contracts/live-host";
@@ -30,16 +32,10 @@ import {
   kindsJson,
   type Operation,
   OPS_SCHEMA,
-  type Validator,
-  type ValidatorFinding,
 } from "@miragon/bpmn-cli";
-import { checkModel, type Finding as PlatformFinding } from "@miragon/design-iq-validator";
+import type { Finding as PlatformFinding } from "@miragon/design-iq-validator";
 
-import { BpmnEngine, type ValidatorContext } from "./bpmn-engine.ts";
-
-/** the engine's worker thread, started with the first call (bpmn-engine.ts) */
-let shared: BpmnEngine | undefined;
-const bpmnEngine = (): BpmnEngine => (shared ??= new BpmnEngine());
+import type { BpmnEngineRunner, ValidatorContext } from "./tasks.ts";
 
 export type Lint = "block" | "warn";
 
@@ -65,7 +61,7 @@ export interface ChangeOptions {
   lint?: Lint;
   /** apply only to this version of the document: a newer one is a conflict, never re-applied */
   baseVersion?: string;
-  /** who asked (a login): the engine's share per caller (bpmn-engine.ts) */
+  /** who asked (a login): the engine's share per caller (engine.ts) */
   owner?: string;
 }
 
@@ -241,13 +237,13 @@ function engineOptions(
   modelIds: ReadonlyMap<string, ReadonlySet<string>> | undefined,
   options: ChangeOptions,
 ): ValidatorContext {
-  // design-iq's validator is built in the engine's worker from these (bpmn-engine-worker.ts)
+  // design-iq's validator is built in the engine's worker from these (engine-worker.ts)
   return { path: current.path, modelIds, lint: options.lint ?? "block" };
 }
 
 /** `ops`: bpmn-cli's batch (an array of {op, …}); checked by the engine */
 export function editProcess(
-  io: BpmnEditIo,
+  io: BpmnEditIo & { engine: BpmnEngineRunner },
   path: string,
   ops: unknown,
   options: ChangeOptions = {},
@@ -257,7 +253,7 @@ export function editProcess(
     path,
     "edit",
     (xml, validator) =>
-      engine(() => bpmnEngine().run({ kind: "apply", xml, ops: ops as Operation[], validator }, options.owner)),
+      engine(() => io.engine.run({ kind: "apply", xml, ops: ops as Operation[], validator }, options.owner)),
     options,
   );
 }
@@ -274,7 +270,7 @@ export interface LayoutRequest {
 }
 
 export function layoutProcess(
-  io: BpmnEditIo,
+  io: BpmnEditIo & { engine: BpmnEngineRunner },
   path: string,
   request: LayoutRequest,
   options: ChangeOptions = {},
@@ -286,7 +282,7 @@ export function layoutProcess(
     io,
     path,
     "layout",
-    (xml, validator) => bpmnEngine().run({ kind: "apply", xml, ops: layoutOps(request), validator }, options.owner),
+    (xml, validator) => io.engine.run({ kind: "apply", xml, ops: layoutOps(request), validator }, options.owner),
     options,
   );
 }
@@ -325,7 +321,7 @@ export interface OutlineWire {
 
 /** the model as text (bpmn-cli's `show`, or `find`): no XML, no geometry */
 export async function outlineProcess(
-  io: BpmnEditIo,
+  io: BpmnEditIo & { engine: BpmnEngineRunner },
   path: string,
   request: OutlineRequest,
   owner?: string,
@@ -337,11 +333,11 @@ export async function outlineProcess(
   const outline =
     request.find !== undefined
       ? findLines(
-          await engine(() => bpmnEngine().run({ kind: "find", xml: current.content, text: request.find! }, owner)),
+          await engine(() => io.engine.run({ kind: "find", xml: current.content, text: request.find! }, owner)),
           request.find,
         )
       : await engine(async () => {
-          const shown = await bpmnEngine().run(
+          const shown = await io.engine.run(
             {
               kind: "show",
               xml: current.content,
@@ -377,73 +373,16 @@ function findLines({ hits }: FindResult, text: string): string {
     .join("\n");
 }
 
-// ── the platform validator inside the engine's transaction ───────────────────
-
-/**
- * A counted finding after the change is the one before when its count stayed,
- * or shrank without reaching the expected one: 3 start events to 2 is the same
- * problem, to 0 (no start at all) or to 4 a new one.
- */
-const sameProblem = (count: number, before: number | undefined): boolean =>
-  before !== undefined && (count === before || (count > 1 && count < before));
-
-/** design-iq messages that carry a count: the count changes while the problem stays the same one */
-const COUNTED = [
-  /^(expected exactly one start event in .+, found )(\d+)$/,
-  /^(.+ has )(\d+)( start events)$/,
-  /^()(\d+)( activities — .*)$/,
-];
-
-/**
- * design-iq's checkModel as a bpmn-cli validator: the engine runs it on the
- * document before and after the change, and refuses errors the change ADDS
- * (lint "block"; with "warn" its errors are only reported, like the save does).
- * A design-iq finding names no element, so the engine tells an old finding from
- * a new one by its message — and a counted message ("found 3" start events)
- * keeps its identity while its count does not grow: improving 3 to 2 adds no
- * error, 3 to 4 does.
- */
-export function designIqValidator(
-  path: string,
-  modelIds: ReadonlyMap<string, ReadonlySet<string>> | undefined,
-  lint: Lint = "block",
-): Validator {
-  const before = new Map<string, number>();
-  return {
-    name: "design-iq",
-    detail: "the save gate of designIQ",
-    validate: (xml, ctx): ValidatorFinding[] => {
-      if (ctx.phase === "before") before.clear();
-      return (checkModel(xml, { path, notation: "bpmn", ...(modelIds ? { modelIds } : {}) }) ?? []).map((f) => {
-        const finding: ValidatorFinding = {
-          severity: lint === "warn" ? "WARN" : f.severity,
-          ruleId: f.ruleId,
-          message: f.message,
-        };
-        for (const re of COUNTED) {
-          const m = re.exec(f.message);
-          if (!m) continue;
-          const key = `${f.ruleId}:${m[1]}#${m[3] ?? ""}`;
-          const count = Number(m[2]);
-          if (ctx.phase === "before") {
-            before.set(key, count);
-            finding.key = key;
-          } else if (sameProblem(count, before.get(key))) {
-            finding.key = key;
-          }
-          break;
-        }
-        return finding;
-      });
-    },
-  };
-}
-
 /** the engine's own checks (Camunda, lint, layout) as platform findings; none for XML it cannot read */
-export async function engineFindings(xml: string, file: string, owner?: string): Promise<PlatformFinding[]> {
+export async function engineFindings(
+  bpmnEngine: BpmnEngineRunner,
+  xml: string,
+  file: string,
+  owner?: string,
+): Promise<PlatformFinding[]> {
   let report;
   try {
-    report = await bpmnEngine().run({ kind: "validate", xml }, owner);
+    report = await bpmnEngine.run({ kind: "validate", xml }, owner);
   } catch (e) {
     if (e instanceof BpmnError) return [];
     throw e;

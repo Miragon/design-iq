@@ -1,5 +1,5 @@
 /**
- * The worker thread of the BPMN engine (bpmn-engine.ts): one call at a time, no
+ * The worker thread of the BPMN engine (engine.ts): one call at a time, no
  * state between calls. design-iq's validator, a function, cannot cross the
  * thread boundary, so it is built here from what the call names.
  */
@@ -7,8 +7,8 @@ import { parentPort } from "node:worker_threads";
 
 import { applyToXml, BpmnError, findXml, showXml, validateXml } from "@miragon/bpmn-cli";
 
-import { designIqValidator } from "./bpmn-edit.ts";
-import type { EngineReply, EngineTask } from "./bpmn-engine.ts";
+import type { EngineReply, EngineTask } from "./tasks.ts";
+import { designIqValidator } from "./validator.ts";
 
 async function run(task: EngineTask): Promise<unknown> {
   switch (task.kind) {

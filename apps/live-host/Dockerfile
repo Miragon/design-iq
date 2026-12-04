@@ -39,6 +39,7 @@ COPY packages/github-app/package.json ./packages/github-app/
 COPY packages/live-client/package.json ./packages/live-client/
 COPY packages/http-kit/package.json ./packages/http-kit/
 COPY packages/mcp-kit/package.json ./packages/mcp-kit/
+COPY packages/model-engines/package.json ./packages/model-engines/
 COPY packages/validator/package.json ./packages/validator/
 COPY packages/mcp/package.json ./packages/mcp/
 # --frozen-lockfile: install the EXACT versions CI validated (reproducible + closes
@@ -63,6 +64,7 @@ COPY packages/github-app/package.json ./packages/github-app/
 COPY packages/http-kit/package.json ./packages/http-kit/
 COPY packages/live-client/package.json ./packages/live-client/
 COPY packages/mcp-kit/package.json ./packages/mcp-kit/
+COPY packages/model-engines/package.json ./packages/model-engines/
 COPY packages/notations/package.json ./packages/notations/
 COPY packages/validator/package.json ./packages/validator/
 # The validator runs from its source here and imports @designiq/notations and, for its
@@ -108,6 +110,7 @@ COPY packages/github-app ./packages/github-app
 COPY packages/http-kit ./packages/http-kit
 COPY packages/live-client ./packages/live-client
 COPY packages/mcp-kit ./packages/mcp-kit
+COPY packages/model-engines ./packages/model-engines
 COPY packages/notations ./packages/notations
 COPY packages/validator ./packages/validator
 COPY --from=build /app/apps/web/dist ./apps/web/dist

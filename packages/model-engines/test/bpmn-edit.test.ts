@@ -1,11 +1,11 @@
 /**
- * The semantic BPMN edit use-cases (application/bpmn-edit.ts) against an
+ * The semantic BPMN edit use-cases (src/bpmn/edit.ts) against an
  * in-memory BpmnEditIo: the re-application of a change on a concurrent edit
  * and its limits (baseVersion, ops that no longer apply), the design-iq
  * validator inside the engine (counted messages, lint "warn"), the platform a
  * design model is edited as, the engine's errors in tool words, and the arch
  * fence on the engine's entries. The tools over a real live document:
- * bpmn-edit-tools.test.ts.
+ * apps/live-host/test/bpmn-edit-tools.test.ts.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -15,18 +15,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { baseVersionOf, type PutOutcome } from "@designiq/content-core";
 import { AppError } from "@designiq/http-kit";
+import { newBpmnXml } from "@designiq/notations/templates";
 import { applyToXml, BpmnError, type Operation } from "@miragon/bpmn-cli";
 import { checkModel } from "@miragon/design-iq-validator";
 
-import {
-  type BpmnEditIo,
-  designIqValidator,
-  editProcess,
-  engineError,
-  MAX_ATTEMPTS,
-  toolWords,
-} from "../src/application/bpmn-edit.ts";
-import { newBpmnXml } from "../src/domain/bpmn-template.ts";
+import { type BpmnEditIo, designIqValidator, engineError, MAX_ATTEMPTS, toolWords } from "../src/index.ts";
+import { editProcess } from "../src/node.ts";
 
 const PATH = "processes/order-to-cash.bpmn";
 /** a hand-drawn design model: a pool, lanes, a decision link, a call activity — it declares Camunda 7 but executes nowhere */

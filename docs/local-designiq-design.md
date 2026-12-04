@@ -517,8 +517,9 @@ from `view: "element"` (Wardley, Event Storming) and `view: "section"` (Markdown
 
 One `ModelEngine` per notation, registered by notation id like `DERIVERS`. Ops name ids or unique
 names and neighbours, never coordinates; new ids are readable and deterministic, never nanoid. The
-host loop follows `bpmn-edit.ts`: hash, apply, refuse added ERRORs (unless `lint: "warn"`), read
-back, compare-and-set, re-apply up to three times unless `baseVersion` is pinned. BPMN is bpmn-cli
+host loop follows `@designiq/model-engines` (`src/bpmn/edit.ts`): hash, apply, refuse added ERRORs
+(unless `lint: "warn"`), read back, compare-and-set, re-apply up to three times unless
+`baseVersion` is pinned. BPMN is bpmn-cli
 as in ADR 0009 (exactly pinned 0.10.0, core only, in a worker thread) and comes in phase 1. Team
 Topology, Context Map, Value Chain, Board and DMN engines come in phase 2.
 
@@ -658,10 +659,12 @@ first.
 
 **Moves before phase 1** (`no-app-to-app` forbids `apps/local` to import `apps/live-host`):
 
-- **`packages/model-engines`** (new, DOM-free; decided 2026-12-03): the engine registry and the
-  BPMN engine, moved from `apps/live-host/src/application/bpmn-edit.ts`, `bpmn-engine.ts` and
-  `bpmn-engine-worker.ts`. They are already I/O-injected and take the `PutOutcome` and `SaveCheck`
-  types from `@designiq/content-core`. The worker wrapper is the package's Node entry.
+- **`packages/model-engines`** (new, DOM-free; decided 2026-12-03): the BPMN engine, moved from
+  `apps/live-host/src/application/bpmn-edit.ts`, `bpmn-engine.ts` and `bpmn-engine-worker.ts` into
+  `src/bpmn/`. The use-cases take the content I/O and the engine injected, and the `PutOutcome`
+  and `SaveCheck` types from `@designiq/content-core`, so `.` starts no thread. The worker runner
+  (`BpmnEngine`, which takes a `workerUrl` for a bundled worker entry) and the use-cases bound to
+  one shared engine are the package's Node entry (`./node`). The engine registry is phase-1 work.
 - **The content core** into `@designiq/content-core` (Node-only): the version token
   (`baseVersionOf`), the save gate's content checks in the order of the [write path](#write-path)
   (`sizeRefusal`, `contentGate`, `modelFindings`, refusals as data) and the atomic replace

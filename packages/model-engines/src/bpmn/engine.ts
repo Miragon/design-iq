@@ -6,7 +6,7 @@
  * other, with a time limit: a call past it ends the worker (a new one starts with
  * the next call) and answers 503, and a queue past its length refuses at once.
  *
- * The worker (bpmn-engine-worker.ts) holds no state between calls. What crosses
+ * The worker (engine-worker.ts) holds no state between calls. What crosses
  * the boundary is plain data: the XML, the operations, the path and model ids the
  * design-iq validator needs (it is built in the worker), and the engine's results.
  * An engine refusal (BpmnError) comes back as one again.
@@ -14,56 +14,21 @@
 import { Worker } from "node:worker_threads";
 
 import { AppError } from "@designiq/http-kit";
+
 import {
-  BpmnError,
-  type EditResult,
-  type FindResult,
-  type Operation,
-  type ShowOptions,
-  type ShowResult,
-  type ValidationReport,
-} from "@miragon/bpmn-cli";
-
-/** what design-iq's validator needs inside the engine (bpmn-edit.ts designIqValidator) */
-export interface ValidatorContext {
-  path: string;
-  modelIds: ReadonlyMap<string, ReadonlySet<string>> | undefined;
-  lint: "block" | "warn";
-}
-
-export type EngineTask =
-  | { kind: "validate"; xml: string }
-  | { kind: "show"; xml: string; options: ShowOptions }
-  | { kind: "find"; xml: string; text: string }
-  | { kind: "apply"; xml: string; ops: Operation[]; validator: ValidatorContext };
-
-interface Results {
-  validate: ValidationReport;
-  show: ShowResult;
-  find: FindResult;
-  apply: EditResult;
-}
-
-/** a worker's answer to one call, or that it loaded the engine and takes calls */
-export type EngineReply =
-  | { ready: true }
-  | { id: number; result: unknown }
-  | {
-      id: number;
-      error: { bpmn?: { code: string; message: string; category: string; details: unknown }; message: string };
-    };
-
-export interface EngineLimits {
-  /** how long one call may take */
-  timeoutMs: number;
-  /** calls waiting behind the running one */
-  queue: number;
-  /** calls one caller may have queued or running: one person's heavy models must not
-   *  hold the engine for everyone (review of M59) */
-  perOwner: number;
-}
+  type BpmnEngineRunner,
+  type EngineLimits,
+  type EngineReply,
+  type EngineResults,
+  type EngineTask,
+  errorOf,
+} from "./tasks.ts";
 
 const DEFAULT_LIMITS: EngineLimits = { timeoutMs: 20_000, queue: 16, perOwner: 2 };
+
+/** the worker script next to this module: what a BpmnEngine runs unless it is handed
+ *  another one (a bundle that ships the worker as its own entry) */
+export const ENGINE_WORKER_URL = new URL("./engine-worker.ts", import.meta.url);
 
 interface Pending {
   task: EngineTask;
@@ -79,7 +44,7 @@ const invalidInput = (why: string): AppError =>
     expose: true,
   });
 
-export class BpmnEngine {
+export class BpmnEngine implements BpmnEngineRunner {
   private worker: Worker | undefined;
   /** the worker loaded the engine: a call's time runs from here, not from the thread's start */
   private ready = false;
@@ -89,12 +54,14 @@ export class BpmnEngine {
   /** the owner served last: the next call goes to someone else when someone else waits */
   private lastOwner: string | undefined;
   private readonly limits: EngineLimits;
+  private readonly workerUrl: URL;
 
-  constructor(limits: Partial<EngineLimits> = {}) {
+  constructor({ workerUrl = ENGINE_WORKER_URL, ...limits }: Partial<EngineLimits> & { workerUrl?: URL } = {}) {
     this.limits = { ...DEFAULT_LIMITS, ...limits };
+    this.workerUrl = workerUrl;
   }
 
-  run<K extends EngineTask["kind"]>(task: Extract<EngineTask, { kind: K }>, owner?: string): Promise<Results[K]> {
+  run<K extends EngineTask["kind"]>(task: Extract<EngineTask, { kind: K }>, owner?: string): Promise<EngineResults[K]> {
     if (this.waiting.length >= this.limits.queue) {
       return Promise.reject(
         new AppError("bpmn-engine/busy", "the BPMN engine is busy with other calls: try again in a moment", {
@@ -122,7 +89,7 @@ export class BpmnEngine {
     } catch (e) {
       return Promise.reject(invalidInput(e instanceof RangeError ? "it is nested too deep" : String(e)));
     }
-    return new Promise<Results[K]>((resolve, reject) => {
+    return new Promise<EngineResults[K]>((resolve, reject) => {
       this.waiting.push({ task, owner, resolve: resolve as (value: unknown) => void, reject });
       this.pump();
     });
@@ -142,7 +109,7 @@ export class BpmnEngine {
   }
 
   private spawn(): Worker {
-    const worker = new Worker(new URL("./bpmn-engine-worker.ts", import.meta.url), {
+    const worker = new Worker(this.workerUrl, {
       // the engine recurses along the flow: a long chain needs more stack than a
       // thread's default, and a model gets a heap of its own, not the host's
       resourceLimits: { stackSizeMb: 16, maxOldGenerationSizeMb: 512 },
@@ -241,12 +208,4 @@ export class BpmnEngine {
     }
     this.pump();
   }
-}
-
-function errorOf(error: Extract<EngineReply, { error: unknown }>["error"]): Error {
-  if (error.bpmn) {
-    const { code, message, category, details } = error.bpmn;
-    return new BpmnError(code, message, category as BpmnError["category"], details as BpmnError["details"]);
-  }
-  return new Error(error.message);
 }

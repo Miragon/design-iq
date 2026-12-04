@@ -240,6 +240,66 @@ export default {
       to: { path: "^packages/content-core/" },
     },
     {
+      name: "model-engines-do-no-io",
+      severity: "error",
+      comment:
+        "@designiq/model-engines computes, it does not fetch or store (ADR 0010): the use-cases get " +
+        "their content read, write and check handed in (BpmnEditIo), so the Live Host's live documents " +
+        "and designIQ local's files sit behind the same code. No fs, no subprocess, no network, no " +
+        "SQLite in the package. Naming a type is fine.",
+      from: { path: "^packages/model-engines/", pathNot: ["(^|/)test/"] },
+      to: {
+        dependencyTypesNot: ["type-only"],
+        path: "^(node:)?(fs|fs/promises|child_process|http|https|http2|net|tls|dns|sqlite)$",
+      },
+    },
+    {
+      name: "model-engines-index-starts-no-thread",
+      severity: "error",
+      comment:
+        "@designiq/model-engines' '.' entry starts no thread: the use-cases take the engine handed in " +
+        "(BpmnEngineRunner). Only the Node entry (src/node.ts), the worker runner (src/bpmn/engine.ts) " +
+        "and the worker itself (src/bpmn/engine-worker.ts) touch worker_threads, and nothing else in " +
+        "src may import those three: depcruise checks direct edges only, so an import of the runner " +
+        "would pull the thread into '.' unseen.",
+      from: {
+        path: "^packages/model-engines/src/",
+        pathNot: ["^packages/model-engines/src/(node|bpmn/engine|bpmn/engine-worker)\\.ts$"],
+      },
+      to: {
+        dependencyTypesNot: ["type-only"],
+        path: ["^(node:)?worker_threads$", "^packages/model-engines/src/(node|bpmn/engine|bpmn/engine-worker)\\.ts$"],
+      },
+    },
+    {
+      name: "model-engines-stay-host-agnostic",
+      severity: "error",
+      comment:
+        "@designiq/model-engines serves two hosts, the Live Host's /mcp and designIQ local's stdio " +
+        "server, so it knows neither: no live document (Yjs, Hocuspocus, live-client), no MCP SDK or " +
+        "result shape (mcp-kit, mcp), no modeler, renderer or DOM library, no SPA package. A host " +
+        "wires the engine into its own transport.",
+      from: { path: "^packages/model-engines/" },
+      to: {
+        path: [
+          "(^|/)node_modules/(yjs|y-protocols|@hocuspocus|@modelcontextprotocol|bpmn-js|dmn-js|diagram-js|react|react-dom|@xyflow)/",
+          "(^|/)node_modules/@miragon/[^/]+-renderer/",
+          "^packages/(live-client|mcp-kit|mcp|ui-kit|api-client)/",
+        ],
+      },
+    },
+    {
+      name: "one-bpmn-engine",
+      severity: "error",
+      comment:
+        "The BPMN engine (@miragon/bpmn-cli, ADR 0009) is run in ONE place, @designiq/model-engines: " +
+        "its worker thread, its validator and its error mapping. A second caller would run the engine " +
+        "on the host's event loop again (review M59) and drift from the tool words. Tests may use it " +
+        "directly; the Live Host's devDependency shares the package's exact pin (entries.test.ts).",
+      from: { path: "^(apps|packages)/", pathNot: ["^packages/model-engines/", "(^|/)test/", "\\.test\\.ts$"] },
+      to: { path: "(^|/)node_modules/@miragon/bpmn-cli/" },
+    },
+    {
       name: "pure-modules-stay-pure",
       severity: "error",
       comment:

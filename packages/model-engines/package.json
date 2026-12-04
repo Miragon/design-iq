@@ -1,0 +1,31 @@
+{
+  "name": "@designiq/model-engines",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The model engines both designIQ servers share: BPMN on @miragon/bpmn-cli (ADR 0009), its edit, layout and outline use-cases with injected content I/O, the save gate as a validator inside the engine, the engine's errors in tool words, and the worker thread that runs the engine off the event loop. No logging (stdout is the stdio server's protocol).",
+  "engines": {
+    "node": ">=23.6"
+  },
+  "//": "Two entries. '.' is DOM-free and starts no thread: the use-cases take content I/O and the engine (BpmnEngineRunner) injected. ./node is the ONLY Node entry: BpmnEngine (the worker_threads runner, which loads src/bpmn/engine-worker.ts by URL) and the use-cases bound to one shared engine. CI-enforced: pnpm arch, rules model-engines-do-no-io, model-engines-index-starts-no-thread, model-engines-stay-host-agnostic and one-bpmn-engine (nothing outside this package imports @miragon/bpmn-cli; the Live Host's tests share its exact pin).",
+  "exports": {
+    ".": "./src/index.ts",
+    "./node": "./src/node.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --test-timeout=300000 --test-force-exit test/*.test.ts"
+  },
+  "dependencies": {
+    "@designiq/content-core": "workspace:*",
+    "@designiq/contracts": "workspace:*",
+    "@designiq/http-kit": "workspace:*",
+    "@designiq/notations": "workspace:*",
+    "@miragon/bpmn-cli": "0.10.0",
+    "@miragon/design-iq-validator": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "typescript": "6.0.3"
+  }
+}

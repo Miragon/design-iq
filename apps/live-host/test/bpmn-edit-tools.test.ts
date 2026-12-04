@@ -5,7 +5,7 @@
  * document, how a refusal reads, the dry run that asks the save gate, and the
  * #236 findings on #218's editor. Registration, titles and instructions are
  * pinned with every other tool in mcp.test.ts; the use-cases' concurrency,
- * validator and error mapping in bpmn-edit.test.ts.
+ * validator and error mapping in packages/model-engines/test/bpmn-edit.test.ts.
  */
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
