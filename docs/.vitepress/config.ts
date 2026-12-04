@@ -15,9 +15,14 @@ export default miragonDocs({
   footerMessage: "Released under the MIT License.",
 
   // The docs that stay in docs/ for GitHub readers and maintainers but are not site pages:
-  // working notes from the platform's design (concept, multi-repo gap analysis) and the
-  // widget chrome spec the sources cite as `spec §n`.
-  srcExclude: ["platform-concept.md", "multi-repo-architecture.md", "mcp-app-widget-chrome.md"],
+  // working notes from the platform's design (concept, multi-repo gap analysis), the
+  // widget chrome spec the sources cite as `spec §n` and the design details behind ADR 0010.
+  srcExclude: [
+    "platform-concept.md",
+    "multi-repo-architecture.md",
+    "mcp-app-widget-chrome.md",
+    "local-designiq-design.md",
+  ],
 
   // A folder's README.md is its index page on GitHub; here it becomes the section's index
   // (/on-prem/, /adr/). Links to it are written as `./` or `../on-prem/`, which resolve on both.
@@ -80,6 +85,7 @@ export default miragonDocs({
         { text: "0007 IdP-only login", link: "/adr/0007-idp-only-login-and-no-auth-mode" },
         { text: "0008 Rename to designIQ", link: "/adr/0008-rename-to-designiq" },
         { text: "0009 BPMN editing via bpmn-cli", link: "/adr/0009-bpmn-editing-through-bpmn-cli" },
+        { text: "0010 designIQ local", link: "/adr/0010-local-designiq" },
       ],
     },
   ],
