@@ -1,5 +1,181 @@
+#!/usr/bin/env node
 /**
- * designIQ local's composition root (ADR 0010). Phase 1 in progress: the stdio
- * server is wired here next.
+ * designIQ local's composition root (ADR 0010): the only place that reads argv and
+ * the environment and constructs the adapters.
+ *
+ *   designiq-local [--kind mcpb|plugin] [--root <dir>] [--widgets <dir>] [--key-dir <dir>]
+ *   designiq-local rotate-key [--key-dir <dir>]
+ *
+ * --kind     plugin (the default: the Claude Code plugin, no widgets, no app-only
+ *            tools) or mcpb (the Claude Desktop extension: the widget resources,
+ *            the app-only tools and the widget key)
+ * --root     the content repository, like DESIGNIQ_ROOT (rule a of the folder
+ *            detection; a development override, and it wins over the variable)
+ * --widgets  the folder holding the seven widget files (WIDGET_FILES); default:
+ *            next to this file, its widgets/ folder, or apps/web/dist in the monorepo
+ * --key-dir  the folder of the widget key file; default: next to this file
+ *
+ * Environment: DESIGNIQ_ROOT, CLAUDE_PROJECT_DIR (the launch folder of Claude Code),
+ * DESIGNIQ_DEBUG (an unexpected error's stack goes to stderr).
+ *
+ * stdout is the MCP protocol: the stdio transport is the only writer. The log goes
+ * to stderr, one prefixed line per entry, never file text or the widget key.
  */
-export {};
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { WIDGET_FILES } from "@designiq/mcp-kit/widgets";
+import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
+
+import manifest from "../package.json" with { type: "json" };
+import { fsFolderProbe } from "./adapters/fs/folder-probe.ts";
+import { fsRepoInit } from "./adapters/fs/repo-init.ts";
+import { FileContentStore } from "./adapters/fs/store.ts";
+import { loadWidgetFiles } from "./adapters/fs/widget-files.ts";
+import { keyMatches, loadWidgetKey, rotateWidgetKey } from "./adapters/fs/widget-key.ts";
+import type { Kind } from "./domain/folder.ts";
+import type { WidgetDeps } from "./mcp/context.ts";
+import { createLocalServer } from "./mcp/create-server.ts";
+import { unexpectedLine } from "./mcp/errors.ts";
+
+const TAG = "[designiq-local]";
+const log = (line: string): void => {
+  process.stderr.write(`${TAG} ${line.replace(/\r?\n/g, " | ")}\n`);
+};
+
+/** the folder of this file: __dirname in a CommonJS bundle, import.meta.url when run as ESM (source or bundle) */
+const HERE = typeof __dirname === "string" ? __dirname : dirname(fileURLToPath(import.meta.url));
+
+interface Options {
+  readonly command: "serve" | "rotate-key";
+  readonly kind: Kind;
+  readonly kindSource: string;
+  readonly root?: string;
+  readonly widgets?: string;
+  readonly keyDir?: string;
+  readonly warnings: readonly string[];
+}
+
+function parseArgs(argv: readonly string[]): Options {
+  const warnings: string[] = [];
+  const values = new Map<string, string>();
+  let command: Options["command"] = "serve";
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i] ?? "";
+    if (arg === "rotate-key" && i === 0) {
+      command = "rotate-key";
+      continue;
+    }
+    const m = /^--(kind|root|widgets|key-dir)(?:=(.*))?$/.exec(arg);
+    if (!m) {
+      warnings.push(`unknown argument ${JSON.stringify(arg)} ignored`);
+      continue;
+    }
+    const name = m[1] ?? "";
+    const value = m[2] ?? argv[++i];
+    if (value === undefined || value === "") warnings.push(`--${name} needs a value`);
+    else values.set(name, value);
+  }
+  const rawKind = values.get("kind");
+  let kind: Kind = "plugin";
+  let kindSource = "default";
+  if (rawKind === "mcpb" || rawKind === "plugin") {
+    kind = rawKind;
+    kindSource = `--kind ${rawKind}`;
+  } else if (rawKind !== undefined) {
+    warnings.push(`--kind ${JSON.stringify(rawKind)} not understood (mcpb or plugin); running as plugin`);
+  }
+  return {
+    command,
+    kind,
+    kindSource,
+    root: values.get("root"),
+    widgets: values.get("widgets"),
+    keyDir: values.get("key-dir"),
+    warnings,
+  };
+}
+
+async function main(): Promise<void> {
+  const opts = parseArgs(process.argv.slice(2));
+  for (const w of opts.warnings) log(`warning: ${w}`);
+  const version = manifest.version;
+  const keyDir = resolve(opts.keyDir ?? HERE);
+
+  if (opts.command === "rotate-key") {
+    const rotated = await rotateWidgetKey(keyDir, version);
+    log(`new widget key (${rotated.source}); modelers open with the old key must be opened again`);
+    return;
+  }
+
+  // Node prints its own warnings over several unprefixed lines: one log line instead
+  process.removeAllListeners("warning");
+  process.on("warning", (w) => log(`node warning: ${w.name}: ${String(w.message).split("\n")[0] ?? ""}`));
+  process.on("uncaughtException", (e) => {
+    log(unexpectedLine("server", e));
+    process.exit(1);
+  });
+  process.on("unhandledRejection", (e) => log(unexpectedLine("server (unhandled rejection)", e)));
+
+  const debugValue = process.env.DESIGNIQ_DEBUG?.trim();
+  const debug = debugValue !== undefined && debugValue !== "" && debugValue !== "0";
+
+  let widgets: WidgetDeps | undefined;
+  if (opts.kind === "mcpb") {
+    const candidates = opts.widgets ? [opts.widgets] : [HERE, join(HERE, "widgets"), resolve(HERE, "../../web/dist")];
+    const files = loadWidgetFiles(candidates, WIDGET_FILES);
+    const key = await loadWidgetKey(keyDir, version);
+    widgets = {
+      dir: files.dir,
+      html: files.html,
+      key: key.key,
+      keyKept: !key.source.startsWith("this process only"),
+      matches: (given) => keyMatches(given, key.key),
+    };
+    log(
+      files.dir === undefined
+        ? `modeler widgets: none found (looked in ${files.searched.join(", ")}); the open tools answer without a modeler`
+        : `modeler widgets: ${files.html.size} of ${WIDGET_FILES.length} from ${files.dir}` +
+            (files.missing.length > 0 ? `, missing ${files.missing.join(", ")}` : ""),
+    );
+    log(`widget key: ${key.source}`);
+  }
+
+  const { server } = createLocalServer({
+    kind: opts.kind,
+    version,
+    env: {
+      designiqRoot: opts.root ?? process.env.DESIGNIQ_ROOT,
+      claudeProjectDir: process.env.CLAUDE_PROJECT_DIR,
+      cwd: process.cwd(),
+      home: homedir(),
+    },
+    probe: fsFolderProbe,
+    store: new FileContentStore(),
+    repoInit: fsRepoInit,
+    ...(widgets ? { widgets } : {}),
+    log,
+    debug,
+    runtime: {
+      pid: process.pid,
+      node: process.version,
+      platform: `${process.platform} ${process.arch}`,
+      startedAt: new Date().toISOString(),
+      kindSource: opts.kindSource,
+      envNames: Object.keys(process.env)
+        .filter((k) => /^(DESIGNIQ_|CLAUDE|MCP_)/.test(k))
+        .sort(),
+    },
+  });
+  await server.connect(new StdioServerTransport());
+  log(
+    `ready: kind ${opts.kind} (${opts.kindSource}), version ${version}, node ${process.version}` +
+      `${opts.root ? `, --root ${opts.root}` : ""}; the folder is found on the first call`,
+  );
+}
+
+main().catch((e: unknown) => {
+  log(unexpectedLine("start", e));
+  process.exit(1);
+});

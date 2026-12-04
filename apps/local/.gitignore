@@ -1,0 +1,3 @@
+# the widget key of 'pnpm start --kind mcpb', kept next to src/server.ts (--key-dir)
+.designiq-widget-key
+.designiq-widget-key.*.tmp

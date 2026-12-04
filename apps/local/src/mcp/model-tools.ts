@@ -1,0 +1,137 @@
+/**
+ * The notation-generic model tools of phase 1 that the use-cases already answer
+ * (docs/local-designiq-design.md#tools): list_models, validate and create_model.
+ * Model-visible: paths, names, one-line summaries, counts and sanitized diagnostics,
+ * never file text. Every result names the folder it acted on.
+ */
+import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
+import { byExtension, byId, NOTATIONS } from "@designiq/notations";
+import type { McpServer } from "@modelcontextprotocol/server";
+import { z } from "zod";
+
+import { createModel, listModels } from "../application/models.ts";
+import { validateModels } from "../application/validate.ts";
+import { diagnosticLine } from "../domain/sanitize.ts";
+import type { ResolvedRepo, ToolContext } from "./context.ts";
+import { guarded } from "./errors.ts";
+import { rootArg } from "./folder-tools.ts";
+import { count, modelResult, type ToolResult } from "./results.ts";
+
+const NOTATION_IDS = NOTATIONS.map((n) => n.id) as [string, ...string[]];
+
+export const pathArg = z
+  .string()
+  .describe('repo-relative model path, exactly as list_models gives it (e.g. "processes/order-to-cash.bpmn")');
+
+const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
+
+/** the sentence a read adds when the repository lies outside every root the client offered */
+export function outsideNote(at: ResolvedRepo): string {
+  return at.outsideRoots ? `\nNote: ${at.ctx.repo.root} lies outside every folder this client offered as a root.` : "";
+}
+
+export function registerModelTools(server: McpServer, tc: ToolContext): void {
+  const { deps } = tc;
+  const guard = <A>(tool: string, fn: (args: A) => Promise<ToolResult>) =>
+    guarded<A>(tool, deps.log, fn, { debug: deps.debug });
+
+  server.registerTool(
+    "list_models",
+    {
+      title: "List designIQ models",
+      description:
+        "designIQ: list the models of the content repository (every notation, or one): path, notation, the " +
+        "model's name, a one-line summary and its validation counts. No file contents.",
+      inputSchema: z.object({
+        notation: z.enum(NOTATION_IDS).optional().describe("only this notation"),
+        root: rootArg,
+      }),
+      annotations: READ,
+    },
+    guard("list_models", async ({ notation, root }: { notation?: string; root?: string }) => {
+      const at = await tc.repoFor("list_models", { root });
+      const listed = await listModels(at.ctx, notation !== undefined ? { notation } : {});
+      const head = `${count(listed.models.length, "model")}${notation ? ` (${notation})` : ""} in ${listed.root} (models folder "${at.ctx.repo.models}")`;
+      const lines = listed.models.map(
+        (m) =>
+          `- ${m.path} (${m.notation})${m.name !== null ? ` "${m.name}"` : ""}: ${m.summary}; ` +
+          `${count(m.errors, "error")}, ${count(m.warnings, "warning")}`,
+      );
+      const notes = [
+        ...(listed.refused !== undefined ? [`The models folder is not read: it ${listed.refused}.`] : []),
+        ...(listed.duplicates > 0
+          ? [
+              `${count(listed.duplicates, "file")} left out: same notation and stem as a listed model (validate names them).`,
+            ]
+          : []),
+      ];
+      const text = [`${head}${lines.length > 0 ? ":" : "."}`, ...lines, ...notes].join("\n") + outsideNote(at);
+      return modelResult(text, { ...listed, outsideRoots: at.outsideRoots });
+    }),
+  );
+
+  server.registerTool(
+    "validate",
+    {
+      title: "Validate designIQ models",
+      description:
+        "designIQ: validate one model or every model of the content repository with the platform validator " +
+        "(structure, diagram coverage, references between models, the schema of the JSON notations), plus each DMN " +
+        "decision's analysis and test cases. Findings come as rule id, file, line and element ids, without quoted " +
+        "source; at most 20, then a count.",
+      inputSchema: z.object({
+        path: pathArg.optional().describe("one model (repo-relative, as list_models gives it); omit for all"),
+        root: rootArg,
+      }),
+      annotations: READ,
+    },
+    guard("validate", async ({ path, root }: { path?: string; root?: string }) => {
+      const at = await tc.repoFor("validate", { root });
+      const out = await validateModels(at.ctx, path !== undefined ? { path } : {});
+      const cases = out.decisionCases
+        ? `; decision tests: ${out.decisionCases.run} run, ${out.decisionCases.failed} failed`
+        : "";
+      const head =
+        `Validated ${count(out.checked, "model")} in ${out.root}: ${count(out.errors, "error")}, ` +
+        `${count(out.warnings, "warning")}${cases}.`;
+      const lines = out.diagnostics.map((d) => `- ${d.severity} ${d.file}: ${diagnosticLine(d)}`);
+      const more =
+        out.more > 0
+          ? [`+${out.more} more${path === undefined ? " (validate one path to see its findings)" : ""}`]
+          : [];
+      const text = [head, ...lines, ...more].join("\n") + outsideNote(at);
+      return modelResult(text, { ...out, outsideRoots: at.outsideRoots });
+    }),
+  );
+
+  server.registerTool(
+    "create_model",
+    {
+      title: "Create a designIQ model",
+      description:
+        "designIQ: create a new model of any notation from its blank template; the path's extension picks the " +
+        `notation (${NOTATIONS.map((n) => n.extensions.join("/")).join(", ")}). Never over an existing file; the ` +
+        "file must lie in the models folder. Answers the path, the notation and the validation counts.",
+      inputSchema: z.object({
+        path: pathArg.describe('repo-relative path of the new model, e.g. "processes/invoice-approval.bpmn"'),
+        title: z.string().optional().describe("the model's title (default: the file name)"),
+        root: rootArg,
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    guard("create_model", async ({ path, title, root }: { path: string; title?: string; root?: string }) => {
+      const at = await tc.repoFor("create_model", { root, write: true });
+      const created = await createModel(at.ctx, title !== undefined ? { path, title } : { path });
+      const label = byId(created.notation)?.label ?? created.notation;
+      const widget = MCP_APP_WIDGETS.find((w) => w.notation === byExtension(created.path)?.id);
+      const text = [
+        `Created ${created.path} (${label}) in ${at.ctx.repo.root}: ${count(created.errors, "error")}, ` +
+          `${count(created.warnings, "warning")}.`,
+        ...created.diagnostics.map((d) => `- ${d}`),
+        ...(widget ? [`${widget.tool} shows it to the user in the modeler.`] : []),
+      ].join("\n");
+      deps.log(`created ${created.path} in ${at.ctx.repo.root}`);
+      return modelResult(text, { ...created, root: at.ctx.repo.root });
+    }),
+  );
+}
