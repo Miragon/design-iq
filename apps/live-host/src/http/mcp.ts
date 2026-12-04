@@ -39,7 +39,8 @@ import type {
 } from "@designiq/contracts/live-host";
 import type { TodoModelRef } from "@designiq/contracts/todo-anchor";
 import { analyzeDecision, simulateDecision } from "@designiq/decisions";
-import { parseTestSuite, type TestCase, testsPathFor } from "@designiq/decisions/tests";
+import { storedTestsResult } from "@designiq/decisions/sidecar";
+import type { TestCase } from "@designiq/decisions/tests";
 import { DIAGRAMS_IN_DOCUMENTS, fail, ok, READ, safe, WRITE } from "@designiq/mcp-kit";
 import { mountStatelessMcp } from "@designiq/mcp-kit/mount";
 import { MCP_APP_WIDGETS, type McpAppWidget } from "@designiq/mcp-kit/widgets";
@@ -75,7 +76,7 @@ import {
   putContent,
   refContextOf,
 } from "../application/content.ts";
-import { readDecisionTests, runTestsFor, saveTestsFor } from "../application/decision-tests.ts";
+import { liveTestsStore, runTestsFor, saveTestsFor } from "../application/decision-tests.ts";
 import { findDecisionPath, findModelPath, findProcessPath } from "../application/find-model.ts";
 import { modelPath } from "../application/model-path.ts";
 import {
@@ -1304,9 +1305,7 @@ export function createLiveMcpServer(
     safe(async ({ repo, id, path }: { repo: string; id?: string; path?: string }) => {
       const r = await requireRepo(repo);
       const dmnPath = await resolveDmnPath(r, id, path);
-      const stored = await readDecisionTests(opts, r, dmnPath);
-      if (!stored) return ok({ exists: false, path: testsPathFor(dmnPath), decisionPath: dmnPath });
-      return ok({ exists: true, decisionPath: dmnPath, ...stored, suite: parseTestSuite(stored.raw, stored.path) });
+      return ok(await storedTestsResult(liveTestsStore(opts, r), dmnPath));
     }),
   );
 

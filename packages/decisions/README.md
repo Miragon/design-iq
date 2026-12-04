@@ -24,8 +24,10 @@ Nothing it exports touches a Node builtin.
 
 So a scenario a human clicks, one an agent simulates through MCP and one CI runs are the
 **same computation**, not three implementations that agree until they don't. No module of
-the package reads a file: the validator reads them for the gate. `pnpm arch` fails the build
-if one ever imports `node:fs` & co. (rule `decisions-lib-stays-isomorphic`).
+the package reads a file: the validator reads them for the gate, and a host hands the test
+file's I/O to `./sidecar` ([below](#reading-and-saving-the-test-file)). `pnpm arch` fails the
+build if one ever imports `node:fs` & co. or `node:crypto` (rule
+`decisions-lib-stays-isomorphic`).
 
 One caveat worth knowing when crossing into a dmn-js simulator: it holds a **column's**
 value (what the input expression computed), a scenario holds a **variable's** value (what
@@ -80,6 +82,28 @@ ISO text (`2024-03-01`, `P1DT2H`), a number has no binary noise (`0.1 + 0.2` is 
 every digit it has beyond it (`1234567.123456789` stays as it is), and an expectation is
 compared the same way. So a recorded result is the value the next run gives,
 and `value: 2024-03-01` in YAML expects that date.
+
+### Reading and saving the test file
+
+`@designiq/decisions/sidecar` is the use-case behind the `get_decision_tests`,
+`run_decision_tests` and `save_decision_tests` tools: `storedTestsResult`, `runTestsFor`
+and `saveTestsFor`. It still reads no file. The host implements a `DecisionTestsStore`
+with three calls on repo-relative paths, and the use-case runs through it:
+
+| Call      | What the host does                                                                                         |
+| --------- | ---------------------------------------------------------------------------------------------------------- |
+| `read`    | the file's text and its version token, or `undefined` when there is none (a dangling link included)        |
+| `create`  | writes a file that is not there yet, never through a link or over a file; gives the token of what it wrote |
+| `replace` | a compare-and-set on the token; a stale one gives the host's own conflict object, passed on untouched      |
+
+The store owns the path gate, the token and every I/O error. The use-case decides the
+rest, once for every host: the stored `decision:` key is kept (callers send cases only),
+`record` freezes the pending cases, a save writes into the stored text (its comments stay),
+a missing file is created, and an existing one needs its `baseVersion`, or the save is
+refused with `DecisionTestsError` (`decision-tests/base-version-required`). The Live Host's
+store reads and writes the live document and creates the file on the first save
+(`apps/live-host/src/application/decision-tests.ts`); it merges a stale save line by line,
+where a strict store reports the conflict.
 
 ## The gate in CI
 

@@ -7,11 +7,12 @@
   "engines": {
     "node": ">=23.6"
   },
-  "//": "Every entry is browser-safe (CI-enforced: `pnpm arch`, rule decisions-lib-stays-isomorphic): the decision gate of a content repo's CI is ./gate, run by the validator's --decisions, which reads the files.",
+  "//": "Every entry is browser-safe (CI-enforced: `pnpm arch`, rule decisions-lib-stays-isomorphic): the decision gate of a content repo's CI is ./gate, run by the validator's --decisions, which reads the files; ./sidecar reads, runs and saves a decision's test file through a DecisionTestsStore the host implements (its file I/O injected: the Live Host's live documents, a folder on disk).",
   "exports": {
     ".": "./index.ts",
     "./tests": "./tests.ts",
-    "./gate": "./gate.ts"
+    "./gate": "./gate.ts",
+    "./sidecar": "./sidecar.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

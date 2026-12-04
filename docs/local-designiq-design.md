@@ -672,8 +672,12 @@ first.
   `outsideModelsFolder`), `./content` (`modelFileRefusal`, `realInsideRefusal`) and
   `docCodecForPath` in `./codecs`. The lock, the compare-and-set on bytes and the checks that the
   bytes are kept have no Live Host counterpart and are phase-1 code in `apps/local`.
-- **Decision tests with injected I/O**, from the Live Host's `decision-tests.ts`, which is bound
-  to its content store today.
+- **Decision tests with injected I/O** into `@designiq/decisions/sidecar`: the use-case of
+  `get_decision_tests`, `run_decision_tests` and `save_decision_tests` (`storedTestsResult`,
+  `runTestsFor`, `saveTestsFor`) runs through a `DecisionTestsStore` (`read`, `create`, `replace`
+  on repo-relative paths) the host implements, so both servers answer in one wire shape. The Live
+  Host's `decision-tests.ts` keeps its store over the live documents and its first-save write;
+  `apps/local` implements one over the content core in phase 1.
 - **The static half of `WIDGET_SPECS`** (notation, live, file, name, tool, title) into
   `@designiq/mcp-kit/widgets` (`MCP_APP_WIDGETS`), so both servers register the seven widgets
   from one list.

@@ -94,12 +94,15 @@ export default {
         "@designiq/decisions runs in the BROWSER too (the SPA's DMN editor and the " +
         "MCP-App widget import it, see packages/decisions/README.md). It has no " +
         "Node entry: the decision gate (./gate) is run by the validator's " +
-        "--decisions, which reads the files. Nothing in the package may touch an I/O " +
-        "builtin, or the bundlers break and server and browser drift apart again.",
+        "--decisions, which reads the files, and the test-file use-case (./sidecar) " +
+        "takes its I/O injected (a DecisionTestsStore). Nothing in the package may " +
+        "touch an I/O builtin, or the bundlers break and server and browser drift apart " +
+        "again; nor node:crypto, as the version token a store hands back is the host's " +
+        "(a browser has no synchronous sha256).",
       from: { path: "^packages/decisions/", pathNot: ["(^|/)test/"] },
       to: {
         dependencyTypesNot: ["type-only"],
-        path: "^(node:)?(child_process|fs|fs/promises|http|https|http2|net|tls|dns|sqlite|worker_threads|os|path)$",
+        path: "^(node:)?(child_process|crypto|fs|fs/promises|http|https|http2|net|tls|dns|sqlite|worker_threads|os|path)$",
       },
     },
     {
