@@ -49,7 +49,8 @@ export const MIRAGON_WIDGET_HTML = "mcp-app-miragon.html";
 /**
  * A Miragon-renderer widget: the shared template + entry, the spec aliased in
  * statically (so exactly ONE renderer is inlined), emitted under the file
- * name the Live Host's widget registry expects (`mcp-app-<notation>.html`).
+ * name the widget list expects (`mcp-app-<notation>.html`, WIDGET_FILES of
+ * @designiq/mcp-kit/widgets; test/widget-registry.test.ts checks it).
  */
 export const miragonWidgetConfig = (spec: MiragonRendererSpec) =>
   widgetConfig(MIRAGON_WIDGET_HTML, {

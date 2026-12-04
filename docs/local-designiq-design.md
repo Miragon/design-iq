@@ -666,8 +666,9 @@ first.
   the [write path](#write-path).
 - **Decision tests with injected I/O**, from the Live Host's `decision-tests.ts`, which is bound
   to its content store today.
-- **The static half of `WIDGET_SPECS`** (notation, file, name, tool, title), so both servers
-  register the seven widgets from one list.
+- **The static half of `WIDGET_SPECS`** (notation, live, file, name, tool, title) into
+  `@designiq/mcp-kit/widgets` (`MCP_APP_WIDGETS`), so both servers register the seven widgets
+  from one list.
 - **`packages/mcp`'s pure path and cycle analyses** into `@designiq/notations` (`./graph`), so
   both stdio servers share one implementation.
 

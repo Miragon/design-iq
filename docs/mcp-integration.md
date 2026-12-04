@@ -662,7 +662,10 @@ same chrome, and differs only in its engine adapter (the DMN engine, multi-view 
 simulator, has no live binding and stays on autosave). The five Miragon-renderer
 widgets are one template + one entry built once per renderer spec
 (`apps/web/src/notations/miragon/`). A widget = engine adapter (or a renderer spec) +
-one registry row in the Live Host; a web dist that lacks a bundle simply lacks its tool.
+one row in the shared widget list (`MCP_APP_WIDGETS` in `packages/mcp-kit/widgets.ts`:
+notation, bundle, resource name, tool and title), which the serving host (today the Live
+Host) registers with its own tool description and input shape; a web dist that lacks a
+bundle simply lacks its tool.
 The board has no widget and no `open_*` tool: a single-file bundle would inline React and React
 Flow, and a board holds a live session of every model it shows, where a widget's ws ticket
 admits one room. An AI client reads a board through `get_view` and `get_model_content`, and a
@@ -860,7 +863,8 @@ cannot disagree.
 ### MCP Apps: Wardley Maps, Team Topologies, Event Storming boards, Context Maps and Value Chains
 
 `open_wardley_modeler`, `open_team_topology_modeler`, `open_event_storming_modeler`,
-`open_context_map_modeler` and `open_value_chain_modeler` are generated from the notation registry (their names come from
+`open_context_map_modeler` and `open_value_chain_modeler` are generated from the notation registry (their ids are
+`MIRAGON_WIDGET_NOTATIONS` in `packages/mcp-kit/widgets.ts`; their names come from
 `@designiq/contracts/mcp-app`, the same derivation the web app's "Analyse with AI" prompt
 uses). Each takes `{repo, id | path}` and forces its notation: a stem shared with a
 `.bpmn` twin opens THIS notation's file, and a `path` of another notation fails in the

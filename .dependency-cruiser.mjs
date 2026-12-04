@@ -120,11 +120,28 @@ export default {
       severity: "error",
       comment:
         "@designiq/mcp-kit's '.' entry is imported by the widget bundles — no Node " +
-        "builtins, no SDK there; the transport lives behind ./mount.",
-      from: { path: "^packages/mcp-kit/index\\.ts$" },
+        "builtins, no SDK there; the transport lives behind ./mount. ./widgets, the " +
+        "static widget list the servers serve the widgets from and apps/web checks " +
+        "its build against, is held to the same rule.",
+      from: { path: "^packages/mcp-kit/(index|widgets)\\.ts$" },
       to: {
         dependencyTypesNot: ["type-only"],
         path: ["^(node:)?(fs|fs/promises|http|https|net|tls|path|crypto)$", "node_modules/@modelcontextprotocol/"],
+      },
+    },
+    {
+      name: "mcp-kit-widgets-read-the-registry-only",
+      severity: "error",
+      comment:
+        "@designiq/mcp-kit/widgets is pure data on the notation registry: it reads " +
+        "@designiq/notations through its browser-safe index only (./codecs, ./extract, " +
+        "./content and the rest would drag yaml, fast-xml-parser or the board's codec into " +
+        "every importer) and @designiq/contracts through ./mcp-app only, the one " +
+        "tool-name derivation.",
+      from: { path: "^packages/mcp-kit/widgets\\.ts$" },
+      to: {
+        path: ["^packages/notations/", "^packages/contracts/"],
+        pathNot: ["^packages/notations/index\\.ts$", "^packages/contracts/src/mcp-app\\.ts$"],
       },
     },
     {

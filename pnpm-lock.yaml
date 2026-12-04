@@ -580,9 +580,15 @@ importers:
 
   packages/mcp-kit:
     dependencies:
+      '@designiq/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@designiq/http-kit':
         specifier: workspace:*
         version: link:../http-kit
+      '@designiq/notations':
+        specifier: workspace:*
+        version: link:../notations
       '@modelcontextprotocol/node':
         specifier: 2.1.2
         version: 2.1.2(@modelcontextprotocol/server@2.4.0)
