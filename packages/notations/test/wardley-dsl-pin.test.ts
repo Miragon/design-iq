@@ -63,6 +63,17 @@ for (const dependency of ["@miragon/wardley-dsl", "@miragon/wardley-schema-model
   }
 }
 
+test("apps/local (designIQ local) pins the @miragon/wardley-dsl and @miragon/event-storming-dsl apps/web's renderers parse with", () => {
+  assert.equal(
+    manifest("apps/local").dependencies?.["@miragon/wardley-dsl"],
+    rendererDependency(WARDLEY_RENDERER, "@miragon/wardley-dsl"),
+  );
+  assert.equal(
+    manifest("apps/local").dependencies?.["@miragon/event-storming-dsl"],
+    rendererDependency("@miragon/event-storming-renderer", "@miragon/event-storming-dsl"),
+  );
+});
+
 test("packages/notations compares its .storm reader with the @miragon/event-storming-dsl apps/web's renderer parses with", () => {
   const dependency = "@miragon/event-storming-dsl";
   assert.equal(

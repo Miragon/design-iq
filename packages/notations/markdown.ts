@@ -467,3 +467,73 @@ export function markdownFences(source: string): MarkdownFence[] {
   if (leaf.kind === "fence") finish(leaf, false);
   return fences;
 }
+
+/** one section of a Markdown document: a heading and the lines up to the next
+ *  heading of any level (designIQ local's outline and text lane, ADR 0010) */
+export interface MarkdownSection {
+  /** "s1", "s2", … in document order; "s0" is the text before the first heading,
+   *  present only when it holds more than blank lines */
+  id: string;
+  /** 1 to 6; 0 for "s0" */
+  level: number;
+  /** the heading's text without its markers ("" for "s0") */
+  heading: string;
+  /** 1-based line of the heading ("s0": 1) */
+  line: number;
+  /** 1-based last line of the section, inclusive: the line before the next
+   *  heading, or the document's last line */
+  endLine: number;
+  /** the id of the nearest section above it with a lower level, if any */
+  parent?: string;
+}
+
+/** an ATX heading with its text: up to three spaces, 1 to 6 "#", then a blank or the line's end */
+const SECTION_HEADING = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/;
+
+/**
+ * The sections of a Markdown document, by its ATX headings ("# Title"). A
+ * heading inside a fenced code block (markdownFences) is no heading. Setext
+ * headings (a line underlined with "===" or "---") are not read: they stay
+ * part of the section around them, so the section tree is coarser, never
+ * wrong about where a fence is.
+ */
+export function markdownSections(source: string): MarkdownSection[] {
+  const lines = source.split(/\r\n|\r|\n/);
+  if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
+  const fenced = new Set<number>();
+  for (const fence of markdownFences(source)) {
+    for (let line = fence.line; line <= fence.endLine; line++) fenced.add(line);
+  }
+  const headings: Array<{ line: number; level: number; heading: string }> = [];
+  lines.forEach((text, index) => {
+    const line = index + 1;
+    if (fenced.has(line)) return;
+    const match = SECTION_HEADING.exec(text);
+    if (!match) return;
+    // a closing run of "#" (preceded by a blank) is no part of the heading
+    const heading = (match[2] ?? "").replace(/(?:^|[ \t]+)#+$/, "").trim();
+    headings.push({ line, level: match[1]!.length, heading });
+  });
+  const sections: MarkdownSection[] = [];
+  const firstHeading = headings[0]?.line ?? lines.length + 1;
+  if (lines.slice(0, firstHeading - 1).some((text) => text.trim() !== "")) {
+    sections.push({ id: "s0", level: 0, heading: "", line: 1, endLine: firstHeading - 1 });
+  }
+  const open: MarkdownSection[] = [];
+  headings.forEach((h, i) => {
+    const endLine = (headings[i + 1]?.line ?? lines.length + 1) - 1;
+    while (open.length > 0 && open[open.length - 1]!.level >= h.level) open.pop();
+    const parent = open[open.length - 1]?.id;
+    const section: MarkdownSection = {
+      id: `s${i + 1}`,
+      level: h.level,
+      heading: h.heading,
+      line: h.line,
+      endLine,
+      ...(parent ? { parent } : {}),
+    };
+    sections.push(section);
+    open.push(section);
+  });
+  return sections;
+}

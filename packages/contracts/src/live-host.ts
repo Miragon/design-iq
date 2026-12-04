@@ -978,4 +978,10 @@ export interface WidgetBootWire {
   /** the instance's public origin — the base for "Open in designIQ" deep links;
    *  absent when an older Live Host injects a pre-publicUrl payload */
   publicUrl?: string;
+  /** designIQ local (ADR 0010): the key every app-only call carries as its
+   *  `widgetKey` argument; never set by the Live Host */
+  widgetKey?: string;
+  /** designIQ local (ADR 0010): the model is a file on disk. No live session, no
+   *  todo card, no deep link; the widget polls `model_version` for changes */
+  local?: boolean;
 }
