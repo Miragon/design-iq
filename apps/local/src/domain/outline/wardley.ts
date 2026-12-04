@@ -146,15 +146,9 @@ function read(lines: readonly SourceLine[]): Reading {
       const at = COORDS.exec(rest);
       if (at) reading.notes.push({ text: readBreaks(rest.slice(0, at.index).trim()), line });
     } else if (keyword === "evolve") {
-      const core = rest
-        .replace(/\blabel\s*\[[^\]]*\]\s*$/i, "")
-        .replace(/(\s*\([^()]*\))+\s*$/, "")
-        .trim();
-      const match = /^(.*\S)\s+(-?\d*\.?\d+)$/.exec(core);
-      if (!match) continue;
-      const [from, to] = match[1]!.split("->").map((part) => part.trim());
-      if (from && !reading.evolve.has(from)) {
-        reading.evolve.set(from, { target: Number(match[2]), ...(to ? { to: readBreaks(to) } : {}) });
+      const evolve = evolveOf(rest);
+      if (evolve && !reading.evolve.has(evolve.from)) {
+        reading.evolve.set(evolve.from, { target: evolve.target, ...(evolve.to ? { to: readBreaks(evolve.to) } : {}) });
       }
     } else if (COMPONENT_KEYWORDS.includes(keyword)) {
       const at = COORDS.exec(rest);
@@ -304,6 +298,21 @@ export function wardleyModel(graph: ModelGraph, text: string): WardleyOutline {
   };
 }
 
+/**
+ * An evolve line after its keyword (`<from>[->]<to> <target> (decorators) label [..]`):
+ * the name it evolves, the new name and the target; undefined when it does not read
+ */
+function evolveOf(rest: string): { from: string; to?: string; target: number } | undefined {
+  const core = rest
+    .replace(/\blabel\s*\[[^\]]*\]\s*$/i, "")
+    .replace(/(\s*\([^()]*\))+\s*$/, "")
+    .trim();
+  const match = /^(.*\S)\s+(-?\d*\.?\d+)$/.exec(core);
+  if (!match) return undefined;
+  const [from, to] = match[1]!.split("->").map((part) => part.trim());
+  return from ? { from, ...(to ? { to } : {}), target: Number(match[2]) } : undefined;
+}
+
 /** the DSL lines with these 1-based numbers, as view element shows them */
 const ownLines = (lines: readonly SourceLine[], numbers: readonly number[]): DslLine[] =>
   numbers.flatMap((line) => dslLine(lines[line - 1], ELEMENT_TEXT_CAP) ?? []);
@@ -336,7 +345,8 @@ function declarationLines(lines: readonly SourceLine[], type: string, label: str
     for (const source of lines) {
       const keyword = keywordOf(source.code);
       const rest = source.code.slice(keyword.length).trim();
-      if (keyword === "evolve" && (rest.startsWith(`${name} `) || rest.startsWith(`${name}->`))) own.push(source);
+      // the name the line evolves, read as read() reads it: "evolve Tea Cup 0.8" is no line of Tea's
+      if (keyword === "evolve" && evolveOf(rest)?.from === name) own.push(source);
       else if (METHODS.has(keyword) && !source.code.includes("[") && rest === name) own.push(source);
     }
   }
