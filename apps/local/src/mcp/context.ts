@@ -28,6 +28,8 @@ export interface WidgetDeps {
   readonly keyKept: boolean;
   /** compares a call's widgetKey with the key in constant time */
   matches(given: unknown): boolean;
+  /** rotate-key wrote another key since this process started: the key it serves is revoked until a restart */
+  rotated?(): boolean;
 }
 
 /** what whereami shows of the process: no values but paths and names */

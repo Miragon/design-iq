@@ -218,8 +218,11 @@ carries a key:
   concurrent starts agree, per process when that folder is read-only), injected into the widget
   HTML when it is served, compared in constant time, never in a result, in `whereami` or in the
   server's log.
-- It rotates when the package version changes and with `designiq-local rotate-key`; a widget
-  that holds the old key gets the existing refusal and is opened again. Otherwise a key that
+- It rotates when the package version changes and with `designiq-local rotate-key`. A running
+  server keeps serving the key it started with (its widget HTML and `ui://` URIs carry it), so
+  rotation revokes rather than replaces it there: once the key file holds another key, every
+  app-only call is refused with a text that asks for a restart, and after the restart the server
+  serves the new key and a widget is opened again. `rotate-key` says so. Otherwise a key that
   leaked once (a transcript, a host log, a `ui://` read) stays valid for the life of the install,
   so the guard hook denies the key file.
 - A call without the right key is refused with a text that tells the model to use `open_*` and

@@ -42,7 +42,7 @@ import { fsFolderProbe } from "./adapters/fs/folder-probe.ts";
 import { fsRepoInit } from "./adapters/fs/repo-init.ts";
 import { FileContentStore } from "./adapters/fs/store.ts";
 import { loadWidgetFiles } from "./adapters/fs/widget-files.ts";
-import { keyMatches, loadWidgetKey, rotateWidgetKey } from "./adapters/fs/widget-key.ts";
+import { keyMatches, keyRotated, loadWidgetKey, rotateWidgetKey } from "./adapters/fs/widget-key.ts";
 import type { Kind } from "./domain/folder.ts";
 import type { WidgetDeps } from "./mcp/context.ts";
 import { createLocalServer } from "./mcp/create-server.ts";
@@ -122,7 +122,11 @@ async function main(): Promise<void> {
 
   if (opts.command === "rotate-key") {
     const rotated = await rotateWidgetKey(keyDir, version);
-    log(`new widget key (${rotated.source}); modelers open with the old key must be opened again`);
+    log(
+      `new widget key (${rotated.source}). A designIQ server that is running refuses its modelers from now on ` +
+        "and serves the new key only after a restart: restart it (in Claude Desktop, turn the extension off and " +
+        "on again), then open the models again",
+    );
     return;
   }
 
@@ -143,12 +147,15 @@ async function main(): Promise<void> {
     const candidates = opts.widgets ? [opts.widgets] : [HERE, join(HERE, "widgets"), resolve(HERE, "../../web/dist")];
     const files = loadWidgetFiles(candidates, WIDGET_FILES);
     const key = await loadWidgetKey(keyDir, version);
+    const keyKept = !key.source.startsWith("this process only");
     widgets = {
       dir: files.dir,
       html: files.html,
       key: key.key,
-      keyKept: !key.source.startsWith("this process only"),
+      keyKept,
       matches: (given) => keyMatches(given, key.key),
+      // a key only this process holds has no file rotate-key could write another one to
+      ...(keyKept ? { rotated: keyRotated(keyDir, key.key) } : {}),
     };
     log(
       files.dir === undefined

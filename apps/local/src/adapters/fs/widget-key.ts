@@ -17,6 +17,12 @@
  * after a restart and opened again. Where the folder takes no file (read-only, the
  * lock not had in time) the key lives as long as the process.
  *
+ * A running server keeps the key it started with, since its widget HTML carries it
+ * (the `ui://` URIs fold the key in). rotate-key therefore revokes rather than
+ * replaces it there: keyRotated tells the server that the file now holds another
+ * key, and from then on every app-only call is refused until the server restarts
+ * and serves the new key (the CLI says so).
+ *
  * The key is never in a result, in whereami or in the log; `source` (where the key
  * came from) names the file's path only. keyMatches compares in constant time.
  */
@@ -135,6 +141,39 @@ export function rotateWidgetKey(
   options: Omit<WidgetKeyOptions, "rotate"> = {},
 ): Promise<WidgetKey> {
   return loadWidgetKey(dir, version, { ...options, rotate: true });
+}
+
+/**
+ * A check for a running server whose key was kept in `<dir>`'s key file: true once
+ * the file holds another key (rotate-key, a new version), so the server stops
+ * taking the key it started with. One stat per call; the file is read again only
+ * when its inode, size or mtime changed. A file that is gone or unreadable revokes
+ * nothing: a folder cleaned up by hand must not lock the modelers out.
+ */
+export function keyRotated(dir: string, key: string): () => boolean {
+  const file = join(dir, KEY_FILE_NAME);
+  let seen = "";
+  let rotated = false;
+  return () => {
+    let stamp: string;
+    try {
+      const st = statSync(file);
+      stamp = `${st.ino}:${st.size}:${st.mtimeMs}`;
+    } catch {
+      return rotated;
+    }
+    if (stamp === seen) return rotated;
+    seen = stamp;
+    let held: string | undefined;
+    try {
+      held = readFileSync(file, "utf8").trim().split(/\s+/)[0];
+    } catch {
+      return rotated;
+    }
+    // a file that holds no key (cut short, edited) revokes nothing either
+    if (held !== undefined && KEY.test(held)) rotated = !keyMatches(held, key);
+    return rotated;
+  };
 }
 
 /** whether `given` is the key, compared in constant time (and without leaking its length) */
