@@ -1264,7 +1264,7 @@ function danglingMessage(ref: ModelRef, ctx: CheckContext): string {
 
 // ── CLI (invoked by src/cli.ts — the dedicated bin entry) ───────────────────────
 
-export const CLI_USAGE = `Usage: designiq-validate [--root <dir>] [--decisions] [--format text|json] [<model-id>]
+export const CLI_USAGE = `Usage: designiq-validate [--root <dir>] [--decisions] [--format text|json] [--sanitize] [<model-id>]
 
 Validates a designIQ content repository: the checkout at --root (default: the
 current directory), whose root designiq.yml names the models folder. Reads the
@@ -1278,6 +1278,9 @@ checkout as data and runs none of its code.
                    failing case is an ERROR (rule ids decision/...)
   --format json    one JSON object on stdout: { ok, errors, warnings, checked,
                    findings: [{ severity, ruleId, file, message }] }
+  --sanitize       print each finding as its severity, file, line and rule id,
+                   without its message, which may quote model source (for an
+                   AI assistant's tools); the summary and exit code stay
   --help, -h       this text
   --version, -v    the validator's version
 
@@ -1292,17 +1295,55 @@ export interface CliReport {
   checked: { processes: number; decisions: number; others: number };
   /** with --decisions: the decision test cases run, and how many of them failed */
   decisionCases?: { run: number; failed: number };
-  findings: Finding[];
+  /** with --sanitize: without their messages */
+  findings: (Finding | SanitizedFinding)[];
+}
+
+/** a finding as --sanitize shows it: no message, the line its message names as a number */
+export interface SanitizedFinding {
+  severity: Severity;
+  ruleId: string;
+  file: string;
+  line?: number;
+}
+
+/**
+ * A finding without its message (--sanitize). Parsers quote their input, and the
+ * validator passes such messages on, so of the message only a line number it
+ * names survives ("line 3", "lines 3, 5", "Line: 3"), and a rule id of another
+ * shape than family/rule becomes "unknown/rule".
+ */
+export function sanitizedFinding(f: Finding): SanitizedFinding {
+  const at = /\blines? (\d+)/i.exec(f.message) ?? /\bLine: ?(\d+)/.exec(f.message);
+  return {
+    severity: f.severity,
+    ruleId: /^[a-z0-9-]+\/[a-z0-9-]+$/.test(f.ruleId) ? f.ruleId : "unknown/rule",
+    file: f.file,
+    ...(at ? { line: Number(at[1]) } : {}),
+  };
+}
+
+/** one --sanitize line: `[ERROR] processes/order.bpmn line 12: bpmn/flow` */
+export function sanitizedLine(f: Finding): string {
+  const s = sanitizedFinding(f);
+  return `[${s.severity}] ${s.file}${s.line !== undefined ? ` line ${s.line}` : ""}: ${s.ruleId}`;
 }
 
 /** the CLI's options, out of argv (which keeps the rest: the model id) */
-function cliOptions(argv: string[]): { format: "text" | "json"; help: boolean; version: boolean; decisions: boolean } {
-  const opts = { format: "text" as "text" | "json", help: false, version: false, decisions: false };
+function cliOptions(argv: string[]): {
+  format: "text" | "json";
+  help: boolean;
+  version: boolean;
+  decisions: boolean;
+  sanitize: boolean;
+} {
+  const opts = { format: "text" as "text" | "json", help: false, version: false, decisions: false, sanitize: false };
   for (let i = 0; i < argv.length;) {
     const arg = argv[i]!;
     if (arg === "--help" || arg === "-h") opts.help = true;
     else if (arg === "--version" || arg === "-v") opts.version = true;
     else if (arg === "--decisions") opts.decisions = true;
+    else if (arg === "--sanitize") opts.sanitize = true;
     else if (arg === "--format" || arg.startsWith("--format=")) {
       const value = arg === "--format" ? argv[i + 1] : arg.slice("--format=".length);
       if (value !== "text" && value !== "json") {
@@ -1405,7 +1446,7 @@ async function decisionGateOf(
 
 export async function runCli(meta: { version?: string } = {}): Promise<void> {
   const argv = process.argv.slice(2);
-  const { format, help, version, decisions: withDecisions } = cliOptions(argv);
+  const { format, help, version, decisions: withDecisions, sanitize } = cliOptions(argv);
   if (help) {
     console.log(CLI_USAGE);
     process.exit(0);
@@ -1558,13 +1599,15 @@ export async function runCli(meta: { version?: string } = {}): Promise<void> {
       warnings: warnCount,
       checked: { processes: processes.length, decisions: decisions.length, others: others.length },
       ...(withDecisions ? { decisionCases } : {}),
-      findings: findings.map(({ severity, ruleId, file, message }) => ({ severity, ruleId, file, message })),
+      findings: findings.map((f) =>
+        sanitize ? sanitizedFinding(f) : { severity: f.severity, ruleId: f.ruleId, file: f.file, message: f.message },
+      ),
     };
     console.log(JSON.stringify(report, null, 2));
     process.exit(errorCount === 0 ? 0 : 1);
   }
   for (const f of findings) {
-    console.log(`[${f.severity}] ${f.file}: ${f.message}`);
+    console.log(sanitize ? sanitizedLine(f) : `[${f.severity}] ${f.file}: ${f.message}`);
   }
   const verdict = errorCount === 0 ? "OK" : "FAIL";
   const checked = [

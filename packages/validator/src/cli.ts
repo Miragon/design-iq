@@ -9,6 +9,7 @@
  *         node src/cli.ts <process>           # one process id (file stem)
  *         node src/cli.ts --root <dir> [<id>] # validate ANOTHER checkout
  *         node src/cli.ts --format json       # one JSON object (rule ids included)
+ *         node src/cli.ts --sanitize          # findings without their messages (no model source)
  *         node src/cli.ts --help | --version
  *
  * --root makes this the PLATFORM validator: the target checkout is pure data —

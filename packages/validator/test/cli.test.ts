@@ -6,10 +6,12 @@
  */
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 
+import { sanitizedFinding } from "../src/validate.ts";
 import { tempDir } from "./temp-dir.ts";
 
 const CLI = resolve(import.meta.dirname, "../src/cli.ts");
@@ -112,4 +114,72 @@ test("an unknown option or format is wrong usage (exit 2), not a model id", () =
   const f = run("--root", FIXTURE, "--format", "xml");
   assert.equal(f.status, 2);
   assert.match(f.stderr, /--format takes text or json, got 'xml'/);
+});
+
+// ── --sanitize: what an AI assistant's tools may print (apps/local's guard allows the flag) ──
+
+/** a content repo whose broken files make parsers quote them: the canary is in their text */
+function quotingRepo(canary: string): string {
+  const root = tempDir("designiq-validate-sanitize-");
+  mkdirSync(join(root, "processes"));
+  writeFileSync(join(root, "designiq.yml"), "models: processes\n");
+  writeFileSync(join(root, "processes/domains.cm.json"), `{"contexts": [${canary}\n`);
+  writeFileSync(join(root, "processes/teams.tt"), `{\n  "teams": ["${canary}",\n`);
+  return root;
+}
+
+test("--sanitize prints severity, file, line and rule id, never a message; the summary and exit code stay", () => {
+  // short: Node quotes about ten characters around the token it cannot read
+  const canary = `Dq${randomBytes(3).toString("hex")}`;
+  const root = quotingRepo(canary);
+  const plain = run("--root", root);
+  const sanitized = run("--root", root, "--sanitize");
+  assert.ok((plain.stdout + plain.stderr).includes(canary), "without the flag a parser quotes the file");
+  assert.ok(!(sanitized.stdout + sanitized.stderr).includes(canary), "with it, nothing of the file is printed");
+  assert.equal(sanitized.status, plain.status);
+  const lines = sanitized.stdout.trim().split("\n");
+  const summary = (out: string) => out.trim().split("\n").at(-1);
+  assert.equal(summary(sanitized.stdout), summary(plain.stdout), "the summary is unchanged");
+  const findings = lines.filter((l) => l.startsWith("["));
+  assert.equal(findings.length, plain.stdout.split("\n").filter((l) => l.startsWith("[")).length);
+  for (const line of findings) {
+    assert.match(line, /^\[(ERROR|WARN)\] processes\/\S+( line \d+)?: [a-z0-9-]+\/[a-z0-9-]+$/, line);
+  }
+
+  const invalid = run("--root", INVALID, "--sanitize");
+  assert.equal(invalid.status, 1);
+  assert.match(invalid.stdout, /^\[ERROR\] processes\/ship-order\.bpmn: bpmn\/di$/m);
+  assert.doesNotMatch(invalid.stdout, /Task_ship/, "not even an element id of the message");
+  const ok = run("--root", FIXTURE, "--sanitize");
+  assert.equal(ok.status, 0, ok.stderr);
+});
+
+test("--sanitize with --format json: findings without a message key", () => {
+  const canary = `Dq${randomBytes(3).toString("hex")}`;
+  const r = run("--root", quotingRepo(canary), "--format", "json", "--sanitize");
+  assert.ok(!r.stdout.includes(canary));
+  const report = JSON.parse(r.stdout) as { ok: boolean; errors: number; findings: Record<string, unknown>[] };
+  assert.ok(report.findings.length > 0);
+  for (const f of report.findings) {
+    assert.deepEqual(
+      Object.keys(f).filter((k) => !["severity", "ruleId", "file", "line"].includes(k)),
+      [],
+    );
+  }
+  assert.equal(report.errors, report.findings.filter((f) => f.severity === "ERROR").length);
+});
+
+test("sanitizedFinding keeps a line number its message names and nothing else of it", () => {
+  const f = (message: string, ruleId = "wardley/parse") =>
+    sanitizedFinding({ severity: "WARN", ruleId, file: "processes/map.owm", message });
+  assert.deepEqual(f("line 2: names an element that is not on the map"), {
+    severity: "WARN",
+    ruleId: "wardley/parse",
+    file: "processes/map.owm",
+    line: 2,
+  });
+  assert.equal(f("XML comments (lines 3, 7): x").line, 3);
+  assert.equal(f("Unexpected token, Line: 9").line, 9);
+  assert.equal(f("no number here").line, undefined);
+  assert.equal(f("x", "not a rule id: quoted text").ruleId, "unknown/rule");
 });

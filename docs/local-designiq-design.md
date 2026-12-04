@@ -286,8 +286,10 @@ run yet.
   to the content repositories its working tree holds below (one with a `.git` of its own is
   another repository and left out).
 - **The validator** (its bin `designiq-validate`, also when started through `npx`) stays allowed only
-  with a new flag that strips quoted source from its messages ([Server
-  guarantees](#server-guarantees)); its output for people is unchanged.
+  with `--sanitize`, which prints each finding as its severity, file, line and rule id without
+  its message, since a parser's message can quote the source ([Server
+  guarantees](#server-guarantees)); summaries and exit codes stay, and its output for people
+  without the flag is unchanged.
 - **Markdown** is the exception: Edit is allowed; Write over an existing `.md` and a Read without
   a range of a file over 16 KB are denied. The 16 KB come from the design report, not from the
   user, and are provisional. Whether a ranged Read satisfies Claude Code's Edit, which requires a
