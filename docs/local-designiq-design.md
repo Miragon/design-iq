@@ -409,11 +409,15 @@ not tested.
 
 ### Lock
 
-`.<name>.designiq-lock` next to the real file, created with `O_EXCL` (two paths to one file share
+`.<16 hex of sha256(name)>.designiq-lock` next to the real file, a fixed length so that a long
+model name cannot fail with `ENAMETOOLONG`, created with `O_EXCL` (two paths to one file share
 it), holding the pid, the process start time and the host name. A saver waits up to 3 s, then
-refuses: "`<path>` is being saved by another designIQ process; try again." A lock is stale when
-its pid is gone on the same host, or when it is older than 10 s; the holder refreshes it while
-the save gate runs. A stale lock is taken over atomically, so that a second waiter cannot take
+refuses: "`<path>` is being saved by another designIQ process; try again." Every round of that
+wait checks the deadline and yields, so a lock that cannot be removed ends in the refusal, never
+in a busy loop. A lock is stale when its pid is gone on the same host, or when it is older than
+10 s; the holder refreshes it while the save gate runs. A folder or a symlink at the lock path
+(a cloned repository can hold one) is no lock of designIQ's: it is never taken over, and the save
+is refused at once. A stale lock is taken over atomically, so that a second waiter cannot take
 over the fresh one: spike 3's bare unlink and retry let two waiters that both saw a stale lock
 hold it at once. A test breaks one stale lock with two processes.
 

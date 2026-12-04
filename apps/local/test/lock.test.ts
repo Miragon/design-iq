@@ -6,9 +6,9 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 
 import { lockPathFor, withFileLock } from "../src/adapters/fs/lock.ts";
@@ -184,4 +184,58 @@ test("three processes queuing on one stale lock each get it in turn, one at a ti
     reports.every((r) => r.kind === "lock" && r.won && !r.overlap),
     "every contender held the lock alone",
   );
+});
+
+/**
+ * withFileLock on `file` in a child process, as a save does, with a timer armed:
+ * a lock loop that never yields would starve the timer and run until the kill.
+ */
+function lockInChild(file: string, waitMs: number): { status: number | null; out: string } {
+  const lockModule = new URL("../src/adapters/fs/lock.ts", import.meta.url).href;
+  const script = `
+    import { withFileLock } from ${JSON.stringify(lockModule)};
+    let ticked = false;
+    setTimeout(() => { ticked = true; }, 50);
+    try {
+      await withFileLock(${JSON.stringify(file)}, "processes/notes.md", async () => "saved", { waitMs: ${waitMs} });
+      console.log("saved", ticked);
+    } catch (e) {
+      console.log(e.code ?? e.message, ticked);
+    }
+  `;
+  const child = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+    encoding: "utf8",
+    timeout: 8000,
+  });
+  return { status: child.status, out: child.stdout.trim() };
+}
+
+test("a symlink or a folder at the lock path is refused, never spun on (a cloned repository can hold one)", () => {
+  const dangling = target();
+  symlinkSync(join(dirname(dangling), "nowhere"), lockPathFor(dangling));
+  const folder = target();
+  const lockDir = lockPathFor(folder);
+  mkdirSync(join(lockDir, "inner"), { recursive: true });
+  const t = new Date(Date.now() - 20_000);
+  utimesSync(lockDir, t, t);
+  for (const [what, file] of [
+    ["dangling symlink", dangling],
+    ["old folder", folder],
+  ] as const) {
+    const run = lockInChild(file, 300);
+    assert.equal(run.status, 0, `${what}: the save returned (no busy loop until the kill)`);
+    assert.match(run.out, /^content\/locked /, what);
+    assert.ok(existsSync(lockPathFor(file)) || what === "dangling symlink", `${what}: left alone`);
+  }
+});
+
+test("the lock name has a fixed length: a model whose name is 250 bytes long can be saved", async () => {
+  const dir = tempDir("designiq-lock-long-");
+  const file = join(dir, `${"n".repeat(247)}.md`);
+  writeFileSync(file, "x");
+  assert.equal(basename(file).length, 250);
+  assert.ok(basename(lockPathFor(file)).length <= 40, "the lock name does not grow with the file name");
+  assert.equal(await withFileLock(file, SHOWN, async () => "saved"), "saved");
+  assert.equal(existsSync(lockPathFor(file)), false);
+  assert.notEqual(lockPathFor(join(dir, "a.md")), lockPathFor(join(dir, "b.md")), "two files, two locks");
 });
