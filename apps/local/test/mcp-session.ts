@@ -82,6 +82,8 @@ export interface SessionOptions {
   readonly widgets?: string;
   readonly keyDir?: string;
   readonly extraArgs?: readonly string[];
+  /** start this instead of src/server.ts (a built bundle); its arguments are taken as given */
+  readonly launch?: { readonly command: string; readonly args: readonly string[] };
 }
 
 let fixtureWidgets: string | undefined;
@@ -120,6 +122,8 @@ export class Session {
   readonly stderr: string[];
   readonly recorded: Recorded[];
   readonly roots: string[];
+  /** what the client could not read as the protocol (a stray line on stdout, a broken message) */
+  readonly protocolErrors: string[];
   /** the widget key the session read from the ui:// resource (mcpb, UI declared) */
   key: string | undefined;
   /** every ui:// resource text the session read */
@@ -131,6 +135,7 @@ export class Session {
     this.stderr = stderr;
     this.recorded = recorded;
     this.roots = roots;
+    this.protocolErrors = [];
     this.key = undefined;
     this.resources = new Map();
   }
@@ -141,8 +146,8 @@ export class Session {
     if (kind === "mcpb") args.push("--widgets", opts.widgets ?? widgetFixture());
     args.push(...(opts.extraArgs ?? []));
     const transport = new StdioClientTransport({
-      command: process.execPath,
-      args,
+      command: opts.launch?.command ?? process.execPath,
+      args: opts.launch ? [...opts.launch.args] : args,
       env: { HOME: homeDir(), ...(opts.env ?? {}) },
       cwd: opts.cwd ?? tempDir("designiq-cwd-"),
       stderr: "pipe",
@@ -168,6 +173,7 @@ export class Session {
         elicit(String((request.params as { message?: unknown }).message ?? "")),
       );
     }
+    client.onerror = (e) => session.protocolErrors.push(e instanceof Error ? e.name : "error");
     await client.connect(transport);
     if (kind === "mcpb" && opts.ui) await session.readKey();
     return session;
