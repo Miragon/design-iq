@@ -19,6 +19,6 @@ extension appear there under their old names. ADR 0008 lists the new ones.
 | [0007](0007-idp-only-login-and-no-auth-mode.md)           | One login: IdP everywhere, explicit no-auth mode, GitHub OAuth login and dev token retired | accepted |
 | [0008](0008-rename-to-designiq.md)                        | Rename to designIQ: readers before writers, stored identifiers frozen                      | accepted |
 | [0009](0009-bpmn-editing-through-bpmn-cli.md)             | Semantic BPMN editing through bpmn-cli: outline, operations, layout on /mcp                | accepted |
-| [0010](0010-local-designiq.md)                            | designIQ local: a stdio MCP server on the open content repo, plugin plus Desktop extension | proposed |
+| [0010](0010-local-designiq.md)                            | designIQ local: a stdio MCP server on the open content repo, plugin plus Desktop extension | accepted |
 
 Operational: the SaaS activation runbook lives with the control plane (`apps/control-plane/docs/saas-activation.md`). It turns ADR 0002 from code-complete into a running SaaS.

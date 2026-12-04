@@ -1,7 +1,7 @@
 # designIQ local: design details
 
-- **Status:** proposed with [ADR 0010](adr/0010-local-designiq.md) (2026-12-04), revised with it
-  once the [pending checks](#pending-checks) have run.
+- **Status:** accepted with [ADR 0010](adr/0010-local-designiq.md) (2026-12-04); the [pending
+  checks](#pending-checks) are exit criteria of phase 1.
 - **Scope:** the details behind ADR 0010. The ADR records the decisions and their reasons and
   links each to its section here. This document holds the evidence in full, the per-surface
   matrix, the folder rules, the normative write path, the tools and the per-notation table, the
@@ -720,15 +720,14 @@ run exists; Windows support is not claimed until one passes the spike 3 plan.
 
 ## Phases
 
-**Before phase 1:** the [pending checks](#pending-checks), ADR 0010 revised and accepted, the
-moves of [Code layout](#code-layout).
+**Before phase 1:** the moves of [Code layout](#code-layout).
 
 **Phase 1** (about 2 to 3 weeks, inferred): `apps/local` with the plugin (server, guard hook,
 skill) and the `.mcpb`; `list_models`, `get_outline`, `validate` and `create_model` for all nine
 notations; the folder tools; DMN simulate, analyze and test; the seven widgets in local mode
 ([Widget changes](#widget-changes)); `edit_model` for BPMN; `edit_text` for Wardley, Event
 Storming and Markdown with the graph diff, the new parse warnings and `markdownSections`; the CI
-tests below.
+tests below. It ends when the [pending checks](#pending-checks) have passed against its server.
 
 **Phase 2** (about 3 to 4 weeks, inferred): op engines for Team Topology, Context Map (its engine
 is small and may come earlier), Value Chain, Board and DMN; `layout_model` modes; Team Topology
@@ -772,7 +771,8 @@ Phase 1 ships these in CI:
 
 ## Pending checks
 
-From the spike 3 plan, before ADR 0010 is accepted:
+From the spike 3 plan. ADR 0010 was accepted on the Code-tab result of 2026-12-04; these checks
+stay open as exit criteria of phase 1 and run against its server, not the spike:
 
 - **A2, Code tab, the plugin's `whereami`:** confirms that the surface of spike 2's first Mac run
   was the Code tab. Does the embedded Claude Code declare `io.modelcontextprotocol/ui`? If it

@@ -1,6 +1,7 @@
 # ADR 0010. designIQ local: a stdio MCP server on the content repository the user has open
 
-- **Status:** proposed (2026-12-04); accepted only after the [pending checks](#pending-checks).
+- **Status:** accepted (2026-12-04) on spike 3's Code-tab result; the checks it left open are exit
+  criteria of phase 1 ([pending checks](#pending-checks)).
 - **Context:** the user's request and interviews (2026-12-03 and 2026-12-04), three spikes (branch
   `spike/local-plugin`), research on where MCP Apps render, an unpublished design note (2026-12-03).
 - **Related:** [0003](0003-module-architecture-and-shared-packages.md) (`no-app-to-app`),
@@ -171,16 +172,18 @@ claim, until a Windows run passes the spike 3 plan ([distribution][d-dist]).
 
 ### 10. Phases
 
-Phase 1 (about 2 to 3 weeks, inferred), after the pending checks, this ADR revised and accepted, and
-the moves of decision 8 ([phases][d-phases]): decisions 1 to 9, `edit_model` for BPMN and the [CI
-tests][d-ci]. Phase 2 (about 3 to 4 weeks, inferred): the other op engines. Later: engines upstream;
+Phase 1 (about 2 to 3 weeks, inferred), after the moves of decision 8 ([phases][d-phases]):
+decisions 1 to 9, `edit_model` for BPMN and the [CI tests][d-ci]; it ends when the [pending
+checks](#pending-checks) have passed against its server. Phase 2 (about 3 to 4 weeks, inferred): the other op engines. Later: engines upstream;
 the generic tools on the Live Host in their own PR (2026-12-03), deciding whether the Live Host's
 content tools become app-only; Board and Markdown widgets; Wardley and Event Storming op engines
 where the text lane falls short.
 
 ## Pending checks
 
-Before acceptance, from the spike 3 plan ([in full][d-pending]): **A2**, the plugin's `whereami` in
+Spike 3 verified the Code tab with the `.mcpb` on 2026-12-04 (widget, load and save, the folder from
+MCP roots), and this ADR was accepted on that result. Still open from its plan ([in full][d-pending]),
+as exit criteria of phase 1 that run against its server rather than the spike: **A2**, the plugin's `whereami` in
 the Code tab; **A4 to A6**, the Code-tab canary run and whether the host logs hold message bodies
 (if the model can read the `ui://` resource, the key becomes a per-open nonce); the **guard hook**,
 which no spike has shipped; **B**, Chat without a folder setting, and whether Chat and Code tab
