@@ -451,6 +451,23 @@ export class FolderState {
     };
   }
 
+  /**
+   * The folders the client or the launch named (init_content_repo's rule where the
+   * client cannot ask the user): the roots it offers now, DESIGNIQ_ROOT,
+   * CLAUDE_PROJECT_DIR and the working directory, canonical, existing folders only,
+   * never $HOME, a folder above it or a filesystem root.
+   */
+  async namedFolders(trigger = "init_content_repo"): Promise<string[]> {
+    const detection = await this.#detect(trigger, true);
+    const home = this.#probe.canonical(resolve(this.#env.home));
+    const fromEnv = [this.#env.designiqRoot, this.#env.claudeProjectDir, this.#env.cwd].flatMap((value) => {
+      const v = usable(value);
+      return v === undefined ? [] : [this.#probe.canonical(resolve(v))];
+    });
+    const named = [...new Set([...rootFolders(detection.roots, this.#probe), ...fromEnv])];
+    return named.filter((dir) => this.#probe.isDirectory(dir) && refusedRoot(dir, home) === undefined);
+  }
+
   /** the canonical root a root id names: only a root this process used that still holds a designiq.yml */
   rootForId(id: string): string | undefined {
     for (const [root, rootId] of this.#used) {
