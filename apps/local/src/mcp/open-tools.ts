@@ -80,7 +80,8 @@ export function openDescription(widget: McpAppWidget): string {
   const noun = n?.noun.singular ?? "model";
   const exts = n?.extensions.join("/") ?? "";
   return (
-    `designIQ ${label} modeler: open a ${noun} (${exts}) of the content repository in the interactive designIQ ` +
+    `designIQ ${label} modeler: open ${/^[aeiou]/i.test(noun) ? "an" : "a"} ${noun} (${exts}) of the content ` +
+    "repository in the interactive designIQ " +
     `${label} modeler beside the chat, where the user sees and edits it. The modeler loads and saves the file ` +
     "itself; you get one line (path, line count) and whether a modeler can show here, never the file's text."
   );
