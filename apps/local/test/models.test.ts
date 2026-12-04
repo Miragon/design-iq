@@ -1,0 +1,257 @@
+/**
+ * The use-cases (src/application/): create_model for all nine notations, the
+ * widget's load, save and version calls in the Live Host's wire shapes, the text
+ * lane's save, list_models, the op lane's content I/O and the decision tests over
+ * the file store.
+ */
+import assert from "node:assert/strict";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+
+import { baseVersionOf } from "@designiq/content-core";
+import { NOTATIONS } from "@designiq/notations";
+
+import { bpmnEditIo } from "../src/application/bpmn-io.ts";
+import { getDecisionTests, runDecisionTests, saveDecisionTests } from "../src/application/decisions.ts";
+import {
+  createModel,
+  listModels,
+  modelVersion,
+  readModel,
+  saveModel,
+  saveModelText,
+} from "../src/application/models.ts";
+import { validateModels } from "../src/application/validate.ts";
+import { Refusal } from "../src/domain/refusal.ts";
+import { bpmnProcess, contextFor, makeRepo } from "./fixtures.ts";
+
+/** one new model path per notation, by its first extension */
+const NEW_PATHS: Record<string, string> = {
+  bpmn: "processes/new-order.bpmn",
+  dmn: "processes/discount.dmn",
+  wardley: "processes/tea-shop.owm",
+  "team-topology": "processes/teams.tt",
+  "event-storming": "processes/order-flow.storm",
+  "context-map": "processes/domains.cm.json",
+  "value-chain": "processes/chain.vc.json",
+  markdown: "processes/notes.md",
+  board: "processes/wall.board",
+};
+
+test("create_model makes a model of every one of the nine notations, and each validates without an error", async () => {
+  assert.deepEqual(Object.keys(NEW_PATHS).sort(), NOTATIONS.map((n) => n.id).sort(), "one path per notation");
+  const ctx = contextFor(makeRepo());
+  for (const [notation, path] of Object.entries(NEW_PATHS)) {
+    const created = await createModel(ctx, { path, title: "Created model" });
+    assert.equal(created.notation, notation);
+    assert.equal(created.path, path);
+    assert.equal(created.repo, ctx.id);
+    assert.equal(created.errors, 0, `${path}: errors`);
+    assert.equal(created.warnings, 0, `${path}: warnings`);
+    assert.deepEqual(created.diagnostics, [], `${path}: diagnostics`);
+    assert.equal(created.baseVersion, baseVersionOf(readFileSync(join(ctx.repo.root, path), "utf8")));
+    const validated = await validateModels(ctx, { path });
+    assert.equal(validated.errors, 0, `${path}: validate errors`);
+    // a blank decision table: the decision gate notes it has no rules and no tests yet
+    if (notation !== "dmn") assert.equal(validated.warnings, 0, `${path}: validate warnings`);
+  }
+  const all = await validateModels(ctx);
+  assert.equal(all.checked, 9);
+  assert.equal(all.errors, 0, "validate of the whole repository");
+  const listed = await listModels(ctx);
+  assert.equal(listed.models.length, 9);
+  for (const m of listed.models) assert.equal(m.errors, 0, `${m.path}: list_models errors`);
+});
+
+test("create_model titles a model by its stem when no title is given, and refuses what it cannot make", async () => {
+  const ctx = contextFor(makeRepo({ "processes/order.bpmn": bpmnProcess() }));
+  await createModel(ctx, { path: "processes/2nd-level-support.bpmn" });
+  const listed = await listModels(ctx, { notation: "bpmn" });
+  const created = listed.models.find((m) => m.path === "processes/2nd-level-support.bpmn");
+  assert.equal(created?.name, "2nd-level-support");
+  await assert.rejects(
+    createModel(ctx, { path: "processes/order.bpmn" }),
+    (e) => e instanceof Refusal && e.code === "path/exists",
+  );
+  await assert.rejects(
+    createModel(ctx, { path: "processes/readme.txt" }),
+    (e) => e instanceof Refusal && e.code === "path/not-a-model",
+  );
+  await assert.rejects(
+    createModel(ctx, { path: "elsewhere/x.bpmn" }),
+    (e) => e instanceof Refusal && e.code === "path/outside-models",
+  );
+});
+
+test("get_model_content, save_model_content and model_version answer in the Live Host's shapes", async () => {
+  const ctx = contextFor(makeRepo({ "processes/order.bpmn": bpmnProcess() }));
+  const path = "processes/order.bpmn";
+  const loaded = await readModel(ctx, path);
+  assert.deepEqual(loaded, {
+    repo: ctx.id,
+    path,
+    content: bpmnProcess(),
+    xml: bpmnProcess(),
+    baseVersion: baseVersionOf(bpmnProcess()),
+  });
+  assert.deepEqual(await modelVersion(ctx, path), { repo: ctx.id, path, baseVersion: loaded.baseVersion });
+
+  const next = bpmnProcess("order", "Order handling");
+  const saved = await saveModel(ctx, { path, content: next, baseVersion: loaded.baseVersion });
+  assert.deepEqual(saved, { ok: true, path, baseVersion: baseVersionOf(next), warnings: [] });
+
+  const stale = await saveModel(ctx, { path, content: bpmnProcess("order", "Mine"), baseVersion: loaded.baseVersion });
+  assert.deepEqual(stale, {
+    ok: false,
+    conflict: true,
+    path,
+    currentContent: next,
+    baseVersion: baseVersionOf(next),
+    message: "the document changed since your last read; re-derive your edit against currentContent and retry",
+  });
+
+  // the widget saves with lint "warn": errors are reported, the file is written
+  const undrawn = bpmnProcess("order", "Order", '\n    <bpmn:task id="Task_2" name="Ship order" />');
+  const warned = await saveModel(ctx, { path, content: undrawn, baseVersion: baseVersionOf(next) });
+  assert.ok(warned.ok && (warned.errors ?? []).length > 0);
+
+  rmSync(join(ctx.repo.root, path));
+  assert.deepEqual(await modelVersion(ctx, path), { repo: ctx.id, path, baseVersion: null });
+});
+
+test("save_model_content: a refused save carries the validator's text for the widget only", async () => {
+  const ctx = contextFor(makeRepo({ "processes/order.bpmn": bpmnProcess() }));
+  const path = "processes/order.bpmn";
+  const base = (await readModel(ctx, path)).baseVersion;
+  await assert.rejects(
+    saveModel(ctx, { path, content: "<bpmn:definitions>", baseVersion: base, lint: "block" }),
+    (e) =>
+      e instanceof Refusal &&
+      e.code === "content/invalid-model" &&
+      e.message.startsWith(`Refused: ${path} would not pass the save gate:\n- bpmn/xml`) &&
+      typeof e.widgetMessage === "string" &&
+      e.widgetMessage.startsWith("validation failed:"),
+  );
+});
+
+test("the text lane's save: sanitized findings, and a conflict without the file's text", async () => {
+  const ctx = contextFor(makeRepo({ "processes/order.bpmn": bpmnProcess() }));
+  const path = "processes/order.bpmn";
+  const base = (await readModel(ctx, path)).baseVersion;
+  const next = bpmnProcess("order", "Order handling");
+  const saved = await saveModelText(ctx, { path, content: next, baseVersion: base });
+  assert.deepEqual(saved, { ok: true, path, baseVersion: baseVersionOf(next), warnings: [] });
+  const stale = await saveModelText(ctx, { path, content: bpmnProcess(), baseVersion: base });
+  assert.deepEqual(stale, {
+    ok: false,
+    conflict: true,
+    path,
+    baseVersion: baseVersionOf(next),
+    message: `${path} changed on disk since your baseVersion; read its outline again and repeat the edit.`,
+  });
+  // lint "block" by default: a text with validator errors is refused
+  const undrawn = bpmnProcess("order", "Order", '\n    <bpmn:task id="Task_2" name="Ship order" />');
+  await assert.rejects(
+    saveModelText(ctx, { path, content: undrawn, baseVersion: baseVersionOf(next) }),
+    (e) => e instanceof Refusal && e.code === "content/invalid-model" && /\(Task_2\)/.test(e.message),
+  );
+  assert.equal(readFileSync(join(ctx.repo.root, path), "utf8"), next);
+});
+
+test("list_models: names, summaries and finding counts, filtered by notation", async () => {
+  const ctx = contextFor(
+    makeRepo({
+      "processes/order.bpmn": bpmnProcess(),
+      "processes/notes.md": "# Release notes\n\n## One\n\n## Two\n",
+      "processes/teams.tt": "{ not json",
+    }),
+  );
+  const listed = await listModels(ctx);
+  assert.equal(listed.repo, ctx.id);
+  assert.equal(listed.root, ctx.repo.root);
+  const byPath = new Map(listed.models.map((m) => [m.path, m]));
+  assert.equal(byPath.get("processes/order.bpmn")?.name, "Order");
+  assert.equal(byPath.get("processes/order.bpmn")?.errors, 0);
+  assert.deepEqual(byPath.get("processes/notes.md"), {
+    path: "processes/notes.md",
+    notation: "markdown",
+    name: "Release notes",
+    summary: "Document with 3 sections",
+    errors: 0,
+    warnings: 0,
+  });
+  assert.equal(byPath.get("processes/teams.tt")?.errors, 1);
+  assert.equal(byPath.get("processes/teams.tt")?.name, null);
+  const bpmn = await listModels(ctx, { notation: "bpmn" });
+  assert.deepEqual(
+    bpmn.models.map((m) => m.path),
+    ["processes/order.bpmn"],
+  );
+});
+
+test("the op lane's content I/O: read, a compare-and-set write, a dry run, the model ids", async () => {
+  const ctx = contextFor(makeRepo({ "processes/order.bpmn": bpmnProcess(), "processes/rules.dmn": "<x/>" }));
+  const io = bpmnEditIo(ctx);
+  const path = "processes/order.bpmn";
+  const read = await io.read(path);
+  assert.equal(read.content, bpmnProcess());
+  const next = bpmnProcess("order", "Order handling");
+  const written = await io.write(path, { content: next, baseVersion: read.baseVersion });
+  assert.ok(written.ok);
+  assert.equal(written.result.baseVersion, baseVersionOf(next));
+  assert.equal(written.previous, bpmnProcess());
+  assert.equal(written.next, next);
+  const stale = await io.write(path, { content: bpmnProcess(), baseVersion: read.baseVersion });
+  assert.ok(!stale.ok && stale.conflict.code === "content/conflict");
+  assert.equal((await io.check(path, { content: next })).ok, true);
+  const ids = await io.modelIds();
+  assert.deepEqual([...(ids?.get("bpmn") ?? [])], ["order"]);
+  assert.deepEqual([...(ids?.get("dmn") ?? [])], ["rules"]);
+});
+
+test("decision tests: get, save (created, then with the token), run, conflict and refusals", async () => {
+  const ctx = contextFor(makeRepo());
+  await createModel(ctx, { path: "processes/discount.dmn", title: "Discount" });
+  const dmn = "processes/discount.dmn";
+  assert.deepEqual(await getDecisionTests(ctx, dmn), {
+    exists: false,
+    path: "processes/discount.tests.yaml",
+    decisionPath: dmn,
+  });
+  const suite = { cases: [{ name: "any order", given: {} }] };
+  const created = await saveDecisionTests(ctx, dmn, suite);
+  assert.ok("created" in created && created.created);
+  const stored = await getDecisionTests(ctx, dmn);
+  assert.ok(stored.exists);
+  assert.equal(stored.baseVersion, created.baseVersion);
+  assert.equal(stored.suite.cases.length, 1);
+
+  await assert.rejects(
+    saveDecisionTests(ctx, dmn, suite),
+    (e) => e instanceof Refusal && e.code === "decision-tests/base-version-required",
+  );
+  const two = { cases: [...suite.cases, { name: "another order", given: {} }] };
+  const replaced = await saveDecisionTests(ctx, dmn, two, { baseVersion: created.baseVersion });
+  assert.ok("created" in replaced && !replaced.created);
+  const conflict = await saveDecisionTests(ctx, dmn, suite, { baseVersion: created.baseVersion });
+  assert.ok("conflict" in conflict && conflict.conflict.code === "content/conflict");
+
+  const run = await runDecisionTests(ctx, dmn);
+  assert.equal(run.decisionPath, dmn);
+  assert.equal(run.testsPath, "processes/discount.tests.yaml");
+  assert.equal(run.cases.length, 2);
+  assert.ok(!JSON.stringify(run).includes("cases:"), "run_decision_tests carries no YAML");
+  const inline = await runDecisionTests(ctx, dmn, { cases: [{ name: "inline", given: {} }] });
+  assert.equal(inline.testsPath, null);
+
+  await assert.rejects(
+    runDecisionTests(ctx, "processes/missing.dmn"),
+    (e) => e instanceof Refusal && e.code === "path/not-found",
+  );
+  writeFileSync(join(ctx.repo.root, "processes/order.bpmn"), bpmnProcess());
+  await assert.rejects(
+    getDecisionTests(ctx, "processes/order.bpmn"),
+    (e) => e instanceof Refusal && e.code === "decision/not-dmn",
+  );
+});
