@@ -50,7 +50,13 @@ export const FILE_SYNTAX: readonly (string | RegExp)[] = [
 export interface Recorded {
   /** label, tool and argument names: never argument values, never the text */
   readonly where: string;
+  /** the result as JSON, as it crosses the wire */
   readonly text: string;
+  /**
+   * its text blocks decoded, as the model reads them: in the JSON a quote inside a
+   * text block is escaped, so '"waypoints"' or '{"kind":"node"' would never match there
+   */
+  readonly decoded?: string;
   /** a model-visible result (not an app-only tool's) */
   readonly visible: boolean;
 }
@@ -214,7 +220,7 @@ export class Session {
     const content = (result.content ?? []) as Array<{ type: string; text?: string }>;
     const text = content.map((c) => (c.type === "text" ? (c.text ?? "") : "")).join("\n");
     const raw = JSON.stringify(result);
-    this.recorded.push({ where, text: raw, visible: !app });
+    this.recorded.push({ where, text: raw, decoded: text, visible: !app });
     return {
       isError: result.isError === true,
       text,
@@ -243,10 +249,15 @@ export class Session {
   }
 }
 
-/** the `where` of every recorded entry (`visible` only, unless `all`) that holds one of `needles` */
+/**
+ * The `where` of every recorded entry (`visible` only, unless `all`) that holds
+ * one of `needles`, in its JSON or in its decoded text blocks
+ */
 export function leaks(recorded: readonly Recorded[], needles: readonly (string | RegExp)[], all = false): string[] {
+  const holds = (text: string, n: string | RegExp): boolean =>
+    typeof n === "string" ? text.includes(n) : n.test(text);
   return recorded
     .filter((r) => all || r.visible)
-    .filter((r) => needles.some((n) => (typeof n === "string" ? r.text.includes(n) : n.test(r.text))))
+    .filter((r) => needles.some((n) => holds(r.text, n) || (r.decoded !== undefined && holds(r.decoded, n))))
     .map((r) => r.where);
 }
