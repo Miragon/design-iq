@@ -1,0 +1,335 @@
+/**
+ * Folder detection (src/domain/folder.ts, docs/local-designiq-design.md#folder-detection):
+ * the rules in order, the precedence of `root`, the use_folder pin and detection,
+ * the $HOME ceiling, the root id round trip, and the mcpb kind's rule that a write
+ * needs `root` once one process serves more than one folder.
+ */
+import assert from "node:assert/strict";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { pathToFileURL } from "node:url";
+
+import { fsFolderProbe } from "../src/adapters/fs/folder-probe.ts";
+import {
+  findContentRoot,
+  type FolderEnv,
+  FolderState,
+  type Kind,
+  refusedRoot,
+  rootIdOf,
+  type RootsAnswer,
+  usable,
+} from "../src/domain/folder.ts";
+import { tempDir } from "./temp-dir.ts";
+
+/** a sandbox: a home folder and a folder outside it, with content repositories where asked */
+function sandbox(): { base: string; home: string; repo: (path: string) => string } {
+  const base = fsFolderProbe.canonical(tempDir("designiq-folder-"));
+  const home = join(base, "home");
+  mkdirSync(home, { recursive: true });
+  const repo = (path: string): string => {
+    const root = join(base, path);
+    mkdirSync(join(root, "processes"), { recursive: true });
+    writeFileSync(join(root, "designiq.yml"), "models: processes\n");
+    return root;
+  };
+  return { base, home, repo };
+}
+
+const noRoots = async (): Promise<RootsAnswer> => ({ supported: false, listChanged: false, uris: [] });
+const roots =
+  (...folders: string[]) =>
+  async (): Promise<RootsAnswer> => ({
+    supported: true,
+    listChanged: true,
+    uris: folders.map((f) => pathToFileURL(f).href),
+  });
+
+function state(
+  env: Partial<FolderEnv> & { home: string },
+  opts: { kind?: Kind; roots?: () => Promise<RootsAnswer> } = {},
+) {
+  return new FolderState({
+    kind: opts.kind ?? "plugin",
+    env: { cwd: env.home, ...env },
+    probe: fsFolderProbe,
+    roots: opts.roots ?? noRoots,
+  });
+}
+
+test("the rules decide in order: DESIGNIQ_ROOT, CLAUDE_PROJECT_DIR, MCP roots, the working directory", async () => {
+  const { home, repo } = sandbox();
+  const a = repo("home/a");
+  const b = repo("home/b");
+  const c = repo("home/c");
+  const d = repo("home/d");
+  const all = { home, designiqRoot: a, claudeProjectDir: b, cwd: d };
+  const pick = async (env: Partial<FolderEnv> & { home: string }, r = roots(c)) => {
+    const answer = await state(env, { roots: r }).resolve();
+    assert.ok(answer.ok, JSON.stringify(answer));
+    return { root: answer.root, via: answer.via };
+  };
+  assert.deepEqual(await pick(all), { root: a, via: "a" });
+  assert.deepEqual(await pick({ ...all, designiqRoot: undefined }), { root: b, via: "b" });
+  assert.deepEqual(await pick({ ...all, designiqRoot: undefined, claudeProjectDir: undefined }), { root: c, via: "c" });
+  assert.deepEqual(await pick({ home, cwd: d }, noRoots), { root: d, via: "d" });
+  // a value the host left unsubstituted counts as unset
+  assert.deepEqual(await pick({ home, designiqRoot: "${user_config.root}", cwd: d }, noRoots), { root: d, via: "d" });
+  assert.equal(usable("  "), undefined);
+});
+
+test("the search goes upward from a subfolder, like git", async () => {
+  const { home, repo } = sandbox();
+  const root = repo("home/work/repo");
+  const deep = join(root, "processes", "sub");
+  mkdirSync(deep, { recursive: true });
+  const answer = await state({ home, claudeProjectDir: deep }).resolve();
+  assert.ok(answer.ok);
+  assert.equal(answer.root, root);
+});
+
+test("several repositories from the deciding rule are candidates; `root` picks one", async () => {
+  const { home, repo } = sandbox();
+  const one = repo("home/one");
+  const two = repo("home/two");
+  const folders = state({ home }, { roots: roots(one, two) });
+  const answer = await folders.resolve();
+  assert.equal(answer.ok, false);
+  assert.ok(!answer.ok && answer.code === "folder/candidates");
+  assert.deepEqual(!answer.ok && answer.candidates, [one, two]);
+  const picked = await folders.resolve({ root: join(two, "processes") });
+  assert.ok(picked.ok && picked.root === two && picked.via === "root");
+});
+
+test("nothing found: the message lists every rule and the next step", async () => {
+  const { home } = sandbox();
+  const empty = join(home, "empty");
+  mkdirSync(empty);
+  const answer = await state({ home, cwd: empty }).resolve();
+  assert.ok(!answer.ok);
+  assert.equal(answer.code, "folder/not-found");
+  for (const rule of ["a DESIGNIQ_ROOT", "b CLAUDE_PROJECT_DIR", "c MCP roots", "d working directory", "use_folder"]) {
+    assert.ok(answer.message.includes(rule), rule);
+  }
+});
+
+test("precedence: the root argument, then the use_folder pin, then detection", async () => {
+  const { home, repo } = sandbox();
+  const detected = repo("home/detected");
+  const pinned = repo("home/pinned");
+  const argued = repo("home/argued");
+  const folders = state({ home, cwd: detected });
+  const first = await folders.resolve();
+  assert.ok(first.ok && first.root === detected && first.via === "d");
+  const pin = folders.pin(join(pinned, "designiq.yml"));
+  assert.ok(pin.ok && pin.root === pinned, "use_folder takes designiq.yml's own path too");
+  const second = await folders.resolve();
+  assert.ok(second.ok && second.root === pinned && second.via === "pin");
+  const third = await folders.resolve({ root: argued });
+  assert.ok(third.ok && third.root === argued && third.via === "root");
+  // the pin survives a roots change
+  await folders.rootsChanged();
+  const fourth = await folders.resolve();
+  assert.ok(fourth.ok && fourth.root === pinned);
+});
+
+test("use_folder and root refuse a relative path, a missing folder and a folder without designiq.yml", async () => {
+  const { base, home } = sandbox();
+  const folders = state({ home });
+  const plain = join(base, "plain");
+  mkdirSync(plain);
+  for (const [path, words] of [
+    ["~/repo", "not an absolute path"],
+    ["repo", "not an absolute path"],
+    [join(base, "missing"), "does not exist"],
+    [plain, "no designiq.yml"],
+  ] as const) {
+    const answer = folders.pin(path);
+    assert.ok(!answer.ok && answer.code === "folder/invalid-root" && answer.message.includes(words), path);
+  }
+});
+
+test("the $HOME ceiling: no search reaches the home folder or above it, and neither is ever a root", async () => {
+  const { base, home } = sandbox();
+  // a stray designiq.yml in the home folder and one above it
+  writeFileSync(join(home, "designiq.yml"), "models: .\n");
+  writeFileSync(join(base, "designiq.yml"), "models: .\n");
+  const project = join(home, "projects", "x");
+  mkdirSync(project, { recursive: true });
+  assert.equal(findContentRoot(project, fsFolderProbe, home), undefined);
+  const answer = await state({ home, claudeProjectDir: project, cwd: project }).resolve();
+  assert.ok(!answer.ok && answer.code === "folder/not-found");
+  const folders = state({ home });
+  for (const path of [home, base]) {
+    const pinned = folders.pin(path);
+    assert.ok(!pinned.ok && pinned.code === "folder/invalid-root", path);
+  }
+  assert.equal(refusedRoot("/", home), "is a filesystem root");
+  assert.equal(refusedRoot(home, home), "is the home folder");
+  assert.equal(refusedRoot(base, home), "is a folder above the home folder");
+  assert.equal(refusedRoot(join(home, "x"), home), undefined);
+});
+
+test("outside the home folder the search stops below the filesystem root", async () => {
+  const { base, home, repo } = sandbox();
+  const outside = repo("elsewhere/repo");
+  const deep = join(outside, "processes", "deep");
+  mkdirSync(deep, { recursive: true });
+  assert.equal(findContentRoot(deep, fsFolderProbe, home), outside);
+  assert.equal(findContentRoot(join(base, "elsewhere"), fsFolderProbe, home), undefined);
+});
+
+test("the root id round trip: <basename>@<8 hex>, only for roots this process used that still hold designiq.yml", async () => {
+  const { home, repo } = sandbox();
+  const root = repo("home/models-repo");
+  const other = repo("home/other");
+  const folders = state({ home, cwd: root });
+  const answer = await folders.resolve();
+  assert.ok(answer.ok);
+  assert.match(answer.id, /^models-repo@[0-9a-f]{8}$/);
+  assert.equal(answer.id, rootIdOf(root));
+  assert.equal(folders.rootForId(answer.id), root);
+  // a root this process never used does not map back, though its id is well-formed
+  assert.equal(folders.rootForId(rootIdOf(other)), undefined);
+  const widget = await folders.resolveForWidget({ repo: answer.id });
+  assert.ok(widget.ok && widget.root === root && widget.via === "widget");
+  const stranger = await folders.resolveForWidget({ repo: rootIdOf(other) });
+  assert.ok(!stranger.ok && stranger.code === "folder/unknown-repo");
+  // a root that lost its designiq.yml maps back no more
+  rmSync(join(root, "designiq.yml"));
+  assert.equal(folders.rootForId(answer.id), undefined);
+});
+
+test("an open modeler stays with its folder: another conversation's use_folder does not redirect it", async () => {
+  const { home, repo } = sandbox();
+  const first = repo("home/first");
+  const second = repo("home/second");
+  const folders = state({ home, cwd: first }, { kind: "mcpb" });
+  const opened = await folders.resolve();
+  assert.ok(opened.ok && opened.root === first);
+  folders.pin(second);
+  const save = await folders.resolveForWidget({ repo: opened.id });
+  assert.ok(save.ok && save.root === first);
+  // the widget's first read without an id goes where the open call's root says
+  const firstRead = await folders.resolveForWidget({ root: first });
+  assert.ok(firstRead.ok && firstRead.root === first);
+});
+
+test("mcpb kind: two conversations, a pin in one, a write without root in the other is refused", async () => {
+  const { home, repo } = sandbox();
+  const mine = repo("home/mine");
+  const theirs = repo("home/theirs");
+  const folders = state({ home, cwd: mine }, { kind: "mcpb" });
+  // conversation A writes before any pin: one root, allowed
+  const before = await folders.resolve({ write: true });
+  assert.ok(before.ok && before.root === mine);
+  // conversation B pins its folder
+  assert.ok(folders.pin(theirs).ok);
+  // conversation A writes again without root: refused, whatever folder it means
+  const refused = await folders.resolve({ write: true });
+  assert.ok(!refused.ok && refused.code === "folder/root-required");
+  // reads still go to the folder in use; a write with root goes where root says
+  const read = await folders.resolve();
+  assert.ok(read.ok && read.root === theirs);
+  const write = await folders.resolve({ write: true, root: mine });
+  assert.ok(write.ok && write.root === mine);
+});
+
+test("mcpb kind: having used two roots needs root for a write too; the plugin kind does not", async () => {
+  const { home, repo } = sandbox();
+  const one = repo("home/one");
+  const two = repo("home/two");
+  for (const kind of ["mcpb", "plugin"] as const) {
+    const folders = state({ home, cwd: one }, { kind });
+    assert.ok((await folders.resolve({ root: two })).ok);
+    assert.ok((await folders.resolve()).ok);
+    assert.equal(folders.usedCount, 2);
+    const write = await folders.resolve({ write: true });
+    if (kind === "mcpb") assert.ok(!write.ok && write.code === "folder/root-required", kind);
+    else assert.ok(write.ok && write.root === one, kind);
+  }
+});
+
+test("a repository outside every root the client offers needs root for a write", async () => {
+  const { home, repo } = sandbox();
+  const offered = repo("home/offered");
+  const elsewhere = repo("home/elsewhere");
+  const folders = state({ home }, { roots: roots(offered) });
+  assert.ok((await folders.resolve()).ok);
+  folders.pin(elsewhere);
+  const read = await folders.resolve();
+  assert.ok(read.ok && read.outsideRoots);
+  const write = await folders.resolve({ write: true });
+  assert.ok(!write.ok && write.code === "folder/outside-roots");
+  const explicit = await folders.resolve({ write: true, root: elsewhere });
+  assert.ok(explicit.ok && explicit.root === elsewhere);
+  // a repository that holds a root (launched in a subfolder) is not outside it
+  const sub = join(offered, "processes");
+  const inside = state({ home }, { roots: roots(sub) });
+  const answer = await inside.resolve({ write: true });
+  assert.ok(answer.ok && answer.root === offered && !answer.outsideRoots);
+});
+
+test("roots: re-asked on every call without listChanged, and after list_changed", async () => {
+  const { home, repo } = sandbox();
+  const one = repo("home/one");
+  const two = repo("home/two");
+  let current = one;
+  let asked = 0;
+  const polled = new FolderState({
+    kind: "mcpb",
+    env: { home, cwd: home },
+    probe: fsFolderProbe,
+    roots: async () => {
+      asked++;
+      return { supported: true, listChanged: false, uris: [pathToFileURL(current).href] };
+    },
+  });
+  const a = await polled.resolve();
+  assert.ok(a.ok && a.root === one);
+  current = two;
+  const b = await polled.resolve();
+  assert.ok(b.ok && b.root === two, "a client without listChanged is asked again");
+  assert.equal(asked, 2);
+
+  current = one;
+  asked = 0;
+  const notified = new FolderState({
+    kind: "mcpb",
+    env: { home, cwd: home },
+    probe: fsFolderProbe,
+    roots: async () => {
+      asked++;
+      return { supported: true, listChanged: true, uris: [pathToFileURL(current).href] };
+    },
+  });
+  assert.ok((await notified.resolve()).ok);
+  current = two;
+  const same = await notified.resolve();
+  assert.ok(same.ok && same.root === one, "without a notification the folder stays");
+  await notified.rootsChanged();
+  const moved = await notified.resolve();
+  assert.ok(moved.ok && moved.root === two);
+  const report = await notified.report(two);
+  assert.equal(report.kind, "mcpb");
+  assert.equal(report.otherRoots, 1, "the mcpb kind reports only the count of other roots");
+  assert.ok(report.rootsHistory.length >= 2);
+});
+
+test("a roots request that never answers times out and detection goes on", async () => {
+  const { home, repo } = sandbox();
+  const root = repo("home/cwd-repo");
+  const folders = new FolderState({
+    kind: "plugin",
+    env: { home, cwd: root },
+    probe: fsFolderProbe,
+    roots: () => new Promise<RootsAnswer>(() => undefined),
+    rootsTimeoutMs: 50,
+  });
+  const answer = await folders.resolve();
+  assert.ok(answer.ok && answer.root === root && answer.via === "d");
+  const report = await folders.report(root);
+  assert.ok(report.rootsHistory.some((h) => h.result.startsWith("failed:")));
+  assert.deepEqual(report.otherRoots, [], "the plugin kind reports the other roots' paths");
+});
