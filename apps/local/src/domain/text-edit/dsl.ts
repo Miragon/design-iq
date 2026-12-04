@@ -93,6 +93,11 @@ function edgesOf(graph: ModelGraph): Edge[] {
   });
 }
 
+/** the ids an Event Storming text declares itself (`aggregate Order [1, 2] (id agg_order_2)`) */
+function explicitIds(text: string): Set<string> {
+  return new Set([...text.matchAll(/\(\s*id\s+([^\s()]+)\s*\)/g)].map((m) => m[1]!));
+}
+
 /** how often each key occurs */
 function countBy<T>(items: readonly T[], key: (item: T) => string): Map<string, number> {
   const counts = new Map<string, number>();
@@ -300,14 +305,25 @@ export function checkDslEdit(edit: DslEdit): TextEditResult {
   const duplicates: string[] = [];
   const duplicateDiagnostics = [...fresh.outside, ...fresh.inside].filter((d) => d.kind === "duplicate");
   if (notation === "event-storming") {
-    const stickyNames = (graph: ModelGraph): Map<string, number> =>
-      countBy(
-        graph.nodes.filter((n) => !STORM_NOT_STICKY.has(n.type) && n.name !== undefined),
-        (n) => n.name!,
-      );
-    const namesBefore = stickyNames(was.graph);
-    for (const [name, n] of stickyNames(now.graph)) {
-      if (n >= 2 && n > (namesBefore.get(name) ?? 0)) duplicates.push(name);
+    const stickies = (graph: ModelGraph): ModelNode[] =>
+      graph.nodes.filter((n) => !STORM_NOT_STICKY.has(n.type) && n.name !== undefined);
+    const stickiesBefore = stickies(was.graph);
+    const stickiesNow = stickies(now.graph);
+    const idsBefore = new Set(stickiesBefore.map((n) => n.id));
+    const namesBefore = countBy(stickiesBefore, (n) => n.name!);
+    const explicit = explicitIds(after);
+    for (const [name, n] of countBy(stickiesNow, (n) => n.name!)) {
+      if (n < 2 || n <= (namesBefore.get(name) ?? 0)) continue;
+      // a repeat that names its own id (the example board's aggregate Order, linked by #id)
+      // loses nothing while the arrows by name stay with the sticky they were bound to:
+      // the first one of that name, which the board had already
+      const same = stickiesNow.filter((s) => s.name === name);
+      const first = stickiesBefore.find((s) => s.name === name);
+      const repeatsWithIds =
+        first !== undefined &&
+        same[0]!.id === first.id &&
+        same.filter((s) => !idsBefore.has(s.id)).every((s) => explicit.has(s.id));
+      if (!repeatsWithIds) duplicates.push(name);
     }
   } else if (duplicateDiagnostics.length > 0) {
     const names = new Set(now.graph.nodes.map(labelOf));

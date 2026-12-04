@@ -4,6 +4,8 @@
  * never changes the text: the host saves only an ok result.
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 
 import { applyTextEdit, type TextEditRefusalCode, type TextEditResult } from "../src/domain/text-edit/index.ts";
@@ -194,6 +196,28 @@ test("loss: a name that becomes a duplicate (Wardley renames it 'X 2', Event Sto
   // a board that already had the duplicate keeps it: only a new one refuses
   const already = `${STORM}command Ship Order [60, 20]\n`;
   assert.equal(storm("[10, 20]", "[12, 22]", already).ok, true);
+});
+
+test("a repeated sticky that names its own id after the first one is no loss: arrows by name stay with the first", () => {
+  const board = readFileSync(
+    join(import.meta.dirname, "../../../process-documentation/processes/order-to-cash.storm"),
+    "utf8",
+  );
+  const shipped = board.split("\n").find((l) => l.startsWith("event Order Shipped"))!;
+  const added = storm(shipped, `${shipped}\naggregate Order [1500, 290] (id agg_order_3)`, board);
+  assert.equal(added.ok, true, added.ok ? "" : added.message);
+  const linked = storm(
+    shipped,
+    `${shipped}\naggregate Order [1500, 290] (id agg_order_3)\nOrder Shipped -> #agg_order_3`,
+    board,
+  );
+  assert.equal(linked.ok, true, linked.ok ? "" : linked.message);
+
+  // without an id of its own, or before the first one (arrows by name would bind to it), it still refuses
+  refused(storm(shipped, `${shipped}\naggregate Order [1500, 290]`, board), "text-edit/loss");
+  const first = board.split("\n").find((l) => l.startsWith("aggregate Order"))!;
+  const ahead = `command Take Order [1, 1]\nTake Order -> Order\n${board}`;
+  refused(storm(first, `aggregate Order [10, 290] (id agg_order_0)\n${first}`, ahead), "text-edit/loss");
 });
 
 test("loss: an unclosed comment that swallows what untouched lines define", () => {
