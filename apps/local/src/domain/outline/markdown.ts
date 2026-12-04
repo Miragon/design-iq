@@ -15,7 +15,7 @@ import {
 
 import { type Block, cut, cutBytes, fitBlocks, utf8Bytes } from "./budget.ts";
 import { clampDepth, idList, resolveIn, type ViewContext } from "./graph.ts";
-import { ITEM_TEXT_CAP, type OutlineResult, type OutlineView, SECTION_PAGE } from "./types.ts";
+import { ITEM_TEXT_CAP, type OutlineResult, type OutlineView } from "./types.ts";
 
 export interface MarkdownModel {
   readonly sections: readonly MarkdownSection[];
@@ -138,12 +138,12 @@ function done(ctx: ViewContext, blocks: Block[], counts = ctx.counts): OutlineRe
   return { ok: true, text: fitted.text, truncated: fitted.truncated, counts };
 }
 
-/** a section's pages and the line above each: together with the header at most SECTION_PAGE bytes */
-function sectionPages(model: MarkdownModel, section: MarkdownSection, header: string) {
+/** a section's pages and the line above each: together with the header at most `page` bytes (ViewContext) */
+function sectionPages(model: MarkdownModel, section: MarkdownSection, ctx: ViewContext) {
   const meta = (n: number, m: number): string =>
     `${heading(section)} · lines ${section.line}-${section.endLine} · page ${n} of ${m}` +
     (n < m ? ` (next: view section ${section.id} page ${n + 1})` : "");
-  const capacity = SECTION_PAGE - utf8Bytes(header) - 1 - utf8Bytes(meta(1, 2)) - DIGITS_RESERVE - 1;
+  const capacity = ctx.page - utf8Bytes(ctx.header) - 1 - utf8Bytes(meta(1, 2)) - DIGITS_RESERVE - 1;
   return { pages: pages(sectionText(model, section), capacity), meta };
 }
 
@@ -156,7 +156,7 @@ function sectionView(
   const resolved = resolve(model, wanted, ctx);
   if (!resolved.ok) return resolved.result;
   const section = resolved.section;
-  const { pages: all, meta } = sectionPages(model, section, ctx.header);
+  const { pages: all, meta } = sectionPages(model, section, ctx);
   const page = Math.max(1, Math.floor(Number.isFinite(pageAsked) ? pageAsked! : 1));
   if (page > all.length) {
     return ctx.refuse(
@@ -177,7 +177,7 @@ function elementView(model: MarkdownModel, wanted: string, ctx: ViewContext): Ou
   if (!resolved.ok) return resolved.result;
   const section = resolved.section;
   const bytes = utf8Bytes(sectionText(model, section));
-  const count = sectionPages(model, section, ctx.header).pages.length;
+  const count = sectionPages(model, section, ctx).pages.length;
   const lines = [`${sectionLine(model, section, false)} · ${bytes} bytes`];
   const parent = model.sections.find((s) => s.id === section.parent);
   if (parent) lines.push(`in ${heading(parent)}`);

@@ -42,6 +42,11 @@ export interface OutlineInput {
   readonly view: OutlineView;
   /** bytes; default OUTLINE_BUDGET */
   readonly budget?: number;
+  /**
+   * bytes the caller adds to the result (get_outline's version line and its line
+   * break): the budget and a section's page hold with them included
+   */
+  readonly reserved?: number;
 }
 
 export type OutlineRefusalCode =

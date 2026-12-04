@@ -77,9 +77,9 @@ export async function getOutline(
   const notation = byExtension(req.path)?.id;
   if (notation === "bpmn") return bpmnOutline(ctx, engine, req.path, view);
   const stored = await ctx.store.read(ctx.repo, req.path);
-  // the version line is part of the result: the outline gets the budget less its bytes
-  const room = OUTLINE_BUDGET - utf8Bytes(versionLine(stored.baseVersion)) - 1;
-  const result = outline({ notation: notation ?? "", path: stored.path, text: stored.content, view, budget: room });
+  // the version line is part of the result: the budget and a section's page hold with its bytes
+  const reserved = utf8Bytes(versionLine(stored.baseVersion)) + 1;
+  const result = outline({ notation: notation ?? "", path: stored.path, text: stored.content, view, reserved });
   if (!result.ok) throw new Refusal(result.code, result.message);
   return {
     path: stored.path,

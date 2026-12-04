@@ -81,6 +81,8 @@ export interface ViewContext {
   readonly header: string;
   readonly path: string;
   readonly budget: number;
+  /** the bytes a Markdown section's page may take, the header and the line above it included */
+  readonly page: number;
   readonly counts: Readonly<Record<string, number>>;
   readonly refuse: Refuse;
 }
