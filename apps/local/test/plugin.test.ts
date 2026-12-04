@@ -1,0 +1,111 @@
+/**
+ * The Claude Code plugin design-iq-local (apps/local/plugin, docs/local-designiq-design.md#distribution):
+ * its manifest follows the package's version, its .mcp.json starts this package's major
+ * in the plugin kind, its hook runs the guard on the tools the design lists, and its one
+ * skill names the prerequisite, the tools and the rule.
+ */
+import assert from "node:assert/strict";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
+
+const PLUGIN = fileURLToPath(new URL("../plugin/", import.meta.url));
+const readJson = (path: string): unknown => JSON.parse(readFileSync(join(PLUGIN, path), "utf8"));
+const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
+  name: string;
+  version: string;
+};
+const manifest = readJson(".claude-plugin/plugin.json") as {
+  name: string;
+  version: string;
+  description: string;
+  license: string;
+  author: { name: string };
+};
+const mcp = readJson(".mcp.json") as { mcpServers: Record<string, { command: string; args: string[] }> };
+const hooks = readJson("hooks/hooks.json") as {
+  hooks: Record<string, { matcher: string; hooks: { type: string; command: string; timeout?: number }[] }[]>;
+};
+
+test("plugin.json: design-iq-local by Miragon, MIT, at the version of @miragon/design-iq-local", () => {
+  assert.equal(manifest.name, "design-iq-local");
+  assert.equal(manifest.version, pkg.version);
+  assert.equal(manifest.license, "MIT");
+  assert.equal(manifest.author.name, "Miragon");
+  assert.ok(manifest.description.length > 0);
+});
+
+test(".mcp.json starts the server designiq-local with npx, this package's major, in the plugin kind", () => {
+  assert.deepEqual(Object.keys(mcp.mcpServers), ["designiq-local"]);
+  const server = mcp.mcpServers["designiq-local"]!;
+  const major = pkg.version.split(".")[0];
+  assert.equal(server.command, "npx");
+  assert.deepEqual(server.args, ["-y", `${pkg.name}@${major}`, "--kind", "plugin"]);
+});
+
+test("the longest tool name stays within Claude Code's 128 characters", () => {
+  const longest = Math.max(...MCP_APP_WIDGETS.map((w) => w.tool.length), "init_content_repo".length);
+  const prefix = `mcp__plugin_${manifest.name}_${Object.keys(mcp.mcpServers)[0]}__`;
+  assert.ok(prefix.length + longest <= 128, `${prefix.length + longest} characters`);
+});
+
+test("hooks.json runs the guard before Read, Edit, Write, NotebookEdit, Grep, Bash and ReadMcpResourceTool", () => {
+  assert.deepEqual(Object.keys(hooks.hooks), ["PreToolUse"]);
+  const entries = hooks.hooks.PreToolUse!;
+  assert.equal(entries.length, 1);
+  const entry = entries[0]!;
+  // letters and "|" only: Claude Code compares such a matcher as exact names, not as a regular expression
+  assert.match(entry.matcher, /^[A-Za-z|]+$/);
+  const tools = entry.matcher.split("|");
+  for (const tool of ["Read", "Edit", "MultiEdit", "Write", "NotebookEdit", "Grep", "Bash", "ReadMcpResourceTool"]) {
+    assert.ok(tools.includes(tool), `the matcher names ${tool}`);
+  }
+  assert.ok(!tools.includes("Glob"), "Glob lists names and stays unguarded");
+  assert.equal(entry.hooks.length, 1);
+  const hook = entry.hooks[0]!;
+  assert.equal(hook.type, "command");
+  assert.equal(hook.command, 'node "${CLAUDE_PLUGIN_ROOT}/hooks/guard.mjs"');
+  assert.ok(existsSync(join(PLUGIN, "hooks", "guard.mjs")));
+  assert.ok(hook.timeout !== undefined && hook.timeout <= 30, "a timeout well below Claude Code's default of 600 s");
+});
+
+test("no top-level bin/ (Chat and Cowork refuse a plugin with one), and only the parts the design names", () => {
+  assert.deepEqual(readdirSync(PLUGIN).sort(), [".claude-plugin", ".mcp.json", "hooks", "skills"]);
+  assert.deepEqual(readdirSync(join(PLUGIN, "hooks")).sort(), ["guard.mjs", "hooks.json"]);
+});
+
+test("one skill, named by its folder, with the prerequisite, the tools and the rule", () => {
+  const skills = readdirSync(join(PLUGIN, "skills"));
+  assert.equal(skills.length, 1);
+  const name = skills[0]!;
+  const text = readFileSync(join(PLUGIN, "skills", name, "SKILL.md"), "utf8");
+  const front = /^---\n([\s\S]*?)\n---\n/.exec(text)?.[1] ?? "";
+  assert.match(front, new RegExp(`^name: ${name}$`, "m"));
+  assert.match(front, /^description: \S.{40,}$/m);
+  assert.match(text, /Node 20/);
+  assert.match(text, /npx/);
+  const prefix = `mcp__plugin_${manifest.name}_${Object.keys(mcp.mcpServers)[0]}__`;
+  assert.ok(text.includes(prefix), `the skill spells the tools' full names (${prefix})`);
+  const tools = [
+    "list_models",
+    "get_outline",
+    "validate",
+    "create_model",
+    "edit_text",
+    "edit_model",
+    "describe_operations",
+    "simulate_decision",
+    "analyze_decision",
+    "run_decision_tests",
+    "use_folder",
+    "whereami",
+    "init_content_repo",
+    ...MCP_APP_WIDGETS.map((w) => w.tool),
+  ];
+  for (const tool of tools) assert.ok(text.includes(`\`${tool}`), `the skill names ${tool}`);
+  assert.match(text, /[Nn]ever read, grep, cat, head, diff or print/);
+  assert.match(text, /--sanitize/);
+});
