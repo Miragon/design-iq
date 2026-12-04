@@ -1,8 +1,9 @@
 /**
  * The guard embeds what it cannot import (it has no dependencies, docs/local-designiq-design.md#guard-hook):
- * the notation registry's extensions and labels and the modeler tools' names. This test
- * holds them to @designiq/notations and @designiq/mcp-kit/widgets, and the guard to
- * node: builtins and the syntax of Node 20.
+ * the notation registry's extensions and labels, the modeler tools' names and the
+ * validator's sanitizing flag. This test holds them to @designiq/notations,
+ * @designiq/mcp-kit/widgets and the validator's CLI, and the guard to node: builtins
+ * and the syntax of Node 20.
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -12,6 +13,7 @@ import { test } from "node:test";
 
 import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
 import { NOTATIONS } from "@designiq/notations";
+import { CLI_USAGE } from "@miragon/design-iq-validator";
 
 import { GUARD, GUARD_NODE } from "./guard-harness.ts";
 
@@ -32,6 +34,11 @@ test("the guard knows every registered notation with the registry's extensions a
     assert.deepEqual(embedded.extensions, n.extensions, `${n.id}: extensions`);
     assert.equal(embedded.label, n.label, `${n.id}: label`);
   }
+});
+
+test("the validator flag the guard lets through is one the validator's CLI takes", () => {
+  assert.match(tables.validatorFlag, /^--[a-z-]+$/);
+  assert.ok(CLI_USAGE.includes(`[${tables.validatorFlag}]`), `the validator's usage names ${tables.validatorFlag}`);
 });
 
 test("the guard names the open_* tool of every modeler widget, and none for a notation without one", () => {

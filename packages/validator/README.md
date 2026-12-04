@@ -155,6 +155,9 @@ npx @miragon/design-iq-validator@5 --root . --format json
 
 # and the decision gate: the FEEL of every decision, and its test cases
 npx @miragon/design-iq-validator@5 --root . --decisions
+
+# findings without their messages, for an AI assistant's tools
+npx @miragon/design-iq-validator@5 --root . --sanitize
 ```
 
 <!-- x-release-please-end -->
@@ -163,6 +166,14 @@ npx @miragon/design-iq-validator@5 --root . --decisions
 `warnings`, what was `checked`, and `findings`, each with its `severity`, `ruleId`, `file` and
 `message`. The exit code is the same in both formats: 0 without errors, 1 with errors, 2 for
 wrong usage. `--help` prints the usage, `--version` the version.
+
+`--sanitize` leaves every finding's message out, since a parser's message can quote the model's
+source (`Unexpected token 'D', ..."contexts": [Draft`): a finding is printed as its severity,
+file, the line its message names and its rule id (`[WARN] processes/map.owm line 2:
+wardley/parse`), and with `--format json` it carries `severity`, `ruleId`, `file` and `line`
+only. The summary and the exit code stay as they are. designIQ local's guard lets an AI
+assistant run the validator on a content repository only with this flag; the validate tool of
+designIQ local gives the same findings with a fixed sentence per rule.
 
 ## Decisions
 
