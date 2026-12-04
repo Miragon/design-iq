@@ -143,6 +143,18 @@ test("Markdown: the section the edit lies in, and the headings it renamed or add
     section: "s2",
     added: ["On Linux"],
   });
+  // a heading the edit re-levels (the last one: no section moves) is reported with its "#" runs
+  assert.deepEqual(doc("## Use\n", "# Use\n").report, {
+    ...EMPTY,
+    section: "s3",
+    renamed: [{ from: "## Use", to: "# Use" }],
+  });
+  assert.deepEqual(doc("## Use\n", "### Use\n\n## Usage\n").report, {
+    ...EMPTY,
+    section: "s3",
+    added: ["### Use", "Usage"],
+    removed: ["## Use"],
+  });
   // the text before the first heading is "s0", and the sections keep their ids after it
   assert.equal(doc("Preface.", "Foreword.", `Preface.\n\n${DOC}`).report.section, "s0");
   assert.equal(doc("Run it.", "Run it!", `Preface.\n\n${DOC}`).report.section, "s3");

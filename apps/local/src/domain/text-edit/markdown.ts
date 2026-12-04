@@ -161,23 +161,36 @@ export function checkMarkdownEdit(edit: MarkdownEdit, section: string): TextEdit
     };
   }
 
-  // the headings inside the edit, before and after: what the report names
-  const headingsIn = (list: readonly MarkdownSection[], inEdit: (line: number) => boolean): string[] =>
-    list.filter((s) => s.level > 0 && inEdit(s.line)).map((s) => s.heading);
+  // the headings inside the edit, before and after, by level and text: what the report names
+  const headingsIn = (list: readonly MarkdownSection[], inEdit: (line: number) => boolean): MarkdownSection[] =>
+    list.filter((s) => s.level > 0 && inEdit(s.line));
+  const keyOf = (s: MarkdownSection): string => `${s.level}\u0000${s.heading}`;
   const was = headingsIn(sections, (line) => line >= region.start && line <= region.end);
   const now = headingsIn(sectionsAfter, (line) => inAfterRegion(region, line));
   const left = [...now];
   const removed = was.filter((h) => {
-    const i = left.indexOf(h);
+    const i = left.findIndex((n) => keyOf(n) === keyOf(h));
     if (i < 0) return true;
     left.splice(i, 1);
     return false;
   });
-  // one heading out and one in: the edit renamed it (or re-levelled it, inside the edit)
-  const renamed = removed.length === 1 && left.length === 1 ? [{ from: removed[0]!, to: left[0]! }] : [];
+  // a heading's text, with its "#" run where the edit changed a level (a text on both sides)
+  const marked = (s: MarkdownSection): string => `${"#".repeat(s.level)} ${s.heading}`;
+  const texts = (list: readonly MarkdownSection[]): Set<string> => new Set(list.map((s) => s.heading));
+  const shown = (s: MarkdownSection, other: ReadonlySet<string>): string =>
+    other.has(s.heading) ? marked(s) : s.heading;
+  // one heading out and one in: the edit renamed it, or re-levelled it ("## B" to "# B")
+  const renamed =
+    removed.length === 1 && left.length === 1
+      ? [
+          removed[0]!.level === left[0]!.level
+            ? { from: removed[0]!.heading, to: left[0]!.heading }
+            : { from: marked(removed[0]!), to: marked(left[0]!) },
+        ]
+      : [];
   const report: TextEditReport = {
-    added: renamed.length > 0 ? [] : left,
-    removed: renamed.length > 0 ? [] : removed,
+    added: renamed.length > 0 ? [] : left.map((s) => shown(s, texts(removed))),
+    removed: renamed.length > 0 ? [] : removed.map((s) => shown(s, texts(left))),
     renamed,
     edgesAdded: [],
     edgesRemoved: [],
