@@ -8,15 +8,7 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { test } from "node:test";
 
-import { docCodecFor } from "@designiq/notations/codecs";
-
-import {
-  docCodecForPath,
-  NotAContentRepoError,
-  splitRoom,
-  toDiskPath,
-  UnreadableDocumentError,
-} from "../src/domain/rooms.ts";
+import { NotAContentRepoError, splitRoom, toDiskPath, UnreadableDocumentError } from "../src/domain/rooms.ts";
 import { notAContentRepoReason } from "../src/repos/content.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
 
@@ -175,12 +167,7 @@ test("toDiskPath: a '.' (root) processes folder allows root-level rooms", async 
 
 // ── the structured lane: a board ─────────────────────────────────────────────
 
-test("docCodecForPath: a .board is structured through the registry's board codec; text notations stay text", () => {
-  assert.equal(docCodecForPath("processes/workshop.board"), docCodecFor("board"));
-  assert.ok(docCodecForPath("processes/workshop.board")?.check, "the board's codec has its strict reader");
-  for (const path of ["processes/order.bpmn", "processes/rabatt.dmn", "processes/notes.md", "processes/x.storm"]) {
-    assert.equal(docCodecForPath(path), undefined, path);
-  }
+test("splitRoom: a board is an editable room (its codec: docCodecForPath, packages/notations/test/codecs.test.ts)", () => {
   const { path } = splitRoom("acme/models/processes/workshop.board", fakeRegistry(repo("acme/models")));
   assert.equal(path, "processes/workshop.board", "a board is an editable room");
 });

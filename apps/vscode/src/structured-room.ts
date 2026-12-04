@@ -23,7 +23,7 @@ import type * as Y from "yjs";
 export const FOLLOW_REST_MS = 200;
 
 /** the codec of a structured room's file, resolved as the Live Host resolves
- *  it (apps/live-host domain/rooms.ts docCodecForPath); undefined for a text
+ *  it (@designiq/notations/codecs docCodecForPath); undefined for a text
  *  room, which keeps the two-way Y.Text binding */
 export function structuredCodec(path: string): DocCodec | undefined {
   const notation = byExtension(path);

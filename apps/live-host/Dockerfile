@@ -33,6 +33,7 @@ COPY packages/decisions/package.json ./packages/decisions/
 COPY packages/ui-kit/package.json ./packages/ui-kit/
 COPY packages/api-client/package.json ./packages/api-client/
 COPY packages/cell-protocol/package.json ./packages/cell-protocol/
+COPY packages/content-core/package.json ./packages/content-core/
 COPY packages/contracts/package.json ./packages/contracts/
 COPY packages/github-app/package.json ./packages/github-app/
 COPY packages/live-client/package.json ./packages/live-client/
@@ -55,6 +56,7 @@ RUN pnpm --filter @designiq/web build
 FROM base AS runtime-deps
 COPY apps/live-host/package.json ./apps/live-host/
 COPY packages/cell-protocol/package.json ./packages/cell-protocol/
+COPY packages/content-core/package.json ./packages/content-core/
 COPY packages/contracts/package.json ./packages/contracts/
 COPY packages/decisions/package.json ./packages/decisions/
 COPY packages/github-app/package.json ./packages/github-app/
@@ -99,6 +101,7 @@ RUN apt-get update \
 COPY --from=runtime-deps /app ./
 COPY apps/live-host ./apps/live-host
 COPY packages/cell-protocol ./packages/cell-protocol
+COPY packages/content-core ./packages/content-core
 COPY packages/contracts ./packages/contracts
 COPY packages/decisions ./packages/decisions
 COPY packages/github-app ./packages/github-app

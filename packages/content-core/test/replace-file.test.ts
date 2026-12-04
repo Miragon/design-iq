@@ -1,6 +1,6 @@
 /**
- * replaceFile (src/application/replace-file.ts) and the name of its temp file
- * (src/domain/temp-file.ts): a file is replaced in one step whatever it is
+ * replaceFile (src/replace.ts) and the name of its temp file (replaceTempName,
+ * isReplaceTemp, beside it): a file is replaced in one step whatever it is
  * called, and the temp file is recognisable, so a crash's leftover can be
  * removed and kept out of the change lists.
  */
@@ -9,8 +9,7 @@ import { chmodSync, readdirSync, readFileSync, statSync, writeFileSync } from "n
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { replaceFile } from "../src/application/replace-file.ts";
-import { isReplaceTemp, replaceTempName } from "../src/domain/temp-file.ts";
+import { isReplaceTemp, replaceFile, replaceTempName } from "../src/replace.ts";
 import { tempDir } from "./temp-dir.ts";
 
 const UUID = "3f2b8c1e-9a4d-4e7f-b6c5-0d1e2f3a4b5c";

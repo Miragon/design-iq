@@ -660,10 +660,15 @@ first.
 
 - **`packages/model-engines`** (new, DOM-free; decided 2026-12-03): the engine registry and the
   BPMN engine, moved from `apps/live-host/src/application/bpmn-edit.ts`, `bpmn-engine.ts` and
-  `bpmn-engine-worker.ts`. They are already I/O-injected; the `PutOutcome` and `SaveCheck` types
-  move with them. The worker wrapper is the package's Node entry.
-- **A file-backed content core**: the path gate, lock and compare-and-set, the save gate order of
-  the [write path](#write-path).
+  `bpmn-engine-worker.ts`. They are already I/O-injected and take the `PutOutcome` and `SaveCheck`
+  types from `@designiq/content-core`. The worker wrapper is the package's Node entry.
+- **The content core** into `@designiq/content-core` (Node-only): the version token
+  (`baseVersionOf`), the save gate's content checks in the order of the [write path](#write-path)
+  (`sizeRefusal`, `contentGate`, `modelFindings`, refusals as data) and the atomic replace
+  (`./replace`). The path rules go into `@designiq/notations`: `./paths` (`modelPathRefusal`,
+  `outsideModelsFolder`), `./content` (`modelFileRefusal`, `realInsideRefusal`) and
+  `docCodecForPath` in `./codecs`. The lock, the compare-and-set on bytes and the checks that the
+  bytes are kept have no Live Host counterpart and are phase-1 code in `apps/local`.
 - **Decision tests with injected I/O**, from the Live Host's `decision-tests.ts`, which is bound
   to its content store today.
 - **The static half of `WIDGET_SPECS`** (notation, live, file, name, tool, title) into

@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // ES2023 alone, no DOM: the package runs in Node only, and a browser global
+    // used here by mistake is a type error
+    "lib": ["ES2023"],
+    "types": ["node"]
+  },
+  "include": ["src", "test"]
+}

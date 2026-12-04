@@ -35,6 +35,7 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 
+import { replaceFile } from "@designiq/content-core/replace";
 import {
   AWARENESS_USER_KEY,
   CONTENT_KEY,
@@ -52,7 +53,8 @@ import {
 import { readSnapshot, reconcileSnapshot } from "@designiq/live-client/structured";
 import { updateText } from "@designiq/live-client/text";
 import { byExtension } from "@designiq/notations";
-import { type DocCodec } from "@designiq/notations/codecs";
+import { type DocCodec, docCodecForPath } from "@designiq/notations/codecs";
+import { modelFileRefusal } from "@designiq/notations/content";
 import { xmlProblem } from "@designiq/notations/elements";
 import * as Y from "yjs";
 
@@ -63,7 +65,6 @@ import { CONNECTION_HEADER, type ConnectionLimiter } from "../domain/conn-limit.
 import type { DocSizeGuard } from "../domain/doc-size-guard.ts";
 import {
   type ContentConfigLookup,
-  docCodecForPath,
   NotAContentRepoError,
   type RegistryLookup,
   splitRoom,
@@ -77,11 +78,9 @@ import type { ConnectedRepo } from "../repos/registry.ts";
 import { refusalDeadline, refusalWait } from "./authz.ts";
 import { awarenessClaims, type AwarenessRoom, type AwarenessSender } from "./awareness-claims.ts";
 import { ConnectionEnded, type GrantedConnection, type LiveGrant, type LiveGrants } from "./live-grants.ts";
-import { replaceFile } from "./replace-file.ts";
 import type { RepoActivity } from "./repo-activity.ts";
 import type { RoomMigrations } from "./room-migrations.ts";
 import type { StoreHealth } from "./store-health.ts";
-import { modelFileRefusal } from "./workspace-paths.ts";
 
 /** per-message cap for doc-exempt (awareness/stateless) traffic — a real
  *  cursor+selection state is < 2 KB, this is headroom, not a target */
@@ -132,7 +131,7 @@ export interface CollabDeps {
    *  as its socket */
   grants?: Pick<LiveGrants, "ofSession" | "ofTicket" | "refusal" | "track">;
   /** the STRUCTURED lane's codec per room path (epic #118 step 8) — defaults
-   * to the registry resolution (domain/rooms.ts docCodecForPath: the board's
+   * to the registry resolution (@designiq/notations/codecs docCodecForPath: the board's
    * codec for a .board, undefined for every text notation); tests inject
    * their own */
   docCodec?: (path: string) => DocCodec | undefined;
@@ -392,7 +391,7 @@ export function makeCollabHooks(deps: CollabDeps) {
    * the lexical containment; resolve() is blind to symlinks, so a *.bpmn
    * symlink to .git/config or out of the checkout would otherwise be read and
    * written through, by the load and by every write-through. The model file
-   * guard every lane shares (workspace-paths.ts modelFileRefusal) runs here in
+   * guard every lane shares (@designiq/notations/content modelFileRefusal) runs here in
    * the application layer, so the domain module stays pure.
    */
   const resolveRoom = async (documentName: string): Promise<string> => {

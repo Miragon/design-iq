@@ -47,7 +47,7 @@
  * rooms under the same prefix) is logged and left in live.db for good. One the
  * new tree keeps out for now (no usable designiq.yml, outside its models folder,
  * a file or folder on its way that leads out through a symlink a commit brought:
- * workspace-paths.ts modelFileRefusal) is left in live.db and handed back with
+ * @designiq/notations/content modelFileRefusal) is left in live.db and handed back with
  * the rooms that failed: the workspace manager tries them again after every
  * fetch and reset, before anything reads the new tree, so the commit that lets
  * one in finds it there, flagged, instead of a room's load resuming its lineage
@@ -56,28 +56,29 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
+import { replaceFile } from "@designiq/content-core/replace";
 import { CONTENT_KEY, roomPrefix } from "@designiq/contracts/live";
 import { readSnapshot } from "@designiq/live-client/structured";
 import { byExtension, modelStem } from "@designiq/notations";
 import type { DocCodec } from "@designiq/notations/codecs";
+import { modelFileRefusal } from "@designiq/notations/content";
+import { outsideModelsFolder } from "@designiq/notations/paths";
 import * as Y from "yjs";
 
 import type { LineageStore } from "../adapters/sqlite/lineage-store.ts";
 import { describeError } from "../domain/error-detail.ts";
-import { type ContentConfigLookup, outsideModelsFolder, type RegistryLookup, splitRoom } from "../domain/rooms.ts";
+import { type ContentConfigLookup, type RegistryLookup, splitRoom } from "../domain/rooms.ts";
 import { scanModels } from "../repos/content.ts";
 import type { ConnectedRepo } from "../repos/registry.ts";
 import type { FreshCheckout } from "../repos/workspaces.ts";
 import { lineageFollowsFile } from "./lineage-follows-file.ts";
-import { replaceFile } from "./replace-file.ts";
-import { modelFileRefusal } from "./workspace-paths.ts";
 
 export interface RestoreDeps {
   lineage: Pick<LineageStore, "editedRooms" | "load" | "markFileAuthoritative" | "drop">;
   registry: RegistryLookup;
   /** the repo's content config (designiq.yml): only its models folder holds rooms */
   contentConfig: ContentConfigLookup;
-  /** the STRUCTURED lane's codec per path (domain/rooms.ts docCodecForPath) */
+  /** the STRUCTURED lane's codec per path (@designiq/notations/codecs docCodecForPath) */
   codecOf: (path: string) => DocCodec | undefined;
 }
 

@@ -16,6 +16,8 @@
  */
 import { decodeBoard, encodeBoard, parseBoardText } from "@miragon/board-schema-model";
 
+import { byExtension } from "./index.ts";
+
 /** the plain-object snapshot of a structured live document */
 export interface StructuredSnapshot {
   /** element id → attributes (id is NOT repeated inside the attributes) */
@@ -140,6 +142,16 @@ export function docCodecFor(notation: string): DocCodec | undefined {
   // Object.hasOwn: "toString" or "constructor" name no codec (the prototype
   // bug class templateFor was fixed for)
   return Object.hasOwn(DOC_CODECS, notation) ? DOC_CODECS[notation] : undefined;
+}
+
+/**
+ * The doc codec of a room's file — defined iff the notation is STRUCTURED
+ * (docShape, epic #118 step 8) and has a registered codec: the board's. Every
+ * other notation resolves undefined and stays on the Y.Text lane.
+ */
+export function docCodecForPath(path: string): DocCodec | undefined {
+  const notation = byExtension(path);
+  return notation?.docShape === "structured" ? docCodecFor(notation.id) : undefined;
 }
 
 // ── fractional-index ordering ────────────────────────────────────────────────

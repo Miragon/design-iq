@@ -1,6 +1,7 @@
 /**
- * The model file guard (src/application/workspace-paths.ts modelFileRefusal)
- * on every lane that reads or writes a model file: the room's load and
+ * The model file guard (@designiq/notations/content modelFileRefusal, whose own
+ * cases are in packages/notations/test/content.test.ts) on every lane that reads
+ * or writes a model file: the room's load and
  * write-through (collab.ts resolveRoom), the REST/MCP content routes and the
  * repair of a board the room refuses (content.ts). A symlink a pull request
  * brings into the models folder must lead none of them anywhere, .git/config
@@ -20,6 +21,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
 
+import { baseVersionOf } from "@designiq/content-core";
 import { CONTENT_KEY, ELEMENTS_KEY } from "@designiq/contracts/live";
 import { AppError } from "@designiq/http-kit";
 import { reconcileSnapshot } from "@designiq/live-client/structured";
@@ -29,15 +31,7 @@ import * as Y from "yjs";
 
 import { LineageStore } from "../src/adapters/sqlite/lineage-store.ts";
 import { makeCollabHooks } from "../src/application/collab.ts";
-import {
-  baseVersionOf,
-  checkContent,
-  type ContentDeps,
-  editContent,
-  getContent,
-  putContent,
-} from "../src/application/content.ts";
-import { modelFileRefusal } from "../src/application/workspace-paths.ts";
+import { checkContent, type ContentDeps, editContent, getContent, putContent } from "../src/application/content.ts";
 import { DocSizeGuard } from "../src/domain/doc-size-guard.ts";
 import { CONTENT_CONFIG_FILE, loadContentConfig } from "../src/repos/content.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
@@ -134,47 +128,6 @@ const invalidPath = (path: string, why: RegExp) => (e: unknown) =>
 /** the ws refusal: a plain Error (Hocuspocus refuses the load or the store with it) */
 const wsRefusal = (room: string, why: RegExp) => (e: unknown) =>
   e instanceof Error && !(e instanceof AppError) && e.message.startsWith(`${room} `) && why.test(e.message);
-
-// ── the guard itself ────────────────────────────────────────────────────────
-
-test("modelFileRefusal: a regular model file passes; a symlink, a folder, a way out of the models folder or into .git does not", () => {
-  const ws = contentRepo();
-  const at = (path: string, models = "processes") => modelFileRefusal(join(ws, path), ws, models);
-  writeFileSync(join(ws, "processes", "order.bpmn"), "<bpmn/>");
-  assert.equal(at("processes/order.bpmn"), undefined);
-  // a file not there (a write-through recreating it) is judged by the folder it would land in
-  assert.equal(at("processes/gone.bpmn"), undefined);
-  assert.equal(at("processes/new/gone.bpmn"), undefined);
-  // the model file itself is no symlink: not even to a model beside it, nor a dangling one
-  symlinkSync("order.bpmn", join(ws, "processes", "alias.bpmn"));
-  assert.equal(at("processes/alias.bpmn"), "is a symlink");
-  symlinkSync("../.git/hooks/pre-commit", join(ws, "processes", "hook.md"));
-  assert.equal(at("processes/hook.md"), "is a symlink");
-  mkdirSync(join(ws, "processes", "folder.bpmn"));
-  assert.equal(at("processes/folder.bpmn"), "is not a regular file");
-  // a folder link out of the models folder, still inside the workspace
-  mkdirSync(join(ws, "docs"));
-  writeFileSync(join(ws, "docs", "readme.md"), "# Readme\n");
-  symlinkSync("../docs", join(ws, "processes", "docs"));
-  assert.equal(at("processes/docs/readme.md"), "leaves the models folder through a symlink");
-  assert.equal(at("processes/docs/new.md"), "leaves the models folder through a symlink", "nor a file created there");
-  // a folder link out of the workspace
-  const outside = tempDir("designiq-guard-out-");
-  writeFileSync(join(outside, "host.md"), "# Host\n");
-  symlinkSync(outside, join(ws, "processes", "out"));
-  assert.equal(at("processes/out/host.md"), "leaves the workspace through a symlink");
-  // models at the root ("."): the models folder is the workspace, .git still is no part of it
-  writeFileSync(join(ws, ".git", "notes.md"), "# Notes\n");
-  symlinkSync(".git", join(ws, "meta"));
-  assert.equal(at("meta/notes.md", "."), "leads into .git through a symlink");
-  assert.equal(at("processes/order.bpmn", "."), undefined);
-  // a file where a folder should be, and a link loop on the way: no such model (the callers' 404), never a raw errno
-  writeFileSync(join(ws, "processes", "plain.md"), "# Plain\n");
-  assert.equal(at("processes/plain.md/inner.md"), undefined);
-  symlinkSync("loop", join(ws, "processes", "loop"));
-  assert.equal(at("processes/loop/inner.md"), undefined);
-  assert.equal(at("processes/loop"), "is a symlink");
-});
 
 // ── REST: read, save, repair ────────────────────────────────────────────────
 

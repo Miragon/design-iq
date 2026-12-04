@@ -15,8 +15,8 @@
  */
 import type { TakeUpstreamResult } from "@designiq/contracts/live-host";
 import { AppError } from "@designiq/http-kit";
+import { docCodecForPath } from "@designiq/notations/codecs";
 
-import { docCodecForPath } from "../domain/rooms.ts";
 import type { ConnectedRepo } from "../repos/registry.ts";
 import { type ContentDeps, mergeChangeLive } from "./content.ts";
 

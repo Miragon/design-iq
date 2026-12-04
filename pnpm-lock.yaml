@@ -132,6 +132,9 @@ importers:
       '@designiq/cell-protocol':
         specifier: workspace:*
         version: link:../../packages/cell-protocol
+      '@designiq/content-core':
+        specifier: workspace:*
+        version: link:../../packages/content-core
       '@designiq/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -464,6 +467,25 @@ importers:
         version: 6.0.3
 
   packages/cell-protocol: {}
+
+  packages/content-core:
+    dependencies:
+      '@designiq/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@designiq/notations':
+        specifier: workspace:*
+        version: link:../notations
+      '@miragon/design-iq-validator':
+        specifier: workspace:*
+        version: link:../validator
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.11
+        version: 26.6.11
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
 
   packages/contracts:
     devDependencies:

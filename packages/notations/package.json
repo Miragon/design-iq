@@ -22,6 +22,7 @@
     "./markdown": "./markdown.ts",
     "./mermaid": "./mermaid.ts",
     "./content": "./content.ts",
+    "./paths": "./paths.ts",
     "./cli": "./cli.ts",
     "./codecs": "./codecs.ts"
   },

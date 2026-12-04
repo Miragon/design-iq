@@ -64,11 +64,12 @@ import { testsPathFor } from "@designiq/decisions/tests";
 import { AppError } from "@designiq/http-kit";
 import { readSnapshot } from "@designiq/live-client/structured";
 import { byExtension, byId, hasTodos, modelStem, processIdFromName } from "@designiq/notations";
+import { docCodecForPath } from "@designiq/notations/codecs";
+import { modelFileRefusal } from "@designiq/notations/content";
 import { boardFiles, retargetMovedFiles, retargetMovedPaths, retargetRefs } from "@designiq/notations/retarget";
 import { newBpmnXml, newDmnXml, templateFor } from "@designiq/notations/templates";
 import * as Y from "yjs";
 
-import { docCodecForPath } from "../domain/rooms.ts";
 import {
   buildRepoIndex,
   CONTENT_CONFIG_FILE,
@@ -83,7 +84,7 @@ import {
   walkTree,
 } from "../repos/content.ts";
 import type { ConnectedRepo } from "../repos/registry.ts";
-import { assertRealInsideWorkspace, modelFileRefusal } from "./workspace-paths.ts";
+import { assertRealInsideWorkspace } from "./workspace-paths.ts";
 
 /** one path segment of a folder: no leading dot (discovery hides dotfiles),
  * no separators/traversal (the leading alnum rules out "." and "..") */

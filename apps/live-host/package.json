@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@designiq/cell-protocol": "workspace:*",
+    "@designiq/content-core": "workspace:*",
     "@designiq/contracts": "workspace:*",
     "@designiq/decisions": "workspace:*",
     "@designiq/github-app": "workspace:*",

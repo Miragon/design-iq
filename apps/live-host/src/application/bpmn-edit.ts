@@ -17,6 +17,7 @@
  * content.ts), never imported — the use-cases only know the engine and the
  * port they are handed.
  */
+import type { PutOutcome, SaveCheck } from "@designiq/content-core";
 import type { ContentWire, PutContentResultWire } from "@designiq/contracts/live-host";
 import { AppError } from "@designiq/http-kit";
 import {
@@ -35,7 +36,6 @@ import {
 import { checkModel, type Finding as PlatformFinding } from "@miragon/design-iq-validator";
 
 import { BpmnEngine, type ValidatorContext } from "./bpmn-engine.ts";
-import type { PutOutcome, SaveCheck } from "./content.ts";
 
 /** the engine's worker thread, started with the first call (bpmn-engine.ts) */
 let shared: BpmnEngine | undefined;

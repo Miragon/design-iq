@@ -198,6 +198,48 @@ export default {
       },
     },
     {
+      name: "notations-paths-stays-pure",
+      severity: "error",
+      comment:
+        "@designiq/notations/paths holds the lexical rules of a model file's path (modelPathRefusal, " +
+        "outsideModelsFolder) that the Live Host's domain layer (domain/rooms.ts splitRoom, toDiskPath) " +
+        "and designIQ local's path gate share. It is pure: node:path is all it may use, no fs, no " +
+        "subprocess, no yaml or XML. The realpath guards that read the disk live behind ./content.",
+      from: { path: "^packages/notations/paths\\.ts$" },
+      to: {
+        dependencyTypesNot: ["type-only"],
+        path: ["^(node:)?(fs|fs/promises|child_process)$", "(^|/)node_modules/(yaml|fast-xml-parser)/"],
+      },
+    },
+    {
+      name: "content-core-stays-core",
+      severity: "error",
+      comment:
+        "@designiq/content-core holds the content write rules both designIQ servers share (ADR 0010): " +
+        "the version token, the save gate's content checks in their order and the atomic file replace. " +
+        "The Live Host's live documents and designIQ local's files sit on top of it, never inside: no " +
+        "Yjs, no Hocuspocus, no live-client, no http-kit (a refusal is data, not an AppError), no git " +
+        "subprocess, no SQLite and no network. Naming a type is fine.",
+      from: { path: "^packages/content-core/", pathNot: ["(^|/)test/"] },
+      to: {
+        dependencyTypesNot: ["type-only"],
+        path: [
+          "(^|/)node_modules/(yjs|y-protocols|@hocuspocus)/",
+          "^packages/(live-client|http-kit)/",
+          "^(node:)?(child_process|sqlite|http|https|http2|net|tls)$",
+        ],
+      },
+    },
+    {
+      name: "content-core-not-in-browser",
+      severity: "error",
+      comment:
+        "@designiq/content-core is Node-only: the validator it runs reads node:fs at load, and its " +
+        "replace writes files. The SPA reaches the save gate over HTTP, never by importing it.",
+      from: { path: "^apps/web/" },
+      to: { path: "^packages/content-core/" },
+    },
+    {
       name: "pure-modules-stay-pure",
       severity: "error",
       comment:

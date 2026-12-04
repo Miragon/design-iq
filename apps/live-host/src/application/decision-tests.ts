@@ -18,6 +18,7 @@ import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
+import { baseVersionOf, type PutOutcome } from "@designiq/content-core";
 import {
   parseTestSuite,
   recordExpectations,
@@ -32,7 +33,7 @@ import { AppError } from "@designiq/http-kit";
 import type { DerivedDecision } from "@designiq/notations/derive";
 
 import type { ConnectedRepo } from "../repos/registry.ts";
-import { baseVersionOf, type ContentDeps, getContent, putContent, type PutOutcome } from "./content.ts";
+import { type ContentDeps, getContent, putContent } from "./content.ts";
 import { assertRealInsideWorkspace } from "./workspace-paths.ts";
 
 export type DecisionTestsDeps = ContentDeps;

@@ -23,12 +23,11 @@ import { test } from "node:test";
 
 import { roomName } from "@designiq/contracts/live";
 import { reconcileSnapshot } from "@designiq/live-client/structured";
-import type { StructuredSnapshot } from "@designiq/notations/codecs";
+import { docCodecForPath, type StructuredSnapshot } from "@designiq/notations/codecs";
 import * as Y from "yjs";
 
 import { LineageStore } from "../src/adapters/sqlite/lineage-store.ts";
 import { type RestoreDeps, restoreUnreleased } from "../src/application/restore-unreleased.ts";
-import { docCodecForPath } from "../src/domain/rooms.ts";
 import { loadContentConfig } from "../src/repos/content.ts";
 import type { ConnectedRepo, RepoRegistry } from "../src/repos/registry.ts";
 import { type FreshCheckout, type WorkspaceHooks, WorkspaceManager } from "../src/repos/workspaces.ts";

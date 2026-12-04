@@ -27,6 +27,7 @@ import { fileURLToPath } from "node:url";
 
 import { roomName, roomPrefix, storeNotice, upstreamNotice } from "@designiq/contracts/live";
 import { loadPrivateKey } from "@designiq/github-app";
+import { docCodecForPath } from "@designiq/notations/codecs";
 import { Server } from "@hocuspocus/server";
 
 import type { AppCredentials } from "./adapters/github/app-auth.ts";
@@ -78,7 +79,6 @@ import { clientIds, EnvValueError, httpUrl, MAX_TIMER_MS, oneOf, onOff, wholeNum
 import { describeError } from "./domain/error-detail.ts";
 import { LogThrottle } from "./domain/log-throttle.ts";
 import { orphanedData } from "./domain/orphaned-data.ts";
-import { docCodecForPath } from "./domain/rooms.ts";
 import { type StartupConfiguration, startupReport, startupWarningLines } from "./domain/startup-report.ts";
 import { configureEgress } from "./egress.ts";
 import { mcpGuideOf, startApi } from "./http/api.ts";

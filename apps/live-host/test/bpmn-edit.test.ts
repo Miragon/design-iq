@@ -13,6 +13,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { baseVersionOf, type PutOutcome } from "@designiq/content-core";
 import { AppError } from "@designiq/http-kit";
 import { applyToXml, BpmnError, type Operation } from "@miragon/bpmn-cli";
 import { checkModel } from "@miragon/design-iq-validator";
@@ -25,7 +26,6 @@ import {
   MAX_ATTEMPTS,
   toolWords,
 } from "../src/application/bpmn-edit.ts";
-import { baseVersionOf, type PutOutcome } from "../src/application/content.ts";
 import { newBpmnXml } from "../src/domain/bpmn-template.ts";
 
 const PATH = "processes/order-to-cash.bpmn";

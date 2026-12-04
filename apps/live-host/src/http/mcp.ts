@@ -44,6 +44,7 @@ import { DIAGRAMS_IN_DOCUMENTS, fail, ok, READ, safe, WRITE } from "@designiq/mc
 import { mountStatelessMcp } from "@designiq/mcp-kit/mount";
 import { MCP_APP_WIDGETS, type McpAppWidget } from "@designiq/mcp-kit/widgets";
 import { byExtension, byId, hasTodos, modelStem, NOTATIONS } from "@designiq/notations";
+import { docCodecForPath } from "@designiq/notations/codecs";
 import { deriveDecision, deriveProcess, deriveView, hasDeriver } from "@designiq/notations/derive";
 import { extractModelGraph } from "@designiq/notations/extract";
 import { hasTemplate } from "@designiq/notations/templates";
@@ -101,7 +102,6 @@ import {
 } from "../application/todos.ts";
 import type { WsTicketStore } from "../application/ws-tickets.ts";
 import { changedElementIds, changedSnapshotIds } from "../domain/model-diff.ts";
-import { docCodecForPath } from "../domain/rooms.ts";
 import type { GitProvider } from "../ports/git-provider.ts";
 import type { IssueTracker } from "../ports/issue-tracker.ts";
 import { release, type ReleaseDeps, releaseFiles } from "../release.ts";

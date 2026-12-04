@@ -109,6 +109,7 @@ export default tseslint.config(
     files: [
       "apps/live-host/test/**/*.ts",
       "apps/beluga/test/*.ts",
+      "packages/content-core/test/**/*.ts",
       "packages/github-app/test/**/*.ts",
       "packages/mcp/test/**/*.ts",
       "packages/notations/test/**/*.ts",
