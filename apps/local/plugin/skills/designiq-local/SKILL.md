@@ -12,7 +12,7 @@ what the tools return.
 
 ## Before you start: Node 20 and npx
 
-- The server starts with `npx -y @miragon/design-iq-local@5 --kind plugin` and the guard hook
+- The server starts with `npx -y @miragon/design-iq-local@5 --kind plugin` and the guard hook <!-- x-release-please-major -->
   with `node`. Both need Node 20 or later, with `npx` on the `PATH` of every terminal, IDE and
   Desktop Code tab session.
 - Without it, Claude Code reports the MCP server `designiq-local` as failed, and the guard hook
