@@ -66,6 +66,15 @@ overrides:
   # a copy of its own. Unblock: a Monaco release on a DOMPurify without advisories
   # that y-monaco works with drops this entry and the patch.
   monaco-editor>dompurify: 3.5.0
+  # @miragon/board-renderer 0.2.1 is the latest release and pins DOMPurify 3.4.17, with
+  # two published advisories: GHSA-hrxw-jjj6-2g2j (high, fixed in 3.5.0) and
+  # GHSA-qm7q-q8h9-jg8q (moderate, fixed in 3.4.18), both SAFE_FOR_TEMPLATES bypasses,
+  # an option the board's note sanitizer does not set. The renderer imports DOMPurify at
+  # runtime instead of bundling it, so this override alone changes what the browser
+  # runs. Overridden to the version apps/web sanitizes with
+  # (apps/web/test/board-dompurify.test.ts). Unblock: a board-renderer release on
+  # DOMPurify 3.5.0 or later (Miragon/modeler-suite) drops this entry.
+  "@miragon/board-renderer>dompurify": 3.5.0
   # minimatch before 11.0.1 can take exponential time on a crafted pattern (GHSA:
   # "potential denial of service via globparts amplification", moderate). Only the
   # build tools of the desktop apps bring it: electron-builder 26.18.0 (app-builder-lib
