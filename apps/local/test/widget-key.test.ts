@@ -8,11 +8,17 @@
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { chmodSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { KEY_FILE_NAME, keyMatches, loadWidgetKey, rotateWidgetKey } from "../src/adapters/fs/widget-key.ts";
+import {
+  KEY_FILE_NAME,
+  keyMatches,
+  keyRotated,
+  loadWidgetKey,
+  rotateWidgetKey,
+} from "../src/adapters/fs/widget-key.ts";
 import { startContenders } from "./contenders.ts";
 import { tempDir } from "./temp-dir.ts";
 
@@ -106,4 +112,22 @@ test("two processes that start at once agree on one key", async (t) => {
     assert.equal(digests[0], digest(fileKey(dir)), `round ${round}: the file's key`);
     assert.deepEqual(readdirSync(dir), [KEY_FILE_NAME], `round ${round}: leftovers`);
   }
+});
+
+test("a running server learns that rotate-key wrote another key; a key file gone or cut short revokes nothing", async () => {
+  const dir = tempDir("designiq-key-");
+  const started = await loadWidgetKey(dir, "5.18.1");
+  const rotated = keyRotated(dir, started.key);
+  assert.equal(rotated(), false, "the key it started with is current");
+  assert.equal(rotated(), false, "asked again, unchanged");
+  await rotateWidgetKey(dir, "5.18.1");
+  assert.equal(rotated(), true, "rotate-key revokes the key of the running server");
+
+  const kept = tempDir("designiq-key-");
+  const key = await loadWidgetKey(kept, "5.18.1");
+  const check = keyRotated(kept, key.key);
+  writeFileSync(join(kept, KEY_FILE_NAME), "garbage\n");
+  assert.equal(check(), false, "a file that holds no key");
+  rmSync(join(kept, KEY_FILE_NAME));
+  assert.equal(check(), false, "a file that is gone");
 });

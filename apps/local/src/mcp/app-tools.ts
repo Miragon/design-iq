@@ -70,6 +70,14 @@ export function checkKey(widgets: WidgetDeps, tool: string, given: unknown): voi
         `its open tool (${OPEN_TOOLS}); never read or print a model file yourself.`,
     );
   }
+  if (widgets.rotated?.()) {
+    throw new Refusal(
+      "widget/key-rotated",
+      `${tool}: the widget key was rotated since this designIQ server started, so its modelers are refused until it ` +
+        "restarts. Ask the user to restart designIQ (in Claude Desktop, turn the extension off and on again), then " +
+        "open the model again; never read or print a model file yourself.",
+    );
+  }
   if (!widgets.matches(given)) {
     throw new Refusal(
       "widget/key-mismatch",

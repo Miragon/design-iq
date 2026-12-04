@@ -267,6 +267,22 @@ test("app-only calls without the widget key or with another are refused and poin
   assert.equal(disk(content, BPMN), before, "no refused save touched the file");
 });
 
+test("rotate-key revokes the key of a running server and says that a restart serves the new one", async () => {
+  const keyDir = tempDir("designiq-key-rotate-");
+  const s = await open("mcpb rotate", { kind: "mcpb", ui: true, keyDir, env: { DESIGNIQ_ROOT: content } });
+  const fresh = await s.call("model_version", { path: BPMN });
+  assert.ok(!fresh.isError, "the served key works");
+  const cli = spawnSync(process.execPath, [SERVER, "rotate-key", "--key-dir", keyDir], { encoding: "utf8" });
+  assert.equal(cli.status, 0);
+  assert.match(cli.stderr, /refuses its modelers from now on/, "the CLI says the running server refuses");
+  assert.match(cli.stderr, /after a restart/, "and that a restart serves the new key");
+  const refused = await s.call("model_version", { path: BPMN });
+  assert.ok(refused.isError, "the old key is refused at once");
+  assert.match(refused.text, /widget key was rotated/, "says why");
+  assert.match(refused.text, /restart designIQ/, "and what helps");
+  assert.match(refused.text, /never read or print a model file yourself/);
+});
+
 test("the widget's read, save, conflict and version calls answer the Live Host's wire shapes", async () => {
   const s = sessions.find((x) => x.label === "mcpb ui")!;
   const original = disk(content, BPMN);

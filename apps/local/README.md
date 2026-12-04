@@ -43,7 +43,8 @@ node apps/local/src/server.ts --kind mcpb --root process-documentation
 
 Run from source, the mcpb kind takes the widgets from `apps/web/dist` (or `--widgets <dir>`) and
 keeps the widget key in `apps/local/src/.designiq-widget-key` (or `--key-dir <dir>`), which git
-ignores; `node apps/local/src/server.ts rotate-key` replaces it. `DESIGNIQ_DEBUG=1` adds the
+ignores; `node apps/local/src/server.ts rotate-key` replaces it. A server that is running then
+refuses its modelers until it restarts and serves the new key. `DESIGNIQ_DEBUG=1` adds the
 stack of an unexpected error to the log. `--engine-worker <file>` points the BPMN engine at its
 worker module when it does not sit next to `@designiq/model-engines` (a bundle).
 
@@ -72,7 +73,8 @@ Settings > Extensions in Claude Desktop and install the file from there. No fold
 install time: the server takes the folder of the session (MCP roots), or Claude asks you which
 folder to use and passes it with `use_folder`. `whereami` shows what the server sees. The widget
 key file appears next to `server/index.js` in the installed extension on the first start;
-`node server/index.js rotate-key` there replaces it.
+`node server/index.js rotate-key` there replaces it. The running extension refuses its modelers
+from then on: turn it off and on again in Settings > Extensions so it serves the new key.
 
 `test/mcpb-smoke.test.ts` runs the built bundle the way Claude Desktop does (unpacked, started
 with the manifest's command line, driven over stdio) and skips when there is no bundle.
