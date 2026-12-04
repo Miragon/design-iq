@@ -55,6 +55,28 @@ const RULE_ID = /^[a-z0-9-]+\/[a-z0-9-]+$/;
 /** [message shape, fixed message] per rule id; the last entry without a shape is the default */
 type Table = Readonly<Record<string, ReadonlyArray<readonly [RegExp, string]> | string>>;
 
+/**
+ * The validator's per-line WARNs of a DSL reader (validate.ts dslFindings, fixed
+ * sentences of its own) for a notation drawn on `canvas`: a map or a board that
+ * opens and reads, with a line the reader skipped, a name it cannot find or one
+ * it renamed. A message of no such shape (the file does not read at all) keeps
+ * the family's "does not parse".
+ */
+const dslReaderFindings = (canvas: string): ReadonlyArray<readonly [RegExp, string]> => [
+  [/^line \d+: not read as /, "a line is not read as a statement, so the modeler does not draw it"],
+  [
+    /^line \d+: names an element that is not on the /,
+    `a line names an element that is not on the ${canvas}, so the modeler does not draw it`,
+  ],
+  [
+    /^line \d+: repeats a name used earlier on the /,
+    "an element repeats a name used earlier: the reader renamed it, and links bind to the first one",
+  ],
+  [/^line \d+: part of this line is not read as written$/, "part of a line is not read as written"],
+  [/^the .* reader could not read this file/, "the reader could not read the file, so the modeler cannot open it"],
+  [/^\d+ more line\(s\) the .* reader did not read as written$/, "more lines the reader did not read as written"],
+];
+
 const FIXED: Table = {
   "bpmn/flow": [
     [/^sequenceFlow .* references missing node/, "a sequence flow points at a node that does not exist"],
@@ -93,6 +115,8 @@ const FIXED: Table = {
   "refs/dangling": "a reference names a model this repository does not have",
   "refs/stale-path": "a reference names a model by a path it has moved from",
   "board/parse": "a line of the board does not read as its canvas reads it",
+  "wardley/parse": dslReaderFindings("map"),
+  "event-storming/parse": dslReaderFindings("board"),
   "board/nested-board": "a board node shows another board, which a board cannot show",
   "context-map/semantics": "a Context Map relationship contradicts its pattern",
   "mermaid/diagram-type": "a mermaid fence names a diagram type Mermaid does not know",
