@@ -15,6 +15,7 @@
     "./elements": "./elements.ts",
     "./derive": "./derive.ts",
     "./refs": "./refs.ts",
+    "./graph": "./graph.ts",
     "./retarget": "./retarget.ts",
     "./templates": "./templates.ts",
     "./counts": "./counts.ts",

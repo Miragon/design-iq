@@ -14,6 +14,9 @@
  *   - ./templates  blank-model file content (templateFor)
  *   - ./refs       the typed cross-model references a model emits (refsOf):
  *                  calls, decides, and the models a board shows
+ *   - ./graph      flow analyses over a ModelGraph per graphHints (flowEdgeKinds,
+ *                  enumeratePaths, findCycles): the path and cycle tools of the
+ *                  stdio servers
  *   - ./retarget   the write side of ./refs: a rename (retargetRefs) and a
  *                  move (retargetMovedPaths) rewrite the models that point at it
  *   - ./codecs     the canonical at-rest text of a STRUCTURED notation's live
@@ -65,7 +68,7 @@ export interface NotationDescriptor {
   monacoLanguage: string;
   /** what "flow" means in this notation's ModelGraph — lets generic graph
    *  analyses (path enumeration, cycles) work per notation instead of
-   *  hard-coding BPMN vocabulary (consumed in epic #118 step 5) */
+   *  hard-coding BPMN vocabulary (consumed by ./graph) */
   graphHints?: { flowEdgeKinds: string[]; entryNodeTypes: string[] };
   /** todos are filed on its models: work items in the repo's own issue
    *  tracker, anchored to one model and optionally to elements of it. Absent

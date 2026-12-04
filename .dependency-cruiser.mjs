@@ -170,10 +170,11 @@ export default {
         "apps/vscode (repoCountsLine and byExtension in the repo picker and its read-only board view); " +
         "markdown.ts, the validator's fence " +
         "scanner, is held to the same rule so any browser surface can read a document the way " +
-        "the gate does — no fs, no yaml, no fast-xml-parser " +
+        "the gate does, and so is graph.ts, the flow analyses (paths, cycles) the stdio " +
+        "MCP servers share — no fs, no yaml, no fast-xml-parser " +
         "there; those live behind ./content and ./extract. " +
         "This was an unenforced header comment in both files until it mattered.",
-      from: { path: "^packages/notations/(index|derive|templates|counts|mermaid|markdown)\\.ts$" },
+      from: { path: "^packages/notations/(index|derive|templates|counts|mermaid|markdown|graph)\\.ts$" },
       to: {
         dependencyTypesNot: ["type-only"],
         path: ["^(node:)?(fs|fs/promises|path|child_process)$", "(^|/)node_modules/(yaml|fast-xml-parser)/"],
