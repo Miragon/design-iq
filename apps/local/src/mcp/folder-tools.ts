@@ -166,7 +166,7 @@ export function registerFolderTools(server: McpServer, tc: ToolContext): void {
           : `, which does not exist yet: create_model makes it with the first model`;
         const gitignore =
           out.gitignore === "skipped"
-            ? " .gitignore is not a plain file, so it was left alone: add .*.designiq-lock and .designiq-*.tmp to it."
+            ? " .gitignore was left alone (it is not a plain file, or it could not be written): add .*.designiq-lock and .designiq-*.tmp to it."
             : out.gitignore === "unchanged"
               ? ""
               : ` .gitignore ${out.gitignore === "created" ? "created" : "updated"} with designIQ's lock and temporary files.`;

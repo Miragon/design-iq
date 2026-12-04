@@ -146,8 +146,11 @@ detection](#folder-detection)).
 - `path` must be a folder the client named (a root, `CLAUDE_PROJECT_DIR`, a searched candidate)
   or one the user confirmed through elicitation, never `$HOME`, a folder above it or a filesystem
   root ([Folder detection](#folder-detection)). `models` passes `modelsFolderRefusal` before
-  anything is written. The file is created with `O_EXCL` and never replaces an existing one, and
-  `.gitignore` gains the lock and temporary-file patterns of the [write path](#write-path).
+  anything is written. The file is created whole or not at all and never replaces an existing
+  one (a synced temporary file hard-linked to its name, see the [path gate](#path-gate)), and
+  `.gitignore` gains the lock and temporary-file patterns of the [write path](#write-path),
+  appended so the bytes already there stay as they are. A `.gitignore` that cannot be written is
+  skipped and the result says so: `designiq.yml` exists by then.
 - **Discovery is the platform's own:** `resolveContentConfigFile`, `loadContentConfig`,
   `scanModels`, `discoverModels` and `modelsFolderRefusal` from `@designiq/notations/content`,
   as in the validator and the Live Host. A repository that validates in CI is one designIQ local
@@ -375,8 +378,8 @@ out of the VM onto the host ([engineering blog][doc-contain], 2026-05-25), and t
 ## Write path
 
 This is normative for every writer of a model (widget saves, `edit_text`, `edit_model`,
-`create_model`). `init_content_repo` writes only a root `designiq.yml`, created with `O_EXCL`
-([Content contract](#content-contract)).
+`create_model`). `init_content_repo` writes only a root `designiq.yml`, created as a new file is
+([Content contract](#content-contract)), and appends to `.gitignore`.
 
 ### Path gate
 
@@ -387,7 +390,11 @@ symlink cannot escape. A path whose case or Unicode normalization differs from t
 entry is refused, so one file never gets two lock names on a case-insensitive or normalizing file
 system, and so is a file with more than one hard link, which `rename` would split. The target must
 be an existing regular file, except for `create_model`, which resolves the deepest existing
-parent, checks that it lies inside the models folder and creates the file with `O_EXCL`. Messages
+parent, checks that it lies inside the models folder and creates the file whole or not at all:
+the text goes into a synced temporary file beside it, which is hard-linked to the new name (the
+link fails when anything is there), so a failed write or a crash never leaves an empty file that
+would refuse the retry. A file system without hard links gets the name opened with `O_EXCL`, and
+a failed write there removes the file again. Messages
 echo only the caller's path. The models folder must stay inside the repository
 (`modelsFolderRefusal`). A `designiq.yml` with a UTF-8 or UTF-16LE byte order mark (as Windows
 tools write it) is read.
