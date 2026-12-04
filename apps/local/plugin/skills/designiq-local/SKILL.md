@@ -81,6 +81,9 @@ A model file is a file with a registered extension in the models folder that the
 - `edit_model(path, ops[], dryRun?, baseVersion?, lint?)` applies operations that name ids or
   names, never coordinates. Try a larger change with `dryRun` first. An edit that adds
   validation errors is refused unless `lint` is `"warn"`.
+- `layout_model(path, mode)` lays out a BPMN diagram; only the geometry changes. `tidy` keeps the
+  drawing and removes overlaps and small gaps; `redraw` draws it anew, so use it only when the
+  user asks, or for a process built from scratch. `edit_model` lays out what it changes itself.
 - `create_model(path, title)` makes a new model of any notation from a template.
 - DMN: `simulate_decision`, `analyze_decision` and `run_decision_tests` read and try a decision.
 - After any change, run `validate` and fix its errors first.
