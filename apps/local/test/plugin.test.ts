@@ -52,7 +52,7 @@ test("the longest tool name stays within Claude Code's 128 characters", () => {
   assert.ok(prefix.length + longest <= 128, `${prefix.length + longest} characters`);
 });
 
-test("hooks.json runs the guard before Read, Edit, Write, NotebookEdit, Grep, Bash and ReadMcpResourceTool", () => {
+test("hooks.json runs the guard before Read, Edit, Write, NotebookEdit, Grep, Bash, Monitor and ReadMcpResourceTool", () => {
   assert.deepEqual(Object.keys(hooks.hooks), ["PreToolUse"]);
   const entries = hooks.hooks.PreToolUse!;
   assert.equal(entries.length, 1);
@@ -60,7 +60,18 @@ test("hooks.json runs the guard before Read, Edit, Write, NotebookEdit, Grep, Ba
   // letters and "|" only: Claude Code compares such a matcher as exact names, not as a regular expression
   assert.match(entry.matcher, /^[A-Za-z|]+$/);
   const tools = entry.matcher.split("|");
-  for (const tool of ["Read", "Edit", "MultiEdit", "Write", "NotebookEdit", "Grep", "Bash", "ReadMcpResourceTool"]) {
+  const guarded = [
+    "Read",
+    "Edit",
+    "MultiEdit",
+    "Write",
+    "NotebookEdit",
+    "Grep",
+    "Bash",
+    "Monitor",
+    "ReadMcpResourceTool",
+  ];
+  for (const tool of guarded) {
     assert.ok(tools.includes(tool), `the matcher names ${tool}`);
   }
   assert.ok(!tools.includes("Glob"), "Glob lists names and stays unguarded");

@@ -2,7 +2,7 @@
 /**
  * The guard hook of the Claude Code plugin design-iq-local: layer 2 of ADR 0010's
  * hard rule (docs/local-designiq-design.md#guard-hook). Claude Code runs it before
- * Read, Edit, MultiEdit, Write, NotebookEdit, Grep, Bash, PowerShell and
+ * Read, Edit, MultiEdit, Write, NotebookEdit, Grep, Bash, PowerShell, Monitor and
  * ReadMcpResourceTool (hooks.json), in subagents too, with the call as JSON on stdin.
  *
  * It denies Claude's own tools on the model files of a designIQ content repository:
@@ -11,9 +11,10 @@
  * its .dmn. Markdown is the exception: Edit is allowed, a Write over an existing
  * document and a Read without a range of one over 16 KB are not. It also denies a
  * Grep in content or count mode over the models folder or a folder above it (unless
- * its glob or type leaves the model extensions out), a Bash command that names a
- * model file or the models folder, git subcommands that print patches or blobs of
- * model files, the validator without its sanitizing flag, designIQ's ui:// widget
+ * its glob or type leaves the model extensions out), a Bash or Monitor command that
+ * names a model file or the models folder, a recursive search or a find that runs a
+ * command over them, git subcommands that print patches or blobs of model files,
+ * the validator without its sanitizing flag, designIQ's ui:// widget
  * resources, the widget key file and the host logs. Everything else gets no decision
  * (exit 0, no output), so Claude Code's own permission flow runs as without the hook.
  *
@@ -25,14 +26,20 @@
  * with exit 2; outside one it allows. DESIGNIQ_GUARD_FORCE_ERROR forces that path
  * (the CI test). A deny reason names paths only, never file text.
  *
- * Zero dependencies, Node 20 and later: node: builtins only, no network, only stat
- * and realpath calls plus reading a designiq.yml, since an account-installed plugin
- * runs it before every matching tool call in every session. It embeds the notation
+ * A content repository is found upward from a path, the session's folder and the
+ * project folder, and, for a search, a find or a patch-printing git command over a
+ * folder that lies in none, also in the folders below it (three levels, a bounded
+ * number of folders): a session that sits above a content repository, a monorepo's
+ * root, is no way around the rules.
+ *
+ * Zero dependencies, Node 20 and later: node: builtins only, no network, only stat,
+ * realpath and folder-listing calls plus reading a designiq.yml, since an
+ * account-installed plugin runs it before every matching tool call in every session. It embeds the notation
  * registry's extensions and the modeler tool names; apps/local/test/guard-drift.test.ts
  * holds them to @designiq/notations and @designiq/mcp-kit/widgets (`--tables`).
  */
 import { Buffer } from "node:buffer";
-import { readFileSync, realpathSync, statSync, writeSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync, statSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, posix, resolve, sep } from "node:path";
 import process from "node:process";
@@ -105,11 +112,22 @@ const INTERPRETERS = setOf("python python2 python3 node nodejs deno bun ruby per
 /** the options that hand an interpreter its code inline */
 const CODE_FLAGS = setOf("-c -e -E -p -r --eval --print");
 const GREPS = setOf("grep egrep fgrep");
-const SEARCHERS = setOf("rg ripgrep ag ack ack-grep");
+const SEARCHERS = setOf("rg ripgrep ag ack ack-grep ugrep ug");
+/** find's actions that run a command on what it finds */
+const FIND_EXEC = setOf("-exec -execdir -ok -okdir");
+/** find's tests whose value is a name pattern */
+const FIND_NAME_TESTS = setOf("-name -iname -path -ipath -wholename -iwholename");
+/** programs whose arguments are what they write to a pipe */
+const PRINTERS = setOf("echo printf");
+/** how far below a folder in no content repository the guard looks for one */
+const BELOW_DEPTH = 3;
+/** ... and how many folders it reads there at most */
+const BELOW_MAX = 2000;
 /** search options whose value is the next word */
 const SEARCH_VALUE_FLAGS = setOf(
   "-e -f -g -t -T -m -A -B -C -j -M -d -D -E -G --regexp --file --glob --iglob --type --type-not --type-add " +
-    "--max-count --after-context --before-context --context --threads --max-depth --include --exclude --exclude-dir --ignore",
+    "--max-count --after-context --before-context --context --threads --max-depth --include --exclude --exclude-dir --ignore " +
+    "--directories",
 );
 
 /** git subcommands that print no file text, whatever paths they name */
@@ -119,7 +137,9 @@ const GIT_QUIET = setOf(
     "switch tag version worktree",
 );
 /** git subcommands that print patches or file text unless told otherwise */
-const GIT_PATCH = setOf("annotate archive blame diff difftool format-patch grep range-diff show whatchanged");
+const GIT_PATCH = setOf(
+  "annotate archive blame diff difftool fast-export format-patch grep range-diff show whatchanged",
+);
 /** ... and those that print patches only with a patch flag */
 const GIT_LOG = setOf("log reflog diff-tree diff-index diff-files");
 /** ... and those that print hunks with -p or --interactive */
@@ -338,15 +358,46 @@ function closingParen(s, open) {
   return s.length - 1;
 }
 
-/** @typedef {{ words: string[], heredocs: string[] }} Segment a simple command and the here-documents it reads */
+/**
+ * @typedef {object} Segment a simple command
+ * @property {string[]} words
+ * @property {string[]} heredocs the here-documents and here-strings it reads
+ * @property {Segment} [input] the command whose output a pipe feeds it
+ */
+
+/**
+ * The command substitutions ($(...) and backticks) in a text bash expands: a
+ * here-document whose delimiter is not quoted.
+ * @param {string} text @returns {string[]}
+ */
+function substitutions(text) {
+  /** @type {string[]} */
+  const out = [];
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === "\\") i++;
+    else if (c === "$" && text[i + 1] === "(") {
+      const close = closingParen(text, i + 1);
+      out.push(text.slice(i + 2, close));
+      i = close;
+    } else if (c === "`") {
+      const close = text.indexOf("`", i + 1);
+      const stop = close < 0 ? text.length : close;
+      out.push(text.slice(i + 1, stop));
+      i = stop;
+    }
+  }
+  return out;
+}
 
 /**
  * A shell command as its simple commands, each a list of words with quotes and
  * escapes removed. Separators: ; & | ( ) newlines, backticks and $( ). A redirection's
  * target stays a word of its command; a comment is dropped; command substitutions
- * inside double quotes come back as commands of their own; a here-document's body is
- * kept apart as data (a commit message in one is no command), for the commands that
- * run it as code.
+ * inside double quotes, and in a here-document whose delimiter is not quoted, come
+ * back as commands of their own; a here-document's body and a here-string are kept
+ * apart as data (a commit message in one is no command), for the commands that run
+ * them as code; a command a pipe feeds knows the one that feeds it.
  * @param {string} cmd @returns {Segment[]}
  */
 function splitCommand(cmd) {
@@ -354,19 +405,25 @@ function splitCommand(cmd) {
   const segments = [];
   /** @type {string[]} */
   const nested = [];
-  /** @type {{ delimiter: string, tabs: boolean, segment: Segment }[]} */
+  /** @type {{ delimiter: string, tabs: boolean, expand: boolean, segment: Segment }[]} */
   let pending = [];
   /** @type {Segment} */
   let segment = { words: [], heredocs: [] };
   let cur = "";
   let inWord = false;
+  /** the next word is a here-string (<<<) */
+  let hereString = false;
   const endWord = () => {
-    if (inWord) segment.words.push(cur);
+    if (inWord) {
+      (hereString ? segment.heredocs : segment.words).push(cur);
+      hereString = false;
+    }
     cur = "";
     inWord = false;
   };
   const endSegment = () => {
     endWord();
+    hereString = false;
     if (segment.words.length > 0) segments.push(segment);
     segment = { words: [], heredocs: [] };
   };
@@ -383,7 +440,10 @@ function splitCommand(cmd) {
         if ((doc.tabs ? line.replace(/^\t+/, "") : line) === doc.delimiter) break;
         body.push(line);
       }
-      doc.segment.heredocs.push(body.join("\n"));
+      const text = body.join("\n");
+      doc.segment.heredocs.push(text);
+      // bash expands $(...) and backticks in the body of an unquoted delimiter
+      if (doc.expand) nested.push(...substitutions(text));
     }
     pending = [];
     return pos;
@@ -431,6 +491,7 @@ function splitCommand(cmd) {
     } else if (c === "<" && cmd[i + 1] === "<" && cmd[i + 2] === "<") {
       endWord();
       i += 2;
+      hereString = true;
     } else if (c === "<" && cmd[i + 1] === "<") {
       endWord();
       i += 2;
@@ -439,7 +500,13 @@ function splitCommand(cmd) {
       while (cmd[i] === " " || cmd[i] === "\t") i++;
       const m = /^(?:'([^']*)'|"([^"]*)"|([^\s;&|<>()]+))/.exec(cmd.slice(i));
       if (m) {
-        pending.push({ delimiter: (m[1] ?? m[2] ?? m[3] ?? "").replaceAll("\\", ""), tabs, segment });
+        const quoted = m[3] === undefined || /[\\'"]/.test(m[3]);
+        pending.push({
+          delimiter: (m[1] ?? m[2] ?? m[3] ?? "").replaceAll("\\", ""),
+          tabs,
+          expand: !quoted,
+          segment,
+        });
         i += m[0].length - 1;
       } else i--;
     } else if (c === " " || c === "\t" || c === "\r" || c === "<" || c === ">") {
@@ -447,7 +514,16 @@ function splitCommand(cmd) {
     } else if (c === "\n") {
       endSegment();
       if (pending.length > 0) i = readHeredocs(i + 1) - 1;
-    } else if (c === ";" || c === "&" || c === "|" || c === "(" || c === ")" || c === "`") {
+    } else if (c === "|" && cmd[i + 1] !== "|") {
+      // a pipe (or |&): the next command reads what this one writes
+      endSegment();
+      if (cmd[i + 1] === "&") i++;
+      const from = segments[segments.length - 1];
+      if (from) segment.input = from;
+    } else if (c === "|") {
+      endSegment();
+      i++;
+    } else if (c === ";" || c === "&" || c === "(" || c === ")" || c === "`") {
       endSegment();
     } else if (c === "$" && cmd[i + 1] === "(") {
       endSegment();
@@ -614,6 +690,10 @@ class Guard {
     this.reals = new Map();
     /** @type {Repo[] | undefined} */
     this.session = undefined;
+    /** @type {Repo[]} repositories found below a folder (reposBelow), known from then on */
+    this.nested = [];
+    /** @type {Map<string, Repo[]>} */
+    this.below = new Map();
   }
 
   /** @param {string} p @returns {string} ~, $HOME and ${HOME} at the start spelled out */
@@ -711,12 +791,90 @@ class Guard {
     return r !== undefined && fold(r) !== fold(p) ? [p, r] : [p];
   }
 
-  /** @param {string} p @returns {Repo[]} the repository of `p` and the session's */
+  /** @param {string} p @returns {Repo[]} the repository of `p`, the session's and those found below a folder */
   reposFor(p) {
     const own = this.findRepo(p);
     const list = own ? [own] : [];
-    for (const r of this.sessionRepos()) if (!list.includes(r)) list.push(r);
+    for (const r of [...this.sessionRepos(), ...this.nested]) if (!list.includes(r)) list.push(r);
     return list;
+  }
+
+  /**
+   * The content repositories in the folders below `dir` (`dir` itself is the upward
+   * search's): up to BELOW_DEPTH levels down, hidden and node_modules folders
+   * skipped, at most BELOW_MAX folders looked at. Each one found is known from then
+   * on (reposFor), so folder() calls `dir` a folder above it. `ownGit`: a folder with
+   * a .git of its own is another git repository, whose files a git command run here
+   * does not show, and is not entered.
+   * @param {string} dir @param {boolean} [ownGit] @returns {Repo[]}
+   */
+  reposBelow(dir, ownGit = false) {
+    const key = `${ownGit ? "git" : "all"}:${dir}`;
+    const cached = this.below.get(key);
+    if (cached) return cached;
+    /** @type {Repo[]} */
+    const found = [];
+    let budget = BELOW_MAX;
+    /** @param {string} folder @param {number} depth */
+    const walk = (folder, depth) => {
+      let entries;
+      try {
+        entries = readdirSync(folder, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      if (depth > 0) {
+        if (ownGit && entries.some((e) => e.name === ".git")) return;
+        const file = CONFIG_FILES.find((name) => entries.some((e) => e.name === name && e.isFile()));
+        if (file && !this.refused(folder)) {
+          let repo = this.repos.get(folder);
+          if (!repo) {
+            repo = makeRepo(folder, file, (p) => this.real(p));
+            this.repos.set(folder, repo);
+          }
+          found.push(repo);
+          if (!this.nested.includes(repo)) this.nested.push(repo);
+          return;
+        }
+      }
+      if (depth >= BELOW_DEPTH) return;
+      for (const e of entries) {
+        if (!e.isDirectory() || e.name.startsWith(".") || e.name === "node_modules") continue;
+        if (budget-- <= 0) return;
+        walk(join(folder, e.name), depth + 1);
+      }
+    };
+    walk(dir, 0);
+    this.below.set(key, found);
+    return found;
+  }
+
+  /**
+   * `abs` lies in a models folder or above one; for a folder in no content repository
+   * that holds one below it, that one.
+   * @param {string} abs @returns {FolderHit | undefined}
+   */
+  folderOrAbove(abs) {
+    const where = this.folder(abs);
+    if (where || !statOf(abs)?.isDirectory()) return where;
+    const below = this.reposBelow(abs)[0];
+    return below ? { repo: below, where: "above" } : undefined;
+  }
+
+  /**
+   * The working tree a git command run in `dir` shows: the nearest folder upward
+   * with a .git (a folder, or the file of a worktree or submodule).
+   * @param {string} dir @returns {string | undefined}
+   */
+  gitTop(dir) {
+    let d = dir;
+    for (let depth = 0; depth < 256; depth++) {
+      if (statOf(join(d, ".git"))) return d;
+      const parent = dirname(d);
+      if (parent === d) return undefined;
+      d = parent;
+    }
+    return undefined;
   }
 
   /** @param {string} abs @returns {ModelHit | undefined} `abs` is a model file */
@@ -796,6 +954,8 @@ class Guard {
         return this.grep(input);
       case "Bash":
       case "PowerShell":
+      case "Monitor":
+        // Monitor runs its command in Bash's shell and streams each line it prints into the conversation
         return this.command(str(input.command), this.cwd, 0);
       case "ReadMcpResourceTool": {
         const uri = str(input.uri);
@@ -845,8 +1005,9 @@ class Guard {
     const hit = this.modelFile(abs);
     if (hit) return reasons.model("Grep", hit);
     if (!stat?.isDirectory()) return undefined;
-    const where = this.folder(abs);
-    if (!where || globLeavesOut(str(input.glob)) || typeLeavesOut(str(input.type))) return undefined;
+    if (globLeavesOut(str(input.glob)) || typeLeavesOut(str(input.type))) return undefined;
+    const where = this.folderOrAbove(abs);
+    if (!where) return undefined;
     return reasons.folder(where, `Grep with output_mode "${mode}"`);
   }
 
@@ -880,10 +1041,12 @@ class Guard {
    * One simple command.
    * @param {Segment} segment @param {string} cwd @param {number} depth @returns {string | undefined}
    */
-  segment({ words, heredocs }, cwd, depth) {
+  segment({ words, heredocs, input }, cwd, depth) {
     const at = programIndex(words);
     const program = programName(words[at] ?? "");
     const args = words.slice(at + 1);
+    // what a pipe feeds a shell or an interpreter is code too: echo '...' | python3, cat <<EOF | bash
+    const fed = input ? [...printed(input), ...input.heredocs] : [];
     for (const word of words) {
       for (const c of candidates(word)) {
         const reason = this.privateWord(c, cwd);
@@ -907,8 +1070,8 @@ class Guard {
     if (SHELLS.has(program) && depth < 3) {
       const i = args.indexOf("-c");
       const code = i >= 0 ? args[i + 1] : undefined;
-      // a shell runs its -c string or the here-document it reads as commands
-      for (const script of code === undefined ? heredocs : [code]) {
+      // a shell runs its -c string, or the here-document, here-string or pipe it reads, as commands
+      for (const script of code === undefined ? [...heredocs, ...fed] : [code]) {
         const reason = this.command(script, cwd, depth + 1);
         if (reason) return reason;
       }
@@ -918,12 +1081,50 @@ class Guard {
       const inline = args.flatMap((a, i) =>
         CODE_FLAGS.has(a) && args[i + 1] !== undefined ? [args[i + 1] ?? ""] : [],
       );
-      for (const code of [...inline, ...heredocs]) {
+      for (const code of [...inline, ...heredocs, ...fed]) {
         const reason = this.inlineCode(code, cwd);
         if (reason) return reason;
       }
     }
+    if (program === "find" && args.some((a) => FIND_EXEC.has(a))) return this.find(args, cwd);
+    // find ... | xargs cat: xargs runs the command on every file find names
+    if (input && words.slice(0, at).some((w) => programName(w) === "xargs")) {
+      const from = programIndex(input.words);
+      if (programName(input.words[from] ?? "") === "find") return this.find(input.words.slice(from + 1), cwd);
+    }
     if (GREPS.has(program) || SEARCHERS.has(program)) return this.search(program, args, cwd);
+    return undefined;
+  }
+
+  /**
+   * A find that runs a command on what it finds (-exec, -ok, or a pipe into xargs)
+   * reads every file it finds: denied over the models folder or a folder above it,
+   * unless it looks for folders only or its name tests leave the model extensions out.
+   * @param {string[]} args the words after "find" @param {string} cwd
+   */
+  find(args, cwd) {
+    let i = 0;
+    while (i < args.length && /^-[HLP]$|^-O\d$/.test(args[i] ?? "")) i++;
+    if (args[i] === "-D") i += 2;
+    /** @type {string[]} */
+    const starts = [];
+    for (; i < args.length; i++) {
+      const a = args[i] ?? "";
+      if (a.startsWith("-") || a === "(" || a === "!" || a === ")") break;
+      starts.push(a);
+    }
+    /** @type {string[]} */
+    const names = [];
+    for (let j = i; j < args.length; j++) {
+      const a = args[j] ?? "";
+      if (a === "-type" && args[j + 1] === "d") return undefined;
+      if (FIND_NAME_TESTS.has(a) && args[j + 1] !== undefined) names.push(args[j + 1] ?? "");
+    }
+    if (names.length > 0 && names.every(globLeavesOut)) return undefined;
+    for (const start of starts.length > 0 ? starts : ["."]) {
+      const where = this.folderOrAbove(this.abs(start, cwd));
+      if (where) return reasons.folder(where, "this find");
+    }
     return undefined;
   }
 
@@ -961,11 +1162,16 @@ class Guard {
       const dir = named ? resolve(cwd, literal.slice(0, slash) || "/") : cwd;
       const where = this.folder(dir);
       if (!where) continue;
-      const tailMatches = couldNameModel(literalTail(alt));
-      if (where.where === "models" && (named || alt === "*" || alt === "**" || tailMatches)) {
+      // a last segment that ends in a wildcard (*.*, o*, *.b*) can end in any model extension; a
+      // word that only ends in a brace or a variable ({print $1}, $FILE) is no such glob
+      const tail = literalTail(alt);
+      const open = tail === "" && /[*?[]/.test(alt);
+      if (where.where === "models" && (named || open || couldNameModel(tail))) return reasons.bashFolder(where.repo);
+      if (where.where === "above" && couldNameModel(tail)) return reasons.bashFolder(where.repo);
+      // from above, */* and proc*/* reach the models folder's files: as deep as it lies, or deeper
+      if (where.where === "above" && open && reachesModels(named ? alt.slice(slash + 1) : alt, dir, where.repo)) {
         return reasons.bashFolder(where.repo);
       }
-      if (where.where === "above" && tailMatches) return reasons.bashFolder(where.repo);
     }
     return undefined;
   }
@@ -1031,7 +1237,6 @@ class Guard {
       if (grepLike && (/[rR]/.test(cluster) || flag === "--recursive" || flag === "--dereference-recursive")) {
         recursive = true;
       }
-      if (grepLike && flag === "--directories" && value === "recurse") recursive = true;
       if (cluster.includes("l") || (grepLike && cluster.includes("L"))) namesOnly = true;
       if (["--files-with-matches", "--files-without-match", "--files"].includes(flag)) namesOnly = true;
       // in a cluster (-rne), only the last option may take the next word
@@ -1039,6 +1244,10 @@ class Guard {
       if (["-e", "-f", "--regexp", "--file"].includes(last)) patternGiven = true;
       if (value === undefined && SEARCH_VALUE_FLAGS.has(last)) value = args[++i];
       if (value === undefined) continue;
+      // -d recurse, -d=recurse, --directories recurse and --directories=recurse are -r
+      if (grepLike && (last === "-d" || flag === "-d" || flag === "--directories") && value === "recurse") {
+        recursive = true;
+      }
       if (!grepLike && ["-g", "--glob", "--iglob"].includes(flag)) globs.push(value);
       if (!grepLike && ["-t", "--type"].includes(flag)) types.push(value);
       if (grepLike && flag === "--include") globs.push(value);
@@ -1051,7 +1260,7 @@ class Guard {
     const targets = operands.length > 0 ? operands.map((p) => this.abs(p, cwd)) : [cwd];
     for (const target of targets) {
       if (!statOf(target)?.isDirectory()) continue;
-      const where = this.folder(target);
+      const where = this.folderOrAbove(target);
       if (where) return reasons.folder(where, "this search");
     }
     return undefined;
@@ -1099,8 +1308,20 @@ class Guard {
     else mode = "other";
     if (mode === "other") return { handled: false };
     if (mode === "quiet") return { handled: true };
-    const repo = this.findRepo(dir);
-    if (!repo) return { handled: true };
+    let repo = this.findRepo(dir);
+    /** the folder rev:path and :/ name paths from */
+    let top = repo?.root ?? dir;
+    /** the content repositories this command's working tree holds */
+    let repos = repo ? [repo] : [];
+    if (!repo) {
+      // run above a content repository (a monorepo's root): the working tree may hold one below
+      top = this.gitTop(dir) ?? dir;
+      repos = this.reposBelow(top, true);
+      // none below either: the word rules judge the paths it names
+      if (repos.length === 0) return { handled: false };
+      repo = repos[0];
+    }
+    if (!repo) return { handled: false };
     const deny = { handled: true, reason: reasons.git(sub, repo) };
 
     const dd = rest.indexOf("--");
@@ -1108,9 +1329,11 @@ class Guard {
     const after = dd >= 0 ? rest.slice(dd + 1) : [];
     const blobs = before.filter(isBlobWord);
     for (const blob of blobs) {
-      if (this.blobIsModel(blob, dir, repo)) return deny;
+      if (this.blobIsModel(blob, dir, top)) return deny;
     }
     if (mode === "cat-file") {
+      // --batch and --batch-command print every object they are given on stdin or by --batch-all-objects
+      if (hasFlag(rest, ["--batch", "--batch-command"])) return deny;
       const printing = rest.some((a) => a === "-p" || a === "blob" || /^--(batch|textconv|filters)/.test(a));
       const objects = before.filter((a) => !a.startsWith("-") && !["blob", "tree", "commit", "tag"].includes(a));
       return printing && objects.some((o) => !isBlobWord(o)) ? deny : { handled: true };
@@ -1135,30 +1358,32 @@ class Guard {
       else revisions.push(a);
     }
     if (sub === "show" && blobs.length > 0 && revisions.length === 0 && specs.length === 0) return { handled: true };
-    return this.pathspecsLeaveOut(specs, dir, repo) ? { handled: true } : deny;
+    return this.pathspecsLeaveOut(specs, dir, top, repos) ? { handled: true } : deny;
   }
 
   /**
-   * rev:path names a model file (the path read from the folder and from the repository root).
-   * @param {string} blob @param {string} dir @param {Repo} repo
+   * rev:path names a model file (the path read from the folder and from the top of the working tree).
+   * @param {string} blob @param {string} dir @param {string} top
    */
-  blobIsModel(blob, dir, repo) {
+  blobIsModel(blob, dir, top) {
     // :path and :0:path name the index's blob, rev:path a commit's
     const path = blob.startsWith(":") ? blob.replace(/^:(\d:)?/, "") : blob.slice(blob.indexOf(":") + 1);
     if (path === "") return false;
     const fromDir = path.startsWith("./") || path.startsWith("../");
-    const starts = fromDir ? [dir] : [dir, repo.root];
+    const starts = fromDir ? [dir] : [dir, top];
     return starts.some((base) => this.modelFile(resolve(base, path)) !== undefined);
   }
 
   /**
-   * Every positive pathspec leaves out the models folder, or an exclude covers it.
-   * @param {string[]} specs @param {string} dir @param {Repo} repo
+   * Every positive pathspec leaves out the models folders, or excludes cover them all.
+   * @param {string[]} specs @param {string} dir @param {string} top the folder :/ names
+   * @param {Repo[]} repos the content repositories of the working tree
    */
-  pathspecsLeaveOut(specs, dir, repo) {
+  pathspecsLeaveOut(specs, dir, top, repos) {
     /** @type {string[]} */
     const positives = [];
-    let covered = false;
+    /** @type {Set<Repo>} */
+    const covered = new Set();
     for (const spec of specs) {
       const magic = /^:(?:\(([^)]*)\)|([!^/]))?(.*)$/.exec(spec);
       if (!spec.startsWith(":") || !magic) {
@@ -1167,12 +1392,14 @@ class Guard {
       }
       const words = (magic[1] ?? "").split(",");
       const exclude = magic[2] === "!" || magic[2] === "^" || words.includes("exclude");
-      const top = magic[2] === "/" || words.includes("top");
-      const target = resolve(top ? repo.root : dir, magic[3] ?? "");
+      const fromTop = magic[2] === "/" || words.includes("top");
+      const target = resolve(fromTop ? top : dir, magic[3] ?? "");
       if (!exclude) positives.push(target);
-      else if (!isPattern(magic[3] ?? "") && within(target, repo.models) !== undefined) covered = true;
+      else if (!isPattern(magic[3] ?? "")) {
+        for (const r of repos) if (within(target, r.models) !== undefined) covered.add(r);
+      }
     }
-    if (covered) return true;
+    if (repos.length > 0 && repos.every((r) => covered.has(r))) return true;
     if (positives.length === 0) return false;
     return positives.every((p) => this.specLeavesOut(p));
   }
@@ -1215,6 +1442,28 @@ function inModels(repo, p) {
   return within(repo.modelsReal, p);
 }
 
+/**
+ * What a command writes to a pipe when that is its own words: echo's and printf's arguments.
+ * @param {Segment} segment @returns {string[]}
+ */
+function printed(segment) {
+  const at = programIndex(segment.words);
+  return PRINTERS.has(programName(segment.words[at] ?? "")) ? [segment.words.slice(at + 1).join(" ")] : [];
+}
+
+/**
+ * A glob read from `dir`, a folder above the models folder, reaches the files in it:
+ * it has a ** segment, or as many segments as the models folder lies deep plus one.
+ * @param {string} glob the pattern below `dir` @param {string} dir @param {Repo} repo
+ */
+function reachesModels(glob, dir, repo) {
+  const segments = glob.split(/[\\/]/).filter((s) => s !== "" && s !== ".");
+  if (segments.some((s) => s.includes("**"))) return true;
+  const rel = within(dir, repo.models) ?? (repo.modelsReal ? within(dir, repo.modelsReal) : undefined);
+  if (rel === undefined) return false;
+  return segments.length > rel.split(sep).filter((s) => s !== "").length;
+}
+
 /** @param {Repo} repo @param {string} p @returns {boolean} `p` is a folder above the models folder */
 function isAbove(repo, p) {
   return Boolean(within(p, repo.models) || (repo.modelsReal && within(p, repo.modelsReal)));
@@ -1243,7 +1492,8 @@ function insideContentRepo(input) {
       const abs = guard.abs(start, cwd);
       if (guard.findRepo(abs) || guard.privatePath(abs)) return true;
     }
-    return false;
+    // a session above a content repository (a monorepo's root) reaches it too
+    return guard.reposBelow(cwd).length > 0;
   } catch {
     return true;
   }

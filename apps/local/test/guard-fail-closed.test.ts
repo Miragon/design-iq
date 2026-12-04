@@ -47,6 +47,11 @@ test("a forced internal error denies any call made in a content repository or on
   );
 });
 
+test("a forced internal error in a folder above a content repository denies", () => {
+  const above = join(repo.root, "..");
+  deniedByExit(runGuard(hookInput("Bash", { command: "ls" }, above), { env: FORCE }), "forced: Bash ls above the repo");
+});
+
 test("a forced internal error outside any content repository allows", () => {
   const notes = join(outside.root, "notes.txt");
   allowed(runGuard(hookInput("Read", { file_path: notes }, outside.root), { env: FORCE }), "forced: Read notes.txt");

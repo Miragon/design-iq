@@ -268,14 +268,23 @@ run yet.
   registered model file in the models folder and on every `<stem>.tests.yaml` next to a `.dmn`,
   and points to the server tool. A Grep in content or count mode whose path is the repository,
   the models folder or a folder above them is denied as well, unless its glob or type leaves out
-  the model extensions. Glob stays allowed: it lists names, not text.
+  the model extensions. A folder that lies in no content repository counts as above one when
+  one sits up to three levels below it (a session at a monorepo's root, the server pointed there
+  with `use_folder`). Glob stays allowed: it lists names, not text.
 - **Bash.** It denies a Bash command that names a model file or the models folder, with a pointer
-  to the server tools (interview round 4, 2026-12-03).
+  to the server tools (interview round 4, 2026-12-03). The same rules cover `Monitor`, whose
+  command runs in Bash's shell and streams every line it prints into the conversation, the
+  command substitutions in a here-document whose delimiter is not quoted, code in a here-string
+  or piped into a shell or an interpreter, a glob whose last segment ends in a wildcard (`*.*`,
+  `*/*`), recursive searches however they are spelled (`grep -d recurse`, `ugrep`) and a `find`
+  that runs a command on what it finds (`-exec`, a pipe into `xargs`).
 - **git.** It denies git subcommands that print patches or blobs (`diff`, `show`, `log -p`,
-  `stash show -p`, `blame`, `grep`, `cat-file -p`, `add -p`) unless they carry `--stat`,
-  `--name-only` or `--name-status` or a pathspec that leaves out the models folder, and points to
-  `git diff --stat` plus `get_outline` and `validate`: Claude runs `git diff` routinely to write
-  commit messages.
+  `stash show -p`, `blame`, `grep`, `cat-file -p` and `--batch`, `fast-export`, `add -p`) unless
+  they carry `--stat`, `--name-only` or `--name-status` or a pathspec that leaves out the models
+  folder, and points to `git diff --stat` plus `get_outline` and `validate`: Claude runs `git diff`
+  routinely to write commit messages. Run from a folder above a content repository, git is held
+  to the content repositories its working tree holds below (one with a `.git` of its own is
+  another repository and left out).
 - **The validator** (its bin `designiq-validate`, also when started through `npx`) stays allowed only
   with a new flag that strips quoted source from its messages ([Server
   guarantees](#server-guarantees)); its output for people is unchanged.
