@@ -806,7 +806,7 @@ test("the server instructions name the tools it has and keep Claude's own tools 
   assert.match(INSTRUCTIONS, /\.tests\.yaml/, "it covers a decision's test file too");
 });
 
-test("the plugin's skill and guard name only tools the plugin kind registers", async () => {
+test("the plugin's skill names every tool the plugin kind registers and no other; the guard names none other", async () => {
   const s = sessions.find((x) => x.label === "plugin ui=false")!;
   const registered = new Set((await s.client.listTools()).tools.map((t) => t.name));
   const skill = readFileSync(join(PLUGIN, "skills/designiq-local/SKILL.md"), "utf8");
@@ -814,6 +814,8 @@ test("the plugin's skill and guard name only tools the plugin kind registers", a
   const named = new Set([...skill.matchAll(/`([a-z]+(?:_[a-z]+)+)\b/g)].map((m) => m[1]!));
   assert.ok(named.size > 10, "the skill names the tools");
   for (const name of named) assert.ok(registered.has(name), `the skill names ${name}, which the plugin kind has`);
+  // the plugin kind registers the model-visible tools only: the skill must teach every one of them
+  for (const name of registered) assert.ok(new RegExp(`\`${name}\\b`).test(skill), `the skill names ${name}`);
   const prefix = /`mcp__plugin_design-iq-local_designiq-local__([a-z_]+)/g;
   for (const [, name] of skill.matchAll(prefix)) {
     assert.ok(registered.has(name!), `the skill's full name of ${name}`);
