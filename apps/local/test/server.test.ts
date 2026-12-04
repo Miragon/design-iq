@@ -48,12 +48,6 @@ const MODEL_VISIBLE = [
   "list_models",
   "validate",
   "create_model",
-  ...OPEN_TOOLS,
-];
-/** argument names the instructions quote, which are no tools */
-const ARGUMENT_NAMES = new Set(["root", "path", "notation", "models", "confirmed", "title"]);
-/** tools the instructions name that the next step registers */
-const PENDING_TOOLS = [
   "get_outline",
   "edit_text",
   "edit_model",
@@ -62,7 +56,10 @@ const PENDING_TOOLS = [
   "simulate_decision",
   "analyze_decision",
   "run_decision_tests",
+  ...OPEN_TOOLS,
 ];
+/** argument names the instructions quote, which are no tools */
+const ARGUMENT_NAMES = new Set(["root", "path", "notation", "models", "confirmed", "title"]);
 
 const recorded: Recorded[] = [];
 const sessions: Session[] = [];
@@ -674,17 +671,17 @@ test("stdout carries the MCP protocol only, also while @designiq/decisions loads
   assert.ok(!stdout.includes(canaries.bpmn) && !stdout.includes(canaries.dmn), "the validate answer holds no canary");
 });
 
-test("the server instructions name the tools it has (or the next step adds) and keep Claude's own tools off model files", async () => {
+test("the server instructions name the tools it has and keep Claude's own tools off model files", async () => {
   const s = sessions.find((x) => x.label === "mcpb ui")!;
   assert.equal(s.client.getInstructions(), INSTRUCTIONS, "the client receives the constant");
   const { tools } = await s.client.listTools();
   const registered = new Set(tools.map((t) => t.name));
   const named = [...INSTRUCTIONS.matchAll(/`([a-z_]+)`/g)].map((m) => m[1]!).filter((n) => !ARGUMENT_NAMES.has(n));
   for (const name of named) {
-    assert.ok(registered.has(name) || PENDING_TOOLS.includes(name), `the instructions name ${name}, which exists`);
+    assert.ok(registered.has(name), `the instructions name ${name}, which exists`);
     assert.ok(!(APP_ONLY as readonly string[]).includes(name), `the instructions never name the app-only ${name}`);
   }
-  for (const tool of [...MODEL_VISIBLE, ...PENDING_TOOLS]) {
+  for (const tool of MODEL_VISIBLE) {
     assert.ok(named.includes(tool), `the instructions name ${tool}`);
   }
   assert.match(

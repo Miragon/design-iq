@@ -7,19 +7,21 @@
  * get the model-visible tools; only the mcpb kind gets the `ui://` widget resources
  * and the app-only tools, whose every call carries the widget key.
  *
- * One registration function per tool group, in the order tools/list shows them.
- * The groups the next step adds go where the comment below says, each in its own
- * file beside these, on the same ToolContext.
+ * One registration function per tool group, each in its own file beside this one,
+ * on the same ToolContext, in the order tools/list shows them.
  */
 import { McpServer } from "@modelcontextprotocol/server";
 
 import { FolderState, ROOTS_TIMEOUT_MS, type RootsAnswer } from "../domain/folder.ts";
 import { registerAppOnlyTools } from "./app-tools.ts";
 import { createToolContext, type ServerDeps, type ToolContext } from "./context.ts";
+import { registerDecisionTools } from "./decision-tools.ts";
+import { registerEditTools } from "./edit-tools.ts";
 import { registerFolderTools } from "./folder-tools.ts";
 import { INSTRUCTIONS } from "./instructions.ts";
 import { registerModelTools } from "./model-tools.ts";
 import { registerOpenTools } from "./open-tools.ts";
+import { registerOutlineTools } from "./outline-tools.ts";
 import { registerWidgetResources, servedWidgets } from "./widgets.ts";
 
 /** serverInfo.name: the server key both artifacts use (.mcp.json, the .mcpb manifest) */
@@ -61,9 +63,9 @@ export function createLocalServer(deps: ServerDeps): LocalServer {
 
   registerFolderTools(server, tools);
   registerModelTools(server, tools);
-  // Next step, here and in this order: registerOutlineTools (get_outline), registerEditTools
-  // (edit_text, edit_model, describe_operations, layout_model) and registerDecisionTools
-  // (simulate_decision, analyze_decision, run_decision_tests), each in its own file beside these.
+  registerOutlineTools(server, tools);
+  registerEditTools(server, tools);
+  registerDecisionTools(server, tools);
   registerOpenTools(server, tools, served);
   if (deps.kind === "mcpb" && deps.widgets) {
     registerWidgetResources(server, served);
