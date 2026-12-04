@@ -130,6 +130,48 @@ test("loss: a rename that leaves an arrow on an untouched line pointing at the o
   assert.match(inMap.message, /no longer on the map/);
 });
 
+test("loss: a rename that moves an untouched arrow or link to another element of the same name", () => {
+  // Event Storming binds "-> Order" to the first sticky named Order: after the rename, the read model
+  const board =
+    "command Place Order [100, 100]\naggregate Order [200, 100]\nreadmodel Order [300, 300]\nPlace Order -> Order\n";
+  const inStorm = refused(storm("aggregate Order [", "aggregate Cart [", board), "text-edit/loss");
+  assert.deepEqual(inStorm.ids, ["Place Order -> Order (aggregate)"]);
+  assert.match(
+    inStorm.message,
+    /arrows that lines outside the edit define would belong to another element of the same name/,
+  );
+
+  // a Wardley pipeline shares its component's name: the link would end at the pipeline
+  const tea =
+    "component Cup of Tea [0.8, 0.5]\ncomponent Kettle [0.4, 0.3]\npipeline Kettle [0.2, 0.8]\nCup of Tea->Kettle\n";
+  const inMap = refused(map("component Kettle [", "component Boiler [", tea), "text-edit/loss");
+  assert.deepEqual(inMap.ids, ["Cup of Tea -> Kettle (component)", "pipeline Kettle"]);
+  assert.match(inMap.message, /links or pipelines that lines outside the edit define would belong to another element/);
+
+  // and without a link, the pipeline alone loses its component
+  const lone = refused(
+    map("component Kettle [", "component Boiler [", tea.replace("Cup of Tea->Kettle\n", "")),
+    "text-edit/loss",
+  );
+  assert.deepEqual(lone.ids, ["pipeline Kettle"]);
+
+  // renamed together, or the arrow changed in the same edit, nothing moves
+  assert.equal(
+    map(
+      "component Kettle [0.4, 0.3]\npipeline Kettle",
+      "component Boiler [0.4, 0.3]\npipeline Boiler",
+      tea.replace("Cup of Tea->Kettle\n", ""),
+    ).ok,
+    true,
+  );
+  const both = storm(
+    "aggregate Order [200, 100]\nreadmodel Order [300, 300]\nPlace Order -> Order",
+    "aggregate Cart [200, 100]\nreadmodel Order [300, 300]\nPlace Order -> Cart",
+    board,
+  );
+  assert.equal(both.ok, true);
+});
+
 test("loss: a pin on an untouched line whose host the edit renamed", () => {
   const pinned = `${STORM}actor Clerk [0, 40] (on Order Placed)\n`;
   const refusal = refused(storm("event Order Placed [", "event Order Taken [", pinned), "text-edit/loss");
