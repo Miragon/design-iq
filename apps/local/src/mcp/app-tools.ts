@@ -5,10 +5,11 @@
  * where the host honours it, so every call also carries the widget key the server
  * put into the widget HTML, compared in constant time before anything else.
  *
- * Arguments: LocalAppCallArgs {widgetKey, repo?, root?, path} beside each tool's own
- * fields. `repo` is the root id of the widget's first read (ContentWire.repo), which
- * maps back only to a folder this process used, so an open modeler saves where it
- * loaded; a save needs it. Wire shapes: the Live Host's (apps/live-host/src/http/
+ * Arguments: LocalAppCallArgs {widgetKey, repo?, root?, path, notation?} beside each
+ * tool's own fields. `repo` is the root id of the widget's first read (ContentWire.repo),
+ * which maps back only to a folder this process used, so an open modeler saves where it
+ * loaded; a save needs it. A widget's read names its notation, and a path of another
+ * one is refused. Wire shapes: the Live Host's (apps/live-host/src/http/
  * mcp.ts), so the widgets run unchanged: ContentWire with its `xml` alias,
  * {ok: true, ...PutContentResultWire} or the conflict {ok: false, conflict: true, path,
  * currentContent, baseVersion, message}, ModelVersionWire, the stored test suite
@@ -44,7 +45,7 @@ const appArgs = {
   path: z.string().describe("repo-relative model path"),
   notation: z.string().optional().describe("internal to the designIQ modeler widget: its notation"),
 };
-type AppArgs = Partial<LocalAppCallArgs> & { path: string; notation?: string };
+type AppArgs = Partial<LocalAppCallArgs> & { path: string };
 
 /** one test case of a decision suite, the wire shape of `<stem>.tests.yaml` (as the Live Host's) */
 const testCaseSchema = z.object({

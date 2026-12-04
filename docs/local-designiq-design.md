@@ -642,7 +642,10 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    read: an id the server maps to the canonical root, accepted only for roots this process has
    used that still hold a `designiq.yml`. The open result's `_meta` carries it too, as a bonus,
    since some hosts drop result `_meta`. The first read passes the open call's `root` through when
-   the model gave one.
+   the model gave one. Every read names the widget's notation, and the server refuses a path of
+   another one (`path/wrong-notation`): a Wardley modeler opened on a `.bpmn` would otherwise load
+   it and autosave its own export over it. When the host passes on a refused open result, the
+   widget drops the load it started from the tool input, shows the refusal and saves nothing.
 3. **No live attempt, no todo card.** The `local` flag skips `tryLive` and the todo card outright,
    instead of relying on `isMissingTool` recognising the host's error for an unregistered tool
    (untested through Desktop's bridge). The sync line reads as autosave by design; today's copy

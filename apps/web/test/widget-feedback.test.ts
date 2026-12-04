@@ -241,6 +241,7 @@ test("state cards: §5.3 copy with the name from the tool input; loading is a st
       "import-failed",
       "renderer-failed",
       "frozen-failed",
+      "open-refused",
     ] as StateCardKind[]
   ).map((kind) => {
     const c = stateCopy({ kind, name: "order-to-cash" }, "Event Storming");
@@ -256,6 +257,7 @@ test("state cards: §5.3 copy with the name from the tool input; loading is a st
     ["import-failed", "order-to-cash could not be displayed", "alert", false, false],
     ["renderer-failed", "The Event Storming modeler could not start", "alert", false, false],
     ["frozen-failed", "This copy is inactive", "alert", false, true],
+    ["open-refused", "Could not open order-to-cash", "alert", false, true],
   ]);
   assert.equal(stateCopy({ kind: "loading" }, "BPMN 2.0").title, "Loading the model…", "never an empty name");
   assert.equal(stateCopy({ kind: "loading" }, "BPMN 2.0").help, "Reading the model from designIQ");
