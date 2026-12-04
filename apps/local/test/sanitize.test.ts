@@ -97,6 +97,24 @@ test("an id is kept only whole and only from the caller's set; an odd rule id be
   assert.equal(family.message, "the file does not match the Team Topology schema");
 });
 
+test("a map or board that reads, with a line the reader skipped, names that problem, not 'does not parse'", () => {
+  const lines = (path: string, text: string): string[] => diagnosticLines(checkModel(text, { path }) ?? []);
+  assert.deepEqual(
+    lines("processes/tea.owm", "component Tea [0.5, 0.5]\nTea->Water\ncomponent Tea [0.2, 0.2]\nfoo bar baz\n"),
+    [
+      "wardley/parse line 2: a line names an element that is not on the map, so the modeler does not draw it",
+      "wardley/parse line 3: an element repeats a name used earlier: the reader renamed it, and links bind to the first one",
+      "wardley/parse line 4: a line is not read as a statement, so the modeler does not draw it",
+    ],
+  );
+  assert.deepEqual(lines("processes/flow.storm", "command Place [1, 1]\nPlace -> Nothing\n"), [
+    "event-storming/parse line 2: a line names an element that is not on the board, so the modeler does not draw it",
+  ]);
+  // a parse finding of no known shape keeps the family's sentence
+  const unknown = sanitizeFinding({ severity: "ERROR", ruleId: "wardley/parse", file: "m.owm", message: "boom" });
+  assert.equal(unknown.message, "the file does not parse as Wardley Map");
+});
+
 test("a JSON position becomes a line and column counted in the text", () => {
   const text = '{\n  "a": 1,\n  "b": x\n}';
   assert.deepEqual(positionOf("Unexpected token 'x' at position 19", text), { line: 3, column: 8 });
