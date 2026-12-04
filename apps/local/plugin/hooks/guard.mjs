@@ -1319,7 +1319,7 @@ class Guard {
       repos = this.reposBelow(top, true);
       // none below either: the word rules judge the paths it names
       if (repos.length === 0) return { handled: false };
-      repo = repos[0];
+      repo = repos[0] ?? null;
     }
     if (!repo) return { handled: false };
     const deny = { handled: true, reason: reasons.git(sub, repo) };
