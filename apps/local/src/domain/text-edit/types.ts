@@ -54,7 +54,9 @@ export type TextEditRefusalCode =
   /** Markdown: the edit changes the heading tree outside its section */
   | "text-edit/heading-tree"
   /** Markdown: the edit opens or breaks a fence */
-  | "text-edit/fence";
+  | "text-edit/fence"
+  /** Markdown: the edit opens or ends a raw HTML block (a comment), moving lines outside it into or out of it */
+  | "text-edit/html-block";
 
 export type TextEditResult =
   | { readonly ok: true; readonly text: string; readonly report: TextEditReport }
