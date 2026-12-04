@@ -2,8 +2,9 @@
  * The content write rules both designIQ servers share (ADR 0010): the Live
  * Host's REST/MCP save path (apps/live-host/src/application/content.ts) and the
  * file-backed save of designIQ local run the same version token, the same content
- * checks of the save gate in the same order, and replace a file the same way
- * (./replace).
+ * checks of the save gate in the same order, and replace a file through the same
+ * temporary file and rename (./replace; designIQ local adds fsync and a second
+ * hash before the rename as options in phase 1).
  *
  * The save gate's order is wire-visible (which refusal a caller gets when a text
  * fails several checks), so it is pinned here:

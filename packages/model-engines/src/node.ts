@@ -28,7 +28,19 @@ export { BpmnEngine };
 let shared: BpmnEngine | undefined;
 
 /** the one BpmnEngine of this process, with the default limits */
-export const sharedBpmnEngine = (): BpmnEngine => (shared ??= new BpmnEngine());
+const sharedBpmnEngine = (): BpmnEngine => (shared ??= new BpmnEngine());
+
+/** the io with the shared engine; its methods are called on `io` itself, so an io
+ *  whose methods live on a class prototype keeps working (a spread would drop them) */
+function withEngine(io: BpmnEditIo): BpmnEditIo & { engine: BpmnEngine } {
+  return {
+    read: (path) => io.read(path),
+    write: (path, body) => io.write(path, body),
+    check: (path, body) => io.check(path, body),
+    modelIds: () => io.modelIds(),
+    engine: sharedBpmnEngine(),
+  };
+}
 
 /** `ops`: bpmn-cli's batch (an array of {op, …}); checked by the engine */
 export function editProcess(
@@ -37,7 +49,7 @@ export function editProcess(
   ops: unknown,
   options: ChangeOptions = {},
 ): Promise<BpmnEditResult> {
-  return editWith({ ...io, engine: sharedBpmnEngine() }, path, ops, options);
+  return editWith(withEngine(io), path, ops, options);
 }
 
 export function layoutProcess(
@@ -46,7 +58,7 @@ export function layoutProcess(
   request: LayoutRequest,
   options: ChangeOptions = {},
 ): Promise<BpmnEditResult> {
-  return layoutWith({ ...io, engine: sharedBpmnEngine() }, path, request, options);
+  return layoutWith(withEngine(io), path, request, options);
 }
 
 /** the model as text (bpmn-cli's `show`, or `find`): no XML, no geometry */
@@ -56,7 +68,7 @@ export function outlineProcess(
   request: OutlineRequest,
   owner?: string,
 ): Promise<OutlineWire> {
-  return outlineWith({ ...io, engine: sharedBpmnEngine() }, path, request, owner);
+  return outlineWith(withEngine(io), path, request, owner);
 }
 
 /** the engine's own checks (Camunda, lint, layout) as platform findings; none for XML it cannot read */

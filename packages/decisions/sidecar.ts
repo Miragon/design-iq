@@ -36,7 +36,9 @@ import {
  * - `replace` is a compare-and-set on the token `read` gave. A stale one gives
  *   the host's own conflict object, which reaches the caller untouched. A host
  *   may merge a stale save instead (the Live Host does, line by line); the
- *   token it gives back is then the one of the merged file.
+ *   token it gives back then names the text the caller sent, not the merged
+ *   file, so the caller's next save against it is merged again (the Live
+ *   Host's PutContentResultWire.merged).
  */
 export interface DecisionTestsStore<Conflict> {
   read(path: string): Promise<{ raw: string; baseVersion: string } | undefined>;
@@ -62,7 +64,7 @@ export class DecisionTestsError extends Error {
 
 /** the sidecar's live content + its concurrency token, or undefined when the
  *  decision has no test file yet */
-export async function readDecisionTests(
+async function readDecisionTests(
   store: Pick<DecisionTestsStore<unknown>, "read">,
   dmnPath: string,
 ): Promise<{ path: string; raw: string; baseVersion: string } | undefined> {

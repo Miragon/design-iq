@@ -417,15 +417,18 @@ the save gate runs. A stale lock is taken over atomically, so that a second wait
 over the fresh one: spike 3's bare unlink and retry let two waiters that both saw a stale lock
 hold it at once. A test breaks one stale lock with two processes.
 
-Temporary files are named `.<name>.<pid>.<random>.designiq-tmp`; `init_content_repo` puts
-`.*.designiq-lock` and `.*.designiq-tmp` in `.gitignore` (the skill names them for an existing
+Temporary files are the ones `@designiq/content-core/replace` writes, `.designiq-<uuid>.tmp`
+(`replaceTempName`): a fixed length, so a long file name cannot fail with `ENAMETOOLONG`, and
+`isReplaceTemp` knows them, so a Live Host on the same repository hides and removes them too.
+`init_content_repo` puts `.*.designiq-lock` and `.designiq-*.tmp` in `.gitignore` (the skill names them for an existing
 repository), so what a crash leaves behind does not end up in `git add .`. Cloud-synced folders
 (iCloud Drive, Dropbox), whose clients copy such files, are untested.
 
 ### Compare-and-set
 
 Inside the lock: compare the file's sha256 with the caller's `baseVersion`; write a temporary file
-in the same folder (`O_EXCL`, the target's mode), fsync it, hash the target again and rename. The
+in the same folder (`O_EXCL`, the target's mode), fsync it, hash the target again and rename
+(`replaceFile`, whose fsync and second hash are phase-1 options, off for the Live Host). The
 new version is the hash of the bytes written, never re-read after the rename. Versions are spelled
 as the Live Host's `baseVersionOf` (sha256, base64url), so the widgets compare them unchanged.
 
@@ -668,7 +671,7 @@ first.
 - **The content core** into `@designiq/content-core` (Node-only): the version token
   (`baseVersionOf`), the save gate's content checks in the order of the [write path](#write-path)
   (`sizeRefusal`, `contentGate`, `modelFindings`, refusals as data) and the atomic replace
-  (`./replace`). The path rules go into `@designiq/notations`: `./paths` (`modelPathRefusal`,
+  (`./replace`; `apps/local` adds fsync and a second hash before the rename as options). The path rules go into `@designiq/notations`: `./paths` (`modelPathRefusal`,
   `outsideModelsFolder`), `./content` (`modelFileRefusal`, `realInsideRefusal`) and
   `docCodecForPath` in `./codecs`. The lock, the compare-and-set on bytes and the checks that the
   bytes are kept have no Live Host counterpart and are phase-1 code in `apps/local`.

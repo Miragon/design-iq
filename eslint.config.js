@@ -129,6 +129,20 @@ export default tseslint.config(
       ],
     },
   },
+  // The code designIQ local's stdio server reuses (ADR 0010) writes nothing to the
+  // console: stdout is that server's protocol, and a stray console.log corrupts it.
+  // console is a global, so dependency-cruiser cannot see it.
+  {
+    files: [
+      "packages/content-core/src/**/*.ts",
+      "packages/model-engines/src/**/*.ts",
+      "packages/decisions/sidecar.ts",
+      "packages/mcp-kit/widgets.ts",
+      "packages/notations/graph.ts",
+      "packages/notations/paths.ts",
+    ],
+    rules: { "no-console": "error" },
+  },
   // ── architecture complement (see .dependency-cruiser.mjs) — rules a dependency
   //    graph can't see, because they're globals/properties, not imports.
   // 1) env access belongs in the composition roots (server.ts) — WARN ratchet:

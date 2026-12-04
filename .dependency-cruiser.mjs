@@ -136,14 +136,14 @@ export default {
       name: "mcp-kit-widgets-read-the-registry-only",
       severity: "error",
       comment:
-        "@designiq/mcp-kit/widgets is pure data on the notation registry: it reads " +
-        "@designiq/notations through its browser-safe index only (./codecs, ./extract, " +
-        "./content and the rest would drag yaml, fast-xml-parser or the board's codec into " +
-        "every importer) and @designiq/contracts through ./mcp-app only, the one " +
-        "tool-name derivation.",
+        "@designiq/mcp-kit/widgets is pure data on the notation registry: it imports " +
+        "@designiq/notations through its browser-safe index and @designiq/contracts through " +
+        "./mcp-app, the one tool-name derivation, and nothing else (./codecs, ./extract, " +
+        "./content would drag yaml, fast-xml-parser or the board's codec into every importer; " +
+        "./mount or http-kit would drag Node in).",
       from: { path: "^packages/mcp-kit/widgets\\.ts$" },
       to: {
-        path: ["^packages/notations/", "^packages/contracts/"],
+        path: ".+",
         pathNot: ["^packages/notations/index\\.ts$", "^packages/contracts/src/mcp-app\\.ts$"],
       },
     },
@@ -241,6 +241,16 @@ export default {
         "replace writes files. The SPA reaches the save gate over HTTP, never by importing it.",
       from: { path: "^apps/web/" },
       to: { path: "^packages/content-core/" },
+    },
+    {
+      name: "model-engines-not-in-browser",
+      severity: "error",
+      comment:
+        "@designiq/model-engines is Node-only in both entries: '.' loads the validator (node:fs) " +
+        "and http-kit (node:crypto), ./node starts a worker thread. The SPA and the widgets reach " +
+        "the engine over HTTP or MCP, never by importing it.",
+      from: { path: "^apps/web/" },
+      to: { path: "^packages/model-engines/" },
     },
     {
       name: "model-engines-do-no-io",

@@ -7,9 +7,10 @@
  * the pinned engine.
  *
  * This entry is DOM-free and starts no thread: content I/O (BpmnEditIo) and the
- * engine (BpmnEngineRunner) are handed in. The worker thread runner, BpmnEngine,
- * and the use-cases bound to one shared engine are the Node entry (./node). No
- * logging: stdout is the protocol of the stdio server.
+ * engine (BpmnEngineRunner) are handed in. It is still Node-only (the validator
+ * reads node:fs, http-kit loads node:crypto). The worker thread runner,
+ * BpmnEngine, and the use-cases bound to one shared engine are the Node entry
+ * (./node). No logging: stdout is the protocol of the stdio server.
  */
 export {
   type BpmnChangeWire,
@@ -33,12 +34,5 @@ export {
   toolWords,
   triggersList,
 } from "./bpmn/edit.ts";
-export type {
-  BpmnEngineRunner,
-  EngineLimits,
-  EngineReply,
-  EngineResults,
-  EngineTask,
-  ValidatorContext,
-} from "./bpmn/tasks.ts";
+export type { BpmnEngineRunner, EngineLimits, EngineResults, EngineTask, ValidatorContext } from "./bpmn/tasks.ts";
 export { designIqValidator } from "./bpmn/validator.ts";

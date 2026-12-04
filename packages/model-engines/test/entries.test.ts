@@ -75,7 +75,7 @@ test("the default worker is the file next to the engine; a worker handed in is t
   }
 });
 
-test("stdout stays clean: an edit and the engine's findings through the worker print nothing on it", () => {
+test("stdout stays clean: an edit and the engine's findings through the worker print nothing on it (an io of class methods works)", () => {
   const run = node(`
     import { newBpmnXml } from "@designiq/notations/templates";
     const { editProcess, engineFindings } = await import(${JSON.stringify(NODE)});
@@ -83,15 +83,18 @@ test("stdout stays clean: an edit and the engine's findings through the worker p
     const hold = setInterval(() => {}, 1000);
     try {
       let doc = newBpmnXml("order", "Order");
-      const io = {
-        read: async (path) => ({ path, content: doc, baseVersion: String(doc.length) }),
-        write: async (path, body) => {
+      // the io's methods live on a class prototype, as a host's adapter may have them:
+      // the bound use-cases call them on the io itself
+      class MemoryIo {
+        async read(path) { return { path, content: doc, baseVersion: String(doc.length) }; }
+        async write(path, body) {
           doc = body.content;
           return { ok: true, result: { path, baseVersion: String(doc.length), warnings: [] }, previous: "", next: doc };
-        },
-        check: async () => ({ ok: true, warnings: [] }),
-        modelIds: async () => undefined,
-      };
+        }
+        async check() { return { ok: true, warnings: [] }; }
+        async modelIds() { return undefined; }
+      }
+      const io = new MemoryIo();
       const edit = await editProcess(io, "processes/order.bpmn", [
         { op: "set", id: "startEvent_start", set: { name: "Order received" } },
       ]);

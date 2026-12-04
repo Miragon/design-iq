@@ -12,7 +12,6 @@ import { test } from "node:test";
 import {
   DecisionTestsError,
   type DecisionTestsStore,
-  readDecisionTests,
   runTestsFor,
   saveTestsFor,
   storedTestsResult,
@@ -30,7 +29,8 @@ interface Conflict {
 }
 
 /** a strict compare-and-set store on a Map, logging every call; `merge` makes
- *  replace answer with a token of its own, as a merging host does */
+ *  replace accept a stale token and answer with a token the store chose, so a
+ *  test sees that the use-case passes the store's token on unchanged */
 function memoryStore(files: Record<string, string> = {}, opts: { merge?: boolean } = {}) {
   const map = new Map(Object.entries(files));
   const calls: string[] = [];
@@ -70,23 +70,11 @@ const RABATT_VIEW = view(RABATT);
 const STAMM = { name: "Stammkunde", given: { kundentyp: "stamm", bestellwert: 100 }, expect: { value: 5 } };
 const NEU = { name: "Neukunde", given: { kundentyp: "neu", bestellwert: 10 } };
 
-test("readDecisionTests: no file is undefined, and the store is asked for the sidecar path", async () => {
-  const { store, calls } = memoryStore();
-  assert.equal(await readDecisionTests(store, DMN_PATH), undefined);
-  assert.deepEqual(calls, [`read ${TESTS_PATH}`]);
-});
-
-test("readDecisionTests: a stored file comes back as path, raw and the store's token, in that order", async () => {
-  const raw = serializeTestSuite({ cases: [STAMM] });
-  const { store } = memoryStore({ [TESTS_PATH]: raw });
-  const stored = await readDecisionTests(store, DMN_PATH);
-  assert.deepEqual(stored, { path: TESTS_PATH, raw, baseVersion: token(raw) });
-  assert.deepEqual(Object.keys(stored!), ["path", "raw", "baseVersion"]);
-});
-
 test("storedTestsResult: the get_decision_tests envelope, exists:false or the parsed suite, keys in wire order", async () => {
-  const missing = await storedTestsResult(memoryStore().store, DMN_PATH);
+  const empty = memoryStore();
+  const missing = await storedTestsResult(empty.store, DMN_PATH);
   assert.equal(JSON.stringify(missing), JSON.stringify({ exists: false, path: TESTS_PATH, decisionPath: DMN_PATH }));
+  assert.deepEqual(empty.calls, [`read ${TESTS_PATH}`], "the store is asked for the sidecar path, once");
 
   const raw = "decision: rabatt\ncases:\n  - name: Stammkunde\n    given: { kundentyp: stamm }\n";
   const stored = await storedTestsResult(memoryStore({ [TESTS_PATH]: raw }).store, DMN_PATH);
