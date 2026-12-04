@@ -393,3 +393,145 @@ test("other tools, MCP tools and calls without a path get no decision; a subagen
   );
   denied(sub, "standard repo: a subagent's Read of order.bpmn");
 });
+
+// ── a session above a content repository, and the ways around the word rules ──
+
+/** a git repository whose content repository lies two folders down (docs/content), as in a monorepo */
+const mono = fixture("designiq-guard-mono-", {
+  ".git/HEAD": "ref: refs/heads/main\n",
+  "README.md": "# Monorepo\n",
+  "src/app.ts": "export const app = 1;\n",
+  "docs/content/designiq.yml": "models: processes\n",
+  "docs/content/processes/order.bpmn": "<bpmn:definitions><!-- {canary} --></bpmn:definitions>\n",
+  "docs/content/processes/landscape.owm": "title Tea\n// {canary}\n",
+});
+const monoBash = (command: string) => bash(command, mono.root);
+
+test("git from a folder above a content repository: patches and blobs of its models are denied", () => {
+  for (const command of [
+    "git diff",
+    "git log -p",
+    "git log -p docs",
+    "git blame docs/content/processes/order.bpmn",
+    "git diff -- docs/content/processes/order.bpmn",
+    "git show HEAD:docs/content/processes/order.bpmn",
+  ]) {
+    denied(monoBash(command), `monorepo root: ${command}`, mono.canaries);
+  }
+  for (const command of ["git status", "git diff --stat", "git log --oneline", "git diff -- src", "git log -p src"]) {
+    allowed(monoBash(command), `monorepo root: ${command}`);
+  }
+  const separate = fixture("designiq-guard-nested-git-", {
+    ".git/HEAD": "ref: refs/heads/main\n",
+    "content/.git/HEAD": "ref: refs/heads/main\n",
+    "content/designiq.yml": "models: processes\n",
+    "content/processes/order.bpmn": "<bpmn:definitions/>\n",
+  });
+  allowed(bash("git diff", separate.root), "a content repository with a git repository of its own is not in this diff");
+});
+
+test("Grep and recursive searches from a folder above a content repository are denied", () => {
+  const grep = (input: Record<string, unknown>) => call("Grep", { pattern: "a", ...input }, mono.root);
+  denied(grep({ output_mode: "content" }), "monorepo root: Grep content without a path", mono.canaries);
+  denied(
+    grep({ output_mode: "count", path: join(mono.root, "docs") }),
+    "monorepo root: Grep count docs",
+    mono.canaries,
+  );
+  allowed(grep({ output_mode: "files_with_matches" }), "monorepo root: Grep that lists names");
+  allowed(grep({ output_mode: "content", path: join(mono.root, "src") }), "monorepo root: Grep src");
+  allowed(grep({ output_mode: "content", glob: "*.ts" }), "monorepo root: Grep *.ts");
+  for (const command of ["grep -rn Order .", "rg Order", "rg Order docs", "find . -type f -exec cat {} +"]) {
+    denied(monoBash(command), `monorepo root: ${command}`, mono.canaries);
+  }
+  for (const command of ["rg Order src", "grep -rn Order src", "rg -l Order"]) {
+    allowed(monoBash(command), `monorepo root: ${command}`);
+  }
+});
+
+test("Monitor runs its command through the same rules as Bash", () => {
+  const monitor = (command: string) => call("Monitor", { command, description: "watch", timeout_ms: 60_000 });
+  denied(monitor("cat processes/order.bpmn"), "standard repo: Monitor cat order.bpmn");
+  denied(monitor("tail -n +1 processes/landscape.owm"), "standard repo: Monitor tail landscape.owm");
+  denied(monitor("git diff"), "standard repo: Monitor git diff");
+  allowed(monitor("tail -f /tmp/designiq-guard-test.log | grep --line-buffered ERROR"), "Monitor of a log");
+});
+
+test("a glob whose last segment ends in a wildcard can name a model file", () => {
+  for (const command of ["cat */*", "head -n 50 */*", "cat proc*/*", "cat processes/o*"]) {
+    denied(bash(command), `standard repo root: ${command}`);
+  }
+  for (const command of ["cat *.*", "cat o*", "cat *.b*", "head -n 100 *.*"]) {
+    denied(bash(command, at("processes")), `models folder: ${command}`);
+  }
+  const flat = fixture("designiq-guard-flat-", {
+    "designiq.yml": "title: flat\n",
+    "order.bpmn": "<bpmn:definitions><!-- {canary} --></bpmn:definitions>\n",
+  });
+  for (const command of ["cat *.*", "cat o*", "head -n 100 *.*"]) {
+    denied(bash(command, flat.root), `flat repo: ${command}`, flat.canaries);
+  }
+  for (const command of ["cat *", "cat src/*", "cat */*.ts", "ls -la | awk '{print $5}'"]) {
+    allowed(bash(command), `standard repo root: ${command}`);
+  }
+});
+
+test("git cat-file --batch and git fast-export are denied in a content repository", () => {
+  for (const command of [
+    "git cat-file --batch-all-objects --batch",
+    "git rev-list --objects --all | git cat-file --batch",
+    "git cat-file --batch-command",
+    "git fast-export --all",
+  ]) {
+    denied(bash(command), `standard repo: ${command}`);
+  }
+  allowed(bash("git cat-file --batch-all-objects --batch-check"), "standard repo: cat-file --batch-check");
+  allowed(bash("git fast-export --all -- src"), "standard repo: fast-export of src");
+});
+
+test("command substitutions in a here-document, here-strings and code piped into an interpreter are checked", () => {
+  for (const [name, command] of Object.entries({
+    "$( ) in an unquoted here-document": "cat <<EOF\n$(cat processes/order.bpmn)\nEOF",
+    "backticks in an unquoted here-document": "cat <<EOF\n`cat processes/order.bpmn`\nEOF",
+    "git diff in an unquoted here-document": "cat <<EOF\n$(git diff HEAD~0)\nEOF",
+    "a python here-string": `python3 <<< 'print(open("processes/order.bpmn").read())'`,
+    "code echoed into python": `echo 'print(open("processes/order.bpmn").read())' | python3`,
+    "a command echoed into bash": "echo 'cat processes/order.bpmn' | bash",
+    "a here-document piped into bash": "cat <<'EOF' | bash\ncat processes/order.bpmn\nEOF",
+  })) {
+    denied(bash(command), `standard repo: ${name}`);
+  }
+  for (const [name, command] of Object.entries({
+    "$( ) in a quoted here-document": "cat <<'EOF'\n$(cat processes/order.bpmn)\nEOF",
+    "text echoed into python": "echo hello | python3 -c 'import sys; print(sys.stdin.read())'",
+    "a here-string of plain text": "cat <<< hello",
+  })) {
+    allowed(bash(command), `standard repo: ${name}`);
+  }
+});
+
+test("recursive readers the search rule knows: grep -d recurse, ugrep, and find with -exec or xargs", () => {
+  for (const command of [
+    "grep -d recurse Order .",
+    "grep --directories recurse Order .",
+    "grep -d=recurse Order .",
+    "ugrep -r Order .",
+    "ug Order",
+    "find . -type f -exec cat {} +",
+    "find processes -exec head {} \\;",
+    "find . -type f | xargs cat",
+    "find . -type f -print0 | xargs -0 head",
+  ]) {
+    denied(bash(command), `standard repo: ${command}`);
+  }
+  for (const command of [
+    "grep -d skip Order *",
+    "find src -type f -exec cat {} +",
+    "find . -name '*.ts' -exec cat {} +",
+    "find . -name '*.ts' | xargs wc -l",
+    "find . -type d -exec ls -d {} +",
+    "find src -name '*.ts'",
+  ]) {
+    allowed(bash(command), `standard repo: ${command}`);
+  }
+});
