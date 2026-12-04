@@ -1,0 +1,86 @@
+/**
+ * The lifecycle's ports bound to the ext-apps App (core/widget.ts composes
+ * them): the ModelBridge (get_model_content / save_model_content / the save
+ * report), the live upgrade, and for designIQ local the file's version for the
+ * change probe. One function per boot, so both servers' wire rules sit side by
+ * side and a node --test suite drives them with a recording App:
+ *
+ *  - the Live Host: the read names the repo, the input's `id` and the
+ *    widget's notation; a save report names repo and path; the live upgrade
+ *    mints a ticket (mint_ws_ticket + tryLive).
+ *  - designIQ local (ADR 0010): the read names the path plus the root id once
+ *    a read resolved it (the lifecycle adopts it into the input), else the open
+ *    call's `root`; the report is bridge.ts savedReport's one bounded line;
+ *    no live upgrade; model_version answers the probe. The widget key rides on
+ *    the app-only calls through bridge.ts (makeApp).
+ */
+import type { App } from "@modelcontextprotocol/ext-apps";
+
+import {
+  type BootConfig,
+  getModelContent,
+  type LocalContentRef,
+  mintWsTicket,
+  type ModelRef,
+  modelVersion,
+  reportSaved,
+  saveModelContent,
+} from "../bridge.ts";
+import type { DocRef, LiveUpgrade, ModelBridge, ModelInput } from "./lifecycle.ts";
+import { tryLive } from "./live.ts";
+
+export interface WidgetPorts {
+  bridge: ModelBridge;
+  /** absent in local mode: no upgrade is ever attempted */
+  live?: LiveUpgrade;
+  /** designIQ local: the file's current version (null when it is gone) */
+  version?: (doc: DocRef) => Promise<string | null>;
+}
+
+export interface PortOptions {
+  /** the widget's registry notation: a Live Host `id` resolves within it */
+  notation: string;
+  /** what a read waits for besides the server (the inlined fonts the canvas
+   *  measures its labels with) */
+  ready?: Promise<unknown>;
+}
+
+/** the Live Host's read: the tool input names the repo (wireApp refuses one without) */
+const hostRef = (input: ModelInput, notation: string): ModelRef => ({
+  repo: input.repo ?? "",
+  id: input.id,
+  path: input.path,
+  notation,
+});
+
+/** designIQ local's read: the adopted root id, else the open call's root */
+function localRef(input: ModelInput): LocalContentRef {
+  const path = input.path ?? "";
+  if (input.repo !== undefined) return { repo: input.repo, path };
+  return input.root !== undefined ? { root: input.root, path } : { path };
+}
+
+export function widgetPorts(app: App, boot: BootConfig, o: PortOptions): WidgetPorts {
+  const local = boot.local === true;
+  const ready = o.ready ?? Promise.resolve();
+  const bridge: ModelBridge = {
+    // explicit keys: foreign tool args (a DMN scenario) never reach the read
+    // the canvas measures its labels at import, so the import waits for the
+    // fonts too — wrapped in Geist's metrics, not the fallback's (in practice
+    // they are long registered: the read is a host round-trip)
+    load: async (input) => {
+      const [content] = await Promise.all([
+        getModelContent(app, local ? localRef(input) : hostRef(input, o.notation)),
+        ready,
+      ]);
+      return content;
+    },
+    save: (doc, content, baseVersion) => saveModelContent(app, doc, content, baseVersion),
+    saved: (doc) => reportSaved(app, doc, local),
+  };
+  if (local) return { bridge, version: async (doc) => (await modelVersion(app, doc)).baseVersion };
+  return {
+    bridge,
+    live: (doc, engine, hooks) => tryLive({ mint: () => mintWsTicket(app, doc) }, engine, hooks),
+  };
+}

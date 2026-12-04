@@ -1,0 +1,104 @@
+/**
+ * designIQ local's rules for the widgets (ADR 0010, docs/local-designiq-design.md
+ * "Widget changes"): the same seven widgets, served by a stdio server on the
+ * folder the user has open instead of the Live Host. The boot payload says
+ * which (WidgetBootWire.local); everything the flag changes is decided here or
+ * in the modules it names, so the Live Host's path stays as it was.
+ *
+ *  - widgetPlan: no live upgrade and no Todos card (the local server has no
+ *    mint_ws_ticket and no tracker), the change probe instead
+ *    (core/change-probe.ts).
+ *  - acceptToolInput: a local open tool takes {path, root?}; the root id the
+ *    widget then names comes from the server (the first read, the open
+ *    result's `_meta`: openedRepo), never from the model's arguments.
+ *  - localAskText: "Ask the assistant" names the path, a one-line error
+ *    without the parser's message and the tools that answer without file
+ *    text, because the model must never read the file itself.
+ *
+ * DOM-free and alias-free (`.ts` relative imports): node --test loads it.
+ */
+import type { WidgetBootWire } from "@designiq/contracts/live-host";
+
+import type { ModelInput, StateKind } from "./lifecycle.ts";
+
+/** what the composition (core/widget.ts) mounts for this boot */
+export interface WidgetPlan {
+  /** attempt the live Yjs upgrade (mint_ws_ticket + tryLive) */
+  live: boolean;
+  /** the Todos card and its canvas badges */
+  todos: boolean;
+  /** poll model_version while visible and reload a clean canvas that changed */
+  probe: boolean;
+}
+
+export function widgetPlan(boot: Pick<WidgetBootWire, "local">): WidgetPlan {
+  const local = boot.local === true;
+  return { live: !local, todos: !local, probe: local };
+}
+
+/** the key of the open result's `_meta` that names the root id (designIQ local) */
+export const OPEN_RESULT_REPO_META = "designiq/repo";
+
+/** the root id an open result names in its `_meta`, if the host passed it on */
+export function openedRepo(result: { _meta?: unknown; isError?: boolean } | undefined): string | undefined {
+  if (!result || result.isError) return undefined;
+  const meta = result._meta;
+  if (meta === null || typeof meta !== "object") return undefined;
+  const repo = (meta as Record<string, unknown>)[OPEN_RESULT_REPO_META];
+  return typeof repo === "string" && repo !== "" ? repo : undefined;
+}
+
+export type ToolInputVerdict = { input: ModelInput } | { status: string; card: StateKind };
+
+/**
+ * The tool input a widget opens with, or the dead end it shows instead. The
+ * Live Host's open tools name the repository (its one required argument);
+ * designIQ local's name a path and maybe the root, and the repository is the
+ * server's to name: a `repo` or `id` the model added is dropped.
+ */
+export function acceptToolInput(args: Record<string, unknown>, local: boolean): ToolInputVerdict {
+  if (!local) {
+    if (!args.repo) return { status: "Missing tool input (repo)", card: "no-repo" };
+    return { input: args as ModelInput };
+  }
+  const { path, root } = args;
+  if (typeof path !== "string" || path === "") return { status: "Missing tool input (path)", card: "no-input" };
+  const input: ModelInput = { ...args, path };
+  delete input.repo;
+  delete input.id;
+  delete input.root;
+  if (typeof root === "string" && root !== "") input.root = root;
+  return { input };
+}
+
+/** the longest path an assistant prompt repeats, in characters */
+const PATH_MAX = 300;
+
+/** a path as one bounded line of a prompt */
+function promptPath(path: string): string {
+  const line = path.replace(/[\p{Cc}\u2028\u2029]/gu, " ");
+  return line.length > PATH_MAX ? `${line.slice(0, PATH_MAX - 1)}…` : line;
+}
+
+/**
+ * The error as one line without a word of the parser's message, which
+ * quotes the file: only the line and column it names survive, as numbers.
+ */
+export function errorSummary(message: string): string {
+  const line = /\bline\b\D{0,3}(\d{1,9})/i.exec(message)?.[1];
+  const column = /\bcol(?:umn)?\b\D{0,3}(\d{1,9})/i.exec(message)?.[1];
+  if (line && column) return `the modeler could not read it near line ${line}, column ${column}`;
+  if (line) return `the modeler could not read it near line ${line}`;
+  return "the modeler could not read it";
+}
+
+/** "Ask the assistant" in local mode: the path, the sanitized error, and the
+ *  designIQ tools that show what is wrong without the file's text */
+export function localAskText(noun: string, path: string, error: string): string {
+  const where = promptPath(path);
+  return (
+    `The ${noun} ${where} could not be displayed in the designIQ modeler widget: ${errorSummary(error)}. ` +
+    `Use the designIQ tools validate (path "${where}") for its findings and get_outline for its structure. ` +
+    "Do not read or print the file itself."
+  );
+}
