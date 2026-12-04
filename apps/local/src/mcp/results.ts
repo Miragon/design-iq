@@ -29,11 +29,12 @@ export function modelResult(
   };
 }
 
-/** a model-visible refusal: the server's own words plus the caller's path, and its stable code */
-export function refusalResult(code: string, message: string): ToolResult {
+/** a model-visible refusal: the server's own words plus the caller's path, its stable code and
+ *  what the refusal counts or names (`extra`, e.g. edit_text's count and ids, which the text says too) */
+export function refusalResult(code: string, message: string, extra: Record<string, unknown> = {}): ToolResult {
   return {
     content: [{ type: "text", text: message }],
-    structuredContent: { ok: false, code, message },
+    structuredContent: { ok: false, code, message, ...extra },
     isError: true,
   };
 }

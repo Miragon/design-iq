@@ -5,10 +5,8 @@
  * layer 2). One text for both kinds: it names no app-only tool, and the open_* tools
  * exist in both (their result says whether a modeler can show).
  *
- * It names the whole phase-1 tool set, including the tools the next step registers
- * (get_outline, edit_text, edit_model, describe_operations, layout_model,
- * simulate_decision, analyze_decision, run_decision_tests); test/server.test.ts
- * pins every name in it against tools/list, with those listed as pending.
+ * It names every model-visible tool by the task it serves; test/server.test.ts pins
+ * every name in it against tools/list.
  */
 import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
 import { byId } from "@designiq/notations";
@@ -24,12 +22,17 @@ export const INSTRUCTIONS = [
     "pass it when you know it. When no folder is found or several are, ask the user which one and call " +
     "`use_folder` with its absolute path. `whereami` shows what the server sees. `init_content_repo` creates a " +
     "designiq.yml, and only once the user agreed.",
-  "The models: `list_models` lists them, `get_outline` shows one as a compact outline (with views for one " +
-    "element, a search, DMN rules or one Markdown section), `validate` checks one or all, `create_model` makes a " +
-    "new one. `edit_model` changes a BPMN process by operations on its element ids (`describe_operations` lists " +
-    "them, `layout_model` tidies the diagram); `edit_text` replaces one exact text in a Wardley Map, an Event " +
-    "Storming board or a Markdown document. DMN decisions are read, simulated and tested with " +
-    "`simulate_decision`, `analyze_decision` and `run_decision_tests`; people edit them in the modeler.",
+  "To read a model: `list_models` lists them; `get_outline` shows one as a compact outline within a budget, " +
+    "with views for one element, its neighbours, a container, a search, a range of DMN rules or one Markdown " +
+    "section; `validate` checks one model or all of them. `create_model` makes a new model of any notation.",
+  "To change a model, by notation: a BPMN process with `edit_model`, operations on its element ids " +
+    "(`describe_operations` lists them; `layout_model` tidies or redraws the diagram); a Wardley Map, an Event " +
+    "Storming board or a Markdown document with `edit_text`, one exact replacement whose find you copy from " +
+    "`get_outline` (view element, or view section for Markdown). A DMN decision is read with `get_outline` and " +
+    "tried with `simulate_decision`, `analyze_decision` and `run_decision_tests`; people edit it and its test " +
+    "cases in the modeler. Team Topologies, Context Maps and Value Chains have no edit tool yet: people edit them " +
+    "in the modeler; a board is edited in a text editor and checked with `validate`. Pass the `baseVersion` from " +
+    "`get_outline` when a repeated edit must not apply twice, and run `validate` after a change.",
   `To show a model to the user, open it in its modeler: ${OPEN_TOOLS}. The modeler loads and saves the file ` +
     "itself and you get one line back, which says whether a modeler can show here; if the user sees none, say so.",
   "Model files never pass through this conversation whole. Never use your own Read, Edit, Write, Grep or Bash, " +

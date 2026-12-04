@@ -8,6 +8,10 @@
  *   saveDecisionTests  save_decision_tests (app-only)
  *   runDecisionTests   run_decision_tests (model-visible: parsed cases, never YAML;
  *                      a test file that does not read is a sanitized refusal)
+ * and the decision's own tools, read only (model-visible, the Live Host's shapes
+ * without the `xml` dry run, which would invite the model to send XML):
+ *   simulateStoredDecision  simulate_decision
+ *   analyzeStoredDecision   analyze_decision
  *
  * stdout is the MCP protocol: @designiq/decisions loads inferno, whose development
  * build announces itself with console.info, on stdout. So the package is loaded
@@ -15,6 +19,7 @@
  * as the validator's --decisions does.
  */
 import type { ContentConflictWire } from "@designiq/contracts/live-host";
+import type * as CoreModule from "@designiq/decisions";
 import type * as GateModule from "@designiq/decisions/gate";
 import type * as SidecarModule from "@designiq/decisions/sidecar";
 import type * as TestsModule from "@designiq/decisions/tests";
@@ -27,6 +32,8 @@ import { diagnosticLine, sanitizeFinding } from "../domain/sanitize.ts";
 import type { RepoContext } from "./context.ts";
 
 export interface DecisionsModules {
+  /** simulateDecision, analyzeDecision */
+  readonly core: typeof CoreModule;
   readonly sidecar: typeof SidecarModule;
   readonly gate: typeof GateModule;
   readonly tests: typeof TestsModule;
@@ -37,12 +44,13 @@ let loading: Promise<DecisionsModules> | undefined;
 /** @designiq/decisions, loaded once, with inferno's stdout announcement sent to stderr */
 export function loadDecisions(): Promise<DecisionsModules> {
   loading ??= quietly(async () => {
-    const [sidecar, gate, tests] = await Promise.all([
+    const [core, sidecar, gate, tests] = await Promise.all([
+      import("@designiq/decisions"),
       import("@designiq/decisions/sidecar"),
       import("@designiq/decisions/gate"),
       import("@designiq/decisions/tests"),
     ]);
-    return { sidecar, gate, tests };
+    return { core, sidecar, gate, tests };
   });
   return loading;
 }
@@ -79,6 +87,14 @@ export function decisionTestsStore(ctx: RepoContext): SidecarModule.DecisionTest
 
 /** the decision view of a .dmn of the repository */
 async function decisionView(ctx: RepoContext, dmnPath: string): Promise<DerivedDecision> {
+  return (await storedDecision(ctx, dmnPath)).view;
+}
+
+/** the decision view of a .dmn of the repository, with the version it was derived from */
+async function storedDecision(
+  ctx: RepoContext,
+  dmnPath: string,
+): Promise<{ view: DerivedDecision; path: string; baseVersion: string }> {
   if (byExtension(dmnPath)?.id !== "dmn")
     throw new Refusal("decision/not-dmn", `Refused: ${dmnPath} is not a DMN decision (.dmn).`);
   const stored = await ctx.store.read(ctx.repo, dmnPath);
@@ -91,7 +107,34 @@ async function decisionView(ctx: RepoContext, dmnPath: string): Promise<DerivedD
   if (!graph || graph.notation !== "dmn") {
     throw new Refusal("decision/unreadable", `Refused: ${dmnPath} does not read as DMN; validate says why.`);
   }
-  return deriveDecision(graph);
+  return { view: deriveDecision(graph), path: stored.path, baseVersion: stored.baseVersion };
+}
+
+/**
+ * simulate_decision (model-visible): one scenario through the whole DRD in
+ * dependency order; the Live Host's answer without its `xml` dry run.
+ */
+export async function simulateStoredDecision(
+  ctx: RepoContext,
+  dmnPath: string,
+  given: CoreModule.Scenario,
+): Promise<{ path: string; baseVersion: string } & CoreModule.SimulationResult> {
+  const { view, path, baseVersion } = await storedDecision(ctx, dmnPath);
+  const { core } = await loadDecisions();
+  return { path, baseVersion, ...core.simulateDecision(view, given) };
+}
+
+/**
+ * analyze_decision (model-visible): the static checks that need no test data
+ * and the value candidates per variable; the Live Host's answer without `xml`.
+ */
+export async function analyzeStoredDecision(
+  ctx: RepoContext,
+  dmnPath: string,
+): Promise<{ path: string; baseVersion: string } & CoreModule.DecisionAnalysis> {
+  const { view, path, baseVersion } = await storedDecision(ctx, dmnPath);
+  const { core } = await loadDecisions();
+  return { path, baseVersion, ...core.analyzeDecision(view) };
 }
 
 /** get_decision_tests (app-only): the stored suite with its YAML and token, or exists: false */

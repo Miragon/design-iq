@@ -4,6 +4,7 @@
  * the helpers every tool shares: the repository a model-visible call acts on, the
  * repository a widget's call acts on, the client's declared capabilities.
  */
+import type { BpmnEngineRunner } from "@designiq/model-engines";
 import { getUiCapability, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import type { McpServer } from "@modelcontextprotocol/server";
 
@@ -49,6 +50,12 @@ export interface ServerDeps {
   readonly probe: FolderProbe;
   readonly store: ContentStore;
   readonly repoInit: RepoInit;
+  /**
+   * The process's one BPMN engine (bpmn-cli in a worker thread, @designiq/model-engines
+   * BpmnEngine): get_outline, edit_model and layout_model on a BPMN process run on it.
+   * Its worker starts with the first BPMN call; src/server.ts ends it on exit.
+   */
+  readonly bpmnEngine: BpmnEngineRunner;
   /** the mcpb kind's widgets and key; absent in the plugin kind, which registers neither */
   readonly widgets?: WidgetDeps;
   /** one line on stderr, prefixed */

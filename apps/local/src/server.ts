@@ -4,6 +4,7 @@
  * the environment and constructs the adapters.
  *
  *   designiq-local [--kind mcpb|plugin] [--root <dir>] [--widgets <dir>] [--key-dir <dir>]
+ *                  [--engine-worker <file>]
  *   designiq-local rotate-key [--key-dir <dir>]
  *
  * --kind     plugin (the default: the Claude Code plugin, no widgets, no app-only
@@ -14,18 +15,25 @@
  * --widgets  the folder holding the seven widget files (WIDGET_FILES); default:
  *            next to this file, its widgets/ folder, or apps/web/dist in the monorepo
  * --key-dir  the folder of the widget key file; default: next to this file
+ * --engine-worker  the BPMN engine's worker script (@designiq/model-engines
+ *            engine-worker.ts, or a bundle's own worker entry); default: the one
+ *            next to the engine's module (ENGINE_WORKER_URL)
  *
  * Environment: DESIGNIQ_ROOT, CLAUDE_PROJECT_DIR (the launch folder of Claude Code),
  * DESIGNIQ_DEBUG (an unexpected error's stack goes to stderr).
  *
  * stdout is the MCP protocol: the stdio transport is the only writer. The log goes
  * to stderr, one prefixed line per entry, never file text or the widget key.
+ *
+ * The BPMN engine (one per process) starts its worker thread with the first BPMN
+ * call and is ended when the client closes the connection or on SIGINT and SIGTERM.
  */
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { WIDGET_FILES } from "@designiq/mcp-kit/widgets";
+import { BpmnEngine } from "@designiq/model-engines/node";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 
 import manifest from "../package.json" with { type: "json" };
@@ -54,6 +62,7 @@ interface Options {
   readonly root?: string;
   readonly widgets?: string;
   readonly keyDir?: string;
+  readonly engineWorker?: string;
   readonly warnings: readonly string[];
 }
 
@@ -67,7 +76,7 @@ function parseArgs(argv: readonly string[]): Options {
       command = "rotate-key";
       continue;
     }
-    const m = /^--(kind|root|widgets|key-dir)(?:=(.*))?$/.exec(arg);
+    const m = /^--(kind|root|widgets|key-dir|engine-worker)(?:=(.*))?$/.exec(arg);
     if (!m) {
       warnings.push(`unknown argument ${JSON.stringify(arg)} ignored`);
       continue;
@@ -93,6 +102,7 @@ function parseArgs(argv: readonly string[]): Options {
     root: values.get("root"),
     widgets: values.get("widgets"),
     keyDir: values.get("key-dir"),
+    engineWorker: values.get("engine-worker"),
     warnings,
   };
 }
@@ -142,6 +152,20 @@ async function main(): Promise<void> {
     log(`widget key: ${key.source}`);
   }
 
+  // one engine per process; its worker thread starts with the first BPMN call
+  const bpmnEngine = new BpmnEngine(opts.engineWorker ? { workerUrl: pathToFileURL(resolve(opts.engineWorker)) } : {});
+  let closing = false;
+  const closeEngine = async (): Promise<void> => {
+    if (closing) return;
+    closing = true;
+    await bpmnEngine.close().catch((e: unknown) => log(unexpectedLine("BPMN engine close", e)));
+  };
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    process.once(signal, () => {
+      void closeEngine().finally(() => process.exit(0));
+    });
+  }
+
   const { server } = createLocalServer({
     kind: opts.kind,
     version,
@@ -154,6 +178,7 @@ async function main(): Promise<void> {
     probe: fsFolderProbe,
     store: new FileContentStore(),
     repoInit: fsRepoInit,
+    bpmnEngine,
     ...(widgets ? { widgets } : {}),
     log,
     debug,
@@ -168,10 +193,14 @@ async function main(): Promise<void> {
         .sort(),
     },
   });
+  server.server.onclose = () => {
+    void closeEngine();
+  };
   await server.connect(new StdioServerTransport());
   log(
     `ready: kind ${opts.kind} (${opts.kindSource}), version ${version}, node ${process.version}` +
-      `${opts.root ? `, --root ${opts.root}` : ""}; the folder is found on the first call`,
+      `${opts.root ? `, --root ${opts.root}` : ""}${opts.engineWorker ? `, --engine-worker ${opts.engineWorker}` : ""}; ` +
+      "the folder is found on the first call",
   );
 }
 
