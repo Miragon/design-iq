@@ -1,0 +1,17 @@
+{
+  "description": "designIQ local's guard: keeps Claude's own file tools, Bash and patch-printing git off the model files of a designIQ content repository (ADR 0010).",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read|Edit|MultiEdit|Write|NotebookEdit|Grep|Bash|PowerShell|ReadMcpResourceTool",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/guard.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
