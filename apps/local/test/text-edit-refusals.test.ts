@@ -264,6 +264,27 @@ test("heading-tree: a re-levelled or added heading that moves sections outside t
   assert.equal(doc("Install it.", "Install it.\n\n### On Linux\n\nUse apt.").ok, true);
 });
 
+test("html-block: an edit that leaves a comment or a raw tag open over the lines after it", () => {
+  const notes = "# Title\n\n## A\n\nAlpha para.\n\n## B\n\nBeta para.\n";
+  const draft = (find: string, replace: string): TextEditResult =>
+    applyTextEdit({ notation: "markdown", path: "docs/notes.md", text: notes, find, replace });
+  assert.match(refused(draft("Alpha para.", "<!-- draft\nAlpha para."), "text-edit/html-block").message, /raw HTML/);
+  refused(draft("Alpha para.", "<pre>\nAlpha para."), "text-edit/html-block");
+  // closed inside the replacement, or a raw tag the next blank line ends, nothing moves
+  assert.equal(draft("Alpha para.", "<!-- draft -->\nAlpha para.").ok, true);
+  assert.equal(draft("Alpha para.", "<div>\nAlpha para.").ok, true);
+  // ending a comment the file had moves the lines after it out of raw HTML
+  const hidden = "# Title\n\n<!-- old\n\n## Hidden\n\n-->\n";
+  const reveal = applyTextEdit({
+    notation: "markdown",
+    path: "docs/h.md",
+    text: hidden,
+    find: "<!-- old",
+    replace: "<!-- old -->",
+  });
+  refused(reveal, "text-edit/html-block");
+});
+
 test("fence: an edit that opens a fence or breaks one", () => {
   assert.match(refused(doc("Run it.", "Run it.\n\n```js"), "text-edit/fence").message, /nothing closes/);
   assert.match(refused(doc("pnpm i\n```", "pnpm i"), "text-edit/fence").message, /code fence/);

@@ -6,7 +6,12 @@
  * a code fence (markdownFences). The report names the section and the
  * headings the edit added, removed or renamed, never text. Pure.
  */
-import { markdownFences, type MarkdownSection, markdownSections } from "@designiq/notations/markdown";
+import {
+  markdownFences,
+  markdownHtmlBlocks,
+  type MarkdownSection,
+  markdownSections,
+} from "@designiq/notations/markdown";
 
 import { afterLineOf, type EditRegion, inAfterRegion } from "./region.ts";
 import type { TextEditReport, TextEditResult } from "./types.ts";
@@ -34,6 +39,17 @@ function fenceRoles(text: string): { role: (line: number) => string; unclosed: n
     else unclosed++;
   }
   return { role: (line) => roles.get(line) ?? "", unclosed };
+}
+
+/** which lines lie in a raw HTML block (a comment, a raw tag), and how many blocks nothing ends */
+function htmlLines(text: string): { inside: (line: number) => boolean; unclosed: number } {
+  const lines = new Set<number>();
+  let unclosed = 0;
+  for (const block of markdownHtmlBlocks(text)) {
+    for (let line = block.line; line <= block.endLine; line++) lines.add(line);
+    if (!block.closed) unclosed++;
+  }
+  return { inside: (line) => lines.has(line), unclosed };
 }
 
 /** the headings outside the edit, each with its level, text and parent (the index of an outside
@@ -110,7 +126,27 @@ export function checkMarkdownEdit(edit: MarkdownEdit, section: string): TextEdit
     };
   }
 
-  // 2. the headings outside the edit keep their levels, texts and parents
+  // 2. every line outside the edit stays in raw HTML or out of it: an HTML comment or a raw tag
+  //    the edit leaves open swallows what follows, headings included, in the rendered view
+  const htmlBefore = htmlLines(before);
+  const htmlAfter = htmlLines(after);
+  let swallowed = htmlAfter.unclosed > htmlBefore.unclosed;
+  for (let line = 1; line <= beforeLines && !swallowed; line++) {
+    const then = afterLineOf(region, line);
+    if (then !== undefined && htmlBefore.inside(line) !== htmlAfter.inside(then)) swallowed = true;
+  }
+  if (swallowed) {
+    return {
+      ok: false,
+      code: "text-edit/html-block",
+      message:
+        `edit_text refused for ${shownPath}: the edit in section ${section} opens or ends a raw HTML block ` +
+        "(an HTML comment or tag at a line's start), so lines outside it would move into or out of raw HTML and " +
+        "the rendered view would hide or show them. Close the comment or tag inside the replacement. Nothing was changed.",
+    };
+  }
+
+  // 3. the headings outside the edit keep their levels, texts and parents
   const sectionsAfter = markdownSections(after);
   const treeBefore = outsideTree(sections, (line) => line >= region.start && line <= region.end);
   const treeAfter = outsideTree(sectionsAfter, (line) => inAfterRegion(region, line));
