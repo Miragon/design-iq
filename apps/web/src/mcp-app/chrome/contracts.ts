@@ -306,6 +306,8 @@ export type MountStateCards = (deps: {
   els: Pick<ChromeElements, "app" | "canvas" | "state">;
   /** "Event Storming" — "The Event Storming modeler could not start" */
   notationLabel: string;
+  /** designIQ local: no designIQ app to send the user to (core/feedback.ts stateCopy) */
+  local: boolean;
   /** a previous import landed: the card floats over the inert canvas instead
    *  of the paper ground (.state.paper — the dot grid) */
   hasCanvas(): boolean;
@@ -459,6 +461,8 @@ export interface ChromeOptions {
   readonly: boolean;
   /** the deep-link base; absent = no Open in designIQ anywhere */
   publicUrl?: string;
+  /** designIQ local (WidgetBootWire.local): the copy names the user's folder, not designIQ */
+  local?: boolean;
   actions: ChromeActions;
 }
 

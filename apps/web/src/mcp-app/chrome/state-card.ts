@@ -34,7 +34,7 @@ export const mountStateCards: MountStateCards = (deps) => {
         canvas.inert = false;
         return;
       }
-      const copy = stateCopy(card, deps.notationLabel);
+      const copy = stateCopy(card, deps.notationLabel, deps.local);
       const title = h("h2", { id: "state-title" });
       if (copy.spinner) title.append(icon("loader-circle", 18, "spin"));
       title.append(copy.title);

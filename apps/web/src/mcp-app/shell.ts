@@ -39,7 +39,7 @@ import { mountToasts } from "./chrome/toasts.ts";
 import { mountViewSwitch } from "./chrome/view-switch.ts";
 import { mountZoom } from "./chrome/zoom.ts";
 import type { DecisionViews, ExportFile, ViewControls } from "./core/engine.ts";
-import { stateActionPlan } from "./core/feedback.ts";
+import { elsewhereDetail, stateActionPlan } from "./core/feedback.ts";
 import type { ChromeKey } from "./core/keymap.ts";
 import { sheetFolds, type WidgetKind } from "./core/layout.ts";
 import { type DocLabel, LoadError, type ModelInput, type SyncState, type ToastSpec } from "./core/lifecycle.ts";
@@ -145,6 +145,7 @@ export function mountChrome(opts: ChromeOptions): WidgetChrome {
   const stateCards = mountStateCards({
     els,
     notationLabel: byId(opts.notation)?.label ?? opts.notation,
+    local: opts.local === true,
     hasCanvas: () => landed,
     actions: (card) => stateActions(card),
   });
@@ -570,17 +571,19 @@ export async function openExternal(app: App, url: string, onBlocked: (msg: strin
  * downloads: the HOST saves it (`ui/download-file`), with its own
  * confirmation. A host without that capability, a refusal and a failed
  * build each get a toast: an export never fails silently (guide §9).
+ * `local`: designIQ local, where the model is a file in the user's folder.
  */
 export async function downloadExport(
   app: App,
   build: () => Promise<ExportFile>,
   toast: (spec: ToastSpec) => void,
+  local = false,
 ): Promise<void> {
   if (!app.getHostCapabilities()?.downloadFile) {
     toast({
       tone: "danger",
       title: "Your client cannot save files from this widget",
-      detail: "Open the model in designIQ to export it.",
+      detail: elsewhereDetail("export", local),
     });
     return;
   }
