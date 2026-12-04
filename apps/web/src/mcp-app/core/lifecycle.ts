@@ -51,6 +51,11 @@
  * keyed LOSSY_TOAST says what a save would drop. In live mode the binding
  * judges the room's text and reports it through LiveHooks.onLossy.
  *
+ * designIQ local (ADR 0010) adds to it behind inputs of its own: a tool input
+ * without `repo` adopts the root id its read resolved (or the open result's,
+ * bindRepo), and `local` makes the pill's autosave note name a file on disk.
+ * Its composition passes no live port, so no upgrade is ever attempted.
+ *
  * Everything else is unchanged on purpose — latch names and order, every
  * `epoch !== liveEpoch || inactive` re-check after an await, clearTimeout
  * BEFORE the scheduleAutosave gate, autosavePaused + clearTimeout BEFORE the
@@ -71,9 +76,15 @@ import { findingsSummary, RESTING_STATUS, savedStatus, syncKindOf } from "./sync
  *  notation's file); extra tool args (a DMN scenario, one day) ride along
  *  untouched. */
 export interface ModelInput extends Record<string, unknown> {
-  repo: string;
+  /** the Live Host's tool input always names it (wireApp refuses one
+   *  without); designIQ local's never does: the load adopts the root id its
+   *  read resolved (LoadedModel.repo), or the open result's (bindRepo) */
+  repo?: string;
   id?: string;
   path?: string;
+  /** designIQ local: the open call's `root`, passed through on a read that
+   *  names no repo yet */
+  root?: string;
 }
 /** the document the widget OWNS — the path the load resolved */
 export interface DocRef {
@@ -81,6 +92,9 @@ export interface DocRef {
   path: string;
 }
 export interface LoadedModel {
+  /** ContentWire.repo: the repository the read resolved (designIQ local: the
+   *  root id) — adopted when the tool input named none */
+  repo?: string;
   path: string;
   content: string;
   baseVersion: string;
@@ -159,7 +173,8 @@ export type ClaimDocument = (key: string, onSuperseded: () => void) => () => voi
  *  from the tool input at load start (`id` or `path`), resolved after the read
  *  (`path` always). The name shown is `id ?? stem(path)` (menu-model docName). */
 export interface DocLabel {
-  repo: string;
+  /** absent while a designIQ local load has not resolved it */
+  repo?: string;
   path?: string;
   id?: string;
 }
@@ -176,8 +191,9 @@ export type SyncKind =
   | "paused"
   | "readonly"
   | "inactive";
-/** why the widget is (not) live — picks the popover's autosave note */
-export type SyncMode = "live" | "autosave-unavailable" | "autosave-by-design" | "readonly";
+/** why the widget is (not) live — picks the popover's autosave note;
+ *  `autosave-local`: designIQ local, the document is a file on disk */
+export type SyncMode = "live" | "autosave-unavailable" | "autosave-by-design" | "autosave-local" | "readonly";
 export interface SyncState {
   kind: SyncKind;
   /** absent until an engine is mounted */
@@ -334,6 +350,9 @@ export interface LifecycleDeps<E extends WidgetEngine> {
   /** "Open in designIQ", for a toast whose way out is the full editor;
    *  absent or unavailable (no link can be built) = the toast has no action */
   openInDesignIQ?: { available(): boolean; run(): void };
+  /** designIQ local (ADR 0010): the document is a file on disk — the pill's
+   *  autosave note says so (the composition also leaves `live` out) */
+  local?: boolean;
   /** test seams — production keeps the defaults */
   timing?: LifecycleTiming;
 }
@@ -370,7 +389,13 @@ export interface WidgetLifecycle<E extends WidgetEngine> {
    *  epoch fencing; unsaved edits are discarded (the menu confirms first). A
    *  save in flight lands first, so the read sees it. */
   reload(): Promise<void>;
-  /** the tool input of the latest load (Try again) */
+  /** designIQ local: the open result's root id (its `_meta`, when the host
+   *  passes it on), the root the model opened the file in. A load whose input
+   *  names no repo reads from it; a read that came from another root (sent
+   *  before this arrived) loads again from it, and so does a landed document
+   *  of another root while nothing is unsaved. Rejects like load(). */
+  bindRepo(repo: string): Promise<void>;
+  /** the tool input of the latest load (Try again) — with the repo it adopted */
   lastInput(): ModelInput | undefined;
   /** true once tool input arrived (set at load START) — wireApp's no-input guard */
   hasLoaded(): boolean;
@@ -427,6 +452,7 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
   let liveEpoch = 0; // bumps on every load() — stale async continuations bail out
   let upgradingLive = false; // single-flight guard for upgradeToLive
   let releaseClaim: (() => void) | undefined; // undo of the current claimDocument
+  let bound: string | undefined; // designIQ local: the root id the open result named (bindRepo)
 
   // ── the pill's inputs (sync-view.ts picks ONE kind from them) ──
   let loading = false; // a load's import has not landed
@@ -547,6 +573,7 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     if (!engine) return deps.readonly ? "readonly" : undefined;
     if (deps.readonly || !engine.editable) return "readonly";
     if (live) return "live";
+    if (deps.local) return "autosave-local";
     return engine.bindLive && deps.live ? "autosave-unavailable" : "autosave-by-design";
   }
 
@@ -645,7 +672,7 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     return e;
   }
 
-  async function load(next: ModelInput): Promise<void> {
+  async function load(delivered: ModelInput): Promise<void> {
     // defensive against out-of-contract hosts re-delivering tool input: this
     // load owns the widget from here. Bump the epoch (stale async continuations
     // — pending upgrades, decision actions, an OLDER load — bail out on it),
@@ -654,6 +681,9 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     // A superseded instance stays inactive: a re-delivery must not hide its
     // card or restart a load that could never save.
     if (inactive) return;
+    // designIQ local: an input naming no repo reads from the root the open
+    // result named, once one did (bindRepo)
+    let next = delivered.repo === undefined && bound !== undefined ? { ...delivered, repo: bound } : delivered;
     const epoch = ++liveEpoch;
     releaseClaim?.();
     releaseClaim = undefined;
@@ -678,7 +708,7 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     loading = true;
     chrome.setOpenVisible(false);
     chrome.setDocument({
-      repo: next.repo,
+      ...(next.repo !== undefined ? { repo: next.repo } : {}),
       ...(next.id !== undefined ? { id: next.id } : {}),
       ...(next.path !== undefined ? { path: next.path } : {}),
     });
@@ -696,7 +726,10 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
         throw new LoadError("import", err);
       }
     }
-    if (next.path) extras?.onRead?.({ repo: next.repo, path: next.path }, next);
+    // known at the start only when the input names the repo too (not so on a
+    // designIQ local first read: the read resolves it)
+    const early = next.path && next.repo !== undefined ? { repo: next.repo, path: next.path } : undefined;
+    if (early) extras?.onRead?.(early, next);
     let read: LoadedModel;
     try {
       read = await bridge.load(next);
@@ -706,14 +739,25 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
       throw new LoadError("read", err);
     }
     if (epoch !== liveEpoch || inactive) return; // a newer load owns the widget
-    loaded = { repo: next.repo, path: read.path };
-    chrome.setDocument({ repo: next.repo, path: read.path, ...(next.id !== undefined ? { id: next.id } : {}) });
+    const repo = next.repo ?? read.repo;
+    if (repo === undefined) throw new LoadError("read", new Error("The server named no repository for this model."));
+    if (next.repo === undefined) {
+      // sent before the open result named its root, and read from another
+      // one: read again from the root the model opened the file in
+      if (bound !== undefined && repo !== bound) return load({ ...next, repo: bound });
+      // designIQ local adopts the root id: every later read (Reload, Try
+      // again, the change probe) names it, and the claim keys on it
+      next = { ...next, repo };
+      input = next;
+    }
+    loaded = { repo, path: read.path };
+    chrome.setDocument({ repo, path: read.path, ...(next.id !== undefined ? { id: next.id } : {}) });
     // a read model has a web address — even for a later-superseded instance,
     // and even when its import fails below, the deep link stays the most
     // useful remaining control
     chrome.setOpenVisible(true);
     baseVersion = read.baseVersion;
-    if (read.path !== next.path) extras?.onRead?.(loaded, next);
+    if (!early || read.path !== next.path) extras?.onRead?.(loaded, next);
     try {
       await importJudged(engine, read.content);
     } catch (err) {
@@ -736,7 +780,7 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     chrome.setSaveButton({ visible: engine.editable, enabled: localLossy === undefined });
     // the extras of THIS document — a failing/absent tracker never blocks the model
     extras?.onDocument(loaded, next);
-    releaseClaim = deps.claim(roomName(next.repo, read.path), () => void supersede());
+    releaseClaim = deps.claim(roomName(repo, read.path), () => void supersede());
     chrome.setStatus(deps.readonly ? RESTING_STATUS.readonly : RESTING_STATUS.ready);
     syncNow();
 
@@ -1301,6 +1345,24 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     if (dirty && !live && !autosavePaused && !inactive) await save();
   }
 
+  /** designIQ local: the root the open result named (see WidgetLifecycle.bindRepo) */
+  async function bindRepo(repo: string): Promise<void> {
+    if (inactive || bound === repo) return;
+    bound = repo;
+    // no input yet: the first load reads from it
+    if (!input || input.repo === repo) return;
+    if (loading && loaded === undefined) {
+      // a read in flight (or one that failed): the landing compares, and a
+      // Reload or Try again reads from the bound root
+      if (input.repo === undefined) input = { ...input, repo };
+      return;
+    }
+    // the canvas shows (or failed to show) a file of another root: read the
+    // right one, but never over an edit, a save in flight or a decision
+    if (dirty || saving || autosavePaused) return;
+    await load({ ...input, repo });
+  }
+
   return {
     load,
     save: async () => {
@@ -1333,6 +1395,7 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
       if (inflight) await inflight;
       if (input) await load(input);
     },
+    bindRepo,
     lastInput: () => input,
     hasLoaded: () => input !== undefined,
     document: () => ref,

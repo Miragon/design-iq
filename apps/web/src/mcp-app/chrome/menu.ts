@@ -164,7 +164,7 @@ export const mountMenu: MountMenu = (deps) => {
           appIconElement(32),
           h("span", { class: "t" }, head.name),
           h("span", { class: "sub" }, head.sub),
-          h("span", { class: "sub" }, head.repo),
+          head.repo !== undefined ? h("span", { class: "sub" }, head.repo) : undefined,
           head.path ? h("span", { class: "path" }, head.path) : undefined,
         ),
       );

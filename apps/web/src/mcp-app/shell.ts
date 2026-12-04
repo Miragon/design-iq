@@ -43,6 +43,7 @@ import { stateActionPlan } from "./core/feedback.ts";
 import type { ChromeKey } from "./core/keymap.ts";
 import { sheetFolds, type WidgetKind } from "./core/layout.ts";
 import { type DocLabel, LoadError, type ModelInput, type SyncState, type ToastSpec } from "./core/lifecycle.ts";
+import { acceptToolInput, openedRepo } from "./core/local.ts";
 import { docName, type MenuContext, type MenuItemId, panelOfItem, runModelerItem } from "./core/menu-model.ts";
 import type { PopoverActionId } from "./core/sync-view.ts";
 import { icon, mountIcons } from "./icons.ts";
@@ -619,9 +620,11 @@ export function showLoadFailure(chrome: WidgetChrome, err: unknown): void {
 
 /**
  * The App handshake tail: guard the tool input (`repo` is the one required
- * argument), turn load failures into state cards, tell the user when a host
- * never delivers tool input at all (Claude iOS, ext-apps #734 — the
- * alternative is an eternal spinner), and connect.
+ * argument; designIQ local's is `path`, core/local.ts acceptToolInput), turn
+ * load failures into state cards, tell the user when a host never delivers
+ * tool input at all (Claude iOS, ext-apps #734 — the alternative is an
+ * eternal spinner), and connect. In local mode the open result's `_meta`
+ * may name the root id (openedRepo), a bonus some hosts drop.
  */
 export function wireApp(
   app: App,
@@ -630,18 +633,30 @@ export function wireApp(
     /** true once a load owns the widget — suppresses the no-input card */
     hasLoaded: () => boolean;
     onToolArgs: (args: ModelInput) => Promise<void>;
+    /** designIQ local: the tool input names a path, no repo */
+    local?: boolean;
+    /** designIQ local: the root id the open result named (lifecycle.bindRepo) */
+    onOpened?: (repo: string) => Promise<void>;
   },
 ): void {
   const { chrome } = opts;
+  const local = opts.local === true;
   app.ontoolinput = (params) => {
-    const args = (params.arguments ?? {}) as Partial<ModelInput>;
-    if (!args.repo) {
-      chrome.setStatus("Missing tool input (repo)");
-      chrome.showState({ kind: "no-repo" });
+    const verdict = acceptToolInput((params.arguments ?? {}) as Record<string, unknown>, local);
+    if ("card" in verdict) {
+      chrome.setStatus(verdict.status);
+      chrome.showState({ kind: verdict.card });
       return;
     }
-    opts.onToolArgs(args as ModelInput).catch((err: unknown) => showLoadFailure(chrome, err));
+    opts.onToolArgs(verdict.input).catch((err: unknown) => showLoadFailure(chrome, err));
   };
+  const onOpened = opts.onOpened;
+  if (local && onOpened) {
+    app.ontoolresult = (result) => {
+      const repo = openedRepo(result);
+      if (repo) onOpened(repo).catch((err: unknown) => showLoadFailure(chrome, err));
+    };
+  }
   setTimeout(() => {
     if (opts.hasLoaded()) return;
     chrome.setStatus("No tool input received — open this connector in claude.ai or Claude Desktop.");

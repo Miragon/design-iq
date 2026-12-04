@@ -15,25 +15,25 @@
  * Data path is ontoolinput + an app-initiated get_model_content — never the
  * tool result (Claude Desktop strips structuredContent, ext-apps #696), and
  * never a payload big enough to trip the hosts' ~150k-char result limit.
+ *
+ * designIQ local (ADR 0010; the boot's `local`) composes the same widget with
+ * the plan of core/local.ts: no live upgrade, no Todos card, no deep link (its
+ * boot has no publicUrl) and its own "Ask the assistant" text. Everything else
+ * is the Live Host's path.
  * Bundle-only (imports the App and the DOM): never loaded by a test.
  */
 import { fileDeepLink, repoDeepLink } from "@designiq/contracts/deep-link";
 import { modelStem } from "@designiq/notations";
 import type { App } from "@modelcontextprotocol/ext-apps";
 
-import { bootConfig, claimDocument, getModelContent, makeApp, mintWsTicket, saveModelContent } from "../bridge.ts";
+import { bootConfig, claimDocument, makeApp } from "../bridge.ts";
 import type { WidgetChrome } from "../chrome/contracts.ts";
 import { loadInlinedFont, WIDGET_FONT } from "../font.ts";
 import { downloadExport, mountChrome, openExternal, showLoadFailure, wireApp } from "../shell.ts";
-import type { DecisionViews, EngineFactory, LiveEngine, WidgetEngine } from "./engine.ts";
-import {
-  createWidgetLifecycle,
-  type DocRef,
-  type ModelBridge,
-  type WidgetExtras,
-  type WidgetLifecycle,
-} from "./lifecycle.ts";
-import { tryLive } from "./live.ts";
+import type { DecisionViews, EngineFactory, WidgetEngine } from "./engine.ts";
+import { createWidgetLifecycle, type DocRef, type WidgetExtras, type WidgetLifecycle } from "./lifecycle.ts";
+import { localAskText, widgetPlan } from "./local.ts";
+import { widgetPorts } from "./ports.ts";
 
 export interface ExtrasContext<E extends WidgetEngine> {
   app: App;
@@ -41,6 +41,8 @@ export interface ExtrasContext<E extends WidgetEngine> {
   readonly: boolean;
   /** toasts, the panels, the Workshop chip, the view switch, the host context */
   chrome: WidgetChrome;
+  /** mount the Todos card: false in designIQ local, which has no tracker */
+  withTodos: boolean;
 }
 
 export interface WidgetSpec<E extends WidgetEngine = WidgetEngine> {
@@ -79,7 +81,9 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
   // the modeler itself is unaffected (allSettled: never a rejection)
   const fontsReady = Promise.allSettled([WIDGET_FONT, ...(spec.fonts ?? [])].map(loadInlinedFont));
   const cfg = bootConfig();
-  const app = makeApp();
+  const plan = widgetPlan(cfg);
+  const app = makeApp(cfg);
+  const ports = widgetPorts(app, cfg, { notation: spec.notation, ready: fontsReady });
   // assigned right after the chrome it needs — the chrome's actions read it
   // lazily (the layout asks for the state while it mounts, before it exists)
   let lc: WidgetLifecycle<E> | undefined = undefined;
@@ -97,7 +101,7 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
     const engine = lc.engine();
     if (doc && engine) return (spec.deepLink ?? defaultDeepLink)(cfg.publicUrl, doc, engine);
     const input = lc.lastInput();
-    if (!input) return undefined;
+    if (!input?.repo) return undefined;
     return input.path ? fileDeepLink(cfg.publicUrl, input.repo, input.path) : repoDeepLink(cfg.publicUrl, input.repo);
   };
 
@@ -136,7 +140,11 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
         const where = doc
           ? `${doc.path} in ${doc.repo}`
           : `${input?.path ?? input?.id ?? "the model"} in ${input?.repo ?? "this repository"}`;
-        const text = `The ${spec.noun} ${where} could not be displayed in the modeler widget. The parser reported: ${error}\nPlease fix the file so it opens again.`;
+        // designIQ local: no parser message (it quotes the file) and no "fix
+        // the file", which would send the model to the file it must not read
+        const text = cfg.local
+          ? localAskText(spec.noun, doc?.path ?? input?.path ?? "the model", error)
+          : `The ${spec.noun} ${where} could not be displayed in the modeler widget. The parser reported: ${error}\nPlease fix the file so it opens again.`;
         app.sendMessage({ role: "user", content: [{ type: "text", text }] }).then(
           (result) => {
             if (result.isError) {
@@ -167,27 +175,10 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
     },
   });
 
-  const bridge: ModelBridge = {
-    // explicit keys: foreign tool args (a DMN scenario) never reach the read
-    // the canvas measures its labels at import, so the import waits for the
-    // fonts too — wrapped in Geist's metrics, not the fallback's (in practice
-    // they are long registered: the read is a host round-trip)
-    load: async (input) => {
-      const [content] = await Promise.all([
-        getModelContent(app, { repo: input.repo, id: input.id, path: input.path, notation: spec.notation }),
-        fontsReady,
-      ]);
-      return content;
-    },
-    save: (doc, content, baseVersion) => saveModelContent(app, doc, content, baseVersion),
-    saved: (doc) =>
-      void app.updateModelContext({
-        content: [{ type: "text", text: `User saved ${doc.repo}/${doc.path} in the modeler widget.` }],
-      }),
-  };
   lc = createWidgetLifecycle<E>({
     readonly: cfg.readonly,
     noun: spec.noun,
+    local: cfg.local === true,
     // the editor (or the boot-flag viewer) first; a viewer for the superseded freeze
     mountEngine: (readonly) =>
       spec.engine(chrome.els.canvas, readonly, {
@@ -202,12 +193,14 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
           download: (build) => downloadExport(app, build, (t) => chrome.toast(t)),
         },
       }),
-    bridge,
-    live: (doc, engine: LiveEngine, hooks) => tryLive({ mint: () => mintWsTicket(app, doc) }, engine, hooks),
+    bridge: ports.bridge,
+    // absent in local mode (widgetPlan): no upgrade is attempted
+    ...(plan.live && ports.live ? { live: ports.live } : {}),
     claim: claimDocument,
     chrome,
     openInDesignIQ: { available: () => linkFor() !== undefined, run: openInDesignIQ },
-    extras: spec.extras && ((engine) => spec.extras!({ app, engine, readonly: cfg.readonly, chrome })),
+    extras:
+      spec.extras && ((engine) => spec.extras!({ app, engine, readonly: cfg.readonly, chrome, withTodos: plan.todos })),
     // both mounts (the superseded freeze re-mounts a viewer): the zoom group,
     // Tools and the layout follow engine.view, the DRD | Table switch an
     // engine with views (dmn)
@@ -244,6 +237,7 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
           chrome,
           hasLoaded: () => lc?.hasLoaded() ?? false,
           onToolArgs: (args) => lc?.load(args) ?? Promise.resolve(),
+          ...(cfg.local ? { local: true, onOpened: (repo: string) => lc?.bindRepo(repo) ?? Promise.resolve() } : {}),
         });
       },
       (err: unknown) => {
