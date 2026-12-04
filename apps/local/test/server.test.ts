@@ -635,7 +635,8 @@ test("two conversations on one mcpb process: a pin set in one makes a write with
   assert.ok(existsSync(join(b, "processes/d.owm")) && !existsSync(join(a, "processes/d.owm")), "each in its folder");
 
   // the plugin kind serves one conversation per process: there a pin moves its writes
-  const code = await open("plugin one conversation", { kind: "plugin", roots: [a] });
+  // (within the client's roots: a pin outside them needs root for a write, folder.test.ts)
+  const code = await open("plugin one conversation", { kind: "plugin", roots: [a, b] });
   await code.call("use_folder", { path: b });
   const moved = await code.call("create_model", { path: "processes/e.owm" });
   assert.ok(!moved.isError, "plugin: after a pin a write without root goes to the pinned folder");

@@ -17,8 +17,9 @@
  *   d  the working directory
  * Precedence per call: an explicit `root` argument, then the use_folder pin, then
  * detection. In the `mcpb` kind (one process may serve several conversations), a
- * write without `root` is refused once the process has a pin or has used more
- * than one root. A widget names the root it loaded from by its root id
+ * write without `root` is refused once the process has a pin, or when the folder
+ * it resolves to would make more than one root this process used. A pin or a
+ * `root` is held against the client's roots asked afresh, as detection is. A widget names the root it loaded from by its root id
  * (`<basename>@<8 hex>`), which maps back only to a root this process has used
  * that still holds a designiq.yml.
  *
@@ -228,7 +229,7 @@ export type FolderRefusalCode =
   | "folder/candidates"
   /** a `root` or use_folder path that is not an absolute folder inside a content repository */
   | "folder/invalid-root"
-  /** mcpb kind: a write needs `root` once the process has a pin or has used more than one root */
+  /** mcpb kind: a write needs `root` once the process has a pin or would have used more than one root */
   | "folder/root-required"
   /** the chosen repository lies outside every root the client offered: a write there needs `root` */
   | "folder/outside-roots"
@@ -343,18 +344,45 @@ export class FolderState {
   /**
    * The folder a model-visible tool acts on: `root` (searched upward), then the
    * pin, then detection. `write` applies the write rules: in the mcpb kind a write
-   * without `root` is refused once the process has a pin or has used more than one
-   * root, and in both kinds a repository outside every root the client offered
-   * needs `root` for a write.
+   * without `root` is refused once the process has a pin, or when the folder it
+   * resolves to is not the only root the process used so far; in both kinds a
+   * repository outside every root the client offered needs `root` for a write.
    */
   async resolve(req: { root?: string; write?: boolean; trigger?: string } = {}): Promise<FolderAnswer> {
+    const trigger = req.trigger ?? "a tool call";
     const explicit = usable(req.root);
     if (explicit !== undefined) {
       const found = this.#searchFrom(explicit, "root");
       if (!found.ok) return found;
+      await this.#freshRoots(trigger);
       return this.#answer(found.root, "root");
     }
-    if (req.write && this.kind === "mcpb" && (this.#pin !== undefined || this.#used.size > 1)) {
+    if (req.write && this.kind === "mcpb" && this.#pin !== undefined) {
+      return {
+        ok: false,
+        code: "folder/root-required",
+        message:
+          "A folder was pinned with use_folder in this designIQ process, possibly by another conversation, so a " +
+          "write needs `root`: pass the absolute path of the folder this conversation works in.",
+      };
+    }
+    const usedBefore = [...this.#used.keys()];
+    let answer: FolderAnswer;
+    if (this.#pin !== undefined && this.#probe.configFileAt(this.#pin) !== undefined) {
+      await this.#freshRoots(trigger);
+      answer = this.#answer(this.#pin, "pin");
+    } else {
+      if (this.#pin !== undefined) {
+        this.#log(`designiq.yml is gone from the pinned folder ${this.#pin}; detecting again`);
+        this.#pin = undefined;
+      }
+      answer = await this.#fromDetection(trigger);
+    }
+    if (!answer.ok || !req.write) return answer;
+    // the rule holds for the folder this call resolved to: a roots change between
+    // two calls must not carry one write without `root` into the new folder
+    const resolved = answer.root;
+    if (this.kind === "mcpb" && usedBefore.some((r) => r !== resolved)) {
       return {
         ok: false,
         code: "folder/root-required",
@@ -363,17 +391,7 @@ export class FolderState {
           "the folder this conversation works in.",
       };
     }
-    let answer: FolderAnswer;
-    if (this.#pin !== undefined && this.#probe.configFileAt(this.#pin) !== undefined) {
-      answer = this.#answer(this.#pin, "pin");
-    } else {
-      if (this.#pin !== undefined) {
-        this.#log(`designiq.yml is gone from the pinned folder ${this.#pin}; detecting again`);
-        this.#pin = undefined;
-      }
-      answer = await this.#fromDetection(req.trigger ?? "a tool call");
-    }
-    if (answer.ok && req.write && answer.outsideRoots) {
+    if (answer.outsideRoots) {
       return {
         ok: false,
         code: "folder/outside-roots",
@@ -539,6 +557,17 @@ export class FolderState {
       return refuse(`${noun}: no designiq.yml in ${abs} or above it (the search stops below the home folder).`);
     }
     return { ok: true, root };
+  }
+
+  /**
+   * The client's roots up to date before an answer that did not come from
+   * detection (a pin, `root`) is held against them: asked when none were asked
+   * yet, after list_changed (a pinned process detects no further) and on every
+   * call for a client without listChanged.
+   */
+  async #freshRoots(trigger: string): Promise<void> {
+    const polled = this.#last?.roots?.supported === true && !this.#last.roots.listChanged;
+    if (this.#stale || polled || this.#last === undefined) await this.#detect(trigger, polled);
   }
 
   /** the detected folder, re-detected when needed */
