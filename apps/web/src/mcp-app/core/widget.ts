@@ -18,8 +18,8 @@
  *
  * designIQ local (ADR 0010; the boot's `local`) composes the same widget with
  * the plan of core/local.ts: no live upgrade, no Todos card, no deep link (its
- * boot has no publicUrl) and its own "Ask the assistant" text. Everything else
- * is the Live Host's path.
+ * boot has no publicUrl), the change probe (core/change-probe.ts) and its own
+ * "Ask the assistant" text. Everything else is the Live Host's path.
  * Bundle-only (imports the App and the DOM): never loaded by a test.
  */
 import { fileDeepLink, repoDeepLink } from "@designiq/contracts/deep-link";
@@ -28,8 +28,10 @@ import type { App } from "@modelcontextprotocol/ext-apps";
 
 import { bootConfig, claimDocument, makeApp } from "../bridge.ts";
 import type { WidgetChrome } from "../chrome/contracts.ts";
+import { pageSignals } from "../chrome/visibility.ts";
 import { loadInlinedFont, WIDGET_FONT } from "../font.ts";
 import { downloadExport, mountChrome, openExternal, showLoadFailure, wireApp } from "../shell.ts";
+import { startChangeProbe } from "./change-probe.ts";
 import type { DecisionViews, EngineFactory, WidgetEngine } from "./engine.ts";
 import { createWidgetLifecycle, type DocRef, type WidgetExtras, type WidgetLifecycle } from "./lifecycle.ts";
 import { localAskText, widgetPlan } from "./local.ts";
@@ -222,6 +224,36 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
     },
   });
 
+  /** designIQ local: reload a clean canvas whose file changed outside it */
+  function probeChanges(): void {
+    const version = ports.version;
+    const life = lc;
+    if (!version || !life) return;
+    startChangeProbe({
+      target: {
+        doc: () => life.linkTarget(),
+        state: () => life.state(),
+        reload: () =>
+          life.reload().then(
+            () => true,
+            (err: unknown) => {
+              showLoadFailure(chrome, err);
+              return false;
+            },
+          ),
+      },
+      version,
+      signals: pageSignals(chrome.els.app),
+      onReloaded: () =>
+        chrome.toast({
+          tone: "info",
+          title: "Loaded the latest version",
+          detail: "The file changed outside this widget.",
+          key: "file-changed",
+        }),
+    });
+  }
+
   // the renderer (when the spec needs one) before the handshake: a failure is
   // a state card with Try again, never a widget that connects without a canvas
   let wired = false;
@@ -239,6 +271,7 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
           onToolArgs: (args) => lc?.load(args) ?? Promise.resolve(),
           ...(cfg.local ? { local: true, onOpened: (repo: string) => lc?.bindRepo(repo) ?? Promise.resolve() } : {}),
         });
+        if (plan.probe) probeChanges();
       },
       (err: unknown) => {
         rendererFailed = true;
