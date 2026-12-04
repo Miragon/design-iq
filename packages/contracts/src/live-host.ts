@@ -981,6 +981,10 @@ export interface LocalAppCallArgs {
   root?: string;
   /** repo-relative model path */
   path: string;
+  /** the widget's registry notation, on a read: a path of another notation is
+   *  refused (path/wrong-notation), so a modeler never loads, and then autosaves
+   *  over, another notation's file */
+  notation?: string;
 }
 
 /** designIQ local (ADR 0010): the app-only `model_version` answer, which an open

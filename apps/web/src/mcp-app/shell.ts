@@ -43,7 +43,7 @@ import { elsewhereDetail, stateActionPlan } from "./core/feedback.ts";
 import type { ChromeKey } from "./core/keymap.ts";
 import { sheetFolds, type WidgetKind } from "./core/layout.ts";
 import { type DocLabel, LoadError, type ModelInput, type SyncState, type ToastSpec } from "./core/lifecycle.ts";
-import { acceptToolInput, openedRepo } from "./core/local.ts";
+import { acceptToolInput, openedRepo, refusedOpen } from "./core/local.ts";
 import { docName, type MenuContext, type MenuItemId, panelOfItem, runModelerItem } from "./core/menu-model.ts";
 import type { PopoverActionId } from "./core/sync-view.ts";
 import { icon, mountIcons } from "./icons.ts";
@@ -627,7 +627,8 @@ export function showLoadFailure(chrome: WidgetChrome, err: unknown): void {
  * load failures into state cards, tell the user when a host never delivers
  * tool input at all (Claude iOS, ext-apps #734 — the alternative is an
  * eternal spinner), and connect. In local mode the open result's `_meta`
- * may name the root id (openedRepo), a bonus some hosts drop.
+ * may name the root id (openedRepo), a bonus some hosts drop, and a refused
+ * open (refusedOpen) stops the load: the widget shows why and saves nothing.
  */
 export function wireApp(
   app: App,
@@ -640,11 +641,15 @@ export function wireApp(
     local?: boolean;
     /** designIQ local: the root id the open result named (lifecycle.bindRepo) */
     onOpened?: (repo: string) => Promise<void>;
+    /** designIQ local: the open call was refused (lifecycle.refuse) */
+    onRefused?: () => void;
   },
 ): void {
   const { chrome } = opts;
   const local = opts.local === true;
+  let refused = false;
   app.ontoolinput = (params) => {
+    if (refused) return;
     const verdict = acceptToolInput((params.arguments ?? {}) as Record<string, unknown>, local);
     if ("card" in verdict) {
       chrome.setStatus(verdict.status);
@@ -656,12 +661,22 @@ export function wireApp(
   const onOpened = opts.onOpened;
   if (local && onOpened) {
     app.ontoolresult = (result) => {
+      const reason = refusedOpen(result);
+      if (reason !== undefined) {
+        // a modeler opened on a file the server refused (another notation's,
+        // say) must not load it, and above all never autosave over it
+        refused = true;
+        opts.onRefused?.();
+        chrome.setStatus("The open call was refused");
+        chrome.showState({ kind: "open-refused", error: reason });
+        return;
+      }
       const repo = openedRepo(result);
       if (repo) onOpened(repo).catch((err: unknown) => showLoadFailure(chrome, err));
     };
   }
   setTimeout(() => {
-    if (opts.hasLoaded()) return;
+    if (refused || opts.hasLoaded()) return;
     chrome.setStatus("No tool input received — open this connector in claude.ai or Claude Desktop.");
     chrome.showState({ kind: "no-input" });
   }, 8000);

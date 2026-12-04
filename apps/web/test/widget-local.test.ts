@@ -24,6 +24,7 @@ import {
   localAskText,
   OPEN_RESULT_REPO_META,
   openedRepo,
+  refusedOpen,
   widgetPlan,
 } from "../src/mcp-app/core/local.ts";
 import { widgetPorts } from "../src/mcp-app/core/ports.ts";
@@ -88,6 +89,15 @@ test("the open result's root id, when its _meta made it through", () => {
   }
 });
 
+test("a refused open's reason, as the result's text; nothing for an open that went through", () => {
+  const refusal = "Refused: processes/a.bpmn is not a Wardley map (.owm .wmap). Open it with open_bpmn_modeler.";
+  assert.equal(refusedOpen({ isError: true, content: [{ type: "text", text: refusal }] }), refusal);
+  assert.equal(refusedOpen({ isError: true }), "The open call was refused.", "a host that dropped the text");
+  for (const result of [undefined, {}, { content: [{ type: "text", text: "Opened" }] }, { isError: false }]) {
+    assert.equal(refusedOpen(result), undefined);
+  }
+});
+
 // ── Ask the assistant ──────────────────────────────────────────────────────
 
 test("ask the assistant, local: the path and a one-line error, no word of the parser's message, no 'fix the file'", () => {
@@ -121,7 +131,7 @@ test("ask the assistant, local: a path is one bounded line", () => {
 
 // ── the ports (core/ports.ts) with a recording App ──────────────────────────
 
-test("ports, local: the read names the root first and the root id once known, the key rides along, no live port", async () => {
+test("ports, local: the read names the root first and the root id once known, and the widget's notation; the key rides along, no live port", async () => {
   const f = fakeApp();
   const widgetKey = canary();
   bindWidgetKey(f.app, widgetKey);
@@ -142,9 +152,9 @@ test("ports, local: the read names the root first and the root id once known, th
   assert.deepEqual(
     f.calls.map((c) => [c.name, strip(c.args)]),
     [
-      ["get_model_content", { path: PATH, root: "/work/models" }],
-      ["get_model_content", { path: PATH, repo: ROOT }],
-      ["get_model_content", { path: PATH }],
+      ["get_model_content", { path: PATH, root: "/work/models", notation: "wardley" }],
+      ["get_model_content", { path: PATH, repo: ROOT, notation: "wardley" }],
+      ["get_model_content", { path: PATH, notation: "wardley" }],
       ["save_model_content", { repo: ROOT, path: PATH, content: "next", baseVersion: "v1", lint: "warn" }],
       ["model_version", { repo: ROOT, path: PATH }],
     ],
@@ -234,8 +244,8 @@ test("local load: the read resolves the root id; the claim, the menu and every l
   assert.deepEqual(
     f.calls.filter((c) => c.name === "get_model_content").map((c) => c.args),
     [
-      { path: PATH, root: "/work/models" },
-      { path: PATH, repo: ROOT },
+      { path: PATH, root: "/work/models", notation: "wardley" },
+      { path: PATH, repo: ROOT, notation: "wardley" },
     ],
   );
 });
@@ -286,13 +296,38 @@ test("a read that names no repository for an input without one fails as a read",
   assert.equal(lc.document(), undefined);
 });
 
+// ── a refused open (refuse) ─────────────────────────────────────────────────
+
+test("a refused open: the read in flight never reaches the canvas, nothing saves, a later input loads nothing", async () => {
+  const { lc, f, engine, claim, chrome } = localSetup();
+  const first = lc.load({ path: PATH });
+  lc.refuse();
+  await first;
+  assert.deepEqual(engine.imported, [], "the file never reached the canvas");
+  assert.deepEqual(claim.keys, []);
+  assert.equal(lc.document(), undefined);
+  await lc.load({ path: PATH });
+  assert.equal(f.calls.filter((c) => c.name === "get_model_content").length, 1, "no read after the refusal");
+  assert.equal(chrome.sync.at(-1)?.kind, "inactive");
+
+  // a canvas that landed before the refusal arrived saves nothing either
+  const landed = localSetup();
+  await landed.lc.load({ path: PATH });
+  landed.lc.refuse();
+  landed.engine.fire.dirty();
+  await tick(40);
+  assert.ok(!landed.f.calls.some((c) => c.name === "save_model_content"), "no autosave");
+  await landed.lc.save();
+  assert.ok(!landed.f.calls.some((c) => c.name === "save_model_content"), "no save on request");
+});
+
 // ── the open result's root id (bindRepo) ────────────────────────────────────
 
 test("bound before the first load: the first read names that root id, not the input's root", async () => {
   const { lc, f } = localSetup();
   await lc.bindRepo(ROOT);
   await lc.load({ path: PATH, root: "/work/models" });
-  assert.deepEqual(f.calls[0]?.args, { path: PATH, repo: ROOT });
+  assert.deepEqual(f.calls[0]?.args, { path: PATH, repo: ROOT, notation: "wardley" });
 });
 
 test("bound while the first read is out, which came from another root: the widget reads again from the bound one", async () => {
@@ -304,7 +339,10 @@ test("bound while the first read is out, which came from another root: the widge
   await first;
   assert.deepEqual(
     f.calls.filter((c) => c.name === "get_model_content").map((c) => c.args),
-    [{ path: PATH }, { path: PATH, repo: ROOT }],
+    [
+      { path: PATH, notation: "wardley" },
+      { path: PATH, repo: ROOT, notation: "wardley" },
+    ],
   );
   assert.deepEqual(engine.imported, ["v1"], "only the bound root's file reached the canvas");
   assert.deepEqual(claim.keys, [roomName(ROOT, PATH)]);
@@ -318,7 +356,7 @@ test("bound after landing: the same root changes nothing; another one reloads a 
   assert.equal(clean.f.calls.filter((c) => c.name === "get_model_content").length, 1);
   clean.setDisk({ repo: OTHER, content: "v9" });
   await clean.lc.bindRepo(OTHER);
-  assert.deepEqual(clean.f.calls.at(-1)?.args, { path: PATH, repo: OTHER });
+  assert.deepEqual(clean.f.calls.at(-1)?.args, { path: PATH, repo: OTHER, notation: "wardley" });
   assert.deepEqual(clean.engine.imported, ["v1", "v9"]);
   assert.deepEqual(clean.lc.document(), { repo: OTHER, path: PATH });
 

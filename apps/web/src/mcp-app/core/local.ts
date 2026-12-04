@@ -48,6 +48,23 @@ export function openedRepo(result: { _meta?: unknown; isError?: boolean } | unde
   return typeof repo === "string" && repo !== "" ? repo : undefined;
 }
 
+/**
+ * The reason designIQ local refused the open call (its result's text), when the
+ * host passed the failed result on; undefined for an open that went through.
+ */
+export function refusedOpen(result: { isError?: boolean; content?: unknown } | undefined): string | undefined {
+  if (!result?.isError) return undefined;
+  const blocks = Array.isArray(result.content) ? (result.content as unknown[]) : [];
+  const text = blocks
+    .flatMap((b) => {
+      const block = b as { type?: unknown; text?: unknown } | null;
+      return block?.type === "text" && typeof block.text === "string" ? [block.text] : [];
+    })
+    .join("\n")
+    .trim();
+  return text || "The open call was refused.";
+}
+
 export type ToolInputVerdict = { input: ModelInput } | { status: string; card: StateKind };
 
 /**

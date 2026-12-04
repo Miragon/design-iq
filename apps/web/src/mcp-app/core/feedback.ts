@@ -295,6 +295,11 @@ export function stateCopy(
       return alert(`The ${notationLabel} modeler could not start`);
     case "frozen-failed":
       return alert("This copy is inactive", "A newer widget in this chat owns this model.");
+    case "open-refused":
+      return alert(
+        `Could not open ${name}`,
+        "designIQ refused to open it, so this modeler shows and saves nothing. Its reason is below; ask the assistant to open the right file.",
+      );
   }
 }
 

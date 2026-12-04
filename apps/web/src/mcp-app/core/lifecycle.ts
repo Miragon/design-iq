@@ -243,7 +243,8 @@ export interface PeerLabel {
 }
 
 /** the §5.3 dead ends — centred, the work chrome hidden. The lifecycle raises
- *  only `frozen-failed`; wireApp the boot and load ones (loading itself rides
+ *  only `frozen-failed`; wireApp the boot and load ones and designIQ local's
+ *  `open-refused` (loading itself rides
  *  setSync({kind:"loading"})). `name` defaults to the last setDocument's. */
 export type StateKind =
   | "booting"
@@ -253,7 +254,8 @@ export type StateKind =
   | "read-failed"
   | "import-failed"
   | "renderer-failed"
-  | "frozen-failed";
+  | "frozen-failed"
+  | "open-refused";
 export interface StateCard {
   kind: StateKind;
   name?: string;
@@ -395,6 +397,10 @@ export interface WidgetLifecycle<E extends WidgetEngine> {
    *  before this arrived) loads again from it, and so does a landed document
    *  of another root while nothing is unsaved. Rejects like load(). */
   bindRepo(repo: string): Promise<void>;
+  /** designIQ local: the open call was refused (wireApp shows why). A read in
+   *  flight never lands, nothing saves from here, and a later tool input loads
+   *  nothing: the widget was opened on a file it may not show. */
+  refuse(): void;
   /** the tool input of the latest load (Try again) — with the repo it adopted */
   lastInput(): ModelInput | undefined;
   /** true once tool input arrived (set at load START) — wireApp's no-input guard */
@@ -1363,6 +1369,19 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     await load({ ...input, repo });
   }
 
+  /** designIQ local: the open call was refused (see WidgetLifecycle.refuse) */
+  function refuse(): void {
+    if (inactive) return;
+    inactive = true;
+    loading = false;
+    clearTimeout(autosaveTimer);
+    clearFailed();
+    releaseClaim?.();
+    releaseClaim = undefined;
+    chrome.setSaveButton({ enabled: false });
+    syncNow();
+  }
+
   return {
     load,
     save: async () => {
@@ -1396,6 +1415,7 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
       if (input) await load(input);
     },
     bindRepo,
+    refuse,
     lastInput: () => input,
     hasLoaded: () => input !== undefined,
     document: () => ref,

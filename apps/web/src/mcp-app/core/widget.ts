@@ -271,7 +271,13 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
           chrome,
           hasLoaded: () => lc?.hasLoaded() ?? false,
           onToolArgs: (args) => lc?.load(args) ?? Promise.resolve(),
-          ...(cfg.local ? { local: true, onOpened: (repo: string) => lc?.bindRepo(repo) ?? Promise.resolve() } : {}),
+          ...(cfg.local
+            ? {
+                local: true,
+                onOpened: (repo: string) => lc?.bindRepo(repo) ?? Promise.resolve(),
+                onRefused: () => lc?.refuse(),
+              }
+            : {}),
         });
         if (plan.probe) probeChanges();
       },

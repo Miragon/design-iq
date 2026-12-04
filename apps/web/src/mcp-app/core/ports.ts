@@ -8,9 +8,9 @@
  *  - the Live Host: the read names the repo, the input's `id` and the
  *    widget's notation; a save report names repo and path; the live upgrade
  *    mints a ticket (mint_ws_ticket + tryLive).
- *  - designIQ local (ADR 0010): the read names the path plus the root id once
- *    a read resolved it (the lifecycle adopts it into the input), else the open
- *    call's `root`; the report is bridge.ts savedReport's one bounded line;
+ *  - designIQ local (ADR 0010): the read names the path and the widget's
+ *    notation plus the root id once a read resolved it (the lifecycle adopts it
+ *    into the input), else the open call's `root`; the report is bridge.ts savedReport's one bounded line;
  *    no live upgrade; model_version answers the probe. The widget key rides on
  *    the app-only calls through bridge.ts (makeApp).
  */
@@ -53,11 +53,15 @@ const hostRef = (input: ModelInput, notation: string): ModelRef => ({
   notation,
 });
 
-/** designIQ local's read: the adopted root id, else the open call's root */
-function localRef(input: ModelInput): LocalContentRef {
+/**
+ * designIQ local's read: the adopted root id, else the open call's root, and the
+ * widget's notation, so the server refuses a path of another one (a Wardley
+ * modeler opened on a .bpmn would otherwise load it and autosave over it)
+ */
+function localRef(input: ModelInput, notation: string): LocalContentRef {
   const path = input.path ?? "";
-  if (input.repo !== undefined) return { repo: input.repo, path };
-  return input.root !== undefined ? { root: input.root, path } : { path };
+  if (input.repo !== undefined) return { repo: input.repo, path, notation };
+  return input.root !== undefined ? { root: input.root, path, notation } : { path, notation };
 }
 
 export function widgetPorts(app: App, boot: BootConfig, o: PortOptions): WidgetPorts {
@@ -70,7 +74,7 @@ export function widgetPorts(app: App, boot: BootConfig, o: PortOptions): WidgetP
     // they are long registered: the read is a host round-trip)
     load: async (input) => {
       const [content] = await Promise.all([
-        getModelContent(app, local ? localRef(input) : hostRef(input, o.notation)),
+        getModelContent(app, local ? localRef(input, o.notation) : hostRef(input, o.notation)),
         ready,
       ]);
       return content;
