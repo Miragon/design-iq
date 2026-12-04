@@ -250,8 +250,16 @@ export interface StateCopy {
   role: "status" | "alert";
 }
 
-/** the §5.3 copy — `name` is the stem from the tool input (never "Loading…") */
-export function stateCopy(card: { kind: StateCardKind; name?: string | undefined }, notationLabel: string): StateCopy {
+/**
+ * The §5.3 copy — `name` is the stem from the tool input (never "Loading…").
+ * `local`: designIQ local serves the widget from a folder on the user's
+ * computer, so there is no designIQ app to open the model in.
+ */
+export function stateCopy(
+  card: { kind: StateCardKind; name?: string | undefined },
+  notationLabel: string,
+  local = false,
+): StateCopy {
   const name = card.name?.trim() || "the model";
   const alert = (title: string, help?: string): StateCopy => ({
     title,
@@ -277,7 +285,9 @@ export function stateCopy(card: { kind: StateCardKind; name?: string | undefined
       return alert(
         `Could not load ${name}`,
         // no guessed cause: the card shows designIQ's own reason right below
-        "designIQ did not return the model. Its reason is below; try again, or open the model in designIQ.",
+        local
+          ? "designIQ did not return the model. Its reason is below; try again, or ask the assistant to open it again."
+          : "designIQ did not return the model. Its reason is below; try again, or open the model in designIQ.",
       );
     case "import-failed":
       return alert(`${name} could not be displayed`);
@@ -286,6 +296,21 @@ export function stateCopy(card: { kind: StateCardKind; name?: string | undefined
     case "frozen-failed":
       return alert("This copy is inactive", "A newer widget in this chat owns this model.");
   }
+}
+
+/**
+ * Where a toast sends the user when the widget cannot do something itself: the
+ * model in designIQ, or with designIQ local, where the model is, the file in
+ * the user's folder, which the user (never the assistant) may open.
+ */
+export function elsewhereDetail(what: "export" | "fix", local: boolean): string {
+  if (what === "export")
+    return local
+      ? "The model is a file in your folder: open it there with an app that exports it."
+      : "Open the model in designIQ to export it.";
+  return local
+    ? "Open the file in an editor on your computer and fix it there."
+    : "Open the model in designIQ and fix it there.";
 }
 
 export type StateActionId = "retry" | "open" | "ask";

@@ -57,6 +57,23 @@ test("the host saves an SVG as text and a PNG as base64, named after the model",
   assert.deepEqual(toasts, [], "the host confirms a download itself");
 });
 
+test("designIQ local: a client that cannot save files is pointed at the file in the user's folder", async () => {
+  const { downloadExport } = await import("../src/mcp-app/shell.ts");
+  const toasts: ToastSpec[] = [];
+  const file = async () => ({ name: "map.svg", mimeType: "image/svg+xml", data: "<svg/>" });
+  await downloadExport(fakeApp(false).app, file, (t) => void toasts.push(t), true);
+  assert.deepEqual(
+    toasts.map((t) => [t.tone, t.title, t.detail]),
+    [
+      [
+        "danger",
+        "Your client cannot save files from this widget",
+        "The model is a file in your folder: open it there with an app that exports it.",
+      ],
+    ],
+  );
+});
+
 test("no download capability, a declined download and a failed build each say so", async () => {
   const { downloadExport } = await import("../src/mcp-app/shell.ts");
   const toasts: ToastSpec[] = [];

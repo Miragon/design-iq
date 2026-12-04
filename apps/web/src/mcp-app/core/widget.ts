@@ -33,6 +33,7 @@ import { loadInlinedFont, WIDGET_FONT } from "../font.ts";
 import { downloadExport, mountChrome, openExternal, showLoadFailure, wireApp } from "../shell.ts";
 import { startChangeProbe } from "./change-probe.ts";
 import type { DecisionViews, EngineFactory, WidgetEngine } from "./engine.ts";
+import { elsewhereDetail } from "./feedback.ts";
 import { createWidgetLifecycle, type DocRef, type WidgetExtras, type WidgetLifecycle } from "./lifecycle.ts";
 import { localAskText, widgetPlan } from "./local.ts";
 import { widgetPorts } from "./ports.ts";
@@ -125,6 +126,7 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
     noun: spec.noun,
     readonly: cfg.readonly,
     ...(cfg.publicUrl ? { publicUrl: cfg.publicUrl } : {}),
+    local: cfg.local === true,
     actions: {
       save: () => void lc?.save(),
       reload: () => void lc?.reload().catch((err: unknown) => showLoadFailure(chrome, err)),
@@ -153,7 +155,7 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
               chrome.toast({
                 tone: "danger",
                 title: "Your client refused the prompt",
-                detail: "Open the model in designIQ and fix it there.",
+                detail: elsewhereDetail("fix", cfg.local === true),
               });
             }
           },
@@ -192,7 +194,7 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
             const doc = lc?.linkTarget();
             return doc ? modelStem(doc.path) : spec.notation;
           },
-          download: (build) => downloadExport(app, build, (t) => chrome.toast(t)),
+          download: (build) => downloadExport(app, build, (t) => chrome.toast(t), cfg.local === true),
         },
       }),
     bridge: ports.bridge,
