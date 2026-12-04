@@ -1,0 +1,114 @@
+---
+name: designiq-local
+description: Work with the models of a designIQ content repository (a folder with a designiq.yml, legacy bpmiq.yml) through the designIQ local MCP tools - BPMN processes, DMN decisions, Wardley Maps, Team Topologies, Event Storming boards, Context Maps, Value Chains, Markdown documents and boards. Use whenever the user asks about, explains, changes, creates, validates or wants to open a model there. Claude never reads, greps, cats, diffs or prints a model file itself.
+---
+
+# designIQ local
+
+This plugin starts designIQ local, an MCP server (`designiq-local`) on the content repository of
+this session, and a guard hook. The server reads and writes the model files; you see outlines,
+counts, ids, names and findings, never a model file's text (ADR 0010). Ground every answer in
+what the tools return.
+
+## Before you start: Node 20 and npx
+
+- The server starts with `npx -y @miragon/design-iq-local@5 --kind plugin` and the guard hook
+  with `node`. Both need Node 20 or later, with `npx` on the `PATH` of every terminal, IDE and
+  Desktop Code tab session.
+- Without it, Claude Code reports the MCP server `designiq-local` as failed, and the guard hook
+  cannot start, so Claude Code runs your tools unguarded. Tell the user (`node --version` shows
+  what they have; Node comes from nodejs.org or their package manager), and keep the rule below
+  all the same.
+- The tools may be deferred: find them with ToolSearch (for example "designiq get_outline").
+  Their full names start with `mcp__plugin_design-iq-local_designiq-local__`.
+
+## The rule: never read a model file yourself
+
+A model file is a file with a registered extension in the models folder that the root
+`designiq.yml` names: `.bpmn`, `.dmn`, `.owm`, `.wmap`, `.tt`, `.ttm.json`, `.storm`, `.cm.json`,
+`.vc.json`, `.md`, `.board`, and a decision's `<stem>.tests.yaml` next to its `.dmn`.
+
+- Never read, grep, cat, head, diff or print one with your own tools (Read, Grep, Bash, git, a
+  script, a language runtime), and never paste its text into the conversation. Use the tools
+  below.
+- The guard hook denies Read, Edit, Write, NotebookEdit and Grep on model files, a Grep in content
+  mode over the models folder, Bash commands that name a model file or the models folder, git
+  commands that print patches or blobs of model files, and the validator CLI without
+  `--sanitize`. When it denies a call, do not look for another way to the text: follow its reason.
+- Markdown documents are the exception: Edit is allowed (a document over 16 KB needs a Read with
+  `offset` and `limit` first), a Write over an existing document is not.
+- Glob, `git status`, `git add`, `git commit` and `git diff --stat` stay allowed.
+
+## Find the content repository
+
+- The server searches upward from the project directory for a `designiq.yml` (legacy
+  `bpmiq.yml`) and stops below `$HOME`. Without one, every tool says which folders it searched.
+- With several candidates, ask the user which one, then pass `root` (an absolute path) to the
+  tools or call `use_folder(path)`.
+- `whereami` shows what the server sees (client, roots, the rule that chose the folder, runtime):
+  paths and names only.
+- `init_content_repo(path, models?)` writes a `designiq.yml` only after the user has confirmed it.
+- In an existing repository, `.gitignore` should list `.*.designiq-lock` and `.designiq-*.tmp`,
+  which an interrupted save leaves behind.
+
+## Read
+
+- `list_models(notation?)`: path, notation, name, a one-line summary and finding counts per model.
+- `get_outline(path, view?)`: the model as compact text within a budget. Views: `element` (one
+  element; for Wardley and Event Storming also its own DSL line, the exact `find` for
+  `edit_text`), `around` and `depth`, `scope`, `find`, `rules` (a range of a DMN table),
+  `section` (one Markdown section, paged at 8 KB). A long result ends with "+N more" and names the
+  view that shows the rest.
+- `validate(path?)`: the platform validator plus the decision tests, with sanitized findings.
+
+## Change
+
+| Notation       | You change it with                             | A person changes it in             |
+| -------------- | ---------------------------------------------- | ---------------------------------- |
+| BPMN           | `edit_model` (`describe_operations` lists ops) | `open_modeler`                     |
+| DMN            | nothing; try it with the decision tools below  | `open_decision_modeler`            |
+| Wardley Map    | `edit_text`                                    | `open_wardley_modeler`             |
+| Event Storming | `edit_text`                                    | `open_event_storming_modeler`      |
+| Team Topology  | nothing yet                                    | `open_team_topology_modeler`       |
+| Context Map    | nothing yet                                    | `open_context_map_modeler`         |
+| Value Chain    | nothing yet                                    | `open_value_chain_modeler`         |
+| Markdown       | `edit_text`, or Edit                           | any editor                         |
+| Board          | nothing yet                                    | a text editor, checked by validate |
+
+- `edit_text(path, find, replace, baseVersion?)` replaces one exact, unique match. Take `find`
+  from `get_outline` (view `element` or `section`); never guess a file's text. A refusal gives
+  the number of matches and where they are, never text.
+- `edit_model(path, ops[], dryRun?, baseVersion?, lint?)` applies operations that name ids or
+  names, never coordinates. Try a larger change with `dryRun` first. An edit that adds
+  validation errors is refused unless `lint` is `"warn"`.
+- `create_model(path, title)` makes a new model of any notation from a template.
+- DMN: `simulate_decision`, `analyze_decision` and `run_decision_tests` read and try a decision.
+- After any change, run `validate` and fix its errors first.
+
+## Show a modeler
+
+The `open_*` tools (`open_modeler`, `open_decision_modeler`, `open_wardley_modeler`,
+`open_team_topology_modeler`, `open_event_storming_modeler`, `open_context_map_modeler`,
+`open_value_chain_modeler`) open a model in its modeler where the app renders MCP Apps. Claude
+Code (terminal, IDE, Desktop Code tab) shows no modeler for a plugin's server, and the tool's
+answer says so: tell the user to open the model in Claude Desktop with the designIQ desktop
+extension. Never claim that a modeler is open, and never read the file instead.
+
+## git
+
+- `git status`, `git add`, `git commit` and `git log` without `-p` work as usual.
+- To see what changed in a model, run `git diff --stat` (or `--name-only`, `--name-status`), then
+  `get_outline` and `validate` on the changed models. `git diff`, `git show`, `git log -p`,
+  `git blame` and `git grep` over the models folder are denied.
+
+## What the guard does not cover
+
+The rule holds where the hook cannot see, too:
+
+- Bash that reaches a file through a glob, a variable, a script or a language runtime.
+- A file the user @-mentions, and the selection an IDE integration sends along.
+- Text Claude Code replays itself: Edit results, and its notices that a file changed (a Markdown
+  model the server or a modeler changed).
+- Filesystem extensions in Claude Desktop, Claude Desktop's Chat (it ignores plugin hooks), the
+  file tools of Cowork, and a Code tab with the desktop extension but without this plugin.
+- The host's logs, wherever the hook does not run, and every session without Node on the `PATH`.
