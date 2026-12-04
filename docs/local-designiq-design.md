@@ -501,8 +501,9 @@ There is no `view: "source"` on any tool.
 
 A `get_outline` result has a default budget (4 to 8 KB, fixed with the leak test): a summary
 first, then "+N more" with the view that shows the rest (`element`, `find`, `rules` with a
-range). Free text (BPMN documentation and text annotations, notes, rule annotations, board notes)
-is cut per item to about 120 characters, with a pointer to `view: "element"`.
+range). Free text (names, BPMN documentation and text annotations, notes, rule annotations, board
+notes) is cut per item to about 120 characters, with a pointer to `view: "element"`, in every view
+but `element`; a BPMN `find` hit included, whose label the engine prints whole.
 
 The budget exists because the user's rule is about volume as well as syntax, and derived text has
 volume too: a Wardley outline is 189 % of the file's size, and a DMN table with hundreds of rules

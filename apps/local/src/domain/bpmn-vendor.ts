@@ -55,7 +55,9 @@ export interface ExtensionFacts {
 export type EngineView =
   | {
       readonly kind: "model";
-      readonly processes: ReadonlyArray<VendorFacts & { readonly nodes: readonly NodeFacts[] }>;
+      readonly processes: ReadonlyArray<
+        VendorFacts & { readonly name?: string | undefined; readonly nodes: readonly NodeFacts[] }
+      >;
     }
   | {
       readonly kind: "element";
@@ -65,7 +67,8 @@ export type EngineView =
 
 /** what the engine saw for an outline: show's view or find's hits */
 export type EngineSeen =
-  { readonly view: EngineView } | { readonly hits: ReadonlyArray<{ readonly match?: string | undefined }> };
+  | { readonly view: EngineView }
+  | { readonly hits: ReadonlyArray<{ readonly name?: string | undefined; readonly match?: string | undefined }> };
 
 /** the line that takes the place of one that would still show a vendor value */
 export const VENDOR_LINE_LEFT_OUT =

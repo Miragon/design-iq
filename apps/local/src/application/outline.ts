@@ -21,10 +21,12 @@ import { byExtension, byId } from "@designiq/notations";
 import { deriveView } from "@designiq/notations/derive";
 import { extractModelGraph } from "@designiq/notations/extract";
 
+import { cutLongNames } from "../domain/bpmn-names.ts";
 import { type EngineSeen, withoutVendorValues } from "../domain/bpmn-vendor.ts";
 import { engineOutlineLines } from "../domain/engine-words.ts";
 import {
   cut,
+  CUT_NOTE,
   ELEMENT_TEXT_CAP,
   fitBudget,
   outline,
@@ -170,12 +172,13 @@ async function bpmnOutline(
         (errors > 0 ? "; an edit saves only without errors unless lint is warn" : "");
   const label = byId("bpmn")?.label ?? "BPMN";
   const header = `${cut(wire.path, 300)} · ${label} · ${countsLine(counts)}`;
+  // a name longer than ITEM_TEXT_CAP is cut in every view but element, which shows it whole
+  const named = cutLongNames(withoutVendorValues(wire.outline, seen), seen);
   const lines = [
     versionLine(wire.baseVersion),
     gateLine,
-    ...engineOutlineLines(withoutVendorValues(wire.outline, seen), idsOf(path, text)).map((l) =>
-      capLine(l, ELEMENT_TEXT_CAP),
-    ),
+    ...engineOutlineLines(named.text, idsOf(path, text)).map((l) => capLine(l, ELEMENT_TEXT_CAP)),
+    ...(named.cut ? [CUT_NOTE] : []),
   ];
   const fitted = fitBudget(header, lines, OUTLINE_BUDGET);
   return {

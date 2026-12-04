@@ -10,7 +10,7 @@
  */
 import { closestElements } from "@designiq/notations/elements";
 
-import { type Block, cut, ELEMENT_TEXT_CAP, fitBlocks, type FittedText } from "./budget.ts";
+import { type Block, cut, CUT_NOTE, ELEMENT_TEXT_CAP, fitBlocks, type FittedText } from "./budget.ts";
 import { ITEM_TEXT_CAP, type OutlineResult, type OutlineView } from "./types.ts";
 
 export interface Item {
@@ -84,8 +84,6 @@ export interface ViewContext {
   readonly counts: Readonly<Record<string, number>>;
   readonly refuse: Refuse;
 }
-
-const CUT_NOTE = `${"…"} marks text cut at ${ITEM_TEXT_CAP} characters; view element shows more.`;
 
 export function itemLine(item: Item, cap: number = ITEM_TEXT_CAP, withText = true): string {
   const parts = [item.type, cut(item.id, ITEM_TEXT_CAP)];

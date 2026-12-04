@@ -9,6 +9,9 @@ import { ITEM_TEXT_CAP, OUTLINE_BUDGET } from "./types.ts";
 /** what a cut text ends in */
 export const CUT_MARK = "…";
 
+/** the line an outline ends in when it cut an item's text */
+export const CUT_NOTE = `${CUT_MARK} marks text cut at ${ITEM_TEXT_CAP} characters; view element shows more.`;
+
 /** in view "element" an element's free text and its own DSL line are cut at this many characters */
 export const ELEMENT_TEXT_CAP = 1000;
 
