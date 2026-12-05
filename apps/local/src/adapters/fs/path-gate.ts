@@ -16,7 +16,10 @@
  * and a read-only one (`rename` would bypass the flag). A create resolves the
  * deepest existing folder, checks it lies inside the models folder
  * (modelFileRefusal of the missing file) and refuses a path that exists, a
- * dangling link included.
+ * dangling link included, and, on every platform, a name Windows cannot hold
+ * (domain/portable-name.ts), so a repository made here stays portable. The
+ * realpath is the native one throughout, so on Windows and macOS the letter case
+ * of the disk is what the models folder is compared with.
  *
  * Messages echo the caller's path and the server's own words, never file text.
  * The gate guards against mistakes and the server's own tools, not against a
@@ -31,6 +34,7 @@ import { byExtension, NOTATIONS } from "@designiq/notations";
 import { modelFileRefusal } from "@designiq/notations/content";
 import { modelPathRefusal, outsideModelsFolder } from "@designiq/notations/paths";
 
+import { notPortable, notPortableReason } from "../../domain/portable-name.ts";
 import { Refusal } from "../../domain/refusal.ts";
 import type { ContentRepo } from "../../ports/content-store.ts";
 import { isLockName } from "./lock.ts";
@@ -53,6 +57,9 @@ export interface GatedFile {
   /** the notation's registry id; undefined for a test file */
   readonly notation: string | undefined;
 }
+
+/** the realpath the gate compares with: the disk's own spelling, as content-repo.ts canonicalizes the root */
+const NATIVE = { realpath: (p: string): string => realpathSync.native(p) };
 
 const refuse = (code: string, message: string): never => {
   throw new Refusal(code, message);
@@ -94,6 +101,18 @@ export function gatePath(
     refuse("path/not-a-model", `Refused: ${path} is not a ${noun} (extensions: ${extensions.join(" ")}).`);
   }
   const notation = kind === "model" ? byExtension(path)?.id : undefined;
+  if (intent === "create") {
+    // before anything touches the disk: on Windows "con.bpmn" names a device that exists
+    const found = notPortable(path);
+    if (found !== undefined) {
+      throw new Refusal(
+        "path/not-portable",
+        `Refused: ${path} cannot be created: ${notPortableReason(found)}`,
+        undefined,
+        { path, ...found },
+      );
+    }
+  }
 
   const abs = resolve(repo.root, ...segments);
   const outside = outsideModelsFolder(repo.root, repo.models, abs);
@@ -103,7 +122,7 @@ export function gatePath(
 
   if (intent === "create") {
     if (exists(abs)) refuse("path/exists", `Refused: ${path} exists already; create_model never replaces a file.`);
-    const escaped = modelFileRefusal(abs, repo.root, repo.models);
+    const escaped = modelFileRefusal(abs, repo.root, repo.models, NATIVE);
     if (escaped !== undefined) refuse("path/symlink", `Refused: ${path} ${escaped}.`);
     let probe = dirname(abs);
     while (!exists(probe)) probe = dirname(probe);
@@ -119,7 +138,7 @@ export function gatePath(
   } catch {
     return refuse("path/not-found", `Not found: ${path}. list_models shows the models of this repository.`);
   }
-  const escaped = modelFileRefusal(real, repo.root, repo.models);
+  const escaped = modelFileRefusal(real, repo.root, repo.models, NATIVE);
   if (escaped === "is not a regular file") refuse("path/not-a-file", `Refused: ${path} is not a regular file.`);
   if (escaped !== undefined) refuse("path/symlink", `Refused: ${path} ${escaped}.`);
   if (real !== abs) {
