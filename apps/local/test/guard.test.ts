@@ -1014,3 +1014,45 @@ test("names an archiver reads from /dev/fd/0, /proc/self/fd/0 or a process subst
     allowed(bash(command), `standard repo root: ${command}`);
   }
 });
+
+test("a recursive reader that a find hands a folder reads it whole: the find must not print one that holds the models", () => {
+  const prefix = basename(root).slice(0, 8);
+  for (const command of [
+    `find . -path ./processes -prune -o -print | tar -czf ${dest}/o.tgz -T -`,
+    `find . -path ./processes -prune -o -print | rsync -ar --files-from=- . ${dest}/o`,
+    `find . -path ./processes -prune -o -print | pax -w -f ${dest}/o.pax`,
+    `find . -path ./processes -prune -o -print | xargs cp -r -t ${dest}/o`,
+    `find . -maxdepth 0 -type d | tar -czf ${dest}/o.tgz -T -`,
+    `find . -maxdepth 0 -type d | xargs tar -czf ${dest}/o.tgz`,
+    `find . -maxdepth 0 -type d | xargs cp -r -t ${dest}/o`,
+    `find . -maxdepth 0 -type d -exec tar -czf ${dest}/o.tgz {} +`,
+    `find . -maxdepth 0 -type d -exec cp -r {} ${dest}/o \\;`,
+    `find . -type d -name sub | tar -czf ${dest}/o.tgz -T -`,
+    `find src -exec tar -czf ${dest}/o.tgz . \\;`,
+    `find . -depth -path ./processes -prune -o -type f -print | cpio -o`,
+  ]) {
+    denied(bash(command), `standard repo root: ${command}`);
+  }
+  denied(
+    bash(`find . -maxdepth 1 -type d -name '${prefix}*' -exec cp -r {} ${dest}/o \\;`, dirname(root)),
+    "the repository's parent: find -name <repo>* -exec cp -r",
+  );
+  for (const command of [
+    `find . -path ./processes -prune -o -type f -print | tar -czf ${dest}/o.tgz -T -`,
+    `find . -path ./processes -prune -o -type f -print | xargs cp -t ${dest}/o`,
+    `find . -maxdepth 1 -type f | cpio -o > ${dest}/o.cpio`,
+    "find . -maxdepth 1 -type f -exec cat {} +",
+    `find . -name '*.ts' | tar -czf ${dest}/o.tgz -T -`,
+    `find . -name '*.ts' | xargs tar -czf ${dest}/o.tgz`,
+    `find src -maxdepth 0 -type d -exec cp -r {} ${dest}/o \\;`,
+    `find . -mindepth 1 -maxdepth 1 -type d -name src -exec cp -r {} ${dest}/o \\;`,
+    `find . -path ./processes -prune -o -print | cpio -o > ${dest}/o.cpio`,
+  ]) {
+    allowed(bash(command), `standard repo root: ${command}`);
+  }
+  assert.match(
+    bash(`find . -path ./processes -prune -o -print | tar -czf ${dest}/o.tgz -T -`).reason,
+    /-type f -print/,
+    "the reason asks for a find that prints files only",
+  );
+});
