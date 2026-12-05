@@ -1939,11 +1939,10 @@ class Guard {
       const tail = literalTail(alt);
       const open = tail === "" && /[*?[]/.test(alt);
       if (where.where === "models" && (named || open || couldNameModel(tail))) return reasons.bashFolder(where.repo);
-      if (where.where === "above" && couldNameModel(tail)) return reasons.bashFolder(where.repo);
-      // from above, */* and proc*/* reach the models folder's files: as deep as it lies, or deeper
-      if (where.where === "above" && open && reachesModels(named ? alt.slice(slash + 1) : alt, dir, where.repo)) {
-        return reasons.bashFolder(where.repo);
-      }
+      // from above, */*.bpmn and proc*/* reach the models folder's files: as deep as it lies, or deeper; *.md
+      // there names the files beside it
+      const reaching = where.where === "above" && reachesModels(named ? alt.slice(slash + 1) : alt, dir, where.repo);
+      if (reaching && (open || couldNameModel(tail))) return reasons.bashFolder(where.repo);
     }
     return undefined;
   }

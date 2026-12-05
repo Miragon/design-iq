@@ -1293,3 +1293,12 @@ test("rsync applies its filter rules in order, the first that matches deciding, 
     allowed(bash(command), `standard repo root: ${command}`);
   }
 });
+
+test("a glob above the models folder that cannot reach as deep as its files is allowed, whatever its end", () => {
+  for (const command of [`tar czf ${dest}/x.tgz *.md`, "cat *.md | wc -l", "wc -l *.bpmn", "head -n 3 [A-Z]*.md"]) {
+    allowed(bash(command), `standard repo root: ${command}`);
+  }
+  for (const command of ["cat */*.md", "cat p*/order.bpmn", "cat **/*.bpmn", "head -n 3 ./*/*.b*"]) {
+    denied(bash(command), `standard repo root: ${command}`);
+  }
+});
