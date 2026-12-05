@@ -63,7 +63,7 @@ export function openHint(state: ModelerState, path: string, label: string, lines
       return (
         `${opened} No modeler shows here: this designIQ server runs as a Claude Code plugin, which shows no ` +
         "MCP App. Do not read or print the file yourself; tell the user to open the model in Claude Desktop with " +
-        "the designIQ desktop extension."
+        "the designIQ local desktop extension."
       );
   }
 }

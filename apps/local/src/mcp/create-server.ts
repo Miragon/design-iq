@@ -26,6 +26,8 @@ import { registerWidgetResources, servedWidgets } from "./widgets.ts";
 
 /** serverInfo.name: the server key both artifacts use (.mcp.json, the .mcpb manifest) */
 export const SERVER_NAME = "designiq-local";
+/** serverInfo.title: the one name the user sees, in both kinds, as the .mcpb manifest's display_name */
+export const SERVER_TITLE = "designIQ local";
 
 export interface LocalServer {
   readonly server: McpServer;
@@ -37,7 +39,7 @@ export function createLocalServer(deps: ServerDeps): LocalServer {
   const server = new McpServer(
     {
       name: SERVER_NAME,
-      title: deps.kind === "mcpb" ? "designIQ desktop" : "designIQ local",
+      title: SERVER_TITLE,
       version: deps.version,
     },
     { instructions: INSTRUCTIONS },

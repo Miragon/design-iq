@@ -150,6 +150,7 @@ test(
   { skip: SKIP },
   async () => {
     assert.equal(s.client.getServerVersion()?.name, "designiq-local");
+    assert.equal(s.client.getServerVersion()?.title, manifest.display_name, "one name: serverInfo as the manifest");
     assert.equal(s.client.getServerVersion()?.version, manifest.version);
     assert.ok((s.client.getInstructions() ?? "").length > 200, "the server instructions");
     const { tools } = await s.client.listTools();

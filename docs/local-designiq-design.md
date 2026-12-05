@@ -81,7 +81,7 @@ detection](#folder-detection)). It ships as two artifacts (interview, 2026-12-03
 - **The Claude Code plugin `design-iq-local`**: an `.mcp.json` that starts the server, the guard
   hook and a skill. It serves the terminal, the IDE and the Desktop Code tab, and Cowork's tools
   where its session runs on the computer. The folder comes from the project directory.
-- **The Desktop extension "designIQ desktop" (`.mcpb`)**: the same server, bundled, with no
+- **The Desktop extension "designIQ local" (`.mcpb`)**: the same server, bundled, with no
   `user_config`. The user rejected picking the folder at install time on 2026-12-03 (12:34 UTC:
   "beim installieren des plugins den ordner auszuwählen macht doch keinen sinn", choosing the
   folder when installing the plugin makes no sense). Desktop owns the connection, so the widgets
@@ -734,7 +734,7 @@ The result starts "Opened `<path>` (Wardley, N lines)." and then:
 - in the `mcpb` kind without it, that the modeler may not show;
 - in the `plugin` kind, which has no app-only tools ([Registration and the
   kind](#registration-and-the-kind)), that no modeler will show here and the user should open the
-  model in Claude Desktop with the designIQ desktop extension.
+  model in Claude Desktop with the designIQ local desktop extension.
 
 It answers the 2026-12-03 runs, where Claude claimed an open modeler and improvised. Verified:
 self-test; Claude relayed the declared hint on the user's Mac (2026-12-04).
@@ -922,6 +922,12 @@ The bpmn-cli worker is bundled as its own entry.
   decisions package it is not measured yet. It is a release asset that users install themselves:
   the directory no longer accepts `.mcpb` submissions and wants local servers in plugins
   ([MCPB docs][doc-mcpb]), the one route reported not to render widgets ([claude-ai-mcp#274][cam274]).
+- **One name.** What the user sees is "designIQ local" everywhere: the `.mcpb`'s `display_name`,
+  `serverInfo.title` in both kinds, `whereami` and the plugin kind's open hint, which calls the
+  `.mcpb` "the designIQ local desktop extension". The ids stay: server `designiq-local` (so the
+  tool names are unchanged), plugin and extension `design-iq-local`. Spike 3's server was named
+  `designiq-desktop`, and `serverInfo.title` said "designIQ desktop" in the `mcpb` kind until
+  2026-12-05.
 
 ### Windows
 

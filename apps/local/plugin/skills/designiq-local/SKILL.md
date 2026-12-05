@@ -105,7 +105,7 @@ The `open_*` tools (`open_modeler`, `open_decision_modeler`, `open_wardley_model
 `open_team_topology_modeler`, `open_event_storming_modeler`, `open_context_map_modeler`,
 `open_value_chain_modeler`) open a model in its modeler where the app renders MCP Apps. Claude
 Code (terminal, IDE, Desktop Code tab) shows no modeler for a plugin's server, and the tool's
-answer says so: tell the user to open the model in Claude Desktop with the designIQ desktop
+answer says so: tell the user to open the model in Claude Desktop with the designIQ local desktop
 extension. Never claim that a modeler is open, and never read the file instead.
 
 ## git
