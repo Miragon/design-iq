@@ -15,10 +15,10 @@
  *   c  MCP roots            roots/list (4 s), re-asked after list_changed, and on
  *                           every call for a client without listChanged
  *   d  the working directory
- *   e  the only recent folder: the mcpb kind only, when the client named no
- *      folder (no roots offered, no CLAUDE_PROJECT_DIR) and exactly one recent
- *      designIQ folder still holds a designiq.yml; its choice ends when this
- *      process adds another recent folder
+ *   e  the only recent folder: the mcpb kind only, when nothing named a folder
+ *      (no roots offered, no DESIGNIQ_ROOT, no CLAUDE_PROJECT_DIR) and exactly
+ *      one recent designIQ folder still holds a designiq.yml; its choice ends
+ *      when this process adds another recent folder
  * Precedence per call: an explicit `root` argument, then the use_folder pin, then
  * detection. Nothing found: the start answer, which offers designIQ set up in a
  * folder the session named, the recent designIQ folders and the designIQ workspace
@@ -233,8 +233,10 @@ export function runRules(env: FolderEnv, roots: RootsAnswer | undefined, probe: 
 /**
  * Rule e, in the mcpb kind only (a desktop chat names no folder): the only recent
  * designIQ folder, when no earlier rule found one, the client offered no root
- * (none declared, or an empty list) and CLAUDE_PROJECT_DIR is unset. Several recent
- * folders decide nothing: the start answer lists them for the user to pick.
+ * (none declared, or an empty list) and neither DESIGNIQ_ROOT (--root) nor
+ * CLAUDE_PROJECT_DIR names a folder: a folder they name without a designiq.yml is
+ * offered for set-up instead. Several recent folders decide nothing: the start
+ * answer lists them for the user to pick.
  * `recents` are canonical content roots (FolderState checks them).
  */
 export function recentRule(
@@ -245,6 +247,8 @@ export function recentRule(
 ): RuleOutcome {
   const skip = (input: string): RuleOutcome => ({ id: "e", input, roots: [], note: "skipped" });
   if (earlier) return skip("an earlier rule found a folder");
+  const launch = usable(env.designiqRoot);
+  if (launch !== undefined) return skip(`DESIGNIQ_ROOT=${launch}`);
   const project = usable(env.claudeProjectDir);
   if (project !== undefined) return skip(`CLAUDE_PROJECT_DIR=${project}`);
   if (roots?.supported && roots.error !== undefined)

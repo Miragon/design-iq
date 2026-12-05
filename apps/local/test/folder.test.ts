@@ -834,3 +834,24 @@ test("a folder init_content_repo made counts as used, and the next call detects 
   const next = await folders.resolve();
   assert.ok(next.ok && next.root === inner && next.via === "d", "detected again: the nearer designiq.yml");
 });
+
+test("rule e yields to a folder DESIGNIQ_ROOT (or --root) names, even without a designiq.yml there", async () => {
+  const { home, repo } = sandbox();
+  const recent = repo("home/recent");
+  const named = join(home, "named");
+  mkdirSync(named);
+  const { places } = placesFor(home, { recents: [recent] });
+  const answer = await state({ home, designiqRoot: named, cwd: "/" }, { kind: "mcpb", places }).resolve();
+  assert.ok(!answer.ok && answer.code === "folder/not-found", JSON.stringify(answer));
+  assert.deepEqual(answer.facts?.setUp, [{ path: named, source: "DESIGNIQ_ROOT" }], "the named folder is offered");
+  const e = (answer.facts?.searched as Array<{ rule: string; input: string; result: string }>).find(
+    (r) => r.rule === "e",
+  );
+  assert.deepEqual([e?.input, e?.result], [`DESIGNIQ_ROOT=${named}`, "skipped"], "rule e says why it stood aside");
+  // a value a host left unsubstituted names no folder: rule e as before
+  const unset = await state(
+    { home, designiqRoot: "${user_config.root}", cwd: "/" },
+    { kind: "mcpb", places },
+  ).resolve();
+  assert.ok(unset.ok && unset.root === recent && unset.via === "e");
+});
