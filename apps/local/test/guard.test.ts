@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 
 import { contentRepo, fixture, type GuardRun, hookInput, MODEL_FILES, runGuard } from "./guard-harness.ts";
@@ -574,4 +574,222 @@ test("a find is held to every branch of its expression: -o, a negated test and a
   ]) {
     allowed(bash(command), `standard repo: ${command}`);
   }
+});
+
+// ── recursive readers: diff -r, archivers, copiers, compressors, git clone ──
+
+/** where copies and archives go: a folder in no content repository */
+const dest = tempDir("designiq-guard-dest-");
+const empty = tempDir("designiq-guard-empty-");
+/** one exclude per pattern that leaves out a model extension: *.json covers .ttm.json, .cm.json and .vc.json */
+const everyExtension = (option: (glob: string) => string): string =>
+  ["*.bpmn", "*.dmn", "*.owm", "*.wmap", "*.tt", "*.json", "*.storm", "*.md", "*.board", "*.yaml"]
+    .map(option)
+    .join(" ");
+
+/** programs that read every file below `src`, each as a command */
+const readers = (src: string): string[] => [
+  `diff -ruN ${empty} ${src}`,
+  `diff -r ${src} ${outside.root}`,
+  `diff --recursive ${outside.root} ${src}`,
+  `diff -R ${src} ${outside.root}`,
+  `colordiff -r ${src} ${empty}`,
+  `tar cf - ${src} | tar xOf -`,
+  `tar -czf ${dest}/repo.tgz ${src} && tar xOzf ${dest}/repo.tgz`,
+  `tar --create --file=- ${src}`,
+  `bsdtar -cf - ${src}`,
+  `gtar -c -f - ${src}`,
+  `zip -qr - ${src} | unzip -p /dev/stdin`,
+  `zip -r ${dest}/x.zip ${src}`,
+  `7z a -so x.7z ${src}`,
+  `7za a ${dest}/x.7z ${src}`,
+  `pax -w ${src}`,
+  `pax -rw ${src} ${dest}`,
+  `find ${src} | cpio -o`,
+  `find ${src} -type f | cpio -ov -H newc > ${dest}/x.cpio`,
+  `find ${src} -print0 | cpio -0pdm ${dest}`,
+  `find ${src} | tar cf - -T -`,
+  `find ${src} | zip ${dest}/x.zip -@`,
+  `rsync -a ${src} ${dest}/x && cat ${dest}/x/processes/order.bpmn`,
+  `rsync -av ${src}/ ${dest}/x`,
+  `cp -r ${src} ${dest}/copy && grep -rc a ${dest}/copy/processes`,
+  `cp -R ${src} ${dest}/copy`,
+  `cp -a ${src} ${dest}/copy`,
+  `cp --recursive ${src} ${dest}/copy`,
+  `cp -rt ${dest} ${src}`,
+  `scp -r ${src} host:/srv/x`,
+  `ditto ${src} ${dest}/copy`,
+  `ditto -c -k --keepParent ${src} ${dest}/x.zip`,
+  `gzip -rc ${src} | gunzip`,
+  `gzip -r -k ${src}`,
+  `pigz -rc ${src}`,
+  `zstd -r -c ${src}`,
+  `xz -r -c ${src}`,
+  `bzip2 -r -c ${src}`,
+];
+
+test("a recursive reader is denied over the repository's root, the models folder and a folder above them", () => {
+  for (const command of readers(".")) {
+    denied(bash(command), `standard repo root: ${command}`);
+    denied(bash(command, at("processes")), `models folder: ${command}`);
+    denied(monoBash(command), `monorepo root: ${command}`, mono.canaries);
+  }
+  for (const command of readers("docs")) denied(monoBash(command), `monorepo root: ${command}`, mono.canaries);
+  for (const command of readers(basename(root))) {
+    denied(bash(command, dirname(root)), `the repository's parent: ${command}`);
+  }
+  for (const command of [
+    "tar cf - *",
+    `cp -r * ${dest}/x`,
+    `zip -r ${dest}/x.zip p*`,
+    `rsync -a ./* ${dest}/x`,
+    'tar cf - "$PWD"',
+    "sudo tar cf - .",
+    "find . -name '*.ts' | xargs tar cf - .",
+  ]) {
+    denied(bash(command), `standard repo root: ${command}`);
+  }
+  denied(monoBash("tar cf - */"), "monorepo root: tar cf - */", mono.canaries);
+  denied(bash(`tar -C ${root} -cf - .`, outside.root), "no repo: tar -C <repo> -cf - .");
+});
+
+test("a recursive reader's deny reason names its exclude option, or says that a copy is read past the guard", () => {
+  const reason = (command: string) => bash(command).reason;
+  assert.match(reason(`diff -r . ${empty}`), /-x processes.*diff -rq/, "diff -r: -x processes and diff -rq");
+  assert.match(reason("tar cf - ."), /--exclude=processes/, "tar: --exclude=processes");
+  assert.match(reason(`rsync -a . ${dest}/x`), /--exclude=processes/, "rsync: --exclude=processes");
+  assert.match(reason("zip -qr - ."), /-x 'processes\/\*'/, "zip: -x 'processes/*'");
+  assert.match(reason("7z a x.7z ."), /-xr!processes/, "7z: -xr!processes");
+  assert.match(reason("find . | cpio -o"), /-path \.\/processes -prune -o -print/, "cpio: the find's prune");
+  assert.match(reason(`cp -r . ${dest}/copy`), /read past the guard/, "cp -r: a copy is read past the guard");
+  assert.match(reason(`git clone . ${dest}/clone`), /git clone/, "git clone names itself");
+});
+
+test("a recursive reader whose own exclude options leave the models folder out is allowed", () => {
+  for (const command of [
+    `diff -r -x processes . ${outside.root}`,
+    `diff -ruN --exclude=processes . ${empty}`,
+    `diff -r --exclude processes ${empty} .`,
+    `diff -r ${everyExtension((g) => `-x '${g}'`)} . ${empty}`,
+    `diff -rq . ${outside.root}`,
+    `diff --brief -r . ${outside.root}`,
+    "tar --exclude=processes -cf - .",
+    "tar cf - --exclude processes .",
+    "tar -cf - --exclude=./processes .",
+    `tar -czf ${dest}/x.tgz --exclude='*/processes' .`,
+    `tar cf - . ${everyExtension((g) => `--exclude='${g}'`)}`,
+    "zip -qr - . -x 'processes/*'",
+    `zip -r ${dest}/x.zip . -x '*processes*'`,
+    "7z a x.7z . -xr!processes",
+    `rsync -a --exclude=processes . ${dest}/x`,
+    `rsync -a --exclude processes/ ./ ${dest}/x`,
+    `rsync -a --exclude=/processes ./ ${dest}/x`,
+    `rsync -a -f '- processes/' . ${dest}/x`,
+    "find . -path ./processes -prune -o -print | cpio -o",
+    "find . -name processes -prune -o -type f -print | cpio -o",
+    "find . -not -path './processes/*' | cpio -o",
+    "find . -path ./processes -prune -o -type f -exec cat {} +",
+  ]) {
+    allowed(bash(command), `standard repo root, models folder left out: ${command}`);
+  }
+  for (const command of [
+    "tar cf - --exclude=processes .",
+    `rsync -a --exclude=processes docs ${dest}/x`,
+    `diff -r -x processes . ${empty}`,
+    "zip -r - . -x 'docs/content/processes/*'",
+    "find docs -path docs/content/processes -prune -o -print | cpio -o",
+  ]) {
+    allowed(monoBash(command), `monorepo root, models folder left out: ${command}`);
+  }
+});
+
+test("an exclude that the program would not apply to the models folder does not count", () => {
+  for (const command of [
+    "tar --exclude=processes/ -cf - .",
+    "zip -qr - . -x processes",
+    "zip -qr - . -x 'proc/*'",
+    `diff -r -x '*.bpmn' . ${outside.root}`,
+    `rsync -a --include='processes/***' --exclude=processes . ${dest}/x`,
+    `rsync -a --exclude-from=${dest}/list . ${dest}/x`,
+    "find . -print -o -path ./processes -prune | cpio -o",
+    "find . -path ./proc -prune -o -print | cpio -o",
+    "find . ! -name processes | cpio -o",
+  ]) {
+    denied(bash(command), `standard repo root: ${command}`);
+  }
+  const parent = dirname(root);
+  const name = basename(root);
+  for (const command of [`tar cf - --exclude=./processes ${name}`, `rsync -a --exclude=/processes ${name} ${dest}/x`]) {
+    denied(bash(command, parent), `the repository's parent: ${command}`);
+  }
+});
+
+test("a recursive reader of a folder that holds no content repository, a file or a remote source is allowed", () => {
+  for (const command of [
+    `cp -r src ${dest}/src`,
+    "tar cf - src",
+    "tar cf - src/*",
+    `cp -r s* ${dest}/x`,
+    `zip -r ${dest}/x.zip src docs`,
+    `diff -r src ${outside.root}`,
+    `rsync -a src/ ${dest}/src`,
+    "gzip -rc src",
+    "find src | cpio -o",
+    "find . -name '*.ts' | cpio -o",
+    `diff README.md ${outside.root}/notes.md`,
+    `diff . ${outside.root}`,
+    `diff -r README.md ${outside.root}/notes.md`,
+    `tar xzf ${dest}/x.tgz`,
+    `tar tf ${dest}/x.tar`,
+    "gzip -dr src",
+    `cp README.md ${dest}/README.md`,
+    `rsync -a host:/srv/x ${dest}/x`,
+    `scp -r host:/srv/x ${dest}/x`,
+    "rsync -a .",
+    `git clone https://github.com/Miragon/process-documentation-starter.git ${dest}/starter`,
+    `git clone --depth 1 git@github.com:Miragon/process-documentation-starter.git ${dest}/s2`,
+    "git clone -q ssh://git@example.com/x.git",
+  ]) {
+    allowed(bash(command), `standard repo root: ${command}`);
+  }
+  for (const command of [
+    "tar cf - .",
+    `cp -r . ${dest}/y`,
+    `rsync -a . ${dest}/y`,
+    `diff -r . ${empty}`,
+    "find . | cpio -o",
+    "zip -r - .",
+    `git clone . ${dest}/y`,
+    "gzip -rc .",
+    "7z a x.7z .",
+  ]) {
+    allowed(bash(command, outside.root), `no repo: ${command}`);
+  }
+});
+
+test("git clone of a local content repository and git bundle create in one are denied; git archive keeps its rule", () => {
+  for (const command of [
+    `git clone -q . ${dest}/clone && wc -c ${dest}/clone/processes/order.bpmn`,
+    `git clone --local --no-hardlinks . ${dest}/clone`,
+    `git clone file://${root} ${dest}/clone`,
+    `git clone ${root}/.git ${dest}/clone`,
+    `git clone --bare . ${dest}/bare.git`,
+    `git clone -b main -- . ${dest}/clone`,
+    `git bundle create ${dest}/repo.bundle --all`,
+    "git archive HEAD",
+    `git archive --format=tar -o ${dest}/x.tar HEAD`,
+  ]) {
+    denied(bash(command), `standard repo root: ${command}`);
+  }
+  denied(bash(`git clone .. ${dest}/clone`, at("processes")), "models folder: git clone ..");
+  denied(bash(`git clone . ${dest}/clone`, at("processes")), "models folder: git clone .");
+  denied(bash(`git -C ${root} clone . ${dest}/clone`, outside.root), "no repo: git -C <repo> clone .");
+  denied(bash(`git clone ${basename(root)} ${dest}/clone`, dirname(root)), "the repository's parent: git clone");
+  for (const command of [`git clone . ${dest}/m`, `git bundle create ${dest}/m.bundle --all`]) {
+    denied(monoBash(command), `monorepo root: ${command}`, mono.canaries);
+  }
+  for (const command of ["git archive HEAD src", "git archive HEAD -- . ':!processes'", "git bundle verify x.bundle"]) {
+    allowed(bash(command), `standard repo root: ${command}`);
+  }
+  allowed(bash(`git bundle create ${dest}/x.bundle --all`, outside.root), "no repo: git bundle create");
 });
