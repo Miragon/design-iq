@@ -70,6 +70,12 @@ export interface ToolAnswer {
   readonly raw: string;
 }
 
+/** an answer to a form; a type, not an interface, so it carries the index signature the SDK's result has */
+export type ElicitAnswer = {
+  action: "accept" | "decline" | "cancel";
+  content?: Record<string, string | number | boolean | string[]>;
+};
+
 export interface SessionOptions {
   readonly kind?: "mcpb" | "plugin";
   /** declare io.modelcontextprotocol/ui (and, in the mcpb kind, play the widget) */
@@ -77,11 +83,8 @@ export interface SessionOptions {
   /** offer these folders as roots */
   readonly roots?: readonly string[];
   readonly listChanged?: boolean;
-  /** declare form elicitation and answer every request with this */
-  readonly elicit?: (message: string) => {
-    action: "accept" | "decline" | "cancel";
-    content?: Record<string, string | number | boolean | string[]>;
-  };
+  /** declare form elicitation and answer every request with this (a promise: a person who takes a while) */
+  readonly elicit?: (message: string) => ElicitAnswer | Promise<ElicitAnswer>;
   readonly env?: Record<string, string>;
   readonly cwd?: string;
   /** the widget folder (--widgets); default: a fixture folder with the seven marker files */

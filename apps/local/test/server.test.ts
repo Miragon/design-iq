@@ -21,11 +21,13 @@ import { fileURLToPath } from "node:url";
 import { baseVersionOf } from "@designiq/content-core";
 import { byId } from "@designiq/notations";
 
+import { FORM_UNSEEN_UNDER_MS } from "../src/domain/confirmation.ts";
 import { rootIdOf } from "../src/domain/folder.ts";
 import { INSTRUCTIONS } from "../src/mcp/instructions.ts";
 import { bpmnProcess, canary, makeRepo } from "./fixtures.ts";
 import {
   APP_ONLY,
+  type ElicitAnswer,
   exampleCopy,
   FILE_SYNTAX,
   homeDir,
@@ -78,6 +80,9 @@ async function open(label: string, opts: SessionOptions = {}): Promise<Session> 
 }
 
 const disk = (root: string, path: string): string => readFileSync(join(root, path), "utf8");
+/** a person's answer to a confirmation form: later than FORM_UNSEEN_UNDER_MS, faster than no host's */
+const personAnswers = (answer: ElicitAnswer): Promise<ElicitAnswer> =>
+  new Promise((done) => setTimeout(() => done(answer), FORM_UNSEEN_UNDER_MS + 200));
 const lineCount = (text: string): number => text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
 
 before(() => {
@@ -732,14 +737,23 @@ test("a write to a repository outside the client's roots needs `root`, or the us
   const allowed = await yes.call("create_model", { path: "processes/y.bpmn" });
   assert.ok(!allowed.isError, "the user's yes lets the write through");
   assert.ok(asked.length === 1 && asked[0]!.includes(a), "the question names the folder");
-  const no = await open("outside no", {
+  // a decline at once is a host's that showed no form (claude-code#105334): the write needs `root` as without forms
+  const unseen = await open("outside unseen", {
     kind: "plugin",
     env: { DESIGNIQ_ROOT: a },
     roots: [elsewhere],
     elicit: () => ({ action: "decline" }),
   });
+  const notShown = await unseen.call("create_model", { path: "processes/z.bpmn" });
+  assert.equal(notShown.structured?.code, "folder/outside-roots", "a form nobody saw is no one's no");
+  const no = await open("outside no", {
+    kind: "plugin",
+    env: { DESIGNIQ_ROOT: a },
+    roots: [elsewhere],
+    elicit: () => personAnswers({ action: "decline" }),
+  });
   const declined = await no.call("create_model", { path: "processes/z.bpmn" });
-  assert.equal(declined.structured?.code, "folder/declined", "a no is refused");
+  assert.equal(declined.structured?.code, "folder/declined", "a person's no is refused");
   assert.ok(!existsSync(join(a, "processes/z.bpmn")), "and nothing is written");
 });
 
@@ -875,10 +889,24 @@ test("init_content_repo writes designiq.yml and .gitignore only after the user a
   );
   assert.ok(asked[0]?.includes(realpathSync.native(accepted)), "the question names the folder");
   const declinedDir = tempDir("designiq-init-no-");
-  const no = await open("init no", { kind: "plugin", env: { HOME: home }, elicit: () => ({ action: "decline" }) });
+  const no = await open("init no", {
+    kind: "plugin",
+    env: { HOME: home, CLAUDE_PROJECT_DIR: declinedDir },
+    elicit: () => personAnswers({ action: "decline" }),
+  });
   const declined = await no.call("init_content_repo", { path: declinedDir, confirmed: true });
-  assert.equal(declined.structured?.code, "init/declined", "elicitation declined: refused, confirmed or not");
+  assert.equal(declined.structured?.code, "init/declined", "a person declined the form: refused, confirmed or not");
   assert.ok(!existsSync(join(declinedDir, "designiq.yml")), "nothing written");
+  // the Desktop Code tab and the VS Code extension decline at once without showing anything (claude-code#105334)
+  const codeTab = await open("init declined at once", {
+    kind: "plugin",
+    env: { HOME: home, CLAUDE_PROJECT_DIR: declinedDir },
+    elicit: () => ({ action: "decline" }),
+  });
+  const counted = await codeTab.call("init_content_repo", { path: declinedDir, confirmed: true });
+  assert.ok(!counted.isError, "a form nobody saw: the user's yes in the chat counts");
+  assert.equal(counted.structured?.confirmedBy, "chat");
+  assert.ok(existsSync(join(declinedDir, "designiq.yml")), "written");
 });
 
 // ── protocol hygiene ────────────────────────────────────────────────────────

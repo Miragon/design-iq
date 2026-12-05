@@ -137,14 +137,16 @@ detection](#folder-detection)).
 
 - **Without a `designiq.yml`, every tool says why** (which folders were searched, what is
   missing) and does nothing else.
-- **`init_content_repo(path, models?)`** writes a `designiq.yml` only after the user has
-  confirmed it: through MCP elicitation where the client declares it (Claude Code declared
-  `elicitation` in spike 2 run r1), otherwise only when called with `confirmed: true`, which its
-  description reserves for after the user said yes. That flag is the model's promise, not the
-  user's consent (outlines carry author-written names and notes into the context, so a cloned
-  repository can steer the model), so elicitation is used wherever the client declares it.
-- `path` must be a folder the client named (a root, `CLAUDE_PROJECT_DIR`, a searched candidate)
-  or one the user confirmed through elicitation, never `$HOME`, a folder above it or a filesystem
+- **`init_content_repo(path, models?, confirmed?)`** writes a `designiq.yml` only after the user
+  has confirmed it ([Confirmation forms](#confirmation-forms)): in designIQ's confirmation form
+  where the client shows one, otherwise through `confirmed: true`, which its description reserves
+  for after the user said yes in the chat. That flag is the model's promise, not the user's
+  consent (outlines carry author-written names and notes into the context, so a cloned repository
+  can steer the model), so the form is sent wherever the client declares forms, and a person's no
+  there decides.
+- `path` must be a folder the client or the launch named (a root, `DESIGNIQ_ROOT`,
+  `CLAUDE_PROJECT_DIR`, the working directory)
+  or one the user confirmed in the form, never `$HOME`, a folder above it or a filesystem
   root ([Folder detection](#folder-detection)). `models` passes `modelsFolderRefusal` before
   anything is written. The file is created whole or not at all and never replaces an existing
   one (a synced temporary file hard-linked to its name, see the [path gate](#path-gate)), and
@@ -155,6 +157,57 @@ detection](#folder-detection)).
   `scanModels`, `discoverModels` and `modelsFolderRefusal` from `@designiq/notations/content`,
   as in the validator and the Live Host. A repository that validates in CI is one designIQ local
   opens. New is only the upward search and the roots layer (`findContentRoot` in `./content`).
+
+### Confirmation forms
+
+`init_content_repo` and a write outside the client's roots ask the user through MCP form
+elicitation where the client declares it (a bare `elicitation: {}` counts, as the spec reads it).
+Declaring is not showing:
+
+- **Reported:** the Desktop Code tab and the VS Code extension declare forms and answer every one
+  with `decline` after 7 ms to about 0.5 s, without showing anything ("Elicitation request
+  received in print mode"; [claude-code#105334][cc105334], [claude-code#98256][cc98256]). Cowork
+  answers `cancel` in about 50 ms or never, and its tool call ends after 180 s; a Claude Code
+  cloud session ends a tool call after 60 s ([claude-ai-mcp#1085][cam1085]). Desktop's own
+  client for local servers declares no elicitation ([claude-code#96043][cc96043]). The terminal
+  CLI shows the form; people answered after 1.8 s, 5.3 s and 52 s in those reports.
+- Before 2026-12-05, `init_content_repo` skipped `confirmed: true` as soon as the client declared
+  forms and answered "The user did not agree; nothing was written.", so in those clients it could
+  never succeed, and Claude told the user they had declined a form they never saw.
+
+The rule (`src/domain/confirmation.ts`), for every answer designIQ gets to its form:
+
+| Answer                                                  | Counts as                                                   |
+| ------------------------------------------------------- | ----------------------------------------------------------- |
+| `accept` with the box ticked                            | yes, however fast                                           |
+| any other answer after 1.5 s or later                   | a person's no: nothing is written, `confirmed: true` or not |
+| any other answer faster than 1.5 s                      | unseen: nobody could have read the form                     |
+| no answer within 30 s                                   | unseen; the form is withdrawn (`notifications/cancelled`)   |
+| an error answer (a JSON-RPC error, a protocol mismatch) | unseen                                                      |
+| no form elicitation declared                            | unseen, without a form                                      |
+
+- **Unseen falls back to the chat.** `init_content_repo` then needs `confirmed: true`, and only
+  for a folder the client named, as for a client without forms; a write outside the roots then
+  needs `root`. The answer says in plain words what happened ("designIQ could not ask the user
+  itself: the client did not show designIQ's confirmation form: it answered "decline" after 8 ms,
+  too fast for a person to have read it.") and what to do next (ask in the chat, call again with
+  `confirmed: true`). A person's no says so and that nothing was written; a `cancel` after 1.5 s
+  (the user closed the form) adds that a new call shows the form again. Every answer carries the
+  outcome as `form` in its `structuredContent`, and a success says which yes counted
+  (`confirmedBy: "form"` or `"chat"`).
+- **Why 1.5 s.** The host answers fastest observed were 7 to 500 ms, one about 0.4 s in a headless
+  run; the fastest person 1.8 s. A person's quick no misread as unseen costs little: without
+  `confirmed: true` Claude asks in the chat; with it, the user had said yes there already. A host's
+  answer misread as a person's is the dead end this rule removes, so the threshold leans high.
+- **Why 30 s.** Long enough for a person in a terminal to read one sentence and a checkbox, short
+  enough that the answer reaches Claude before a host ends the tool call (60 s in a Claude Code
+  cloud session, 180 s in Cowork).
+- **One unseen form per process.** After a form went unseen, the process sends that client no
+  other: a Cowork user would otherwise wait 30 s on every call. The next confirmation goes the chat
+  route at once.
+- **Not decided here:** the multi-round-trip form of protocol 2026-07-28 (`InputRequiredResult`).
+  The SDK refuses a push-style form on that revision; designIQ reads the refusal as an error, so
+  the chat route applies. The Desktop Code tab negotiated 2025-11-25 with designIQ (2026-12-04).
 
 ## Server guarantees
 
@@ -447,8 +500,9 @@ out of the VM onto the host ([engineering blog][doc-contain], 2026-05-25), and t
   Claude in a Code session passes its session folder; the server searches upward from it. Order:
   `root`, then the `use_folder` pin, then detection. With several candidates and no `root`, the
   tool answers with the candidate list. When the client offers roots and the chosen repository
-  lies outside all of them, the result says so, and a write there needs elicitation or `root`
-  passed explicitly.
+  lies outside all of them, the result says so, and a write there needs the user's yes in
+  designIQ's confirmation form or `root` passed explicitly ([Confirmation
+  forms](#confirmation-forms)).
 - **`use_folder(path)`** takes an absolute path (`~` is not expanded) or the path of
   `designiq.yml` itself, searches upward and refuses a folder without a `designiq.yml`. Its pin
   survives roots changes. One extension process may serve several conversations (pending B checks
@@ -949,6 +1003,7 @@ GitHub issues (state as of 2026-12-03):
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
 | [claude-ai-mcp#274][cam274]    | Cowork plugin mode does not advertise extensions.io.modelcontextprotocol/ui; MCP App iframes never render for plugin-installed servers                                      | open                     |
 | [claude-ai-mcp#383][cam383]    | Cowork: connected local MCP server's tools missing from tool-discovery on first turn (search-before-connect race); agent then wrongly reports the connector 'not installed' | open                     |
+| [claude-ai-mcp#1085][cam1085]  | Cowork declares MCP capabilities it does not render: elicitation never surfaces on desktop, MCP Apps panels never mount on mobile (read 2026-12-05)                         | open                     |
 | [claude-ai-mcp#1069][cam1069]  | Claude Desktop 2.2553 (Windows): MCP Apps from a local stdio server no longer render …                                                                                      | open                     |
 | [claude-ai-mcp#1133][cam1133]  | Unified chat (cloud session): MCP App UI of a local MCP server never renders; the same server renders fine in a local Cowork session                                        | open                     |
 | [claude-ai-mcp#1384][cam1384]  | Windows Desktop Chat 18.19841.1.0 omits tool-result \_meta from mounted MCP Apps                                                                                            | open                     |
@@ -956,10 +1011,13 @@ GitHub issues (state as of 2026-12-03):
 | [claude-code#41549][cc41549]   | Feature Request: Expose Workspace Path to MCP Servers via Environment Variable                                                                                              | closed, not planned      |
 | [claude-code#78665][cc78665]   | pdf-viewer plugin: local PDFs always rejected …                                                                                                                             | closed, not planned      |
 | [claude-code#93133][cc93133]   | Claude Desktop (Windows): local MCP tool calls freeze while the session tab is not visible; hosted calls and scheduled tasks unaffected                                     | open                     |
+| [claude-code#96043][cc96043]   | Desktop: MCP elicitation is declared but never presented; `onElicitation` is never wired, and `local-agent-mode-*` declares no `elicitation` (read 2026-12-05)              | open                     |
+| [claude-code#98256][cc98256]   | MCP elicitation: capability is declared but requests are auto-declined ("print mode") in interactive VSCode sessions (read 2026-12-05)                                      | open                     |
 | [claude-code#99677][cc99677]   | MCP App widgets lose the tool result's \_meta when a Code-tab conversation is reloaded                                                                                      | open                     |
 | [claude-code#103692][cc103692] | pdf-viewer opens no local PDF on Windows: roots become `C:\C:\...`, configured folders are wiped, and `${HOME}` in their default is never expanded                          | open                     |
 | [claude-code#103809][cc103809] | Desktop Code tab: MCP App widgets receive no structuredContent (payload only as JSON text)                                                                                  | open                     |
 | [claude-code#104045][cc104045] | Desktop Code tab: MCP App widget is not rendered when the tool name contains a dot                                                                                          | closed 2026-10-28, fixed |
+| [claude-code#105334][cc105334] | Desktop app declines MCP elicitation requests without showing them, while advertising elicitation support (read 2026-12-05)                                                 | open                     |
 | [claude-code#106708][cc106708] | MCP App tool calls fail with "IPC not available" in the Claude desktop Code tab                                                                                             | open                     |
 | [claude-code#108122][cc108122] | Desktop 4.23118.0 (macOS): MCP Apps from local stdio servers no longer render in Chat …                                                                                     | open                     |
 | [claude-code#112594][cc112594] | Desktop 7.37095.0: MCP Apps views from plugin MCP servers never render (anthropic/hasUiResource set only for non-plugin servers)                                            | open                     |
@@ -982,13 +1040,17 @@ GitHub issues (state as of 2026-12-03):
 [cam1133]: https://github.com/anthropics/claude-ai-mcp/issues/1133
 [cam1384]: https://github.com/anthropics/claude-ai-mcp/issues/1384
 [cam1388]: https://github.com/anthropics/claude-ai-mcp/issues/1388
+[cam1085]: https://github.com/anthropics/claude-ai-mcp/issues/1085
 [cc41549]: https://github.com/anthropics/claude-code/issues/41549
 [cc78665]: https://github.com/anthropics/claude-code/issues/78665
 [cc93133]: https://github.com/anthropics/claude-code/issues/93133
+[cc96043]: https://github.com/anthropics/claude-code/issues/96043
+[cc98256]: https://github.com/anthropics/claude-code/issues/98256
 [cc99677]: https://github.com/anthropics/claude-code/issues/99677
 [cc103692]: https://github.com/anthropics/claude-code/issues/103692
 [cc103809]: https://github.com/anthropics/claude-code/issues/103809
 [cc104045]: https://github.com/anthropics/claude-code/issues/104045
+[cc105334]: https://github.com/anthropics/claude-code/issues/105334
 [cc106708]: https://github.com/anthropics/claude-code/issues/106708
 [cc108122]: https://github.com/anthropics/claude-code/issues/108122
 [cc112594]: https://github.com/anthropics/claude-code/issues/112594

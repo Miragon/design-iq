@@ -32,8 +32,17 @@ export interface GuardOptions {
 }
 
 /** the model-safe answer to an expected error, undefined for anything else */
-export function expectedAnswer(e: unknown, app: boolean): { code: string; message: string } | undefined {
-  if (isRefusal(e)) return { code: e.code, message: app ? (e.widgetMessage ?? e.message) : e.message };
+export function expectedAnswer(
+  e: unknown,
+  app: boolean,
+): { code: string; message: string; facts?: Readonly<Record<string, unknown>> } | undefined {
+  if (isRefusal(e)) {
+    return {
+      code: e.code,
+      message: app ? (e.widgetMessage ?? e.message) : e.message,
+      ...(e.facts !== undefined ? { facts: e.facts } : {}),
+    };
+  }
   return undefined;
 }
 
@@ -66,7 +75,9 @@ export function guarded<A>(
     } catch (e) {
       const expected = expectedAnswer(e, options.app === true);
       if (expected !== undefined) {
-        return options.app ? appFailure(expected.message) : refusalResult(expected.code, expected.message);
+        return options.app
+          ? appFailure(expected.message)
+          : refusalResult(expected.code, expected.message, expected.facts);
       }
       log(unexpectedLine(tool, e));
       if (options.debug && e instanceof Error && e.stack) {

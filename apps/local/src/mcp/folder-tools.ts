@@ -10,6 +10,7 @@ import { isAbsolute, resolve } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
+import { duration, unseenWords } from "../domain/confirmation.ts";
 import { modelsFolderOf } from "../domain/content-config.ts";
 import { type FolderAnswer, type FolderReport, refusedRoot, RULE_NAMES, ruleLine, within } from "../domain/folder.ts";
 import { Refusal } from "../domain/refusal.ts";
@@ -93,8 +94,9 @@ export function registerFolderTools(server: McpServer, tc: ToolContext): void {
       description:
         "designIQ: make a folder a designIQ content repository by writing its designiq.yml (models folder " +
         '`models`, default "processes") and adding designIQ\'s lock and temporary files to .gitignore. Never over ' +
-        "an existing designiq.yml. Only after the user agreed: where this client can ask the user itself, designIQ " +
-        "asks; elsewhere pass `confirmed: true`, and only after the user said yes to this folder.",
+        "an existing designiq.yml. Only after the user agreed: ask the user in the chat first and pass " +
+        "`confirmed: true` once they said yes to this folder. Where this client shows confirmation forms, designIQ " +
+        "asks in one as well, and the user's answer there decides.",
       inputSchema: z.object({
         path: z
           .string()
@@ -134,19 +136,35 @@ export function registerFolderTools(server: McpServer, tc: ToolContext): void {
           throw new Refusal("init/exists", `${dir} is a designIQ content repository already (${existing}).`);
         }
 
-        if (tc.canElicit()) {
-          const yes = await tc.confirm(
-            `Create a designIQ content repository in ${dir}? designIQ writes designiq.yml there (models folder ` +
-              `"${folder.folder}") and adds its lock and temporary files to .gitignore.`,
-            "Create designiq.yml",
+        // the form where the client shows one; where nobody saw it, the yes the user gave in the chat
+        // (docs/local-designiq-design.md#confirmation-forms)
+        const form = await tc.askUser(
+          `Create a designIQ content repository in ${dir}? designIQ writes designiq.yml there (models folder ` +
+            `"${folder.folder}") and adds its lock and temporary files to .gitignore.`,
+          "Create designiq.yml",
+        );
+        if (form.outcome === "no") {
+          throw new Refusal(
+            "init/declined",
+            form.action === "cancel"
+              ? `The user closed designIQ's confirmation form without agreeing (after ${duration(form.ms)}); nothing ` +
+                  `was written. If they still want designiq.yml in ${dir}, call init_content_repo again: the form ` +
+                  "shows again."
+              : `The user declined designIQ's confirmation form (after ${duration(form.ms)}); nothing was written. ` +
+                  "Do not ask again unless the user brings it up.",
+            undefined,
+            { form },
           );
-          if (!yes) throw new Refusal("init/declined", "The user did not agree; nothing was written.");
-        } else {
+        }
+        if (form.outcome === "unseen") {
           if (confirmed !== true) {
             throw new Refusal(
               "init/unconfirmed",
-              `Ask the user whether designIQ may create designiq.yml in ${dir} (models folder "${folder.folder}"); ` +
-                "call init_content_repo again with confirmed: true only after they said yes.",
+              `${unseenWords(form)} Ask the user in the chat whether designIQ may create designiq.yml in ${dir} ` +
+                `(models folder "${folder.folder}"); call init_content_repo again with confirmed: true only after ` +
+                "they said yes.",
+              undefined,
+              { form },
             );
           }
           const named = await folders.namedFolders();
@@ -154,7 +172,10 @@ export function registerFolderTools(server: McpServer, tc: ToolContext): void {
             throw new Refusal(
               "init/not-named",
               `${dir} is not a folder this client named (its roots, the project folder, the working directory: ` +
-                `${named.length > 0 ? named.join(", ") : "none"}). Ask the user for the folder of this conversation.`,
+                `${named.length > 0 ? named.join(", ") : "none"}), and a yes in the chat counts only there. Ask the ` +
+                "user for the folder of this conversation.",
+              undefined,
+              { form, named },
             );
           }
         }
@@ -170,8 +191,13 @@ export function registerFolderTools(server: McpServer, tc: ToolContext): void {
             : out.gitignore === "unchanged"
               ? ""
               : ` .gitignore ${out.gitignore === "created" ? "created" : "updated"} with designIQ's lock and temporary files.`;
+        const confirmedBy = form.outcome === "yes" ? "form" : "chat";
+        const how =
+          form.outcome === "yes"
+            ? " The user agreed in designIQ's confirmation form."
+            : ` The user's yes in the chat counted: ${form.why}.`;
         const text =
-          `Created ${out.configFile} in ${out.root} (models folder "${out.models}"${modelsNote}).${gitignore} ` +
+          `Created ${out.configFile} in ${out.root} (models folder "${out.models}"${modelsNote}).${gitignore}${how} ` +
           `Pass root "${out.root}" to work on it.`;
         return modelResult(text, {
           root: out.root,
@@ -180,6 +206,8 @@ export function registerFolderTools(server: McpServer, tc: ToolContext): void {
           models: out.models,
           modelsExists: out.modelsExists,
           gitignore: out.gitignore,
+          confirmedBy,
+          form,
           text,
         });
       },
