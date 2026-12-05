@@ -149,7 +149,7 @@ export class FileContentStore implements ContentStore {
   async save(repo: ContentRepo, path: string, request: SaveRequest): Promise<SaveOutcome> {
     const tooLarge = sizeRefusal(request.content, this.#maxBytes);
     if (tooLarge) return { ok: false, refused: tooLarge };
-    const file = gatePath(repo, path, { intent: "write" });
+    const file = gatePath(repo, path, { intent: "write", platform: this.#platform });
     return this.#locked(file, async () => {
       const disk = await this.#keptText(file);
       const text = this.#incoming(file, path, disk, request);
@@ -191,7 +191,7 @@ export class FileContentStore implements ContentStore {
   ): Promise<CheckOutcome> {
     const tooLarge = sizeRefusal(request.content, this.#maxBytes);
     if (tooLarge) return { ok: false, refused: tooLarge };
-    const file = gatePath(repo, path, { intent: "write" });
+    const file = gatePath(repo, path, { intent: "write", platform: this.#platform });
     const disk = await this.#keptText(file);
     const text = this.#incoming(file, path, disk, request);
     const gate = await this.#gate(repo, path, text, request.lint ?? "block");
@@ -253,7 +253,7 @@ export class FileContentStore implements ContentStore {
   ): Promise<{ ok: true; baseVersion: string } | { ok: false; conflict: ContentConflictWire }> {
     const tooLarge = sizeRefusal(text, this.#maxBytes);
     if (tooLarge) throw new Refusal(tooLarge.code, `${path}: ${tooLarge.message}`);
-    const file = gatePath(repo, path, { intent: "write", kind: "tests" });
+    const file = gatePath(repo, path, { intent: "write", kind: "tests", platform: this.#platform });
     return this.#locked(file, async () => {
       const disk = await this.#keptText(file);
       const current = baseVersionOf(disk);
