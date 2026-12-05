@@ -17,8 +17,13 @@
  * more through ReplaceOptions: the temp file synced to disk before the rename and
  * the folder after it (a power cut must not leave a renamed but empty file), the
  * target's exact mode past the umask, and a check of its own right before the
- * rename (its second hash of the target). Without options the replace is the Live
- * Host's, byte for byte and call for call.
+ * rename (its second hash of the target). On Windows it also asks for the rename to
+ * be retried (renameRetry): there a file another program holds open (an editor, a
+ * virus scan, a sync client) refuses to be replaced with EPERM, EACCES or EBUSY for a
+ * moment, so the rename is tried again after each of the given delays, with the
+ * check before it run again, and refused as busy (ReplaceBusyError) when the last one
+ * has passed. Without options the replace is the Live Host's, byte for byte and call
+ * for call.
  */
 import { randomUUID } from "node:crypto";
 import { open, rename, rm, stat, writeFile } from "node:fs/promises";
@@ -33,10 +38,52 @@ export interface ReplaceOptions {
    *  umask, so without this a 0666 file comes back 0644 */
   exactMode?: boolean;
   /** runs after the temp file is written (and synced) and right before the
-   *  rename. A throw aborts: the temp file is removed, the target is left as it
-   *  is, and the error reaches the caller unchanged */
+   *  rename, and again before each retry of it (renameRetry). A throw aborts: the
+   *  temp file is removed, the target is left as it is, and the error reaches the
+   *  caller unchanged */
   beforeRename?: () => void | Promise<void>;
+  /** a rename refused with EPERM, EACCES or EBUSY (Windows, while another program
+   *  holds the target) is tried again after each of these delays in turn; past the
+   *  last one the replace throws ReplaceBusyError. Without it a refused rename
+   *  throws its own error at once */
+  renameRetry?: { readonly delaysMs: readonly number[] };
 }
+
+/** the delays designIQ local retries a rename with on Windows: 25 to 800 ms, about 1.6 s in all, as graceful-fs gives Windows */
+export const WINDOWS_RENAME_DELAYS_MS: readonly number[] = [25, 50, 100, 200, 400, 800];
+
+/** the errors of a rename Windows gives while another program holds the file (graceful-fs retries the same three) */
+const BUSY_CODES: ReadonlySet<string> = new Set(["EPERM", "EACCES", "EBUSY"]);
+
+/** whether an error is one Windows gives while another program holds the file */
+export function isBusyError(e: unknown): boolean {
+  const code = (e as { code?: unknown } | null)?.code;
+  return typeof code === "string" && BUSY_CODES.has(code);
+}
+
+/** every retry of the rename was refused: another program kept the target open (renameRetry) */
+export class ReplaceBusyError extends Error {
+  readonly code = "content/busy";
+  /** the file that could not be replaced */
+  readonly path: string;
+  /** how often the rename was tried */
+  readonly attempts: number;
+  /** what the last try was refused with: EPERM, EACCES or EBUSY */
+  readonly errno: string;
+  /** how long the retries waited in all, in ms */
+  readonly waitedMs: number;
+
+  constructor(path: string, attempts: number, errno: string, waitedMs: number, cause: unknown) {
+    super(`${path} could not be replaced: ${attempts} renames were refused (${errno})`, { cause });
+    this.name = "ReplaceBusyError";
+    this.path = path;
+    this.attempts = attempts;
+    this.errno = errno;
+    this.waitedMs = waitedMs;
+  }
+}
+
+const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
 export async function replaceFile(disk: string, text: string, options: ReplaceOptions = {}): Promise<void> {
   const temp = join(dirname(disk), replaceTempName(randomUUID()));
@@ -52,12 +99,38 @@ export async function replaceFile(disk: string, text: string, options: ReplaceOp
       await writeTemp(temp, text, mode, options);
       await options.beforeRename?.();
     }
-    await rename(temp, disk);
+    if (options.renameRetry === undefined) await rename(temp, disk);
+    else await renameRetrying(temp, disk, options.renameRetry.delaysMs, options.beforeRename);
   } catch (e) {
     await rm(temp, { force: true }).catch(() => undefined);
     throw e;
   }
   if (options.fsync) await syncFolder(dirname(disk));
+}
+
+/** the rename, tried again after each delay while it is refused as busy; beforeRename runs again before each retry */
+async function renameRetrying(
+  temp: string,
+  disk: string,
+  delaysMs: readonly number[],
+  beforeRename: ReplaceOptions["beforeRename"],
+): Promise<void> {
+  let waited = 0;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await rename(temp, disk);
+      return;
+    } catch (e) {
+      if (!isBusyError(e)) throw e;
+      const delay = delaysMs[attempt];
+      if (delay === undefined) {
+        throw new ReplaceBusyError(disk, attempt + 1, String((e as NodeJS.ErrnoException).code), waited, e);
+      }
+      await sleep(delay);
+      waited += delay;
+      await beforeRename?.();
+    }
+  }
 }
 
 /** the temp file through its own descriptor: `wx`, the exact mode, the data synced */
