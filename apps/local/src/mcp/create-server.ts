@@ -59,6 +59,7 @@ export function createLocalServer(deps: ServerDeps): LocalServer {
     roots,
     log: deps.log,
     rootsTimeoutMs: timeout,
+    ...(deps.places ? { places: deps.places } : {}),
   });
   const tools = createToolContext(server, deps, folders);
   const served = deps.kind === "mcpb" && deps.widgets ? servedWidgets(deps.widgets, deps.log) : [];

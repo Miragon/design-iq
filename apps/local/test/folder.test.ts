@@ -15,6 +15,7 @@ import {
   expandHome,
   findContentRoot,
   type FolderEnv,
+  type FolderPlaces,
   FolderState,
   type Kind,
   refusedRoot,
@@ -22,6 +23,7 @@ import {
   type RootsAnswer,
   usable,
 } from "../src/domain/folder.ts";
+import type { Workspace } from "../src/domain/places.ts";
 import { tempDir } from "./temp-dir.ts";
 
 /** a sandbox: a home folder and a folder outside it, with content repositories where asked */
@@ -49,14 +51,41 @@ const roots =
 
 function state(
   env: Partial<FolderEnv> & { home: string },
-  opts: { kind?: Kind; roots?: () => Promise<RootsAnswer> } = {},
+  opts: { kind?: Kind; roots?: () => Promise<RootsAnswer>; places?: FolderPlaces } = {},
 ) {
   return new FolderState({
     kind: opts.kind ?? "plugin",
     env: { cwd: env.home, ...env },
     probe: fsFolderProbe,
     roots: opts.roots ?? noRoots,
+    ...(opts.places ? { places: opts.places } : {}),
   });
+}
+
+/** the designIQ workspace <home>/designIQ (or `workspace`) and recent folders kept in memory, with what was remembered */
+function placesFor(
+  home: string,
+  opts: { recents?: string[]; workspace?: Workspace } = {},
+): { places: FolderPlaces; remembered: string[]; workspace: string } {
+  const remembered: string[] = [];
+  const workspace = opts.workspace ?? { ok: true, path: join(home, "designIQ") };
+  const list = opts.recents ?? [];
+  return {
+    remembered,
+    workspace: workspace.path,
+    places: {
+      workspace,
+      caseInsensitive: false,
+      recents: {
+        file: join(home, ".state", "state.json"),
+        list: () => list,
+        remember: (root) => {
+          remembered.push(root);
+          if (!list.includes(root)) list.unshift(root);
+        },
+      },
+    },
+  };
 }
 
 test("the rules decide in order: DESIGNIQ_ROOT, CLAUDE_PROJECT_DIR, MCP roots, the working directory", async () => {
@@ -512,4 +541,164 @@ test("a roots request that never answers times out and detection goes on", async
   const report = await folders.report(root);
   assert.ok(report.rootsHistory.some((h) => h.result.startsWith("failed:")));
   assert.deepEqual(report.otherRoots, [], "the plugin kind reports the other roots' paths");
+});
+
+// ── the designIQ workspace and the recent folders ──────────────────────────
+
+test("no folder named and none found: the start answer offers the designIQ workspace, made only after a yes", async () => {
+  const { home } = sandbox();
+  const { places, workspace } = placesFor(home);
+  const answer = await state({ home, cwd: "/" }, { kind: "mcpb", places }).resolve();
+  assert.ok(!answer.ok && answer.code === "folder/not-found", JSON.stringify(answer));
+  assert.ok(
+    answer.message.includes(
+      `- the designIQ workspace ${workspace} (created with its designiq.yml when they say yes): call ` +
+        `init_content_repo with path "${workspace}" and confirmed: true once they said yes.`,
+    ),
+    answer.message,
+  );
+  assert.ok(
+    answer.message.includes("- a folder that has a designiq.yml already: call use_folder"),
+    "and the existing route",
+  );
+  assert.deepEqual(answer.facts?.workspace, { path: workspace, exists: false, hasConfig: false });
+  assert.deepEqual(answer.facts?.recents, []);
+  assert.deepEqual(answer.facts?.setUp, [], "the workspace is no folder the session named");
+
+  mkdirSync(workspace);
+  const empty = await state({ home, cwd: "/" }, { kind: "mcpb", places }).resolve();
+  assert.ok(!empty.ok);
+  assert.ok(
+    empty.message.includes(
+      `- the designIQ workspace ${workspace} (designiq.yml is written there when they say yes): call ` +
+        `init_content_repo with path "${workspace}"`,
+    ),
+    "a workspace folder without designiq.yml",
+  );
+  assert.deepEqual(empty.facts?.workspace, { path: workspace, exists: true, hasConfig: false });
+
+  writeFileSync(join(workspace, "designiq.yml"), "models: .\n");
+  const ready = await state({ home, cwd: "/" }, { places }).resolve();
+  assert.ok(!ready.ok);
+  assert.ok(
+    ready.message.includes(`- the designIQ workspace ${workspace}: call use_folder with path "${workspace}".`),
+    "a workspace with designiq.yml: use_folder",
+  );
+  assert.ok(!ready.message.includes("init_content_repo"), "nothing to set up");
+  assert.deepEqual(ready.facts?.workspace, { path: workspace, exists: true, hasConfig: true });
+});
+
+test("the start answer lists a folder the session named first, then the recent folders, then the workspace", async () => {
+  const { base, home, repo } = sandbox();
+  const one = repo("home/one");
+  const two = repo("home/two");
+  const gone = join(home, "gone");
+  mkdirSync(gone);
+  const outside = repo("outside");
+  const project = join(home, "project");
+  mkdirSync(project);
+  const { places, workspace } = placesFor(home, { recents: [two, gone, one, "relative/x", home, two, outside] });
+  writeFileSync(join(home, "designiq.yml"), "models: .\n");
+  for (const kind of ["plugin", "mcpb"] as const) {
+    const answer = await state({ home, claudeProjectDir: project, cwd: base }, { kind, places }).resolve();
+    assert.ok(!answer.ok && answer.code === "folder/not-found", kind);
+    const at = (words: string): number => {
+      const i = answer.message.indexOf(words);
+      assert.ok(i >= 0, `${kind}: ${words}`);
+      return i;
+    };
+    const order = [
+      at(`- designIQ set up in ${project} (the project folder of this session)`),
+      at(`- a recent designIQ folder ${two}: call use_folder with path "${two}".`),
+      at(`- a recent designIQ folder ${one}: call use_folder with path "${one}".`),
+      at(`- a recent designIQ folder ${outside}: call use_folder with path "${outside}".`),
+      at(`- the designIQ workspace ${workspace} (created`),
+      at("- a folder that has a designiq.yml already"),
+    ];
+    assert.deepEqual(
+      order,
+      [...order].sort((a, b) => a - b),
+      `${kind}: in this order`,
+    );
+    assert.deepEqual(
+      answer.facts?.recents,
+      [two, one, outside],
+      `${kind}: once each; never a folder without designiq.yml, a relative path or the home folder`,
+    );
+  }
+});
+
+test("a workspace designIQ does not offer: the start answer says why and offers no init there", async () => {
+  const { base, home } = sandbox();
+  const path = join(base, "Documents", "designIQ");
+  const reason = `lies in ${join(base, "Documents")}, a folder macOS guards with a permission prompt and OneDrive may move`;
+  const { places } = placesFor(home, { workspace: { ok: false, path, reason } });
+  const folders = state({ home, cwd: "/" }, { kind: "mcpb", places });
+  const answer = await folders.resolve();
+  assert.ok(!answer.ok && answer.code === "folder/not-found");
+  assert.ok(answer.message.includes(`No designIQ workspace is offered: ${path} ${reason}.`), answer.message);
+  assert.ok(!answer.message.includes("init_content_repo"), "no offer");
+  assert.match(answer.message, /Ask the user for the folder that holds their designIQ models/);
+  assert.deepEqual(answer.facts?.workspace, { path, refused: reason });
+  assert.ok(!(await folders.namedFolders()).includes(path), "and init_content_repo takes no yes in the chat for it");
+});
+
+test("`root` or use_folder on the designIQ workspace before it exists: the answer offers to make it", async () => {
+  const { home } = sandbox();
+  const { places, workspace } = placesFor(home);
+  const folders = state({ home, cwd: "/" }, { kind: "mcpb", places });
+  const answer = await folders.resolve({ root: "~/designIQ" });
+  assert.ok(!answer.ok && answer.code === "folder/invalid-root");
+  assert.ok(answer.message.includes(`the folder ${workspace} does not exist`), answer.message);
+  assert.ok(answer.message.includes(`init_content_repo with path "${workspace}" and confirmed: true`), "the offer");
+  assert.deepEqual(answer.facts?.workspace, { path: workspace, exists: false, hasConfig: false });
+  // any other missing folder: refused as before
+  const other = await folders.resolve({ root: "~/elsewhere" });
+  assert.ok(!other.ok && other.code === "folder/invalid-root" && other.facts === undefined);
+});
+
+test("init_content_repo's yes in the chat counts for the designIQ workspace, even before it exists", async () => {
+  const { home } = sandbox();
+  const { places, workspace } = placesFor(home);
+  const folders = state({ home, cwd: "/" }, { kind: "mcpb", places });
+  assert.deepEqual(await folders.namedFolders(), [workspace]);
+  assert.ok(folders.namesWorkspace(join(home, "designIQ")));
+  assert.ok(!folders.namesWorkspace(join(home, "designiq")), "a case-sensitive platform: another folder");
+  const insensitive = state({ home }, { places: { ...places, caseInsensitive: true } });
+  assert.ok(insensitive.namesWorkspace(join(home, "DESIGNIQ")), "macOS and Windows: the same folder");
+});
+
+test("every folder a call resolves to becomes a recent folder, once per process", async () => {
+  const { home, repo } = sandbox();
+  const detected = repo("home/detected");
+  const argued = repo("home/argued");
+  const pinned = repo("home/pinned");
+  const { places, remembered } = placesFor(home);
+  const folders = state({ home, cwd: detected }, { places });
+  assert.ok((await folders.resolve()).ok);
+  assert.ok((await folders.resolve({ write: true })).ok);
+  assert.ok((await folders.resolve({ root: argued })).ok);
+  assert.ok(folders.pin(pinned).ok);
+  assert.ok((await folders.resolve()).ok);
+  folders.remember(argued);
+  assert.deepEqual(remembered, [detected, argued, pinned], "each once, in the order of first use");
+  const refused = await state({ home, cwd: "/" }, { places }).resolve();
+  assert.ok(!refused.ok);
+  assert.equal(remembered.length, 3, "nothing found: nothing remembered");
+});
+
+test("whereami: the workspace, and the recent folders (their paths in the plugin kind, a count in the mcpb kind)", async () => {
+  const { home, repo } = sandbox();
+  const one = repo("home/one");
+  for (const kind of ["plugin", "mcpb"] as const) {
+    const { places, workspace } = placesFor(home, { recents: [one] });
+    const report = await state({ home, cwd: one }, { kind, places }).report();
+    assert.deepEqual(report.workspace, { path: workspace, exists: false, hasConfig: false });
+    assert.deepEqual(report.recents, kind === "mcpb" ? 1 : [one], kind);
+    assert.equal(report.stateFile, join(home, ".state", "state.json"));
+  }
+  const bare = await state({ home }).report();
+  assert.equal(bare.workspace, undefined, "without places: none");
+  assert.deepEqual(bare.recents, []);
+  assert.equal(bare.stateFile, undefined);
 });

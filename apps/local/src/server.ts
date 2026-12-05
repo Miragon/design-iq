@@ -21,7 +21,9 @@
  *            the engine's module (ENGINE_WORKER_URL)
  *
  * Environment: DESIGNIQ_ROOT, CLAUDE_PROJECT_DIR (the launch folder of Claude Code),
- * DESIGNIQ_DEBUG (an unexpected error's stack goes to stderr).
+ * DESIGNIQ_DEBUG (an unexpected error's stack goes to stderr), and for the designIQ
+ * workspace and the state file of the recent folders (domain/places.ts) USERPROFILE,
+ * LOCALAPPDATA, XDG_STATE_HOME and DESIGNIQ_STATE_DIR (the state file's folder, tests).
  *
  * stdout is the MCP protocol: the stdio transport is the only writer. The log goes
  * to stderr, one prefixed line per entry, never file text or the widget key.
@@ -30,7 +32,7 @@
  * call and is ended when the client closes the connection or on SIGINT and SIGTERM.
  */
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import path, { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { WIDGET_FILES } from "@designiq/mcp-kit/widgets";
@@ -39,11 +41,13 @@ import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 
 import manifest from "../package.json" with { type: "json" };
 import { fsFolderProbe } from "./adapters/fs/folder-probe.ts";
+import { fsRecents } from "./adapters/fs/recents.ts";
 import { fsRepoInit } from "./adapters/fs/repo-init.ts";
 import { FileContentStore } from "./adapters/fs/store.ts";
 import { loadWidgetFiles } from "./adapters/fs/widget-files.ts";
 import { keyMatches, keyRotated, loadWidgetKey, rotateWidgetKey } from "./adapters/fs/widget-key.ts";
 import type { Kind } from "./domain/folder.ts";
+import { caseInsensitive, defaultWorkspace, type PlacesInput, stateFile } from "./domain/places.ts";
 import type { WidgetDeps } from "./mcp/context.ts";
 import { createLocalServer } from "./mcp/create-server.ts";
 import { unexpectedLine } from "./mcp/errors.ts";
@@ -181,6 +185,19 @@ async function main(): Promise<void> {
     });
   }
 
+  // the designIQ workspace and the recent folders: paths only, the state file read on the first call that needs it
+  const placesInput: PlacesInput = {
+    platform: process.platform,
+    home: homedir(),
+    env: {
+      USERPROFILE: process.env.USERPROFILE,
+      LOCALAPPDATA: process.env.LOCALAPPDATA,
+      XDG_STATE_HOME: process.env.XDG_STATE_HOME,
+      DESIGNIQ_STATE_DIR: process.env.DESIGNIQ_STATE_DIR,
+    },
+    path,
+  };
+
   const { server } = createLocalServer({
     kind: opts.kind,
     version,
@@ -191,6 +208,11 @@ async function main(): Promise<void> {
       home: homedir(),
     },
     probe: fsFolderProbe,
+    places: {
+      workspace: defaultWorkspace(placesInput),
+      caseInsensitive: caseInsensitive(process.platform),
+      recents: fsRecents(stateFile(placesInput), log),
+    },
     store: new FileContentStore(),
     repoInit: fsRepoInit,
     bpmnEngine,

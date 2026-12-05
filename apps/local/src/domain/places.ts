@@ -16,7 +16,10 @@
  * (path.posix, path.win32) come in, so a test on Linux checks Windows' paths too.
  * src/server.ts is the only reader of the environment.
  */
-import type { PlatformPath } from "node:path";
+import type { posix } from "node:path";
+
+/** a path flavour: path.posix or path.win32 (both have the module's shape) */
+export type PlatformPath = typeof posix;
 
 /** the designIQ workspace's folder name in the home folder */
 export const WORKSPACE_NAME = "designIQ";

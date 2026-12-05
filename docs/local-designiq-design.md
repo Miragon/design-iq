@@ -143,8 +143,10 @@ detection](#folder-detection)).
   `use_folder` or `root` for an existing designIQ folder (a path may start with `~/`). A `root` or
   `use_folder` path without a `designiq.yml` gets the same steps, the offer only when the session
   named that folder (where a yes in the chat counts, [Confirmation forms](#confirmation-forms)).
-  The `structuredContent` states the searched rules (`searched`) and the offers (`setUp`); a
-  default workspace or recently used folders would be one more kind of offer.
+  Between the two it lists the recent designIQ folders (`use_folder`) and the designIQ workspace
+  ([The designIQ workspace and recent folders](#the-designiq-workspace-and-recent-folders)). The
+  `structuredContent` states the searched rules (`searched`), the offers (`setUp`), the workspace
+  (`workspace`) and the recent folders (`recents`).
 - **`init_content_repo(path, models?, confirmed?)`** writes a `designiq.yml` only after the user
   has confirmed it ([Confirmation forms](#confirmation-forms)): in designIQ's confirmation form
   where the client shows one, otherwise through `confirmed: true`, which its description reserves
@@ -153,11 +155,13 @@ detection](#folder-detection)).
   can steer the model), so the form is sent wherever the client declares forms, and a person's no
   there decides, for the later calls on the same folder too.
 - `path` must be a folder the client or the launch named (a root, `DESIGNIQ_ROOT`,
-  `CLAUDE_PROJECT_DIR`, the working directory)
-  or one the user confirmed in the form, never `$HOME`, a folder above it or a filesystem
-  root ([Folder detection](#folder-detection)). `models` passes `modelsFolderRefusal` before
-  anything is written. The file is created whole or not at all and never replaces an existing
-  one (a synced temporary file hard-linked to its name, see the [path gate](#path-gate)), and
+  `CLAUDE_PROJECT_DIR`, the working directory), the designIQ workspace, or one the user confirmed
+  in the form, never `$HOME`, a folder above it or a filesystem root ([Folder
+  detection](#folder-detection)). A missing folder is refused, except the designIQ workspace,
+  which is made after the user's yes ([The designIQ workspace and recent
+  folders](#the-designiq-workspace-and-recent-folders)). `models` passes `modelsFolderRefusal`
+  before anything is written. The file is created whole or not at all and never replaces an
+  existing one (a synced temporary file hard-linked to its name, see the [path gate](#path-gate)), and
   `.gitignore` gains the lock and temporary-file patterns of the [write path](#write-path),
   appended so the bytes already there stay as they are. A `.gitignore` that cannot be written is
   skipped and the result says so: `designiq.yml` exists by then.
@@ -559,11 +563,50 @@ out of the VM onto the host ([engineering blog][doc-contain], 2026-05-25), and t
   key. In the `mcpb` kind it names the root of the current call and only the count of other roots
   this process used, since those may belong to another conversation.
 
+### The designIQ workspace and recent folders
+
+A desktop chat names no folder: the extension starts in `/` (Claude's program folder on Windows)
+and gets no roots. So the start answer offers two more places (2026-12-05,
+`src/domain/places.ts`), after the folders the session named:
+
+- **The designIQ workspace** is `~/designIQ` (`%USERPROFILE%\designIQ` on Windows). The start
+  answer offers it with `init_content_repo`, its path and `confirmed: true` once the user said
+  yes, or with `use_folder` once it holds a `designiq.yml`. Nothing is created before that yes,
+  and a `root` or `use_folder` that names it before it exists gets the same offer. It is the one
+  folder `init_content_repo` makes, only after that yes and only its last segment, in the home
+  folder as the disk spells it, so no link on the way leads it elsewhere; a yes in the chat counts
+  for it as for a folder the session named. Its `designiq.yml` says `models: .` (decided
+  2026-12-05), so a file dropped into the folder is a model at once; moving it to the starter's
+  layout later needs a move. Every other folder keeps the default `processes`. It never lies
+  in a folder OneDrive or iCloud Drive syncs, nor below Documents, Desktop or Downloads, where
+  macOS asks for permission and OneDrive's Known Folder Move takes over: where the home folder
+  lies in one of them, the answer says why and offers no workspace.
+- **The recent folders** are the content repositories designIQ local used, newest first, at most
+  eight, kept in a state file outside every repository:
+  - `~/Library/Application Support/designIQ/state.json` on macOS;
+  - `%LOCALAPPDATA%\designIQ\state.json` on Windows;
+  - `${XDG_STATE_HOME:-~/.local/state}/designiq/state.json` on Linux;
+  - `$DESIGNIQ_STATE_DIR/state.json` before all of them (tests).
+
+  Every call that resolves a folder (through `root`, the pin, a rule or `init_content_repo`)
+  remembers it, once per folder and process, and the start answer lists them for `use_folder`.
+
+- **Data at rest.** The state file holds paths and the time of last use, never a file's text:
+  `{version: 1, folders: [{path, lastUsed}]}`, mode 0600 in a folder of mode 0700 on POSIX,
+  written through a temporary file renamed over it. A folder whose `designiq.yml` is gone is
+  dropped by a `stat`; a corrupt or unreadable file reads as empty with one log line, and the
+  next write replaces it. One file serves both kinds; two processes may race, and the last
+  writer wins. It stays when the extension is removed, as the models do.
+- **`whereami`** shows `designIQ workspace: <path>` (exists, with or without `designiq.yml`; not
+  created; or not offered and why) and `recent folders: N (state file <path>)`, with the paths
+  in the plugin kind and only the count in the `mcpb` kind, as for the other roots.
+
 ## Write path
 
 This is normative for every writer of a model (widget saves, `edit_text`, `edit_model`,
 `create_model`). `init_content_repo` writes only a root `designiq.yml`, created as a new file is
-([Content contract](#content-contract)), and appends to `.gitignore`.
+([Content contract](#content-contract)), and appends to `.gitignore`; for the designIQ workspace
+it makes the folder first.
 
 ### Path gate
 
