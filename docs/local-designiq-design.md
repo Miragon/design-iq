@@ -302,9 +302,11 @@ carries a key:
   server keeps serving the key it started with (its widget HTML and `ui://` URIs carry it), so
   rotation revokes rather than replaces it there: once the key file holds another key, every
   app-only call is refused with a text that asks for a restart, and after the restart the server
-  serves the new key and a widget is opened again. `rotate-key` says so. Otherwise a key that
-  leaked once (a transcript, a host log, a `ui://` read) stays valid for the life of the install,
-  so the guard hook denies the key file.
+  serves the new key and a widget is opened again. `rotate-key` says so. Both texts name the
+  restart as quitting and reopening Claude Desktop: turning the extension off and on may keep the
+  old process (inferred from [mcpb#304][mcpb304]: Desktop does not restart a local server when its
+  settings are saved; check K4 tells). Otherwise a key that leaked once (a transcript, a host log,
+  a `ui://` read) stays valid for the life of the install, so the guard hook denies the key file.
 - A call without the right key is refused with a text that tells the model to use `open_*` and
   never to read the file itself.
 - **Verified:** spike 3 self-test steps 3 and 13 (2026-12-03); the user's Mac, Code tab,
@@ -1179,6 +1181,7 @@ GitHub issues (state as of 2026-12-03):
 | [claude-code#112594][cc112594] | Desktop 7.37095.0: MCP Apps views from plugin MCP servers never render (anthropic/hasUiResource set only for non-plugin servers)                                            | open                     |
 | [ext-apps#696][ea696]          | Claude Desktop strips structuredContent from ui/notifications/tool-result …                                                                                                 | open                     |
 | [ext-apps#825][ea825]          | Claude Desktop: MCP Apps not rendered in chats with a folder attached, while the connection still advertises MCP Apps support                                               | open                     |
+| [mcpb#304][mcpb304]            | Claude Desktop does not restart a local MCPB server after its `user_config` is saved, so new values never reach `${user_config.*}` args (read 2026-12-05)                   | open                     |
 
 [doc-quickstart]: https://claude.com/docs/connectors/building/mcp-apps/quickstart
 [doc-getting-started]: https://claude.com/docs/connectors/building/mcp-apps/getting-started
@@ -1212,3 +1215,4 @@ GitHub issues (state as of 2026-12-03):
 [cc112594]: https://github.com/anthropics/claude-code/issues/112594
 [ea696]: https://github.com/modelcontextprotocol/ext-apps/issues/696
 [ea825]: https://github.com/modelcontextprotocol/ext-apps/issues/825
+[mcpb304]: https://github.com/modelcontextprotocol/mcpb/issues/304

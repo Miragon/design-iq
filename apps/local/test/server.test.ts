@@ -410,10 +410,14 @@ test("rotate-key revokes the key of a running server and says that a restart ser
   assert.equal(cli.status, 0);
   assert.match(cli.stderr, /refuses its modelers from now on/, "the CLI says the running server refuses");
   assert.match(cli.stderr, /after a restart/, "and that a restart serves the new key");
+  // turning the extension off and on may not restart its server (mcpb#304)
+  assert.match(cli.stderr, /quit and reopen Claude Desktop/, "the CLI names the restart that works");
+  assert.doesNotMatch(cli.stderr, /off and on/, "not the toggle, which may keep the process");
   const refused = await s.call("model_version", { path: BPMN });
   assert.ok(refused.isError, "the old key is refused at once");
   assert.match(refused.text, /widget key was rotated/, "says why");
   assert.match(refused.text, /restart designIQ/, "and what helps");
+  assert.match(refused.text, /quit and reopen Claude Desktop/, "the refusal names the restart that works");
   assert.match(refused.text, /never read or print a model file yourself/);
 });
 
