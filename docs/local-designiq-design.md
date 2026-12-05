@@ -603,6 +603,9 @@ and gets no roots. So the start answer offers two more places (2026-12-05,
 
   Every call that resolves a folder (through `root`, the pin, a rule or `init_content_repo`)
   remembers it, once per folder and process, and the start answer lists them for `use_folder`.
+  A folder `init_content_repo` made also counts as one this process used (the `mcpb` write
+  rules), and the next call detects again, since a new `designiq.yml` can change what the rules
+  find.
 
 - **Rule e** uses the only recent folder without asking, in the `mcpb` kind only (decided
   2026-12-05): when rules a to d found nothing, the client offered no root (it declares none, or
@@ -611,8 +614,12 @@ and gets no roots. So the start answer offers two more places (2026-12-05,
   detection rule: `root` and the `use_folder` pin win over it, the `mcpb` write rules hold as for
   every rule, every result names its folder and says that none was named
   ([above](#folder-detection)), and `whereami` says `via e`. Several recent folders
-  decide nothing; the start answer lists them. The plugin kind never applies it: a Claude Code
-  session has its project folder, which the start answer offers first.
+  decide nothing; the start answer lists them. Its choice lasts while the folder is the only
+  one: when the process adds another recent folder (a `root`, a pin, `init_content_repo`), the
+  next call detects again, so after `init_content_repo` made the workspace, a write without
+  `root` gets the start answer instead of landing in the earlier folder (before 2026-12-05 it did,
+  unless `whereami` had run in between). The plugin kind never applies it: a Claude Code session
+  has its project folder, which the start answer offers first.
 - **Data at rest.** The state file holds paths and the time of last use, never a file's text:
   `{version: 1, folders: [{path, lastUsed}]}`, mode 0600 in a folder of mode 0700 on POSIX,
   written through a temporary file renamed over it. A folder whose `designiq.yml` is gone is

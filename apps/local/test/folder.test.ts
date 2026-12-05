@@ -786,3 +786,44 @@ test("rule e never applies with roots, CLAUDE_PROJECT_DIR, two recent folders or
   const gone = await state({ home, cwd: "/" }, { kind: "mcpb", places: one }).resolve();
   assert.ok(!gone.ok && gone.code === "folder/not-found");
 });
+
+test("rule e's choice ends with its precondition: a second recent folder this process adds is asked about", async () => {
+  const { home, repo } = sandbox();
+  const recent = repo("home/recent");
+  for (const whereamiFirst of [false, true]) {
+    // the only recent folder is `recent`; then init_content_repo makes the workspace, which this process remembers
+    const { places } = placesFor(home, { recents: [recent] });
+    const folders = state({ home, cwd: "/" }, { kind: "mcpb", places });
+    const chosen = await folders.resolve();
+    assert.ok(chosen.ok && chosen.root === recent && chosen.via === "e", `${whereamiFirst}: rule e first`);
+    const workspace = repo(`home/designIQ-${whereamiFirst}`);
+    folders.remember(workspace);
+    if (whereamiFirst) await folders.report();
+    const write = await folders.resolve({ write: true });
+    assert.ok(!write.ok, `whereami ${whereamiFirst}: a write without root lands in neither folder`);
+    assert.equal(write.code, "folder/not-found", `whereami ${whereamiFirst}: two recent folders, the start answer`);
+    assert.deepEqual(write.facts?.recents, [workspace, recent], `whereami ${whereamiFirst}: both offered`);
+    const read = await folders.resolve();
+    assert.ok(!read.ok && read.code === "folder/not-found", `whereami ${whereamiFirst}: a read too`);
+    const named = await folders.resolve({ root: workspace, write: true });
+    assert.ok(named.ok && named.root === workspace, `whereami ${whereamiFirst}: \`root\` names it`);
+  }
+});
+
+test("a folder init_content_repo made counts as used, and the next call detects again", async () => {
+  const { home, repo } = sandbox();
+  const outer = repo("home/outer");
+  const inner = join(outer, "inner");
+  mkdirSync(inner);
+  const { places, remembered } = placesFor(home);
+  const folders = state({ home, cwd: inner }, { places });
+  const first = await folders.resolve();
+  assert.ok(first.ok && first.root === outer && first.via === "d", "the working directory's search finds outer");
+  writeFileSync(join(inner, "designiq.yml"), "models: .\n");
+  folders.created(inner);
+  assert.equal(folders.rootForId(rootIdOf(inner)), inner, "its root id maps back");
+  assert.equal(folders.usedCount, 2, "used by this process");
+  assert.deepEqual(remembered, [outer, inner], "a recent folder");
+  const next = await folders.resolve();
+  assert.ok(next.ok && next.root === inner && next.via === "d", "detected again: the nearer designiq.yml");
+});

@@ -247,7 +247,7 @@ export function registerFolderTools(server: McpServer, tc: ToolContext): void {
         }
 
         const out = deps.repoInit.create(dir, folder.folder, { createFolder });
-        folders.remember(out.root);
+        folders.created(out.root);
         deps.log(
           `created ${out.createdFolder ? "the folder with " : ""}${out.configFile} in ${out.root} (models folder "${out.models}")`,
         );

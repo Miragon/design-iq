@@ -1261,6 +1261,34 @@ test("every result of a folder names it, and a folder rule e chose says that non
   await check(code, named, false, { root: named });
 });
 
+test("rule e: after init_content_repo makes the workspace, a write without root lands in neither folder", async () => {
+  const home = homeDir();
+  const env = { HOME: home, DESIGNIQ_STATE_DIR: tempDir("designiq-state-") };
+  const workspace = join(realpathSync.native(home), "designIQ");
+  const project = realpathSync.native(makeRepo({ "processes/a.bpmn": bpmnProcess("a", "a") }));
+  const earlier = await open("rule e init earlier chat", { kind: "mcpb", env, cwd: "/" });
+  assert.equal((await earlier.call("list_models", { root: project })).isError, false, "the earlier chat");
+  await earlier.close();
+
+  // a desktop chat: rule e chose the project, then the user asks for the workspace
+  const chat = await open("rule e init chat", { kind: "mcpb", env, cwd: "/" });
+  assert.equal((await chat.call("list_models")).structured?.via, "e", "rule e chose the project");
+  const made = await chat.call("init_content_repo", { path: "~/designIQ", confirmed: true });
+  assert.equal(made.isError, false, "the workspace is made");
+  const before = readdirSync(join(project, "processes"));
+  // a path both folders take: the project's models folder is processes, the workspace's "."
+  const path = "processes/auftragsannahme.bpmn";
+  const model = await chat.call("create_model", { path });
+  assert.equal(model.isError, true, `two recent folders: refused (${String(model.structured?.root ?? "")})`);
+  assert.equal(model.structured?.code, "folder/not-found", "the start answer names both");
+  assert.deepEqual(model.structured?.recents, [workspace, project]);
+  assert.deepEqual(readdirSync(join(project, "processes")), before, "nothing written in the project");
+  assert.ok(!existsSync(join(workspace, path)), "nor in the workspace");
+  const named = await chat.call("create_model", { path, root: workspace });
+  assert.equal(named.isError, false, "with root: written");
+  assert.ok(existsSync(join(workspace, path)), "into the workspace");
+});
+
 // ── protocol hygiene ────────────────────────────────────────────────────────
 
 test("schema errors do not echo the arguments", async () => {
