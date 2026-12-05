@@ -1498,7 +1498,13 @@ class Guard {
       if (reason) return reason;
     }
     if (program === "git") {
-      const verdict = this.git(args, cwd);
+      // GIT_DIR=... and GIT_WORK_TREE=... in front of it (env's too) name the repository it reads
+      const env = Object.fromEntries(
+        words
+          .slice(0, at)
+          .flatMap((w) => (isAssignment(w) ? [[w.slice(0, w.indexOf("=")), w.slice(w.indexOf("=") + 1)]] : [])),
+      );
+      const verdict = this.git(args, cwd, env);
       if (verdict.handled) return verdict.reason;
     }
     const plan = READERS.has(program) ? readerPlan(program, args) : undefined;
@@ -1933,25 +1939,53 @@ class Guard {
    * print no file text are allowed whatever they name; any other one falls back to the
    * word rules.
    * @param {string[]} args the words after "git" @param {string} cwd
+   * @param {Record<string, string>} [env] the variables set for it (GIT_DIR, GIT_WORK_TREE)
+   * @param {number} [aliased] how many inline aliases led here
    * @returns {{ handled: boolean, reason?: string }}
    */
-  git(args, cwd) {
+  git(args, cwd, env = {}, aliased = 0) {
     let dir = cwd;
+    /** @type {string | undefined} */
+    let gitDir = env.GIT_DIR;
+    /** @type {string | undefined} */
+    let workTree = env.GIT_WORK_TREE;
+    /** @type {Map<string, string>} the aliases -c alias.NAME=... defines */
+    const aliases = new Map();
     let i = 0;
     while (i < args.length) {
       const a = args[i] ?? "";
+      const eq = a.indexOf("=");
+      const flag = a.startsWith("--") && eq > 0 ? a.slice(0, eq) : a;
+      const value = flag === a ? args[i + 1] : a.slice(eq + 1);
       if (a === "-C") {
-        const v = args[i + 1];
-        if (v !== undefined) dir = this.abs(v, dir, cwd);
-        i += 2;
-      } else if (["-c", "--git-dir", "--work-tree", "--namespace", "--config-env"].includes(a)) {
-        i += 2;
-      } else if (a.startsWith("-")) {
-        i++;
-      } else break;
+        if (value !== undefined) dir = this.abs(value, dir, cwd);
+      } else if (a === "-c") {
+        const m = /^alias\.([^=]+)=([^]*)$/i.exec(value ?? "");
+        if (m) aliases.set((m[1] ?? "").toLowerCase(), m[2] ?? "");
+      } else if (flag === "--git-dir" && value !== undefined) gitDir = this.abs(value, dir, cwd);
+      else if (flag === "--work-tree" && value !== undefined) workTree = this.abs(value, dir, cwd);
+      else if (!a.startsWith("-")) break;
+      i += flag === a && ["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"].includes(a) ? 2 : 1;
     }
     const sub = args[i];
     if (sub === undefined) return { handled: true };
+    const alias = aliases.get(sub.toLowerCase());
+    if (alias !== undefined && aliased < 3) {
+      // an alias is the subcommand and words it names, or with "!" a shell command run with the words after it
+      if (alias.startsWith("!")) {
+        const tail = args.slice(i + 1).map((w) => `'${w.replaceAll("'", "'\\''")}'`);
+        return { handled: true, reason: this.command([alias.slice(1), ...tail].join(" "), dir, 1) };
+      }
+      const words = splitCommand(alias)[0]?.words ?? [];
+      return this.git([...args.slice(0, i), ...words, ...args.slice(i + 1)], cwd, env, aliased + 1);
+    }
+    if (gitDir !== undefined || workTree !== undefined) {
+      // the repository git reads: the work tree, else the one its git folder belongs to; git reads paths from it
+      const gd = gitDir === undefined ? undefined : this.abs(gitDir, dir, cwd);
+      const tree =
+        workTree !== undefined ? this.abs(workTree, dir, cwd) : gd && basename(gd) === ".git" ? dirname(gd) : gd;
+      if (tree !== undefined && within(tree, dir) === undefined) dir = tree;
+    }
     const rest = args.slice(i + 1);
     if (sub === "clone") return this.gitClone(rest, dir, cwd);
     if (sub === "bundle" && rest.find((a) => !a.startsWith("-")) === "create") {
