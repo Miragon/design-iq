@@ -579,6 +579,8 @@ function splitCommand(cmd) {
   const segments = [];
   /** @type {string[]} */
   const nested = [];
+  /** @type {Segment[][]} the commands of the process substitutions */
+  const subs = [];
   /** @type {{ delimiter: string, tabs: boolean, expand: boolean, segment: Segment }[]} */
   let pending = [];
   /** @type {Segment} */
@@ -707,6 +709,16 @@ function splitCommand(cmd) {
         });
         i += m[0].length - 1;
       } else i--;
+    } else if ((c === "<" || c === ">") && cmd[i + 1] === "(") {
+      // <(cmd) and >(cmd): a file the command reads or writes (/dev/fd/63); what <(cmd) prints feeds it
+      const close = closingParen(cmd, i + 1);
+      const inner = splitCommand(cmd.slice(i + 2, close));
+      subs.push(inner);
+      const last = inner[inner.length - 1];
+      if (c === "<" && last && !segment.input) segment.input = last;
+      cur += "/dev/fd/63";
+      inWord = true;
+      i = close;
     } else if (c === " " || c === "\t" || c === "\r" || c === "<" || c === ">") {
       endWord();
     } else if (c === "\n") {
@@ -742,9 +754,8 @@ function splitCommand(cmd) {
     }
   }
   endSegment();
-  for (const inner of nested) {
-    // a command substitution runs in a subshell of its own
-    const parsed = splitCommand(inner);
+  for (const parsed of [...nested.map((inner) => splitCommand(inner)), ...subs]) {
+    // a command substitution, and a process substitution, runs in a subshell of its own
     const first = parsed[0];
     const last = parsed[parsed.length - 1];
     if (first && last) {
@@ -2359,7 +2370,7 @@ function tarPlan(args) {
   const recursesAt = (/** @type {number} */ at) => recursion.reduce((on, r) => (r.at < at ? r.on : on), true);
   const excludesAt = (/** @type {number} */ at) => exclude.filter((x) => x.at < at).map((x) => x.e);
   const moves = optionValues(p, ["-C", "--directory"]);
-  const lists = optionValues(p, ["-T", "--files-from"]).filter((o) => o.value === "-" || o.value === "/dev/stdin");
+  const lists = optionValues(p, ["-T", "--files-from"]).filter((o) => isStdin(o.value));
   const list = lists[0];
   return {
     verb: "archives",
@@ -2478,7 +2489,7 @@ function rsyncPlan(args) {
   if (hasOption(p, ["--list-only"])) return undefined;
   const from = optionValues(p, ["--files-from"]);
   if (from.length > 0) {
-    const fed = from.some((o) => o.value === "-" || o.value === "/dev/stdin");
+    const fed = from.some((o) => isStdin(o.value));
     return fed ? { verb: "copies", sources: [], fed, excludes: [], patterns: new Set() } : undefined;
   }
   if (p.operands.length < 2) return undefined;
