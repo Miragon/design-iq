@@ -11,13 +11,21 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import fs, { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { isReplaceTemp } from "@designiq/content-core/replace";
+
+import { createExclusive } from "../src/adapters/fs/create-file.ts";
 import { fsRepoInit } from "../src/adapters/fs/repo-init.ts";
 import { bpmnProcess, contextFor, makeRepo } from "./fixtures.ts";
+import { fault } from "./fs-fault.ts";
 import { tempDir } from "./temp-dir.ts";
+
+/** the tests that fill the disk: a child whose file size limit is 0 (bash's ulimit -f, SIGXFSZ), which Windows has not */
+const FILE_SIZE_LIMIT =
+  process.platform === "win32" ? "Windows has no file size limit (ulimit -f) to fill the disk with" : false;
 
 const moduleUrl = (path: string): string => JSON.stringify(new URL(path, import.meta.url).href);
 
@@ -42,9 +50,12 @@ function withoutDiskSpace(body: string): string {
 /** the files of a folder a create leaves behind: hidden temp files */
 const leftovers = (dir: string): string[] => readdirSync(dir).filter((n) => n.startsWith("."));
 
-test("a create whose write fails leaves nothing behind, and the retry creates the file", async () => {
-  const root = makeRepo({ "processes/order.bpmn": bpmnProcess() });
-  const out = withoutDiskSpace(`
+test(
+  "a create whose write fails leaves nothing behind, and the retry creates the file",
+  { skip: FILE_SIZE_LIMIT },
+  async () => {
+    const root = makeRepo({ "processes/order.bpmn": bpmnProcess() });
+    const out = withoutDiskSpace(`
     const store = new FileContentStore();
     const repo = store.open(${JSON.stringify(root)});
     const model = await store.create(repo, "processes/new.bpmn", ${JSON.stringify(bpmnProcess("new", "New"))}).then(
@@ -52,34 +63,39 @@ test("a create whose write fails leaves nothing behind, and the retry creates th
     const tests = await store.createTests(repo, "processes/order.tests.yaml", "cases: []\\n").then(() => "created", code);
     console.log(model, tests);
   `);
-  assert.equal(out, "EFBIG EFBIG", "both writes failed as on a full disk");
-  const models = join(root, "processes");
-  assert.equal(existsSync(join(models, "new.bpmn")), false, "no empty model left behind");
-  assert.equal(existsSync(join(models, "order.tests.yaml")), false, "no empty test file left behind");
-  assert.deepEqual(leftovers(models), [], "no temp file left behind");
+    assert.equal(out, "EFBIG EFBIG", "both writes failed as on a full disk");
+    const models = join(root, "processes");
+    assert.equal(existsSync(join(models, "new.bpmn")), false, "no empty model left behind");
+    assert.equal(existsSync(join(models, "order.tests.yaml")), false, "no empty test file left behind");
+    assert.deepEqual(leftovers(models), [], "no temp file left behind");
 
-  const { store, repo } = contextFor(root);
-  const retried = await store.create(repo, "processes/new.bpmn", bpmnProcess("new", "New"));
-  assert.ok(retried.ok, "the retry is not refused as path/exists");
-  assert.equal(readFileSync(join(models, "new.bpmn"), "utf8"), bpmnProcess("new", "New"));
-  await store.createTests(repo, "processes/order.tests.yaml", "cases: []\n");
-  assert.equal(readFileSync(join(models, "order.tests.yaml"), "utf8"), "cases: []\n");
-  assert.deepEqual(leftovers(models), []);
-});
+    const { store, repo } = contextFor(root);
+    const retried = await store.create(repo, "processes/new.bpmn", bpmnProcess("new", "New"));
+    assert.ok(retried.ok, "the retry is not refused as path/exists");
+    assert.equal(readFileSync(join(models, "new.bpmn"), "utf8"), bpmnProcess("new", "New"));
+    await store.createTests(repo, "processes/order.tests.yaml", "cases: []\n");
+    assert.equal(readFileSync(join(models, "order.tests.yaml"), "utf8"), "cases: []\n");
+    assert.deepEqual(leftovers(models), []);
+  },
+);
 
-test("init_content_repo whose write fails leaves no empty designiq.yml, and the retry succeeds", () => {
-  const dir = tempDir("designiq-init-full-");
-  const out = withoutDiskSpace(`
+test(
+  "init_content_repo whose write fails leaves no empty designiq.yml, and the retry succeeds",
+  { skip: FILE_SIZE_LIMIT },
+  () => {
+    const dir = tempDir("designiq-init-full-");
+    const out = withoutDiskSpace(`
     try { fsRepoInit.create(${JSON.stringify(dir)}, "processes"); console.log("created"); }
     catch (e) { console.log(code(e)); }
   `);
-  assert.equal(out, "EFBIG");
-  assert.equal(existsSync(join(dir, "designiq.yml")), false, "no empty designiq.yml left behind");
-  assert.deepEqual(leftovers(dir), []);
-  const created = fsRepoInit.create(dir, "processes");
-  assert.equal(created.configFile, "designiq.yml");
-  assert.match(readFileSync(join(dir, "designiq.yml"), "utf8"), /^models: processes$/m);
-});
+    assert.equal(out, "EFBIG");
+    assert.equal(existsSync(join(dir, "designiq.yml")), false, "no empty designiq.yml left behind");
+    assert.deepEqual(leftovers(dir), []);
+    const created = fsRepoInit.create(dir, "processes");
+    assert.equal(created.configFile, "designiq.yml");
+    assert.match(readFileSync(join(dir, "designiq.yml"), "utf8"), /^models: processes$/m);
+  },
+);
 
 test("init_content_repo appends to .gitignore and keeps every byte already there, whatever its encoding", () => {
   const dir = tempDir("designiq-init-latin1-");
@@ -108,4 +124,58 @@ test("a .gitignore init_content_repo cannot write is skipped: the repository is 
   assert.equal(created.gitignore, "skipped");
   assert.equal(readFileSync(join(dir, ".gitignore"), "utf8"), "node_modules\n", "left as it was");
   assert.ok(existsSync(join(dir, "designiq.yml")));
+});
+
+// ── Windows (docs/local-designiq-design.md#path-gate) ──
+
+test("on Windows a hard link refused with EISDIR (FAT, exFAT) takes the route without links", (t) => {
+  const dir = tempDir("designiq-create-");
+  const noLinks = fault(fs, "linkSync", () => "EISDIR");
+  t.after(() => noLinks.restore());
+  assert.equal(createExclusive(join(dir, "new.bpmn"), "<new/>", 0o644, { platform: "win32" }), true);
+  assert.equal(readFileSync(join(dir, "new.bpmn"), "utf8"), "<new/>");
+  assert.deepEqual(leftovers(dir), [], "no temp file left");
+  assert.equal(
+    createExclusive(join(dir, "new.bpmn"), "<other/>", 0o644, { platform: "win32" }),
+    false,
+    "never over it",
+  );
+  assert.equal(readFileSync(join(dir, "new.bpmn"), "utf8"), "<new/>");
+  // elsewhere EISDIR is an error, as it was
+  assert.throws(
+    () => createExclusive(join(dir, "other.bpmn"), "<new/>", 0o644, { platform: "linux" }),
+    (e) => (e as NodeJS.ErrnoException).code === "EISDIR",
+  );
+  noLinks.restore();
+  assert.deepEqual(leftovers(dir), []);
+});
+
+test("on Windows the temp file's unlink is tried again for up to 1 s: a scan that holds it leaves no second link", (t) => {
+  const dir = tempDir("designiq-create-");
+  const isTemp = (args: unknown[]): boolean => typeof args[0] === "string" && isReplaceTemp(args[0]);
+  let refusals = 0;
+  const scanned = fault(fs, "unlinkSync", (_n, args) => (isTemp(args) && ++refusals <= 3 ? "EPERM" : undefined));
+  t.after(() => scanned.restore());
+  assert.equal(createExclusive(join(dir, "new.bpmn"), "<new/>", 0o644, { platform: "win32" }), true);
+  scanned.restore();
+  assert.equal(refusals, 4, "three refused unlinks, then the temp file went");
+  assert.deepEqual(leftovers(dir), [], "no temp file left");
+  assert.equal(statSync(join(dir, "new.bpmn")).nlink, 1, "the new file has one link: the next save takes it");
+
+  // held past the second: the create still stands, and gives up on the temp file
+  const other = tempDir("designiq-create-");
+  const held = fault(fs, "unlinkSync", (_n, args) => (isTemp(args) ? "EBUSY" : undefined));
+  t.after(() => held.restore());
+  const started = Date.now();
+  assert.equal(createExclusive(join(other, "new.bpmn"), "<new/>", 0o644, { platform: "win32" }), true);
+  held.restore();
+  const waited = Date.now() - started;
+  assert.ok(waited >= 900 && waited < 2000, `about 1 s waited (${waited} ms)`);
+  // elsewhere the unlink is tried once, as before
+  const once = tempDir("designiq-create-");
+  const refused = fault(fs, "unlinkSync", (_n, args) => (isTemp(args) ? "EPERM" : undefined));
+  t.after(() => refused.restore());
+  assert.equal(createExclusive(join(once, "new.bpmn"), "<new/>", 0o644, { platform: "linux" }), true);
+  refused.restore();
+  assert.equal(refused.calls(), 1);
 });
