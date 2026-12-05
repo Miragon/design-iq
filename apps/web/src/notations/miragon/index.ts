@@ -4,7 +4,8 @@
  * everything else derives (see ./spec.ts for the four consumers). Adding a
  * Miragon notation = its descriptor in @designiq/notations + one spec file here
  * (named `<id>.ts`, exporting `spec` — the widget build aliases it in by id)
- * + the id in the Live Host's widget list (apps/live-host/src/http/mcp.ts).
+ * + the id in the widget list the MCP servers serve (MIRAGON_WIDGET_NOTATIONS,
+ * packages/mcp-kit/widgets.ts; test/widget-registry.test.ts holds the two in step).
  *
  * Node-loadable on purpose (scripts/build-widgets.ts and vite.config.ts
  * import it): relative `.ts` imports, no "@/" alias, nothing DOM-bound at

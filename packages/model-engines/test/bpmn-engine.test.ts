@@ -1,5 +1,5 @@
 /**
- * The BPMN engine in its worker thread (src/application/bpmn-engine.ts): a long
+ * The BPMN engine in its worker thread (src/bpmn/engine.ts): a long
  * call no longer holds the host's event loop, a call past its time limit is
  * stopped with a 503 and the next one runs, the queue has an end, and an engine
  * refusal comes back as the engine's error (review M59).
@@ -8,10 +8,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { type AppError } from "@designiq/http-kit";
+import { newBpmnXml } from "@designiq/notations/templates";
 import { BpmnError } from "@miragon/bpmn-cli";
 
-import { BpmnEngine } from "../src/application/bpmn-engine.ts";
-import { newBpmnXml } from "../src/domain/bpmn-template.ts";
+import { BpmnEngine } from "../src/node.ts";
 
 /** a process of `n` tasks in a row, with its drawing: what took validate_bpmn 26 s at 4000 */
 function chain(n: number): string {

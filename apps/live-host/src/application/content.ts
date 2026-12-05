@@ -32,30 +32,30 @@
  * content instead of writing — a caller can never overwrite an edit it has
  * not seen.
  */
-import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 
+import {
+  baseVersionOf,
+  contentGate,
+  modelFindings,
+  type PutOutcome,
+  type SaveCheck,
+  sizeRefusal,
+} from "@designiq/content-core";
+import { replaceFile } from "@designiq/content-core/replace";
 import { CONTENT_KEY, roomName } from "@designiq/contracts/live";
-import type {
-  ContentConflictWire,
-  ContentWire,
-  ModelProblemsResultWire,
-  PutContentRequest,
-  PutContentResultWire,
-} from "@designiq/contracts/live-host";
+import type { ContentWire, ModelProblemsResultWire, PutContentRequest } from "@designiq/contracts/live-host";
 import { AppError } from "@designiq/http-kit";
 import { readSnapshot, reconcileSnapshot } from "@designiq/live-client/structured";
 import { applyHunks, lineDiffHunks, mergeTexts, patchText } from "@designiq/live-client/text";
 import { byExtension } from "@designiq/notations";
-import type { DocCodec } from "@designiq/notations/codecs";
-import { hasRefs } from "@designiq/notations/refs";
-import { checkModel, type Finding } from "@miragon/design-iq-validator";
+import { type DocCodec, docCodecForPath } from "@designiq/notations/codecs";
+import { modelFileRefusal } from "@designiq/notations/content";
 import * as Y from "yjs";
 
 import type { DocSizeGuard } from "../domain/doc-size-guard.ts";
 import {
-  docCodecForPath,
   NotAContentRepoError,
   type RegistryLookup,
   toDiskPath,
@@ -66,10 +66,8 @@ import { type DiscoveredModel, discoverModels, loadContentConfig } from "../repo
 import type { ConnectedRepo } from "../repos/registry.ts";
 import { modelPath } from "./model-path.ts";
 import { problemsOf } from "./model-problems.ts";
-import { replaceFile } from "./replace-file.ts";
 import type { RoomMigrations } from "./room-migrations.ts";
 import type { StoreHealth } from "./store-health.ts";
-import { modelFileRefusal } from "./workspace-paths.ts";
 
 /** the minimal direct-connection surface (structural — no @hocuspocus import) */
 export interface DirectDoc {
@@ -229,26 +227,8 @@ function admitChange(opts: ContentDeps, room: string, doc: Y.Doc, change: DocCha
  *  room does not open it (domain/rooms.ts UnreadableDocumentError) */
 export const UNREADABLE_MODEL = "content/unreadable-model";
 
-export type PutOutcome =
-  | {
-      ok: true;
-      result: PutContentResultWire;
-      /** the document text the save replaced — with `next`, the input of the
-       *  element diff the agent presence publishes (never on the wire) */
-      previous: string;
-      /** the canonical text the document holds after the save */
-      next: string;
-    }
-  | { ok: false; conflict: ContentConflictWire };
-
 /** a save that happened, given the text it replaced */
 type Saved = (previous: string) => Extract<PutOutcome, { ok: true }>;
-
-/** opaque optimistic-concurrency token (see header) — clients never parse it.
- *  Content-derived, so it survives doc unload/reseed cycles between read and save. */
-export function baseVersionOf(content: string): string {
-  return createHash("sha256").update(content).digest("base64url");
-}
 
 /**
  * The texts behind recent baseVersions (read, saved, or returned with a conflict),
@@ -402,10 +382,10 @@ async function saveOnce(
   lint: PutContentRequest["lint"],
   codec: DocCodec | undefined,
 ): Promise<PutOutcome> {
-  const { warnings, lintErrors } = await saveGate(opts, repo, safePath, text, lint);
   // a structured save normalizes: the doc's state after the write is the
-  // canonical encoding of the DECODED payload — the returned token must match
-  const canonicalNext = codec ? codec.encode(codec.decode(text)) : text;
+  // canonical encoding of the DECODED payload (the gate's canonical) — the
+  // returned token must match
+  const { warnings, lintErrors, canonical: canonicalNext } = await saveGate(opts, repo, safePath, text, lint);
   const saved: Saved = (previous) => ({
     ok: true,
     result: {
@@ -538,11 +518,6 @@ async function saveOverUnreadable(
   });
 }
 
-/** what a save of a text would do, without saving (checkContent): the
- *  findings it would report, or the refusal it would throw */
-export type SaveCheck =
-  { ok: true; warnings: string[]; errors?: string[] } | { ok: false; code: string; status: number; message: string };
-
 /**
  * putContent's verdict on `body.content` without touching the document — the
  * same gates in the same order (path, size cap, content repo + file, the
@@ -567,69 +542,31 @@ export async function checkContent(
 }
 
 /** the gates of a save before its compare-and-set (putContent, checkContent):
- *  throws the AppError of a refusal, returns the findings the save reports */
+ *  throws the AppError of a refusal, returns the findings the save reports and
+ *  the text it writes. The content checks are @designiq/content-core's, in the
+ *  order it pins: the size cap, then this host's content repo and model file
+ *  (assertOnDisk), then the strict read and the validation with `lint` */
 async function saveGate(
   opts: ContentDeps,
   repo: ConnectedRepo,
   safePath: string,
   text: string,
   lint: "block" | "warn" | undefined,
-): Promise<{ warnings: string[]; lintErrors: string[] }> {
+): Promise<{ warnings: string[]; lintErrors: string[]; canonical: string }> {
   // size cap FIRST: a CRDT can't shrink after the fact, and the ws-side ingest
   // guard (beforeHandleMessage) does not run for direct connections
-  if (Buffer.byteLength(text, "utf8") > opts.maxDocBytes) {
-    throw new AppError("content/too-large", `content exceeds the ${opts.maxDocBytes}-byte document cap`, {
-      status: 413,
-      expose: true,
-    });
-  }
+  const tooLarge = sizeRefusal(text, opts.maxDocBytes);
+  if (tooLarge) throw new AppError(tooLarge.code, tooLarge.message, { status: tooLarge.status, expose: true });
   const { workspace } = await assertOnDisk(opts, repo, safePath);
 
-  // a STRUCTURED document holds only what its codec writes back: a text its
-  // strict reader refuses (a line that is no JSON, a repeated id) would lose
-  // exactly that in the live document, so no lint mode saves it: "warn"
-  // keeps what the validator flags, and this text cannot be kept as it is.
-  // The validator's ERROR for it says the same (`<notation>/parse`)
-  const refused = (opts.docCodec ?? docCodecForPath)(safePath)?.check?.(text);
-  if (refused !== undefined) {
-    const noun = byExtension(safePath)?.noun.singular ?? "model";
-    throw new AppError(
-      "content/invalid-model",
-      `validation failed:\n- ${refused}\nA ${noun} text its reader refuses is never saved, whatever \`lint\` says: ` +
-        `the live ${noun} could not hold what the reader skips.`,
-      { status: 422, expose: true },
-    );
-  }
-
-  // full platform validation per notation — checkModel, the one dispatch the
-  // CLI runs too (BPMN structure + BPMNDI coverage + links, DMN table/DMNDI/
-  // requirement integrity, the schema model of the Miragon JSON notations, so
-  // nothing their canvas refuses to open lands, the baseline parse of every
-  // other notation; the FEEL semantics live in the analyze_decision tool, not
-  // on the write path).
-  // A path that is no registered notation (a YAML sidecar) passes unvalidated.
-  // lint:"warn" reports ERRORs on the result instead of refusing — the modeler
-  // widget's autosave path; the ws rooms have never gated live edits, so this
-  // is the same trust level, not a new one. Default stays "block" (REST + agents).
-  let warnings: string[] = [];
-  let lintErrors: string[] = [];
-  const findings = await lintModel(workspace, safePath, text);
-  if (findings) {
-    const errors = findings.filter((f) => f.severity === "ERROR");
-    if (errors.length > 0 && lint !== "warn") {
-      throw new AppError(
-        "content/invalid-model",
-        `validation failed:\n- ${errors.map((f) => f.message).join("\n- ")}`,
-        {
-          status: 422,
-          expose: true,
-        },
-      );
-    }
-    lintErrors = errors.map((f) => f.message);
-    warnings = findings.filter((f) => f.severity === "WARN").map((f) => f.message);
-  }
-  return { warnings, lintErrors };
+  const gate = await contentGate(text, {
+    path: safePath,
+    lint,
+    codec: (opts.docCodec ?? docCodecForPath)(safePath),
+    refs: () => refContextOf(workspace),
+  });
+  if (!gate.ok) throw new AppError(gate.code, gate.message, { status: gate.status, expose: true });
+  return { warnings: gate.warnings, lintErrors: gate.errors, canonical: gate.canonical };
 }
 
 /**
@@ -682,7 +619,7 @@ export async function editContent(
  * The platform validator's findings of the LIVE document at `path` (GET
  * …/problems, review M20): what the editor's Problems indicator shows of the
  * model a person is editing, whose edits no save gate checks. The same check
- * a save runs (lintModel), on the text every co-editor sees; a path that is
+ * a save runs (modelFindings), on the text every co-editor sees; a path that is
  * no registered notation has none.
  */
 export async function modelProblems(
@@ -692,17 +629,8 @@ export async function modelProblems(
 ): Promise<ModelProblemsResultWire> {
   const { path: safePath, content } = await getContent(opts, repo, path);
   const workspace = await opts.workspaces.ensure(repo);
-  return { path: safePath, ...problemsOf((await lintModel(workspace, safePath, content)) ?? []) };
-}
-
-/** the platform validator for whatever notation this path is — checkModel is
- *  THE one dispatch the CLI also runs, so a live save and `pnpm validate`
- *  always agree; `undefined` when the path is no registered notation (the
- *  file still saves). The repo-wide model scan feeds only the reference
- *  checks, so only saves of a notation WITH a refs emitter pay for it. */
-async function lintModel(workspace: string, safePath: string, content: string): Promise<Finding[] | undefined> {
-  const refs = hasRefs(byExtension(safePath)?.id ?? "") ? await refContextOf(workspace) : undefined;
-  return checkModel(content, { path: safePath, ...refs });
+  const findings = await modelFindings(content, { path: safePath, refs: () => refContextOf(workspace) });
+  return { path: safePath, ...problemsOf(findings ?? []) };
 }
 
 /** the repo context of checkModel's reference checks, as the CLI passes it:
@@ -730,7 +658,7 @@ export async function modelIdsOf(workspace: string): Promise<Map<string, Set<str
 }
 
 /** pre-flight: content repo + a path the model file guard lets through (no
- *  symlink, inside the models folder, not in .git: workspace-paths.ts
+ *  symlink, inside the models folder, not in .git: @designiq/notations/content
  *  modelFileRefusal) + the file exists, as typed errors BEFORE any doc work.
  *  Returns the workspace root and the file on disk. The room's load and
  *  write-through run the same guard again (collab.ts resolveRoom); the

@@ -37,13 +37,26 @@ import type {
   TodoWire,
   WidgetBootWire,
 } from "@designiq/contracts/live-host";
-import { mcpAppToolName } from "@designiq/contracts/mcp-app";
 import type { TodoModelRef } from "@designiq/contracts/todo-anchor";
 import { analyzeDecision, simulateDecision } from "@designiq/decisions";
-import { parseTestSuite, type TestCase, testsPathFor } from "@designiq/decisions/tests";
+import { storedTestsResult } from "@designiq/decisions/sidecar";
+import type { TestCase } from "@designiq/decisions/tests";
 import { DIAGRAMS_IN_DOCUMENTS, fail, ok, READ, safe, WRITE } from "@designiq/mcp-kit";
 import { mountStatelessMcp } from "@designiq/mcp-kit/mount";
+import { MCP_APP_WIDGETS, type McpAppWidget } from "@designiq/mcp-kit/widgets";
+import {
+  type BpmnEditIo,
+  type ChangeOptions,
+  kindsList,
+  type LayoutRequest,
+  OP_NAMES,
+  opsTable,
+  type OutlineRequest,
+  triggersList,
+} from "@designiq/model-engines";
+import { editProcess, engineFindings, layoutProcess, outlineProcess } from "@designiq/model-engines/node";
 import { byExtension, byId, hasTodos, modelStem, NOTATIONS } from "@designiq/notations";
+import { docCodecForPath } from "@designiq/notations/codecs";
 import { deriveDecision, deriveProcess, deriveView, hasDeriver } from "@designiq/notations/derive";
 import { extractModelGraph } from "@designiq/notations/extract";
 import { hasTemplate } from "@designiq/notations/templates";
@@ -56,20 +69,6 @@ import type { Session } from "../adapters/sqlite/sessions.ts";
 import type { AgentPresence } from "../application/agent-presence.ts";
 import { authorizeRepo } from "../application/authz.ts";
 import {
-  type BpmnEditIo,
-  type ChangeOptions,
-  editProcess,
-  engineFindings,
-  kindsList,
-  layoutProcess,
-  type LayoutRequest,
-  OP_NAMES,
-  opsTable,
-  outlineProcess,
-  type OutlineRequest,
-  triggersList,
-} from "../application/bpmn-edit.ts";
-import {
   checkContent,
   type ContentDeps,
   getContent,
@@ -77,7 +76,7 @@ import {
   putContent,
   refContextOf,
 } from "../application/content.ts";
-import { readDecisionTests, runTestsFor, saveTestsFor } from "../application/decision-tests.ts";
+import { liveTestsStore, runTestsFor, saveTestsFor } from "../application/decision-tests.ts";
 import { findDecisionPath, findModelPath, findProcessPath } from "../application/find-model.ts";
 import { modelPath } from "../application/model-path.ts";
 import {
@@ -101,7 +100,6 @@ import {
 } from "../application/todos.ts";
 import type { WsTicketStore } from "../application/ws-tickets.ts";
 import { changedElementIds, changedSnapshotIds } from "../domain/model-diff.ts";
-import { docCodecForPath } from "../domain/rooms.ts";
 import type { GitProvider } from "../ports/git-provider.ts";
 import type { IssueTracker } from "../ports/issue-tracker.ts";
 import { release, type ReleaseDeps, releaseFiles } from "../release.ts";
@@ -127,8 +125,9 @@ export type McpDeps = OverviewDeps &
     /** the semantic BPMN tools of ADR 0009 (get_process_outline, edit_process,
      *  layout_process) — opt-in (LIVE_MCP_BPMN_EDIT=1) until the A/B gate is run */
     bpmnEdit?: boolean;
-    /** built web assets — the MCP-App widgets (WIDGET_FILES, one single-file
-     *  bundle per modeler) are read from here */
+    /** built web assets — the MCP-App widgets (WIDGET_FILES of
+     *  @designiq/mcp-kit/widgets, one single-file bundle per modeler) are read
+     *  from here */
     webDist: string;
     /** the host's public URL — the widget derives its ws endpoint from it */
     publicUrl: string;
@@ -145,7 +144,8 @@ export type McpDeps = OverviewDeps &
 
 // ── MCP-App widgets (the embedded modelers) ──────────────────────────────────
 // The single-file HTML files built by apps/web (vite.mcp-app*.config.ts), one
-// per WidgetSpec below (WIDGET_SPECS). Read once per process, memoised —
+// per WidgetSpec below (WIDGET_SPECS, a row of @designiq/mcp-kit/widgets'
+// MCP_APP_WIDGETS each). Read once per process, memoised —
 // a fresh McpServer per request must not mean a disk read per POST. The hash
 // rides in the ui:// URI so a redeploy busts whatever cache the host keeps
 // (its cadence is undocumented).
@@ -276,42 +276,25 @@ const EDIT_PROCESS_DESCRIPTION = [
     'name an op as a CLI command: `bpmn move <file> X --lane L` is {"op":"move","ids":["X"],"lane":"L"}.',
 ].join("\n\n");
 
-// ── MCP-App widgets: the static half of a registry row — DATA, module-level,
-// so the test suite's stub list (WIDGET_FILES) derives from the SAME list the
-// server registers from (the tool-list pins there stay literal on purpose: a
-// new row must show up in a reviewed diff). The per-server half (how a call
-// resolves, links and summarises) lives inside createLiveMcpServer. ─────────
-interface WidgetSpec {
-  /** registry notation id — the generated rows resolve `id` WITH it
-   *  (findModelPath is bpmn-first without it) */
-  notation: string;
-  /** the widget upgrades to live co-editing (mint_ws_ticket is registered for
-   *  the served widgets that do; the DMN widget deliberately never mints) */
-  live: boolean;
-  /** apps/web/dist/<file> — apps/web/package.json's build chain emits it */
-  file: string;
-  /** `ui://designiq/<name>-<hash8>.html` (the tests pin the prefix) */
-  name: string;
-  /** open_modeler / open_decision_modeler are wire-pinned; the rest come from
-   *  mcpAppToolName (@designiq/contracts/mcp-app — the SPA's assist prompt
-   *  derives the same name) */
-  tool: string;
-  /** the display title hosts show instead of the tool name — the pinned twins
-   *  spell their notation, the generated rows derive it from the label */
-  title: string;
+// ── MCP-App widgets: the static half of a registry row (notation, live, file,
+// name, tool, title) is ONE list for every server that serves the widgets,
+// MCP_APP_WIDGETS of @designiq/mcp-kit/widgets — the test suite's stub list
+// (its WIDGET_FILES) derives from the SAME list the server registers from (the
+// tool-list pins there stay literal on purpose: a new row must show up in a
+// reviewed diff). This server adds a description and an input shape per row
+// (hostHalf); the per-server half of how a call resolves, links and summarises
+// lives inside createLiveMcpServer. ──────────────────────────────────────────
+interface WidgetSpec extends McpAppWidget {
   description: string;
   /** processRef / decisionRef(+scenario) for the pinned twins (unchanged
    *  wire), a noun-worded {repo, id?, path?} when generated */
   inputSchema: z.ZodRawShape;
 }
 
-const BPMN_WIDGET: WidgetSpec = {
-  notation: "bpmn",
-  live: true,
-  file: "mcp-app.html",
-  name: "modeler",
-  tool: "open_modeler",
-  title: "Open BPMN modeler",
+/** the Live Host's half of a row: its tool description and input shape */
+type HostHalf = Pick<WidgetSpec, "description" | "inputSchema">;
+
+const BPMN_HOST: HostHalf = {
   description:
     "Open the interactive BPMN modeler widget for a process (BPMN only; DMN and the other canvas " +
     "notations have their own modeler tools). Renders an embedded diagram " +
@@ -321,13 +304,7 @@ const BPMN_WIDGET: WidgetSpec = {
     "`opened.url` links the same model in the full designIQ web modeler.",
   inputSchema: processRef,
 };
-const DMN_WIDGET: WidgetSpec = {
-  notation: "dmn",
-  live: false,
-  file: "mcp-app-dmn.html",
-  name: "decision-modeler",
-  tool: "open_decision_modeler",
-  title: "Open DMN modeler",
+const DMN_HOST: HostHalf = {
   description:
     "Open the interactive DMN decision modeler widget: the decision table plus a SIMULATOR — " +
     "enter values, see which rules match. Pass `scenario` (variable → value, like " +
@@ -344,31 +321,12 @@ const DMN_WIDGET: WidgetSpec = {
       .describe("input values to pre-fill the simulator with, keyed by variable name"),
   },
 };
-/** the notations whose widget is a Miragon renderer on the widget core
- *  (apps/web/src/mcp-app/miragon-main.ts). Adding one = this id + its renderer
- *  spec in apps/web/src/notations/miragon (the build derives the bundle).
- *  The board is deliberately absent: it holds a live session per model it
- *  shows, and a widget's ws ticket (mint_ws_ticket) admits one room. */
-const GENERATED_WIDGET_NOTATIONS = [
-  "wardley",
-  "team-topology",
-  "event-storming",
-  "context-map",
-  "value-chain",
-] as const;
-/** a core-based widget: everything derives from the descriptor */
-const generatedWidget = (id: string): WidgetSpec => {
-  const n = byId(id);
-  // a typo here must fail the boot, not surface as a phantom tool at call time
-  if (!n) throw new Error(`widget registry: unknown notation '${id}'`);
+/** a core-based widget: everything derives from the descriptor
+ *  (@designiq/mcp-kit/widgets already proved the notation exists) */
+const generatedHost = (id: string): HostHalf => {
+  const n = byId(id)!;
   const noun = n.noun.singular;
   return {
-    notation: n.id,
-    live: true,
-    file: `mcp-app-${n.id}.html`,
-    name: `${n.id}-modeler`,
-    tool: mcpAppToolName(n.id),
-    title: `Open ${n.label} modeler`,
     description:
       `Open the interactive ${n.label} modeler widget for a ${noun} (${n.extensions.join("/")}). Renders the ` +
       "canvas inline in MCP-Apps-capable clients (claude.ai, Claude Desktop): edits save through the same " +
@@ -383,13 +341,12 @@ const generatedWidget = (id: string): WidgetSpec => {
     },
   };
 };
-const WIDGET_SPECS: readonly WidgetSpec[] = [
-  BPMN_WIDGET,
-  DMN_WIDGET,
-  ...GENERATED_WIDGET_NOTATIONS.map(generatedWidget),
-];
-/** the dist files the widgets live in — test/mcp.test.ts writes its stubs from this list */
-export const WIDGET_FILES: readonly string[] = WIDGET_SPECS.map((w) => w.file);
+const hostHalf = (w: McpAppWidget): HostHalf => {
+  if (w.notation === "bpmn") return BPMN_HOST;
+  if (w.notation === "dmn") return DMN_HOST;
+  return generatedHost(w.notation);
+};
+const WIDGET_SPECS: readonly WidgetSpec[] = MCP_APP_WIDGETS.map((w) => ({ ...w, ...hostHalf(w) }));
 
 // ── server instructions: what an assistant reads at initialize, before any
 // tool. The SDK takes them only in the constructor, so they are composed from
@@ -780,7 +737,7 @@ export function createLiveMcpServer(
   };
 
   // ── semantic BPMN editing (ADR 0009, opt-in: LIVE_MCP_BPMN_EDIT=1) — the
-  // engine is @miragon/bpmn-cli (application/bpmn-edit.ts); the change is
+  // engine is @miragon/bpmn-cli (@designiq/model-engines); the change is
   // saved through writeContent like save_bpmn_xml, so the save gate, the
   // minimal-diff write and the agent presence apply unchanged ───────────────
   const registerBpmnEditTools = (): void => {
@@ -1348,9 +1305,7 @@ export function createLiveMcpServer(
     safe(async ({ repo, id, path }: { repo: string; id?: string; path?: string }) => {
       const r = await requireRepo(repo);
       const dmnPath = await resolveDmnPath(r, id, path);
-      const stored = await readDecisionTests(opts, r, dmnPath);
-      if (!stored) return ok({ exists: false, path: testsPathFor(dmnPath), decisionPath: dmnPath });
-      return ok({ exists: true, decisionPath: dmnPath, ...stored, suite: parseTestSuite(stored.raw, stored.path) });
+      return ok(await storedTestsResult(liveTestsStore(opts, r), dmnPath));
     }),
   );
 
@@ -1816,7 +1771,7 @@ export function createLiveMcpServer(
           },
         };
       default: {
-        const n = byId(spec.notation)!; // generatedWidget already proved it exists
+        const n = byId(spec.notation)!; // @designiq/mcp-kit/widgets already proved it exists
         return {
           resolve: async (r, a) => {
             // the notation is fixed by the tool: a stem shared with a .bpmn twin

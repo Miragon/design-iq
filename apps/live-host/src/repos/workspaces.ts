@@ -22,6 +22,7 @@ import { existsSync, lstatSync, readdirSync } from "node:fs";
 import { copyFile, lstat, mkdir, readdir, readFile, rename, rm, rmdir, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 
+import { isReplaceTemp } from "@designiq/content-core/replace";
 import { roomName, roomPrefix } from "@designiq/contracts/live";
 import type { FileCommitWire } from "@designiq/contracts/live-host";
 import { AppError } from "@designiq/http-kit";
@@ -38,7 +39,6 @@ import {
 } from "../domain/catch-up.ts";
 import { describeError } from "../domain/error-detail.ts";
 import { FILE_LOG_FORMAT, parseFileLog } from "../domain/file-history.ts";
-import { isReplaceTemp } from "../domain/temp-file.ts";
 import { hasContentConfig, loadContentConfig } from "./content.ts";
 import type { ConnectedRepo, RepoRegistry } from "./registry.ts";
 
@@ -729,7 +729,7 @@ export class WorkspaceManager {
   /**
    * Remove the temp files a host killed in the middle of a write left in the
    * models folder (replaceFile writes one beside a file and renames it over it;
-   * domain/temp-file.ts): untracked, they were listed as new files and could be
+   * @designiq/content-core/replace): untracked, they were listed as new files and could be
    * released. And the lock files git left in a clone's .git (sweepGitLocks). Once
    * per repo and process, on its first ensure, before ensure() hands out the
    * checkout to anyone: every writer ensures first, so no write of this process
@@ -2187,7 +2187,7 @@ export class WorkspaceManager {
   }
 
   /** the paths of a NUL-separated git listing (-z: no quoting of unusual names); a
-   *  crash's leftover temp file (domain/temp-file.ts) is no model and never listed */
+   *  crash's leftover temp file (@designiq/content-core/replace) is no model and never listed */
   private async paths(dir: string, args: string[]): Promise<string[]> {
     const { stdout } = await runGit(["-C", dir, ...args], { maxBuffer: GIT_OUT_MAX });
     return stdout.split("\0").filter((p) => p !== "" && !isReplaceTemp(p));

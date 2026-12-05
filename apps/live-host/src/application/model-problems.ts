@@ -35,12 +35,12 @@ import {
 import { checkDecision } from "@designiq/decisions/gate";
 import { testsPathFor } from "@designiq/decisions/tests";
 import { byExtension } from "@designiq/notations";
+import { modelFileRefusal } from "@designiq/notations/content";
 import { hasRefs } from "@designiq/notations/refs";
 import { checkModel, type Finding } from "@miragon/design-iq-validator";
 
 import { codeSpan, textBlock } from "../domain/inert-markdown.ts";
 import { discoverModels, loadContentConfig } from "../repos/content.ts";
-import { modelFileRefusal } from "./workspace-paths.ts";
 
 /** at most this many characters of one finding's message travel: a model's names are free text */
 const MESSAGE_MAX = 500;
@@ -66,7 +66,7 @@ export function problemsOf(findings: readonly Finding[]): ModelProblemsWire {
  * models folder, for the reference checks). A path that is no model, is gone
  * (a deleted file) or cannot be read is left out, and so is one the model
  * file guard refuses (a symlink, a path out of the workspace or into .git:
- * workspace-paths.ts), whose text no message may carry.
+ * @designiq/notations/content modelFileRefusal), whose text no message may carry.
  */
 export async function workspaceFindings(workspace: string, paths: readonly string[]): Promise<Map<string, Finding[]>> {
   const out = new Map<string, Finding[]>();

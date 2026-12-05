@@ -1380,7 +1380,7 @@ test("onDefaultBranch: clone and hard reset report origin's tip commit time; rec
   }
 });
 
-// ── a crash's leftover temp files (replaceFile, domain/temp-file.ts) ─────────
+// ── a crash's leftover temp files (replaceFile, @designiq/content-core/replace) ─
 
 test("a crash's leftover temp files go at the workspace's first ensure, and a temp file is never a change", async () => {
   const f = catchUpFixture({ "processes/order.bpmn": "v1" });

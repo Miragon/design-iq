@@ -27,6 +27,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
 
+import { baseVersionOf } from "@designiq/content-core";
 import { CONTENT_KEY, isGoneRefusal, roomName } from "@designiq/contracts/live";
 import { AppError } from "@designiq/http-kit";
 import { type LiveSession, type LiveSessionGroup, openLiveSession, openLiveSessionGroup } from "@designiq/live-client";
@@ -36,7 +37,7 @@ import WebSocket from "ws";
 import { LineageStore } from "../src/adapters/sqlite/lineage-store.ts";
 import type { Session } from "../src/adapters/sqlite/sessions.ts";
 import { makeCollabHooks } from "../src/application/collab.ts";
-import { baseVersionOf, type ContentDeps, putContent } from "../src/application/content.ts";
+import { type ContentDeps, putContent } from "../src/application/content.ts";
 import { lineageFollowsFile } from "../src/application/lineage-follows-file.ts";
 import { retireRoom, RoomMigrations, storePending } from "../src/application/room-migrations.ts";
 import { attendedDocument } from "../src/application/room-presence.ts";

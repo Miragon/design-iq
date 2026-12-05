@@ -1,0 +1,28 @@
+{
+  "name": "@designiq/content-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The content write rules both designIQ servers share: the version token, the save gate's content checks in their order (size cap, strict read, platform validator) and the atomic file replace. Node-only; no git, no Yjs, no HTTP, no logging (stdout is the stdio server's protocol). Refusals come back as data, not AppError.",
+  "engines": {
+    "node": ">=23.6"
+  },
+  "//": "Two entries, both Node-only: '.' (baseVersionOf, PutOutcome, SaveCheck, sizeRefusal, modelFindings, contentGate) and ./replace (replaceFile and the name of its temp file). CI-enforced: pnpm arch, rule content-core-stays-core (no Yjs, Hocuspocus, live-client, http-kit, child_process, sqlite or network builtins) and rule content-core-not-in-browser (apps/web may not import it).",
+  "exports": {
+    ".": "./src/index.ts",
+    "./replace": "./src/replace.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --test-timeout=300000 --test-force-exit test/*.test.ts"
+  },
+  "dependencies": {
+    "@designiq/contracts": "workspace:*",
+    "@designiq/notations": "workspace:*",
+    "@miragon/design-iq-validator": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "typescript": "6.0.3"
+  }
+}

@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
 
+import { baseVersionOf } from "@designiq/content-core";
 import { CONTENT_KEY, ELEMENTS_KEY } from "@designiq/contracts/live";
 import { AppError } from "@designiq/http-kit";
 import { readSnapshot } from "@designiq/live-client/structured";
@@ -27,14 +28,7 @@ import * as Y from "yjs";
 
 import { LineageStore } from "../src/adapters/sqlite/lineage-store.ts";
 import { makeCollabHooks } from "../src/application/collab.ts";
-import {
-  baseVersionOf,
-  checkContent,
-  type ContentDeps,
-  editContent,
-  getContent,
-  putContent,
-} from "../src/application/content.ts";
+import { checkContent, type ContentDeps, editContent, getContent, putContent } from "../src/application/content.ts";
 import { StoreHealth } from "../src/application/store-health.ts";
 import { newBpmnXml } from "../src/domain/bpmn-template.ts";
 import { newDmnXml } from "../src/domain/dmn-template.ts";
@@ -573,7 +567,7 @@ test("putContent gates EVERY notation through checkModel — the save path and `
 
   // (b) the BPMN link warnings ride the repo-wide id scan: a callActivity
   // calling a process that EXISTS stays clean, a dangling one warns — the
-  // lintModel modelIds aggregation is observed end-to-end, not implied
+  // modelFindings modelIds aggregation is observed end-to-end, not implied
   const CALLER = VALID.replace(
     /<bpmn:process id="order"([^>]*)>/,
     '<bpmn:process id="order"$1><bpmn:callActivity id="Call_1" calledElement="no-such-process"><bpmn:incoming>Flow_1b</bpmn:incoming><bpmn:outgoing>Flow_1c</bpmn:outgoing></bpmn:callActivity>',

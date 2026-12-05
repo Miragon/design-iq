@@ -56,8 +56,16 @@ message flows). One shared engine is cheaper than two parallel BPMN editors.
    _Amended 2026-10-31 (#378):_ bpmn-cli 0.9.0 moved the `./node` entry from `dist/node/` to
    `dist/node.js`. The fence covers both, and a live-host test checks it against the entries
    of the pinned version.
-2. **Three opt-in tools on `/mcp`** (`apps/live-host/src/application/bpmn-edit.ts`, wired in
-   `http/mcp.ts`, registered with `LIVE_MCP_BPMN_EDIT=1`):
+   _Amended 2026-12-04 (ADR 0010):_ the engine and its glue (the edit, layout and outline
+   use-cases, the validator inside the engine, the error mapping and the worker thread) live in
+   `packages/model-engines` (`@designiq/model-engines`), and the save gate's content checks in
+   `@designiq/content-core`, because designIQ local needs them without the Live Host. The content
+   I/O stays injected, so nothing in the glue is live-host specific any more. The exact pin holds
+   for the package: `@miragon/bpmn-cli` is its dependency, the Live Host keeps it only as a
+   devDependency of its tests at the same pin (a package test compares the two), and `pnpm arch`
+   (`one-bpmn-engine`) keeps every other caller out. The fence test above moved with the code.
+2. **Three opt-in tools on `/mcp`** (`packages/model-engines/src/bpmn/edit.ts`, wired in
+   `apps/live-host/src/http/mcp.ts`, registered with `LIVE_MCP_BPMN_EDIT=1`):
    - `get_process_outline` (read; also on read-only hosts): the model as compact text (ids,
      kinds, names, lanes, links, flows, problems) or one view of it (the neighbourhood of an
      element, an element in its context, one scope, a text search), plus the save gate's

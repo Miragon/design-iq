@@ -10,7 +10,7 @@ import { resolve } from "node:path";
 
 import { UNREADABLE_DOCUMENT } from "@designiq/contracts/live";
 import { byExtension, EDITABLE_EXTENSIONS } from "@designiq/notations";
-import { type DocCodec, docCodecFor } from "@designiq/notations/codecs";
+import { modelPathRefusal, outsideModelsFolder } from "@designiq/notations/paths";
 
 import type { ConnectedRepo } from "../repos/registry.ts";
 
@@ -107,10 +107,10 @@ export function splitRoom(
   if (repo.suspended) throw new Error(`installation suspended: ${repo.fullName}`);
   const segments = parts.slice(repoSegments);
   if (segments.length === 0) throw new Error(`room must be <repo-full-name>/<path>: ${documentName}`);
-  if (segments.some((s) => s === ".git" || s === "node_modules" || s.startsWith(".") || s === ""))
-    throw new Error(`not shareable: ${documentName}`);
   const path = segments.join("/");
-  if (!editable.some((ext) => path.endsWith(ext))) throw new Error(`not an editable model/doc: ${documentName}`);
+  const refusal = modelPathRefusal(path, editable);
+  if (refusal === "not-shareable") throw new Error(`not shareable: ${documentName}`);
+  if (refusal === "not-editable") throw new Error(`not an editable model/doc: ${documentName}`);
   return { repo, path };
 }
 
@@ -158,39 +158,10 @@ export async function toDiskPath(
   if (outside === "workspace") throw new Error(`path escapes workspace: ${documentName}`);
   // NB the lexical checks above are resolve()-based and therefore blind to
   // SYMLINKS — a *.bpmn symlink escaping the checkout passes here. The realpath
-  // guard lives in the application layer (workspace-paths.ts modelFileRefusal,
+  // guard lives in the application layer (@designiq/notations/content modelFileRefusal,
   // which collab.ts resolveRoom and content.ts assertOnDisk both run: no model
   // file that is a symlink, nothing outside the real models folder or inside
   // .git), which is where filesystem access belongs; this domain module stays
   // pure.
   return disk;
-}
-
-/**
- * Where an absolute path `disk` lies against the workspace's models folder
- * (`modelsFolder`, repo-relative, from designiq.yml), lexically: undefined
- * inside it, "models" outside the models folder, "workspace" outside the
- * workspace itself. resolve() normalizes both sides, so "." (root), "a//b",
- * trailing slashes etc. all compare correctly. Blind to symlinks like every
- * lexical check here (workspace-paths.ts modelFileRefusal sees them).
- */
-export function outsideModelsFolder(
-  workspace: string,
-  modelsFolder: string,
-  disk: string,
-): "models" | "workspace" | undefined {
-  const procRoot = resolve(workspace, modelsFolder);
-  if (disk !== procRoot && !disk.startsWith(procRoot + "/")) return "models";
-  if (!disk.startsWith(workspace + "/")) return "workspace";
-  return undefined;
-}
-
-/**
- * The doc codec of a room's file — defined iff the notation is STRUCTURED
- * (docShape, epic #118 step 8) and has a registered codec: the board's. Every
- * other notation resolves undefined and stays on the Y.Text lane.
- */
-export function docCodecForPath(path: string): DocCodec | undefined {
-  const notation = byExtension(path);
-  return notation?.docShape === "structured" ? docCodecFor(notation.id) : undefined;
 }

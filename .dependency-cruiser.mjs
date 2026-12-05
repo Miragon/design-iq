@@ -94,12 +94,15 @@ export default {
         "@designiq/decisions runs in the BROWSER too (the SPA's DMN editor and the " +
         "MCP-App widget import it, see packages/decisions/README.md). It has no " +
         "Node entry: the decision gate (./gate) is run by the validator's " +
-        "--decisions, which reads the files. Nothing in the package may touch an I/O " +
-        "builtin, or the bundlers break and server and browser drift apart again.",
+        "--decisions, which reads the files, and the test-file use-case (./sidecar) " +
+        "takes its I/O injected (a DecisionTestsStore). Nothing in the package may " +
+        "touch an I/O builtin, or the bundlers break and server and browser drift apart " +
+        "again; nor node:crypto, as the version token a store hands back is the host's " +
+        "(a browser has no synchronous sha256).",
       from: { path: "^packages/decisions/", pathNot: ["(^|/)test/"] },
       to: {
         dependencyTypesNot: ["type-only"],
-        path: "^(node:)?(child_process|fs|fs/promises|http|https|http2|net|tls|dns|sqlite|worker_threads|os|path)$",
+        path: "^(node:)?(child_process|crypto|fs|fs/promises|http|https|http2|net|tls|dns|sqlite|worker_threads|os|path)$",
       },
     },
     {
@@ -120,11 +123,28 @@ export default {
       severity: "error",
       comment:
         "@designiq/mcp-kit's '.' entry is imported by the widget bundles — no Node " +
-        "builtins, no SDK there; the transport lives behind ./mount.",
-      from: { path: "^packages/mcp-kit/index\\.ts$" },
+        "builtins, no SDK there; the transport lives behind ./mount. ./widgets, the " +
+        "static widget list the servers serve the widgets from and apps/web checks " +
+        "its build against, is held to the same rule.",
+      from: { path: "^packages/mcp-kit/(index|widgets)\\.ts$" },
       to: {
         dependencyTypesNot: ["type-only"],
         path: ["^(node:)?(fs|fs/promises|http|https|net|tls|path|crypto)$", "node_modules/@modelcontextprotocol/"],
+      },
+    },
+    {
+      name: "mcp-kit-widgets-read-the-registry-only",
+      severity: "error",
+      comment:
+        "@designiq/mcp-kit/widgets is pure data on the notation registry: it imports " +
+        "@designiq/notations through its browser-safe index and @designiq/contracts through " +
+        "./mcp-app, the one tool-name derivation, and nothing else (./codecs, ./extract, " +
+        "./content would drag yaml, fast-xml-parser or the board's codec into every importer; " +
+        "./mount or http-kit would drag Node in).",
+      from: { path: "^packages/mcp-kit/widgets\\.ts$" },
+      to: {
+        path: ".+",
+        pathNot: ["^packages/notations/index\\.ts$", "^packages/contracts/src/mcp-app\\.ts$"],
       },
     },
     {
@@ -170,14 +190,127 @@ export default {
         "apps/vscode (repoCountsLine and byExtension in the repo picker and its read-only board view); " +
         "markdown.ts, the validator's fence " +
         "scanner, is held to the same rule so any browser surface can read a document the way " +
-        "the gate does — no fs, no yaml, no fast-xml-parser " +
+        "the gate does, and so is graph.ts, the flow analyses (paths, cycles) the stdio " +
+        "MCP servers share — no fs, no yaml, no fast-xml-parser " +
         "there; those live behind ./content and ./extract. " +
         "This was an unenforced header comment in both files until it mattered.",
-      from: { path: "^packages/notations/(index|derive|templates|counts|mermaid|markdown)\\.ts$" },
+      from: { path: "^packages/notations/(index|derive|templates|counts|mermaid|markdown|graph)\\.ts$" },
       to: {
         dependencyTypesNot: ["type-only"],
         path: ["^(node:)?(fs|fs/promises|path|child_process)$", "(^|/)node_modules/(yaml|fast-xml-parser)/"],
       },
+    },
+    {
+      name: "notations-paths-stays-pure",
+      severity: "error",
+      comment:
+        "@designiq/notations/paths holds the lexical rules of a model file's path (modelPathRefusal, " +
+        "outsideModelsFolder) that the Live Host's domain layer (domain/rooms.ts splitRoom, toDiskPath) " +
+        "and designIQ local's path gate share. It is pure: node:path is all it may use, no fs, no " +
+        "subprocess, no yaml or XML. The realpath guards that read the disk live behind ./content.",
+      from: { path: "^packages/notations/paths\\.ts$" },
+      to: {
+        dependencyTypesNot: ["type-only"],
+        path: ["^(node:)?(fs|fs/promises|child_process)$", "(^|/)node_modules/(yaml|fast-xml-parser)/"],
+      },
+    },
+    {
+      name: "content-core-stays-core",
+      severity: "error",
+      comment:
+        "@designiq/content-core holds the content write rules both designIQ servers share (ADR 0010): " +
+        "the version token, the save gate's content checks in their order and the atomic file replace. " +
+        "The Live Host's live documents and designIQ local's files sit on top of it, never inside: no " +
+        "Yjs, no Hocuspocus, no live-client, no http-kit (a refusal is data, not an AppError), no git " +
+        "subprocess, no SQLite and no network. Naming a type is fine.",
+      from: { path: "^packages/content-core/", pathNot: ["(^|/)test/"] },
+      to: {
+        dependencyTypesNot: ["type-only"],
+        path: [
+          "(^|/)node_modules/(yjs|y-protocols|@hocuspocus)/",
+          "^packages/(live-client|http-kit)/",
+          "^(node:)?(child_process|sqlite|http|https|http2|net|tls)$",
+        ],
+      },
+    },
+    {
+      name: "content-core-not-in-browser",
+      severity: "error",
+      comment:
+        "@designiq/content-core is Node-only: the validator it runs reads node:fs at load, and its " +
+        "replace writes files. The SPA reaches the save gate over HTTP, never by importing it.",
+      from: { path: "^apps/web/" },
+      to: { path: "^packages/content-core/" },
+    },
+    {
+      name: "model-engines-not-in-browser",
+      severity: "error",
+      comment:
+        "@designiq/model-engines is Node-only in both entries: '.' loads the validator (node:fs) " +
+        "and http-kit (node:crypto), ./node starts a worker thread. The SPA and the widgets reach " +
+        "the engine over HTTP or MCP, never by importing it.",
+      from: { path: "^apps/web/" },
+      to: { path: "^packages/model-engines/" },
+    },
+    {
+      name: "model-engines-do-no-io",
+      severity: "error",
+      comment:
+        "@designiq/model-engines computes, it does not fetch or store (ADR 0010): the use-cases get " +
+        "their content read, write and check handed in (BpmnEditIo), so the Live Host's live documents " +
+        "and designIQ local's files sit behind the same code. No fs, no subprocess, no network, no " +
+        "SQLite in the package. Naming a type is fine.",
+      from: { path: "^packages/model-engines/", pathNot: ["(^|/)test/"] },
+      to: {
+        dependencyTypesNot: ["type-only"],
+        path: "^(node:)?(fs|fs/promises|child_process|http|https|http2|net|tls|dns|sqlite)$",
+      },
+    },
+    {
+      name: "model-engines-index-starts-no-thread",
+      severity: "error",
+      comment:
+        "@designiq/model-engines' '.' entry starts no thread: the use-cases take the engine handed in " +
+        "(BpmnEngineRunner). Only the Node entry (src/node.ts), the worker runner (src/bpmn/engine.ts) " +
+        "and the worker itself (src/bpmn/engine-worker.ts) touch worker_threads, and nothing else in " +
+        "src may import those three: depcruise checks direct edges only, so an import of the runner " +
+        "would pull the thread into '.' unseen.",
+      from: {
+        path: "^packages/model-engines/src/",
+        pathNot: ["^packages/model-engines/src/(node|bpmn/engine|bpmn/engine-worker)\\.ts$"],
+      },
+      to: {
+        dependencyTypesNot: ["type-only"],
+        path: ["^(node:)?worker_threads$", "^packages/model-engines/src/(node|bpmn/engine|bpmn/engine-worker)\\.ts$"],
+      },
+    },
+    {
+      name: "model-engines-stay-host-agnostic",
+      severity: "error",
+      comment:
+        "@designiq/model-engines serves two hosts, the Live Host's /mcp and designIQ local's stdio " +
+        "server, so it knows neither: no live document (Yjs, Hocuspocus, live-client), no MCP SDK or " +
+        "result shape (mcp-kit, mcp), no modeler, renderer or DOM library, no SPA package. A host " +
+        "wires the engine into its own transport.",
+      from: { path: "^packages/model-engines/" },
+      to: {
+        path: [
+          "(^|/)node_modules/(yjs|y-protocols|@hocuspocus|@modelcontextprotocol|bpmn-js|dmn-js|diagram-js|react|react-dom|@xyflow)/",
+          "(^|/)node_modules/@miragon/[^/]+-renderer/",
+          "^packages/(live-client|mcp-kit|mcp|ui-kit|api-client)/",
+        ],
+      },
+    },
+    {
+      name: "one-bpmn-engine",
+      severity: "error",
+      comment:
+        "The BPMN engine (@miragon/bpmn-cli, ADR 0009) is run in ONE place, @designiq/model-engines: " +
+        "its worker thread, its validator and its error mapping. A second caller would run the engine " +
+        "on the host's event loop again (review M59) and drift from the tool words. Tests may use it " +
+        "directly; the Live Host's devDependency shares the package's exact pin (entries.test.ts).",
+      from: { path: "^(apps|packages)/", pathNot: ["^packages/model-engines/", "(^|/)test/", "\\.test\\.ts$"] },
+      to: { path: "(^|/)node_modules/@miragon/bpmn-cli/" },
     },
     {
       name: "pure-modules-stay-pure",

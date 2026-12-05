@@ -20,8 +20,10 @@ import {
   hasContentConfig,
   legacyContentConfigFile,
   loadContentConfig,
+  modelFileRefusal,
   modelsFolderRefusal,
   notAContentRepoReason,
+  realInsideRefusal,
   resolveContentConfigFile,
   scanModels,
   walkTree,
@@ -383,4 +385,79 @@ test("scanModels: a duplicate stem comes back with the file listed instead, and 
     console.info = info;
   }
   assert.deepEqual(written, []);
+});
+
+// ── the symlink guards of a model file and of a write (moved from the Live Host) ──
+
+/** a content repo with a .git folder beside its models folder */
+function contentRepo(): string {
+  const ws = tempDir("designiq-guard-");
+  mkdirSync(join(ws, "processes"), { recursive: true });
+  mkdirSync(join(ws, ".git"), { recursive: true });
+  writeFileSync(join(ws, ".git", "config"), "[core]\n");
+  writeFileSync(join(ws, CONTENT_CONFIG_FILE), "processes: processes\n");
+  return ws;
+}
+
+test("modelFileRefusal: a regular model file passes; a symlink, a folder, a way out of the models folder or into .git does not", () => {
+  const ws = contentRepo();
+  const at = (path: string, models = "processes") => modelFileRefusal(join(ws, path), ws, models);
+  writeFileSync(join(ws, "processes", "order.bpmn"), "<bpmn/>");
+  assert.equal(at("processes/order.bpmn"), undefined);
+  // a file not there (a write-through recreating it) is judged by the folder it would land in
+  assert.equal(at("processes/gone.bpmn"), undefined);
+  assert.equal(at("processes/new/gone.bpmn"), undefined);
+  // the model file itself is no symlink: not even to a model beside it, nor a dangling one
+  symlinkSync("order.bpmn", join(ws, "processes", "alias.bpmn"));
+  assert.equal(at("processes/alias.bpmn"), "is a symlink");
+  symlinkSync("../.git/hooks/pre-commit", join(ws, "processes", "hook.md"));
+  assert.equal(at("processes/hook.md"), "is a symlink");
+  mkdirSync(join(ws, "processes", "folder.bpmn"));
+  assert.equal(at("processes/folder.bpmn"), "is not a regular file");
+  // a folder link out of the models folder, still inside the workspace
+  mkdirSync(join(ws, "docs"));
+  writeFileSync(join(ws, "docs", "readme.md"), "# Readme\n");
+  symlinkSync("../docs", join(ws, "processes", "docs"));
+  assert.equal(at("processes/docs/readme.md"), "leaves the models folder through a symlink");
+  assert.equal(at("processes/docs/new.md"), "leaves the models folder through a symlink", "nor a file created there");
+  // a folder link out of the workspace
+  const outside = tempDir("designiq-guard-out-");
+  writeFileSync(join(outside, "host.md"), "# Host\n");
+  symlinkSync(outside, join(ws, "processes", "out"));
+  assert.equal(at("processes/out/host.md"), "leaves the workspace through a symlink");
+  // models at the root ("."): the models folder is the workspace, .git still is no part of it
+  writeFileSync(join(ws, ".git", "notes.md"), "# Notes\n");
+  symlinkSync(".git", join(ws, "meta"));
+  assert.equal(at("meta/notes.md", "."), "leads into .git through a symlink");
+  assert.equal(at("processes/order.bpmn", "."), undefined);
+  // a file where a folder should be, and a link loop on the way: no such model (the callers' 404), never a raw errno
+  writeFileSync(join(ws, "processes", "plain.md"), "# Plain\n");
+  assert.equal(at("processes/plain.md/inner.md"), undefined);
+  symlinkSync("loop", join(ws, "processes", "loop"));
+  assert.equal(at("processes/loop/inner.md"), undefined);
+  assert.equal(at("processes/loop"), "is a symlink");
+});
+
+test("realInsideRefusal: a write lands where its nearest existing folder is; a link out of the workspace or into .git is refused", () => {
+  const ws = contentRepo();
+  // inside: an existing folder, and a path not there yet, judged by its nearest existing ancestor
+  assert.equal(realInsideRefusal(join(ws, "processes"), ws), undefined);
+  assert.equal(realInsideRefusal(join(ws, "processes", "new", "deeper", "order.bpmn"), ws), undefined);
+  assert.equal(realInsideRefusal(ws, ws), undefined, "the workspace itself");
+  // a folder link inside the workspace is fine
+  mkdirSync(join(ws, "docs"));
+  symlinkSync("../docs", join(ws, "processes", "docs"));
+  assert.equal(realInsideRefusal(join(ws, "processes", "docs", "new.md"), ws), undefined);
+  // a folder link out of the workspace, probed through a file not there yet
+  const outside = tempDir("designiq-guard-out-");
+  symlinkSync(outside, join(ws, "processes", "out"));
+  assert.equal(realInsideRefusal(join(ws, "processes", "out", "new", "x.bpmn"), ws), "escapes the workspace");
+  // a folder link into the checkout's own .git
+  symlinkSync("../.git", join(ws, "processes", "meta"));
+  assert.equal(realInsideRefusal(join(ws, "processes", "meta", "hooks", "pre-commit"), ws), "leads into .git");
+  // a sibling whose name starts with the workspace's is outside it, not inside
+  const parent = tempDir("designiq-guard-parent-");
+  mkdirSync(join(parent, "ws"));
+  mkdirSync(join(parent, "ws-sibling"));
+  assert.equal(realInsideRefusal(join(parent, "ws-sibling", "x.bpmn"), join(parent, "ws")), "escapes the workspace");
 });

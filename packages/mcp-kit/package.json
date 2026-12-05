@@ -3,22 +3,25 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "The MCP wire conventions both designIQ MCP servers and the widget client speak — tool-result codec, the instruction text both servers send, stateless Streamable-HTTP mount, client/test unwrappers",
+  "description": "The MCP wire conventions both designIQ MCP servers and the widget client speak — tool-result codec, the instruction text both servers send, the MCP-App widget list, stateless Streamable-HTTP mount, client/test unwrappers",
   "engines": {
     "node": ">=23.6"
   },
-  "//": "The '.' entry is browser-safe (the widget bundles import it; CI-enforced: pnpm arch, rule mcp-kit-index-stays-browser-safe). ./mount is the ONLY Node entry (SDK transport + http-kit); ./testing is for test files.",
+  "//": "The '.' and './widgets' entries are browser-safe (the widget bundles import '.'; CI-enforced: pnpm arch, rule mcp-kit-index-stays-browser-safe; ./widgets reads only the @designiq/notations index and @designiq/contracts/mcp-app, rule mcp-kit-widgets-read-the-registry-only). ./mount is the ONLY Node entry (SDK transport + http-kit); ./testing is for test files.",
   "exports": {
     ".": "./index.ts",
     "./mount": "./mount.ts",
-    "./testing": "./testing.ts"
+    "./testing": "./testing.ts",
+    "./widgets": "./widgets.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-timeout=300000 --test-force-exit test/*.test.ts"
   },
   "dependencies": {
+    "@designiq/contracts": "workspace:*",
     "@designiq/http-kit": "workspace:*",
+    "@designiq/notations": "workspace:*",
     "@modelcontextprotocol/node": "2.1.2",
     "@modelcontextprotocol/server": "2.4.0",
     "zod": "4.6.7"

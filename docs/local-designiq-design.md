@@ -417,15 +417,18 @@ the save gate runs. A stale lock is taken over atomically, so that a second wait
 over the fresh one: spike 3's bare unlink and retry let two waiters that both saw a stale lock
 hold it at once. A test breaks one stale lock with two processes.
 
-Temporary files are named `.<name>.<pid>.<random>.designiq-tmp`; `init_content_repo` puts
-`.*.designiq-lock` and `.*.designiq-tmp` in `.gitignore` (the skill names them for an existing
+Temporary files are the ones `@designiq/content-core/replace` writes, `.designiq-<uuid>.tmp`
+(`replaceTempName`): a fixed length, so a long file name cannot fail with `ENAMETOOLONG`, and
+`isReplaceTemp` knows them, so a Live Host on the same repository hides and removes them too.
+`init_content_repo` puts `.*.designiq-lock` and `.designiq-*.tmp` in `.gitignore` (the skill names them for an existing
 repository), so what a crash leaves behind does not end up in `git add .`. Cloud-synced folders
 (iCloud Drive, Dropbox), whose clients copy such files, are untested.
 
 ### Compare-and-set
 
 Inside the lock: compare the file's sha256 with the caller's `baseVersion`; write a temporary file
-in the same folder (`O_EXCL`, the target's mode), fsync it, hash the target again and rename. The
+in the same folder (`O_EXCL`, the target's mode), fsync it, hash the target again and rename
+(`replaceFile`, whose fsync and second hash are phase-1 options, off for the Live Host). The
 new version is the hash of the bytes written, never re-read after the rename. Versions are spelled
 as the Live Host's `baseVersionOf` (sha256, base64url), so the widgets compare them unchanged.
 
@@ -517,8 +520,9 @@ from `view: "element"` (Wardley, Event Storming) and `view: "section"` (Markdown
 
 One `ModelEngine` per notation, registered by notation id like `DERIVERS`. Ops name ids or unique
 names and neighbours, never coordinates; new ids are readable and deterministic, never nanoid. The
-host loop follows `bpmn-edit.ts`: hash, apply, refuse added ERRORs (unless `lint: "warn"`), read
-back, compare-and-set, re-apply up to three times unless `baseVersion` is pinned. BPMN is bpmn-cli
+host loop follows `@designiq/model-engines` (`src/bpmn/edit.ts`): hash, apply, refuse added ERRORs
+(unless `lint: "warn"`), read back, compare-and-set, re-apply up to three times unless
+`baseVersion` is pinned. BPMN is bpmn-cli
 as in ADR 0009 (exactly pinned 0.10.0, core only, in a worker thread) and comes in phase 1. Team
 Topology, Context Map, Value Chain, Board and DMN engines come in phase 2.
 
@@ -658,16 +662,28 @@ first.
 
 **Moves before phase 1** (`no-app-to-app` forbids `apps/local` to import `apps/live-host`):
 
-- **`packages/model-engines`** (new, DOM-free; decided 2026-12-03): the engine registry and the
-  BPMN engine, moved from `apps/live-host/src/application/bpmn-edit.ts`, `bpmn-engine.ts` and
-  `bpmn-engine-worker.ts`. They are already I/O-injected; the `PutOutcome` and `SaveCheck` types
-  move with them. The worker wrapper is the package's Node entry.
-- **A file-backed content core**: the path gate, lock and compare-and-set, the save gate order of
-  the [write path](#write-path).
-- **Decision tests with injected I/O**, from the Live Host's `decision-tests.ts`, which is bound
-  to its content store today.
-- **The static half of `WIDGET_SPECS`** (notation, file, name, tool, title), so both servers
-  register the seven widgets from one list.
+- **`packages/model-engines`** (new, DOM-free; decided 2026-12-03): the BPMN engine, moved from
+  `apps/live-host/src/application/bpmn-edit.ts`, `bpmn-engine.ts` and `bpmn-engine-worker.ts` into
+  `src/bpmn/`. The use-cases take the content I/O and the engine injected, and the `PutOutcome`
+  and `SaveCheck` types from `@designiq/content-core`, so `.` starts no thread. The worker runner
+  (`BpmnEngine`, which takes a `workerUrl` for a bundled worker entry) and the use-cases bound to
+  one shared engine are the package's Node entry (`./node`). The engine registry is phase-1 work.
+- **The content core** into `@designiq/content-core` (Node-only): the version token
+  (`baseVersionOf`), the save gate's content checks in the order of the [write path](#write-path)
+  (`sizeRefusal`, `contentGate`, `modelFindings`, refusals as data) and the atomic replace
+  (`./replace`; `apps/local` adds fsync and a second hash before the rename as options). The path rules go into `@designiq/notations`: `./paths` (`modelPathRefusal`,
+  `outsideModelsFolder`), `./content` (`modelFileRefusal`, `realInsideRefusal`) and
+  `docCodecForPath` in `./codecs`. The lock, the compare-and-set on bytes and the checks that the
+  bytes are kept have no Live Host counterpart and are phase-1 code in `apps/local`.
+- **Decision tests with injected I/O** into `@designiq/decisions/sidecar`: the use-case of
+  `get_decision_tests`, `run_decision_tests` and `save_decision_tests` (`storedTestsResult`,
+  `runTestsFor`, `saveTestsFor`) runs through a `DecisionTestsStore` (`read`, `create`, `replace`
+  on repo-relative paths) the host implements, so both servers answer in one wire shape. The Live
+  Host's `decision-tests.ts` keeps its store over the live documents and its first-save write;
+  `apps/local` implements one over the content core in phase 1.
+- **The static half of `WIDGET_SPECS`** (notation, live, file, name, tool, title) into
+  `@designiq/mcp-kit/widgets` (`MCP_APP_WIDGETS`), so both servers register the seven widgets
+  from one list.
 - **`packages/mcp`'s pure path and cycle analyses** into `@designiq/notations` (`./graph`), so
   both stdio servers share one implementation.
 

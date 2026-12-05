@@ -5,7 +5,7 @@
  * document, how a refusal reads, the dry run that asks the save gate, and the
  * #236 findings on #218's editor. Registration, titles and instructions are
  * pinned with every other tool in mcp.test.ts; the use-cases' concurrency,
- * validator and error mapping in bpmn-edit.test.ts.
+ * validator and error mapping in packages/model-engines/test/bpmn-edit.test.ts.
  */
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
 
+import { baseVersionOf } from "@designiq/content-core";
 import { toolText } from "@designiq/mcp-kit/testing";
 import { Server as HocuspocusServer } from "@hocuspocus/server";
 import { applyToXml } from "@miragon/bpmn-cli";
@@ -21,7 +22,6 @@ import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { LineageStore } from "../src/adapters/sqlite/lineage-store.ts";
 import type { Session } from "../src/adapters/sqlite/sessions.ts";
 import { makeCollabHooks } from "../src/application/collab.ts";
-import { baseVersionOf } from "../src/application/content.ts";
 import { DocSizeGuard } from "../src/domain/doc-size-guard.ts";
 import { createLiveMcpServer, type McpDeps } from "../src/http/mcp.ts";
 import type { GitProvider } from "../src/ports/git-provider.ts";

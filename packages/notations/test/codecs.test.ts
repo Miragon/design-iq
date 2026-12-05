@@ -8,7 +8,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { docCodecFor, fractionalIndexBetween, jsonLinesCodec, type StructuredSnapshot } from "../codecs.ts";
+import {
+  docCodecFor,
+  docCodecForPath,
+  fractionalIndexBetween,
+  jsonLinesCodec,
+  type StructuredSnapshot,
+} from "../codecs.ts";
 import { byId, type NotationDescriptor, NOTATIONS } from "../index.ts";
 
 const codec = jsonLinesCodec();
@@ -141,4 +147,12 @@ test("fractionalIndexBetween: ordering laws", () => {
   // malformed bounds fail loudly instead of producing out-of-range keys
   assert.throws(() => fractionalIndexBetween("b", "a"));
   assert.throws(() => fractionalIndexBetween("a", "a0"), /no key exists/);
+});
+
+test("docCodecForPath: a .board is structured through the registry's board codec; text notations stay text", () => {
+  assert.equal(docCodecForPath("processes/workshop.board"), docCodecFor("board"));
+  assert.ok(docCodecForPath("processes/workshop.board")?.check, "the board's codec has its strict reader");
+  for (const path of ["processes/order.bpmn", "processes/rabatt.dmn", "processes/notes.md", "processes/x.storm"]) {
+    assert.equal(docCodecForPath(path), undefined, path);
+  }
 });

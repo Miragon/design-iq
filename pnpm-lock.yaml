@@ -132,6 +132,9 @@ importers:
       '@designiq/cell-protocol':
         specifier: workspace:*
         version: link:../../packages/cell-protocol
+      '@designiq/content-core':
+        specifier: workspace:*
+        version: link:../../packages/content-core
       '@designiq/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -150,6 +153,9 @@ importers:
       '@designiq/mcp-kit':
         specifier: workspace:*
         version: link:../../packages/mcp-kit
+      '@designiq/model-engines':
+        specifier: workspace:*
+        version: link:../../packages/model-engines
       '@designiq/notations':
         specifier: workspace:*
         version: link:../../packages/notations
@@ -162,9 +168,6 @@ importers:
       '@hocuspocus/server':
         specifier: 4.9.0
         version: 4.9.0(y-protocols@1.0.7(yjs@13.6.33))(yjs@13.6.33)
-      '@miragon/bpmn-cli':
-        specifier: 0.10.0
-        version: 0.10.0
       '@miragon/design-iq-validator':
         specifier: workspace:*
         version: link:../../packages/validator
@@ -193,6 +196,9 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
+      '@miragon/bpmn-cli':
+        specifier: 0.10.0
+        version: 0.10.0
       '@types/ws':
         specifier: 8.18.2
         version: 8.18.2
@@ -465,6 +471,25 @@ importers:
 
   packages/cell-protocol: {}
 
+  packages/content-core:
+    dependencies:
+      '@designiq/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@designiq/notations':
+        specifier: workspace:*
+        version: link:../notations
+      '@miragon/design-iq-validator':
+        specifier: workspace:*
+        version: link:../validator
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.11
+        version: 26.6.11
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+
   packages/contracts:
     devDependencies:
       '@types/node':
@@ -580,9 +605,15 @@ importers:
 
   packages/mcp-kit:
     dependencies:
+      '@designiq/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@designiq/http-kit':
         specifier: workspace:*
         version: link:../http-kit
+      '@designiq/notations':
+        specifier: workspace:*
+        version: link:../notations
       '@modelcontextprotocol/node':
         specifier: 2.1.2
         version: 2.1.2(@modelcontextprotocol/server@2.4.0)
@@ -592,6 +623,34 @@ importers:
       zod:
         specifier: 4.6.7
         version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.11
+        version: 26.6.11
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+
+  packages/model-engines:
+    dependencies:
+      '@designiq/content-core':
+        specifier: workspace:*
+        version: link:../content-core
+      '@designiq/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@designiq/http-kit':
+        specifier: workspace:*
+        version: link:../http-kit
+      '@designiq/notations':
+        specifier: workspace:*
+        version: link:../notations
+      '@miragon/bpmn-cli':
+        specifier: 0.10.0
+        version: 0.10.0
+      '@miragon/design-iq-validator':
+        specifier: workspace:*
+        version: link:../validator
     devDependencies:
       '@types/node':
         specifier: 26.6.11

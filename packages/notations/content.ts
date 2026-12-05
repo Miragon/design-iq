@@ -23,9 +23,9 @@
  * Node-only (fs + yaml) — imported via the "@designiq/notations/content" subpath,
  * NEVER from the browser-safe package index.
  */
-import { readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { readdir } from "node:fs/promises";
-import { isAbsolute, join, posix, relative, sep } from "node:path";
+import { dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 
 import { parse as parseYaml } from "yaml";
 
@@ -217,6 +217,81 @@ export function modelsFolderRefusal(root: string, folder: string): string | unde
   const rel = relative(realRoot, real);
   if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return "leaves the repository through a symlink";
   if (rel.split(sep).includes(".git")) return "leads into .git through a symlink";
+  return undefined;
+}
+
+/**
+ * The ONE guard of a model file's path, wherever it is read or written: in the
+ * Live Host the room's load and write-through (collab.ts resolveRoom), the REST/MCP content
+ * routes (content.ts assertOnDisk) and the repair of a file the room refuses
+ * (content.ts saveOverUnreadable). toDiskPath keeps a room lexically inside
+ * the models folder, but a symlink a pull request brought into the checkout
+ * would still lead the read and the write anywhere in it, .git/config
+ * included (whose core.fsmonitor git runs on the host's next fetch or
+ * reset). So:
+ *   - the model file itself is no symlink and, when it exists, a regular file
+ *     (discoverModels lists only regular files, so no model is lost)
+ *   - where it physically lands (the file, or its nearest existing folder when
+ *     a write-through recreates it) lies inside the real workspace and the
+ *     real models folder, which may itself be a link inside the workspace
+ *   - and in no .git folder, even when the models folder is a link into one
+ * `modelsFolder` is the content config's folder (repo-relative). Undefined
+ * when the path is safe, else why not ("is a symlink"); each caller throws
+ * its own error, a typed one on REST, a plain one on the ws path.
+ */
+export function modelFileRefusal(disk: string, workspace: string, modelsFolder: string): string | undefined {
+  let file: ReturnType<typeof lstatSync>;
+  try {
+    file = lstatSync(disk, { throwIfNoEntry: false });
+  } catch (err) {
+    // a folder on the way that is a file (order.md/x.md) or a link loop: no
+    // such model, which the callers answer as they answer a missing file, not
+    // a raw errno that names the host's absolute path
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code !== "ENOTDIR" && code !== "ELOOP") throw err;
+    file = undefined;
+  }
+  if (file?.isSymbolicLink()) return "is a symlink";
+  if (file && !file.isFile()) return "is not a regular file";
+  let probe = disk;
+  while (!existsSync(probe)) probe = dirname(probe);
+  const real = realpathSync(probe);
+  const realWorkspace = realpathSync(workspace);
+  if (real !== realWorkspace && !real.startsWith(realWorkspace + sep)) {
+    return "leaves the workspace through a symlink";
+  }
+  if (relative(realWorkspace, real).split(sep).includes(".git")) return "leads into .git through a symlink";
+  const models = resolve(workspace, modelsFolder);
+  // no models folder: no file in it either, nothing to read, and a write
+  // cannot land (writeFile creates no folders)
+  if (!existsSync(models)) return undefined;
+  const realModels = realpathSync(models);
+  if (real !== realModels && !real.startsWith(realModels + sep)) {
+    return "leaves the models folder through a symlink";
+  }
+  return undefined;
+}
+
+/**
+ * Where a write to `target` physically lands, against the workspace: lexical
+ * path checks are blind to symlinks, and a folder created earlier could have
+ * been replaced by a link pointing outside, so a write would land through it.
+ * The nearest EXISTING ancestor of `target` (that is where the write lands),
+ * canonicalized, stays inside the canonical workspace and out of its .git
+ * folder. Undefined when it does, else why not; the Live Host's scaffolding
+ * writes throw it with each caller's own code (assertRealInsideWorkspace).
+ */
+export function realInsideRefusal(
+  target: string,
+  workspace: string,
+): "escapes the workspace" | "leads into .git" | undefined {
+  let probe = target;
+  while (!existsSync(probe)) probe = dirname(probe);
+  const real = realpathSync(probe);
+  const realWorkspace = realpathSync(workspace);
+  if (real !== realWorkspace && !real.startsWith(realWorkspace + sep)) return "escapes the workspace";
+  // a link into the checkout's own git folder: a write there could be a hook or config git runs
+  if (relative(realWorkspace, real).split(sep).includes(".git")) return "leads into .git";
   return undefined;
 }
 

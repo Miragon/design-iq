@@ -87,7 +87,7 @@ notation-generic `get_model_content` / `validate_model` / `create_model` / `save
 `list_todos` / `list_todo_types` / `create_todo` / `close_todo` **when a tracker is configured** (no
 credentials → absent from `tools/list`, never a call that fails), and the semantic BPMN tools
 `get_process_outline` / `edit_process` / `layout_process` **with `LIVE_MCP_BPMN_EDIT=1`** (engine
-`@miragon/bpmn-cli`, `src/application/bpmn-edit.ts`, ADR 0009). The repo is a **tool
+`@miragon/bpmn-cli`, `@designiq/model-engines`, ADR 0009). The repo is a **tool
 argument**, not a URL segment; every call runs
 through the same per-(user,repo) authorization as the rest of the API, and `save_bpmn_xml`
 is compare-and-set — it requires the `baseVersion` from a prior `get_bpmn_xml`, and a
