@@ -26,20 +26,18 @@
  * This is a build script, not part of the server: it prints its report on stdout.
  * `pnpm build` does not run it, because it needs apps/web's build output.
  */
-import { createHash } from "node:crypto";
 import {
   copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { packExtension, validateManifest } from "@anthropic-ai/mcpb";
@@ -48,13 +46,21 @@ import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { build } from "esbuild";
 
-const APP = fileURLToPath(new URL("..", import.meta.url));
-const DIST = join(APP, "dist");
-const STAGE = join(DIST, "mcpb");
-const SERVER_DIR = join(STAGE, "server");
+import {
+  APP,
+  filesBelow,
+  kb,
+  MCPB_BUNDLE as OUT,
+  MCPB_SERVER as SERVER_DIR,
+  MCPB_STAGE as STAGE,
+  newest,
+  pkg,
+  SERVER_FILES,
+  writeChecksum,
+} from "./build-files.ts";
+
 const WIDGETS_DIR = join(SERVER_DIR, "widgets");
-const BUNDLE_NAME = "design-iq-local.mcpb";
-const OUT = join(DIST, BUNDLE_NAME);
+const BUNDLE_NAME = basename(OUT);
 const WEB_DIST = resolve(APP, "../web/dist");
 const WEB_WIDGET_SOURCES = resolve(APP, "../web/src/mcp-app");
 const BOOT_MARKER = '"__DESIGNIQ_BOOT__"';
@@ -63,29 +69,10 @@ const MCPB_VERSION = "2.1.2";
 const MANIFEST_SCHEMA =
   "https://raw.githubusercontent.com/modelcontextprotocol/mcpb/main/schemas/mcpb-manifest-v0.3.schema.json";
 
-const pkg = JSON.parse(readFileSync(join(APP, "package.json"), "utf8")) as { version: string };
-
 function fail(message: string): never {
   process.stderr.write(`build:mcpb: ${message}\n`);
   process.exit(1);
 }
-
-/** every file below `dir`, relative to it, with forward slashes */
-function filesBelow(dir: string): string[] {
-  const out: string[] = [];
-  const walk = (d: string): void => {
-    for (const e of readdirSync(d, { withFileTypes: true })) {
-      const f = join(d, e.name);
-      if (e.isDirectory()) walk(f);
-      else out.push(relative(dir, f).split(sep).join("/"));
-    }
-  };
-  walk(dir);
-  return out.sort();
-}
-
-const newest = (dir: string): number =>
-  existsSync(dir) ? Math.max(0, ...filesBelow(dir).map((f) => statSync(join(dir, f)).mtimeMs)) : 0;
 
 // ── 1. the widgets apps/web built ───────────────────────────────────────────
 
@@ -266,9 +253,7 @@ writeFileSync(join(STAGE, "manifest.json"), `${JSON.stringify(manifest, null, 2)
 
 const expected = [
   "manifest.json",
-  "server/engine-worker.js",
-  "server/index.js",
-  "server/package.json",
+  ...SERVER_FILES.map((f) => `server/${f}`),
   ...WIDGET_FILES.map((f) => `server/widgets/${f}`),
 ].sort();
 const staged = filesBelow(STAGE);
@@ -289,14 +274,12 @@ if (!(await packExtension({ extensionPath: STAGE, outputPath: OUT, silent: true 
 }
 
 const packed = readFileSync(OUT);
-const sha = createHash("sha256").update(packed).digest("hex");
-writeFileSync(`${OUT}.sha256`, `${sha}  ${BUNDLE_NAME}\n`);
+const sha = writeChecksum(OUT, packed);
 
 // ── report ──────────────────────────────────────────────────────────────────
 
 const sizes = staged.map((f) => [f, statSync(join(STAGE, f)).size] as const);
 const unpacked = sizes.reduce((sum, [, n]) => sum + n, 0);
-const kb = (n: number): string => `${(n / 1024).toFixed(1)} KB`;
 const lines = [
   `${BUNDLE_NAME} ${pkg.version} (${tools.length} tools in the manifest)`,
   ...sizes.map(([f, n]) => `  ${kb(n).padStart(10)}  ${f}`),
