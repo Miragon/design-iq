@@ -932,3 +932,42 @@ test("the folder the shell is in: a subshell's cd ends with it, a cd that fails 
     allowed(bash(command), `standard repo root: ${command}`);
   }
 });
+
+test("a wrapper's options and the words it takes before the program do not hide the program; env -C and -S are followed", () => {
+  for (const command of [
+    `sudo -u root tar czf ${dest}/o.tgz .`,
+    `sudo --user=root -g wheel tar czf ${dest}/o.tgz .`,
+    `env -u FOO tar czf ${dest}/o.tgz .`,
+    `timeout -s KILL 60 tar czf ${dest}/o.tgz .`,
+    `timeout --kill-after 5 60 cp -r . ${dest}/o`,
+    `exec -a x tar czf ${dest}/o.tgz .`,
+    `env -S 'tar czf ${dest}/o.tgz .'`,
+    `env --split-string='cp -r . ${dest}/o'`,
+    `setsid tar czf ${dest}/o.tgz .`,
+    `ionice -c3 tar czf ${dest}/o.tgz .`,
+    `ionice -c 2 -n 7 tar czf ${dest}/o.tgz .`,
+    `busybox tar czf ${dest}/o.tgz .`,
+    `nice -n 5 tar czf ${dest}/o.tgz .`,
+    `stdbuf -o L tar czf ${dest}/o.tgz .`,
+    `chrt -o 0 tar czf ${dest}/o.tgz .`,
+    `taskset -c 0 tar czf ${dest}/o.tgz .`,
+    `time -p tar czf ${dest}/o.tgz .`,
+  ]) {
+    denied(bash(command), `standard repo root: ${command}`);
+  }
+  for (const command of [
+    `env -C ${root} tar czf ${dest}/o.tgz .`,
+    `env --chdir=${root} cp -r . ${dest}/o`,
+    `sudo -D ${root} tar czf ${dest}/o.tgz .`,
+    `env -C ${root} cat processes/order.bpmn`,
+  ]) {
+    denied(bash(command, outside.root), `no repo: ${command}`);
+  }
+  for (const command of [
+    `sudo -u root tar czf ${dest}/o.tgz src`,
+    "timeout 60 ls",
+    `env -C src tar czf ${dest}/o.tgz .`,
+  ]) {
+    allowed(bash(command), `standard repo root: ${command}`);
+  }
+});
