@@ -1139,3 +1139,30 @@ test("git diff --no-index compares two folders recursively, as diff -r does", ()
     allowed(bash(command, outside.root), `no repo: ${command}`);
   }
 });
+
+test("git fetch, pull or push between a content repository and a local folder is a clone: denied", () => {
+  const y = join(dest, "y");
+  for (const command of [
+    `git init -q ${y} && git -C ${y} fetch -q ${root}`,
+    `git -C ${y} pull ${root} main`,
+    `git -C ${y} fetch file://${root}`,
+    `git -C ${y} fetch --depth 1 ${root}/.git`,
+  ]) {
+    denied(bash(command, outside.root), `no repo: ${command}`);
+  }
+  for (const command of [
+    `git init -q --bare ${dest}/b.git && git push ${dest}/b.git HEAD:main`,
+    `git push --force ${dest}/b.git`,
+    `git remote add backup ${dest}/b.git && git push backup HEAD:main`,
+  ]) {
+    denied(bash(command), `standard repo root: ${command}`);
+  }
+  denied(monoBash(`git push ${dest}/m.git HEAD:main`), "monorepo root: git push to a local folder", mono.canaries);
+  for (const command of ["git push origin main", "git fetch", "git pull --rebase", "git fetch origin", "git push"]) {
+    allowed(bash(command), `standard repo root: ${command}`);
+  }
+  allowed(
+    bash(`git -C ${y} fetch https://github.com/Miragon/process-documentation-starter.git`, outside.root),
+    "remote",
+  );
+});

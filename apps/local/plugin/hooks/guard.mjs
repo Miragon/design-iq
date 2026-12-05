@@ -282,6 +282,11 @@ const ZIP_LONGS = setOf(
     "--version --wild-stop-dirs",
 );
 
+/** git fetch's, pull's and push's options whose value is the next word */
+const GIT_TRANSFER_VALUE_FLAGS = setOf(
+  "--depth --deepen --shallow-since --shallow-exclude --refmap --server-option --upload-pack --jobs " +
+    "--negotiation-tip --filter --strategy --strategy-option --receive-pack --exec --push-option --repo",
+);
 /** git subcommands that print no file text, whatever paths they name */
 const GIT_QUIET = setOf(
   "bisect branch check-attr check-ignore cherry-pick clean config describe fetch gc help init ls-files ls-remote " +
@@ -1071,6 +1076,8 @@ class Guard {
     this.nested = [];
     /** @type {Map<string, Repo[]>} */
     this.below = new Map();
+    /** @type {Map<string, string>} the git remotes a command adds, by name, for a push or fetch later in it */
+    this.remotes = new Map();
     /**
      * the folder the shell was in before (~-, $OLDPWD): the one a cd left, else the session's,
      * the likeliest guess for a shell the hook cannot see
@@ -1994,6 +2001,17 @@ class Guard {
       const verdict = this.gitNoIndex(rest, dir, cwd);
       if (verdict) return verdict;
     }
+    if (sub === "fetch" || sub === "pull" || sub === "push") {
+      const verdict = this.gitTransfer(sub, rest, dir, cwd);
+      if (verdict) return verdict;
+    }
+    if (sub === "remote") {
+      // git remote add NAME URL: a later push or fetch in this command may name the remote
+      const [action, name, url] = rest.filter((a) => !a.startsWith("-"));
+      if ((action === "add" || action === "set-url") && name !== undefined && url !== undefined) {
+        this.remotes.set(name, url);
+      }
+    }
     if (sub === "bundle" && rest.find((a) => !a.startsWith("-")) === "create") {
       // a bundle holds every object of the revisions it names, whatever path follows them
       const repo = this.findRepo(dir) ?? this.reposBelow(this.gitTop(dir) ?? dir, true)[0];
@@ -2084,6 +2102,37 @@ class Guard {
       if (hit) return { handled: true, reason: reasons.gitCopy("git clone", hit.repo) };
     }
     return { handled: true };
+  }
+
+  /**
+   * git fetch and pull of a local repository copy its objects, every committed model file
+   * included, into the repository they run in, and git push copies this one's into a local
+   * folder: a clone in all but name. Denied from or into a folder that holds no content
+   * repository (its git show is guarded nowhere); a remote's name, or a URL, is no folder here.
+   * @param {"fetch" | "pull" | "push"} sub @param {string[]} rest the words after it
+   * @param {string} dir the folder git runs in @param {string} cwd the shell's folder
+   * @returns {{ handled: boolean, reason?: string } | undefined}
+   */
+  gitTransfer(sub, rest, dir, cwd) {
+    const operand = parseOptions(rest, "sXoj", GIT_TRANSFER_VALUE_FLAGS).operands[0]?.word;
+    if (operand === undefined) return undefined;
+    const url = this.remotes.get(operand) ?? operand;
+    if (isRemote(url)) return undefined;
+    const spelled = url.replace(/^file:\/\//i, "");
+    const path = this.abs(spelled, dir, cwd);
+    const local = /^(?:\/|\.\.?(?:\/|$)|~|\$)/.test(spelled) || /^file:/i.test(url) || statOf(path)?.isDirectory();
+    if (!local) return undefined;
+    if (sub === "push") {
+      const repo = this.findRepo(dir) ?? this.reposBelow(this.gitTop(dir) ?? dir, true)[0];
+      if (!repo || this.findRepo(path)) return undefined;
+      return { handled: true, reason: reasons.gitCopy("git push", repo) };
+    }
+    if (this.findRepo(dir)) return undefined;
+    for (const p of basename(path) === ".git" ? [path, dirname(path)] : [path]) {
+      const hit = this.sourceHit(p, dir, [], cwd);
+      if (hit) return { handled: true, reason: reasons.gitCopy(`git ${sub}`, hit.repo) };
+    }
+    return undefined;
   }
 
   /**
