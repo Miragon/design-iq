@@ -26,7 +26,8 @@ import { count, modelResult, refusalResult, type ToolResult } from "./results.ts
 
 const NOTATION_IDS = NOTATIONS.map((n) => n.id) as [string, ...string[]];
 
-const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } as const;
+/** they replace a model file's bytes: destructive, as a connector directory reads every tool that writes a file */
+const WRITE = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false } as const;
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
 
 const baseVersionArg = z

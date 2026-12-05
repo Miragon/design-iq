@@ -171,6 +171,53 @@ test("tools/list: the mcpb kind adds the five app-only tools (visibility app) an
   }
 });
 
+/**
+ * What each tool does to the user's disk and to the server, for its annotations (a connector
+ * directory reads readOnlyHint and destructiveHint): `read` only reads, `write` writes files,
+ * `state` writes no file but changes which folder later calls use (use_folder's pin).
+ */
+const EFFECT: Readonly<Record<string, "read" | "write" | "state">> = {
+  whereami: "read",
+  use_folder: "state",
+  init_content_repo: "write",
+  list_models: "read",
+  validate: "read",
+  create_model: "write",
+  get_outline: "read",
+  edit_text: "write",
+  edit_model: "write",
+  describe_operations: "read",
+  layout_model: "write",
+  simulate_decision: "read",
+  analyze_decision: "read",
+  run_decision_tests: "read",
+  ...Object.fromEntries(OPEN_TOOLS.map((t) => [t, "read" as const])),
+  get_model_content: "read",
+  save_model_content: "write",
+  model_version: "read",
+  get_decision_tests: "read",
+  save_decision_tests: "write",
+};
+
+test("every tool has a title and annotations that say what it does: reads read only, writes destructive", async () => {
+  const s = sessions.find((x) => x.label === "mcpb ui")!;
+  const { tools } = await s.client.listTools();
+  assert.equal(tools.length, 26, "21 model-visible tools and 5 app-only ones");
+  assert.deepEqual(tools.map((t) => t.name).sort(), Object.keys(EFFECT).sort(), "every tool has its effect named here");
+  for (const t of tools) {
+    const a = t.annotations ?? {};
+    assert.ok(typeof t.title === "string" && t.title.trim() !== "", `${t.name}: a title`);
+    assert.ok(typeof a.readOnlyHint === "boolean", `${t.name}: an explicit readOnlyHint`);
+    assert.ok(typeof a.destructiveHint === "boolean", `${t.name}: an explicit destructiveHint`);
+    assert.ok(typeof a.idempotentHint === "boolean", `${t.name}: an explicit idempotentHint`);
+    assert.equal(a.openWorldHint, false, `${t.name}: the user's own disk, nothing outside`);
+    const effect = EFFECT[t.name];
+    assert.equal(a.readOnlyHint, effect === "read", `${t.name}: readOnlyHint for a tool that only reads`);
+    assert.equal(a.destructiveHint, effect === "write", `${t.name}: destructiveHint for a tool that writes files`);
+    if (effect === "read") assert.equal(a.idempotentHint, true, `${t.name}: a read is idempotent`);
+  }
+});
+
 test("descriptions name designIQ (open_* also the notation and 'modeler'); full plugin tool names fit 128 characters without dots", async () => {
   const s = sessions.find((x) => x.label === "mcpb ui")!;
   const { tools } = await s.client.listTools();
