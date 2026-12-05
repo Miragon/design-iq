@@ -6,7 +6,8 @@
  * serves both kinds. The file-system adapter (adapters/fs/recents.ts) implements it.
  *
  * A convenience, never a reason to fail a call: no method throws. What cannot be read
- * is no recent folder, and a write that fails is one log line.
+ * is no recent folder and is never written over, and a write that fails is one log
+ * line.
  */
 export interface Recents {
   /** where the list is kept (whereami shows it) */

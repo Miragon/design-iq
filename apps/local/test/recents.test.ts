@@ -2,11 +2,12 @@
  * The recent designIQ folders on disk (src/adapters/fs/recents.ts,
  * docs/local-designiq-design.md#the-designiq-workspace-and-recent-folders): newest
  * first, at most eight, paths only, a folder whose designiq.yml is gone dropped by a
- * stat, a corrupt or unreadable file read as empty with one log line, the file 0600
- * in a 0700 folder on POSIX.
+ * stat, a corrupt file read as empty with one log line and replaced by the next
+ * write, a file it could not read or a newer designIQ wrote never written over, the
+ * file 0600 in a 0700 folder on POSIX.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
@@ -83,10 +84,10 @@ test(
   },
 );
 
-test("a corrupt or unreadable file reads as empty, with one log line, and the next write replaces it", () => {
+test("a corrupt file reads as empty, with one log line, and the next write replaces it", () => {
   const { file, lines, recents } = store();
   mkdirSync(join(file, ".."), { recursive: true });
-  for (const corrupt of ["{not json", "[]", '{"version":2,"folders":[]}', '{"version":1,"folders":{}}']) {
+  for (const corrupt of ["{not json", "[]", '{"folders":[]}', '{"version":1,"folders":{}}']) {
     writeFileSync(file, corrupt);
     assert.deepEqual(recents.list(), [], `${corrupt}: empty`);
   }
@@ -108,22 +109,76 @@ test("a corrupt or unreadable file reads as empty, with one log line, and the ne
   );
   assert.deepEqual(recents.list(), [other]);
 
-  // a folder where the file should be: unreadable
+  // a state folder below a plain file: no file there, and a write that fails is one line, never a throw
+  const failLines: string[] = [];
+  const plain = join(tempDir("designiq-state-"), "plain");
+  writeFileSync(plain, "a file, not a folder\n");
+  const failing = fsRecents(join(plain, "designIQ", "state.json"), (line) => failLines.push(line));
+  assert.deepEqual(failing.list(), []);
+  assert.equal(failLines.length, 0, "no file yet: nothing to say");
+  failing.remember(root);
+  assert.equal(failLines.length, 1, "a write that fails is one line");
+  assert.match(failLines[0]!, /state file .* not written/);
+});
+
+test("a file designIQ could not read, or one a newer designIQ wrote, reads as empty and is never written over", () => {
+  const root = repo("kept-out");
+  // a folder where the file should be: unreadable, left as it is
   const dirLines: string[] = [];
   const dirFile = join(tempDir("designiq-state-"), "state.json");
   mkdirSync(dirFile);
   const unreadable = fsRecents(dirFile, (line) => dirLines.push(line));
   assert.deepEqual(unreadable.list(), []);
-  assert.equal(dirLines.length, 1);
-  assert.match(dirLines[0]!, /state file .* unreadable \(EISDIR\)/);
   unreadable.remember(root);
-  assert.equal(dirLines.length, 2, "a write that fails is one line too, never a throw");
-  assert.match(dirLines[1]!, /state file .* not written/);
+  unreadable.forget(root);
+  assert.equal(dirLines.length, 1, "one line");
+  assert.match(dirLines[0]!, /state file .* unreadable \(EISDIR\); no recent folders, and it is left as it is/);
+  assert.ok(statSync(dirFile).isDirectory(), "nothing written");
 
-  // a file far larger than eight paths: not read
+  // a later version of the file (a newer plugin beside an older .mcpb): read as empty, kept byte for byte
+  const { file, lines, recents } = store();
+  mkdirSync(join(file, ".."), { recursive: true });
+  const newer = `${JSON.stringify({ version: 2, folders: [{ path: repo("v2"), lastUsed: "x" }], other: true })}\n`;
+  writeFileSync(file, newer);
+  assert.deepEqual(recents.list(), []);
+  recents.remember(root);
+  assert.equal(readFileSync(file, "utf8"), newer, "a newer designIQ's file stays as it is");
+  assert.equal(lines.length, 1);
+  assert.match(lines[0]!, /state file .* was written by a newer designIQ \(version 2\)/);
+
+  // a file far larger than eight paths: not read, not replaced
   const bigLines: string[] = [];
   const bigFile = join(tempDir("designiq-state-"), "state.json");
-  writeFileSync(bigFile, `{"version":1,"folders":[],"pad":"${"x".repeat(200_000)}"}`);
-  assert.deepEqual(fsRecents(bigFile, (line) => bigLines.push(line)).list(), []);
-  assert.match(bigLines[0] ?? "", /state file .* is not designIQ's format/);
+  const big = `{"version":1,"folders":[],"pad":"${"x".repeat(200_000)}"}`;
+  writeFileSync(bigFile, big);
+  const large = fsRecents(bigFile, (line) => bigLines.push(line));
+  assert.deepEqual(large.list(), []);
+  large.remember(root);
+  assert.equal(readFileSync(bigFile, "utf8"), big, "kept");
+  assert.match(bigLines[0] ?? "", /state file .* is larger than designIQ writes/);
 });
+
+test(
+  "POSIX: a file this user may not read keeps its recent folders",
+  {
+    skip:
+      process.platform === "win32" || process.getuid?.() === 0
+        ? "file modes do not keep this user out (Windows, root)"
+        : false,
+  },
+  () => {
+    const { file, lines, recents } = store();
+    const a = repo("a");
+    const b = repo("b");
+    recents.remember(a);
+    recents.remember(b);
+    chmodSync(file, 0o000);
+    try {
+      fsRecents(file, (line) => lines.push(line)).remember(repo("c"));
+    } finally {
+      chmodSync(file, 0o600);
+    }
+    assert.deepEqual(recents.list(), [b, a], "the list a read could not see is kept whole");
+    assert.match(lines[0] ?? "", /state file .* unreadable \(EACCES\)/);
+  },
+);

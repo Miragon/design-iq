@@ -5,8 +5,11 @@
  * from domain/places.ts (stateFile).
  *
  * - Read: a folder whose designiq.yml (or legacy bpmiq.yml) is gone is dropped by a
- *   stat. A file that cannot be read, or holds something else, reads as empty and
- *   logs one line per process; the next write replaces it.
+ *   stat. A corrupt file (not JSON, or not this shape) reads as empty and logs one
+ *   line per process; the next write replaces it. A file that cannot be read (a
+ *   denied or busy read, a folder in its place), one larger than designIQ writes, or
+ *   one a newer designIQ wrote (a higher version) reads as empty too, and is never
+ *   written over: what was not read must not shrink to the one folder written next.
  * - Write: a temp file beside it (`wx`, mode 0600), renamed over it, in a folder
  *   created with mode 0700. Synchronous, so a call's answer leaves the list written
  *   (a second process started right after it finds it). Two processes may race; the
@@ -39,6 +42,13 @@ const codeOf = (e: unknown): string => {
 
 const isContentRoot = (dir: string): boolean => resolveContentConfigFile(dir) !== undefined;
 
+/** what a read found: the entries, and whether a write may replace the file */
+interface Read {
+  readonly entries: Entry[];
+  /** false for a file designIQ did not read or does not understand: it stays as it is */
+  readonly writable: boolean;
+}
+
 export function fsRecents(file: string, log: (line: string) => void): Recents {
   let warned = false;
   const warn = (line: string): void => {
@@ -46,19 +56,26 @@ export function fsRecents(file: string, log: (line: string) => void): Recents {
     warned = true;
     log(line);
   };
-  const corrupt = (): Entry[] => {
+  const corrupt = (): Read => {
     warn(`state file ${file} is not designIQ's format; no recent folders until the next one replaces it`);
-    return [];
+    return { entries: [], writable: true };
+  };
+  /** a file designIQ leaves alone: read as empty, never written over */
+  const keep = (why: string): Read => {
+    warn(`state file ${file} ${why}; no recent folders, and it is left as it is`);
+    return { entries: [], writable: false };
   };
 
-  const read = (): Entry[] => {
+  const read = (): Read => {
     let text: string;
     try {
-      if (statSync(file).size > MAX_BYTES) return corrupt();
+      if (statSync(file).size > MAX_BYTES) return keep("is larger than designIQ writes");
       text = readFileSync(file, "utf8");
     } catch (e) {
-      if (codeOf(e) !== "ENOENT") warn(`state file ${file} unreadable (${codeOf(e)}); no recent folders`);
-      return [];
+      const code = codeOf(e);
+      // no file there yet (or no folder for it): the first write makes it
+      if (code === "ENOENT" || code === "ENOTDIR") return { entries: [], writable: true };
+      return keep(`unreadable (${code})`);
     }
     let parsed: unknown;
     try {
@@ -67,10 +84,12 @@ export function fsRecents(file: string, log: (line: string) => void): Recents {
       return corrupt();
     }
     const state = parsed as { version?: unknown; folders?: unknown } | null;
-    if (typeof state !== "object" || state === null || state.version !== 1 || !Array.isArray(state.folders)) {
-      return corrupt();
+    if (typeof state !== "object" || state === null) return corrupt();
+    if (typeof state.version === "number" && state.version > 1) {
+      return keep(`was written by a newer designIQ (version ${state.version})`);
     }
-    return state.folders.flatMap((raw: unknown): Entry[] => {
+    if (state.version !== 1 || !Array.isArray(state.folders)) return corrupt();
+    const entries = state.folders.flatMap((raw: unknown): Entry[] => {
       const e = raw as { path?: unknown; lastUsed?: unknown } | null;
       const path = e?.path;
       if (typeof path !== "string" || !isAbsolute(path) || path.length > MAX_PATH) return [];
@@ -78,6 +97,7 @@ export function fsRecents(file: string, log: (line: string) => void): Recents {
       if (/[\u0000-\u001f\u007f]/.test(path)) return [];
       return [{ path, lastUsed: typeof e?.lastUsed === "string" ? e.lastUsed : "" }];
     });
+    return { entries, writable: true };
   };
 
   const write = (entries: readonly Entry[]): void => {
@@ -112,15 +132,17 @@ export function fsRecents(file: string, log: (line: string) => void): Recents {
   return {
     file,
     list: () =>
-      live(read())
+      live(read().entries)
         .slice(0, RECENTS_MAX)
         .map((e) => e.path),
     remember(root) {
-      write([{ path: root, lastUsed: new Date().toISOString() }, ...live(read(), root)].slice(0, RECENTS_MAX));
+      const { entries, writable } = read();
+      if (!writable) return;
+      write([{ path: root, lastUsed: new Date().toISOString() }, ...live(entries, root)].slice(0, RECENTS_MAX));
     },
     forget(root) {
-      const entries = read();
-      if (entries.some((e) => e.path === root)) write(entries.filter((e) => e.path !== root));
+      const { entries, writable } = read();
+      if (writable && entries.some((e) => e.path === root)) write(entries.filter((e) => e.path !== root));
     },
   };
 }

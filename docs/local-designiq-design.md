@@ -624,8 +624,12 @@ and gets no roots. So the start answer offers two more places (2026-12-05,
 - **Data at rest.** The state file holds paths and the time of last use, never a file's text:
   `{version: 1, folders: [{path, lastUsed}]}`, mode 0600 in a folder of mode 0700 on POSIX,
   written through a temporary file renamed over it. A folder whose `designiq.yml` is gone is
-  dropped by a `stat`; a corrupt or unreadable file reads as empty with one log line, and the
-  next write replaces it. One file serves both kinds; two processes may race, and the last
+  dropped by a `stat`; a corrupt file (not JSON, or not this shape) reads as empty with one log
+  line, and the next write replaces it. A file designIQ could not read (a denied or busy read),
+  one larger than it writes and one a newer designIQ wrote (a higher `version`, say from a plugin
+  updated beside an `.mcpb` that is not) read as empty as well, and nothing is written over them,
+  so the list never shrinks to the one folder written next (before 2026-12-05 it did, and rule e
+  could then pick that folder). One file serves both kinds; two processes may race, and the last
   writer wins. It stays when the extension is removed, as the models do.
 - **`whereami`** shows `designIQ workspace: <path>` (exists, with or without `designiq.yml`; not
   created; or not offered and why) and `recent folders: N (state file <path>): <paths>`, by path
