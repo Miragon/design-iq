@@ -2,7 +2,8 @@
  * The notation-generic model tools of phase 1 that the use-cases already answer
  * (docs/local-designiq-design.md#tools): list_models, validate and create_model.
  * Model-visible: paths, names, one-line summaries, counts and sanitized diagnostics,
- * never file text. Every result names the folder it acted on.
+ * never file text. Every result names the folder it acted on (folderLine), refusals
+ * inside it included (inFolder).
  */
 import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
 import { byExtension, byId, NOTATIONS } from "@designiq/notations";
@@ -11,6 +12,7 @@ import { z } from "zod";
 
 import { createModel, listModels } from "../application/models.ts";
 import { validateModels } from "../application/validate.ts";
+import { isRefusal, Refusal } from "../domain/refusal.ts";
 import { diagnosticLine } from "../domain/sanitize.ts";
 import type { ResolvedRepo, ToolContext } from "./context.ts";
 import { guarded } from "./errors.ts";
@@ -28,6 +30,36 @@ const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true,
 /** the sentence a read adds when the repository lies outside every root the client offered */
 export function outsideNote(at: ResolvedRepo): string {
   return at.outsideRoots ? `\nNote: ${at.ctx.repo.root} lies outside every folder this client offered as a root.` : "";
+}
+
+/**
+ * The line that names the folder a result acted on (every model-visible result of a
+ * folder names it, docs/local-designiq-design.md#folder-detection), with how designIQ
+ * chose it when nobody named one: rule e, the only recent folder.
+ */
+export function folderLine(at: ResolvedRepo): string {
+  const chosen = at.via === "e" ? " (the only recent designIQ folder, as none was named; pass `root` for another)" : "";
+  return `\nFolder: ${at.ctx.repo.root}${chosen}`;
+}
+
+/** the folder line of a result whose first line names its folder already: only for a folder rule e chose */
+export function chosenNote(at: ResolvedRepo): string {
+  return at.via === "e" ? folderLine(at) : "";
+}
+
+/** what structuredContent says of the folder line: the root, and `via: "e"` for a folder rule e chose */
+export function folderFacts(at: ResolvedRepo): { root: string; via?: "e" } {
+  return { root: at.ctx.repo.root, ...(at.via === "e" ? { via: "e" as const } : {}) };
+}
+
+/** a refusal inside the folder names it too: the folder line after its message, the folder in its facts */
+export async function inFolder<T>(at: ResolvedRepo, work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (e) {
+    if (!isRefusal(e)) throw e;
+    throw new Refusal(e.code, `${e.message}${folderLine(at)}`, e.widgetMessage, { ...e.facts, ...folderFacts(at) });
+  }
 }
 
 export function registerModelTools(server: McpServer, tc: ToolContext): void {
@@ -50,7 +82,7 @@ export function registerModelTools(server: McpServer, tc: ToolContext): void {
     },
     guard("list_models", async ({ notation, root }: { notation?: string; root?: string }) => {
       const at = await tc.repoFor("list_models", { root });
-      const listed = await listModels(at.ctx, notation !== undefined ? { notation } : {});
+      const listed = await inFolder(at, () => listModels(at.ctx, notation !== undefined ? { notation } : {}));
       const head = `${count(listed.models.length, "model")}${notation ? ` (${notation})` : ""} in ${listed.root} (models folder "${at.ctx.repo.models}")`;
       const lines = listed.models.map(
         (m) =>
@@ -65,8 +97,9 @@ export function registerModelTools(server: McpServer, tc: ToolContext): void {
             ]
           : []),
       ];
-      const text = [`${head}${lines.length > 0 ? ":" : "."}`, ...lines, ...notes].join("\n") + outsideNote(at);
-      return modelResult(text, { ...listed, outsideRoots: at.outsideRoots });
+      const text =
+        [`${head}${lines.length > 0 ? ":" : "."}`, ...lines, ...notes].join("\n") + chosenNote(at) + outsideNote(at);
+      return modelResult(text, { ...listed, ...folderFacts(at), outsideRoots: at.outsideRoots });
     }),
   );
 
@@ -87,7 +120,7 @@ export function registerModelTools(server: McpServer, tc: ToolContext): void {
     },
     guard("validate", async ({ path, root }: { path?: string; root?: string }) => {
       const at = await tc.repoFor("validate", { root });
-      const out = await validateModels(at.ctx, path !== undefined ? { path } : {});
+      const out = await inFolder(at, () => validateModels(at.ctx, path !== undefined ? { path } : {}));
       const cases = out.decisionCases
         ? `; decision tests: ${out.decisionCases.run} run, ${out.decisionCases.failed} failed`
         : "";
@@ -99,8 +132,8 @@ export function registerModelTools(server: McpServer, tc: ToolContext): void {
         out.more > 0
           ? [`+${out.more} more${path === undefined ? " (validate one path to see its findings)" : ""}`]
           : [];
-      const text = [head, ...lines, ...more].join("\n") + outsideNote(at);
-      return modelResult(text, { ...out, outsideRoots: at.outsideRoots });
+      const text = [head, ...lines, ...more].join("\n") + chosenNote(at) + outsideNote(at);
+      return modelResult(text, { ...out, ...folderFacts(at), outsideRoots: at.outsideRoots });
     }),
   );
 
@@ -123,17 +156,18 @@ export function registerModelTools(server: McpServer, tc: ToolContext): void {
     },
     guard("create_model", async ({ path, title, root }: { path: string; title?: string; root?: string }) => {
       const at = await tc.repoFor("create_model", { root, write: true });
-      const created = await createModel(at.ctx, title !== undefined ? { path, title } : { path });
+      const created = await inFolder(at, () => createModel(at.ctx, title !== undefined ? { path, title } : { path }));
       const label = byId(created.notation)?.label ?? created.notation;
       const widget = MCP_APP_WIDGETS.find((w) => w.notation === byExtension(created.path)?.id);
-      const text = [
-        `Created ${created.path} (${label}) in ${at.ctx.repo.root}: ${count(created.errors, "error")}, ` +
-          `${count(created.warnings, "warning")}.`,
-        ...created.diagnostics.map((d) => `- ${d}`),
-        ...(widget ? [`${widget.tool} shows it to the user in the modeler.`] : []),
-      ].join("\n");
+      const text =
+        [
+          `Created ${created.path} (${label}) in ${at.ctx.repo.root}: ${count(created.errors, "error")}, ` +
+            `${count(created.warnings, "warning")}.`,
+          ...created.diagnostics.map((d) => `- ${d}`),
+          ...(widget ? [`${widget.tool} shows it to the user in the modeler.`] : []),
+        ].join("\n") + chosenNote(at);
       deps.log(`created ${created.path} in ${at.ctx.repo.root}`);
-      return modelResult(text, { ...created, root: at.ctx.repo.root });
+      return modelResult(text, { ...created, ...folderFacts(at) });
     }),
   );
 }

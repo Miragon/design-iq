@@ -11,7 +11,8 @@
  * The decision modeler calls analyze_decision and run_decision_tests too, with
  * {repo: <root id>, path}, and reads the first text block as JSON (the Live
  * Host's answer), so the text is the answer's JSON and structuredContent repeats
- * it. `repo` resolves like a widget's read: the folder the modeler loaded from.
+ * it, with the folder it came from (`root`, and `via: "e"` for a folder rule e
+ * chose). `repo` resolves like a widget's read: the folder the modeler loaded from.
  * @designiq/decisions loads on the first call, behind the stdout guard.
  */
 import type { TestCase } from "@designiq/decisions/tests";
@@ -20,10 +21,10 @@ import { z } from "zod";
 
 import type { RepoContext } from "../application/context.ts";
 import { analyzeStoredDecision, runDecisionTests, simulateStoredDecision } from "../application/decisions.ts";
-import type { ToolContext } from "./context.ts";
+import type { ResolvedRepo, ToolContext } from "./context.ts";
 import { guarded } from "./errors.ts";
 import { rootArg } from "./folder-tools.ts";
-import { pathArg } from "./model-tools.ts";
+import { folderFacts, inFolder, pathArg } from "./model-tools.ts";
 import { modelResult, type ToolResult } from "./results.ts";
 
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
@@ -60,13 +61,28 @@ export function registerDecisionTools(server: McpServer, tc: ToolContext): void 
     guarded<A>(tool, deps.log, fn, { debug: deps.debug });
 
   /** the repository: the modeler's root id when it names one, else `root`, the pin or detection */
-  const repoOf = async (tool: string, a: { repo?: string; root?: string }): Promise<RepoContext> =>
+  const repoOf = async (tool: string, a: { repo?: string; root?: string }): Promise<ResolvedRepo> =>
     a.repo !== undefined
-      ? tc.widgetRepo(tool, { repo: a.repo, ...(a.root !== undefined ? { root: a.root } : {}) })
-      : (await tc.repoFor(tool, { root: a.root })).ctx;
+      ? {
+          ctx: await tc.widgetRepo(tool, { repo: a.repo, ...(a.root !== undefined ? { root: a.root } : {}) }),
+          via: "widget",
+          outsideRoots: false,
+        }
+      : tc.repoFor(tool, { root: a.root });
 
-  /** the Live Host's answer: its JSON as the text (what the decision modeler reads), structuredContent the same */
-  const answer = (payload: object): ToolResult => modelResult(JSON.stringify(payload), { ...payload });
+  /**
+   * The Live Host's answer and the folder it came from: its JSON as the text (what the decision modeler reads),
+   * structuredContent the same; a refusal inside the folder names it too
+   */
+  const answer = async (
+    tool: string,
+    a: { repo?: string; root?: string },
+    work: (ctx: RepoContext) => Promise<object>,
+  ): Promise<ToolResult> => {
+    const at = await repoOf(tool, a);
+    const payload = { ...(await inFolder(at, () => work(at.ctx))), ...folderFacts(at) };
+    return modelResult(JSON.stringify(payload), payload);
+  };
 
   server.registerTool(
     "simulate_decision",
@@ -95,7 +111,7 @@ export function registerDecisionTools(server: McpServer, tc: ToolContext): void 
         given: Record<string, string | number | boolean | null>;
         repo?: string;
         root?: string;
-      }) => answer(await simulateStoredDecision(await repoOf("simulate_decision", a), a.path, a.given)),
+      }) => answer("simulate_decision", a, (ctx) => simulateStoredDecision(ctx, a.path, a.given)),
     ),
   );
 
@@ -111,7 +127,7 @@ export function registerDecisionTools(server: McpServer, tc: ToolContext): void 
       annotations: READ,
     },
     guard("analyze_decision", async (a: { path: string; repo?: string; root?: string }) =>
-      answer(await analyzeStoredDecision(await repoOf("analyze_decision", a), a.path)),
+      answer("analyze_decision", a, (ctx) => analyzeStoredDecision(ctx, a.path)),
     ),
   );
 
@@ -136,12 +152,8 @@ export function registerDecisionTools(server: McpServer, tc: ToolContext): void 
       annotations: READ,
     },
     guard("run_decision_tests", async (a: { path: string; cases?: TestCase[]; repo?: string; root?: string }) =>
-      answer(
-        await runDecisionTests(
-          await repoOf("run_decision_tests", a),
-          a.path,
-          a.cases !== undefined ? { cases: a.cases } : undefined,
-        ),
+      answer("run_decision_tests", a, (ctx) =>
+        runDecisionTests(ctx, a.path, a.cases !== undefined ? { cases: a.cases } : undefined),
       ),
     ),
   );
