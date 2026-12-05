@@ -52,6 +52,9 @@ A model file is a file with a registered extension in the models folder that the
   confirmed: true once they said yes), or an existing designIQ folder (`use_folder`).
 - With several candidates, ask the user which one, then pass `root` (an absolute path) to the
   tools or call `use_folder(path)`. A path may start with `~/` for the home folder.
+- A write to a repository outside the session's folders (the client's roots) needs the user's yes:
+  designIQ asks in its confirmation form where Claude Code shows one, else pass `root` once they
+  said yes in the chat. After a no in the form, `root` does not override it.
 - `whereami` shows what the server sees (client, roots, the rule that chose the folder, runtime):
   paths and names only.
 - `init_content_repo(path, models?, confirmed?)` writes a `designiq.yml` only after the user has

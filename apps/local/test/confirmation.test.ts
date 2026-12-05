@@ -339,3 +339,41 @@ test("a write outside the roots: a form nobody saw leaves the `root` route; a pe
   await slow.close();
   await sloppy.close();
 });
+
+test(
+  "a person's no to a write outside the roots holds against `root`: the form shows again and only its yes counts",
+  { timeout: 20_000 },
+  async () => {
+    const b = realpathSync.native(makeRepo({ "processes/a.bpmn": bpmnProcess("a", "a") }));
+    const target = join(b, "processes/x.owm");
+    const c = await fake({
+      reply: inTurn(later(PAUSE, { action: "decline" }), never, () => ({ action: "decline" }), later(PAUSE, ticked)),
+      root: b,
+      roots: [folder()],
+    });
+    const no = await c.call("create_model", { path: "processes/x.owm" });
+    assert.equal(no.structured.code, "folder/declined", "the person's no");
+    assert.match(no.text, /`root` does not override/, "it says a retry with root does not help");
+    for (const [how, args] of [
+      ["with root, left unanswered", { path: "processes/x.owm", root: b }],
+      ["without root, dismissed at once", { path: "processes/x.owm" }],
+    ] as const) {
+      const again = await c.call("create_model", args);
+      assert.equal(again.structured.code, "folder/declined", `${how}: the earlier no stands`);
+      assert.ok(!existsSync(target), `${how}: nothing written`);
+      assert.equal((again.structured.form as Confirmation).outcome, "unseen", `${how}: this form's outcome as it was`);
+      assert.equal((again.structured.declinedBefore as Confirmation | undefined)?.outcome, "no", "and the earlier no");
+      assert.match(again.text, /declined designIQ's confirmation form for writing to .* earlier/, `${how}: the no`);
+      assert.ok(!/pass its absolute path/.test(again.text), `${how}: it does not send Claude to \`root\``);
+    }
+    assert.equal(c.asked.length, 3, "each call asked in the form");
+    const yes = await c.call("create_model", { path: "processes/x.owm", root: b });
+    assert.ok(!yes.isError, `the user changed their mind in the form (${String(yes.structured.code ?? "")})`);
+    assert.equal(c.asked.length, 4);
+    assert.ok(existsSync(target));
+    const next = await c.call("create_model", { path: "processes/y.owm", root: b });
+    assert.ok(!next.isError, "after the yes, `root` alone goes through again");
+    assert.equal(c.asked.length, 4, "without another form");
+    await c.close();
+  },
+);
