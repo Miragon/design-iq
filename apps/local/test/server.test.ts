@@ -306,6 +306,74 @@ test("open_*: one header line and the hint per kind and declared UI capability, 
   assert.match(notStorm.text, /is not an Event Storming board \(/, 'the refusal says "an Event Storming board"');
 });
 
+test("open_*: the hint is worded by the connection's client name, and structuredContent says which", async () => {
+  const lines = lineCount(disk(content, BPMN));
+  const header = `Opened ${BPMN} (BPMN 2.0, ${lines} lines).`;
+  const cases: Array<[string, SessionOptions, string, string, RegExp, boolean]> = [
+    // Claude Desktop's unified Chat and Cowork (local-agent-mode-*) never read a ui:// resource
+    [
+      "agent mode",
+      { kind: "mcpb", ui: true, clientName: "local-agent-mode-x" },
+      "not-on-this-connection",
+      "local-agent-mode",
+      /The modeler does not show over this connection \(local-agent-mode-x\).*suggest the Code tab or an incognito chat/,
+      false,
+    ],
+    [
+      "agent mode, no ui",
+      { kind: "mcpb", ui: false, clientName: "local-agent-mode-7f3a" },
+      "not-on-this-connection",
+      "local-agent-mode",
+      /does not show over this connection/,
+      false,
+    ],
+    // the classic chat: in a new chat the widget may mount only with the next turn
+    [
+      "claude-ai",
+      { kind: "mcpb", ui: true, clientName: "claude-ai" },
+      "may-show",
+      "claude-ai",
+      /The modeler shows beside the chat if this app renders MCP Apps\. In a new chat it may show only after the user's next message\./,
+      true,
+    ],
+    [
+      "other client",
+      { kind: "mcpb", ui: true },
+      "may-show",
+      "other",
+      /if this app renders MCP Apps\. If the user/,
+      false,
+    ],
+    // the plugin kind shows no modeler on any connection
+    [
+      "plugin agent mode",
+      { kind: "plugin", ui: true, clientName: "local-agent-mode-x" },
+      "plugin",
+      "local-agent-mode",
+      /No modeler shows here/,
+      false,
+    ],
+  ];
+  for (const [label, opts, state, connection, hint, nextMessage] of cases) {
+    const s = await open(label, { ...opts, env: { DESIGNIQ_ROOT: content } });
+    const r = await s.call("open_modeler", { path: BPMN });
+    assert.ok(!r.isError, `${label}: open_modeler answered`);
+    assert.ok(r.text.startsWith(header), `${label}: the header line`);
+    assert.match(r.text, hint, `${label}: the hint`);
+    assert.match(
+      r.text,
+      /never read or print the file yourself|Do not read or print the file yourself/,
+      `${label}: the rule`,
+    );
+    assert.equal(r.structured?.modeler, state, `${label}: structured state`);
+    assert.equal(r.structured?.connection, connection, `${label}: structured connection`);
+    assert.equal(r.structured?.client, opts.clientName ?? "designiq-local-test", `${label}: structured client name`);
+    assert.equal(r.structured?.mayShowAfterNextMessage, nextMessage, `${label}: structured next-message note`);
+    assert.ok(String(r.structured?.hint).startsWith(header), `${label}: structured repeats the hint`);
+    assert.ok(r.text.startsWith(String(r.structured?.hint)), `${label}: the text starts with that hint`);
+  }
+});
+
 // ── the widget key and the app-only round trip ──────────────────────────────
 
 test("app-only calls without the widget key or with another are refused and point to the open tools", async () => {
