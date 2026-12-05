@@ -10,9 +10,19 @@ guard hook, folder detection, CI tests) are [the design notes](../../docs/local-
 
 Phase 1 is built: the server in both kinds (`--kind plugin` for Claude Code, `--kind mcpb` for
 Claude Desktop), the Claude Code plugin `design-iq-local` in `plugin/` with its guard hook, and
-the `.mcpb`. It is not released: the design's [pending checks](../../docs/local-designiq-design.md#pending-checks)
-(the real Claude Desktop and Claude Code runs) are still open, Windows is not claimed, and the
-package is not on npm (see [npm](#npm)).
+the `.mcpb`.
+
+The `.mcpb` is a release asset: from the first release that includes it, every designIQ release
+carries `design-iq-local.mcpb`, its `.sha256` and a build provenance attestation, under names
+without a version, so
+`https://github.com/Miragon/design-iq/releases/latest/download/design-iq-local.mcpb` stays one
+link (`.github/workflows/release-please.yml`, jobs `mcpb` and `mcpb-release`). Its users read
+[designIQ local in Claude Desktop](../../docs/designiq-local.md). It is unsigned (signing does not
+work in Claude Desktop yet), claims macOS only (Windows is not claimed), and checks for no updates.
+CI builds it twice and runs its smoke test on Node 24 and 20 (`local-mcpb`), and runs this suite
+on macOS (`local-macos`); both jobs are advisory, not yet required checks. The design's
+[pending checks](../../docs/local-designiq-design.md#pending-checks) (the real Claude Desktop and
+Claude Code runs) are still open, and the package is not on npm (see [npm](#npm)).
 
 ## Layout
 
@@ -33,7 +43,8 @@ and `src/server.ts` is the only place that reads arguments and the environment.
 | `src/application/`            | The use-cases behind the tools: open, read, save, outline, edit, validate, create, decisions                                                                                                                                                                                                                                                                                                    |
 | `src/adapters/fs/`            | The write path on disk (path gate, bytes kept, lock, compare-and-set, replace), the widget key file and the recent folders (`recents.ts`)                                                                                                                                                                                                                                                       |
 | `plugin/`                     | The Claude Code plugin `design-iq-local`: `.mcp.json`, the guard hook (`hooks/guard.mjs`), the skill                                                                                                                                                                                                                                                                                            |
-| `scripts/build-mcpb.ts`       | The `.mcpb` build (`pnpm build:mcpb`): an esbuild bundle of `src/server.ts` for Node 20 with the BPMN worker as its own entry, the seven widgets from `apps/web/dist`, the manifest, the pack                                                                                                                                                                                                   |
+| `scripts/build-mcpb.ts`       | The `.mcpb` build (`pnpm build:mcpb`): an esbuild bundle of `src/server.ts` for Node 20 with the BPMN worker as its own entry, the seven widgets from `apps/web/dist`, the icon, the manifest, the reproducible pack                                                                                                                                                                            |
+| `scripts/icon.ts`, `assets/`  | The `.mcpb`'s icon: `apps/web/public/favicon.svg` rasterized at 512, 64, 128 and 256 pixels (`pnpm build:icon` writes `assets/*.png`), until the brand owners provide a designIQ icon                                                                                                                                                                                                           |
 | `scripts/build-plugin-zip.ts` | The plugin zip (`pnpm build:plugin-zip`): `plugin/` with the `.mcpb`'s server bundled and started with `node`, for tests before npm; `scripts/build-files.ts` holds what both builds share                                                                                                                                                                                                      |
 
 ## Run it from the monorepo
@@ -62,31 +73,46 @@ pnpm --filter @miragon/design-iq-local build:mcpb
 
 This writes `apps/local/dist/design-iq-local.mcpb` and `design-iq-local.mcpb.sha256` next to it
 (`dist/` is git-ignored; about 4.5 MB packed and 16 MB unpacked). Inside: `manifest.json`
-(manifest 0.3, `node ${__dirname}/server/index.js --kind mcpb`, Node 20 or later, no settings),
-`server/index.js` (the server as one CommonJS file, with `NODE_ENV` set to `production`),
-`server/engine-worker.js` (the BPMN engine's worker thread), `server/package.json` and
-`server/widgets/` (the seven modelers). The manifest's tool list is what the built server answers
-on `tools/list`, without the app-only tools. The build stops with a message when `apps/web/dist`
-lacks a widget, and warns when the widget sources changed after it was built. `pnpm build` does not
-run it.
+(manifest 0.3, `node ${__dirname}/server/index.js --kind mcpb`, Node 20 or later, no settings;
+the docs page as `homepage` and `documentation`, the repository's issues as `support`, a
+`long_description` for users), the icon (`icon.png` and `icon-64.png`, `icon-128.png`,
+`icon-256.png`), `server/index.js` (the server as one CommonJS file, with `NODE_ENV` set to
+`production`), `server/engine-worker.js` (the BPMN engine's worker thread), `server/package.json`
+and `server/widgets/` (the seven modelers). The manifest's tool list is what the built server
+answers on `tools/list`, without the app-only tools. The build stops with a message when
+`apps/web/dist` lacks a widget, and warns when the widget sources changed after it was built.
+`pnpm build` does not run it.
+
+The pack is reproducible: sorted entries, mode 0644 and one time on every entry, the moment
+`SOURCE_DATE_EPOCH` names (the release sets the tag commit's) or else 1980-01-01 00:00, so the
+same sources give the same `.mcpb`, byte for byte. mcpb's `validateManifest` checks the manifest
+before the pack and its `unpackExtension` reads the file back after it.
+
+The icon is the Miragon app icon the web app shows (`apps/web/public/favicon.svg`), rasterized by
+`scripts/icon.ts` and committed in `assets/`; the brand owners are to replace it with a designIQ
+icon. `pnpm --filter @miragon/design-iq-local build:icon` writes the PNGs anew, and
+`test/icon.test.ts` fails when the SVG, a PNG or the renderer changes without them.
 
 To install it, double-click the `.mcpb` file, which opens Claude Desktop's install dialog, or open
-Settings > Extensions in Claude Desktop and install the file from there. No folder is asked at
-install time: the server takes the folder of the session (MCP roots), or Claude asks you which
-folder to use: a recent designIQ folder, the designIQ workspace `~/designIQ` (created with
-`models: .` once you said yes), or another folder it passes with `use_folder`. When exactly one
-recent folder exists and the chat names none, it is used without asking; every result names the
-folder it acted on, and says when it is that one. The recent folders are kept as paths only, in a
-state file outside the repositories (`~/Library/Application Support/designIQ/state.json` on
-macOS). `whereami` shows what the server
-sees. The widget key file appears next to `server/index.js` in the installed extension on the
-first start; `node server/index.js rotate-key` there replaces it. The running extension refuses its modelers
-from then on: quit and reopen Claude Desktop so it serves the new key (turning the extension off and on in
-Settings > Extensions may keep the old process running).
+Settings > Extensions in Claude Desktop and install the file from there ([designIQ local in Claude
+Desktop](../../docs/designiq-local.md) is the page for its users). No folder is asked at install
+time: the server takes the folder of the session (MCP roots), or Claude asks you which folder to
+use: a recent designIQ folder, the designIQ workspace `~/designIQ` (created with `models: .` once
+you said yes), or another folder it passes with `use_folder`. When exactly one recent folder exists
+and the chat names none, it is used without asking; every result names the folder it acted on, and
+says when it is that one. The recent folders are kept as paths only, in a state file outside the
+repositories (`~/Library/Application Support/designIQ/state.json` on macOS). `whereami` shows what
+the server sees. The widget key file appears next to `server/index.js` in the installed extension on
+the first start; `node server/index.js rotate-key` there replaces it. The running extension refuses
+its modelers from then on: quit and reopen Claude Desktop so it serves the new key (turning the
+extension off and on in Settings > Extensions may keep the old process running).
 
 `test/mcpb-smoke.test.ts` runs the built bundle the way Claude Desktop does (unpacked, started
-with the manifest's command line, driven over stdio) and skips when there is no bundle.
-`DESIGNIQ_SMOKE_NODE=<path to node>` runs it with another Node, such as Node 20.
+with the manifest's command line, driven over stdio) and skips when there is no bundle;
+`DESIGNIQ_SMOKE_REQUIRED=1` (CI, the release) makes a missing bundle a failure. It holds the
+manifest to the icon, the docs page and support, and the bundle to its size budget: packed below
+6,000,000 bytes, each `ui://` resource below 2,500,000. `DESIGNIQ_SMOKE_NODE=<path to node>` runs
+it with another Node, such as Node 20. `test/mcpb-pack.test.ts` holds the pack to its bytes.
 
 ## The plugin zip for tests
 

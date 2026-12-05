@@ -305,7 +305,7 @@ carries a key:
   serves the new key and a widget is opened again. `rotate-key` says so. Both texts name the
   restart as quitting and reopening Claude Desktop: turning the extension off and on may keep the
   old process (inferred from [mcpb#304][mcpb304]: Desktop does not restart a local server when its
-  settings are saved; check K4 tells). Otherwise a key that leaked once (a transcript, a host log,
+  settings are saved; a run that compares the server's pid before and after the toggle tells). Otherwise a key that leaked once (a transcript, a host log,
   a `ui://` read) stays valid for the life of the install, so the guard hook denies the key file.
 - A call without the right key is refused with a text that tells the model to use `open_*` and
   never to read the file itself.
@@ -855,8 +855,9 @@ In the `mcpb` kind the hint is also worded by the connection, which the client's
   next turn ([claude-code#108122][cc108122]), so the "may show" hint adds "In a new chat it may
   show only after the user's next message."
 
-Both are inferred from reports and are to be worded again after check K3 (the modeler per
-surface, with the client name `whereami` shows). The result's `structuredContent` states them:
+Both are inferred from reports and are to be worded again once a run per surface (classic chat,
+incognito chat, Code tab, unified Chat) has recorded whether the modeler shows and which client
+name `whereami` shows there. The result's `structuredContent` states them:
 `client` (the name), `connection` (`local-agent-mode`, `claude-ai` or `other`), `modeler` (the
 state) and `mayShowAfterNextMessage`, besides the hint itself.
 
@@ -1041,11 +1042,52 @@ The bpmn-cli worker is bundled as its own entry.
 - **The `.mcpb`** is a full esbuild bundle of the same package (spike 3's pattern: manifest 0.3,
   `node ${__dirname}/server/index.js --kind mcpb`, Node 20 or later, no `user_config`). It runs in
   Claude.app's own Node (verified 2026-12-04: Electron helper, Node 24.22.3, macOS arm64), so
-  macOS users need no Node of their own. Spike 3's bundle is 413,670 bytes packed and 2.0 MB
-  unpacked with the textarea widget; with the seven real widgets, bpmn-cli, the validator and the
-  decisions package it is not measured yet. It is a release asset that users install themselves:
-  the directory no longer accepts `.mcpb` submissions and wants local servers in plugins
+  macOS users need no Node of their own. With the seven widgets, bpmn-cli, the validator and the
+  decisions package it is 4,488,811 bytes packed and 15.9 MB unpacked, its largest `ui://`
+  resource (the DMN modeler) 2,041,990 bytes (2026-12-05; spike 3's was 413,670 bytes packed with
+  the textarea widget). `mcpb-smoke` holds it to a budget: packed below 6,000,000 bytes, each
+  `ui://` resource below 2,500,000. It is a release asset that users install themselves: the
+  directory no longer accepts `.mcpb` submissions and wants local servers in plugins
   ([MCPB docs][doc-mcpb]), the one route reported not to render widgets ([claude-ai-mcp#274][cam274]).
+- **The release asset** (decided 2026-12-05). Every whole-repo release `vX.Y.Z` carries
+  `design-iq-local.mcpb` and `design-iq-local.mcpb.sha256` (`<sha256>  design-iq-local.mcpb`),
+  names without a version, so
+  `https://github.com/Miragon/design-iq/releases/latest/download/design-iq-local.mcpb` stays one
+  link, and a release that changes only the Live Host ships one too. The page for its users is
+  `docs/designiq-local.md` (`/designiq-local` on the docs site), which the manifest names as
+  `homepage` and `documentation`; `support` is the repository's issues, and there is no
+  `privacy_policies` field (the server makes no service call; the page has a privacy section).
+  `release-please.yml` builds it from the tag in job `mcpb`, without a token that writes and
+  without a cache, twice with `SOURCE_DATE_EPOCH` at the tag commit's time, and both builds must
+  give one sha256; the smoke test runs the bundle on Node 24 and Node 20. Job `mcpb-release`
+  attaches both files and attests the `.mcpb`'s build provenance
+  (`gh attestation verify design-iq-local.mcpb --repo Miragon/design-iq`).
+- **A reproducible pack.** mcpb's `packExtension` stamps the current time and the disk's modes on
+  every entry, so one tag gave another sha256 per build. `build-mcpb.ts` packs the staging folder
+  as the plugin zip does (fflate: sorted entries, mode 0644, level 9, one time, `SOURCE_DATE_EPOCH`'s
+  in UTC or 1980-01-01 00:00), after mcpb's `validateManifest`, and reads the file back with
+  mcpb's `unpackExtension` (`test/mcpb-pack.test.ts`).
+- **Unsigned.** `mcpb sign` 2.1.2 writes bundles Desktop rejects ("Invalid comment length",
+  [mcpb#278][mcpb278]), Desktop's verifier reports every bundle as unsigned ([mcpb#276][mcpb276]),
+  and the `isDesktopExtensionSignatureRequired` policy therefore refuses every extension
+  ([mcpb#305][mcpb305]). The `.sha256` and the provenance attestation say where the file comes
+  from until an mcpb release fixes both; signing is a step of its own then.
+- **No update check.** The server makes no network call, so it never learns of a newer release:
+  `whereami` shows the version, and the docs page says how to update (open the newer file). An
+  extension installed from a file never updates itself; one an organization uploads offers its
+  updates to the members.
+- **The manifest** sets no `compatibility.claude_desktop` (Desktop's versions were renumbered and
+  a wrong floor blocks installs) and lists `darwin` and `linux`; `win32` comes with the Windows
+  work below.
+- **The icon** is the Miragon app icon the web app shows (`apps/web/public/favicon.svg`),
+  rasterized by `apps/local/scripts/icon.ts` (`@resvg/resvg-wasm`) at 512 pixels (`icon`) and at
+  64, 128 and 256 (`icons`) into `apps/local/assets`. `test/icon.test.ts` renders them again and
+  holds them to the SVG's sha256, so a changed favicon or a PNG edited by hand fails. Nothing is
+  drawn. The brand owners are to replace it with a designIQ app icon, vendored with
+  `brand-assets.mjs` like the tokens.
+- **CI.** `validate.yml` builds the `.mcpb` twice with the smoke test on Node 24 and 20
+  (`local-mcpb`) and runs the `apps/local` suite on macOS (`local-macos`). Both are advisory: not
+  in `validate`'s needs until they have run green for a while.
 - **One name.** What the user sees is "designIQ local" everywhere: the `.mcpb`'s `display_name`,
   `serverInfo.title` in both kinds, `whereami` and the plugin kind's open hint, which calls the
   `.mcpb` "the designIQ local desktop extension". The ids stay: server `designiq-local` (so the
@@ -1143,7 +1185,7 @@ stay open as exit criteria of phase 1 and run against its server, not the spike:
 - **Versions** of Desktop and Claude Code for the 2026-12-04 run ("Claude 1.0.0" is the host
   string, not the app version). Then the drafted comment on [claude-ai-mcp#274][cam274] is posted.
 - **The real widgets** (bpmn-js, dmn-js, the five Miragon renderers) loading and saving through a
-  local server in Desktop, and the `.mcpb`'s size with all seven.
+  local server in Desktop. The `.mcpb`'s size with all seven is measured ([Distribution](#distribution)).
 
 ## Sources
 
@@ -1181,7 +1223,10 @@ GitHub issues (state as of 2026-12-03):
 | [claude-code#112594][cc112594] | Desktop 7.37095.0: MCP Apps views from plugin MCP servers never render (anthropic/hasUiResource set only for non-plugin servers)                                            | open                     |
 | [ext-apps#696][ea696]          | Claude Desktop strips structuredContent from ui/notifications/tool-result …                                                                                                 | open                     |
 | [ext-apps#825][ea825]          | Claude Desktop: MCP Apps not rendered in chats with a folder attached, while the connection still advertises MCP Apps support                                               | open                     |
+| [mcpb#276][mcpb276]            | verifyMcpbFile always reports signed extensions as "unsigned" (node-forge pkcs7.verify() is an unimplemented stub) (read 2026-12-05)                                        | open                     |
+| [mcpb#278][mcpb278]            | `mcpb sign` produces bundles that strict zip parsers reject, including Claude Desktop itself ("Invalid comment length") (read 2026-12-05)                                   | open                     |
 | [mcpb#304][mcpb304]            | Claude Desktop does not restart a local MCPB server after its `user_config` is saved, so new values never reach `${user_config.*}` args (read 2026-12-05)                   | open                     |
+| [mcpb#305][mcpb305]            | Claude Desktop's "signature required" policy (isDesktopExtensionSignatureRequired) refuses every extension, because verification never returns signed (read 2026-12-05)     | open                     |
 
 [doc-quickstart]: https://claude.com/docs/connectors/building/mcp-apps/quickstart
 [doc-getting-started]: https://claude.com/docs/connectors/building/mcp-apps/getting-started
@@ -1215,4 +1260,7 @@ GitHub issues (state as of 2026-12-03):
 [cc112594]: https://github.com/anthropics/claude-code/issues/112594
 [ea696]: https://github.com/modelcontextprotocol/ext-apps/issues/696
 [ea825]: https://github.com/modelcontextprotocol/ext-apps/issues/825
+[mcpb276]: https://github.com/modelcontextprotocol/mcpb/issues/276
+[mcpb278]: https://github.com/modelcontextprotocol/mcpb/issues/278
 [mcpb304]: https://github.com/modelcontextprotocol/mcpb/issues/304
+[mcpb305]: https://github.com/modelcontextprotocol/mcpb/issues/305
