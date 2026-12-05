@@ -23,7 +23,7 @@ import {
   within,
 } from "../domain/folder.ts";
 import { Refusal } from "../domain/refusal.ts";
-import type { ToolContext } from "./context.ts";
+import { refusalFacts, type ToolContext } from "./context.ts";
 import { guarded } from "./errors.ts";
 import { count, modelResult } from "./results.ts";
 
@@ -83,7 +83,9 @@ export function registerFolderTools(server: McpServer, tc: ToolContext): void {
     guard("use_folder", async ({ path }: { path: string }) => {
       // the repository must open before it is pinned: a pin on a broken designiq.yml would steer every call
       const found = await folders.resolve({ root: path, trigger: "use_folder" });
-      if (!found.ok) throw new Refusal(found.code, found.message.replace(/^`root`/, "use_folder"));
+      if (!found.ok) {
+        throw new Refusal(found.code, found.message.replace(/^`root`/, "use_folder"), undefined, refusalFacts(found));
+      }
       const repo = deps.store.open(found.root);
       const pinned = folders.pin(path);
       if (!pinned.ok) throw new Refusal(pinned.code, pinned.message);
@@ -307,7 +309,7 @@ function whereamiResult(tc: ToolContext, current: FolderAnswer, report: FolderRe
     envNames: r.envNames,
     current: current.ok
       ? { root: current.root, repo: current.id, via: current.via, outsideRoots: current.outsideRoots }
-      : { code: current.code, message: current.message },
+      : { code: current.code, message: current.message, ...refusalFacts(current) },
     folder: {
       ...report,
       pin: report.pin ?? null,

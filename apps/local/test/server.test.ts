@@ -517,6 +517,16 @@ test("the folder: `root` wins, then the use_folder pin, then DESIGNIQ_ROOT, CLAU
   const missing = await none.call("validate");
   assert.equal(missing.structured?.code, "folder/not-found");
   assert.match(missing.text, /use_folder/, "not found: names the next step");
+  const fresh = realpathSync.native(tempDir("designiq-fresh-"));
+  const start = await open("start answer", { kind: "plugin", env: { CLAUDE_PROJECT_DIR: fresh } });
+  const startAnswer = await start.call("create_model", { path: "processes/order.bpmn" });
+  assert.equal(startAnswer.structured?.code, "folder/not-found");
+  assert.match(startAnswer.text, new RegExp(`init_content_repo with path "${fresh}" and confirmed: true`));
+  assert.deepEqual(startAnswer.structured?.setUp, [{ path: fresh, source: "CLAUDE_PROJECT_DIR" }]);
+  assert.equal((startAnswer.structured?.searched as unknown[]).length, 4, "structuredContent: every searched rule");
+  const viaRoot = await start.call("list_models", { root: fresh });
+  assert.equal(viaRoot.structured?.code, "folder/invalid-root");
+  assert.match(viaRoot.text, /init_content_repo with path/, "a `root` without designiq.yml gets the offer too");
   const badPin = await none.call("use_folder", { path: tempDir("designiq-no-repo-") });
   assert.equal(badPin.structured?.code, "folder/invalid-root", "use_folder refuses a folder without designiq.yml");
   const relative = await none.call("use_folder", { path: "relative/path" });

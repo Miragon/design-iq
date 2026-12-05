@@ -271,7 +271,16 @@ export type FolderAnswer =
       readonly message: string;
       /** folder/candidates: the repositories to choose from */
       readonly candidates?: readonly string[];
+      /** what the message states as data, for structuredContent (the start answer's searched rules and offers) */
+      readonly facts?: Readonly<Record<string, unknown>>;
     };
+
+/** a folder the client or the launch named, where init_content_repo may set designIQ up, and who named it */
+export interface SetUpOffer {
+  readonly path: string;
+  /** the rule's name: DESIGNIQ_ROOT, CLAUDE_PROJECT_DIR, MCP roots, working directory */
+  readonly source: string;
+}
 
 /** one roots/list answer, kept for whereami */
 export interface RootsEntry {
@@ -322,9 +331,35 @@ export interface FolderStateOptions {
 /** how a folder path may be written, for a refusal of one that is not absolute */
 export const PATH_HINT = 'Pass the full folder path; one in the home folder may start with "~/".';
 
-/** the next step a model gets when no folder is found */
-const NEXT_STEP =
-  "Ask the user which folder to use, then call use_folder with its absolute path, or pass it as `root`.";
+/** how a start answer names who named a folder */
+const OFFER_WORDS: Readonly<Record<string, string>> = {
+  [RULE_NAMES.a]: "DESIGNIQ_ROOT",
+  [RULE_NAMES.b]: "the project folder of this session",
+  [RULE_NAMES.c]: "a folder this client offered",
+  [RULE_NAMES.d]: "the working directory",
+};
+
+/**
+ * The next steps of a start answer, one line each: designIQ set up in a folder the
+ * session named (init_content_repo, after the user's yes), then an existing
+ * designIQ folder (use_folder or `root`). A later kind of offer (a default
+ * workspace, recently used folders) is one more line here.
+ */
+export function startSteps(setUp: readonly SetUpOffer[]): string[] {
+  const existing = 'call use_folder with its path (it may start with "~/"), or pass it as `root`';
+  if (setUp.length === 0) {
+    return [`Ask the user for the folder that holds their designIQ models, then ${existing}.`];
+  }
+  return [
+    "Ask the user which they want:",
+    ...setUp.map(
+      (o) =>
+        `- designIQ set up in ${o.path} (${OFFER_WORDS[o.source] ?? o.source}): call init_content_repo with path ` +
+        `"${o.path}" and confirmed: true once they said yes.`,
+    ),
+    `- a folder that has a designiq.yml already: ${existing}.`,
+  ];
+}
 
 /**
  * The folder state of one server process: the use_folder pin, the folder
@@ -371,7 +406,7 @@ export class FolderState {
     const explicit = usable(req.root === undefined ? undefined : expandHome(req.root.trim(), this.#env.home));
     if (explicit !== undefined) {
       const found = this.#searchFrom(explicit, "root");
-      if (!found.ok) return found;
+      if (!found.ok) return found.missing === undefined ? found : this.#offerFor(found, found.missing, trigger);
       await this.#freshRoots(trigger);
       return this.#answer(found.root, "root");
     }
@@ -447,7 +482,7 @@ export class FolderState {
   /** use_folder: pin the content repository at or above `path` (absolute, or starting with "~/") */
   pin(path: string): FolderAnswer {
     const found = this.#searchFrom(path, "use_folder");
-    if (!found.ok) return found;
+    if (!found.ok) return { ok: false, code: found.code, message: found.message };
     const previous = this.#pin;
     this.#pin = found.root;
     this.#log(`content root ${found.root} (use_folder${previous !== undefined ? `, was ${previous}` : ""})`);
@@ -495,13 +530,7 @@ export class FolderState {
    */
   async namedFolders(trigger = "init_content_repo"): Promise<string[]> {
     const detection = await this.#detect(trigger, true);
-    const home = this.#probe.canonical(resolve(this.#env.home));
-    const fromEnv = [this.#env.designiqRoot, this.#env.claudeProjectDir, this.#env.cwd].flatMap((value) => {
-      const v = usable(value);
-      return v === undefined ? [] : [this.#probe.canonical(resolve(v))];
-    });
-    const named = [...new Set([...rootFolders(detection.roots, this.#probe), ...fromEnv])];
-    return named.filter((dir) => this.#probe.isDirectory(dir) && refusedRoot(dir, home) === undefined);
+    return this.#named(detection.roots, true).map((o) => o.path);
   }
 
   /** the canonical root a root id names: only a root this process used that still holds a designiq.yml */
@@ -529,6 +558,47 @@ export class FolderState {
 
   // ── internals ──
 
+  /**
+   * The folders the client or the launch named, once each, with who named them:
+   * DESIGNIQ_ROOT, CLAUDE_PROJECT_DIR, the client's roots and, with `cwd`, the
+   * working directory; canonical, existing folders only, never $HOME, a folder above
+   * it or a filesystem root.
+   */
+  #named(roots: RootsAnswer | undefined, cwd: boolean): SetUpOffer[] {
+    const home = this.#probe.canonical(resolve(this.#env.home));
+    const out: SetUpOffer[] = [];
+    const add = (value: string | undefined, source: string): void => {
+      const v = usable(value);
+      if (v === undefined) return;
+      const dir = this.#probe.canonical(resolve(v));
+      if (!this.#probe.isDirectory(dir) || refusedRoot(dir, home) !== undefined) return;
+      if (!out.some((o) => o.path === dir)) out.push({ path: dir, source });
+    };
+    add(this.#env.designiqRoot, RULE_NAMES.a);
+    add(this.#env.claudeProjectDir, RULE_NAMES.b);
+    for (const dir of rootFolders(roots, this.#probe)) add(dir, RULE_NAMES.c);
+    if (cwd) add(this.#env.cwd, RULE_NAMES.d);
+    return out;
+  }
+
+  /** a `root` or use_folder path without a designiq.yml: the start answer, with init_content_repo where the session named it */
+  async #offerFor(
+    refusal: Extract<FolderAnswer, { ok: false }>,
+    dir: string,
+    trigger: string,
+  ): Promise<Extract<FolderAnswer, { ok: false }>> {
+    await this.#freshRoots(trigger);
+    // where init_content_repo takes a yes in the chat: a folder in or below one the session named
+    const by = this.#named(this.#last?.roots, true).find((o) => within(o.path, dir));
+    const setUp = by !== undefined ? [{ path: dir, source: by.source }] : [];
+    return {
+      ok: false,
+      code: refusal.code,
+      message: [refusal.message, ...startSteps(setUp)].join(setUp.length > 0 ? "\n" : " "),
+      facts: { folder: dir, setUp },
+    };
+  }
+
   #answer(root: string, via: Via): FolderAnswer {
     if (!this.#used.has(root)) this.#used.set(root, rootIdOf(root));
     return {
@@ -544,7 +614,7 @@ export class FolderState {
   #searchFrom(
     raw: string,
     what: "root" | "use_folder",
-  ): { ok: true; root: string } | Extract<FolderAnswer, { ok: false }> {
+  ): { ok: true; root: string } | (Extract<FolderAnswer, { ok: false }> & { missing?: string }) {
     const refuse = (message: string): Extract<FolderAnswer, { ok: false }> => ({
       ok: false,
       code: "folder/invalid-root",
@@ -570,7 +640,10 @@ export class FolderState {
     }
     const root = findContentRoot(canonicalStart, this.#probe, this.#env.home);
     if (root === undefined) {
-      return refuse(`${noun}: no designiq.yml in ${abs} or above it (the search stops below the home folder).`);
+      return {
+        ...refuse(`${noun}: no designiq.yml in ${abs} or above it (the search stops below the home folder).`),
+        missing: canonicalStart,
+      };
     }
     return { ok: true, root };
   }
@@ -606,14 +679,22 @@ export class FolderState {
         candidates: decision.candidates,
       };
     }
+    // the start answer: what was searched, then what the user can do; the working directory is no folder the
+    // session named here (Desktop starts an extension in / or its program folder)
+    const rules = this.#last?.rules ?? [];
+    const setUp = this.#named(this.#last?.roots, false);
     return {
       ok: false,
       code: "folder/not-found",
       message: [
         "No designIQ content repository found (no folder with a designiq.yml). Searched, in this order:",
-        ...(this.#last?.rules ?? []).map((r) => `- ${ruleLine(r)}`),
-        NEXT_STEP,
+        ...rules.map((r) => `- ${ruleLine(r)}`),
+        ...startSteps(setUp),
       ].join("\n"),
+      facts: {
+        searched: rules.map((r) => ({ rule: r.id, name: RULE_NAMES[r.id], input: r.input, result: r.note })),
+        setUp,
+      },
     };
   }
 
