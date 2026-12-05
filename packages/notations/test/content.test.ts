@@ -468,6 +468,34 @@ test("modelFileRefusal canonicalizes with the realpath it is given; without one,
   }
 });
 
+test("modelsFolderRefusal canonicalizes with the realpath it is given; without one, node:fs's realpathSync as before", () => {
+  const ws = contentRepo();
+  // on Windows the JS realpath keeps a junction's stored spelling (".GIT"), the native one the volume's (".git"):
+  // designIQ local passes the native one, so a models folder that is a junction into .git is refused there too
+  mkdirSync(join(ws, ".git", "hooks"), { recursive: true });
+  mkdirSync(join(ws, "junction"));
+  const asked: string[] = [];
+  const realpath = (path: string): string => {
+    asked.push(path);
+    return path === join(ws, "junction") ? join(realpathSync.native(ws), ".git", "hooks") : realpathSync.native(path);
+  };
+  assert.equal(modelsFolderRefusal(ws, "junction", { realpath }), "leads into .git through a symlink");
+  assert.deepEqual(asked, [ws, join(ws, "junction")], "the root, then the models folder");
+  // the Live Host passes none: the same two calls of realpathSync, the ones it always made
+  const calls = mock.method(fs, "realpathSync"); // a spy: the original runs
+  syncBuiltinESMExports();
+  try {
+    assert.equal(modelsFolderRefusal(ws, "processes"), undefined);
+    assert.deepEqual(
+      calls.mock.calls.map((c) => c.arguments[0]),
+      [ws, join(ws, "processes")],
+    );
+  } finally {
+    calls.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
 test("realInsideRefusal: a write lands where its nearest existing folder is; a link out of the workspace or into .git is refused", () => {
   const ws = contentRepo();
   // inside: an existing folder, and a path not there yet, judged by its nearest existing ancestor
