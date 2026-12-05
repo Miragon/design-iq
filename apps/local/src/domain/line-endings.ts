@@ -30,10 +30,12 @@ export function withEnding(text: string, ending: LineEnding): string {
  * `incoming` with the file's own line ending and BOM (`disk` is the file's text):
  * a text without any CRLF gets the disk's dominant ending, one without a BOM the
  * disk's BOM. A text that brings CRLF or a BOM of its own keeps that choice.
+ * `bom: false` gives no BOM back (a JSON notation: JSON with a BOM does not parse,
+ * so the save that drops it repairs the file).
  */
-export function keepEndings(disk: string, incoming: string): string {
+export function keepEndings(disk: string, incoming: string, { bom = true }: { readonly bom?: boolean } = {}): string {
   let text = incoming;
   if (!text.includes("\r\n") && dominantEnding(disk) === "\r\n") text = withEnding(text, "\r\n");
-  if (disk.startsWith(BOM) && !text.startsWith(BOM)) text = `${BOM}${text}`;
+  if (bom && disk.startsWith(BOM) && !text.startsWith(BOM)) text = `${BOM}${text}`;
   return text;
 }

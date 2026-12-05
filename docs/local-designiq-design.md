@@ -709,7 +709,9 @@ POSIX; Windows keeps none); a symlink inside the models folder stays a symlink. 
 own line ending and BOM (decision D8, 2026-12-05): bpmn-js, dmn-js and the DSL exports write LF
 without a BOM, so a save of a text notation whose text has no CRLF gets the file's dominant line
 ending, and one without a BOM the file's BOM; a text that brings either keeps that choice, and a
-board is written as given. `edit_text` reads `find` and `replace` in the file's dominant line
+board is written as given. A JSON notation (Team Topology, Context Map, Value Chain) keeps its line
+ending but gets no BOM back: JSON with a BOM does not parse, so the validator reported the saved
+file as broken, and the save that drops it repairs the file. `edit_text` reads `find` and `replace` in the file's dominant line
 ending, so a multi-line `find` written with `\n` matches a CRLF file and the lines it adds are
 CRLF (`test/line-endings.test.ts`).
 
