@@ -8,6 +8,9 @@ name: Release Please
 #     starter template (sync-starter.yml), which runs it by that version
 #   - the VS Code extension, a Developer Preview, is attached to the GitHub release
 #     as design-iq-X.Y.Z.vsix (vsix jobs below); it goes to no marketplace
+#   - designIQ local's desktop extension is attached to every release as
+#     design-iq-local.mcpb with its .sha256 and a build provenance attestation (mcpb
+#     jobs below); the names carry no version, so releases/latest/download/... is one link
 #   - the vX.Y.Z tag triggers release.yml to build the GHCR live-host image
 #
 # Authenticates with a GitHub App token, NOT GITHUB_TOKEN: the default token
@@ -128,3 +131,96 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.release-please.outputs.tag }}
         run: gh release upload "$TAG" vsix/*.vsix --repo "$GITHUB_REPOSITORY" --clobber
+
+  # designIQ local's desktop extension of the release (decisions D1, D2 and D14 of 2026-12-05):
+  # every release carries design-iq-local.mcpb and design-iq-local.mcpb.sha256, names without a
+  # version, so https://github.com/Miragon/design-iq/releases/latest/download/design-iq-local.mcpb
+  # stays the one link docs/designiq-local.md gives, and a build provenance attestation. It is
+  # unsigned until mcpb's signing works in Claude Desktop (mcpb#278, #276). Built from the tag
+  # like the .vsix, with no token that writes, twice: the pack is reproducible with
+  # SOURCE_DATE_EPOCH at the tag commit's time, so the two must be one sha256. Then the smoke
+  # test runs the bundle on Node 24 (the Node Claude Desktop brings) and on Node 20 (the
+  # manifest's floor). The next job, which runs none of that code, attaches and attests it.
+  mcpb:
+    needs: release-please
+    if: ${{ needs.release-please.outputs.released == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.tag }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      # no cache: any job on main can write the Actions cache, a release builds without it.
+      # Node 20 first, for the second smoke run; Node 24, set up after it, is the one on the PATH.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 20
+      - name: Remember Node 20 for the smoke test
+        run: echo "NODE20=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - name: Build the seven widgets (apps/web)
+        run: pnpm --filter @designiq/web build
+      - name: Build design-iq-local.mcpb twice at the tag commit's time; the two must be one sha256
+        run: |
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          export SOURCE_DATE_EPOCH
+          pnpm --filter @miragon/design-iq-local build:mcpb
+          first="$(cat apps/local/dist/design-iq-local.mcpb.sha256)"
+          pnpm --filter @miragon/design-iq-local build:mcpb
+          second="$(cat apps/local/dist/design-iq-local.mcpb.sha256)"
+          if [ "$first" != "$second" ]; then
+            echo "::error::two builds of the tag differ: $first, then $second"
+            exit 1
+          fi
+      - name: Smoke test on Node 24, the bundle required
+        working-directory: apps/local
+        env:
+          DESIGNIQ_SMOKE_REQUIRED: "1"
+        run: node --test --test-timeout=300000 test/mcpb-smoke.test.ts
+      - name: Smoke test with the bundle on Node 20 (DESIGNIQ_SMOKE_NODE)
+        working-directory: apps/local
+        env:
+          DESIGNIQ_SMOKE_REQUIRED: "1"
+        run: DESIGNIQ_SMOKE_NODE="$NODE20" node --test --test-timeout=300000 test/mcpb-smoke.test.ts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mcpb
+          path: |
+            apps/local/dist/design-iq-local.mcpb
+            apps/local/dist/design-iq-local.mcpb.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  mcpb-release:
+    needs: [release-please, mcpb]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # attach the .mcpb and its .sha256 to the release release-please created
+      id-token: write # sign the provenance attestation (Sigstore)
+      attestations: write # store it with the repository
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mcpb
+          path: mcpb
+      - name: The .sha256 names the file it came with
+        working-directory: mcpb
+        run: sha256sum -c design-iq-local.mcpb.sha256
+      - name: Attach both to the release, under names without a version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release-please.outputs.tag }}
+        run: >-
+          gh release upload "$TAG" mcpb/design-iq-local.mcpb mcpb/design-iq-local.mcpb.sha256
+          --repo "$GITHUB_REPOSITORY" --clobber
+      # signed (Sigstore) build provenance of the .mcpb, stored with the repository:
+      # gh attestation verify design-iq-local.mcpb --repo Miragon/design-iq
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: mcpb/design-iq-local.mcpb
