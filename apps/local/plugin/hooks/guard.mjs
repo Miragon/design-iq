@@ -1740,13 +1740,14 @@ class Guard {
         if (hit) return reasons.reader(plan, hit, undefined);
       }
     }
-    for (const { word, dirs, excludes, anyDepth } of plan.sources) {
+    for (const { word, dirs, excludes, anyDepth, top } of plan.sources) {
       if (isRemote(word)) continue;
       let base = cwd;
       for (const dir of dirs) base = this.abs(dir, base, cwd);
       const hit = anyDepth
         ? this.patternHit(word, base, excludes ?? plan.excludes, cwd, anyDepth)
         : this.sourceHit(word, base, excludes ?? plan.excludes, cwd);
+      if (top && hit && hit.rel !== "") continue;
       if (!hit) {
         // a copy or an archive of a content repository's .git: its objects hold every committed model
         const git = plan.verb === "compares" ? undefined : this.gitSourceHit(word, base, cwd);
@@ -2597,14 +2598,17 @@ function findExclusion(test, pattern, subtree, files) {
  * @property {boolean} [anchored] tar --anchored: the whole member name, not a part of it after a "/"
  * @property {boolean} [literal] tar --no-wildcards, zip -nw: no pattern, the text itself
  * @property {boolean} [slash] tar, zip: * and ? cross "/" (false after --no-wildcards-match-slash, zip -ws)
+ * @property {boolean} [include] an rsync include rule: what it matches first comes through
+ * @property {boolean} [relative] rsync -R: the source's path as spelled is part of each path it matches
  */
 /**
  * @typedef {object} ReaderPlan a program that reads every file below the folders it is given
  * @property {"compares" | "archives" | "copies" | "compresses"} verb
- * @property {{ word: string, dirs: string[], excludes?: Exclusion[], anyDepth?: "zip" | "7z" }[]} sources the
- *   folders it reads, each with the folders (tar -C) its word is read from, one after the other, what its
- *   exclude options leave out there when that is not `excludes` (tar's are positional), and whether it is a
- *   pattern the program matches at every depth below its folder (zip -R, 7z -r)
+ * @property {{ word: string, dirs: string[], excludes?: Exclusion[], anyDepth?: "zip" | "7z", top?: boolean }[]}
+ *   sources the folders it reads, each with the folders (tar -C) its word is read from, one after the other,
+ *   what its exclude options leave out there when that is not `excludes` (tar's are positional), whether it
+ *   is a pattern the program matches at every depth below its folder (zip -R, 7z -r), and whether it reads
+ *   the files at the folder's top only (rsync -d)
  * @property {boolean} fed it reads the names a pipe hands it (cpio, pax, tar -T -, zip -@, rsync --files-from=-)
  * @property {boolean} [recurses] it reads a folder it is handed whole (false: the entry alone, as cpio does)
  * @property {string[]} [namesDirs] the folders the names it is handed are read from, one after the other (tar
@@ -3017,6 +3021,61 @@ function sevenZipPlan(args) {
 function rsyncPlan(args) {
   const p = parseOptions(args, "efTBM", RSYNC_VALUE_FLAGS);
   if (hasOption(p, ["--list-only"])) return undefined;
+  /** @type {Set<number>} */
+  const patterns = new Set();
+  /** @type {string[]} */
+  const reads = [];
+  // -a brings -r, and the last of them and --no-r decides; -d copies what a folder holds at its top only
+  let recursive = false;
+  let relative = false;
+  for (const o of p.options) {
+    if (["-r", "--recursive", "-a", "--archive"].includes(o.name)) recursive = true;
+    else if (["--no-r", "--no-recursive"].includes(o.name)) recursive = false;
+    else if (["-R", "--relative"].includes(o.name)) relative = true;
+    else if (["--no-R", "--no-relative"].includes(o.name)) relative = false;
+  }
+  // its filter rules in order: the first one that matches a path decides
+  /** @type {Exclusion[]} */
+  let rules = [];
+  let trusted = !hasOption(p, ["-F", "--include-from", "--exclude-from"]);
+  const rule = (/** @type {boolean} */ include, /** @type {string} */ pattern) => ({
+    ...excluding(pattern, "rsync"),
+    // a pattern that ends in "/" matches a folder only
+    files: !pattern.endsWith("/"),
+    include,
+    relative,
+  });
+  for (const o of p.options) {
+    if (o.value === undefined) continue;
+    if (o.name === "--exclude" || o.name === "--include") {
+      // "- " and "+ " in front pick the kind of rule, and "!" alone clears the list
+      patterns.add(o.at);
+      const prefixed = /^([-+]) (.*)$/.exec(o.value);
+      if (o.value === "!") rules = [];
+      else rules.push(rule(prefixed ? prefixed[1] === "+" : o.name === "--include", prefixed?.[2] ?? o.value));
+    } else if (o.name === "-f" || o.name === "--filter") {
+      patterns.add(o.at);
+      const m =
+        /^(exclude|include|hide|show|protect|risk|clear|merge|dir-merge|[-+HSPR!.:])(,?[^\s_]*)(?:[\s_]\s*(.*))?$/.exec(
+          o.value.trim(),
+        );
+      const kind = m?.[1] ?? "";
+      const modifiers = (m?.[2] ?? "").replace(/^,/, "");
+      const pattern = m?.[3] ?? "";
+      if (["merge", "dir-merge", ".", ":"].includes(kind)) {
+        // a merge file's rules could take an excluded folder back; rsync reads the file
+        trusted = false;
+        if (pattern !== "") reads.push(pattern);
+      } else if (kind === "clear" || kind === "!") rules = [];
+      else if (["protect", "risk", "P", "R"].includes(kind)) continue;
+      else if (!m || modifiers !== "" || pattern === "") trusted = false;
+      else rules.push(rule(["include", "show", "+", "S"].includes(kind), pattern));
+    }
+  }
+  // a dry run (no batch file written) copies nothing: it lists names at most
+  const dry = hasOption(p, ["-n", "--dry-run"]) && !hasOption(p, ["--write-batch", "--only-write-batch"]);
+  const nothing = { verb: /** @type {const} */ ("copies"), sources: [], fed: false, excludes: [], patterns, reads };
+  if (dry) return nothing;
   const from = optionValues(p, ["--files-from"]);
   if (from.length > 0) {
     const fed = from.some((o) => isStdin(o.value));
@@ -3024,36 +3083,21 @@ function rsyncPlan(args) {
     const recurses = hasOption(p, ["-r", "--recursive"]);
     // the names are read from its source, the first operand
     const namesDirs = p.operands.slice(0, 1).map((o) => o.word);
-    return fed
-      ? { verb: "copies", sources: [], fed, recurses, namesDirs, excludes: [], patterns: new Set() }
-      : undefined;
+    return fed ? { ...nothing, fed, recurses, namesDirs } : undefined;
   }
   if (p.operands.length < 2) return undefined;
-  /** @type {Exclusion[]} */
-  const excludes = [];
-  /** @type {Set<number>} */
-  const patterns = new Set();
-  /** @type {string[]} */
-  const reads = [];
-  let trusted = !hasOption(p, ["-F", "--include", "--include-from", "--exclude-from"]);
-  for (const o of p.options) {
-    if (o.value === undefined || !["--exclude", "-f", "--filter"].includes(o.name)) continue;
-    const rule = o.name === "--exclude" ? ["", o.value] : /^(?:-|exclude)\s+(\S.*)$/.exec(o.value);
-    // any other filter rule (+, a merge file it reads) could take an excluded folder back, and names no pattern
-    if (!rule) {
-      trusted = false;
-      const merge = /^(?:(?:dir-)?merge(?:,[^\s_]*)?|[.:][^\s_]*)[\s_]\s*(\S.*)$/.exec(o.value);
-      if (merge) reads.push(merge[1] ?? "");
-      continue;
-    }
-    excludes.push(excluding(rule[1] ?? "", "rsync"));
-    patterns.add(o.at);
-  }
+  const dirs = hasOption(p, ["-d", "--dirs"]);
+  if (!recursive && !dirs) return nothing;
+  // -d reads the top of a folder spelled "." or with a trailing "/": a models folder's files
+  const sources = p.operands
+    .slice(0, -1)
+    .filter((o) => recursive || o.word === "." || /\/\.?$/.test(o.word))
+    .map((o) => ({ word: o.word, dirs: [], ...(recursive ? {} : { top: true }) }));
   return {
     verb: "copies",
-    sources: sourcesOf(p.operands.slice(0, -1)),
+    sources,
     fed: false,
-    excludes: trusted ? excludes : [],
+    excludes: trusted ? rules : [],
     patterns,
     reads,
     option: (name) => `with --exclude=${name}`,
@@ -3134,13 +3178,22 @@ function excludedBy(e, spelled, rel) {
     }
     case "rsync":
     case "7z-r": {
-      // the path from the transfer's root: a source without a trailing "/" is part of it
-      const root = word === "" || word === "." || /\/\.?$/.test(word) ? "" : posix.basename(word);
+      // the path from the transfer's root: a source without a trailing "/" is part of it, and all of the
+      // source's path with rsync -R (from a "/./" in it on)
+      const root = e.relative
+        ? relativeRoot(word)
+        : word === "" || word === "." || /\/\.?$/.test(word)
+          ? ""
+          : posix.basename(word);
       const path = joinRel(root, rel);
       const pattern = e.pattern.replace(/\/$/, "");
-      if (pattern.startsWith("/")) return e.style === "rsync" && test(pattern.slice(1), path, false);
-      if (!pattern.includes("/") && !pattern.includes("**")) return test(pattern, last, false);
-      return suffixes(path).some((s) => test(pattern, s, false));
+      // rsync: "name/***" matches the folder and all it holds
+      const forms = e.style === "rsync" && pattern.endsWith("/***") ? [pattern, pattern.slice(0, -4)] : [pattern];
+      return forms.some((form) => {
+        if (form.startsWith("/")) return e.style === "rsync" && test(form.slice(1), path, false);
+        if (!form.includes("/") && !form.includes("**")) return test(form, last, false);
+        return suffixes(path).some((s) => test(form, s, false));
+      });
     }
     case "zip":
     case "7z": {
@@ -3167,6 +3220,7 @@ function excludedBy(e, spelled, rel) {
  */
 function excludesLeaveOut(excludes, spelled, rel) {
   if (excludes.length === 0) return false;
+  if (excludes.some((e) => e.include)) return rulesLeaveOut(excludes, spelled, rel);
   const parts = rel === "" ? [] : rel.split("/");
   for (let i = 1; i <= parts.length; i++) {
     const dir = parts.slice(0, i).join("/");
@@ -3177,6 +3231,50 @@ function excludesLeaveOut(excludes, spelled, rel) {
     (file.startsWith("d/") && excludes.some((e) => e.subtree && excludedBy(e, spelled, joinRel(rel, "d"))));
   if (["m", "n.x", "d/m", "d/n.x"].every(out)) return true;
   return PROTECTED_SUFFIXES.every((s) => [`m${s}`, `d/Order 2${s}`].every(out));
+}
+
+/**
+ * rsync's filter rules leave the models folder out: the first rule that matches a path
+ * decides, a folder left out is not entered, and an include rule that can match a model
+ * file there lets one through, whatever name it has.
+ * @param {Exclusion[]} rules @param {string} spelled the source as the command spells it @param {string} rel
+ */
+function rulesLeaveOut(rules, spelled, rel) {
+  /** @param {Exclusion} r @param {string} path a file's */
+  const mayName = (r, path) => {
+    const pattern = r.pattern.replace(/\/+$/, "");
+    const tail = literalTail(pattern);
+    if (tail !== "" && !couldNameModel(tail)) return false;
+    // its folders match the file's, its last part can end like a model file
+    return excludedBy({ ...r, pattern: `${pattern.slice(0, pattern.lastIndexOf("/") + 1)}*` }, spelled, path);
+  };
+  /** @param {string} path @param {boolean} dir @returns {boolean} the first rule that matches leaves it out */
+  const out = (path, dir) => {
+    for (const r of rules) {
+      if (!dir && !r.files) continue;
+      if (excludedBy(r, spelled, path) || (r.include && !dir && mayName(r, path))) return !r.include;
+    }
+    return false;
+  };
+  const parts = rel === "" ? [] : rel.split("/");
+  for (let i = 1; i <= parts.length; i++) if (out(parts.slice(0, i).join("/"), true)) return true;
+  const fileOut = (/** @type {string} */ file) =>
+    (file.startsWith("d/") && out(joinRel(rel, "d"), true)) || out(joinRel(rel, file), false);
+  if (["m", "n.x", "d/m", "d/n.x"].every(fileOut)) return true;
+  return PROTECTED_SUFFIXES.every((s) => [`m${s}`, `d/Order 2${s}`].every(fileOut));
+}
+
+/**
+ * The path rsync -R keeps of a source: all of it as spelled, from a "/./" in it on,
+ * without a leading "/" or "./" and a trailing "/".
+ * @param {string} word @returns {string}
+ */
+function relativeRoot(word) {
+  const at = word.indexOf("/./");
+  return (at >= 0 ? word.slice(at + 3) : word)
+    .replace(/^(?:\.?\/)+/, "")
+    .replace(/(?:\/\.?)+$/, "")
+    .replace(/^\.$/, "");
 }
 
 /**
