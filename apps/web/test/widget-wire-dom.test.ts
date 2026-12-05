@@ -22,7 +22,7 @@ interface FakeWiredApp {
   connect(): Promise<void>;
 }
 
-async function wire(local: boolean) {
+async function wire(local: boolean, loaded = true) {
   const { wireApp } = await import("../src/mcp-app/shell.ts");
   const app: FakeWiredApp = { connect: async () => {} };
   const status: string[] = [];
@@ -37,7 +37,7 @@ async function wire(local: boolean) {
   let refused = 0;
   wireApp(app as never, {
     chrome,
-    hasLoaded: () => true,
+    hasLoaded: () => loaded,
     onToolArgs: async (args) => void inputs.push(args),
     ...(local
       ? {
@@ -89,4 +89,15 @@ test("local: a refused open stops the load and shows why; a later input loads no
   assert.deepEqual(w.states, [{ kind: "open-refused", error: reason }]);
   w.app.ontoolinput?.({ arguments: { path: "processes/order-to-cash.bpmn" } });
   assert.equal(w.inputs.length, 1, "no load after the refusal");
+});
+
+test("no tool input within 8 s: the no-input card, with a status line that is true in each mode", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const live = await wire(false, false);
+  const local = await wire(true, false);
+  t.mock.timers.tick(8000);
+  assert.deepEqual(live.states, [{ kind: "no-input" }]);
+  assert.deepEqual(live.status, ["No tool input received — open this connector in claude.ai or Claude Desktop."]);
+  assert.deepEqual(local.states, [{ kind: "no-input" }]);
+  assert.deepEqual(local.status, ["No tool input received. Ask the assistant to open the model again."]);
 });

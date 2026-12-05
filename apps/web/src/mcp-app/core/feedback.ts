@@ -253,7 +253,8 @@ export interface StateCopy {
 /**
  * The §5.3 copy — `name` is the stem from the tool input (never "Loading…").
  * `local`: designIQ local serves the widget from a folder on the user's
- * computer, so there is no designIQ app to open the model in.
+ * computer, so there is no designIQ app to open the model in, and no
+ * connector: the assistant opens the model again.
  */
 export function stateCopy(
   card: { kind: StateCardKind; name?: string | undefined },
@@ -275,7 +276,10 @@ export function stateCopy(
     case "no-input":
       return alert(
         "No model received",
-        "Your chat client did not send this widget its input. Open the connector in claude.ai or Claude Desktop.",
+        // designIQ local has no connector and no claude.ai: its modeler opens when the assistant opens a model
+        local
+          ? "Your chat client did not tell this widget which model to open. Ask the assistant to open the model again."
+          : "Your chat client did not send this widget its input. Open the connector in claude.ai or Claude Desktop.",
       );
     case "no-repo":
       return alert("This widget was opened without a repository", "Ask the assistant to open the model again.");
@@ -301,6 +305,13 @@ export function stateCopy(
         "designIQ refused to open it, so this modeler shows and saves nothing. Its reason is below; ask the assistant to open the right file.",
       );
   }
+}
+
+/** the status line when no tool input arrived in time (shell.ts wireApp), true in each mode like the card */
+export function noInputStatus(local: boolean): string {
+  return local
+    ? "No tool input received. Ask the assistant to open the model again."
+    : "No tool input received — open this connector in claude.ai or Claude Desktop.";
 }
 
 /**
