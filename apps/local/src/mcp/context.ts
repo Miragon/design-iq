@@ -19,7 +19,7 @@ import {
   UNSEEN_BEFORE,
   unseenWords,
 } from "../domain/confirmation.ts";
-import type { FolderEnv, FolderProbe, FolderState, Kind, Via } from "../domain/folder.ts";
+import type { FolderAnswer, FolderEnv, FolderProbe, FolderState, Kind, Via } from "../domain/folder.ts";
 import { usable } from "../domain/folder.ts";
 import { Refusal } from "../domain/refusal.ts";
 import type { ContentStore } from "../ports/content-store.ts";
@@ -116,6 +116,12 @@ export interface ToolContext {
   askUser(message: string, label: string): Promise<Confirmation>;
 }
 
+/** what a folder refusal states as data: the candidates, the start answer's searched rules and offers */
+export function refusalFacts(answer: Extract<FolderAnswer, { ok: false }>): Record<string, unknown> | undefined {
+  const facts = { ...(answer.candidates ? { candidates: answer.candidates } : {}), ...(answer.facts ?? {}) };
+  return Object.keys(facts).length > 0 ? facts : undefined;
+}
+
 export function createToolContext(server: McpServer, deps: ServerDeps, folders: FolderState): ToolContext {
   const open = (root: string, id: string): RepoContext => ({ store: deps.store, repo: deps.store.open(root), id });
 
@@ -199,7 +205,7 @@ export function createToolContext(server: McpServer, deps: ServerDeps, folders: 
           }
         }
       }
-      if (!answer.ok) throw new Refusal(answer.code, answer.message);
+      if (!answer.ok) throw new Refusal(answer.code, answer.message, undefined, refusalFacts(answer));
       return { ctx: open(answer.root, answer.id), via: answer.via, outsideRoots: answer.outsideRoots };
     },
     async widgetRepo(tool, req) {

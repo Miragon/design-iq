@@ -113,6 +113,60 @@ test("nothing found: the message lists every rule and the next step", async () =
   for (const rule of ["a DESIGNIQ_ROOT", "b CLAUDE_PROJECT_DIR", "c MCP roots", "d working directory", "use_folder"]) {
     assert.ok(answer.message.includes(rule), rule);
   }
+  assert.match(answer.message, /"~\/"/, "it says a path may start with ~/");
+  // the working directory alone is no folder the session named (Desktop starts an extension in / or its program folder)
+  assert.ok(!answer.message.includes("init_content_repo"), "nothing named: no folder to set up is offered");
+  assert.deepEqual(!answer.ok && answer.facts?.setUp, []);
+  assert.equal(!answer.ok && (answer.facts?.searched as unknown[]).length, 4, "structuredContent lists the rules");
+});
+
+test("nothing found in a folder the session named: the start answer offers to set up designIQ there", async () => {
+  const { base, home } = sandbox();
+  const project = join(home, "projects", "shop");
+  const offered = join(home, "projects", "other");
+  mkdirSync(project, { recursive: true });
+  mkdirSync(offered, { recursive: true });
+  const folders = state(
+    { home, claudeProjectDir: project, cwd: join(base) },
+    { roots: roots(offered, "/", home, project) },
+  );
+  const answer = await folders.resolve();
+  assert.ok(!answer.ok && answer.code === "folder/not-found");
+  assert.match(answer.message, new RegExp(`init_content_repo with path "${project}" and confirmed: true`));
+  assert.match(answer.message, new RegExp(`init_content_repo with path "${offered}" and confirmed: true`));
+  assert.match(answer.message, /use_folder with its path/, "and the existing folder route");
+  assert.deepEqual(
+    answer.facts?.setUp,
+    [
+      { path: project, source: "CLAUDE_PROJECT_DIR" },
+      { path: offered, source: "MCP roots" },
+    ],
+    "the project folder and the root, once each; never /, the home folder or the working directory",
+  );
+  assert.ok(
+    answer.message.indexOf("Searched") < answer.message.indexOf("init_content_repo"),
+    "what was searched first",
+  );
+});
+
+test("`root` without a designiq.yml: the answer offers init_content_repo only for a folder the session named", async () => {
+  const { home } = sandbox();
+  const project = join(home, "projects", "shop");
+  const stranger = join(home, "projects", "stranger");
+  mkdirSync(join(project, "docs"), { recursive: true });
+  mkdirSync(stranger, { recursive: true });
+  const folders = state({ home, claudeProjectDir: project });
+  const named = await folders.resolve({ root: project });
+  assert.ok(!named.ok && named.code === "folder/invalid-root");
+  assert.match(named.message, /no designiq\.yml in .* or above it/);
+  assert.match(named.message, new RegExp(`init_content_repo with path "${project}" and confirmed: true`));
+  assert.deepEqual(named.facts?.setUp, [{ path: project, source: "CLAUDE_PROJECT_DIR" }]);
+  const below = await folders.resolve({ root: join(project, "docs") });
+  assert.ok(!below.ok && below.message.includes(`init_content_repo with path "${join(project, "docs")}"`), "inside it");
+  const other = await folders.resolve({ root: stranger });
+  assert.ok(!other.ok && other.code === "folder/invalid-root");
+  assert.ok(!other.message.includes("init_content_repo"), "a folder the session did not name: no offer");
+  assert.match(other.message, /use_folder/, "the way to an existing folder");
 });
 
 test("precedence: the root argument, then the use_folder pin, then detection", async () => {

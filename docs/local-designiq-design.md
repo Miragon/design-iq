@@ -135,8 +135,16 @@ A content repository is a folder with a root `designiq.yml` (legacy `bpmiq.yml` 
 `node_modules`". The server searches upward from each candidate folder, like git ([Folder
 detection](#folder-detection)).
 
-- **Without a `designiq.yml`, every tool says why** (which folders were searched, what is
-  missing) and does nothing else.
+- **Without a `designiq.yml`, every tool gives a start answer** and does nothing else: which
+  folders it searched, then the next steps. For each folder the session named (`DESIGNIQ_ROOT`,
+  `CLAUDE_PROJECT_DIR`, a root other than `/`, `$HOME` or a folder above it; not the working
+  directory, which is `/` or the program folder for a desktop extension), it offers designIQ set
+  up there with `init_content_repo` and `confirmed: true` once the user said yes; then
+  `use_folder` or `root` for an existing designIQ folder (a path may start with `~/`). A `root` or
+  `use_folder` path without a `designiq.yml` gets the same steps, the offer only when the session
+  named that folder (where a yes in the chat counts, [Confirmation forms](#confirmation-forms)).
+  The `structuredContent` states the searched rules (`searched`) and the offers (`setUp`); a
+  default workspace or recently used folders would be one more kind of offer.
 - **`init_content_repo(path, models?, confirmed?)`** writes a `designiq.yml` only after the user
   has confirmed it ([Confirmation forms](#confirmation-forms)): in designIQ's confirmation form
   where the client shows one, otherwise through `confirmed: true`, which its description reserves
