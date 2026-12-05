@@ -1,0 +1,42 @@
+/**
+ * The server instructions designIQ local sends at initialize: what it is, which tool
+ * for which task, and the sentence that keeps Claude's own file tools off model
+ * files, which carries the hard rule where no guard hook runs (ADR 0010 decision 2,
+ * layer 2). One text for both kinds: it names no app-only tool, and the open_* tools
+ * exist in both (their result says whether a modeler can show).
+ *
+ * It names every model-visible tool by the task it serves; test/server.test.ts pins
+ * every name in it against tools/list.
+ */
+import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
+import { byId } from "@designiq/notations";
+
+const OPEN_TOOLS = MCP_APP_WIDGETS.map((w) => `\`${w.tool}\` (${byId(w.notation)?.label ?? w.notation})`).join(", ");
+
+export const INSTRUCTIONS = [
+  "designIQ local works on a designIQ content repository on this computer: a folder with a designiq.yml whose " +
+    "models folder holds one model per file (BPMN processes, DMN decisions, Wardley Maps, Team Topologies, Event " +
+    "Storming boards, Context Maps, Value Chains, Markdown documents and boards).",
+  "The folder: the server finds it itself (the project folder, the client's roots, the working directory). Every " +
+    "tool that works on the repository takes `root`, the absolute path of the folder this conversation works in; " +
+    "pass it when you know it. When no folder is found or several are, ask the user which one and call " +
+    "`use_folder` with its path (absolute, or starting with ~/ for the home folder). `whereami` shows what the server sees. `init_content_repo` creates a " +
+    "designiq.yml: ask the user in the chat first and pass confirmed: true once they said yes; where the client " +
+    "shows confirmation forms, designIQ asks there too and the user's answer there decides.",
+  "To read a model: `list_models` lists them; `get_outline` shows one as a compact outline within a budget, " +
+    "with views for one element, its neighbours, a container, a search, a range of DMN rules or one Markdown " +
+    "section; `validate` checks one model or all of them. `create_model` makes a new model of any notation.",
+  "To change a model, by notation: a BPMN process with `edit_model`, operations on its element ids " +
+    "(`describe_operations` lists them; `layout_model` tidies or redraws the diagram); a Wardley Map, an Event " +
+    "Storming board or a Markdown document with `edit_text`, one exact replacement whose find you copy from " +
+    "`get_outline` (view element, or view section for Markdown). A DMN decision is read with `get_outline` and " +
+    "tried with `simulate_decision`, `analyze_decision` and `run_decision_tests`; people edit it and its test " +
+    "cases in the modeler. Team Topologies, Context Maps and Value Chains have no edit tool yet: people edit them " +
+    "in the modeler; a board is edited in a text editor and checked with `validate`. Pass the `baseVersion` from " +
+    "`get_outline` when a repeated edit must not apply twice, and run `validate` after a change.",
+  `To show a model to the user, open it in its modeler: ${OPEN_TOOLS}. The modeler loads and saves the file ` +
+    "itself and you get one line back, which says whether a modeler can show here; if the user sees none, say so.",
+  "Model files never pass through this conversation whole. Never use your own Read, Edit, Write, Grep or Bash, " +
+    "or any other file tool, on a model file or on a decision's .tests.yaml in the models folder: use the designIQ " +
+    "tools above. The one exception is a Markdown document, which your own Edit may change.",
+].join("\n\n");

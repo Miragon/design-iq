@@ -51,6 +51,7 @@
   "dependencies": {
     "@miragon/board-schema-model": "0.2.0",
     "@miragon/context-maps-schema-model": "0.5.1",
+    "@miragon/event-storming-dsl": "0.4.0",
     "@miragon/team-topologies-schema-model": "0.23.0",
     "@miragon/value-chain-schema-model": "0.7.3",
     "@miragon/wardley-dsl": "0.10.0",

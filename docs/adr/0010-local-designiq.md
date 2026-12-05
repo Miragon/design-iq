@@ -53,6 +53,9 @@ own), live sync, release, todos, multi-repo, web app, port or service call ([con
   folder" (2026-12-03), and with it the design note's fallback. Without one, every tool says why.
   `init_content_repo` writes one only after the user confirmed, through elicitation wherever the
   client declares it: `confirmed: true` is only the model's promise, and a cloned repo can steer it.
+  Where a client declares forms but shows none (an answer faster than a person reads, none within
+  30 s), the yes in the chat counts as it does without forms; a person's no in a form never does
+  (2026-12-05, [confirmation forms][d-confirm]).
 - **Discovery is the platform's own** (`@designiq/notations/content`), so a repository that
   validates in CI is one designIQ local opens.
 
@@ -96,7 +99,7 @@ artifacts (interview, 2026-12-03; [surfaces][d-surfaces]):
 
 - **The Claude Code plugin `design-iq-local`** (server, hook, skill) for terminal, IDE, Desktop Code
   tab and Cowork's tools: only a plugin brings the hook, and terminal and IDE load no `.mcpb`.
-- **The Desktop extension "designIQ desktop" (`.mcpb`)**: only a server Desktop connects itself
+- **The Desktop extension "designIQ local" (`.mcpb`)**: only a server Desktop connects itself
   renders widgets. No folder setting: "beim installieren des plugins den ordner auszuwählen macht
   doch keinen sinn" (picking the folder at plugin install makes no sense; 2026-12-03).
 
@@ -243,6 +246,7 @@ comment on [claude-ai-mcp#274][cam274]; the **real widgets** in a local run, and
 [d-render]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#where-mcp-apps-render
 [d-spikes]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#spikes
 [d-contract]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#content-contract
+[d-confirm]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#confirmation-forms
 [d-budget]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#outline-budget
 [d-guarantees]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#server-guarantees
 [d-hook]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#guard-hook

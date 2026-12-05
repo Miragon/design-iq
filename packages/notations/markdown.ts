@@ -64,6 +64,17 @@ export interface MarkdownFence {
   closed: boolean;
 }
 
+/** one raw HTML block of a Markdown document (CommonMark §4.6, markdown-it with `html: true`) */
+export interface MarkdownHtmlBlock {
+  /** 1-based line it starts on */
+  line: number;
+  /** 1-based last line: the one with its end (a comment's "-->"), the line before the blank
+   *  line that ends a raw tag, or the last line of its container or of the document */
+  endLine: number;
+  /** whether its end condition ends it (a comment's "-->"), not its container or the document */
+  closed: boolean;
+}
+
 /** the rest of a line once the containers it continues are consumed, and
  *  the column it starts at (a tab stops at the next multiple of four) */
 interface Rest {
@@ -88,7 +99,7 @@ type Container =
 type Leaf =
   | { kind: "none" | "paragraph" | "code" }
   | { kind: "fence"; char: string; size: number; indent: number; info: string; line: number; content: string[] }
-  | { kind: "html"; end: RegExp };
+  | { kind: "html"; end: RegExp; line: number };
 
 const NONE: Leaf = { kind: "none" };
 const PARAGRAPH: Leaf = { kind: "paragraph" };
@@ -319,12 +330,29 @@ function closes(rest: Rest, fence: { char: string; size: number }): boolean {
 
 /** every fenced code block of a Markdown document, in document order */
 export function markdownFences(source: string): MarkdownFence[] {
+  return scanBlocks(source).fences;
+}
+
+/**
+ * Every raw HTML block of a Markdown document, in document order, on the
+ * reading markdownFences places fences by: an HTML comment or a raw tag at a
+ * line's start opens one, and the lines up to its end are raw HTML, headings
+ * and fences included (the text lane refuses an edit that moves lines outside
+ * it into or out of one).
+ */
+export function markdownHtmlBlocks(source: string): MarkdownHtmlBlock[] {
+  return scanBlocks(source).html;
+}
+
+/** the fences and the raw HTML blocks of a Markdown document, in one scan */
+function scanBlocks(source: string): { fences: MarkdownFence[]; html: MarkdownHtmlBlock[] } {
   const lines = source.split(/\r\n|\r|\n/);
   // a line break after the last line opens no new one, and to markdown-it a
   // last line of nothing but blanks is no line at all
   const brokenLast = BLANK.test(lines[lines.length - 1]!);
   if (brokenLast) lines.pop();
   const fences: MarkdownFence[] = [];
+  const html: MarkdownHtmlBlock[] = [];
   const stack: Container[] = [];
   const level = (): number => (stack.length > 0 ? stack[stack.length - 1]!.level : 0);
   /** the columns the innermost container's content is indented by, counted
@@ -391,7 +419,11 @@ export function markdownFences(source: string): MarkdownFence[] {
       continue;
     }
     if (leaf.kind === "html" && all) {
-      if (leaf.end.test(dropIndent(rest, indentOf(rest)).text)) leaf = NONE;
+      if (leaf.end.test(dropIndent(rest, indentOf(rest)).text)) {
+        // a block the next blank line ends holds the lines before it, not the blank one
+        html.push({ line: leaf.line, endLine: leaf.end.source === "^$" ? i : i + 1, closed: true });
+        leaf = NONE;
+      }
       continue;
     }
 
@@ -401,6 +433,7 @@ export function markdownFences(source: string): MarkdownFence[] {
       const quoted = stack.slice(matched).some((container) => container.kind === "quote");
       if (leaf.kind === "paragraph" && !BLANK.test(rest.text) && !startsBlock(rest, quoted)) continue;
       if (leaf.kind === "fence") finish(leaf, false);
+      if (leaf.kind === "html") html.push({ line: leaf.line, endLine: i, closed: false });
       stack.length = matched;
       leaf = NONE;
     }
@@ -453,9 +486,12 @@ export function markdownFences(source: string): MarkdownFence[] {
       leaf = { kind: "fence", ...open, indent: indentOf(rest), line: i + 1, content: [] };
       continue;
     }
-    const html = htmlBlock(at.text);
-    if (html && (html[2] || leaf.kind !== "paragraph")) {
-      leaf = html[1].test(at.text) ? NONE : { kind: "html", end: html[1] };
+    const htmlStart = htmlBlock(at.text);
+    if (htmlStart && (htmlStart[2] || leaf.kind !== "paragraph")) {
+      if (htmlStart[1].test(at.text)) {
+        html.push({ line: i + 1, endLine: i + 1, closed: true });
+        leaf = NONE;
+      } else leaf = { kind: "html", end: htmlStart[1], line: i + 1 };
       continue;
     }
     // a definition is no paragraph: the next line starts a block of its own
@@ -465,5 +501,76 @@ export function markdownFences(source: string): MarkdownFence[] {
     else leaf = PARAGRAPH;
   }
   if (leaf.kind === "fence") finish(leaf, false);
-  return fences;
+  if (leaf.kind === "html") html.push({ line: leaf.line, endLine: lines.length, closed: false });
+  return { fences, html };
+}
+
+/** one section of a Markdown document: a heading and the lines up to the next
+ *  heading of any level (designIQ local's outline and text lane, ADR 0010) */
+export interface MarkdownSection {
+  /** "s1", "s2", … in document order; "s0" is the text before the first heading,
+   *  present only when it holds more than blank lines */
+  id: string;
+  /** 1 to 6; 0 for "s0" */
+  level: number;
+  /** the heading's text without its markers ("" for "s0") */
+  heading: string;
+  /** 1-based line of the heading ("s0": 1) */
+  line: number;
+  /** 1-based last line of the section, inclusive: the line before the next
+   *  heading, or the document's last line */
+  endLine: number;
+  /** the id of the nearest section above it with a lower level, if any */
+  parent?: string;
+}
+
+/** an ATX heading with its text: up to three spaces, 1 to 6 "#", then a blank or the line's end */
+const SECTION_HEADING = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/;
+
+/**
+ * The sections of a Markdown document, by its ATX headings ("# Title"). A
+ * heading inside a fenced code block (markdownFences) is no heading. Setext
+ * headings (a line underlined with "===" or "---") are not read: they stay
+ * part of the section around them, so the section tree is coarser, never
+ * wrong about where a fence is.
+ */
+export function markdownSections(source: string): MarkdownSection[] {
+  const lines = source.split(/\r\n|\r|\n/);
+  if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
+  const fenced = new Set<number>();
+  for (const fence of markdownFences(source)) {
+    for (let line = fence.line; line <= fence.endLine; line++) fenced.add(line);
+  }
+  const headings: Array<{ line: number; level: number; heading: string }> = [];
+  lines.forEach((text, index) => {
+    const line = index + 1;
+    if (fenced.has(line)) return;
+    const match = SECTION_HEADING.exec(text);
+    if (!match) return;
+    // a closing run of "#" (preceded by a blank) is no part of the heading
+    const heading = (match[2] ?? "").replace(/(?:^|[ \t]+)#+$/, "").trim();
+    headings.push({ line, level: match[1]!.length, heading });
+  });
+  const sections: MarkdownSection[] = [];
+  const firstHeading = headings[0]?.line ?? lines.length + 1;
+  if (lines.slice(0, firstHeading - 1).some((text) => text.trim() !== "")) {
+    sections.push({ id: "s0", level: 0, heading: "", line: 1, endLine: firstHeading - 1 });
+  }
+  const open: MarkdownSection[] = [];
+  headings.forEach((h, i) => {
+    const endLine = (headings[i + 1]?.line ?? lines.length + 1) - 1;
+    while (open.length > 0 && open[open.length - 1]!.level >= h.level) open.pop();
+    const parent = open[open.length - 1]?.id;
+    const section: MarkdownSection = {
+      id: `s${i + 1}`,
+      level: h.level,
+      heading: h.heading,
+      line: h.line,
+      endLine,
+      ...(parent ? { parent } : {}),
+    };
+    sections.push(section);
+    open.push(section);
+  });
+  return sections;
 }

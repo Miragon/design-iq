@@ -307,3 +307,14 @@ test("the packed bin runs the decision gate with the workspace's engine", () => 
   assert.deepEqual(report.decisionCases, { run: 2, failed: 0 }, JSON.stringify(report.findings));
   assert.equal(run.status, 0, run.stderr);
 });
+
+test("the packed bin takes --sanitize: findings without their messages, the exit code unchanged", () => {
+  const { consumer, installed, manifest } = installPacked();
+  const bin = join(installed, manifest.bin["designiq-validate"]!);
+  const invalid = join(PACKAGE, "test/fixtures/invalid-content-repo");
+  const run = spawnSync(process.execPath, [bin, "--root", invalid, "--sanitize"], { cwd: consumer, encoding: "utf8" });
+  assert.equal(run.status, 1, run.stderr);
+  assert.match(run.stdout, /^\[ERROR\] processes\/ship-order\.bpmn: bpmn\/di$/m);
+  assert.doesNotMatch(run.stdout, /BPMNDI shape/);
+  assert.match(run.stdout, /^1 error\(s\), \d+ warning\(s\) .+ FAIL \(1 process\(es\) checked\)$/m);
+});

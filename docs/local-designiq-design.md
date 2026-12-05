@@ -81,7 +81,7 @@ detection](#folder-detection)). It ships as two artifacts (interview, 2026-12-03
 - **The Claude Code plugin `design-iq-local`**: an `.mcp.json` that starts the server, the guard
   hook and a skill. It serves the terminal, the IDE and the Desktop Code tab, and Cowork's tools
   where its session runs on the computer. The folder comes from the project directory.
-- **The Desktop extension "designIQ desktop" (`.mcpb`)**: the same server, bundled, with no
+- **The Desktop extension "designIQ local" (`.mcpb`)**: the same server, bundled, with no
   `user_config`. The user rejected picking the folder at install time on 2026-12-03 (12:34 UTC:
   "beim installieren des plugins den ordner auszuwählen macht doch keinen sinn", choosing the
   folder when installing the plugin makes no sense). Desktop owns the connection, so the widgets
@@ -135,23 +135,101 @@ A content repository is a folder with a root `designiq.yml` (legacy `bpmiq.yml` 
 `node_modules`". The server searches upward from each candidate folder, like git ([Folder
 detection](#folder-detection)).
 
-- **Without a `designiq.yml`, every tool says why** (which folders were searched, what is
-  missing) and does nothing else.
-- **`init_content_repo(path, models?)`** writes a `designiq.yml` only after the user has
-  confirmed it: through MCP elicitation where the client declares it (Claude Code declared
-  `elicitation` in spike 2 run r1), otherwise only when called with `confirmed: true`, which its
-  description reserves for after the user said yes. That flag is the model's promise, not the
-  user's consent (outlines carry author-written names and notes into the context, so a cloned
-  repository can steer the model), so elicitation is used wherever the client declares it.
-- `path` must be a folder the client named (a root, `CLAUDE_PROJECT_DIR`, a searched candidate)
-  or one the user confirmed through elicitation, never `$HOME`, a folder above it or a filesystem
+- **Without a `designiq.yml`, every tool gives a start answer** and does nothing else: which
+  folders it searched, then the next steps. For each folder the session named (`DESIGNIQ_ROOT`,
+  `CLAUDE_PROJECT_DIR`, a root other than `/`, `$HOME` or a folder above it; not the working
+  directory, which is `/` or the program folder for a desktop extension), it offers designIQ set
+  up there with `init_content_repo` and `confirmed: true` once the user said yes; then
+  `use_folder` or `root` for an existing designIQ folder (a path may start with `~/`). A `root` or
+  `use_folder` path without a `designiq.yml` gets the same steps, the offer only when the session
+  named that folder (where a yes in the chat counts, [Confirmation forms](#confirmation-forms)).
+  The `structuredContent` states the searched rules (`searched`) and the offers (`setUp`); a
+  default workspace or recently used folders would be one more kind of offer.
+- **`init_content_repo(path, models?, confirmed?)`** writes a `designiq.yml` only after the user
+  has confirmed it ([Confirmation forms](#confirmation-forms)): in designIQ's confirmation form
+  where the client shows one, otherwise through `confirmed: true`, which its description reserves
+  for after the user said yes in the chat. That flag is the model's promise, not the user's
+  consent (outlines carry author-written names and notes into the context, so a cloned repository
+  can steer the model), so the form is sent wherever the client declares forms, and a person's no
+  there decides, for the later calls on the same folder too.
+- `path` must be a folder the client or the launch named (a root, `DESIGNIQ_ROOT`,
+  `CLAUDE_PROJECT_DIR`, the working directory)
+  or one the user confirmed in the form, never `$HOME`, a folder above it or a filesystem
   root ([Folder detection](#folder-detection)). `models` passes `modelsFolderRefusal` before
-  anything is written. The file is created with `O_EXCL` and never replaces an existing one, and
-  `.gitignore` gains the lock and temporary-file patterns of the [write path](#write-path).
+  anything is written. The file is created whole or not at all and never replaces an existing
+  one (a synced temporary file hard-linked to its name, see the [path gate](#path-gate)), and
+  `.gitignore` gains the lock and temporary-file patterns of the [write path](#write-path),
+  appended so the bytes already there stay as they are. A `.gitignore` that cannot be written is
+  skipped and the result says so: `designiq.yml` exists by then.
 - **Discovery is the platform's own:** `resolveContentConfigFile`, `loadContentConfig`,
   `scanModels`, `discoverModels` and `modelsFolderRefusal` from `@designiq/notations/content`,
   as in the validator and the Live Host. A repository that validates in CI is one designIQ local
   opens. New is only the upward search and the roots layer (`findContentRoot` in `./content`).
+
+### Confirmation forms
+
+`init_content_repo` and a write outside the client's roots ask the user through MCP form
+elicitation where the client declares it (a bare `elicitation: {}` counts, as the spec reads it).
+Declaring is not showing:
+
+- **Reported:** the Desktop Code tab and the VS Code extension declare forms and answer every one
+  with `decline` after 7 ms to about 0.5 s, without showing anything ("Elicitation request
+  received in print mode"; [claude-code#105334][cc105334], [claude-code#98256][cc98256]). Cowork
+  answers `cancel` in about 50 ms or never, and its tool call ends after 180 s; a Claude Code
+  cloud session ends a tool call after 60 s ([claude-ai-mcp#1085][cam1085]). Desktop's own
+  client for local servers declares no elicitation ([claude-code#96043][cc96043]). The terminal
+  CLI shows the form; people answered after 1.8 s, 5.3 s and 52 s in those reports.
+- Before 2026-12-05, `init_content_repo` skipped `confirmed: true` as soon as the client declared
+  forms and answered "The user did not agree; nothing was written.", so in those clients it could
+  never succeed, and Claude told the user they had declined a form they never saw.
+
+The rule (`src/domain/confirmation.ts`), for every answer designIQ gets to its form:
+
+| Answer                                                  | Counts as                                                                                     |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `accept` with the box ticked                            | yes, however fast                                                                             |
+| any other answer after 1.5 s or later                   | a person's no: nothing is written, `confirmed: true` or not, and the no holds for later calls |
+| any other answer faster than 1.5 s                      | unseen: nobody could have read the form                                                       |
+| no answer within 30 s                                   | unseen; the form is withdrawn (`notifications/cancelled`)                                     |
+| an error answer (a JSON-RPC error, a protocol mismatch) | unseen                                                                                        |
+| no form elicitation declared                            | unseen, without a form                                                                        |
+
+- **Unseen falls back to the chat,** unless a person said no to the same question before (below).
+  `init_content_repo` then needs `confirmed: true`, and only for a folder the client named, as for a
+  client without forms; a write outside the roots then needs `root`. The answer says in plain words
+  what happened ("designIQ could not ask the user itself: the client did not show designIQ's
+  confirmation form: it answered "decline" after 8 ms, too fast for a person to have read it.") and
+  what to do next (ask in the chat, call again with `confirmed: true`). A person's no says what the
+  user did and that nothing was written: a `decline` tells Claude not to ask again unless the user
+  brings it up; a `cancel` after 1.5 s (the user closed the form) and an `accept` with the box left
+  unticked add that a new call shows the form again, and neither is called a decline. Every answer
+  carries the outcome as `form` in its `structuredContent`, and a success says which yes counted
+  (`confirmedBy: "form"` or `"chat"`).
+- **A person's no holds.** designIQ keeps a person's no for the life of the process, per question
+  (`init_content_repo` per folder, a write outside the roots per repository), until a yes in the
+  form on the same question. A later call sends the form again: its yes counts, its no refuses,
+  and when it goes unseen (dismissed at once, not answered) the chat's yes does not count: the
+  refusal (`init/declined`, `folder/declined`) says the earlier no stands and carries it as
+  `declinedBefore` beside `form`. For a write, an explicit `root` is the chat's yes: after a
+  person's no to that repository, a write with `root` asks in the form again instead of going
+  through. Before 2026-12-05 the no was forgotten after its call, so a steered model's repeated
+  call with `confirmed: true` wrote once the person dismissed the repeated form within 1.5 s or
+  left it unanswered, and a write with `root` went through without a form.
+- **Why 1.5 s.** The host answers fastest observed were 7 to 500 ms, one about 0.4 s in a headless
+  run; the fastest person 1.8 s. A person's quick no to a first form misread as unseen leaves the
+  decision to the chat route, as in a client without forms; that route is the model's promise, so
+  after a person's no to the same question it is closed (above). A host's answer misread as a
+  person's is the dead end this rule removes, so the threshold leans high.
+- **Why 30 s.** Long enough for a person in a terminal to read one sentence and a checkbox, short
+  enough that the answer reaches Claude before a host ends the tool call (60 s in a Claude Code
+  cloud session, 180 s in Cowork).
+- **One unseen form per process.** After a form went unseen, the process sends that client no
+  other: a Cowork user would otherwise wait 30 s on every call. The next confirmation goes the chat
+  route at once. Not so once a person answered a form of this process: that client shows forms,
+  so an unseen one there was dismissed at once or not answered, and the next is sent all the same.
+- **Not decided here:** the multi-round-trip form of protocol 2026-07-28 (`InputRequiredResult`).
+  The SDK refuses a push-style form on that revision; designIQ reads the refusal as an error, so
+  the chat route applies. The Desktop Code tab negotiated 2025-11-25 with designIQ (2026-12-04).
 
 ## Server guarantees
 
@@ -215,8 +293,11 @@ carries a key:
   concurrent starts agree, per process when that folder is read-only), injected into the widget
   HTML when it is served, compared in constant time, never in a result, in `whereami` or in the
   server's log.
-- It rotates when the package version changes and with `designiq-local rotate-key`; a widget
-  that holds the old key gets the existing refusal and is opened again. Otherwise a key that
+- It rotates when the package version changes and with `designiq-local rotate-key`. A running
+  server keeps serving the key it started with (its widget HTML and `ui://` URIs carry it), so
+  rotation revokes rather than replaces it there: once the key file holds another key, every
+  app-only call is refused with a text that asks for a restart, and after the restart the server
+  serves the new key and a widget is opened again. `rotate-key` says so. Otherwise a key that
   leaked once (a transcript, a host log, a `ui://` read) stays valid for the life of the install,
   so the guard hook denies the key file.
 - A call without the right key is refused with a text that tells the model to use `open_*` and
@@ -262,17 +343,77 @@ run yet.
   registered model file in the models folder and on every `<stem>.tests.yaml` next to a `.dmn`,
   and points to the server tool. A Grep in content or count mode whose path is the repository,
   the models folder or a folder above them is denied as well, unless its glob or type leaves out
-  the model extensions. Glob stays allowed: it lists names, not text.
+  the model extensions. A folder that lies in no content repository counts as above one when
+  one sits up to three levels below it (a session at a monorepo's root, the server pointed there
+  with `use_folder`). Glob stays allowed: it lists names, not text.
 - **Bash.** It denies a Bash command that names a model file or the models folder, with a pointer
-  to the server tools (interview round 4, 2026-12-03).
+  to the server tools (interview round 4, 2026-12-03). The same rules cover `Monitor`, whose
+  command runs in Bash's shell and streams every line it prints into the conversation, the
+  command substitutions in a here-document whose delimiter is not quoted, code in a here-string
+  or piped into a shell or an interpreter, a glob whose last segment ends in a wildcard (`*.*`,
+  `*/*`), recursive searches however they are spelled (`grep -d recurse`, `ugrep`) and a `find`
+  that runs a command on what it finds (`-exec`, a pipe into `xargs`), judged branch by branch of
+  its expression.
+- **Recursive readers.** A program that reads every file below a folder it is given is held to
+  the models folder the way a recursive search is (host test of 2026-12-05: `diff -ruN <empty> .`
+  printed every model's comments, `cp -r . X` and `git clone . X` reached them through the copy).
+  With a source that is the models folder, the repository's root or a folder above a content
+  repository, it is denied unless its own exclude options leave the models folder (or every model
+  extension) out: `diff -r` (`-x`), `tar`, `bsdtar` and `gtar` making or adding to an archive
+  (`--exclude`, `-C` followed), `zip -r` (`-x 'processes/*'`), `7z a` (`-xr!`), `pax -w`, `cpio -o`
+  and `-p` and the other archivers fed by `find` (its `-prune`), `rsync` with `-r` or `-a` (its
+  filter rules; a model file a merge rule names is denied, as any word that names one), `cp -r`,
+  `scp -r`, `ditto`, `gzip`, `pigz`, `bzip2`, `xz`, `zstd` and `lz4` with `-r`, a `git clone` of a
+  local path (`file://`, its `.git`), `git fetch`, `pull` and `push` between a content repository
+  and a local folder, `git diff --no-index` and `git bundle create`. A copy or an archive of a
+  content repository's `.git` is denied too: its objects hold every committed model. A copy is
+  denied as well: read in the same command it does not exist when the hook runs, and a copy of the
+  models outside the repository is guarded nowhere. `diff -rq` and a dry run of `rsync` print names
+  only, plain `diff` of two folders compares only the files directly in them, and a glob that
+  cannot reach as deep as the models folder's files (`*.md` at the root) names none of them, so
+  these stay allowed, as do copies of folders that hold no content repository and clones of remote
+  URLs. The guard reads the command as the programs and bash do:
+  - Options: a long option's unambiguous prefix (`tar --cre`, `cp --rec`, `diff --recur`), and
+    the options `TAR_OPTIONS`, `ZIPOPT`, `GZIP` and `PIGZ` put in front of the program's words
+    (the session's, an `export` or assignment earlier in the command, those in front of the
+    program).
+  - Excludes as the program applies them: GNU `tar`'s `--exclude`, `--no-recursion` and matching
+    options (`--anchored`, `--no-wildcards`, `--no-wildcards-match-slash`) count for the names
+    after them only, and a trailing `/` matches nothing; `zip -x` matches the stored path of each
+    file, its `*` within one folder level after `-ws`, as a name after `-nw`; `rsync` applies its
+    filter rules in order and the first that matches decides (`!` and `clear` empty the list, an
+    include that can name a model file lets one through, a rule that ends in `/` matches folders
+    only, `-R` keeps the source's path).
+  - Sources: `tar --add-file`, `7z -i`, a `zip -R` or `7z -r` pattern at every depth below its
+    folder, `rsync -d` the top of a folder; a glob counts as far as its segments can name a folder
+    on the way to the models folder.
+  - The shell: `$PWD`, `~+` and `~-`, `$'...'`, the folder the shell is in (a subshell's `cd` ends
+    with it, a failing `cd` leaves it where it was, `cd -`, `pushd`, `popd`), wrappers and their
+    options (`sudo -u`, `env -C`, `env -S`, `timeout -s`, `setsid`, `busybox`), a shell's code
+    (`bash -lc`, `sh -c --`, `. /dev/stdin`), the functions and aliases the command defines, and
+    names an `echo`, a here-string, `/dev/fd/0` or a process substitution hands the reader or
+    `xargs`.
+  - `find`: a reader it hands folders (`-T -`, `xargs`, `-exec ... {}`, a shell's code that gets
+    them) reads each whole, so the find has to print files only (`-type f`), as far as its
+    `-maxdepth` and `-mindepth` reach.
+  - Links: a reader that follows symbolic links (`zip`, `7z` and `diff -r` unless told not to,
+    `tar -h`, `cp -L`, `rsync -L`, `-k` and `--copy-unsafe-links`, `pax -L`, `cpio -L`, `find -L`)
+    is held to where a link below its folder leads; `ln -s` reads a relative target from the
+    link's folder.
+
 - **git.** It denies git subcommands that print patches or blobs (`diff`, `show`, `log -p`,
-  `stash show -p`, `blame`, `grep`, `cat-file -p`, `add -p`) unless they carry `--stat`,
-  `--name-only` or `--name-status` or a pathspec that leaves out the models folder, and points to
-  `git diff --stat` plus `get_outline` and `validate`: Claude runs `git diff` routinely to write
-  commit messages.
+  `stash show -p`, `blame`, `grep`, `cat-file -p` and `--batch`, `fast-export`, `add -p`) unless
+  they carry `--stat`, `--name-only` or `--name-status` or a pathspec that leaves out the models
+  folder, and points to `git diff --stat` plus `get_outline` and `validate`: Claude runs `git diff`
+  routinely to write commit messages. Run from a folder above a content repository, git is held
+  to the content repositories its working tree holds below (one with a `.git` of its own is
+  another repository and left out). An alias given with `-c alias.NAME=...` runs what it names,
+  and `--git-dir`, `--work-tree`, `GIT_DIR` and `GIT_WORK_TREE` name the repository git reads.
 - **The validator** (its bin `designiq-validate`, also when started through `npx`) stays allowed only
-  with a new flag that strips quoted source from its messages ([Server
-  guarantees](#server-guarantees)); its output for people is unchanged.
+  with `--sanitize`, which prints each finding as its severity, file, line and rule id without
+  its message, since a parser's message can quote the source ([Server
+  guarantees](#server-guarantees)); summaries and exit codes stay, and its output for people
+  without the flag is unchanged.
 - **Markdown** is the exception: Edit is allowed; Write over an existing `.md` and a Read without
   a range of a file over 16 KB are denied. The 16 KB come from the design report, not from the
   user, and are provisional. Whether a ranged Read satisfies Claude Code's Edit, which requires a
@@ -300,9 +441,41 @@ a model file yourself." The instruction-drift test checks the sentence.
 
 ### What nothing covers
 
-The plugin's README and skill say so:
+The plugin's skill repeats this list for Claude, and the README of `apps/local` points here:
 
 - Bash that reaches a file through a glob, a variable, a script or a language runtime.
+- A path a command makes and reads in the same command, which does not exist when the hook
+  looks: a clone of a remote URL, a link (`ln -s`), a move (`mv`), an archive unpacked, a
+  `git worktree add` or `git checkout-index --prefix`. A copy of a local content repository
+  is denied for that reason ([Guard hook](#guard-hook), recursive readers); these are not.
+- Names an archiver or a copier reads from a list file or from a program other than `find`
+  (`git ls-files | cpio -o`, `tar -T list.txt`, `rsync --files-from=list.txt`, `7z a x.7z @list.txt`
+  or `-i@list.txt`).
+- Programs that read or copy a whole folder beyond those the guard knows, such as `jar`,
+  `rclone`, `mkisofs`, `npm pack` or `docker build`, and a `git clone` of a bare repository,
+  which has no `designiq.yml` to find.
+- A content repository more than three folder levels below the folder a search, a `find` or a
+  recursive reader is given, where the guard stops looking ([Guard hook](#guard-hook)), and a
+  symbolic link that deep below the folder of a reader that follows links. A search that follows
+  links (`grep -R`, `rg -L`) is not held to where they lead.
+- What the shell brings from outside the command: functions and aliases from the user's profile
+  (Claude Code runs Bash with a snapshot of them), variables set there that a reader takes options
+  from (`TAR_OPTIONS`, `ZIPOPT`), git aliases from a config file or `--config-env`, and a git remote
+  an earlier command added that names a local folder. The guard knows those the command itself
+  defines and the variables of the process that runs the hook.
+- Claude Code's own checks of a tool's input, which run before the guard and every other
+  PreToolUse hook (Claude Code 2.1.336, host test of 2026-12-05). An Edit whose `old_string` is
+  missing from a model file gets "String to replace not found in file.", one that occurs more
+  than once gets "Found N matches of the string to replace…", and one that occurs once reaches
+  the guard, which denies it. No file text comes back, but each such Edit tells Claude whether a
+  string occurs in the file and how often, so deliberate probing could learn a file's text a
+  guess at a time. NotebookEdit on a model file is refused by Claude Code itself ("must be a
+  Jupyter notebook"), which tells nothing about the text.
+- Searches that print names only, allowed by design: Grep in `files_with_matches` mode (its
+  default), `rg -l`, `grep -rl` and `git grep -l`. No file text comes back, but each tells whether
+  a regular expression matches a model file, so they are the same oracle as the Edit check: probing
+  could learn a file's text a guess at a time. The skill tells Claude not to use them on model
+  text; `get_outline` with view `find` searches ids, names and types.
 - A file the user `@`-mentions (their own choice), and the selection in an open model file that
   an IDE integration sends along.
 - Text Claude Code replays itself: its Edit results and its notices that a file changed, for a
@@ -345,19 +518,33 @@ out of the VM onto the host ([engineering blog][doc-contain], 2026-05-25), and t
   refused, so a stray `designiq.yml` there cannot turn a whole tree into the repository. The
   2026-12-04 run showed a transient root `…/Application Support/Claude/claude-code-spare`, whose
   upward search would otherwise pass through `$HOME`.
+- **A path may start with `~`.** `root`, `use_folder` and `init_content_repo` read `~`, `$HOME` and
+  `${HOME}`, alone or before a separator, as the server's home folder (2026-12-05; before, `~` was
+  refused although the server knows `$HOME`). `~someone` stays unexpanded and is refused as not
+  absolute, and so is a path that starts with any other variable (`${XDG_DATA_HOME}/x`). The ceiling
+  is unchanged: `~` itself is the home folder and never a content root.
 - **An optional `root` argument wins.** Every folder-bound tool takes `root`, an absolute path.
   Claude in a Code session passes its session folder; the server searches upward from it. Order:
-  `root`, then the `use_folder` pin, then detection. With several candidates and no `root`, the
-  tool answers with the candidate list. When the client offers roots and the chosen repository
-  lies outside all of them, the result says so, and a write there needs elicitation or `root`
-  passed explicitly.
-- **`use_folder(path)`** takes an absolute path (`~` is not expanded) or the path of
+  `root`, then the `use_folder` pin, then detection. A `root` that names no usable folder (not
+  absolute, missing, no `designiq.yml` there or above) is refused, never dropped for the pin or
+  detection; only a blank one counts as none. Before 2026-12-05 a `root` holding `${` anywhere
+  counted as none (the check meant for a host's unsubstituted value), and the call, writes included,
+  acted on the folder in use. With several candidates and no `root`, the tool answers with the
+  candidate list. When the client offers roots and the chosen repository lies outside all of them,
+  the result says so, and a write there needs the user's yes in designIQ's confirmation form or
+  `root` passed explicitly; after a person's no in that form, `root` does not override it
+  ([Confirmation forms](#confirmation-forms)).
+- **`use_folder(path)`** takes an absolute path or the path of
   `designiq.yml` itself, searches upward and refuses a folder without a `designiq.yml`. Its pin
   survives roots changes. One extension process may serve several conversations (pending B checks
   it), so the pin is per process; the `root` argument is per call. A pin set in one conversation
   must not steer another's writes: in the `mcpb` kind, `edit_text`, `edit_model`, `create_model`
-  and `init_content_repo` require `root` as soon as the process has a pin or has used more than
-  one root, and every model-visible result names the root it acted on. A self-test runs two
+  and `init_content_repo` require `root` as soon as the process has a pin (the refusal says a
+  folder was pinned with `use_folder`, possibly by another conversation), or when the folder the
+  call resolves to is not the only root the process used so far (so the first write after a roots
+  change is refused too), and every model-visible result names the root it acted on. A pin or a
+  `root` is held against the client's roots asked afresh, as detection is, so whether a write
+  lies outside them does not depend on a detection having run before. A self-test runs two
   simulated conversations, sets a pin in one and checks that a write without `root` in the other
   is refused.
 - **An open modeler stays with its folder.** A save goes to the root the widget loaded from; a
@@ -375,8 +562,8 @@ out of the VM onto the host ([engineering blog][doc-contain], 2026-05-25), and t
 ## Write path
 
 This is normative for every writer of a model (widget saves, `edit_text`, `edit_model`,
-`create_model`). `init_content_repo` writes only a root `designiq.yml`, created with `O_EXCL`
-([Content contract](#content-contract)).
+`create_model`). `init_content_repo` writes only a root `designiq.yml`, created as a new file is
+([Content contract](#content-contract)), and appends to `.gitignore`.
 
 ### Path gate
 
@@ -387,7 +574,11 @@ symlink cannot escape. A path whose case or Unicode normalization differs from t
 entry is refused, so one file never gets two lock names on a case-insensitive or normalizing file
 system, and so is a file with more than one hard link, which `rename` would split. The target must
 be an existing regular file, except for `create_model`, which resolves the deepest existing
-parent, checks that it lies inside the models folder and creates the file with `O_EXCL`. Messages
+parent, checks that it lies inside the models folder and creates the file whole or not at all:
+the text goes into a synced temporary file beside it, which is hard-linked to the new name (the
+link fails when anything is there), so a failed write or a crash never leaves an empty file that
+would refuse the retry. A file system without hard links gets the name opened with `O_EXCL`, and
+a failed write there removes the file again. Messages
 echo only the caller's path. The models folder must stay inside the repository
 (`modelsFolderRefusal`). A `designiq.yml` with a UTF-8 or UTF-16LE byte order mark (as Windows
 tools write it) is read.
@@ -409,11 +600,15 @@ not tested.
 
 ### Lock
 
-`.<name>.designiq-lock` next to the real file, created with `O_EXCL` (two paths to one file share
+`.<16 hex of sha256(name)>.designiq-lock` next to the real file, a fixed length so that a long
+model name cannot fail with `ENAMETOOLONG`, created with `O_EXCL` (two paths to one file share
 it), holding the pid, the process start time and the host name. A saver waits up to 3 s, then
-refuses: "`<path>` is being saved by another designIQ process; try again." A lock is stale when
-its pid is gone on the same host, or when it is older than 10 s; the holder refreshes it while
-the save gate runs. A stale lock is taken over atomically, so that a second waiter cannot take
+refuses: "`<path>` is being saved by another designIQ process; try again." Every round of that
+wait checks the deadline and yields, so a lock that cannot be removed ends in the refusal, never
+in a busy loop. A lock is stale when its pid is gone on the same host, or when it is older than
+10 s; the holder refreshes it while the save gate runs. A folder or a symlink at the lock path
+(a cloned repository can hold one) is no lock of designIQ's: it is never taken over, and the save
+is refused at once. A stale lock is taken over atomically, so that a second waiter cannot take
 over the fresh one: spike 3's bare unlink and retry let two waiters that both saw a stale lock
 hold it at once. A test breaks one stale lock with two processes.
 
@@ -468,12 +663,23 @@ the last hash and the rename.
 
 There is no `view: "source"` on any tool.
 
+**Annotations.** Every tool, the app-only ones included, has a `title` and explicit
+`readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint` (false: the user's own
+disk, nothing outside), as a connector directory's review reads them. A tool that only reads is
+`readOnlyHint: true`. A tool that writes a file is `destructiveHint: true`: `edit_text`,
+`edit_model`, `layout_model`, `save_model_content` and `save_decision_tests` replace a model's
+bytes, and `create_model` and `init_content_repo`, which never write over a file (so they are
+also idempotent), still write to the user's disk. `use_folder` writes no file but changes the
+folder later calls use, so it is neither. `test/server.test.ts` holds every registered tool to
+this table.
+
 ### Outline budget
 
 A `get_outline` result has a default budget (4 to 8 KB, fixed with the leak test): a summary
 first, then "+N more" with the view that shows the rest (`element`, `find`, `rules` with a
-range). Free text (BPMN documentation and text annotations, notes, rule annotations, board notes)
-is cut per item to about 120 characters, with a pointer to `view: "element"`.
+range). Free text (names, BPMN documentation and text annotations, notes, rule annotations, board
+notes) is cut per item to about 120 characters, with a pointer to `view: "element"`, in every view
+but `element`; a BPMN `find` hit included, whose label the engine prints whole.
 
 The budget exists because the user's rule is about volume as well as syntax, and derived text has
 volume too: a Wardley outline is 189 % of the file's size, and a DMN table with hundreds of rules
@@ -505,7 +711,10 @@ from `view: "element"` (Wardley, Event Storming) and `view: "section"` (Markdown
 - **Wardley and Event Storming.** The server diffs `extractModelGraph` before and after and
   reports every element, edge and label the edit added, removed or renamed. It refuses a loss
   outside the replaced lines (an arrow that pointed at a renamed label, a duplicate name that
-  becomes "X 2") and a new parse diagnostic.
+  becomes "X 2") and a new parse diagnostic. Both DSLs bind an arrow or a link by name to the
+  first element that has it, so an edge's identity is the kind and name of each end: an untouched
+  arrow that a rename would move to another element of the same name (a read model, a Wardley
+  pipeline) is a loss too, and so is a pipeline whose component the edit renamed or removed.
 - **Parse diagnostics.** They are needed because the validator checks these two notations only
   for "extract does not throw", which in practice never fails, and the Event Storming graph comes
   from designIQ's lenient reader. So the validator gains `wardley/parse` and
@@ -543,7 +752,7 @@ The result starts "Opened `<path>` (Wardley, N lines)." and then:
 - in the `mcpb` kind without it, that the modeler may not show;
 - in the `plugin` kind, which has no app-only tools ([Registration and the
   kind](#registration-and-the-kind)), that no modeler will show here and the user should open the
-  model in Claude Desktop with the designIQ desktop extension.
+  model in Claude Desktop with the designIQ local desktop extension.
 
 It answers the 2026-12-03 runs, where Claude claimed an open modeler and improvised. Verified:
 self-test; Claude relayed the declared hint on the user's Mac (2026-12-04).
@@ -609,7 +818,10 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    read: an id the server maps to the canonical root, accepted only for roots this process has
    used that still hold a `designiq.yml`. The open result's `_meta` carries it too, as a bonus,
    since some hosts drop result `_meta`. The first read passes the open call's `root` through when
-   the model gave one.
+   the model gave one. Every read names the widget's notation, and the server refuses a path of
+   another one (`path/wrong-notation`): a Wardley modeler opened on a `.bpmn` would otherwise load
+   it and autosave its own export over it. When the host passes on a refused open result, the
+   widget drops the load it started from the tool input, shows the refusal and saves nothing.
 3. **No live attempt, no todo card.** The `local` flag skips `tryLive` and the todo card outright,
    instead of relying on `isMissingTool` recognising the host's error for an unregistered tool
    (untested through Desktop's bridge). The sync line reads as autosave by design; today's copy
@@ -624,6 +836,11 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    local mode pushes Claude towards a file it must not read.
 6. **Save reports.** A widget tells the model only "User saved `<path>` in the modeler widget."
    plus at most an outline diff, 1 KB in all (a bridge test enforces it).
+7. **State cards name no designIQ app and no connector.** A load failure points to the assistant
+   instead of "Open in designIQ", and the "No model received" card and its status line (no tool
+   input within 8 s, or none with a path) ask the user to have the assistant open the model again
+   instead of naming a connector in claude.ai, which designIQ local is not
+   (`core/feedback.ts`, 2026-12-05).
 
 **Board and Markdown get no widget in phase 1.** The arch rules `widgets-carry-no-board` and
 `widgets-draw-no-mermaid` forbid both in `apps/web/src/mcp-app`, and lifting them is a decision of
@@ -723,6 +940,12 @@ The bpmn-cli worker is bundled as its own entry.
   decisions package it is not measured yet. It is a release asset that users install themselves:
   the directory no longer accepts `.mcpb` submissions and wants local servers in plugins
   ([MCPB docs][doc-mcpb]), the one route reported not to render widgets ([claude-ai-mcp#274][cam274]).
+- **One name.** What the user sees is "designIQ local" everywhere: the `.mcpb`'s `display_name`,
+  `serverInfo.title` in both kinds, `whereami` and the plugin kind's open hint, which calls the
+  `.mcpb` "the designIQ local desktop extension". The ids stay: server `designiq-local` (so the
+  tool names are unchanged), plugin and extension `design-iq-local`. Spike 3's server was named
+  `designiq-desktop`, and `serverInfo.title` said "designIQ desktop" in the `mcpb` kind until
+  2026-12-05.
 
 ### Windows
 
@@ -765,9 +988,14 @@ Phase 1 ships these in CI:
   through `validate`, `edit_text`, `edit_model` and the save gate. Per notation the canary goes
   where nothing is meant to be shown (comments, DI and geometry, extension elements, unused
   attributes); the slots an outline shows on purpose (names, FEEL cells, notes) are held to the
-  budget instead. The two bounded views are exempt the same way as in the leak test: a canary
-  inside the requested Markdown section (`view: "section"`) or on the requested element's own DSL
-  line (`view: "element"`) may appear in that one result, and nowhere else.
+  budget instead. A BPMN element's vendor attributes and extension elements are in its outline
+  by name only (`[x:note, ext: x:prop]` on a node line, `attrs: x:note` and
+  `ext 0: x:prop (attributes value; a body)` in `view: "element"`), never with their values or
+  bodies: bpmn-cli's lines spell those, so get_outline rewrites them from the engine's own view
+  data, and a line it could not rewrite is left out. The two bounded views are exempt the same
+  way as in the leak test: a canary inside the requested Markdown section (`view: "section"`) or
+  on the requested element's own DSL line (`view: "element"`) may appear in that one result, and
+  nowhere else.
 - **The leak test**, per fixture and operation. It fails on file syntax (`<bpmn:`, `<dmn:`,
   `"position"`, `"waypoints"`, `"bounds"`, `{"kind":"node"`); on the DSLs' coordinate brackets
   (Wardley's `[visibility, evolution]`, Event Storming's `[x, y]`), except on the requested
@@ -827,6 +1055,7 @@ GitHub issues (state as of 2026-12-03):
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
 | [claude-ai-mcp#274][cam274]    | Cowork plugin mode does not advertise extensions.io.modelcontextprotocol/ui; MCP App iframes never render for plugin-installed servers                                      | open                     |
 | [claude-ai-mcp#383][cam383]    | Cowork: connected local MCP server's tools missing from tool-discovery on first turn (search-before-connect race); agent then wrongly reports the connector 'not installed' | open                     |
+| [claude-ai-mcp#1085][cam1085]  | Cowork declares MCP capabilities it does not render: elicitation never surfaces on desktop, MCP Apps panels never mount on mobile (read 2026-12-05)                         | open                     |
 | [claude-ai-mcp#1069][cam1069]  | Claude Desktop 2.2553 (Windows): MCP Apps from a local stdio server no longer render …                                                                                      | open                     |
 | [claude-ai-mcp#1133][cam1133]  | Unified chat (cloud session): MCP App UI of a local MCP server never renders; the same server renders fine in a local Cowork session                                        | open                     |
 | [claude-ai-mcp#1384][cam1384]  | Windows Desktop Chat 18.19841.1.0 omits tool-result \_meta from mounted MCP Apps                                                                                            | open                     |
@@ -834,10 +1063,13 @@ GitHub issues (state as of 2026-12-03):
 | [claude-code#41549][cc41549]   | Feature Request: Expose Workspace Path to MCP Servers via Environment Variable                                                                                              | closed, not planned      |
 | [claude-code#78665][cc78665]   | pdf-viewer plugin: local PDFs always rejected …                                                                                                                             | closed, not planned      |
 | [claude-code#93133][cc93133]   | Claude Desktop (Windows): local MCP tool calls freeze while the session tab is not visible; hosted calls and scheduled tasks unaffected                                     | open                     |
+| [claude-code#96043][cc96043]   | Desktop: MCP elicitation is declared but never presented; `onElicitation` is never wired, and `local-agent-mode-*` declares no `elicitation` (read 2026-12-05)              | open                     |
+| [claude-code#98256][cc98256]   | MCP elicitation: capability is declared but requests are auto-declined ("print mode") in interactive VSCode sessions (read 2026-12-05)                                      | open                     |
 | [claude-code#99677][cc99677]   | MCP App widgets lose the tool result's \_meta when a Code-tab conversation is reloaded                                                                                      | open                     |
 | [claude-code#103692][cc103692] | pdf-viewer opens no local PDF on Windows: roots become `C:\C:\...`, configured folders are wiped, and `${HOME}` in their default is never expanded                          | open                     |
 | [claude-code#103809][cc103809] | Desktop Code tab: MCP App widgets receive no structuredContent (payload only as JSON text)                                                                                  | open                     |
 | [claude-code#104045][cc104045] | Desktop Code tab: MCP App widget is not rendered when the tool name contains a dot                                                                                          | closed 2026-10-28, fixed |
+| [claude-code#105334][cc105334] | Desktop app declines MCP elicitation requests without showing them, while advertising elicitation support (read 2026-12-05)                                                 | open                     |
 | [claude-code#106708][cc106708] | MCP App tool calls fail with "IPC not available" in the Claude desktop Code tab                                                                                             | open                     |
 | [claude-code#108122][cc108122] | Desktop 4.23118.0 (macOS): MCP Apps from local stdio servers no longer render in Chat …                                                                                     | open                     |
 | [claude-code#112594][cc112594] | Desktop 7.37095.0: MCP Apps views from plugin MCP servers never render (anthropic/hasUiResource set only for non-plugin servers)                                            | open                     |
@@ -860,13 +1092,17 @@ GitHub issues (state as of 2026-12-03):
 [cam1133]: https://github.com/anthropics/claude-ai-mcp/issues/1133
 [cam1384]: https://github.com/anthropics/claude-ai-mcp/issues/1384
 [cam1388]: https://github.com/anthropics/claude-ai-mcp/issues/1388
+[cam1085]: https://github.com/anthropics/claude-ai-mcp/issues/1085
 [cc41549]: https://github.com/anthropics/claude-code/issues/41549
 [cc78665]: https://github.com/anthropics/claude-code/issues/78665
 [cc93133]: https://github.com/anthropics/claude-code/issues/93133
+[cc96043]: https://github.com/anthropics/claude-code/issues/96043
+[cc98256]: https://github.com/anthropics/claude-code/issues/98256
 [cc99677]: https://github.com/anthropics/claude-code/issues/99677
 [cc103692]: https://github.com/anthropics/claude-code/issues/103692
 [cc103809]: https://github.com/anthropics/claude-code/issues/103809
 [cc104045]: https://github.com/anthropics/claude-code/issues/104045
+[cc105334]: https://github.com/anthropics/claude-code/issues/105334
 [cc106708]: https://github.com/anthropics/claude-code/issues/106708
 [cc108122]: https://github.com/anthropics/claude-code/issues/108122
 [cc112594]: https://github.com/anthropics/claude-code/issues/112594

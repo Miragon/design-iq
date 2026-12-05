@@ -1,0 +1,182 @@
+/**
+ * The ONE path gate every read and write of a model file passes
+ * (docs/local-designiq-design.md#path-gate), and a decision's test file with it.
+ *
+ * A path is relative to the repository and "/"-separated, as list_models gives it.
+ * Refused: an empty path, NUL, a backslash, absolute and drive-letter paths, "..",
+ * hidden, .git and node_modules segments (modelPathRefusal), the names of the
+ * write path's own temp and lock files, an extension that is no registered model
+ * extension (longest suffix first), a path outside the models folder as written
+ * (outsideModelsFolder) or after the native realpath (modelFileRefusal on the real
+ * file: a symlink inside the models folder may lead to another file there, never
+ * out of it, into .git or to a file of another notation), and a spelling that
+ * differs from the directory entry in letter case or Unicode form, so one file
+ * never gets two lock names on a case-insensitive or normalizing file system. A
+ * write also refuses a file with more than one hard link (`rename` would split it)
+ * and a read-only one (`rename` would bypass the flag). A create resolves the
+ * deepest existing folder, checks it lies inside the models folder
+ * (modelFileRefusal of the missing file) and refuses a path that exists, a
+ * dangling link included.
+ *
+ * Messages echo the caller's path and the server's own words, never file text.
+ * The gate guards against mistakes and the server's own tools, not against a
+ * process that can already write the folder: a folder swapped for a symlink
+ * between the check and the rename is out of scope.
+ */
+import { accessSync, constants, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+
+import { isReplaceTemp } from "@designiq/content-core/replace";
+import { byExtension, NOTATIONS } from "@designiq/notations";
+import { modelFileRefusal } from "@designiq/notations/content";
+import { modelPathRefusal, outsideModelsFolder } from "@designiq/notations/paths";
+
+import { Refusal } from "../../domain/refusal.ts";
+import type { ContentRepo } from "../../ports/content-store.ts";
+import { isLockName } from "./lock.ts";
+
+/** every registered model extension */
+export const MODEL_EXTENSIONS: readonly string[] = NOTATIONS.flatMap((n) => n.extensions);
+/** a decision's test file, `<stem>.tests.yaml` beside its .dmn */
+export const TESTS_EXTENSION = ".tests.yaml";
+
+export type GateIntent = "read" | "write" | "create";
+export type GateKind = "model" | "tests";
+
+export interface GatedFile {
+  /** repo-relative, "/"-separated, exactly as the caller wrote it */
+  readonly path: string;
+  /** absolute, as written */
+  readonly abs: string;
+  /** the real file: symlinks inside the models folder resolved (a create: `abs`) */
+  readonly real: string;
+  /** the notation's registry id; undefined for a test file */
+  readonly notation: string | undefined;
+}
+
+const refuse = (code: string, message: string): never => {
+  throw new Refusal(code, message);
+};
+
+/** the gate: the file the path names, or a thrown Refusal */
+export function gatePath(
+  repo: ContentRepo,
+  path: string,
+  { intent, kind = "model" }: { intent: GateIntent; kind?: GateKind },
+): GatedFile {
+  const extensions = kind === "model" ? MODEL_EXTENSIONS : [TESTS_EXTENSION];
+  const noun = kind === "model" ? "model file" : "decision test file";
+  if (typeof path !== "string" || path === "")
+    refuse("path/required", "A path is required (repo-relative, as list_models gives it).");
+  if (path.includes("\0")) refuse("path/invalid", "Refused: the path contains a NUL byte.");
+  if (path.includes("\\"))
+    refuse(
+      "path/invalid",
+      `Refused: ${path} contains a backslash; paths are "/"-separated, as list_models gives them.`,
+    );
+  if (path.startsWith("/") || isAbsolute(path) || /^[A-Za-z]:/.test(path)) {
+    refuse(
+      "path/absolute",
+      `Refused: ${path} is an absolute path. Pass a repo-relative path, as list_models gives it.`,
+    );
+  }
+  const segments = path.split("/");
+  if (segments.includes(".."))
+    refuse("path/traversal", `Refused: ${path} contains "..". Pass a repo-relative path, as list_models gives it.`);
+  const name = segments[segments.length - 1] ?? "";
+  if (isReplaceTemp(name) || isLockName(name))
+    refuse("path/reserved", `Refused: ${path} is a temporary or lock file of designIQ.`);
+  const lexical = modelPathRefusal(path, extensions);
+  if (lexical === "not-shareable") {
+    refuse("path/hidden", `Refused: ${path} lies in a hidden, .git or node_modules folder, or has an empty segment.`);
+  }
+  if (lexical === "not-editable" || (kind === "model" && byExtension(path) === undefined)) {
+    refuse("path/not-a-model", `Refused: ${path} is not a ${noun} (extensions: ${extensions.join(" ")}).`);
+  }
+  const notation = kind === "model" ? byExtension(path)?.id : undefined;
+
+  const abs = resolve(repo.root, ...segments);
+  const outside = outsideModelsFolder(repo.root, repo.models, abs);
+  if (outside !== undefined)
+    refuse("path/outside-models", `Refused: ${path} is outside the models folder "${repo.models}".`);
+  const missing = spellingCheck(repo, abs, path);
+
+  if (intent === "create") {
+    if (exists(abs)) refuse("path/exists", `Refused: ${path} exists already; create_model never replaces a file.`);
+    const escaped = modelFileRefusal(abs, repo.root, repo.models);
+    if (escaped !== undefined) refuse("path/symlink", `Refused: ${path} ${escaped}.`);
+    let probe = dirname(abs);
+    while (!exists(probe)) probe = dirname(probe);
+    if (!statSync(probe).isDirectory())
+      refuse("path/not-a-folder", `Refused: a folder on the way to ${path} is a file.`);
+    return { path, abs, real: abs, notation };
+  }
+
+  if (missing) refuse("path/not-found", `Not found: ${path}. list_models shows the models of this repository.`);
+  let real: string;
+  try {
+    real = realpathSync.native(abs);
+  } catch {
+    return refuse("path/not-found", `Not found: ${path}. list_models shows the models of this repository.`);
+  }
+  const escaped = modelFileRefusal(real, repo.root, repo.models);
+  if (escaped === "is not a regular file") refuse("path/not-a-file", `Refused: ${path} is not a regular file.`);
+  if (escaped !== undefined) refuse("path/symlink", `Refused: ${path} ${escaped}.`);
+  if (real !== abs) {
+    // a link inside the models folder: its target is held to the same lexical rules
+    const target = relative(realpathSync.native(resolve(repo.root, repo.models)), real)
+      .split(sep)
+      .join("/");
+    const targetRefused = modelPathRefusal(target, extensions);
+    if (targetRefused !== undefined || (kind === "model" && byExtension(target)?.id !== notation)) {
+      refuse("path/symlink", `Refused: ${path} links to a file that is not a ${noun} of the same kind.`);
+    }
+  }
+  if (intent === "write") {
+    if (statSync(real).nlink > 1) {
+      refuse("path/hard-link", `Refused: ${path} has more than one hard link; a save would split them.`);
+    }
+    try {
+      accessSync(real, constants.W_OK);
+    } catch {
+      refuse("path/read-only", `Refused: ${path} is read-only on disk; it is not overwritten.`);
+    }
+  }
+  return { path, abs, real, notation };
+}
+
+/** whether anything is at `path`, a dangling link included */
+function exists(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Each segment below the models folder, exactly as its folder lists it. True when
+ * a segment is missing (the rest of the path does not exist); a segment the file
+ * system finds under another spelling (letter case, Unicode form) is refused.
+ */
+function spellingCheck(repo: ContentRepo, abs: string, path: string): boolean {
+  const models = resolve(repo.root, repo.models);
+  let dir = models;
+  for (const segment of relative(models, abs).split(sep)) {
+    let names: string[];
+    try {
+      names = readdirSync(dir);
+    } catch {
+      return true;
+    }
+    if (!names.includes(segment)) {
+      if (exists(join(dir, segment))) {
+        refuse("path/spelling", `Refused: ${path} differs from the name on disk in letter case or Unicode form.`);
+      }
+      return true;
+    }
+    dir = join(dir, segment);
+  }
+  return false;
+}

@@ -206,11 +206,16 @@ export function avatarRow(peers: readonly PeerLabel[], fullscreen = false): Avat
 
 // ── the popover (pill click; paused reopens the decision card instead) ──────
 
-export const AUTOSAVE_NOTE: Record<"autosave-unavailable" | "autosave-by-design", string> = {
+type AutosaveMode = "autosave-unavailable" | "autosave-by-design" | "autosave-local";
+
+export const AUTOSAVE_NOTE: Record<AutosaveMode, string> = {
   "autosave-unavailable":
     "Changes save automatically 1.5 s after your last edit. Live co-editing is not available in this chat client — each save lands in the shared document.",
   "autosave-by-design":
     "Changes save automatically 1.5 s after your last edit. A collision with someone else's save asks you before anything is overwritten.",
+  // designIQ local: a file on disk, which the assistant or an editor may change too
+  "autosave-local":
+    "Changes save to the file 1.5 s after your last edit. When the file changes outside this widget, it reloads here if nothing is unsaved; otherwise you are asked before anything is overwritten.",
 };
 
 export type PopoverActionId = "save-now" | "retry-now" | "open";
@@ -293,8 +298,8 @@ export function savedStatus(f: SyncState["findings"]): string {
   return summary ? `${LABEL.saved} · ${summary}` : LABEL.saved;
 }
 
-const isAutosave = (mode: SyncMode | undefined): mode is "autosave-unavailable" | "autosave-by-design" =>
-  mode === "autosave-unavailable" || mode === "autosave-by-design";
+const isAutosave = (mode: SyncMode | undefined): mode is AutosaveMode =>
+  mode === "autosave-unavailable" || mode === "autosave-by-design" || mode === "autosave-local";
 
 export function syncPopover(state: SyncState, ctx: PopoverContext): SyncPopover {
   const view = syncView(state, ctx.peers);

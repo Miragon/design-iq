@@ -411,7 +411,7 @@ export function docName(doc: DocLabel | undefined): string {
   if (!doc) return "";
   if (doc.id) return doc.id;
   if (doc.path) return modelStem(doc.path);
-  return doc.repo;
+  return doc.repo ?? "";
 }
 
 export interface MenuHeader {
@@ -419,7 +419,8 @@ export interface MenuHeader {
   name: string;
   /** "Order to Cash · BPMN 2.0" — or the notation label alone */
   sub: string;
-  repo: string;
+  /** the repository (designIQ local: the root id); absent until a local read resolved it */
+  repo?: string;
   /** Geist Mono 11, wraps; absent until the read resolved it */
   path?: string;
 }
@@ -431,16 +432,17 @@ export function menuHeader(doc: DocLabel, notationId: string, displayName?: stri
   return {
     name: docName(doc),
     sub: shown ? `${shown} · ${label}` : label,
-    repo: doc.repo,
+    ...(doc.repo !== undefined ? { repo: doc.repo } : {}),
     ...(doc.path ? { path: doc.path } : {}),
   };
 }
 
 /** the trigger's accessible name and title */
 export function triggerLabels(doc: DocLabel): { ariaLabel: string; title: string } {
+  const where = [doc.repo, doc.path].filter((part): part is string => Boolean(part));
   return {
     ariaLabel: `Menu — ${docName(doc)}`,
-    title: doc.path ? `${doc.repo} · ${doc.path}` : doc.repo,
+    title: where.join(" · "),
   };
 }
 

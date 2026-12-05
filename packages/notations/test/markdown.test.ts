@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { markdownFences } from "../markdown.ts";
+import { markdownFences, markdownHtmlBlocks } from "../markdown.ts";
 
 /** the fences as line, info and content (the fields the checks read) */
 const fences = (source: string) => markdownFences(source).map(({ line, info, content }) => ({ line, info, content }));
@@ -90,6 +90,19 @@ test("markdownFences: a fence interrupts a paragraph, raw HTML hides one", () =>
   assert.deepEqual(fences("<details>\n<summary>Flow</summary>\n\n```mermaid\npie\n```\n\n</details>\n"), [
     { line: 4, info: "mermaid", content: "pie\n" },
   ]);
+});
+
+test("markdownHtmlBlocks: a comment runs to its end, a raw tag to the next blank line, an unclosed one to the end", () => {
+  assert.deepEqual(markdownHtmlBlocks("# A\n\n<!-- note -->\n\n## B\n"), [{ line: 3, endLine: 3, closed: true }]);
+  assert.deepEqual(markdownHtmlBlocks("# A\n\n<!-- one\ntwo -->\n## B\n"), [{ line: 3, endLine: 4, closed: true }]);
+  // a comment interrupts a paragraph and swallows the headings after it
+  assert.deepEqual(markdownHtmlBlocks("# A\n\nAlpha.\n<!-- draft\n\n## B\n\nBeta.\n"), [
+    { line: 4, endLine: 8, closed: false },
+  ]);
+  assert.deepEqual(markdownHtmlBlocks("<div>\n## inside\n\n## outside\n"), [{ line: 1, endLine: 2, closed: true }]);
+  // in a block quote it ends with the quote; in a fence it is no HTML
+  assert.deepEqual(markdownHtmlBlocks("> <!-- a\n> b\n\nafter\n"), [{ line: 1, endLine: 2, closed: false }]);
+  assert.deepEqual(markdownHtmlBlocks("```\n<!-- a\n```\n"), []);
 });
 
 test("markdownFences: inside a list item the fence loses the item's content indent", () => {
