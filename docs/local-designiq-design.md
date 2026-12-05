@@ -501,16 +501,18 @@ Spikes 2 and 3 settle the detection order. The first rule that finds at least on
 repository decides. Exactly one is used; several give a candidate list, Claude asks the user and
 passes the choice.
 
-| Rule | Source                                                                                                                 | Verified                                                                                                                                                                                                 |
-| ---- | ---------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| a    | `DESIGNIQ_ROOT` (a development override)                                                                               | self-test                                                                                                                                                                                                |
-| b    | `CLAUDE_PROJECT_DIR`, the launch folder (not the git root)                                                             | 2026-12-03, headless 2.1.335: launched in a subfolder, the upward search found the repository (r3); none anywhere gave the clear message (r4)                                                            |
-| c    | MCP `roots/list` (4 s timeout; refreshed on `notifications/roots/list_changed`, polled per call without `listChanged`) | 2026-12-03, `--add-dir` (r8); 2026-12-04, Desktop Code tab with the `.mcpb`: exactly the session folder; a second root `…/Claude/claude-code-spare` appeared for about 7 s and did not change the choice |
-| d    | the working directory                                                                                                  | `/` for a desktop extension on macOS (2026-12-04; official since Desktop v18.19841.1, 2026-12-01, [changelog][doc-changelog])                                                                            |
+| Rule | Source                                                                                                                                          | Verified                                                                                                                                                                                                 |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| a    | `DESIGNIQ_ROOT` (a development override)                                                                                                        | self-test                                                                                                                                                                                                |
+| b    | `CLAUDE_PROJECT_DIR`, the launch folder (not the git root)                                                                                      | 2026-12-03, headless 2.1.335: launched in a subfolder, the upward search found the repository (r3); none anywhere gave the clear message (r4)                                                            |
+| c    | MCP `roots/list` (4 s timeout; refreshed on `notifications/roots/list_changed`, polled per call without `listChanged`)                          | 2026-12-03, `--add-dir` (r8); 2026-12-04, Desktop Code tab with the `.mcpb`: exactly the session folder; a second root `…/Claude/claude-code-spare` appeared for about 7 s and did not change the choice |
+| d    | the working directory                                                                                                                           | `/` for a desktop extension on macOS (2026-12-04; official since Desktop v18.19841.1, 2026-12-01, [changelog][doc-changelog])                                                                            |
+| e    | the only recent designIQ folder, in the `mcpb` kind only, when the client named no folder ([below](#the-designiq-workspace-and-recent-folders)) | self-test; decided 2026-12-05                                                                                                                                                                            |
 
-Spike 2 had a rule e, a scan of Cowork's VM mounts. It is not carried over: local servers moved
-out of the VM onto the host ([engineering blog][doc-contain], 2026-05-25), and the Cowork run of
-2026-12-03 never hit it. Step C can bring it back.
+Spike 2 had a rule e of its own, a scan of Cowork's VM mounts. It is not carried over: local
+servers moved out of the VM onto the host ([engineering blog][doc-contain], 2026-05-25), and the
+Cowork run of 2026-12-03 never hit it. Step C can bring it back under another letter; e now names
+the only recent folder.
 
 - **Roots are a convenience, not proof.** Desktop's shared local-server pool takes its roots from
   a Code session, every linked conversation inherits them, and the desktop chat client itself
@@ -591,6 +593,14 @@ and gets no roots. So the start answer offers two more places (2026-12-05,
   Every call that resolves a folder (through `root`, the pin, a rule or `init_content_repo`)
   remembers it, once per folder and process, and the start answer lists them for `use_folder`.
 
+- **Rule e** uses the only recent folder without asking, in the `mcpb` kind only (decided
+  2026-12-05): when rules a to d found nothing, the client offered no root (it declares none, or
+  answers an empty list), `CLAUDE_PROJECT_DIR` is unset and exactly one recent folder still holds
+  a `designiq.yml`. So a later desktop chat works in the workspace without a question. It is a
+  detection rule: `root` and the `use_folder` pin win over it, the `mcpb` write rules hold as for
+  every rule, every result names its folder, and `whereami` says `via e`. Several recent folders
+  decide nothing; the start answer lists them. The plugin kind never applies it: a Claude Code
+  session has its project folder, which the start answer offers first.
 - **Data at rest.** The state file holds paths and the time of last use, never a file's text:
   `{version: 1, folders: [{path, lastUsed}]}`, mode 0600 in a folder of mode 0700 on POSIX,
   written through a temporary file renamed over it. A folder whose `designiq.yml` is gone is

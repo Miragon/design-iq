@@ -15,6 +15,9 @@
  *   c  MCP roots            roots/list (4 s), re-asked after list_changed, and on
  *                           every call for a client without listChanged
  *   d  the working directory
+ *   e  the only recent folder: the mcpb kind only, when the client named no
+ *      folder (no roots offered, no CLAUDE_PROJECT_DIR) and exactly one recent
+ *      designIQ folder still holds a designiq.yml
  * Precedence per call: an explicit `root` argument, then the use_folder pin, then
  * detection. Nothing found: the start answer, which offers designIQ set up in a
  * folder the session named, the recent designIQ folders and the designIQ workspace
@@ -38,13 +41,14 @@ import type { Workspace } from "./places.ts";
 
 export type Kind = "mcpb" | "plugin";
 
-export type RuleId = "a" | "b" | "c" | "d";
+export type RuleId = "a" | "b" | "c" | "d" | "e";
 
 export const RULE_NAMES: Readonly<Record<RuleId, string>> = {
   a: "DESIGNIQ_ROOT",
   b: "CLAUDE_PROJECT_DIR",
   c: "MCP roots",
   d: "working directory",
+  e: "the only recent folder",
 };
 
 /** how long a roots/list request may take */
@@ -215,7 +219,7 @@ export function decide(outcomes: readonly RuleOutcome[]): Decision {
   return { candidates: [] };
 }
 
-/** the four rules in their order */
+/** rules a to d in their order (rule e, the mcpb kind's, comes from FolderState with the recent folders) */
 export function runRules(env: FolderEnv, roots: RootsAnswer | undefined, probe: FolderProbe): RuleOutcome[] {
   return [
     upwardRule("a", env.designiqRoot, probe, env.home),
@@ -223,6 +227,31 @@ export function runRules(env: FolderEnv, roots: RootsAnswer | undefined, probe: 
     rootsRule(roots, probe, env.home),
     upwardRule("d", env.cwd, probe, env.home),
   ];
+}
+
+/**
+ * Rule e, in the mcpb kind only (a desktop chat names no folder): the only recent
+ * designIQ folder, when no earlier rule found one, the client offered no root
+ * (none declared, or an empty list) and CLAUDE_PROJECT_DIR is unset. Several recent
+ * folders decide nothing: the start answer lists them for the user to pick.
+ * `recents` are canonical content roots (FolderState checks them).
+ */
+export function recentRule(
+  env: FolderEnv,
+  roots: RootsAnswer | undefined,
+  recents: readonly string[],
+  earlier: boolean,
+): RuleOutcome {
+  const skip = (input: string): RuleOutcome => ({ id: "e", input, roots: [], note: "skipped" });
+  if (earlier) return skip("an earlier rule found a folder");
+  const project = usable(env.claudeProjectDir);
+  if (project !== undefined) return skip(`CLAUDE_PROJECT_DIR=${project}`);
+  if (roots?.supported && roots.error !== undefined)
+    return skip("roots/list failed, so the client's folders are unknown");
+  if (roots?.supported && roots.uris.length > 0) return skip(`the client offered ${roots.uris.length} root(s)`);
+  const input = `${recents.length} recent folder${recents.length === 1 ? "" : "s"} with a designiq.yml`;
+  if (recents.length === 1) return { id: "e", input, roots: [...recents], note: "the only one" };
+  return { id: "e", input, roots: [], note: recents.length === 0 ? "none" : "several: the user picks one" };
 }
 
 /** the local paths of the roots the client offered (canonical); empty when it offered none */
@@ -864,6 +893,10 @@ export class FolderState {
   async #runDetection(trigger: string): Promise<Detection> {
     const roots = await this.#askRoots(trigger);
     const rules = runRules(this.#env, roots, this.#probe);
+    if (this.kind === "mcpb" && this.#places !== undefined) {
+      const earlier = rules.some((r) => r.roots.length > 0);
+      rules.push(recentRule(this.#env, roots, earlier ? [] : this.#recentsNow(), earlier));
+    }
     const decision = decide(rules);
     const detection: Detection = { at: new Date().toISOString(), roots, rules, decision };
     const before = this.#detected?.root;

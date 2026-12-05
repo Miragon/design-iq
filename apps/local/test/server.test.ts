@@ -1142,6 +1142,61 @@ test('init_content_repo makes the missing designIQ workspace after the user\'s y
   assert.ok(!existsSync(join(documents, "designIQ")));
 });
 
+test("rule e: a new mcpb process uses the only recent folder without asking; the plugin kind never does", async () => {
+  const home = homeDir();
+  const state = tempDir("designiq-state-");
+  const env = { HOME: home, DESIGNIQ_STATE_DIR: state };
+  const workspace = join(realpathSync.native(home), "designIQ");
+  const first = await open("rule e first chat", { kind: "mcpb", env, cwd: "/" });
+  const made = await first.call("init_content_repo", { path: "~/designIQ", confirmed: true });
+  assert.equal(made.isError, false, "the workspace is made");
+  const model = await first.call("create_model", { path: "auftragsannahme.bpmn" });
+  assert.ok(!model.isError, `the same chat, without root (${String(model.structured?.code ?? "")})`);
+  assert.equal(model.structured?.root, workspace, "the workspace, the only recent folder");
+  await first.close();
+
+  // a new conversation in a new process: no folder named, one recent folder
+  const next = await open("rule e next chat", { kind: "mcpb", env, cwd: "/" });
+  const listed = await next.call("list_models");
+  assert.ok(!listed.isError, `list_models without use_folder (${String(listed.structured?.code ?? "")})`);
+  assert.equal(listed.structured?.root, workspace, "every result names its folder");
+  assert.deepEqual(
+    (listed.structured?.models as Array<{ path: string }>).map((m) => m.path),
+    ["auftragsannahme.bpmn"],
+  );
+  const where = await next.call("whereami");
+  assertWhereamiMirrored("rule e next chat", where);
+  assert.match(where.text, /^folder of this call: .*, via e\)$/m, "whereami: via e");
+  assert.ok(where.text.includes(`\ndetection: rule e chose ${workspace}\n`), "whereami: the rule");
+  assert.ok(
+    where.text.includes(`\n  e the only recent folder: 1 recent folder with a designiq.yml -> ${workspace}\n`),
+    "whereami: rule e's line",
+  );
+
+  // a client that offers roots names its folders itself: no rule e
+  const project = realpathSync.native(tempDir("designiq-project-"));
+  const tab = await open("rule e roots", { kind: "mcpb", env, roots: [project], cwd: "/" });
+  assert.equal((await tab.call("list_models")).structured?.code, "folder/not-found", "roots: the start answer");
+
+  // the plugin kind: never; a Code project without designiq.yml is offered first
+  const code = await open("rule e plugin", { kind: "plugin", env: { ...env, CLAUDE_PROJECT_DIR: project } });
+  const start = await code.call("list_models");
+  assert.equal(start.structured?.code, "folder/not-found", "plugin: the start answer");
+  assert.equal((start.structured?.searched as unknown[]).length, 4, "plugin: rules a to d, no rule e");
+  const options = start.text.slice(start.text.indexOf("Ask the user which they want:\n")).split("\n").slice(1);
+  assert.ok(
+    options[0]?.startsWith(
+      `- designIQ set up in ${project} (the project folder of this session): call init_content_repo`,
+    ),
+    `plugin: the project first (${options[0] ?? ""})`,
+  );
+  assert.equal(
+    options[1],
+    `- the designIQ workspace ${workspace}: call use_folder with path "${workspace}".`,
+    "then the workspace, a content repository by now",
+  );
+});
+
 // ── protocol hygiene ────────────────────────────────────────────────────────
 
 test("schema errors do not echo the arguments", async () => {

@@ -120,7 +120,8 @@ Claude asks the user ([folder detection][d-folder]).
 - **Without a folder** (Desktop's chat names none), the start answer offers the recent designIQ
   folders and the designIQ workspace `~/designIQ`, which `init_content_repo` makes after the
   user's yes, with `models: .` (2026-12-05). The recent folders live in a state file outside
-  every repository that holds paths only.
+  every repository that holds paths only. In the `mcpb` kind, when the client named no folder, the
+  only recent folder is used without asking (rule e, 2026-12-05); `root` and the pin still win.
 - **One extension process may serve several conversations** (pending B), so in the `mcpb` kind
   writes need `root` once a pin or a second root exists; an open modeler saves where it loaded.
 - **Startup only `stat`s**, because an account-installed plugin starts in every project.

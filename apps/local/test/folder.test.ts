@@ -702,3 +702,87 @@ test("whereami: the workspace, and the recent folders (their paths in the plugin
   assert.deepEqual(bare.recents, []);
   assert.equal(bare.stateFile, undefined);
 });
+
+// ── rule e: the only recent folder (mcpb kind) ──────────────────────────────
+
+test("mcpb kind, nothing named: the only recent folder is used (rule e); `root` and the pin still win", async () => {
+  const { home, repo } = sandbox();
+  const recent = repo("home/recent");
+  const other = repo("home/other");
+  const pinned = repo("home/pinned");
+  const { places } = placesFor(home, { recents: [recent] });
+  // one extension process, two conversations in it (Desktop starts it once for its chats)
+  const folders = state({ home, cwd: "/" }, { kind: "mcpb", places });
+  const first = await folders.resolve();
+  assert.ok(first.ok && first.root === recent && first.via === "e", JSON.stringify(first));
+  const write = await folders.resolve({ write: true });
+  assert.ok(write.ok && write.root === recent, "a write without root goes to the one folder in use");
+  const report = await folders.report(recent);
+  assert.deepEqual(report.detected, { root: recent, rule: "e" });
+  assert.deepEqual(
+    report.rules.map((r) => r.id),
+    ["a", "b", "c", "d", "e"],
+    "whereami lists rule e after the four",
+  );
+  // the second conversation names its folder: `root` wins
+  const argued = await folders.resolve({ root: other });
+  assert.ok(argued.ok && argued.root === other && argued.via === "root");
+  // and pins one: the pin wins, and the first conversation's write without root is refused
+  assert.ok(folders.pin(pinned).ok);
+  const read = await folders.resolve();
+  assert.ok(read.ok && read.root === pinned && read.via === "pin");
+  const refused = await folders.resolve({ write: true });
+  assert.ok(!refused.ok && refused.code === "folder/root-required", "the mcpb write rules stay");
+  const named = await folders.resolve({ write: true, root: recent });
+  assert.ok(named.ok && named.root === recent);
+
+  // by now the recent folders are three: another process asks the user
+  const three = await state({ home, cwd: "/" }, { kind: "mcpb", places }).resolve();
+  assert.ok(!three.ok && three.code === "folder/not-found", "three recent folders: the start answer");
+  // a process whose one recent folder is `recent`, with a client that answers roots/list with none: rule e
+  const empty = state(
+    { home, cwd: "/" },
+    { kind: "mcpb", places: placesFor(home, { recents: [recent] }).places, roots: roots() },
+  );
+  const again = await empty.resolve({ write: true });
+  assert.ok(again.ok && again.root === recent && again.via === "e", "an empty roots/list names no folder");
+});
+
+test("rule e never applies with roots, CLAUDE_PROJECT_DIR, two recent folders or in the plugin kind", async () => {
+  const { home, repo } = sandbox();
+  const recent = repo("home/recent");
+  const second = repo("home/second");
+  const project = join(home, "project");
+  mkdirSync(project);
+  const one = placesFor(home, { recents: [recent] }).places;
+  const notFound = async (label: string, folders: FolderState, note: RegExp | undefined): Promise<string> => {
+    const answer = await folders.resolve();
+    assert.ok(!answer.ok && answer.code === "folder/not-found", `${label}: ${JSON.stringify(answer)}`);
+    const e = (answer.facts?.searched as Array<{ rule: string; input: string; result: string }>).find(
+      (r) => r.rule === "e",
+    );
+    if (note === undefined) assert.equal(e, undefined, `${label}: no rule e`);
+    else assert.match(`${e?.input ?? ""} -> ${e?.result ?? ""}`, note, `${label}: rule e's line`);
+    assert.ok(answer.message.includes(`- a recent designIQ folder ${recent}: call use_folder`), `${label}: listed`);
+    return answer.message;
+  };
+  await notFound("roots", state({ home, cwd: "/" }, { kind: "mcpb", places: one, roots: roots(project) }), /skipped/);
+  await notFound(
+    "project",
+    state({ home, claudeProjectDir: project, cwd: "/" }, { kind: "mcpb", places: one }),
+    /skipped/,
+  );
+  await notFound("plugin", state({ home, cwd: "/" }, { kind: "plugin", places: one }), undefined);
+  const two = placesFor(home, { recents: [recent, second] }).places;
+  const message = await notFound("two", state({ home, cwd: "/" }, { kind: "mcpb", places: two }), /2 recent folders/);
+  assert.ok(message.includes(`- a recent designIQ folder ${second}: call use_folder`), "two: both listed");
+  const failed = state(
+    { home, cwd: "/" },
+    { kind: "mcpb", places: one, roots: async () => Promise.reject(new Error("no roots today")) },
+  );
+  await notFound("roots failed", failed, /skipped/);
+  // the only recent folder lost its designiq.yml: nothing to use
+  rmSync(join(recent, "designiq.yml"));
+  const gone = await state({ home, cwd: "/" }, { kind: "mcpb", places: one }).resolve();
+  assert.ok(!gone.ok && gone.code === "folder/not-found");
+});
