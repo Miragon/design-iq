@@ -18,9 +18,12 @@ without a version, so
 `https://github.com/Miragon/design-iq/releases/latest/download/design-iq-local.mcpb` stays one
 link (`.github/workflows/release-please.yml`, jobs `mcpb` and `mcpb-release`). Its users read
 [designIQ local in Claude Desktop](../../docs/designiq-local.md). It is unsigned (signing does not
-work in Claude Desktop yet), claims macOS only (Windows is not claimed), and checks for no updates.
-CI builds it twice and runs its smoke test on Node 24 and 20 (`local-mcpb`), and runs this suite
-on macOS (`local-macos`); both jobs are advisory, not yet required checks. The design's
+work in Claude Desktop yet) and checks for no updates. Its manifest lists macOS, Windows and Linux;
+on Windows the tools work and the modelers are not checked yet (the checks W1 to W6 of the
+[Windows notes](../../docs/local-designiq-design.md#windows) are pending). CI builds it twice and
+runs its smoke test on Node 24 and 20 (`local-mcpb`), runs this suite on macOS (`local-macos`),
+and runs `test:portable` with the smoke test on that `.mcpb` on Windows (`local-windows`); all
+three jobs are advisory, not yet required checks. The design's
 [pending checks](../../docs/local-designiq-design.md#pending-checks) (the real Claude Desktop and
 Claude Code runs) are still open, and the package is not on npm (see [npm](#npm)).
 
@@ -101,7 +104,8 @@ use: a recent designIQ folder, the designIQ workspace `~/designIQ` (created with
 you said yes), or another folder it passes with `use_folder`. When exactly one recent folder exists
 and the chat names none, it is used without asking; every result names the folder it acted on, and
 says when it is that one. The recent folders are kept as paths only, in a state file outside the
-repositories (`~/Library/Application Support/designIQ/state.json` on macOS). `whereami` shows what
+repositories (`~/Library/Application Support/designIQ/state.json` on macOS,
+`%LOCALAPPDATA%\designIQ\state.json` on Windows). `whereami` shows what
 the server sees. The widget key file appears next to `server/index.js` in the installed extension on
 the first start; `node server/index.js rotate-key` there replaces it. The running extension refuses
 its modelers from then on: quit and reopen Claude Desktop so it serves the new key (turning the
@@ -175,7 +179,12 @@ has nothing to start outside the monorepo; from a checkout, point a Claude Code 
 ## Tests
 
 `pnpm --filter @miragon/design-iq-local test` runs them all with `node:test`; the root `pnpm test`
-includes them. The design's [CI tests](../../docs/local-designiq-design.md#ci-tests) live here:
+includes them. `test:portable` runs the suites that hold on Windows too (CI's `local-windows`),
+without the plugin kind's guard and plugin suites, which parse POSIX shells; the win32 branches
+are tested on every platform with the platform and the path flavour injected
+(`windows-paths.test.ts`, and the `win32` cases of the write path, lock, create, widget key and
+recent folders), and `windows-fs.test.ts` runs on Windows only. The design's
+[CI tests](../../docs/local-designiq-design.md#ci-tests) live here:
 
 | CI test                                      | Where                                                                                                                               |
 | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
@@ -186,3 +195,4 @@ includes them. The design's [CI tests](../../docs/local-designiq-design.md#ci-te
 | The guard's fail-closed test and its latency | `guard-fail-closed.test.ts`, `guard-latency.test.ts`                                                                                |
 | The instruction-drift test                   | `server.test.ts` (against `tools/list`, the instructions, the plugin's skill and guard)                                             |
 | The bridge test                              | `apps/web/test/widget-bridge.test.ts`                                                                                               |
+| Windows                                      | `test:portable` on `windows-latest` (`local-windows`), `windows-fs.test.ts` (a model held from PowerShell)                          |

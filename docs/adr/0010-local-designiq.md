@@ -175,8 +175,9 @@ reused module logs to stderr ([code layout][d-code]).
 The npm package follows designIQ's major. The plugin, a new `design-iq-local` in the Miragon/skills
 marketplace (2026-12-03), starts it with `npx` and so needs Node 20 or later; the `design-iq` skills
 plugin is unchanged. The `.mcpb` bundles it and runs in Claude.app's own Node (verified 2026-12-04),
-a release asset, since the directory no longer accepts `.mcpb` submissions. Windows is a risk, not a
-claim, until a Windows run passes the spike 3 plan ([distribution][d-dist]).
+a release asset, since the directory no longer accepts `.mcpb` submissions. On Windows the tools are
+claimed as far as CI on `windows-latest` proves them, and the modelers are not until a run on a
+real Windows machine passes the checks W1 to W6 (2026-12-05, [Windows][d-win]).
 
 ### 10. Phases
 
@@ -265,7 +266,7 @@ comment on [claude-ai-mcp#274][cam274]; the **real widgets** in a local run, and
 [d-text]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#text-lane
 [d-widgets]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#widget-changes
 [d-code]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#code-layout
-[d-dist]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#distribution
+[d-win]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#windows
 [d-phases]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#phases
 [d-ci]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#ci-tests
 [d-pending]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#pending-checks
