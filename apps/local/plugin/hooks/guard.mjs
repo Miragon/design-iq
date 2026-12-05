@@ -1534,9 +1534,14 @@ class Guard {
     // find ... | xargs cat: xargs runs the command on every file find names
     if (input && words.slice(0, at).some((w) => programName(w) === "xargs")) {
       const from = programIndex(input.words);
-      // the program gets the names find prints; a folder it names itself is still read whole
+      // the program gets the names find prints (a folder read whole by a recursive reader); a folder
+      // it names itself is still read whole
       if (programName(input.words[from] ?? "") === "find") {
-        return this.find(input.words.slice(from + 1), cwd) ?? (plan ? this.reader(plan, cwd, undefined) : undefined);
+        const findArgs = input.words.slice(from + 1);
+        return (
+          this.find(findArgs, cwd) ??
+          (plan ? (this.fedFolder(plan, findArgs, cwd) ?? this.reader(plan, cwd, undefined)) : undefined)
+        );
       }
     }
     if (GREPS.has(program) || SEARCHERS.has(program)) return this.search(program, args, cwd);
@@ -1552,21 +1557,109 @@ class Guard {
    */
   find(args, cwd) {
     const hit = this.findHit(args, cwd);
-    return hit ? reasons.folder({ repo: hit.repo, where: "above" }, "this find") : undefined;
+    if (hit) return reasons.folder({ repo: hit.repo, where: "above" }, "this find");
+    // a reader it runs reads the words it is given, and each entry the find hands it ({}) whole
+    for (const command of findCommands(args)) {
+      const at = programIndex(command);
+      const program = programName(command[at] ?? "");
+      const plan = READERS.has(program) ? readerPlan(program, command.slice(at + 1)) : undefined;
+      if (!plan) continue;
+      const own = { ...plan, sources: plan.sources.filter((s) => !s.word.includes("{}")) };
+      const reason =
+        this.reader(own, cwd, undefined) ??
+        (plan.sources.length > own.sources.length ? this.fedFolder(plan, args, cwd) : undefined);
+      if (reason) return reason;
+    }
+    return undefined;
   }
 
   /**
-   * The start of a find that reaches a models folder its expression does not leave out.
+   * The start of a find that reaches the model files of a models folder its expression does not
+   * leave out (within its -maxdepth).
    * @param {string[]} args the words after "find" @param {string} cwd @returns {SourceHit | undefined}
    */
   findHit(args, cwd) {
-    const { starts, leavesOut, excludes } = parseFind(args);
+    const { starts, leavesOut, excludes, maxdepth } = parseFind(args);
     if (leavesOut) return undefined;
     for (const start of starts.length > 0 ? starts : ["."]) {
       const hit = this.sourceHit(start, cwd, excludes);
-      if (hit) return hit;
+      // the files directly in the models folder lie one level below it
+      const depth = hit && hit.rel !== "" ? hit.rel.split("/").length + 1 : 1;
+      if (hit && depth <= maxdepth) return hit;
     }
     return undefined;
+  }
+
+  /**
+   * A folder a find prints (or hands its -exec) that a recursive reader reads whole with the
+   * model files in it: its start or a folder on the way down to the models folder, the models
+   * folder or one in it, unless the find prunes it first, every branch of its expression is
+   * false for it (-type f, a name or path test, -maxdepth, -mindepth), or the reader's own
+   * exclude options leave the models folder out.
+   * @param {string[]} args the words after "find" @param {string} cwd @param {Exclusion[]} excludes
+   * @returns {SourceHit | undefined}
+   */
+  findFolderHit(args, cwd, excludes) {
+    const find = parseFind(args);
+    const prints = (/** @type {{ path?: string, name?: string }} */ folder, /** @type {number} */ depth) =>
+      depth >= find.mindepth &&
+      depth <= find.maxdepth &&
+      (find.complex || find.selecting.some((b) => selectsFolder(b, folder)));
+    for (const start of find.starts.length > 0 ? find.starts : ["."]) {
+      const reached = this.sourceHit(start, cwd, []);
+      if (!reached) continue;
+      if (isPattern(this.expand(start, cwd))) {
+        // a glob's starts are folders the shell names on the way to the models folder, whatever their names
+        if (find.maxdepth >= 0 && (find.complex || find.selecting.some((b) => selectsFolder(b, {})))) return reached;
+        continue;
+      }
+      const top = start.replace(/(?<=.)\/+$/, "");
+      const parts = reached.rel === "" ? [] : reached.rel.split("/");
+      const models = join(reached.source, ...parts);
+      // the folders on the way down from the start to the models folder, that folder and those in it
+      const way = [
+        ...parts.map((_, d) => parts.slice(0, d).join("/")),
+        reached.rel,
+        ...foldersIn(models, BELOW_DEPTH).map((f) => joinRel(reached.rel, f)),
+      ];
+      const prunedAt = (/** @type {string} */ rel) =>
+        rel
+          .split("/")
+          .some((_, k, all) =>
+            find.excludes.some((e) => e.subtree && excludedBy(e, top, all.slice(0, k + 1).join("/"))),
+          );
+      for (const rel of way) {
+        const depth = rel === "" ? 0 : rel.split("/").length;
+        if (depth > 0 && prunedAt(rel)) continue;
+        const path = depth === 0 ? start : joinRel(top, rel);
+        if (!prints({ path, name: depth === 0 ? posix.basename(top) || top : posix.basename(rel) }, depth)) continue;
+        // what of the models folder lies below this folder ("" when it lies in it)
+        const below = depth < parts.length ? parts.slice(depth).join("/") : "";
+        if (excludesLeaveOut(excludes, path, below)) continue;
+        return { ...reached, spelled: path, source: resolve(cwd, this.expand(path, cwd)), rel: below };
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * A recursive reader the find in front of it hands folders (a pipe, -exec ... {}, xargs): the
+   * folders it prints that hold model files (findFolderHit).
+   * @param {ReaderPlan} plan @param {string[]} args the words after "find" @param {string} cwd
+   * @returns {string | undefined}
+   */
+  fedFolder(plan, args, cwd) {
+    if (plan.recurses === false) return undefined;
+    const hit = this.findFolderHit(args, cwd, plan.excludes);
+    if (!hit) return undefined;
+    const path = joinRel(hit.spelled.replace(/(?<=.)\/+$/, "") || ".", hit.rel);
+    return reasons.reader(
+      plan,
+      hit,
+      hit.rel === ""
+        ? undefined
+        : `in the find that hands it folders, printing files only (-path ${path} -prune -o -type f -print)`,
+    );
   }
 
   /**
@@ -1582,11 +1675,16 @@ class Guard {
   reader(plan, cwd, input) {
     const from = input ? programIndex(input.words) : -1;
     if (plan.fed && input && programName(input.words[from] ?? "") === "find") {
-      const hit = this.findHit(input.words.slice(from + 1), cwd);
+      const args = input.words.slice(from + 1);
+      const hit = this.findHit(args, cwd);
       if (hit) {
         const path = hit.rel === "" ? "" : joinRel(hit.spelled.replace(/(?<=.)\/+$/, "") || ".", hit.rel);
-        return reasons.reader(plan, hit, path && `in the find that feeds it (-path ${path} -prune -o -print)`);
+        // a reader that reads a folder whole needs a find that prints no folder that holds the models
+        const print = plan.recurses === false ? "-print" : "-type f -print";
+        return reasons.reader(plan, hit, path && `in the find that feeds it (-path ${path} -prune -o ${print})`);
       }
+      const reason = this.fedFolder(plan, args, cwd);
+      if (reason) return reason;
     }
     for (const { word, dirs, excludes } of plan.sources) {
       if (isRemote(word)) continue;
@@ -1997,21 +2095,56 @@ function inModels(repo, p) {
 }
 
 /**
+ * @typedef {object} FindPlan what a find reads and prints
+ * @property {string[]} starts its start folders
+ * @property {boolean} leavesOut its expression keeps the model files out by itself
+ * @property {Exclusion[]} excludes what it leaves out as a program's exclude option does
+ * @property {string[][]} selecting the branches of its expression that print an entry or hand it to an action
+ * @property {boolean} complex an expression with parentheses or a comma, which is not judged
+ * @property {number} maxdepth -maxdepth (Infinity without it)
+ * @property {number} mindepth -mindepth (0 without it)
+ * @property {boolean} follow -L or -follow: it follows links
+ */
+
+/** find's options that hold for the whole expression wherever they stand, with the words they take */
+const FIND_GLOBALS = /** @type {Readonly<Record<string, number>>} */ ({
+  "-maxdepth": 1,
+  "-mindepth": 1,
+  "-depth": 0,
+  "-d": 0,
+  "-follow": 0,
+  "-xdev": 0,
+  "-mount": 0,
+  "-noleaf": 0,
+  "-ignore_readdir_race": 0,
+  "-noignore_readdir_race": 0,
+  "-regextype": 1,
+  "-warn": 0,
+  "-nowarn": 0,
+  "-daystart": 0,
+});
+/** find's tests and actions that take a word, which is no part of the expression's structure */
+const FIND_VALUE_TESTS = setOf(
+  "-amin -anewer -atime -cmin -cnewer -ctime -fstype -gid -group -ilname -inum -iregex -links -lname -mmin -mtime " +
+    "-newer -perm -regex -samefile -size -uid -used -user -context -fprint -fprint0 -fls -printf -files0-from",
+);
+
+/**
  * A find's start folders and whether its expression keeps the model files out by
  * itself. The expression is read branch by branch (the parts -o separates): an entry
  * a branch selects is printed or handed to its action, so every branch has to look for
- * folders only (-type d) or have a name test that no model can match. A branch that
- * only prunes (no action of its own, an action elsewhere) selects nothing. A negated test (! or -not)
+ * folders only (-type d) or have a name test that no model can match. A branch without an
+ * action, when there is one elsewhere, selects nothing. A negated test (! or -not)
  * limits nothing, and an expression with parentheses or a comma is not judged.
  * What it leaves out as a program's exclude option does: the folders the prune branches
- * that come first name (find does not enter them), and in an expression without -o
- * the entries a negated name or path test names.
- * @param {string[]} args the words after "find"
- * @returns {{ starts: string[], leavesOut: boolean, excludes: Exclusion[] }}
+ * that come first name (find does not enter them; with -depth, -prune does nothing), and in
+ * an expression without -o the entries a negated name or path test names.
+ * @param {string[]} args the words after "find" @returns {FindPlan}
  */
 function parseFind(args) {
   let i = 0;
-  while (i < args.length && /^-[HLP]$|^-O\d$/.test(args[i] ?? "")) i++;
+  let follow = false;
+  for (; i < args.length && /^-[HLP]$|^-O\d$/.test(args[i] ?? ""); i++) if (args[i] === "-L") follow = true;
   if (args[i] === "-D") i += 2;
   /** @type {string[]} */
   const starts = [];
@@ -2023,6 +2156,9 @@ function parseFind(args) {
   /** @type {string[][]} */
   const branches = [[]];
   let complex = false;
+  let maxdepth = Infinity;
+  let mindepth = 0;
+  let depthFirst = false;
   for (let j = i; j < args.length; j++) {
     const a = args[j] ?? "";
     const branch = branches[branches.length - 1] ?? [];
@@ -2033,15 +2169,29 @@ function parseFind(args) {
       branch.push(a);
       while (j + 1 < args.length && args[j + 1] !== ";" && !(args[j + 1] === "+" && args[j] === "{}")) j++;
       j++;
-    } else branch.push(a);
+    } else if (Object.hasOwn(FIND_GLOBALS, a)) {
+      const n = Number(args[j + 1]);
+      if (a === "-maxdepth" && Number.isInteger(n)) maxdepth = Math.min(maxdepth, n);
+      if (a === "-mindepth" && Number.isInteger(n)) mindepth = Math.max(mindepth, n);
+      if (a === "-depth" || a === "-d") depthFirst = true;
+      if (a === "-follow") follow = true;
+      j += FIND_GLOBALS[a] ?? 0;
+    } else {
+      // -delete turns -depth on
+      if (a === "-delete") depthFirst = true;
+      branch.push(a);
+    }
   }
   // without an action anywhere, find prints every entry the whole expression is true for, a pruned one too
   const acts = branches.some((b) => b.some((a) => FIND_ACTIONS.has(a)));
-  const prunes = (/** @type {string[]} */ b) => acts && b.includes("-prune") && !b.some((a) => FIND_ACTIONS.has(a));
-  const leavesOut = !complex && branches.every((b) => prunes(b) || narrows(b));
+  const silent = (/** @type {string[]} */ b) => acts && !b.some((a) => FIND_ACTIONS.has(a));
+  const prunes = (/** @type {string[]} */ b) => !depthFirst && silent(b) && b.includes("-prune");
+  const selecting = branches.filter((b) => !silent(b));
+  const leavesOut = !complex && selecting.every(narrows);
   /** @type {Exclusion[]} */
   const excludes = [];
-  if (complex) return { starts, leavesOut, excludes };
+  const plan = { starts, leavesOut, excludes, selecting, complex, maxdepth, mindepth, follow };
+  if (complex) return plan;
   // a prune is reached only when the branches before it are false: those that prune first
   for (const b of branches) {
     if (!prunes(b)) break;
@@ -2055,7 +2205,86 @@ function parseFind(args) {
       excludes.push(findExclusion(a, value, false, true));
     }
   });
-  return { starts, leavesOut, excludes };
+  return plan;
+}
+
+/**
+ * One branch of a find's expression can be true for a folder: none of its tests is surely false
+ * for it (-type, a name or path test, negated or not); the others may be either.
+ * @param {string[]} branch @param {{ path?: string, name?: string }} folder as find prints it, and its name
+ *   (unknown for a folder a glob names)
+ */
+function selectsFolder(branch, folder) {
+  for (let j = 0; j < branch.length; j++) {
+    let a = branch[j] ?? "";
+    let negate = false;
+    while ((a === "!" || a === "-not") && j + 1 < branch.length) {
+      negate = !negate;
+      a = branch[++j] ?? "";
+    }
+    const value = branch[j + 1];
+    /** @type {boolean | undefined} */
+    let result;
+    if ((a === "-type" || a === "-xtype") && value !== undefined) {
+      result = value.split(",").includes("d");
+      j++;
+    } else if (FIND_NAME_TESTS.has(a) && value !== undefined) {
+      const path = /path|wholename/.test(a);
+      const text = path ? folder.path : folder.name;
+      result = text === undefined ? undefined : globRegExp(value, path, a.startsWith("-i"))?.test(text);
+      j++;
+    } else if (FIND_VALUE_TESTS.has(a) || /^-newer[a-zB]{2}$/.test(a)) j++;
+    else if (a === "-fprintf") j += 2;
+    if (result !== undefined && result === negate) return false;
+  }
+  return true;
+}
+
+/**
+ * The commands a find runs on what it finds: the words after each -exec, -execdir, -ok and
+ * -okdir, up to its ; or {} +.
+ * @param {string[]} args the words after "find" @returns {string[][]}
+ */
+function findCommands(args) {
+  /** @type {string[][]} */
+  const out = [];
+  for (let j = 0; j < args.length; j++) {
+    if (!FIND_EXEC.has(args[j] ?? "")) continue;
+    const words = [];
+    for (j++; j < args.length && args[j] !== ";" && !(args[j] === "+" && args[j - 1] === "{}"); j++) {
+      words.push(args[j] ?? "");
+    }
+    out.push(words);
+  }
+  return out;
+}
+
+/**
+ * The folders in `dir`, "/"-separated below it, down to `depth` levels: hidden and node_modules
+ * folders left out (model discovery skips them), at most 200.
+ * @param {string} dir @param {number} depth @returns {string[]}
+ */
+function foldersIn(dir, depth) {
+  /** @type {string[]} */
+  const out = [];
+  /** @param {string} rel @param {number} level */
+  const walk = (rel, level) => {
+    if (level >= depth || out.length >= 200) return;
+    let entries;
+    try {
+      entries = readdirSync(rel === "" ? dir : join(dir, ...rel.split("/")), { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (!e.isDirectory() || e.name.startsWith(".") || e.name === "node_modules" || out.length >= 200) continue;
+      const sub = joinRel(rel, e.name);
+      out.push(sub);
+      walk(sub, level + 1);
+    }
+  };
+  walk("", 0);
+  return out;
 }
 
 /**
@@ -2275,7 +2504,15 @@ function readerPlan(program, args) {
       const p = parseOptions(args, "HFOIEMRCD", setOf("--format --file --pattern-file --message --owner --directory"));
       const copy = hasOption(p, ["-p", "--pass-through"]);
       if (!copy && !hasOption(p, ["-o", "--create"])) return undefined;
-      return { verb: copy ? "copies" : "archives", sources: [], fed: true, excludes: [], patterns: new Set() };
+      // cpio reads each name it is handed as that entry alone
+      return {
+        verb: copy ? "copies" : "archives",
+        sources: [],
+        fed: true,
+        recurses: false,
+        excludes: [],
+        patterns: new Set(),
+      };
     }
     case "rsync":
       return rsyncPlan(args);
@@ -2439,6 +2676,7 @@ function zipPlan(args) {
     verb: "archives",
     sources: recursive ? sourcesOf(operands) : [],
     fed,
+    recurses: recursive,
     excludes,
     patterns,
     option: (_name, path) => `with -x '${path}/*'`,
@@ -2490,7 +2728,9 @@ function rsyncPlan(args) {
   const from = optionValues(p, ["--files-from"]);
   if (from.length > 0) {
     const fed = from.some((o) => isStdin(o.value));
-    return fed ? { verb: "copies", sources: [], fed, excludes: [], patterns: new Set() } : undefined;
+    // --files-from turns off the recursion -a brings; only -r itself reads a listed folder whole
+    const recurses = hasOption(p, ["-r", "--recursive"]);
+    return fed ? { verb: "copies", sources: [], fed, recurses, excludes: [], patterns: new Set() } : undefined;
   }
   if (p.operands.length < 2) return undefined;
   /** @type {Exclusion[]} */
