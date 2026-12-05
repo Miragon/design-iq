@@ -1244,3 +1244,52 @@ test("zip's -ws keeps the * of an -x pattern within one folder level, and -nw co
     allowed(bash(command), `standard repo root: ${command}`);
   }
 });
+
+test("rsync applies its filter rules in order, the first that matches deciding, and copies nothing on a dry run", () => {
+  for (const command of [
+    // "!" and clear empty the list; an include that can name a model file lets it through
+    `rsync -a --exclude=processes --exclude='!' . ${dest}/x`,
+    `rsync -a -f '- processes' -f clear . ${dest}/x`,
+    `rsync -a -f '- processes' -f '!' . ${dest}/x`,
+    `rsync -a --include='*/' --include='order.bpmn' --exclude='*' . ${dest}/x`,
+    `rsync -a --include='*/' --include='*.b*' --exclude='*' . ${dest}/x`,
+    `rsync -a -f '+ **/order.bpmn' -f '+ */' -f '- *' . ${dest}/x`,
+    // a rule that ends in "/" matches folders only, a modifier changes what a rule does
+    `rsync -a ${everyExtension((g) => `--exclude='${g}/'`)} . ${dest}/x`,
+    `rsync -a -f '-! processes' . ${dest}/x`,
+    // the recursion -a brings, turned off and on again
+    `rsync -r . ${dest}/x`,
+    `rsync --archive . ${dest}/x`,
+    `rsync --no-r -a . ${dest}/x`,
+    `rsync -d processes/ ${dest}/x`,
+    `rsync -a --dry-run --write-batch=${dest}/b . ${dest}/x`,
+  ]) {
+    denied(bash(command), `standard repo root: ${command}`);
+  }
+  // -R keeps the source's path as spelled: an anchored exclude names the models folder by all of it
+  denied(
+    bash(`rsync -aR --exclude=/${basename(root)}/processes ${root} ${dest}/x`, outside.root),
+    "no repo: rsync -R of the repository by its absolute path, the exclude anchored at its name",
+  );
+  for (const command of [
+    `rsync -aR --exclude=${root}/processes ${root} ${dest}/x`,
+    `rsync -aR --exclude=/${basename(root)}/processes ${dirname(root)}/./${basename(root)} ${dest}/x`,
+  ]) {
+    allowed(bash(command, outside.root), `no repo: ${command}`);
+  }
+  for (const command of [
+    `rsync -a --include='*/' --include='*.ts' --exclude='*' . ${dest}/x`,
+    `rsync -a --include='- processes' . ${dest}/x`,
+    `rsync -a -f 'P processes' -f '- processes' . ${dest}/x`,
+    `rsync -a --exclude=src --exclude='!' --exclude=processes . ${dest}/x`,
+    `rsync -an . ${dest}/x`,
+    `rsync -a --dry-run --stats . ${dest}/x`,
+    `rsync . ${dest}/x`,
+    `rsync -lpt . ${dest}/x`,
+    `rsync -a --no-r . ${dest}/x`,
+    `rsync -a --no-recursive . ${dest}/x`,
+    `rsync -d . ${dest}/x`,
+  ]) {
+    allowed(bash(command), `standard repo root: ${command}`);
+  }
+});
