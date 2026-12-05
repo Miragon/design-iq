@@ -867,3 +867,24 @@ test("a long option spelled as an unambiguous prefix counts as the option, as ge
     allowed(bash(command), `standard repo root: ${command}`);
   }
 });
+
+test("$PWD, ${PWD}, ~+ and ~- are the folders bash makes of them, wherever a path is read", () => {
+  for (const command of [
+    `git clone "$PWD" ${dest}/o`,
+    `git clone file://$PWD ${dest}/o`,
+    `git clone "\${PWD}/.git" ${dest}/o`,
+    `git clone ~+ ${dest}/o`,
+    `tar -C "$PWD" -czf ${dest}/o.tgz .`,
+    `tar --directory="\${PWD}" -czf ${dest}/o.tgz .`,
+    `tar czf ${dest}/o.tgz ~+`,
+    `cp -r ~+/processes ${dest}/o`,
+    `cd ${empty} && tar czf ${dest}/o.tgz ~-`,
+    `cd ${empty} && cp -r $OLDPWD ${dest}/o`,
+    "cat ~+/processes/order.bpmn",
+  ]) {
+    denied(bash(command), `standard repo root: ${command}`);
+  }
+  for (const command of [`tar -C "$PWD/src" -czf ${dest}/o.tgz .`, `cp -r ~+/src ${dest}/o`, "cat ~+/README.md"]) {
+    allowed(bash(command), `standard repo root: ${command}`);
+  }
+});
