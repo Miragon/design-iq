@@ -99,7 +99,7 @@ artifacts (interview, 2026-12-03; [surfaces][d-surfaces]):
 
 - **The Claude Code plugin `design-iq-local`** (server, hook, skill) for terminal, IDE, Desktop Code
   tab and Cowork's tools: only a plugin brings the hook, and terminal and IDE load no `.mcpb`.
-- **The Desktop extension "designIQ desktop" (`.mcpb`)**: only a server Desktop connects itself
+- **The Desktop extension "designIQ local" (`.mcpb`)**: only a server Desktop connects itself
   renders widgets. No folder setting: "beim installieren des plugins den ordner auszuwählen macht
   doch keinen sinn" (picking the folder at plugin install makes no sense; 2026-12-03).
 

@@ -134,6 +134,9 @@ test("tools/list: the plugin kind has the model-visible tools only, no app-only 
 
 test("tools/list: the mcpb kind adds the five app-only tools (visibility app) and the seven widget resources", async () => {
   const s = await open("mcpb ui", { kind: "mcpb", ui: true, env: { DESIGNIQ_ROOT: content } });
+  // one name for what the user sees, as the extension's manifest says it; the server id stays
+  assert.equal(s.client.getServerVersion()?.title, "designIQ local", "mcpb: serverInfo.title");
+  assert.equal(s.client.getServerVersion()?.name, "designiq-local", "mcpb: serverInfo.name");
   const { tools } = await s.client.listTools();
   assert.deepEqual(
     tools.map((t) => t.name),
@@ -255,7 +258,7 @@ test("open_*: one header line and the hint per kind and declared UI capability, 
       "plugin ui",
       { kind: "plugin", ui: true },
       "plugin",
-      /No modeler shows here: .* Claude Desktop with the designIQ desktop extension/,
+      /No modeler shows here: .* Claude Desktop with the designIQ local desktop extension/,
     ],
     ["plugin no-ui", { kind: "plugin", ui: false }, "plugin", /No modeler shows here/],
   ];
@@ -765,7 +768,7 @@ test("whereami: the plugin kind with a client that declares the UI extension say
     plugin.mcpApps,
     "the client declares io.modelcontextprotocol/ui, but the plugin kind registers no modeler widgets",
   );
-  assert.equal(plugin.modelerWidgets, "none in the plugin kind; the designIQ desktop extension has them");
+  assert.equal(plugin.modelerWidgets, "none in the plugin kind; the designIQ local desktop extension has them");
   const mcpb = await facts("whereami ui mcpb kind", { kind: "mcpb", ui: true });
   assert.match(mcpb.mcpApps, /^the client declares io\.modelcontextprotocol\/ui, so a modeler can show/);
   const none = await facts("whereami no ui plugin kind", { kind: "plugin" });

@@ -260,7 +260,7 @@ function whereamiResult(tc: ToolContext, current: FolderAnswer, report: FolderRe
     deps.kind === "mcpb"
       ? `${served} of 7${widgets?.dir ? ` from ${widgets.dir}` : " (no widget files found)"}; ` +
         `widget key ${widgets?.keyKept ? "kept in a file next to the server" : "for this process only"}`
-      : "none in the plugin kind; the designIQ desktop extension has them";
+      : "none in the plugin kind; the designIQ local desktop extension has them";
   const lines: string[] = [
     `designIQ local ${deps.version}, kind ${deps.kind} (${r.kindSource}), pid ${r.pid}, node ${r.node}, ${r.platform}, started ${r.startedAt}`,
     `client: ${client ? `${client.name} ${client.version}` : "unknown"}, protocol ${protocol ?? "unknown"}`,
