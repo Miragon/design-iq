@@ -119,10 +119,16 @@ The rule holds where the hook cannot see, too:
   looks: a clone of a remote URL, a link (`ln -s`), a move (`mv`), an archive unpacked, a
   `git worktree add` or `git checkout-index --prefix`.
 - Names an archiver or a copier reads from a list file or from a program other than `find`
-  (`git ls-files | cpio -o`, `tar -T list.txt`).
+  (`git ls-files | cpio -o`, `tar -T list.txt`, `7z a x.7z @list.txt`).
 - Programs that read or copy a whole folder beyond those the guard knows (`jar`, `rclone`,
   `mkisofs`, `npm pack`, `docker build`), a clone of a bare repository, and a content repository
-  more than three folder levels below the folder a command is given.
+  more than three folder levels below the folder a command is given, or a symbolic link that deep
+  below a folder a reader that follows links is given. A search that follows links (`grep -R`,
+  `rg -L`) is not held to where they lead.
+- What the shell brings from outside the command: functions and aliases from the user's profile,
+  variables set there that a reader takes options from (TAR_OPTIONS, ZIPOPT), git aliases from a
+  config file or `--config-env`, and a git remote an earlier command added that names a local
+  folder.
 - Claude Code's own check of an Edit, which answers before the guard runs: an Edit whose
   old_string is not in a model file, or is in it more than once, gets Claude Code's answer ("not
   found", "Found N matches") instead of the guard's. Never use Edit, or any other tool, to test
