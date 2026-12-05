@@ -29,6 +29,7 @@ import { z } from "zod";
 
 import { getDecisionTests, saveDecisionTests } from "../application/decisions.ts";
 import { modelVersion, readModel, saveModel } from "../application/models.ts";
+import { withArticle } from "../domain/article.ts";
 import { Refusal } from "../domain/refusal.ts";
 import type { ToolContext, WidgetDeps } from "./context.ts";
 import { guarded } from "./errors.ts";
@@ -93,7 +94,7 @@ function checkNotation(path: string, notation: string | undefined): void {
   if (notation === undefined || byExtension(path)?.id === notation) return;
   throw new Refusal(
     "path/wrong-notation",
-    `Refused: ${path} is not a ${byId(notation)?.noun.singular ?? notation} file; this modeler opens ${notation} models only.`,
+    `Refused: ${path} is not ${withArticle(byId(notation)?.noun.singular ?? notation)} file; this modeler opens ${notation} models only.`,
   );
 }
 

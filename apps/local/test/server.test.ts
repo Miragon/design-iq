@@ -238,6 +238,8 @@ test("open_*: one header line and the hint per kind and declared UI capability, 
   assert.ok(wrong.isError, "open_wardley_modeler on a .bpmn: refused");
   assert.match(wrong.text, /open_modeler/, "the refusal names the right tool");
   assert.equal(wrong.structured?.code, "open/wrong-notation");
+  const notStorm = await s.call("open_event_storming_modeler", { path: BPMN });
+  assert.match(notStorm.text, /is not an Event Storming board \(/, 'the refusal says "an Event Storming board"');
 });
 
 // ── the widget key and the app-only round trip ──────────────────────────────
@@ -350,6 +352,11 @@ test("the widget's read, save, conflict and version calls answer the Live Host's
   assert.ok(
     otherNotation.isError && /bpmn models only/.test(otherNotation.text),
     "a widget opens its own notation only",
+  );
+  const notStorm = await s.call("get_model_content", { path: BPMN, notation: "event-storming" });
+  assert.ok(
+    notStorm.isError && /is not an Event Storming board file/.test(notStorm.text),
+    'the refusal says "an Event Storming board"',
   );
   writeFileSync(join(content, BPMN), original);
 

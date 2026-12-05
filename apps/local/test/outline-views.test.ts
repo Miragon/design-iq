@@ -7,6 +7,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { NOTATIONS } from "@designiq/notations";
+
+import { withArticle } from "../src/domain/article.ts";
 import { utf8Bytes } from "../src/domain/outline/budget.ts";
 import { fitBudget, outline } from "../src/domain/outline/index.ts";
 import { jsonErrorOffset } from "../src/domain/outline/json-error.ts";
@@ -530,6 +533,40 @@ test("a view that does not apply to the notation is refused as outline/view-not-
     refused(key, { kind: "rules" }, "outline/view-not-supported");
   for (const key of ["wardley", "storm", "tt", "cm", "vc", "board", "dmn"])
     refused(key, { kind: "section", id: "s0" }, "outline/view-not-supported");
+});
+
+test('a refusal names the notation with "a" or "an" as it is spoken: an Event Storming, a Wardley Map', () => {
+  const section = { kind: "section", id: "s0" } as const;
+  assert.match(refused("storm", section, "outline/view-not-supported"), /is an Event Storming\.$/);
+  assert.match(refused("storm", { kind: "rules" }, "outline/view-not-supported"), /is an Event Storming\.$/);
+  assert.match(refused("wardley", section, "outline/view-not-supported"), /is a Wardley Map\.$/);
+  for (const key of ["wardley", "storm", "tt", "cm", "vc", "board"]) {
+    for (const view of [section, { kind: "rules" } as const]) {
+      assert.doesNotMatch(refused(key, view, "outline/view-not-supported"), /\ba [AEIOU]/, `${key} ${view.kind}`);
+    }
+  }
+  // every label and noun of the registry: a new notation fails here until its article is checked
+  const spoken: Record<string, string> = {
+    "BPMN 2.0": "a",
+    process: "a",
+    DMN: "a",
+    decision: "a",
+    "Wardley Map": "a",
+    "Team Topology": "a",
+    "Event Storming": "an",
+    "Event Storming board": "an",
+    "Context Map": "a",
+    "Value Chain": "a",
+    Markdown: "a",
+    document: "a",
+    Board: "a",
+    board: "a",
+  };
+  for (const n of NOTATIONS) {
+    for (const phrase of [n.label, n.noun.singular]) {
+      assert.equal(withArticle(phrase), `${spoken[phrase] ?? "(not listed)"} ${phrase}`, `${n.id}: ${phrase}`);
+    }
+  }
 });
 
 test("an unknown id is refused with the closest ids only; an ambiguous name with the ids it names", () => {

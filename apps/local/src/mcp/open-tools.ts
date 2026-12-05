@@ -21,6 +21,7 @@ import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
+import { withArticle } from "../domain/article.ts";
 import type { Kind } from "../domain/folder.ts";
 import { Refusal } from "../domain/refusal.ts";
 import type { ToolContext } from "./context.ts";
@@ -109,7 +110,7 @@ export function registerOpenTools(server: McpServer, tc: ToolContext, served: re
           const other = MCP_APP_WIDGETS.find((w) => w.notation === notation);
           throw new Refusal(
             "open/wrong-notation",
-            `Refused: ${path} is not a ${n?.noun.singular ?? widget.notation} (${n?.extensions.join(" ") ?? ""}).` +
+            `Refused: ${path} is not ${withArticle(n?.noun.singular ?? widget.notation)} (${n?.extensions.join(" ") ?? ""}).` +
               (other ? ` Open it with ${other.tool}.` : notation !== undefined ? " Its notation has no modeler." : ""),
           );
         }
