@@ -7,8 +7,10 @@
  * calls. Every result, error text and stderr line is recorded for the leak sweeps.
  *
  * The server's environment is the SDK's default (HOME, PATH, ...) plus what a test
- * names, with HOME moved to a folder of its own: no CLAUDE_* or DESIGNIQ_* of the
- * shell running the tests reaches it.
+ * names, with HOME (and USERPROFILE) moved to a folder of its own and the state file of
+ * the recent folders to another (DESIGNIQ_STATE_DIR): no CLAUDE_* or DESIGNIQ_* of the
+ * shell running the tests reaches it, and no session reads or writes the runner's
+ * state. A test that shares a state folder between sessions names it in `env`.
  */
 import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -154,10 +156,11 @@ export class Session {
     const args = [SERVER, "--kind", kind, "--key-dir", opts.keyDir ?? tempDir("designiq-key-")];
     if (kind === "mcpb") args.push("--widgets", opts.widgets ?? widgetFixture());
     args.push(...(opts.extraArgs ?? []));
+    const home = opts.env?.HOME ?? homeDir();
     const transport = new StdioClientTransport({
       command: opts.launch?.command ?? process.execPath,
       args: opts.launch ? [...opts.launch.args] : args,
-      env: { HOME: homeDir(), ...(opts.env ?? {}) },
+      env: { HOME: home, USERPROFILE: home, DESIGNIQ_STATE_DIR: tempDir("designiq-state-"), ...(opts.env ?? {}) },
       cwd: opts.cwd ?? tempDir("designiq-cwd-"),
       stderr: "pipe",
     });

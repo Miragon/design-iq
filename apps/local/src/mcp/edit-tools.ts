@@ -8,8 +8,8 @@
  *   layout_model         a BPMN diagram tidied or redrawn
  *
  * Model-visible: what changed (derived elements, edges, sections; the engine's
- * change lines), the save's sanitized findings, the new version. Never the file's
- * text, before or after. Every write goes through the write path: path gate, lock,
+ * change lines), the save's sanitized findings, the new version and the folder it
+ * acted on (folderLine). Never the file's text, before or after. Every write goes through the write path: path gate, lock,
  * compare-and-set, the save gate with lint "block" unless the caller says "warn".
  */
 import { byId, NOTATIONS } from "@designiq/notations";
@@ -21,7 +21,7 @@ import { editText, type EditTextAnswer } from "../application/text-edit.ts";
 import type { ToolContext } from "./context.ts";
 import { guarded } from "./errors.ts";
 import { rootArg } from "./folder-tools.ts";
-import { pathArg } from "./model-tools.ts";
+import { folderFacts, folderLine, inFolder, pathArg } from "./model-tools.ts";
 import { count, modelResult, refusalResult, type ToolResult } from "./results.ts";
 
 const NOTATION_IDS = NOTATIONS.map((n) => n.id) as [string, ...string[]];
@@ -152,21 +152,25 @@ export function registerEditTools(server: McpServer, tc: ToolContext): void {
       "edit_text",
       async (args: { path: string; find: string; replace: string; baseVersion?: string; root?: string }) => {
         const at = await tc.repoFor("edit_text", { root: args.root, write: true });
-        const out = await editText(at.ctx, {
-          path: args.path,
-          find: args.find,
-          replace: args.replace,
-          ...(args.baseVersion !== undefined ? { baseVersion: args.baseVersion } : {}),
-        });
+        const out = await inFolder(at, () =>
+          editText(at.ctx, {
+            path: args.path,
+            find: args.find,
+            replace: args.replace,
+            ...(args.baseVersion !== undefined ? { baseVersion: args.baseVersion } : {}),
+          }),
+        );
+        const folder = folderLine(at);
         if (out.ok) {
           deps.log(`edit_text saved ${out.path} in ${at.ctx.repo.root}`);
-          return modelResult(editTextText(out), { ...out });
+          return modelResult(editTextText(out) + folder, { ...out, ...folderFacts(at) });
         }
-        if ("conflict" in out) return modelResult(out.message, { ...out });
+        if ("conflict" in out) return modelResult(out.message + folder, { ...out, ...folderFacts(at) });
         const ids = out.ids && out.ids.length > 0 ? `\nids: ${out.ids.join(", ")}` : "";
-        return refusalResult(out.code, `${out.message}${ids}`, {
+        return refusalResult(out.code, `${out.message}${ids}${folder}`, {
           ...(out.count !== undefined ? { count: out.count } : {}),
           ...(out.ids !== undefined ? { ids: out.ids } : {}),
+          ...folderFacts(at),
         });
       },
     ),
@@ -208,15 +212,17 @@ export function registerEditTools(server: McpServer, tc: ToolContext): void {
         root?: string;
       }) => {
         const at = await tc.repoFor("edit_model", { root: args.root, write: args.dryRun !== true });
-        const out = await editModel(at.ctx, deps.bpmnEngine, {
-          path: args.path,
-          ops: args.ops,
-          ...(args.dryRun !== undefined ? { dryRun: args.dryRun } : {}),
-          ...(args.baseVersion !== undefined ? { baseVersion: args.baseVersion } : {}),
-          ...(args.lint !== undefined ? { lint: args.lint } : {}),
-        });
+        const out = await inFolder(at, () =>
+          editModel(at.ctx, deps.bpmnEngine, {
+            path: args.path,
+            ops: args.ops,
+            ...(args.dryRun !== undefined ? { dryRun: args.dryRun } : {}),
+            ...(args.baseVersion !== undefined ? { baseVersion: args.baseVersion } : {}),
+            ...(args.lint !== undefined ? { lint: args.lint } : {}),
+          }),
+        );
         if (out.ok && out.written) deps.log(`edit_model saved ${out.path} in ${at.ctx.repo.root}`);
-        return modelResult(changeText("edit_model", out), { ...out });
+        return modelResult(changeText("edit_model", out) + folderLine(at), { ...out, ...folderFacts(at) });
       },
     ),
   );
@@ -272,17 +278,19 @@ export function registerEditTools(server: McpServer, tc: ToolContext): void {
         root?: string;
       }) => {
         const at = await tc.repoFor("layout_model", { root: args.root, write: args.dryRun !== true });
-        const out = await layoutModel(at.ctx, deps.bpmnEngine, {
-          path: args.path,
-          mode: args.mode,
-          ...(args.expand !== undefined ? { expand: args.expand } : {}),
-          ...(args.collapse !== undefined ? { collapse: args.collapse } : {}),
-          ...(args.dryRun !== undefined ? { dryRun: args.dryRun } : {}),
-          ...(args.baseVersion !== undefined ? { baseVersion: args.baseVersion } : {}),
-          ...(args.lint !== undefined ? { lint: args.lint } : {}),
-        });
+        const out = await inFolder(at, () =>
+          layoutModel(at.ctx, deps.bpmnEngine, {
+            path: args.path,
+            mode: args.mode,
+            ...(args.expand !== undefined ? { expand: args.expand } : {}),
+            ...(args.collapse !== undefined ? { collapse: args.collapse } : {}),
+            ...(args.dryRun !== undefined ? { dryRun: args.dryRun } : {}),
+            ...(args.baseVersion !== undefined ? { baseVersion: args.baseVersion } : {}),
+            ...(args.lint !== undefined ? { lint: args.lint } : {}),
+          }),
+        );
         if (out.ok && out.written) deps.log(`layout_model saved ${out.path} in ${at.ctx.repo.root}`);
-        return modelResult(changeText("layout_model", out), { ...out });
+        return modelResult(changeText("layout_model", out) + folderLine(at), { ...out, ...folderFacts(at) });
       },
     ),
   );

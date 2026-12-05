@@ -20,7 +20,7 @@ import {
   UNSEEN_BEFORE,
   unseenWords,
 } from "../domain/confirmation.ts";
-import type { FolderAnswer, FolderEnv, FolderProbe, FolderState, Kind, Via } from "../domain/folder.ts";
+import type { FolderAnswer, FolderEnv, FolderPlaces, FolderProbe, FolderState, Kind, Via } from "../domain/folder.ts";
 import { usable } from "../domain/folder.ts";
 import { Refusal } from "../domain/refusal.ts";
 import type { ContentStore } from "../ports/content-store.ts";
@@ -61,6 +61,11 @@ export interface ServerDeps {
   readonly version: string;
   readonly env: FolderEnv;
   readonly probe: FolderProbe;
+  /**
+   * The designIQ workspace and the recent folders (domain/places.ts, ports/recents.ts),
+   * which the start answer offers and rule e reads; without them it offers neither.
+   */
+  readonly places?: FolderPlaces;
   readonly store: ContentStore;
   readonly repoInit: RepoInit;
   /**

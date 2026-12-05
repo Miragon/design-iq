@@ -15,10 +15,17 @@
  *   c  MCP roots            roots/list (4 s), re-asked after list_changed, and on
  *                           every call for a client without listChanged
  *   d  the working directory
+ *   e  the only recent folder: the mcpb kind only, when nothing named a folder
+ *      (no roots offered, no DESIGNIQ_ROOT, no CLAUDE_PROJECT_DIR) and exactly
+ *      one recent designIQ folder still holds a designiq.yml; its choice ends
+ *      when this process adds another recent folder
  * Precedence per call: an explicit `root` argument, then the use_folder pin, then
- * detection. In the `mcpb` kind (one process may serve several conversations), a
- * write without `root` is refused once the process has a pin, or when the folder
- * it resolves to would make more than one root this process used. A pin or a
+ * detection. Nothing found: the start answer, which offers designIQ set up in a
+ * folder the session named, the recent designIQ folders and the designIQ workspace
+ * (domain/places.ts); every folder a call resolves to becomes a recent folder.
+ * In the `mcpb` kind (one process may serve several conversations), a write
+ * without `root` is refused once the process has a pin, or when the folder it
+ * resolves to would make more than one root this process used. A pin or a
  * `root` is held against the client's roots asked afresh, as detection is. A widget names the root it loaded from by its root id
  * (`<basename>@<8 hex>`), which maps back only to a root this process has used
  * that still holds a designiq.yml.
@@ -28,18 +35,21 @@
  * lives in FolderState, an object the server owns.
  */
 import { createHash } from "node:crypto";
-import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { placeRefusal, type Workspace } from "./places.ts";
 
 export type Kind = "mcpb" | "plugin";
 
-export type RuleId = "a" | "b" | "c" | "d";
+export type RuleId = "a" | "b" | "c" | "d" | "e";
 
 export const RULE_NAMES: Readonly<Record<RuleId, string>> = {
   a: "DESIGNIQ_ROOT",
   b: "CLAUDE_PROJECT_DIR",
   c: "MCP roots",
   d: "working directory",
+  e: "the only recent folder",
 };
 
 /** how long a roots/list request may take */
@@ -210,7 +220,7 @@ export function decide(outcomes: readonly RuleOutcome[]): Decision {
   return { candidates: [] };
 }
 
-/** the four rules in their order */
+/** rules a to d in their order (rule e, the mcpb kind's, comes from FolderState with the recent folders) */
 export function runRules(env: FolderEnv, roots: RootsAnswer | undefined, probe: FolderProbe): RuleOutcome[] {
   return [
     upwardRule("a", env.designiqRoot, probe, env.home),
@@ -218,6 +228,35 @@ export function runRules(env: FolderEnv, roots: RootsAnswer | undefined, probe: 
     rootsRule(roots, probe, env.home),
     upwardRule("d", env.cwd, probe, env.home),
   ];
+}
+
+/**
+ * Rule e, in the mcpb kind only (a desktop chat names no folder): the only recent
+ * designIQ folder, when no earlier rule found one, the client offered no root
+ * (none declared, or an empty list) and neither DESIGNIQ_ROOT (--root) nor
+ * CLAUDE_PROJECT_DIR names a folder: a folder they name without a designiq.yml is
+ * offered for set-up instead. Several recent folders decide nothing: the start
+ * answer lists them for the user to pick.
+ * `recents` are canonical content roots (FolderState checks them).
+ */
+export function recentRule(
+  env: FolderEnv,
+  roots: RootsAnswer | undefined,
+  recents: readonly string[],
+  earlier: boolean,
+): RuleOutcome {
+  const skip = (input: string): RuleOutcome => ({ id: "e", input, roots: [], note: "skipped" });
+  if (earlier) return skip("an earlier rule found a folder");
+  const launch = usable(env.designiqRoot);
+  if (launch !== undefined) return skip(`DESIGNIQ_ROOT=${launch}`);
+  const project = usable(env.claudeProjectDir);
+  if (project !== undefined) return skip(`CLAUDE_PROJECT_DIR=${project}`);
+  if (roots?.supported && roots.error !== undefined)
+    return skip("roots/list failed, so the client's folders are unknown");
+  if (roots?.supported && roots.uris.length > 0) return skip(`the client offered ${roots.uris.length} root(s)`);
+  const input = `${recents.length} recent folder${recents.length === 1 ? "" : "s"} with a designiq.yml`;
+  if (recents.length === 1) return { id: "e", input, roots: [...recents], note: "the only one" };
+  return { id: "e", input, roots: [], note: recents.length === 0 ? "none" : "several: the user picks one" };
 }
 
 /** the local paths of the roots the client offered (canonical); empty when it offered none */
@@ -278,8 +317,42 @@ export type FolderAnswer =
 /** a folder the client or the launch named, where init_content_repo may set designIQ up, and who named it */
 export interface SetUpOffer {
   readonly path: string;
-  /** the rule's name: DESIGNIQ_ROOT, CLAUDE_PROJECT_DIR, MCP roots, working directory */
+  /** the rule's name (DESIGNIQ_ROOT, CLAUDE_PROJECT_DIR, MCP roots, working directory) or WORKSPACE_SOURCE */
   readonly source: string;
+}
+
+/** the source of the designIQ workspace among the folders init_content_repo takes a yes in the chat for */
+export const WORKSPACE_SOURCE = "the designIQ workspace";
+
+/** the recent designIQ folders as folder detection sees them (ports/recents.ts) */
+export interface RecentFolders {
+  /** where they are kept */
+  readonly file: string;
+  /** newest first, each still holding a designiq.yml */
+  list(): readonly string[];
+  /** `root` becomes the newest */
+  remember(root: string): void;
+}
+
+/** what lies beyond the folders the session named (domain/places.ts) */
+export interface FolderPlaces {
+  /** the designIQ workspace, or why none is offered */
+  readonly workspace: Workspace;
+  /** the platform compares folder names without case (macOS, Windows) */
+  readonly caseInsensitive: boolean;
+  readonly recents: RecentFolders;
+}
+
+/** the designIQ workspace as an answer states it: whether it exists and holds a designiq.yml, or why it is not offered */
+export type WorkspaceFacts =
+  | { readonly path: string; readonly exists: boolean; readonly hasConfig: boolean }
+  | { readonly path: string; readonly refused: string };
+
+/** what a start answer offers beyond the folders the session named */
+export interface StartPlaces {
+  readonly workspace?: WorkspaceFacts;
+  /** the recent designIQ folders, newest first */
+  readonly recents: readonly string[];
 }
 
 /** one roots/list answer, kept for whereami */
@@ -315,6 +388,15 @@ export interface FolderReport {
   /** the other roots this process used: the paths in the plugin kind, only their
    *  count in the mcpb kind (they may belong to another conversation) */
   readonly otherRoots: readonly string[] | number;
+  /** the designIQ workspace; undefined without places */
+  readonly workspace: WorkspaceFacts | undefined;
+  /**
+   * the recent designIQ folders, by path in both kinds: the user's own list across
+   * conversations, which every start answer offers by path too
+   */
+  readonly recents: readonly string[];
+  /** the file they are kept in; undefined without places */
+  readonly stateFile: string | undefined;
 }
 
 export interface FolderStateOptions {
@@ -326,6 +408,8 @@ export interface FolderStateOptions {
   readonly log?: (line: string) => void;
   /** defaults to ROOTS_TIMEOUT_MS */
   readonly rootsTimeoutMs?: number;
+  /** the designIQ workspace and the recent folders; without them the start answer offers neither */
+  readonly places?: FolderPlaces;
 }
 
 /** how a folder path may be written, for a refusal of one that is not absolute */
@@ -341,23 +425,45 @@ const OFFER_WORDS: Readonly<Record<string, string>> = {
 
 /**
  * The next steps of a start answer, one line each: designIQ set up in a folder the
- * session named (init_content_repo, after the user's yes), then an existing
- * designIQ folder (use_folder or `root`). A later kind of offer (a default
- * workspace, recently used folders) is one more line here.
+ * session named (init_content_repo, after the user's yes), a recent designIQ folder
+ * (use_folder), the designIQ workspace (init_content_repo, which creates it after the
+ * user's yes; use_folder once it holds a designiq.yml), then an existing designIQ
+ * folder (use_folder or `root`). A workspace designIQ does not offer gets a line that
+ * says why.
  */
-export function startSteps(setUp: readonly SetUpOffer[]): string[] {
+export function startSteps(setUp: readonly SetUpOffer[], places: StartPlaces = { recents: [] }): string[] {
   const existing = 'call use_folder with its path (it may start with "~/"), or pass it as `root`';
-  if (setUp.length === 0) {
-    return [`Ask the user for the folder that holds their designIQ models, then ${existing}.`];
+  const ws = places.workspace;
+  const offered = ws !== undefined && !("refused" in ws) ? ws : undefined;
+  const init = (path: string): string =>
+    `call init_content_repo with path "${path}" and confirmed: true once they said yes.`;
+  const options = [
+    ...setUp.map((o) => `- designIQ set up in ${o.path} (${OFFER_WORDS[o.source] ?? o.source}): ${init(o.path)}`),
+    ...places.recents
+      .filter((r) => r !== offered?.path)
+      .map((r) => `- a recent designIQ folder ${r}: call use_folder with path "${r}".`),
+    ...(offered === undefined
+      ? []
+      : offered.hasConfig
+        ? [`- the designIQ workspace ${offered.path}: call use_folder with path "${offered.path}".`]
+        : offered.exists
+          ? [
+              `- the designIQ workspace ${offered.path} (designiq.yml is written there when they say yes): ${init(offered.path)}`,
+            ]
+          : [
+              `- the designIQ workspace ${offered.path} (created with its designiq.yml when they say yes): ${init(offered.path)}`,
+            ]),
+  ];
+  const refused =
+    ws !== undefined && "refused" in ws ? [`No designIQ workspace is offered: ${ws.path} ${ws.refused}.`] : [];
+  if (options.length === 0) {
+    return [`Ask the user for the folder that holds their designIQ models, then ${existing}.`, ...refused];
   }
   return [
     "Ask the user which they want:",
-    ...setUp.map(
-      (o) =>
-        `- designIQ set up in ${o.path} (${OFFER_WORDS[o.source] ?? o.source}): call init_content_repo with path ` +
-        `"${o.path}" and confirmed: true once they said yes.`,
-    ),
+    ...options,
     `- a folder that has a designiq.yml already: ${existing}.`,
+    ...refused,
   ];
 }
 
@@ -374,6 +480,9 @@ export class FolderState {
   readonly #roots: RootsSource;
   readonly #log: (line: string) => void;
   readonly #rootsTimeoutMs: number;
+  readonly #places: FolderPlaces | undefined;
+  /** the roots handed to the recent folders, each once per process */
+  readonly #remembered = new Set<string>();
   #pin: string | undefined;
   #detected: { root: string; rule: RuleId } | undefined;
   #last: Detection | undefined;
@@ -391,6 +500,7 @@ export class FolderState {
     this.#roots = options.roots;
     this.#log = options.log ?? (() => undefined);
     this.#rootsTimeoutMs = options.rootsTimeoutMs ?? ROOTS_TIMEOUT_MS;
+    this.#places = options.places;
   }
 
   /**
@@ -520,18 +630,86 @@ export class FolderState {
       listChanged: this.#listChanged,
       current,
       otherRoots: this.kind === "mcpb" ? others.length : others,
+      workspace: this.workspace(),
+      recents: this.#recentsNow(),
+      stateFile: this.#places?.recents.file,
     };
   }
 
   /**
    * The folders the client or the launch named (init_content_repo's rule where the
-   * client cannot ask the user): the roots it offers now, DESIGNIQ_ROOT,
-   * CLAUDE_PROJECT_DIR and the working directory, canonical, existing folders only,
-   * never $HOME, a folder above it or a filesystem root.
+   * client cannot ask the user), with who named them: the roots it offers now,
+   * DESIGNIQ_ROOT, CLAUDE_PROJECT_DIR and the working directory, canonical, existing
+   * folders only, never $HOME, a folder above it or a filesystem root; and the
+   * designIQ workspace (WORKSPACE_SOURCE), whether it exists yet or not, unless
+   * designIQ does not offer it.
    */
-  async namedFolders(trigger = "init_content_repo"): Promise<string[]> {
+  async namedFolders(trigger = "init_content_repo"): Promise<SetUpOffer[]> {
     const detection = await this.#detect(trigger, true);
-    return this.#named(detection.roots, true).map((o) => o.path);
+    const named = this.#named(detection.roots, true);
+    const ws = this.workspace();
+    if (ws !== undefined && !("refused" in ws) && !named.some((o) => o.path === ws.path)) {
+      named.push({ path: ws.path, source: WORKSPACE_SOURCE });
+    }
+    return named;
+  }
+
+  /**
+   * Whether a yes in the chat counts for `dir` (canonical): in or below a folder the
+   * session named, or the designIQ workspace itself, never a folder below it (where
+   * ~/designIQ links to a broad folder, that would be any folder there).
+   */
+  chatYesCounts(dir: string, named: readonly SetUpOffer[]): boolean {
+    return named.some((o) => (o.source === WORKSPACE_SOURCE ? this.namesWorkspace(dir) : within(o.path, dir)));
+  }
+
+  /**
+   * The designIQ workspace now: its path (as the disk spells it where it exists),
+   * whether it exists and holds a designiq.yml, or why designIQ does not offer it;
+   * undefined without places. Where ~/designIQ leads (a link, a home folder that is
+   * one) is judged as its written path is: never in a synced folder or below
+   * Documents, Desktop or Downloads.
+   */
+  workspace(): WorkspaceFacts | undefined {
+    const ws = this.#places?.workspace;
+    if (ws === undefined) return undefined;
+    if (!ws.ok) return { path: ws.path, refused: ws.reason };
+    const path = this.#spelled(ws.path);
+    const refused = placeRefusal(path, { normalize, dirname, basename });
+    if (refused !== undefined) return { path, refused };
+    const exists = this.#probe.isDirectory(ws.path);
+    return { path, exists, hasConfig: exists && this.#probe.configFileAt(path) !== undefined };
+  }
+
+  /** whether `path` (absolute) names the designIQ workspace, which may not exist yet: without case on macOS and Windows */
+  namesWorkspace(path: string): boolean {
+    const places = this.#places;
+    if (places === undefined) return false;
+    const key = (p: string): string => (places.caseInsensitive ? p.toLowerCase() : p);
+    return key(this.#spelled(resolve(path))) === key(this.#spelled(places.workspace.path));
+  }
+
+  /**
+   * A content root a call used becomes the newest recent folder, once per root per
+   * process. Another folder ends a choice rule e made (its "only recent folder" is no
+   * longer the only one): the next call detects again.
+   */
+  remember(root: string): void {
+    if (this.#places === undefined || this.#remembered.has(root)) return;
+    this.#remembered.add(root);
+    this.#places.recents.remember(root);
+    if (this.#detected?.rule === "e" && this.#detected.root !== root) this.#stale = true;
+  }
+
+  /**
+   * A content root init_content_repo made: this process used it (its root id maps
+   * back, and the mcpb write rules count it), it becomes a recent folder, and the
+   * next call detects again, since a new designiq.yml can change what the rules find.
+   */
+  created(root: string): void {
+    if (!this.#used.has(root)) this.#used.set(root, rootIdOf(root));
+    this.remember(root);
+    this.#stale = true;
   }
 
   /** the canonical root a root id names: only a root this process used that still holds a designiq.yml */
@@ -582,7 +760,11 @@ export class FolderState {
     return out;
   }
 
-  /** a `root` or use_folder path without a designiq.yml: the start answer, with init_content_repo where the session named it */
+  /**
+   * A `root` or use_folder path without a designiq.yml, or the designIQ workspace
+   * before it exists: the start answer, with init_content_repo where the session
+   * named that folder, the recent folders and the workspace.
+   */
   async #offerFor(
     refusal: Extract<FolderAnswer, { ok: false }>,
     dir: string,
@@ -592,16 +774,49 @@ export class FolderState {
     // where init_content_repo takes a yes in the chat: a folder in or below one the session named
     const by = this.#named(this.#last?.roots, true).find((o) => within(o.path, dir));
     const setUp = by !== undefined ? [{ path: dir, source: by.source }] : [];
+    const places = this.#startPlaces();
+    const steps = startSteps(setUp, places);
     return {
       ok: false,
       code: refusal.code,
-      message: [refusal.message, ...startSteps(setUp)].join(setUp.length > 0 ? "\n" : " "),
-      facts: { folder: dir, setUp },
+      message: [refusal.message, ...steps].join(steps.length > 1 ? "\n" : " "),
+      facts: { folder: dir, setUp, workspace: places.workspace ?? null, recents: places.recents },
     };
+  }
+
+  /** the workspace and the recent folders, for a start answer */
+  #startPlaces(): StartPlaces {
+    const workspace = this.workspace();
+    return { ...(workspace !== undefined ? { workspace } : {}), recents: this.#recentsNow() };
+  }
+
+  /**
+   * The recent folders that can be a content root now: absolute, canonical, once
+   * each, with a designiq.yml, never $HOME, a folder above it or a filesystem root.
+   */
+  #recentsNow(): string[] {
+    const list = this.#places?.recents.list() ?? [];
+    const home = this.#probe.canonical(resolve(this.#env.home));
+    const out: string[] = [];
+    for (const recent of list) {
+      if (!isAbsolute(recent)) continue;
+      const root = this.#probe.canonical(recent);
+      if (out.includes(root) || refusedRoot(root, home) !== undefined) continue;
+      if (this.#probe.configFileAt(root) !== undefined) out.push(root);
+    }
+    return out;
+  }
+
+  /** a path as the disk spells it: canonical where it exists, else its parent's canonical spelling and its name */
+  #spelled(path: string): string {
+    return this.#probe.isDirectory(path)
+      ? this.#probe.canonical(path)
+      : join(this.#probe.canonical(dirname(path)), basename(path));
   }
 
   #answer(root: string, via: Via): FolderAnswer {
     if (!this.#used.has(root)) this.#used.set(root, rootIdOf(root));
+    this.remember(root);
     return {
       ok: true,
       root,
@@ -633,7 +848,10 @@ export class FolderState {
     if (this.#probe.isDirectory(abs)) start = abs;
     else if (this.#probe.isFile(abs) && this.#probe.configFileAt(dirname(abs)) === basename(abs)) start = dirname(abs);
     else if (this.#probe.isFile(abs)) return refuse(`${noun}: ${abs} is a file, not a folder.`);
-    else return refuse(`${noun}: the folder ${abs} does not exist.`);
+    else if (this.#places?.workspace.ok && this.namesWorkspace(abs)) {
+      // the designIQ workspace before it exists: the start answer offers to make it
+      return { ...refuse(`${noun}: the folder ${abs} does not exist.`), missing: this.#spelled(abs) };
+    } else return refuse(`${noun}: the folder ${abs} does not exist.`);
     const canonicalStart = this.#probe.canonical(start);
     const refused = refusedRoot(canonicalStart, this.#probe.canonical(resolve(this.#env.home)));
     if (refused !== undefined) {
@@ -684,17 +902,20 @@ export class FolderState {
     // session named here (Desktop starts an extension in / or its program folder)
     const rules = this.#last?.rules ?? [];
     const setUp = this.#named(this.#last?.roots, false);
+    const places = this.#startPlaces();
     return {
       ok: false,
       code: "folder/not-found",
       message: [
         "No designIQ content repository found (no folder with a designiq.yml). Searched, in this order:",
         ...rules.map((r) => `- ${ruleLine(r)}`),
-        ...startSteps(setUp),
+        ...startSteps(setUp, places),
       ].join("\n"),
       facts: {
         searched: rules.map((r) => ({ rule: r.id, name: RULE_NAMES[r.id], input: r.input, result: r.note })),
         setUp,
+        workspace: places.workspace ?? null,
+        recents: places.recents,
       },
     };
   }
@@ -715,6 +936,10 @@ export class FolderState {
   async #runDetection(trigger: string): Promise<Detection> {
     const roots = await this.#askRoots(trigger);
     const rules = runRules(this.#env, roots, this.#probe);
+    if (this.kind === "mcpb" && this.#places !== undefined) {
+      const earlier = rules.some((r) => r.roots.length > 0);
+      rules.push(recentRule(this.#env, roots, earlier ? [] : this.#recentsNow(), earlier));
+    }
     const decision = decide(rules);
     const detection: Detection = { at: new Date().toISOString(), roots, rules, decision };
     const before = this.#detected?.root;

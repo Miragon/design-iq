@@ -71,14 +71,20 @@ function withVersion(text: string, baseVersion: string): string {
 export async function getOutline(
   ctx: RepoContext,
   engine: BpmnEngineRunner,
-  req: { path: string; view?: OutlineView },
+  req: {
+    path: string;
+    view?: OutlineView;
+    /** bytes the caller adds after the outline (get_outline's folder line): the budget and a section's page hold with them */
+    reserved?: number;
+  },
 ): Promise<OutlineAnswer> {
   const view = req.view ?? { kind: "overview" };
   const notation = byExtension(req.path)?.id;
-  if (notation === "bpmn") return bpmnOutline(ctx, engine, req.path, view);
+  const tail = Math.max(0, req.reserved ?? 0);
+  if (notation === "bpmn") return bpmnOutline(ctx, engine, req.path, view, tail);
   const stored = await ctx.store.read(ctx.repo, req.path);
   // the version line is part of the result: the budget and a section's page hold with its bytes
-  const reserved = utf8Bytes(versionLine(stored.baseVersion)) + 1;
+  const reserved = utf8Bytes(versionLine(stored.baseVersion)) + 1 + tail;
   const result = outline({ notation: notation ?? "", path: stored.path, text: stored.content, view, reserved });
   if (!result.ok) throw new Refusal(result.code, result.message);
   return {
@@ -131,6 +137,7 @@ async function bpmnOutline(
   engine: BpmnEngineRunner,
   path: string,
   view: OutlineView,
+  reserved: number,
 ): Promise<OutlineAnswer> {
   const request = bpmnRequest(path, view);
   const io = bpmnEditIo(ctx);
@@ -180,7 +187,7 @@ async function bpmnOutline(
     ...engineOutlineLines(named.text, idsOf(path, text)).map((l) => capLine(l, ELEMENT_TEXT_CAP)),
     ...(named.cut ? [CUT_NOTE] : []),
   ];
-  const fitted = fitBudget(header, lines, OUTLINE_BUDGET);
+  const fitted = fitBudget(header, lines, OUTLINE_BUDGET - reserved);
   return {
     path: wire.path,
     notation: "bpmn",

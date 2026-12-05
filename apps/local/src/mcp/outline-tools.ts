@@ -1,21 +1,22 @@
 /**
  * get_outline (docs/local-designiq-design.md#tools, #outline-budget): one model of
  * any notation as compact text within a budget, never its file. The view argument
- * mirrors OutlineView (domain/outline/types.ts). Model-visible: the outline text,
- * and in structuredContent the same text with its counts, the view and the
- * version. Only two views carry file text, both bounded: one Markdown section per
- * call (view section, paged at 8 KB) and one Wardley or Event Storming element's
- * own DSL lines (view element).
+ * mirrors OutlineView (domain/outline/types.ts). Model-visible: the outline text
+ * and the line naming its folder, within the budget, and in structuredContent the
+ * same text with its counts, the view, the version and the folder. Only two views
+ * carry file text, both bounded: one Markdown section per call (view section,
+ * paged at 8 KB) and one Wardley or Event Storming element's own DSL lines (view
+ * element).
  */
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
 import { getOutline } from "../application/outline.ts";
-import type { OutlineView } from "../domain/outline/index.ts";
+import { type OutlineView, utf8Bytes } from "../domain/outline/index.ts";
 import type { ToolContext } from "./context.ts";
 import { guarded } from "./errors.ts";
 import { rootArg } from "./folder-tools.ts";
-import { outsideNote, pathArg } from "./model-tools.ts";
+import { folderFacts, folderLine, inFolder, outsideNote, pathArg } from "./model-tools.ts";
 import { modelResult } from "./results.ts";
 
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
@@ -63,6 +64,13 @@ export const viewArg = z
   .optional()
   .describe('one view of the model; default {"kind":"overview"}. A cut result ends in "+N more" naming the view');
 
+/** `line` ("\n…") after an outline's header and version line, so the pointer to the rest ("+N more …") stays last */
+function afterVersion(text: string, line: string): string {
+  const first = text.indexOf("\n");
+  const second = first === -1 ? -1 : text.indexOf("\n", first + 1);
+  return second === -1 ? text + line : text.slice(0, second) + line + text.slice(second);
+}
+
 export function registerOutlineTools(server: McpServer, tc: ToolContext): void {
   const { deps } = tc;
 
@@ -86,8 +94,15 @@ export function registerOutlineTools(server: McpServer, tc: ToolContext): void {
       deps.log,
       async ({ path, view, root }: { path: string; view?: OutlineView; root?: string }) => {
         const at = await tc.repoFor("get_outline", { root });
-        const out = await getOutline(at.ctx, deps.bpmnEngine, view !== undefined ? { path, view } : { path });
-        return modelResult(out.text + outsideNote(at), { ...out, outsideRoots: at.outsideRoots });
+        // the folder line after the header and the version line, the note at the end: both within the budget
+        const folder = folderLine(at);
+        const note = outsideNote(at);
+        const reserved = utf8Bytes(folder + note);
+        const out = await inFolder(at, () =>
+          getOutline(at.ctx, deps.bpmnEngine, view !== undefined ? { path, view, reserved } : { path, reserved }),
+        );
+        const text = afterVersion(out.text, folder) + note;
+        return modelResult(text, { ...out, text, ...folderFacts(at), outsideRoots: at.outsideRoots });
       },
       { debug: deps.debug },
     ),

@@ -49,7 +49,9 @@ A model file is a file with a registered extension in the models folder that the
 - The server searches upward from the project directory for a `designiq.yml` (legacy
   `bpmiq.yml`) and stops below `$HOME`. Without one, every tool says which folders it searched
   and what to offer the user: designIQ set up in the project folder (`init_content_repo` with
-  confirmed: true once they said yes), or an existing designIQ folder (`use_folder`).
+  confirmed: true once they said yes), a recent designIQ folder or another existing one
+  (`use_folder`), or the designIQ workspace `~/designIQ`, which `init_content_repo` creates after
+  their yes. Ask the user which one; never pick the workspace without asking.
 - With several candidates, ask the user which one, then pass `root` (an absolute path) to the
   tools or call `use_folder(path)`. A path may start with `~/` for the home folder.
 - A write to a repository outside the session's folders (the client's roots) needs the user's yes:
