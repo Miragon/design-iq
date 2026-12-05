@@ -1020,8 +1020,10 @@ const reasons = {
     `folder ${hit.repo.modelsRel} of the designIQ content repository ${hit.repo.root} included. ${
       option
         ? `Leave the models folder out ${option}, or name a folder that does not hold it.`
-        : "Name only folders that do not hold the models folder: a copy or an archive of a model file is read " +
-          "past the guard."
+        : plan.verb === "copies" || plan.verb === "archives"
+          ? "Name only folders that do not hold the models folder: a copy or an archive of a model file is read " +
+            "past the guard."
+          : "Name only folders that do not hold the models folder."
     }${plan.note ? ` ${plan.note}` : ""} list_models, get_outline and validate (designIQ local) show what the ` +
     `models hold. ${RULE}`,
   /** @param {string} what @param {Repo} repo */
@@ -1988,6 +1990,10 @@ class Guard {
     }
     const rest = args.slice(i + 1);
     if (sub === "clone") return this.gitClone(rest, dir, cwd);
+    if (sub === "diff") {
+      const verdict = this.gitNoIndex(rest, dir, cwd);
+      if (verdict) return verdict;
+    }
     if (sub === "bundle" && rest.find((a) => !a.startsWith("-")) === "create") {
       // a bundle holds every object of the revisions it names, whatever path follows them
       const repo = this.findRepo(dir) ?? this.reposBelow(this.gitTop(dir) ?? dir, true)[0];
@@ -2076,6 +2082,42 @@ class Guard {
     for (const path of basename(abs) === ".git" ? [abs, dirname(abs)] : [abs]) {
       const hit = this.sourceHit(path, dir, []);
       if (hit) return { handled: true, reason: reasons.gitCopy("git clone", hit.repo) };
+    }
+    return { handled: true };
+  }
+
+  /**
+   * git diff --no-index (also without the flag, outside a working tree or with a path outside it)
+   * compares two paths, folders recursively, as diff -r does: denied when one is a model file or
+   * reaches a models folder, unless it prints names or stats only.
+   * @param {string[]} rest the words after "diff" @param {string} dir the folder git runs in
+   * @param {string} cwd the shell's folder @returns {{ handled: boolean, reason?: string } | undefined}
+   */
+  gitNoIndex(rest, dir, cwd) {
+    const dd = rest.indexOf("--");
+    const before = dd < 0 ? rest : rest.slice(0, dd);
+    const operands = [...before.filter((a) => !a.startsWith("-")), ...(dd < 0 ? [] : rest.slice(dd + 1))];
+    const paths = operands.map((o) => this.abs(o, dir, cwd));
+    const top = this.gitTop(dir);
+    const outsideTree =
+      paths.length === 2 && paths.every((p) => statOf(p)) && (!top || paths.some((p) => within(top, p) === undefined));
+    if (!rest.includes("--no-index") && !outsideTree) return undefined;
+    const flags = before.filter((a) => a.startsWith("-"));
+    if (hasFlag(flags, GIT_STAT_FLAGS) && !gitPatchFlag(flags)) return { handled: true };
+    /** @type {ReaderPlan} */
+    const plan = {
+      verb: "compares",
+      sources: [],
+      fed: false,
+      excludes: [],
+      patterns: new Set(),
+      note: "git diff --no-index --stat or --name-only names the files that differ without their text.",
+    };
+    for (const operand of operands) {
+      const model = this.modelFile(this.abs(operand, dir, cwd));
+      if (model) return { handled: true, reason: reasons.bashModel(model) };
+      const hit = this.sourceHit(operand, dir, [], cwd);
+      if (hit) return { handled: true, reason: reasons.reader(plan, hit, undefined) };
     }
     return { handled: true };
   }
