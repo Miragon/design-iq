@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import fs, { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { mock, test } from "node:test";
 
 import {
@@ -297,7 +297,8 @@ test("discoverModels: a models folder that links out of the checkout or into .gi
   writeFileSync(join(w, "inside", "order.bpmn"), "<b/>");
   writeFileSync(join(w, ".git", "hooks", "notes.md"), "a file in .git");
   symlinkSync(other, join(w, "out"));
-  symlinkSync("/usr", join(w, "host"));
+  // a folder of the host that exists on every platform (Windows has no /usr): the one the running node is in
+  symlinkSync(dirname(process.execPath), join(w, "host"));
   symlinkSync(join(w, ".git", "hooks"), join(w, "git"));
   symlinkSync("inside", join(w, "alias"));
   for (const folder of ["out", "host", "git"]) {
