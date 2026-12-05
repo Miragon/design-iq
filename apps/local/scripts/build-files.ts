@@ -1,7 +1,8 @@
 /**
- * What the build scripts share: the paths below apps/local/dist, the files of the
- * bundled server that build-mcpb.ts writes into the .mcpb's staging folder, and small
- * file helpers.
+ * What the two build scripts share: the paths below apps/local/dist, the files of the
+ * bundled server, and small file helpers. build-mcpb.ts writes the server into the
+ * .mcpb's staging folder; build-plugin-zip.ts takes it from there, so the .mcpb and the
+ * plugin zip carry the same server, byte for byte.
  */
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";

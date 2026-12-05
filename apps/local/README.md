@@ -20,19 +20,20 @@ The backend layering of ADR 0003 applies (`pnpm arch`): `domain/` is pure, `appl
 the use-cases with injected ports, `adapters/fs/` touches the disk, `mcp/` registers the tools,
 and `src/server.ts` is the only place that reads arguments and the environment.
 
-| Path                         | What it is                                                                                                                                                                                                                                                                                                |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/server.ts`              | Composition root: `--kind mcpb\|plugin` (default plugin), `--root`, `--widgets`, `--key-dir`, `--engine-worker`, `rotate-key`, `DESIGNIQ_ROOT`, `CLAUDE_PROJECT_DIR`, `DESIGNIQ_DEBUG`; the stdio transport; the BPMN engine (a worker started on first use, closed on exit); the log goes to stderr only |
-| `src/mcp/`                   | Tool and resource registration, result shapes, the error policy, the server instructions                                                                                                                                                                                                                  |
-| `src/domain/folder.ts`       | Folder detection (rules a to d, the `$HOME` ceiling, candidates)                                                                                                                                                                                                                                          |
-| `src/domain/outline/`        | `outline(input): OutlineResult` for every notation but BPMN, and `fitBudget` (contract: `types.ts`)                                                                                                                                                                                                       |
-| `src/domain/text-edit/`      | `applyTextEdit(input): TextEditResult` for Wardley, Event Storming and Markdown (contract: `types.ts`)                                                                                                                                                                                                    |
-| `src/domain/engine-words.ts` | The BPMN engine's words in local tool names and without quoted source                                                                                                                                                                                                                                     |
-| `src/domain/sanitize.ts`     | Parser diagnostics without quoted source                                                                                                                                                                                                                                                                  |
-| `src/application/`           | The use-cases behind the tools: open, read, save, outline, edit, validate, create, decisions                                                                                                                                                                                                              |
-| `src/adapters/fs/`           | The write path on disk (path gate, bytes kept, lock, compare-and-set, replace) and the widget key file                                                                                                                                                                                                    |
-| `plugin/`                    | The Claude Code plugin `design-iq-local`: `.mcp.json`, the guard hook (`hooks/guard.mjs`), the skill                                                                                                                                                                                                      |
-| `scripts/build-mcpb.ts`      | The `.mcpb` build (`pnpm build:mcpb`): an esbuild bundle of `src/server.ts` for Node 20 with the BPMN worker as its own entry, the seven widgets from `apps/web/dist`, the manifest, the pack                                                                                                             |
+| Path                          | What it is                                                                                                                                                                                                                                                                                                |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/server.ts`               | Composition root: `--kind mcpb\|plugin` (default plugin), `--root`, `--widgets`, `--key-dir`, `--engine-worker`, `rotate-key`, `DESIGNIQ_ROOT`, `CLAUDE_PROJECT_DIR`, `DESIGNIQ_DEBUG`; the stdio transport; the BPMN engine (a worker started on first use, closed on exit); the log goes to stderr only |
+| `src/mcp/`                    | Tool and resource registration, result shapes, the error policy, the server instructions                                                                                                                                                                                                                  |
+| `src/domain/folder.ts`        | Folder detection (rules a to d, the `$HOME` ceiling, candidates)                                                                                                                                                                                                                                          |
+| `src/domain/outline/`         | `outline(input): OutlineResult` for every notation but BPMN, and `fitBudget` (contract: `types.ts`)                                                                                                                                                                                                       |
+| `src/domain/text-edit/`       | `applyTextEdit(input): TextEditResult` for Wardley, Event Storming and Markdown (contract: `types.ts`)                                                                                                                                                                                                    |
+| `src/domain/engine-words.ts`  | The BPMN engine's words in local tool names and without quoted source                                                                                                                                                                                                                                     |
+| `src/domain/sanitize.ts`      | Parser diagnostics without quoted source                                                                                                                                                                                                                                                                  |
+| `src/application/`            | The use-cases behind the tools: open, read, save, outline, edit, validate, create, decisions                                                                                                                                                                                                              |
+| `src/adapters/fs/`            | The write path on disk (path gate, bytes kept, lock, compare-and-set, replace) and the widget key file                                                                                                                                                                                                    |
+| `plugin/`                     | The Claude Code plugin `design-iq-local`: `.mcp.json`, the guard hook (`hooks/guard.mjs`), the skill                                                                                                                                                                                                      |
+| `scripts/build-mcpb.ts`       | The `.mcpb` build (`pnpm build:mcpb`): an esbuild bundle of `src/server.ts` for Node 20 with the BPMN worker as its own entry, the seven widgets from `apps/web/dist`, the manifest, the pack                                                                                                             |
+| `scripts/build-plugin-zip.ts` | The plugin zip (`pnpm build:plugin-zip`): `plugin/` with the `.mcpb`'s server bundled and started with `node`, for tests before npm; `scripts/build-files.ts` holds what both builds share                                                                                                                |
 
 ## Run it from the monorepo
 
@@ -80,6 +81,42 @@ from then on: turn it off and on again in Settings > Extensions so it serves the
 with the manifest's command line, driven over stdio) and skips when there is no bundle.
 `DESIGNIQ_SMOKE_NODE=<path to node>` runs it with another Node, such as Node 20.
 
+## The plugin zip for tests
+
+Until the package is on npm, the plugin's `.mcp.json` has nothing to start outside the monorepo
+(see [npm](#npm)). For the real-host tests of phase 1, the plugin zip brings its server along: the
+Claude Code plugin with the `.mcpb`'s server bundled. Build it after the `.mcpb`, whose server it
+takes:
+
+```sh
+pnpm --filter @designiq/web build
+pnpm --filter @miragon/design-iq-local build:mcpb
+pnpm --filter @miragon/design-iq-local build:plugin-zip
+```
+
+This writes `apps/local/dist/design-iq-local-plugin.zip` and `design-iq-local-plugin.zip.sha256`
+next to it (about 1.6 MB packed and 7 MB unpacked). It holds one folder, `design-iq-local/`:
+`plugin/` (`.claude-plugin/plugin.json`, `.mcp.json`, `hooks/`, `skills/`) and `server/` with the
+`.mcpb`'s `index.js`, `engine-worker.js` and `package.json`, byte for byte, without the widgets (the
+plugin kind serves none). Only the lines that name the npx start differ from `plugin/`: the zip's
+`.mcp.json` starts `node ${CLAUDE_PLUGIN_ROOT}/server/index.js --kind plugin` under the same server
+name, so the tools keep their names, and `plugin.json` and the skill ask for Node 20 without npx.
+The build rewrites those lines in its copies and stops when the source no longer holds one of them,
+when `dist/mcpb` is missing, or when `apps/local/src` changed after it was built. The same sources
+give the same zip, byte for byte.
+
+To install it in Claude Desktop, open Customize > Plugins > Add > Upload plugin and choose the zip.
+For Claude Code, unpack it and start `claude --plugin-dir <unpacked>/design-iq-local`. Either way
+the server and the guard hook start with `node`, so Node 20 or later has to be on the `PATH`
+(`node --version` shows it); without it the server fails and the guard hook cannot run. It is a
+test build: the plugin reaches its users through npm and the Miragon/skills marketplace once the
+package is published.
+
+`test/plugin-zip-smoke.test.ts` unpacks the zip, starts its server the way the zip's `.mcp.json`
+says on a copy of `process-documentation`, checks `tools/list`, `whereami` and `list_models`, and
+runs the zip's guard hook on a Read of a `.bpmn`; it skips when there is no zip.
+`DESIGNIQ_SMOKE_NODE=<path to node>` puts another Node first on the `PATH`, such as Node 20.
+
 ## npm
 
 Publishing `@miragon/design-iq-local` to npm is not part of this slice: the package stays
@@ -89,7 +126,7 @@ a major release. The `@5` in the plugin's `.mcp.json` is raised by hand: JSON ha
 release-please's marker, and `test/plugin.test.ts` fails until it names the package's major.
 Until the package is published, that `.mcp.json` (`npx -y @miragon/design-iq-local@5 --kind plugin`) <!-- x-release-please-major -->
 has nothing to start outside the monorepo; from a checkout, point a Claude Code MCP entry at
-`node apps/local/src/server.ts --kind plugin` instead.
+`node apps/local/src/server.ts --kind plugin` instead, or install [the plugin zip](#the-plugin-zip-for-tests).
 
 ## Tests
 
