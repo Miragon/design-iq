@@ -38,7 +38,7 @@ import { fsImportSource } from "../src/adapters/fs/import-source.ts";
 import { MAX_DOC_BYTES } from "../src/adapters/fs/store.ts";
 import type { RepoContext } from "../src/application/context.ts";
 import { importModel, type ImportRequest, type ImportResult } from "../src/application/import.ts";
-import { candidateNames, cleanSource, decodeText, sourceType } from "../src/domain/import-rules.ts";
+import { candidateNames, cleanSource, decodeText, sourceExtensions, sourceType } from "../src/domain/import-rules.ts";
 import { Refusal } from "../src/domain/refusal.ts";
 import type { ImportSource } from "../src/ports/import-source.ts";
 import { bpmnProcess, canary, contextFor, makeRepo } from "./fixtures.ts";
@@ -261,6 +261,39 @@ test("a taken name gets -2, -3, ...: a different file there, a model of the nota
   assert.equal(again.path, "processes/order-3.bpmn");
 });
 
+test("a refusal's facts state what its message names: the target, the board's findings, the extensions, the notations", async () => {
+  const dl = downloads({
+    "wall.board": "this is no board\n",
+    "export.xml": bpmnProcess(),
+    "notes.txt": "x",
+    "order.bpmn": bpmnProcess(),
+  });
+  const im = importer(makeRepo());
+  const source = (name: string): string => join(dl, name);
+  const board = await im.refused({ source: source("wall.board") });
+  assert.equal(board.code, "content/invalid-model");
+  assert.equal(board.facts?.source, source("wall.board"));
+  assert.equal(board.facts?.path, "processes/wall.board");
+  const findings = board.facts?.diagnostics as string[];
+  assert.ok(findings.length > 0 && findings.every((d) => board.message.includes(`- ${d}`)), "the findings it lists");
+  const xml = await im.refused({ source: source("export.xml"), path: "processes/x.owm" });
+  assert.equal(xml.code, "import/xml-target");
+  assert.equal(xml.facts?.pathNotation, "wardley");
+  assert.deepEqual(xml.facts?.notations, ["bpmn", "dmn"]);
+  const notes = await im.refused({ source: source("notes.txt") });
+  assert.deepEqual(notes.facts?.extensions, sourceExtensions());
+  const txt = await im.refused({ source: source("order.bpmn"), path: "processes/x.txt" });
+  assert.equal(txt.code, "path/not-a-model");
+  assert.deepEqual(txt.facts?.extensions, sourceExtensions().slice(0, -1));
+  const mismatch = await im.refused({ source: source("order.bpmn"), path: "processes/x.storm" });
+  assert.equal(mismatch.facts?.ext, ".bpmn");
+  for (const target of ["elsewhere/order.bpmn", "processes/con.bpmn"]) {
+    const gated = await im.refused({ source: source("order.bpmn"), path: target });
+    assert.equal(gated.facts?.source, source("order.bpmn"), target);
+    assert.equal(gated.facts?.path, target, target);
+  }
+});
+
 test("the same file imported twice at once (a client's retry): one copy, and the other answer is already imported", async () => {
   const dl = downloads({ "order.bpmn": bpmnProcess("order", "Order") });
   const im = importer(makeRepo());
@@ -295,6 +328,8 @@ test("all of -2 to -99 taken: refused, and an explicit path is the way out", asy
   const refused = await im.refused({ source: join(dl, "order.bpmn") });
   assert.equal(refused.code, "import/no-free-name");
   assert.match(refused.message, /Pass `path`/);
+  assert.equal(refused.facts?.path, "processes/order.bpmn", "the name it names");
+  assert.deepEqual(refused.facts?.suffixes, { from: 2, to: 99 }, "and the suffixes it tried");
   const out = await im.run({ source: join(dl, "order.bpmn"), path: "processes/intake/order-new.bpmn" });
   assert.equal(out.path, "processes/intake/order-new.bpmn");
 });
@@ -337,6 +372,8 @@ test(
     assert.match(colon.message, /pass `path` with a name Windows can hold/);
     const device = await im.refused({ source: join(dl, "aux.bpmn") });
     assert.equal(device.code, "path/not-portable", "a device name");
+    assert.equal(device.facts?.path, "processes/aux.bpmn", "the default target it refused, in its facts");
+    assert.equal(device.facts?.source, join(dl, "aux.bpmn"));
     assert.deepEqual(files(im.root), [], "nothing written");
     const out = await im.run({ source: join(dl, "aux.bpmn"), path: "processes/auxiliary.bpmn" });
     assert.equal(out.path, "processes/auxiliary.bpmn");

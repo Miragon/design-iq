@@ -50,6 +50,8 @@ import {
   type NotText,
   sourceExtensions,
   sourceType,
+  SUFFIX_FIRST,
+  SUFFIX_LAST,
   TESTS_SUFFIX,
   testsPathOf,
   writtenText,
@@ -268,7 +270,7 @@ export async function importModel(ctx: RepoContext, deps: ImportDeps, req: Impor
       `Refused: ${source} is not a model file. import_model reads a file whose extension is a notation's or .xml ` +
         `(${sourceExtensions().join(" ")})${given.kind !== "other" ? ", and this one leads to a file that has none" : ""}.`,
       undefined,
-      facts,
+      { ...facts, extensions: sourceExtensions(), ...(given.kind !== "other" ? { leadsToNoModel: true } : {}) },
     );
   }
   const target = req.path !== undefined && req.path !== "" ? req.path : undefined;
@@ -280,7 +282,7 @@ export async function importModel(ctx: RepoContext, deps: ImportDeps, req: Impor
         "path/not-a-model",
         `Refused: ${target} is not a model file path (extensions: ${sourceExtensions().slice(0, -1).join(" ")}).`,
         undefined,
-        { ...facts, path: target },
+        { ...facts, path: target, extensions: sourceExtensions().slice(0, -1) },
       );
     }
     if (given.kind === "xml" && !XML_NOTATIONS.includes(named)) {
@@ -289,7 +291,7 @@ export async function importModel(ctx: RepoContext, deps: ImportDeps, req: Impor
         `Refused: ${source} is a .xml file, which becomes a BPMN process or a DMN decision: pass a path that ends in ` +
           `.bpmn or .dmn (${target} is ${withArticle(label(named))} path).`,
         undefined,
-        { ...facts, path: target },
+        { ...facts, path: target, pathNotation: named, notations: XML_NOTATIONS },
       );
     }
     if (given.kind === "model" && given.notation !== named) {
@@ -298,7 +300,7 @@ export async function importModel(ctx: RepoContext, deps: ImportDeps, req: Impor
         `Refused: ${source} is ${withArticle(label(given.notation))} file (${given.ext}), and ${target} names ` +
           `${withArticle(label(named))} file. Pass a path that ends in ${given.ext}, or leave path out.`,
         undefined,
-        { ...facts, path: target, notation: given.notation, pathNotation: named },
+        { ...facts, path: target, notation: given.notation, ext: given.ext, pathNotation: named },
       );
     }
     notation = named;
@@ -308,7 +310,7 @@ export async function importModel(ctx: RepoContext, deps: ImportDeps, req: Impor
       `Refused: ${source} is a .xml file: pass \`path\`, the model's path in the models folder, ending in .bpmn ` +
         'for a BPMN process or .dmn for a DMN decision (e.g. "processes/order.bpmn").',
       undefined,
-      facts,
+      { ...facts, notations: XML_NOTATIONS },
     );
   } else {
     notation = given.notation;
@@ -389,7 +391,7 @@ export async function importModel(ctx: RepoContext, deps: ImportDeps, req: Impor
       return await ctx.store.version(ctx.repo, candidate);
     } catch (e) {
       if (isRefusal(e) && TAKEN.has(e.code)) return "taken";
-      throw fromSourceName(e);
+      throw withFacts(fromSourceName(e), { ...facts, path: candidate });
     }
   };
   /** the model created at `at`, or "exists": something is there (the create never replaces it) */
@@ -398,7 +400,7 @@ export async function importModel(ctx: RepoContext, deps: ImportDeps, req: Impor
       return await ctx.store.create(ctx.repo, at, text, { lint: "warn" });
     } catch (e) {
       if (isRefusal(e) && e.code === "path/exists") return "exists";
-      throw target === undefined ? fromSourceName(e) : e;
+      throw withFacts(target === undefined ? fromSourceName(e) : e, { ...facts, path: at });
     }
   };
 
@@ -407,7 +409,12 @@ export async function importModel(ctx: RepoContext, deps: ImportDeps, req: Impor
   let already = false;
   let taken: string | undefined;
   if (target !== undefined) {
-    const there = await ctx.store.version(ctx.repo, target);
+    let there: string | null;
+    try {
+      there = await ctx.store.version(ctx.repo, target);
+    } catch (e) {
+      throw withFacts(e, { ...facts, path: target });
+    }
     if (there !== null) {
       const same = there === version;
       throw new Refusal(
@@ -485,10 +492,10 @@ export async function importModel(ctx: RepoContext, deps: ImportDeps, req: Impor
     if (path === undefined) {
       throw new Refusal(
         "import/no-free-name",
-        `Refused: ${own} and the names with -2 to -99 are taken in the models folder. ` +
+        `Refused: ${own} and the names with -${SUFFIX_FIRST} to -${SUFFIX_LAST} are taken in the models folder. ` +
           "Pass `path` with another name.",
         undefined,
-        facts,
+        { ...facts, path: own, suffixes: { from: SUFFIX_FIRST, to: SUFFIX_LAST } },
       );
     }
   }
@@ -518,7 +525,7 @@ export async function importModel(ctx: RepoContext, deps: ImportDeps, req: Impor
     };
   }
 
-  if (!created.ok) throw gateRefusal(path, text, created.refused, created.findings);
+  if (!created.ok) throw withFacts(gateRefusal(path, text, created.refused, created.findings), facts);
   const { diagnostics, more } = sanitizeFindings(created.findings, { ids: idsOf(path, text), text });
 
   let broughtTests: ImportResult["tests"];
@@ -544,6 +551,12 @@ export async function importModel(ctx: RepoContext, deps: ImportDeps, req: Impor
     ...(broughtTests !== undefined ? { tests: broughtTests } : {}),
     ...(testsNotImported !== undefined ? { testsNotImported } : {}),
   };
+}
+
+/** a refusal with the import's facts (the source, the target) beside its own */
+function withFacts(e: unknown, facts: Record<string, unknown>): unknown {
+  if (!isRefusal(e)) return e;
+  return new Refusal(e.code, e.message, e.widgetMessage, { ...facts, ...e.facts });
 }
 
 /** the path gate's refusals of a name, which a default target takes from the source file */
