@@ -1350,3 +1350,59 @@ test("a shell function or an alias the command defines runs what it names with t
     allowed(bash(command), `standard repo root: ${JSON.stringify(command)}`);
   }
 });
+
+test("a reader that follows symbolic links reads what a link below its folder leads to", () => {
+  const base = tempDir("designiq-guard-follow-");
+  for (const dir of ["lnk/dir", "lnf", "up", "plain"]) mkdirSync(join(base, dir), { recursive: true });
+  writeFileSync(join(base, "plain", "a.txt"), "a\n");
+  symlinkSync(at("processes"), join(base, "lnk", "dir", "p"));
+  symlinkSync(at("processes/order.bpmn"), join(base, "lnf", "o.txt"));
+  symlinkSync(root, join(base, "up", "r"));
+  for (const command of [
+    `zip -r ${dest}/o.zip lnk`,
+    `zip -r ${dest}/o.zip lnf`,
+    `zip -r ${dest}/o.zip up`,
+    `7z a ${dest}/o.7z lnk`,
+    `diff -r lnk ${empty}`,
+    "tar chf - lnk",
+    "tar --dereference -cf - lnf",
+    `cp -rL lnk ${dest}/x`,
+    `rsync -aL lnf ${dest}/x`,
+    `rsync -a --copy-unsafe-links lnk ${dest}/x`,
+    `rsync -ak lnk ${dest}/x`,
+    "pax -w -L lnk",
+    "find -L lnk -type f -exec cat {} +",
+    "find -L . -type f | cpio -o",
+    "find lnf | cpio -oL",
+  ]) {
+    denied(bash(command, base), `links: ${command}`);
+  }
+  for (const command of [
+    "tar cf - lnk",
+    `cp -r lnk ${dest}/x`,
+    `rsync -a lnk ${dest}/x`,
+    `zip -ry ${dest}/o.zip lnk`,
+    `7z a -snl ${dest}/o.7z lnk`,
+    `diff -r --no-dereference lnk ${empty}`,
+    "find lnk -type f -exec cat {} +",
+    "find lnf | cpio -o",
+    `zip -r ${dest}/o.zip plain`,
+    "find -L plain -type f -exec cat {} +",
+  ]) {
+    allowed(bash(command, base), `links: ${command}`);
+  }
+});
+
+test("ln -s reads a relative target from the link's folder", () => {
+  for (const command of [
+    "ln -s ../processes src/p",
+    "ln -sf ../processes/order.bpmn src/o",
+    "ln -st src ../processes",
+    "ln -s ../README.md ../processes src",
+  ]) {
+    denied(bash(command), `standard repo root: ${command}`);
+  }
+  for (const command of ["ln -s ../README.md src/r", "ln -sr README.md src/r", "ln -s ../src/app.ts src/a"]) {
+    allowed(bash(command), `standard repo root: ${command}`);
+  }
+});
