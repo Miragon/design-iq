@@ -124,7 +124,9 @@ further. The design's [What nothing covers](../../docs/local-designiq-design.md#
 lists what it cannot see, and the plugin's skill repeats that list for Claude. One gap is Claude
 Code's own: it checks an Edit's `old_string` before any PreToolUse hook runs, so an Edit on a
 model file whose string is missing or occurs more than once is answered by Claude Code, not by
-the guard. No text comes back, but the answer tells whether a string occurs and how often.
+the guard. No text comes back, but the answer tells whether a string occurs and how often. The
+searches that print names only (Grep's `files_with_matches`, `rg -l`, `grep -rl`, `git grep -l`)
+stay allowed by design and answer the same question for a pattern.
 
 ## npm
 
