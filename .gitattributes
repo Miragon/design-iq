@@ -1,0 +1,4 @@
+# designIQ local's icon is rasterized from the favicon and held to its sha256
+# (apps/local/scripts/icon.ts): a checkout that writes CRLF (Windows, core.autocrlf) must not
+# change its bytes
+apps/web/public/favicon.svg -text
