@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { baseVersionOf } from "@designiq/content-core";
+import { templateFor } from "@designiq/notations/templates";
 
 import { dominantEnding, keepEndings } from "../src/domain/line-endings.ts";
 import { applyTextEdit } from "../src/domain/text-edit/index.ts";
@@ -141,4 +142,23 @@ test("a CRLF Markdown file saved with LF keeps CRLF; a text that brings CRLF is 
   const given = await store.save(repo, "processes/order.md", { content: mixed, baseVersion: out.result.baseVersion });
   assert.ok(given.ok);
   assert.equal(readFileSync(join(root, "processes/order.md"), "utf8"), mixed);
+});
+
+test("a JSON notation keeps its line ending but gets no BOM back: JSON with one does not parse", async () => {
+  for (const [notation, path] of [
+    ["team-topology", "processes/teams.tt"],
+    ["context-map", "processes/domains.cm.json"],
+    ["value-chain", "processes/chain.vc.json"],
+  ] as const) {
+    const exported = templateFor(notation, "m", "M") ?? "";
+    assert.ok(exported.includes("\n"), `${notation}: a template of several lines`);
+    // a file a Windows editor saved with CRLF and a BOM: the validator cannot read it as it is
+    const root = makeRepo({ [path]: `${BOM}${crlf(exported)}` });
+    const { store, repo } = contextFor(root);
+    const read = await store.read(repo, path);
+    const out = await store.save(repo, path, { content: exported, baseVersion: read.baseVersion, lint: "warn" });
+    assert.ok(out.ok, `${notation}: ${JSON.stringify(out)}`);
+    assert.deepEqual(out.result.errors ?? [], [], `${notation}: the saved file parses`);
+    assert.equal(readFileSync(join(root, path), "utf8"), crlf(exported), `${notation}: CRLF kept, no BOM`);
+  }
 });

@@ -12,7 +12,8 @@
  *   3. a Wardley map's text becomes patchDSL(disk, parseDSL(text)), so the lines
  *      nobody edited stay as they are (the canvas exports canonical DSL); a text
  *      notation's text without CRLF or a BOM gets the file's own (keepEndings, D8:
- *      the modelers export LF), a structured one's (the board) is written as given
+ *      the modelers export LF; a JSON notation's gets no BOM back, JSON with one
+ *      does not parse), a structured one's (the board) is written as given
  *   4. the content checks of @designiq/content-core (contentGate): a structured
  *      notation's strict read whatever `lint` says, then the validator, whose
  *      ERRORs refuse unless `lint` is "warn" ("block" is the default: AI edits;
@@ -34,6 +35,7 @@ import { dirname } from "node:path";
 import { baseVersionOf, contentGate, type RefContext, sizeRefusal } from "@designiq/content-core";
 import { isBusyError, ReplaceBusyError, replaceFile, WINDOWS_RENAME_DELAYS_MS } from "@designiq/content-core/replace";
 import type { ContentConflictWire } from "@designiq/contracts/live-host";
+import { byId } from "@designiq/notations";
 import { docCodecForPath } from "@designiq/notations/codecs";
 import { scanModels } from "@designiq/notations/content";
 import { parseDSL, patchDSL } from "@miragon/wardley-dsl";
@@ -309,7 +311,8 @@ export class FileContentStore implements ContentStore {
     }
   }
 
-  /** the text a save writes: a Wardley map patched over the disk's lines, a text notation's in the disk's line ending and BOM */
+  /** the text a save writes: a Wardley map patched over the disk's lines, a text notation's in the disk's line ending
+   *  and BOM (a JSON notation's without the BOM) */
   #incoming(
     file: GatedFile,
     path: string,
@@ -320,7 +323,9 @@ export class FileContentStore implements ContentStore {
       file.notation === "wardley" && request.wardley !== "as-is"
         ? patchDSL(disk, parseDSL(request.content))
         : request.content;
-    return docCodecForPath(path) === undefined ? keepEndings(disk, text) : text;
+    if (docCodecForPath(path) !== undefined) return text;
+    // a JSON notation's file keeps its line ending, not a BOM: JSON with one does not parse
+    return keepEndings(disk, text, { bom: byId(file.notation ?? "")?.mediaKind !== "json" });
   }
 
   #gate(repo: ContentRepo, path: string, text: string, lint: Lint) {
