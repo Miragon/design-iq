@@ -923,7 +923,9 @@ The source, in this order (`src/domain/import-rules.ts`, `src/application/import
    names another file is refused (`import/changed`), so a file another process renames over the
    path, or a link it re-points, between the look and the read is never copied in.
 5. Outside this repository's own models folder, compared by the real path and without letter case
-   where the file system ignores it (`path/already-here`). A file in another content repository
+   where the file system ignores it, and no model of it under another name: a file with more than
+   one name (a hard link) is compared by its identity with the models the listing has
+   (`path/already-here`). A file in another content repository
    is copied, with a note that `use_folder` works on it in place.
 6. UTF-8 text: a UTF-16 byte order mark is refused with "save it as UTF-8" (`import/utf16`),
    bytes that are no UTF-8 and a NUL character too (`import/not-utf8`). A UTF-8 byte order mark

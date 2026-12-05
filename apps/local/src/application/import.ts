@@ -13,7 +13,8 @@
  *      target's notation must be the source's
  *   4. a regular file (a named pipe, a device or a socket is refused unopened), at
  *      most the size cap, outside this repository's own models folder (compared by
- *      the real path, without letter case where the file system ignores it)
+ *      the real path, without letter case where the file system ignores it) and no
+ *      model of it under another name (a hard link: the file's identity)
  *   5. read without blocking, and only the file that was checked (a file renamed
  *      over the path or a link re-pointed since is refused), then UTF-8 text only
  *      (a UTF-16 one: save it as UTF-8)
@@ -337,6 +338,26 @@ export async function importModel(ctx: RepoContext, deps: ImportDeps, req: Impor
     );
   }
 
+  // a file with more than one name may be a model of this repository under another: the same identity
+  const listing = await ctx.store.list(ctx.repo);
+  const listed = [...listing.models, ...listing.duplicates];
+  if (entry.links > 1) {
+    const model = listed.find((m) => {
+      const there = deps.source.inspect(join(root, m.path));
+      return there.found && there.id === entry.id;
+    });
+    if (model !== undefined) {
+      throw new Refusal(
+        "path/already-here",
+        `Refused: ${source} is the same file as ${model.path} in the models folder of ${root} (a second name of ` +
+          "it, a hard link): it is a model of this repository, so there is nothing to import. Work on it as it is " +
+          "(get_outline, validate, the open_* tools).",
+        undefined,
+        { ...facts, path: model.path },
+      );
+    }
+  }
+
   // 5. the text, and a decision's test file
   const text = readText(deps, source, entry.id, source, facts);
   const stem = given.stem;
@@ -346,8 +367,6 @@ export async function importModel(ctx: RepoContext, deps: ImportDeps, req: Impor
   const otherRepo = otherRoot !== undefined && otherRoot !== root ? otherRoot : undefined;
 
   // the target
-  const listing = await ctx.store.list(ctx.repo);
-  const listed = [...listing.models, ...listing.duplicates];
   /** another model of the notation with this stem, anywhere in the models folder */
   const sameStem = (path: string): string | undefined =>
     listed.find((m) => m.notation === notation && m.id === modelStem(path) && m.path !== path)?.path;

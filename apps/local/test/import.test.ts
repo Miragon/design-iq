@@ -19,6 +19,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
+  linkSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -584,6 +585,23 @@ test("a source inside this repository's own models folder: refused as already he
   assert.equal(out.otherRepo, undefined, "the same repository is no other one");
 });
 
+test("a hard link to a model of this models folder is that model: refused as already here, unread", async () => {
+  const root = makeRepo({ "processes/order.bpmn": bpmnProcess(), "processes/sub/other.bpmn": bpmnProcess("o", "O") });
+  const im = importer(root);
+  const dl = downloads();
+  linkSync(join(im.root, "processes", "sub", "other.bpmn"), join(dl, "copy.bpmn"));
+  const refused = await im.refused({ source: join(dl, "copy.bpmn") });
+  assert.equal(refused.code, "path/already-here");
+  assert.equal(refused.facts?.path, "processes/sub/other.bpmn");
+  assert.match(refused.message, /the same file as processes\/sub\/other\.bpmn/);
+  assert.deepEqual(im.src.reads, [], "not read");
+  assert.deepEqual(files(im.root), ["order.bpmn", "sub"], "nothing written");
+  // a file with a second name outside the models folder comes in
+  const elsewhere = downloads({ "backup.bpmn": bpmnProcess("backup", "Backup") });
+  linkSync(join(elsewhere, "backup.bpmn"), join(elsewhere, "backup-link.bpmn"));
+  assert.equal((await im.run({ source: join(elsewhere, "backup.bpmn") })).path, "processes/backup.bpmn");
+});
+
 test("on a file system that ignores letter case, the models folder spelled in another case is the same folder", async () => {
   const root = makeRepo({ "processes/order.bpmn": bpmnProcess() });
   const real = realpathSync.native(root);
@@ -593,7 +611,7 @@ test("on a file system that ignores letter case, the models folder spelled in an
   const caseless: ImportSource = {
     ...fs,
     inspect: (p) =>
-      p === spelled ? { found: true, kind: "file", real: spelled, size: 100, id: "1:1" } : fs.inspect(p),
+      p === spelled ? { found: true, kind: "file", real: spelled, size: 100, id: "1:1", links: 1 } : fs.inspect(p),
     read: () => assert.fail("not read"),
   };
   const refused = await importer(root, Object.assign(caseless, { reads: [] })).refused({ source: spelled });
