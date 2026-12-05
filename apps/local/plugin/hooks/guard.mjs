@@ -379,6 +379,55 @@ function setVars(words, env) {
   return out;
 }
 
+/** @param {string} word @returns {string} the word as the shell reads it back: plain, or in single quotes */
+const shellQuote = (word) => (/^[\w./~@%+=:,-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`);
+
+/**
+ * The shell functions a command defines (name() { ... }, function name { ... }, a body in
+ * parentheses too), by name: their bodies.
+ * @param {string} cmd @returns {Map<string, string>}
+ */
+function functionsIn(cmd) {
+  /** @type {Map<string, string>} */
+  const out = new Map();
+  const header =
+    /(?:^|[\s;&|(){}])(?:function\s+([A-Za-z_][\w.:-]*)\s*(?:\(\s*\))?|([A-Za-z_][\w.:-]*)\s*\(\s*\))\s*([{(])/g;
+  for (const m of cmd.matchAll(header)) {
+    const open = (m.index ?? 0) + m[0].length - 1;
+    const close = cmd[open] === "{" ? "}" : ")";
+    let level = 0;
+    let quote = "";
+    let end = cmd.length;
+    for (let i = open; i < cmd.length; i++) {
+      const c = cmd[i];
+      if (quote !== "") {
+        if (c === quote) quote = "";
+        else if (c === "\\" && quote === '"') i++;
+      } else if (c === "'" || c === '"') quote = c;
+      else if (c === "\\") i++;
+      else if (c === cmd[open]) level++;
+      else if (c === close && --level === 0) {
+        end = i;
+        break;
+      }
+    }
+    out.set(m[1] ?? m[2] ?? "", cmd.slice(open + 1, end));
+  }
+  return out;
+}
+
+/**
+ * A function's body with the words it is called with in place of "$@", $*, $1 and ${1}.
+ * @param {string} body @param {string[]} args @returns {string}
+ */
+function withPositional(body, args) {
+  const all = args.map(shellQuote).join(" ");
+  return body.replace(/"\$[@*]"/g, all).replace(/\$(?:\{([1-9])\}|([1-9])|[@*])/g, (_m, a, b) => {
+    const n = a ?? b;
+    return n === undefined ? all : shellQuote(args[Number(n) - 1] ?? "");
+  });
+}
+
 /** @param {Shell[]} states @returns {Shell[]} each one once, at most MAX_SHELLS */
 function distinct(states) {
   /** @type {Map<string, Shell>} */
@@ -1119,6 +1168,10 @@ class Guard {
     this.below = new Map();
     /** @type {Map<string, string>} the git remotes a command adds, by name, for a push or fetch later in it */
     this.remotes = new Map();
+    /** @type {Map<string, string>} the shell functions a command defines, by name: their bodies */
+    this.functions = new Map();
+    /** @type {Map<string, string>} the aliases a command defines, by name: what they stand for */
+    this.aliases = new Map();
     /**
      * the folder the shell was in before (~-, $OLDPWD): the one a cd left, else the session's,
      * the likeliest guess for a shell the hook cannot see
@@ -1447,6 +1500,20 @@ class Guard {
   }
 
   /**
+   * The aliases an alias command defines and an unalias takes back, for the commands after it.
+   * @param {string[]} words
+   */
+  noteAliases(words) {
+    const at = programIndex(words);
+    if (words[at] === "unalias") for (const name of words.slice(at + 1)) this.aliases.delete(name);
+    if (words[at] !== "alias") return;
+    for (const a of words.slice(at + 1)) {
+      const eq = a.indexOf("=");
+      if (eq > 0) this.aliases.set(a.slice(0, eq), a.slice(eq + 1));
+    }
+  }
+
+  /**
    * The variables a program sees: the session's, those the command set before it, and the
    * assignments in front of it (env's too); env -i starts from none, env -u drops one.
    * @param {string[]} front the words in front of the program @param {Vars} shellEnv @returns {Vars}
@@ -1484,6 +1551,7 @@ class Guard {
     const saved = [];
     /** @type {Shell[]} where the shell stays when a cd fails, for after the && chain that follows it */
     let held = [];
+    for (const [name, body] of functionsIn(command)) this.functions.set(name, body);
     try {
       for (const segment of splitCommand(command)) {
         for (let k = 0; k < (segment.opens ?? 0); k++) saved.push(states);
@@ -1492,6 +1560,7 @@ class Guard {
           const reason = this.segment(segment, state.cwd, depth, state.env);
           if (reason) return reason;
         }
+        this.noteAliases(segment.words);
         /** @type {Shell[]} */
         const next = [];
         for (const state of states) {
@@ -1563,6 +1632,16 @@ class Guard {
     const baseOf = (/** @type {number} */ k) => (k > at ? cwd : shellCwd);
     // the variables the program sees: the session's, what the command set before, its own assignments (env's)
     const env = this.varsOf(words.slice(0, at), shellEnv);
+    // a function or an alias the command defines runs what it names, with the words it is called with
+    const name = words[at] ?? "";
+    const defined = this.functions.get(name) ?? this.aliases.get(name);
+    if (defined !== undefined && depth < 3) {
+      const code = this.functions.has(name)
+        ? withPositional(defined, args)
+        : [defined, ...args.map(shellQuote)].join(" ");
+      const reason = this.command(code, cwd, depth + 1, env);
+      if (reason) return reason;
+    }
     // what a pipe feeds a shell or an interpreter is code too: echo '...' | python3, cat <<EOF | bash
     const fed = input ? [...printed(input), ...input.heredocs] : [];
     for (const [k, word] of words.entries()) {
@@ -2142,7 +2221,7 @@ class Guard {
     if (alias !== undefined && aliased < 3) {
       // an alias is the subcommand and words it names, or with "!" a shell command run with the words after it
       if (alias.startsWith("!")) {
-        const tail = args.slice(i + 1).map((w) => `'${w.replaceAll("'", "'\\''")}'`);
+        const tail = args.slice(i + 1).map(shellQuote);
         return { handled: true, reason: this.command([alias.slice(1), ...tail].join(" "), dir, 1) };
       }
       const words = splitCommand(alias)[0]?.words ?? [];
