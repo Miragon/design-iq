@@ -1166,14 +1166,30 @@ The bpmn-cli worker is bundled as its own entry.
 
 ### Windows
 
-What Windows gets is what CI on `windows-latest` proves (`local-windows`, advisory, decision D13):
-**the tools work; the modelers on Windows are not checked yet.** The manifest lists `win32`
-(2026-12-05). `local-windows` runs `test:portable` (folder, path gate, lock, create, write path,
-widget key, the two-process race, models, both servers' sessions, places, recent folders, line
-endings, `windows-*` and the smoke test on the `.mcpb`), the notations' and content-core's tests,
-on Node 24, with the line endings as committed. It leaves out the guard and plugin suites, which
+What Windows gets is what CI on `windows-latest` proves (`local-windows`, advisory, decision D13),
+and that job is new: until it has run green, Windows is **a preview: CI runs the tools' tests there,
+and the modelers on Windows are not checked yet.** The docs page, the README and the `.mcpb`'s
+description say exactly that, and say "the tools work" only once a green run backs it. The manifest
+lists `win32` (2026-12-05), so the checks below can run on the released file. `local-windows` runs
+`test:portable` (folder, path gate, lock, create, write path, widget key, the two-process race,
+models, both servers' sessions, places, recent folders, line endings, `windows-*` and the smoke
+test on the `.mcpb`), the notations' and content-core's tests, on Node 24, with the line endings as
+committed. It leaves out the guard and plugin suites, which
 belong to the plugin kind and parse POSIX shells. The win32 branches below are also tested on
 Linux with the platform and the path flavour injected.
+
+Before the job's first run, its suites ran with Windows' own Node (24.23.0, `node.exe` under Wine
+10 on Linux, 2026-12-05): Windows' path module, drive letters, `USERPROFILE` and the working
+directory as Windows gives them. That run found assertions that held on POSIX only (a working
+directory of `/`, paths built into regular expressions, `isReplaceTemp` on a whole Windows path,
+the `runAsWindows` loader on Windows itself) and the path gate refusing a Windows absolute path for
+its backslashes; all are fixed. In the last run `test:portable`, with the Windows-only suites and
+the `.mcpb` smoke, passed 176 of 196 tests (8 skipped); the 12 that failed need what Wine lacks: 7
+create a symlink, 3 hold a file through PowerShell, and 2 start a server of their own, which under
+Wine misses the loader hook that stands in for pnpm's symlinked `node_modules`. The notations
+suite passed 258 of 262 (the other 4 create symlinks), content-core 21 of 24 (3 skipped). Wine
+shows no NTFS sharing rules, 8.3 names, symlinks or PowerShell, so the job's first run on
+`windows-latest` is what counts.
 
 What the code does on Windows:
 
@@ -1181,22 +1197,33 @@ What the code does on Windows:
   either separator (`outsideModelsFolder`, `insideFolder`), and the model guard canonicalizes
   with the native `realpath`.
 - A rename another program refuses is tried again for about 1.6 s and then refused as
-  `content/busy` ([compare-and-set](#compare-and-set)); the widget key and the recent folders'
-  state file wait the same way. A lock create Windows refuses counts as held
-  ([lock](#lock)). FAT's `EISDIR` and a temporary file a scan holds are handled on a create
-  ([path gate](#path-gate)).
+  `content/busy` ([compare-and-set](#compare-and-set)); a holder that denies reading as well makes
+  the save's read and its second hash wait the same way and end in the same refusal. The widget
+  key and the recent folders' state file wait too. A lock create Windows refuses counts as held,
+  and when every create was refused and no lock file is there, the save is refused as
+  `content/locked-out` (Controlled folder access, the folder's permissions) instead of blaming
+  another designIQ process; the removals of a lock and of a takeover marker wait out a scan
+  ([lock](#lock)). FAT's `EISDIR` and a temporary file a scan holds are handled on a create, and a
+  temporary file left as a second link is removed at the next write ([path gate](#path-gate)).
 - The widget key file gets no mode; the profile's access rights guard it ([widget
   key](#widget-key)).
-- A create refuses the names Windows cannot hold, on every platform ([path gate](#path-gate)).
+- A create refuses the names Windows cannot hold, on every platform, `COM¹` to `LPT³`, `CONIN$` and
+  `CONOUT$` included ([path gate](#path-gate)). A Windows absolute path (`C:\Users\...`) is refused
+  as absolute, not for its backslashes.
+- The models folder is judged by the native `realpath` when a repository opens or is set up, so a
+  junction into `.git` that the JS `realpath` spells `.GIT` is refused (`modelsFolderRefusal` takes
+  the realpath; the Live Host's calls are unchanged).
 - A pasted path loses its quotes, `%USERPROFILE%` is the home folder, and the desktop app's fixed
   start folder is named as such ([designIQ workspace](#the-designiq-workspace-and-recent-folders)).
   `rootPath` reads a root URI with `fileURLToPath`, so the `C:\C:\…` of
   [claude-code#103692][cc103692] does not arise here; the tests prove it with Windows' reading of
   the URI on every platform.
-- A file keeps its CRLF and BOM when a modeler saves LF ([bytes are kept](#bytes-are-kept)).
+- A file keeps its CRLF and BOM when a modeler saves LF; a JSON notation keeps its line ending but
+  gets no BOM back ([bytes are kept](#bytes-are-kept)).
 
-Pending, on a real Windows machine (the checks W1 to W6 of the plan); the docs promise the modelers
-on Windows only once they pass:
+Pending: the first green run of `local-windows`, before the docs say the tools work on Windows;
+then, on a real Windows machine, the checks W1 to W6 of the plan, before they promise the modelers
+on Windows:
 
 - **W1, install:** `Get-FileHash` against the `.sha256`, and the wording of the install dialog.
 - **W2, runtime:** `whereami`'s node, `win32`, working directory and client lines.
@@ -1296,8 +1323,9 @@ stay open as exit criteria of phase 1 and run against its server, not the spike:
   string, not the app version). Then the drafted comment on [claude-ai-mcp#274][cam274] is posted.
 - **The real widgets** (bpmn-js, dmn-js, the five Miragon renderers) loading and saving through a
   local server in Desktop. The `.mcpb`'s size with all seven is measured ([Distribution](#distribution)).
-- **W1 to W6 on a real Windows machine** ([Windows](#windows)): until they pass, the docs say that
-  the tools work and the modelers on Windows are not checked yet.
+- **`local-windows` green, then W1 to W6 on a real Windows machine** ([Windows](#windows)): until
+  the job has run green, the docs call Windows a preview whose tools' tests CI runs; until W1 to W6
+  pass, they say the modelers on Windows are not checked yet.
 
 ## Sources
 
