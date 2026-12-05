@@ -24,7 +24,11 @@
  * sees: a lock file another process deleted stays "delete pending" while a virus
  * scanner still holds it, and a scanner may hold a fresh one. There EPERM, EACCES
  * and EBUSY from the create mean "held": the saver waits and tries again until its
- * deadline, then refuses as for any held lock. Elsewhere they are errors.
+ * deadline. Then, when a lock file was there, it refuses as for any held lock; when
+ * no create got past the refusal and no lock file is there, nothing held the name:
+ * Windows refuses designIQ new files in that folder (Controlled folder access, the
+ * folder's permissions), and the refusal says so (content/locked-out) instead of
+ * blaming another designIQ process. Elsewhere they are errors.
  */
 import { createHash, randomUUID } from "node:crypto";
 import { closeSync, lstatSync, openSync, readFileSync, unlinkSync, utimesSync, writeSync } from "node:fs";
@@ -98,17 +102,17 @@ function readOwner(file: string): Owner | undefined {
 
 /**
  * Create `file` with O_EXCL holding `owner`: "created", "exists" when something is
- * there, and on Windows "busy" for a create the system refuses while the name is held
- * (EPERM, EACCES, EBUSY); anything else is thrown.
+ * there, and on Windows `{ errno }` for a create the system refuses while the name is
+ * held (EPERM, EACCES, EBUSY); anything else is thrown.
  */
-function tryCreate(file: string, owner: Owner, platform: string): "created" | "exists" | "busy" {
+function tryCreate(file: string, owner: Owner, platform: string): "created" | "exists" | { readonly errno: string } {
   let fd: number;
   try {
     fd = openSync(file, "wx", 0o644);
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code ?? "";
     if (code === "EEXIST") return "exists";
-    if (platform === "win32" && HELD_ON_WINDOWS.has(code)) return "busy";
+    if (platform === "win32" && HELD_ON_WINDOWS.has(code)) return { errno: code };
     throw e;
   }
   try {
@@ -169,6 +173,31 @@ function takeOver(lock: string, id: string, staleMs: number, platform: string): 
   }
 }
 
+/** whether anything is at `file` (lstat: a symlink counts as itself) */
+function exists(file: string): boolean {
+  try {
+    lstatSync(file);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Windows refused every create of the lock until the deadline, and no lock file is
+ * there: no designIQ process holds it, the folder refuses new files
+ */
+function lockedOut(shown: string, errno: string): Refusal {
+  return new Refusal(
+    "content/locked-out",
+    `${shown} cannot be saved: Windows refused to create a file in its folder (${errno}), so designIQ could not ` +
+      "take the file's lock. Controlled folder access (Windows Security) or the folder's permissions can do that; " +
+      "allow the app there or use another folder, then save again.",
+    undefined,
+    { path: shown, errno },
+  );
+}
+
 /** unlink `file`; true when it is gone (removed now, or gone meanwhile), false when it stays (EPERM, EISDIR) */
 function removed(file: string): boolean {
   try {
@@ -196,14 +225,20 @@ export async function withFileLock<T>(
   const lock = lockPathFor(real);
   const me: Owner = { pid: process.pid, start: PROCESS_START, host: hostname(), nonce: randomUUID() };
   const deadline = Date.now() + waitMs;
+  /** the errno of the last create Windows refused, and whether any round found a lock file */
+  let refused: string | undefined;
+  let sawLock = false;
   // every round checks the deadline and yields to the event loop: a lock that
   // cannot be taken over or removed must end in the refusal, never in a busy loop
   for (;;) {
     const made = tryCreate(lock, me, platform);
     if (made === "created") break;
-    // "busy" (Windows): held in a way no lstat sees; wait as for a lock that is held
     let gone = false;
-    if (made === "exists") {
+    if (typeof made === "object") {
+      // Windows refused the create: held in a way no lstat sees; wait as for a lock that is held
+      refused = made.errno;
+    } else {
+      sawLock = true;
       const held = identity(lock, staleMs);
       if (held?.foreign) {
         throw new Refusal(
@@ -216,6 +251,7 @@ export async function withFileLock<T>(
       if (gone && tryCreate(lock, me, platform) === "created") break;
     }
     if (Date.now() > deadline) {
+      if (!sawLock && refused !== undefined && !exists(lock)) throw lockedOut(shown, refused);
       throw new Refusal("content/locked", `${shown} is being saved by another designIQ process; try again.`);
     }
     await sleep(gone ? 0 : 5 + Math.random() * 10);

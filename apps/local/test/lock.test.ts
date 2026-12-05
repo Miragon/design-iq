@@ -265,7 +265,8 @@ test("on Windows a create refused with EPERM, EACCES or EBUSY counts as held: th
   assert.equal(held.calls(), 4, "three refused creates, then the lock");
   assert.equal(existsSync(lock), false, "released");
 
-  // refused until the deadline: the refusal of a held lock, never a raw errno
+  // refused until the deadline while a lock file is there (a scan holds it): the refusal of a held lock, never a raw errno
+  plantLock(file, { pid: process.pid });
   const forever = fault(fs, "openSync", (_n, args) => (args[0] === lock ? "EPERM" : undefined));
   t.after(() => forever.restore());
   const started = Date.now();
@@ -278,6 +279,37 @@ test("on Windows a create refused with EPERM, EACCES or EBUSY counts as held: th
   );
   forever.restore();
   assert.ok(Date.now() - started >= 200, "it waited until the deadline");
+});
+
+test("on Windows a create refused until the deadline with no lock file there is no other designIQ process: content/locked-out", async (t) => {
+  const file = target();
+  const lock = lockPathFor(file);
+  // Controlled folder access, or a folder whose permissions deny creating files: every new file is refused, at once
+  // and for good, and there is no lock file another process holds
+  for (const errno of ["EPERM", "EACCES"]) {
+    const denied = fault(fs, "openSync", (_n, args) => (args[0] === lock ? errno : undefined));
+    t.after(() => denied.restore());
+    const started = Date.now();
+    await assert.rejects(
+      withFileLock(file, SHOWN, async () => assert.fail("never held"), { platform: "win32", waitMs: 200 }),
+      (e) => {
+        assert.ok(e instanceof Refusal, String(e));
+        assert.equal(e.code, "content/locked-out");
+        assert.equal(
+          e.message,
+          `${SHOWN} cannot be saved: Windows refused to create a file in its folder (${errno}), so designIQ could ` +
+            "not take the file's lock. Controlled folder access (Windows Security) or the folder's permissions can do " +
+            "that; allow the app there or use another folder, then save again.",
+        );
+        assert.doesNotMatch(e.message, /another designIQ process/);
+        assert.deepEqual(e.facts, { path: SHOWN, errno });
+        return true;
+      },
+    );
+    denied.restore();
+    assert.ok(Date.now() - started >= 200, `${errno}: it waited until the deadline (a scan lets go within it)`);
+    assert.equal(existsSync(lock), false, `${errno}: no lock file was left`);
+  }
 });
 
 test("elsewhere an EPERM on the lock's create is no held lock: it reaches the caller as it is", async (t) => {
