@@ -9,12 +9,22 @@ import { getUiCapability, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-a
 import type { McpServer } from "@modelcontextprotocol/server";
 
 import type { RepoContext } from "../application/context.ts";
+import {
+  type Confirmation,
+  FORM_TIMEOUT_MS,
+  FORM_UNSEEN_UNDER_MS,
+  type FormReply,
+  judgeForm,
+  NO_FORMS,
+  UNSEEN_BEFORE,
+  unseenWords,
+} from "../domain/confirmation.ts";
 import type { FolderEnv, FolderProbe, FolderState, Kind, Via } from "../domain/folder.ts";
 import { usable } from "../domain/folder.ts";
 import { Refusal } from "../domain/refusal.ts";
 import type { ContentStore } from "../ports/content-store.ts";
 import type { RepoInit } from "../ports/repo-init.ts";
-import type { Log } from "./errors.ts";
+import { errorCode, type Log } from "./errors.ts";
 
 /** the widgets and the key of the mcpb kind */
 export interface WidgetDeps {
@@ -67,6 +77,8 @@ export interface ServerDeps {
   readonly runtime: RuntimeFacts;
   /** the roots/list timeout (tests) */
   readonly rootsTimeoutMs?: number;
+  /** the confirmation form's bounds (tests): FORM_TIMEOUT_MS and FORM_UNSEEN_UNDER_MS by default */
+  readonly form?: { readonly timeoutMs?: number; readonly unseenUnderMs?: number };
 }
 
 /** the repository a model-visible call acts on */
@@ -85,8 +97,8 @@ export interface ToolContext {
   /**
    * The repository of a model-visible call: `root`, then the use_folder pin, then
    * detection. `write` applies the write rules of FolderState.resolve; a write to a
-   * repository outside the client's roots is confirmed by the user through
-   * elicitation where the client offers it, else needs `root`.
+   * repository outside the client's roots is confirmed by the user in designIQ's
+   * form where the client shows one (askUser), else needs `root`.
    */
   repoFor(tool: string, req: { root?: string; write?: boolean }): Promise<ResolvedRepo>;
   /** the repository of a widget's call: the root id it loaded from, else (its first read) `root` or the folder in use */
@@ -95,8 +107,13 @@ export interface ToolContext {
   uiDeclared(): boolean;
   /** the client declared form elicitation */
   canElicit(): boolean;
-  /** asks the user a yes-or-no question through elicitation; false when declined, cancelled or not offered */
-  confirm(message: string, label: string): Promise<boolean>;
+  /**
+   * Asks the user a yes-or-no question in a confirmation form (form elicitation) and
+   * judges the answer (domain/confirmation.ts): a yes, a person's no, or unseen (no
+   * forms declared, an answer too fast to be a person's, an error, no answer within
+   * the bound). After one unseen form this process sends the client no other.
+   */
+  askUser(message: string, label: string): Promise<Confirmation>;
 }
 
 export function createToolContext(server: McpServer, deps: ServerDeps, folders: FolderState): ToolContext {
@@ -108,18 +125,50 @@ export function createToolContext(server: McpServer, deps: ServerDeps, folders: 
     return elicitation !== undefined && (elicitation.form !== undefined || Object.keys(elicitation).length === 0);
   };
 
-  const confirm = async (message: string, label: string): Promise<boolean> => {
-    if (!canElicit()) return false;
-    const answer = await server.server.elicitInput({
-      mode: "form",
-      message,
-      requestedSchema: {
-        type: "object",
-        properties: { confirm: { type: "boolean", title: label, default: false } },
-        required: ["confirm"],
-      },
-    });
-    return answer.action === "accept" && (answer.content as { confirm?: unknown } | undefined)?.confirm === true;
+  const timeoutMs = deps.form?.timeoutMs ?? FORM_TIMEOUT_MS;
+  const unseenUnderMs = deps.form?.unseenUnderMs ?? FORM_UNSEEN_UNDER_MS;
+  /** set once a form went unseen: the client shows none, and another would only make the user wait */
+  let unseenBefore = false;
+
+  const askUser = async (message: string, label: string): Promise<Confirmation> => {
+    if (!canElicit()) return NO_FORMS;
+    if (unseenBefore) return UNSEEN_BEFORE;
+    const started = performance.now();
+    let reply: FormReply;
+    try {
+      // the request itself, not elicitInput: that refuses a bare `elicitation: {}`, which the spec reads as form
+      // support; on timeout the SDK withdraws the form (notifications/cancelled)
+      const answer = await server.server.request(
+        {
+          method: "elicitation/create",
+          params: {
+            mode: "form",
+            message,
+            requestedSchema: {
+              type: "object",
+              properties: { confirm: { type: "boolean", title: label, default: false } },
+              required: ["confirm"],
+            },
+          },
+        },
+        { timeout: timeoutMs },
+      );
+      const ticked = (answer.content as { confirm?: unknown } | undefined)?.confirm === true;
+      reply = { kind: "answer", action: answer.action, ticked, ms: performance.now() - started };
+    } catch (e) {
+      const ms = performance.now() - started;
+      // a JSON-RPC error answer carries a number, the SDK's own errors a word: no message, which the client wrote
+      const raw = (e as { code?: unknown } | null)?.code;
+      const code = typeof raw === "number" && Number.isInteger(raw) ? String(raw) : errorCode(e);
+      reply = code === "REQUEST_TIMEOUT" ? { kind: "timeout", ms } : { kind: "error", code, ms };
+    }
+    const judged = judgeForm(reply, { timeoutMs, unseenUnderMs });
+    deps.log(
+      `confirmation form: ${judged.outcome}` +
+        (reply.kind === "answer" ? ` (${reply.action} after ${Math.round(reply.ms)} ms)` : ` (${reply.kind})`),
+    );
+    if (judged.outcome === "unseen") unseenBefore = true;
+    return judged;
   };
 
   return {
@@ -130,16 +179,24 @@ export function createToolContext(server: McpServer, deps: ServerDeps, folders: 
       let answer = await folders.resolve({ root: req.root, write: req.write, trigger: tool });
       if (!answer.ok && answer.code === "folder/outside-roots" && canElicit()) {
         const read = await folders.resolve({ trigger: tool });
-        if (
-          read.ok &&
-          (await confirm(
+        if (read.ok) {
+          const form = await askUser(
             `designIQ wants to write to ${read.root}, which lies outside the folders this conversation offered. Allow it?`,
             `Write to ${read.root}`,
-          ))
-        ) {
-          answer = await folders.resolve({ root: read.root, write: true, trigger: tool });
-        } else if (read.ok) {
-          throw new Refusal("folder/declined", `The user did not allow writing to ${read.root}; nothing was written.`);
+          );
+          if (form.outcome === "yes") {
+            answer = await folders.resolve({ root: read.root, write: true, trigger: tool });
+          } else if (form.outcome === "no") {
+            throw new Refusal(
+              "folder/declined",
+              `The user did not allow writing to ${read.root} in designIQ's confirmation form; nothing was written.`,
+              undefined,
+              { form },
+            );
+          } else {
+            // nobody saw the form: the route of a client without forms, `root` once the user agreed in the chat
+            throw new Refusal(answer.code, `${answer.message} ${unseenWords(form)}`, undefined, { form });
+          }
         }
       }
       if (!answer.ok) throw new Refusal(answer.code, answer.message);
@@ -161,6 +218,6 @@ export function createToolContext(server: McpServer, deps: ServerDeps, folders: 
       return Array.isArray(mimeTypes) && mimeTypes.includes(RESOURCE_MIME_TYPE);
     },
     canElicit,
-    confirm,
+    askUser,
   };
 }

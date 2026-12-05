@@ -8,16 +8,21 @@
  * `widgetMessage` is the one exception to "never file text": the raw message of a
  * save gate refusal (the validator's own words, which may quote the file), for the
  * app-only results a widget shows its user. A model-visible result uses `message`.
+ *
+ * `facts` are what the message states as data (paths, rule names, outcomes), which a
+ * model-visible refusal adds to its structuredContent beside code and message.
  */
 export class Refusal extends Error {
   readonly code: string;
   readonly widgetMessage: string | undefined;
+  readonly facts: Readonly<Record<string, unknown>> | undefined;
 
-  constructor(code: string, message: string, widgetMessage?: string) {
+  constructor(code: string, message: string, widgetMessage?: string, facts?: Readonly<Record<string, unknown>>) {
     super(message);
     this.name = "Refusal";
     this.code = code;
     this.widgetMessage = widgetMessage;
+    this.facts = facts;
   }
 }
 
