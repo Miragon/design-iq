@@ -228,6 +228,50 @@ test("a symlink or a folder at the lock path is refused, never spun on (a cloned
     assert.match(run.out, /^content\/locked /, what);
     assert.ok(existsSync(lockPathFor(file)) || what === "dangling symlink", `${what}: left alone`);
   }
+  assert.equal(existsSync(join(dirname(dangling), "nowhere")), false, "nothing was created where the symlink leads");
+});
+
+test("the lock never opens a path where something is: Windows' create follows a dangling symlink and makes its target", async (t) => {
+  // O_EXCL refuses a dangling symlink on POSIX, but Windows' CREATE_NEW follows it and creates the file it names,
+  // wherever that is; a cloned repository can bring such a symlink at the lock path or at a takeover marker's path
+  const file = target();
+  const lock = lockPathFor(file);
+  const elsewhere = join(tempDir("designiq-lock-elsewhere-"), "created-through-the-link");
+  symlinkSync(elsewhere, lock);
+  const opens = fault(fs, "openSync", () => undefined);
+  t.after(() => opens.restore());
+  for (const platform of ["win32", "linux", "darwin"]) {
+    await assert.rejects(
+      withFileLock(file, SHOWN, async () => assert.fail("never held"), { platform, waitMs: 200 }),
+      (e) =>
+        e instanceof Refusal && e.code === "content/locked" && /holds something designIQ did not write/.test(e.message),
+      platform,
+    );
+  }
+  assert.deepEqual(
+    opens.args().filter((a) => a[0] === lock),
+    [],
+    "the lock path was never opened",
+  );
+
+  // a stale lock of another process, and a dangling symlink where its takeover marker goes
+  const other = target();
+  plantLock(other, { pid: deadPid() }, 20_000);
+  const marker = join(dirname(lockPathFor(other)), `.designiq-takeover-planted0001${LOCK_SUFFIX}`);
+  const elsewhere2 = join(tempDir("designiq-lock-elsewhere-"), "marker-through-the-link");
+  symlinkSync(elsewhere2, marker);
+  await assert.rejects(
+    withFileLock(other, SHOWN, async () => assert.fail("never held"), { platform: "win32", waitMs: 200 }),
+    (e) => e instanceof Refusal && e.code === "content/locked",
+  );
+  opens.restore();
+  assert.deepEqual(
+    opens.args().filter((a) => a[0] === marker),
+    [],
+    "the marker path was never opened",
+  );
+  assert.equal(existsSync(elsewhere), false, "nothing was created where the lock's symlink leads");
+  assert.equal(existsSync(elsewhere2), false, "nothing was created where the marker's symlink leads");
 });
 
 test("the lock name has a fixed length: a model whose name is 250 bytes long can be saved", async () => {
