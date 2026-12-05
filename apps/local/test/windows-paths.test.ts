@@ -57,7 +57,10 @@ test("a create refuses a name ending in a dot or a space, a folder's included", 
 
 test("a create refuses the device names in any case and with any extension", () => {
   const root = makeRepo({});
-  for (const name of ["CON", "PRN", "AUX", "NUL", "COM1", "COM9", "LPT1", "LPT9"]) {
+  // Microsoft's naming rules list COM¹ to COM³ and LPT¹ to LPT³ too (Windows reads the ISO 8859-1 superscript
+  // digits as digits), and Git for Windows keeps the console's CONIN$ and CONOUT$ out of a checkout as well
+  const devices = ["CON", "PRN", "AUX", "NUL", "COM1", "COM9", "LPT1", "LPT9", "COM¹", "COM²", "COM³", "LPT¹", "LPT²"];
+  for (const name of [...devices, "LPT³", "CONIN$", "CONOUT$"]) {
     assert.equal(codeOf(root, `processes/${name}.bpmn`), "path/not-portable", name);
     assert.equal(codeOf(root, `processes/${name.toLowerCase()}.bpmn`), "path/not-portable", name.toLowerCase());
     assert.equal(codeOf(root, `processes/${name}/new.bpmn`), "path/not-portable", `${name} as a folder`);
@@ -66,7 +69,19 @@ test("a create refuses the device names in any case and with any extension", () 
   assert.equal(codeOf(root, "processes/nul.tests.yaml", "create", "tests"), "path/not-portable");
   assert.equal(codeOf(root, "processes/aux.draft.bpmn"), "path/not-portable", "any extension, a double one too");
   assert.equal(codeOf(root, "processes/CON .bpmn"), "path/not-portable", "a space before the extension");
-  for (const name of ["CONSOLE", "COM10", "COM0", "LPT0", "ICON", "nullable", "AUXILIARY", "prn-list"]) {
+  // COM0 and LPT0 are on no list of Microsoft's naming rules
+  for (const name of [
+    "CONSOLE",
+    "COM10",
+    "COM0",
+    "LPT0",
+    "COM⁴",
+    "CONIN",
+    "ICON",
+    "nullable",
+    "AUXILIARY",
+    "prn-list",
+  ]) {
     assert.equal(codeOf(root, `processes/${name}.bpmn`), "ok", `${name} is no device name`);
   }
 });
@@ -103,7 +118,8 @@ test("the refusal names the rule and the segment, in the text and in its facts",
     code: "path/not-portable",
     message:
       'Refused: processes/lpt3.dmn cannot be created: the name "lpt3.dmn" is the device name LPT3, which Windows ' +
-      "reserves with any extension (CON, PRN, AUX, NUL, COM1 to COM9, LPT1 to LPT9).",
+      "reserves with any extension (CON, PRN, AUX, NUL, CONIN$, CONOUT$, COM1 to COM9, LPT1 to LPT9, and COM and " +
+      "LPT with ¹, ² or ³).",
     facts: { path: "processes/lpt3.dmn", segment: "lpt3.dmn", rule: "device-name", device: "LPT3" },
   });
 });

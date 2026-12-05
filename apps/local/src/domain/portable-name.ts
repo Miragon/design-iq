@@ -3,9 +3,12 @@
  * (docs/local-designiq-design.md#path-gate): the characters < > : " | ? * and
  * control characters, a name ending in a dot or a space (Windows drops them, so two
  * names would meet), and the device names CON, PRN, AUX, NUL, COM1 to COM9 and LPT1
- * to LPT9, in any case and with any extension. The path gate refuses them for a
- * create on every platform, so a repository made on macOS or Linux stays portable;
- * a file that exists already is read and written as before.
+ * to LPT9, COM¹ to COM³ and LPT¹ to LPT³ (Microsoft's naming rules: Windows reads
+ * the ISO 8859-1 superscript digits as digits) and the console's CONIN$ and CONOUT$
+ * (Git for Windows keeps them out of a checkout too), in any case and with any
+ * extension. The path gate refuses them for a create on every platform, so a
+ * repository made on macOS or Linux stays portable; a file that exists already is
+ * read and written as before.
  */
 
 /** what is wrong with one segment of a path */
@@ -17,7 +20,7 @@ export type NotPortable =
 const WINDOWS_CHARACTERS = /[<>:"|?*]/;
 // eslint-disable-next-line no-control-regex -- the control characters are what this finds
 const CONTROL_CHARACTERS = /[\u0000-\u001f]/;
-const DEVICE_NAMES = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i;
+const DEVICE_NAMES = /^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³])$/i;
 
 /** the first segment of a "/"-separated path that Windows cannot hold, or undefined */
 export function notPortable(path: string): NotPortable | undefined {
@@ -49,7 +52,7 @@ export function notPortableReason(found: NotPortable): string {
     case "device-name":
       return (
         `${name} is the device name ${found.device}, which Windows reserves with any extension ` +
-        "(CON, PRN, AUX, NUL, COM1 to COM9, LPT1 to LPT9)."
+        "(CON, PRN, AUX, NUL, CONIN$, CONOUT$, COM1 to COM9, LPT1 to LPT9, and COM and LPT with ¹, ² or ³)."
       );
   }
 }
