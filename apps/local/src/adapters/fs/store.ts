@@ -8,7 +8,9 @@
  *   2. the server's own checks of the target: the path gate (path-gate.ts), then,
  *      inside the file's lock (lock.ts), that the bytes on disk are kept (bytes.ts)
  *   3. a Wardley map's text becomes patchDSL(disk, parseDSL(text)), so the lines
- *      nobody edited stay as they are (the canvas exports canonical DSL)
+ *      nobody edited stay as they are (the canvas exports canonical DSL); a text
+ *      notation's text without CRLF or a BOM gets the file's own (keepEndings, D8:
+ *      the modelers export LF), a structured one's (the board) is written as given
  *   4. the content checks of @designiq/content-core (contentGate): a structured
  *      notation's strict read whatever `lint` says, then the validator, whose
  *      ERRORs refuse unless `lint` is "warn" ("block" is the default: AI edits;
@@ -33,6 +35,7 @@ import { docCodecForPath } from "@designiq/notations/codecs";
 import { scanModels } from "@designiq/notations/content";
 import { parseDSL, patchDSL } from "@miragon/wardley-dsl";
 
+import { keepEndings } from "../../domain/line-endings.ts";
 import { Refusal } from "../../domain/refusal.ts";
 import type {
   CheckOutcome,
@@ -127,10 +130,7 @@ export class FileContentStore implements ContentStore {
     const file = gatePath(repo, path, { intent: "write" });
     return this.#locked(file, async () => {
       const disk = this.#keptText(file);
-      const text =
-        file.notation === "wardley" && request.wardley !== "as-is"
-          ? patchDSL(disk, parseDSL(request.content))
-          : request.content;
+      const text = this.#incoming(file, path, disk, request);
       const patchedTooLarge = text === request.content ? undefined : sizeRefusal(text, this.#maxBytes);
       if (patchedTooLarge) return { ok: false, refused: patchedTooLarge };
       const gate = await this.#gate(repo, path, text, request.lint ?? "block");
@@ -171,10 +171,7 @@ export class FileContentStore implements ContentStore {
     if (tooLarge) return { ok: false, refused: tooLarge };
     const file = gatePath(repo, path, { intent: "write" });
     const disk = this.#keptText(file);
-    const text =
-      file.notation === "wardley" && request.wardley !== "as-is"
-        ? patchDSL(disk, parseDSL(request.content))
-        : request.content;
+    const text = this.#incoming(file, path, disk, request);
     const gate = await this.#gate(repo, path, text, request.lint ?? "block");
     if (!gate.ok) {
       const { findings, ...refused } = gate;
@@ -266,6 +263,20 @@ export class FileContentStore implements ContentStore {
     const refused = bytesKeptRefusal(file.path, bytes);
     if (refused) throw refused;
     return bytes.toString("utf8");
+  }
+
+  /** the text a save writes: a Wardley map patched over the disk's lines, a text notation's in the disk's line ending and BOM */
+  #incoming(
+    file: GatedFile,
+    path: string,
+    disk: string,
+    request: { content: string; wardley?: "patch" | "as-is" },
+  ): string {
+    const text =
+      file.notation === "wardley" && request.wardley !== "as-is"
+        ? patchDSL(disk, parseDSL(request.content))
+        : request.content;
+    return docCodecForPath(path) === undefined ? keepEndings(disk, text) : text;
   }
 
   #gate(repo: ContentRepo, path: string, text: string, lint: Lint) {

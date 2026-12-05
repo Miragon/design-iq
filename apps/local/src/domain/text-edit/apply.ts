@@ -4,11 +4,14 @@
  * a Wardley Map, an Event Storming board or a Markdown document. Pure: the
  * text in, the new text and a report of derived changes out, or a refusal in
  * the server's own words with the path. No answer carries file text, `find`
- * or `replace`; the host saves the new text through its write path.
+ * or `replace`; the host saves the new text through its write path. `find` and
+ * `replace` are read in the file's dominant line ending (D8: a model writes "\n",
+ * a file made on Windows has CRLF), so a CRLF file stays CRLF.
  */
 import { byId } from "@designiq/notations";
 import { markdownSections } from "@designiq/notations/markdown";
 
+import { dominantEnding, withEnding } from "../line-endings.ts";
 import { checkDslEdit, elementsOnLine } from "./dsl.ts";
 import { fitRefusal, fitReport } from "./fit.ts";
 import { checkMarkdownEdit, sectionAt, sectionOfMatch } from "./markdown.ts";
@@ -49,7 +52,10 @@ function matchedIds(notation: string, text: string, at: readonly number[]): stri
 
 /** the outcome of replacing the one occurrence of `find` in `text` with `replace` */
 export function applyTextEdit(input: TextEditInput): TextEditResult {
-  const { notation, text, find, replace } = input;
+  const { notation, text } = input;
+  const ending = dominantEnding(text);
+  const find = withEnding(input.find, ending);
+  const replace = withEnding(input.replace, ending);
   const shownPath = input.path.length <= PATH_SHOWN ? input.path : `${input.path.slice(0, PATH_SHOWN - 1)}…`;
   const refuse = (refusal: Refusal): TextEditResult => fitRefusal(refusal);
 
