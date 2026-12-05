@@ -26,7 +26,9 @@
  * "already imported" (nothing is written); else the stem gets -2 to -99, also
  * passing over a name that another model of the notation has anywhere in the
  * models folder (list_models would keep one of the two) and a test file a decision
- * would bring along. The file is created with lint "warn": a legacy file with
+ * would bring along, and a name taken between the look and the create (a link that
+ * leads nowhere, or the same file imported at once by a client's retry, which is
+ * then already imported). The file is created with lint "warn": a legacy file with
  * validator ERRORs lands and they are reported; a board its strict reader refuses
  * does not. A board is written as its reader writes every board (writtenText), so
  * "the same text" is the same board in that form.
@@ -54,6 +56,7 @@ import {
 } from "../domain/import-rules.ts";
 import { isRefusal, Refusal } from "../domain/refusal.ts";
 import { diagnosticLine, sanitizeFindings } from "../domain/sanitize.ts";
+import type { CreateOutcome } from "../ports/content-store.ts";
 import type { ImportSource, SourceKind } from "../ports/import-source.ts";
 import type { RepoContext } from "./context.ts";
 import { gateRefusal, idsOf } from "./models.ts";
@@ -361,7 +364,27 @@ export async function importModel(ctx: RepoContext, deps: ImportDeps, req: Impor
   const written = writtenText(notation, text);
   const version = baseVersionOf(written);
 
+  /** the version of the file at a default target's `candidate`, null when none is there, "taken" when the read gate refuses the name */
+  const versionAt = async (candidate: string): Promise<string | null | "taken"> => {
+    try {
+      return await ctx.store.version(ctx.repo, candidate);
+    } catch (e) {
+      if (isRefusal(e) && TAKEN.has(e.code)) return "taken";
+      throw fromSourceName(e);
+    }
+  };
+  /** the model created at `at`, or "exists": something is there (the create never replaces it) */
+  const createAt = async (at: string): Promise<CreateOutcome | "exists"> => {
+    try {
+      return await ctx.store.create(ctx.repo, at, text, { lint: "warn" });
+    } catch (e) {
+      if (isRefusal(e) && e.code === "path/exists") return "exists";
+      throw target === undefined ? fromSourceName(e) : e;
+    }
+  };
+
   let path: string | undefined;
+  let created: CreateOutcome | undefined;
   let already = false;
   let taken: string | undefined;
   if (target !== undefined) {
@@ -395,18 +418,25 @@ export async function importModel(ctx: RepoContext, deps: ImportDeps, req: Impor
         { ...facts, path: target, tests: testsPathOf(target) },
       );
     }
+    const out = await createAt(target);
+    if (out === "exists") {
+      // something came there since the look: a link that leads nowhere, or a file just made
+      throw new Refusal(
+        "path/exists",
+        `Refused: ${target} exists already; import_model never replaces a file. Pass another path, or leave path ` +
+          "out for a free name.",
+        undefined,
+        { ...facts, path: target },
+      );
+    }
     path = target;
+    created = out;
   } else {
     const ext = given.kind === "model" ? given.ext : "";
     for (const name of candidateNames(stem, ext)) {
       const candidate = inModels(models, name);
-      let there: string | null;
-      try {
-        there = await ctx.store.version(ctx.repo, candidate);
-      } catch (e) {
-        if (isRefusal(e) && TAKEN.has(e.code)) continue;
-        throw fromSourceName(e);
-      }
+      const there = await versionAt(candidate);
+      if (there === "taken") continue;
       if (there !== null) {
         if (there === version) {
           path = candidate;
@@ -416,7 +446,19 @@ export async function importModel(ctx: RepoContext, deps: ImportDeps, req: Impor
         continue;
       }
       if (sameStem(candidate) !== undefined || (await testsTaken(candidate))) continue;
+      const out = await createAt(candidate);
+      if (out === "exists") {
+        // taken since the look (another import of this file, a client's retry: then it is already imported) or
+        // by a link that leads nowhere: the next name
+        if ((await versionAt(candidate)) === version) {
+          path = candidate;
+          already = true;
+          break;
+        }
+        continue;
+      }
       path = candidate;
+      created = out;
       break;
     }
     const own = inModels(models, `${stem}${ext}`);
@@ -444,7 +486,8 @@ export async function importModel(ctx: RepoContext, deps: ImportDeps, req: Impor
     ...(otherRepo !== undefined ? { otherRepo } : {}),
   };
 
-  if (already) {
+  if (created === undefined) {
+    // already imported: nothing was written
     const checked = await validateModels(ctx, { path, decisions: false });
     return {
       ...common,
@@ -456,20 +499,6 @@ export async function importModel(ctx: RepoContext, deps: ImportDeps, req: Impor
     };
   }
 
-  let created;
-  try {
-    created = await ctx.store.create(ctx.repo, path, text, { lint: "warn" });
-  } catch (e) {
-    if (isRefusal(e) && e.code === "path/exists") {
-      throw new Refusal(
-        "path/exists",
-        `Refused: ${path} exists already; import_model never replaces a file. Pass another path.`,
-        undefined,
-        { ...facts, path },
-      );
-    }
-    throw target === undefined ? fromSourceName(e) : e;
-  }
   if (!created.ok) throw gateRefusal(path, text, created.refused, created.findings);
   const { diagnostics, more } = sanitizeFindings(created.findings, { ids: idsOf(path, text), text });
 

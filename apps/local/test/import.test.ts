@@ -260,6 +260,32 @@ test("a taken name gets -2, -3, ...: a different file there, a model of the nota
   assert.equal(again.path, "processes/order-3.bpmn");
 });
 
+test("the same file imported twice at once (a client's retry): one copy, and the other answer is already imported", async () => {
+  const dl = downloads({ "order.bpmn": bpmnProcess("order", "Order") });
+  const im = importer(makeRepo());
+  const both = await Promise.all([1, 2].map(() => im.run({ source: join(dl, "order.bpmn") })));
+  assert.deepEqual(
+    both.map((r) => r.path),
+    ["processes/order.bpmn", "processes/order.bpmn"],
+  );
+  assert.deepEqual(both.map((r) => r.alreadyImported).sort(), [false, true]);
+  assert.deepEqual(files(im.root), ["order.bpmn"]);
+});
+
+test(
+  "a default name a link that leads nowhere holds is taken: the next free name, never a refusal",
+  { skip: NO_LINKS },
+  async () => {
+    const dl = downloads({ "order.bpmn": bpmnProcess("order", "Order") });
+    const root = makeRepo();
+    symlinkSync(join(root, "processes", "gone.bpmn"), join(root, "processes", "order.bpmn"));
+    const im = importer(root);
+    const out = await im.run({ source: join(dl, "order.bpmn") });
+    assert.equal(out.path, "processes/order-2.bpmn");
+    assert.equal(out.taken, "processes/order.bpmn");
+  },
+);
+
 test("all of -2 to -99 taken: refused, and an explicit path is the way out", async () => {
   const taken: Record<string, string> = {};
   for (const name of candidateNames("order", ".bpmn")) taken[`processes/${name}`] = bpmnProcess("p", name);
