@@ -204,7 +204,10 @@ test(
     const long = manifest.long_description ?? "";
     assert.match(long, /~\/designIQ/, "where models live: the designIQ workspace");
     assert.match(long, /no network calls/, "no network");
-    assert.match(long, /never hands Claude a model file's text/, "the hard rule in plain words");
+    assert.match(long, /never hands Claude a model file's whole text/, "the hard rule in plain words");
+    // a Markdown section (paged) and a Wardley or Event Storming element's own lines do reach Claude
+    assert.doesNotMatch(long, /model file's text/, "no more than the hard rule holds");
+    assert.match(long, /one section of a document or the lines of one element/, "what does reach Claude");
     assert.match(long, /Code tab/, "where the modelers show");
     assert.match(long, /in a new chat perhaps only after your next message/, "a new chat's first turn");
     assert.match(long, /Reports say they do not show in some unified Chat or Cowork sessions/, "where they may not");

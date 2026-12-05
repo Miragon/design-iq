@@ -51,7 +51,7 @@ A third server works without either: **designIQ local** (`apps/local`,
 computer, without login, git or live sync. It reads every notation as outlines, edits BPMN with
 operations and Wardley Maps, Event Storming boards and Markdown with exact replacements, validates,
 and opens the seven modelers in Claude Desktop. Unlike the two above, it never hands a model
-file's text to the model: the modelers load and save the file themselves. Its Claude Desktop
+file's whole text to the model: the modelers load and save the file themselves. Its Claude Desktop
 extension (`design-iq-local.mcpb`) is attached to every release:
 [designIQ local](designiq-local.md) says how to install and use it. Its Claude Code plugin is not
 published yet; [its README](https://github.com/Miragon/design-iq/blob/main/apps/local/README.md)

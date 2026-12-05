@@ -35,7 +35,7 @@ npx @miragon/design-iq-mcp --root ./my-content-repo
 
 Claude Desktop, other clients and a host with login: [MCP integration](./mcp-integration.md).
 
-Models on your own computer, without a host: install [designIQ local](./designiq-local.md) in Claude Desktop. It opens the modelers in the chat and never hands a model file's text to Claude.
+Models on your own computer, without a host: install [designIQ local](./designiq-local.md) in Claude Desktop. It opens the modelers in the chat and never hands a model file's whole text to Claude.
 
 ## Use your own models
 
