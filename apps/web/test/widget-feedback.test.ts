@@ -16,6 +16,7 @@ import {
   laneAdmit,
   laterLabel,
   leavingBottom,
+  noInputStatus,
   pausableTimer,
   planLane,
   stateActionPlan,
@@ -278,8 +279,24 @@ test("state cards and toasts, designIQ local: no designIQ app to open the model 
   for (const what of ["export", "fix"] as const) {
     assert.ok(!/open the model in designIQ/i.test(elsewhereDetail(what, true)), `${what}: local names no designIQ app`);
   }
+  // no input: designIQ local has no connector and no claude.ai; its modeler opens when the assistant opens a model
+  const noInput = (local: boolean) => stateCopy({ kind: "no-input" }, "Wardley Map", local);
+  assert.equal(
+    noInput(false).help,
+    "Your chat client did not send this widget its input. Open the connector in claude.ai or Claude Desktop.",
+  );
+  assert.equal(
+    noInput(true).help,
+    "Your chat client did not tell this widget which model to open. Ask the assistant to open the model again.",
+  );
+  assert.equal(noInput(true).title, noInput(false).title, "the same title in both modes");
+  assert.equal(noInputStatus(false), "No tool input received — open this connector in claude.ai or Claude Desktop.");
+  assert.equal(noInputStatus(true), "No tool input received. Ask the assistant to open the model again.");
+  for (const text of [noInput(true).help ?? "", noInputStatus(true)]) {
+    assert.ok(!/connector|claude\.ai/i.test(text), `local names no connector and no claude.ai: ${text}`);
+  }
   // every other card reads the same in both modes
-  for (const kind of ["booting", "loading", "no-input", "import-failed", "renderer-failed"] as StateCardKind[]) {
+  for (const kind of ["booting", "loading", "import-failed", "renderer-failed"] as StateCardKind[]) {
     assert.deepEqual(
       stateCopy({ kind, name: "tea" }, "Wardley Map", true),
       stateCopy({ kind, name: "tea" }, "Wardley Map"),

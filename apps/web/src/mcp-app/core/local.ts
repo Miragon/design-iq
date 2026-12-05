@@ -14,6 +14,9 @@
  *  - localAskText: "Ask the assistant" names the path, a one-line error
  *    without the parser's message and the tools that answer without file
  *    text, because the model must never read the file itself.
+ *  - the state cards' copy (core/feedback.ts stateCopy, noInputStatus): no
+ *    designIQ app and no connector to point to; the assistant opens the
+ *    model again.
  *
  * DOM-free and alias-free (`.ts` relative imports): node --test loads it.
  */

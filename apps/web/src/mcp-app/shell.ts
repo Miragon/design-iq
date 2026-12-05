@@ -39,7 +39,7 @@ import { mountToasts } from "./chrome/toasts.ts";
 import { mountViewSwitch } from "./chrome/view-switch.ts";
 import { mountZoom } from "./chrome/zoom.ts";
 import type { DecisionViews, ExportFile, ViewControls } from "./core/engine.ts";
-import { elsewhereDetail, stateActionPlan } from "./core/feedback.ts";
+import { elsewhereDetail, noInputStatus, stateActionPlan } from "./core/feedback.ts";
 import type { ChromeKey } from "./core/keymap.ts";
 import { sheetFolds, type WidgetKind } from "./core/layout.ts";
 import { type DocLabel, LoadError, type ModelInput, type SyncState, type ToastSpec } from "./core/lifecycle.ts";
@@ -677,7 +677,7 @@ export function wireApp(
   }
   setTimeout(() => {
     if (refused || opts.hasLoaded()) return;
-    chrome.setStatus("No tool input received — open this connector in claude.ai or Claude Desktop.");
+    chrome.setStatus(noInputStatus(local));
     chrome.showState({ kind: "no-input" });
   }, 8000);
   app.connect().then(

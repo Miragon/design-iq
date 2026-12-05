@@ -818,6 +818,11 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    local mode pushes Claude towards a file it must not read.
 6. **Save reports.** A widget tells the model only "User saved `<path>` in the modeler widget."
    plus at most an outline diff, 1 KB in all (a bridge test enforces it).
+7. **State cards name no designIQ app and no connector.** A load failure points to the assistant
+   instead of "Open in designIQ", and the "No model received" card and its status line (no tool
+   input within 8 s, or none with a path) ask the user to have the assistant open the model again
+   instead of naming a connector in claude.ai, which designIQ local is not
+   (`core/feedback.ts`, 2026-12-05).
 
 **Board and Markdown get no widget in phase 1.** The arch rules `widgets-carry-no-board` and
 `widgets-draw-no-mermaid` forbid both in `apps/web/src/mcp-app`, and lifting them is a decision of
