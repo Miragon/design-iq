@@ -36,6 +36,8 @@ export type SourceEntry =
        * reads only that file.
        */
       readonly id: string;
+      /** how many names the file has: with more than one (a hard link) it may be a model under another name */
+      readonly links: number;
     };
 
 /** a regular file's bytes, or why they were not read */

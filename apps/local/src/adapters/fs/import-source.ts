@@ -75,7 +75,14 @@ export function fsImportSource(options: ImportSourceOptions = {}): ImportSource 
       } catch (e) {
         return { found: false, errno: errnoOf(e) };
       }
-      return { found: true, kind: kindOf(stats), real, size: Number(stats.size), id: idOf(own) };
+      return {
+        found: true,
+        kind: kindOf(stats),
+        real,
+        size: Number(stats.size),
+        id: idOf(own),
+        links: Number(own.nlink),
+      };
     },
     canonical(path: string): string | undefined {
       try {
