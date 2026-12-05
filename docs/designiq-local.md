@@ -63,7 +63,7 @@ shasum -a 256 -c design-iq-local.mcpb.sha256
 
 1. Double-click `design-iq-local.mcpb`. Claude Desktop opens its install dialog. Or open
    **Settings > Extensions** in Claude Desktop and drag the file onto that page.
-2. Claude Desktop warns that the extension is not signed. That is expected: designIQ local is
+2. If Claude Desktop warns that the extension is not signed, that is expected: designIQ local is
    not signed yet, because signed extensions do not work in Claude Desktop today
    ([mcpb#278](https://github.com/modelcontextprotocol/mcpb/issues/278),
    [mcpb#276](https://github.com/modelcontextprotocol/mcpb/issues/276)). The checksum above and
@@ -116,10 +116,13 @@ uses (its client name), which helps when a report on GitHub needs it.
 ## Update
 
 An installed extension does not update itself, and designIQ local makes no update check. To
-update, download the newest `design-iq-local.mcpb` (the same link as above) and open it: Claude
-Desktop replaces the installed version. Claude Desktop is reported not to install the same
-version again, so a file you already installed changes nothing. To see which version runs, ask
-Claude to call `whereami` of designIQ local; its first line names the version.
+update, download the newest `design-iq-local.mcpb` (the same link as above) and open it. Every
+version has the same extension id, so Claude Desktop is expected to install it in place of the
+older one. If **Settings > Extensions** still lists the older version afterwards, uninstall
+designIQ local there (your models and the list of recent folders stay, see
+[Uninstall](#uninstall)) and open the new file again. Claude Desktop is reported not to install
+the same version again, so a file you already installed changes nothing. To see which version
+runs, ask Claude to call `whereami` of designIQ local; its first line names the version.
 
 ## Uninstall
 
