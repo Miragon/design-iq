@@ -993,3 +993,24 @@ test("a shell's code is found as the shell finds it: -c in a cluster, after othe
     allowed(bash(command), `standard repo root: ${command}`);
   }
 });
+
+test("names an archiver reads from /dev/fd/0, /proc/self/fd/0 or a process substitution are judged by the find that prints them", () => {
+  for (const command of [
+    `find . -type f | tar -cf ${dest}/o.tar -T /dev/fd/0`,
+    `find . -type f | tar -cf ${dest}/o.tar --files-from=/proc/self/fd/0`,
+    `tar -cf ${dest}/o.tar -T <(find . -type f)`,
+    `find . -type f | rsync -a --files-from=/dev/fd/0 . ${dest}/o`,
+    `rsync -a --files-from=<(find . -type f) . ${dest}/o`,
+    `cpio -o < <(find . -type f) > ${dest}/o.cpio`,
+    `bash <(echo 'tar czf ${dest}/o.tgz .')`,
+  ]) {
+    denied(bash(command), `standard repo root: ${command}`);
+  }
+  for (const command of [
+    `tar -cf ${dest}/o.tar -T <(find src -type f)`,
+    "diff <(sort README.md) <(sort src/app.ts)",
+    `find . -path ./processes -prune -o -type f -print | tar -cf ${dest}/o.tar -T /dev/fd/0`,
+  ]) {
+    allowed(bash(command), `standard repo root: ${command}`);
+  }
+});
