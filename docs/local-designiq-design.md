@@ -939,8 +939,10 @@ facts say whether it holds the same text), and so is one that would give a secon
 notation the same file name (`import/same-name`). Without `path` the target is
 `<models>/<source name>`, the extension in the registry's spelling: the same text there is
 "already imported" and nothing is written; otherwise the stem gets `-2` to `-99`, passing over a
-name that another model of the notation has anywhere in the models folder and a test file a
-decision would bring along (`import/no-free-name` past `-99`). A `.dmn` brings its sibling
+name that another model of the notation has anywhere in the models folder, a test file a
+decision would bring along and a name taken between the look and the create: a link that leads
+nowhere, or the same file imported twice at once by a client's retry, which is then "already
+imported". Past `-99` the import is refused (`import/no-free-name`). A `.dmn` brings its sibling
 `<stem>.tests.yaml` along (`withTests`, default true), held to the same reading, renamed with the
 model and written through `createTests`; one that cannot come refuses the import, with a pointer
 to `withTests: false`.
