@@ -149,7 +149,7 @@ test(
       args: ["${__dirname}/server/index.js", "--kind", "mcpb"],
     });
     assert.equal(manifest.compatibility.runtimes.node, ">=20.0.0");
-    assert.deepEqual(manifest.compatibility.platforms, ["darwin", "linux"]);
+    assert.deepEqual(manifest.compatibility.platforms, ["darwin", "win32", "linux"]);
     assert.equal(manifest.compatibility.claude_desktop, undefined, "no Desktop version floor (D9)");
     assert.equal(manifest.user_config, undefined, "no folder is asked at install time");
     const files = (dir: string): string[] =>
@@ -211,6 +211,8 @@ test(
     assert.match(long, /Code tab/, "where the modelers show");
     assert.match(long, /in a new chat perhaps only after your next message/, "a new chat's first turn");
     assert.match(long, /Reports say they do not show in some unified Chat or Cowork sessions/, "where they may not");
+    assert.match(long, /%USERPROFILE%\\designIQ on Windows/, "the workspace on Windows");
+    assert.match(long, /On Windows the tools work; the modelers there are not checked yet/, "what Windows claims");
   },
 );
 
