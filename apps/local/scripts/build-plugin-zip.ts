@@ -30,7 +30,7 @@
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 
-import { unzipSync, type Zippable, zipSync } from "fflate";
+import { unzipSync } from "fflate";
 
 import {
   APP,
@@ -42,8 +42,10 @@ import {
   MCPB_STAGE,
   newest,
   pkg,
+  reproducibleZip,
   SERVER_FILES,
   writeChecksum,
+  type ZipEntry,
 } from "./build-files.ts";
 
 const PLUGIN = join(APP, "plugin");
@@ -62,7 +64,6 @@ const PLUGIN_FILES = [
 ];
 /** the zip's one time, as local fields (a zip stores no zone): the same bytes in every zone */
 const ZIP_TIME = new Date(1980, 0, 1, 0, 0, 0);
-const S_IFREG = 0o100000;
 
 function fail(message: string): never {
   process.stderr.write(`build:plugin-zip: ${message}\n`);
@@ -179,7 +180,7 @@ for (const [path, text] of Object.entries(rewritten)) {
 // ── 3. the zip: sorted entries, one time, normalized modes ──────────────────
 
 const mode = (file: string): number => (statSync(file).mode & 0o100 ? 0o755 : 0o644);
-const entries = new Map<string, { data: Uint8Array; mode: number }>();
+const entries = new Map<string, ZipEntry>();
 for (const path of PLUGIN_FILES) {
   const text = (rewritten as Record<string, string>)[path];
   entries.set(`${TOP}/${path}`, {
@@ -191,22 +192,14 @@ for (const f of SERVER_FILES) entries.set(`${TOP}/server/${f}`, { data: server[f
 
 const names = [...entries.keys()].sort();
 if (names.some((n) => n.startsWith(`${TOP}/bin/`))) fail("a top-level bin/: Chat and Cowork refuse a plugin with one");
-const zippable: Zippable = {};
-for (const name of names) {
-  const e = entries.get(name)!;
-  // Unix ("made by" 3), a regular file's type and mode in the upper half of the external attributes
-  zippable[name] = [e.data, { os: 3, attrs: (S_IFREG | e.mode) * 0x10000 }];
-}
 
 rmSync(OUT, { force: true });
 rmSync(`${OUT}.sha256`, { force: true });
-const zip = zipSync(zippable, { level: 9, mtime: ZIP_TIME });
-const back = unzipSync(zip);
-if (
-  JSON.stringify(Object.keys(back)) !== JSON.stringify(names) ||
-  names.some((n) => !Buffer.from(back[n]!).equals(entries.get(n)!.data))
-) {
-  fail("the zip does not read back as written");
+let zip: Uint8Array;
+try {
+  zip = reproducibleZip(entries, ZIP_TIME);
+} catch (e) {
+  fail((e as Error).message);
 }
 writeFileSync(OUT, zip);
 const sha = writeChecksum(OUT, zip);

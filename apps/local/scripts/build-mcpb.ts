@@ -13,8 +13,14 @@
  *   mcpb/server/engine-worker.js  the BPMN engine's worker thread, its own entry
  *   mcpb/server/package.json      {"type": "commonjs"}, whatever package.json sits above
  *   mcpb/server/widgets/*.html    the seven MCP-App widgets, copied from apps/web/dist
- *   design-iq-local.mcpb          the staging folder, validated and packed by @anthropic-ai/mcpb
+ *   design-iq-local.mcpb          the staging folder, its manifest validated by @anthropic-ai/mcpb
  *   design-iq-local.mcpb.sha256   its hash, `<sha256>  design-iq-local.mcpb`
+ *
+ * The pack is reproducible (packStage in build-files.ts): sorted entries, mode 0644, one
+ * time, SOURCE_DATE_EPOCH's (the release job sets the tag commit's) or 1980-01-01 00:00,
+ * so one tag gives one sha256. mcpb's packExtension stamps the current time and the
+ * disk's modes instead; its unpackExtension reads the packed file back before the hash
+ * is written.
  *
  * build-plugin-zip.ts ships the three files of mcpb/server in the plugin zip too.
  *
@@ -42,7 +48,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { packExtension, validateManifest } from "@anthropic-ai/mcpb";
+import { unpackExtension, validateManifest } from "@anthropic-ai/mcpb";
 import { WIDGET_FILES } from "@designiq/mcp-kit/widgets";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
@@ -56,9 +62,11 @@ import {
   MCPB_SERVER as SERVER_DIR,
   MCPB_STAGE as STAGE,
   newest,
+  packStage,
   pkg,
   SERVER_FILES,
   writeChecksum,
+  zipTime,
 } from "./build-files.ts";
 
 const WIDGETS_DIR = join(SERVER_DIR, "widgets");
@@ -263,22 +271,49 @@ if (JSON.stringify(staged) !== JSON.stringify(expected)) {
   fail(`the staging folder holds ${staged.join(", ")}; expected ${expected.join(", ")}`);
 }
 
-// ── 6. validate and pack with the pinned mcpb package ───────────────────────
+// ── 6. validate with the pinned mcpb package, pack reproducibly, read back ──
 
 const mcpbRoot = resolve(dirname(fileURLToPath(import.meta.resolve("@anthropic-ai/mcpb"))), "..");
 const mcpbPkg = JSON.parse(readFileSync(join(mcpbRoot, "package.json"), "utf8")) as { version: string };
 if (mcpbPkg.version !== MCPB_VERSION) fail(`@anthropic-ai/mcpb ${mcpbPkg.version}, expected ${MCPB_VERSION}`);
-// the CLI's validate and pack, called in this process (the CLI would be a child process); a refusal
-// prints its reasons, pack checks the manifest against the 0.3 schema once more
+// the CLI's validate, called in this process (the CLI would be a child process): the 0.3 schema
+// and the icon; a refusal prints its reasons
 if (!validateManifest(join(STAGE, "manifest.json"))) fail("mcpb refused the manifest (its reasons are above)");
-if (!(await packExtension({ extensionPath: STAGE, outputPath: OUT, silent: true }))) {
-  fail("mcpb could not pack the staging folder");
+
+let time: Date;
+let packed: Uint8Array;
+try {
+  time = zipTime(process.env.SOURCE_DATE_EPOCH);
+  packed = packStage(STAGE, time);
+} catch (e) {
+  fail((e as Error).message);
+}
+writeFileSync(OUT, packed);
+
+// read back the way Claude Desktop's installer does: mcpb's own unpacker, the staging folder's files
+const readBack = mkdtempSync(join(tmpdir(), "designiq-mcpb-readback-"));
+try {
+  if (!(await unpackExtension({ mcpbPath: OUT, outputDir: readBack, silent: true }))) {
+    fail(`mcpb could not unpack ${BUNDLE_NAME}`);
+  }
+  const back = filesBelow(readBack);
+  if (JSON.stringify(back) !== JSON.stringify(staged)) {
+    fail(`${BUNDLE_NAME} unpacks to ${back.join(", ")}; the staging folder holds ${staged.join(", ")}`);
+  }
+  const differs = staged.filter((f) => !readFileSync(join(readBack, f)).equals(readFileSync(join(STAGE, f))));
+  if (differs.length > 0) fail(`${BUNDLE_NAME} unpacks ${differs.join(", ")} with other bytes than staged`);
+} finally {
+  rmSync(readBack, { recursive: true, force: true });
 }
 
-const packed = readFileSync(OUT);
 const sha = writeChecksum(OUT, packed);
 
 // ── report ──────────────────────────────────────────────────────────────────
+
+/** a zip time as the entries hold it: the Date's local fields */
+const dosTime = (d: Date): string =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ` +
+  `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`;
 
 const sizes = staged.map((f) => [f, statSync(join(STAGE, f)).size] as const);
 const unpacked = sizes.reduce((sum, [, n]) => sum + n, 0);
@@ -287,6 +322,7 @@ const lines = [
   ...sizes.map(([f, n]) => `  ${kb(n).padStart(10)}  ${f}`),
   `  unpacked ${unpacked} bytes (${kb(unpacked)})`,
   `  packed   ${packed.length} bytes (${kb(packed.length)})`,
+  `  time     ${dosTime(time)} on every entry (${process.env.SOURCE_DATE_EPOCH?.trim() ? `SOURCE_DATE_EPOCH ${process.env.SOURCE_DATE_EPOCH.trim()}` : "SOURCE_DATE_EPOCH unset"})`,
   `  sha256   ${sha}`,
   `  ${relative(process.cwd(), OUT) || OUT}`,
 ];
