@@ -117,7 +117,9 @@ export function registerModelTools(server: McpServer, tc: ToolContext): void {
         title: z.string().optional().describe("the model's title (default: the file name)"),
         root: rootArg,
       }),
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      // it writes to the user's disk (destructive, as a connector directory reads it), never over a file, so a repeat
+      // changes nothing
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
     guard("create_model", async ({ path, title, root }: { path: string; title?: string; root?: string }) => {
       const at = await tc.repoFor("create_model", { root, write: true });

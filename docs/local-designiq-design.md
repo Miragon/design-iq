@@ -645,6 +645,16 @@ the last hash and the rename.
 
 There is no `view: "source"` on any tool.
 
+**Annotations.** Every tool, the app-only ones included, has a `title` and explicit
+`readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint` (false: the user's own
+disk, nothing outside), as a connector directory's review reads them. A tool that only reads is
+`readOnlyHint: true`. A tool that writes a file is `destructiveHint: true`: `edit_text`,
+`edit_model`, `layout_model`, `save_model_content` and `save_decision_tests` replace a model's
+bytes, and `create_model` and `init_content_repo`, which never write over a file (so they are
+also idempotent), still write to the user's disk. `use_folder` writes no file but changes the
+folder later calls use, so it is neither. `test/server.test.ts` holds every registered tool to
+this table.
+
 ### Outline budget
 
 A `get_outline` result has a default budget (4 to 8 KB, fixed with the leak test): a summary

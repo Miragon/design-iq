@@ -78,6 +78,7 @@ export function registerFolderTools(server: McpServer, tc: ToolContext): void {
       inputSchema: z.object({
         path: z.string().describe('absolute folder path ("~/" for the home folder), e.g. one from a candidate list'),
       }),
+      // writes no file; it changes which folder later calls use, for every conversation of this process
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     guard("use_folder", async ({ path }: { path: string }) => {
@@ -126,7 +127,9 @@ export function registerFolderTools(server: McpServer, tc: ToolContext): void {
           .optional()
           .describe("true only after the user said yes to creating designiq.yml in this folder"),
       }),
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      // it writes to the user's disk (destructive, as a connector directory reads it), never over a designiq.yml, so a
+      // repeat changes nothing
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
     guard(
       "init_content_repo",
