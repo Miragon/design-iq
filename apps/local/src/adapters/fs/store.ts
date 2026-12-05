@@ -59,7 +59,8 @@ export interface FileStoreOptions {
   readonly maxBytes?: number;
   /** the lock's timings (tests) */
   readonly lock?: LockOptions;
-  /** process.platform by default; on "win32" a rename another program refuses is retried (tests inject it) */
+  /** process.platform by default; on "win32" a rename another program refuses is retried, and a lock create Windows
+   *  refuses counts as held (tests inject it) */
   readonly platform?: string;
 }
 
@@ -89,12 +90,12 @@ function conflictOf(path: string, current: string): ContentConflictWire {
 export class FileContentStore implements ContentStore {
   readonly #maxBytes: number;
   readonly #lock: LockOptions;
-  readonly #windows: boolean;
+  readonly #platform: string;
 
   constructor(options: FileStoreOptions = {}) {
     this.#maxBytes = options.maxBytes ?? MAX_DOC_BYTES;
-    this.#lock = options.lock ?? {};
-    this.#windows = (options.platform ?? process.platform) === "win32";
+    this.#platform = options.platform ?? process.platform;
+    this.#lock = { platform: this.#platform, ...options.lock };
   }
 
   open(root: string): ContentRepo {
@@ -285,7 +286,7 @@ export class FileContentStore implements ContentStore {
           const now = readFileSync(file.real, "utf8");
           if (baseVersionOf(now) !== current) throw new Changed(now);
         },
-        ...(this.#windows ? { renameRetry: { delaysMs: WINDOWS_RENAME_DELAYS_MS } } : {}),
+        ...(this.#platform === "win32" ? { renameRetry: { delaysMs: WINDOWS_RENAME_DELAYS_MS } } : {}),
       });
     } catch (e) {
       if (!(e instanceof ReplaceBusyError)) throw e;
