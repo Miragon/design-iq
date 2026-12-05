@@ -129,9 +129,10 @@ file larger than a model file may be, and a file that is not UTF-8 text (save a 
 UTF-8 first). A file from another designIQ folder is copied; Claude can also work on it where it is
 when you name that folder.
 
-Claude sees the outline of the imported model, never the file's text. A file you attach to the
-chat is not imported: Claude asks you for its path instead, so that its text does not pass through
-the conversation.
+Claude sees the outline of the imported model, never the file's text. Do not attach a model file
+to the chat: its text goes to Claude with your message, before any tool runs. Copy its path and
+paste that instead. If you attached one anyway, designIQ's instructions ask Claude to ask you for
+the path and import the file from there, not to work from the attachment.
 
 ## Where the modelers show
 
