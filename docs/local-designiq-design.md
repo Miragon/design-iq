@@ -1091,7 +1091,8 @@ The bpmn-cli worker is bundled as its own entry.
 - **The icon** is the Miragon app icon the web app shows (`apps/web/public/favicon.svg`),
   rasterized by `apps/local/scripts/icon.ts` (`@resvg/resvg-wasm`) at 512 pixels (`icon`) and at
   64, 128 and 256 (`icons`) into `apps/local/assets`. `test/icon.test.ts` renders them again and
-  holds them to the SVG's sha256, so a changed favicon or a PNG edited by hand fails. Nothing is
+  holds them to the SVG's sha256, so a changed favicon or a PNG edited by hand fails; the root
+  `.gitattributes` marks the favicon `-text`, so a Windows checkout keeps its bytes. Nothing is
   drawn. The brand owners are to replace it with a designIQ app icon, vendored with
   `brand-assets.mjs` like the tokens.
 - **CI.** `validate.yml` builds the `.mcpb` twice with the smoke test on Node 24 and 20

@@ -12,7 +12,8 @@
  * compares with the committed PNGs, and holds the SVG to the hash below: a changed
  * favicon, a PNG edited by hand or another renderer fails it until
  * `pnpm --filter @miragon/design-iq-local build:icon` writes the PNGs anew and the hash
- * here says which SVG they came from.
+ * here says which SVG they came from. The root .gitattributes marks the favicon -text, so
+ * a checkout that writes CRLF (Windows, core.autocrlf) keeps the bytes this hash names.
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";

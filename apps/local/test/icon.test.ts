@@ -7,8 +7,9 @@
  * icon with a designIQ app icon; this test then gives way to the vendored files' checksum.
  */
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
 
 import { ICON_DIR, ICON_FILES, ICON_SOURCE, ICON_SOURCE_SHA256, renderIcons, sha256 } from "../scripts/icon.ts";
@@ -28,6 +29,23 @@ test("the icon's source is the favicon the committed PNGs were rendered from", (
     sha256(readFileSync(ICON_SOURCE)),
     ICON_SOURCE_SHA256,
     "apps/web/public/favicon.svg changed: if it is the new icon, put its sha256 in scripts/icon.ts and run build:icon",
+  );
+});
+
+test("the favicon keeps its bytes in every checkout: git converts no line ending in it", () => {
+  // a Windows checkout (core.autocrlf) would write it with CRLF and another sha256
+  const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { cwd: dirname(ICON_SOURCE), encoding: "utf8" });
+  assert.equal(top.status, 0, top.stderr);
+  const path = relative(top.stdout.trim(), ICON_SOURCE).split("\\").join("/");
+  const attr = spawnSync("git", ["check-attr", "text", "eol", "--", path], {
+    cwd: top.stdout.trim(),
+    encoding: "utf8",
+  });
+  assert.equal(attr.status, 0, attr.stderr);
+  assert.equal(
+    attr.stdout,
+    `${path}: text: unset\n${path}: eol: unspecified\n`,
+    "the root .gitattributes marks it -text",
   );
 });
 
