@@ -906,3 +906,29 @@ test("$'...' and $\"...\" are read as bash reads them, escapes included", () => 
     allowed(bash(command), `standard repo root: ${command}`);
   }
 });
+
+test("the folder the shell is in: a subshell's cd ends with it, a cd that fails moves nowhere, cd - and popd go back", () => {
+  const missing = join(dest, "not-there");
+  for (const command of [
+    `(cd ${empty}); tar czf ${dest}/o.tgz .`,
+    `cd ${missing}; tar czf ${dest}/o.tgz .`,
+    `cd ${missing} || tar czf ${dest}/o.tgz .`,
+    `cd ${empty} && cd - && tar czf ${dest}/o.tgz .`,
+    `cd ${empty}; cd -; cp -r . ${dest}/o`,
+    `pushd ${empty} && popd && tar czf ${dest}/o.tgz .`,
+    `echo "$(cd ${empty})"; tar czf ${dest}/o.tgz .`,
+    `(cd ${empty}); cat processes/order.bpmn`,
+    `cd ${missing}; cat processes/order.bpmn`,
+  ]) {
+    denied(bash(command), `standard repo root: ${command}`);
+  }
+  for (const command of [
+    `cd ${empty} && tar czf ${dest}/o.tgz .`,
+    `(cd src && tar czf ${dest}/o.tgz .)`,
+    `mkdir -p ${missing} && cd ${missing} && tar czf ${dest}/o.tgz .`,
+    `cd ${empty}; (cd ${root}); tar czf ${dest}/o.tgz .`,
+    `pushd ${empty} && tar czf ${dest}/o.tgz .`,
+  ]) {
+    allowed(bash(command), `standard repo root: ${command}`);
+  }
+});
