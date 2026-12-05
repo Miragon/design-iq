@@ -309,41 +309,36 @@ test("open_*: one header line and the hint per kind and declared UI capability, 
 test("open_*: the hint is worded by the connection's client name, and structuredContent says which", async () => {
   const lines = lineCount(disk(content, BPMN));
   const header = `Opened ${BPMN} (BPMN 2.0, ${lines} lines).`;
+  const plain = /if this app renders MCP Apps\. If the user sees no modeler, say so; never read/;
   const cases: Array<[string, SessionOptions, string, string, RegExp, boolean]> = [
-    // Claude Desktop's unified Chat and Cowork (local-agent-mode-*) never read a ui:// resource
+    // Claude Desktop runs a new chat's calls over local-agent-mode-* too, and shows the modeler
+    // there from the user's next message on (claude-code#108122); in some unified Chat or Cowork
+    // sessions not at all (claude-ai-mcp#1133): the name does not tell them apart
     [
       "agent mode",
       { kind: "mcpb", ui: true, clientName: "local-agent-mode-x" },
-      "not-on-this-connection",
+      "may-show",
       "local-agent-mode",
-      /The modeler does not show over this connection \(local-agent-mode-x\).*suggest the Code tab or an incognito chat/,
-      false,
+      new RegExp(
+        "The modeler shows beside the chat if this app renders MCP Apps\\. Over this connection " +
+          "\\(local-agent-mode-x\\), reports say Claude Desktop shows it in a new chat only after the user's next " +
+          "message, and in some unified Chat or Cowork sessions not at all\\. If the user sees no modeler, ask them " +
+          "to send any message and call this tool again then; if it still does not show, say so and suggest the " +
+          "Code tab or an incognito chat; never read",
+      ),
+      true,
     ],
     [
       "agent mode, no ui",
       { kind: "mcpb", ui: false, clientName: "local-agent-mode-7f3a" },
-      "not-on-this-connection",
+      "may-not-show",
       "local-agent-mode",
-      /does not show over this connection/,
+      /did not declare MCP Apps support .* may not show/,
       false,
     ],
-    // the classic chat: in a new chat the widget may mount only with the next turn
-    [
-      "claude-ai",
-      { kind: "mcpb", ui: true, clientName: "claude-ai" },
-      "may-show",
-      "claude-ai",
-      /The modeler shows beside the chat if this app renders MCP Apps\. In a new chat it may show only after the user's next message\./,
-      true,
-    ],
-    [
-      "other client",
-      { kind: "mcpb", ui: true },
-      "may-show",
-      "other",
-      /if this app renders MCP Apps\. If the user/,
-      false,
-    ],
+    // the classic chat's own connection: nothing reported beyond the plain hint
+    ["claude-ai", { kind: "mcpb", ui: true, clientName: "claude-ai" }, "may-show", "claude-ai", plain, false],
+    ["other client", { kind: "mcpb", ui: true }, "may-show", "other", plain, false],
     // the plugin kind shows no modeler on any connection
     [
       "plugin agent mode",
@@ -369,6 +364,9 @@ test("open_*: the hint is worded by the connection's client name, and structured
     assert.equal(r.structured?.connection, connection, `${label}: structured connection`);
     assert.equal(r.structured?.client, opts.clientName ?? "designiq-local-test", `${label}: structured client name`);
     assert.equal(r.structured?.mayShowAfterNextMessage, nextMessage, `${label}: structured next-message note`);
+    // no connection's name proves that the modeler cannot show
+    assert.doesNotMatch(r.text, /does not show over this connection|do not render/, `${label}: no "never shows"`);
+    if (!nextMessage) assert.doesNotMatch(r.text, /next message/, `${label}: no next-message note`);
     assert.ok(String(r.structured?.hint).startsWith(header), `${label}: structured repeats the hint`);
     assert.ok(r.text.startsWith(String(r.structured?.hint)), `${label}: the text starts with that hint`);
   }

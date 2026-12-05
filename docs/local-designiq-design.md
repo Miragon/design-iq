@@ -845,21 +845,30 @@ The result starts "Opened `<path>` (Wardley, N lines)." and then:
   model in Claude Desktop with the designIQ local desktop extension.
 
 In the `mcpb` kind the hint is also worded by the connection, which the client's name in
-`initialize` names (`whereami` shows it):
+`initialize` names (`whereami` shows it). Claude Desktop runs a tool over a connection named
+`local-agent-mode-*` in its unified Chat and in Cowork, and since Desktop 4.23118.0 in a new chat
+too; the `claude-ai` connection then only reads the `ui://` resource. Reports differ on what
+shows there:
 
-- a client named `local-agent-mode-*` (Desktop's unified Chat and Cowork) never reads a `ui://`
-  resource ([claude-ai-mcp#1133][cam1133]), so the hint says "The modeler does not show over this
-  connection" and tells Claude to suggest the Code tab or an incognito chat, whatever the client
-  declares (state `not-on-this-connection`);
-- a client named `claude-ai` (the classic chat) may mount the widget of a new chat only with the
-  next turn ([claude-code#108122][cc108122]), so the "may show" hint adds "In a new chat it may
-  show only after the user's next message."
+- in a new chat the modeler shows from the user's next message on, never in the first turn
+  ([claude-code#108122][cc108122], 2026-11-10);
+- in a unified Chat or Cowork session that runs in the cloud it did not show at all
+  ([claude-ai-mcp#1133][cam1133]), while a Cowork session on the same computer showed it.
 
-Both are inferred from reports and are to be worded again once a run per surface (classic chat,
-incognito chat, Code tab, unified Chat) has recorded whether the modeler shows and which client
-name `whereami` shows there. The result's `structuredContent` states them:
-`client` (the name), `connection` (`local-agent-mode`, `claude-ai` or `other`), `modeler` (the
-state) and `mayShowAfterNextMessage`, besides the hint itself.
+The client's name does not tell these apart, so no hint says that the modeler cannot show. For
+`local-agent-mode-*` the "may show" hint adds that, by reports, a new chat shows it only after the
+user's next message and some unified Chat or Cowork sessions not at all, and tells Claude to ask
+the user for any message and call the tool again then, and only if it still does not show to
+suggest the Code tab or an incognito chat (the workaround of claude-code#108122: a second call in
+the same turn does not help). A client named `claude-ai` or any other gets the plain hint. Until
+2026-12-05 the hint told Claude for `local-agent-mode-*` that the modeler does not show over this
+connection, which a new chat disproved from its second turn on.
+
+All of it is inferred from reports and is to be worded again once a run per surface (classic
+chat, incognito chat, Code tab, unified Chat, Cowork) has recorded whether the modeler shows, in
+which turn, and which client name `whereami` shows there. The result's `structuredContent` states
+it: `client` (the name), `connection` (`local-agent-mode`, `claude-ai` or `other`), `modeler`
+(the state) and `mayShowAfterNextMessage`, besides the hint itself.
 
 It answers the 2026-12-03 runs, where Claude claimed an open modeler and improvised. Verified:
 self-test; Claude relayed the declared hint on the user's Mac (2026-12-04).
