@@ -178,8 +178,8 @@ test("nothing found in a folder the session named: the start answer offers to se
   );
   const answer = await folders.resolve();
   assert.ok(!answer.ok && answer.code === "folder/not-found");
-  assert.match(answer.message, new RegExp(`init_content_repo with path "${project}" and confirmed: true`));
-  assert.match(answer.message, new RegExp(`init_content_repo with path "${offered}" and confirmed: true`));
+  assert.ok(answer.message.includes(`init_content_repo with path "${project}" and confirmed: true`), "project");
+  assert.ok(answer.message.includes(`init_content_repo with path "${offered}" and confirmed: true`), "offered");
   assert.match(answer.message, /use_folder with its path/, "and the existing folder route");
   assert.deepEqual(
     answer.facts?.setUp,
@@ -205,7 +205,7 @@ test("`root` without a designiq.yml: the answer offers init_content_repo only fo
   const named = await folders.resolve({ root: project });
   assert.ok(!named.ok && named.code === "folder/invalid-root");
   assert.match(named.message, /no designiq\.yml in .* or above it/);
-  assert.match(named.message, new RegExp(`init_content_repo with path "${project}" and confirmed: true`));
+  assert.ok(named.message.includes(`init_content_repo with path "${project}" and confirmed: true`), "project");
   assert.deepEqual(named.facts?.setUp, [{ path: project, source: "CLAUDE_PROJECT_DIR" }]);
   const below = await folders.resolve({ root: join(project, "docs") });
   assert.ok(!below.ok && below.message.includes(`init_content_repo with path "${join(project, "docs")}"`), "inside it");
