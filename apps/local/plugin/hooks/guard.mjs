@@ -40,12 +40,22 @@
  * account-installed plugin runs it before every matching tool call in every session. It embeds the notation
  * registry's extensions and the modeler tool names; apps/local/test/guard-drift.test.ts
  * holds them to @designiq/notations and @designiq/mcp-kit/widgets (`--tables`).
+ * For the same reason it requires its builtins rather than importing them: an import of a
+ * builtin builds that module's ES module facade at every start, and the facades of
+ * node:process, node:fs and node:path took about 6 ms of each run (guard-latency.test.ts).
  */
-import { Buffer } from "node:buffer";
-import { readdirSync, readFileSync, realpathSync, statSync, writeSync } from "node:fs";
-import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, posix, resolve, sep } from "node:path";
-import process from "node:process";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const { Buffer } = /** @type {typeof import("node:buffer")} */ (require("node:buffer"));
+const { readdirSync, readFileSync, realpathSync, statSync, writeSync } = /** @type {typeof import("node:fs")} */ (
+  require("node:fs")
+);
+const { homedir } = /** @type {typeof import("node:os")} */ (require("node:os"));
+const { basename, dirname, isAbsolute, join, posix, resolve, sep } = /** @type {typeof import("node:path")} */ (
+  require("node:path")
+);
+const process = /** @type {typeof import("node:process")} */ (require("node:process"));
 
 /**
  * @typedef {object} Notation
