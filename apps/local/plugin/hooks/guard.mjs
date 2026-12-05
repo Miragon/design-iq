@@ -843,20 +843,30 @@ class Guard {
     this.nested = [];
     /** @type {Map<string, Repo[]>} */
     this.below = new Map();
+    /**
+     * the folder the shell was in before (~-, $OLDPWD): the one a cd left, else the session's,
+     * the likeliest guess for a shell the hook cannot see
+     * @type {string}
+     */
+    this.oldpwd = cwd;
   }
 
-  /** @param {string} p @returns {string} ~, $HOME and ${HOME} at the start spelled out */
-  expandHome(p) {
-    const home = this.home;
-    if (!home) return p;
-    if (p === "~" || p === "$HOME" || p === "${HOME}") return home;
-    const m = /^(~|\$HOME|\$\{HOME\})[\\/]/.exec(p);
-    return m ? join(home, p.slice(m[0].length)) : p;
+  /**
+   * A word's start as bash expands it: ~, $HOME and ${HOME}; ~+, $PWD and ${PWD} (the folder the
+   * shell is in); ~-, $OLDPWD and ${OLDPWD} (the one it was in before, this.oldpwd).
+   * @param {string} p @param {string} cwd the shell's folder @returns {string}
+   */
+  expand(p, cwd) {
+    const m = /^(?:~[+-]?|\$(?:HOME|PWD|OLDPWD)|\$\{(?:HOME|PWD|OLDPWD)\})(?=$|[\\/])/.exec(p);
+    if (!m) return p;
+    const key = m[0].replace(/[${}]/g, "");
+    const to = key === "~" || key === "HOME" ? this.home : key === "~+" || key === "PWD" ? cwd : this.oldpwd;
+    return to ? to + p.slice(m[0].length) : p;
   }
 
-  /** @param {string} p @param {string} base */
-  abs(p, base) {
-    return resolve(base, this.expandHome(p));
+  /** @param {string} p @param {string} base the folder it is read from @param {string} [cwd] the shell's folder */
+  abs(p, base, cwd = base) {
+    return resolve(base, this.expand(p, cwd));
   }
 
   /**
@@ -1167,11 +1177,15 @@ class Guard {
    */
   command(command, cwd, depth) {
     let here = cwd;
+    const before = this.oldpwd;
     for (const segment of splitCommand(command)) {
       const reason = this.segment(segment, here, depth);
       if (reason) return reason;
-      here = this.nextCwd(segment.words, here);
+      const next = this.nextCwd(segment.words, here);
+      if (next !== here) this.oldpwd = here;
+      here = next;
     }
+    this.oldpwd = before;
     return undefined;
   }
 
@@ -1182,7 +1196,7 @@ class Guard {
     if (program !== "cd" && program !== "pushd") return cwd;
     const arg = words.slice(at + 1).find((w) => !w.startsWith("-"));
     if (arg === undefined) return this.home || cwd;
-    const target = this.expandHome(arg);
+    const target = this.expand(arg, cwd);
     return isPattern(target) ? cwd : resolve(cwd, target);
   }
 
@@ -1304,8 +1318,8 @@ class Guard {
     for (const { word, dirs, excludes } of plan.sources) {
       if (isRemote(word)) continue;
       let base = cwd;
-      for (const dir of dirs) base = this.abs(dir, base);
-      const hit = this.sourceHit(word, base, excludes ?? plan.excludes);
+      for (const dir of dirs) base = this.abs(dir, base, cwd);
+      const hit = this.sourceHit(word, base, excludes ?? plan.excludes, cwd);
       if (!hit) continue;
       const stored = joinRel(
         hit.spelled
@@ -1347,10 +1361,11 @@ class Guard {
    * its exclusions do not leave out: a folder (the models folder, one in it or one
    * above it), or a glob whose segments can name a folder on the way to it.
    * @param {string} word @param {string} base the folder the word is read from
-   * @param {Exclusion[]} excludes @returns {SourceHit | undefined}
+   * @param {Exclusion[]} excludes @param {string} [cwd] the shell's folder
+   * @returns {SourceHit | undefined}
    */
-  sourceHit(word, base, excludes) {
-    const w = this.expandHome(word).replace(/^\$(?:PWD|\{PWD\})(?=$|[\\/])/, base);
+  sourceHit(word, base, excludes, cwd = base) {
+    const w = this.expand(word, cwd);
     for (const alt of isPattern(w) ? expandBraces(w) : [w]) {
       const first = alt.search(PATTERN_CHARS);
       const literal = first < 0 ? alt : alt.slice(0, first);
@@ -1371,7 +1386,7 @@ class Guard {
 
   /** @param {string} word @param {string} cwd @returns {string | undefined} */
   privateWord(word, cwd) {
-    const w = this.expandHome(word);
+    const w = this.expand(word, cwd);
     if (w.toLowerCase().includes(KEY_FILE.slice(1))) return reasons.key();
     if (!isPattern(w)) return this.privatePath(resolve(cwd, w));
     const first = w.search(PATTERN_CHARS);
@@ -1385,7 +1400,7 @@ class Guard {
    * @param {string} word @param {string} cwd @returns {string | undefined}
    */
   pathWord(word, cwd) {
-    const w = this.expandHome(word);
+    const w = this.expand(word, cwd);
     if (!isPattern(w)) {
       const abs = resolve(cwd, w);
       const hit = this.modelFile(abs);
@@ -1523,7 +1538,7 @@ class Guard {
       const a = args[i] ?? "";
       if (a === "-C") {
         const v = args[i + 1];
-        if (v !== undefined) dir = this.abs(v, dir);
+        if (v !== undefined) dir = this.abs(v, dir, cwd);
         i += 2;
       } else if (["-c", "--git-dir", "--work-tree", "--namespace", "--config-env"].includes(a)) {
         i += 2;
@@ -1534,7 +1549,7 @@ class Guard {
     const sub = args[i];
     if (sub === undefined) return { handled: true };
     const rest = args.slice(i + 1);
-    if (sub === "clone") return this.gitClone(rest, dir);
+    if (sub === "clone") return this.gitClone(rest, dir, cwd);
     if (sub === "bundle" && rest.find((a) => !a.startsWith("-")) === "create") {
       // a bundle holds every object of the revisions it names, whatever path follows them
       const repo = this.findRepo(dir) ?? this.reposBelow(this.gitTop(dir) ?? dir, true)[0];
@@ -1601,7 +1616,7 @@ class Guard {
       if (isMagicPathspec(a)) specs.push(a);
       else if (pattern) pattern = false;
       else if (isBlobWord(a)) continue;
-      else if (statOf(this.abs(a, dir))) specs.push(a);
+      else if (statOf(this.abs(a, dir, cwd))) specs.push(a);
       else revisions.push(a);
     }
     if (sub === "show" && blobs.length > 0 && revisions.length === 0 && specs.length === 0) return { handled: true };
@@ -1613,12 +1628,13 @@ class Guard {
    * of the content repositories it holds: denied, as a recursive copy is. A remote URL
    * (https://, ssh://, host:path) is no folder here.
    * @param {string[]} rest the words after "clone" @param {string} dir the folder git runs in
+   * @param {string} cwd the shell's folder
    * @returns {{ handled: boolean, reason?: string }}
    */
-  gitClone(rest, dir) {
+  gitClone(rest, dir, cwd) {
     const source = parseOptions(rest, "bocuj", GIT_CLONE_VALUE_FLAGS).operands[0]?.word;
     if (source === undefined || isRemote(source)) return { handled: true };
-    const abs = this.abs(source.replace(/^file:\/\//i, ""), dir);
+    const abs = this.abs(source.replace(/^file:\/\//i, ""), dir, cwd);
     for (const path of basename(abs) === ".git" ? [abs, dirname(abs)] : [abs]) {
       const hit = this.sourceHit(path, dir, []);
       if (hit) return { handled: true, reason: reasons.gitCopy("git clone", hit.repo) };
