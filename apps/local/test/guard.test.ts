@@ -703,6 +703,17 @@ test("a recursive reader whose own exclude options leave the models folder out i
   }
 });
 
+test("a file an rsync filter rule merges is read: a model file there is denied", () => {
+  for (const command of [
+    `rsync -a -f '. processes/order.bpmn' src/ ${dest}/x`,
+    `rsync -a --filter='merge processes/order.bpmn' src/ ${dest}/x`,
+    `rsync -a -f ': processes/pricing.dmn' src/ ${dest}/x`,
+  ]) {
+    denied(bash(command), `standard repo root: ${command}`);
+  }
+  allowed(bash(`rsync -a -f '. ${dest}/rules' src/ ${dest}/x`), "standard repo root: rsync merging a rule file");
+});
+
 test("an exclude that the program would not apply to the models folder does not count", () => {
   for (const command of [
     "tar --exclude=processes/ -cf - .",
@@ -711,6 +722,7 @@ test("an exclude that the program would not apply to the models folder does not 
     `diff -r -x '*.bpmn' . ${outside.root}`,
     `rsync -a --include='processes/***' --exclude=processes . ${dest}/x`,
     `rsync -a --exclude-from=${dest}/list . ${dest}/x`,
+    `rsync -a -f '+ processes/***' -f '- processes' . ${dest}/x`,
     "find . -print -o -path ./processes -prune | cpio -o",
     "find . -path ./proc -prune -o -print | cpio -o",
     "find . ! -name processes | cpio -o",
