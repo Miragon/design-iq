@@ -2,9 +2,13 @@
  * DOM-free fakes for the widget core suites: an engine that records imports
  * and exports and can fire user edits, a scripted Live-Host bridge, a chrome
  * that records every port call and can click banner actions, a claim that can
- * supersede, and a live upgrade that resolves whatever the test decides.
+ * supersede, a live upgrade that resolves whatever the test decides, and an
+ * ext-apps App that records the tool calls and model-context updates the
+ * bridge makes (bridge.ts, core/ports.ts).
  * Real timers with fast timing knobs — no mocked clock to forget to advance.
  */
+import type { App } from "@modelcontextprotocol/ext-apps";
+
 import type { LiveBindHooks, ViewControls, WidgetEngine } from "../src/mcp-app/core/engine.ts";
 import type {
   BannerAction,
@@ -327,6 +331,42 @@ export function fakeLive(next: FakeLive["next"] = { handle: true }): FakeLive {
       };
       return handle;
     },
+  };
+  return f;
+}
+
+export interface FakeApp {
+  /** the App the bridge calls (only callServerTool and updateModelContext exist) */
+  app: App;
+  /** every tools/call, in order, with the arguments as sent */
+  calls: Array<{ name: string; args: Record<string, unknown> }>;
+  /** every ui/update-model-context text */
+  contexts: string[];
+  /** what a tool answers: a payload (sent as JSON text, like the servers'
+   *  ok()) or an Error (an isError result with its message) */
+  reply(name: string, answer: (args: Record<string, unknown>) => unknown): void;
+}
+
+export function fakeApp(): FakeApp {
+  const replies = new Map<string, (args: Record<string, unknown>) => unknown>();
+  const f: FakeApp = {
+    calls: [],
+    contexts: [],
+    reply: (name, answer) => void replies.set(name, answer),
+    app: {
+      async callServerTool(params: { name: string; arguments?: Record<string, unknown> }) {
+        const args = params.arguments ?? {};
+        f.calls.push({ name: params.name, args });
+        const answer = replies.get(params.name);
+        const payload = answer ? await answer(args) : { ok: true };
+        if (payload instanceof Error) return { isError: true, content: [{ type: "text", text: payload.message }] };
+        return { content: [{ type: "text", text: JSON.stringify(payload) }] };
+      },
+      async updateModelContext(params: { content: Array<{ type: string; text: string }> }) {
+        for (const block of params.content) f.contexts.push(block.text);
+        return {};
+      },
+    } as unknown as App,
   };
   return f;
 }

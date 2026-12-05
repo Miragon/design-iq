@@ -1,0 +1,601 @@
+/**
+ * Each view of the outline and each refusal (docs/local-designiq-design.md#get_outline),
+ * per notation, on the repository's fixtures and on small models written here.
+ */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+
+import { utf8Bytes } from "../src/domain/outline/budget.ts";
+import { fitBudget, outline } from "../src/domain/outline/index.ts";
+import { jsonErrorOffset } from "../src/domain/outline/json-error.ts";
+import { OUTLINE_BUDGET, type OutlineResult, type OutlineView, SECTION_PAGE } from "../src/domain/outline/types.ts";
+
+const REPO = join(import.meta.dirname, "..", "..", "..");
+const fixture = (path: string): string => readFileSync(join(REPO, path), "utf8");
+
+const TEA = fixture("packages/notations/test/fixtures/tea.owm");
+const STORM = fixture("packages/notations/test/fixtures/order-checkout.storm");
+const TT = fixture("packages/notations/test/fixtures/sample.tt");
+const CM = fixture("packages/notations/test/fixtures/conference.cm.json");
+const VC = fixture("packages/notations/test/fixtures/porter.vc.json");
+const DMN = fixture("process-documentation/processes/credit-limit-check.dmn");
+const BPMN = fixture("process-documentation/processes/order-to-cash.bpmn");
+
+const BOARD = [
+  { format: "structured-model", meta: { title: "Discovery board", version: 1 }, version: 1 },
+  { id: "e_1", kind: "edge", label: "feeds", source: "n_model", target: "n_note" },
+  { id: "g_1", kind: "node", text: "Discovery", type: "group", x: 0, y: 0, width: 800, height: 600, z: "a" },
+  {
+    id: "n_model",
+    kind: "node",
+    type: "model",
+    file: "processes/order-to-cash.bpmn",
+    parent: "g_1",
+    x: 10,
+    y: 20,
+    width: 300,
+    height: 200,
+    z: "b",
+  },
+  {
+    id: "n_note",
+    kind: "node",
+    type: "text",
+    text: "Ask finance about the limit",
+    x: 400,
+    y: 20,
+    width: 200,
+    height: 100,
+    z: "c",
+  },
+  {
+    id: "n_img",
+    kind: "node",
+    type: "image",
+    file: "assets/whiteboard.png",
+    parent: "g_1",
+    x: 400,
+    y: 300,
+    width: 200,
+    height: 100,
+    z: "d",
+  },
+]
+  .map((line) => JSON.stringify(line))
+  .join("\n");
+
+const LONG_PARAGRAPH = Array.from(
+  { length: 400 },
+  (_, i) => `Line ${i}: the usage notes go on, with ümlauts and €uro signs.`,
+).join("\n");
+const GUIDE = `Preface before any heading.
+
+# Guide
+Intro.
+
+## Install
+Run it.
+
+\`\`\`mermaid
+flowchart LR
+  A --> B
+\`\`\`
+
+## Use
+${LONG_PARAGRAPH}
+`;
+
+interface Model {
+  readonly notation: string;
+  readonly path: string;
+  readonly text: string;
+}
+
+const MODELS: Readonly<Record<string, Model>> = {
+  wardley: { notation: "wardley", path: "maps/tea.owm", text: TEA },
+  storm: { notation: "event-storming", path: "boards/order-checkout.storm", text: STORM },
+  tt: { notation: "team-topology", path: "teams/sample.tt", text: TT },
+  cm: { notation: "context-map", path: "maps/conference.cm.json", text: CM },
+  vc: { notation: "value-chain", path: "chains/porter.vc.json", text: VC },
+  dmn: { notation: "dmn", path: "processes/credit-limit-check.dmn", text: DMN },
+  board: { notation: "board", path: "boards/discovery.board", text: BOARD },
+  markdown: { notation: "markdown", path: "docs/guide.md", text: GUIDE },
+};
+
+function run(model: Model, view: OutlineView, budget?: number): OutlineResult {
+  return outline({
+    notation: model.notation,
+    path: model.path,
+    text: model.text,
+    view,
+    ...(budget === undefined ? {} : { budget }),
+  });
+}
+
+/** the outline's text, failing with the fixture and view when it is refused */
+function ok(
+  key: string,
+  view: OutlineView,
+  budget?: number,
+): { text: string; lines: string[]; result: OutlineResult & { ok: true } } {
+  const result = run(MODELS[key]!, view, budget);
+  assert.ok(result.ok, `${key} get_outline ${view.kind}: refused`);
+  return { text: result.text, lines: result.text.split("\n"), result };
+}
+
+/** the refusal, failing with the fixture and view when it is not refused with `code` */
+function refused(key: string, view: OutlineView, code: string): string {
+  const result = run(MODELS[key]!, view);
+  assert.ok(!result.ok && result.code === code, `${key} get_outline ${view.kind}: not refused as ${code}`);
+  return result.message;
+}
+
+const has = (lines: readonly string[], line: string, where: string): void =>
+  assert.ok(lines.includes(line), `${where}: a line is missing`);
+
+// ── header, counts, budget ──────────────────────────────────────────────────
+
+test("the first line is '<path> · <notation label> · <counts>'", () => {
+  assert.equal(
+    ok("wardley", { kind: "overview" }).lines[0],
+    "maps/tea.owm · Wardley Map · 7 components, 2 anchors, 1 pipeline, 8 links",
+  );
+  assert.equal(
+    ok("dmn", { kind: "overview" }).lines[0],
+    "processes/credit-limit-check.dmn · DMN · 1 decision, 3 input data, 5 rules",
+  );
+  assert.equal(
+    ok("tt", { kind: "overview" }).lines[0],
+    "teams/sample.tt · Team Topology · 5 teams, 4 interactions, 1 flow, 1 annotation",
+  );
+  assert.equal(
+    ok("cm", { kind: "overview" }).lines[0],
+    "maps/conference.cm.json · Context Map · 6 contexts, 6 relationships",
+  );
+  assert.equal(
+    ok("vc", { kind: "overview" }).lines[0],
+    "chains/porter.vc.json · Value Chain · 8 elements, 7 steps, 1 org unit, 7 connections",
+  );
+  assert.match(
+    ok("storm", { kind: "overview" }).lines[0]!,
+    /^boards\/order-checkout\.storm · Event Storming · 2 events, 2 commands, /,
+  );
+  assert.match(
+    ok("board", { kind: "overview" }).lines[0]!,
+    /^boards\/discovery\.board · Board · 1 model, 1 note, 1 image, 1 group, 1 arrow$/,
+  );
+  assert.match(
+    ok("markdown", { kind: "overview" }).lines[0]!,
+    /^docs\/guide\.md · Markdown · 4 sections, 1 fence, \d+ lines$/,
+  );
+  const { result } = ok("wardley", { kind: "overview" });
+  assert.equal(result.counts["components"], 7);
+  assert.equal(result.truncated, false);
+});
+
+test("a smaller budget cuts the outline and its last line says what more there is", () => {
+  const { text, lines, result } = ok("cm", { kind: "overview" }, 600);
+  assert.ok(utf8Bytes(text) <= 600);
+  assert.equal(result.truncated, true);
+  assert.match(lines.at(-1)!, /^\+\d+ more .*\(use view /);
+  assert.equal(ok("cm", { kind: "overview" }).result.truncated, false, "the default budget holds it whole");
+});
+
+test("fitBudget passes the BPMN engine's outline through: unchanged when it fits, cut with a last line when not", () => {
+  assert.deepEqual(fitBudget("p.bpmn · BPMN 2.0 · 1 step", ["startEvent s"]), {
+    text: "p.bpmn · BPMN 2.0 · 1 step\nstartEvent s",
+    truncated: false,
+  });
+  const many = Array.from({ length: 2000 }, (_, i) => `task Task_${i} "Step ${i}"`);
+  const fitted = fitBudget("p.bpmn · BPMN 2.0 · 2000 steps", many);
+  assert.ok(utf8Bytes(fitted.text) <= OUTLINE_BUDGET && fitted.truncated);
+  assert.match(fitted.text.split("\n").at(-1)!, /^\+\d+ more lines \(use view /);
+});
+
+// ── Wardley ─────────────────────────────────────────────────────────────────
+
+test("wardley overview: evo and vis spelled out, never the DSL's brackets", () => {
+  const { text, lines } = ok("wardley", { kind: "overview" });
+  assert.ok(
+    lines.some((l) => l.trim() === 'component cmp_kettle "Kettle" evo 0.35 vis 0.43 (custom-built) · evolves to 0.62'),
+    "wardley overview: kettle",
+  );
+  assert.ok(
+    lines.some((l) => l.trim() === 'pipeline pipeline_kettle "Kettle" evo 0.30 to 0.65 vis 0.43'),
+    "wardley overview: pipeline",
+  );
+  assert.ok(
+    lines.some((l) => l.trim() === "cmp_kettle -> cmp_power"),
+    "wardley overview: a link",
+  );
+  assert.ok(!text.includes("["), "wardley overview: no brackets");
+});
+
+test("wardley element: the item, its links and its own DSL lines with their line numbers", () => {
+  const { lines } = ok("wardley", { kind: "element", id: "cmp_kettle" });
+  has(lines, 'component cmp_kettle "Kettle" evo 0.35 vis 0.43 (custom-built) · evolves to 0.62', "wardley element");
+  has(lines, "  cmp_hot_water -> cmp_kettle", "wardley element");
+  has(lines, "DSL lines (exact text for edit_text):", "wardley element");
+  has(lines, "  L8: component Kettle [0.43, 0.35]", "wardley element");
+  has(lines, "  L12: evolve Kettle 0.62", "wardley element");
+  // a unique name resolves like its id
+  assert.equal(
+    ok("wardley", { kind: "element", id: "Power" }).lines[1],
+    'component cmp_power "Power" evo 0.71 vis 0.10 (commodity) · outsource',
+  );
+});
+
+test("wardley element: another component's evolve line is not one of its own, though its name begins with it", () => {
+  const map: Model = {
+    notation: "wardley",
+    path: "processes/cups.owm",
+    text: "component Tea [0.5, 0.5]\ncomponent Tea Cup [0.6, 0.4]\nevolve Tea Cup 0.8\nevolve Tea->Leaf Tea 0.7\n",
+  };
+  const lines = (id: string): string[] => {
+    const result = run(map, { kind: "element", id });
+    assert.ok(result.ok, `wardley element ${id}: answered`);
+    return result.text.split("\n").filter((l) => /^ {2}L\d+: /.test(l));
+  };
+  assert.deepEqual(lines("cmp_tea"), ["  L1: component Tea [0.5, 0.5]", "  L4: evolve Tea->Leaf Tea 0.7"]);
+  assert.deepEqual(lines("cmp_tea_cup"), ["  L2: component Tea Cup [0.6, 0.4]", "  L3: evolve Tea Cup 0.8"]);
+});
+
+test("wardley around, scope and find", () => {
+  const around = ok("wardley", { kind: "around", id: "cmp_tea" });
+  has(around.lines, "around cmp_tea, depth 1: 1 neighbour, 1 link", "wardley around");
+  has(around.lines, "  cmp_cup_of_tea -> cmp_tea", "wardley around");
+  const deep = ok("wardley", { kind: "around", id: "cmp_tea", depth: 9 });
+  assert.match(deep.lines[1]!, /^around cmp_tea, depth 3: /, "wardley around: depth is at most 3");
+  assert.match(
+    ok("wardley", { kind: "around", id: "cmp_tea", depth: 0 }).lines[1]!,
+    /depth 1:/,
+    "wardley around: depth is at least 1",
+  );
+  has(ok("wardley", { kind: "scope", id: "pipeline_kettle" }).lines, "holds nothing", "wardley scope");
+  const find = ok("wardley", { kind: "find", text: "KETT" });
+  assert.equal(find.result.counts["matches"], 2);
+  has(find.lines, '  pipeline pipeline_kettle "Kettle" evo 0.30 to 0.65 vis 0.43', "wardley find");
+  assert.equal(ok("wardley", { kind: "find", text: "anchor" }).result.counts["matches"], 2, "wardley find: by type");
+});
+
+// ── Event Storming ──────────────────────────────────────────────────────────
+
+test("event storming: element with its DSL line, around by hops, the timeline without positions", () => {
+  const element = ok("storm", { kind: "element", id: "agg_order_2" });
+  has(element.lines, 'aggregate agg_order_2 "Order"', "storm element");
+  has(element.lines, "  cmd_ship_order -> agg_order_2", "storm element");
+  has(element.lines, "DSL line (exact text for edit_text):", "storm element");
+  has(element.lines, "  L9: aggregate Order [1160, 290] (id agg_order_2)", "storm element");
+  const around = ok("storm", { kind: "around", id: "cmd_place_order", depth: 2 });
+  has(around.lines, "1 hop (3):", "storm around");
+  has(around.lines, "2 hops (1):", "storm around");
+  has(around.lines, '  event event_order_placed "Order Placed"', "storm around");
+  const overview = ok("storm", { kind: "overview" });
+  assert.ok(!overview.text.includes("["), "storm overview: no positions");
+  assert.equal(ok("storm", { kind: "find", text: "order" }).result.counts["matches"], 8);
+});
+
+// ── the graph notations ─────────────────────────────────────────────────────
+
+test("team topology: teams by type with their text, interactions with their mode, annotations on what they note", () => {
+  const { lines } = ok("tt", { kind: "overview" });
+  has(lines, "teams (5):", "tt overview");
+  has(lines, '  interaction int_checkout_fraud "fraud rules" collaboration', "tt overview");
+  assert.ok(
+    lines.some((l) => l.startsWith("  annotation ann_fraud_handover on int_checkout_fraud · ")),
+    "tt overview: annotation",
+  );
+  const find = ok("tt", { kind: "find", text: "platform" });
+  assert.ok(
+    find.lines.some((l) => l.includes("team_platform")),
+    "tt find",
+  );
+});
+
+test("context map: relationships as 'id: from -> to (label) pattern · roles'", () => {
+  const { lines } = ok("cm", { kind: "overview" });
+  has(
+    lines,
+    '  rel_submission_evaluation: ctx_submission -> ctx_evaluation (submissions API) upstream-downstream · upstream OHS · downstream ACL · via "RESTful HTTP"',
+    "cm overview",
+  );
+  const around = ok("cm", { kind: "around", id: "ctx_schedule" });
+  for (const id of ["ctx_evaluation", "ctx_notification", "ctx_submission"])
+    assert.ok(around.text.includes(id), "cm around: a neighbour");
+  const element = ok("cm", { kind: "element", id: "rel_auth_cfp" });
+  assert.ok(element.text.includes("ctx_auth -> ctx_cfp (identity)"), "cm element: a relationship");
+});
+
+test("value chain: steps, org units and connections; scope lists what a hierarchy holds", () => {
+  const { lines } = ok("vc", { kind: "overview" });
+  has(lines, "  hier-1: step-operations -> step-assembly hierarchy", "vc overview");
+  const scope = ok("vc", { kind: "scope", id: "step-operations" });
+  assert.ok(scope.text.includes("step-assembly") && scope.text.includes("step-testing"), "vc scope");
+  assert.ok(!scope.text.includes("step-inbound"), "vc scope: a sequence neighbour is not held");
+});
+
+test("board: groups, models by file, notes by text, images and arrows; scope lists a group", () => {
+  const { lines, text } = ok("board", { kind: "overview" });
+  assert.ok(
+    lines.some((l) => l.includes("n_model") && l.includes('"processes/order-to-cash.bpmn"')),
+    "board overview: model by file",
+  );
+  assert.ok(
+    lines.some((l) => l.includes("note n_note") && l.includes("Ask finance about the limit")),
+    "board overview: note text",
+  );
+  assert.ok(
+    lines.some((l) => l.trim() === "e_1: n_model -> n_note (feeds)"),
+    "board overview: arrow",
+  );
+  assert.ok(!/\b(width|height|800|600|400|300|200)\b/.test(text), "board overview: no geometry");
+  const scope = ok("board", { kind: "scope", id: "g_1" });
+  assert.ok(
+    scope.text.includes("n_model") && scope.text.includes("n_img") && !scope.text.includes("n_note"),
+    "board scope",
+  );
+  assert.equal(ok("board", { kind: "find", text: "feeds" }).result.counts["matches"], 1);
+});
+
+test("board: a file its strict reader refuses still outlines, with the line it fails on", () => {
+  const model: Model = { ...MODELS["board"]!, text: `${BOARD}\nnot a line of JSON` };
+  const result = run(model, { kind: "overview" });
+  assert.ok(result.ok, "board strict: outlines");
+  assert.ok(result.ok && /^! board\/parse line \d+: /m.test(result.text), "board strict: names the line");
+});
+
+// ── DMN ─────────────────────────────────────────────────────────────────────
+
+test("dmn overview: the compact grid with hit policy, columns, rules and the requirements", () => {
+  const { lines } = ok("dmn", { kind: "overview" });
+  has(lines, 'decision credit-limit-check "Credit limit check" -> creditDecision: string', "dmn overview");
+  has(lines, "  requires InputData_segment, InputData_order_value, InputData_overdue", "dmn overview");
+  has(lines, "  table FIRST · 3 inputs · 1 output · rules 1-5", "dmn overview");
+  has(
+    lines,
+    '  in Input_segment "Customer segment" customerSegment: string · values "blocked", "key-account", "standard"',
+    "dmn overview",
+  );
+  has(
+    lines,
+    "  # id | Customer segment | Order value (EUR) | Overdue invoices => Credit decision · annotation",
+    "dmn overview",
+  );
+  assert.ok(
+    lines.some((l) => l.startsWith('  3 Rule_key_account | "key-account" | <= 50000 | - => "approve" · ')),
+    "dmn overview: a row",
+  );
+});
+
+test("dmn rules: a range of rows, and a cut that names where to go on", () => {
+  const range = ok("dmn", { kind: "rules", from: 2, to: 3 });
+  has(range.lines, "rules 2-3 of 5", "dmn rules");
+  assert.ok(
+    range.text.includes("Rule_too_many_overdue") && range.text.includes("Rule_key_account"),
+    "dmn rules: the range",
+  );
+  assert.ok(
+    !range.text.includes("Rule_blocked_customer") && !range.text.includes("Rule_manual_review"),
+    "dmn rules: nothing outside",
+  );
+  assert.match(refused("dmn", { kind: "rules", from: 99 }, "outline/unknown"), /it has 5 \(1-5\)/);
+  const cut = ok("dmn", { kind: "rules" }, 500);
+  assert.equal(cut.result.truncated, true);
+  const shown = cut.lines
+    .map((l) => /^ {2}(\d+) Rule_/.exec(l)?.[1])
+    .filter((n) => n !== undefined)
+    .map(Number);
+  assert.ok(shown.length > 0, "dmn rules: some rows fit");
+  assert.match(
+    cut.lines.at(-1)!,
+    new RegExp(`^\\+${5 - shown.length} more rules \\(use view rules from ${shown.at(-1)! + 1}\\)$`),
+  );
+});
+
+test("dmn element, around, scope and find", () => {
+  const rule = ok("dmn", { kind: "element", id: "Rule_key_account" });
+  has(
+    rule.lines,
+    'rule 3 Rule_key_account of decision credit-limit-check "Credit limit check" (FIRST)',
+    "dmn element rule",
+  );
+  has(rule.lines, '  then Credit decision: "approve"', "dmn element rule");
+  has(
+    ok("dmn", { kind: "element", id: "Input_segment" }).lines,
+    'of decision credit-limit-check "Credit limit check" -> creditDecision: string',
+    "dmn element column",
+  );
+  const around = ok("dmn", { kind: "around", id: "credit-limit-check" });
+  has(around.lines, "requirements (3):", "dmn around");
+  has(around.lines, "  InputData_overdue -> credit-limit-check", "dmn around");
+  const scope = ok("dmn", { kind: "scope", id: "credit-limit-check" });
+  assert.equal(scope.lines.filter((l) => /^ {2}\d+ Rule_/.test(l)).length, 5, "dmn scope: the whole table");
+  const find = ok("dmn", { kind: "find", text: "SEGMENT" });
+  assert.ok(find.text.includes("InputData_segment") && find.text.includes("Input_segment"), "dmn find");
+});
+
+test("dmn element on a column whose id begins another column's id shows its own column", () => {
+  // Input_order follows Input_order_value: a match by the id's prefix found the longer one first
+  const prefixed: Model = {
+    notation: "dmn",
+    path: "processes/prefixed.dmn",
+    text: DMN.replace('id="Input_overdue"', 'id="Input_order"'),
+  };
+  const shorter = run(prefixed, { kind: "element", id: "Input_order" });
+  assert.ok(shorter.ok, "dmn element Input_order: answered");
+  assert.equal(shorter.text.split("\n")[1], 'in Input_order "Overdue invoices" overdueInvoices: number');
+  const longer = run(prefixed, { kind: "element", id: "Input_order_value" });
+  assert.ok(
+    longer.ok && longer.text.split("\n")[1]!.startsWith("in Input_order_value "),
+    "dmn element Input_order_value",
+  );
+});
+
+// ── Markdown ────────────────────────────────────────────────────────────────
+
+test("markdown overview: the section tree with ids, headings, line ranges and fences", () => {
+  const { lines } = ok("markdown", { kind: "overview" });
+  has(lines, "sections (4):", "markdown overview");
+  has(lines, "  s0 (before the first heading) · lines 1-2", "markdown overview");
+  assert.ok(
+    lines.some((l) => /^ {2}s1 # Guide · lines 3-\d+$/.test(l)),
+    "markdown overview: s1",
+  );
+  assert.ok(
+    lines.some((l) => /^ {4}s2 ## Install · lines 6-\d+ · 1 fence mermaid$/.test(l)),
+    "markdown overview: s2 nested",
+  );
+  assert.ok(!lines.some((l) => l.includes("flowchart")), "markdown overview: no file text");
+});
+
+test("markdown section: the section's text as written, paged within SECTION_PAGE", () => {
+  const install = ok("markdown", { kind: "section", id: "Install" });
+  assert.match(install.lines[1]!, /^s2 ## Install · lines 6-\d+ · page 1 of 1$/);
+  assert.equal(
+    install.lines.slice(2).join("\n"),
+    "## Install\nRun it.\n\n```mermaid\nflowchart LR\n  A --> B\n```\n",
+    "markdown section: text as written",
+  );
+  assert.equal(install.result.counts["pages"], 1);
+
+  const first = ok("markdown", { kind: "section", id: "s3" });
+  const pages = first.result.counts["pages"]!;
+  assert.ok(pages >= 3, "markdown section: a long section has pages");
+  assert.match(
+    first.lines[1]!,
+    new RegExp(`^s3 ## Use · lines \\d+-\\d+ · page 1 of ${pages} \\(next: view section s3 page 2\\)$`),
+  );
+  let joined = "";
+  for (let page = 1; page <= pages; page++) {
+    const { text, result } = ok("markdown", { kind: "section", id: "s3", page });
+    assert.ok(utf8Bytes(text) <= SECTION_PAGE, `markdown section page ${page}: within SECTION_PAGE`);
+    assert.equal(result.truncated, false);
+    joined += text.slice(text.indexOf("\n", text.indexOf("\n") + 1) + 1);
+  }
+  assert.ok(
+    GUIDE.endsWith(`${joined}\n`) && joined.startsWith("## Use\nLine 0:"),
+    "markdown section: the pages put together are the section",
+  );
+  assert.match(
+    refused("markdown", { kind: "section", id: "s3", page: pages + 1 }, "outline/unknown"),
+    new RegExp(`it has ${pages}\\.$`),
+  );
+});
+
+test("markdown section keeps a CRLF document's line breaks, so a page part is an exact find", () => {
+  const crlf: Model = { notation: "markdown", path: "docs/crlf.md", text: "# A\r\nfirst\r\n\r\n## B\r\nsecond\r\n" };
+  const result = run(crlf, { kind: "section", id: "s2" });
+  assert.ok(
+    result.ok &&
+      result.text.endsWith("\n## B\r\nsecond") &&
+      crlf.text.includes(result.text.split("\n").slice(2).join("\n")),
+  );
+});
+
+test("markdown element, scope, around and find", () => {
+  const element = ok("markdown", { kind: "element", id: "s2" });
+  has(element.lines, "in s1 # Guide", "markdown element");
+  has(element.lines, "view section s2 shows its text (1 page)", "markdown element");
+  assert.ok(
+    element.lines.some((l) => /^fence lines \d+-\d+ mermaid$/.test(l)),
+    "markdown element: fence",
+  );
+  const scope = ok("markdown", { kind: "scope", id: "s1" });
+  has(scope.lines, "holds (2):", "markdown scope");
+  const around = ok("markdown", { kind: "around", id: "s2" });
+  assert.ok(around.text.includes("s1 #") && around.text.includes("s3 ##"), "markdown around");
+  const find = ok("markdown", { kind: "find", text: "inst" });
+  assert.equal(find.result.counts["matches"], 1);
+});
+
+// ── refusals ────────────────────────────────────────────────────────────────
+
+test("BPMN and an unknown notation are refused as outline/not-supported", () => {
+  const bpmn = outline({
+    notation: "bpmn",
+    path: "processes/order-to-cash.bpmn",
+    text: BPMN,
+    view: { kind: "overview" },
+  });
+  assert.ok(!bpmn.ok && bpmn.code === "outline/not-supported", "bpmn: not supported here");
+  assert.ok(!bpmn.ok && !bpmn.message.includes("<"), "bpmn: no file text");
+  const unknown = outline({ notation: "visio", path: "x.vsdx", text: "", view: { kind: "overview" } });
+  assert.ok(!unknown.ok && unknown.code === "outline/not-supported", "visio: not supported");
+});
+
+test("a view that does not apply to the notation is refused as outline/view-not-supported", () => {
+  for (const key of ["wardley", "storm", "tt", "cm", "vc", "board", "markdown"])
+    refused(key, { kind: "rules" }, "outline/view-not-supported");
+  for (const key of ["wardley", "storm", "tt", "cm", "vc", "board", "dmn"])
+    refused(key, { kind: "section", id: "s0" }, "outline/view-not-supported");
+});
+
+test("an unknown id is refused with the closest ids only; an ambiguous name with the ids it names", () => {
+  for (const key of Object.keys(MODELS)) {
+    for (const kind of ["element", "around", "scope"] as const) {
+      const message = refused(key, { kind, id: "zz-nothing-like-it" }, "outline/unknown");
+      assert.ok(message.includes("Use view find"), `${key} ${kind}: points to find`);
+    }
+  }
+  const unknown = refused("wardley", { kind: "element", id: "Ketle" }, "outline/unknown");
+  assert.ok(
+    unknown.includes("cmp_kettle") && !unknown.includes("evo") && !unknown.includes('"Kettle"'),
+    "wardley unknown: ids only",
+  );
+  const ambiguous = refused("wardley", { kind: "element", id: "Kettle" }, "outline/ambiguous");
+  assert.equal(ambiguous, '"Kettle" names 2 elements in maps/tea.owm: cmp_kettle, pipeline_kettle. Pass one id.');
+  assert.match(
+    refused("storm", { kind: "element", id: "order" }, "outline/ambiguous"),
+    /: agg_order, agg_order_2\. Pass one id\.$/,
+  );
+});
+
+test("a file that does not read is refused as outline/unreadable with a rule id and a line", () => {
+  const cases: Array<[string, Model]> = [
+    ["json", { notation: "context-map", path: "maps/a.cm.json", text: '{\n  "contexts": [\n    { "id": }\n  ]\n}\n' }],
+    ["xml", { notation: "dmn", path: "processes/a.dmn", text: "<definitions>\n  <decision id='d'>\n</definitions>\n" }],
+    ["root", { notation: "dmn", path: "processes/b.dmn", text: "<other/>" }],
+    ["shape", { notation: "value-chain", path: "chains/a.vc.json", text: "[1, 2]" }],
+  ];
+  for (const [name, model] of cases) {
+    const result = run(model, { kind: "overview" });
+    assert.ok(!result.ok && result.code === "outline/unreadable", `${name}: unreadable`);
+    assert.ok(!result.ok && result.message.startsWith(`${model.path} does not read as a `), `${name}: names the path`);
+    assert.ok(
+      !result.ok && /: [a-z-]+\/[\w-]+ line \d+\. Run validate for the findings\.$/.test(result.message),
+      `${name}: rule and line`,
+    );
+  }
+  const json = run(cases[0]![1], { kind: "overview" });
+  assert.ok(!json.ok && json.message.includes(": json/parse line 3."), "json: the line the error is on");
+});
+
+test("the JSON error locator agrees with JSON.parse on what is JSON and on where it stops", () => {
+  const seeds = [CM, VC, TT, '{"a":[1,-2.5e3,true,false,null,"\\u00e9\\n"],"b":{}}', "[]", '"x"', "0"];
+  const junk = ["", "}", "]", ",", ":", '"', "\\", "x", "01", "1.", "-", "tru", "\u0001", "\n", "{", "["];
+  let state = 7;
+  const random = (n: number): number => {
+    state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
+    return state % n;
+  };
+  for (let round = 0; round < 3000; round++) {
+    const seed = seeds[random(seeds.length)]!;
+    const at = random(seed.length + 1);
+    const text = seed.slice(0, at) + junk[random(junk.length)]! + seed.slice(at + random(4));
+    let parses = true;
+    let position: number | undefined;
+    try {
+      JSON.parse(text);
+    } catch (error) {
+      parses = false;
+      const found = /\bposition (\d+)\b/.exec(error instanceof Error ? error.message : "");
+      position = found ? Number(found[1]) : undefined;
+    }
+    const offset = jsonErrorOffset(text);
+    assert.equal(offset === -1, parses, `round ${round}: JSON or not`);
+    if (position !== undefined) assert.equal(offset, position, `round ${round}: where it stops`);
+  }
+  assert.equal(jsonErrorOffset("[".repeat(200_000)), 200_000, "deep nesting does not exhaust the stack");
+});

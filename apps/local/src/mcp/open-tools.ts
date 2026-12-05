@@ -1,0 +1,146 @@
+/**
+ * The open_* tools, one per MCP-App widget (MCP_APP_WIDGETS, named by mcpAppToolName
+ * so the widget bundles run unchanged; docs/local-designiq-design.md#open-hint).
+ *
+ * Input {path, root?}. The model gets one header line and a hint, never the file's
+ * text: "Opened <path> (<notation>, N lines)." and then, worded per kind and per the
+ * client's declared io.modelcontextprotocol/ui capability, whether a modeler can
+ * show. Cowork and bridged routes declare the capability without rendering, so the
+ * mcpb hint stays conditional. The widget learns the folder's root id from its first
+ * read (ContentWire.repo); the result's _meta["designiq/repo"] carries it too, as a
+ * bonus for hosts that pass result _meta on.
+ *
+ * Registration never depends on the declared capability. In the mcpb kind an open_*
+ * tool with a served widget names its `ui://` resource; in the plugin kind (no
+ * resources, no app-only tools) and for a widget whose file is missing it is a plain
+ * tool, so no host tries to mount a modeler that cannot load.
+ */
+import { MCP_APP_WIDGETS, type McpAppWidget } from "@designiq/mcp-kit/widgets";
+import { byExtension, byId } from "@designiq/notations";
+import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
+import type { McpServer } from "@modelcontextprotocol/server";
+import { z } from "zod";
+
+import type { Kind } from "../domain/folder.ts";
+import { Refusal } from "../domain/refusal.ts";
+import type { ToolContext } from "./context.ts";
+import { guarded } from "./errors.ts";
+import { rootArg } from "./folder-tools.ts";
+import { outsideNote, pathArg } from "./model-tools.ts";
+import { modelResult, type ToolResult } from "./results.ts";
+import type { ServedWidget } from "./widgets.ts";
+
+/** whether and where a modeler can show, as the hint words it */
+export type ModelerState = "may-show" | "may-not-show" | "no-widget" | "plugin";
+
+export function modelerState(kind: Kind, served: boolean, declared: boolean): ModelerState {
+  if (kind === "plugin") return "plugin";
+  if (!served) return "no-widget";
+  return declared ? "may-show" : "may-not-show";
+}
+
+/** the model-visible answer of an open_* tool */
+export function openHint(state: ModelerState, path: string, label: string, lines: number): string {
+  const opened = `Opened ${path} (${label}, ${lines} ${lines === 1 ? "line" : "lines"}).`;
+  switch (state) {
+    case "may-show":
+      return (
+        `${opened} The modeler shows beside the chat if this app renders MCP Apps. ` +
+        "If the user sees no modeler, say so; never read or print the file yourself."
+      );
+    case "may-not-show":
+      return (
+        `${opened} This client did not declare MCP Apps support (io.modelcontextprotocol/ui), so the modeler may ` +
+        "not show. If the user sees no modeler, say so; never read or print the file yourself."
+      );
+    case "no-widget":
+      return (
+        `${opened} No modeler can show: this designIQ server was started without the ${label} modeler's widget ` +
+        "file. Tell the user; never read or print the file yourself."
+      );
+    case "plugin":
+      return (
+        `${opened} No modeler shows here: this designIQ server runs as a Claude Code plugin, which shows no ` +
+        "MCP App. Do not read or print the file yourself; tell the user to open the model in Claude Desktop with " +
+        "the designIQ desktop extension."
+      );
+  }
+}
+
+/** lines of a text the way an editor counts them */
+export function lineCount(text: string): number {
+  if (text === "") return 0;
+  return text.split(/\r\n|\r|\n/).length - (/(\r\n|\r|\n)$/.test(text) ? 1 : 0);
+}
+
+/** an open_* tool's description: designIQ, the notation and "modeler", for hosts that defer tools behind a search */
+export function openDescription(widget: McpAppWidget): string {
+  const n = byId(widget.notation);
+  const label = n?.label ?? widget.notation;
+  const noun = n?.noun.singular ?? "model";
+  const exts = n?.extensions.join("/") ?? "";
+  return (
+    `designIQ ${label} modeler: open ${/^[aeiou]/i.test(noun) ? "an" : "a"} ${noun} (${exts}) of the content ` +
+    "repository in the interactive designIQ " +
+    `${label} modeler beside the chat, where the user sees and edits it. The modeler loads and saves the file ` +
+    "itself; you get one line (path, line count) and whether a modeler can show here, never the file's text."
+  );
+}
+
+export function registerOpenTools(server: McpServer, tc: ToolContext, served: readonly ServedWidget[]): void {
+  const { deps } = tc;
+  for (const widget of MCP_APP_WIDGETS) {
+    const n = byId(widget.notation);
+    const label = n?.label ?? widget.notation;
+    const servedWidget = served.find((s) => s.widget.tool === widget.tool);
+    const config = {
+      title: widget.title,
+      description: openDescription(widget),
+      inputSchema: z.object({ path: pathArg, root: rootArg }),
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    };
+    const handler = guarded<{ path: string; root?: string }>(
+      widget.tool,
+      deps.log,
+      async ({ path, root }): Promise<ToolResult> => {
+        const at = await tc.repoFor(widget.tool, { root });
+        const notation = byExtension(path)?.id;
+        if (notation !== widget.notation) {
+          const other = MCP_APP_WIDGETS.find((w) => w.notation === notation);
+          throw new Refusal(
+            "open/wrong-notation",
+            `Refused: ${path} is not a ${n?.noun.singular ?? widget.notation} (${n?.extensions.join(" ") ?? ""}).` +
+              (other ? ` Open it with ${other.tool}.` : notation !== undefined ? " Its notation has no modeler." : ""),
+          );
+        }
+        // the text is read to count its lines and never leaves this function
+        const lines = lineCount((await at.ctx.store.read(at.ctx.repo, path)).content);
+        const declared = tc.uiDeclared();
+        const state = modelerState(deps.kind, servedWidget !== undefined, declared);
+        const hint = openHint(state, path, label, lines);
+        const folder = at.ctx.repo.root;
+        return modelResult(
+          `${hint}\nFolder: ${folder}${outsideNote(at)}`,
+          {
+            path,
+            notation: widget.notation,
+            lines,
+            root: folder,
+            repo: at.ctx.id,
+            uiDeclared: declared,
+            modeler: state,
+            hint,
+            ...(at.outsideRoots ? { outsideRoots: true } : {}),
+          },
+          { "designiq/repo": at.ctx.id },
+        );
+      },
+      { debug: deps.debug },
+    );
+    if (servedWidget !== undefined) {
+      registerAppTool(server, widget.tool, { ...config, _meta: { ui: { resourceUri: servedWidget.uri } } }, handler);
+    } else {
+      server.registerTool(widget.tool, config, handler);
+    }
+  }
+}

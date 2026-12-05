@@ -11,6 +11,7 @@ import { test } from "node:test";
 
 import {
   decisionAnnouncement,
+  elsewhereDetail,
   isUrlDetail,
   laneAdmit,
   laterLabel,
@@ -240,6 +241,7 @@ test("state cards: §5.3 copy with the name from the tool input; loading is a st
       "import-failed",
       "renderer-failed",
       "frozen-failed",
+      "open-refused",
     ] as StateCardKind[]
   ).map((kind) => {
     const c = stateCopy({ kind, name: "order-to-cash" }, "Event Storming");
@@ -255,9 +257,34 @@ test("state cards: §5.3 copy with the name from the tool input; loading is a st
     ["import-failed", "order-to-cash could not be displayed", "alert", false, false],
     ["renderer-failed", "The Event Storming modeler could not start", "alert", false, false],
     ["frozen-failed", "This copy is inactive", "alert", false, true],
+    ["open-refused", "Could not open order-to-cash", "alert", false, true],
   ]);
   assert.equal(stateCopy({ kind: "loading" }, "BPMN 2.0").title, "Loading the model…", "never an empty name");
   assert.equal(stateCopy({ kind: "loading" }, "BPMN 2.0").help, "Reading the model from designIQ");
+});
+
+test("state cards and toasts, designIQ local: no designIQ app to open the model in", () => {
+  const read = (local: boolean) => stateCopy({ kind: "read-failed", name: "tea" }, "Wardley Map", local).help;
+  assert.equal(
+    read(true),
+    "designIQ did not return the model. Its reason is below; try again, or ask the assistant to open it again.",
+  );
+  assert.equal(
+    read(false),
+    "designIQ did not return the model. Its reason is below; try again, or open the model in designIQ.",
+  );
+  assert.equal(elsewhereDetail("export", false), "Open the model in designIQ to export it.");
+  assert.equal(elsewhereDetail("fix", false), "Open the model in designIQ and fix it there.");
+  for (const what of ["export", "fix"] as const) {
+    assert.ok(!/open the model in designIQ/i.test(elsewhereDetail(what, true)), `${what}: local names no designIQ app`);
+  }
+  // every other card reads the same in both modes
+  for (const kind of ["booting", "loading", "no-input", "import-failed", "renderer-failed"] as StateCardKind[]) {
+    assert.deepEqual(
+      stateCopy({ kind, name: "tea" }, "Wardley Map", true),
+      stateCopy({ kind, name: "tea" }, "Wardley Map"),
+    );
+  }
 });
 
 test("state card actions: at most two, exactly one primary, Open only with a link, Ask only with ui/message", () => {

@@ -1,0 +1,253 @@
+/**
+ * The folder tools (docs/local-designiq-design.md#folder-detection, #content-contract):
+ *   whereami           diagnostics: what the server sees and which folder it uses;
+ *                      paths and names only, never file text or the widget key
+ *   use_folder         pins a content repository for this process
+ *   init_content_repo  writes a designiq.yml, only after the user agreed
+ */
+import { isAbsolute, resolve } from "node:path";
+
+import type { McpServer } from "@modelcontextprotocol/server";
+import { z } from "zod";
+
+import { modelsFolderOf } from "../domain/content-config.ts";
+import { type FolderAnswer, type FolderReport, refusedRoot, ruleLine, within } from "../domain/folder.ts";
+import { Refusal } from "../domain/refusal.ts";
+import type { ToolContext } from "./context.ts";
+import { guarded } from "./errors.ts";
+import { count, modelResult } from "./results.ts";
+
+export const rootArg = z
+  .string()
+  .optional()
+  .describe(
+    "absolute path of the folder this conversation works in (the content repository or a folder inside it; " +
+      "designiq.yml is searched upward). Omit to use the folder use_folder pinned or the server detected.",
+  );
+
+const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
+
+export function registerFolderTools(server: McpServer, tc: ToolContext): void {
+  const { deps, folders } = tc;
+  const guard = <A>(
+    tool: string,
+    fn: (args: A) => ReturnType<typeof modelResult> | Promise<ReturnType<typeof modelResult>>,
+  ) => guarded<A>(tool, deps.log, async (args) => fn(args), { debug: deps.debug });
+
+  server.registerTool(
+    "whereami",
+    {
+      title: "Where designIQ looks",
+      description:
+        "designIQ diagnostics: what this designIQ local server sees (its kind, runtime, the MCP client and its " +
+        "declared capabilities, the client's roots and their history, the environment variable names it reads) and " +
+        "which folder it uses as the content repository, with the rule that chose it. Paths and names only, never " +
+        "file contents.",
+      inputSchema: z.object({ root: rootArg }),
+      annotations: READ,
+    },
+    guard("whereami", async ({ root }: { root?: string }) => {
+      const current = await folders.resolve({ root, trigger: "whereami" });
+      const report = await folders.report(current.ok ? current.root : undefined);
+      return whereamiResult(tc, current, report);
+    }),
+  );
+
+  server.registerTool(
+    "use_folder",
+    {
+      title: "Use a designIQ folder",
+      description:
+        "designIQ: use a content repository for this designIQ process: an absolute path to a folder with a " +
+        "designiq.yml, to a folder inside one (designiq.yml is searched upward, like git), or to the designiq.yml " +
+        "itself. Call it when no folder was found, with the path the user names or the folder attached to this " +
+        "conversation, or when a tool listed several candidate folders and the user picked one. A folder without " +
+        'a designiq.yml is refused ("~" is not expanded). The folder stays in use until the next use_folder.',
+      inputSchema: z.object({
+        path: z.string().describe("absolute folder path, e.g. one from a candidate list"),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    guard("use_folder", async ({ path }: { path: string }) => {
+      // the repository must open before it is pinned: a pin on a broken designiq.yml would steer every call
+      const found = await folders.resolve({ root: path, trigger: "use_folder" });
+      if (!found.ok) throw new Refusal(found.code, found.message.replace(/^`root`/, "use_folder"));
+      const repo = deps.store.open(found.root);
+      const pinned = folders.pin(path);
+      if (!pinned.ok) throw new Refusal(pinned.code, pinned.message);
+      const listing = await deps.store.list(repo);
+      const n = listing.models.length;
+      const writes =
+        deps.kind === "mcpb"
+          ? " This designIQ process may serve other conversations, so pass this folder as `root` with every write."
+          : "";
+      const text = `Using ${repo.root} (models folder "${repo.models}", ${count(n, "model")}). list_models shows them.${writes}`;
+      return modelResult(text, { root: repo.root, repo: pinned.id, models: repo.models, count: n });
+    }),
+  );
+
+  server.registerTool(
+    "init_content_repo",
+    {
+      title: "Create a designIQ content repository",
+      description:
+        "designIQ: make a folder a designIQ content repository by writing its designiq.yml (models folder " +
+        '`models`, default "processes") and adding designIQ\'s lock and temporary files to .gitignore. Never over ' +
+        "an existing designiq.yml. Only after the user agreed: where this client can ask the user itself, designIQ " +
+        "asks; elsewhere pass `confirmed: true`, and only after the user said yes to this folder.",
+      inputSchema: z.object({
+        path: z
+          .string()
+          .describe("absolute path of the folder (the user's project folder, a root of this conversation)"),
+        models: z
+          .string()
+          .optional()
+          .describe('the models folder, relative to `path` (default "processes"; "." is the folder itself)'),
+        confirmed: z
+          .boolean()
+          .optional()
+          .describe("true only after the user said yes to creating designiq.yml in this folder"),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    guard(
+      "init_content_repo",
+      async ({ path, models, confirmed }: { path: string; models?: string; confirmed?: boolean }) => {
+        const raw = path.trim();
+        if (raw === "" || raw.includes("\0") || !isAbsolute(raw)) {
+          throw new Refusal(
+            "init/invalid-path",
+            `init_content_repo: ${raw || "the path"} is not an absolute folder path ("~" is not expanded; ask the user for the full path).`,
+          );
+        }
+        const abs = resolve(raw);
+        if (!deps.probe.isDirectory(abs)) throw new Refusal("init/not-found", `The folder ${abs} does not exist.`);
+        const dir = deps.probe.canonical(abs);
+        const refused = refusedRoot(dir, deps.probe.canonical(resolve(deps.env.home)));
+        if (refused !== undefined) {
+          throw new Refusal("init/refused-folder", `${abs} ${refused}, which is never a designIQ content repository.`);
+        }
+        const folder = modelsFolderOf(models);
+        if (!folder.ok) throw new Refusal("init/models-folder", folder.message);
+        const existing = deps.probe.configFileAt(dir);
+        if (existing !== undefined) {
+          throw new Refusal("init/exists", `${dir} is a designIQ content repository already (${existing}).`);
+        }
+
+        if (tc.canElicit()) {
+          const yes = await tc.confirm(
+            `Create a designIQ content repository in ${dir}? designIQ writes designiq.yml there (models folder ` +
+              `"${folder.folder}") and adds its lock and temporary files to .gitignore.`,
+            "Create designiq.yml",
+          );
+          if (!yes) throw new Refusal("init/declined", "The user did not agree; nothing was written.");
+        } else {
+          if (confirmed !== true) {
+            throw new Refusal(
+              "init/unconfirmed",
+              `Ask the user whether designIQ may create designiq.yml in ${dir} (models folder "${folder.folder}"); ` +
+                "call init_content_repo again with confirmed: true only after they said yes.",
+            );
+          }
+          const named = await folders.namedFolders();
+          if (!named.some((n) => within(n, dir))) {
+            throw new Refusal(
+              "init/not-named",
+              `${dir} is not a folder this client named (its roots, the project folder, the working directory: ` +
+                `${named.length > 0 ? named.join(", ") : "none"}). Ask the user for the folder of this conversation.`,
+            );
+          }
+        }
+
+        const out = deps.repoInit.create(dir, folder.folder);
+        deps.log(`created ${out.configFile} in ${out.root} (models folder "${out.models}")`);
+        const modelsNote = out.modelsExists
+          ? ""
+          : `, which does not exist yet: create_model makes it with the first model`;
+        const gitignore =
+          out.gitignore === "skipped"
+            ? " .gitignore was left alone (it is not a plain file, or it could not be written): add .*.designiq-lock and .designiq-*.tmp to it."
+            : out.gitignore === "unchanged"
+              ? ""
+              : ` .gitignore ${out.gitignore === "created" ? "created" : "updated"} with designIQ's lock and temporary files.`;
+        const text =
+          `Created ${out.configFile} in ${out.root} (models folder "${out.models}"${modelsNote}).${gitignore} ` +
+          `Pass root "${out.root}" to work on it.`;
+        return modelResult(text, {
+          root: out.root,
+          repo: folders.idOf(out.root),
+          configFile: out.configFile,
+          models: out.models,
+          modelsExists: out.modelsExists,
+          gitignore: out.gitignore,
+          text,
+        });
+      },
+    ),
+  );
+}
+
+/** whereami's answer: the report as lines, and the same facts as structured content */
+function whereamiResult(tc: ToolContext, current: FolderAnswer, report: FolderReport): ReturnType<typeof modelResult> {
+  const { deps, server } = tc;
+  const r = deps.runtime;
+  const client = server.server.getClientVersion();
+  const capabilities = server.server.getClientCapabilities() ?? {};
+  const ui = tc.uiDeclared();
+  const widgets = deps.widgets;
+  const served = widgets ? widgets.html.size : 0;
+  const lines: string[] = [
+    `designIQ local ${deps.version}, kind ${deps.kind} (${r.kindSource}), pid ${r.pid}, node ${r.node}, ${r.platform}, started ${r.startedAt}`,
+    `client: ${client ? `${client.name} ${client.version}` : "unknown"}, protocol ${server.server.getNegotiatedProtocolVersion() ?? "unknown"}`,
+    `client capabilities (declared): ${JSON.stringify(capabilities)}`,
+    ui
+      ? "MCP Apps: the client declares io.modelcontextprotocol/ui, so a modeler can show where the app renders MCP Apps"
+      : "MCP Apps: the client does not declare io.modelcontextprotocol/ui",
+    deps.kind === "mcpb"
+      ? `modeler widgets: ${served} of 7${widgets?.dir ? ` from ${widgets.dir}` : " (no widget files found)"}; ` +
+        `widget key ${widgets?.keyKept ? "kept in a file next to the server" : "for this process only"}`
+      : "modeler widgets: none in the plugin kind (Claude Code shows no MCP App); the designIQ desktop extension has them",
+    `working directory: ${deps.env.cwd}`,
+    `environment variables set (names only): ${r.envNames.length > 0 ? r.envNames.join(", ") : "none"}`,
+    current.ok
+      ? `folder of this call: ${current.root} (${current.id}, via ${current.via})${current.outsideRoots ? ", outside the client's roots" : ""}`
+      : `folder of this call: none (${current.code})`,
+    `use_folder pin: ${report.pin ?? "none"}`,
+    report.detected
+      ? `detection: rule ${report.detected.rule} chose ${report.detected.root}`
+      : report.candidates.length > 1
+        ? `detection: none chosen, ${report.candidates.length} candidates: ${report.candidates.join(", ")}`
+        : "detection: no content repository found",
+    "rules (the first that finds one decides):",
+    ...report.rules.map((rule) => `  ${ruleLine(rule)}`),
+    `roots history (last ${report.rootsHistory.length}; ${report.listChanged} list_changed notifications):`,
+    ...(report.rootsHistory.length > 0
+      ? report.rootsHistory.map((h) => `  ${h.at} [${h.trigger}] ${h.result}`)
+      : ["  (roots/list never answered)"]),
+    typeof report.otherRoots === "number"
+      ? `other folders this process used: ${report.otherRoots}`
+      : `other folders this process used: ${report.otherRoots.length > 0 ? report.otherRoots.join(", ") : "none"}`,
+  ];
+  if (!current.ok) lines.push("", current.message);
+  const text = lines.join("\n");
+  return modelResult(text, {
+    server: {
+      name: "designiq-local",
+      version: deps.version,
+      kind: deps.kind,
+      pid: r.pid,
+      node: r.node,
+      platform: r.platform,
+    },
+    client: client ? { name: client.name, version: client.version } : null,
+    capabilities,
+    uiDeclared: ui,
+    widgets: deps.kind === "mcpb" ? { served, dir: widgets?.dir ?? null, keyKept: widgets?.keyKept ?? false } : null,
+    cwd: deps.env.cwd,
+    envNames: r.envNames,
+    current: current.ok
+      ? { root: current.root, repo: current.id, via: current.via, outsideRoots: current.outsideRoots }
+      : { code: current.code, message: current.message },
+    folder: report,
+  });
+}

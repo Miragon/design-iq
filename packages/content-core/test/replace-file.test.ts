@@ -63,3 +63,74 @@ test("the temp name is recognised, today's and the older one; a model's name nev
     assert.equal(isReplaceTemp(model), false, model);
   }
 });
+
+// ── designIQ local's options (ADR 0010, docs/local-designiq-design.md#compare-and-set) ──
+
+test("with fsync and exactMode the file is replaced and keeps its exact mode past the umask", async () => {
+  const dir = tempDir("designiq-replace-");
+  const file = join(dir, "order.bpmn");
+  writeFileSync(file, "<old/>");
+  chmodSync(file, 0o666);
+  const umask = process.umask(0o022);
+  try {
+    await replaceFile(file, "<new/>", { fsync: true, exactMode: true });
+  } finally {
+    process.umask(umask);
+  }
+  assert.equal(readFileSync(file, "utf8"), "<new/>");
+  assert.equal(statSync(file).mode & 0o777, 0o666, "0666 survives a 022 umask");
+  assert.deepEqual(readdirSync(dir), ["order.bpmn"], "no temp file left");
+});
+
+test("without options the umask applies as it always did: the Live Host's replace is unchanged", async () => {
+  const dir = tempDir("designiq-replace-");
+  const file = join(dir, "order.bpmn");
+  writeFileSync(file, "<old/>");
+  chmodSync(file, 0o666);
+  const umask = process.umask(0o022);
+  try {
+    await replaceFile(file, "<new/>");
+  } finally {
+    process.umask(umask);
+  }
+  assert.equal(statSync(file).mode & 0o777, 0o644);
+});
+
+test("beforeRename runs after the temp file is written and right before the rename", async () => {
+  const dir = tempDir("designiq-replace-");
+  const file = join(dir, "order.bpmn");
+  writeFileSync(file, "<old/>");
+  const seen: string[][] = [];
+  await replaceFile(file, "<new/>", {
+    fsync: true,
+    beforeRename: () => {
+      // the target still holds the old text; the temp file is written beside it
+      assert.equal(readFileSync(file, "utf8"), "<old/>");
+      const names = readdirSync(dir).sort();
+      seen.push(names);
+      const temp = names.find((n) => isReplaceTemp(n));
+      assert.ok(temp, "the temp file exists");
+      assert.equal(readFileSync(join(dir, temp), "utf8"), "<new/>");
+    },
+  });
+  assert.equal(seen.length, 1);
+  assert.equal(readFileSync(file, "utf8"), "<new/>");
+});
+
+test("a beforeRename that throws leaves the target as it was, removes the temp file and rethrows", async () => {
+  const dir = tempDir("designiq-replace-");
+  const file = join(dir, "order.bpmn");
+  writeFileSync(file, "<old/>");
+  const stop = new Error("the target changed");
+  await assert.rejects(
+    () =>
+      replaceFile(file, "<new/>", {
+        beforeRename: async () => {
+          throw stop;
+        },
+      }),
+    (e) => e === stop,
+  );
+  assert.equal(readFileSync(file, "utf8"), "<old/>");
+  assert.deepEqual(readdirSync(dir), ["order.bpmn"], "no temp file left");
+});

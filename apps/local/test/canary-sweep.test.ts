@@ -1,0 +1,400 @@
+/**
+ * The design's canary sweep over broken files (docs/local-designiq-design.md#ci-tests):
+ * per notation a fixture that is broken on the canary's line, the canary in a slot no
+ * outline shows (DI geometry, an attribute, a foreign field, a coordinate), run over
+ * stdio through validate, get_outline, open_*, edit_text, edit_model, layout_model, the
+ * DMN tools and the save gate (edit_text's save, and the modeler's save_model_content
+ * in the mcpb kind), plus fixtures that read but carry canaries in extension elements,
+ * unused attributes and DI. Parsers quote their input, so every refusal and every
+ * finding must arrive as rule id and line only.
+ *
+ * At the end: no model-visible result carries a canary or file syntax, and no stderr
+ * line of either server carries a canary or a stack. The modeler's own results
+ * (app-only) may carry the file; the server's log never does.
+ *
+ * The valid fixtures with canaries in comments, foreign fields and notes, and the
+ * edit round trips, are server-tools.test.ts's; the outline views over every fixture
+ * of the repository are outline-leak.test.ts's. A failing assertion names the
+ * fixture, the tool and the case, never a canary or the file's text.
+ */
+import assert from "node:assert/strict";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { byExtension } from "@designiq/notations";
+
+import { rootIdOf } from "../src/domain/folder.ts";
+import { bpmnProcess, canary } from "./fixtures.ts";
+import { exampleCopy, FILE_SYNTAX, leaks, OPEN_TOOLS, type Recorded, Session } from "./mcp-session.ts";
+
+const REPO = fileURLToPath(new URL("../../..", import.meta.url));
+const fixture = (path: string): string => readFileSync(join(REPO, path), "utf8");
+
+const recorded: Recorded[] = [];
+const sessions: Session[] = [];
+const hidden: string[] = [];
+let content = "";
+let rootId = "";
+let plugin: Session;
+let desk: Session;
+
+const hide = (): string => {
+  const c = canary();
+  hidden.push(c);
+  return c;
+};
+const disk = (path: string): string => readFileSync(join(content, path), "utf8");
+const write = (path: string, text: string): void => writeFileSync(join(content, path), text);
+
+/** `text` with the first match of `pattern` replaced, failing loudly when the fixture changed */
+function breakAt(name: string, text: string, pattern: RegExp, replace: (canary: string) => string): string {
+  assert.match(text, pattern, `fixture ${name}: the line to break`);
+  const c = hide();
+  return text.replace(pattern, () => replace(c));
+}
+
+/** broken on the canary's line, per notation: path → how it breaks */
+const BROKEN: Record<string, string> = {};
+const VENDOR_BPMN = "processes/vendor-slots.bpmn";
+/** canaries in a BPMN element's vendor attribute and extension element, swept by their own test */
+const vendor = { attribute: canary(), value: canary(), body: canary() };
+const vendorRecorded: Recorded[] = [];
+
+before(async () => {
+  content = exampleCopy();
+  const bpmn = bpmnProcess("broken_di", "Broken DI");
+  BROKEN["processes/broken-di.bpmn"] = breakAt(
+    "bpmn",
+    bpmn,
+    /<dc:Bounds x="240" y="80"/,
+    (c) => `<dc:Bounds x="240" y=${c}`,
+  );
+  const dmn = fixture("process-documentation/processes/credit-limit-check.dmn");
+  BROKEN["processes/broken-attr.dmn"] = breakAt(
+    "dmn",
+    dmn,
+    /<decision id="credit-limit-check" name="Credit limit check">/,
+    (c) => `<decision id="credit-limit-check" name="Credit limit check" unused=${c}>`,
+  );
+  BROKEN["processes/broken.owm"] = breakAt(
+    "wardley",
+    fixture("packages/notations/test/fixtures/tea.owm"),
+    /component Tea \[0\.63, 0\.81\]/,
+    (c) => `component Tea [0.63, ${c}`,
+  );
+  BROKEN["processes/broken.storm"] = breakAt(
+    "event storming",
+    fixture("process-documentation/processes/order-to-cash.storm"),
+    /event Order Placed \[620, 300\]/,
+    (c) => `event Order Placed [${c}, 300`,
+  );
+  BROKEN["processes/broken.tt"] = breakAt(
+    "team topology",
+    fixture("packages/notations/test/fixtures/sample.tt"),
+    /"x": 560/,
+    (c) => `"x": ${c}`,
+  );
+  BROKEN["processes/broken.cm.json"] = breakAt(
+    "context map",
+    fixture("packages/notations/test/fixtures/conference.cm.json"),
+    /"x": 40/,
+    (c) => `"x": ${c}`,
+  );
+  BROKEN["processes/broken.vc.json"] = breakAt(
+    "value chain",
+    fixture("packages/notations/test/fixtures/porter.vc.json"),
+    /"x": 460/,
+    (c) => `"x": ${c}`,
+  );
+  BROKEN["processes/broken.board"] = breakAt(
+    "board",
+    [
+      JSON.stringify({ format: "structured-model", meta: { title: "Broken board", version: 1 }, version: 1 }),
+      JSON.stringify({
+        id: "n_note",
+        kind: "node",
+        type: "text",
+        text: "Ask finance",
+        x: 1,
+        y: 2,
+        width: 3,
+        height: 4,
+      }),
+      "",
+    ].join("\n"),
+    /"x":1,/,
+    (c) => `"x":${c},`,
+  );
+  BROKEN["processes/broken.md"] = breakAt(
+    "markdown",
+    "# Broken guide\n\nIntro.\n\n## Diagram\n\n```mermaid\nTYPE\n  a --> b\n```\n\n## After\n\nMore.\n",
+    /^TYPE$/m,
+    (c) => c,
+  );
+  for (const [path, text] of Object.entries(BROKEN)) write(path, text);
+
+  // files that read, canaries in comments, DI, extension elements and unused attributes
+  write(
+    "processes/hidden-slots.bpmn",
+    bpmnProcess("hidden_slots", "Hidden slots")
+      .replace('<bpmn:task id="Task_1" name="Check order">', (m) => `<!-- ${hide()} -->\n    ${m}`)
+      .replace(
+        '<dc:Bounds x="392" y="102"',
+        () => `<dc:Bounds xmlns:x="urn:designiq-test" x="392" y="102" x:label="${hide()}"`,
+      ),
+  );
+  // bpmn-cli's show lines spell an element's vendor attributes and extension elements with their
+  // values; the design lists both as slots nothing shows, so get_outline names them only
+  write(
+    VENDOR_BPMN,
+    bpmnProcess("vendor_slots", "Vendor slots").replace(
+      '<bpmn:task id="Task_1" name="Check order">',
+      () =>
+        `<bpmn:task id="Task_1" name="Check order" xmlns:x="urn:designiq-test" x:note="${vendor.attribute}">` +
+        `<bpmn:extensionElements><x:prop value="${vendor.value}">${vendor.body}</x:prop></bpmn:extensionElements>`,
+    ),
+  );
+  write(
+    "processes/hidden-slots.dmn",
+    dmn
+      .replace(
+        /<decision id="credit-limit-check" name="Credit limit check">/,
+        (m) =>
+          `${m}\n    <extensionElements><x:prop xmlns:x="urn:designiq-test" value="${hide()}">${hide()}</x:prop>` +
+          "</extensionElements>",
+      )
+      .replace(/<dc:Bounds /, () => `<dc:Bounds xmlns:x="urn:designiq-test" x:label="${hide()}" `),
+  );
+  const planted = Object.keys(BROKEN)
+    .concat(["processes/hidden-slots.bpmn", "processes/hidden-slots.dmn"])
+    .map(disk)
+    .join("\n");
+  assert.ok(
+    hidden.every((c) => planted.includes(c)),
+    "fixture: every canary is planted",
+  );
+  assert.ok(
+    Object.values(vendor).every((c) => disk(VENDOR_BPMN).includes(c)),
+    "fixture: the vendor canaries are planted",
+  );
+  rootId = rootIdOf(realpathSync.native(content));
+  [plugin, desk] = await Promise.all([
+    Session.open("plugin", recorded, { kind: "plugin", env: { DESIGNIQ_ROOT: content } }),
+    Session.open("mcpb", recorded, { kind: "mcpb", ui: true, env: { DESIGNIQ_ROOT: content } }),
+  ]);
+  sessions.push(plugin, desk);
+});
+
+after(async () => {
+  for (const s of sessions) await s.close().catch(() => undefined);
+});
+
+const notationOf = (path: string): string => byExtension(path)?.id ?? "unknown";
+
+test("validate, get_outline and the open tools answer a broken file with rule ids and lines, never its words", async () => {
+  for (const path of Object.keys(BROKEN)) {
+    const label = `${notationOf(path)} ${path}`;
+    const checked = await plugin.call("validate", { path });
+    assert.equal(checked.isError, false, `${label} validate: answered`);
+    const outlined = await plugin.call("get_outline", { path });
+    if (outlined.isError) {
+      assert.match(
+        outlined.text,
+        /line \d+|validate names/,
+        `${label} get_outline: a refusal names a line or points to validate`,
+      );
+    }
+    const open = OPEN_TOOLS.find((t) => t === openToolOf(path));
+    if (open !== undefined) {
+      for (const s of [plugin, desk]) {
+        const opened = await s.call(open, { path });
+        assert.equal(opened.isError, false, `${label} ${open} (${s.label}): one header line`);
+      }
+    }
+  }
+  const all = await plugin.call("validate", {});
+  assert.equal(all.isError, false, "validate of every model: answered");
+  const reported = (all.structured?.diagnostics as Array<{ file: string; ruleId: string; line?: number }>) ?? [];
+  for (const path of ["processes/broken-di.bpmn", "processes/broken.tt", "processes/broken.board"]) {
+    const finding = reported.find((d) => d.file === path);
+    assert.ok(finding, `validate of every model: ${path} has a finding`);
+    assert.ok(finding.ruleId.length > 0, `validate of every model: ${path} has a rule id`);
+  }
+});
+
+/** the open tool of a path's notation, if it has a modeler */
+function openToolOf(path: string): string | undefined {
+  const id = notationOf(path);
+  return {
+    bpmn: "open_modeler",
+    dmn: "open_decision_modeler",
+    wardley: "open_wardley_modeler",
+    "team-topology": "open_team_topology_modeler",
+    "event-storming": "open_event_storming_modeler",
+    "context-map": "open_context_map_modeler",
+    "value-chain": "open_value_chain_modeler",
+  }[id];
+}
+
+test("edit_text on a broken file: an edit elsewhere saves and names the old problem by line; a new break is refused unechoed", async () => {
+  const elsewhere: Record<string, [string, string]> = {
+    "processes/broken.owm": ["title Tea Shop", "title Tea Shop (draft)"],
+    "processes/broken.storm": ["title Order to Cash", "title Order to Cash (draft)"],
+    "processes/broken.md": ["Intro.", "Intro, revised."],
+  };
+  for (const [path, [find, replace]] of Object.entries(elsewhere)) {
+    const label = `${notationOf(path)} ${path}`;
+    const saved = await plugin.call("edit_text", { path, find, replace });
+    assert.equal(saved.isError, false, `${label} edit_text elsewhere: saved through the save gate`);
+    assert.ok(disk(path).includes(replace), `${label} edit_text elsewhere: on disk`);
+  }
+  // a replacement that breaks a line, with a canary in its broken coordinate
+  const before = disk("processes/broken.owm");
+  const broken = await plugin.call("edit_text", {
+    path: "processes/broken.owm",
+    find: "component Water [0.38, 0.82]",
+    replace: `component Water [0.38, ${hide()}`,
+  });
+  assert.equal(broken.isError, true, "wardley edit_text that breaks a line: refused");
+  assert.equal(disk("processes/broken.owm"), before, "wardley edit_text that breaks a line: nothing written");
+  const storm = disk("processes/broken.storm");
+  const stormBroken = await plugin.call("edit_text", {
+    path: "processes/broken.storm",
+    find: "command Ship Order [980, 300]",
+    replace: `command Ship Order [${hide()}, 300`,
+  });
+  assert.equal(stormBroken.isError, true, "storm edit_text that breaks a line: refused");
+  assert.equal(disk("processes/broken.storm"), storm, "storm edit_text that breaks a line: nothing written");
+});
+
+test("edit_model and layout_model on a broken BPMN file are refused; other notations are refused unread", async () => {
+  for (const path of Object.keys(BROKEN)) {
+    const label = `${notationOf(path)} ${path}`;
+    const before = disk(path);
+    const edited = await plugin.call("edit_model", { path, ops: [{ op: "set", id: "Task_1", set: { name: "x" } }] });
+    assert.equal(edited.isError, true, `${label} edit_model: refused`);
+    if (notationOf(path) === "bpmn") {
+      const laid = await plugin.call("layout_model", { path, mode: "tidy" });
+      assert.equal(laid.isError, true, `${label} layout_model: refused`);
+    }
+    assert.equal(disk(path), before, `${label}: unchanged`);
+  }
+  // a file that reads, canaries in a comment and in DI: an edit and a layout keep them out of the report
+  for (const ops of [
+    [{ op: "set", id: "Task_1", set: { name: "Check the order" } }],
+    [{ op: "add", kind: "userTask", name: "Notify customer", after: "Task_1" }],
+  ]) {
+    const answer = await plugin.call("edit_model", { path: "processes/hidden-slots.bpmn", ops });
+    assert.equal(answer.isError, false, "hidden slots bpmn edit_model: saved");
+  }
+  const laid = await plugin.call("layout_model", { path: "processes/hidden-slots.bpmn", mode: "redraw" });
+  assert.equal(laid.isError, false, "hidden slots bpmn layout_model: answered");
+  const outlined = await plugin.call("get_outline", { path: "processes/hidden-slots.bpmn" });
+  assert.equal(outlined.isError, false, "hidden slots bpmn get_outline: answered");
+  for (const view of [
+    { kind: "element", id: "Task_1" },
+    { kind: "find", text: "x" },
+  ]) {
+    await plugin.call("get_outline", { path: "processes/hidden-slots.bpmn", view });
+    await plugin.call("get_outline", { path: "processes/hidden-slots.dmn", view });
+  }
+  assert.equal((await plugin.call("validate", { path: "processes/hidden-slots.dmn" })).isError, false);
+});
+
+test("the DMN tools on a broken decision and on one with hidden slots answer without them", async () => {
+  // the decision engine's reader is more lenient than the validator's: it may answer, never with the canary
+  const path = "processes/broken-attr.dmn";
+  for (const [tool, args] of [
+    ["simulate_decision", { path, given: { customerSegment: "blocked", orderValue: 1, overdueInvoices: 0 } }],
+    ["analyze_decision", { path }],
+    ["run_decision_tests", { path, cases: [{ name: "one", given: { customerSegment: "standard" } }] }],
+  ] as const) {
+    await plugin.call(tool, args);
+  }
+  const hiddenPath = "processes/hidden-slots.dmn";
+  const sim = await plugin.call("simulate_decision", {
+    path: hiddenPath,
+    given: { customerSegment: "blocked", orderValue: 50, overdueInvoices: 0 },
+  });
+  assert.equal(sim.isError, false, "simulate on a decision with hidden slots: answered");
+  assert.equal((await plugin.call("analyze_decision", { path: hiddenPath })).isError, false, "analyze: answered");
+});
+
+test("the modeler's save through the save gate: a broken text is refused or saved with findings, the log stays clean", async () => {
+  const id = (await desk.app<{ repo: string }>("get_model_content", { path: "processes/broken.tt" })).repo;
+  assert.equal(id, rootId, "the modeler's read names the root id");
+  for (const path of Object.keys(BROKEN)) {
+    const label = `${notationOf(path)} ${path}`;
+    const read = await desk.app<{ content: string; baseVersion: string }>("get_model_content", { path });
+    for (const lint of ["block", "warn"] as const) {
+      // the file as it is, and once more with a second break, its canary on that line
+      const again = `${read.content}${path.endsWith(".md") ? "\n```mermaid\n" : "\n"}${hide()} [\n`;
+      for (const text of [read.content, again]) {
+        const current = await desk.app<{ baseVersion: string | null }>("model_version", { repo: id, path });
+        const answer = await desk.call("save_model_content", {
+          repo: id,
+          path,
+          content: text,
+          baseVersion: current.baseVersion,
+          lint,
+        });
+        if (!answer.isError) {
+          const out = JSON.parse(answer.text) as { ok: boolean; conflict?: boolean };
+          assert.ok(out.ok || out.conflict !== true, `${label} save (${lint}): no conflict on the current version`);
+        }
+      }
+    }
+  }
+});
+
+test("a BPMN element's vendor attributes and extension elements show by name, never their values or bodies", async () => {
+  const s = await Session.open("plugin vendor", vendorRecorded, { kind: "plugin", env: { DESIGNIQ_ROOT: content } });
+  sessions.push(s);
+  const views = [
+    undefined,
+    { kind: "element", id: "Task_1" },
+    { kind: "around", id: "Task_1" },
+    { kind: "scope", id: "vendor_slots" },
+    { kind: "find", text: vendor.attribute },
+    { kind: "find", text: vendor.body },
+  ];
+  const outlines: string[] = [];
+  for (const view of views) {
+    const answer = await s.call("get_outline", view ? { path: VENDOR_BPMN, view } : { path: VENDOR_BPMN });
+    assert.equal(answer.isError, false, `get_outline ${JSON.stringify(view)}: answered`);
+    outlines.push(answer.text);
+  }
+  await s.call("edit_model", { path: VENDOR_BPMN, ops: [{ op: "set", id: "Task_1", set: { name: "Check it" } }] });
+  await s.call("validate", { path: VENDOR_BPMN });
+  for (const [slot, value] of Object.entries(vendor)) {
+    assert.deepEqual(leaks(vendorRecorded, [value]), [], `vendor slots: the ${slot} in a model-visible result`);
+  }
+  // by name: the attribute, the extension element's type, the hits on a vendor value
+  const [overview, element, around, , byAttribute, byBody] = outlines;
+  assert.match(overview!, /task Task_1 "Check order" \[x:note, ext: x:prop\]/);
+  assert.match(element!, /^attrs: x:note$/m);
+  assert.match(element!, /^ext 0: x:prop \(attributes value; a body\)$/m);
+  assert.match(around!, /task Task_1 "Check order" \[x:note, x:prop\]/);
+  assert.match(byAttribute!, /task Task_1 "Check order" \(in vendor_slots\) \[x:note\]/);
+  assert.match(byBody!, /task Task_1 "Check order" \(in vendor_slots\) \[x:prop\]/);
+});
+
+// ── the sweep ───────────────────────────────────────────────────────────────
+
+test("no model-visible result or stderr line carries a canary, file syntax or a stack", () => {
+  assert.ok(recorded.filter((r) => r.visible).length > 60, "the sweep has results to look at");
+  assert.deepEqual(leaks(recorded, hidden), [], "a canary in a model-visible result");
+  const brackets = FILE_SYNTAX.filter((n) => n instanceof RegExp);
+  const syntax = FILE_SYNTAX.filter((n) => !(n instanceof RegExp));
+  assert.deepEqual(leaks(recorded, syntax), [], "file syntax in a model-visible result");
+  // the DMN tools answer JSON, whose number arrays ("boundaries":[0,3]) are no coordinates
+  const notDmn = recorded.filter((r) => !/ (simulate_decision|analyze_decision|run_decision_tests)\(/.test(r.where));
+  assert.deepEqual(leaks(notDmn, brackets), [], "coordinate brackets in a model-visible result");
+  for (const s of sessions) {
+    const secrets = [...hidden, ...Object.values(vendor)];
+    const bad = s.stderr.filter((line) => secrets.some((x) => line.includes(x)) || /^\s+at /.test(line));
+    assert.equal(bad.length, 0, `${s.label}: stderr carries a canary or a stack`);
+  }
+});

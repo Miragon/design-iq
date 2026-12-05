@@ -32,6 +32,24 @@
           "jsonpath": "$.version"
         },
         {
+          "type": "json",
+          "path": "apps/local/package.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "apps/local/plugin/.claude-plugin/plugin.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "generic",
+          "path": "apps/local/README.md"
+        },
+        {
+          "type": "generic",
+          "path": "apps/local/plugin/skills/designiq-local/SKILL.md"
+        },
+        {
           "type": "generic",
           "path": "deploy/.env.example"
         },

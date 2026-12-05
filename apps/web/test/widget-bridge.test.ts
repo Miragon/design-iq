@@ -1,0 +1,183 @@
+/**
+ * The widgets' MCP side (src/mcp-app/bridge.ts) as designIQ local changes it
+ * (ADR 0010, docs/local-designiq-design.md "Widget changes" 1 and 6): the boot
+ * payload's `local` and `widgetKey`, the key on every app-only call and on no
+ * other, and the save report the model hears, never over 1 KB. The Live Host's
+ * boot, arguments and report stay exactly as they were.
+ *
+ * The widget key is generated per run and never printed: a failure names the
+ * tool, not the value.
+ */
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { test } from "node:test";
+
+import {
+  analyzeDecision,
+  APP_ONLY_TOOLS,
+  bindWidgetKey,
+  closeTodo,
+  createTodo,
+  getDecisionTests,
+  getModelContent,
+  listTodos,
+  listTodoTypes,
+  makeApp,
+  mintWsTicket,
+  modelVersion,
+  parseBootConfig,
+  reportSaved,
+  runDecisionTests,
+  SAVE_REPORT_MAX_BYTES,
+  saveDecisionTests,
+  savedReport,
+  saveModelContent,
+} from "../src/mcp-app/bridge.ts";
+import { fakeApp } from "./fakes.ts";
+
+const ORIGIN = "https://sandbox.example";
+const ROOT = "models@1a2b3c4d";
+const DOC = { repo: ROOT, path: "processes/order.bpmn" };
+const bytes = (text: string): number => new TextEncoder().encode(text).length;
+const newKey = (): string => randomBytes(32).toString("base64url");
+
+test("boot: an unreplaced marker or a broken payload is the dev preview, editable with this origin as the link base", () => {
+  for (const raw of [undefined, "__DESIGNIQ_BOOT__", "{not json", "null", "[]", "42", '"text"']) {
+    assert.deepEqual(parseBootConfig(raw, ORIGIN), { readonly: false, publicUrl: ORIGIN }, String(raw));
+  }
+});
+
+test("boot: the Live Host's payload parses exactly as before, with no key and no local flag", () => {
+  // the marker's value as the page sees it: mcp.ts injects JSON.stringify(JSON.stringify(payload))
+  const host = { readonly: true, publicUrl: "https://designiq.example" };
+  assert.deepEqual(parseBootConfig(JSON.stringify(host), ORIGIN), host);
+  assert.deepEqual(parseBootConfig(JSON.stringify({ readonly: false }), ORIGIN), { readonly: false });
+});
+
+test("boot: a local payload keeps its key and flag, and never a deep-link base (not even one it carries)", () => {
+  const widgetKey = newKey();
+  const parsed = parseBootConfig(JSON.stringify({ readonly: false, local: true, widgetKey }), ORIGIN);
+  assert.equal(parsed.local, true);
+  assert.ok(parsed.widgetKey === widgetKey, "the key survives the parse");
+  assert.equal(parsed.publicUrl, undefined, "no Open in designIQ, never the sandbox origin");
+  const stray = parseBootConfig(JSON.stringify({ readonly: false, local: true, publicUrl: ORIGIN }), ORIGIN);
+  assert.equal(stray.publicUrl, undefined);
+});
+
+test("boot: every field only with its own type", () => {
+  const parsed = parseBootConfig(
+    JSON.stringify({ readonly: "yes", publicUrl: 7, widgetKey: "", local: "true" }),
+    ORIGIN,
+  );
+  assert.deepEqual(parsed, { readonly: false });
+});
+
+test("the app-only tools are exactly the five that carry file text", () => {
+  assert.deepEqual([...APP_ONLY_TOOLS].sort(), [
+    "get_decision_tests",
+    "get_model_content",
+    "model_version",
+    "save_decision_tests",
+    "save_model_content",
+  ]);
+});
+
+test("a bound key rides on every app-only call, and on no other tool", async () => {
+  const f = fakeApp();
+  const widgetKey = newKey();
+  bindWidgetKey(f.app, widgetKey);
+  f.reply("analyze_decision", () => new Error("not in this test"));
+  await getModelContent(f.app, { path: DOC.path, root: "/work/models" });
+  await getModelContent(f.app, { repo: ROOT, path: DOC.path });
+  await saveModelContent(f.app, DOC, "text", "v1");
+  await modelVersion(f.app, DOC);
+  await getDecisionTests(f.app, DOC);
+  await saveDecisionTests(f.app, DOC, [], { baseVersion: "t1" });
+  await runDecisionTests(f.app, DOC);
+  await analyzeDecision(f.app, DOC).catch(() => undefined);
+  await mintWsTicket(f.app, DOC);
+  await listTodos(f.app, DOC);
+  await listTodoTypes(f.app, ROOT);
+  await createTodo(f.app, DOC, { title: "t", elements: [] });
+  await closeTodo(f.app, ROOT, "1");
+  assert.equal(f.calls.length, 13);
+  for (const { name, args } of f.calls) {
+    if (APP_ONLY_TOOLS.has(name)) assert.ok(args.widgetKey === widgetKey, `${name} carries the widget key`);
+    else assert.ok(!("widgetKey" in args), `${name} carries no widget key`);
+  }
+  // the key joins the tool's own arguments, it replaces none
+  const save = f.calls.find((c) => c.name === "save_model_content")!;
+  assert.deepEqual(Object.keys(save.args).sort(), ["baseVersion", "content", "lint", "path", "repo", "widgetKey"]);
+  const first = f.calls[0]!;
+  assert.deepEqual(Object.keys(first.args).sort(), ["path", "root", "widgetKey"]);
+});
+
+test("makeApp binds the boot's key; without one (the Live Host) no call carries a key field at all", async () => {
+  const widgetKey = newKey();
+  const local = makeApp({ widgetKey });
+  const host = makeApp({});
+  const recorded: Array<{ app: string; args: Record<string, unknown> }> = [];
+  for (const [label, app] of [
+    ["local", local],
+    ["host", host],
+  ] as const) {
+    (app as unknown as { callServerTool: unknown }).callServerTool = async (p: {
+      arguments: Record<string, unknown>;
+    }) => {
+      recorded.push({ app: label, args: p.arguments });
+      return { content: [{ type: "text", text: "{}" }] };
+    };
+  }
+  await getModelContent(local, { repo: ROOT, path: DOC.path });
+  await getModelContent(host, { repo: "acme/models", id: "order", path: undefined, notation: "bpmn" });
+  assert.ok(recorded[0]?.args.widgetKey === widgetKey, "the local App's read carries the key");
+  assert.deepEqual(recorded[1]?.args, { repo: "acme/models", id: "order", path: undefined, notation: "bpmn" });
+  bindWidgetKey(local, undefined);
+  await saveModelContent(local, DOC, "text", "v1");
+  assert.ok(!("widgetKey" in recorded[2]!.args), "an unbound App sends no key");
+});
+
+test("save report, Live Host: repository and path, as before", () => {
+  assert.equal(
+    savedReport({ repo: "acme/models", path: "processes/order.bpmn" }, false),
+    "User saved acme/models/processes/order.bpmn in the modeler widget.",
+  );
+});
+
+test("save report, local: only the one line with the path, never the root id", () => {
+  assert.equal(savedReport(DOC, true), "User saved processes/order.bpmn in the modeler widget.");
+});
+
+test("save report, local: never over 1 KB, whatever the path holds", () => {
+  const paths = [
+    "processes/order.bpmn",
+    `processes/${"a".repeat(5000)}.bpmn`,
+    `processes/${"ä".repeat(700)}.dmn`,
+    `maps/${"🗺️".repeat(400)}.owm`,
+    `processes/${"x".repeat(1000)}`,
+    `processes/line\nbreak\u2028and\rmore\u0000.bpmn`,
+  ];
+  for (const path of paths) {
+    const report = savedReport({ repo: ROOT, path }, true);
+    assert.ok(
+      bytes(report) <= SAVE_REPORT_MAX_BYTES,
+      `report over ${SAVE_REPORT_MAX_BYTES} bytes (${path.length} chars)`,
+    );
+    assert.ok(report.startsWith("User saved "), "the sentence opens the report");
+    assert.ok(report.endsWith(" in the modeler widget."), "the sentence closes the report");
+    assert.ok(!/[\p{Cc}\u2028\u2029]/u.test(report), "one line, no control characters");
+    assert.ok(!report.includes(ROOT), "no root id");
+  }
+  assert.equal(SAVE_REPORT_MAX_BYTES, 1024);
+});
+
+test("reportSaved hands the model exactly that line", async () => {
+  const f = fakeApp();
+  reportSaved(f.app, DOC, true);
+  reportSaved(f.app, { repo: "acme/models", path: "a.bpmn" }, false);
+  await Promise.resolve();
+  assert.deepEqual(f.contexts, [
+    "User saved processes/order.bpmn in the modeler widget.",
+    "User saved acme/models/a.bpmn in the modeler widget.",
+  ]);
+});

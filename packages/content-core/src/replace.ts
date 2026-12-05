@@ -12,23 +12,77 @@
  * and the temp file is removed when the write fails. The file keeps its
  * permission bits (git records the executable one); a file not there yet gets
  * 0644.
+ *
+ * designIQ local (ADR 0010, docs/local-designiq-design.md#compare-and-set) asks for
+ * more through ReplaceOptions: the temp file synced to disk before the rename and
+ * the folder after it (a power cut must not leave a renamed but empty file), the
+ * target's exact mode past the umask, and a check of its own right before the
+ * rename (its second hash of the target). Without options the replace is the Live
+ * Host's, byte for byte and call for call.
  */
 import { randomUUID } from "node:crypto";
-import { rename, rm, stat, writeFile } from "node:fs/promises";
+import { open, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-export async function replaceFile(disk: string, text: string): Promise<void> {
+export interface ReplaceOptions {
+  /** fsync the temp file before the rename and its folder after it. A folder that
+   *  cannot be synced (Windows, some network file systems) is no error: the rename
+   *  has happened, and only its durability across a power cut is weaker there */
+  fsync?: boolean;
+  /** give the temp file the target's exact permission bits: open() applies the
+   *  umask, so without this a 0666 file comes back 0644 */
+  exactMode?: boolean;
+  /** runs after the temp file is written (and synced) and right before the
+   *  rename. A throw aborts: the temp file is removed, the target is left as it
+   *  is, and the error reaches the caller unchanged */
+  beforeRename?: () => void | Promise<void>;
+}
+
+export async function replaceFile(disk: string, text: string, options: ReplaceOptions = {}): Promise<void> {
   const temp = join(dirname(disk), replaceTempName(randomUUID()));
   const mode = await stat(disk).then(
     (s) => s.mode & 0o777,
     () => 0o644,
   );
+  const plain = !options.fsync && !options.exactMode && !options.beforeRename;
   try {
-    await writeFile(temp, text, { flag: "wx", mode });
+    if (plain) {
+      await writeFile(temp, text, { flag: "wx", mode });
+    } else {
+      await writeTemp(temp, text, mode, options);
+      await options.beforeRename?.();
+    }
     await rename(temp, disk);
   } catch (e) {
     await rm(temp, { force: true }).catch(() => undefined);
     throw e;
+  }
+  if (options.fsync) await syncFolder(dirname(disk));
+}
+
+/** the temp file through its own descriptor: `wx`, the exact mode, the data synced */
+async function writeTemp(temp: string, text: string, mode: number, options: ReplaceOptions): Promise<void> {
+  const handle = await open(temp, "wx", mode);
+  try {
+    if (options.exactMode) await handle.chmod(mode);
+    await handle.writeFile(text);
+    if (options.fsync) await handle.sync();
+  } finally {
+    await handle.close();
+  }
+}
+
+/** fsync a folder, so a rename in it survives a power cut; best effort where the
+ *  platform cannot open or sync a folder */
+async function syncFolder(folder: string): Promise<void> {
+  let handle;
+  try {
+    handle = await open(folder, "r");
+    await handle.sync();
+  } catch {
+    /* EISDIR, EPERM, EINVAL: the platform syncs no folder; the rename stands */
+  } finally {
+    await handle?.close().catch(() => undefined);
   }
 }
 

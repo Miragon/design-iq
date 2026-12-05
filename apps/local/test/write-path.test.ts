@@ -1,0 +1,258 @@
+/**
+ * The write path of the file store (src/adapters/fs/store.ts,
+ * docs/local-designiq-design.md#write-path): an unedited save keeps the bytes, a
+ * file whose bytes would not survive is refused untouched, the mode and a symlink
+ * survive, a stale baseVersion is the Live Host's conflict, a gate refusal leaves
+ * the file as it was, a Wardley map's untouched lines stay as written, and the
+ * returned token is the hash of what is on disk.
+ */
+import assert from "node:assert/strict";
+import { chmodSync, lstatSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+
+import { baseVersionOf } from "@designiq/content-core";
+import { templateFor } from "@designiq/notations/templates";
+import { parseDSL, serializeDSL } from "@miragon/wardley-dsl";
+
+import { Refusal } from "../src/domain/refusal.ts";
+import { startContenders } from "./contenders.ts";
+import { bpmnProcess, canary, contextFor, makeRepo } from "./fixtures.ts";
+
+/** the files of a folder the write path leaves behind: temp files and locks */
+function leftovers(dir: string): string[] {
+  return readdirSync(dir).filter((n) => n.includes(".designiq-") || n.startsWith(".designiq"));
+}
+
+const PATH = "processes/order.bpmn";
+
+test("an unedited save keeps a byte order mark and CRLF line ends byte for byte", async () => {
+  const bytes = Buffer.from("﻿# Order\r\n\r\nThe order is checked.\r\n", "utf8");
+  const root = makeRepo({ "processes/order.md": bytes });
+  const { store, repo } = contextFor(root);
+  const read = await store.read(repo, "processes/order.md");
+  const out = await store.save(repo, "processes/order.md", { content: read.content, baseVersion: read.baseVersion });
+  assert.equal(out.ok, true);
+  assert.ok(
+    readFileSync(join(root, "processes/order.md")).equals(bytes),
+    "order.md: bytes changed by an unedited save",
+  );
+});
+
+test("a file that is not UTF-8 is refused and left as it is", async () => {
+  const bytes = Buffer.from([0x23, 0x20, 0x43, 0x61, 0x66, 0xe9, 0x0a]); // "# Café" in Latin-1
+  const root = makeRepo({ "processes/cafe.md": bytes });
+  const { store, repo } = contextFor(root);
+  const read = await store.read(repo, "processes/cafe.md");
+  await assert.rejects(
+    store.save(repo, "processes/cafe.md", { content: "# Cafe\n", baseVersion: read.baseVersion }),
+    (e) => e instanceof Refusal && e.code === "content/not-utf8",
+  );
+  assert.ok(readFileSync(join(root, "processes/cafe.md")).equals(bytes));
+  assert.deepEqual(leftovers(join(root, "processes")), []);
+});
+
+test("a save keeps the file's mode and writes through a symlink, which stays one", async () => {
+  const root = makeRepo({ [PATH]: bpmnProcess() });
+  chmodSync(join(root, PATH), 0o640);
+  symlinkSync(join(root, PATH), join(root, "processes/alias.bpmn"));
+  const { store, repo } = contextFor(root);
+  const read = await store.read(repo, "processes/alias.bpmn");
+  const next = bpmnProcess("order", "Order handling");
+  const out = await store.save(repo, "processes/alias.bpmn", { content: next, baseVersion: read.baseVersion });
+  assert.equal(out.ok, true);
+  assert.equal(statSync(join(root, PATH)).mode & 0o777, 0o640);
+  assert.ok(lstatSync(join(root, "processes/alias.bpmn")).isSymbolicLink());
+  assert.equal(readFileSync(join(root, PATH), "utf8"), next);
+});
+
+test("the returned token is the hash of what is on disk, and the next save takes it", async () => {
+  const root = makeRepo({ [PATH]: bpmnProcess() });
+  const { store, repo } = contextFor(root);
+  const first = await store.read(repo, PATH);
+  const a = await store.save(repo, PATH, { content: bpmnProcess("order", "A"), baseVersion: first.baseVersion });
+  assert.ok(a.ok);
+  assert.equal(a.result.baseVersion, baseVersionOf(readFileSync(join(root, PATH), "utf8")));
+  assert.equal(a.result.path, PATH);
+  assert.deepEqual(a.result.warnings, []);
+  assert.equal(await store.version(repo, PATH), a.result.baseVersion);
+  const b = await store.save(repo, PATH, { content: bpmnProcess("order", "B"), baseVersion: a.result.baseVersion });
+  assert.equal(b.ok, true);
+});
+
+test("a stale baseVersion is the Live Host's conflict, and the file stays as the other writer left it", async () => {
+  const root = makeRepo({ [PATH]: bpmnProcess() });
+  const { store, repo } = contextFor(root);
+  const stale = (await store.read(repo, PATH)).baseVersion;
+  const theirs = bpmnProcess("order", "Changed in the editor");
+  writeFileSync(join(root, PATH), theirs);
+  const out = await store.save(repo, PATH, { content: bpmnProcess("order", "Mine"), baseVersion: stale });
+  assert.ok(!out.ok && "conflict" in out);
+  assert.deepEqual(out.conflict, {
+    error: "the document changed since your last read; re-derive your edit against currentContent and retry",
+    code: "content/conflict",
+    path: PATH,
+    currentContent: theirs,
+    currentXml: theirs,
+    baseVersion: baseVersionOf(theirs),
+  });
+  assert.equal(readFileSync(join(root, PATH), "utf8"), theirs);
+  assert.deepEqual(leftovers(join(root, "processes")), []);
+});
+
+test("a gate refusal leaves the bytes untouched and no temp file or lock behind", async () => {
+  const original = bpmnProcess();
+  const root = makeRepo({ [PATH]: original });
+  const { store, repo } = contextFor(root);
+  const read = await store.read(repo, PATH);
+  const broken = `<bpmn:definitions><bpmn:process id="${canary()}">`;
+  const out = await store.save(repo, PATH, { content: broken, baseVersion: read.baseVersion });
+  assert.ok(!out.ok && "refused" in out);
+  assert.equal(out.refused.code, "content/invalid-model");
+  assert.equal(out.refused.status, 422);
+  assert.ok(readFileSync(join(root, PATH)).equals(Buffer.from(original)));
+  assert.deepEqual(leftovers(join(root, "processes")), []);
+  // a gate refusal wins over a stale token, as on the Live Host
+  const stale = await store.save(repo, PATH, { content: broken, baseVersion: "stale" });
+  assert.ok(!stale.ok && "refused" in stale);
+});
+
+test('lint "warn" saves a text with validator errors and reports them; "block" refuses it', async () => {
+  const root = makeRepo({ [PATH]: bpmnProcess() });
+  const { store, repo } = contextFor(root);
+  const read = await store.read(repo, PATH);
+  // a task without its shape: BPMNDI coverage is an ERROR
+  const undrawn = bpmnProcess("order", "Order", '\n    <bpmn:task id="Task_2" name="Ship order" />');
+  const blocked = await store.save(repo, PATH, { content: undrawn, baseVersion: read.baseVersion });
+  assert.ok(!blocked.ok && "refused" in blocked);
+  assert.ok((blocked.findings ?? []).some((f) => f.severity === "ERROR"));
+  const warned = await store.save(repo, PATH, { content: undrawn, baseVersion: read.baseVersion, lint: "warn" });
+  assert.ok(warned.ok);
+  assert.ok((warned.result.errors ?? []).length > 0);
+  assert.equal(readFileSync(join(root, PATH), "utf8"), undrawn);
+});
+
+test("a board its strict reader refuses is never saved, whatever lint says", async () => {
+  const board = templateFor("board", "wall", "Wall") ?? "";
+  const root = makeRepo({ "processes/wall.board": board });
+  const { store, repo } = contextFor(root);
+  const read = await store.read(repo, "processes/wall.board");
+  const broken = `${board}not a json line\n`;
+  for (const lint of ["block", "warn"] as const) {
+    const out = await store.save(repo, "processes/wall.board", {
+      content: broken,
+      baseVersion: read.baseVersion,
+      lint,
+    });
+    assert.ok(!out.ok && "refused" in out, `board, lint ${lint}: saved`);
+  }
+  assert.equal(readFileSync(join(root, "processes/wall.board"), "utf8"), board);
+});
+
+test("a Wardley map keeps every line nobody edited: patchDSL over the canvas's canonical text", async () => {
+  const disk = [
+    "title Tea Shop",
+    "// customer side",
+    "anchor Business [0.95, 0.63]",
+    "",
+    "component Cup of Tea [0.79, 0.61]",
+    "component Tea   [0.63, 0.81] // leaf",
+    "Business->Cup of Tea",
+    "Cup of Tea->Tea",
+    "",
+  ].join("\n");
+  const root = makeRepo({ "processes/tea.owm": disk });
+  const { store, repo } = contextFor(root);
+  const read = await store.read(repo, "processes/tea.owm");
+  // what the canvas sends after moving Tea: its canonical DSL, comments moved to the end
+  const map = parseDSL(disk);
+  assert.ok(map.elements.some((e) => e.label === "Tea"));
+  const exported = serializeDSL({
+    ...map,
+    elements: map.elements.map((e) =>
+      e.label === "Tea" ? { ...e, position: { visibility: 0.5, evolution: 0.9 } } : e,
+    ),
+  });
+  assert.notEqual(exported.split("\n")[1], "// customer side", "precondition: the export reorders the comments");
+  const out = await store.save(repo, "processes/tea.owm", {
+    content: exported,
+    baseVersion: read.baseVersion,
+    lint: "warn",
+  });
+  assert.ok(out.ok);
+  const after = readFileSync(join(root, "processes/tea.owm"), "utf8").split("\n");
+  const before = disk.split("\n");
+  assert.equal(after.length, before.length);
+  const changed = before.flatMap((line, i) => (after[i] === line ? [] : [i]));
+  assert.deepEqual(changed, [5], "only the moved component's line changes");
+  assert.match(after[5] ?? "", /^component Tea \[0\.5, 0\.9\] \/\/ leaf$/);
+  assert.equal(out.result.baseVersion, baseVersionOf(after.join("\n")));
+  // "as-is" writes the text it is given
+  const asIs = await store.save(repo, "processes/tea.owm", {
+    content: exported,
+    baseVersion: out.result.baseVersion,
+    wardley: "as-is",
+  });
+  assert.ok(asIs.ok);
+  assert.equal(readFileSync(join(root, "processes/tea.owm"), "utf8"), exported);
+});
+
+test("the size cap refuses before anything else, the file untouched", async () => {
+  const root = makeRepo({ [PATH]: bpmnProcess() });
+  const { store, repo } = contextFor(root, { maxBytes: 64 });
+  const out = await store.save(repo, PATH, { content: bpmnProcess("order", "Big"), baseVersion: "any" });
+  assert.ok(!out.ok && "refused" in out);
+  assert.equal(out.refused.code, "content/too-large");
+  assert.equal(out.refused.status, 413);
+  assert.equal(readFileSync(join(root, PATH), "utf8"), bpmnProcess());
+});
+
+test("check runs the gate without writing; version is null for a model that is gone", async () => {
+  const root = makeRepo({ [PATH]: bpmnProcess() });
+  const { store, repo } = contextFor(root);
+  const ok = await store.check(repo, PATH, { content: bpmnProcess("order", "Checked") });
+  assert.equal(ok.ok, true);
+  const refused = await store.check(repo, PATH, { content: "<bpmn:definitions>" });
+  assert.equal(refused.ok, false);
+  assert.equal(readFileSync(join(root, PATH), "utf8"), bpmnProcess());
+  assert.equal(await store.version(repo, "processes/gone.bpmn"), null);
+});
+
+test("create writes a new file once and never replaces one", async () => {
+  const root = makeRepo({ [PATH]: bpmnProcess() });
+  const { store, repo } = contextFor(root);
+  const created = await store.create(repo, "processes/sub/new.bpmn", bpmnProcess("new", "New"));
+  assert.ok(created.ok);
+  assert.equal(created.file.baseVersion, baseVersionOf(readFileSync(join(root, "processes/sub/new.bpmn"), "utf8")));
+  await assert.rejects(
+    store.create(repo, PATH, bpmnProcess()),
+    (e) => e instanceof Refusal && e.code === "path/exists",
+  );
+  const refused = await store.create(repo, "processes/bad.bpmn", "<bpmn:definitions>");
+  assert.ok(!refused.ok);
+  assert.throws(() => statSync(join(root, "processes/bad.bpmn")));
+});
+
+test("two processes saving over one token: exactly one wins, the other gets the conflict", async (t) => {
+  const contenders = await startContenders(2);
+  t.after(() => contenders.stop());
+  const root = makeRepo({ [PATH]: bpmnProcess() });
+  let base = baseVersionOf(bpmnProcess());
+  for (let round = 0; round < 30; round++) {
+    const texts = [bpmnProcess("order", `A${round}`), bpmnProcess("order", `B${round}`)];
+    const reports = await contenders.round(
+      texts.map((content) => ({ kind: "save", round, root, path: PATH, content, baseVersion: base }) as const),
+    );
+    const won = reports.flatMap((r, i) => (r.kind === "save" && r.ok ? [i] : []));
+    const conflicts = reports.filter((r) => r.kind === "save" && r.conflict);
+    assert.equal(won.length, 1, `round ${round}: winners`);
+    assert.equal(conflicts.length, 1, `round ${round}: conflicts`);
+    const winner = won[0] ?? 0;
+    const disk = readFileSync(join(root, PATH), "utf8");
+    assert.equal(disk, texts[winner], `round ${round}: the winner's text is on disk`);
+    const report = reports[winner];
+    assert.ok(report?.kind === "save" && report.baseVersion === baseVersionOf(disk), `round ${round}: token`);
+    base = baseVersionOf(disk);
+  }
+  assert.deepEqual(leftovers(join(root, "processes")), []);
+});

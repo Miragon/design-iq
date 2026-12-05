@@ -146,8 +146,11 @@ detection](#folder-detection)).
 - `path` must be a folder the client named (a root, `CLAUDE_PROJECT_DIR`, a searched candidate)
   or one the user confirmed through elicitation, never `$HOME`, a folder above it or a filesystem
   root ([Folder detection](#folder-detection)). `models` passes `modelsFolderRefusal` before
-  anything is written. The file is created with `O_EXCL` and never replaces an existing one, and
-  `.gitignore` gains the lock and temporary-file patterns of the [write path](#write-path).
+  anything is written. The file is created whole or not at all and never replaces an existing
+  one (a synced temporary file hard-linked to its name, see the [path gate](#path-gate)), and
+  `.gitignore` gains the lock and temporary-file patterns of the [write path](#write-path),
+  appended so the bytes already there stay as they are. A `.gitignore` that cannot be written is
+  skipped and the result says so: `designiq.yml` exists by then.
 - **Discovery is the platform's own:** `resolveContentConfigFile`, `loadContentConfig`,
   `scanModels`, `discoverModels` and `modelsFolderRefusal` from `@designiq/notations/content`,
   as in the validator and the Live Host. A repository that validates in CI is one designIQ local
@@ -215,8 +218,11 @@ carries a key:
   concurrent starts agree, per process when that folder is read-only), injected into the widget
   HTML when it is served, compared in constant time, never in a result, in `whereami` or in the
   server's log.
-- It rotates when the package version changes and with `designiq-local rotate-key`; a widget
-  that holds the old key gets the existing refusal and is opened again. Otherwise a key that
+- It rotates when the package version changes and with `designiq-local rotate-key`. A running
+  server keeps serving the key it started with (its widget HTML and `ui://` URIs carry it), so
+  rotation revokes rather than replaces it there: once the key file holds another key, every
+  app-only call is refused with a text that asks for a restart, and after the restart the server
+  serves the new key and a widget is opened again. `rotate-key` says so. Otherwise a key that
   leaked once (a transcript, a host log, a `ui://` read) stays valid for the life of the install,
   so the guard hook denies the key file.
 - A call without the right key is refused with a text that tells the model to use `open_*` and
@@ -262,17 +268,28 @@ run yet.
   registered model file in the models folder and on every `<stem>.tests.yaml` next to a `.dmn`,
   and points to the server tool. A Grep in content or count mode whose path is the repository,
   the models folder or a folder above them is denied as well, unless its glob or type leaves out
-  the model extensions. Glob stays allowed: it lists names, not text.
+  the model extensions. A folder that lies in no content repository counts as above one when
+  one sits up to three levels below it (a session at a monorepo's root, the server pointed there
+  with `use_folder`). Glob stays allowed: it lists names, not text.
 - **Bash.** It denies a Bash command that names a model file or the models folder, with a pointer
-  to the server tools (interview round 4, 2026-12-03).
+  to the server tools (interview round 4, 2026-12-03). The same rules cover `Monitor`, whose
+  command runs in Bash's shell and streams every line it prints into the conversation, the
+  command substitutions in a here-document whose delimiter is not quoted, code in a here-string
+  or piped into a shell or an interpreter, a glob whose last segment ends in a wildcard (`*.*`,
+  `*/*`), recursive searches however they are spelled (`grep -d recurse`, `ugrep`) and a `find`
+  that runs a command on what it finds (`-exec`, a pipe into `xargs`).
 - **git.** It denies git subcommands that print patches or blobs (`diff`, `show`, `log -p`,
-  `stash show -p`, `blame`, `grep`, `cat-file -p`, `add -p`) unless they carry `--stat`,
-  `--name-only` or `--name-status` or a pathspec that leaves out the models folder, and points to
-  `git diff --stat` plus `get_outline` and `validate`: Claude runs `git diff` routinely to write
-  commit messages.
+  `stash show -p`, `blame`, `grep`, `cat-file -p` and `--batch`, `fast-export`, `add -p`) unless
+  they carry `--stat`, `--name-only` or `--name-status` or a pathspec that leaves out the models
+  folder, and points to `git diff --stat` plus `get_outline` and `validate`: Claude runs `git diff`
+  routinely to write commit messages. Run from a folder above a content repository, git is held
+  to the content repositories its working tree holds below (one with a `.git` of its own is
+  another repository and left out).
 - **The validator** (its bin `designiq-validate`, also when started through `npx`) stays allowed only
-  with a new flag that strips quoted source from its messages ([Server
-  guarantees](#server-guarantees)); its output for people is unchanged.
+  with `--sanitize`, which prints each finding as its severity, file, line and rule id without
+  its message, since a parser's message can quote the source ([Server
+  guarantees](#server-guarantees)); summaries and exit codes stay, and its output for people
+  without the flag is unchanged.
 - **Markdown** is the exception: Edit is allowed; Write over an existing `.md` and a Read without
   a range of a file over 16 KB are denied. The 16 KB come from the design report, not from the
   user, and are provisional. Whether a ranged Read satisfies Claude Code's Edit, which requires a
@@ -356,8 +373,12 @@ out of the VM onto the host ([engineering blog][doc-contain], 2026-05-25), and t
   survives roots changes. One extension process may serve several conversations (pending B checks
   it), so the pin is per process; the `root` argument is per call. A pin set in one conversation
   must not steer another's writes: in the `mcpb` kind, `edit_text`, `edit_model`, `create_model`
-  and `init_content_repo` require `root` as soon as the process has a pin or has used more than
-  one root, and every model-visible result names the root it acted on. A self-test runs two
+  and `init_content_repo` require `root` as soon as the process has a pin (the refusal says a
+  folder was pinned with `use_folder`, possibly by another conversation), or when the folder the
+  call resolves to is not the only root the process used so far (so the first write after a roots
+  change is refused too), and every model-visible result names the root it acted on. A pin or a
+  `root` is held against the client's roots asked afresh, as detection is, so whether a write
+  lies outside them does not depend on a detection having run before. A self-test runs two
   simulated conversations, sets a pin in one and checks that a write without `root` in the other
   is refused.
 - **An open modeler stays with its folder.** A save goes to the root the widget loaded from; a
@@ -375,8 +396,8 @@ out of the VM onto the host ([engineering blog][doc-contain], 2026-05-25), and t
 ## Write path
 
 This is normative for every writer of a model (widget saves, `edit_text`, `edit_model`,
-`create_model`). `init_content_repo` writes only a root `designiq.yml`, created with `O_EXCL`
-([Content contract](#content-contract)).
+`create_model`). `init_content_repo` writes only a root `designiq.yml`, created as a new file is
+([Content contract](#content-contract)), and appends to `.gitignore`.
 
 ### Path gate
 
@@ -387,7 +408,11 @@ symlink cannot escape. A path whose case or Unicode normalization differs from t
 entry is refused, so one file never gets two lock names on a case-insensitive or normalizing file
 system, and so is a file with more than one hard link, which `rename` would split. The target must
 be an existing regular file, except for `create_model`, which resolves the deepest existing
-parent, checks that it lies inside the models folder and creates the file with `O_EXCL`. Messages
+parent, checks that it lies inside the models folder and creates the file whole or not at all:
+the text goes into a synced temporary file beside it, which is hard-linked to the new name (the
+link fails when anything is there), so a failed write or a crash never leaves an empty file that
+would refuse the retry. A file system without hard links gets the name opened with `O_EXCL`, and
+a failed write there removes the file again. Messages
 echo only the caller's path. The models folder must stay inside the repository
 (`modelsFolderRefusal`). A `designiq.yml` with a UTF-8 or UTF-16LE byte order mark (as Windows
 tools write it) is read.
@@ -409,11 +434,15 @@ not tested.
 
 ### Lock
 
-`.<name>.designiq-lock` next to the real file, created with `O_EXCL` (two paths to one file share
+`.<16 hex of sha256(name)>.designiq-lock` next to the real file, a fixed length so that a long
+model name cannot fail with `ENAMETOOLONG`, created with `O_EXCL` (two paths to one file share
 it), holding the pid, the process start time and the host name. A saver waits up to 3 s, then
-refuses: "`<path>` is being saved by another designIQ process; try again." A lock is stale when
-its pid is gone on the same host, or when it is older than 10 s; the holder refreshes it while
-the save gate runs. A stale lock is taken over atomically, so that a second waiter cannot take
+refuses: "`<path>` is being saved by another designIQ process; try again." Every round of that
+wait checks the deadline and yields, so a lock that cannot be removed ends in the refusal, never
+in a busy loop. A lock is stale when its pid is gone on the same host, or when it is older than
+10 s; the holder refreshes it while the save gate runs. A folder or a symlink at the lock path
+(a cloned repository can hold one) is no lock of designIQ's: it is never taken over, and the save
+is refused at once. A stale lock is taken over atomically, so that a second waiter cannot take
 over the fresh one: spike 3's bare unlink and retry let two waiters that both saw a stale lock
 hold it at once. A test breaks one stale lock with two processes.
 
@@ -472,8 +501,9 @@ There is no `view: "source"` on any tool.
 
 A `get_outline` result has a default budget (4 to 8 KB, fixed with the leak test): a summary
 first, then "+N more" with the view that shows the rest (`element`, `find`, `rules` with a
-range). Free text (BPMN documentation and text annotations, notes, rule annotations, board notes)
-is cut per item to about 120 characters, with a pointer to `view: "element"`.
+range). Free text (names, BPMN documentation and text annotations, notes, rule annotations, board
+notes) is cut per item to about 120 characters, with a pointer to `view: "element"`, in every view
+but `element`; a BPMN `find` hit included, whose label the engine prints whole.
 
 The budget exists because the user's rule is about volume as well as syntax, and derived text has
 volume too: a Wardley outline is 189 % of the file's size, and a DMN table with hundreds of rules
@@ -505,7 +535,10 @@ from `view: "element"` (Wardley, Event Storming) and `view: "section"` (Markdown
 - **Wardley and Event Storming.** The server diffs `extractModelGraph` before and after and
   reports every element, edge and label the edit added, removed or renamed. It refuses a loss
   outside the replaced lines (an arrow that pointed at a renamed label, a duplicate name that
-  becomes "X 2") and a new parse diagnostic.
+  becomes "X 2") and a new parse diagnostic. Both DSLs bind an arrow or a link by name to the
+  first element that has it, so an edge's identity is the kind and name of each end: an untouched
+  arrow that a rename would move to another element of the same name (a read model, a Wardley
+  pipeline) is a loss too, and so is a pipeline whose component the edit renamed or removed.
 - **Parse diagnostics.** They are needed because the validator checks these two notations only
   for "extract does not throw", which in practice never fails, and the Event Storming graph comes
   from designIQ's lenient reader. So the validator gains `wardley/parse` and
@@ -609,7 +642,10 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    read: an id the server maps to the canonical root, accepted only for roots this process has
    used that still hold a `designiq.yml`. The open result's `_meta` carries it too, as a bonus,
    since some hosts drop result `_meta`. The first read passes the open call's `root` through when
-   the model gave one.
+   the model gave one. Every read names the widget's notation, and the server refuses a path of
+   another one (`path/wrong-notation`): a Wardley modeler opened on a `.bpmn` would otherwise load
+   it and autosave its own export over it. When the host passes on a refused open result, the
+   widget drops the load it started from the tool input, shows the refusal and saves nothing.
 3. **No live attempt, no todo card.** The `local` flag skips `tryLive` and the todo card outright,
    instead of relying on `isMissingTool` recognising the host's error for an unregistered tool
    (untested through Desktop's bridge). The sync line reads as autosave by design; today's copy
@@ -765,9 +801,14 @@ Phase 1 ships these in CI:
   through `validate`, `edit_text`, `edit_model` and the save gate. Per notation the canary goes
   where nothing is meant to be shown (comments, DI and geometry, extension elements, unused
   attributes); the slots an outline shows on purpose (names, FEEL cells, notes) are held to the
-  budget instead. The two bounded views are exempt the same way as in the leak test: a canary
-  inside the requested Markdown section (`view: "section"`) or on the requested element's own DSL
-  line (`view: "element"`) may appear in that one result, and nowhere else.
+  budget instead. A BPMN element's vendor attributes and extension elements are in its outline
+  by name only (`[x:note, ext: x:prop]` on a node line, `attrs: x:note` and
+  `ext 0: x:prop (attributes value; a body)` in `view: "element"`), never with their values or
+  bodies: bpmn-cli's lines spell those, so get_outline rewrites them from the engine's own view
+  data, and a line it could not rewrite is left out. The two bounded views are exempt the same
+  way as in the leak test: a canary inside the requested Markdown section (`view: "section"`) or
+  on the requested element's own DSL line (`view: "element"`) may appear in that one result, and
+  nowhere else.
 - **The leak test**, per fixture and operation. It fails on file syntax (`<bpmn:`, `<dmn:`,
   `"position"`, `"waypoints"`, `"bounds"`, `{"kind":"node"`); on the DSLs' coordinate brackets
   (Wardley's `[visibility, evolution]`, Event Storming's `[x, y]`), except on the requested

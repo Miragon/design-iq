@@ -1,0 +1,866 @@
+/**
+ * designIQ local's MCP server over stdio (src/server.ts, src/mcp/), on a temp copy
+ * of process-documentation with a canary planted where nothing is meant to be shown
+ * (an XML comment in the BPMN and the DMN, a line comment in the Event Storming
+ * board, a comment in the decision's test YAML): the tools per kind, the open hint,
+ * the widget key, the widgets' read and save round trip in the Live Host's wire
+ * shapes, the path gate, the folder precedence, init_content_repo, the instructions,
+ * stdout carrying only the protocol, and at the end a sweep over everything recorded:
+ * no model-visible result, no stderr line carries file syntax, a canary or the key.
+ *
+ * A failing assertion names the fixture, the tool and the case, never a canary, a
+ * key or the file's text.
+ */
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { baseVersionOf } from "@designiq/content-core";
+import { byId } from "@designiq/notations";
+
+import { rootIdOf } from "../src/domain/folder.ts";
+import { INSTRUCTIONS } from "../src/mcp/instructions.ts";
+import { bpmnProcess, canary, makeRepo } from "./fixtures.ts";
+import {
+  APP_ONLY,
+  exampleCopy,
+  FILE_SYNTAX,
+  homeDir,
+  leaks,
+  OPEN_TOOLS,
+  type Recorded,
+  SERVER,
+  Session,
+  type SessionOptions,
+  WEB_DIST,
+} from "./mcp-session.ts";
+import { tempDir } from "./temp-dir.ts";
+
+const PLUGIN = fileURLToPath(new URL("../plugin/", import.meta.url));
+const BPMN = "processes/order-to-cash.bpmn";
+const DMN = "processes/credit-limit-check.dmn";
+const STORM = "processes/order-to-cash.storm";
+const MODEL_VISIBLE = [
+  "whereami",
+  "use_folder",
+  "init_content_repo",
+  "list_models",
+  "validate",
+  "create_model",
+  "get_outline",
+  "edit_text",
+  "edit_model",
+  "describe_operations",
+  "layout_model",
+  "simulate_decision",
+  "analyze_decision",
+  "run_decision_tests",
+  ...OPEN_TOOLS,
+];
+/** argument names the instructions quote, which are no tools */
+const ARGUMENT_NAMES = new Set(["root", "path", "notation", "models", "confirmed", "title"]);
+
+const recorded: Recorded[] = [];
+const sessions: Session[] = [];
+const keys = new Set<string>();
+const canaries = { bpmn: canary(), dmn: canary(), storm: canary(), tests: canary() };
+let content = "";
+let contentId = "";
+
+async function open(label: string, opts: SessionOptions = {}): Promise<Session> {
+  const s = await Session.open(label, recorded, opts);
+  sessions.push(s);
+  if (s.key) keys.add(s.key);
+  return s;
+}
+
+const disk = (root: string, path: string): string => readFileSync(join(root, path), "utf8");
+const lineCount = (text: string): number => text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
+
+before(() => {
+  content = exampleCopy();
+  const plant = (path: string, edit: (text: string) => string): void => {
+    writeFileSync(join(content, path), edit(disk(content, path)));
+  };
+  plant(BPMN, (t) => t.replace("?>\n", () => `?>\n<!-- ${canaries.bpmn} -->\n`));
+  plant(DMN, (t) => t.replace("?>\n", () => `?>\n<!-- ${canaries.dmn} -->\n`));
+  plant(STORM, (t) => `${t}// ${canaries.storm}\n`);
+  plant("processes/credit-limit-check.tests.yaml", (t) => `${t}# ${canaries.tests}\n`);
+  for (const [name, path] of [
+    ["bpmn", BPMN],
+    ["dmn", DMN],
+    ["storm", STORM],
+  ] as const) {
+    assert.ok(disk(content, path).includes(canaries[name]), `fixture: the ${name} canary is planted`);
+  }
+  contentId = rootIdOf(realpathSync.native(content));
+});
+
+after(async () => {
+  for (const s of sessions) await s.close().catch(() => undefined);
+});
+
+// ── registration per kind ───────────────────────────────────────────────────
+
+test("tools/list: the plugin kind has the model-visible tools only, no app-only tool and no resource", async () => {
+  for (const ui of [true, false]) {
+    const s = await open(`plugin ui=${ui}`, { kind: "plugin", ui, env: { DESIGNIQ_ROOT: content } });
+    const { tools } = await s.client.listTools();
+    assert.deepEqual(
+      tools.map((t) => t.name),
+      MODEL_VISIBLE,
+      `plugin ui=${ui}: tools`,
+    );
+    for (const t of tools) {
+      assert.equal(
+        (t._meta as { ui?: unknown } | undefined)?.ui,
+        undefined,
+        `plugin ui=${ui}: ${t.name} has no ui meta`,
+      );
+    }
+    assert.equal(s.client.getServerCapabilities()?.resources, undefined, `plugin ui=${ui}: no resources capability`);
+    const refused = await s.call("get_model_content", { path: BPMN }, { key: false });
+    assert.ok(refused.isError && /not found/i.test(refused.text), "plugin: an app-only tool does not exist");
+  }
+});
+
+test("tools/list: the mcpb kind adds the five app-only tools (visibility app) and the seven widget resources", async () => {
+  const s = await open("mcpb ui", { kind: "mcpb", ui: true, env: { DESIGNIQ_ROOT: content } });
+  const { tools } = await s.client.listTools();
+  assert.deepEqual(
+    tools.map((t) => t.name),
+    [...MODEL_VISIBLE, ...APP_ONLY],
+    "mcpb: tools",
+  );
+  const { resources } = await s.client.listResources();
+  assert.equal(resources.length, 7, "mcpb: seven widget resources");
+  const uris = new Set(resources.map((r) => r.uri));
+  for (const r of resources) {
+    assert.equal(r.mimeType, "text/html;profile=mcp-app", `${r.uri}: mime type`);
+    assert.match(r.uri, /^ui:\/\/designiq-local\/[a-z-]+-[0-9a-f]{8}\.html$/, "resource uri shape");
+    const html = s.resources.get(r.uri) ?? "";
+    assert.ok(!html.includes("__DESIGNIQ_BOOT__"), `${r.uri}: the marker is replaced`);
+    const literal = /window\.DESIGNIQ_BOOT = ("(?:[^"\\]|\\.)*");/.exec(html)?.[1];
+    assert.ok(literal, `${r.uri}: a boot string`);
+    const boot = JSON.parse(JSON.parse(literal)) as Record<string, unknown>;
+    assert.deepEqual(Object.keys(boot).sort(), ["local", "readonly", "widgetKey"], `${r.uri}: boot keys`);
+    assert.equal(boot.local, true);
+    assert.equal(boot.readonly, false);
+    assert.equal(boot.widgetKey, s.key, `${r.uri}: one key for every widget`);
+  }
+  assert.match(s.key ?? "", /^[0-9a-f]{64}$/, "mcpb: the widget key");
+  for (const t of tools) {
+    const ui = (t._meta as { ui?: { resourceUri?: string; visibility?: string[] } } | undefined)?.ui;
+    if ((APP_ONLY as readonly string[]).includes(t.name)) {
+      assert.deepEqual(ui?.visibility, ["app"], `${t.name}: app-only`);
+      assert.ok(ui?.resourceUri && uris.has(ui.resourceUri), `${t.name}: bound to a served widget`);
+    } else if (OPEN_TOOLS.includes(t.name)) {
+      assert.ok(ui?.resourceUri && uris.has(ui.resourceUri), `${t.name}: names its widget resource`);
+      assert.equal(ui?.visibility, undefined, `${t.name}: model-visible`);
+    } else {
+      assert.equal(ui, undefined, `${t.name}: no ui meta`);
+    }
+  }
+});
+
+test("descriptions name designIQ (open_* also the notation and 'modeler'); full plugin tool names fit 128 characters without dots", async () => {
+  const s = sessions.find((x) => x.label === "mcpb ui")!;
+  const { tools } = await s.client.listTools();
+  for (const t of tools) {
+    assert.ok(t.description?.includes("designIQ"), `${t.name}: description names designIQ`);
+    const full = `mcp__plugin_design-iq-local_designiq-local__${t.name}`;
+    assert.ok(full.length < 128, `${t.name}: full plugin name length ${full.length}`);
+    assert.ok(!t.name.includes("."), `${t.name}: no dot`);
+    assert.match(t.name, /^[a-z_]+$/, `${t.name}: plain name`);
+  }
+  for (const [i, tool] of OPEN_TOOLS.entries()) {
+    const t = tools.find((x) => x.name === tool)!;
+    const notation = ["bpmn", "dmn", "wardley", "team-topology", "event-storming", "context-map", "value-chain"][i]!;
+    const label = byId(notation)!.label;
+    assert.ok(t.description?.includes(label), `${tool}: names ${label}`);
+    assert.ok(t.description?.includes("modeler"), `${tool}: names the modeler`);
+    assert.deepEqual(Object.keys((t.inputSchema as { properties?: object }).properties ?? {}).sort(), ["path", "root"]);
+  }
+});
+
+// ── the open hint ───────────────────────────────────────────────────────────
+
+test("open_*: one header line and the hint per kind and declared UI capability, the root id in _meta, never the text", async () => {
+  const lines = lineCount(disk(content, BPMN));
+  const header = `Opened ${BPMN} (BPMN 2.0, ${lines} lines).`;
+  const cases: Array<[string, SessionOptions, string, RegExp]> = [
+    [
+      "mcpb ui",
+      { kind: "mcpb", ui: true },
+      "may-show",
+      /The modeler shows beside the chat if this app renders MCP Apps/,
+    ],
+    ["mcpb no-ui", { kind: "mcpb", ui: false }, "may-not-show", /did not declare MCP Apps support .* may not show/],
+    [
+      "plugin ui",
+      { kind: "plugin", ui: true },
+      "plugin",
+      /No modeler shows here: .* Claude Desktop with the designIQ desktop extension/,
+    ],
+    ["plugin no-ui", { kind: "plugin", ui: false }, "plugin", /No modeler shows here/],
+  ];
+  for (const [label, opts, state, hint] of cases) {
+    const s =
+      sessions.find((x) => x.label === label) ?? (await open(label, { ...opts, env: { DESIGNIQ_ROOT: content } }));
+    const r = await s.call("open_modeler", { path: BPMN });
+    assert.ok(!r.isError, `${label}: open_modeler answered`);
+    assert.ok(r.text.startsWith(header), `${label}: the header line`);
+    assert.match(r.text, hint, `${label}: the hint`);
+    assert.match(
+      r.text,
+      /never read or print the file yourself|Do not read or print the file yourself/,
+      `${label}: the rule`,
+    );
+    assert.equal(r.structured?.modeler, state, `${label}: structured state`);
+    assert.equal(r.structured?.lines, lines, `${label}: structured line count`);
+    assert.equal(r.structured?.uiDeclared, opts.ui === true, `${label}: structured uiDeclared`);
+    assert.equal(r.structured?.repo, contentId, `${label}: structured root id`);
+    assert.equal(r.meta?.["designiq/repo"], contentId, `${label}: _meta root id`);
+    assert.ok(String(r.structured?.hint).startsWith(header), `${label}: structured repeats the hint`);
+  }
+  const s = sessions.find((x) => x.label === "mcpb ui")!;
+  for (const [tool, path] of [
+    ["open_decision_modeler", DMN],
+    ["open_event_storming_modeler", STORM],
+  ] as const) {
+    const r = await s.call(tool, { path });
+    assert.ok(!r.isError, `${tool}: answered`);
+  }
+  const wrong = await s.call("open_wardley_modeler", { path: BPMN });
+  assert.ok(wrong.isError, "open_wardley_modeler on a .bpmn: refused");
+  assert.match(wrong.text, /open_modeler/, "the refusal names the right tool");
+  assert.equal(wrong.structured?.code, "open/wrong-notation");
+});
+
+// ── the widget key and the app-only round trip ──────────────────────────────
+
+test("app-only calls without the widget key or with another are refused and point to the open tools", async () => {
+  const s = sessions.find((x) => x.label === "mcpb ui")!;
+  const before = disk(content, BPMN);
+  const calls: Array<[string, Record<string, unknown>]> = [
+    ["get_model_content", { path: BPMN }],
+    ["model_version", { path: BPMN }],
+    ["save_model_content", { repo: contentId, path: BPMN, content: "x", baseVersion: baseVersionOf(before) }],
+    ["get_decision_tests", { path: DMN }],
+    ["save_decision_tests", { repo: contentId, path: DMN, cases: [] }],
+  ];
+  for (const [tool, args] of calls) {
+    const none = await s.call(tool, args, { key: false });
+    assert.ok(none.isError, `${tool} without key: refused`);
+    assert.match(none.text, /needs its key/, `${tool} without key: says why`);
+    assert.match(none.text, /open_modeler/, `${tool} without key: names the open tools`);
+    assert.match(none.text, /never read or print a model file yourself/, `${tool} without key: the rule`);
+    const wrong = await s.call(tool, args, { key: "0".repeat(64) });
+    assert.ok(wrong.isError, `${tool} with another key: refused`);
+    assert.match(wrong.text, /does not match/, `${tool} with another key: says why`);
+    const short = await s.call(tool, args, { key: "abc" });
+    assert.ok(short.isError, `${tool} with a short key: refused`);
+  }
+  assert.equal(disk(content, BPMN), before, "no refused save touched the file");
+});
+
+test("rotate-key revokes the key of a running server and says that a restart serves the new one", async () => {
+  const keyDir = tempDir("designiq-key-rotate-");
+  const s = await open("mcpb rotate", { kind: "mcpb", ui: true, keyDir, env: { DESIGNIQ_ROOT: content } });
+  const fresh = await s.call("model_version", { path: BPMN });
+  assert.ok(!fresh.isError, "the served key works");
+  const cli = spawnSync(process.execPath, [SERVER, "rotate-key", "--key-dir", keyDir], { encoding: "utf8" });
+  assert.equal(cli.status, 0);
+  assert.match(cli.stderr, /refuses its modelers from now on/, "the CLI says the running server refuses");
+  assert.match(cli.stderr, /after a restart/, "and that a restart serves the new key");
+  const refused = await s.call("model_version", { path: BPMN });
+  assert.ok(refused.isError, "the old key is refused at once");
+  assert.match(refused.text, /widget key was rotated/, "says why");
+  assert.match(refused.text, /restart designIQ/, "and what helps");
+  assert.match(refused.text, /never read or print a model file yourself/);
+});
+
+test("the widget's read, save, conflict and version calls answer the Live Host's wire shapes", async () => {
+  const s = sessions.find((x) => x.label === "mcpb ui")!;
+  const original = disk(content, BPMN);
+  const first = await s.app<Record<string, unknown>>("get_model_content", { path: BPMN, notation: "bpmn" });
+  assert.deepEqual(Object.keys(first).sort(), ["baseVersion", "content", "path", "repo", "xml"], "ContentWire keys");
+  assert.equal(first.repo, contentId, "ContentWire.repo is the root id");
+  assert.equal(first.path, BPMN);
+  assert.ok(first.content === original, "ContentWire.content is the file");
+  assert.ok(first.xml === original, "the xml alias");
+  assert.ok(String(first.content).includes(canaries.bpmn), "precondition: the app-only read carries the canary");
+  assert.equal(first.baseVersion, baseVersionOf(original), "baseVersion is the Live Host's token");
+
+  const v1 = await s.app<Record<string, unknown>>("model_version", { repo: contentId, path: BPMN });
+  assert.deepEqual(v1, { repo: contentId, path: BPMN, baseVersion: first.baseVersion }, "ModelVersionWire");
+
+  const edited = original.replace('name="Order to Cash"', 'name="Order to cash, edited"');
+  assert.notEqual(edited, original, "fixture: the edit changes the text");
+  const saved = await s.app<Record<string, unknown>>("save_model_content", {
+    repo: contentId,
+    path: BPMN,
+    content: edited,
+    baseVersion: first.baseVersion,
+    lint: "warn",
+  });
+  assert.equal(saved.ok, true, "save: ok");
+  assert.equal(saved.path, BPMN);
+  assert.ok(Array.isArray(saved.warnings), "save: warnings");
+  assert.equal(saved.baseVersion, baseVersionOf(edited), "save: the token of the bytes written");
+  assert.ok(disk(content, BPMN) === edited, "save: the file holds the new text");
+
+  const v2 = await s.app<Record<string, unknown>>("model_version", { repo: contentId, path: BPMN });
+  assert.equal(v2.baseVersion, saved.baseVersion, "model_version follows the save");
+  assert.notEqual(v2.baseVersion, v1.baseVersion, "model_version changed");
+
+  const stale = await s.app<Record<string, unknown>>("save_model_content", {
+    repo: contentId,
+    path: BPMN,
+    content: original,
+    baseVersion: first.baseVersion,
+  });
+  assert.deepEqual(
+    Object.keys(stale).sort(),
+    ["baseVersion", "conflict", "currentContent", "message", "ok", "path"],
+    "the conflict keys",
+  );
+  assert.equal(stale.ok, false);
+  assert.equal(stale.conflict, true);
+  assert.equal(stale.path, BPMN);
+  assert.ok(stale.currentContent === edited, "the conflict carries the file's text, to the widget only");
+  assert.equal(stale.baseVersion, saved.baseVersion, "the conflict's token is the disk's");
+  assert.ok(disk(content, BPMN) === edited, "a stale save leaves the file alone");
+
+  const noRepo = await s.call("save_model_content", {
+    path: BPMN,
+    content: original,
+    baseVersion: String(saved.baseVersion),
+  });
+  assert.ok(noRepo.isError && /needs the modeler's folder/.test(noRepo.text), "a save without the root id is refused");
+  const unknown = await s.call("model_version", { repo: "elsewhere@00000000", path: BPMN });
+  assert.ok(
+    unknown.isError && /not one this designIQ server has open/.test(unknown.text),
+    "an unknown root id is refused",
+  );
+  const otherNotation = await s.call("get_model_content", { path: DMN, notation: "bpmn" });
+  assert.ok(
+    otherNotation.isError && /bpmn models only/.test(otherNotation.text),
+    "a widget opens its own notation only",
+  );
+  writeFileSync(join(content, BPMN), original);
+
+  // a model that is gone has the version null
+  const created = await s.call("create_model", { path: "processes/gone.bpmn", root: content });
+  assert.ok(!created.isError, "create_model for the gone case");
+  rmSync(join(content, "processes/gone.bpmn"));
+  const gone = await s.app<Record<string, unknown>>("model_version", { repo: contentId, path: "processes/gone.bpmn" });
+  assert.equal(gone.baseVersion, null, "model_version of a deleted model is null");
+});
+
+test("the decision modeler's test suite: read with its YAML, save, and the conflict with its currentYaml alias", async () => {
+  const s = sessions.find((x) => x.label === "mcpb ui")!;
+  const stored = await s.app<Record<string, unknown>>("get_decision_tests", { repo: contentId, path: DMN });
+  assert.equal(stored.exists, true);
+  assert.equal(stored.path, "processes/credit-limit-check.tests.yaml");
+  assert.ok(String(stored.raw).includes(canaries.tests), "precondition: the app-only read carries the YAML");
+  const suite = stored.suite as { cases: unknown[] };
+  assert.ok(suite.cases.length > 1, "the stored suite has cases");
+  // one case fewer, so the stored text changes and the first token goes stale
+  const saved = await s.app<Record<string, unknown>>("save_decision_tests", {
+    repo: contentId,
+    path: DMN,
+    cases: suite.cases.slice(0, -1),
+    baseVersion: stored.baseVersion,
+  });
+  assert.equal(saved.ok, true, "save: ok");
+  assert.equal(saved.created, false);
+  assert.equal(typeof saved.baseVersion, "string");
+  assert.notEqual(saved.baseVersion, stored.baseVersion, "save: a new token");
+  const reread = await s.app<Record<string, unknown>>("get_decision_tests", { repo: contentId, path: DMN });
+  assert.equal((reread.suite as { cases: unknown[] }).cases.length, suite.cases.length - 1, "save: the suite on disk");
+  assert.ok(String(reread.raw).includes(canaries.tests), "save: the file's comments stay");
+  const stale = await s.app<Record<string, unknown>>("save_decision_tests", {
+    repo: contentId,
+    path: DMN,
+    cases: suite.cases,
+    baseVersion: stored.baseVersion,
+  });
+  assert.equal(stale.ok, false);
+  assert.equal(stale.conflict, true);
+  assert.ok(stale.currentYaml === stale.currentContent, "the currentYaml alias");
+  assert.ok(stale.currentContent === reread.raw, "the conflict carries the stored YAML, to the widget only");
+  assert.equal(stale.baseVersion, saved.baseVersion);
+  const restored = await s.app<Record<string, unknown>>("save_decision_tests", {
+    repo: contentId,
+    path: DMN,
+    cases: suite.cases,
+    baseVersion: saved.baseVersion,
+  });
+  assert.equal(restored.ok, true, "a save on the current token goes through");
+});
+
+// ── the path gate ───────────────────────────────────────────────────────────
+
+test("a path outside the models folder, a traversal, an absolute path and a non-model are refused with the path only", async () => {
+  const s = sessions.find((x) => x.label === "mcpb ui")!;
+  const cases: Array<[string, Record<string, unknown>, string]> = [
+    ["get_model_content", { path: "README.md" }, "path/outside-models"],
+    ["get_model_content", { path: "processes/../README.md" }, "path/traversal"],
+    ["get_model_content", { path: "/etc/hostname.bpmn" }, "path/absolute"],
+    ["get_model_content", { path: "processes/credit-limit-check.tests.yaml" }, "path/not-a-model"],
+    ["validate", { path: "README.md" }, "path/outside-models"],
+    ["create_model", { path: "elsewhere/new.bpmn", root: content }, "path/outside-models"],
+    ["create_model", { path: BPMN, root: content }, "path/exists"],
+    ["open_modeler", { path: "processes/../../outside.bpmn" }, "path/traversal"],
+  ];
+  for (const [tool, args, code] of cases) {
+    const r = await s.call(tool, args);
+    assert.ok(r.isError, `${tool} ${String(args.path)}: refused`);
+    if (!(APP_ONLY as readonly string[]).includes(tool)) assert.equal(r.structured?.code, code, `${tool}: code`);
+    assert.ok(r.text.includes(String(args.path)), `${tool}: the message names the caller's path`);
+  }
+  assert.ok(!existsSync(join(content, "elsewhere")), "nothing was created outside the models folder");
+});
+
+// ── the model tools ─────────────────────────────────────────────────────────
+
+test("list_models, validate and create_model answer counts, names and sanitized findings, never file text", async () => {
+  const s = await open("plugin models", { kind: "plugin", env: { DESIGNIQ_ROOT: content } });
+  const listed = await s.call("list_models");
+  assert.ok(!listed.isError, "list_models answered");
+  const models = listed.structured?.models as Array<{ path: string; notation: string }>;
+  assert.deepEqual(
+    models.map((m) => m.path),
+    [DMN, BPMN, STORM, "processes/subprocesses/invoice-handling.bpmn"],
+    "list_models: the example's models",
+  );
+  assert.ok(listed.text.includes(BPMN) && listed.text.includes(String(listed.structured?.root)), "list_models: text");
+  const dmnOnly = await s.call("list_models", { notation: "dmn" });
+  assert.equal((dmnOnly.structured?.models as unknown[]).length, 1, "list_models notation dmn");
+
+  const all = await s.call("validate");
+  assert.ok(!all.isError, "validate answered");
+  assert.equal(all.structured?.checked, 4);
+  assert.equal(all.structured?.errors, 0, "validate: no errors in the example");
+  assert.deepEqual(all.structured?.decisionCases, { run: 7, failed: 0 }, "validate: the decision tests ran");
+  // the planted XML comment is a finding of its own, by rule id and line
+  assert.match(all.text, /bpmn\/comment line \d+/, "validate: the comment finding, by rule and line");
+
+  const created = await s.call("create_model", { path: "processes/wardley/tea.owm", title: "Tea shop" });
+  assert.ok(!created.isError, "create_model answered");
+  assert.equal(created.structured?.notation, "wardley");
+  assert.equal(created.structured?.errors, 0);
+  assert.match(created.text, /open_wardley_modeler/, "create_model names the modeler");
+  assert.ok(existsSync(join(content, "processes/wardley/tea.owm")), "create_model wrote the file");
+  rmSync(join(content, "processes/wardley"), { recursive: true });
+});
+
+// ── the folder ──────────────────────────────────────────────────────────────
+
+test("the folder: `root` wins, then the use_folder pin, then DESIGNIQ_ROOT, CLAUDE_PROJECT_DIR, the roots, the working directory", async () => {
+  const repo = (name: string) => realpathSync.native(makeRepo({ [`processes/${name}.bpmn`]: bpmnProcess(name, name) }));
+  const [a, b, c] = [repo("a"), repo("b"), repo("c")];
+  const rootOf = async (s: Session, args: Record<string, unknown> = {}): Promise<unknown> => {
+    const r = await s.call("list_models", args);
+    assert.ok(!r.isError, `${s.label}: list_models answered (${String(r.structured?.code ?? "")})`);
+    return r.structured?.root;
+  };
+
+  const all = await open("rules a", {
+    kind: "plugin",
+    env: { DESIGNIQ_ROOT: a, CLAUDE_PROJECT_DIR: b },
+    roots: [c],
+    cwd: c,
+  });
+  assert.equal(await rootOf(all), a, "rule a wins over b, c and d");
+  assert.equal(await rootOf(all, { root: b }), b, "`root` wins over detection");
+  const pinned = await all.call("use_folder", { path: c });
+  assert.ok(!pinned.isError, "use_folder answered");
+  assert.equal(pinned.structured?.root, c);
+  assert.equal(await rootOf(all), c, "the pin wins over detection");
+  assert.equal(await rootOf(all, { root: b }), b, "`root` wins over the pin");
+  const where = await all.call("whereami");
+  assert.match(where.text, /use_folder pin: .*\n/, "whereami shows the pin");
+  assert.match(where.text, /detection: rule a chose/, "whereami shows the rule");
+
+  const ruleB = await open("rules b", { kind: "plugin", env: { CLAUDE_PROJECT_DIR: b }, roots: [c], cwd: c });
+  assert.equal(await rootOf(ruleB), b, "rule b wins over c and d");
+  const ruleC = await open("rules c", { kind: "plugin", roots: [c], cwd: a });
+  assert.equal(await rootOf(ruleC), c, "rule c wins over d");
+  await ruleC.setRoots([b]);
+  assert.equal(await rootOf(ruleC), b, "a roots change moves the folder");
+  const ruleD = await open("rules d", { kind: "plugin", cwd: join(a, "processes") });
+  assert.equal(await rootOf(ruleD), a, "rule d searches upward from the working directory");
+
+  const several = await open("candidates", { kind: "plugin", roots: [a, b] });
+  const listed = await several.call("list_models");
+  assert.ok(listed.isError, "several candidates: refused");
+  assert.equal(listed.structured?.code, "folder/candidates");
+  assert.ok(listed.text.includes(a) && listed.text.includes(b), "the candidates are listed");
+  const none = await open("none", { kind: "plugin" });
+  const missing = await none.call("validate");
+  assert.equal(missing.structured?.code, "folder/not-found");
+  assert.match(missing.text, /use_folder/, "not found: names the next step");
+  const badPin = await none.call("use_folder", { path: tempDir("designiq-no-repo-") });
+  assert.equal(badPin.structured?.code, "folder/invalid-root", "use_folder refuses a folder without designiq.yml");
+  const relative = await none.call("use_folder", { path: "relative/path" });
+  assert.equal(relative.structured?.code, "folder/invalid-root", "use_folder refuses a relative path");
+
+  // mcpb: one process may serve several conversations, so a pin makes `root` required for writes
+  const desk = await open("mcpb pin", { kind: "mcpb", ui: true, env: { DESIGNIQ_ROOT: a } });
+  const write1 = await desk.call("create_model", { path: "processes/first.bpmn" });
+  assert.ok(!write1.isError, "mcpb: a write without root while one folder is in use");
+  const first = await desk.app<Record<string, unknown>>("get_model_content", { path: "processes/a.bpmn" });
+  await desk.call("use_folder", { path: b });
+  const write2 = await desk.call("create_model", { path: "processes/second.bpmn" });
+  assert.equal(write2.structured?.code, "folder/root-required", "mcpb: after a pin a write needs root");
+  const write3 = await desk.call("create_model", { path: "processes/second.bpmn", root: a });
+  assert.ok(!write3.isError, "mcpb: with root the write goes through");
+  assert.ok(existsSync(join(a, "processes/second.bpmn")) && !existsSync(join(b, "processes/second.bpmn")));
+  // an open modeler stays with its folder: its root id still reads from a after the pin moved to b
+  const again = await desk.app<Record<string, unknown>>("get_model_content", {
+    repo: first.repo,
+    path: "processes/a.bpmn",
+  });
+  assert.equal(again.repo, rootIdOf(a), "the widget keeps its folder");
+  const deskWhere = await desk.call("whereami", { root: a });
+  assert.match(deskWhere.text, /other folders this process used: 1\n?/, "mcpb whereami counts the other folders");
+  const others = (text: string): string => /^other folders this process used: .*$/m.exec(text)?.[0] ?? "";
+  assert.ok(!others(deskWhere.text).includes(b), "mcpb whereami does not list the other folder");
+  const plugWhere = await all.call("whereami", { root: a });
+  assert.ok(
+    others(plugWhere.text).includes(b) && others(plugWhere.text).includes(c),
+    "plugin whereami lists the other folders",
+  );
+});
+
+test("a write to a repository outside the client's roots needs `root`, or the user's yes through elicitation", async () => {
+  const a = realpathSync.native(makeRepo({ "processes/a.bpmn": bpmnProcess("a", "a") }));
+  const elsewhere = tempDir("designiq-root-");
+  const plain = await open("outside", { kind: "plugin", env: { DESIGNIQ_ROOT: a }, roots: [elsewhere] });
+  const read = await plain.call("list_models");
+  assert.ok(!read.isError && /outside every folder this client offered/.test(read.text), "a read notes it");
+  assert.equal(read.structured?.outsideRoots, true);
+  const refused = await plain.call("create_model", { path: "processes/x.bpmn" });
+  assert.equal(refused.structured?.code, "folder/outside-roots", "a write without root is refused");
+  const withRoot = await plain.call("create_model", { path: "processes/x.bpmn", root: a });
+  assert.ok(!withRoot.isError, "with root it goes through");
+
+  const asked: string[] = [];
+  const yes = await open("outside yes", {
+    kind: "plugin",
+    env: { DESIGNIQ_ROOT: a },
+    roots: [elsewhere],
+    elicit: (m) => (asked.push(m), { action: "accept", content: { confirm: true } }),
+  });
+  const allowed = await yes.call("create_model", { path: "processes/y.bpmn" });
+  assert.ok(!allowed.isError, "the user's yes lets the write through");
+  assert.ok(asked.length === 1 && asked[0]!.includes(a), "the question names the folder");
+  const no = await open("outside no", {
+    kind: "plugin",
+    env: { DESIGNIQ_ROOT: a },
+    roots: [elsewhere],
+    elicit: () => ({ action: "decline" }),
+  });
+  const declined = await no.call("create_model", { path: "processes/z.bpmn" });
+  assert.equal(declined.structured?.code, "folder/declined", "a no is refused");
+  assert.ok(!existsSync(join(a, "processes/z.bpmn")), "and nothing is written");
+});
+
+test("two conversations on one mcpb process: a pin set in one makes a write without `root` in the other a refusal", async () => {
+  // Claude Desktop serves every conversation from one process of the extension: a Code-tab session
+  // whose roots name repository a, and a chat that pins repository b with use_folder
+  const repo = (name: string): string =>
+    realpathSync.native(
+      makeRepo({
+        [`processes/${name}.bpmn`]: bpmnProcess(name, name),
+        [`processes/${name}-notes.md`]: `# Notes ${name}\n\nFirst draft.\n`,
+      }),
+    );
+  const [a, b] = [repo("a"), repo("b")];
+  const desk = await open("mcpb two conversations", { kind: "mcpb", ui: true, roots: [a] });
+  const files = (): string => [a, b].map((r) => JSON.stringify(readdirSync(join(r, "processes")).sort())).join(" ");
+
+  // conversation 1 works in a, and opens a modeler there
+  const listed = await desk.call("list_models");
+  assert.equal(listed.structured?.root, a, "conversation 1: the roots name a");
+  const opened = await desk.call("open_modeler", { path: "processes/a.bpmn" });
+  const idA = opened.meta?.["designiq/repo"];
+  assert.equal(idA, rootIdOf(a), "conversation 1: the modeler is bound to a");
+  const early = await desk.call("edit_text", {
+    path: "processes/a-notes.md",
+    find: "First draft.",
+    replace: "Draft 2.",
+  });
+  assert.ok(!early.isError, "conversation 1: a write without root while the process knows one folder");
+
+  // conversation 2 pins b
+  const pinned = await desk.call("use_folder", { path: b });
+  assert.equal(pinned.structured?.root, b, "conversation 2: use_folder pins b");
+
+  // conversation 1 writes without root: refused, whatever the tool, and nothing is written anywhere
+  const before = files();
+  const notesA = readFileSync(join(a, "processes/a-notes.md"), "utf8");
+  const writes: Array<[string, Record<string, unknown>]> = [
+    ["create_model", { path: "processes/c.owm" }],
+    ["edit_text", { path: "processes/a-notes.md", find: "Draft 2.", replace: "Draft 3." }],
+    ["edit_model", { path: "processes/a.bpmn", ops: [{ op: "set", id: "Task_1", set: { name: "Check it" } }] }],
+    ["layout_model", { path: "processes/a.bpmn", mode: "tidy" }],
+  ];
+  for (const [tool, args] of writes) {
+    const refused = await desk.call(tool, args);
+    assert.equal(refused.structured?.code, "folder/root-required", `conversation 1 ${tool} without root: refused`);
+    assert.match(refused.text, /`root`/, `conversation 1 ${tool} without root: names the argument`);
+  }
+  assert.equal(files(), before, "the refused writes created nothing in a or b");
+  assert.equal(readFileSync(join(a, "processes/a-notes.md"), "utf8"), notesA, "the refused edit left a's file alone");
+
+  // a read without root follows the pin and says which folder it read
+  const read = await desk.call("list_models");
+  assert.equal(read.structured?.root, b, "a read without root follows the pin");
+  assert.ok(read.text.includes(b), "the read names the folder it read");
+
+  // the modeler conversation 1 opened before the pin keeps saving into a
+  const model = await desk.app<{ content: string; baseVersion: string; repo: string }>("get_model_content", {
+    repo: idA,
+    path: "processes/a.bpmn",
+  });
+  const saved = await desk.app<{ ok: boolean }>("save_model_content", {
+    repo: idA,
+    path: "processes/a.bpmn",
+    content: model.content.replace('name="Check order"', 'name="Check the order"'),
+    baseVersion: model.baseVersion,
+  });
+  assert.equal(saved.ok, true, "the modeler bound to a saves after the pin");
+  assert.match(readFileSync(join(a, "processes/a.bpmn"), "utf8"), /name="Check the order"/, "into a");
+
+  // with root each conversation writes into its own folder
+  const own1 = await desk.call("edit_text", {
+    path: "processes/a-notes.md",
+    find: "Draft 2.",
+    replace: "Draft 3.",
+    root: a,
+  });
+  assert.ok(!own1.isError, "conversation 1 with root a: written");
+  const own2 = await desk.call("create_model", { path: "processes/d.owm", root: b });
+  assert.ok(!own2.isError, "conversation 2 with root b: written");
+  assert.ok(existsSync(join(b, "processes/d.owm")) && !existsSync(join(a, "processes/d.owm")), "each in its folder");
+
+  // the plugin kind serves one conversation per process: there a pin moves its writes
+  // (within the client's roots: a pin outside them needs root for a write, folder.test.ts)
+  const code = await open("plugin one conversation", { kind: "plugin", roots: [a, b] });
+  await code.call("use_folder", { path: b });
+  const moved = await code.call("create_model", { path: "processes/e.owm" });
+  assert.ok(!moved.isError, "plugin: after a pin a write without root goes to the pinned folder");
+  assert.ok(existsSync(join(b, "processes/e.owm")), "plugin: into b");
+});
+
+test("init_content_repo writes designiq.yml and .gitignore only after the user agreed, never over one", async () => {
+  const home = homeDir();
+  const project = tempDir("designiq-init-");
+  const other = tempDir("designiq-init-other-");
+  const s = await open("init", { kind: "plugin", env: { HOME: home, CLAUDE_PROJECT_DIR: project } });
+  const unconfirmed = await s.call("init_content_repo", { path: project });
+  assert.equal(unconfirmed.structured?.code, "init/unconfirmed", "no elicitation, no confirmed: refused");
+  assert.ok(!existsSync(join(project, "designiq.yml")), "nothing written");
+  const notNamed = await s.call("init_content_repo", { path: other, confirmed: true });
+  assert.equal(notNamed.structured?.code, "init/not-named", "a folder the client did not name: refused");
+  const badModels = await s.call("init_content_repo", { path: project, models: "../up", confirmed: true });
+  assert.equal(badModels.structured?.code, "init/models-folder", "a models folder outside: refused");
+  const atHome = await s.call("init_content_repo", { path: home, confirmed: true });
+  assert.equal(atHome.structured?.code, "init/refused-folder", "the home folder: refused");
+  writeFileSync(join(project, ".gitignore"), "node_modules\n");
+  const created = await s.call("init_content_repo", { path: project, confirmed: true });
+  assert.ok(!created.isError, "confirmed on the project folder: created");
+  assert.match(disk(project, "designiq.yml"), /^models: processes$/m, "designiq.yml names the models folder");
+  assert.equal(
+    disk(project, ".gitignore"),
+    "node_modules\n# designIQ: lock and temporary files of a save\n.*.designiq-lock\n.designiq-*.tmp\n",
+  );
+  assert.equal(created.structured?.gitignore, "updated");
+  const twice = await s.call("init_content_repo", { path: project, confirmed: true });
+  assert.equal(twice.structured?.code, "init/exists", "never over an existing designiq.yml");
+  const listed = await s.call("list_models", { root: project });
+  assert.equal((listed.structured?.models as unknown[]).length, 0, "the new repository opens");
+
+  const accepted = tempDir("designiq-init-yes-");
+  const asked: string[] = [];
+  const yes = await open("init yes", {
+    kind: "plugin",
+    env: { HOME: home },
+    elicit: (m) => (asked.push(m), { action: "accept", content: { confirm: true } }),
+  });
+  const viaElicit = await yes.call("init_content_repo", { path: accepted, models: "." });
+  assert.ok(!viaElicit.isError, "elicitation accepted: created");
+  assert.match(disk(accepted, "designiq.yml"), /^models: \.$/m);
+  assert.equal(
+    disk(accepted, ".gitignore"),
+    "# designIQ: lock and temporary files of a save\n.*.designiq-lock\n.designiq-*.tmp\n",
+  );
+  assert.ok(asked[0]?.includes(realpathSync.native(accepted)), "the question names the folder");
+  const declinedDir = tempDir("designiq-init-no-");
+  const no = await open("init no", { kind: "plugin", env: { HOME: home }, elicit: () => ({ action: "decline" }) });
+  const declined = await no.call("init_content_repo", { path: declinedDir, confirmed: true });
+  assert.equal(declined.structured?.code, "init/declined", "elicitation declined: refused, confirmed or not");
+  assert.ok(!existsSync(join(declinedDir, "designiq.yml")), "nothing written");
+});
+
+// ── protocol hygiene ────────────────────────────────────────────────────────
+
+test("schema errors do not echo the arguments", async () => {
+  const s = sessions.find((x) => x.label === "mcpb ui")!;
+  const secret = canary();
+  const enumError = await s.call("list_models", { notation: secret });
+  assert.ok(enumError.isError && !enumError.raw.includes(secret), "list_models: an unknown notation");
+  const lintError = await s.call("save_model_content", {
+    repo: contentId,
+    path: BPMN,
+    content: "x",
+    baseVersion: "y",
+    lint: secret,
+  });
+  assert.ok(lintError.isError && !lintError.raw.includes(secret), "save_model_content: an unknown lint");
+  const typeError = await s.call("validate", { path: 42 });
+  assert.ok(typeError.isError, "validate: a path of the wrong type");
+});
+
+test("stdout carries the MCP protocol only, also while @designiq/decisions loads", async () => {
+  const child = spawn(process.execPath, [SERVER, "--kind", "plugin", "--root", content], {
+    env: { PATH: process.env.PATH ?? "", HOME: homeDir() },
+    cwd: tempDir("designiq-cwd-"),
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  let stdout = "";
+  child.stdout.on("data", (d: Buffer) => (stdout += String(d)));
+  child.stderr.on("data", () => undefined);
+  const send = (m: object): void => {
+    child.stdin.write(`${JSON.stringify(m)}\n`);
+  };
+  const answered = (id: number): Promise<void> =>
+    new Promise((done, fail) => {
+      const timer = setInterval(() => {
+        if (stdout.split("\n").some((l) => l.includes(`"id":${id}`))) {
+          clearInterval(timer);
+          done();
+        }
+      }, 50);
+      setTimeout(() => (clearInterval(timer), fail(new Error(`no answer to request ${id}`))), 60_000);
+    });
+  send({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "initialize",
+    params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "raw", version: "0" } },
+  });
+  await answered(1);
+  send({ jsonrpc: "2.0", method: "notifications/initialized" });
+  send({ jsonrpc: "2.0", id: 2, method: "tools/list" });
+  send({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "validate", arguments: {} } });
+  await answered(3);
+  child.stdin.end();
+  await new Promise((done) => child.once("exit", done));
+  const lines = stdout.split("\n").filter((l) => l !== "");
+  assert.ok(lines.length >= 3, "three answers");
+  for (const [i, line] of lines.entries()) {
+    let parsed: { jsonrpc?: unknown } | undefined;
+    try {
+      parsed = JSON.parse(line) as { jsonrpc?: unknown };
+    } catch {
+      parsed = undefined;
+    }
+    assert.equal(parsed?.jsonrpc, "2.0", `stdout line ${i + 1} is a JSON-RPC message`);
+  }
+  assert.ok(!stdout.includes(canaries.bpmn) && !stdout.includes(canaries.dmn), "the validate answer holds no canary");
+});
+
+test("the server instructions name the tools it has and keep Claude's own tools off model files", async () => {
+  const s = sessions.find((x) => x.label === "mcpb ui")!;
+  assert.equal(s.client.getInstructions(), INSTRUCTIONS, "the client receives the constant");
+  const { tools } = await s.client.listTools();
+  const registered = new Set(tools.map((t) => t.name));
+  const named = [...INSTRUCTIONS.matchAll(/`([a-z_]+)`/g)].map((m) => m[1]!).filter((n) => !ARGUMENT_NAMES.has(n));
+  for (const name of named) {
+    assert.ok(registered.has(name), `the instructions name ${name}, which exists`);
+    assert.ok(!(APP_ONLY as readonly string[]).includes(name), `the instructions never name the app-only ${name}`);
+  }
+  for (const tool of MODEL_VISIBLE) {
+    assert.ok(named.includes(tool), `the instructions name ${tool}`);
+  }
+  // against tools/list itself, in both kinds: every tool the model sees is one the instructions name
+  for (const kind of ["mcpb ui", "plugin ui=false"]) {
+    const listed = await sessions.find((x) => x.label === kind)!.client.listTools();
+    const visible = listed.tools.filter(
+      (t) => !((t._meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility ?? []).includes("app"),
+    );
+    for (const t of visible) assert.ok(named.includes(t.name), `${kind}: the instructions name ${t.name}`);
+  }
+  assert.match(
+    INSTRUCTIONS,
+    /Never use your own Read, Edit, Write, Grep or Bash/,
+    "the sentence on Claude's own tools",
+  );
+  assert.match(INSTRUCTIONS, /\.tests\.yaml/, "it covers a decision's test file too");
+});
+
+test("the plugin's skill names every tool the plugin kind registers and no other; the guard names none other", async () => {
+  const s = sessions.find((x) => x.label === "plugin ui=false")!;
+  const registered = new Set((await s.client.listTools()).tools.map((t) => t.name));
+  const skill = readFileSync(join(PLUGIN, "skills/designiq-local/SKILL.md"), "utf8");
+  // a backticked span that starts with a snake_case word names a tool (`get_outline`, `edit_text {path, ...}`)
+  const named = new Set([...skill.matchAll(/`([a-z]+(?:_[a-z]+)+)\b/g)].map((m) => m[1]!));
+  assert.ok(named.size > 10, "the skill names the tools");
+  for (const name of named) assert.ok(registered.has(name), `the skill names ${name}, which the plugin kind has`);
+  // the plugin kind registers the model-visible tools only: the skill must teach every one of them
+  for (const name of registered) assert.ok(new RegExp(`\`${name}\\b`).test(skill), `the skill names ${name}`);
+  const prefix = /`mcp__plugin_design-iq-local_designiq-local__([a-z_]+)/g;
+  for (const [, name] of skill.matchAll(prefix)) {
+    assert.ok(registered.has(name!), `the skill's full name of ${name}`);
+  }
+  const run = spawnSync(process.execPath, [join(PLUGIN, "hooks/guard.mjs"), "--tables"], { encoding: "utf8" });
+  assert.equal(run.status, 0, "guard --tables answered");
+  const tables = JSON.parse(run.stdout) as { notations: Record<string, { openTool?: string }> };
+  for (const [notation, { openTool }] of Object.entries(tables.notations)) {
+    if (openTool !== undefined) assert.ok(registered.has(openTool), `the guard's ${notation} modeler ${openTool}`);
+  }
+});
+
+test(
+  "the real widgets from apps/web/dist are served with the boot in place",
+  { skip: !existsSync(join(WEB_DIST, "mcp-app.html")) },
+  async () => {
+    const s = await open("mcpb real widgets", {
+      kind: "mcpb",
+      ui: true,
+      widgets: WEB_DIST,
+      env: { DESIGNIQ_ROOT: content },
+    });
+    assert.equal(s.resources.size, 7, "seven real widgets");
+    for (const [uri, html] of s.resources) {
+      assert.ok(!html.includes('"__DESIGNIQ_BOOT__"'), `${uri}: the marker is replaced`);
+      const boot = /"\{\\"readonly\\":false,\\"local\\":true,\\"widgetKey\\":\\"([0-9a-f]{64})\\"\}"/.exec(html);
+      assert.equal(boot?.[1], s.key, `${uri}: the local boot, without publicUrl, in place of the marker`);
+    }
+    const read = await s.app<Record<string, unknown>>("get_model_content", { path: BPMN });
+    assert.equal(read.repo, contentId, "the real widgets' key opens the app-only tools");
+  },
+);
+
+// ── the sweep ───────────────────────────────────────────────────────────────
+
+test("no model-visible result or stderr line carries file syntax, a canary or the widget key", () => {
+  assert.ok(recorded.filter((r) => r.visible).length > 50, "the sweep has results to look at");
+  assert.ok(keys.size > 0, "the sweep knows the keys");
+  assert.deepEqual(leaks(recorded, FILE_SYNTAX), [], "file syntax in a model-visible result");
+  const secrets = [...Object.values(canaries), ...keys];
+  assert.deepEqual(leaks(recorded, secrets), [], "a canary or the key in a model-visible result");
+  const keyInApp = recorded.filter((r) => !r.visible && [...keys].some((k) => r.text.includes(k))).map((r) => r.where);
+  assert.deepEqual(keyInApp, [], "the key in an app-only result");
+  for (const s of sessions) {
+    const bad = s.stderr.filter((line) => secrets.some((x) => line.includes(x)) || /^\s+at /.test(line));
+    assert.equal(bad.length, 0, `${s.label}: stderr carries a canary, the key or a stack`);
+  }
+});

@@ -71,25 +71,28 @@ bootWidget<MiragonEngine>({
       throw error;
     }
   },
-  extras: ({ app, engine, readonly, chrome }) => {
+  extras: ({ app, engine, readonly, chrome, withTodos }) => {
     const legend = spec.hasLegend ? mountLegend(chrome, (body) => renderer?.legend?.(body) ?? (() => {})) : undefined;
     // bound BEFORE the first import: the canvas controller re-renders its
-    // badges on every `import.done` (incl. the live re-imports)
-    const todos = mountTodos(
-      app,
-      (hooks) => attachSurfaceTodoCanvas(engine.modeler.diagram, engine.modeler.elements, hooks),
-      { readonly, chrome, noun: notation.noun.singular },
-    );
+    // badges on every `import.done` (incl. the live re-imports); none in
+    // designIQ local, which has no tracker
+    const todos = withTodos
+      ? mountTodos(app, (hooks) => attachSurfaceTodoCanvas(engine.modeler.diagram, engine.modeler.elements, hooks), {
+          readonly,
+          chrome,
+          noun: notation.noun.singular,
+        })
+      : undefined;
     return {
       // discovery at the read, in parallel with the import; the toggle
       // arrives with the canvas
-      onRead: (doc) => todos.load(doc),
+      onRead: (doc) => todos?.load(doc),
       onDocument: (doc, input) => {
         legend?.onDocument(doc, input);
-        todos.landed(doc);
+        todos?.landed(doc);
       },
       destroy: () => {
-        todos.destroy();
+        todos?.destroy();
         legend?.destroy();
       },
     };
