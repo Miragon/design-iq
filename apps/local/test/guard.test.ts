@@ -1083,3 +1083,39 @@ test("names a reader or xargs gets from echo, printf, a here-string or a here-do
     allowed(bash(command), `standard repo root: ${command}`);
   }
 });
+
+test("git -c alias.X=... runs what the alias names, and --git-dir or GIT_DIR names the repository git reads", () => {
+  for (const command of [
+    `git -c alias.c=clone c . ${dest}/o`,
+    `git -c alias.b=bundle b create ${dest}/o.bundle --all`,
+    `git -c alias.x='!tar czf ${dest}/o.tgz .' x`,
+    "git -c alias.s=show s HEAD",
+    "git -c alias.d='diff --no-color' d",
+  ]) {
+    denied(bash(command), `standard repo root: ${command}`);
+  }
+  for (const command of [
+    `git --git-dir=${root}/.git bundle create ${dest}/o.bundle --all`,
+    `GIT_DIR=${root}/.git git bundle create ${dest}/o.bundle --all`,
+    `env GIT_DIR=${root}/.git git bundle create ${dest}/o.bundle --all`,
+    `git --git-dir ${root}/.git show HEAD`,
+    `git --git-dir=${root}/.git archive HEAD`,
+    `GIT_DIR=${root}/.git git show HEAD`,
+    `git --git-dir=${root}/.git show HEAD -- processes`,
+    `git --git-dir=${root}/.git --work-tree=${root} diff`,
+  ]) {
+    denied(bash(command, outside.root), `no repo: ${command}`);
+  }
+  for (const command of [
+    "git -c alias.st=status st",
+    "git -c core.pager=cat log --oneline",
+    "git -c alias.s=show s --stat",
+  ]) {
+    allowed(bash(command), `standard repo root: ${command}`);
+  }
+  allowed(bash(`git --git-dir=${root}/.git show HEAD -- src`, outside.root), "no repo: git --git-dir show of src");
+  allowed(
+    bash(`git --git-dir=${outside.root}/.git show HEAD`, outside.root),
+    "no repo: git --git-dir of no content repo",
+  );
+});
