@@ -28,7 +28,8 @@
  * models folder (list_models would keep one of the two) and a test file a decision
  * would bring along. The file is created with lint "warn": a legacy file with
  * validator ERRORs lands and they are reported; a board its strict reader refuses
- * does not.
+ * does not. A board is written as its reader writes every board (writtenText), so
+ * "the same text" is the same board in that form.
  */
 import { dirname, join, relative, sep } from "node:path";
 
@@ -48,6 +49,7 @@ import {
   sourceType,
   TESTS_SUFFIX,
   testsPathOf,
+  writtenText,
   XML_NOTATIONS,
 } from "../domain/import-rules.ts";
 import { isRefusal, Refusal } from "../domain/refusal.ts";
@@ -88,6 +90,8 @@ export interface ImportResult {
   renamed: boolean;
   /** `path` held the same text already: nothing was written */
   alreadyImported: boolean;
+  /** the copy's bytes are not the source's: a board is written as its reader writes every board */
+  normalized?: true;
   /** the default target's own name, when it was taken and the model got a suffix */
   taken?: string;
   baseVersion: string;
@@ -353,7 +357,9 @@ export async function importModel(ctx: RepoContext, deps: ImportDeps, req: Impor
       throw e;
     }
   };
-  const version = baseVersionOf(text);
+  // the text the copy holds: a board's canonical form, any other model's bytes as they are
+  const written = writtenText(notation, text);
+  const version = baseVersionOf(written);
 
   let path: string | undefined;
   let already = false;
@@ -433,6 +439,7 @@ export async function importModel(ctx: RepoContext, deps: ImportDeps, req: Impor
     path,
     notation,
     renamed: nameOf(path) !== nameOf(source),
+    ...(written !== text ? { normalized: true as const } : {}),
     ...(taken !== undefined ? { taken } : {}),
     ...(otherRepo !== undefined ? { otherRepo } : {}),
   };

@@ -621,6 +621,7 @@ interface ImportStructured {
   notation: string;
   renamed: boolean;
   alreadyImported: boolean;
+  normalized?: true;
   taken?: string;
   errors: number;
   warnings: number;
@@ -647,6 +648,12 @@ function importText(s: ImportStructured): string {
     ...(s.taken !== undefined
       ? [
           `${s.taken} is taken in the models folder (another file, or a ${label} model of that name), so the new name is ${s.path}.`,
+        ]
+      : []),
+    ...(s.normalized === true
+      ? [
+          `${s.path} is written as designIQ writes every ${byId(s.notation)!.noun.singular} (one line per element, ` +
+            "keys in order, LF line ends), so its bytes differ from the source's; its content is the same.",
         ]
       : []),
     ...s.diagnostics.map((d) => `- ${d}`),
@@ -684,6 +691,10 @@ test("import_model: structuredContent states every fact of its text, in both kin
     "credit.dmn": disk(EXAMPLE, DMN),
     "credit.tests.yaml": disk(EXAMPLE, "processes/credit-limit-check.tests.yaml"),
     "notes.md": "# Notes\n\nSome text.\n",
+    // a board checked out with git's autocrlf on Windows
+    "wall.board":
+      `${JSON.stringify({ format: "structured-model", meta: { title: "Wall" }, version: 1 })}\r\n` +
+      `{"id":"n_1","kind":"node","type":"text","text":"Ask","x":1,"y":2,"width":3,"height":4}\r\n`,
   };
   for (const [name, text] of Object.entries(files)) writeFileSync(join(dl, name), text);
   for (const [kind, open_] of [
@@ -699,6 +710,8 @@ test("import_model: structuredContent states every fact of its text, in both kin
       ["a decision and its tests", { source: join(dl, "credit.dmn") }],
       ["a document, no modeler", { source: join(dl, "notes.md"), path: "processes/docs/notes.md" }],
       ["another repository", { source: join(other, "processes", "shared.storm") }],
+      ["a board in another form", { source: join(dl, "wall.board") }],
+      ["the same board again", { source: join(dl, "wall.board") }],
     ];
     const got = new Map<string, ImportStructured>();
     for (const [label, args] of calls) {
@@ -726,6 +739,8 @@ test("import_model: structuredContent states every fact of its text, in both kin
     assert.equal(legacy.errors, 3, "a task without flows and without its shape");
     assert.ok(legacy.diagnostics.includes("bpmn/di: bpmn/di finding (Task_2)"), "the missing shape, sanitized");
     assert.equal(got.get("a document, no modeler")!.open, null);
+    assert.equal(got.get("a board in another form")!.normalized, true, "a board is written in its own form");
+    assert.equal(got.get("the same board again")!.alreadyImported, true, "and is the same board then");
     // a refusal: its code, its message and its facts in structuredContent, the folder line in both
     const refused = await s.call("import_model", { source: join(dl, "nothing.bpmn") });
     assert.equal(refused.isError, true);

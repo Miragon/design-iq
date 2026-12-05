@@ -118,6 +118,9 @@ Claude calls `import_model`, which copies the file into the models folder of you
 - A decision (`.dmn`) brings its test file `<name>.tests.yaml` along when it lies beside it.
 - A file with validation errors comes in, and Claude tells you about them: the modeler may not
   open it until they are fixed.
+- A board (`.board`) is saved the way designIQ saves every board, so its bytes may differ from the
+  file's (line ends, spaces, the order of its keys) while its content is the same. The same board
+  imported again is "already imported" too.
 
 It refuses a file whose extension is no model's (`.bpmn`, `.dmn`, `.owm`, `.wmap`, `.tt`,
 `.ttm.json`, `.storm`, `.cm.json`, `.vc.json`, `.md`, `.board`, or `.xml` with a name as above), a

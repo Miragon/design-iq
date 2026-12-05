@@ -10,12 +10,18 @@
  * names the notation (.bpmn or .dmn): nothing else is ever read, so import_model
  * cannot copy a key, a document or designIQ's own state into a repository.
  *
+ * A structured notation's file (a board) is written as its codec writes every
+ * one (store.create writes the save gate's canonical text), so its copy is
+ * compared, and its bytes told, in that form.
+ *
  * Pure: node:path is all it uses (the path flavour is injected, so Linux CI tests
- * Windows' reading), and TextDecoder, which reads bytes without I/O.
+ * Windows' reading), TextDecoder, which reads bytes without I/O, and the
+ * notations' codecs.
  */
 import defaultPath from "node:path";
 
-import { NOTATIONS } from "@designiq/notations";
+import { byId, NOTATIONS } from "@designiq/notations";
+import { docCodecFor } from "@designiq/notations/codecs";
 import type { PlatformPath } from "@designiq/notations/paths";
 
 import { pastedPath } from "./folder.ts";
@@ -90,6 +96,19 @@ export function inModels(models: string, name: string): string {
 /** the test file of the decision at `path` (repo-relative, ending in .dmn) */
 export function testsPathOf(path: string): string {
   return `${path.replace(/\.dmn$/, "")}${TESTS_SUFFIX}`;
+}
+
+/**
+ * The text a model of `notation` is written as when `text` comes in: a structured
+ * notation's canonical encoding (one line per element, its keys in order, LF line
+ * ends) when its strict reader takes `text`, the save gate's own; any other text
+ * as it is. A text the strict reader refuses is never written, so it stays as it
+ * is here and matches no file.
+ */
+export function writtenText(notation: string, text: string): string {
+  const codec = byId(notation)?.docShape === "structured" ? docCodecFor(notation) : undefined;
+  if (codec === undefined || codec.check?.(text) !== undefined) return text;
+  return codec.encode(codec.decode(text));
 }
 
 /** why a source's bytes are no text a model file may hold */
