@@ -1229,3 +1229,18 @@ test("zip -R and 7z -r match a pattern at every depth below the folder, and 7z -
     allowed(bash(command), `standard repo root: ${command}`);
   }
 });
+
+test("zip's -ws keeps the * of an -x pattern within one folder level, and -nw compares the pattern as a name", () => {
+  for (const command of [
+    `zip -r -ws ${dest}/o.zip . -x 'processes/*'`,
+    `zip -r --wild-stop-dirs ${dest}/o.zip . ${everyExtension((g) => `-x '${g}'`)}`,
+    `zip -r --wild-stop ${dest}/o.zip . -x '*processes*'`,
+    `zip -r -nw ${dest}/o.zip . -x 'processes/*'`,
+    `zip -r --no-wild ${dest}/o.zip . -x '*processes*'`,
+  ]) {
+    denied(bash(command), `standard repo root: ${command}`);
+  }
+  for (const command of [`zip -r -ws ${dest}/o.zip . -x 'processes/**'`, `zip -r ${dest}/o.zip . -x 'processes/*'`]) {
+    allowed(bash(command), `standard repo root: ${command}`);
+  }
+});

@@ -2595,8 +2595,8 @@ function findExclusion(test, pattern, subtree, files) {
  * @property {boolean} files it leaves out the files it matches
  * @property {boolean} [icase] it matches without case
  * @property {boolean} [anchored] tar --anchored: the whole member name, not a part of it after a "/"
- * @property {boolean} [literal] tar --no-wildcards: no pattern, the text itself
- * @property {boolean} [slash] tar: * and ? cross "/" (false after --no-wildcards-match-slash)
+ * @property {boolean} [literal] tar --no-wildcards, zip -nw: no pattern, the text itself
+ * @property {boolean} [slash] tar, zip: * and ? cross "/" (false after --no-wildcards-match-slash, zip -ws)
  */
 /**
  * @typedef {object} ReaderPlan a program that reads every file below the folders it is given
@@ -2897,6 +2897,9 @@ function zipPlan(args) {
   let recursive = false;
   // -R: zip matches each pattern against every path below the current folder, its * across "/"
   let patternsRecurse = false;
+  // -ws: a * stops at "/" (** crosses it); -nw: a pattern is a name, no wildcard
+  let stopDirs = false;
+  let noWild = false;
   let fed = false;
   /** @type {"files" | "exclude" | "include"} */
   let list = "files";
@@ -2920,7 +2923,12 @@ function zipPlan(args) {
         recursive = true;
         patternsRecurse ||= a === "--recurse-patterns";
       } else if (a === "--names-stdin") fed = true;
+      else if (a === "--wild-stop-dirs") stopDirs = true;
+      else if (a === "--no-wild") noWild = true;
       else if (/^-[0-9A-Za-z@]+$/.test(a) && !/^-[xi]@/.test(a)) {
+        // zip's two-letter options sit in a cluster as letters do: taken wherever they appear
+        if (a.includes("ws")) stopDirs = true;
+        if (a.includes("nw")) noWild = true;
         if (/[rR]/.test(a)) recursive = true;
         if (a.includes("R")) patternsRecurse = true;
         if (a.includes("@")) fed = true;
@@ -2946,7 +2954,7 @@ function zipPlan(args) {
       : [],
     fed,
     recurses: recursive,
-    excludes,
+    excludes: excludes.map((e) => ({ ...e, slash: !stopDirs, literal: noWild })),
     patterns,
     option: (_name, path) => `with -x '${path}/*'`,
   };
@@ -3138,7 +3146,10 @@ function excludedBy(e, spelled, rel) {
     case "7z": {
       // the stored path, whole: the source as written, without a leading ./ or /
       const stored = word.replace(/^(?:\.\/)+|^\/+/, "").replace(/\/+$/, "");
-      return test(e.pattern, joinRel(stored === "." ? "" : stored, rel), e.style === "zip");
+      const path = joinRel(stored === "." ? "" : stored, rel);
+      // zip: * crosses "/" (not after -ws); -nw compares the pattern as it is
+      if (e.literal) return path === e.pattern;
+      return test(e.pattern, path, e.style === "zip" && e.slash !== false);
     }
     case "find-path":
       return test(e.pattern, joinRel(word.length > 1 ? word.replace(/\/+$/, "") : word || ".", rel), true);
