@@ -5,7 +5,7 @@
  * needs `root` once one process serves more than one folder.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -640,7 +640,10 @@ test("a workspace designIQ does not offer: the start answer says why and offers 
   assert.ok(!answer.message.includes("init_content_repo"), "no offer");
   assert.match(answer.message, /Ask the user for the folder that holds their designIQ models/);
   assert.deepEqual(answer.facts?.workspace, { path, refused: reason });
-  assert.ok(!(await folders.namedFolders()).includes(path), "and init_content_repo takes no yes in the chat for it");
+  assert.ok(
+    !(await folders.namedFolders()).some((o) => o.path === path),
+    "and init_content_repo takes no yes in the chat for it",
+  );
 });
 
 test("`root` or use_folder on the designIQ workspace before it exists: the answer offers to make it", async () => {
@@ -661,7 +664,7 @@ test("init_content_repo's yes in the chat counts for the designIQ workspace, eve
   const { home } = sandbox();
   const { places, workspace } = placesFor(home);
   const folders = state({ home, cwd: "/" }, { kind: "mcpb", places });
-  assert.deepEqual(await folders.namedFolders(), [workspace]);
+  assert.deepEqual(await folders.namedFolders(), [{ path: workspace, source: "the designIQ workspace" }]);
   assert.ok(folders.namesWorkspace(join(home, "designIQ")));
   assert.ok(!folders.namesWorkspace(join(home, "designiq")), "a case-sensitive platform: another folder");
   const insensitive = state({ home }, { places: { ...places, caseInsensitive: true } });
@@ -854,4 +857,31 @@ test("rule e yields to a folder DESIGNIQ_ROOT (or --root) names, even without a 
     { kind: "mcpb", places },
   ).resolve();
   assert.ok(unset.ok && unset.root === recent && unset.via === "e");
+});
+
+test("the designIQ workspace is judged where ~/designIQ leads, and a yes in the chat counts for that folder alone", async () => {
+  // ~/designIQ links into Documents: not offered, and named nowhere
+  const { home } = sandbox();
+  const documents = join(home, "Documents", "designIQ");
+  mkdirSync(documents, { recursive: true });
+  symlinkSync(documents, join(home, "designIQ"), "junction");
+  const linked = state({ home, cwd: "/" }, { kind: "mcpb", places: placesFor(home).places });
+  const ws = linked.workspace();
+  assert.ok(ws !== undefined && "refused" in ws, `a link into Documents: not offered (${JSON.stringify(ws)})`);
+  assert.equal(ws.path, documents, "the path it leads to");
+  assert.match(ws.refused, /^lies in .*Documents, a folder macOS guards/);
+  assert.deepEqual(await linked.namedFolders(), [], "and no folder the chat may set up");
+  const start = await linked.resolve();
+  assert.ok(!start.ok && !start.message.includes("init_content_repo"), "the start answer offers no init there");
+
+  // ~/designIQ links to a broad folder: the workspace is that folder itself, not what lies below it
+  const { home: other } = sandbox();
+  const projects = join(other, "projects");
+  mkdirSync(join(projects, "client-x"), { recursive: true });
+  symlinkSync(projects, join(other, "designIQ"), "junction");
+  const broad = state({ home: other, cwd: "/" }, { kind: "mcpb", places: placesFor(other).places });
+  const named = await broad.namedFolders();
+  assert.deepEqual(named, [{ path: projects, source: "the designIQ workspace" }]);
+  assert.ok(broad.chatYesCounts(projects, named), "the workspace itself");
+  assert.ok(!broad.chatYesCounts(join(projects, "client-x"), named), "never a folder below it");
 });

@@ -13,7 +13,16 @@
  */
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -1292,6 +1301,28 @@ test("rule e: after init_content_repo makes the workspace, a write without root 
   const named = await chat.call("create_model", { path, root: workspace });
   assert.equal(named.isError, false, "with root: written");
   assert.ok(existsSync(join(workspace, path)), "into the workspace");
+});
+
+test("init_content_repo judges the designIQ workspace where ~/designIQ leads; a yes in the chat counts for it alone", async () => {
+  // ~/designIQ links into Documents: no workspace there
+  const home = homeDir();
+  const documents = join(realpathSync.native(home), "Documents", "designIQ");
+  mkdirSync(documents, { recursive: true });
+  symlinkSync(documents, join(home, "designIQ"), "junction");
+  const chat = await open("linked workspace", { kind: "mcpb", env: { HOME: home }, cwd: "/" });
+  const refused = await chat.call("init_content_repo", { path: "~/designIQ", confirmed: true });
+  assert.equal(refused.structured?.code, "init/not-named", "a yes in the chat does not count there");
+  assert.ok(!existsSync(join(documents, "designiq.yml")), "nothing written below Documents");
+
+  // ~/designIQ links to a broad folder: a yes in the chat counts for that folder, not for one below it
+  const other = homeDir();
+  const projects = join(realpathSync.native(other), "projects");
+  mkdirSync(join(projects, "client-x"), { recursive: true });
+  symlinkSync(projects, join(other, "designIQ"), "junction");
+  const broad = await open("broad workspace", { kind: "mcpb", env: { HOME: other }, cwd: "/" });
+  const below = await broad.call("init_content_repo", { path: "~/projects/client-x", confirmed: true });
+  assert.equal(below.structured?.code, "init/not-named", "below the workspace: refused");
+  assert.ok(!existsSync(join(projects, "client-x", "designiq.yml")), "nothing written below it");
 });
 
 // ── protocol hygiene ────────────────────────────────────────────────────────
