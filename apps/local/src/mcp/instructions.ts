@@ -19,7 +19,9 @@ export const INSTRUCTIONS = [
     "Storming boards, Context Maps, Value Chains, Markdown documents and boards).",
   "The folder: the server finds it itself (the project folder, the client's roots, the working directory, and in " +
     "the desktop extension the only recent designIQ folder). Every tool that works on the repository takes `root`, " +
-    "the absolute path of the folder this conversation works in; pass it when you know it. When no folder is found " +
+    "the absolute path of the folder this conversation works in; pass it when you know it. Every result names the " +
+    "folder it acted on; when it says the server chose the only recent designIQ folder, tell the user which folder " +
+    "that is. When no folder is found " +
     "or several are, ask the user which one and call `use_folder` with its path (absolute, or starting with ~/ for " +
     "the home folder). When the answer lists places to choose from (a folder to set up, a recent designIQ folder, " +
     "the designIQ workspace in the home folder), ask the user which one, then call `use_folder`, or " +

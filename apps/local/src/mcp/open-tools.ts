@@ -27,7 +27,7 @@ import { Refusal } from "../domain/refusal.ts";
 import type { ToolContext } from "./context.ts";
 import { guarded } from "./errors.ts";
 import { rootArg } from "./folder-tools.ts";
-import { outsideNote, pathArg } from "./model-tools.ts";
+import { folderFacts, folderLine, inFolder, outsideNote, pathArg } from "./model-tools.ts";
 import { modelResult, type ToolResult } from "./results.ts";
 import type { ServedWidget } from "./widgets.ts";
 
@@ -115,18 +115,17 @@ export function registerOpenTools(server: McpServer, tc: ToolContext, served: re
           );
         }
         // the text is read to count its lines and never leaves this function
-        const lines = lineCount((await at.ctx.store.read(at.ctx.repo, path)).content);
+        const lines = lineCount((await inFolder(at, () => at.ctx.store.read(at.ctx.repo, path))).content);
         const declared = tc.uiDeclared();
         const state = modelerState(deps.kind, servedWidget !== undefined, declared);
         const hint = openHint(state, path, label, lines);
-        const folder = at.ctx.repo.root;
         return modelResult(
-          `${hint}\nFolder: ${folder}${outsideNote(at)}`,
+          `${hint}${folderLine(at)}${outsideNote(at)}`,
           {
             path,
             notation: widget.notation,
             lines,
-            root: folder,
+            ...folderFacts(at),
             repo: at.ctx.id,
             uiDeclared: declared,
             modeler: state,

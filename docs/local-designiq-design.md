@@ -553,6 +553,17 @@ the only recent folder.
   lies outside them does not depend on a detection having run before. A self-test runs two
   simulated conversations, sets a pin in one and checks that a write without `root` in the other
   is refused.
+- **Every result names its folder.** A model-visible result of a tool that works on a folder
+  names the root it acted on, refusals inside the folder included, and its `structuredContent`
+  has `root`. `list_models`, `validate` and `create_model` name it in their first line;
+  `get_outline` has a line `Folder: <root>` after its header and version lines, counted in the
+  [outline budget](#outline-budget); the edits, `layout_model`, the open tools and a refusal
+  end with that line; the DMN tools put `root` into their JSON. For a folder rule e chose, the
+  line adds the words
+  ``(the only recent designIQ folder, as none was named; pass `root` for another)``, the first
+  three tools add the line too, and `structuredContent` and the DMN JSON carry `via: "e"`.
+  Before 2026-12-05 the outlines, the edits and the DMN tools named no folder, so an edit in a
+  folder rule e chose said only the model's path.
 - **An open modeler stays with its folder.** A save goes to the root the widget loaded from; a
   roots change or another conversation's `use_folder` cannot redirect it ([Widget
   changes](#widget-changes); spike 3 self-test step 14: identical bytes in two folders, the save
@@ -598,7 +609,8 @@ and gets no roots. So the start answer offers two more places (2026-12-05,
   answers an empty list), `CLAUDE_PROJECT_DIR` is unset and exactly one recent folder still holds
   a `designiq.yml`. So a later desktop chat works in the workspace without a question. It is a
   detection rule: `root` and the `use_folder` pin win over it, the `mcpb` write rules hold as for
-  every rule, every result names its folder, and `whereami` says `via e`. Several recent folders
+  every rule, every result names its folder and says that none was named
+  ([above](#folder-detection)), and `whereami` says `via e`. Several recent folders
   decide nothing; the start answer lists them. The plugin kind never applies it: a Claude Code
   session has its project folder, which the start answer offers first.
 - **Data at rest.** The state file holds paths and the time of last use, never a file's text:
@@ -728,8 +740,9 @@ this table.
 
 ### Outline budget
 
-A `get_outline` result has a default budget (4 to 8 KB, fixed with the leak test): a summary
-first, then "+N more" with the view that shows the rest (`element`, `find`, `rules` with a
+A `get_outline` result has a default budget (4 to 8 KB, fixed with the leak test), its version
+line and the line naming its folder included: a summary first, then "+N more" with the view that
+shows the rest (`element`, `find`, `rules` with a
 range). Free text (names, BPMN documentation and text annotations, notes, rule annotations, board
 notes) is cut per item to about 120 characters, with a pointer to `view: "element"`, in every view
 but `element`; a BPMN `find` hit included, whose label the engine prints whole.

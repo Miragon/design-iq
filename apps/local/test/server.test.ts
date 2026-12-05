@@ -1197,6 +1197,70 @@ test("rule e: a new mcpb process uses the only recent folder without asking; the
   );
 });
 
+test("every result of a folder names it, and a folder rule e chose says that none was named: writes and refusals too", async () => {
+  const env = { HOME: homeDir(), DESIGNIQ_STATE_DIR: tempDir("designiq-state-") };
+  const recent = realpathSync.native(exampleCopy("recent"));
+  const named = realpathSync.native(exampleCopy("named"));
+  // an earlier chat used `recent`: the only recent folder
+  const earlier = await open("folder named earlier chat", { kind: "mcpb", env, cwd: "/" });
+  assert.equal((await earlier.call("list_models", { root: recent })).isError, false, "the earlier chat");
+  await earlier.close();
+
+  const calls = (path: string): Array<[string, Record<string, unknown>]> => [
+    ["list_models", {}],
+    ["validate", { path: BPMN }],
+    ["get_outline", { path: STORM }],
+    [
+      "edit_text",
+      { path: STORM, find: "readmodel Order Status [620, 120]", replace: "readmodel Order Status [640, 120]" },
+    ],
+    [
+      "edit_model",
+      { path: BPMN, ops: [{ op: "set", id: "Task_validate_order", set: { name: "Validate the order" } }] },
+    ],
+    ["layout_model", { path: BPMN, mode: "tidy" }],
+    ["create_model", { path }],
+    ["open_modeler", { path: BPMN }],
+    ["simulate_decision", { path: DMN, given: {} }],
+    ["analyze_decision", { path: DMN }],
+    ["run_decision_tests", { path: DMN }],
+    // refusals inside the folder: the store's, and edit_text's own
+    ["get_outline", { path: "processes/missing.bpmn" }],
+    ["edit_text", { path: STORM, find: "no such line anywhere", replace: "x" }],
+  ];
+  const check = async (s: Session, root: string, chosen: boolean, extra: Record<string, unknown>): Promise<void> => {
+    for (const [tool, args] of calls(chosen ? "processes/chosen.owm" : "processes/named.owm")) {
+      const label = `${s.label} ${tool}${args.path === "processes/missing.bpmn" || args.find === "no such line anywhere" ? " (refused)" : ""}`;
+      const answer = await s.call(tool, { ...args, ...extra });
+      assert.ok(!String(answer.structured?.code ?? "").startsWith("folder/"), `${label}: a folder was found`);
+      if (/_decision/.test(tool)) {
+        // the decision tools answer the Live Host's JSON, which the decision modeler reads
+        const json = JSON.parse(answer.text) as { root?: string; via?: string };
+        assert.equal(json.root, root, `${label}: the JSON names the folder`);
+        assert.equal(json.via, chosen ? "e" : undefined, `${label}: and how it was chosen`);
+      } else {
+        const line = chosen
+          ? `Folder: ${root} (the only recent designIQ folder, as none was named; pass \`root\` for another)`
+          : `Folder: ${root}`;
+        const head = ["list_models", "validate", "create_model"].includes(tool);
+        assert.ok(
+          head && !chosen ? answer.text.includes(root) : answer.text.split("\n").includes(line),
+          `${label}: the text names the folder (${answer.text.split("\n").at(-1) ?? ""})`,
+        );
+        if (!chosen) assert.ok(!answer.text.includes("the only recent designIQ folder"), `${label}: named`);
+      }
+      assert.equal(answer.structured?.root, root, `${label}: structuredContent names the folder`);
+      assert.equal(answer.structured?.via, chosen ? "e" : undefined, `${label}: structuredContent says how`);
+    }
+  };
+  // a new chat names no folder: rule e
+  const chat = await open("folder named rule e", { kind: "mcpb", ui: true, env, cwd: "/" });
+  await check(chat, recent, true, {});
+  // a folder the call names: the same results, without the words of rule e
+  const code = await open("folder named root", { kind: "plugin", env });
+  await check(code, named, false, { root: named });
+});
+
 // ── protocol hygiene ────────────────────────────────────────────────────────
 
 test("schema errors do not echo the arguments", async () => {
@@ -1342,7 +1406,18 @@ test(
 test("no model-visible result or stderr line carries file syntax, a canary or the widget key", () => {
   assert.ok(recorded.filter((r) => r.visible).length > 50, "the sweep has results to look at");
   assert.ok(keys.size > 0, "the sweep knows the keys");
-  assert.deepEqual(leaks(recorded, FILE_SYNTAX), [], "file syntax in a model-visible result");
+  const brackets = FILE_SYNTAX.filter((n) => n instanceof RegExp);
+  assert.deepEqual(
+    leaks(
+      recorded,
+      FILE_SYNTAX.filter((n) => !(n instanceof RegExp)),
+    ),
+    [],
+    "file syntax in a model-visible result",
+  );
+  // the DMN tools answer JSON, whose number arrays ("boundaries":[0,3]) are no coordinates
+  const notDmn = recorded.filter((r) => !/ (simulate_decision|analyze_decision|run_decision_tests)\(/.test(r.where));
+  assert.deepEqual(leaks(notDmn, brackets), [], "coordinate brackets in a model-visible result");
   const secrets = [...Object.values(canaries), ...keys];
   assert.deepEqual(leaks(recorded, secrets), [], "a canary or the key in a model-visible result");
   const keyInApp = recorded.filter((r) => !r.visible && [...keys].some((k) => r.text.includes(k))).map((r) => r.where);
