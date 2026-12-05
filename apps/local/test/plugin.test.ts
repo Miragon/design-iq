@@ -161,3 +161,26 @@ test("one skill, named by its folder, with the prerequisite, the tools and the r
   assert.match(text, /[Nn]ever read, grep, cat, head, diff or print/);
   assert.match(text, /--sanitize/);
 });
+
+test("the gaps the skill and the design list name Claude Code's own Edit check, which answers before the guard runs", () => {
+  const section = (text: string, heading: string, file: string): string => {
+    const start = text.indexOf(`\n${heading}\n`);
+    assert.ok(start >= 0, `${file}: has "${heading}"`);
+    const rest = text.slice(start + heading.length + 2);
+    const end = rest.search(/^#{1,3} /m);
+    return end < 0 ? rest : rest.slice(0, end);
+  };
+  const skill = readFileSync(join(PLUGIN, "skills/designiq-local/SKILL.md"), "utf8");
+  const design = readFileSync(new URL("../../../docs/local-designiq-design.md", import.meta.url), "utf8");
+  const lists = {
+    skill: section(skill, "## What the guard does not cover", "SKILL.md"),
+    design: section(design, "### What nothing covers", "local-designiq-design.md"),
+  };
+  for (const [name, list] of Object.entries(lists)) {
+    // the skill spells it without backticks: there a backticked snake_case word names a tool (server.test.ts)
+    assert.match(list, /\bold_string\b/, `${name}: names the Edit whose old_string is missing or not unique`);
+    assert.match(list, /before the (guard|hook)/, `${name}: says that Claude Code answers before the guard runs`);
+  }
+  const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+  assert.ok(readme.includes("local-designiq-design.md#what-nothing-covers"), "the README points to the list");
+});

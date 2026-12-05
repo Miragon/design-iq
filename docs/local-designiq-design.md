@@ -317,9 +317,17 @@ a model file yourself." The instruction-drift test checks the sentence.
 
 ### What nothing covers
 
-The plugin's README and skill say so:
+The plugin's skill repeats this list for Claude, and the README of `apps/local` points here:
 
 - Bash that reaches a file through a glob, a variable, a script or a language runtime.
+- Claude Code's own checks of a tool's input, which run before the guard and every other
+  PreToolUse hook (Claude Code 2.1.336, host test of 2026-12-05). An Edit whose `old_string` is
+  missing from a model file gets "String to replace not found in file.", one that occurs more
+  than once gets "Found N matches of the string to replace…", and one that occurs once reaches
+  the guard, which denies it. No file text comes back, but each such Edit tells Claude whether a
+  string occurs in the file and how often, so deliberate probing could learn a file's text a
+  guess at a time. NotebookEdit on a model file is refused by Claude Code itself ("must be a
+  Jupyter notebook"), which tells nothing about the text.
 - A file the user `@`-mentions (their own choice), and the selection in an open model file that
   an IDE integration sends along.
 - Text Claude Code replays itself: its Edit results and its notices that a file changed, for a

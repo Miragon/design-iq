@@ -109,6 +109,11 @@ extension. Never claim that a modeler is open, and never read the file instead.
 The rule holds where the hook cannot see, too:
 
 - Bash that reaches a file through a glob, a variable, a script or a language runtime.
+- Claude Code's own check of an Edit, which answers before the guard runs: an Edit whose
+  old_string is not in a model file, or is in it more than once, gets Claude Code's answer ("not
+  found", "Found N matches") instead of the guard's. Never use Edit, or any other tool, to test
+  whether a model file holds a string; to find an element, `get_outline` with view `find` searches
+  ids, names and types.
 - A file the user @-mentions, and the selection an IDE integration sends along.
 - Text Claude Code replays itself: Edit results, and its notices that a file changed (a Markdown
   model the server or a modeler changed).
