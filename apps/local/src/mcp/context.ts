@@ -213,6 +213,47 @@ export function createToolContext(server: McpServer, deps: ServerDeps, folders: 
     return judged;
   };
 
+  /**
+   * A write to `root`, a repository outside the client's roots, asked in the form:
+   * its yes lets the write through, a person's no refuses, and so does a form that
+   * goes unseen after a person's no to this repository. Else, unseen, the chat's
+   * route: `chat` itself when it is an answer (an explicit `root`), its refusal when not.
+   */
+  const allowWrite = async (tool: string, root: string, chat: FolderAnswer): Promise<FolderAnswer> => {
+    const subject = `write ${root}`;
+    const label = `Write to ${root}`;
+    const about = `for writing to ${root}`;
+    const form = await askUser({
+      subject,
+      message: `designIQ wants to write to ${root}, which lies outside the folders this conversation offered. Allow it?`,
+      label,
+    });
+    if (form.outcome === "yes") return folders.resolve({ root, write: true, trigger: tool });
+    if (form.outcome === "no") {
+      throw new Refusal(
+        "folder/declined",
+        `${noWords(form, { about, label })}; nothing was written. Passing it as \`root\` does not override a no in ` +
+          "the form; if the user changes their mind, the next write there asks in the form again.",
+        undefined,
+        { form },
+      );
+    }
+    const earlier = declined.get(subject);
+    if (earlier !== undefined) {
+      throw new Refusal(
+        "folder/declined",
+        `${noWords(earlier, { about: `${about} earlier`, label })}, and no answer to this call's form counts as ` +
+          "theirs. Passing it as `root` does not override a no in the form, so nothing was written. If the user " +
+          "wants the write there, call again: only a yes in the form counts now.",
+        undefined,
+        { form, declinedBefore: earlier },
+      );
+    }
+    // nobody saw the form: the route of a client without forms, `root` once the user agreed in the chat
+    if (chat.ok) return chat;
+    throw new Refusal(chat.code, `${chat.message} ${unseenWords(form)}`, undefined, { form });
+  };
+
   return {
     server,
     deps,
@@ -221,27 +262,10 @@ export function createToolContext(server: McpServer, deps: ServerDeps, folders: 
       let answer = await folders.resolve({ root: req.root, write: req.write, trigger: tool });
       if (!answer.ok && answer.code === "folder/outside-roots" && canElicit()) {
         const read = await folders.resolve({ trigger: tool });
-        if (read.ok) {
-          const label = `Write to ${read.root}`;
-          const form = await askUser({
-            subject: `write ${read.root}`,
-            message: `designIQ wants to write to ${read.root}, which lies outside the folders this conversation offered. Allow it?`,
-            label,
-          });
-          if (form.outcome === "yes") {
-            answer = await folders.resolve({ root: read.root, write: true, trigger: tool });
-          } else if (form.outcome === "no") {
-            throw new Refusal(
-              "folder/declined",
-              `${noWords(form, { about: `for writing to ${read.root}`, label })}; nothing was written.`,
-              undefined,
-              { form },
-            );
-          } else {
-            // nobody saw the form: the route of a client without forms, `root` once the user agreed in the chat
-            throw new Refusal(answer.code, `${answer.message} ${unseenWords(form)}`, undefined, { form });
-          }
-        }
+        if (read.ok) answer = await allowWrite(tool, read.root, answer);
+      } else if (req.write && answer.ok && answer.outsideRoots && declined.has(`write ${answer.root}`)) {
+        // an explicit `root` is the chat's yes to a write outside the roots, which a person's no outweighs
+        answer = await allowWrite(tool, answer.root, answer);
       }
       if (!answer.ok) throw new Refusal(answer.code, answer.message, undefined, refusalFacts(answer));
       return { ctx: open(answer.root, answer.id), via: answer.via, outsideRoots: answer.outsideRoots };

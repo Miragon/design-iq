@@ -206,12 +206,15 @@ The rule (`src/domain/confirmation.ts`), for every answer designIQ gets to its f
   carries the outcome as `form` in its `structuredContent`, and a success says which yes counted
   (`confirmedBy: "form"` or `"chat"`).
 - **A person's no holds.** designIQ keeps a person's no for the life of the process, per question
-  (`init_content_repo` per folder), until a yes in the form on the same question. A later call
-  sends the form again: its yes counts, its no refuses, and when it goes unseen (dismissed at
-  once, not answered) the chat's yes does not count: the refusal (`init/declined`) says the
-  earlier no stands and carries it as `declinedBefore` beside `form`. Before 2026-12-05 the no
-  was forgotten after its call, so a steered model's repeated call with `confirmed: true` wrote
-  once the person dismissed the repeated form within 1.5 s or left it unanswered.
+  (`init_content_repo` per folder, a write outside the roots per repository), until a yes in the
+  form on the same question. A later call sends the form again: its yes counts, its no refuses,
+  and when it goes unseen (dismissed at once, not answered) the chat's yes does not count: the
+  refusal (`init/declined`, `folder/declined`) says the earlier no stands and carries it as
+  `declinedBefore` beside `form`. For a write, an explicit `root` is the chat's yes: after a
+  person's no to that repository, a write with `root` asks in the form again instead of going
+  through. Before 2026-12-05 the no was forgotten after its call, so a steered model's repeated
+  call with `confirmed: true` wrote once the person dismissed the repeated form within 1.5 s or
+  left it unanswered, and a write with `root` went through without a form.
 - **Why 1.5 s.** The host answers fastest observed were 7 to 500 ms, one about 0.4 s in a headless
   run; the fastest person 1.8 s. A person's quick no to a first form misread as unseen leaves the
   decision to the chat route, as in a client without forms; that route is the model's promise, so
@@ -525,8 +528,8 @@ out of the VM onto the host ([engineering blog][doc-contain], 2026-05-25), and t
   `root`, then the `use_folder` pin, then detection. With several candidates and no `root`, the
   tool answers with the candidate list. When the client offers roots and the chosen repository
   lies outside all of them, the result says so, and a write there needs the user's yes in
-  designIQ's confirmation form or `root` passed explicitly ([Confirmation
-  forms](#confirmation-forms)).
+  designIQ's confirmation form or `root` passed explicitly; after a person's no in that form,
+  `root` does not override it ([Confirmation forms](#confirmation-forms)).
 - **`use_folder(path)`** takes an absolute path or the path of
   `designiq.yml` itself, searches upward and refuses a folder without a `designiq.yml`. Its pin
   survives roots changes. One extension process may serve several conversations (pending B checks
