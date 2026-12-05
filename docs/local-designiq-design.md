@@ -1096,7 +1096,11 @@ The bpmn-cli worker is bundled as its own entry.
   `brand-assets.mjs` like the tokens.
 - **CI.** `validate.yml` builds the `.mcpb` twice with the smoke test on Node 24 and 20
   (`local-mcpb`) and runs the `apps/local` suite on macOS (`local-macos`). Both are advisory: not
-  in `validate`'s needs until they have run green for a while.
+  in `validate`'s needs until they have run green for a while. One gate skips their steps for a
+  change that touches only what reaches neither: the docs, `deploy/`, the Live Host, the VS Code
+  extension, Beluga, the other workflows and the Markdown at the root. Everything else runs
+  them, so the widgets' imports from `apps/web/src/lib` and the example content the smoke test
+  copies cannot slip past a list.
 - **One name.** What the user sees is "designIQ local" everywhere: the `.mcpb`'s `display_name`,
   `serverInfo.title` in both kinds, `whereami` and the plugin kind's open hint, which calls the
   `.mcpb` "the designIQ local desktop extension". The ids stay: server `designiq-local` (so the
