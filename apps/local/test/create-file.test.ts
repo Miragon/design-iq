@@ -12,7 +12,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs, { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { test } from "node:test";
 
 import { isReplaceTemp } from "@designiq/content-core/replace";
@@ -152,7 +152,8 @@ test("on Windows a hard link refused with EISDIR (FAT, exFAT) takes the route wi
 
 test("on Windows the temp file's unlink is tried again for up to 1 s: a scan that holds it leaves no second link", (t) => {
   const dir = tempDir("designiq-create-");
-  const isTemp = (args: unknown[]): boolean => typeof args[0] === "string" && isReplaceTemp(args[0]);
+  // isReplaceTemp reads a "/"-separated path: the basename, so a Windows path is read too
+  const isTemp = (args: unknown[]): boolean => typeof args[0] === "string" && isReplaceTemp(basename(args[0]));
   let refusals = 0;
   const scanned = fault(fs, "unlinkSync", (_n, args) => (isTemp(args) && ++refusals <= 3 ? "EPERM" : undefined));
   t.after(() => scanned.restore());
