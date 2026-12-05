@@ -1213,8 +1213,9 @@ test('init_content_repo makes the missing designIQ workspace after the user\'s y
   const again = await chat.call("init_content_repo", { path: "~/designIQ", confirmed: true });
   assert.equal(again.structured?.code, "init/exists", "never over its designiq.yml");
 
-  // a home folder below Documents: no workspace, and init says why
-  const documents = join(homeDir(), "Documents");
+  // a home folder below Documents: no workspace, and init says why (by its own path, as a home folder's
+  // is: the temp folder may lie behind a link, as macOS's /var does)
+  const documents = join(realpathSync.native(homeDir()), "Documents");
   mkdirSync(documents);
   const synced = await open("workspace refused", { kind: "mcpb", env: { HOME: documents }, cwd: "/" });
   const refused = await synced.call("init_content_repo", { path: "~/designIQ", confirmed: true });
