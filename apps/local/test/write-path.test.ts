@@ -54,16 +54,19 @@ test("a file that is not UTF-8 is refused and left as it is", async () => {
   assert.deepEqual(leftovers(join(root, "processes")), []);
 });
 
+/** Windows keeps no POSIX file mode: chmod there only sets or clears the read-only flag */
+const POSIX_MODES = process.platform !== "win32";
+
 test("a save keeps the file's mode and writes through a symlink, which stays one", async () => {
   const root = makeRepo({ [PATH]: bpmnProcess() });
-  chmodSync(join(root, PATH), 0o640);
+  if (POSIX_MODES) chmodSync(join(root, PATH), 0o640);
   symlinkSync(join(root, PATH), join(root, "processes/alias.bpmn"));
   const { store, repo } = contextFor(root);
   const read = await store.read(repo, "processes/alias.bpmn");
   const next = bpmnProcess("order", "Order handling");
   const out = await store.save(repo, "processes/alias.bpmn", { content: next, baseVersion: read.baseVersion });
   assert.equal(out.ok, true);
-  assert.equal(statSync(join(root, PATH)).mode & 0o777, 0o640);
+  if (POSIX_MODES) assert.equal(statSync(join(root, PATH)).mode & 0o777, 0o640);
   assert.ok(lstatSync(join(root, "processes/alias.bpmn")).isSymbolicLink());
   assert.equal(readFileSync(join(root, PATH), "utf8"), next);
 });
