@@ -3,7 +3,8 @@
  * (docs/local-designiq-design.md#path-gate), and a decision's test file with it.
  *
  * A path is relative to the repository and "/"-separated, as list_models gives it.
- * Refused: an empty path, NUL, a backslash, absolute and drive-letter paths, "..",
+ * Refused: an empty path, NUL, absolute and drive-letter paths (a Windows one too,
+ * backslashes and all), a backslash, "..",
  * hidden, .git and node_modules segments (modelPathRefusal), the names of the
  * write path's own temp and lock files, an extension that is no registered model
  * extension (longest suffix first), a path outside the models folder as written
@@ -76,17 +77,18 @@ export function gatePath(
   if (typeof path !== "string" || path === "")
     refuse("path/required", "A path is required (repo-relative, as list_models gives it).");
   if (path.includes("\0")) refuse("path/invalid", "Refused: the path contains a NUL byte.");
-  if (path.includes("\\"))
-    refuse(
-      "path/invalid",
-      `Refused: ${path} contains a backslash; paths are "/"-separated, as list_models gives them.`,
-    );
+  // an absolute path first: a Windows one (C:\Users\...) is refused as what it is, not for its backslashes
   if (path.startsWith("/") || isAbsolute(path) || /^[A-Za-z]:/.test(path)) {
     refuse(
       "path/absolute",
       `Refused: ${path} is an absolute path. Pass a repo-relative path, as list_models gives it.`,
     );
   }
+  if (path.includes("\\"))
+    refuse(
+      "path/invalid",
+      `Refused: ${path} contains a backslash; paths are "/"-separated, as list_models gives them.`,
+    );
   const segments = path.split("/");
   if (segments.includes(".."))
     refuse("path/traversal", `Refused: ${path} contains "..". Pass a repo-relative path, as list_models gives it.`);

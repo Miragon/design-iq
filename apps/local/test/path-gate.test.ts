@@ -36,8 +36,10 @@ test("traversal, absolute, drive-letter, backslash and NUL paths are refused", (
   assert.equal(gate(root, "processes/../designiq.yml"), "path/traversal");
   assert.equal(gate(root, "../order.bpmn"), "path/traversal");
   assert.equal(gate(root, "processes/sub/../../order.bpmn"), "path/traversal");
-  assert.equal(gate(root, join(root, "processes/order.bpmn")), "path/absolute");
+  assert.equal(gate(root, join(root, "processes/order.bpmn")), "path/absolute", "the platform's own absolute path");
   assert.equal(gate(root, "C:/processes/order.bpmn"), "path/absolute");
+  // a Windows path as Explorer copies it is refused as absolute, the refusal that names the cure, on every platform
+  assert.equal(gate(root, "C:\\Users\\me\\designIQ\\order.bpmn"), "path/absolute");
   assert.equal(gate(root, "processes\\order.bpmn"), "path/invalid");
   assert.equal(gate(root, "processes/order.bpmn\0.txt"), "path/invalid");
   assert.equal(gate(root, ""), "path/required");
