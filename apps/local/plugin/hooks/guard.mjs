@@ -612,6 +612,14 @@ function splitCommand(cmd) {
       }
       i = j;
       inWord = true;
+    } else if (c === "$" && cmd[i + 1] === "'") {
+      // $'...': ANSI-C quoting, its escapes decoded
+      const [text, end] = ansiC(cmd, i + 2);
+      cur += text;
+      i = end;
+      inWord = true;
+    } else if (c === "$" && cmd[i + 1] === '"') {
+      // $"...": a translated string, read as "..."; the next character opens it
     } else if (c === "#" && !inWord) {
       const nl = cmd.indexOf("\n", i);
       i = nl < 0 ? cmd.length : nl - 1;
@@ -663,6 +671,45 @@ function splitCommand(cmd) {
   endSegment();
   for (const inner of nested) segments.push(...splitCommand(inner));
   return segments;
+}
+
+/** the characters ANSI-C quoting ($'...') writes for an escaped letter */
+const ANSI_ESCAPES = /** @type {Record<string, string>} */ ({
+  a: "\x07",
+  b: "\b",
+  e: "\x1b",
+  E: "\x1b",
+  f: "\f",
+  n: "\n",
+  r: "\r",
+  t: "\t",
+  v: "\v",
+});
+
+/**
+ * The text of a $'...' string from `from` (after its quote) and where its closing quote is.
+ * @param {string} cmd @param {number} from @returns {[string, number]}
+ */
+function ansiC(cmd, from) {
+  let out = "";
+  let i = from;
+  for (; i < cmd.length && cmd[i] !== "'"; i++) {
+    const c = cmd[i] ?? "";
+    if (c !== "\\" || i + 1 >= cmd.length) {
+      out += c;
+      continue;
+    }
+    const d = cmd[++i] ?? "";
+    const code = /^(?:x([0-9A-Fa-f]{1,2})|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8})|([0-7]{1,3}))/.exec(cmd.slice(i));
+    if (code && (d === "x" || d === "u" || d === "U" || /[0-7]/.test(d))) {
+      const n = Number.parseInt(code[1] ?? code[2] ?? code[3] ?? "", 16);
+      out += String.fromCodePoint(code[4] === undefined ? Math.min(n, 0x10ffff) : Number.parseInt(code[4], 8));
+      i += code[0].length - 1;
+    } else if (d === "c" && i + 1 < cmd.length) {
+      out += String.fromCharCode(cmd.charCodeAt(++i) & 0x1f);
+    } else out += ANSI_ESCAPES[d] ?? d;
+  }
+  return [out, i];
 }
 
 /** @param {string} w */
