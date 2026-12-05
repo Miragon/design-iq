@@ -174,6 +174,14 @@ const DIFFS = setOf("diff colordiff");
 const TARS = setOf("tar bsdtar gtar");
 const SEVEN_ZIPS = setOf("7z 7za 7zr 7zz");
 const COMPRESSORS = setOf("gzip pigz bzip2 xz zstd lz4");
+/** the variables whose options a reader takes before its own words */
+const ENV_OPTIONS = /** @type {Record<string, string[]>} */ ({
+  tar: ["TAR_OPTIONS"],
+  gtar: ["TAR_OPTIONS"],
+  zip: ["ZIPOPT", "ZIP"],
+  gzip: ["GZIP"],
+  pigz: ["GZIP", "PIGZ"],
+});
 const READERS = new Set([
   ...DIFFS,
   ...TARS,
@@ -339,16 +347,43 @@ const RULE = "Never read, grep, cat or diff model files with your own tools.";
  * @property {string} rel the models folder below it, "/"-separated ("" when it lies in it)
  */
 /** @typedef {Record<string, unknown>} Json */
-/** @typedef {{ cwd: string, old: string, stack: string[] }} Shell where the shell is, was before, and pushd's stack */
+/**
+ * @typedef {{ cwd: string, old: string, stack: string[], env: Vars }} Shell where the shell is, was before,
+ *   pushd's stack, and the variables the command set for what runs after
+ * @typedef {Record<string, string | null>} Vars variables by name (null: unset)
+ */
 
 /** how many folders the shell may be in that the guard follows at once */
 const MAX_SHELLS = 8;
+
+/**
+ * The variables after a simple command: an assignment alone, export, declare, typeset,
+ * local and readonly set them (for the commands after it, a shell they run too); unset
+ * and export -n take them back.
+ * @param {string[]} words @param {Vars} env @returns {Vars}
+ */
+function setVars(words, env) {
+  const at = words.findIndex((w) => !isAssignment(w));
+  const program = at < 0 ? "" : words[at];
+  if (at >= 0 && !["export", "declare", "typeset", "local", "readonly", "unset"].includes(program ?? "")) return env;
+  const args = at < 0 ? words : words.slice(at + 1);
+  const drop = program === "unset" || args.includes("-n");
+  /** @type {Vars} */
+  const out = { ...env };
+  for (const a of args) {
+    if (a.startsWith("-")) continue;
+    const eq = a.indexOf("=");
+    if (drop) out[eq < 0 ? a : a.slice(0, eq)] = null;
+    else if (eq > 0) out[a.slice(0, eq)] = a.slice(eq + 1);
+  }
+  return out;
+}
 
 /** @param {Shell[]} states @returns {Shell[]} each one once, at most MAX_SHELLS */
 function distinct(states) {
   /** @type {Map<string, Shell>} */
   const seen = new Map();
-  for (const s of states) seen.set(JSON.stringify([s.cwd, s.old, s.stack]), s);
+  for (const s of states) seen.set(JSON.stringify([s.cwd, s.old, s.stack, s.env]), s);
   return [...seen.values()].slice(0, MAX_SHELLS);
 }
 
@@ -1412,16 +1447,39 @@ class Guard {
   }
 
   /**
+   * The variables a program sees: the session's, those the command set before it, and the
+   * assignments in front of it (env's too); env -i starts from none, env -u drops one.
+   * @param {string[]} front the words in front of the program @param {Vars} shellEnv @returns {Vars}
+   */
+  varsOf(front, shellEnv) {
+    /** @type {Vars} */
+    let vars = {};
+    for (const name of Object.values(ENV_OPTIONS).flat()) vars[name] = this.env[name] ?? null;
+    vars = { ...vars, ...shellEnv };
+    for (let k = 0; k < front.length; k++) {
+      const w = front[k] ?? "";
+      if (isAssignment(w)) vars[w.slice(0, w.indexOf("="))] = w.slice(w.indexOf("=") + 1);
+      else if (w === "-i" || w === "--ignore-environment" || w === "-") vars = {};
+      else if ((w === "-u" || w === "--unset") && front[k + 1] !== undefined) vars[front[++k] ?? ""] = null;
+      else if (/^(?:-u|--unset=)./.test(w)) vars[w.replace(/^(?:-u|--unset=)/, "")] = null;
+    }
+    return vars;
+  }
+
+  /**
    * A Bash (or PowerShell) command, simple command by simple command, each read against
    * every folder the shell may be in by then: a cd moves it, one that may fail (its folder
    * is not there yet) leaves it where it was too, except for the commands an && after the cd
-   * runs, a subshell's cd ends with the subshell, cd - and popd go back.
-   * @param {string} command @param {string} cwd @param {number} depth @returns {string | undefined}
+   * runs, a subshell's cd ends with the subshell, cd - and popd go back. The variables it
+   * sets (export, an assignment alone) count for the commands after it, as cd does.
+   * @param {string} command @param {string} cwd @param {number} depth
+   * @param {Vars} [env] the variables the shell that runs it was handed
+   * @returns {string | undefined}
    */
-  command(command, cwd, depth) {
+  command(command, cwd, depth, env = {}) {
     const before = this.oldpwd;
     /** @type {Shell[]} */
-    let states = [{ cwd, old: this.oldpwd, stack: [] }];
+    let states = [{ cwd, old: this.oldpwd, stack: [], env }];
     /** @type {Shell[][]} the states at each open subshell */
     const saved = [];
     /** @type {Shell[]} where the shell stays when a cd fails, for after the && chain that follows it */
@@ -1431,13 +1489,13 @@ class Guard {
         for (let k = 0; k < (segment.opens ?? 0); k++) saved.push(states);
         for (const state of states) {
           this.oldpwd = state.old;
-          const reason = this.segment(segment, state.cwd, depth);
+          const reason = this.segment(segment, state.cwd, depth, state.env);
           if (reason) return reason;
         }
         /** @type {Shell[]} */
         const next = [];
         for (const state of states) {
-          const { moved, failed } = this.cd(segment.words, state);
+          const { moved, failed } = this.cd(segment.words, { ...state, env: setVars(segment.words, state.env) });
           next.push(moved);
           if (failed) (segment.and ? held : next).push(failed);
         }
@@ -1469,23 +1527,26 @@ class Guard {
       const top = state.stack[state.stack.length - 1];
       if (top === undefined || (arg !== undefined && program === "popd")) return { moved: state };
       const rest = state.stack.slice(0, -1);
-      return { moved: { cwd: top, old: state.cwd, stack: program === "pushd" ? [...rest, state.cwd] : rest } };
+      return {
+        moved: { ...state, cwd: top, old: state.cwd, stack: program === "pushd" ? [...rest, state.cwd] : rest },
+      };
     }
     if (program === "pushd" && /^[+-]\d+$/.test(arg ?? "")) return { moved: state };
     const target = arg === undefined ? this.home || state.cwd : arg === "-" ? state.old : this.expand(arg, state.cwd);
     if (isPattern(target)) return { moved: state };
     const dir = resolve(state.cwd, target);
     const stack = program === "pushd" ? [...state.stack, state.cwd] : state.stack;
-    const moved = { cwd: dir, old: state.cwd, stack };
+    const moved = { ...state, cwd: dir, old: state.cwd, stack };
     return statOf(dir)?.isDirectory() ? { moved } : { moved, failed: state };
   }
 
   /**
    * One simple command.
    * @param {Segment} segment @param {string} shellCwd the folder the shell is in @param {number} depth
+   * @param {Vars} [shellEnv] the variables the command set before it
    * @returns {string | undefined}
    */
-  segment({ words: spelled, heredocs, input }, shellCwd, depth) {
+  segment({ words: spelled, heredocs, input }, shellCwd, depth, shellEnv = {}) {
     let words = spelled;
     let wrap = wrapping(words);
     if (wrap.split) {
@@ -1500,6 +1561,8 @@ class Guard {
     // env -C and sudo -D run the program in another folder; the wrapper's own words are read from the shell's
     const cwd = wrap.chdir.reduce((dir, d) => this.abs(d, dir, shellCwd), shellCwd);
     const baseOf = (/** @type {number} */ k) => (k > at ? cwd : shellCwd);
+    // the variables the program sees: the session's, what the command set before, its own assignments (env's)
+    const env = this.varsOf(words.slice(0, at), shellEnv);
     // what a pipe feeds a shell or an interpreter is code too: echo '...' | python3, cat <<EOF | bash
     const fed = input ? [...printed(input), ...input.heredocs] : [];
     for (const [k, word] of words.entries()) {
@@ -1522,7 +1585,7 @@ class Guard {
       const verdict = this.git(args, cwd, env);
       if (verdict.handled) return verdict.reason;
     }
-    const plan = READERS.has(program) ? readerPlan(program, args) : undefined;
+    const plan = READERS.has(program) ? readerPlan(program, args, env) : undefined;
     const patterns = plan?.patterns ?? (program === "find" ? findPatterns(args) : undefined);
     for (const [k, word] of words.entries()) {
       // an exclude option's pattern, or a find's name test, names what the program matches, not a path it reads
@@ -1543,11 +1606,11 @@ class Guard {
       const code = sourced ? undefined : shellCode(args);
       const scripts = code !== undefined ? [code] : !sourced || isStdin(args[0] ?? "") ? [...heredocs, ...fed] : [];
       for (const script of scripts) {
-        const reason = this.command(script, cwd, depth + 1);
+        const reason = this.command(script, cwd, depth + 1, env);
         if (reason) return reason;
       }
     }
-    if (program === "eval" && depth < 3) return this.command(args.join(" "), cwd, depth + 1);
+    if (program === "eval" && depth < 3) return this.command(args.join(" "), cwd, depth + 1, env);
     if (INTERPRETERS.has(program)) {
       const inline = args.flatMap((a, i) =>
         CODE_FLAGS.has(a) && args[i + 1] !== undefined ? [args[i + 1] ?? ""] : [],
@@ -1557,7 +1620,7 @@ class Guard {
         if (reason) return reason;
       }
     }
-    if (program === "find" && args.some((a) => FIND_EXEC.has(a))) return this.find(args, cwd);
+    if (program === "find" && args.some((a) => FIND_EXEC.has(a))) return this.find(args, cwd, env);
     // find ... | xargs cat: xargs runs the command on every file find names
     if (input && words.slice(0, at).some((w) => programName(w) === "xargs")) {
       const from = programIndex(input.words);
@@ -1566,7 +1629,7 @@ class Guard {
       if (programName(input.words[from] ?? "") === "find") {
         const findArgs = input.words.slice(from + 1);
         return (
-          this.find(findArgs, cwd) ??
+          this.find(findArgs, cwd, env) ??
           (plan ? (this.fedFolder(plan, findArgs, cwd) ?? this.reader(plan, cwd, undefined)) : undefined)
         );
       }
@@ -1582,7 +1645,7 @@ class Guard {
         if (reason) return reason;
       }
       for (const run of runs) {
-        const each = READERS.has(program) ? readerPlan(program, run) : undefined;
+        const each = READERS.has(program) ? readerPlan(program, run, env) : undefined;
         const reason = each && this.reader(each, cwd, undefined);
         if (reason) return reason;
       }
@@ -1597,15 +1660,16 @@ class Guard {
    * reads every file it finds: denied over the models folder or a folder above it,
    * unless its expression looks for folders only or for names no model has (parseFind).
    * @param {string[]} args the words after "find" @param {string} cwd
+   * @param {Vars} [env] the variables the command it runs sees
    */
-  find(args, cwd) {
+  find(args, cwd, env = {}) {
     const hit = this.findHit(args, cwd);
     if (hit) return reasons.folder({ repo: hit.repo, where: "above" }, "this find");
     // a reader it runs reads the words it is given, and each entry the find hands it ({}) whole
     for (const command of findCommands(args)) {
       const at = programIndex(command);
       const program = programName(command[at] ?? "");
-      const plan = READERS.has(program) ? readerPlan(program, command.slice(at + 1)) : undefined;
+      const plan = READERS.has(program) ? readerPlan(program, command.slice(at + 1), env) : undefined;
       if (!plan) continue;
       const own = { ...plan, sources: plan.sources.filter((s) => !s.word.includes("{}")) };
       const reason =
@@ -2719,10 +2783,39 @@ const excluding = (pattern, style) => ({ pattern, style, subtree: true, files: t
  * the files directly in them), tar, bsdtar and gtar creating or adding to an archive,
  * zip with -r or -@, 7z a and u, pax -w, cpio -o and -p, rsync with a source and a
  * destination, cp -r, scp -r, ditto, and gzip, pigz, bzip2, xz, zstd and lz4 with -r
- * when they compress.
+ * when they compress. TAR_OPTIONS, ZIPOPT, GZIP and PIGZ add options in front of its words.
+ * @param {string} program @param {string[]} args @param {Vars} [env] the variables it sees
+ * @returns {ReaderPlan | undefined}
+ */
+function readerPlan(program, args, env = {}) {
+  const extra = (ENV_OPTIONS[program] ?? []).flatMap((name) => {
+    const value = env[name];
+    return value ? (splitCommand(value)[0]?.words ?? []) : [];
+  });
+  if (extra.length === 0) return planOf(program, args);
+  let own = args;
+  let shift = extra.length;
+  const first = args[0] ?? "";
+  if (TARS.has(program) && first !== "" && !first.startsWith("-")) {
+    // tar spells out an old-style first word (cf x.tar) before it puts TAR_OPTIONS in front
+    /** @type {string[]} */
+    const exploded = [];
+    let next = 1;
+    for (const letter of first) {
+      exploded.push(`-${letter}`);
+      if (TAR_VALUE_LETTERS.includes(letter) && next < args.length) exploded.push(args[next++] ?? "");
+    }
+    own = [...exploded, ...args.slice(next)];
+    shift += exploded.length - next;
+  }
+  const plan = planOf(program, [...extra, ...own]);
+  return plan && { ...plan, patterns: new Set([...plan.patterns].map((k) => k - shift)) };
+}
+
+/**
  * @param {string} program @param {string[]} args @returns {ReaderPlan | undefined}
  */
-function readerPlan(program, args) {
+function planOf(program, args) {
   if (DIFFS.has(program)) {
     const p = parseOptions(args, "xXIFLUCWDS", DIFF_VALUE_FLAGS, 0, DIFF_LONGS);
     if (!hasOption(p, ["-r", "-R", "--recursive"]) || hasOption(p, ["-q", "--brief"])) return undefined;
