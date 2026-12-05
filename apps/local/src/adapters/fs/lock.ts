@@ -28,14 +28,18 @@
  * no create got past the refusal and no lock file is there, nothing held the name:
  * Windows refuses designIQ new files in that folder (Controlled folder access, the
  * folder's permissions), and the refusal says so (content/locked-out) instead of
- * blaming another designIQ process. Elsewhere they are errors.
+ * blaming another designIQ process. Elsewhere they are errors. The removals of a
+ * lock and of a takeover marker wait out a scan that holds the file there
+ * (held-file.ts), so a lock this process released never stays behind to hold off
+ * its own next save.
  */
 import { createHash, randomUUID } from "node:crypto";
-import { closeSync, lstatSync, openSync, readFileSync, unlinkSync, utimesSync, writeSync } from "node:fs";
+import { closeSync, lstatSync, openSync, readFileSync, utimesSync, writeSync } from "node:fs";
 import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 
 import { Refusal } from "../../domain/refusal.ts";
+import { unlinkSyncQuietly } from "./held-file.ts";
 
 export const LOCK_SUFFIX = ".designiq-lock";
 /** how long a saver waits for a lock */
@@ -150,26 +154,18 @@ function takeOver(lock: string, id: string, staleMs: number, platform: string): 
   if (tryCreate(marker, mine, platform) !== "created") {
     // another waiter is taking it over; a marker it left behind when it crashed goes stale too
     const left = identity(marker, staleMs);
-    if (left?.stale) {
-      try {
-        unlinkSync(marker);
-      } catch {
-        /* gone meanwhile */
-      }
-    }
+    if (left?.stale) unlinkSyncQuietly(marker, platform);
     return false;
   }
   try {
     const now = identity(lock, staleMs);
     if (now === undefined) return true;
     if (now.id !== id || !now.stale) return false;
-    return removed(lock);
+    return unlinkSyncQuietly(lock, platform);
   } finally {
-    try {
-      unlinkSync(marker);
-    } catch {
-      /* gone meanwhile */
-    }
+    // on Windows a scan may hold the marker for a moment: one left behind would hold off the next takeover of a
+    // lock with this identity until it is stale
+    unlinkSyncQuietly(marker, platform);
   }
 }
 
@@ -196,16 +192,6 @@ function lockedOut(shown: string, errno: string): Refusal {
     undefined,
     { path: shown, errno },
   );
-}
-
-/** unlink `file`; true when it is gone (removed now, or gone meanwhile), false when it stays (EPERM, EISDIR) */
-function removed(file: string): boolean {
-  try {
-    unlinkSync(file);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "ENOENT";
-  }
 }
 
 /**
@@ -269,13 +255,9 @@ export async function withFileLock<T>(
     return await fn();
   } finally {
     clearInterval(refresh);
-    // only our own lock: one taken over meanwhile is someone else's now
-    if (readOwner(lock)?.nonce === me.nonce) {
-      try {
-        unlinkSync(lock);
-      } catch {
-        /* gone meanwhile */
-      }
-    }
+    // only our own lock: one taken over meanwhile is someone else's now. On Windows a scan that holds the lock
+    // file just written refuses its removal for a moment: a lock left behind would hold off every save of this
+    // file, this process's own included, until it went stale
+    if (readOwner(lock)?.nonce === me.nonce) unlinkSyncQuietly(lock, platform);
   }
 }
