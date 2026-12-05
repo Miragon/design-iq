@@ -12,6 +12,7 @@ import { pathToFileURL } from "node:url";
 
 import { fsFolderProbe } from "../src/adapters/fs/folder-probe.ts";
 import {
+  expandHome,
   findContentRoot,
   type FolderEnv,
   FolderState,
@@ -140,14 +141,44 @@ test("use_folder and root refuse a relative path, a missing folder and a folder 
   const plain = join(base, "plain");
   mkdirSync(plain);
   for (const [path, words] of [
-    ["~/repo", "not an absolute path"],
+    ["~someone/repo", "not an absolute path"],
     ["repo", "not an absolute path"],
+    ["~/nowhere", "does not exist"],
     [join(base, "missing"), "does not exist"],
     [plain, "no designiq.yml"],
   ] as const) {
     const answer = folders.pin(path);
     assert.ok(!answer.ok && answer.code === "folder/invalid-root" && answer.message.includes(words), path);
   }
+});
+
+test('"~", "$HOME" and "${HOME}" stand for the server\'s home folder in `root` and use_folder; the ceiling stays', async () => {
+  const { home, repo } = sandbox();
+  const shop = repo("home/projects/shop");
+  for (const spelling of ["~/projects/shop", "$HOME/projects/shop", "${HOME}/projects/shop", " ~/projects/shop/ "]) {
+    const pinned = state({ home }).pin(spelling);
+    assert.ok(pinned.ok && pinned.root === shop, `use_folder ${spelling}`);
+    const argued = await state({ home }).resolve({ root: spelling });
+    assert.ok(argued.ok && argued.root === shop && argued.via === "root", `root ${spelling}`);
+  }
+  const inside = await state({ home }).resolve({ root: "~/projects/shop/processes" });
+  assert.ok(inside.ok && inside.root === shop, "a folder inside the repository, searched upward");
+  for (const spelling of ["~", "~/", "$HOME", "${HOME}"]) {
+    const answer = state({ home }).pin(spelling);
+    assert.ok(!answer.ok && answer.code === "folder/invalid-root", spelling);
+    assert.ok(
+      !answer.ok && answer.message.includes(`${home} is the home folder`),
+      `${spelling}: the home folder, by its path`,
+    );
+  }
+  const elsewhere = state({ home }).pin("~/projects");
+  assert.ok(
+    !elsewhere.ok && elsewhere.message.includes(join(home, "projects")),
+    "a refusal names the folder it resolved to",
+  );
+  assert.equal(expandHome("~/a", "/h"), "/h/a");
+  assert.equal(expandHome("$HOMEWORK/a", "/h"), "$HOMEWORK/a", "only the whole word");
+  assert.equal(expandHome("/srv/~/a", "/h"), "/srv/~/a", "only at the start");
 });
 
 test("the $HOME ceiling: no search reaches the home folder or above it, and neither is ever a root", async () => {
