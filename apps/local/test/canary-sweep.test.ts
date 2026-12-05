@@ -18,7 +18,7 @@
  * fixture, the tool and the case, never a canary or the file's text.
  */
 import assert from "node:assert/strict";
-import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -27,7 +27,8 @@ import { byExtension } from "@designiq/notations";
 
 import { rootIdOf } from "../src/domain/folder.ts";
 import { bpmnProcess, canary } from "./fixtures.ts";
-import { exampleCopy, FILE_SYNTAX, leaks, OPEN_TOOLS, type Recorded, Session } from "./mcp-session.ts";
+import { exampleCopy, FILE_SYNTAX, homeDir, leaks, OPEN_TOOLS, type Recorded, Session } from "./mcp-session.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const REPO = fileURLToPath(new URL("../../..", import.meta.url));
 const fixture = (path: string): string => readFileSync(join(REPO, path), "utf8");
@@ -379,6 +380,42 @@ test("a BPMN element's vendor attributes and extension elements show by name, ne
   assert.match(around!, /task Task_1 "Check order" \[x:note, x:prop\]/);
   assert.match(byAttribute!, /task Task_1 "Check order" \(in vendor_slots\) \[x:note\]/);
   assert.match(byBody!, /task Task_1 "Check order" \(in vendor_slots\) \[x:prop\]/);
+});
+
+test("the start answer, the designIQ workspace and the recent folders name paths, never a model's text", async () => {
+  const env = { HOME: homeDir(), DESIGNIQ_STATE_DIR: tempDir("designiq-state-") };
+  const workspace = join(realpathSync.native(env.HOME), "designIQ");
+  const chat = await Session.open("workspace chat", recorded, { kind: "mcpb", ui: true, env, cwd: "/" });
+  sessions.push(chat);
+  const start = await chat.call("list_models");
+  assert.equal(start.structured?.code, "folder/not-found", "workspace chat: the start answer");
+  const made = await chat.call("init_content_repo", { path: "~/designIQ", confirmed: true });
+  assert.equal(made.isError, false, "workspace chat: init_content_repo made the workspace");
+  const c = hide();
+  writeFileSync(
+    join(workspace, "hidden.bpmn"),
+    bpmnProcess("hidden", "hidden").replace("?>\n", () => `?>\n<!-- ${c} -->\n`),
+  );
+  assert.ok(readFileSync(join(workspace, "hidden.bpmn"), "utf8").includes(c), "fixture: the canary is planted");
+  const listed = await chat.call("list_models", { root: workspace });
+  assert.equal(listed.isError, false, "workspace chat: list_models in the workspace");
+  // a second folder, used in another session: two recent folders, so the next chat gets the start answer
+  const code = await Session.open("recents plugin", recorded, { kind: "plugin", env });
+  sessions.push(code);
+  assert.equal((await code.call("use_folder", { path: content })).isError, false, "recents plugin: use_folder");
+  const next = await Session.open("next chat", recorded, { kind: "mcpb", env, cwd: "/" });
+  sessions.push(next);
+  const offered = await next.call("get_outline", { path: "hidden.bpmn" });
+  assert.equal(offered.structured?.code, "folder/not-found", "next chat: the start answer");
+  assert.deepEqual(offered.structured?.recents, [realpathSync.native(content), workspace]);
+  await next.call("whereami");
+  await next.call("use_folder", { path: workspace });
+  await code.call("whereami");
+  const state = readdirSync(env.DESIGNIQ_STATE_DIR).map((f) => readFileSync(join(env.DESIGNIQ_STATE_DIR, f), "utf8"));
+  assert.ok(
+    state.every((text) => !hidden.some((h) => text.includes(h)) && !text.includes("<bpmn")),
+    "the state file holds paths only",
+  );
 });
 
 // ── the sweep ───────────────────────────────────────────────────────────────

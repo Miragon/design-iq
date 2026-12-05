@@ -7,24 +7,27 @@
  * there stay as they are, whatever their encoding, and a failed write cannot
  * truncate the file. A .gitignore that is no regular file (a symlink, a folder) or
  * cannot be written is left alone and reported as skipped: designiq.yml exists by
- * then, so the init has succeeded.
+ * then, so the init has succeeded. With `createFolder` (the designIQ workspace) the
+ * folder is made first: its last segment only, in a parent that exists as the disk
+ * spells it, so no link on the way leads the folder elsewhere.
  */
-import { appendFileSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { appendFileSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 import { CONTENT_CONFIG_FILE, modelsFolderRefusal, resolveContentConfigFile } from "@designiq/notations/content";
 import { stringify } from "yaml";
 
 import { gitignoreAppendix } from "../../domain/content-config.ts";
 import { Refusal } from "../../domain/refusal.ts";
-import type { InitOutcome, RepoInit } from "../../ports/repo-init.ts";
+import type { InitOutcome, RepoInit, RepoInitOptions } from "../../ports/repo-init.ts";
 import { createExclusive } from "./create-file.ts";
 
 const HEADER =
   "# designiq.yml marks this folder as a designIQ content repository; `models` names the folder the models live in\n";
 
 export const fsRepoInit: RepoInit = {
-  create(dir: string, models: string): InitOutcome {
+  create(dir: string, models: string, options: RepoInitOptions = {}): InitOutcome {
+    const createdFolder = options.createFolder === true && makeFolder(dir);
     let root: string;
     try {
       root = realpathSync.native(dir);
@@ -54,9 +57,37 @@ export const fsRepoInit: RepoInit = {
       models,
       modelsExists: kind === "dir",
       gitignore: updateGitignore(join(root, ".gitignore")),
+      createdFolder,
     };
   },
 };
+
+/** `dir`'s last segment, made in its parent, which must exist as spelled; false when a folder is there already */
+function makeFolder(dir: string): boolean {
+  const parent = dirname(dir);
+  let real: string;
+  try {
+    real = realpathSync.native(parent);
+  } catch {
+    throw new Refusal("init/not-found", `The folder ${parent} does not exist.`);
+  }
+  if (real !== parent) {
+    throw new Refusal(
+      "init/refused-folder",
+      `designIQ creates ${dir} only in ${parent} itself, and that path leads to ${real} now.`,
+    );
+  }
+  try {
+    mkdirSync(dir);
+    return true;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "EEXIST" && lstatSync(dir).isDirectory()) return false;
+    if ((e as NodeJS.ErrnoException).code === "EEXIST") {
+      throw new Refusal("init/not-found", `${dir} is there, but it is not a folder.`);
+    }
+    throw e;
+  }
+}
 
 /** what is at `path`, a link followed: a folder, something else, or nothing */
 function entryKind(path: string): "dir" | "other" | undefined {

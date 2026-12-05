@@ -3,7 +3,8 @@
  *   whereami           diagnostics: what the server sees and which folder it uses;
  *                      paths and names only, never file text or the widget key
  *   use_folder         pins a content repository for this process
- *   init_content_repo  writes a designiq.yml, only after the user agreed
+ *   init_content_repo  writes a designiq.yml, only after the user agreed; makes the
+ *                      designIQ workspace's folder when it is missing
  */
 import { isAbsolute, resolve } from "node:path";
 
@@ -21,6 +22,7 @@ import {
   RULE_NAMES,
   ruleLine,
   within,
+  type WorkspaceFacts,
 } from "../domain/folder.ts";
 import { Refusal } from "../domain/refusal.ts";
 import { refusalFacts, type ToolContext } from "./context.ts";
@@ -108,20 +110,24 @@ export function registerFolderTools(server: McpServer, tc: ToolContext): void {
       description:
         "designIQ: make a folder a designIQ content repository by writing its designiq.yml (models folder " +
         '`models`, default "processes") and adding designIQ\'s lock and temporary files to .gitignore. Never over ' +
-        "an existing designiq.yml. Only after the user agreed: ask the user in the chat first and pass " +
+        "an existing designiq.yml. The designIQ workspace (~/designIQ) is made when it is missing, with models " +
+        'folder "."; no other folder is. Only after the user agreed: ask the user in the chat first and pass ' +
         "`confirmed: true` once they said yes to this folder. Where this client shows confirmation forms, designIQ " +
         "asks in one as well, and the user's answer there decides.",
       inputSchema: z.object({
         path: z
           .string()
           .describe(
-            'absolute path of the folder (the user\'s project folder, a root of this conversation; "~/" for the ' +
-              "home folder)",
+            "absolute path of the folder (the user's project folder, a root of this conversation, the designIQ " +
+              'workspace; "~/" for the home folder)',
           ),
         models: z
           .string()
           .optional()
-          .describe('the models folder, relative to `path` (default "processes"; "." is the folder itself)'),
+          .describe(
+            'the models folder, relative to `path` (default "processes", in the designIQ workspace "."; "." is the ' +
+              "folder itself)",
+          ),
         confirmed: z
           .boolean()
           .optional()
@@ -142,28 +148,52 @@ export function registerFolderTools(server: McpServer, tc: ToolContext): void {
           );
         }
         const abs = resolve(raw);
-        if (!deps.probe.isDirectory(abs)) throw new Refusal("init/not-found", `The folder ${abs} does not exist.`);
-        const dir = deps.probe.canonical(abs);
+        const workspace = folders.workspace();
+        const offered = workspace !== undefined && !("refused" in workspace) ? workspace : undefined;
+        let dir: string;
+        // the one folder init_content_repo makes: the designIQ workspace, after the user's yes below
+        let createFolder = false;
+        if (deps.probe.isDirectory(abs)) dir = deps.probe.canonical(abs);
+        else if (offered !== undefined && folders.namesWorkspace(abs)) {
+          dir = offered.path;
+          createFolder = true;
+        } else {
+          const why =
+            workspace !== undefined && "refused" in workspace && folders.namesWorkspace(abs)
+              ? `, and designIQ sets up no workspace there: it ${workspace.refused}.`
+              : offered !== undefined
+                ? `; init_content_repo creates no folder but the designIQ workspace ${offered.path}.`
+                : ".";
+          throw new Refusal("init/not-found", `The folder ${abs} does not exist${why}`, undefined, {
+            folder: abs,
+            workspace: workspace ?? null,
+          });
+        }
         const refused = refusedRoot(dir, deps.probe.canonical(resolve(deps.env.home)));
         if (refused !== undefined) {
           throw new Refusal("init/refused-folder", `${abs} ${refused}, which is never a designIQ content repository.`);
         }
-        const folder = modelsFolderOf(models);
+        const isWorkspace = offered !== undefined && folders.namesWorkspace(dir);
+        // the workspace's models are the folder itself: a file dropped there is a model at once
+        const folder = modelsFolderOf(models ?? (isWorkspace ? "." : undefined));
         if (!folder.ok) throw new Refusal("init/models-folder", folder.message);
-        const existing = deps.probe.configFileAt(dir);
+        const existing = createFolder ? undefined : deps.probe.configFileAt(dir);
         if (existing !== undefined) {
           throw new Refusal("init/exists", `${dir} is a designIQ content repository already (${existing}).`);
         }
 
         // the form where the client shows one; where nobody saw it, the yes the user gave in the chat
         // (docs/local-designiq-design.md#confirmation-forms)
+        const what = createFolder ? `the folder ${dir} with designiq.yml` : `designiq.yml in ${dir}`;
         const label = "Create designiq.yml";
         const subject = `init_content_repo ${dir}`;
         const form = await tc.askUser({
           subject,
-          message:
-            `Create a designIQ content repository in ${dir}? designIQ writes designiq.yml there (models folder ` +
-            `"${folder.folder}") and adds its lock and temporary files to .gitignore.`,
+          message: createFolder
+            ? `Create the folder ${dir} as a designIQ content repository? designIQ creates it, writes designiq.yml ` +
+              `there (models folder "${folder.folder}") and adds its lock and temporary files to .gitignore.`
+            : `Create a designIQ content repository in ${dir}? designIQ writes designiq.yml there (models folder ` +
+              `"${folder.folder}") and adds its lock and temporary files to .gitignore.`,
           label,
         });
         if (form.outcome === "no") {
@@ -172,7 +202,7 @@ export function registerFolderTools(server: McpServer, tc: ToolContext): void {
             form.action === "decline"
               ? "Do not ask again unless the user brings it up; then call init_content_repo again, and they can " +
                 "agree in the form: a yes in the chat does not override a no there."
-              : `If they still want designiq.yml in ${dir}, call init_content_repo again: the form shows again, and ` +
+              : `If they still want ${what}, call init_content_repo again: the form shows again, and ` +
                 "only a yes there counts.";
           throw new Refusal("init/declined", `${noWords(form, { label })}; nothing was written. ${next}`, undefined, {
             form,
@@ -184,9 +214,9 @@ export function registerFolderTools(server: McpServer, tc: ToolContext): void {
           if (earlier !== undefined) {
             throw new Refusal(
               "init/declined",
-              `${noWords(earlier, { about: `for designiq.yml in ${dir} earlier`, label })}, and no answer to this ` +
+              `${noWords(earlier, { about: `for ${what} earlier`, label })}, and no answer to this ` +
                 "call's form counts as theirs. A yes in the chat does not override a no in the form, so nothing was " +
-                `written. If the user wants designiq.yml in ${dir}, call init_content_repo again: only a yes in the ` +
+                `written. If the user wants ${what}, call init_content_repo again: only a yes in the ` +
                 "form counts now.",
               undefined,
               { form, declinedBefore: earlier },
@@ -195,7 +225,7 @@ export function registerFolderTools(server: McpServer, tc: ToolContext): void {
           if (confirmed !== true) {
             throw new Refusal(
               "init/unconfirmed",
-              `${unseenWords(form)} Ask the user in the chat whether designIQ may create designiq.yml in ${dir} ` +
+              `${unseenWords(form)} Ask the user in the chat whether designIQ may create ${what} ` +
                 `(models folder "${folder.folder}"); call init_content_repo again with confirmed: true only after ` +
                 "they said yes.",
               undefined,
@@ -206,7 +236,8 @@ export function registerFolderTools(server: McpServer, tc: ToolContext): void {
           if (!named.some((n) => within(n, dir))) {
             throw new Refusal(
               "init/not-named",
-              `${dir} is not a folder this client named (its roots, the project folder, the working directory: ` +
+              `${dir} is not a folder this client named (its roots, the project folder, the working directory, the ` +
+                "designIQ workspace: " +
                 `${named.length > 0 ? named.join(", ") : "none"}), and a yes in the chat counts only there. Ask the ` +
                 "user for the folder of this conversation.",
               undefined,
@@ -215,8 +246,11 @@ export function registerFolderTools(server: McpServer, tc: ToolContext): void {
           }
         }
 
-        const out = deps.repoInit.create(dir, folder.folder);
-        deps.log(`created ${out.configFile} in ${out.root} (models folder "${out.models}")`);
+        const out = deps.repoInit.create(dir, folder.folder, { createFolder });
+        folders.remember(out.root);
+        deps.log(
+          `created ${out.createdFolder ? "the folder with " : ""}${out.configFile} in ${out.root} (models folder "${out.models}")`,
+        );
         const modelsNote = out.modelsExists
           ? ""
           : `, which does not exist yet: create_model makes it with the first model`;
@@ -231,8 +265,12 @@ export function registerFolderTools(server: McpServer, tc: ToolContext): void {
           form.outcome === "yes"
             ? " The user agreed in designIQ's confirmation form."
             : ` The user's yes in the chat counted: ${form.why}.`;
+        const where = isWorkspace ? `the designIQ workspace ${out.root}` : out.root;
+        const made = out.createdFolder
+          ? `Created ${where} with ${out.configFile}`
+          : `Created ${out.configFile} in ${where}`;
         const text =
-          `Created ${out.configFile} in ${out.root} (models folder "${out.models}"${modelsNote}).${gitignore}${how} ` +
+          `${made} (models folder "${out.models}"${modelsNote}).${gitignore}${how} ` +
           `Pass root "${out.root}" to work on it.`;
         return modelResult(text, {
           root: out.root,
@@ -240,6 +278,8 @@ export function registerFolderTools(server: McpServer, tc: ToolContext): void {
           configFile: out.configFile,
           models: out.models,
           modelsExists: out.modelsExists,
+          createdFolder: out.createdFolder,
+          workspace: isWorkspace,
           gitignore: out.gitignore,
           confirmedBy,
           form,
@@ -303,6 +343,11 @@ function whereamiResult(tc: ToolContext, current: FolderAnswer, report: FolderRe
     typeof report.otherRoots === "number"
       ? `other folders this process used: ${report.otherRoots}`
       : `other folders this process used: ${report.otherRoots.length > 0 ? report.otherRoots.join(", ") : "none"}`,
+    `designIQ workspace: ${workspaceWords(report.workspace)}`,
+    // the mcpb kind counts them, as the other roots: one process may serve several conversations
+    `recent folders: ${typeof report.recents === "number" ? report.recents : report.recents.length}` +
+      (report.stateFile !== undefined ? ` (state file ${report.stateFile})` : " (none kept)") +
+      (typeof report.recents !== "number" && report.recents.length > 0 ? `: ${report.recents.join(", ")}` : ""),
   ];
   if (!current.ok) lines.push("", current.message);
   const text = lines.join("\n");
@@ -333,7 +378,17 @@ function whereamiResult(tc: ToolContext, current: FolderAnswer, report: FolderRe
       ...report,
       pin: report.pin ?? null,
       detected: report.detected ?? null,
+      workspace: report.workspace ?? null,
+      stateFile: report.stateFile ?? null,
       rules: report.rules.map((rule) => ({ ...rule, name: RULE_NAMES[rule.id] })),
     },
   });
+}
+
+/** whereami's words for the designIQ workspace */
+function workspaceWords(w: WorkspaceFacts | undefined): string {
+  if (w === undefined) return "none";
+  if ("refused" in w) return `${w.path} (not offered: it ${w.refused})`;
+  const state = w.exists ? (w.hasConfig ? "exists, with designiq.yml" : "exists, without designiq.yml") : "not created";
+  return `${w.path} (${state})`;
 }

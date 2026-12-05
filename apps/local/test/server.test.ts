@@ -637,6 +637,9 @@ interface WhereamiStructured {
     rootsHistory: Array<{ at: string; trigger: string; result: string }>;
     listChanged: number;
     otherRoots: string[] | number;
+    workspace: { path: string; exists: boolean; hasConfig: boolean } | { path: string; refused: string } | null;
+    recents: string[] | number;
+    stateFile: string | null;
   };
 }
 
@@ -726,6 +729,23 @@ function assertWhereamiMirrored(label: string, answer: { text: string; structure
     typeof f.otherRoots === "number" ? String(f.otherRoots) : f.otherRoots.join(", ") || "none",
     "other folders",
   );
+  const w = f.workspace;
+  same(
+    next("designIQ workspace: "),
+    w === null
+      ? "none"
+      : "refused" in w
+        ? `${w.path} (not offered: it ${w.refused})`
+        : `${w.path} (${w.exists ? (w.hasConfig ? "exists, with designiq.yml" : "exists, without designiq.yml") : "not created"})`,
+    "designIQ workspace",
+  );
+  same(
+    next("recent folders: "),
+    (typeof f.recents === "number" ? String(f.recents) : String(f.recents.length)) +
+      (f.stateFile !== null ? ` (state file ${f.stateFile})` : " (none kept)") +
+      (typeof f.recents !== "number" && f.recents.length > 0 ? `: ${f.recents.join(", ")}` : ""),
+    "recent folders",
+  );
   assert.equal(i, lines.length, `${label}: whereami has no line structuredContent leaves out`);
   if (cut >= 0) same(answer.text.slice(cut + 2), c.message ?? "", "refusal");
 }
@@ -750,6 +770,71 @@ test("whereami: structuredContent states every fact of its text (Claude Code sho
   const where = (await plugin.call("whereami")).structured as unknown as WhereamiStructured;
   assert.match(where.modelerWidgets, /^none in the plugin kind/, "plugin: no widgets, in words");
   assert.match(String(where.protocol), /^\d{4}-\d{2}-\d{2}$/, "the negotiated protocol");
+});
+
+test("the start answer offers the designIQ workspace and the recent folders; whereami shows both", async () => {
+  const home = homeDir();
+  const state = tempDir("designiq-state-");
+  const env = { HOME: home, DESIGNIQ_STATE_DIR: state };
+  const stateFile = join(state, "state.json");
+  const one = realpathSync.native(makeRepo({ "processes/one.bpmn": bpmnProcess("one", "one") }));
+  const two = realpathSync.native(makeRepo({ "processes/two.bpmn": bpmnProcess("two", "two") }));
+  const code = await open("recents plugin", { kind: "plugin", env });
+  for (const root of [one, two]) {
+    const used = await code.call("use_folder", { path: root });
+    assert.ok(!used.isError, `use_folder ${root}`);
+  }
+  const kept = JSON.parse(readFileSync(stateFile, "utf8")) as {
+    version: number;
+    folders: Array<Record<string, unknown>>;
+  };
+  assert.equal(kept.version, 1);
+  assert.deepEqual(
+    kept.folders.map((f) => f.path),
+    [two, one],
+    "the state file: the folders use_folder used, newest first",
+  );
+  for (const f of kept.folders) assert.deepEqual(Object.keys(f).sort(), ["lastUsed", "path"], "paths and times only");
+
+  // a desktop chat: no roots, the working directory /, nothing named
+  const workspace = join(realpathSync.native(home), "designIQ");
+  const desk = await open("recents mcpb", { kind: "mcpb", env, cwd: "/" });
+  const start = await desk.call("list_models");
+  assert.equal(start.structured?.code, "folder/not-found");
+  for (const root of [two, one]) {
+    assert.ok(
+      start.text.includes(`- a recent designIQ folder ${root}: call use_folder with path "${root}".`),
+      "a recent folder",
+    );
+  }
+  assert.ok(
+    start.text.includes(
+      `- the designIQ workspace ${workspace} (created with its designiq.yml when they say yes): call ` +
+        `init_content_repo with path "${workspace}" and confirmed: true once they said yes.`,
+    ),
+    "the workspace",
+  );
+  assert.deepEqual(start.structured?.recents, [two, one], "structuredContent: the recent folders");
+  assert.deepEqual(start.structured?.workspace, { path: workspace, exists: false, hasConfig: false });
+  assert.ok(!existsSync(workspace), "nothing is created before the user's yes");
+
+  const line = (text: string, prefix: string): string =>
+    text.split("\n").find((l) => l.startsWith(prefix)) ?? `(no line ${prefix})`;
+  const deskWhere = await desk.call("whereami");
+  assertWhereamiMirrored("recents mcpb", deskWhere);
+  assert.equal(line(deskWhere.text, "designIQ workspace: "), `designIQ workspace: ${workspace} (not created)`);
+  assert.equal(
+    line(deskWhere.text, "recent folders: "),
+    `recent folders: 2 (state file ${stateFile})`,
+    "mcpb: the count only",
+  );
+  const codeWhere = await code.call("whereami");
+  assertWhereamiMirrored("recents plugin", codeWhere);
+  assert.equal(
+    line(codeWhere.text, "recent folders: "),
+    `recent folders: 2 (state file ${stateFile}): ${two}, ${one}`,
+    "plugin: the paths",
+  );
 });
 
 test("whereami: the plugin kind with a client that declares the UI extension says that no modeler can show", async () => {
@@ -982,6 +1067,81 @@ test("init_content_repo writes designiq.yml and .gitignore only after the user a
   assert.ok(existsSync(join(declinedDir, "designiq.yml")), "written");
 });
 
+test('init_content_repo makes the missing designIQ workspace after the user\'s yes, models ".", in a chat without folders', async () => {
+  const home = homeDir();
+  const state = tempDir("designiq-state-");
+  const workspace = join(realpathSync.native(home), "designIQ");
+  // Claude Desktop's chat: the mcpb kind, no roots, no forms, the working directory /
+  const chat = await open("workspace chat", {
+    kind: "mcpb",
+    ui: true,
+    env: { HOME: home, DESIGNIQ_STATE_DIR: state },
+    cwd: "/",
+  });
+  const start = await chat.call("create_model", { path: "auftragsannahme.bpmn" });
+  assert.equal(start.structured?.code, "folder/not-found");
+  assert.ok(start.text.includes(`init_content_repo with path "${workspace}" and confirmed: true`), "the offer");
+
+  const unconfirmed = await chat.call("init_content_repo", { path: "~/designIQ" });
+  assert.equal(unconfirmed.structured?.code, "init/unconfirmed", "no yes yet");
+  assert.ok(
+    unconfirmed.text.includes(
+      `whether designIQ may create the folder ${workspace} with designiq.yml (models folder ".")`,
+    ),
+    "the question names the folder it creates",
+  );
+  assert.ok(!existsSync(workspace), "no folder before the yes");
+  const elsewhere = await chat.call("init_content_repo", { path: "~/elsewhere", confirmed: true });
+  assert.equal(elsewhere.structured?.code, "init/not-found", "no other folder is created");
+  assert.ok(elsewhere.text.includes(`creates no folder but the designIQ workspace ${workspace}`), elsewhere.text);
+  assert.ok(!existsSync(join(home, "elsewhere")));
+
+  const created = await chat.call("init_content_repo", { path: "~/designIQ", confirmed: true });
+  assert.ok(!created.isError, `init_content_repo answered (${String(created.structured?.code ?? "")})`);
+  assert.ok(
+    created.text.startsWith(`Created the designIQ workspace ${workspace} with designiq.yml (models folder ".").`),
+    created.text,
+  );
+  assert.deepEqual(
+    [
+      created.structured?.root,
+      created.structured?.models,
+      created.structured?.createdFolder,
+      created.structured?.workspace,
+    ],
+    [workspace, ".", true, true],
+    "structuredContent: the folder, its models folder, made now, the workspace",
+  );
+  assert.match(disk(workspace, "designiq.yml"), /^models: \.$/m, "models: .");
+  assert.ok(existsSync(join(workspace, ".gitignore")), ".gitignore");
+  const kept = JSON.parse(readFileSync(join(state, "state.json"), "utf8")) as { folders: Array<{ path: string }> };
+  assert.deepEqual(
+    kept.folders.map((f) => f.path),
+    [workspace],
+    "the workspace is a recent folder",
+  );
+  const model = await chat.call("create_model", { path: "auftragsannahme.bpmn", root: workspace });
+  assert.ok(!model.isError, `create_model in the workspace (${String(model.structured?.code ?? "")})`);
+  assert.ok(existsSync(join(workspace, "auftragsannahme.bpmn")), "the model, in the models folder .");
+  assert.deepEqual(readdirSync(home), ["designIQ"], "nothing else written in the home folder");
+  const again = await chat.call("init_content_repo", { path: "~/designIQ", confirmed: true });
+  assert.equal(again.structured?.code, "init/exists", "never over its designiq.yml");
+
+  // a home folder below Documents: no workspace, and init says why
+  const documents = join(homeDir(), "Documents");
+  mkdirSync(documents);
+  const synced = await open("workspace refused", { kind: "mcpb", env: { HOME: documents }, cwd: "/" });
+  const refused = await synced.call("init_content_repo", { path: "~/designIQ", confirmed: true });
+  assert.equal(refused.structured?.code, "init/not-found");
+  assert.ok(
+    refused.text.includes(
+      `and designIQ sets up no workspace there: it lies in ${realpathSync.native(documents)}, a folder`,
+    ),
+    refused.text,
+  );
+  assert.ok(!existsSync(join(documents, "designIQ")));
+});
+
 // ── protocol hygiene ────────────────────────────────────────────────────────
 
 test("schema errors do not echo the arguments", async () => {
@@ -1003,7 +1163,7 @@ test("schema errors do not echo the arguments", async () => {
 
 test("stdout carries the MCP protocol only, also while @designiq/decisions loads", async () => {
   const child = spawn(process.execPath, [SERVER, "--kind", "plugin", "--root", content], {
-    env: { PATH: process.env.PATH ?? "", HOME: homeDir() },
+    env: { PATH: process.env.PATH ?? "", HOME: homeDir(), DESIGNIQ_STATE_DIR: tempDir("designiq-state-") },
     cwd: tempDir("designiq-cwd-"),
     stdio: ["pipe", "pipe", "pipe"],
   });

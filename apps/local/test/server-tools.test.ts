@@ -653,7 +653,7 @@ test("the BPMN engine: its worker URL is injectable, and the server ends with th
   assert.equal(failed.structured?.code, "bpmn-engine/failed", "a missing worker: the engine did not start");
 
   const child = spawn(process.execPath, [SERVER, "--kind", "plugin", "--root", content], {
-    env: { PATH: process.env.PATH ?? "", HOME: homeDir() },
+    env: { PATH: process.env.PATH ?? "", HOME: homeDir(), DESIGNIQ_STATE_DIR: tempDir("designiq-state-") },
     cwd: tempDir("designiq-cwd-"),
     stdio: ["pipe", "pipe", "pipe"],
   });
