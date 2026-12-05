@@ -12,7 +12,16 @@ import { z } from "zod";
 
 import { duration, unseenWords } from "../domain/confirmation.ts";
 import { modelsFolderOf } from "../domain/content-config.ts";
-import { type FolderAnswer, type FolderReport, refusedRoot, RULE_NAMES, ruleLine, within } from "../domain/folder.ts";
+import {
+  expandHome,
+  type FolderAnswer,
+  type FolderReport,
+  PATH_HINT,
+  refusedRoot,
+  RULE_NAMES,
+  ruleLine,
+  within,
+} from "../domain/folder.ts";
 import { Refusal } from "../domain/refusal.ts";
 import type { ToolContext } from "./context.ts";
 import { guarded } from "./errors.ts";
@@ -23,7 +32,8 @@ export const rootArg = z
   .optional()
   .describe(
     "absolute path of the folder this conversation works in (the content repository or a folder inside it; " +
-      "designiq.yml is searched upward). Omit to use the folder use_folder pinned or the server detected.",
+      'designiq.yml is searched upward; "~/" stands for the home folder). Omit to use the folder use_folder ' +
+      "pinned or the server detected.",
   );
 
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
@@ -63,9 +73,10 @@ export function registerFolderTools(server: McpServer, tc: ToolContext): void {
         "designiq.yml, to a folder inside one (designiq.yml is searched upward, like git), or to the designiq.yml " +
         "itself. Call it when no folder was found, with the path the user names or the folder attached to this " +
         "conversation, or when a tool listed several candidate folders and the user picked one. A folder without " +
-        'a designiq.yml is refused ("~" is not expanded). The folder stays in use until the next use_folder.',
+        'a designiq.yml is refused. "~/" stands for the home folder. The folder stays in use until the next ' +
+        "use_folder.",
       inputSchema: z.object({
-        path: z.string().describe("absolute folder path, e.g. one from a candidate list"),
+        path: z.string().describe('absolute folder path ("~/" for the home folder), e.g. one from a candidate list'),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
@@ -100,7 +111,10 @@ export function registerFolderTools(server: McpServer, tc: ToolContext): void {
       inputSchema: z.object({
         path: z
           .string()
-          .describe("absolute path of the folder (the user's project folder, a root of this conversation)"),
+          .describe(
+            'absolute path of the folder (the user\'s project folder, a root of this conversation; "~/" for the ' +
+              "home folder)",
+          ),
         models: z
           .string()
           .optional()
@@ -115,11 +129,11 @@ export function registerFolderTools(server: McpServer, tc: ToolContext): void {
     guard(
       "init_content_repo",
       async ({ path, models, confirmed }: { path: string; models?: string; confirmed?: boolean }) => {
-        const raw = path.trim();
+        const raw = expandHome(path.trim(), deps.env.home);
         if (raw === "" || raw.includes("\0") || !isAbsolute(raw)) {
           throw new Refusal(
             "init/invalid-path",
-            `init_content_repo: ${raw || "the path"} is not an absolute folder path ("~" is not expanded; ask the user for the full path).`,
+            `init_content_repo: ${raw || "the path"} is not an absolute folder path. ${PATH_HINT}`,
           );
         }
         const abs = resolve(raw);

@@ -107,6 +107,20 @@ export function usable(value: string | undefined): string | undefined {
   return value !== undefined && value.trim() !== "" && !value.includes("${") ? value.trim() : undefined;
 }
 
+/**
+ * A folder path as people write it: "~", "$HOME" or "${HOME}", alone or before a
+ * separator, stands for `home`, the server's home folder (on Windows a backslash
+ * counts as that separator too).
+ * Anything else, "~someone" included, comes back as it is.
+ */
+export function expandHome(path: string, home: string): string {
+  const lead = /^(?:~|\$HOME|\$\{HOME\})(?=$|[/\\])/.exec(path)?.[0];
+  if (lead === undefined) return path;
+  const rest = path.slice(lead.length);
+  if (rest.startsWith("\\") && sep !== "\\") return path;
+  return `${home}${rest}`;
+}
+
 /** whether `child` is `parent` or lies below it (both absolute, normalized) */
 export function within(parent: string, child: string): boolean {
   const rel = relative(parent, child);
@@ -305,6 +319,9 @@ export interface FolderStateOptions {
   readonly rootsTimeoutMs?: number;
 }
 
+/** how a folder path may be written, for a refusal of one that is not absolute */
+export const PATH_HINT = 'Pass the full folder path; one in the home folder may start with "~/".';
+
 /** the next step a model gets when no folder is found */
 const NEXT_STEP =
   "Ask the user which folder to use, then call use_folder with its absolute path, or pass it as `root`.";
@@ -350,7 +367,8 @@ export class FolderState {
    */
   async resolve(req: { root?: string; write?: boolean; trigger?: string } = {}): Promise<FolderAnswer> {
     const trigger = req.trigger ?? "a tool call";
-    const explicit = usable(req.root);
+    // "${HOME}/x" is the user's spelling, not a value a host left unsubstituted: expanded before `usable` looks
+    const explicit = usable(req.root === undefined ? undefined : expandHome(req.root.trim(), this.#env.home));
     if (explicit !== undefined) {
       const found = this.#searchFrom(explicit, "root");
       if (!found.ok) return found;
@@ -426,7 +444,7 @@ export class FolderState {
     return this.resolve({ root: req.root, trigger: "the modeler" });
   }
 
-  /** use_folder: pin the content repository at or above `path` (absolute; `~` is not expanded) */
+  /** use_folder: pin the content repository at or above `path` (absolute, or starting with "~/") */
   pin(path: string): FolderAnswer {
     const found = this.#searchFrom(path, "use_folder");
     if (!found.ok) return found;
@@ -522,7 +540,7 @@ export class FolderState {
     };
   }
 
-  /** the content root at or above an absolute folder (or a designiq.yml's own path) the caller named */
+  /** the content root at or above an absolute folder (or a designiq.yml's own path) the caller named; "~/" is the home folder */
   #searchFrom(
     raw: string,
     what: "root" | "use_folder",
@@ -532,14 +550,12 @@ export class FolderState {
       code: "folder/invalid-root",
       message,
     });
-    const path = raw.trim();
+    const path = expandHome(raw.trim(), this.#env.home);
     const noun = what === "root" ? "`root`" : "use_folder";
     if (path === "") return refuse(`${noun} needs a folder path.`);
     if (path.includes("\0")) return refuse(`${noun}: the path contains a NUL byte.`);
     if (!isAbsolute(path)) {
-      return refuse(
-        `${noun}: ${path} is not an absolute path. Pass the full folder path ("~" is not expanded; ask the user for it).`,
-      );
+      return refuse(`${noun}: ${path} is not an absolute path. ${PATH_HINT}`);
     }
     const abs = resolve(path);
     let start: string;

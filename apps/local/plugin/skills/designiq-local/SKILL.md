@@ -49,7 +49,7 @@ A model file is a file with a registered extension in the models folder that the
 - The server searches upward from the project directory for a `designiq.yml` (legacy
   `bpmiq.yml`) and stops below `$HOME`. Without one, every tool says which folders it searched.
 - With several candidates, ask the user which one, then pass `root` (an absolute path) to the
-  tools or call `use_folder(path)`.
+  tools or call `use_folder(path)`. A path may start with `~/` for the home folder.
 - `whereami` shows what the server sees (client, roots, the rule that chose the folder, runtime):
   paths and names only.
 - `init_content_repo(path, models?, confirmed?)` writes a `designiq.yml` only after the user has

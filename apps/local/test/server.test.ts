@@ -13,7 +13,7 @@
  */
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -870,6 +870,19 @@ test("init_content_repo writes designiq.yml and .gitignore only after the user a
   assert.equal(created.structured?.gitignore, "updated");
   const twice = await s.call("init_content_repo", { path: project, confirmed: true });
   assert.equal(twice.structured?.code, "init/exists", "never over an existing designiq.yml");
+  // "~" stands for the server's home folder, in init_content_repo and use_folder alike
+  const inHome = join(home, "projects", "shop");
+  mkdirSync(inHome, { recursive: true });
+  const tilde = await open("init tilde", { kind: "plugin", env: { HOME: home, CLAUDE_PROJECT_DIR: inHome } });
+  const viaTilde = await tilde.call("init_content_repo", { path: "~/projects/shop", confirmed: true });
+  assert.ok(!viaTilde.isError, `init_content_repo takes "~/" (${String(viaTilde.structured?.code ?? "")})`);
+  assert.equal(viaTilde.structured?.root, realpathSync.native(inHome));
+  const used = await tilde.call("use_folder", { path: "~/projects/shop" });
+  assert.equal(used.structured?.root, realpathSync.native(inHome), 'use_folder takes "~/"');
+  const listedHere = await tilde.call("list_models", { root: "$HOME/projects/shop" });
+  assert.equal(listedHere.structured?.root, realpathSync.native(inHome), 'root takes "$HOME/"');
+  const atTilde = await tilde.call("init_content_repo", { path: "~", confirmed: true });
+  assert.equal(atTilde.structured?.code, "init/refused-folder", '"~" is the home folder: refused');
   const listed = await s.call("list_models", { root: project });
   assert.equal((listed.structured?.models as unknown[]).length, 0, "the new repository opens");
 
