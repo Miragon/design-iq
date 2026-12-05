@@ -6,7 +6,9 @@
  * A save, in order:
  *   1. the size cap (sizeRefusal), before anything else
  *   2. the server's own checks of the target: the path gate (path-gate.ts), then,
- *      inside the file's lock (lock.ts), that the bytes on disk are kept (bytes.ts)
+ *      inside the file's lock (lock.ts), that the bytes on disk are kept (bytes.ts).
+ *      On Windows a read another program refuses (a holder that denies reading) is
+ *      tried again after the rename's delays, then refused as content/busy
  *   3. a Wardley map's text becomes patchDSL(disk, parseDSL(text)), so the lines
  *      nobody edited stay as they are (the canvas exports canonical DSL); a text
  *      notation's text without CRLF or a BOM gets the file's own (keepEndings, D8:
@@ -20,7 +22,8 @@
  *      before the rename; the new version is the hash of the text written, never
  *      re-read after the rename. On Windows a rename another program refuses (an
  *      editor, a virus scan or a sync client holding the file) is tried again for
- *      about 1.6 s, the second hash before each try, then refused as content/busy
+ *      about 1.6 s, the second hash before each try (a hash the holder refuses is a
+ *      refused try too), then refused as content/busy
  * The gate runs before the compare-and-set, as on the Live Host, so a stale save
  * of a text the gate refuses gets the refusal. Against an editor, which takes no
  * lock, the window is the gap between the second hash and the rename.
@@ -29,7 +32,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 import { baseVersionOf, contentGate, type RefContext, sizeRefusal } from "@designiq/content-core";
-import { ReplaceBusyError, replaceFile, WINDOWS_RENAME_DELAYS_MS } from "@designiq/content-core/replace";
+import { isBusyError, ReplaceBusyError, replaceFile, WINDOWS_RENAME_DELAYS_MS } from "@designiq/content-core/replace";
 import type { ContentConflictWire } from "@designiq/contracts/live-host";
 import { docCodecForPath } from "@designiq/notations/codecs";
 import { scanModels } from "@designiq/notations/content";
@@ -75,6 +78,23 @@ class Changed extends Error {
     this.current = current;
   }
 }
+
+/**
+ * content/busy: another program holds the file on Windows past the wait, against its
+ * replacement or against reading it; the facts are the path, the tries, the last
+ * errno and the time waited
+ */
+function busyRefusal(path: string, attempts: number, errno: string, waitedMs: number): Refusal {
+  return new Refusal(
+    "content/busy",
+    `${path} is open in another program, which keeps Windows from replacing it; close it or wait a moment, then ` +
+      "save again.",
+    undefined,
+    { path, attempts, errno, waitedMs },
+  );
+}
+
+const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
 const CONFLICT_MESSAGE =
   "the document changed since your last read; re-derive your edit against currentContent and retry";
@@ -129,7 +149,7 @@ export class FileContentStore implements ContentStore {
     if (tooLarge) return { ok: false, refused: tooLarge };
     const file = gatePath(repo, path, { intent: "write" });
     return this.#locked(file, async () => {
-      const disk = this.#keptText(file);
+      const disk = await this.#keptText(file);
       const text = this.#incoming(file, path, disk, request);
       const patchedTooLarge = text === request.content ? undefined : sizeRefusal(text, this.#maxBytes);
       if (patchedTooLarge) return { ok: false, refused: patchedTooLarge };
@@ -170,7 +190,7 @@ export class FileContentStore implements ContentStore {
     const tooLarge = sizeRefusal(request.content, this.#maxBytes);
     if (tooLarge) return { ok: false, refused: tooLarge };
     const file = gatePath(repo, path, { intent: "write" });
-    const disk = this.#keptText(file);
+    const disk = await this.#keptText(file);
     const text = this.#incoming(file, path, disk, request);
     const gate = await this.#gate(repo, path, text, request.lint ?? "block");
     if (!gate.ok) {
@@ -233,7 +253,7 @@ export class FileContentStore implements ContentStore {
     if (tooLarge) throw new Refusal(tooLarge.code, `${path}: ${tooLarge.message}`);
     const file = gatePath(repo, path, { intent: "write", kind: "tests" });
     return this.#locked(file, async () => {
-      const disk = this.#keptText(file);
+      const disk = await this.#keptText(file);
       const current = baseVersionOf(disk);
       if (current !== baseVersion) return { ok: false, conflict: conflictOf(path, disk) };
       try {
@@ -258,11 +278,35 @@ export class FileContentStore implements ContentStore {
   }
 
   /** the file's text, refused when its bytes would not survive a save */
-  #keptText(file: GatedFile): string {
-    const bytes = readFileSync(file.real);
+  async #keptText(file: GatedFile): Promise<string> {
+    const bytes = await this.#readWaiting(file);
     const refused = bytesKeptRefusal(file.path, bytes);
     if (refused) throw refused;
     return bytes.toString("utf8");
+  }
+
+  /**
+   * The file's bytes. On Windows a read another program refuses (it opened the file
+   * without sharing reading: EBUSY, EPERM or EACCES) is tried again after each of
+   * WINDOWS_RENAME_DELAYS_MS, then refused as content/busy; elsewhere an error is
+   * thrown as it is.
+   */
+  async #readWaiting(file: GatedFile): Promise<Buffer> {
+    const delays = this.#platform === "win32" ? WINDOWS_RENAME_DELAYS_MS : [];
+    let waited = 0;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return readFileSync(file.real);
+      } catch (e) {
+        if (delays.length === 0 || !isBusyError(e)) throw e;
+        const delay = delays[attempt];
+        if (delay === undefined) {
+          throw busyRefusal(file.path, attempt + 1, String((e as NodeJS.ErrnoException).code), waited);
+        }
+        await sleep(delay);
+        waited += delay;
+      }
+    }
   }
 
   /** the text a save writes: a Wardley map patched over the disk's lines, a text notation's in the disk's line ending and BOM */
@@ -301,13 +345,7 @@ export class FileContentStore implements ContentStore {
       });
     } catch (e) {
       if (!(e instanceof ReplaceBusyError)) throw e;
-      throw new Refusal(
-        "content/busy",
-        `${file.path} is open in another program, which keeps Windows from replacing it; close it or wait a ` +
-          "moment, then save again.",
-        undefined,
-        { path: file.path, attempts: e.attempts, errno: e.errno, waitedMs: e.waitedMs },
-      );
+      throw busyRefusal(file.path, e.attempts, e.errno, e.waitedMs);
     }
   }
 

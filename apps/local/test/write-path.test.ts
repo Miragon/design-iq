@@ -7,7 +7,16 @@
  * returned token is the hash of what is on disk.
  */
 import assert from "node:assert/strict";
-import fs, { chmodSync, lstatSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, {
+  chmodSync,
+  lstatSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import fsp from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -297,6 +306,61 @@ test("on Windows a save retries a rename another program refuses, and says conte
   assert.equal(held.calls(), 7, "the first rename and six retries");
   assert.equal(readFileSync(join(root, PATH), "utf8"), next, "the file as it was");
   assert.deepEqual(leftovers(join(root, "processes")), [], "no temp file or lock left");
+});
+
+test("on Windows a holder that denies reading too: the save waits for it, then says content/busy, never a raw errno", async (t) => {
+  const root = makeRepo({ [PATH]: bpmnProcess() });
+  const { store, repo } = contextFor(root, { platform: "win32" });
+  const target = realpathSync.native(join(root, PATH));
+  const read = await store.read(repo, PATH);
+  const isTarget = (args: unknown[]): boolean => args[0] === target;
+  const refusedAsBusy = (e: unknown): boolean => {
+    assert.ok(e instanceof Refusal, `a Refusal, not ${String(e)}`);
+    assert.equal(e.code, "content/busy");
+    assert.equal(e.message, BUSY_TEXT);
+    assert.deepEqual(e.facts, { path: PATH, attempts: 7, errno: "EBUSY", waitedMs: 1575 });
+    return true;
+  };
+
+  // held from the start without sharing reading (a sharing violation is EBUSY): the read inside the lock waits
+  const held = fault(fs, "readFileSync", (_n, args) => (isTarget(args) ? "EBUSY" : undefined));
+  t.after(() => held.restore());
+  await assert.rejects(
+    store.save(repo, PATH, { content: bpmnProcess("order", "Mine"), baseVersion: read.baseVersion }),
+    refusedAsBusy,
+  );
+  held.restore();
+  assert.equal(held.args().filter(isTarget).length, 7, "the first read and six more");
+  assert.equal(readFileSync(join(root, PATH), "utf8"), bpmnProcess(), "the file as it was");
+  assert.deepEqual(leftovers(join(root, "processes")), []);
+
+  // let go within the wait: two refused reads, then the save goes through
+  let reads = 0;
+  const brief = fault(fs, "readFileSync", (_n, args) => (isTarget(args) && reads++ < 2 ? "EBUSY" : undefined));
+  t.after(() => brief.restore());
+  const next = bpmnProcess("order", "Saved past the hold");
+  const out = await store.save(repo, PATH, { content: next, baseVersion: read.baseVersion });
+  brief.restore();
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.equal(readFileSync(join(root, PATH), "utf8"), next);
+
+  // the holder comes while the save runs: the rename is refused, and so is the check before each retry
+  let renames = 0;
+  const rename = fault(fsp, "rename", () => (renames++, "EBUSY"), { promises: true });
+  const check = fault(fs, "readFileSync", (_n, args) => (isTarget(args) && renames > 0 ? "EBUSY" : undefined));
+  t.after(() => {
+    rename.restore();
+    check.restore();
+  });
+  await assert.rejects(
+    store.save(repo, PATH, { content: bpmnProcess("order", "Held"), baseVersion: baseVersionOf(next) }),
+    refusedAsBusy,
+  );
+  rename.restore();
+  check.restore();
+  assert.equal(renames, 1, "no rename after a check that did not pass");
+  assert.equal(readFileSync(join(root, PATH), "utf8"), next, "the file as it was");
+  assert.deepEqual(leftovers(join(root, "processes")), []);
 });
 
 test("on Windows a folder that refuses every new file (Controlled folder access) is no other designIQ process", async (t) => {
