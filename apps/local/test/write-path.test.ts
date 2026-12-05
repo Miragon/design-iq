@@ -7,7 +7,7 @@
  * returned token is the hash of what is on disk.
  */
 import assert from "node:assert/strict";
-import { chmodSync, lstatSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { chmodSync, lstatSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import fsp from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -297,6 +297,31 @@ test("on Windows a save retries a rename another program refuses, and says conte
   assert.equal(held.calls(), 7, "the first rename and six retries");
   assert.equal(readFileSync(join(root, PATH), "utf8"), next, "the file as it was");
   assert.deepEqual(leftovers(join(root, "processes")), [], "no temp file or lock left");
+});
+
+test("on Windows a folder that refuses every new file (Controlled folder access) is no other designIQ process", async (t) => {
+  const root = makeRepo({ [PATH]: bpmnProcess() });
+  const { store, repo } = contextFor(root, { platform: "win32", lock: { waitMs: 200 } });
+  const read = await store.read(repo, PATH);
+  // CFA refuses an app it does not know every new file in Documents or Desktop, the lock file first
+  const denied = fault(fs, "openSync", (_n, args) => (String(args[1]).includes("x") ? "EPERM" : undefined));
+  t.after(() => denied.restore());
+  await assert.rejects(
+    store.save(repo, PATH, { content: bpmnProcess("order", "Mine"), baseVersion: read.baseVersion }),
+    (e) => {
+      assert.ok(e instanceof Refusal, String(e));
+      assert.equal(e.code, "content/locked-out");
+      assert.match(
+        e.message,
+        /^processes\/order\.bpmn cannot be saved: Windows refused to create a file in its folder/,
+      );
+      assert.deepEqual(e.facts, { path: PATH, errno: "EPERM" });
+      return true;
+    },
+  );
+  denied.restore();
+  assert.equal(readFileSync(join(root, PATH), "utf8"), bpmnProcess(), "the file as it was");
+  assert.deepEqual(leftovers(join(root, "processes")), []);
 });
 
 test("elsewhere a refused rename is no busy file: it is thrown after one try, as it is", async (t) => {

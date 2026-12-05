@@ -725,7 +725,13 @@ is refused at once. A stale lock is taken over atomically, so that a second wait
 over the fresh one: spike 3's bare unlink and retry let two waiters that both saw a stale lock
 hold it at once. A test breaks one stale lock with two processes. On Windows a create of the lock
 that the system refuses with `EPERM`, `EACCES` or `EBUSY` (a lock file being deleted, a scan that
-holds it) counts as held, and the wait goes on until its deadline.
+holds it) counts as held, and the wait goes on until its deadline. When every create was refused
+that way and no lock file is there at the deadline, no designIQ process held the name: Windows
+refuses designIQ new files in that folder (Controlled folder access, the folder's permissions).
+The refusal says so, `content/locked-out`: "`<path>` cannot be saved: Windows refused to create a
+file in its folder (`<errno>`), so designIQ could not take the file's lock. Controlled folder
+access (Windows Security) or the folder's permissions can do that; allow the app there or use
+another folder, then save again." Its facts are the path and the error code.
 
 Temporary files are the ones `@designiq/content-core/replace` writes, `.designiq-<uuid>.tmp`
 (`replaceTempName`): a fixed length, so a long file name cannot fail with `ENAMETOOLONG`, and
