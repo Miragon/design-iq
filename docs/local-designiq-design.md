@@ -287,14 +287,15 @@ run yet.
   extension) out: `diff -r` (`-x`), `tar`, `bsdtar` and `gtar` making or adding to an archive
   (`--exclude`, `-C` followed), `zip -r` (`-x 'processes/*'`), `7z a` (`-xr!`), `pax -w`, `cpio -o`
   and `-p` and the other archivers fed by `find` (its `-prune`), `rsync` (`--exclude`, but no include
-  rule), `cp -r`, `scp -r`, `ditto`, `gzip`, `pigz`, `bzip2`, `xz`, `zstd` and `lz4` with `-r`, a
-  `git clone` of a local path (`file://`, its `.git`) and `git bundle create`. A copy is denied
-  too: read in the same command it does not exist when the hook runs, and a copy of the models
-  outside the repository is guarded nowhere. An exclude counts as the program applies it (GNU
-  `tar` matches no trailing `/`, `zip -x` matches the stored path of each file); a glob counts as
-  far as its segments can name a folder on the way to the models folder. `diff -rq` prints names
-  only, and plain `diff` of two folders compares only the files directly in them, so both stay
-  allowed, as do copies of folders that hold no content repository and clones of remote URLs.
+  rule; a model file a merge rule names is denied, as any word that names one), `cp -r`, `scp -r`,
+  `ditto`, `gzip`, `pigz`, `bzip2`, `xz`, `zstd` and `lz4` with `-r`, a `git clone` of a local path
+  (`file://`, its `.git`) and `git bundle create`. A copy is denied too: read in the same command
+  it does not exist when the hook runs, and a copy of the models outside the repository is guarded
+  nowhere. An exclude counts as the program applies it (GNU `tar` matches no trailing `/`, `zip -x`
+  matches the stored path of each file); a glob counts as far as its segments can name a folder on
+  the way to the models folder. `diff -rq` prints names only, and plain `diff` of two folders
+  compares only the files directly in them, so both stay allowed, as do copies of folders that hold
+  no content repository and clones of remote URLs.
 - **git.** It denies git subcommands that print patches or blobs (`diff`, `show`, `log -p`,
   `stash show -p`, `blame`, `grep`, `cat-file -p` and `--batch`, `fast-export`, `add -p`) unless
   they carry `--stat`, `--name-only` or `--name-status` or a pathspec that leaves out the models

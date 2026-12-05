@@ -1151,6 +1151,10 @@ class Guard {
         if (reason) return reason;
       }
     }
+    for (const file of plan?.reads ?? []) {
+      const reason = this.pathWord(file, cwd);
+      if (reason) return reason;
+    }
     if (SHELLS.has(program) && depth < 3) {
       const i = args.indexOf("-c");
       const code = i >= 0 ? args[i + 1] : undefined;
@@ -1758,6 +1762,7 @@ function findExclusion(test, pattern, subtree, files) {
  * @property {boolean} fed it reads the names a pipe hands it (cpio, pax, tar -T -, zip -@, rsync --files-from=-)
  * @property {Exclusion[]} excludes what its own exclude options leave out
  * @property {Set<number>} patterns the words (indices into its arguments) that are exclude patterns, no paths it reads
+ * @property {string[]} [reads] the files it reads besides its sources, out of a word that is no path (an rsync merge rule)
  * @property {(name: string, path: string) => string} [option] its exclude option for the models folder, by
  *   the folder's name and by its path as the program spells it
  * @property {string} [note] what else it can do without reading the files
@@ -2064,14 +2069,21 @@ function rsyncPlan(args) {
   const excludes = [];
   /** @type {Set<number>} */
   const patterns = new Set();
+  /** @type {string[]} */
+  const reads = [];
   let trusted = !hasOption(p, ["-F", "--include", "--include-from", "--exclude-from"]);
   for (const o of p.options) {
     if (o.value === undefined || !["--exclude", "-f", "--filter"].includes(o.name)) continue;
-    patterns.add(o.at);
     const rule = o.name === "--exclude" ? ["", o.value] : /^(?:-|exclude)\s+(\S.*)$/.exec(o.value);
-    // any other filter rule (+, merge, a rule file) could take an excluded folder back
-    if (rule) excludes.push(excluding(rule[1] ?? "", "rsync"));
-    else trusted = false;
+    // any other filter rule (+, a merge file it reads) could take an excluded folder back, and names no pattern
+    if (!rule) {
+      trusted = false;
+      const merge = /^(?:(?:dir-)?merge(?:,[^\s_]*)?|[.:][^\s_]*)[\s_]\s*(\S.*)$/.exec(o.value);
+      if (merge) reads.push(merge[1] ?? "");
+      continue;
+    }
+    excludes.push(excluding(rule[1] ?? "", "rsync"));
+    patterns.add(o.at);
   }
   return {
     verb: "copies",
@@ -2079,6 +2091,7 @@ function rsyncPlan(args) {
     fed: false,
     excludes: trusted ? excludes : [],
     patterns,
+    reads,
     option: (name) => `with --exclude=${name}`,
   };
 }
