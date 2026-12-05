@@ -212,7 +212,13 @@ test(
     assert.match(long, /in a new chat perhaps only after your next message/, "a new chat's first turn");
     assert.match(long, /Reports say they do not show in some unified Chat or Cowork sessions/, "where they may not");
     assert.match(long, /%USERPROFILE%\\designIQ on Windows/, "the workspace on Windows");
-    assert.match(long, /On Windows the tools work; the modelers there are not checked yet/, "what Windows claims");
+    // Windows is claimed as far as a green local-windows run proves it, and none has yet: a preview
+    assert.match(
+      long,
+      /On Windows designIQ local is a preview: designIQ's CI runs the tools' tests on Windows, and the modelers there are not checked yet\./,
+      "what Windows claims",
+    );
+    assert.doesNotMatch(long, /tools work/, "no claim that a green run on Windows does not back yet");
   },
 );
 

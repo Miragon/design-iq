@@ -244,8 +244,9 @@ const LONG_DESCRIPTION = [
     "edits designIQ applies, while a modeler loads and saves the file itself.",
   "The modelers show in Claude Desktop's Code tab, in the classic chat and in an incognito chat; in a new chat " +
     "perhaps only after your next message. Reports say they do not show in some unified Chat or Cowork sessions, " +
-    "where the tools still work. On Windows the tools work; the modelers there are not checked yet. Ask Claude " +
-    "to call whereami to see what designIQ local sees.",
+    "where the tools still work. On Windows designIQ local is a preview: designIQ's CI runs the tools' tests on " +
+    "Windows, and the modelers there are not checked yet. Ask Claude to call whereami to see what designIQ local " +
+    "sees.",
 ].join("\n\n");
 
 const manifest = {
@@ -295,8 +296,8 @@ const manifest = {
   // no claude_desktop floor (D9): Desktop's versions were renumbered, and a wrong floor blocks installs;
   // no user_config: no folder is asked at install time
   compatibility: {
-    // win32: the tools are tested on windows-latest (local-windows in validate.yml); the modelers on Windows are
-    // not checked yet (docs/designiq-local.md#windows)
+    // win32, a preview: the tools' tests run on windows-latest (local-windows in validate.yml, advisory), which is
+    // all Windows is claimed for; the modelers on Windows are not checked yet (docs/designiq-local.md#windows)
     platforms: ["darwin", "win32", "linux"],
     runtimes: { node: ">=20.0.0" },
   },
