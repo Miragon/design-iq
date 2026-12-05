@@ -14,9 +14,11 @@ release carries. It runs in the Node that Claude Desktop brings, so you install 
 - **Your models are files.** A designIQ folder is any folder with a `designiq.yml` in it, which
   names the folder its models are in. Every file there with a model extension (`.bpmn`, `.dmn`,
   `.owm`, `.storm`, ...) is a model.
-- **designIQ local never hands Claude a model file's text.** Claude sees an outline (names,
-  steps, connections, counts) and changes a model through edits that designIQ applies to the
-  file. The modelers load and save the file themselves, with a key that only they hold.
+- **designIQ local never hands Claude a model file's whole text.** Claude sees an outline
+  (names, steps, connections, counts), and when it asks, one section of a document or the lines
+  of one element of a Wardley Map or Event Storming board. It changes a model through edits that
+  designIQ applies to the file. The modelers load and save the file themselves, with a key that
+  only they hold.
 - **Nothing to set up at install time.** designIQ local asks for no folder when you install it.
   It uses the folder of your session, a recent designIQ folder or one you name, and offers your
   designIQ workspace when there is none ([First steps](#first-steps)).
@@ -130,8 +132,9 @@ hand if you want it gone.
 
 - designIQ local makes no network calls: no update check, no telemetry, no account.
 - Claude sees what designIQ local answers: folder and file paths, outlines (names, steps,
-  connections, counts) and validation findings, never a model file's whole text. Like every
-  tool result, those answers are part of your conversation with Claude.
+  connections, counts), validation findings, and when it asks, one section of a document or the
+  lines of one map element, never a model file's whole text. Like every tool result, those
+  answers are part of your conversation with Claude.
 - The modelers read and save the model files on your computer through designIQ local, with a
   key that only the modeler holds.
 - Outside your designIQ folders, designIQ local writes the list of recent folders, paths only

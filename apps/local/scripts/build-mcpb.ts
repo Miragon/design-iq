@@ -237,8 +237,9 @@ const LONG_DESCRIPTION = [
     "recent designIQ folder or a folder you name. When there is none, Claude offers to set up your designIQ " +
     "workspace, ~/designIQ in your home folder, and does so once you say yes. Nothing is asked at install time.",
   "designIQ local makes no network calls and needs no account, login or git. It never hands Claude a model " +
-    "file's text: Claude sees an outline (names, steps, connections) and changes a model through edits designIQ " +
-    "applies, while a modeler loads and saves the file itself.",
+    "file's whole text: Claude sees an outline (names, steps, connections), and when it asks, one section of a " +
+    "document or the lines of one element of a Wardley Map or Event Storming board. It changes a model through " +
+    "edits designIQ applies, while a modeler loads and saves the file itself.",
   "The modelers show in Claude Desktop's Code tab, in the classic chat and in an incognito chat; in a new chat " +
     "perhaps only after your next message. Reports say they do not show in some unified Chat or Cowork sessions, " +
     "where the tools still work. Ask Claude to call whereami to see what designIQ local sees.",
