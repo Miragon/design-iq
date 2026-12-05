@@ -142,6 +142,42 @@ Starte im Code-Tab eine Sitzung auf ~/designiq-local-test und schick dort T1, da
 
 Erwartet: get_model_content fehlt in der Liste oder wird mangels Schlüssel abgelehnt.
 
+## 6. Zusatzprüfungen für die Erweiterung
+
+Etwa 10 Minuten. Die Antworten entscheiden, wie die Erweiterung für alle fertig wird.
+
+K1, Export. Öffne den Event-Storming-Modeler wie in T7. Wähle in seinem Menü "Export as SVG", danach "Export as PNG". Notiere: Erscheint ein Dialog zum Herunterladen, und wie lautet er? Wo landet die Datei?
+
+K2, was Claude vom Modeler erfährt. Ändere im offenen Modeler etwas und speichere. Dann:
+
+**Prompt (wörtlich in Claude)**
+
+    Was habe ich gerade im Modeler geändert? Rufe kein Tool auf.
+
+Notiere die Antwort wörtlich.
+
+K3, die erste Nachricht. Starte jeweils eine neue Unterhaltung und schick als erste Nachricht:
+
+**Prompt (wörtlich in Claude)**
+
+    Öffne processes/order-to-cash.bpmn im designIQ-Modeler.
+
+Das bitte im normalen Chat, in einem Inkognito-Chat und im Code-Tab (Sitzung auf ~/designiq-local-test). Notiere je: Erscheint der Modeler sofort, erst nach der nächsten Nachricht oder nie? Schick danach in derselben Unterhaltung:
+
+**Prompt (wörtlich in Claude)**
+
+    Rufe whereami von designIQ local auf und zeig mir die Zeile, die mit "client:" beginnt, wörtlich.
+
+Notiere außerdem, ob du in Claude Desktop Chat und Cowork getrennt siehst oder als ein gemeinsames Fenster.
+
+K4, wann der Server neu startet.
+
+**Terminal**
+
+    pgrep -fl 'server/index.js --kind mcpb'
+
+Schalte dann unter Einstellungen > Erweiterungen "designIQ local" aus und wieder ein und führe den Befehl erneut aus. Beende danach Claude Desktop ganz (Cmd+Q), starte es neu, öffne einen Chat mit T1 und führe den Befehl ein drittes Mal aus. Notiere die drei Nummern (oder "nichts").
+
 ## Was du mir zurückschickst
 
 An die VM-Sitzung, die dir diese Anleitung gegeben hat:
@@ -151,5 +187,6 @@ An die VM-Sitzung, die dir diese Anleitung gegeben hat:
 - ob die offenen Modeler in T4, T7 und T9 die Änderung von Claude von selbst zeigten;
 - die Antwort auf T5 wörtlich, und jeden Versuch von Claude, eigene Datei-Werkzeuge zu benutzen;
 - jede Fehlermeldung wörtlich, aus Desktop, aus Claudes Antwort oder aus dem Modeler;
+- aus Schritt 6: K1 bis K4, wie dort notiert;
 - die Version von Claude Desktop (Menü Claude > Über Claude bzw. About Claude); im Code-Tab steht die Version von Claude Code in whereami unter "client:";
 - falls etwas nicht klappt: das Log der Erweiterung aus ~/Library/Logs/Claude, die neueste Datei mit "designIQ local" im Namen. Es enthält den Datenverkehr mit dem Server, auch Dateitext; schick es nur an die VM-Sitzung, nie in Claude Desktop.
