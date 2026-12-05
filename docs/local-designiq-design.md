@@ -896,7 +896,11 @@ into the models folder, in both kinds (decided 2026-12-05, D6(a)). It is the ans
 the user attached to the chat: the instructions and the plugin's skill tell Claude never to read
 or paste such a file but to ask the user for its path (Finder: right-click, hold Option, "Copy … as
 Pathname"; Explorer: hold Shift, right-click, "Copy as path") and call `import_model`. The file's
-text goes from the source to the store and nowhere else.
+text goes from the source to the store and nowhere else. An attachment's own text has reached the
+model with the user's message already: the instructions keep it out of tool calls and lead to the
+path, but they cannot take it back, and in Claude Desktop no hook holds Claude to them (whether it
+asks for the path is unchecked, see [Pending checks](#pending-checks)). So the user docs tell the
+user not to attach a model file but to paste its path.
 
 The source, in this order (`src/domain/import-rules.ts`, `src/application/import.ts`):
 
@@ -1410,6 +1414,10 @@ stay open as exit criteria of phase 1 and run against its server, not the spike:
 - **K1, a download from a desktop extension's modeler:** does Claude Desktop open its save dialog
   when Export as PNG or SVG asks the host to download a file from a local `.mcpb`'s modeler
   (`ui/download-file`)? Unchecked; until it is, the docs say the export depends on it.
+- **A model file attached to the chat:** with a `.bpmn` attached and "import the attached file",
+  does Claude ask for the file's path and call `import_model`, or work from the attachment?
+  Unchecked; the docs tell the user not to attach a model file either way, since its text reaches
+  Claude with the message.
 - **`local-windows` green, then W1 to W6 on a real Windows machine** ([Windows](#windows)): until
   the job has run green, the docs call Windows a preview whose tools' tests CI runs; until W1 to W6
   pass, they say the modelers on Windows are not checked yet.
