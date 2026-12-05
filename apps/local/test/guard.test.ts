@@ -888,3 +888,21 @@ test("$PWD, ${PWD}, ~+ and ~- are the folders bash makes of them, wherever a pat
     allowed(bash(command), `standard repo root: ${command}`);
   }
 });
+
+test("$'...' and $\"...\" are read as bash reads them, escapes included", () => {
+  for (const command of [
+    `tar czf ${dest}/o.tgz $'.'`,
+    `tar czf ${dest}/o.tgz $'processes'`,
+    `cp -r $"processes" ${dest}/o`,
+    `git clone $'.' ${dest}/o`,
+    "cat $'processes/order.bpmn'",
+    "cat $'processes\\x2forder.bpmn'",
+    "cat $'processes\\057order.bpmn'",
+    "cat $'proc\\'esses'/../processes/order.bpmn",
+  ]) {
+    denied(bash(command), `standard repo root: ${command}`);
+  }
+  for (const command of ["echo $'hello\\nworld'", "printf $'%s\\n' hello", "cat $'README.md'"]) {
+    allowed(bash(command), `standard repo root: ${command}`);
+  }
+});
