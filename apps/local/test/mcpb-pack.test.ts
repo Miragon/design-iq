@@ -126,3 +126,28 @@ test("one time on every entry: 1980-01-01 00:00 by default, SOURCE_DATE_EPOCH's 
     assert.throws(() => zipTime(bad), /SOURCE_DATE_EPOCH/, `SOURCE_DATE_EPOCH=${bad} is refused`);
   }
 });
+
+test("a moment this machine's zone skips is refused, never shifted: a whole hour or half of one", () => {
+  const at = (y: number, mo: number, d: number, h: number, mi: number): string =>
+    String(Date.UTC(y, mo, d, h, mi) / 1000);
+  const fields = (date: Date): number[] => [date.getHours(), date.getMinutes()];
+  const zone = process.env.TZ;
+  try {
+    // Lord Howe Island moves its clocks from 02:00 to 02:30 on 2026-10-04
+    process.env.TZ = "Australia/Lord_Howe";
+    assert.throws(() => zipTime(at(2026, 9, 4, 2, 15)), /no local time in this machine's zone/, "02:15 does not exist");
+    assert.deepEqual(fields(zipTime(at(2026, 9, 4, 2, 45))), [2, 45], "02:45 does");
+    // Berlin moves them from 02:00 to 03:00 on 2026-03-29
+    process.env.TZ = "Europe/Berlin";
+    assert.throws(
+      () => zipTime(at(2026, 2, 29, 2, 30)),
+      /no local time in this machine's zone/,
+      "02:30 does not exist",
+    );
+    process.env.TZ = "UTC";
+    assert.deepEqual(fields(zipTime(at(2026, 9, 4, 2, 15))), [2, 15], "in UTC every moment has its fields");
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
+});

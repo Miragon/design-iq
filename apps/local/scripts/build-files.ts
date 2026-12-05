@@ -92,7 +92,7 @@ export function reproducibleZip(entries: ReadonlyMap<string, ZipEntry>, time: Da
  * fields: the Date returned carries the UTC fields as its local ones, so every machine
  * writes the same bytes. A value that is no whole number of seconds between 1980 and 2099
  * (what a zip can hold) throws, and so does one this machine's zone has no local time for
- * (a daylight-saving gap): TZ=UTC builds it then.
+ * (a daylight-saving gap, of an hour or of half of one): TZ=UTC builds it then.
  */
 export function zipTime(sourceDateEpoch: string | undefined): Date {
   const raw = sourceDateEpoch?.trim() ?? "";
@@ -112,7 +112,17 @@ export function zipTime(sourceDateEpoch: string | undefined): Date {
     at.getUTCMinutes(),
     at.getUTCSeconds(),
   );
-  if (local.getHours() !== at.getUTCHours() || local.getDate() !== at.getUTCDate()) {
+  // every field, the minutes too: a zone may skip half an hour (Australia/Lord_Howe)
+  const kept = [
+    local.getFullYear(),
+    local.getMonth(),
+    local.getDate(),
+    local.getHours(),
+    local.getMinutes(),
+    local.getSeconds(),
+  ];
+  const wanted = [year, at.getUTCMonth(), at.getUTCDate(), at.getUTCHours(), at.getUTCMinutes(), at.getUTCSeconds()];
+  if (kept.some((n, i) => n !== wanted[i])) {
     throw new Error(
       `SOURCE_DATE_EPOCH=${raw} (${at.toISOString()}) has no local time in this machine's zone: build with TZ=UTC`,
     );
