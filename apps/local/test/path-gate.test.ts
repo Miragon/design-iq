@@ -6,7 +6,16 @@
  * read-only files, and what a create may and may not do.
  */
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, linkSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  linkSync,
+  mkdirSync,
+  realpathSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { mock, test } from "node:test";
 
@@ -200,6 +209,26 @@ test("a write refuses a file with more than one hard link and a read-only file; 
   chmodSync(join(root, "processes/locked.bpmn"), 0o444);
   assert.equal(gate(root, "processes/locked.bpmn", "read"), "ok");
   assert.equal(gate(root, "processes/locked.bpmn", "write"), "path/read-only");
+});
+
+test("a second link that is a create's own temp file (held past its wait, a crash) is removed; another one is not", () => {
+  const root = makeRepo({ "processes/order.bpmn": bpmnProcess(), "processes/other.bpmn": bpmnProcess() });
+  // createExclusive links its temp file to the new name, then removes the temp file: here the removal never came
+  const temp = join(root, "processes", replaceTempName("3f2b8c1e-9a4d-4e7f-b6c5-0d1e2f3a4b5c"));
+  linkSync(join(root, "processes/order.bpmn"), temp);
+  assert.equal(gate(root, "processes/order.bpmn", "read"), "ok", "a read leaves it");
+  assert.ok(existsSync(temp));
+  assert.equal(gate(root, "processes/order.bpmn", "write"), "ok", "a write removes designIQ's own link first");
+  assert.equal(existsSync(temp), false);
+  assert.equal(statSync(join(root, "processes/order.bpmn")).nlink, 1);
+  // a temp file of the same name pattern that is another file is no link of the model's: left alone, and a link the
+  // user made still refuses the write
+  const stray = join(root, "processes", replaceTempName("00000000-0000-4000-8000-000000000000"));
+  writeFileSync(stray, "x");
+  linkSync(join(root, "processes/other.bpmn"), join(root, "processes/twin.bpmn"));
+  assert.equal(gate(root, "processes/other.bpmn", "write"), "path/hard-link");
+  assert.ok(existsSync(stray), "another file is left alone");
+  assert.ok(existsSync(join(root, "processes/twin.bpmn")), "the user's link is left alone");
 });
 
 test("a create resolves the deepest existing folder and refuses anything at the path", () => {

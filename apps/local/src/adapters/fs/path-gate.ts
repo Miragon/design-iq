@@ -14,7 +14,11 @@
  * differs from the directory entry in letter case or Unicode form, so one file
  * never gets two lock names on a case-insensitive or normalizing file system. A
  * write also refuses a file with more than one hard link (`rename` would split it)
- * and a read-only one (`rename` would bypass the flag). A create resolves the
+ * and a read-only one (`rename` would bypass the flag). A second link that is
+ * designIQ's own, the temp file a create linked to the new name and could not
+ * remove (a virus scan held it past its wait on Windows, a crash in between), is
+ * removed first: it names the same file, so nothing is lost, and the new model
+ * stays saveable. A create resolves the
  * deepest existing folder, checks it lies inside the models folder
  * (modelFileRefusal of the missing file) and refuses a path that exists, a
  * dangling link included, and, on every platform, a name Windows cannot hold
@@ -38,6 +42,7 @@ import { modelPathRefusal, outsideModelsFolder } from "@designiq/notations/paths
 import { notPortable, notPortableReason } from "../../domain/portable-name.ts";
 import { Refusal } from "../../domain/refusal.ts";
 import type { ContentRepo } from "../../ports/content-store.ts";
+import { unlinkSyncQuietly } from "./held-file.ts";
 import { isLockName } from "./lock.ts";
 
 /** every registered model extension */
@@ -70,7 +75,16 @@ const refuse = (code: string, message: string): never => {
 export function gatePath(
   repo: ContentRepo,
   path: string,
-  { intent, kind = "model" }: { intent: GateIntent; kind?: GateKind },
+  {
+    intent,
+    kind = "model",
+    platform = process.platform,
+  }: {
+    intent: GateIntent;
+    kind?: GateKind;
+    /** process.platform by default; on "win32" the removal of a create's leftover link waits out a scan */
+    platform?: string;
+  },
 ): GatedFile {
   const extensions = kind === "model" ? MODEL_EXTENSIONS : [TESTS_EXTENSION];
   const noun = kind === "model" ? "model file" : "decision test file";
@@ -154,7 +168,7 @@ export function gatePath(
     }
   }
   if (intent === "write") {
-    if (statSync(real).nlink > 1) {
+    if (statSync(real).nlink > 1 && !ownTempLinksRemoved(real, platform)) {
       refuse("path/hard-link", `Refused: ${path} has more than one hard link; a save would split them.`);
     }
     try {
@@ -164,6 +178,28 @@ export function gatePath(
     }
   }
   return { path, abs, real, notation };
+}
+
+/**
+ * Remove the second links of `real` that are designIQ's own: temp files of a create
+ * (replaceTempName, beside it) with its device and inode, which createExclusive links
+ * to the new name and then removes. True when the file has one link left.
+ */
+function ownTempLinksRemoved(real: string, platform: string): boolean {
+  const target = statSync(real, { bigint: true });
+  const dir = dirname(real);
+  for (const name of readdirSync(dir)) {
+    if (!isReplaceTemp(name)) continue;
+    const temp = join(dir, name);
+    let st;
+    try {
+      st = lstatSync(temp, { bigint: true });
+    } catch {
+      continue;
+    }
+    if (st.isFile() && st.dev === target.dev && st.ino === target.ino) unlinkSyncQuietly(temp, platform);
+  }
+  return statSync(real).nlink === 1;
 }
 
 /** whether anything is at `path`, a dangling link included */

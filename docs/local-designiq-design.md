@@ -688,7 +688,10 @@ would refuse the retry. A file system without hard links gets the name opened wi
 a failed write there removes the file again; on Windows FAT and exFAT refuse a hard link with
 `EISDIR`, which counts the same. On Windows the temporary file's removal is tried again for up to
 1 s, since a virus scan that holds it would leave the new file with a second link, which the next
-save refuses. Messages
+save would refuse. A second link that is still there (a scan held it longer, a crash came in
+between) is designIQ's own: the next write removes temporary files of that name pattern beside the
+model that are the same file (device and inode) before it counts the links, so the model stays
+saveable; any other second link is still refused. Messages
 echo only the caller's path. The models folder must stay inside the repository
 (`modelsFolderRefusal`). A `designiq.yml` with a UTF-8 or UTF-16LE byte order mark (as Windows
 tools write it) is read.

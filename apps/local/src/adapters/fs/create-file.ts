@@ -15,7 +15,9 @@
  * links" there too. And a virus scan that holds the new temp file refuses its unlink
  * for a moment: the target would keep a second link, and the path gate refuses a
  * save of a file with two (a rename would split them), so on Windows the unlink is
- * tried again for up to 1 s (held-file.ts).
+ * tried again for up to 1 s (held-file.ts). A temp file that stays even so (a scan
+ * that held it longer, a crash between the link and the unlink) is removed by the
+ * path gate before the next write counts the links (ownTempLinksRemoved).
  */
 import { randomUUID } from "node:crypto";
 import { closeSync, fsyncSync, linkSync, openSync, unlinkSync, writeFileSync } from "node:fs";
