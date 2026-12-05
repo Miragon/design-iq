@@ -9,6 +9,8 @@ Neu gegenüber Spike 3:
 
 Board und Markdown haben in Phase 1 keinen Modeler, die Tools lesen und prüfen sie aber.
 
+Danach: Teil 2 (TEST-LOCAL-2.de.md, Plugin und Wächter) und Teil 3 (TEST-LOCAL-3.de.md, der Start ohne Ordner, mit einem neueren Build im Ordner a1).
+
 ## So liest du die Schritte
 
 - Ein Block mit der Überschrift **Prompt (wörtlich in Claude)** kommt genau so in das Eingabefeld von Claude.
