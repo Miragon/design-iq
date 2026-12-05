@@ -574,7 +574,8 @@ the only recent folder.
 - **`whereami`** is a diagnostics tool: client name and declared capabilities, roots history,
   chosen rule, runtime. It shows paths and environment variable names, never file text or the
   key. In the `mcpb` kind it names the root of the current call and only the count of other roots
-  this process used, since those may belong to another conversation.
+  this process used, since those may belong to another conversation. The recent folders it lists
+  by path, as the start answer does ([below](#the-designiq-workspace-and-recent-folders)).
 
 ### The designIQ workspace and recent folders
 
@@ -627,8 +628,12 @@ and gets no roots. So the start answer offers two more places (2026-12-05,
   next write replaces it. One file serves both kinds; two processes may race, and the last
   writer wins. It stays when the extension is removed, as the models do.
 - **`whereami`** shows `designIQ workspace: <path>` (exists, with or without `designiq.yml`; not
-  created; or not offered and why) and `recent folders: N (state file <path>)`, with the paths
-  in the plugin kind and only the count in the `mcpb` kind, as for the other roots.
+  created; or not offered and why) and `recent folders: N (state file <path>): <paths>`, by path
+  in both kinds (decided 2026-12-05). The recent folders are the user's own list across
+  conversations, and every start answer offers them by path; a count in `whereami` beside a
+  start answer that names them protected nothing. Which of them this `mcpb` process serves now
+  stays a count (`other folders this process used`), since that says what another conversation
+  may be working on.
 
 ## Write path
 
