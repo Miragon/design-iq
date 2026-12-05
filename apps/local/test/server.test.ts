@@ -706,6 +706,7 @@ interface WhereamiStructured {
   mcpApps: string;
   modelerWidgets: string;
   cwd: string;
+  cwdFixedStart: boolean;
   envNames: string[];
   current: { root?: string; repo?: string; via?: string; outsideRoots?: boolean; code?: string; message?: string };
   folder: {
@@ -767,7 +768,11 @@ function assertWhereamiMirrored(label: string, answer: { text: string; structure
   same(apps, s.mcpApps, "MCP Apps");
   assert.equal(s.uiDeclared, !apps.includes("does not declare"), `${label}: uiDeclared`);
   same(next("modeler widgets: "), s.modelerWidgets, "modeler widgets");
-  same(next("working directory: "), s.cwd, "working directory");
+  same(
+    next("working directory: "),
+    `${s.cwd}${s.cwdFixedStart ? " (the desktop app's fixed start folder)" : ""}`,
+    "working directory",
+  );
   same(
     next("environment variables set (names only): "),
     s.envNames.length > 0 ? s.envNames.join(", ") : "none",
@@ -903,6 +908,12 @@ test("the start answer offers the designIQ workspace and the recent folders; whe
   assertWhereamiMirrored("recents mcpb", deskWhere);
   assert.equal(line(deskWhere.text, "designIQ workspace: "), `designIQ workspace: ${workspace} (not created)`);
   assert.equal(
+    line(deskWhere.text, "working directory: "),
+    "working directory: / (the desktop app's fixed start folder)",
+    "mcpb: Desktop starts every extension there",
+  );
+  assert.equal(deskWhere.structured?.cwdFixedStart, true);
+  assert.equal(
     line(deskWhere.text, "recent folders: "),
     `recent folders: 2 (state file ${stateFile}): ${two}, ${one}`,
     "mcpb: the paths, as the start answer lists them",
@@ -914,6 +925,7 @@ test("the start answer offers the designIQ workspace and the recent folders; whe
   );
   const codeWhere = await code.call("whereami");
   assertWhereamiMirrored("recents plugin", codeWhere);
+  assert.equal(codeWhere.structured?.cwdFixedStart, false, "plugin: the working directory is the project's");
   assert.equal(
     line(codeWhere.text, "recent folders: "),
     `recent folders: 2 (state file ${stateFile}): ${two}, ${one}`,

@@ -14,9 +14,9 @@ import { z } from "zod";
 import { noWords, unseenWords } from "../domain/confirmation.ts";
 import { modelsFolderOf } from "../domain/content-config.ts";
 import {
-  expandHome,
   type FolderAnswer,
   type FolderReport,
+  pastedPath,
   PATH_HINT,
   refusedRoot,
   RULE_NAMES,
@@ -139,7 +139,7 @@ export function registerFolderTools(server: McpServer, tc: ToolContext): void {
     guard(
       "init_content_repo",
       async ({ path, models, confirmed }: { path: string; models?: string; confirmed?: boolean }) => {
-        const raw = expandHome(path.trim(), deps.env.home);
+        const raw = pastedPath(path, deps.env.home);
         if (raw === "" || raw.includes("\0") || !isAbsolute(raw)) {
           throw new Refusal(
             "init/invalid-path",
@@ -323,7 +323,7 @@ function whereamiResult(tc: ToolContext, current: FolderAnswer, report: FolderRe
     `client capabilities (declared): ${JSON.stringify(capabilities)}`,
     `MCP Apps: ${mcpApps}`,
     `modeler widgets: ${modelerWidgets}`,
-    `working directory: ${deps.env.cwd}`,
+    `working directory: ${deps.env.cwd}${tc.folders.fixedStart ? " (the desktop app's fixed start folder)" : ""}`,
     `environment variables set (names only): ${r.envNames.length > 0 ? r.envNames.join(", ") : "none"}`,
     current.ok
       ? `folder of this call: ${current.root} (${current.id}, via ${current.via})${current.outsideRoots ? ", outside the client's roots" : ""}`
@@ -378,6 +378,7 @@ function whereamiResult(tc: ToolContext, current: FolderAnswer, report: FolderRe
         : null,
     modelerWidgets,
     cwd: deps.env.cwd,
+    cwdFixedStart: tc.folders.fixedStart,
     envNames: r.envNames,
     current: current.ok
       ? { root: current.root, repo: current.id, via: current.via, outsideRoots: current.outsideRoots }
