@@ -6,15 +6,16 @@
  * read-only files, and what a create may and may not do.
  */
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, linkSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 
 import { replaceTempName } from "@designiq/content-core/replace";
 
 import { openContentRepo } from "../src/adapters/fs/content-repo.ts";
 import { lockPathFor } from "../src/adapters/fs/lock.ts";
 import { type GateIntent, gatePath } from "../src/adapters/fs/path-gate.ts";
+import { fsRepoInit } from "../src/adapters/fs/repo-init.ts";
 import { Refusal } from "../src/domain/refusal.ts";
 import { bpmnProcess, makeRepo } from "./fixtures.ts";
 import { tempDir } from "./temp-dir.ts";
@@ -120,6 +121,40 @@ test("a models folder that leaves the repository through a symlink is not opened
     () => openContentRepo(base),
     (e) => e instanceof Refusal && e.code === "repo/no-models-folder",
   );
+});
+
+test("the models folder is judged by the native realpath: a junction into .git the JS realpath spells .GIT is refused", (t) => {
+  // on Windows the JS realpath keeps a junction's stored spelling, so ".GIT\\hooks" passed a check for ".git"; the
+  // native one gives the volume's spelling. Linux makes no junction: the native realpath says where it leads
+  const base = makeRepo({}, { models: "models" });
+  mkdirSync(join(base, ".git", "hooks"), { recursive: true });
+  mkdirSync(join(base, "junction"));
+  writeFileSync(join(base, "designiq.yml"), "models: junction\n");
+  const native = realpathSync.native;
+  const junction = join(native(base), "junction");
+  const resolved = mock.method(realpathSync, "native", (p: string) =>
+    p === junction ? join(native(base), ".git", "hooks") : native(p),
+  );
+  t.after(() => resolved.mock.restore());
+  assert.throws(
+    () => openContentRepo(base),
+    (e) => e instanceof Refusal && e.code === "repo/models-folder" && /leads into \.git/.test(e.message),
+  );
+  const fresh = tempDir("designiq-init-junction-");
+  mkdirSync(join(fresh, ".git", "hooks"), { recursive: true });
+  mkdirSync(join(fresh, "junction"));
+  const freshJunction = join(native(fresh), "junction");
+  resolved.mock.restore();
+  const again = mock.method(realpathSync, "native", (p: string) =>
+    p === freshJunction ? join(native(fresh), ".git", "hooks") : native(p),
+  );
+  t.after(() => again.mock.restore());
+  assert.throws(
+    () => fsRepoInit.create(fresh, "junction"),
+    (e) => e instanceof Refusal && e.code === "init/models-folder" && /leads into \.git/.test(e.message),
+  );
+  again.mock.restore();
+  assert.equal(existsSync(join(fresh, "designiq.yml")), false, "nothing written");
 });
 
 test("a designiq.yml with a UTF-8 or UTF-16LE byte order mark is read", () => {

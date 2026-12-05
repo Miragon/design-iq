@@ -42,7 +42,8 @@ export const fsRepoInit: RepoInit = {
     const kind = entryKind(modelsPath);
     if (kind === "other")
       throw new Refusal("init/models-folder", `The models folder "${models}" in ${root} is a file.`);
-    const refused = modelsFolderRefusal(root, models);
+    // the native realpath, as the path gate's: on Windows the JS one keeps a junction's spelling (".GIT")
+    const refused = modelsFolderRefusal(root, models, { realpath: (p) => realpathSync.native(p) });
     if (refused !== undefined) {
       throw new Refusal("init/models-folder", `The models folder "${models}" in ${root} ${refused}.`);
     }
