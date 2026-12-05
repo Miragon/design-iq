@@ -5,9 +5,10 @@
  * normalization are pinned here (the canonical copy; live-host re-exports it).
  */
 import assert from "node:assert/strict";
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 
 import {
   CONTENT_CONFIG_FILE,
@@ -436,6 +437,35 @@ test("modelFileRefusal: a regular model file passes; a symlink, a folder, a way 
   symlinkSync("loop", join(ws, "processes", "loop"));
   assert.equal(at("processes/loop/inner.md"), undefined);
   assert.equal(at("processes/loop"), "is a symlink");
+});
+
+test("modelFileRefusal canonicalizes with the realpath it is given; without one, node:fs's realpathSync as before", () => {
+  const ws = contentRepo();
+  const file = join(ws, "processes", "order.bpmn");
+  writeFileSync(file, "<bpmn/>");
+  // designIQ local passes the native realpath, which spells a path as the volume does (letter case, Windows' 8.3
+  // names), as its path gate does: a models folder written "Processes" for a folder named "processes" then still
+  // holds its files on Windows, where the JS realpath keeps the caller's spelling
+  const asked: string[] = [];
+  const realpath = (path: string): string => {
+    asked.push(path);
+    return realpathSync.native(path);
+  };
+  assert.equal(modelFileRefusal(file, ws, "processes", { realpath }), undefined);
+  assert.deepEqual(asked, [file, ws, join(ws, "processes")], "the file, the workspace, the models folder");
+  // the Live Host passes none: the same three calls of realpathSync, the one it always made
+  const calls = mock.method(fs, "realpathSync"); // a spy: the original runs
+  syncBuiltinESMExports();
+  try {
+    assert.equal(modelFileRefusal(file, ws, "processes"), undefined);
+    assert.deepEqual(
+      calls.mock.calls.map((c) => c.arguments[0]),
+      [file, ws, join(ws, "processes")],
+    );
+  } finally {
+    calls.mock.restore();
+    syncBuiltinESMExports();
+  }
 });
 
 test("realInsideRefusal: a write lands where its nearest existing folder is; a link out of the workspace or into .git is refused", () => {

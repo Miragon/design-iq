@@ -220,6 +220,17 @@ export function modelsFolderRefusal(root: string, folder: string): string | unde
   return undefined;
 }
 
+/** how modelFileRefusal canonicalizes a path */
+export interface RealpathOptions {
+  /**
+   * node:fs realpathSync by default. designIQ local passes realpathSync.native, which
+   * spells a path as the volume does: on Windows the JS realpath keeps the caller's
+   * letter case and 8.3 short names, so a models folder written in another case than
+   * the disk's would split from the real file the gate resolved natively
+   */
+  readonly realpath?: (path: string) => string;
+}
+
 /**
  * The ONE guard of a model file's path, wherever it is read or written: in the
  * Live Host the room's load and write-through (collab.ts resolveRoom), the REST/MCP content
@@ -238,8 +249,16 @@ export function modelsFolderRefusal(root: string, folder: string): string | unde
  * `modelsFolder` is the content config's folder (repo-relative). Undefined
  * when the path is safe, else why not ("is a symlink"); each caller throws
  * its own error, a typed one on REST, a plain one on the ws path.
+ * `realpath` canonicalizes the file (or its nearest existing folder), the
+ * workspace and the models folder: node:fs realpathSync by default, the Live
+ * Host's call for call; designIQ local's path gate passes realpathSync.native.
  */
-export function modelFileRefusal(disk: string, workspace: string, modelsFolder: string): string | undefined {
+export function modelFileRefusal(
+  disk: string,
+  workspace: string,
+  modelsFolder: string,
+  { realpath = realpathSync }: RealpathOptions = {},
+): string | undefined {
   let file: ReturnType<typeof lstatSync>;
   try {
     file = lstatSync(disk, { throwIfNoEntry: false });
@@ -255,8 +274,8 @@ export function modelFileRefusal(disk: string, workspace: string, modelsFolder: 
   if (file && !file.isFile()) return "is not a regular file";
   let probe = disk;
   while (!existsSync(probe)) probe = dirname(probe);
-  const real = realpathSync(probe);
-  const realWorkspace = realpathSync(workspace);
+  const real = realpath(probe);
+  const realWorkspace = realpath(workspace);
   if (real !== realWorkspace && !real.startsWith(realWorkspace + sep)) {
     return "leaves the workspace through a symlink";
   }
@@ -265,7 +284,7 @@ export function modelFileRefusal(disk: string, workspace: string, modelsFolder: 
   // no models folder: no file in it either, nothing to read, and a write
   // cannot land (writeFile creates no folders)
   if (!existsSync(models)) return undefined;
-  const realModels = realpathSync(models);
+  const realModels = realpath(models);
   if (real !== realModels && !real.startsWith(realModels + sep)) {
     return "leaves the models folder through a symlink";
   }
