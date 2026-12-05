@@ -538,6 +538,148 @@ test("the folder: `root` wins, then the use_folder pin, then DESIGNIQ_ROOT, CLAU
   );
 });
 
+interface WhereamiStructured {
+  server: {
+    version: string;
+    kind: string;
+    kindSource: string;
+    pid: number;
+    node: string;
+    platform: string;
+    startedAt: string;
+  };
+  client: { name: string; version: string } | null;
+  protocol: string | null;
+  capabilities: unknown;
+  uiDeclared: boolean;
+  mcpApps: string;
+  modelerWidgets: string;
+  cwd: string;
+  envNames: string[];
+  current: { root?: string; repo?: string; via?: string; outsideRoots?: boolean; code?: string; message?: string };
+  folder: {
+    pin: string | null;
+    detected: { root: string; rule: string } | null;
+    candidates: string[];
+    rules: Array<{ id: string; name: string; input: string; roots: string[]; note: string }>;
+    rootsHistory: Array<{ at: string; trigger: string; result: string }>;
+    listChanged: number;
+    otherRoots: string[] | number;
+  };
+}
+
+/**
+ * Claude Code hands the model a tool's structuredContent instead of its text
+ * (docs/local-designiq-design.md#structured-content): every line of whereami's text,
+ * in order, against the structured field that states the same fact. A line this does
+ * not know fails, so a new line of the text needs its field too.
+ */
+function assertWhereamiMirrored(label: string, answer: { text: string; structured?: Record<string, unknown> }): void {
+  const s = answer.structured as unknown as WhereamiStructured | undefined;
+  assert.ok(s, `${label}: whereami has structuredContent`);
+  const cut = answer.text.indexOf("\n\n");
+  const lines = (cut < 0 ? answer.text : answer.text.slice(0, cut)).split("\n");
+  let i = 0;
+  const next = (prefix: string): string => {
+    const line = lines[i++] ?? "";
+    assert.ok(line.startsWith(prefix), `${label}: line ${i} starts with "${prefix}"`);
+    return line.slice(prefix.length);
+  };
+  const same = (actual: string, expected: string, what: string): void =>
+    assert.equal(actual, expected, `${label}: structuredContent states the ${what} line`);
+
+  const head = /^(\S+), kind (\S+) \((.+)\), pid (\d+), node (\S+), (.+), started (\S+)$/.exec(next("designIQ local "));
+  assert.ok(head, `${label}: the first line`);
+  const { server } = s;
+  assert.deepEqual(
+    head.slice(1),
+    [
+      server.version,
+      server.kind,
+      server.kindSource,
+      String(server.pid),
+      server.node,
+      server.platform,
+      server.startedAt,
+    ],
+    `${label}: structuredContent states the first line (version, kind and its source, pid, node, platform, start)`,
+  );
+  const client = /^(.+), protocol (\S+)$/.exec(next("client: "));
+  assert.ok(client, `${label}: the client line`);
+  same(client[1]!, s.client ? `${s.client.name} ${s.client.version}` : "unknown", "client");
+  same(client[2]!, s.protocol ?? "unknown", "protocol of the client");
+  assert.deepEqual(JSON.parse(next("client capabilities (declared): ")), s.capabilities, `${label}: capabilities`);
+  const apps = next("MCP Apps: ");
+  same(apps, s.mcpApps, "MCP Apps");
+  assert.equal(s.uiDeclared, !apps.includes("does not declare"), `${label}: uiDeclared`);
+  same(next("modeler widgets: "), s.modelerWidgets, "modeler widgets");
+  same(next("working directory: "), s.cwd, "working directory");
+  same(
+    next("environment variables set (names only): "),
+    s.envNames.length > 0 ? s.envNames.join(", ") : "none",
+    "environment variables",
+  );
+  const c = s.current;
+  same(
+    next("folder of this call: "),
+    c.root !== undefined
+      ? `${c.root} (${c.repo}, via ${c.via})${c.outsideRoots ? ", outside the client's roots" : ""}`
+      : `none (${c.code})`,
+    "folder of this call",
+  );
+  const f = s.folder;
+  same(next("use_folder pin: "), f.pin ?? "none", "use_folder pin");
+  same(
+    next("detection: "),
+    f.detected
+      ? `rule ${f.detected.rule} chose ${f.detected.root}`
+      : f.candidates.length > 1
+        ? `none chosen, ${f.candidates.length} candidates: ${f.candidates.join(", ")}`
+        : "no content repository found",
+    "detection",
+  );
+  same(next("rules (the first that finds one decides):"), "", "rules header");
+  for (const r of f.rules) {
+    same(next("  "), `${r.id} ${r.name}: ${r.input} -> ${r.roots.length > 0 ? r.roots.join(", ") : r.note}`, "rule");
+  }
+  same(
+    next("roots history (last "),
+    `${f.rootsHistory.length}; ${f.listChanged} list_changed notifications):`,
+    "roots history",
+  );
+  for (const h of f.rootsHistory) same(next("  "), `${h.at} [${h.trigger}] ${h.result}`, "roots history entry");
+  if (f.rootsHistory.length === 0) same(next("  "), "(roots/list never answered)", "empty roots history");
+  same(
+    next("other folders this process used: "),
+    typeof f.otherRoots === "number" ? String(f.otherRoots) : f.otherRoots.join(", ") || "none",
+    "other folders",
+  );
+  assert.equal(i, lines.length, `${label}: whereami has no line structuredContent leaves out`);
+  if (cut >= 0) same(answer.text.slice(cut + 2), c.message ?? "", "refusal");
+}
+
+test("whereami: structuredContent states every fact of its text (Claude Code shows the model only structuredContent)", async () => {
+  const a = realpathSync.native(makeRepo({ "processes/a.bpmn": bpmnProcess("a", "a") }));
+  const b = realpathSync.native(makeRepo({ "processes/b.bpmn": bpmnProcess("b", "b") }));
+  const cases: Array<[string, SessionOptions, Record<string, unknown>]> = [
+    ["whereami plugin", { kind: "plugin", env: { CLAUDE_PROJECT_DIR: a }, roots: [a] }, {}],
+    ["whereami plugin ui", { kind: "plugin", ui: true, env: { DESIGNIQ_ROOT: a } }, { root: a }],
+    ["whereami mcpb ui", { kind: "mcpb", ui: true, roots: [a] }, {}],
+    ["whereami candidates", { kind: "plugin", roots: [a, b] }, {}],
+    ["whereami none", { kind: "plugin" }, {}],
+  ];
+  for (const [label, opts, args] of cases) {
+    const s = await open(label, opts);
+    const where = await s.call("whereami", args);
+    assert.ok(!where.isError, `${label}: whereami answered`);
+    assertWhereamiMirrored(label, where);
+  }
+  const plugin = sessions.find((x) => x.label === "whereami plugin")!;
+  const where = (await plugin.call("whereami")).structured as unknown as WhereamiStructured;
+  assert.match(where.modelerWidgets, /^none in the plugin kind/, "plugin: no widgets, in words");
+  assert.match(String(where.protocol), /^\d{4}-\d{2}-\d{2}$/, "the negotiated protocol");
+});
+
 test("a write to a repository outside the client's roots needs `root`, or the user's yes through elicitation", async () => {
   const a = realpathSync.native(makeRepo({ "processes/a.bpmn": bpmnProcess("a", "a") }));
   const elsewhere = tempDir("designiq-root-");

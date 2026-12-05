@@ -11,7 +11,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
 import { modelsFolderOf } from "../domain/content-config.ts";
-import { type FolderAnswer, type FolderReport, refusedRoot, ruleLine, within } from "../domain/folder.ts";
+import { type FolderAnswer, type FolderReport, refusedRoot, RULE_NAMES, ruleLine, within } from "../domain/folder.ts";
 import { Refusal } from "../domain/refusal.ts";
 import type { ToolContext } from "./context.ts";
 import { guarded } from "./errors.ts";
@@ -187,26 +187,35 @@ export function registerFolderTools(server: McpServer, tc: ToolContext): void {
   );
 }
 
-/** whereami's answer: the report as lines, and the same facts as structured content */
+/**
+ * whereami's answer: the report as lines, and the same facts as structured content.
+ * Claude Code shows the model the structured content instead of the text
+ * (docs/local-designiq-design.md#structured-content), so every fact a line states has
+ * its field, the sentences of the MCP Apps and widget lines included.
+ */
 function whereamiResult(tc: ToolContext, current: FolderAnswer, report: FolderReport): ReturnType<typeof modelResult> {
   const { deps, server } = tc;
   const r = deps.runtime;
   const client = server.server.getClientVersion();
+  const protocol = server.server.getNegotiatedProtocolVersion() ?? null;
   const capabilities = server.server.getClientCapabilities() ?? {};
   const ui = tc.uiDeclared();
   const widgets = deps.widgets;
   const served = widgets ? widgets.html.size : 0;
+  const mcpApps = ui
+    ? "the client declares io.modelcontextprotocol/ui, so a modeler can show where the app renders MCP Apps"
+    : "the client does not declare io.modelcontextprotocol/ui";
+  const modelerWidgets =
+    deps.kind === "mcpb"
+      ? `${served} of 7${widgets?.dir ? ` from ${widgets.dir}` : " (no widget files found)"}; ` +
+        `widget key ${widgets?.keyKept ? "kept in a file next to the server" : "for this process only"}`
+      : "none in the plugin kind (Claude Code shows no MCP App); the designIQ desktop extension has them";
   const lines: string[] = [
     `designIQ local ${deps.version}, kind ${deps.kind} (${r.kindSource}), pid ${r.pid}, node ${r.node}, ${r.platform}, started ${r.startedAt}`,
-    `client: ${client ? `${client.name} ${client.version}` : "unknown"}, protocol ${server.server.getNegotiatedProtocolVersion() ?? "unknown"}`,
+    `client: ${client ? `${client.name} ${client.version}` : "unknown"}, protocol ${protocol ?? "unknown"}`,
     `client capabilities (declared): ${JSON.stringify(capabilities)}`,
-    ui
-      ? "MCP Apps: the client declares io.modelcontextprotocol/ui, so a modeler can show where the app renders MCP Apps"
-      : "MCP Apps: the client does not declare io.modelcontextprotocol/ui",
-    deps.kind === "mcpb"
-      ? `modeler widgets: ${served} of 7${widgets?.dir ? ` from ${widgets.dir}` : " (no widget files found)"}; ` +
-        `widget key ${widgets?.keyKept ? "kept in a file next to the server" : "for this process only"}`
-      : "modeler widgets: none in the plugin kind (Claude Code shows no MCP App); the designIQ desktop extension has them",
+    `MCP Apps: ${mcpApps}`,
+    `modeler widgets: ${modelerWidgets}`,
     `working directory: ${deps.env.cwd}`,
     `environment variables set (names only): ${r.envNames.length > 0 ? r.envNames.join(", ") : "none"}`,
     current.ok
@@ -235,19 +244,29 @@ function whereamiResult(tc: ToolContext, current: FolderAnswer, report: FolderRe
       name: "designiq-local",
       version: deps.version,
       kind: deps.kind,
+      kindSource: r.kindSource,
       pid: r.pid,
       node: r.node,
       platform: r.platform,
+      startedAt: r.startedAt,
     },
     client: client ? { name: client.name, version: client.version } : null,
+    protocol,
     capabilities,
     uiDeclared: ui,
+    mcpApps,
     widgets: deps.kind === "mcpb" ? { served, dir: widgets?.dir ?? null, keyKept: widgets?.keyKept ?? false } : null,
+    modelerWidgets,
     cwd: deps.env.cwd,
     envNames: r.envNames,
     current: current.ok
       ? { root: current.root, repo: current.id, via: current.via, outsideRoots: current.outsideRoots }
       : { code: current.code, message: current.message },
-    folder: report,
+    folder: {
+      ...report,
+      pin: report.pin ?? null,
+      detected: report.detected ?? null,
+      rules: report.rules.map((rule) => ({ ...rule, name: RULE_NAMES[rule.id] })),
+    },
   });
 }
