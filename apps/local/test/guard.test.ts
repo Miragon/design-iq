@@ -1328,3 +1328,25 @@ test("the options a reader takes from its environment (TAR_OPTIONS, ZIPOPT, GZIP
     allowed(bash(command), `standard repo root: ${command}`);
   }
 });
+
+test("a shell function or an alias the command defines runs what it names with the words it is called with", () => {
+  for (const command of [
+    't() { tar cf - "$@"; }; t .',
+    'function t { tar cf - "$1"; }; t .',
+    `function c() {\n  cp -r "$@"\n}\nc . ${dest}/x`,
+    `z() ( zip -r ${dest}/o.zip "\${1}" ); z .`,
+    't() { u "$@"; }; u() { tar cf - "$@"; }; t .',
+    "alias t='tar cf -'\nt .",
+    `alias z='zip -r'; z ${dest}/o.zip .`,
+  ]) {
+    denied(bash(command), `standard repo root: ${JSON.stringify(command)}`);
+  }
+  for (const command of [
+    't() { tar cf - "$@"; }; t src',
+    "alias t='tar cf -'; t src",
+    't() { echo "$1"; }; t .',
+    "alias t='tar cf -'; unalias t; t .",
+  ]) {
+    allowed(bash(command), `standard repo root: ${JSON.stringify(command)}`);
+  }
+});
