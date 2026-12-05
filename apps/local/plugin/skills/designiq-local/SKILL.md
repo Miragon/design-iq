@@ -56,9 +56,11 @@ A model file is a file with a registered extension in the models folder that the
   paths and names only.
 - `init_content_repo(path, models?, confirmed?)` writes a `designiq.yml` only after the user has
   confirmed it. Ask in the chat first and pass confirmed: true once they said yes. Where Claude Code
-  shows designIQ's confirmation form (the terminal), the answer there decides. A client that does
-  not show it (the Desktop Code tab, the IDE) leaves the chat's yes to count; the tool's answer
-  says which happened. Never tell the user they declined a form the answer says they never saw.
+  shows designIQ's confirmation form (the terminal), the answer there decides, and a no there holds
+  for later calls on the same folder: after it, only a yes in the form counts, never confirmed: true.
+  A client that does not show it (the Desktop Code tab, the IDE) leaves the chat's yes to count; the
+  tool's answer says which happened. Never tell the user they declined a form the answer says they
+  never saw.
 - In an existing repository, `.gitignore` should list `.*.designiq-lock` and `.designiq-*.tmp`,
   which an interrupted save leaves behind.
 
