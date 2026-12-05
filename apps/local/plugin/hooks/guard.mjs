@@ -924,6 +924,22 @@ function shellCode(args) {
   return c ? args[i] : undefined;
 }
 
+/**
+ * The simple commands a command runs: itself, or for a shell with -c the commands of its
+ * code, with the words after it in place of $0, "$@", $1 ... ({} where find or xargs puts
+ * the names it hands it).
+ * @param {string[]} words @returns {string[][]}
+ */
+function shellRuns(words) {
+  const at = programIndex(words);
+  if (!SHELLS.has(programName(words[at] ?? ""))) return [words];
+  const args = words.slice(at + 1);
+  const code = shellCode(args);
+  if (code === undefined) return [words];
+  const rest = args.slice(args.indexOf(code) + 2);
+  return splitCommand(withPositional(code, rest)).map((s) => s.words);
+}
+
 /** @param {string} w @returns {boolean} a file that is a pipe's or a here-document's text: -, /dev/stdin, /dev/fd/N */
 const isStdin = (w) => w === "-" || /^\/dev\/(?:stdin|fd\/\d+)$/.test(w) || /^\/proc\/(?:self|\d+)\/fd\/\d+$/.test(w);
 
@@ -1755,9 +1771,12 @@ class Guard {
       // it names itself is still read whole
       if (programName(input.words[from] ?? "") === "find") {
         const findArgs = input.words.slice(from + 1);
+        // a shell's code gets the names as "$@" (the first as $0 when no word stands for it)
+        const shell = plan ? [] : shellRuns([...words.slice(at), "{}", "{}"]).filter((r) => r[0] !== words[at]);
         return (
           this.find(findArgs, cwd, env) ??
-          (plan ? (this.fedFolder(plan, findArgs, cwd) ?? this.reader(plan, cwd, undefined)) : undefined)
+          (plan ? (this.fedFolder(plan, findArgs, cwd) ?? this.reader(plan, cwd, undefined)) : undefined) ??
+          this.findReaders(shell, findArgs, cwd, env)
         );
       }
     }
@@ -1792,8 +1811,17 @@ class Guard {
   find(args, cwd, env = {}) {
     const hit = this.findHit(args, cwd);
     if (hit) return reasons.folder({ repo: hit.repo, where: "above" }, "this find");
-    // a reader it runs reads the words it is given, and each entry the find hands it ({}) whole
-    for (const command of findCommands(args)) {
+    return this.findReaders(findCommands(args).flatMap(shellRuns), args, cwd, env);
+  }
+
+  /**
+   * The readers among the commands a find runs (-exec, xargs, a shell's code either runs) read
+   * the words they are given, and each entry the find hands them ({}) whole.
+   * @param {string[][]} commands @param {string[]} args the words after "find" @param {string} cwd
+   * @param {Vars} env @returns {string | undefined}
+   */
+  findReaders(commands, args, cwd, env) {
+    for (const command of commands) {
       const at = programIndex(command);
       const program = programName(command[at] ?? "");
       const plan = READERS.has(program) ? readerPlan(program, command.slice(at + 1), env) : undefined;

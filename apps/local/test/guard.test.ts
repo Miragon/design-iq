@@ -1406,3 +1406,20 @@ test("ln -s reads a relative target from the link's folder", () => {
     allowed(bash(command), `standard repo root: ${command}`);
   }
 });
+
+test("a shell a find or xargs runs hands the names to the reader in its code", () => {
+  for (const command of [
+    `find . -maxdepth 0 -type d -exec sh -c 'tar czf ${dest}/o.tgz "$1"' sh {} \\;`,
+    `find . -maxdepth 0 -type d -exec bash -c 'cp -r "$@" ${dest}/x' bash {} +`,
+    `find . -maxdepth 0 -type d | xargs sh -c 'tar czf ${dest}/o.tgz "$@"' sh`,
+  ]) {
+    denied(bash(command), `standard repo root: ${command}`);
+  }
+  for (const command of [
+    `find . -maxdepth 0 -type d -exec sh -c 'echo "$1"' sh {} \\;`,
+    `find src -type d -exec sh -c 'tar czf ${dest}/o.tgz "$1"' sh {} \\;`,
+    `find src -type d | xargs sh -c 'tar czf ${dest}/o.tgz "$@"' sh`,
+  ]) {
+    allowed(bash(command), `standard repo root: ${command}`);
+  }
+});
