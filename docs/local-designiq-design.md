@@ -763,8 +763,10 @@ scan, a sync client) fails with `EPERM`, `EACCES` or `EBUSY` for a moment. Local
 and 800 ms (about 1.6 s), the second hash before each try, and then refused as `content/busy`:
 "`<path>` is open in another program, which keeps Windows from replacing it; close it or wait a
 moment, then save again." Its facts are the path, the attempts, the error code and the time
-waited; a widget gets the same text. Without the option, the Live Host's call sequence is
-unchanged.
+waited; a widget gets the same text. A holder that opened the file without sharing reading refuses
+the second hash as well (`EBUSY`): that counts as a refused try, and no rename follows a hash that
+did not pass. The read of the file inside the lock waits the same way and ends in the same
+refusal. Without the option, the Live Host's call sequence is unchanged.
 
 ### Save gate
 
