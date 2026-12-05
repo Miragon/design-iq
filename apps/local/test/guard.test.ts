@@ -1119,3 +1119,23 @@ test("git -c alias.X=... runs what the alias names, and --git-dir or GIT_DIR nam
     "no repo: git --git-dir of no content repo",
   );
 });
+
+test("git diff --no-index compares two folders recursively, as diff -r does", () => {
+  for (const command of [
+    `git diff --no-index ${empty} ${root}`,
+    `git diff ${empty} ${root}`,
+    `git diff --no-index --color=never -- ${empty} ${root}`,
+    `git -C ${empty} diff --no-index . ${root}/processes`,
+  ]) {
+    denied(bash(command, outside.root), `no repo: ${command}`);
+  }
+  denied(bash(`git diff --no-index ${empty} ${basename(root)}`, dirname(root)), "the parent: git diff --no-index");
+  denied(bash(`git diff --no-index ${empty} .`), "standard repo root: git diff --no-index . ");
+  for (const command of [
+    `git diff --no-index --stat ${empty} ${root}`,
+    `git diff --no-index --name-only ${empty} ${root}`,
+    `git diff --no-index ${empty} ${root}/src`,
+  ]) {
+    allowed(bash(command, outside.root), `no repo: ${command}`);
+  }
+});
