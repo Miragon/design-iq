@@ -611,6 +611,60 @@ test("what local-mcpb's gate leaves out, nothing it builds depends on: no other 
   }
 });
 
+// the smoke runs on Node 20, the .mcpb manifest's floor, in validate.yml and in the release
+const NODE20_JOBS = [
+  ["validate.yml", "local-mcpb"],
+  ["release-please.yml", "mcpb"],
+] as const;
+
+/** a folder with a stand-in `node` that prints `version` and records that it ran */
+function standInNode(version: string): { bin: string; ran: string } {
+  const bin = mkdtempSync(join(scratch, "node-"));
+  const ran = join(bin, "ran");
+  writeFileSync(join(bin, "node"), `#!/usr/bin/env bash\necho "$@" >> "${ran}"\necho ${version}\n`);
+  chmodSync(join(bin, "node"), 0o755);
+  return { bin, ran };
+}
+
+test("the Node 20 smoke runs remember a Node 20, and refuse to start without one", () => {
+  for (const [file, id] of NODE20_JOBS) {
+    const all = steps(workflow(file).jobs[id]);
+    const remember =
+      all.find((step) => step.name === "Remember Node 20 for the smoke test") ?? assert.fail(`${file}: ${id}`);
+    const smoke =
+      all.find((step) => /DESIGNIQ_SMOKE_NODE=/.test(step.run ?? "")) ?? assert.fail(`${file}: ${id}: no smoke run`);
+    const at = `${file}: ${id}`;
+    for (const [version, remembered] of [
+      ["v20.19.5", true],
+      ["v24.11.1", false],
+      ["v22.21.0", false],
+    ] as const) {
+      const { bin } = standInNode(version);
+      const githubEnv = join(bin, "github-env");
+      writeFileSync(githubEnv, "");
+      const run = runStep(remember, scratch, { PATH: `${bin}${delimiter}${process.env.PATH}`, GITHUB_ENV: githubEnv });
+      if (remembered) {
+        assert.equal(run.status, 0, `${at}: ${version}: ${run.log}`);
+        assert.equal(readFileSync(githubEnv, "utf8"), `NODE20=${join(bin, "node")}\n`, `${at}: ${version}`);
+      } else {
+        assert.notEqual(run.status, 0, `${at}: a setup that left ${version} on the PATH fails`);
+        assert.equal(readFileSync(githubEnv, "utf8"), "", `${at}: ${version} is not remembered`);
+      }
+    }
+    // without NODE20 the smoke run fails, instead of running the bundle on the PATH's Node 24
+    const { bin, ran } = standInNode("v24.11.1");
+    const path = `${bin}${delimiter}${process.env.PATH}`;
+    // unset (when this process has none to pass on) and empty
+    const without: Array<Record<string, string>> = [{ NODE20: "" }, ...(process.env.NODE20 === undefined ? [{}] : [])];
+    for (const missing of without) {
+      const run = runStep(smoke, scratch, { PATH: path, ...missing });
+      assert.notEqual(run.status, 0, `${at}: the smoke run starts without NODE20 (${JSON.stringify(missing)})`);
+    }
+    assert.ok(!existsSync(ran), `${at}: no node ran without NODE20`);
+    assert.equal(runStep(smoke, scratch, { PATH: path, NODE20: "/opt/node20/bin/node" }).status, 0, at);
+  }
+});
+
 // ── scripts/smoke-live-host-image.sh ──────────────────────────────────────────
 
 test("the boot smoke shows the log of a container that stopped before Docker published its port", () => {
