@@ -377,6 +377,70 @@ test("a read-only canvas disables the Model entries that write the document; Typ
   }
 });
 
+test("an entry that says why it is off right now is disabled with that reason, and choosing it runs nothing", () => {
+  const ran: string[] = [];
+  let reason: string | undefined = "Open the DRD to export an image";
+  const menu: ModelerMenu = {
+    model: [],
+    export: [
+      {
+        kind: "action",
+        id: "export-png",
+        label: "Export as PNG",
+        icon: "file-image",
+        disabled: () => reason,
+        onSelect: () => ran.push("png"),
+      },
+    ],
+    help: [],
+  };
+  const ctx: MenuContext = { ...base, kind: "dmn", workshop: undefined, todos: undefined, modeler: menu };
+  assert.deepEqual(item(ctx, "modeler:export-png"), {
+    id: "modeler:export-png",
+    label: "Export as PNG",
+    icon: "file-image",
+    role: "menuitem",
+    disabled: true,
+    hint: "Open the DRD to export an image",
+  });
+  assert.equal(runModelerItem(menu, "modeler:export-png"), true, "the item is the renderer's");
+  assert.equal(ran.length, 0, "a disabled entry does not run");
+  // read at every build of the menu: back on the DRD it is on again
+  reason = undefined;
+  assert.equal(item(ctx, "modeler:export-png")?.disabled, undefined);
+  assert.equal(runModelerItem(menu, "modeler:export-png"), true);
+  assert.deepEqual(ran, ["png"]);
+  // a read-only canvas's reason wins on a Model entry that writes the document
+  const model: ModelerMenu = {
+    model: [{ kind: "dialog", id: "map-size", label: "Map size…", disabled: () => "Not now", onSelect: () => {} }],
+    export: [],
+    help: [],
+  };
+  assert.equal(item({ ...ctx, editable: false, modeler: model }, "modeler:map-size")?.hint, "Read-only");
+  assert.equal(item({ ...ctx, modeler: model }, "modeler:map-size")?.hint, "Not now");
+  // the modeler shell's own form, a renderer's `disabled: () => boolean`: off without a reason, or on
+  let off = true;
+  const shell: ModelerMenu = {
+    model: [
+      { kind: "dialog", id: "map-title", label: "Map title…", disabled: () => off, onSelect: () => ran.push("t") },
+    ],
+    export: [],
+    help: [],
+  };
+  assert.deepEqual(
+    [
+      item({ ...ctx, modeler: shell }, "modeler:map-title")?.disabled,
+      item({ ...ctx, modeler: shell }, "modeler:map-title")?.hint,
+    ],
+    [true, "Not available"],
+  );
+  runModelerItem(shell, "modeler:map-title");
+  off = false;
+  assert.equal(item({ ...ctx, modeler: shell }, "modeler:map-title")?.disabled, undefined);
+  runModelerItem(shell, "modeler:map-title");
+  assert.deepEqual(ran, ["png", "t"], "only the entry that is on ran");
+});
+
 test("superseded: the renderer's entries and the Legend go with everything else but Open", () => {
   const { menu } = rendererMenu();
   assert.deepEqual(ids({ ...miragon, inactive: true, modeler: menu, legend: { open: true } }), [["open"]]);
