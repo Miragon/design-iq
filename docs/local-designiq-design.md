@@ -622,7 +622,8 @@ and gets no roots. So the start answer offers two more places (2026-12-05,
   unless `whereami` had run in between). The plugin kind never applies it: a Claude Code session
   has its project folder, which the start answer offers first.
 - **Data at rest.** The state file holds paths and the time of last use, never a file's text:
-  `{version: 1, folders: [{path, lastUsed}]}`, mode 0600 in a folder of mode 0700 on POSIX,
+  `{version: 1, folders: [{path, lastUsed}]}` (a `lastUsed` that is no ISO time is written back
+  empty, so a rewrite carries no other text forward), mode 0600 in a folder of mode 0700 on POSIX,
   written through a temporary file renamed over it. A folder whose `designiq.yml` is gone is
   dropped by a `stat`; a corrupt file (not JSON, or not this shape) reads as empty with one log
   line, and the next write replaces it. A file designIQ could not read (a denied or busy read),

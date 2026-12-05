@@ -1,8 +1,9 @@
 /**
  * The recent designIQ folders on disk (ports/recents.ts): one small JSON file per
  * user, `{version: 1, folders: [{path, lastUsed}]}`, newest first, at most
- * RECENTS_MAX entries, paths and times only, never a file's text. Its place comes
- * from domain/places.ts (stateFile).
+ * RECENTS_MAX entries, paths and times only (a lastUsed that is no time is not
+ * carried into a rewrite), never a file's text. Its place comes from
+ * domain/places.ts (stateFile).
  *
  * - Read: a folder whose designiq.yml (or legacy bpmiq.yml) is gone is dropped by a
  *   stat. A corrupt file (not JSON, or not this shape) reads as empty and logs one
@@ -41,6 +42,14 @@ const codeOf = (e: unknown): string => {
 };
 
 const isContentRoot = (dir: string): boolean => resolveContentConfigFile(dir) !== undefined;
+
+/** a lastUsed as designIQ writes it (an ISO time), else "": a rewrite carries no other text forward */
+const timeOf = (value: unknown): string =>
+  typeof value === "string" &&
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value) &&
+  !Number.isNaN(Date.parse(value))
+    ? value
+    : "";
 
 /** what a read found: the entries, and whether a write may replace the file */
 interface Read {
@@ -95,7 +104,7 @@ export function fsRecents(file: string, log: (line: string) => void): Recents {
       if (typeof path !== "string" || !isAbsolute(path) || path.length > MAX_PATH) return [];
       // eslint-disable-next-line no-control-regex -- a control character marks no path designIQ wrote
       if (/[\u0000-\u001f\u007f]/.test(path)) return [];
-      return [{ path, lastUsed: typeof e?.lastUsed === "string" ? e.lastUsed : "" }];
+      return [{ path, lastUsed: timeOf(e?.lastUsed) }];
     });
     return { entries, writable: true };
   };
