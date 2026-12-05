@@ -782,6 +782,9 @@ refusal. Without the option, the Live Host's call sequence is unchanged.
 - **Order**, as in the Live Host: size cap; the codec's strict check (a board is refused whatever
   `lint` says); `checkModel` with the `discoverModels` context, whose ERRORs refuse unless `lint`
   is `"warn"`. The widgets save with `"warn"`, as they do today; AI edits default to `"block"`.
+- **A refusal** names the path and lists the findings sanitized (`gateRefusal`); its facts carry
+  the same, `path` and `diagnostics`, so a model-visible refusal's `structuredContent` states them
+  too. A widget gets the validator's own words (`widgetMessage`).
 - **A Wardley save stores `patchDSL(disk, parseDSL(text))`,** from the widget and from the text
   lane alike: the canvas exports canonical DSL, and a move plus a rename on a hand-written map
   otherwise changes 10 lines instead of 3 (measured 2026-12-03).

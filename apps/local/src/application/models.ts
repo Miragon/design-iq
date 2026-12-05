@@ -244,7 +244,8 @@ export async function createModel(ctx: RepoContext, req: { path: string; title?:
 
 // ── shared ──
 
-/** a save gate refusal as a Refusal: the sanitized message for the model, the raw one for a widget */
+/** a save gate refusal as a Refusal: the sanitized message for the model, the raw one for a widget; its facts the
+ *  path and the sanitized findings the message lists */
 export function gateRefusal(
   path: string,
   attempted: string,
@@ -252,7 +253,7 @@ export function gateRefusal(
   findings: readonly Finding[] = [],
 ): Refusal {
   if (refused.code !== "content/invalid-model") {
-    return new Refusal(refused.code, `Refused: ${path}: ${refused.message}`, refused.message);
+    return new Refusal(refused.code, `Refused: ${path}: ${refused.message}`, refused.message, { path });
   }
   const ctx = { ids: idsOf(path, attempted), text: attempted };
   const errors = findings.filter((f) => f.severity === "ERROR");
@@ -268,13 +269,13 @@ export function gateRefusal(
             message: refused.message,
           },
         ];
-  const listed = diagnosticLines(raw, ctx)
-    .map((l) => `- ${l}`)
-    .join("\n");
+  const diagnostics = diagnosticLines(raw, ctx);
+  const listed = diagnostics.map((l) => `- ${l}`).join("\n");
   return new Refusal(
     "content/invalid-model",
     `Refused: ${path} would not pass the save gate:\n${listed}`,
     refused.message,
+    { path, diagnostics },
   );
 }
 
