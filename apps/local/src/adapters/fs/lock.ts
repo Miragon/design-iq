@@ -7,7 +7,9 @@
  * when its pid is gone on the same host, or when it is older than 10 s; the holder
  * refreshes it while it works. Something at the lock path that is no regular file
  * (a folder, a symlink a repository brought along) is never designIQ's lock: it is
- * never taken over, and the save is refused at once.
+ * never opened or taken over, and the save is refused at once. A path lstat finds
+ * taken is never opened for a create, because Windows creates the target of a
+ * dangling symlink where POSIX O_EXCL refuses it.
  *
  * A stale lock is taken over atomically. Spike 3 unlinked it and retried, which
  * let two waiters that both saw it stale hold the lock at once (the second
@@ -107,9 +109,12 @@ function readOwner(file: string): Owner | undefined {
 /**
  * Create `file` with O_EXCL holding `owner`: "created", "exists" when something is
  * there, and on Windows `{ errno }` for a create the system refuses while the name is
- * held (EPERM, EACCES, EBUSY); anything else is thrown.
+ * held (EPERM, EACCES, EBUSY); anything else is thrown. Whatever lstat finds there
+ * is never opened: O_EXCL refuses a dangling symlink on POSIX, but Windows' create
+ * follows it and makes the file it names, wherever that is.
  */
 function tryCreate(file: string, owner: Owner, platform: string): "created" | "exists" | { readonly errno: string } {
+  if (exists(file)) return "exists";
   let fd: number;
   try {
     fd = openSync(file, "wx", 0o644);

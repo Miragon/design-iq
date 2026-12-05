@@ -727,8 +727,10 @@ refuses: "`<path>` is being saved by another designIQ process; try again." Every
 wait checks the deadline and yields, so a lock that cannot be removed ends in the refusal, never
 in a busy loop. A lock is stale when its pid is gone on the same host, or when it is older than
 10 s; the holder refreshes it while the save gate runs. A folder or a symlink at the lock path
-(a cloned repository can hold one) is no lock of designIQ's: it is never taken over, and the save
-is refused at once. A stale lock is taken over atomically, so that a second waiter cannot take
+(a cloned repository can hold one) is no lock of designIQ's: it is never opened or taken over,
+and the save is refused at once. Nothing lstat finds at the path of a lock or a takeover marker is
+opened for a create: `O_EXCL` refuses a dangling symlink on POSIX, but Windows' create follows it
+and makes the file it names, wherever that is (found by the first run on `windows-latest`). A stale lock is taken over atomically, so that a second waiter cannot take
 over the fresh one: spike 3's bare unlink and retry let two waiters that both saw a stale lock
 hold it at once. A test breaks one stale lock with two processes. On Windows a create of the lock
 that the system refuses with `EPERM`, `EACCES` or `EBUSY` (a lock file being deleted, a scan that
@@ -1189,7 +1191,10 @@ create a symlink, 3 hold a file through PowerShell, and 2 start a server of thei
 Wine misses the loader hook that stands in for pnpm's symlinked `node_modules`. The notations
 suite passed 258 of 262 (the other 4 create symlinks), content-core 21 of 24 (3 skipped). Wine
 shows no NTFS sharing rules, 8.3 names, symlinks or PowerShell, so the job's first run on
-`windows-latest` is what counts.
+`windows-latest` is what counts. That run (2026-12-05) passed 186 of the 196 tests of
+`test:portable`, the PowerShell holders included (9 skipped). The one that failed found that
+Windows' create of the lock followed a dangling symlink at the lock path and made its target;
+the lock now opens no path where lstat finds something ([lock](#lock)).
 
 What the code does on Windows:
 
