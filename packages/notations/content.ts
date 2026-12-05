@@ -195,6 +195,19 @@ export interface DiscoveredModel {
   notation: string;
 }
 
+/** how modelsFolderRefusal and modelFileRefusal canonicalize a path */
+export interface RealpathOptions {
+  /**
+   * node:fs realpathSync by default. designIQ local passes realpathSync.native, which
+   * spells a path as the volume does: on Windows the JS realpath keeps the caller's
+   * letter case and 8.3 short names, and a junction's stored spelling (".GIT" for
+   * .git), so a models folder written in another case than the disk's would split
+   * from the real file the gate resolved natively, and a junction into .git would
+   * pass the .git check
+   */
+  readonly realpath?: (path: string) => string;
+}
+
 /**
  * Why the models folder `folder` (repo-relative) of the checkout at `root` is
  * not read, or undefined when it may be: it lies inside the real checkout and
@@ -203,14 +216,20 @@ export interface DiscoveredModel {
  * repository's checkout next to it, the host's file system), would list,
  * index, validate and, through the Live Host, move and delete files no
  * permission on this repository covers. A missing folder is no refusal: it
- * has nothing to read.
+ * has nothing to read. `realpath` canonicalizes the root and the folder:
+ * node:fs realpathSync by default, the Live Host's and the validator's call for
+ * call; designIQ local passes realpathSync.native (RealpathOptions).
  */
-export function modelsFolderRefusal(root: string, folder: string): string | undefined {
+export function modelsFolderRefusal(
+  root: string,
+  folder: string,
+  { realpath = realpathSync }: RealpathOptions = {},
+): string | undefined {
   let realRoot: string;
   let real: string;
   try {
-    realRoot = realpathSync(root);
-    real = realpathSync(join(root, folder));
+    realRoot = realpath(root);
+    real = realpath(join(root, folder));
   } catch {
     return undefined;
   }
@@ -218,17 +237,6 @@ export function modelsFolderRefusal(root: string, folder: string): string | unde
   if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return "leaves the repository through a symlink";
   if (rel.split(sep).includes(".git")) return "leads into .git through a symlink";
   return undefined;
-}
-
-/** how modelFileRefusal canonicalizes a path */
-export interface RealpathOptions {
-  /**
-   * node:fs realpathSync by default. designIQ local passes realpathSync.native, which
-   * spells a path as the volume does: on Windows the JS realpath keeps the caller's
-   * letter case and 8.3 short names, so a models folder written in another case than
-   * the disk's would split from the real file the gate resolved natively
-   */
-  readonly realpath?: (path: string) => string;
 }
 
 /**
