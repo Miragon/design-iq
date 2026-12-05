@@ -73,6 +73,35 @@ test("the file holds paths and times only: version 1, folders of {path, lastUsed
   assert.ok(!text.includes("bpmn:definitions"), "no file text");
 });
 
+test("a rewrite keeps a lastUsed only as a time, never other text a file carried", () => {
+  const { file, recents } = store();
+  mkdirSync(join(file, ".."), { recursive: true });
+  const timed = repo("timed");
+  const texted = repo("texted");
+  const words = "anything at all, carried forward";
+  writeFileSync(
+    file,
+    JSON.stringify({
+      version: 1,
+      folders: [
+        { path: timed, lastUsed: "2026-12-05T10:00:00.000Z" },
+        { path: texted, lastUsed: words },
+      ],
+    }),
+  );
+  recents.remember(repo("new"));
+  const kept = JSON.parse(readFileSync(file, "utf8")) as { folders: Array<{ path: string; lastUsed: string }> };
+  assert.deepEqual(
+    kept.folders.slice(1),
+    [
+      { path: timed, lastUsed: "2026-12-05T10:00:00.000Z" },
+      { path: texted, lastUsed: "" },
+    ],
+    "a time stays, other text goes",
+  );
+  assert.ok(!readFileSync(file, "utf8").includes(words));
+});
+
 test(
   "POSIX: the file is 0600 in a 0700 folder",
   { skip: process.platform === "win32" ? "Windows keeps no POSIX modes; the profile's ACL guards the file" : false },
