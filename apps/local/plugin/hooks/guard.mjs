@@ -181,6 +181,75 @@ const GIT_CLONE_VALUE_FLAGS = setOf(
     "--template --filter --shallow-since --shallow-exclude --server-option --bundle-uri --revision --ref-format",
 );
 
+/** GNU tar's long options: argp, like getopt_long, takes an unambiguous prefix of one (longName) */
+const TAR_LONGS = setOf(
+  "--absolute-names --acls --add-file --after-date --anchored --append --atime-preserve --auto-compress " +
+    "--backup --blocking-factor --block-number --bzip2 --catenate --check-device --check-links --checkpoint " +
+    "--checkpoint-action --clamp-mtime --compare --compress --concatenate --confirmation --create " +
+    "--delay-directory-restore --delete --dereference --diff --directory --exclude --exclude-backups " +
+    "--exclude-caches --exclude-caches-all --exclude-caches-under --exclude-from --exclude-ignore " +
+    "--exclude-ignore-recursive --exclude-tag --exclude-tag-all --exclude-tag-under --exclude-vcs " +
+    "--exclude-vcs-ignores --extract --file --files-from --force-local --format --full-time --get --group " +
+    "--group-map --gunzip --gzip --hard-dereference --help --hole-detection --ignore-case " +
+    "--ignore-command-error --ignore-failed-read --ignore-zeros --incremental --index-file --info-script " +
+    "--interactive --keep-directory-symlink --keep-newer-files --keep-old-files --label --level --list " +
+    "--listed-incremental --lzip --lzma --lzop --mode --mtime --multi-volume --newer --newer-mtime " +
+    "--new-volume-script --no-acls --no-anchored --no-auto-compress --no-check-device " +
+    "--no-delay-directory-restore --no-ignore-case --no-ignore-command-error --no-null --no-overwrite-dir " +
+    "--no-quote-chars --no-recursion --no-same-owner --no-same-permissions --no-seek --no-selinux " +
+    "--no-unquote --no-verbatim-files-from --no-wildcards --no-wildcards-match-slash --no-xattrs --null " +
+    "--numeric-owner --occurrence --old-archive --one-file-system --one-top-level --overwrite --overwrite-dir " +
+    "--owner --owner-map --pax-option --portability --posix --preserve-order --preserve-permissions " +
+    "--quote-chars --quoting-style --read-full-records --record-size --recursion --recursive-unlink " +
+    "--remove-files --restrict --rmt-command --rsh-command --same-order --same-owner --same-permissions " +
+    "--seek --selinux --show-defaults --show-omitted-dirs --show-snapshot-field-ranges --show-stored-names " +
+    "--show-transformed-names --skip-old-files --sort --sparse --sparse-version --starting-file " +
+    "--strip-components --suffix --tape-length --test-label --to-command --to-stdout --totals --touch " +
+    "--transform --uncompress --ungzip --unlink-first --unquote --update --usage --use-compress-program --utc " +
+    "--verbatim-files-from --verbose --verify --version --volno-file --warning --wildcards " +
+    "--wildcards-match-slash --xattrs --xattrs-exclude --xattrs-include --xform --xz --zstd",
+);
+/** ... and GNU cp's, diff's and gzip's */
+const CP_LONGS = setOf(
+  "--archive --attributes-only --backup --context --copy-contents --debug --dereference --force --help " +
+    "--interactive --keep-directory-symlink --link --no-clobber --no-dereference --no-preserve " +
+    "--no-target-directory --one-file-system --parents --preserve --recursive --reflink --remove-destination " +
+    "--sparse --strip-trailing-slashes --suffix --symbolic-link --target-directory --update --verbose " +
+    "--version",
+);
+const DIFF_LONGS = setOf(
+  "--brief --color --context --ed --exclude --exclude-from --expand-tabs --from-file --help --horizon-lines " +
+    "--ifdef --ignore-all-space --ignore-blank-lines --ignore-case --ignore-file-name-case " +
+    "--ignore-matching-lines --ignore-space-change --ignore-tab-expansion --ignore-trailing-space " +
+    "--initial-tab --label --left-column --line-format --minimal --new-file --new-group-format " +
+    "--new-line-format --no-dereference --no-ignore-file-name-case --normal --old-group-format " +
+    "--old-line-format --paginate --palette --rcs --recursive --report-identical-files --show-c-function " +
+    "--show-function-line --side-by-side --speed-large-files --starting-file --strip-trailing-cr " +
+    "--suppress-blank-empty --suppress-common-lines --tabsize --text --to-file --unchanged-group-format " +
+    "--unchanged-line-format --changed-group-format --unidirectional-new-file --unified --version --width",
+);
+const GZIP_LONGS = setOf(
+  "--ascii --best --decompress --fast --force --help --keep --license --list --name --no-name --quiet " +
+    "--recursive --rsyncable --silent --stdout --suffix --synchronous --test --to-stdout --uncompress " +
+    "--verbose --version",
+);
+
+/** Info-ZIP zip's long options: it too takes an unambiguous prefix of one */
+const ZIP_LONGS = setOf(
+  "--adjust-sfx --archive-comment --before-date --compress-1 --compress-2 --compress-3 --compress-4 " +
+    "--compress-5 --compress-6 --compress-7 --compress-8 --compress-9 --compression-method --copy " +
+    "--copy-entries --delete --dif --difference-archive --display-bytes --display-counts --display-dots " +
+    "--display-globaldots --display-usize --display-volume --dos-names --dot-size --encrypt --entry-comments " +
+    "--exclude --fifo --filesync --fix --fixfix --force-descriptors --force-zip64 --freshen --from-crlf " +
+    "--from-date --grow --help --include --junk-paths --junk-sfx --latest-time --license --log-append " +
+    "--log-info --logfile-path --longopt --longoption --more-help --move --must-match --names-stdin " +
+    "--no-dir-entries --no-wild --out --output-file --password --paths --quiet --recurse-paths " +
+    "--recurse-patterns --regex --show-command --show-debug --show-files --show-just-unicode --show-options " +
+    "--show-unicode --split-bell --split-pause --split-size --split-verbose --store --strip-extra --suffixes " +
+    "--symlinks --temp-dir --temp-path --test --to-crlf --unicode --unzip-command --update --verbose " +
+    "--version --wild-stop-dirs",
+);
+
 /** git subcommands that print no file text, whatever paths they name */
 const GIT_QUIET = setOf(
   "bisect branch check-attr check-ignore cherry-pick clean config describe fetch gc help init ls-files ls-remote " +
@@ -1780,14 +1849,32 @@ function findExclusion(test, pattern, subtree, files) {
  */
 
 /**
+ * A long option as getopt_long and argp read it: itself when `longs` names it, else the one
+ * option of `longs` it is an unambiguous prefix of (tar --cre is --create).
+ * @param {string} name "--x" @param {Set<string> | undefined} longs @returns {string}
+ */
+function longName(name, longs) {
+  if (!longs || longs.has(name) || name.length < 3) return name;
+  /** @type {string | undefined} */
+  let found;
+  for (const l of longs) {
+    if (!l.startsWith(name)) continue;
+    if (found) return name;
+    found = l;
+  }
+  return found ?? name;
+}
+
+/**
  * Options and operands, getopt-style: a short cluster (-rq) stops at a letter that takes
  * a value (the rest of the word, or the next word), a long option takes its value
- * after "=" or as the next word, "--" ends the options.
+ * after "=" or as the next word, "--" ends the options. With `longs`, a long option's
+ * unambiguous prefix stands for it (longName).
  * @param {string[]} args @param {string} valueLetters @param {Set<string>} valueFlags
- * @param {number} [offset] what `at` counts from
+ * @param {number} [offset] what `at` counts from @param {Set<string>} [longs]
  * @returns {Parsed}
  */
-function parseOptions(args, valueLetters, valueFlags, offset = 0) {
+function parseOptions(args, valueLetters, valueFlags, offset = 0, longs = undefined) {
   /** @type {Parsed} */
   const out = { options: [], operands: [] };
   for (let i = 0; i < args.length; i++) {
@@ -1798,7 +1885,7 @@ function parseOptions(args, valueLetters, valueFlags, offset = 0) {
     }
     if (a.startsWith("--")) {
       const eq = a.indexOf("=");
-      const name = eq > 0 ? a.slice(0, eq) : a;
+      const name = longName(eq > 0 ? a.slice(0, eq) : a, longs);
       if (eq > 0) out.options.push({ name, value: a.slice(eq + 1), at: offset + i });
       else if (valueFlags.has(name)) {
         out.options.push({ name, value: args[i + 1], at: offset + i + 1 });
@@ -1859,7 +1946,7 @@ const excluding = (pattern, style) => ({ pattern, style, subtree: true, files: t
  */
 function readerPlan(program, args) {
   if (DIFFS.has(program)) {
-    const p = parseOptions(args, "xXIFLUCWDS", DIFF_VALUE_FLAGS);
+    const p = parseOptions(args, "xXIFLUCWDS", DIFF_VALUE_FLAGS, 0, DIFF_LONGS);
     if (!hasOption(p, ["-r", "-R", "--recursive"]) || hasOption(p, ["-q", "--brief"])) return undefined;
     const exclude = optionValues(p, ["-x", "--exclude"]);
     const files = optionValues(p, ["--from-file", "--to-file"]).map((o) => ({ word: o.value }));
@@ -1876,7 +1963,9 @@ function readerPlan(program, args) {
   if (TARS.has(program)) return tarPlan(args);
   if (SEVEN_ZIPS.has(program)) return sevenZipPlan(args);
   if (COMPRESSORS.has(program)) {
-    const p = parseOptions(args, "SbpoDTFCM", setOf("--suffix --blocksize --processes --threads --output"));
+    // gzip reads a prefix of a long option (getopt_long); pigz, bzip2, xz, zstd and lz4 do not
+    const longs = program === "gzip" ? GZIP_LONGS : undefined;
+    const p = parseOptions(args, "SbpoDTFCM", setOf("--suffix --blocksize --processes --threads --output"), 0, longs);
     const listing = program === "lz4" ? ["--list"] : ["-l", "--list"];
     const other = ["-d", "--decompress", "--uncompress", "-t", "--test", ...listing];
     if (!hasOption(p, ["-r", "--recursive"]) || hasOption(p, other)) return undefined;
@@ -1902,7 +1991,7 @@ function readerPlan(program, args) {
     case "rsync":
       return rsyncPlan(args);
     case "cp": {
-      const p = parseOptions(args, "tS", setOf("--target-directory --suffix"));
+      const p = parseOptions(args, "tS", setOf("--target-directory --suffix"), 0, CP_LONGS);
       if (!hasOption(p, ["-r", "-R", "-a", "--recursive", "--archive"])) return undefined;
       const all = hasOption(p, ["-t", "--target-directory"]);
       const sources = sourcesOf(all ? p.operands : p.operands.slice(0, -1));
@@ -1954,9 +2043,9 @@ function tarPlan(args) {
         next++;
       } else bundled.push({ name: `-${letter}`, value: undefined, at: 0 });
     }
-    const rest = parseOptions(args.slice(next), TAR_VALUE_LETTERS, TAR_VALUE_FLAGS, next);
+    const rest = parseOptions(args.slice(next), TAR_VALUE_LETTERS, TAR_VALUE_FLAGS, next, TAR_LONGS);
     p = { options: [...bundled, ...rest.options], operands: rest.operands };
-  } else p = parseOptions(args, TAR_VALUE_LETTERS, TAR_VALUE_FLAGS);
+  } else p = parseOptions(args, TAR_VALUE_LETTERS, TAR_VALUE_FLAGS, 0, TAR_LONGS);
   if (!hasOption(p, ["-c", "-r", "-u", "--create", "--append", "--update"])) return undefined;
   // GNU tar: --exclude, the options that say how it matches and --no-recursion are positional, they
   // count for the names after them only (one after the last name only draws a warning)
@@ -2034,13 +2123,15 @@ function zipPlan(args) {
   /** @type {Set<number>} */
   const patterns = new Set();
   for (let i = 0; i < args.length; i++) {
-    const a = args[i] ?? "";
+    const word = args[i] ?? "";
+    const a = word.startsWith("--") ? longName(word.split("=")[0] ?? word, ZIP_LONGS) : word;
     if (a.startsWith("-") && a !== "-") {
       list = "files";
       if (a === "-x" || a === "--exclude") list = "exclude";
       else if (a === "-i" || a === "--include") list = "include";
       else if (ZIP_VALUE_FLAGS.has(a)) i++;
       else if (a === "--recurse-paths" || a === "--recurse-patterns") recursive = true;
+      else if (a === "--names-stdin") fed = true;
       else if (/^-[0-9A-Za-z@]+$/.test(a) && !/^-[xi]@/.test(a)) {
         if (/[rR]/.test(a)) recursive = true;
         if (a.includes("@")) fed = true;

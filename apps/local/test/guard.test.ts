@@ -842,3 +842,28 @@ test("a name tar's --add-file hands it is read like any other", () => {
   allowed(bash(`tar -cf ${dest}/o.tar --add-file=src`), "standard repo root: tar --add-file=src");
   allowed(bash(`tar -cf ${dest}/o.tar --exclude=processes --add-file=.`), "standard repo root: excluded first");
 });
+
+test("a long option spelled as an unambiguous prefix counts as the option, as getopt_long and argp read it", () => {
+  for (const command of [
+    `tar --cre -zf ${dest}/o.tgz .`,
+    `tar --app -f ${dest}/o.tar .`,
+    `bsdtar --crea -f ${dest}/o.tar .`,
+    `cp --rec . ${dest}/o`,
+    `cp --ar . ${dest}/o`,
+    `diff --recur -N ${empty} .`,
+    "gzip --rec -c .",
+    `zip --recurse-path ${dest}/o.zip .`,
+  ]) {
+    denied(bash(command), `standard repo root: ${command}`);
+  }
+  denied(bash(`tar --crea --file=${dest}/o.tar ${basename(root)}`, dirname(root)), "the parent: tar --crea");
+  denied(bash(`tar -czf ${dest}/o.tgz --dir=${root} .`, outside.root), "no repo: tar --dir=<repo> .");
+  for (const command of [
+    `tar --exclude=processes --cre -f ${dest}/o.tar .`,
+    `diff --recur --bri . ${empty}`,
+    "gzip --rec --dec src",
+    `zip --recurse-path ${dest}/o.zip . --excl 'processes/*'`,
+  ]) {
+    allowed(bash(command), `standard repo root: ${command}`);
+  }
+});
