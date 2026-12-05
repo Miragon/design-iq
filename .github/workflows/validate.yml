@@ -241,44 +241,44 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Does the change reach the .mcpb?
+      - name: Does the change reach designIQ local or its .mcpb?
         id: reach
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          # the server and what it bundles, the widgets and what they import, the lockfile
-          # (local-macos below names the same list)
-          reaching=(
-            apps/local
-            apps/web/src/mcp-app
-            apps/web/src/notations
-            apps/web/mcp-app.html
-            apps/web/mcp-app-dmn.html
-            apps/web/mcp-app-miragon.html
-            apps/web/vite.widget.config.ts
-            apps/web/scripts/build-widgets.ts
-            apps/web/package.json
-            apps/web/public/favicon.svg
-            packages/content-core
-            packages/notations
-            packages/model-engines
-            packages/decisions
-            packages/validator
-            packages/mcp-kit
-            packages/contracts
-            packages/live-client
-            packages/ui-kit
-            pnpm-lock.yaml
-            .github/workflows/validate.yml
-          )
+          # Only what reaches neither the .mcpb (the server and what it bundles, the widgets
+          # and what they import from apps/web), its smoke test (a copy of
+          # process-documentation) nor the apps/local suite is passed over: the docs, deploy/,
+          # the Live Host, the VS Code extension, Beluga, the other workflows and the Markdown
+          # at the root. Everything else reaches, a path nobody listed included, so a new
+          # input runs these jobs instead of skipping them. local-mcpb and local-macos share
+          # this step, word for word (apps/live-host/test/ci-workflows.test.ts).
+          reaches() {
+            case "$1" in
+              .github/workflows/validate.yml) return 0 ;;
+              .github/* | docs/* | deploy/* | apps/live-host/* | apps/vscode/* | apps/beluga/*) return 1 ;;
+              */*) return 0 ;;
+              *.md) return 1 ;;
+              *) return 0 ;;
+            esac
+          }
+          run=false
           if ! git fetch --no-tags --depth=1 origin "$BASE_SHA"; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          elif ! git diff --quiet "$BASE_SHA" HEAD -- "${reaching[@]}"; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
+            run=true
           else
-            echo "nothing here reaches the .mcpb"
-            echo "run=false" >> "$GITHUB_OUTPUT"
+            while IFS= read -r file; do
+              if reaches "$file"; then
+                run=true
+                echo "reaches designIQ local: $file"
+                break
+              fi
+            # --no-renames: a file moved out of what reaches (into docs/, say) is named by its old path too
+            done < <(git diff --name-only --no-renames "$BASE_SHA" HEAD)
           fi
+          if [ "$run" = false ]; then
+            echo "nothing here reaches designIQ local or its .mcpb"
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         if: steps.reach.outputs.run == 'true'
       # Node 20 first, for the second smoke run; Node 24, set up after it, is the one on the PATH
@@ -345,43 +345,44 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Does the change reach designIQ local?
+      - name: Does the change reach designIQ local or its .mcpb?
         id: reach
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          # the same list as local-mcpb's
-          reaching=(
-            apps/local
-            apps/web/src/mcp-app
-            apps/web/src/notations
-            apps/web/mcp-app.html
-            apps/web/mcp-app-dmn.html
-            apps/web/mcp-app-miragon.html
-            apps/web/vite.widget.config.ts
-            apps/web/scripts/build-widgets.ts
-            apps/web/package.json
-            apps/web/public/favicon.svg
-            packages/content-core
-            packages/notations
-            packages/model-engines
-            packages/decisions
-            packages/validator
-            packages/mcp-kit
-            packages/contracts
-            packages/live-client
-            packages/ui-kit
-            pnpm-lock.yaml
-            .github/workflows/validate.yml
-          )
+          # Only what reaches neither the .mcpb (the server and what it bundles, the widgets
+          # and what they import from apps/web), its smoke test (a copy of
+          # process-documentation) nor the apps/local suite is passed over: the docs, deploy/,
+          # the Live Host, the VS Code extension, Beluga, the other workflows and the Markdown
+          # at the root. Everything else reaches, a path nobody listed included, so a new
+          # input runs these jobs instead of skipping them. local-mcpb and local-macos share
+          # this step, word for word (apps/live-host/test/ci-workflows.test.ts).
+          reaches() {
+            case "$1" in
+              .github/workflows/validate.yml) return 0 ;;
+              .github/* | docs/* | deploy/* | apps/live-host/* | apps/vscode/* | apps/beluga/*) return 1 ;;
+              */*) return 0 ;;
+              *.md) return 1 ;;
+              *) return 0 ;;
+            esac
+          }
+          run=false
           if ! git fetch --no-tags --depth=1 origin "$BASE_SHA"; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          elif ! git diff --quiet "$BASE_SHA" HEAD -- "${reaching[@]}"; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
+            run=true
           else
-            echo "nothing here reaches designIQ local"
-            echo "run=false" >> "$GITHUB_OUTPUT"
+            while IFS= read -r file; do
+              if reaches "$file"; then
+                run=true
+                echo "reaches designIQ local: $file"
+                break
+              fi
+            # --no-renames: a file moved out of what reaches (into docs/, say) is named by its old path too
+            done < <(git diff --name-only --no-renames "$BASE_SHA" HEAD)
           fi
+          if [ "$run" = false ]; then
+            echo "nothing here reaches designIQ local or its .mcpb"
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         if: steps.reach.outputs.run == 'true'
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
