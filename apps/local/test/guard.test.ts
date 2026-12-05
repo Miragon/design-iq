@@ -1202,3 +1202,30 @@ test("a copy or an archive of the .git folder of a content repository is denied:
   }
   allowed(bash(`cp -r .git ${dest}/p`, plain.root), "no content repository: cp -r .git");
 });
+
+test("zip -R and 7z -r match a pattern at every depth below the folder, and 7z -i adds what it names", () => {
+  for (const command of [
+    `zip -R ${dest}/o.zip '*.b*'`,
+    `zip --recurse-patterns ${dest}/o.zip '*'`,
+    `zip -R ${dest}/o.zip 'processes/*'`,
+    `7z a -r ${dest}/o.7z '*.bpmn'`,
+    `7z a -r0 ${dest}/o.7z '*.b*'`,
+    `7z a ${dest}/o.7z -r order.bpmn`,
+    `7z a ${dest}/o.7z '-ir!*.bpmn'`,
+    `7z a ${dest}/o.7z '-i!processes'`,
+  ]) {
+    denied(bash(command), `standard repo root: ${command}`);
+  }
+  for (const command of [`zip -R ${dest}/o.zip '*.bpmn'`, `7z a -r ${dest}/o.7z '*.bpmn'`]) {
+    denied(bash(command, dirname(root)), `the repository's parent: ${command}`);
+  }
+  denied(bash(`7z a ${dest}/o.7z '-ir!${root}/*'`, outside.root), "no repo: 7z -ir!<repo>/*");
+  for (const command of [
+    `zip -R ${dest}/o.zip '*.ts'`,
+    `7z a -r ${dest}/o.7z '*.ts'`,
+    `7z a ${dest}/o.7z '-ir!src/*.ts'`,
+    `7z a -r0 ${dest}/o.7z README.md`,
+  ]) {
+    allowed(bash(command), `standard repo root: ${command}`);
+  }
+});

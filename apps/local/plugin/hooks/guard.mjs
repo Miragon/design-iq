@@ -1740,11 +1740,13 @@ class Guard {
         if (hit) return reasons.reader(plan, hit, undefined);
       }
     }
-    for (const { word, dirs, excludes } of plan.sources) {
+    for (const { word, dirs, excludes, anyDepth } of plan.sources) {
       if (isRemote(word)) continue;
       let base = cwd;
       for (const dir of dirs) base = this.abs(dir, base, cwd);
-      const hit = this.sourceHit(word, base, excludes ?? plan.excludes, cwd);
+      const hit = anyDepth
+        ? this.patternHit(word, base, excludes ?? plan.excludes, cwd, anyDepth)
+        : this.sourceHit(word, base, excludes ?? plan.excludes, cwd);
       if (!hit) {
         // a copy or an archive of a content repository's .git: its objects hold every committed model
         const git = plan.verb === "compares" ? undefined : this.gitSourceHit(word, base, cwd);
@@ -1760,6 +1762,46 @@ class Guard {
       );
       const option = hit.rel === "" ? undefined : plan.option?.(posix.basename(hit.rel), stored, hit.spelled || ".");
       return reasons.reader(plan, hit, option);
+    }
+    return undefined;
+  }
+
+  /**
+   * A pattern a recursive reader matches at every depth below the folder its literal start
+   * names: zip -R matches it against each path below that folder, its * across "/"; 7z -r
+   * matches its last part against each name there, a folder's too, and adds a folder whole.
+   * It reaches a models folder when it can match a model file in it or a folder on the way.
+   * @param {string} word @param {string} base the folder the word is read from
+   * @param {Exclusion[]} excludes @param {string} cwd the shell's folder @param {"zip" | "7z"} style
+   * @returns {SourceHit | undefined}
+   */
+  patternHit(word, base, excludes, cwd, style) {
+    const w = this.expand(word, cwd).replace(/(?<=.)[\\/]+$/, "");
+    for (const alt of expandBraces(w)) {
+      const first = alt.search(PATTERN_CHARS);
+      const head = first < 0 ? alt : alt.slice(0, first);
+      const slash = Math.max(head.lastIndexOf("/"), head.lastIndexOf("\\"));
+      const spelled = slash >= 0 ? alt.slice(0, slash) || "/" : "";
+      // zip: the literal start of the path below that folder; 7z: the name it matches at any depth
+      const start = first < 0 ? alt.slice(slash + 1) : alt.slice(slash + 1, first);
+      const name = alt.slice(Math.max(alt.lastIndexOf("/"), alt.lastIndexOf("\\")) + 1);
+      const tail = literalTail(alt);
+      const fileHit = tail === "" || couldNameModel(tail);
+      const named = globRegExp(name, false, false);
+      const source = resolve(base, spelled || ".");
+      for (const { repo, from } of this.reposReached(source)) {
+        const rel = modelsBelow(repo, from);
+        if (excludesLeaveOut(excludes, spelled, rel)) continue;
+        const prefix = rel === "" ? "" : `${rel}/`;
+        const reaches =
+          style === "zip"
+            ? (prefix.startsWith(start) || start.startsWith(prefix)) && fileHit
+            : fileHit ||
+              [...(rel === "" ? [] : rel.split("/")), ...foldersIn(resolve(from, rel), 3)].some(
+                (part) => named?.test(posix.basename(part)) ?? false,
+              );
+        if (reaches) return { repo, source, spelled, rel };
+      }
     }
     return undefined;
   }
@@ -2559,9 +2601,10 @@ function findExclusion(test, pattern, subtree, files) {
 /**
  * @typedef {object} ReaderPlan a program that reads every file below the folders it is given
  * @property {"compares" | "archives" | "copies" | "compresses"} verb
- * @property {{ word: string, dirs: string[], excludes?: Exclusion[] }[]} sources the folders it reads, each
- *   with the folders (tar -C) its word is read from, one after the other, and what its exclude options
- *   leave out there when that is not `excludes` (tar's are positional)
+ * @property {{ word: string, dirs: string[], excludes?: Exclusion[], anyDepth?: "zip" | "7z" }[]} sources the
+ *   folders it reads, each with the folders (tar -C) its word is read from, one after the other, what its
+ *   exclude options leave out there when that is not `excludes` (tar's are positional), and whether it is a
+ *   pattern the program matches at every depth below its folder (zip -R, 7z -r)
  * @property {boolean} fed it reads the names a pipe hands it (cpio, pax, tar -T -, zip -@, rsync --files-from=-)
  * @property {boolean} [recurses] it reads a folder it is handed whole (false: the entry alone, as cpio does)
  * @property {string[]} [namesDirs] the folders the names it is handed are read from, one after the other (tar
@@ -2852,6 +2895,8 @@ function tarPlan(args) {
  */
 function zipPlan(args) {
   let recursive = false;
+  // -R: zip matches each pattern against every path below the current folder, its * across "/"
+  let patternsRecurse = false;
   let fed = false;
   /** @type {"files" | "exclude" | "include"} */
   let list = "files";
@@ -2871,10 +2916,13 @@ function zipPlan(args) {
       if (a === "-x" || a === "--exclude") list = "exclude";
       else if (a === "-i" || a === "--include") list = "include";
       else if (ZIP_VALUE_FLAGS.has(a)) i++;
-      else if (a === "--recurse-paths" || a === "--recurse-patterns") recursive = true;
-      else if (a === "--names-stdin") fed = true;
+      else if (a === "--recurse-paths" || a === "--recurse-patterns") {
+        recursive = true;
+        patternsRecurse ||= a === "--recurse-patterns";
+      } else if (a === "--names-stdin") fed = true;
       else if (/^-[0-9A-Za-z@]+$/.test(a) && !/^-[xi]@/.test(a)) {
         if (/[rR]/.test(a)) recursive = true;
+        if (a.includes("R")) patternsRecurse = true;
         if (a.includes("@")) fed = true;
       }
     } else if (list === "exclude") {
@@ -2889,7 +2937,13 @@ function zipPlan(args) {
   if (!recursive && !fed) return undefined;
   return {
     verb: "archives",
-    sources: recursive ? sourcesOf(operands) : [],
+    sources: recursive
+      ? operands.map((o) => ({
+          word: o.word,
+          dirs: [],
+          ...(patternsRecurse && isPattern(o.word) ? { anyDepth: /** @type {const} */ ("zip") } : {}),
+        }))
+      : [],
     fed,
     recurses: recursive,
     excludes,
@@ -2908,22 +2962,37 @@ function sevenZipPlan(args) {
   let command;
   /** @type {string | undefined} */
   let archive;
-  /** @type {{ word: string }[]} */
+  // -r recurses for every name, -r0 for a wildcard name only, -r- (the default) for none
+  let recursion = "r-";
+  /** @type {{ word: string, recursion?: string }[]} */
   const operands = [];
   /** @type {Exclusion[]} */
   const excludes = [];
+  let included = false;
   for (const a of args) {
     if (a.startsWith("-") && a.length > 1) {
       const m = /^-x(r0?|r-)?!(.+)$/i.exec(a);
       if (m) excludes.push({ ...excluding(m[2] ?? "", "zip"), style: m[1] && m[1] !== "r-" ? "7z-r" : "7z" });
+      const r = /^-r(0|-)?$/i.exec(a);
+      if (r) recursion = `r${r[1] ?? ""}`;
+      // -i adds what it names, with its own recursion or the -r of the command
+      const i = /^-i(r0?|r-)?([!@])(.*)$/i.exec(a);
+      if (i) included = true;
+      if (i && i[2] === "!") operands.push({ word: i[3] ?? "", recursion: i[1]?.toLowerCase() });
     } else if (command === undefined) command = a.toLowerCase();
     else if (archive === undefined) archive = a;
     else if (!a.startsWith("@")) operands.push({ word: a });
   }
   if (command !== "a" && command !== "u") return undefined;
+  if (operands.length === 0 && !included) operands.push({ word: "." });
   return {
     verb: "archives",
-    sources: sourcesOf(operands.length > 0 ? operands : [{ word: "." }]),
+    sources: operands.map((o) => {
+      const mode = o.recursion ?? recursion;
+      // a name 7z recurses for: it adds whatever bears it at any depth below its folder
+      const anyDepth = mode === "r" || (mode === "r0" && isPattern(o.word));
+      return { word: o.word, dirs: [], ...(anyDepth ? { anyDepth: /** @type {const} */ ("7z") } : {}) };
+    }),
     fed: false,
     excludes,
     patterns: new Set(),
