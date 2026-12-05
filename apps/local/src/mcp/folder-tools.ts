@@ -202,14 +202,18 @@ function whereamiResult(tc: ToolContext, current: FolderAnswer, report: FolderRe
   const ui = tc.uiDeclared();
   const widgets = deps.widgets;
   const served = widgets ? widgets.html.size : 0;
-  const mcpApps = ui
-    ? "the client declares io.modelcontextprotocol/ui, so a modeler can show where the app renders MCP Apps"
-    : "the client does not declare io.modelcontextprotocol/ui";
+  // the plugin kind registers no widget, so no modeler shows whatever the client declares (Claude Code declares
+  // the UI extension with CLAUDE_CODE_MCP_APPS_HOST=1)
+  const mcpApps = !ui
+    ? "the client does not declare io.modelcontextprotocol/ui"
+    : deps.kind === "mcpb"
+      ? "the client declares io.modelcontextprotocol/ui, so a modeler can show where the app renders MCP Apps"
+      : "the client declares io.modelcontextprotocol/ui, but the plugin kind registers no modeler widgets";
   const modelerWidgets =
     deps.kind === "mcpb"
       ? `${served} of 7${widgets?.dir ? ` from ${widgets.dir}` : " (no widget files found)"}; ` +
         `widget key ${widgets?.keyKept ? "kept in a file next to the server" : "for this process only"}`
-      : "none in the plugin kind (Claude Code shows no MCP App); the designIQ desktop extension has them";
+      : "none in the plugin kind; the designIQ desktop extension has them";
   const lines: string[] = [
     `designIQ local ${deps.version}, kind ${deps.kind} (${r.kindSource}), pid ${r.pid}, node ${r.node}, ${r.platform}, started ${r.startedAt}`,
     `client: ${client ? `${client.name} ${client.version}` : "unknown"}, protocol ${protocol ?? "unknown"}`,

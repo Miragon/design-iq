@@ -687,6 +687,29 @@ test("whereami: structuredContent states every fact of its text (Claude Code sho
   assert.match(String(where.protocol), /^\d{4}-\d{2}-\d{2}$/, "the negotiated protocol");
 });
 
+test("whereami: the plugin kind with a client that declares the UI extension says that no modeler can show", async () => {
+  const a = realpathSync.native(makeRepo({ "processes/a.bpmn": bpmnProcess("a", "a") }));
+  const facts = async (label: string, opts: SessionOptions): Promise<WhereamiStructured> => {
+    const s = await open(label, opts);
+    const answer = await s.call("whereami", { root: a });
+    assertWhereamiMirrored(label, answer);
+    return answer.structured as unknown as WhereamiStructured;
+  };
+  // Claude Code declares io.modelcontextprotocol/ui with CLAUDE_CODE_MCP_APPS_HOST=1, and still shows no widget of
+  // the plugin kind's server: it registers none
+  const plugin = await facts("whereami ui plugin kind", { kind: "plugin", ui: true });
+  assert.equal(plugin.uiDeclared, true, "plugin kind, ui: declared");
+  assert.equal(
+    plugin.mcpApps,
+    "the client declares io.modelcontextprotocol/ui, but the plugin kind registers no modeler widgets",
+  );
+  assert.equal(plugin.modelerWidgets, "none in the plugin kind; the designIQ desktop extension has them");
+  const mcpb = await facts("whereami ui mcpb kind", { kind: "mcpb", ui: true });
+  assert.match(mcpb.mcpApps, /^the client declares io\.modelcontextprotocol\/ui, so a modeler can show/);
+  const none = await facts("whereami no ui plugin kind", { kind: "plugin" });
+  assert.equal(none.mcpApps, "the client does not declare io.modelcontextprotocol/ui");
+});
+
 test("a write to a repository outside the client's roots needs `root`, or the user's yes through elicitation", async () => {
   const a = realpathSync.native(makeRepo({ "processes/a.bpmn": bpmnProcess("a", "a") }));
   const elsewhere = tempDir("designiq-root-");
