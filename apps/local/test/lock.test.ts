@@ -11,7 +11,7 @@ import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 
-import { lockPathFor, withFileLock } from "../src/adapters/fs/lock.ts";
+import { LOCK_SUFFIX, lockPathFor, withFileLock } from "../src/adapters/fs/lock.ts";
 import { Refusal } from "../src/domain/refusal.ts";
 import { startContenders } from "./contenders.ts";
 import { fault } from "./fs-fault.ts";
@@ -310,6 +310,34 @@ test("on Windows a create refused until the deadline with no lock file there is 
     assert.ok(Date.now() - started >= 200, `${errno}: it waited until the deadline (a scan lets go within it)`);
     assert.equal(existsSync(lock), false, `${errno}: no lock file was left`);
   }
+});
+
+test("on Windows the release waits out a scan that holds the lock file, so the next save of this process is not refused", async (t) => {
+  const file = target();
+  const lock = lockPathFor(file);
+  // a virus scan opens the lock file just written; its removal is refused twice, then goes through
+  const scan = fault(fs, "unlinkSync", (n, args) => (args[0] === lock && n <= 2 ? "EPERM" : undefined));
+  t.after(() => scan.restore());
+  assert.equal(await withFileLock(file, SHOWN, async () => "first", { platform: "win32", waitMs: 200 }), "first");
+  scan.restore();
+  assert.equal(scan.args().filter((a) => a[0] === lock).length, 3, "two refused removals, then the lock went");
+  assert.equal(existsSync(lock), false, "released");
+  assert.equal(await withFileLock(file, SHOWN, async () => "second", { platform: "win32", waitMs: 200 }), "second");
+
+  // a stale lock taken over: the takeover marker's removal waits out a scan the same way, so no marker stays to
+  // hold off the next takeover of a lock with that identity for the 10 s until it is stale
+  plantLock(file, { pid: deadPid() });
+  const marker = join(dirname(lock), `.designiq-takeover-planted0001${LOCK_SUFFIX}`);
+  let markerRemovals = 0;
+  const held = fault(fs, "unlinkSync", (_n, args) =>
+    args[0] === marker && markerRemovals++ === 0 ? "EBUSY" : undefined,
+  );
+  t.after(() => held.restore());
+  assert.equal(await withFileLock(file, SHOWN, async () => "third", { platform: "win32", waitMs: 200 }), "third");
+  held.restore();
+  assert.equal(markerRemovals, 2, "one refused removal of the marker, then it went");
+  assert.equal(existsSync(marker), false, "no takeover marker left");
+  assert.equal(existsSync(lock), false, "released");
 });
 
 test("elsewhere an EPERM on the lock's create is no held lock: it reaches the caller as it is", async (t) => {

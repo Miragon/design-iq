@@ -5,9 +5,10 @@
  * On win32 the operation is tried again after short pauses, the thread blocked
  * meanwhile; elsewhere, and for any other error, the first error is what happens.
  * For the writers that are synchronous by design: the widget key at start
- * (widget-key.ts), the state file of the recent folders (recents.ts) and a new
- * file's temp file (create-file.ts). The model files go through content-core's
- * replaceFile, which waits without blocking.
+ * (widget-key.ts), the state file of the recent folders (recents.ts), a new
+ * file's temp file (create-file.ts) and the removal of a lock or a takeover
+ * marker (lock.ts). The model files go through content-core's replaceFile, which
+ * waits without blocking.
  */
 import { renameSync, unlinkSync } from "node:fs";
 

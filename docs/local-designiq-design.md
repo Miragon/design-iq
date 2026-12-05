@@ -731,7 +731,10 @@ refuses designIQ new files in that folder (Controlled folder access, the folder'
 The refusal says so, `content/locked-out`: "`<path>` cannot be saved: Windows refused to create a
 file in its folder (`<errno>`), so designIQ could not take the file's lock. Controlled folder
 access (Windows Security) or the folder's permissions can do that; allow the app there or use
-another folder, then save again." Its facts are the path and the error code.
+another folder, then save again." Its facts are the path and the error code. A scan may also hold
+the lock file when its holder releases it: on Windows the removal of a lock and of a takeover
+marker is tried again for up to 1 s, so a lock this process released does not stay behind and hold
+off its own next save until it is stale.
 
 Temporary files are the ones `@designiq/content-core/replace` writes, `.designiq-<uuid>.tmp`
 (`replaceTempName`): a fixed length, so a long file name cannot fail with `ENAMETOOLONG`, and
