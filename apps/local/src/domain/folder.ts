@@ -35,10 +35,10 @@
  * lives in FolderState, an object the server owns.
  */
 import { createHash } from "node:crypto";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { Workspace } from "./places.ts";
+import { placeRefusal, type Workspace } from "./places.ts";
 
 export type Kind = "mcpb" | "plugin";
 
@@ -317,9 +317,12 @@ export type FolderAnswer =
 /** a folder the client or the launch named, where init_content_repo may set designIQ up, and who named it */
 export interface SetUpOffer {
   readonly path: string;
-  /** the rule's name: DESIGNIQ_ROOT, CLAUDE_PROJECT_DIR, MCP roots, working directory */
+  /** the rule's name (DESIGNIQ_ROOT, CLAUDE_PROJECT_DIR, MCP roots, working directory) or WORKSPACE_SOURCE */
   readonly source: string;
 }
+
+/** the source of the designIQ workspace among the folders init_content_repo takes a yes in the chat for */
+export const WORKSPACE_SOURCE = "the designIQ workspace";
 
 /** the recent designIQ folders as folder detection sees them (ports/recents.ts) */
 export interface RecentFolders {
@@ -635,30 +638,46 @@ export class FolderState {
 
   /**
    * The folders the client or the launch named (init_content_repo's rule where the
-   * client cannot ask the user): the roots it offers now, DESIGNIQ_ROOT,
-   * CLAUDE_PROJECT_DIR and the working directory, canonical, existing folders only,
-   * never $HOME, a folder above it or a filesystem root; and the designIQ workspace,
-   * whether it exists yet or not, unless designIQ does not offer it.
+   * client cannot ask the user), with who named them: the roots it offers now,
+   * DESIGNIQ_ROOT, CLAUDE_PROJECT_DIR and the working directory, canonical, existing
+   * folders only, never $HOME, a folder above it or a filesystem root; and the
+   * designIQ workspace (WORKSPACE_SOURCE), whether it exists yet or not, unless
+   * designIQ does not offer it.
    */
-  async namedFolders(trigger = "init_content_repo"): Promise<string[]> {
+  async namedFolders(trigger = "init_content_repo"): Promise<SetUpOffer[]> {
     const detection = await this.#detect(trigger, true);
-    const named = this.#named(detection.roots, true).map((o) => o.path);
+    const named = this.#named(detection.roots, true);
     const ws = this.workspace();
-    if (ws !== undefined && !("refused" in ws) && !named.includes(ws.path)) named.push(ws.path);
+    if (ws !== undefined && !("refused" in ws) && !named.some((o) => o.path === ws.path)) {
+      named.push({ path: ws.path, source: WORKSPACE_SOURCE });
+    }
     return named;
+  }
+
+  /**
+   * Whether a yes in the chat counts for `dir` (canonical): in or below a folder the
+   * session named, or the designIQ workspace itself, never a folder below it (where
+   * ~/designIQ links to a broad folder, that would be any folder there).
+   */
+  chatYesCounts(dir: string, named: readonly SetUpOffer[]): boolean {
+    return named.some((o) => (o.source === WORKSPACE_SOURCE ? this.namesWorkspace(dir) : within(o.path, dir)));
   }
 
   /**
    * The designIQ workspace now: its path (as the disk spells it where it exists),
    * whether it exists and holds a designiq.yml, or why designIQ does not offer it;
-   * undefined without places.
+   * undefined without places. Where ~/designIQ leads (a link, a home folder that is
+   * one) is judged as its written path is: never in a synced folder or below
+   * Documents, Desktop or Downloads.
    */
   workspace(): WorkspaceFacts | undefined {
     const ws = this.#places?.workspace;
     if (ws === undefined) return undefined;
     if (!ws.ok) return { path: ws.path, refused: ws.reason };
-    const exists = this.#probe.isDirectory(ws.path);
     const path = this.#spelled(ws.path);
+    const refused = placeRefusal(path, { normalize, dirname, basename });
+    if (refused !== undefined) return { path, refused };
+    const exists = this.#probe.isDirectory(ws.path);
     return { path, exists, hasConfig: exists && this.#probe.configFileAt(path) !== undefined };
   }
 

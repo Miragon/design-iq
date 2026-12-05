@@ -21,7 +21,6 @@ import {
   refusedRoot,
   RULE_NAMES,
   ruleLine,
-  within,
   type WorkspaceFacts,
 } from "../domain/folder.ts";
 import { Refusal } from "../domain/refusal.ts";
@@ -233,15 +232,16 @@ export function registerFolderTools(server: McpServer, tc: ToolContext): void {
             );
           }
           const named = await folders.namedFolders();
-          if (!named.some((n) => within(n, dir))) {
+          if (!folders.chatYesCounts(dir, named)) {
+            const paths = named.map((o) => o.path);
             throw new Refusal(
               "init/not-named",
               `${dir} is not a folder this client named (its roots, the project folder, the working directory, the ` +
                 "designIQ workspace: " +
-                `${named.length > 0 ? named.join(", ") : "none"}), and a yes in the chat counts only there. Ask the ` +
+                `${paths.length > 0 ? paths.join(", ") : "none"}), and a yes in the chat counts only there. Ask the ` +
                 "user for the folder of this conversation.",
               undefined,
-              { form, named },
+              { form, named: paths },
             );
           }
         }

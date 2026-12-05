@@ -594,7 +594,10 @@ and gets no roots. So the start answer offers two more places (2026-12-05,
   layout later needs a move. Every other folder keeps the default `processes`. It never lies
   in a folder OneDrive or iCloud Drive syncs, nor below Documents, Desktop or Downloads, where
   macOS asks for permission and OneDrive's Known Folder Move takes over: where the home folder
-  lies in one of them, the answer says why and offers no workspace.
+  lies in one of them, the answer says why and offers no workspace. The same holds for where
+  `~/designIQ` leads on disk, so a link into one of them is not offered either, and a yes in the
+  chat counts for the workspace itself, never for a folder below it (before 2026-12-05 a link to a
+  broad folder such as `~/projects` made every folder there one the session named).
 - **The recent folders** are the content repositories designIQ local used, newest first, at most
   eight, kept in a state file outside every repository:
   - `~/Library/Application Support/designIQ/state.json` on macOS;

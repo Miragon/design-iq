@@ -71,7 +71,7 @@ function homeOf(input: PlacesInput): string {
 }
 
 /** `dir` and the folders above it, the filesystem root first */
-function ancestors(dir: string, p: PlatformPath): string[] {
+function ancestors(dir: string, p: Pick<PlatformPath, "normalize" | "dirname">): string[] {
   const out: string[] = [];
   let d = p.normalize(dir);
   for (;;) {
@@ -83,30 +83,35 @@ function ancestors(dir: string, p: PlatformPath): string[] {
   return out;
 }
 
+/**
+ * Why the designIQ workspace cannot be `dir` or lie below it, or undefined when it
+ * can: `dir` or a folder above it is one OneDrive or iCloud Drive syncs, or
+ * Documents, Desktop or Downloads. FolderState asks it again of the path
+ * ~/designIQ leads to on disk, which a link can put elsewhere.
+ */
+export function placeRefusal(
+  dir: string,
+  p: Pick<PlatformPath, "normalize" | "dirname" | "basename">,
+): string | undefined {
+  for (const d of ancestors(dir, p)) {
+    const name = p.basename(d);
+    const service = SYNCED.find(([pattern]) => pattern.test(name))?.[1];
+    if (service !== undefined) {
+      return `lies in ${d}, which ${service} syncs (it can keep files online only and hold them while designIQ saves)`;
+    }
+    if (USER_FOLDERS.test(name))
+      return `lies in ${d}, a folder macOS guards with a permission prompt and OneDrive may move`;
+  }
+  return undefined;
+}
+
 /** `<home>/designIQ`, or why designIQ offers no workspace there */
 export function defaultWorkspace(input: PlacesInput): Workspace {
   const p = input.path;
   const home = homeOf(input);
   const path = p.join(home, WORKSPACE_NAME);
-  for (const dir of ancestors(home, p)) {
-    const name = p.basename(dir);
-    const service = SYNCED.find(([pattern]) => pattern.test(name))?.[1];
-    if (service !== undefined) {
-      return {
-        ok: false,
-        path,
-        reason: `lies in ${dir}, which ${service} syncs (it can keep files online only and hold them while designIQ saves)`,
-      };
-    }
-    if (USER_FOLDERS.test(name)) {
-      return {
-        ok: false,
-        path,
-        reason: `lies in ${dir}, a folder macOS guards with a permission prompt and OneDrive may move`,
-      };
-    }
-  }
-  return { ok: true, path };
+  const reason = placeRefusal(home, p);
+  return reason === undefined ? { ok: true, path } : { ok: false, path, reason };
 }
 
 /** the file the recent designIQ folders are kept in */
