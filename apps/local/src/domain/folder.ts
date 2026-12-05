@@ -35,8 +35,10 @@
  * lives in FolderState, an object the server owns.
  */
 import { createHash } from "node:crypto";
-import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
+import defaultPath, { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { insideFolder, type PlatformPath } from "@designiq/notations/paths";
 
 import { placeRefusal, type Workspace } from "./places.ts";
 
@@ -76,6 +78,10 @@ export interface FolderEnv {
   readonly cwd: string;
   /** the user's home folder: the ceiling of every upward search */
   readonly home: string;
+  /** %SystemRoot% (Windows), for the desktop app's fixed start folder */
+  readonly systemRoot?: string;
+  /** process.execPath, for the desktop app's fixed start folder */
+  readonly execPath?: string;
 }
 
 /** one roots/list answer of the client */
@@ -118,17 +124,57 @@ export function usable(value: string | undefined): string | undefined {
 }
 
 /**
- * A folder path as people write it: "~", "$HOME" or "${HOME}", alone or before a
- * separator, stands for `home`, the server's home folder (on Windows a backslash
- * counts as that separator too).
+ * A folder path as people write it: "~", "$HOME", "${HOME}" or "%USERPROFILE%" (in
+ * any case, as Windows reads its variables), alone or before a separator, stands for
+ * `home`, the server's home folder (on Windows a backslash counts as that separator
+ * too; `p` is the path flavour, the platform's own unless a test injects one).
  * Anything else, "~someone" included, comes back as it is.
  */
-export function expandHome(path: string, home: string): string {
-  const lead = /^(?:~|\$HOME|\$\{HOME\})(?=$|[/\\])/.exec(path)?.[0];
+export function expandHome(path: string, home: string, p: PlatformPath = defaultPath): string {
+  const lead =
+    /^(?:~|\$HOME|\$\{HOME\})(?=$|[/\\])/.exec(path)?.[0] ??
+    (/^%USERPROFILE%(?=$|[/\\])/i.test(path) ? "%USERPROFILE%" : undefined);
   if (lead === undefined) return path;
   const rest = path.slice(lead.length);
-  if (rest.startsWith("\\") && sep !== "\\") return path;
+  if (rest.startsWith("\\") && p.sep !== "\\") return path;
   return `${home}${rest}`;
+}
+
+/**
+ * A folder path as pasted: the white space around it and one pair of quotes around
+ * the whole path go (Explorer's "Copy as path" puts double quotes around it; a shell
+ * user may quote with single ones). A quote inside the path, or one without its
+ * pair, stays.
+ */
+export function unquotePath(raw: string): string {
+  const trimmed = raw.trim();
+  const quote = trimmed[0];
+  if (trimmed.length >= 2 && (quote === '"' || quote === "'") && trimmed.endsWith(quote)) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+/** a folder path the user or the model typed or pasted: unquoted, then "~" and %USERPROFILE% expanded */
+export function pastedPath(raw: string, home: string, p: PlatformPath = defaultPath): string {
+  return expandHome(unquotePath(raw), home, p);
+}
+
+/**
+ * Whether `cwd` is where the desktop app starts every extension, never a folder the
+ * user chose: a filesystem root (Claude Desktop on macOS starts in /), a folder under
+ * %SystemRoot% (C:\Windows\System32) or under the folder of the app's own executable
+ * (process.execPath). Compared by `p`, on Windows without regard to letter case.
+ */
+export function fixedStartFolder(
+  cwd: string,
+  { systemRoot, execPath }: { readonly systemRoot?: string; readonly execPath?: string },
+  p: PlatformPath = defaultPath,
+): boolean {
+  const dir = p.resolve(cwd);
+  if (p.parse(dir).root === dir) return true;
+  if (systemRoot !== undefined && systemRoot.trim() !== "" && insideFolder(p.resolve(systemRoot), dir, p)) return true;
+  return execPath !== undefined && execPath !== "" && insideFolder(p.dirname(p.resolve(execPath)), dir, p);
 }
 
 /** whether `child` is `parent` or lies below it (both absolute, normalized) */
@@ -183,11 +229,17 @@ export function upwardRule(id: RuleId, value: string | undefined, probe: FolderP
     : { id, input: `${label}=${start}`, roots: [], note: "no designiq.yml there or above (below the home folder)" };
 }
 
-/** a root URI as a local path, or why not */
-export function rootPath(uri: string): { path?: string; note?: string } {
+/**
+ * A root URI as a local path, or why not. fileURLToPath reads the drive letter once
+ * ("file:///C:/x" is C:\x on Windows, never C:\C:\x); `windows` makes a test read a
+ * URI as Windows does on any platform, without it the platform's own reading.
+ */
+export function rootPath(uri: string, options?: { readonly windows?: boolean }): { path?: string; note?: string } {
   if (!uri.startsWith("file:")) return { note: "not a file: URI" };
   try {
-    return { path: fileURLToPath(uri) };
+    return {
+      path: options?.windows === undefined ? fileURLToPath(uri) : fileURLToPath(uri, { windows: options.windows }),
+    };
   } catch {
     return { note: "unreadable file URI" };
   }
@@ -475,6 +527,11 @@ export function startSteps(setUp: readonly SetUpOffer[], places: StartPlaces = {
  */
 export class FolderState {
   readonly kind: Kind;
+  /**
+   * The mcpb kind runs in the desktop app's fixed start folder (fixedStartFolder): its working directory is no
+   * folder the session named, so no yes in the chat sets designIQ up there
+   */
+  readonly fixedStart: boolean;
   readonly #env: FolderEnv;
   readonly #probe: FolderProbe;
   readonly #roots: RootsSource;
@@ -496,6 +553,7 @@ export class FolderState {
   constructor(options: FolderStateOptions) {
     this.kind = options.kind;
     this.#env = options.env;
+    this.fixedStart = options.kind === "mcpb" && fixedStartFolder(options.env.cwd, options.env);
     this.#probe = options.probe;
     this.#roots = options.roots;
     this.#log = options.log ?? (() => undefined);
@@ -740,8 +798,8 @@ export class FolderState {
   /**
    * The folders the client or the launch named, once each, with who named them:
    * DESIGNIQ_ROOT, CLAUDE_PROJECT_DIR, the client's roots and, with `cwd`, the
-   * working directory; canonical, existing folders only, never $HOME, a folder above
-   * it or a filesystem root.
+   * working directory (unless it is the desktop app's fixed start folder); canonical,
+   * existing folders only, never $HOME, a folder above it or a filesystem root.
    */
   #named(roots: RootsAnswer | undefined, cwd: boolean): SetUpOffer[] {
     const home = this.#probe.canonical(resolve(this.#env.home));
@@ -756,7 +814,7 @@ export class FolderState {
     add(this.#env.designiqRoot, RULE_NAMES.a);
     add(this.#env.claudeProjectDir, RULE_NAMES.b);
     for (const dir of rootFolders(roots, this.#probe)) add(dir, RULE_NAMES.c);
-    if (cwd) add(this.#env.cwd, RULE_NAMES.d);
+    if (cwd && !this.fixedStart) add(this.#env.cwd, RULE_NAMES.d);
     return out;
   }
 
@@ -826,7 +884,10 @@ export class FolderState {
     };
   }
 
-  /** the content root at or above an absolute folder (or a designiq.yml's own path) the caller named; "~/" is the home folder */
+  /**
+   * The content root at or above an absolute folder (or a designiq.yml's own path) the caller named; "~/" and
+   * %USERPROFILE% are the home folder, and quotes around a pasted path go (pastedPath)
+   */
   #searchFrom(
     raw: string,
     what: "root" | "use_folder",
@@ -836,7 +897,7 @@ export class FolderState {
       code: "folder/invalid-root",
       message,
     });
-    const path = expandHome(raw.trim(), this.#env.home);
+    const path = pastedPath(raw, this.#env.home);
     const noun = what === "root" ? "`root`" : "use_folder";
     if (path === "") return refuse(`${noun} needs a folder path.`);
     if (path.includes("\0")) return refuse(`${noun}: the path contains a NUL byte.`);

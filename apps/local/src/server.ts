@@ -21,7 +21,8 @@
  *            the engine's module (ENGINE_WORKER_URL)
  *
  * Environment: DESIGNIQ_ROOT, CLAUDE_PROJECT_DIR (the launch folder of Claude Code),
- * DESIGNIQ_DEBUG (an unexpected error's stack goes to stderr), and for the designIQ
+ * DESIGNIQ_DEBUG (an unexpected error's stack goes to stderr), SystemRoot (with
+ * process.execPath, the desktop app's fixed start folder), and for the designIQ
  * workspace and the state file of the recent folders (domain/places.ts) USERPROFILE,
  * LOCALAPPDATA, XDG_STATE_HOME and DESIGNIQ_STATE_DIR (the state file's folder, tests).
  *
@@ -208,6 +209,8 @@ async function main(): Promise<void> {
       claudeProjectDir: process.env.CLAUDE_PROJECT_DIR,
       cwd: process.cwd(),
       home: homedir(),
+      systemRoot: process.env.SystemRoot,
+      execPath: process.execPath,
     },
     probe: fsFolderProbe,
     places: {

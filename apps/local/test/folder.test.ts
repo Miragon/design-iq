@@ -149,6 +149,23 @@ test("nothing found: the message lists every rule and the next step", async () =
   assert.equal(!answer.ok && (answer.facts?.searched as unknown[]).length, 4, "structuredContent lists the rules");
 });
 
+test("in the mcpb kind the desktop app's fixed start folder is no folder the session named", async () => {
+  const { home } = sandbox();
+  // the folder of the app's own executable, under the home folder as on Windows (%LOCALAPPDATA%)
+  const app = join(home, "AppData", "Local", "AnthropicClaude", "app-1.2.3");
+  mkdirSync(join(app, "resources"), { recursive: true });
+  const env = { home, cwd: app, execPath: join(app, "claude.exe") };
+  assert.deepEqual(await state(env, { kind: "mcpb" }).namedFolders(), [], "mcpb: not offered for set-up");
+  const outside = await state(env, { kind: "mcpb" }).resolve({ root: join(app, "resources") });
+  assert.ok(!outside.ok && outside.facts?.setUp !== undefined);
+  assert.deepEqual(outside.facts?.setUp, [], "nor a folder below it");
+  assert.deepEqual(
+    await state(env, { kind: "plugin" }).namedFolders(),
+    [{ path: app, source: "working directory" }],
+    "plugin: Claude Code starts the server in the project, which counts",
+  );
+});
+
 test("nothing found in a folder the session named: the start answer offers to set up designIQ there", async () => {
   const { base, home } = sandbox();
   const project = join(home, "projects", "shop");
@@ -262,6 +279,17 @@ test('"~", "$HOME" and "${HOME}" stand for the server\'s home folder in `root` a
   assert.equal(expandHome("~/a", "/h"), "/h/a");
   assert.equal(expandHome("$HOMEWORK/a", "/h"), "$HOMEWORK/a", "only the whole word");
   assert.equal(expandHome("/srv/~/a", "/h"), "/srv/~/a", "only at the start");
+});
+
+test("a `root` and use_folder take a path pasted with quotes and one written with %USERPROFILE%", async () => {
+  const { home, repo } = sandbox();
+  const root = repo("home/models");
+  for (const spelling of [`"${root}"`, `  '${root}' `, '"%USERPROFILE%/models"', "%userprofile%/models"]) {
+    const answer = await state({ home }).resolve({ root: spelling });
+    assert.ok(answer.ok && answer.root === root, `${spelling}: ${JSON.stringify(answer)}`);
+    const pinned = state({ home }).pin(spelling);
+    assert.ok(pinned.ok && pinned.root === root, `use_folder ${spelling}`);
+  }
 });
 
 test("a `root` that names no usable folder is refused, never dropped for the pinned or detected folder", async () => {
