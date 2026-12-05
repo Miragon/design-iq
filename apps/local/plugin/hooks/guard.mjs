@@ -587,9 +587,12 @@ const isMagicPathspec = (word) => /^:[!^(/]/.test(word);
 /** @param {string} word @returns {boolean} rev:path or :path, a blob */
 const isBlobWord = (word) => !word.startsWith("-") && word.includes(":") && !isMagicPathspec(word);
 
-/** @param {string} notation */
+/** @param {string} notation @returns {string} what a model file of it is, with its article ("an Event Storming model") */
 function labelOf(notation) {
-  return notation === "decision-tests" ? "decision test suite" : `${NOTATIONS[notation]?.label ?? notation} model`;
+  const label =
+    notation === "decision-tests" ? "decision test suite" : `${NOTATIONS[notation]?.label ?? notation} model`;
+  // by the first letter: a label starts with a word, or with a letter spoken with a consonant (BPMN, DMN)
+  return `${/^[aeiou]/i.test(label) ? "an" : "a"} ${label}`;
 }
 
 /** @param {string} notation @returns {string} where to go instead, for this notation */
@@ -618,7 +621,7 @@ function hintFor(notation) {
 const reasons = {
   /** @param {string} action @param {ModelHit} hit */
   model: (action, hit) =>
-    `designIQ blocked ${action} on ${hit.path}: it is a ${labelOf(hit.notation)} in the designIQ content repository ` +
+    `designIQ blocked ${action} on ${hit.path}: it is ${labelOf(hit.notation)} in the designIQ content repository ` +
     `${hit.repo.root}, and a model file's text must not flow through the conversation. ${hintFor(hit.notation)}` +
     `${action === "Write" ? " create_model makes a new model from a template." : ""} ${RULE}`,
   /** @param {ModelHit} hit */
@@ -637,7 +640,7 @@ const reasons = {
     `extensions (${PROTECTED_SUFFIXES.join(", ")}); search the models with get_outline (view "find"). ${RULE}`,
   /** @param {ModelHit} hit */
   bashModel: (hit) =>
-    `designIQ blocked this command: it names ${hit.path}, a ${labelOf(hit.notation)} in the designIQ content ` +
+    `designIQ blocked this command: it names ${hit.path}, ${labelOf(hit.notation)} in the designIQ content ` +
     `repository ${hit.repo.root}. ${hintFor(hit.notation)} ${RULE}`,
   /** @param {Repo} repo */
   bashFolder: (repo) =>

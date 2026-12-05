@@ -67,6 +67,22 @@ test("a deny reason points to the designIQ local tools for the notation it names
   assert.ok(write.reason.includes("create_model"), "standard repo: Write a new model names create_model");
 });
 
+test('a deny reason names the notation with "a" or "an" as it is spoken: an Event Storming model, a BPMN 2.0 model', () => {
+  const article = {
+    "processes/order-to-cash.storm": "an Event Storming model",
+    "processes/order.bpmn": "a BPMN 2.0 model",
+  };
+  for (const [path, phrase] of Object.entries(article)) {
+    assert.ok(call("Read", { file_path: at(path) }).reason.includes(`it is ${phrase} `), `standard repo: Read ${path}`);
+    assert.ok(bash(`cat ${path}`).reason.includes(`, ${phrase} in`), `standard repo: Bash cat ${path}`);
+  }
+  for (const path of MODEL_FILES) {
+    for (const r of [call("Read", { file_path: at(path) }), bash(`cat ${path}`)]) {
+      assert.doesNotMatch(r.reason, /\ba [AEIOU]/, `standard repo: ${path}: no "a" before a vowel`);
+    }
+  }
+});
+
 test("Markdown: Edit is allowed, a Write over an existing document and an unranged Read over 16 KB are not", () => {
   allowed(call("Edit", { file_path: at("processes/big.md"), old_string: "a", new_string: "b" }), "Edit big.md");
   allowed(call("MultiEdit", { file_path: at("processes/notes.md"), edits: [] }), "MultiEdit notes.md");

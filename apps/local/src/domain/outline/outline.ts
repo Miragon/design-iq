@@ -13,6 +13,7 @@ import { docCodecFor } from "@designiq/notations/codecs";
 import { deriveDecision } from "@designiq/notations/derive";
 import { extractModelGraph, type ModelGraph, parseXml, XMLValidator } from "@designiq/notations/extract";
 
+import { withArticle } from "../article.ts";
 import { cut } from "./budget.ts";
 import { dmnCounts, dmnView } from "./dmn.ts";
 import { stormModel } from "./event-storming.ts";
@@ -143,13 +144,13 @@ export function outline(input: OutlineInput): OutlineResult {
   if (input.view.kind === "section") {
     return refusal(
       "outline/view-not-supported",
-      `View section applies to a Markdown document; ${path} is a ${descriptor.label}.`,
+      `View section applies to a Markdown document; ${path} is ${withArticle(descriptor.label)}.`,
     );
   }
   if (input.view.kind === "rules" && descriptor.id !== "dmn") {
     return refusal(
       "outline/view-not-supported",
-      `View rules applies to a decision (DMN); ${path} is a ${descriptor.label}.`,
+      `View rules applies to a decision (DMN); ${path} is ${withArticle(descriptor.label)}.`,
     );
   }
 
@@ -157,7 +158,7 @@ export function outline(input: OutlineInput): OutlineResult {
   if (!read.ok) {
     return refusal(
       "outline/unreadable",
-      `${path} does not read as a ${descriptor.label}: ${read.problem}. Run validate for the findings.`,
+      `${path} does not read as ${withArticle(descriptor.label)}: ${read.problem}. Run validate for the findings.`,
     );
   }
   const { graph } = read;

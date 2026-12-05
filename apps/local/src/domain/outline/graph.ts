@@ -10,6 +10,7 @@
  */
 import { closestElements } from "@designiq/notations/elements";
 
+import { withArticle } from "../article.ts";
 import { type Block, cut, CUT_NOTE, ELEMENT_TEXT_CAP, fitBlocks, type FittedText } from "./budget.ts";
 import { ITEM_TEXT_CAP, type OutlineResult, type OutlineView } from "./types.ts";
 
@@ -422,7 +423,7 @@ export function graphView(
     default:
       return ctx.refuse(
         "outline/view-not-supported",
-        `View ${view.kind} does not apply to a ${notationLabel} (${ctx.path}); use overview, element, around, scope or find.`,
+        `View ${view.kind} does not apply to ${withArticle(notationLabel)} (${ctx.path}); use overview, element, around, scope or find.`,
       );
   }
 }

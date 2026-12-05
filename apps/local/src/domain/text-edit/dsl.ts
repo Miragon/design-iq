@@ -11,6 +11,7 @@
 import { extractModelGraph, type ModelEdge, type ModelGraph, type ModelNode } from "@designiq/notations/extract";
 import { type DslDiagnostic, type DslDiagnosticKind, dslDiagnostics } from "@miragon/design-iq-validator";
 
+import { withArticle } from "../article.ts";
 import { listed } from "./fit.ts";
 import { afterLineOf, blankLines, type EditRegion, inAfterRegion, lineStarts } from "./region.ts";
 import type { TextEditReport, TextEditResult } from "./types.ts";
@@ -223,7 +224,7 @@ export function checkDslEdit(edit: DslEdit): TextEditResult {
     return {
       ok: false,
       code: "text-edit/parse",
-      message: `edit_text refused for ${shownPath}: the edited text no longer reads as a ${words.label}. Nothing was changed.`,
+      message: `edit_text refused for ${shownPath}: the edited text no longer reads as ${withArticle(words.label)}. Nothing was changed.`,
     };
   }
 
