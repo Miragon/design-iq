@@ -9,6 +9,7 @@
  * It writes, below apps/local/dist (git-ignored):
  *
  *   mcpb/manifest.json            manifest 0.3: `node ${__dirname}/server/index.js --kind mcpb`
+ *   mcpb/icon.png, icon-*.png     the icon at 512, 64, 128 and 256 pixels, from apps/local/assets
  *   mcpb/server/index.js          src/server.ts as one CommonJS file for Node 20 and later
  *   mcpb/server/engine-worker.js  the BPMN engine's worker thread, its own entry
  *   mcpb/server/package.json      {"type": "commonjs"}, whatever package.json sits above
@@ -68,6 +69,7 @@ import {
   writeChecksum,
   zipTime,
 } from "./build-files.ts";
+import { ICON_DIR, ICON_FILES } from "./icon.ts";
 
 const WIDGETS_DIR = join(SERVER_DIR, "widgets");
 const BUNDLE_NAME = basename(OUT);
@@ -78,6 +80,10 @@ const WORKER_FILE = "engine-worker.js";
 const MCPB_VERSION = "2.1.2";
 const MANIFEST_SCHEMA =
   "https://raw.githubusercontent.com/modelcontextprotocol/mcpb/main/schemas/mcpb-manifest-v0.3.schema.json";
+/** the docs page: the install dialog's homepage and documentation link */
+const DOCS_PAGE = "https://miragon.github.io/design-iq/designiq-local";
+/** where users get help (decision D11): the repository's issues */
+const SUPPORT = "https://github.com/Miragon/design-iq/issues";
 
 function fail(message: string): never {
   process.stderr.write(`build:mcpb: ${message}\n`);
@@ -106,6 +112,12 @@ if (newest(WEB_WIDGET_SOURCES) > oldestWidget) {
     "build:mcpb: warning: apps/web/src/mcp-app changed after apps/web/dist was built; " +
       "pnpm --filter @designiq/web build brings the widgets up to date\n",
   );
+}
+
+// the icon (scripts/icon.ts), committed in apps/local/assets
+const noIcon = ICON_FILES.filter((i) => !existsSync(join(ICON_DIR, i.file))).map((i) => i.file);
+if (noIcon.length > 0) {
+  fail(`apps/local/assets lacks ${noIcon.join(", ")}: pnpm --filter @miragon/design-iq-local build:icon writes them`);
 }
 
 // ── 2. the bundle: the server and the BPMN worker as two entries ────────────
@@ -211,24 +223,46 @@ if (tools.length === 0) fail("the built server listed no tools");
 
 // ── 4. the manifest (0.3, spike 3's shape) ──────────────────────────────────
 
+/**
+ * What Claude Desktop's extension page says about designIQ local, for its users: what
+ * it does, where the models live, no network, the hard rule in plain words, where the
+ * modelers show (docs/designiq-local.md says the same at more length).
+ */
+const LONG_DESCRIPTION = [
+  "designIQ local lets Claude work with the models on your computer: BPMN processes, DMN decisions, Wardley " +
+    "Maps, Team Topologies, Event Storming boards, Context Maps, Value Chains and Markdown documents. Claude " +
+    "lists, explains and validates them, and edits processes, Wardley Maps, Event Storming boards and documents. " +
+    "Every notation but Markdown opens in a designIQ modeler, where you edit the model yourself.",
+  "Your models are files in a folder with a designiq.yml. designIQ local uses the folder of your session, a " +
+    "recent designIQ folder or a folder you name. When there is none, Claude offers to set up your designIQ " +
+    "workspace, ~/designIQ in your home folder, and does so once you say yes. Nothing is asked at install time.",
+  "designIQ local makes no network calls and needs no account, login or git. Claude never reads a model file's " +
+    "text: it sees an outline (names, steps, connections) and changes a model through edits designIQ applies, " +
+    "while a modeler loads and saves the file itself.",
+  "The modelers show in Claude Desktop's Code tab, in the classic chat and in an incognito chat. They do not " +
+    "show in the unified Chat or in Cowork, where the tools still work. Ask Claude to call whereami to see what " +
+    "designIQ local sees.",
+].join("\n\n");
+
 const manifest = {
   $schema: MANIFEST_SCHEMA,
   manifest_version: "0.3",
+  // the id a reinstall replaces by: never changes
   name: "design-iq-local",
   display_name: "designIQ local",
   version: pkg.version,
   description:
     "designIQ on a content repository on your computer: the modelers for BPMN, DMN, Wardley Maps, Team " +
     "Topologies, Event Storming, Context Maps and Value Chains, outlines, semantic edits and validation.",
-  long_description:
-    "designIQ local works on a folder with a designiq.yml, without login, git or live sync. No folder is asked at " +
-    "install time: the server takes the folder of the session (MCP roots), or Claude asks you and passes it with " +
-    "use_folder. Claude reads a model as an outline and changes it through semantic edits; the model files never " +
-    "pass through the conversation whole. The modelers open in the conversation and save straight into the file; " +
-    "their calls need a key that only the modeler holds. whereami shows what the server sees, paths and names only.",
+  long_description: LONG_DESCRIPTION,
   author: { name: "Miragon", url: "https://miragon.io" },
-  homepage: "https://github.com/Miragon/design-iq/tree/main/apps/local",
   repository: { type: "git", url: "https://github.com/Miragon/design-iq" },
+  homepage: DOCS_PAGE,
+  documentation: DOCS_PAGE,
+  support: SUPPORT,
+  // derived from the Miragon app icon until the brand owners provide a designIQ icon (scripts/icon.ts, D10)
+  icon: "icon.png",
+  icons: ICON_FILES.filter((i) => i.file !== "icon.png").map((i) => ({ src: i.file, size: `${i.size}x${i.size}` })),
   server: {
     type: "node",
     entry_point: "server/index.js",
@@ -242,6 +276,8 @@ const manifest = {
   keywords: [
     "designiq",
     "modeling",
+    "process-modeling",
+    "local",
     "bpmn",
     "dmn",
     "wardley-maps",
@@ -252,17 +288,21 @@ const manifest = {
     "mcp-apps",
   ],
   license: "MIT",
+  // no claude_desktop floor (D9): Desktop's versions were renumbered, and a wrong floor blocks installs;
+  // no user_config: no folder is asked at install time
   compatibility: {
     platforms: ["darwin", "linux"],
     runtimes: { node: ">=20.0.0" },
   },
 };
 writeFileSync(join(STAGE, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+for (const { file } of ICON_FILES) copyFileSync(join(ICON_DIR, file), join(STAGE, file));
 
 // ── 5. what the staging folder holds, and nothing else ──────────────────────
 
 const expected = [
   "manifest.json",
+  ...ICON_FILES.map((i) => i.file),
   ...SERVER_FILES.map((f) => `server/${f}`),
   ...WIDGET_FILES.map((f) => `server/widgets/${f}`),
 ].sort();

@@ -16,8 +16,12 @@
  *
  *   pnpm --filter @designiq/web build && pnpm --filter @miragon/design-iq-local build:mcpb
  *
+ * DESIGNIQ_SMOKE_REQUIRED=1 (CI, the release) makes a missing bundle a failure instead.
  * DESIGNIQ_SMOKE_NODE names another node binary to run the bundle with (Node 20, the
- * manifest's floor). A failing assertion names the step, never a canary or the key.
+ * manifest's floor). The manifest is held to what an install dialog shows (the icon, the
+ * docs page, where to get support) and the bundle to its size budget: packed below
+ * 6,000,000 bytes, each ui:// resource below 2,500,000. A failing assertion names the
+ * step, never a canary or the key.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -29,6 +33,7 @@ import { fileURLToPath } from "node:url";
 import { baseVersionOf } from "@designiq/content-core";
 import { WIDGET_FILES } from "@designiq/mcp-kit/widgets";
 
+import { ICON_DIR, ICON_FILES } from "../scripts/icon.ts";
 import { rootIdOf } from "../src/domain/folder.ts";
 import { OUTLINE_BUDGET } from "../src/domain/outline/types.ts";
 import { canary } from "./fixtures.ts";
@@ -37,9 +42,16 @@ import { tempDir } from "./temp-dir.ts";
 
 const APP = fileURLToPath(new URL("..", import.meta.url));
 const BUNDLE = join(APP, "dist/design-iq-local.mcpb");
-const SKIP = existsSync(BUNDLE)
-  ? false
+const MISSING = existsSync(BUNDLE)
+  ? undefined
   : "no apps/local/dist/design-iq-local.mcpb: pnpm --filter @miragon/design-iq-local build:mcpb builds it";
+/** CI and the release: a missing bundle fails the first test instead of skipping it */
+const REQUIRED = process.env.DESIGNIQ_SMOKE_REQUIRED?.trim() === "1";
+const SKIP = MISSING ?? false;
+/** the size budget (the release's goal G5): the packed file, and each widget as a host reads it */
+const PACKED_BUDGET = 6_000_000;
+const RESOURCE_BUDGET = 2_500_000;
+const DOCS = "https://miragon.github.io/design-iq/designiq-local";
 const NODE = process.env.DESIGNIQ_SMOKE_NODE?.trim() || process.execPath;
 const REPO = fileURLToPath(new URL("../../..", import.meta.url));
 
@@ -55,7 +67,14 @@ interface Manifest {
   server: { type: string; entry_point: string; mcp_config: { command: string; args: string[] } };
   tools: Array<{ name: string; description: string }>;
   user_config?: unknown;
-  compatibility: { runtimes: { node: string } };
+  compatibility: { platforms: string[]; runtimes: { node: string }; claude_desktop?: unknown };
+  icon?: string;
+  icons?: Array<{ src: string; size: string }>;
+  homepage?: string;
+  documentation?: string;
+  support?: string;
+  long_description?: string;
+  keywords?: string[];
 }
 
 const recorded: Recorded[] = [];
@@ -107,6 +126,14 @@ after(async () => {
 });
 
 test(
+  "the bundle is there to test (DESIGNIQ_SMOKE_REQUIRED=1 makes a missing one a failure, not a skip)",
+  { skip: MISSING !== undefined && !REQUIRED ? MISSING : false },
+  () => {
+    assert.equal(MISSING, undefined, `DESIGNIQ_SMOKE_REQUIRED=1, but ${MISSING}`);
+  },
+);
+
+test(
   "the manifest: 0.3, design-iq-local at the package's version, node server/index.js --kind mcpb",
   { skip: SKIP },
   (t) => {
@@ -122,6 +149,8 @@ test(
       args: ["${__dirname}/server/index.js", "--kind", "mcpb"],
     });
     assert.equal(manifest.compatibility.runtimes.node, ">=20.0.0");
+    assert.deepEqual(manifest.compatibility.platforms, ["darwin", "linux"]);
+    assert.equal(manifest.compatibility.claude_desktop, undefined, "no Desktop version floor (D9)");
     assert.equal(manifest.user_config, undefined, "no folder is asked at install time");
     const files = (dir: string): string[] =>
       readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
@@ -134,16 +163,64 @@ test(
       shipped,
       [
         "manifest.json",
+        ...ICON_FILES.map((i) => i.file),
         "server/engine-worker.js",
         "server/index.js",
         "server/package.json",
         ...WIDGET_FILES.map((f) => `server/widgets/${f}`),
       ].sort(),
-      "the bundle holds the server, its BPMN worker and the seven widgets, nothing else",
+      "the bundle holds the icon, the server, its BPMN worker and the seven widgets, nothing else",
     );
     t.diagnostic(`packed ${statSync(BUNDLE).size} bytes, unpacked ${sizeOf(install)} bytes`);
   },
 );
+
+test(
+  "the manifest says what the install dialog shows: the icon, the docs page, support, a description for users",
+  { skip: SKIP },
+  () => {
+    assert.equal(manifest.icon, "icon.png", "the icon");
+    assert.deepEqual(
+      manifest.icons,
+      [
+        { src: "icon-64.png", size: "64x64" },
+        { src: "icon-128.png", size: "128x128" },
+        { src: "icon-256.png", size: "256x256" },
+      ],
+      "the icon at 64, 128 and 256 pixels",
+    );
+    for (const { file } of ICON_FILES) {
+      assert.ok(
+        readFileSync(join(install, file)).equals(readFileSync(join(ICON_DIR, file))),
+        `${file}: the committed one (assets/)`,
+      );
+    }
+    assert.equal(manifest.homepage, DOCS, "homepage: the docs page");
+    assert.equal(manifest.documentation, DOCS, "documentation: the docs page");
+    assert.equal(manifest.support, "https://github.com/Miragon/design-iq/issues", "support: the issues (D11)");
+    for (const k of ["local", "process-modeling", "bpmn"]) {
+      assert.ok(manifest.keywords?.includes(k), `keyword ${k}`);
+    }
+    const long = manifest.long_description ?? "";
+    assert.match(long, /~\/designIQ/, "where models live: the designIQ workspace");
+    assert.match(long, /no network calls/, "no network");
+    assert.match(long, /never reads a model file's text/, "the hard rule in plain words");
+    assert.match(long, /Code tab/, "where the modelers show");
+    assert.match(long, /unified Chat or in Cowork/, "and where they do not");
+  },
+);
+
+test("the size budget: packed below 6,000,000 bytes, each ui:// resource below 2,500,000", { skip: SKIP }, (t) => {
+  const packed = statSync(BUNDLE).size;
+  assert.ok(packed < PACKED_BUDGET, `the .mcpb is ${packed} bytes, over its budget of ${PACKED_BUDGET}`);
+  assert.equal(s.resources.size, WIDGET_FILES.length, "every widget resource was read");
+  for (const [uri, html] of s.resources) {
+    const bytes = Buffer.byteLength(html);
+    assert.ok(bytes < RESOURCE_BUDGET, `${uri} is ${bytes} bytes, over its budget of ${RESOURCE_BUDGET}`);
+    t.diagnostic(`${uri}: ${bytes} bytes`);
+  }
+  t.diagnostic(`packed ${packed} bytes of ${PACKED_BUDGET}`);
+});
 
 test(
   "initialize and tools/list: the model-visible tools the manifest lists, the five app-only ones, seven widgets",
