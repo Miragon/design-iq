@@ -16,6 +16,7 @@
     "start": "node src/server.ts",
     "build:mcpb": "node scripts/build-mcpb.ts",
     "build:plugin-zip": "node scripts/build-plugin-zip.ts",
+    "build:icon": "node scripts/build-icon.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-timeout=300000 --test-force-exit test/*.test.ts"
   },
@@ -38,6 +39,7 @@
   "devDependencies": {
     "@anthropic-ai/mcpb": "2.1.2",
     "@modelcontextprotocol/client": "2.4.0",
+    "@resvg/resvg-wasm": "2.6.2",
     "@types/node": "26.6.11",
     "esbuild": "0.28.2",
     "fflate": "0.8.3",
