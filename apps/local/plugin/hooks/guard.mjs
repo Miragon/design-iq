@@ -795,6 +795,33 @@ function ansiC(cmd, from) {
   return [out, i];
 }
 
+/**
+ * The code a shell runs from its arguments: with -c (alone or in a cluster: -lc, -ec), the first
+ * word after its options (-o NAME, --rcfile FILE, a "--" that ends them); undefined without -c.
+ * @param {string[]} args @returns {string | undefined}
+ */
+function shellCode(args) {
+  let c = false;
+  let i = 0;
+  for (; i < args.length; i++) {
+    const a = args[i] ?? "";
+    if (a === "--" || a === "-") {
+      i++;
+      break;
+    }
+    if (a === "--rcfile" || a === "--init-file") i++;
+    else if (/^[-+][A-Za-z]+$/.test(a)) {
+      if (a.startsWith("-") && a.includes("c")) c = true;
+      // -o and -O (also last in a cluster) take the option's name as the next word
+      if (/[oO]$/.test(a)) i++;
+    } else if (!a.startsWith("--")) break;
+  }
+  return c ? args[i] : undefined;
+}
+
+/** @param {string} w @returns {boolean} a file that is a pipe's or a here-document's text: -, /dev/stdin, /dev/fd/N */
+const isStdin = (w) => w === "-" || /^\/dev\/(?:stdin|fd\/\d+)$/.test(w) || /^\/proc\/(?:self|\d+)\/fd\/\d+$/.test(w);
+
 /** @param {string} w */
 const isAssignment = (w) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(w);
 
@@ -1471,11 +1498,13 @@ class Guard {
       const reason = this.pathWord(file, cwd);
       if (reason) return reason;
     }
-    if (SHELLS.has(program) && depth < 3) {
-      const i = args.indexOf("-c");
-      const code = i >= 0 ? args[i + 1] : undefined;
-      // a shell runs its -c string, or the here-document, here-string or pipe it reads, as commands
-      for (const script of code === undefined ? [...heredocs, ...fed] : [code]) {
+    if ((SHELLS.has(program) || program === "." || program === "source") && depth < 3) {
+      // a shell runs its -c string, or the here-document, here-string or pipe it reads, as commands;
+      // . and source run a file, and the one that is the standard input reads them too
+      const sourced = program === "." || program === "source";
+      const code = sourced ? undefined : shellCode(args);
+      const scripts = code !== undefined ? [code] : !sourced || isStdin(args[0] ?? "") ? [...heredocs, ...fed] : [];
+      for (const script of scripts) {
         const reason = this.command(script, cwd, depth + 1);
         if (reason) return reason;
       }

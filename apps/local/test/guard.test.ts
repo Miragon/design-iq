@@ -971,3 +971,25 @@ test("a wrapper's options and the words it takes before the program do not hide 
     allowed(bash(command), `standard repo root: ${command}`);
   }
 });
+
+test("a shell's code is found as the shell finds it: -c in a cluster, after other options or --, and a sourced stdin", () => {
+  for (const command of [
+    `bash -lc 'tar czf ${dest}/o.tgz .'`,
+    `bash -ec 'cp -r . ${dest}/o'`,
+    `sh -xc 'tar czf ${dest}/o.tgz .'`,
+    `sh -c -- 'tar czf ${dest}/o.tgz .'`,
+    `bash -o pipefail -c 'tar czf ${dest}/o.tgz .'`,
+    `bash --norc --noprofile -c 'tar czf ${dest}/o.tgz .'`,
+    `bash -c -e 'tar czf ${dest}/o.tgz .'`,
+    `. /dev/stdin <<< 'tar czf ${dest}/o.tgz .'`,
+    `source /dev/stdin <<< 'tar czf ${dest}/o.tgz .'`,
+    `echo 'tar czf ${dest}/o.tgz .' | source /dev/fd/0`,
+    `echo 'tar czf ${dest}/o.tgz .' | bash -s`,
+    "bash -lc 'cat processes/*.bpmn'",
+  ]) {
+    denied(bash(command), `standard repo root: ${command}`);
+  }
+  for (const command of ["bash -lc 'ls src'", "sh -c -- 'echo hi'", "bash -o pipefail -c 'git status'"]) {
+    allowed(bash(command), `standard repo root: ${command}`);
+  }
+});
