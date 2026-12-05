@@ -638,7 +638,7 @@ interface WhereamiStructured {
     listChanged: number;
     otherRoots: string[] | number;
     workspace: { path: string; exists: boolean; hasConfig: boolean } | { path: string; refused: string } | null;
-    recents: string[] | number;
+    recents: string[];
     stateFile: string | null;
   };
 }
@@ -741,9 +741,9 @@ function assertWhereamiMirrored(label: string, answer: { text: string; structure
   );
   same(
     next("recent folders: "),
-    (typeof f.recents === "number" ? String(f.recents) : String(f.recents.length)) +
+    String(f.recents.length) +
       (f.stateFile !== null ? ` (state file ${f.stateFile})` : " (none kept)") +
-      (typeof f.recents !== "number" && f.recents.length > 0 ? `: ${f.recents.join(", ")}` : ""),
+      (f.recents.length > 0 ? `: ${f.recents.join(", ")}` : ""),
     "recent folders",
   );
   assert.equal(i, lines.length, `${label}: whereami has no line structuredContent leaves out`);
@@ -825,8 +825,13 @@ test("the start answer offers the designIQ workspace and the recent folders; whe
   assert.equal(line(deskWhere.text, "designIQ workspace: "), `designIQ workspace: ${workspace} (not created)`);
   assert.equal(
     line(deskWhere.text, "recent folders: "),
-    `recent folders: 2 (state file ${stateFile})`,
-    "mcpb: the count only",
+    `recent folders: 2 (state file ${stateFile}): ${two}, ${one}`,
+    "mcpb: the paths, as the start answer lists them",
+  );
+  assert.deepEqual(
+    (deskWhere.structured?.folder as { recents?: unknown }).recents,
+    [two, one],
+    "structuredContent: the paths",
   );
   const codeWhere = await code.call("whereami");
   assertWhereamiMirrored("recents plugin", codeWhere);

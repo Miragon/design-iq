@@ -383,8 +383,11 @@ export interface FolderReport {
   readonly otherRoots: readonly string[] | number;
   /** the designIQ workspace; undefined without places */
   readonly workspace: WorkspaceFacts | undefined;
-  /** the recent designIQ folders: the paths in the plugin kind, only their count in the mcpb kind */
-  readonly recents: readonly string[] | number;
+  /**
+   * the recent designIQ folders, by path in both kinds: the user's own list across
+   * conversations, which every start answer offers by path too
+   */
+  readonly recents: readonly string[];
   /** the file they are kept in; undefined without places */
   readonly stateFile: string | undefined;
 }
@@ -621,7 +624,7 @@ export class FolderState {
       current,
       otherRoots: this.kind === "mcpb" ? others.length : others,
       workspace: this.workspace(),
-      recents: this.kind === "mcpb" ? this.#recentsNow().length : this.#recentsNow(),
+      recents: this.#recentsNow(),
       stateFile: this.#places?.recents.file,
     };
   }

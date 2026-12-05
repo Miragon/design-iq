@@ -344,10 +344,10 @@ function whereamiResult(tc: ToolContext, current: FolderAnswer, report: FolderRe
       ? `other folders this process used: ${report.otherRoots}`
       : `other folders this process used: ${report.otherRoots.length > 0 ? report.otherRoots.join(", ") : "none"}`,
     `designIQ workspace: ${workspaceWords(report.workspace)}`,
-    // the mcpb kind counts them, as the other roots: one process may serve several conversations
-    `recent folders: ${typeof report.recents === "number" ? report.recents : report.recents.length}` +
+    // by path in both kinds, as every start answer lists them; which of them this process serves stays a count above
+    `recent folders: ${report.recents.length}` +
       (report.stateFile !== undefined ? ` (state file ${report.stateFile})` : " (none kept)") +
-      (typeof report.recents !== "number" && report.recents.length > 0 ? `: ${report.recents.join(", ")}` : ""),
+      (report.recents.length > 0 ? `: ${report.recents.join(", ")}` : ""),
   ];
   if (!current.ok) lines.push("", current.message);
   const text = lines.join("\n");

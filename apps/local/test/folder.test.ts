@@ -687,14 +687,21 @@ test("every folder a call resolves to becomes a recent folder, once per process"
   assert.equal(remembered.length, 3, "nothing found: nothing remembered");
 });
 
-test("whereami: the workspace, and the recent folders (their paths in the plugin kind, a count in the mcpb kind)", async () => {
+test("whereami: the workspace, and the recent folders by path in both kinds, as every start answer lists them", async () => {
   const { home, repo } = sandbox();
   const one = repo("home/one");
+  const two = repo("home/two");
   for (const kind of ["plugin", "mcpb"] as const) {
     const { places, workspace } = placesFor(home, { recents: [one] });
-    const report = await state({ home, cwd: one }, { kind, places }).report();
+    const folders = state({ home, cwd: one }, { kind, places });
+    const report = await folders.report();
     assert.deepEqual(report.workspace, { path: workspace, exists: false, hasConfig: false });
-    assert.deepEqual(report.recents, kind === "mcpb" ? 1 : [one], kind);
+    assert.deepEqual(report.recents, [one], kind);
+    // a second root this process used: still a count in the mcpb kind, but the recent folders name it
+    assert.ok((await folders.resolve({ root: two })).ok);
+    const later = await folders.report(one);
+    assert.deepEqual(later.otherRoots, kind === "mcpb" ? 1 : [two], `${kind}: the other roots`);
+    assert.deepEqual(later.recents, [two, one], `${kind}: the recent folders`);
     assert.equal(report.stateFile, join(home, ".state", "state.json"));
   }
   const bare = await state({ home }).report();
