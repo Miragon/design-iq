@@ -923,7 +923,11 @@ The source, in this order (`src/domain/import-rules.ts`, `src/application/import
    is copied, with a note that `use_folder` works on it in place.
 6. UTF-8 text: a UTF-16 byte order mark is refused with "save it as UTF-8" (`import/utf16`),
    bytes that are no UTF-8 and a NUL character too (`import/not-utf8`). A UTF-8 byte order mark
-   and CRLF line ends are kept: the copy has the source's bytes.
+   and CRLF line ends are kept: the copy has the source's bytes. A board's copy is the exception:
+   `store.create` writes the save gate's canonical text, as the board's reader writes every board
+   (one line per element, keys in order, LF line ends), so a board with CRLF line ends, spaces or
+   another key order comes in with other bytes (`normalized` in the answer), and "the same text"
+   below means the same board in that form (`writtenText` in `import-rules.ts`).
 
 The target is gated exactly as `create_model`'s (the models folder, the path gate, the names a
 checkout on Windows cannot hold). An explicit `path` that exists is refused (`path/exists`, its
@@ -946,7 +950,7 @@ the sanitized findings, the test file that came along, the note on another conte
 the open hint per kind (the `mcpb` kind's modeler; in the `plugin` kind, the desktop extension),
 the folder line when rule e chose the folder, and the outline within the [outline
 budget](#outline-budget). `structuredContent` states every fact of the text (`source`, `path`,
-`root`, `repo`, `notation`, `renamed`, `alreadyImported`, `taken`, `errors`, `warnings`,
+`root`, `repo`, `notation`, `renamed`, `alreadyImported`, `normalized`, `taken`, `errors`, `warnings`,
 `diagnostics`, `tests`, `otherRepo`, `via`, `open`, `outline`), and a refusal carries its facts.
 Without a folder the answer is the start answer: the designIQ workspace is never made here. The
 log names the source and the target, nothing else of the file. The canary sweep holds it to the

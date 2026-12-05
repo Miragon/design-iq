@@ -642,6 +642,44 @@ test("a board its strict reader refuses is refused, whatever lint says; nothing 
   assert.deepEqual(files(im.root), []);
 });
 
+test("a board is written as its reader writes every board, and the same board again is already imported: CRLF, spaces, another key order", async () => {
+  const header = JSON.stringify({ format: "structured-model", meta: { title: "Wall", version: 1 }, version: 1 });
+  const node = `{"id":"n_1","kind":"node","type":"text","text":"Ask","x":1,"y":2,"width":3,"height":4}`;
+  const canonical = `${header}\n{"height":4,"id":"n_1","kind":"node","text":"Ask","type":"text","width":3,"x":1,"y":2}\n`;
+  const dl = downloads({
+    // a board checked out with git's autocrlf on Windows
+    "wall.board": `${header}\r\n${node}\r\n`,
+    "plan.board": `${header.replace(/,/g, ", ")}\n${node.replace(/:/g, ": ")}\n`,
+    "tidy.board": canonical,
+    // no board its strict reader takes; its lenient read is the empty board below
+    "empty.board": "this is no board\n",
+  });
+  const im = importer(
+    makeRepo({ "processes/maps/empty.board": `{"format":"structured-model","meta":{},"version":1}\n` }),
+  );
+  const wall = await im.run({ source: join(dl, "wall.board") });
+  assert.equal(wall.path, "processes/wall.board");
+  assert.equal(wall.normalized, true, "the answer says the bytes differ from the source's");
+  assert.equal(disk(im.root, wall.path), canonical);
+  for (const time of ["second", "third"]) {
+    const again = await im.run({ source: join(dl, "wall.board") });
+    assert.equal(again.alreadyImported, true, `the ${time} time`);
+    assert.equal(again.path, "processes/wall.board");
+  }
+  const plan = await im.run({ source: join(dl, "plan.board") });
+  assert.equal(plan.path, "processes/plan.board");
+  assert.equal((await im.run({ source: join(dl, "plan.board") })).alreadyImported, true);
+  const tidy = await im.run({ source: join(dl, "tidy.board") });
+  assert.equal(tidy.normalized, undefined, "a canonical board is written byte for byte");
+  const same = await im.refused({ source: join(dl, "wall.board"), path: "processes/tidy.board" });
+  assert.equal(same.code, "path/exists");
+  assert.equal(same.facts?.sameText, true, "the same board, in another form");
+  // the empty board there is not this file, which no board reader takes
+  const empty = await im.refused({ source: join(dl, "empty.board") });
+  assert.equal(empty.code, "content/invalid-model");
+  assert.deepEqual(files(im.root), ["maps", "plan.board", "tidy.board", "wall.board"], "one copy each");
+});
+
 // ── over stdio: the start answer, rule e ────────────────────────────────────
 
 test("without a folder: the start answer, and the designIQ workspace is not made", async () => {

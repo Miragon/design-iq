@@ -43,6 +43,7 @@ export function importOpenLine(kind: "mcpb" | "plugin", notation: string): strin
 /** the lines of an import's answer before the outline: what landed where, what came along, what to do next */
 export function importLines(out: ImportResult, open: string | undefined): string[] {
   const label = byId(out.notation)?.label ?? out.notation;
+  const noun = byId(out.notation)?.noun.singular ?? "model";
   const counts = `${count(out.errors, "error")}, ${count(out.warnings, "warning")}`;
   const head = out.alreadyImported
     ? `Already imported: ${out.path} in ${out.root} holds the same text as ${out.source} (${label}), so nothing ` +
@@ -53,6 +54,12 @@ export function importLines(out: ImportResult, open: string | undefined): string
     ...(out.taken !== undefined
       ? [
           `${out.taken} is taken in the models folder (another file, or a ${label} model of that name), so the new name is ${out.path}.`,
+        ]
+      : []),
+    ...(out.normalized === true
+      ? [
+          `${out.path} is written as designIQ writes every ${noun} (one line per element, keys in order, LF line ` +
+            "ends), so its bytes differ from the source's; its content is the same.",
         ]
       : []),
     ...out.diagnostics.map((d) => `- ${d}`),
