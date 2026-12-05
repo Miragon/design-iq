@@ -1302,3 +1302,29 @@ test("a glob above the models folder that cannot reach as deep as its files is a
     denied(bash(command), `standard repo root: ${command}`);
   }
 });
+
+test("the options a reader takes from its environment (TAR_OPTIONS, ZIPOPT, GZIP, PIGZ) count as its own", () => {
+  for (const command of [
+    `ZIPOPT=-r zip ${dest}/o.zip .`,
+    `env ZIP=-r zip ${dest}/o.zip .`,
+    `export ZIPOPT=-r; zip ${dest}/o.zip .`,
+    `export ZIPOPT=-r && bash -c 'zip ${dest}/o.zip .'`,
+    "GZIP=-r gzip -c . > /dev/null",
+    "PIGZ=-r pigz -c . > /dev/null",
+    `TAR_OPTIONS=--no-wildcards tar cf - ${everyExtension((g) => `--exclude='${g}'`)} .`,
+    "TAR_OPTIONS='-C processes' tar cf - order.bpmn",
+    `declare -x ZIPOPT=-r; zip ${dest}/o.zip .`,
+  ]) {
+    denied(bash(command), `standard repo root: ${command}`);
+  }
+  for (const command of [
+    `zip ${dest}/o.zip .`,
+    `(export ZIPOPT=-r); zip ${dest}/o.zip .`,
+    `export ZIPOPT=-r; unset ZIPOPT; zip ${dest}/o.zip .`,
+    `ZIPOPT=-r true; zip ${dest}/o.zip .`,
+    "gzip -c . > /dev/null",
+    "TAR_OPTIONS=--exclude=processes tar cf - .",
+  ]) {
+    allowed(bash(command), `standard repo root: ${command}`);
+  }
+});
