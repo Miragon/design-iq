@@ -19,6 +19,12 @@
  * same way. What stays out of scope: a holder that was suspended past the stale
  * age (a laptop asleep) and releases in the moment between that check and the
  * removal.
+ *
+ * On Windows a create can be refused while the name is taken in a way no lstat
+ * sees: a lock file another process deleted stays "delete pending" while a virus
+ * scanner still holds it, and a scanner may hold a fresh one. There EPERM, EACCES
+ * and EBUSY from the create mean "held": the saver waits and tries again until its
+ * deadline, then refuses as for any held lock. Elsewhere they are errors.
  */
 import { createHash, randomUUID } from "node:crypto";
 import { closeSync, lstatSync, openSync, readFileSync, unlinkSync, utimesSync, writeSync } from "node:fs";
@@ -60,7 +66,12 @@ export interface LockOptions {
   readonly waitMs?: number;
   readonly staleMs?: number;
   readonly refreshMs?: number;
+  /** process.platform by default; on "win32" a create refused with EPERM, EACCES or EBUSY counts as held */
+  readonly platform?: string;
 }
+
+/** the errors of a create Windows gives while a name is held (a file being deleted, a scanner holding it) */
+const HELD_ON_WINDOWS: ReadonlySet<string> = new Set(["EPERM", "EACCES", "EBUSY"]);
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
@@ -85,13 +96,19 @@ function readOwner(file: string): Owner | undefined {
   }
 }
 
-/** create `file` with O_EXCL holding `owner`; false when it exists */
-function tryCreate(file: string, owner: Owner): boolean {
+/**
+ * Create `file` with O_EXCL holding `owner`: "created", "exists" when something is
+ * there, and on Windows "busy" for a create the system refuses while the name is held
+ * (EPERM, EACCES, EBUSY); anything else is thrown.
+ */
+function tryCreate(file: string, owner: Owner, platform: string): "created" | "exists" | "busy" {
   let fd: number;
   try {
     fd = openSync(file, "wx", 0o644);
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "EEXIST") return false;
+    const code = (e as NodeJS.ErrnoException).code ?? "";
+    if (code === "EEXIST") return "exists";
+    if (platform === "win32" && HELD_ON_WINDOWS.has(code)) return "busy";
     throw e;
   }
   try {
@@ -99,7 +116,7 @@ function tryCreate(file: string, owner: Owner): boolean {
   } finally {
     closeSync(fd);
   }
-  return true;
+  return "created";
 }
 
 /**
@@ -123,10 +140,10 @@ function identity(file: string, staleMs: number): { id: string; stale: boolean; 
 }
 
 /** remove the stale lock `id`, if this waiter wins its takeover marker; true only when the lock is gone */
-function takeOver(lock: string, id: string, staleMs: number): boolean {
+function takeOver(lock: string, id: string, staleMs: number, platform: string): boolean {
   const marker = join(dirname(lock), `.designiq-takeover-${id}${LOCK_SUFFIX}`);
   const mine: Owner = { pid: process.pid, start: PROCESS_START, host: hostname(), nonce: randomUUID() };
-  if (!tryCreate(marker, mine)) {
+  if (tryCreate(marker, mine, platform) !== "created") {
     // another waiter is taking it over; a marker it left behind when it crashed goes stale too
     const left = identity(marker, staleMs);
     if (left?.stale) {
@@ -175,23 +192,29 @@ export async function withFileLock<T>(
   const waitMs = options.waitMs ?? LOCK_WAIT_MS;
   const staleMs = options.staleMs ?? LOCK_STALE_MS;
   const refreshMs = options.refreshMs ?? LOCK_REFRESH_MS;
+  const platform = options.platform ?? process.platform;
   const lock = lockPathFor(real);
   const me: Owner = { pid: process.pid, start: PROCESS_START, host: hostname(), nonce: randomUUID() };
   const deadline = Date.now() + waitMs;
   // every round checks the deadline and yields to the event loop: a lock that
   // cannot be taken over or removed must end in the refusal, never in a busy loop
   for (;;) {
-    if (tryCreate(lock, me)) break;
-    const held = identity(lock, staleMs);
-    if (held?.foreign) {
-      throw new Refusal(
-        "content/locked",
-        `${shown} cannot be saved: its lock path ${basename(lock)} holds something designIQ did not write ` +
-          "(a folder or a symlink); remove it, then try again.",
-      );
+    const made = tryCreate(lock, me, platform);
+    if (made === "created") break;
+    // "busy" (Windows): held in a way no lstat sees; wait as for a lock that is held
+    let gone = false;
+    if (made === "exists") {
+      const held = identity(lock, staleMs);
+      if (held?.foreign) {
+        throw new Refusal(
+          "content/locked",
+          `${shown} cannot be saved: its lock path ${basename(lock)} holds something designIQ did not write ` +
+            "(a folder or a symlink); remove it, then try again.",
+        );
+      }
+      gone = held === undefined || (held.stale && takeOver(lock, held.id, staleMs, platform));
+      if (gone && tryCreate(lock, me, platform) === "created") break;
     }
-    const gone = held === undefined || (held.stale && takeOver(lock, held.id, staleMs));
-    if (gone && tryCreate(lock, me)) break;
     if (Date.now() > deadline) {
       throw new Refusal("content/locked", `${shown} is being saved by another designIQ process; try again.`);
     }

@@ -140,7 +140,7 @@ export async function loadWidgetKey(
         writeKeyFile(file, fresh, version, platform);
         return { key: fresh, source: `created ${file}` };
       },
-      lock,
+      { platform, ...lock },
     );
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;

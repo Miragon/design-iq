@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import fs, { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
@@ -14,6 +14,7 @@ import { test } from "node:test";
 import { lockPathFor, withFileLock } from "../src/adapters/fs/lock.ts";
 import { Refusal } from "../src/domain/refusal.ts";
 import { startContenders } from "./contenders.ts";
+import { fault } from "./fs-fault.ts";
 import { tempDir } from "./temp-dir.ts";
 
 const SHOWN = "processes/order.bpmn";
@@ -238,4 +239,56 @@ test("the lock name has a fixed length: a model whose name is 250 bytes long can
   assert.equal(await withFileLock(file, SHOWN, async () => "saved"), "saved");
   assert.equal(existsSync(lockPathFor(file)), false);
   assert.notEqual(lockPathFor(join(dir, "a.md")), lockPathFor(join(dir, "b.md")), "two files, two locks");
+});
+
+// ── Windows: a lock file being deleted, or held by a virus scan ──
+
+test("on Windows a create refused with EPERM, EACCES or EBUSY counts as held: the saver waits, then takes the lock", async (t) => {
+  const file = target();
+  const lock = lockPathFor(file);
+  // a lock file another process just deleted stays "delete pending" while a scanner holds it: a new one is refused
+  const codes = ["EPERM", "EACCES", "EBUSY"];
+  const held = fault(fs, "openSync", (n, args) => (args[0] === lock && n <= 3 ? codes[n - 1] : undefined));
+  t.after(() => held.restore());
+  let ran = false;
+  await withFileLock(
+    file,
+    SHOWN,
+    async () => {
+      ran = true;
+      assert.ok(existsSync(lock), "the lock is held while fn runs");
+    },
+    { platform: "win32" },
+  );
+  held.restore();
+  assert.equal(ran, true, "the lock was taken");
+  assert.equal(held.calls(), 4, "three refused creates, then the lock");
+  assert.equal(existsSync(lock), false, "released");
+
+  // refused until the deadline: the refusal of a held lock, never a raw errno
+  const forever = fault(fs, "openSync", (_n, args) => (args[0] === lock ? "EPERM" : undefined));
+  t.after(() => forever.restore());
+  const started = Date.now();
+  await assert.rejects(
+    withFileLock(file, SHOWN, async () => assert.fail("never held"), { platform: "win32", waitMs: 200 }),
+    (e) =>
+      e instanceof Refusal &&
+      e.code === "content/locked" &&
+      e.message === `${SHOWN} is being saved by another designIQ process; try again.`,
+  );
+  forever.restore();
+  assert.ok(Date.now() - started >= 200, "it waited until the deadline");
+});
+
+test("elsewhere an EPERM on the lock's create is no held lock: it reaches the caller as it is", async (t) => {
+  const file = target();
+  const lock = lockPathFor(file);
+  const refused = fault(fs, "openSync", (_n, args) => (args[0] === lock ? "EPERM" : undefined));
+  t.after(() => refused.restore());
+  await assert.rejects(
+    withFileLock(file, SHOWN, async () => assert.fail("never held"), { platform: "linux" }),
+    (e) => (e as NodeJS.ErrnoException).code === "EPERM",
+  );
+  refused.restore();
+  assert.equal(refused.calls(), 1);
 });
