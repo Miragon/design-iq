@@ -551,3 +551,27 @@ test("recursive readers the search rule knows: grep -d recurse, ugrep, and find 
     allowed(bash(command), `standard repo: ${command}`);
   }
 });
+
+test("a find is held to every branch of its expression: -o, a negated test and a pruned folder do not limit what it reads", () => {
+  for (const command of [
+    "find . -type d -name .git -prune -o -type f -exec cat {} +",
+    "find . ! -type d -exec cat {} +",
+    "find . -not -type d -exec cat {} +",
+    "find . ! -name '*.ts' -exec cat {} +",
+    "find . -name '*.ts' -o -type f -exec cat {} +",
+    "find . -name '*.bpmn' -prune -exec cat {} \\;",
+    "find . \\( -name '*.ts' \\) -o -exec cat {} +",
+    "find . -type d -name node_modules -prune -o -print | xargs cat",
+    "find . -name '*.bpmn' -prune -o -name '*.ts' | xargs cat",
+  ]) {
+    denied(bash(command), `standard repo: ${command}`);
+  }
+  for (const command of [
+    "find . -name node_modules -prune -o -name '*.ts' -exec cat {} +",
+    "find . -type d -name .git -prune -o -type d -exec ls -d {} +",
+    "find . -name '*.ts' -o -name '*.js' -exec cat {} +",
+    "find . -name '*.ts' -exec gcc -o out {} \\;",
+  ]) {
+    allowed(bash(command), `standard repo: ${command}`);
+  }
+});
