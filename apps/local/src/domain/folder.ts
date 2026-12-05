@@ -17,7 +17,8 @@
  *   d  the working directory
  *   e  the only recent folder: the mcpb kind only, when the client named no
  *      folder (no roots offered, no CLAUDE_PROJECT_DIR) and exactly one recent
- *      designIQ folder still holds a designiq.yml
+ *      designIQ folder still holds a designiq.yml; its choice ends when this
+ *      process adds another recent folder
  * Precedence per call: an explicit `root` argument, then the use_folder pin, then
  * detection. Nothing found: the start answer, which offers designIQ set up in a
  * folder the session named, the recent designIQ folders and the designIQ workspace
@@ -662,11 +663,27 @@ export class FolderState {
     return key(this.#spelled(resolve(path))) === key(this.#spelled(places.workspace.path));
   }
 
-  /** a content root a call used becomes the newest recent folder, once per root per process */
+  /**
+   * A content root a call used becomes the newest recent folder, once per root per
+   * process. Another folder ends a choice rule e made (its "only recent folder" is no
+   * longer the only one): the next call detects again.
+   */
   remember(root: string): void {
     if (this.#places === undefined || this.#remembered.has(root)) return;
     this.#remembered.add(root);
     this.#places.recents.remember(root);
+    if (this.#detected?.rule === "e" && this.#detected.root !== root) this.#stale = true;
+  }
+
+  /**
+   * A content root init_content_repo made: this process used it (its root id maps
+   * back, and the mcpb write rules count it), it becomes a recent folder, and the
+   * next call detects again, since a new designiq.yml can change what the rules find.
+   */
+  created(root: string): void {
+    if (!this.#used.has(root)) this.#used.set(root, rootIdOf(root));
+    this.remember(root);
+    this.#stale = true;
   }
 
   /** the canonical root a root id names: only a root this process used that still holds a designiq.yml */
