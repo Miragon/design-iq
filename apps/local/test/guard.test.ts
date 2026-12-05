@@ -1056,3 +1056,30 @@ test("a recursive reader that a find hands a folder reads it whole: the find mus
     "the reason asks for a find that prints files only",
   );
 });
+
+test("names a reader or xargs gets from echo, printf, a here-string or a here-document are read like its operands", () => {
+  for (const command of [
+    `tar -czf ${dest}/o.tgz -T - <<< .`,
+    `echo . | tar -czf ${dest}/o.tgz -T -`,
+    `echo . | xargs tar czf ${dest}/o.tgz`,
+    `echo . | xargs -I {} tar czf ${dest}/o.tgz {}`,
+    `echo . | xargs -I@ cp -r @ ${dest}/o`,
+    `rsync -ar --files-from=- . ${dest}/o <<< .`,
+    `zip -r@ ${dest}/o.zip <<< .`,
+    `printf '%s\\n' . | xargs cp -r -t ${dest}/o`,
+    `printf '.\\n' | tar -czf ${dest}/o.tgz -T -`,
+    `xargs tar czf ${dest}/o.tgz <<< .`,
+    `tar -czf ${dest}/o.tgz -T - <<EOF\n.\nEOF`,
+  ]) {
+    denied(bash(command), `standard repo root: ${command}`);
+  }
+  for (const command of [
+    `echo src | xargs tar czf ${dest}/o.tgz`,
+    `tar -czf ${dest}/o.tgz -T - <<< src`,
+    `echo README.md | cpio -o > ${dest}/o.cpio`,
+    `echo . | cpio -o > ${dest}/o.cpio`,
+    "echo README.md | xargs wc -l",
+  ]) {
+    allowed(bash(command), `standard repo root: ${command}`);
+  }
+});
