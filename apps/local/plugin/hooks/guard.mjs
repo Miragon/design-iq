@@ -257,6 +257,11 @@ const CP_LONGS = setOf(
     "--sparse --strip-trailing-slashes --suffix --symbolic-link --target-directory --update --verbose " +
     "--version",
 );
+/** ln's long options, which it takes by any unique prefix (getopt_long) */
+const LN_LONGS = setOf(
+  "--backup --directory --force --help --interactive --logical --no-dereference --no-target-directory --physical " +
+    "--relative --suffix --symbolic --target-directory --verbose --version",
+);
 const DIFF_LONGS = setOf(
   "--brief --color --context --ed --exclude --exclude-from --expand-tabs --from-file --help --horizon-lines " +
     "--ifdef --ignore-all-space --ignore-blank-lines --ignore-case --ignore-file-name-case " +
@@ -1115,6 +1120,13 @@ const reasons = {
           : "Name only folders that do not hold the models folder."
     }${plan.note ? ` ${plan.note}` : ""} list_models, get_outline and validate (designIQ local) show what the ` +
     `models hold. ${RULE}`,
+  /** @param {ReaderPlan} plan @param {string} link @param {Repo} repo */
+  link: (plan, link, repo) =>
+    `designIQ blocked this command: it follows the symbolic link ${link}, which leads to the models folder ` +
+    `${repo.modelsRel} of the designIQ content repository ${repo.root} or a folder above it, and so ${plan.verb} ` +
+    `model files. Keep links as links (tar without -h, cp -P, rsync without -L, -k or --copy-unsafe-links, zip ` +
+    `-y, 7z -snl, diff --no-dereference), or name a folder without such a link. list_models, get_outline and ` +
+    `validate (designIQ local) show what the models hold. ${RULE}`,
   /** @param {ReaderPlan} plan @param {string} gitDir @param {Repo} repo */
   gitFolder: (plan, gitDir, repo) =>
     `designIQ blocked this command: it ${plan.verb} ${gitDir}, the git folder of the designIQ content repository ` +
@@ -1168,6 +1180,8 @@ class Guard {
     this.below = new Map();
     /** @type {Map<string, string>} the git remotes a command adds, by name, for a push or fetch later in it */
     this.remotes = new Map();
+    /** @type {Map<string, { link: string, repo: Repo } | null>} the first link below a folder that leads to models */
+    this.links = new Map();
     /** @type {Map<string, string>} the shell functions a command defines, by name: their bodies */
     this.functions = new Map();
     /** @type {Map<string, string>} the aliases a command defines, by name: what they stand for */
@@ -1500,6 +1514,36 @@ class Guard {
   }
 
   /**
+   * ln -s: a relative target is read from the folder the link is made in (without -r), a
+   * model file or a models folder there is denied as the word itself is.
+   * @param {string[]} args the words after "ln" @param {string} cwd @returns {string | undefined}
+   */
+  lnTargets(args, cwd) {
+    const p = parseOptions(args, "tS", setOf("--target-directory --suffix"), 0, LN_LONGS);
+    if (!hasOption(p, ["-s", "--symbolic"]) || hasOption(p, ["-r", "--relative"])) return undefined;
+    const words = p.operands.map((o) => o.word);
+    const into = optionValues(p, ["-t", "--target-directory"]).at(-1)?.value;
+    /** @type {string} the folder the links are made in */
+    let dir = cwd;
+    let targets = words;
+    if (into !== undefined) dir = this.abs(into, cwd, cwd);
+    else if (words.length >= 3) {
+      dir = this.abs(words[words.length - 1] ?? ".", cwd, cwd);
+      targets = words.slice(0, -1);
+    } else if (words.length === 2) {
+      const link = this.abs(words[1] ?? ".", cwd, cwd);
+      const folder = !hasOption(p, ["-T", "--no-target-directory"]) && statOf(link)?.isDirectory();
+      dir = folder ? link : dirname(link);
+      targets = words.slice(0, 1);
+    }
+    for (const target of targets) {
+      const reason = this.pathWord(target, dir);
+      if (reason) return reason;
+    }
+    return undefined;
+  }
+
+  /**
    * The aliases an alias command defines and an unalias takes back, for the commands after it.
    * @param {string[]} words
    */
@@ -1678,6 +1722,10 @@ class Guard {
       const reason = this.pathWord(file, cwd);
       if (reason) return reason;
     }
+    if (program === "ln") {
+      const reason = this.lnTargets(args, cwd);
+      if (reason) return reason;
+    }
     if ((SHELLS.has(program) || program === "." || program === "source") && depth < 3) {
       // a shell runs its -c string, or the here-document, here-string or pipe it reads, as commands;
       // . and source run a file, and the one that is the standard input reads them too
@@ -1761,17 +1809,22 @@ class Guard {
 
   /**
    * The start of a find that reaches the model files of a models folder its expression does not
-   * leave out (within its -maxdepth).
-   * @param {string[]} args the words after "find" @param {string} cwd @returns {SourceHit | undefined}
+   * leave out (within its -maxdepth), or a symbolic link below a start that leads to one, when
+   * the find (-L) or the reader it feeds (`follows`) follows links.
+   * @param {string[]} args the words after "find" @param {string} cwd @param {boolean} [follows]
+   * @returns {SourceHit | undefined}
    */
-  findHit(args, cwd) {
-    const { starts, leavesOut, excludes, maxdepth } = parseFind(args);
+  findHit(args, cwd, follows = false) {
+    const { starts, leavesOut, excludes, maxdepth, follow } = parseFind(args);
     if (leavesOut) return undefined;
     for (const start of starts.length > 0 ? starts : ["."]) {
       const hit = this.sourceHit(start, cwd, excludes);
       // the files directly in the models folder lie one level below it
       const depth = hit && hit.rel !== "" ? hit.rel.split("/").length + 1 : 1;
       if (hit && depth <= maxdepth) return hit;
+      // find -L walks on through a link, and a reader that follows links reads what one it is handed leads to
+      const link = follow || follows ? this.linkFrom(start, cwd, cwd) : undefined;
+      if (link) return { repo: link.repo, source: link.link, spelled: link.link, rel: "" };
     }
     return undefined;
   }
@@ -1863,7 +1916,7 @@ class Guard {
     const from = input ? programIndex(input.words) : -1;
     if (plan.fed && input && programName(input.words[from] ?? "") === "find") {
       const args = input.words.slice(from + 1);
-      const hit = this.findHit(args, cwd);
+      const hit = this.findHit(args, cwd, plan.follows);
       if (hit) {
         const path = hit.rel === "" ? "" : joinRel(hit.spelled.replace(/(?<=.)\/+$/, "") || ".", hit.rel);
         // a reader that reads a folder whole needs a find that prints no folder that holds the models
@@ -1895,6 +1948,9 @@ class Guard {
         // a copy or an archive of a content repository's .git: its objects hold every committed model
         const git = plan.verb === "compares" ? undefined : this.gitSourceHit(word, base, cwd);
         if (git) return reasons.gitFolder(plan, git.gitDir, git.repo);
+        // a link below it that leads to a models folder, for a reader that follows links
+        const link = plan.follows ? this.linkFrom(word, base, cwd) : undefined;
+        if (link) return reasons.link(plan, link.link, link.repo);
         continue;
       }
       const stored = joinRel(
@@ -1948,6 +2004,65 @@ class Guard {
       }
     }
     return undefined;
+  }
+
+  /**
+   * The first symbolic link below the folder a reader's word names (a glob's literal start)
+   * that leads to a model file, into a models folder or to a folder above one.
+   * @param {string} word @param {string} base the folder the word is read from @param {string} cwd
+   * @returns {{ link: string, repo: Repo } | undefined}
+   */
+  linkFrom(word, base, cwd) {
+    const w = this.expand(word, cwd);
+    const first = w.search(PATTERN_CHARS);
+    const literal = first < 0 ? w : w.slice(0, first);
+    const slash = Math.max(literal.lastIndexOf("/"), literal.lastIndexOf("\\"));
+    const folder = resolve(base, first < 0 ? w : slash >= 0 ? literal.slice(0, slash) || "/" : ".");
+    return statOf(folder)?.isDirectory() ? this.linkBelow(folder) : undefined;
+  }
+
+  /**
+   * The first symbolic link in `dir` or the folders below it, up to BELOW_DEPTH levels down
+   * (hidden and node_modules folders not entered, at most BELOW_MAX folders looked at),
+   * whose real path reaches a content repository's models folder (reposReached).
+   * @param {string} dir @returns {{ link: string, repo: Repo } | undefined}
+   */
+  linkBelow(dir) {
+    const cached = this.links.get(dir);
+    if (cached !== undefined) return cached ?? undefined;
+    let budget = BELOW_MAX;
+    /** @param {string} folder @param {number} depth @returns {{ link: string, repo: Repo } | undefined} */
+    const walk = (folder, depth) => {
+      let entries;
+      try {
+        entries = readdirSync(folder, { withFileTypes: true });
+      } catch {
+        return undefined;
+      }
+      for (const e of entries) {
+        if (!e.isSymbolicLink()) continue;
+        const link = join(folder, e.name);
+        let real;
+        try {
+          real = realpathSync.native(link);
+        } catch {
+          continue;
+        }
+        const repo = this.reposReached(real)[0]?.repo;
+        if (repo) return { link, repo };
+      }
+      if (depth >= BELOW_DEPTH) return undefined;
+      for (const e of entries) {
+        if (!e.isDirectory() || e.name.startsWith(".") || e.name === "node_modules") continue;
+        if (budget-- <= 0) return undefined;
+        const found = walk(join(folder, e.name), depth + 1);
+        if (found) return found;
+      }
+      return undefined;
+    };
+    const found = walk(dir, 0);
+    this.links.set(dir, found ?? null);
+    return found;
   }
 
   /**
@@ -2753,6 +2868,8 @@ function findExclusion(test, pattern, subtree, files) {
  *   the files at the folder's top only (rsync -d)
  * @property {boolean} fed it reads the names a pipe hands it (cpio, pax, tar -T -, zip -@, rsync --files-from=-)
  * @property {boolean} [recurses] it reads a folder it is handed whole (false: the entry alone, as cpio does)
+ * @property {boolean} [follows] it reads what a symbolic link below its folders leads to (zip, 7z and diff
+ *   unless told not to, tar -h, cp -L, rsync -L, -k and --copy-unsafe-links, pax -L, cpio -L)
  * @property {string[]} [namesDirs] the folders the names it is handed are read from, one after the other (tar
  *   -C, rsync's source)
  * @property {Exclusion[]} excludes what its own exclude options leave out
@@ -2906,6 +3023,7 @@ function planOf(program, args) {
       fed: false,
       excludes: exclude.map((o) => excluding(o.value, "diff")),
       patterns: new Set(exclude.map((o) => o.at)),
+      follows: !hasOption(p, ["--no-dereference"]),
       option: (name) => `with -x ${name}`,
       note: "diff -rq names the files that differ without their text.",
     };
@@ -2930,7 +3048,14 @@ function planOf(program, args) {
       const copy = hasOption(p, ["-r"]);
       const operands = copy ? p.operands.slice(0, -1) : p.operands;
       const verb = copy ? "copies" : "archives";
-      return { verb, sources: sourcesOf(operands), fed: operands.length === 0, excludes: [], patterns: new Set() };
+      return {
+        verb,
+        sources: sourcesOf(operands),
+        fed: operands.length === 0,
+        excludes: [],
+        patterns: new Set(),
+        follows: hasOption(p, ["-L"]),
+      };
     }
     case "cpio": {
       const p = parseOptions(args, "HFOIEMRCD", setOf("--format --file --pattern-file --message --owner --directory"));
@@ -2944,6 +3069,7 @@ function planOf(program, args) {
         recurses: false,
         excludes: [],
         patterns: new Set(),
+        follows: hasOption(p, ["-L", "--dereference"]),
       };
     }
     case "rsync":
@@ -2953,7 +3079,13 @@ function planOf(program, args) {
       if (!hasOption(p, ["-r", "-R", "-a", "--recursive", "--archive"])) return undefined;
       const all = hasOption(p, ["-t", "--target-directory"]);
       const sources = sourcesOf(all ? p.operands : p.operands.slice(0, -1));
-      return { verb: "copies", sources, fed: false, excludes: [], patterns: new Set() };
+      // -L follows links, -P, -d and -a keep them: the last one decides
+      let follows = false;
+      for (const o of p.options) {
+        if (o.name === "-L" || o.name === "--dereference") follows = true;
+        else if (["-P", "-d", "-a", "--no-dereference", "--archive"].includes(o.name)) follows = false;
+      }
+      return { verb: "copies", sources, fed: false, excludes: [], patterns: new Set(), follows };
     }
     case "scp": {
       const p = parseOptions(args, "cDFiJloPSX", new Set());
@@ -3054,6 +3186,7 @@ function tarPlan(args) {
       })),
     fed: list !== undefined,
     recurses: list === undefined || recursesAt(list.at),
+    follows: hasOption(p, ["-h", "--dereference"]),
     namesDirs: list === undefined ? [] : moves.filter((m) => m.at < list.at).map((m) => m.value),
     excludes: list === undefined ? [] : excludesAt(list.at),
     patterns: new Set(exclude.map((x) => x.at)),
@@ -3075,6 +3208,8 @@ function zipPlan(args) {
   // -ws: a * stops at "/" (** crosses it); -nw: a pattern is a name, no wildcard
   let stopDirs = false;
   let noWild = false;
+  // zip stores what a link leads to unless -y
+  let links = false;
   let fed = false;
   /** @type {"files" | "exclude" | "include"} */
   let list = "files";
@@ -3099,11 +3234,13 @@ function zipPlan(args) {
         patternsRecurse ||= a === "--recurse-patterns";
       } else if (a === "--names-stdin") fed = true;
       else if (a === "--wild-stop-dirs") stopDirs = true;
+      else if (a === "--symlinks") links = true;
       else if (a === "--no-wild") noWild = true;
       else if (/^-[0-9A-Za-z@]+$/.test(a) && !/^-[xi]@/.test(a)) {
         // zip's two-letter options sit in a cluster as letters do: taken wherever they appear
         if (a.includes("ws")) stopDirs = true;
         if (a.includes("nw")) noWild = true;
+        if (a.includes("y")) links = true;
         if (/[rR]/.test(a)) recursive = true;
         if (a.includes("R")) patternsRecurse = true;
         if (a.includes("@")) fed = true;
@@ -3129,6 +3266,7 @@ function zipPlan(args) {
       : [],
     fed,
     recurses: recursive,
+    follows: !links,
     excludes: excludes.map((e) => ({ ...e, slash: !stopDirs, literal: noWild })),
     patterns,
     option: (_name, path) => `with -x '${path}/*'`,
@@ -3179,6 +3317,8 @@ function sevenZipPlan(args) {
     fed: false,
     excludes,
     patterns: new Set(),
+    // 7z stores what a link leads to unless -snl
+    follows: !args.some((a) => /^-snl$/i.test(a)),
     option: (name) => `with -xr!${name}`,
   };
 }
@@ -3271,6 +3411,7 @@ function rsyncPlan(args) {
     excludes: trusted ? rules : [],
     patterns,
     reads,
+    follows: hasOption(p, ["-L", "--copy-links", "-k", "--copy-dirlinks", "--copy-unsafe-links"]),
     option: (name) => `with --exclude=${name}`,
   };
 }
