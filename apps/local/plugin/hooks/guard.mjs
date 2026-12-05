@@ -162,7 +162,7 @@ const TAR_VALUE_FLAGS = setOf(
     "--mode --mtime --newer --after-date --newer-mtime --label --blocking-factor --record-size --tape-length " +
     "--starting-file --info-script --new-volume-script --volno-file --rsh-command --index-file --listed-incremental " +
     "--checkpoint-action --suffix --to-command --strip-components --hole-detection --sparse-version --level " +
-    "--pax-option --quoting-style --owner-map --group-map --warning --gid --uid --options --include",
+    "--pax-option --quoting-style --owner-map --group-map --warning --gid --uid --options --include --add-file",
 );
 const RSYNC_VALUE_FLAGS = setOf(
   "--rsh --rsync-path --filter --exclude --exclude-from --include --include-from --files-from --temp-dir " +
@@ -1997,7 +1997,8 @@ function tarPlan(args) {
   return {
     verb: "archives",
     // a name read without recursion is that entry alone: a folder's, without what it holds
-    sources: p.operands
+    // --add-file names a member the way an operand does, one that may start with a "-"
+    sources: [...p.operands, ...optionValues(p, ["--add-file"]).map((o) => ({ word: o.value, at: o.at }))]
       .filter((o) => recursesAt(o.at))
       .map((o) => ({
         word: o.word,

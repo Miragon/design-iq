@@ -834,3 +834,11 @@ test("tar's --exclude, --no-recursion and matching options are positional: they 
     "the reason says that tar's --exclude goes in front of the folder it reads",
   );
 });
+
+test("a name tar's --add-file hands it is read like any other", () => {
+  for (const command of [`tar -cf ${dest}/o.tar --add-file=.`, `tar -cf ${dest}/o.tar --add-file .`]) {
+    denied(bash(command), `standard repo root: ${command}`);
+  }
+  allowed(bash(`tar -cf ${dest}/o.tar --add-file=src`), "standard repo root: tar --add-file=src");
+  allowed(bash(`tar -cf ${dest}/o.tar --exclude=processes --add-file=.`), "standard repo root: excluded first");
+});
