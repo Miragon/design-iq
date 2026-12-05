@@ -128,8 +128,8 @@ async function main(): Promise<void> {
     const rotated = await rotateWidgetKey(keyDir, version);
     log(
       `new widget key (${rotated.source}). A designIQ server that is running refuses its modelers from now on ` +
-        "and serves the new key only after a restart: restart it (in Claude Desktop, turn the extension off and " +
-        "on again), then open the models again",
+        "and serves the new key only after a restart: restart it (quit and reopen Claude Desktop), then open the " +
+        "models again",
     );
     return;
   }
