@@ -2,5 +2,5 @@
 .designiq-widget-key
 .designiq-widget-key.*.tmp
 
-# the .mcpb build (pnpm build:mcpb): staging folder, bundle and its hash
+# the builds (pnpm build:mcpb, build:plugin-zip): the .mcpb's staging folder, the .mcpb, the plugin zip, their hashes
 dist/

@@ -16,6 +16,8 @@
  *   design-iq-local.mcpb          the staging folder, validated and packed by @anthropic-ai/mcpb
  *   design-iq-local.mcpb.sha256   its hash, `<sha256>  design-iq-local.mcpb`
  *
+ * build-plugin-zip.ts ships the three files of mcpb/server in the plugin zip too.
+ *
  * process.env.NODE_ENV is "production" in the bundle, so @designiq/decisions carries
  * inferno's production build, which prints nothing on stdout (stdout is the
  * protocol). The worker's file name reaches the server as a build-time constant

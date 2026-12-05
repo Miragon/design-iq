@@ -263,6 +263,9 @@ importers:
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
       typescript:
         specifier: 6.0.3
         version: 6.0.3

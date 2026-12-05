@@ -74,11 +74,14 @@ export function runGuard(
     encoding: "utf8",
     timeout: 20_000,
   });
-  const stdout = r.stdout ?? "";
-  const stderr = r.stderr ?? "";
-  if (r.status === 2) return { code: 2, denied: true, reason: stderr, stdout, stderr };
+  return guardDecision(r.status, r.stdout ?? "", r.stderr ?? "");
+}
+
+/** the decision Claude Code reads from a finished PreToolUse hook: its exit code and its stdout */
+export function guardDecision(status: number | null, stdout: string, stderr: string): GuardRun {
+  if (status === 2) return { code: 2, denied: true, reason: stderr, stdout, stderr };
   let reason = "";
-  if (r.status === 0 && stdout.trim() !== "") {
+  if (status === 0 && stdout.trim() !== "") {
     const out = JSON.parse(stdout) as {
       hookSpecificOutput?: { hookEventName?: string; permissionDecision?: string; permissionDecisionReason?: string };
     };
@@ -89,7 +92,7 @@ export function runGuard(
       reason = out.hookSpecificOutput.permissionDecisionReason ?? "";
     }
   }
-  return { code: r.status, denied: reason !== "", reason, stdout, stderr };
+  return { code: status, denied: reason !== "", reason, stdout, stderr };
 }
 
 /** a random marker written into a fixture: it must never show in a reason */
