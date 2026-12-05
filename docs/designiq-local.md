@@ -28,10 +28,11 @@ about the desktop extension.
 
 ## Requirements
 
-- Claude Desktop on macOS, a current version.
+- Claude Desktop on macOS or Windows (10 or 11), a current version.
 - No Node, no terminal and no setting: the extension runs in Claude Desktop's own Node.
 
-Windows is not supported yet: a later release adds it and says here what works there.
+On Windows the tools work; the modelers on Windows are not checked yet. [Windows](#windows) says
+what that means and what to know there.
 
 ## Download and check
 
@@ -50,7 +51,8 @@ shasum -a 256 -c design-iq-local.mcpb.sha256
 ```
 
 It prints `design-iq-local.mcpb: OK`. If your browser renamed the file
-(`design-iq-local (1).mcpb`), rename it back first. Or download and check in one go:
+(`design-iq-local (1).mcpb`), rename it back first. On Windows, check it in PowerShell
+([Windows](#check-the-download-on-windows)). Or download and check in one go:
 
 ```sh
 cd ~/Downloads
@@ -76,7 +78,8 @@ shasum -a 256 -c design-iq-local.mcpb.sha256
 Start a chat and ask for something designIQ does, for example "Create a process Order intake
 with designIQ local". Without a folder, Claude answers with the places it can use:
 
-- **your designIQ workspace**, the folder `designIQ` in your home folder (`~/designIQ`). Claude
+- **your designIQ workspace**, the folder `designIQ` in your home folder (`~/designIQ`, on
+  Windows `%USERPROFILE%\designIQ`). Claude
   asks you first; once you say yes, designIQ creates it with a `designiq.yml` whose models
   folder is the workspace itself, so a model file you put there is a model at once.
 - **your recent designIQ folders**, the ones designIQ local used before.
@@ -88,6 +91,10 @@ folder over, so a session there works on that folder.
 
 The workspace never goes into Documents, Desktop or Downloads, which macOS guards with a
 permission prompt, or into a folder iCloud Drive or OneDrive syncs.
+
+To name a folder, paste its full path into the chat. A path in your home folder may start with
+`~/` (on Windows also `%USERPROFILE%\`), and the quotes Windows Explorer's "Copy as path" puts
+around a path are fine.
 
 ## Where the modelers show
 
@@ -127,9 +134,71 @@ runs, ask Claude to call `whereami` of designIQ local; its first line names the 
 ## Uninstall
 
 In **Settings > Extensions**, open designIQ local and uninstall it. Your models stay where they
-are, the designIQ workspace too. So does the list of recent folders,
-`~/Library/Application Support/designIQ/state.json`, which holds folder paths only; delete it by
-hand if you want it gone.
+are, the designIQ workspace too. So does the list of recent folders, which holds folder paths
+only: `~/Library/Application Support/designIQ/state.json` on macOS,
+`%LOCALAPPDATA%\designIQ\state.json` on Windows. Delete it by hand if you want it gone.
+
+## Windows
+
+designIQ local runs on Windows in the Node that Claude Desktop brings, as on macOS. designIQ's CI
+runs its tests on Windows for every change to it, on the extension file too: listing, outlines,
+checks, edits by Claude, creating models and saving. That is what is claimed for Windows: the
+tools work. **The modelers on Windows are not checked yet.**
+Whether they show and save in Claude Desktop on Windows is open until a run on a real Windows
+machine confirms it, and this page says so once one has. Reports say that Claude Desktop on
+Windows may leave out what a modeler needs to show
+([claude-ai-mcp#1069](https://github.com/anthropics/claude-ai-mcp/issues/1069),
+[claude-ai-mcp#1384](https://github.com/anthropics/claude-ai-mcp/issues/1384)). Until then, let
+Claude edit the models, or edit them in another tool. If you try a modeler on Windows, an issue
+with the `whereami` answer and what you saw helps.
+
+### Check the download on Windows
+
+In PowerShell, in the folder you downloaded both files to:
+
+```powershell
+cd "$env:USERPROFILE\Downloads"
+(Get-FileHash .\design-iq-local.mcpb -Algorithm SHA256).Hash.ToLower()
+(Get-Content .\design-iq-local.mcpb.sha256).Split(" ")[0]
+```
+
+The two lines must be the same 64 characters. If your browser renamed the file
+(`design-iq-local (1).mcpb`), rename it back first.
+
+### Name a folder
+
+In Explorer, hold Shift, right-click the folder and choose **Copy as path**, then paste the path
+into the chat; the quotes around it are fine. `%USERPROFILE%\Models` and `~\Models` name the
+folder `Models` in your user folder. A new model's name cannot contain `< > : " | ? *`, end in a
+dot or a space, or be a name Windows reserves (`CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9`,
+`LPT1` to `LPT9`); designIQ refuses such names on every system, so your folder works on Windows
+too.
+
+### A file another program has open
+
+Windows does not let designIQ replace a model file another program holds open: an editor,
+Explorer's preview pane, a virus scan or a sync client. designIQ tries again for about two
+seconds, then says that the file "is open in another program, which keeps Windows from replacing
+it; close it or wait a moment, then save again." Close the file there, or wait, and save again;
+nothing was changed.
+
+### Microsoft Defender and Controlled folder access
+
+Microsoft Defender scans a file when designIQ writes it and may hold it for a moment; designIQ
+waits for that, and if the message above comes anyway, the next save usually works. **Controlled folder access**
+(Windows Security > Virus & threat protection > Ransomware protection) goes further: it blocks
+apps it does not know from writing to protected folders such as Documents, Pictures and Desktop,
+and Windows reports "Unauthorized changes blocked". Your designIQ workspace lies in your user
+folder, outside those folders. If you keep models in a protected folder, either move them out or
+allow Claude under **Allow an app through Controlled folder access**; ask your admin first where
+they manage it.
+
+### OneDrive
+
+The designIQ workspace never lies in a folder OneDrive syncs. If OneDrive backs up your
+Documents and Desktop (Known Folder Move), models you keep there are synced like any file: OneDrive
+may hold a file for a moment while it uploads (designIQ waits, as above), and a file that is only
+online is downloaded when designIQ reads it.
 
 ## Privacy
 
@@ -178,6 +247,7 @@ chosen, the designIQ workspace and the recent folders.
 | Claude asks for a folder each time     | Several recent folders exist and the chat names none: say which one, or start in the Code tab with the project open.                                            |
 | Claude says the widget key was rotated | Quit and reopen Claude Desktop; turning the extension off and on may keep the old process.                                                                      |
 | `whereami` names an older version      | Download the newest file and open it ([Update](#update)).                                                                                                       |
+| A save says the file is open elsewhere | Windows: close the file in the other program, or wait a moment, and save again ([Windows](#a-file-another-program-has-open)).                                   |
 
 To report a problem, open an issue at
 [github.com/Miragon/design-iq/issues](https://github.com/Miragon/design-iq/issues) with the
