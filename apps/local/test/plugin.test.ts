@@ -162,25 +162,44 @@ test("one skill, named by its folder, with the prerequisite, the tools and the r
   assert.match(text, /--sanitize/);
 });
 
-test("the gaps the skill and the design list name Claude Code's own Edit check, which answers before the guard runs", () => {
-  const section = (text: string, heading: string, file: string): string => {
-    const start = text.indexOf(`\n${heading}\n`);
-    assert.ok(start >= 0, `${file}: has "${heading}"`);
-    const rest = text.slice(start + heading.length + 2);
-    const end = rest.search(/^#{1,3} /m);
-    return end < 0 ? rest : rest.slice(0, end);
-  };
+/** the text below `heading`, up to the next heading */
+function section(text: string, heading: string, file: string): string {
+  const start = text.indexOf(`\n${heading}\n`);
+  assert.ok(start >= 0, `${file}: has "${heading}"`);
+  const rest = text.slice(start + heading.length + 2);
+  const end = rest.search(/^#{1,3} /m);
+  return end < 0 ? rest : rest.slice(0, end);
+}
+
+/** the gaps the skill lists for Claude and the design's list it repeats */
+function gapLists(): Record<"skill" | "design", string> {
   const skill = readFileSync(join(PLUGIN, "skills/designiq-local/SKILL.md"), "utf8");
   const design = readFileSync(new URL("../../../docs/local-designiq-design.md", import.meta.url), "utf8");
-  const lists = {
+  return {
     skill: section(skill, "## What the guard does not cover", "SKILL.md"),
     design: section(design, "### What nothing covers", "local-designiq-design.md"),
   };
-  for (const [name, list] of Object.entries(lists)) {
+}
+
+test("the gaps the skill and the design list name Claude Code's own Edit check, which answers before the guard runs", () => {
+  for (const [name, list] of Object.entries(gapLists())) {
     // the skill spells it without backticks: there a backticked snake_case word names a tool (server.test.ts)
     assert.match(list, /\bold_string\b/, `${name}: names the Edit whose old_string is missing or not unique`);
     assert.match(list, /before the (guard|hook)/, `${name}: says that Claude Code answers before the guard runs`);
   }
   const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
   assert.ok(readme.includes("local-designiq-design.md#what-nothing-covers"), "the README points to the list");
+});
+
+test("the gaps the skill and the design list name what the guard's recursive reader rule cannot see", () => {
+  for (const [name, list] of Object.entries(gapLists())) {
+    // a path the command makes and reads at once does not exist when the hook looks
+    for (const made of ["remote URL", "ln -s", "mv", "git worktree add", "git checkout-index --prefix"]) {
+      assert.ok(list.includes(made), `${name}: names ${made}`);
+    }
+    assert.match(list, /git ls-files \| cpio -o/, `${name}: names read from a program other than find`);
+    assert.match(list, /jar.*rclone/s, `${name}: programs the guard does not know`);
+    assert.match(list, /bare repository/, `${name}: a clone of a bare repository`);
+    assert.match(list, /three folder levels/, `${name}: the bounded look below a folder`);
+  }
 });

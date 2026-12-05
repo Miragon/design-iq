@@ -13,8 +13,11 @@
  * Grep in content or count mode over the models folder or a folder above it (unless
  * its glob or type leaves the model extensions out), a Bash or Monitor command that
  * names a model file or the models folder, a recursive search or a find that runs a
- * command over them, git subcommands that print patches or blobs of model files,
- * the validator without its sanitizing flag, designIQ's ui:// widget
+ * command over them, a program that reads, archives or copies every file below the
+ * models folder or a folder above it (diff -r, tar, zip, rsync, cp -r, git clone ...)
+ * unless its own exclude options leave the models folder out, git subcommands that
+ * print patches or blobs of model files, the validator without its sanitizing flag,
+ * designIQ's ui:// widget
  * resources, the widget key file and the host logs. Everything else gets no decision
  * (exit 0, no output), so Claude Code's own permission flow runs as without the hook.
  *
@@ -27,8 +30,8 @@
  * (the CI test). A deny reason names paths only, never file text.
  *
  * A content repository is found upward from a path, the session's folder and the
- * project folder, and, for a search, a find or a patch-printing git command over a
- * folder that lies in none, also in the folders below it (three levels, a bounded
+ * project folder, and, for a search, a find, a recursive reader or a patch-printing git
+ * command over a folder that lies in none, also in the folders below it (three levels, a bounded
  * number of folders): a session that sits above a content repository, a monorepo's
  * root, is no way around the rules.
  *
@@ -134,9 +137,53 @@ const SEARCH_VALUE_FLAGS = setOf(
     "--directories",
 );
 
+/** programs that read every file below a folder they are given (readerPlan) */
+const DIFFS = setOf("diff colordiff");
+const TARS = setOf("tar bsdtar gtar");
+const SEVEN_ZIPS = setOf("7z 7za 7zr 7zz");
+const COMPRESSORS = setOf("gzip pigz bzip2 xz zstd lz4");
+const READERS = new Set([
+  ...DIFFS,
+  ...TARS,
+  ...SEVEN_ZIPS,
+  ...COMPRESSORS,
+  ...setOf("zip pax cpio rsync cp scp ditto"),
+]);
+/** diff's options whose value is the next word, and tar's, rsync's, zip's, git clone's */
+const DIFF_VALUE_FLAGS = setOf(
+  "--exclude --exclude-from --ignore-matching-lines --show-function-line --label --starting-file --from-file " +
+    "--to-file --width --ifdef --line-format --old-line-format --new-line-format --unchanged-line-format " +
+    "--old-group-format --new-group-format --unchanged-group-format --changed-group-format --tabsize --horizon-lines",
+);
+const TAR_VALUE_LETTERS = "fCTXbKLNgVHIF";
+const TAR_VALUE_FLAGS = setOf(
+  "--file --directory --files-from --exclude --exclude-from --exclude-tag --exclude-tag-under --exclude-tag-all " +
+    "--exclude-ignore --exclude-ignore-recursive --transform --xform --use-compress-program --format --owner --group " +
+    "--mode --mtime --newer --after-date --newer-mtime --label --blocking-factor --record-size --tape-length " +
+    "--starting-file --info-script --new-volume-script --volno-file --rsh-command --index-file --listed-incremental " +
+    "--checkpoint-action --suffix --to-command --strip-components --hole-detection --sparse-version --level " +
+    "--pax-option --quoting-style --owner-map --group-map --warning --gid --uid --options --include",
+);
+const RSYNC_VALUE_FLAGS = setOf(
+  "--rsh --rsync-path --filter --exclude --exclude-from --include --include-from --files-from --temp-dir " +
+    "--partial-dir --backup-dir --suffix --chmod --chown --usermap --groupmap --block-size --compare-dest --copy-dest " +
+    "--link-dest --log-file --log-file-format --out-format --password-file --bwlimit --max-size --min-size " +
+    "--max-delete --max-alloc --timeout --contimeout --port --sockopts --protocol --iconv --checksum-choice " +
+    "--compress-choice --compress-level --skip-compress --info --debug --remote-option --modify-window --address " +
+    "--stop-after --stop-at --write-batch --only-write-batch --read-batch --outbuf --copy-as",
+);
+const ZIP_VALUE_FLAGS = setOf(
+  "-b -n -t -tt -O -P -Z -s -lf -ds -I --temp-path --suffixes --from-date --before-date --output-file --out " +
+    "--password --compression-method --split-size --logfile-path --dot-size",
+);
+const GIT_CLONE_VALUE_FLAGS = setOf(
+  "--branch --origin --config --upload-pack --jobs --depth --reference --reference-if-able --separate-git-dir " +
+    "--template --filter --shallow-since --shallow-exclude --server-option --bundle-uri --revision --ref-format",
+);
+
 /** git subcommands that print no file text, whatever paths they name */
 const GIT_QUIET = setOf(
-  "bisect branch check-attr check-ignore cherry-pick clean clone config describe fetch gc help init ls-files ls-remote " +
+  "bisect branch check-attr check-ignore cherry-pick clean config describe fetch gc help init ls-files ls-remote " +
     "ls-tree merge mv pull push rebase remote rev-list rev-parse revert rm shortlog sparse-checkout status submodule " +
     "switch tag version worktree",
 );
@@ -178,6 +225,13 @@ const RULE = "Never read, grep, cat or diff model files with your own tools.";
  * @property {string} notation a registry id, or "decision-tests"
  */
 /** @typedef {{ repo: Repo, where: "models" | "above" }} FolderHit */
+/**
+ * @typedef {object} SourceHit a recursive reader's source that reaches a models folder
+ * @property {Repo} repo
+ * @property {string} source the folder it reads, absolute
+ * @property {string} spelled the source as the command spells it
+ * @property {string} rel the models folder below it, "/"-separated ("" when it lies in it)
+ */
 /** @typedef {Record<string, unknown>} Json */
 
 /** @param {string} p */
@@ -662,6 +716,25 @@ const reasons = {
           : "Pass"
     } a pathspec that leaves out the models folder ${repo.modelsRel}; get_outline and validate (designIQ local) ` +
     `show what a model holds. ${RULE}`,
+  /**
+   * @param {ReaderPlan} plan @param {SourceHit} hit
+   * @param {string | undefined} option how its own options leave the models folder out
+   */
+  reader: (plan, hit, option) =>
+    `designIQ blocked this command: it ${plan.verb} every file below ${hit.source}, the model files in the models ` +
+    `folder ${hit.repo.modelsRel} of the designIQ content repository ${hit.repo.root} included. ${
+      option
+        ? `Leave the models folder out ${option}, or name a folder that does not hold it.`
+        : "Name only folders that do not hold the models folder: a copy or an archive of a model file is read " +
+          "past the guard."
+    }${plan.note ? ` ${plan.note}` : ""} list_models, get_outline and validate (designIQ local) show what the ` +
+    `models hold. ${RULE}`,
+  /** @param {string} what @param {Repo} repo */
+  gitCopy: (what, repo) =>
+    `designIQ blocked ${what}: it copies the model files in the models folder ${repo.modelsRel} of the designIQ ` +
+    `content repository ${repo.root} to where the guard does not know them, and a copy of a model file is read ` +
+    `past the guard. Work in the repository itself: list_models, get_outline and validate (designIQ local) show ` +
+    `what the models hold. ${RULE}`,
   /** @param {Repo} repo */
   validator: (repo) =>
     `designIQ blocked the validator on the designIQ content repository ${repo.root}: its messages can quote model ` +
@@ -1068,7 +1141,11 @@ class Guard {
       const verdict = this.git(args, cwd);
       if (verdict.handled) return verdict.reason;
     }
-    for (const word of words) {
+    const plan = READERS.has(program) ? readerPlan(program, args) : undefined;
+    const patterns = plan?.patterns ?? (program === "find" ? findPatterns(args) : undefined);
+    for (const [k, word] of words.entries()) {
+      // an exclude option's pattern, or a find's name test, names what the program matches, not a path it reads
+      if (patterns?.has(k - at - 1)) continue;
       for (const c of candidates(word)) {
         const reason = this.pathWord(c, cwd);
         if (reason) return reason;
@@ -1097,9 +1174,13 @@ class Guard {
     // find ... | xargs cat: xargs runs the command on every file find names
     if (input && words.slice(0, at).some((w) => programName(w) === "xargs")) {
       const from = programIndex(input.words);
-      if (programName(input.words[from] ?? "") === "find") return this.find(input.words.slice(from + 1), cwd);
+      // the program gets the names find prints; a folder it names itself is still read whole
+      if (programName(input.words[from] ?? "") === "find") {
+        return this.find(input.words.slice(from + 1), cwd) ?? (plan ? this.reader(plan, cwd, undefined) : undefined);
+      }
     }
     if (GREPS.has(program) || SEARCHERS.has(program)) return this.search(program, args, cwd);
+    if (plan) return this.reader(plan, cwd, input);
     return undefined;
   }
 
@@ -1110,11 +1191,107 @@ class Guard {
    * @param {string[]} args the words after "find" @param {string} cwd
    */
   find(args, cwd) {
-    const { starts, leavesOut } = parseFind(args);
+    const hit = this.findHit(args, cwd);
+    return hit ? reasons.folder({ repo: hit.repo, where: "above" }, "this find") : undefined;
+  }
+
+  /**
+   * The start of a find that reaches a models folder its expression does not leave out.
+   * @param {string[]} args the words after "find" @param {string} cwd @returns {SourceHit | undefined}
+   */
+  findHit(args, cwd) {
+    const { starts, leavesOut, excludes } = parseFind(args);
     if (leavesOut) return undefined;
     for (const start of starts.length > 0 ? starts : ["."]) {
-      const where = this.folderOrAbove(this.abs(start, cwd));
-      if (where) return reasons.folder(where, "this find");
+      const hit = this.sourceHit(start, cwd, excludes);
+      if (hit) return hit;
+    }
+    return undefined;
+  }
+
+  /**
+   * A program that reads every file below the folders it is given (readerPlan) is held
+   * to the models folder the way a recursive search is: denied when one of them is the
+   * models folder, the repository's root or a folder above a content repository, unless
+   * its own exclude options leave the models folder (or every model extension) out. A
+   * copy is denied too: it is read past the guard, in the same command or later. Names
+   * a pipe hands it are judged by the find that prints them.
+   * @param {ReaderPlan} plan @param {string} cwd @param {Segment | undefined} input
+   * @returns {string | undefined}
+   */
+  reader(plan, cwd, input) {
+    const from = input ? programIndex(input.words) : -1;
+    if (plan.fed && input && programName(input.words[from] ?? "") === "find") {
+      const hit = this.findHit(input.words.slice(from + 1), cwd);
+      if (hit) {
+        const path = hit.rel === "" ? "" : joinRel(hit.spelled.replace(/(?<=.)\/+$/, "") || ".", hit.rel);
+        return reasons.reader(plan, hit, path && `in the find that feeds it (-path ${path} -prune -o -print)`);
+      }
+    }
+    for (const { word, dirs } of plan.sources) {
+      if (isRemote(word)) continue;
+      let base = cwd;
+      for (const dir of dirs) base = this.abs(dir, base);
+      const hit = this.sourceHit(word, base, plan.excludes);
+      if (!hit) continue;
+      const stored = joinRel(
+        hit.spelled
+          .replace(/^(?:\.\/)+|^\/+/, "")
+          .replace(/\/+$/, "")
+          .replace(/^\.$/, ""),
+        hit.rel,
+      );
+      const option = hit.rel === "" ? undefined : plan.option?.(posix.basename(hit.rel), stored);
+      return reasons.reader(plan, hit, option);
+    }
+    return undefined;
+  }
+
+  /**
+   * The content repositories a folder reaches: the one whose models folder it lies in or
+   * lies above (upward, the session's, those found before), and the ones found below
+   * it (reposBelow), each with the spelling of the folder that reaches it.
+   * @param {string} abs @returns {{ repo: Repo, from: string }[]}
+   */
+  reposReached(abs) {
+    /** @type {{ repo: Repo, from: string }[]} */
+    const out = [];
+    const add = (/** @type {Repo} */ repo, /** @type {string} */ from) => {
+      if (!out.some((o) => o.repo === repo)) out.push({ repo, from });
+    };
+    for (const p of this.variants(abs)) {
+      for (const repo of this.reposFor(p)) {
+        const rest = inModels(repo, p);
+        if ((rest !== undefined && !skipped(rest)) || isAbove(repo, p)) add(repo, p);
+      }
+    }
+    if (statOf(abs)?.isDirectory()) for (const repo of this.reposBelow(abs)) add(repo, abs);
+    return out;
+  }
+
+  /**
+   * A recursive reader's source that reaches the models folder of a content repository
+   * its exclusions do not leave out: a folder (the models folder, one in it or one
+   * above it), or a glob whose segments can name a folder on the way to it.
+   * @param {string} word @param {string} base the folder the word is read from
+   * @param {Exclusion[]} excludes @returns {SourceHit | undefined}
+   */
+  sourceHit(word, base, excludes) {
+    const w = this.expandHome(word).replace(/^\$(?:PWD|\{PWD\})(?=$|[\\/])/, base);
+    for (const alt of isPattern(w) ? expandBraces(w) : [w]) {
+      const first = alt.search(PATTERN_CHARS);
+      const literal = first < 0 ? alt : alt.slice(0, first);
+      const slash = first < 0 ? -1 : Math.max(literal.lastIndexOf("/"), literal.lastIndexOf("\\"));
+      // a word reads the folder it names; a glob, the folder its literal start names, as far as its segments match
+      const spelled = first < 0 ? alt : slash >= 0 ? literal.slice(0, slash) || "/" : "";
+      const segments =
+        first < 0 ? [] : (slash >= 0 ? alt.slice(slash + 1) : alt).split(/[\\/]/).filter((s) => s !== "" && s !== ".");
+      const source = resolve(base, spelled || ".");
+      for (const { repo, from } of this.reposReached(source)) {
+        const rel = modelsBelow(repo, from);
+        if (!globReaches(segments, rel) || excludesLeaveOut(excludes, spelled, rel)) continue;
+        return { repo, source, spelled, rel };
+      }
     }
     return undefined;
   }
@@ -1284,6 +1461,12 @@ class Guard {
     const sub = args[i];
     if (sub === undefined) return { handled: true };
     const rest = args.slice(i + 1);
+    if (sub === "clone") return this.gitClone(rest, dir);
+    if (sub === "bundle" && rest.find((a) => !a.startsWith("-")) === "create") {
+      // a bundle holds every object of the revisions it names, whatever path follows them
+      const repo = this.findRepo(dir) ?? this.reposBelow(this.gitTop(dir) ?? dir, true)[0];
+      return { handled: true, reason: repo ? reasons.gitCopy("git bundle create", repo) : undefined };
+    }
     const flags = rest.filter((a) => a.startsWith("-"));
     /** @type {"patch" | "cat-file" | "quiet" | "other"} */
     let mode;
@@ -1350,6 +1533,24 @@ class Guard {
     }
     if (sub === "show" && blobs.length > 0 && revisions.length === 0 && specs.length === 0) return { handled: true };
     return this.pathspecsLeaveOut(specs, dir, top, repos) ? { handled: true } : deny;
+  }
+
+  /**
+   * git clone of a local repository (a path, file://, its .git) copies every model file
+   * of the content repositories it holds: denied, as a recursive copy is. A remote URL
+   * (https://, ssh://, host:path) is no folder here.
+   * @param {string[]} rest the words after "clone" @param {string} dir the folder git runs in
+   * @returns {{ handled: boolean, reason?: string }}
+   */
+  gitClone(rest, dir) {
+    const source = parseOptions(rest, "bocuj", GIT_CLONE_VALUE_FLAGS).operands[0]?.word;
+    if (source === undefined || isRemote(source)) return { handled: true };
+    const abs = this.abs(source.replace(/^file:\/\//i, ""), dir);
+    for (const path of basename(abs) === ".git" ? [abs, dirname(abs)] : [abs]) {
+      const hit = this.sourceHit(path, dir, []);
+      if (hit) return { handled: true, reason: reasons.gitCopy("git clone", hit.repo) };
+    }
+    return { handled: true };
   }
 
   /**
@@ -1440,8 +1641,11 @@ function inModels(repo, p) {
  * folders only (-type d) or have a name test that no model can match. A branch that
  * only prunes (no action of its own, an action elsewhere) selects nothing. A negated test (! or -not)
  * limits nothing, and an expression with parentheses or a comma is not judged.
+ * What it leaves out as a program's exclude option does: the folders the prune branches
+ * that come first name (find does not enter them), and in an expression without -o
+ * the entries a negated name or path test names.
  * @param {string[]} args the words after "find"
- * @returns {{ starts: string[], leavesOut: boolean }}
+ * @returns {{ starts: string[], leavesOut: boolean, excludes: Exclusion[] }}
  */
 function parseFind(args) {
   let i = 0;
@@ -1473,7 +1677,547 @@ function parseFind(args) {
   const acts = branches.some((b) => b.some((a) => FIND_ACTIONS.has(a)));
   const prunes = (/** @type {string[]} */ b) => acts && b.includes("-prune") && !b.some((a) => FIND_ACTIONS.has(a));
   const leavesOut = !complex && branches.every((b) => prunes(b) || narrows(b));
-  return { starts, leavesOut };
+  /** @type {Exclusion[]} */
+  const excludes = [];
+  if (complex) return { starts, leavesOut, excludes };
+  // a prune is reached only when the branches before it are false: those that prune first
+  for (const b of branches) {
+    if (!prunes(b)) break;
+    const e = pruned(b);
+    if (e) excludes.push(e);
+  }
+  const only = branches.length === 1 ? (branches[0] ?? []) : [];
+  only.forEach((a, j) => {
+    const value = only[j + 1];
+    if ((only[j - 1] === "!" || only[j - 1] === "-not") && FIND_NAME_TESTS.has(a) && value !== undefined) {
+      excludes.push(findExclusion(a, value, false, true));
+    }
+  });
+  return { starts, leavesOut, excludes };
+}
+
+/**
+ * The words of a find that name what it leaves out: the value of a name or path test
+ * that -prune follows or ! (-not) negates. A pattern it matches, not a path it reads;
+ * the find rules judge what it reads.
+ * @param {string[]} args the words after "find" @returns {Set<number>}
+ */
+function findPatterns(args) {
+  /** @type {Set<number>} */
+  const out = new Set();
+  args.forEach((a, i) => {
+    if (!FIND_NAME_TESTS.has(a) || i + 1 >= args.length) return;
+    const after = args[i + 2] === "-a" || args[i + 2] === "-and" ? args[i + 3] : args[i + 2];
+    if (after === "-prune" || args[i - 1] === "!" || args[i - 1] === "-not") out.add(i + 1);
+  });
+  return out;
+}
+
+/**
+ * The exclusion a prune branch makes: one name or path test, maybe -type d, then -prune.
+ * @param {string[]} branch @returns {Exclusion | undefined}
+ */
+function pruned(branch) {
+  /** @type {[string, string] | undefined} */
+  let test;
+  let dirs = false;
+  for (let j = 0; j < branch.length; j++) {
+    const a = branch[j] ?? "";
+    const value = branch[j + 1];
+    if (a === "-prune" || a === "-a" || a === "-and") continue;
+    if (a === "-type" && value === "d") dirs = true;
+    else if (FIND_NAME_TESTS.has(a) && value !== undefined && !test) test = [a, value];
+    else return undefined;
+    j++;
+  }
+  return test && findExclusion(test[0], test[1], true, !dirs);
+}
+
+/**
+ * @param {string} test a find name test @param {string} pattern its value
+ * @param {boolean} subtree @param {boolean} files @returns {Exclusion}
+ */
+function findExclusion(test, pattern, subtree, files) {
+  const style = /path|wholename/.test(test) ? "find-path" : "find-name";
+  return { pattern, style, subtree, files, icase: test.startsWith("-i") };
+}
+
+/**
+ * @typedef {object} Exclusion a pattern a program leaves out (its exclude option, find's prune)
+ * @property {string} pattern
+ * @property {"diff" | "tar" | "rsync" | "zip" | "7z" | "7z-r" | "find-path" | "find-name"} style how the program matches it
+ * @property {boolean} subtree a folder it matches is left out with everything in it
+ * @property {boolean} files it leaves out the files it matches
+ * @property {boolean} [icase] it matches without case
+ */
+/**
+ * @typedef {object} ReaderPlan a program that reads every file below the folders it is given
+ * @property {"compares" | "archives" | "copies" | "compresses"} verb
+ * @property {{ word: string, dirs: string[] }[]} sources the folders it reads, each with the folders
+ *   (tar -C) its word is read from, one after the other
+ * @property {boolean} fed it reads the names a pipe hands it (cpio, pax, tar -T -, zip -@, rsync --files-from=-)
+ * @property {Exclusion[]} excludes what its own exclude options leave out
+ * @property {Set<number>} patterns the words (indices into its arguments) that are exclude patterns, no paths it reads
+ * @property {(name: string, path: string) => string} [option] its exclude option for the models folder, by
+ *   the folder's name and by its path as the program spells it
+ * @property {string} [note] what else it can do without reading the files
+ */
+/**
+ * @typedef {object} Parsed a command's words, getopt-style
+ * @property {{ name: string, value: string | undefined, at: number }[]} options "-x" or "--name"; `at`
+ *   is the index of the word that holds the value
+ * @property {{ word: string, at: number }[]} operands
+ */
+
+/**
+ * Options and operands, getopt-style: a short cluster (-rq) stops at a letter that takes
+ * a value (the rest of the word, or the next word), a long option takes its value
+ * after "=" or as the next word, "--" ends the options.
+ * @param {string[]} args @param {string} valueLetters @param {Set<string>} valueFlags
+ * @param {number} [offset] what `at` counts from
+ * @returns {Parsed}
+ */
+function parseOptions(args, valueLetters, valueFlags, offset = 0) {
+  /** @type {Parsed} */
+  const out = { options: [], operands: [] };
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] ?? "";
+    if (a === "--") {
+      for (let j = i + 1; j < args.length; j++) out.operands.push({ word: args[j] ?? "", at: offset + j });
+      break;
+    }
+    if (a.startsWith("--")) {
+      const eq = a.indexOf("=");
+      const name = eq > 0 ? a.slice(0, eq) : a;
+      if (eq > 0) out.options.push({ name, value: a.slice(eq + 1), at: offset + i });
+      else if (valueFlags.has(name)) {
+        out.options.push({ name, value: args[i + 1], at: offset + i + 1 });
+        i++;
+      } else out.options.push({ name, value: undefined, at: offset + i });
+    } else if (a.startsWith("-") && a.length > 1) {
+      for (let j = 1; j < a.length; j++) {
+        const letter = a[j] ?? "";
+        if (!valueLetters.includes(letter)) {
+          out.options.push({ name: `-${letter}`, value: undefined, at: offset + i });
+          continue;
+        }
+        const rest = a.slice(j + 1);
+        if (rest !== "") out.options.push({ name: `-${letter}`, value: rest, at: offset + i });
+        else {
+          out.options.push({ name: `-${letter}`, value: args[i + 1], at: offset + i + 1 });
+          i++;
+        }
+        break;
+      }
+    } else out.operands.push({ word: a, at: offset + i });
+  }
+  return out;
+}
+
+/** @param {Parsed} p @param {string[]} names */
+const hasOption = (p, names) => p.options.some((o) => names.includes(o.name));
+
+/** @param {Parsed} p @param {string[]} names @returns {{ value: string, at: number }[]} */
+const optionValues = (p, names) =>
+  p.options.flatMap((o) => (names.includes(o.name) && o.value !== undefined ? [{ value: o.value, at: o.at }] : []));
+
+/** @param {string} word @returns {boolean} a remote source: a URL (not file://), host:path, host::module */
+function isRemote(word) {
+  if (/^file:\/\//i.test(word)) return false;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(word)) return true;
+  return /^[^/\\]+:/.test(word) && !/^[A-Za-z]:[\\/]/.test(word);
+}
+
+/** @param {{ word: string }[]} operands @returns {{ word: string, dirs: string[] }[]} */
+const sourcesOf = (operands) => operands.map((o) => ({ word: o.word, dirs: [] }));
+
+/**
+ * @param {string} pattern @param {Exclusion["style"]} style
+ * @returns {Exclusion} an exclude option's pattern: a folder it matches is left out whole
+ */
+const excluding = (pattern, style) => ({ pattern, style, subtree: true, files: true });
+
+/**
+ * What a program reads recursively, when it does: the folders it is given, the names a
+ * pipe hands it, and what its exclude options leave out. Each program as it behaves:
+ * diff with -r (without -q, which prints names only; plain diff of two folders compares
+ * the files directly in them), tar, bsdtar and gtar creating or adding to an archive,
+ * zip with -r or -@, 7z a and u, pax -w, cpio -o and -p, rsync with a source and a
+ * destination, cp -r, scp -r, ditto, and gzip, pigz, bzip2, xz, zstd and lz4 with -r
+ * when they compress.
+ * @param {string} program @param {string[]} args @returns {ReaderPlan | undefined}
+ */
+function readerPlan(program, args) {
+  if (DIFFS.has(program)) {
+    const p = parseOptions(args, "xXIFLUCWDS", DIFF_VALUE_FLAGS);
+    if (!hasOption(p, ["-r", "-R", "--recursive"]) || hasOption(p, ["-q", "--brief"])) return undefined;
+    const exclude = optionValues(p, ["-x", "--exclude"]);
+    const files = optionValues(p, ["--from-file", "--to-file"]).map((o) => ({ word: o.value }));
+    return {
+      verb: "compares",
+      sources: sourcesOf([...p.operands, ...files]),
+      fed: false,
+      excludes: exclude.map((o) => excluding(o.value, "diff")),
+      patterns: new Set(exclude.map((o) => o.at)),
+      option: (name) => `with -x ${name}`,
+      note: "diff -rq names the files that differ without their text.",
+    };
+  }
+  if (TARS.has(program)) return tarPlan(args);
+  if (SEVEN_ZIPS.has(program)) return sevenZipPlan(args);
+  if (COMPRESSORS.has(program)) {
+    const p = parseOptions(args, "SbpoDTFCM", setOf("--suffix --blocksize --processes --threads --output"));
+    const listing = program === "lz4" ? ["--list"] : ["-l", "--list"];
+    const other = ["-d", "--decompress", "--uncompress", "-t", "--test", ...listing];
+    if (!hasOption(p, ["-r", "--recursive"]) || hasOption(p, other)) return undefined;
+    return { verb: "compresses", sources: sourcesOf(p.operands), fed: false, excludes: [], patterns: new Set() };
+  }
+  switch (program) {
+    case "zip":
+      return zipPlan(args);
+    case "pax": {
+      const p = parseOptions(args, "bfosxBGTU", new Set());
+      if (!hasOption(p, ["-w"]) || hasOption(p, ["-d"])) return undefined;
+      const copy = hasOption(p, ["-r"]);
+      const operands = copy ? p.operands.slice(0, -1) : p.operands;
+      const verb = copy ? "copies" : "archives";
+      return { verb, sources: sourcesOf(operands), fed: operands.length === 0, excludes: [], patterns: new Set() };
+    }
+    case "cpio": {
+      const p = parseOptions(args, "HFOIEMRCD", setOf("--format --file --pattern-file --message --owner --directory"));
+      const copy = hasOption(p, ["-p", "--pass-through"]);
+      if (!copy && !hasOption(p, ["-o", "--create"])) return undefined;
+      return { verb: copy ? "copies" : "archives", sources: [], fed: true, excludes: [], patterns: new Set() };
+    }
+    case "rsync":
+      return rsyncPlan(args);
+    case "cp": {
+      const p = parseOptions(args, "tS", setOf("--target-directory --suffix"));
+      if (!hasOption(p, ["-r", "-R", "-a", "--recursive", "--archive"])) return undefined;
+      const all = hasOption(p, ["-t", "--target-directory"]);
+      const sources = sourcesOf(all ? p.operands : p.operands.slice(0, -1));
+      return { verb: "copies", sources, fed: false, excludes: [], patterns: new Set() };
+    }
+    case "scp": {
+      const p = parseOptions(args, "cDFiJloPSX", new Set());
+      if (!hasOption(p, ["-r"])) return undefined;
+      return {
+        verb: "copies",
+        sources: sourcesOf(p.operands.slice(0, -1)),
+        fed: false,
+        excludes: [],
+        patterns: new Set(),
+      };
+    }
+    case "ditto": {
+      const p = parseOptions(args, "", setOf("--arch --bom --zlibCompressionLevel"));
+      return {
+        verb: "copies",
+        sources: sourcesOf(p.operands.slice(0, -1)),
+        fed: false,
+        excludes: [],
+        patterns: new Set(),
+      };
+    }
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * tar, bsdtar, gtar: an archive made (c) or added to (r, u), in the old style too (the
+ * first word bundles the letters, "czf", their values follow in order); -C moves the
+ * folder the words after it are read from; -T - reads the names a pipe hands it.
+ * @param {string[]} args @returns {ReaderPlan | undefined}
+ */
+function tarPlan(args) {
+  const first = args[0] ?? "";
+  /** @type {Parsed} */
+  let p;
+  if (first !== "" && !first.startsWith("-")) {
+    /** @type {Parsed["options"]} */
+    const bundled = [];
+    let next = 1;
+    for (const letter of first) {
+      if (TAR_VALUE_LETTERS.includes(letter)) {
+        bundled.push({ name: `-${letter}`, value: args[next], at: next });
+        next++;
+      } else bundled.push({ name: `-${letter}`, value: undefined, at: 0 });
+    }
+    const rest = parseOptions(args.slice(next), TAR_VALUE_LETTERS, TAR_VALUE_FLAGS, next);
+    p = { options: [...bundled, ...rest.options], operands: rest.operands };
+  } else p = parseOptions(args, TAR_VALUE_LETTERS, TAR_VALUE_FLAGS);
+  if (!hasOption(p, ["-c", "-r", "-u", "--create", "--append", "--update"])) return undefined;
+  if (hasOption(p, ["--no-recursion"])) return undefined;
+  const moves = optionValues(p, ["-C", "--directory"]);
+  const exclude = optionValues(p, ["--exclude"]);
+  return {
+    verb: "archives",
+    sources: p.operands.map((o) => ({ word: o.word, dirs: moves.filter((m) => m.at < o.at).map((m) => m.value) })),
+    fed: optionValues(p, ["-T", "--files-from"]).some((o) => o.value === "-" || o.value === "/dev/stdin"),
+    excludes: exclude.map((o) => excluding(o.value, "tar")),
+    patterns: new Set(exclude.map((o) => o.at)),
+    option: (name) => `with --exclude=${name}`,
+  };
+}
+
+/**
+ * zip: the first operand is the archive, the rest are read (folders only with -r); -x
+ * and -i take the words after them up to the next option as patterns; -@ reads names
+ * from a pipe.
+ * @param {string[]} args @returns {ReaderPlan | undefined}
+ */
+function zipPlan(args) {
+  let recursive = false;
+  let fed = false;
+  /** @type {"files" | "exclude" | "include"} */
+  let list = "files";
+  /** @type {string | undefined} */
+  let archive;
+  /** @type {{ word: string }[]} */
+  const operands = [];
+  /** @type {Exclusion[]} */
+  const excludes = [];
+  /** @type {Set<number>} */
+  const patterns = new Set();
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] ?? "";
+    if (a.startsWith("-") && a !== "-") {
+      list = "files";
+      if (a === "-x" || a === "--exclude") list = "exclude";
+      else if (a === "-i" || a === "--include") list = "include";
+      else if (ZIP_VALUE_FLAGS.has(a)) i++;
+      else if (a === "--recurse-paths" || a === "--recurse-patterns") recursive = true;
+      else if (/^-[0-9A-Za-z@]+$/.test(a) && !/^-[xi]@/.test(a)) {
+        if (/[rR]/.test(a)) recursive = true;
+        if (a.includes("@")) fed = true;
+      }
+    } else if (list === "exclude") {
+      // zip matches a pattern against the stored path of each file, never a folder's
+      excludes.push({ ...excluding(a, "zip"), subtree: false });
+      patterns.add(i);
+    } else if (list === "files") {
+      if (archive === undefined) archive = a;
+      else operands.push({ word: a });
+    }
+  }
+  if (!recursive && !fed) return undefined;
+  return {
+    verb: "archives",
+    sources: recursive ? sourcesOf(operands) : [],
+    fed,
+    excludes,
+    patterns,
+    option: (_name, path) => `with -x '${path}/*'`,
+  };
+}
+
+/**
+ * 7z, 7za, 7zr, 7zz: a (add) and u (update) read the files after the archive, or the
+ * whole folder when none is named; -x!pattern and -xr!pattern leave out.
+ * @param {string[]} args @returns {ReaderPlan | undefined}
+ */
+function sevenZipPlan(args) {
+  /** @type {string | undefined} */
+  let command;
+  /** @type {string | undefined} */
+  let archive;
+  /** @type {{ word: string }[]} */
+  const operands = [];
+  /** @type {Exclusion[]} */
+  const excludes = [];
+  for (const a of args) {
+    if (a.startsWith("-") && a.length > 1) {
+      const m = /^-x(r0?|r-)?!(.+)$/i.exec(a);
+      if (m) excludes.push({ ...excluding(m[2] ?? "", "zip"), style: m[1] && m[1] !== "r-" ? "7z-r" : "7z" });
+    } else if (command === undefined) command = a.toLowerCase();
+    else if (archive === undefined) archive = a;
+    else if (!a.startsWith("@")) operands.push({ word: a });
+  }
+  if (command !== "a" && command !== "u") return undefined;
+  return {
+    verb: "archives",
+    sources: sourcesOf(operands.length > 0 ? operands : [{ word: "." }]),
+    fed: false,
+    excludes,
+    patterns: new Set(),
+    option: (name) => `with -xr!${name}`,
+  };
+}
+
+/**
+ * rsync: every operand but the last is a source (a lone operand is listed, not copied);
+ * --exclude and -f '- pattern' leave out, unless an include rule or a rule file could
+ * take one back; --files-from=- copies the names a pipe hands it.
+ * @param {string[]} args @returns {ReaderPlan | undefined}
+ */
+function rsyncPlan(args) {
+  const p = parseOptions(args, "efTBM", RSYNC_VALUE_FLAGS);
+  if (hasOption(p, ["--list-only"])) return undefined;
+  const from = optionValues(p, ["--files-from"]);
+  if (from.length > 0) {
+    const fed = from.some((o) => o.value === "-" || o.value === "/dev/stdin");
+    return fed ? { verb: "copies", sources: [], fed, excludes: [], patterns: new Set() } : undefined;
+  }
+  if (p.operands.length < 2) return undefined;
+  /** @type {Exclusion[]} */
+  const excludes = [];
+  /** @type {Set<number>} */
+  const patterns = new Set();
+  let trusted = !hasOption(p, ["-F", "--include", "--include-from", "--exclude-from"]);
+  for (const o of p.options) {
+    if (o.value === undefined || !["--exclude", "-f", "--filter"].includes(o.name)) continue;
+    patterns.add(o.at);
+    const rule = o.name === "--exclude" ? ["", o.value] : /^(?:-|exclude)\s+(\S.*)$/.exec(o.value);
+    // any other filter rule (+, merge, a rule file) could take an excluded folder back
+    if (rule) excludes.push(excluding(rule[1] ?? "", "rsync"));
+    else trusted = false;
+  }
+  return {
+    verb: "copies",
+    sources: sourcesOf(p.operands.slice(0, -1)),
+    fed: false,
+    excludes: trusted ? excludes : [],
+    patterns,
+    option: (name) => `with --exclude=${name}`,
+  };
+}
+
+/** @type {Map<string, RegExp | null>} */
+const GLOBS = new Map();
+
+/**
+ * A shell pattern as a regular expression: * and ? stop at "/" unless `slash` (tar's
+ * and zip's exclusions, find's -path), ** crosses it, [...] is a class; null when it
+ * does not read as one.
+ * @param {string} pattern @param {boolean} slash @param {boolean} icase @returns {RegExp | null}
+ */
+function globRegExp(pattern, slash, icase) {
+  const key = `${slash ? "s" : "-"}${icase ? "i" : "-"}${pattern}`;
+  const cached = GLOBS.get(key);
+  if (cached !== undefined) return cached;
+  const literal = (/** @type {string} */ c) => c.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+  let re = "";
+  for (let i = 0; i < pattern.length; i++) {
+    const c = pattern[i] ?? "";
+    if (c === "*" && pattern[i + 1] === "*") {
+      re += ".*";
+      while (pattern[i + 1] === "*") i++;
+    } else if (c === "*") re += slash ? ".*" : "[^/]*";
+    else if (c === "?") re += slash ? "." : "[^/]";
+    else if (c === "[" && pattern.indexOf("]", i + 2) > 0) {
+      const end = pattern.indexOf("]", i + 2);
+      const body = pattern.slice(i + 1, end).replaceAll("\\", "\\\\");
+      re += `[${body.startsWith("!") ? `^${body.slice(1)}` : body}]`;
+      i = end;
+    } else if (c === "\\" && i + 1 < pattern.length) re += literal(pattern[++i] ?? "");
+    else re += literal(c);
+  }
+  /** @type {RegExp | null} */
+  let out;
+  try {
+    out = new RegExp(`^${re}$`, icase || FOLD ? "i" : "");
+  } catch {
+    out = null;
+  }
+  GLOBS.set(key, out);
+  return out;
+}
+
+/** @param {string} a @param {string} b @returns {string} two "/"-separated paths, joined */
+const joinRel = (a, b) => (a === "" ? b : b === "" ? a : `${a}/${b}`);
+
+/** @param {string} path @returns {string[]} the path and every part of it after a "/" */
+const suffixes = (path) => path.split("/").map((_, i, parts) => parts.slice(i).join("/"));
+
+/**
+ * The program leaves `rel` out by `e`: `rel` is a path below its source ("/"-separated),
+ * `spelled` the source as the command spells it, which some programs keep in the paths
+ * they match (tar's member names, zip's stored paths, find's output).
+ * @param {Exclusion} e @param {string} spelled @param {string} rel @returns {boolean}
+ */
+function excludedBy(e, spelled, rel) {
+  const word = spelled.replaceAll("\\", "/");
+  const last = rel.slice(rel.lastIndexOf("/") + 1);
+  const test = (/** @type {string} */ pattern, /** @type {string} */ text, /** @type {boolean} */ slash) =>
+    globRegExp(pattern, slash, e.icase === true)?.test(text) ?? false;
+  switch (e.style) {
+    case "diff":
+    case "find-name":
+      // a base name: diff -x and find -name
+      return test(e.pattern, last, false);
+    case "tar": {
+      // GNU tar: the member name, or any part of it after a "/"; * crosses "/"; a trailing "/" matches nothing
+      const member = joinRel(word.replace(/^\/+/, "").replace(/\/+$/, ""), rel);
+      return suffixes(member).some((s) => test(e.pattern, s, true));
+    }
+    case "rsync":
+    case "7z-r": {
+      // the path from the transfer's root: a source without a trailing "/" is part of it
+      const root = word === "" || word === "." || /\/\.?$/.test(word) ? "" : posix.basename(word);
+      const path = joinRel(root, rel);
+      const pattern = e.pattern.replace(/\/$/, "");
+      if (pattern.startsWith("/")) return e.style === "rsync" && test(pattern.slice(1), path, false);
+      if (!pattern.includes("/") && !pattern.includes("**")) return test(pattern, last, false);
+      return suffixes(path).some((s) => test(pattern, s, false));
+    }
+    case "zip":
+    case "7z": {
+      // the stored path, whole: the source as written, without a leading ./ or /
+      const stored = word.replace(/^(?:\.\/)+|^\/+/, "").replace(/\/+$/, "");
+      return test(e.pattern, joinRel(stored === "." ? "" : stored, rel), e.style === "zip");
+    }
+    case "find-path":
+      return test(e.pattern, joinRel(word.length > 1 ? word.replace(/\/+$/, "") : word || ".", rel), true);
+    default:
+      return false;
+  }
+}
+
+/**
+ * The exclusions leave the models folder out: a folder on the way to it (or the folder
+ * itself) with all it holds, every file in it (one directly in it and one a folder
+ * down), or every model extension. `rel` is the models folder below the source, "" when
+ * the source lies in it.
+ * @param {Exclusion[]} excludes @param {string} spelled the source as the command spells it @param {string} rel
+ */
+function excludesLeaveOut(excludes, spelled, rel) {
+  if (excludes.length === 0) return false;
+  const parts = rel === "" ? [] : rel.split("/");
+  for (let i = 1; i <= parts.length; i++) {
+    const dir = parts.slice(0, i).join("/");
+    if (excludes.some((e) => e.subtree && excludedBy(e, spelled, dir))) return true;
+  }
+  const out = (/** @type {string} */ file) =>
+    excludes.some((e) => e.files && excludedBy(e, spelled, joinRel(rel, file))) ||
+    (file.startsWith("d/") && excludes.some((e) => e.subtree && excludedBy(e, spelled, joinRel(rel, "d"))));
+  if (["m", "n.x", "d/m", "d/n.x"].every(out)) return true;
+  return PROTECTED_SUFFIXES.every((s) => [`m${s}`, `d/Order 2${s}`].every(out));
+}
+
+/**
+ * A glob's segments (below the folder its literal start names) can name the folders on
+ * the way to the models folder: each one matches, or one holds **.
+ * @param {string[]} segments @param {string} rel the models folder below that folder
+ */
+function globReaches(segments, rel) {
+  const parts = rel === "" ? [] : rel.split("/");
+  for (let i = 0; i < segments.length && i < parts.length; i++) {
+    const s = segments[i] ?? "";
+    if (s.includes("**")) return true;
+    if (!(globRegExp(s, false, false)?.test(parts[i] ?? "") ?? false)) return false;
+  }
+  return true;
+}
+
+/** @param {Repo} repo @param {string} from a folder above its models folder, or in it @returns {string} the models folder below it ("/"-separated, "" in it) */
+function modelsBelow(repo, from) {
+  for (const m of [repo.models, repo.modelsReal]) {
+    if (m === undefined) continue;
+    const rest = within(from, m);
+    if (rest !== undefined) return rest.split(sep).join("/");
+  }
+  return "";
 }
 
 /**

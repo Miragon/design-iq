@@ -277,7 +277,24 @@ run yet.
   command substitutions in a here-document whose delimiter is not quoted, code in a here-string
   or piped into a shell or an interpreter, a glob whose last segment ends in a wildcard (`*.*`,
   `*/*`), recursive searches however they are spelled (`grep -d recurse`, `ugrep`) and a `find`
-  that runs a command on what it finds (`-exec`, a pipe into `xargs`).
+  that runs a command on what it finds (`-exec`, a pipe into `xargs`), judged branch by branch of
+  its expression.
+- **Recursive readers.** A program that reads every file below a folder it is given is held to
+  the models folder the way a recursive search is (host test of 2026-12-05: `diff -ruN <empty> .`
+  printed every model's comments, `cp -r . X` and `git clone . X` reached them through the copy).
+  With a source that is the models folder, the repository's root or a folder above a content
+  repository, it is denied unless its own exclude options leave the models folder (or every model
+  extension) out: `diff -r` (`-x`), `tar`, `bsdtar` and `gtar` making or adding to an archive
+  (`--exclude`, `-C` followed), `zip -r` (`-x 'processes/*'`), `7z a` (`-xr!`), `pax -w`, `cpio -o`
+  and `-p` and the other archivers fed by `find` (its `-prune`), `rsync` (`--exclude`, but no include
+  rule), `cp -r`, `scp -r`, `ditto`, `gzip`, `pigz`, `bzip2`, `xz`, `zstd` and `lz4` with `-r`, a
+  `git clone` of a local path (`file://`, its `.git`) and `git bundle create`. A copy is denied
+  too: read in the same command it does not exist when the hook runs, and a copy of the models
+  outside the repository is guarded nowhere. An exclude counts as the program applies it (GNU
+  `tar` matches no trailing `/`, `zip -x` matches the stored path of each file); a glob counts as
+  far as its segments can name a folder on the way to the models folder. `diff -rq` prints names
+  only, and plain `diff` of two folders compares only the files directly in them, so both stay
+  allowed, as do copies of folders that hold no content repository and clones of remote URLs.
 - **git.** It denies git subcommands that print patches or blobs (`diff`, `show`, `log -p`,
   `stash show -p`, `blame`, `grep`, `cat-file -p` and `--batch`, `fast-export`, `add -p`) unless
   they carry `--stat`, `--name-only` or `--name-status` or a pathspec that leaves out the models
@@ -320,6 +337,17 @@ a model file yourself." The instruction-drift test checks the sentence.
 The plugin's skill repeats this list for Claude, and the README of `apps/local` points here:
 
 - Bash that reaches a file through a glob, a variable, a script or a language runtime.
+- A path a command makes and reads in the same command, which does not exist when the hook
+  looks: a clone of a remote URL, a link (`ln -s`), a move (`mv`), an archive unpacked, a
+  `git worktree add` or `git checkout-index --prefix`. A copy of a local content repository
+  is denied for that reason ([Guard hook](#guard-hook), recursive readers); these are not.
+- Names an archiver or a copier reads from a list file or from a program other than `find`
+  (`git ls-files | cpio -o`, `tar -T list.txt`, `rsync --files-from=list.txt`).
+- Programs that read or copy a whole folder beyond those the guard knows, such as `jar`,
+  `rclone`, `mkisofs`, `npm pack` or `docker build`, and a `git clone` of a bare repository,
+  which has no `designiq.yml` to find.
+- A content repository more than three folder levels below the folder a search, a `find` or a
+  recursive reader is given, where the guard stops looking ([Guard hook](#guard-hook)).
 - Claude Code's own checks of a tool's input, which run before the guard and every other
   PreToolUse hook (Claude Code 2.1.336, host test of 2026-12-05). An Edit whose `old_string` is
   missing from a model file gets "String to replace not found in file.", one that occurs more

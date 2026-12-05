@@ -35,6 +35,11 @@ A model file is a file with a registered extension in the models folder that the
   mode over the models folder, Bash commands that name a model file or the models folder, git
   commands that print patches or blobs of model files, and the validator CLI without
   `--sanitize`. When it denies a call, do not look for another way to the text: follow its reason.
+- It also denies a command that reads, archives or copies every file below the models folder, the
+  repository's root or a folder above it (`diff -r`, `tar`, `zip -r`, `rsync`, `cp -r`, `gzip -r`, a
+  `git clone` of the repository) unless the command's own exclude option leaves the models folder
+  out, such as `diff -r -x processes` or `tar --exclude=processes`. A copy of a model file is a
+  model file all the same: never copy, archive or clone the models to read them elsewhere.
 - Markdown documents are the exception: Edit is allowed (a document over 16 KB needs a Read with
   `offset` and `limit` first), a Write over an existing document is not.
 - Glob, `git status`, `git add`, `git commit` and `git diff --stat` stay allowed.
@@ -102,13 +107,22 @@ extension. Never claim that a modeler is open, and never read the file instead.
 - `git status`, `git add`, `git commit` and `git log` without `-p` work as usual.
 - To see what changed in a model, run `git diff --stat` (or `--name-only`, `--name-status`), then
   `get_outline` and `validate` on the changed models. `git diff`, `git show`, `git log -p`,
-  `git blame` and `git grep` over the models folder are denied.
+  `git blame` and `git grep` over the models folder are denied, and so are `git clone` of the
+  repository and `git bundle create` in it.
 
 ## What the guard does not cover
 
 The rule holds where the hook cannot see, too:
 
 - Bash that reaches a file through a glob, a variable, a script or a language runtime.
+- A path a command makes and reads in the same command, which does not exist yet when the hook
+  looks: a clone of a remote URL, a link (`ln -s`), a move (`mv`), an archive unpacked, a
+  `git worktree add` or `git checkout-index --prefix`.
+- Names an archiver or a copier reads from a list file or from a program other than `find`
+  (`git ls-files | cpio -o`, `tar -T list.txt`).
+- Programs that read or copy a whole folder beyond those the guard knows (`jar`, `rclone`,
+  `mkisofs`, `npm pack`, `docker build`), a clone of a bare repository, and a content repository
+  more than three folder levels below the folder a command is given.
 - Claude Code's own check of an Edit, which answers before the guard runs: an Edit whose
   old_string is not in a model file, or is in it more than once, gets Claude Code's answer ("not
   found", "Found N matches") instead of the guard's. Never use Edit, or any other tool, to test
