@@ -7,7 +7,9 @@
  *
  * Nothing here blocks: what a path names is told by stat alone, and a file is
  * opened without waiting for a writer (a named pipe answers at once), its open
- * descriptor checked to be a regular file, and at most the size cap read from it.
+ * descriptor checked to be a regular file and the very file the look at the path
+ * saw (`id`: another process may rename a file over the path or re-point a link
+ * in between), and at most the size cap read from it.
  * No method throws for a refused or missing file: that is data.
  */
 
@@ -28,6 +30,12 @@ export type SourceEntry =
       readonly real: string;
       /** its size in bytes (a regular file's) */
       readonly size: number;
+      /**
+       * The file's identity (device and inode) as the real path's own entry has
+       * it, a link there not followed: the file whose name was checked. `read`
+       * reads only that file.
+       */
+      readonly id: string;
     };
 
 /** a regular file's bytes, or why they were not read */
@@ -35,6 +43,8 @@ export type SourceBytes =
   | { readonly ok: true; readonly bytes: Uint8Array }
   /** the open descriptor is no regular file (the path changed after the stat) */
   | { readonly ok: false; readonly reason: "not-a-file"; readonly kind: SourceKind }
+  /** the open descriptor is another file than `inspect` saw: the path was changed in between */
+  | { readonly ok: false; readonly reason: "changed" }
   /** larger than the size cap: no more than the cap and one byte was read */
   | { readonly ok: false; readonly reason: "too-large"; readonly size: number }
   /** the open or the read failed */
@@ -51,7 +61,8 @@ export interface ImportSource {
   canonical(path: string): string | undefined;
   /**
    * The bytes of the regular file at `path`: opened without waiting, the open
-   * descriptor stat'ed (a regular file only), at most `maxBytes` read from it.
+   * descriptor stat'ed (a regular file only, and the file `id` names: inspect's
+   * `id` of the path), at most `maxBytes` read from it.
    */
-  read(path: string): SourceBytes;
+  read(path: string, id: string): SourceBytes;
 }

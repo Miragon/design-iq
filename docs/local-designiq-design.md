@@ -914,6 +914,10 @@ The source, in this order (`src/domain/import-rules.ts`, `src/application/import
    (`import/not-a-file`). The read never blocks: the file is opened with `O_NONBLOCK` where the
    platform has it, the open descriptor is checked to be a regular file, and at most the size cap
    and one byte are read from it. The cap is the save path's `MAX_DOC_BYTES` (`import/too-large`).
+   The read is of the file that was checked: the look at the path takes the identity (device and
+   inode) of the real path's own entry, a link there not followed, and a descriptor whose `fstat`
+   names another file is refused (`import/changed`), so a file another process renames over the
+   path, or a link it re-points, between the look and the read is never copied in.
 5. Outside this repository's own models folder, compared by the real path and without letter case
    where the file system ignores it (`path/already-here`). A file in another content repository
    is copied, with a note that `use_folder` works on it in place.

@@ -14,7 +14,9 @@
  *   4. a regular file (a named pipe, a device or a socket is refused unopened), at
  *      most the size cap, outside this repository's own models folder (compared by
  *      the real path, without letter case where the file system ignores it)
- *   5. read without blocking, then UTF-8 text only (a UTF-16 one: save it as UTF-8)
+ *   5. read without blocking, and only the file that was checked (a file renamed
+ *      over the path or a link re-pointed since is refused), then UTF-8 text only
+ *      (a UTF-16 one: save it as UTF-8)
  * A .dmn brings its sibling <stem>.tests.yaml along (withTests, default true), held
  * to the same reading and renamed with the model.
  *
@@ -140,10 +142,19 @@ function notTextRefusal(what: string, reason: NotText, facts: Record<string, unk
   );
 }
 
-/** a source file's text: there, a regular file, within the cap, UTF-8; `what` names it in the refusals */
-function readText(deps: ImportDeps, path: string, what: string, facts: Record<string, unknown>): string {
-  const read = deps.source.read(path);
+/** a source file's text: the file `id` names (inspect's), a regular file, within the cap, UTF-8; `what` names it in the refusals */
+function readText(deps: ImportDeps, path: string, id: string, what: string, facts: Record<string, unknown>): string {
+  const read = deps.source.read(path, id);
   if (!read.ok) {
+    if (read.reason === "changed") {
+      throw new Refusal(
+        "import/changed",
+        `Refused: ${what} led to another file when it was read than when it was checked (a file was renamed over ` +
+          "it, or a link re-pointed, meanwhile); nothing was imported. Import it again.",
+        undefined,
+        facts,
+      );
+    }
     if (read.reason === "not-a-file") {
       throw new Refusal(
         "import/not-a-file",
@@ -197,7 +208,7 @@ function siblingTests(deps: ImportDeps, source: string, stem: string): { path: s
     throw new Refusal(refusal.code, `${refusal.message}${skip}`, undefined, refusal.facts);
   }
   try {
-    return { path, text: readText(deps, path, what, facts) };
+    return { path, text: readText(deps, path, entry.id, what, facts) };
   } catch (e) {
     if (!isRefusal(e)) throw e;
     throw new Refusal(e.code, `${e.message}${skip}`, undefined, e.facts);
@@ -320,7 +331,7 @@ export async function importModel(ctx: RepoContext, deps: ImportDeps, req: Impor
   }
 
   // 5. the text, and a decision's test file
-  const text = readText(deps, source, source, facts);
+  const text = readText(deps, source, entry.id, source, facts);
   const stem = given.stem;
   const tests = notation === "dmn" && req.withTests !== false ? siblingTests(deps, source, stem) : undefined;
 
