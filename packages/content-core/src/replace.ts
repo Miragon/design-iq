@@ -22,7 +22,9 @@
  * virus scan, a sync client) refuses to be replaced with EPERM, EACCES or EBUSY for a
  * moment, so the rename is tried again after each of the given delays, with the
  * check before it run again, and refused as busy (ReplaceBusyError) when the last one
- * has passed. Without options the replace is the Live Host's, byte for byte and call
+ * has passed. A holder that denies reading as well makes the check fail the same
+ * way: that counts as a refused try too, and no rename follows a check that did
+ * not pass. Without options the replace is the Live Host's, byte for byte and call
  * for call.
  */
 import { randomUUID } from "node:crypto";
@@ -40,12 +42,14 @@ export interface ReplaceOptions {
   /** runs after the temp file is written (and synced) and right before the
    *  rename, and again before each retry of it (renameRetry). A throw aborts: the
    *  temp file is removed, the target is left as it is, and the error reaches the
-   *  caller unchanged */
+   *  caller unchanged; with renameRetry an EPERM, EACCES or EBUSY it throws is a
+   *  refused try instead, tried again like a refused rename */
   beforeRename?: () => void | Promise<void>;
   /** a rename refused with EPERM, EACCES or EBUSY (Windows, while another program
-   *  holds the target) is tried again after each of these delays in turn; past the
-   *  last one the replace throws ReplaceBusyError. Without it a refused rename
-   *  throws its own error at once */
+   *  holds the target), or a beforeRename that throws one, is tried again after
+   *  each of these delays in turn, the check first; past the last one the replace
+   *  throws ReplaceBusyError. Without it a refused rename throws its own error at
+   *  once */
   renameRetry?: { readonly delaysMs: readonly number[] };
 }
 
@@ -61,12 +65,12 @@ export function isBusyError(e: unknown): boolean {
   return typeof code === "string" && BUSY_CODES.has(code);
 }
 
-/** every retry of the rename was refused: another program kept the target open (renameRetry) */
+/** every try of the rename was refused, or its check: another program kept the target open (renameRetry) */
 export class ReplaceBusyError extends Error {
   readonly code = "content/busy";
   /** the file that could not be replaced */
   readonly path: string;
-  /** how often the rename was tried */
+  /** how often the replace was tried: the check before the rename, then the rename */
   readonly attempts: number;
   /** what the last try was refused with: EPERM, EACCES or EBUSY */
   readonly errno: string;
@@ -74,7 +78,7 @@ export class ReplaceBusyError extends Error {
   readonly waitedMs: number;
 
   constructor(path: string, attempts: number, errno: string, waitedMs: number, cause: unknown) {
-    super(`${path} could not be replaced: ${attempts} renames were refused (${errno})`, { cause });
+    super(`${path} could not be replaced: ${attempts} tries were refused (${errno})`, { cause });
     this.name = "ReplaceBusyError";
     this.path = path;
     this.attempts = attempts;
@@ -93,14 +97,12 @@ export async function replaceFile(disk: string, text: string, options: ReplaceOp
   );
   const plain = !options.fsync && !options.exactMode && !options.beforeRename;
   try {
-    if (plain) {
-      await writeFile(temp, text, { flag: "wx", mode });
-    } else {
-      await writeTemp(temp, text, mode, options);
+    if (plain) await writeFile(temp, text, { flag: "wx", mode });
+    else await writeTemp(temp, text, mode, options);
+    if (options.renameRetry === undefined) {
       await options.beforeRename?.();
-    }
-    if (options.renameRetry === undefined) await rename(temp, disk);
-    else await renameRetrying(temp, disk, options.renameRetry.delaysMs, options.beforeRename);
+      await rename(temp, disk);
+    } else await renameRetrying(temp, disk, options.renameRetry.delaysMs, options.beforeRename);
   } catch (e) {
     await rm(temp, { force: true }).catch(() => undefined);
     throw e;
@@ -108,7 +110,10 @@ export async function replaceFile(disk: string, text: string, options: ReplaceOp
   if (options.fsync) await syncFolder(dirname(disk));
 }
 
-/** the rename, tried again after each delay while it is refused as busy; beforeRename runs again before each retry */
+/**
+ * beforeRename, then the rename, tried again after each delay while either is refused
+ * as busy; any other error of either ends it as it is
+ */
 async function renameRetrying(
   temp: string,
   disk: string,
@@ -118,6 +123,7 @@ async function renameRetrying(
   let waited = 0;
   for (let attempt = 0; ; attempt++) {
     try {
+      await beforeRename?.();
       await rename(temp, disk);
       return;
     } catch (e) {
@@ -128,7 +134,6 @@ async function renameRetrying(
       }
       await sleep(delay);
       waited += delay;
-      await beforeRename?.();
     }
   }
 }

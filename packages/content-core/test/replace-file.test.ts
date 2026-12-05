@@ -267,6 +267,52 @@ test("renameRetry: EACCES and EBUSY are retried too; past the last delay the fil
   assert.deepEqual(readdirSync(dir), ["order.bpmn"], "no temp file left");
 });
 
+test("renameRetry: a check the holder refuses as busy (it denies reading too) counts as a refused try, never a raw errno", async () => {
+  const dir = tempDir("designiq-replace-");
+  const file = join(dir, "order.bpmn");
+  writeFileSync(file, "<old/>");
+  // the holder opened the file without sharing reading: the second hash before each retry is refused with EBUSY
+  let checks = 0;
+  const held = await withFs(
+    () => "EBUSY",
+    () =>
+      replaceFile(file, "<new/>", {
+        fsync: true,
+        beforeRename: () => {
+          if (++checks > 1) throw errno("EBUSY");
+        },
+        renameRetry: { delaysMs: [1, 2, 3] },
+      }),
+  );
+  const error = (held.result as { error?: unknown }).error;
+  assert.ok(error instanceof ReplaceBusyError, `a ReplaceBusyError, not ${String(error)}`);
+  assert.equal(error.attempts, 4, "the first try and one per delay");
+  assert.equal(error.errno, "EBUSY");
+  assert.equal(error.waitedMs, 6);
+  assert.equal(checks, 4, "a check before every try");
+  assert.equal(held.renames, 1, "no rename after a check that did not pass");
+  assert.equal(readFileSync(file, "utf8"), "<old/>", "the target is as it was");
+  assert.deepEqual(readdirSync(dir), ["order.bpmn"], "no temp file left");
+
+  // already held when the first check runs, let go within the delays: the check passes, then the rename
+  checks = 0;
+  const brief = await withFs(
+    () => undefined,
+    () =>
+      replaceFile(file, "<new/>", {
+        beforeRename: () => {
+          if (++checks <= 2) throw errno("EPERM");
+        },
+        renameRetry: { delaysMs: [1, 1, 1] },
+      }),
+  );
+  assert.deepEqual(brief.result, { value: undefined });
+  assert.equal(checks, 3, "two refused checks, then one that passed");
+  assert.equal(brief.renames, 1, "one rename, after the check passed");
+  assert.equal(readFileSync(file, "utf8"), "<new/>");
+  assert.deepEqual(readdirSync(dir), ["order.bpmn"], "no temp file left");
+});
+
 test("without renameRetry a refused rename is thrown at once: the Live Host's calls are unchanged", async () => {
   for (const options of [undefined, {}, { fsync: true, exactMode: true, beforeRename: () => undefined }]) {
     const dir = tempDir("designiq-replace-");
