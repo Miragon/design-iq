@@ -213,7 +213,7 @@ async function main(): Promise<void> {
       caseInsensitive: caseInsensitive(process.platform),
       recents: fsRecents(stateFile(placesInput), log),
     },
-    store: new FileContentStore(),
+    store: new FileContentStore({ platform: process.platform }),
     repoInit: fsRepoInit,
     bpmnEngine,
     ...(widgets ? { widgets } : {}),

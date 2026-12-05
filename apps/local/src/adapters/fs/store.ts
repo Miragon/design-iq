@@ -16,7 +16,9 @@
  *   5. compare-and-set: the disk's version against the caller's baseVersion
  *   6. replaceFile with fsync, the exact mode and a second hash of the target right
  *      before the rename; the new version is the hash of the text written, never
- *      re-read after the rename
+ *      re-read after the rename. On Windows a rename another program refuses (an
+ *      editor, a virus scan or a sync client holding the file) is tried again for
+ *      about 1.6 s, the second hash before each try, then refused as content/busy
  * The gate runs before the compare-and-set, as on the Live Host, so a stale save
  * of a text the gate refuses gets the refusal. Against an editor, which takes no
  * lock, the window is the gap between the second hash and the rename.
@@ -25,7 +27,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 import { baseVersionOf, contentGate, type RefContext, sizeRefusal } from "@designiq/content-core";
-import { replaceFile } from "@designiq/content-core/replace";
+import { ReplaceBusyError, replaceFile, WINDOWS_RENAME_DELAYS_MS } from "@designiq/content-core/replace";
 import type { ContentConflictWire } from "@designiq/contracts/live-host";
 import { docCodecForPath } from "@designiq/notations/codecs";
 import { scanModels } from "@designiq/notations/content";
@@ -57,6 +59,8 @@ export interface FileStoreOptions {
   readonly maxBytes?: number;
   /** the lock's timings (tests) */
   readonly lock?: LockOptions;
+  /** process.platform by default; on "win32" a rename another program refuses is retried (tests inject it) */
+  readonly platform?: string;
 }
 
 /** the target changed between the compare-and-set and the rename */
@@ -85,10 +89,12 @@ function conflictOf(path: string, current: string): ContentConflictWire {
 export class FileContentStore implements ContentStore {
   readonly #maxBytes: number;
   readonly #lock: LockOptions;
+  readonly #windows: boolean;
 
   constructor(options: FileStoreOptions = {}) {
     this.#maxBytes = options.maxBytes ?? MAX_DOC_BYTES;
     this.#lock = options.lock ?? {};
+    this.#windows = (options.platform ?? process.platform) === "win32";
   }
 
   open(root: string): ContentRepo {
@@ -265,16 +271,32 @@ export class FileContentStore implements ContentStore {
     return contentGate(text, { path, lint, codec: docCodecForPath(path), refs: () => this.refContext(repo) });
   }
 
-  /** the rename, after a second hash of the target: unchanged since the compare-and-set, or Changed */
+  /**
+   * The rename, after a second hash of the target: unchanged since the compare-and-set,
+   * or Changed. On Windows a rename another program refuses is tried again, the hash
+   * before each try, and refused as content/busy when it keeps refusing.
+   */
   async #replace(file: GatedFile, next: string, current: string): Promise<void> {
-    await replaceFile(file.real, next, {
-      fsync: true,
-      exactMode: true,
-      beforeRename: () => {
-        const now = readFileSync(file.real, "utf8");
-        if (baseVersionOf(now) !== current) throw new Changed(now);
-      },
-    });
+    try {
+      await replaceFile(file.real, next, {
+        fsync: true,
+        exactMode: true,
+        beforeRename: () => {
+          const now = readFileSync(file.real, "utf8");
+          if (baseVersionOf(now) !== current) throw new Changed(now);
+        },
+        ...(this.#windows ? { renameRetry: { delaysMs: WINDOWS_RENAME_DELAYS_MS } } : {}),
+      });
+    } catch (e) {
+      if (!(e instanceof ReplaceBusyError)) throw e;
+      throw new Refusal(
+        "content/busy",
+        `${file.path} is open in another program, which keeps Windows from replacing it; close it or wait a ` +
+          "moment, then save again.",
+        undefined,
+        { path: file.path, attempts: e.attempts, errno: e.errno, waitedMs: e.waitedMs },
+      );
+    }
   }
 
   /** a new file: its folders, then the file itself, whole or not at all and never over an existing one */
