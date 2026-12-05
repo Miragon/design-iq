@@ -50,15 +50,28 @@ test("a decision's tests are the <stem>.tests.yaml the decisions package reads",
   assert.equal(tables.decisionTests, ".tests.yaml");
 });
 
-test("the guard imports node: builtins only", () => {
-  const specifiers = [...source.matchAll(/\bfrom\s+["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']/g)].map(
-    (m) => m[1] ?? m[2] ?? "",
-  );
-  assert.ok(specifiers.length > 0, "the guard imports something");
+test("the guard loads node: builtins only", () => {
+  const specifiers = [
+    ...source.matchAll(/\bfrom\s+["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']|\brequire\s*\(\s*["']([^"']+)["']/g),
+  ].map((m) => m[1] ?? m[2] ?? m[3] ?? "");
+  assert.ok(specifiers.length > 0, "the guard loads something");
   for (const s of specifiers) {
     assert.ok(s.startsWith("node:") && builtinModules.includes(s.slice(5)), `${s} is a node: builtin`);
   }
-  assert.doesNotMatch(source, /\brequire\s*\(/, "no require()");
+  // a require of a computed name could load anything
+  assert.equal(
+    [...source.matchAll(/\brequire\s*\(/g)].length,
+    [...source.matchAll(/\brequire\s*\(\s*["']node:[^"']+["']\s*\)/g)].length,
+    "every require names its builtin",
+  );
+});
+
+test("the guard requires its builtins: an import of one builds the module's facade at every start", () => {
+  // the facades of node:process, node:fs and node:path took about 6 ms of every guard run, and
+  // Claude Code starts the guard before every matching tool call (guard-latency.test.ts)
+  const imports = [...source.matchAll(/^import\b[^;]*?\bfrom\s+["']([^"']+)["']/gm)].map((m) => m[1]);
+  assert.deepEqual(imports, ["node:module"], "createRequire is the guard's one import");
+  assert.match(source, /^const require = createRequire\(import\.meta\.url\);$/m);
 });
 
 test("the guard uses nothing newer than Node 20", () => {
