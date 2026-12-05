@@ -16,6 +16,7 @@ import {
   type FormReply,
   judgeForm,
   NO_FORMS,
+  noWords,
   UNSEEN_BEFORE,
   unseenWords,
 } from "../domain/confirmation.ts";
@@ -186,16 +187,17 @@ export function createToolContext(server: McpServer, deps: ServerDeps, folders: 
       if (!answer.ok && answer.code === "folder/outside-roots" && canElicit()) {
         const read = await folders.resolve({ trigger: tool });
         if (read.ok) {
+          const label = `Write to ${read.root}`;
           const form = await askUser(
             `designIQ wants to write to ${read.root}, which lies outside the folders this conversation offered. Allow it?`,
-            `Write to ${read.root}`,
+            label,
           );
           if (form.outcome === "yes") {
             answer = await folders.resolve({ root: read.root, write: true, trigger: tool });
           } else if (form.outcome === "no") {
             throw new Refusal(
               "folder/declined",
-              `The user did not allow writing to ${read.root} in designIQ's confirmation form; nothing was written.`,
+              `${noWords(form, { about: `for writing to ${read.root}`, label })}; nothing was written.`,
               undefined,
               { form },
             );

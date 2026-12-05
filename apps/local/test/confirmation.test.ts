@@ -198,6 +198,11 @@ test("a client that accepts: the form's yes is enough, for a folder the client d
   const no = await sloppy.call("init_content_repo", { path: unticked, confirmed: true });
   assert.equal(no.structured.code, "init/declined", "an accept without the box ticked is a person's no");
   assert.ok(!created(unticked));
+  assert.equal((no.structured.form as { action?: unknown }).action, "accept");
+  assert.ok(!/declined/.test(no.text), `the text does not call the accept a decline: ${no.text}`);
+  assert.match(no.text, /"Create designiq\.yml" left unticked/, "it says what the user did");
+  assert.match(no.text, /call init_content_repo again: the form shows again/, "and that the form shows again");
+  assert.ok(!/Do not ask again/.test(no.text), "nothing tells Claude to drop it");
   await c.close();
   await sloppy.close();
 });
@@ -279,7 +284,20 @@ test("a write outside the roots: a form nobody saw leaves the `root` route; a pe
   const slow = await fake({ reply: later(PAUSE, { action: "decline" }), root: b, roots: [elsewhere] });
   const no = await slow.call("create_model", { path: "processes/x.owm" });
   assert.equal(no.structured.code, "folder/declined", "a person's no");
+  assert.match(no.text, /The user declined designIQ's confirmation form for writing to .* \(after \d+ ms\)/);
   assert.ok(!existsSync(join(b, "processes/x.owm")));
+  const c = repo();
+  const sloppy = await fake({
+    reply: later(PAUSE, { action: "accept", content: { confirm: false } }),
+    root: c,
+    roots: [elsewhere],
+  });
+  const unticked = await sloppy.call("create_model", { path: "processes/x.owm" });
+  assert.equal(unticked.structured.code, "folder/declined", "an accept without the box ticked is a person's no");
+  assert.ok(!/declined/.test(unticked.text), `the text does not call the accept a decline: ${unticked.text}`);
+  assert.match(unticked.text, /"Write to .*" left unticked/);
+  assert.ok(!existsSync(join(c, "processes/x.owm")));
   await fast.close();
   await slow.close();
+  await sloppy.close();
 });
