@@ -29,7 +29,7 @@
  * On Windows the file gets no mode: chmod there only sets or clears the read-only
  * attribute, so the key relies on the access rights of the user profile it lies in,
  * and whereami says so (widgetKeyGuard). A rename of the key file another program
- * refuses there (a virus scan) is tried again for about 1.6 s (rename.ts).
+ * refuses there (a virus scan) is tried again for about 1.6 s (held-file.ts).
  */
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import {
@@ -45,8 +45,8 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
+import { renameSyncRetrying } from "./held-file.ts";
 import { type LockOptions, withFileLock } from "./lock.ts";
-import { renameSyncRetrying } from "./rename.ts";
 
 export const KEY_FILE_NAME = ".designiq-widget-key";
 

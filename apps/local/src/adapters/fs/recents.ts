@@ -15,7 +15,7 @@
  *   created with mode 0700. Synchronous, so a call's answer leaves the list written
  *   (a second process started right after it finds it). Two processes may race; the
  *   last writer wins, which costs at most one entry. On Windows (no modes there) a
- *   rename another program refuses is tried again for about 1.6 s (rename.ts).
+ *   rename another program refuses is tried again for about 1.6 s (held-file.ts).
  */
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -24,7 +24,7 @@ import { basename, dirname, isAbsolute, join } from "node:path";
 import { resolveContentConfigFile } from "@designiq/notations/content";
 
 import type { Recents } from "../../ports/recents.ts";
-import { renameSyncRetrying } from "./rename.ts";
+import { renameSyncRetrying } from "./held-file.ts";
 
 /** how many recent folders the file keeps */
 export const RECENTS_MAX = 8;

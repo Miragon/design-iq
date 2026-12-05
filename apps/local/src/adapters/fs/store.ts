@@ -59,8 +59,8 @@ export interface FileStoreOptions {
   readonly maxBytes?: number;
   /** the lock's timings (tests) */
   readonly lock?: LockOptions;
-  /** process.platform by default; on "win32" a rename another program refuses is retried, and a lock create Windows
-   *  refuses counts as held (tests inject it) */
+  /** process.platform by default; on "win32" a rename another program refuses is retried, a lock create Windows
+   *  refuses counts as held, and a new file takes Windows' EISDIR and held temp file in its stride (tests inject it) */
   readonly platform?: string;
 }
 
@@ -303,7 +303,7 @@ export class FileContentStore implements ContentStore {
   /** a new file: its folders, then the file itself, whole or not at all and never over an existing one */
   #createFile(file: GatedFile, text: string, path: string): void {
     mkdirSync(dirname(file.abs), { recursive: true });
-    if (!createExclusive(file.abs, text)) {
+    if (!createExclusive(file.abs, text, 0o644, { platform: this.#platform })) {
       throw new Refusal("path/exists", `Refused: ${path} exists already; it is never replaced by a create.`);
     }
   }
