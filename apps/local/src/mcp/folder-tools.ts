@@ -315,7 +315,7 @@ function whereamiResult(tc: ToolContext, current: FolderAnswer, report: FolderRe
   const modelerWidgets =
     deps.kind === "mcpb"
       ? `${served} of 7${widgets?.dir ? ` from ${widgets.dir}` : " (no widget files found)"}; ` +
-        `widget key ${widgets?.keyKept ? "kept in a file next to the server" : "for this process only"}`
+        `widget key ${widgets?.keyKept ? `kept in a file next to the server${widgets.keyGuard ? `; ${widgets.keyGuard}` : ""}` : "for this process only"}`
       : "none in the plugin kind; the designIQ local desktop extension has them";
   const lines: string[] = [
     `designIQ local ${deps.version}, kind ${deps.kind} (${r.kindSource}), pid ${r.pid}, node ${r.node}, ${r.platform}, started ${r.startedAt}`,
@@ -367,7 +367,15 @@ function whereamiResult(tc: ToolContext, current: FolderAnswer, report: FolderRe
     capabilities,
     uiDeclared: ui,
     mcpApps,
-    widgets: deps.kind === "mcpb" ? { served, dir: widgets?.dir ?? null, keyKept: widgets?.keyKept ?? false } : null,
+    widgets:
+      deps.kind === "mcpb"
+        ? {
+            served,
+            dir: widgets?.dir ?? null,
+            keyKept: widgets?.keyKept ?? false,
+            ...(widgets?.keyGuard !== undefined ? { keyGuard: widgets.keyGuard } : {}),
+          }
+        : null,
     modelerWidgets,
     cwd: deps.env.cwd,
     envNames: r.envNames,

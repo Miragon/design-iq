@@ -7,11 +7,12 @@
  * file 0600 in a 0700 folder on POSIX.
  */
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import fs, { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
 import { fsRecents, RECENTS_MAX } from "../src/adapters/fs/recents.ts";
+import { fault } from "./fs-fault.ts";
 import { tempDir } from "./temp-dir.ts";
 
 /** a content repository below a fresh temp folder */
@@ -211,3 +212,25 @@ test(
     assert.match(lines[0] ?? "", /state file .* unreadable \(EACCES\)/);
   },
 );
+
+test("on Windows a rename of the state file another program refuses is tried again", (t) => {
+  const file = join(tempDir("designiq-state-"), "designIQ", "state.json");
+  const lines: string[] = [];
+  const root = repo("held");
+  const held = fault(fs, "renameSync", (n) => (n <= 2 ? "EBUSY" : undefined));
+  t.after(() => held.restore());
+  fsRecents(file, (line) => lines.push(line), { platform: "win32" }).remember(root);
+  held.restore();
+  assert.equal(held.calls(), 3, "two refused, the third done");
+  assert.equal(lines.length, 0, "written, nothing to log");
+  assert.deepEqual(fsRecents(file, () => undefined).list(), [root]);
+  assert.deepEqual(readdirSync(join(file, "..")), ["state.json"], "no temp file left");
+  // elsewhere one refusal leaves the list as it was, with one log line
+  const refused = fault(fs, "renameSync", () => "EBUSY");
+  t.after(() => refused.restore());
+  fsRecents(file, (line) => lines.push(line), { platform: "linux" }).remember(repo("other"));
+  refused.restore();
+  assert.equal(refused.calls(), 1);
+  assert.match(lines[0] ?? "", /state file .* not written \(EBUSY\)/);
+  assert.deepEqual(fsRecents(file, () => undefined).list(), [root]);
+});
