@@ -6,14 +6,15 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import fs, { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 
-import { lockPathFor, withFileLock } from "../src/adapters/fs/lock.ts";
+import { LOCK_SUFFIX, lockPathFor, withFileLock } from "../src/adapters/fs/lock.ts";
 import { Refusal } from "../src/domain/refusal.ts";
 import { startContenders } from "./contenders.ts";
+import { fault } from "./fs-fault.ts";
 import { tempDir } from "./temp-dir.ts";
 
 const SHOWN = "processes/order.bpmn";
@@ -227,6 +228,50 @@ test("a symlink or a folder at the lock path is refused, never spun on (a cloned
     assert.match(run.out, /^content\/locked /, what);
     assert.ok(existsSync(lockPathFor(file)) || what === "dangling symlink", `${what}: left alone`);
   }
+  assert.equal(existsSync(join(dirname(dangling), "nowhere")), false, "nothing was created where the symlink leads");
+});
+
+test("the lock never opens a path where something is: Windows' create follows a dangling symlink and makes its target", async (t) => {
+  // O_EXCL refuses a dangling symlink on POSIX, but Windows' CREATE_NEW follows it and creates the file it names,
+  // wherever that is; a cloned repository can bring such a symlink at the lock path or at a takeover marker's path
+  const file = target();
+  const lock = lockPathFor(file);
+  const elsewhere = join(tempDir("designiq-lock-elsewhere-"), "created-through-the-link");
+  symlinkSync(elsewhere, lock);
+  const opens = fault(fs, "openSync", () => undefined);
+  t.after(() => opens.restore());
+  for (const platform of ["win32", "linux", "darwin"]) {
+    await assert.rejects(
+      withFileLock(file, SHOWN, async () => assert.fail("never held"), { platform, waitMs: 200 }),
+      (e) =>
+        e instanceof Refusal && e.code === "content/locked" && /holds something designIQ did not write/.test(e.message),
+      platform,
+    );
+  }
+  assert.deepEqual(
+    opens.args().filter((a) => a[0] === lock),
+    [],
+    "the lock path was never opened",
+  );
+
+  // a stale lock of another process, and a dangling symlink where its takeover marker goes
+  const other = target();
+  plantLock(other, { pid: deadPid() }, 20_000);
+  const marker = join(dirname(lockPathFor(other)), `.designiq-takeover-planted0001${LOCK_SUFFIX}`);
+  const elsewhere2 = join(tempDir("designiq-lock-elsewhere-"), "marker-through-the-link");
+  symlinkSync(elsewhere2, marker);
+  await assert.rejects(
+    withFileLock(other, SHOWN, async () => assert.fail("never held"), { platform: "win32", waitMs: 200 }),
+    (e) => e instanceof Refusal && e.code === "content/locked",
+  );
+  opens.restore();
+  assert.deepEqual(
+    opens.args().filter((a) => a[0] === marker),
+    [],
+    "the marker path was never opened",
+  );
+  assert.equal(existsSync(elsewhere), false, "nothing was created where the lock's symlink leads");
+  assert.equal(existsSync(elsewhere2), false, "nothing was created where the marker's symlink leads");
 });
 
 test("the lock name has a fixed length: a model whose name is 250 bytes long can be saved", async () => {
@@ -238,4 +283,116 @@ test("the lock name has a fixed length: a model whose name is 250 bytes long can
   assert.equal(await withFileLock(file, SHOWN, async () => "saved"), "saved");
   assert.equal(existsSync(lockPathFor(file)), false);
   assert.notEqual(lockPathFor(join(dir, "a.md")), lockPathFor(join(dir, "b.md")), "two files, two locks");
+});
+
+// ── Windows: a lock file being deleted, or held by a virus scan ──
+
+test("on Windows a create refused with EPERM, EACCES or EBUSY counts as held: the saver waits, then takes the lock", async (t) => {
+  const file = target();
+  const lock = lockPathFor(file);
+  // a lock file another process just deleted stays "delete pending" while a scanner holds it: a new one is refused
+  const codes = ["EPERM", "EACCES", "EBUSY"];
+  const held = fault(fs, "openSync", (n, args) => (args[0] === lock && n <= 3 ? codes[n - 1] : undefined));
+  t.after(() => held.restore());
+  let ran = false;
+  await withFileLock(
+    file,
+    SHOWN,
+    async () => {
+      ran = true;
+      assert.ok(existsSync(lock), "the lock is held while fn runs");
+    },
+    { platform: "win32" },
+  );
+  held.restore();
+  assert.equal(ran, true, "the lock was taken");
+  assert.equal(held.calls(), 4, "three refused creates, then the lock");
+  assert.equal(existsSync(lock), false, "released");
+
+  // refused until the deadline while a lock file is there (a scan holds it): the refusal of a held lock, never a raw errno
+  plantLock(file, { pid: process.pid });
+  const forever = fault(fs, "openSync", (_n, args) => (args[0] === lock ? "EPERM" : undefined));
+  t.after(() => forever.restore());
+  const started = Date.now();
+  await assert.rejects(
+    withFileLock(file, SHOWN, async () => assert.fail("never held"), { platform: "win32", waitMs: 200 }),
+    (e) =>
+      e instanceof Refusal &&
+      e.code === "content/locked" &&
+      e.message === `${SHOWN} is being saved by another designIQ process; try again.`,
+  );
+  forever.restore();
+  assert.ok(Date.now() - started >= 200, "it waited until the deadline");
+});
+
+test("on Windows a create refused until the deadline with no lock file there is no other designIQ process: content/locked-out", async (t) => {
+  const file = target();
+  const lock = lockPathFor(file);
+  // Controlled folder access, or a folder whose permissions deny creating files: every new file is refused, at once
+  // and for good, and there is no lock file another process holds
+  for (const errno of ["EPERM", "EACCES"]) {
+    const denied = fault(fs, "openSync", (_n, args) => (args[0] === lock ? errno : undefined));
+    t.after(() => denied.restore());
+    const started = Date.now();
+    await assert.rejects(
+      withFileLock(file, SHOWN, async () => assert.fail("never held"), { platform: "win32", waitMs: 200 }),
+      (e) => {
+        assert.ok(e instanceof Refusal, String(e));
+        assert.equal(e.code, "content/locked-out");
+        assert.equal(
+          e.message,
+          `${SHOWN} cannot be saved: Windows refused to create a file in its folder (${errno}), so designIQ could ` +
+            "not take the file's lock. Controlled folder access (Windows Security) or the folder's permissions can do " +
+            "that; allow the app there or use another folder, then save again.",
+        );
+        assert.doesNotMatch(e.message, /another designIQ process/);
+        assert.deepEqual(e.facts, { path: SHOWN, errno });
+        return true;
+      },
+    );
+    denied.restore();
+    assert.ok(Date.now() - started >= 200, `${errno}: it waited until the deadline (a scan lets go within it)`);
+    assert.equal(existsSync(lock), false, `${errno}: no lock file was left`);
+  }
+});
+
+test("on Windows the release waits out a scan that holds the lock file, so the next save of this process is not refused", async (t) => {
+  const file = target();
+  const lock = lockPathFor(file);
+  // a virus scan opens the lock file just written; its removal is refused twice, then goes through
+  const scan = fault(fs, "unlinkSync", (n, args) => (args[0] === lock && n <= 2 ? "EPERM" : undefined));
+  t.after(() => scan.restore());
+  assert.equal(await withFileLock(file, SHOWN, async () => "first", { platform: "win32", waitMs: 200 }), "first");
+  scan.restore();
+  assert.equal(scan.args().filter((a) => a[0] === lock).length, 3, "two refused removals, then the lock went");
+  assert.equal(existsSync(lock), false, "released");
+  assert.equal(await withFileLock(file, SHOWN, async () => "second", { platform: "win32", waitMs: 200 }), "second");
+
+  // a stale lock taken over: the takeover marker's removal waits out a scan the same way, so no marker stays to
+  // hold off the next takeover of a lock with that identity for the 10 s until it is stale
+  plantLock(file, { pid: deadPid() });
+  const marker = join(dirname(lock), `.designiq-takeover-planted0001${LOCK_SUFFIX}`);
+  let markerRemovals = 0;
+  const held = fault(fs, "unlinkSync", (_n, args) =>
+    args[0] === marker && markerRemovals++ === 0 ? "EBUSY" : undefined,
+  );
+  t.after(() => held.restore());
+  assert.equal(await withFileLock(file, SHOWN, async () => "third", { platform: "win32", waitMs: 200 }), "third");
+  held.restore();
+  assert.equal(markerRemovals, 2, "one refused removal of the marker, then it went");
+  assert.equal(existsSync(marker), false, "no takeover marker left");
+  assert.equal(existsSync(lock), false, "released");
+});
+
+test("elsewhere an EPERM on the lock's create is no held lock: it reaches the caller as it is", async (t) => {
+  const file = target();
+  const lock = lockPathFor(file);
+  const refused = fault(fs, "openSync", (_n, args) => (args[0] === lock ? "EPERM" : undefined));
+  t.after(() => refused.restore());
+  await assert.rejects(
+    withFileLock(file, SHOWN, async () => assert.fail("never held"), { platform: "linux" }),
+    (e) => (e as NodeJS.ErrnoException).code === "EPERM",
+  );
+  refused.restore();
+  assert.equal(refused.calls(), 1);
 });

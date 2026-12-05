@@ -25,6 +25,11 @@
  *
  * The key is never in a result, in whereami or in the log; `source` (where the key
  * came from) names the file's path only. keyMatches compares in constant time.
+ *
+ * On Windows the file gets no mode: chmod there only sets or clears the read-only
+ * attribute, so the key relies on the access rights of the user profile it lies in,
+ * and whereami says so (widgetKeyGuard). A rename of the key file another program
+ * refuses there (a virus scan) is tried again for about 1.6 s (held-file.ts).
  */
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import {
@@ -34,13 +39,13 @@ import {
   openSync,
   readdirSync,
   readFileSync,
-  renameSync,
   statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
 
+import { renameSyncRetrying } from "./held-file.ts";
 import { type LockOptions, withFileLock } from "./lock.ts";
 
 export const KEY_FILE_NAME = ".designiq-widget-key";
@@ -61,6 +66,15 @@ export interface WidgetKeyOptions {
   readonly rotate?: boolean;
   /** the lock's timings (tests) */
   readonly lock?: LockOptions;
+  /** process.platform by default; "win32" sets no mode and retries a refused rename (tests inject it) */
+  readonly platform?: string;
+}
+
+/** what guards the key file where it gets no mode 0600, for whereami: the user profile on Windows; undefined elsewhere */
+export function widgetKeyGuard(platform: string): string | undefined {
+  return platform === "win32"
+    ? "the user profile's access rights guard it (Windows keeps no file mode 0600)"
+    : undefined;
 }
 
 /** the key in the key file when it was made for `version` */
@@ -73,20 +87,20 @@ function keptKey(file: string, version: string): string | undefined {
   }
 }
 
-/** `key` written to the key file: a temp file of mode 0600 beside it, synced, renamed over it */
-function writeKeyFile(file: string, key: string, version: string): void {
+/** `key` written to the key file: a temp file of mode 0600 beside it (no mode on Windows), synced, renamed over it */
+function writeKeyFile(file: string, key: string, version: string, platform: string): void {
   const temp = `${file}.${randomUUID()}.tmp`;
   try {
     const fd = openSync(temp, "wx", 0o600);
     try {
-      // open() applies the umask; 0600 must hold whatever it is
-      chmodSync(temp, 0o600);
+      // open() applies the umask; 0600 must hold whatever it is (Windows has neither)
+      if (platform !== "win32") chmodSync(temp, 0o600);
       writeFileSync(fd, `${key} ${version}\n`);
       fsyncSync(fd);
     } finally {
       closeSync(fd);
     }
-    renameSync(temp, file);
+    renameSyncRetrying(temp, file, platform);
   } finally {
     removeQuietly(temp);
   }
@@ -100,13 +114,13 @@ function writeKeyFile(file: string, key: string, version: string): void {
 export async function loadWidgetKey(
   dir: string,
   version: string,
-  { rotate = false, lock }: WidgetKeyOptions = {},
+  { rotate = false, lock, platform = process.platform }: WidgetKeyOptions = {},
 ): Promise<WidgetKey> {
   const file = join(dir, KEY_FILE_NAME);
   if (!rotate) {
     const kept = keptKey(file, version);
     if (kept !== undefined) {
-      tightenMode(file);
+      tightenMode(file, platform);
       return { key: kept, source: `kept in ${file}` };
     }
   }
@@ -120,13 +134,13 @@ export async function loadWidgetKey(
         // another process may have written its key while this one waited
         const now = rotate ? undefined : keptKey(file, version);
         if (now !== undefined) {
-          tightenMode(file);
+          tightenMode(file, platform);
           return { key: now, source: `kept in ${file}` };
         }
-        writeKeyFile(file, fresh, version);
+        writeKeyFile(file, fresh, version, platform);
         return { key: fresh, source: `created ${file}` };
       },
-      lock,
+      { platform, ...lock },
     );
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
@@ -184,8 +198,9 @@ export function keyMatches(given: unknown, key: string): boolean {
   return timingSafeEqual(a, b);
 }
 
-/** a key file someone copied with looser bits goes back to 0600 */
-function tightenMode(file: string): void {
+/** a key file someone copied with looser bits goes back to 0600 (not on Windows, where chmod only sets read-only) */
+function tightenMode(file: string, platform: string): void {
+  if (platform === "win32") return;
   try {
     if ((statSync(file).mode & 0o777) !== 0o600) chmodSync(file, 0o600);
   } catch {

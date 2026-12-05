@@ -7,7 +7,17 @@
  * returned token is the hash of what is on disk.
  */
 import assert from "node:assert/strict";
-import { chmodSync, lstatSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, {
+  chmodSync,
+  lstatSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import fsp from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 
@@ -18,6 +28,7 @@ import { parseDSL, serializeDSL } from "@miragon/wardley-dsl";
 import { Refusal } from "../src/domain/refusal.ts";
 import { startContenders } from "./contenders.ts";
 import { bpmnProcess, canary, contextFor, makeRepo } from "./fixtures.ts";
+import { fault } from "./fs-fault.ts";
 
 /** the files of a folder the write path leaves behind: temp files and locks */
 function leftovers(dir: string): string[] {
@@ -52,16 +63,19 @@ test("a file that is not UTF-8 is refused and left as it is", async () => {
   assert.deepEqual(leftovers(join(root, "processes")), []);
 });
 
+/** Windows keeps no POSIX file mode: chmod there only sets or clears the read-only flag */
+const POSIX_MODES = process.platform !== "win32";
+
 test("a save keeps the file's mode and writes through a symlink, which stays one", async () => {
   const root = makeRepo({ [PATH]: bpmnProcess() });
-  chmodSync(join(root, PATH), 0o640);
+  if (POSIX_MODES) chmodSync(join(root, PATH), 0o640);
   symlinkSync(join(root, PATH), join(root, "processes/alias.bpmn"));
   const { store, repo } = contextFor(root);
   const read = await store.read(repo, "processes/alias.bpmn");
   const next = bpmnProcess("order", "Order handling");
   const out = await store.save(repo, "processes/alias.bpmn", { content: next, baseVersion: read.baseVersion });
   assert.equal(out.ok, true);
-  assert.equal(statSync(join(root, PATH)).mode & 0o777, 0o640);
+  if (POSIX_MODES) assert.equal(statSync(join(root, PATH)).mode & 0o777, 0o640);
   assert.ok(lstatSync(join(root, "processes/alias.bpmn")).isSymbolicLink());
   assert.equal(readFileSync(join(root, PATH), "utf8"), next);
 });
@@ -255,4 +269,136 @@ test("two processes saving over one token: exactly one wins, the other gets the 
     base = baseVersionOf(disk);
   }
   assert.deepEqual(leftovers(join(root, "processes")), []);
+});
+
+// ── Windows: another program holds the file (docs/local-designiq-design.md#windows) ──
+
+const BUSY_TEXT = `${PATH} is open in another program, which keeps Windows from replacing it; close it or wait a moment, then save again.`;
+
+test("on Windows a save retries a rename another program refuses, and says content/busy when it keeps refusing", async (t) => {
+  const root = makeRepo({ [PATH]: bpmnProcess() });
+  const { store, repo } = contextFor(root, { platform: "win32" });
+  // an editor or a virus scan holds the file for a moment: two refusals, then the rename goes through
+  const brief = fault(fsp, "rename", (n) => (n <= 2 ? "EPERM" : undefined), { promises: true });
+  t.after(() => brief.restore());
+  const read = await store.read(repo, PATH);
+  const next = bpmnProcess("order", "Saved past the hold");
+  const out = await store.save(repo, PATH, { content: next, baseVersion: read.baseVersion });
+  brief.restore();
+  assert.equal(out.ok, true, "saved");
+  assert.equal(brief.calls(), 3, "two refused renames, the third done");
+  assert.equal(readFileSync(join(root, PATH), "utf8"), next);
+
+  // held past the retries: content/busy, in the server's words with the caller's path, and its facts
+  const held = fault(fsp, "rename", () => "EBUSY", { promises: true });
+  t.after(() => held.restore());
+  await assert.rejects(
+    store.save(repo, PATH, { content: bpmnProcess("order", "Held"), baseVersion: baseVersionOf(next) }),
+    (e) => {
+      assert.ok(e instanceof Refusal, "a Refusal");
+      assert.equal(e.code, "content/busy");
+      assert.equal(e.message, BUSY_TEXT);
+      assert.deepEqual(e.facts, { path: PATH, attempts: 7, errno: "EBUSY", waitedMs: 1575 });
+      return true;
+    },
+  );
+  held.restore();
+  assert.equal(held.calls(), 7, "the first rename and six retries");
+  assert.equal(readFileSync(join(root, PATH), "utf8"), next, "the file as it was");
+  assert.deepEqual(leftovers(join(root, "processes")), [], "no temp file or lock left");
+});
+
+test("on Windows a holder that denies reading too: the save waits for it, then says content/busy, never a raw errno", async (t) => {
+  const root = makeRepo({ [PATH]: bpmnProcess() });
+  const { store, repo } = contextFor(root, { platform: "win32" });
+  const target = realpathSync.native(join(root, PATH));
+  const read = await store.read(repo, PATH);
+  const isTarget = (args: unknown[]): boolean => args[0] === target;
+  const refusedAsBusy = (e: unknown): boolean => {
+    assert.ok(e instanceof Refusal, `a Refusal, not ${String(e)}`);
+    assert.equal(e.code, "content/busy");
+    assert.equal(e.message, BUSY_TEXT);
+    assert.deepEqual(e.facts, { path: PATH, attempts: 7, errno: "EBUSY", waitedMs: 1575 });
+    return true;
+  };
+
+  // held from the start without sharing reading (a sharing violation is EBUSY): the read inside the lock waits
+  const held = fault(fs, "readFileSync", (_n, args) => (isTarget(args) ? "EBUSY" : undefined));
+  t.after(() => held.restore());
+  await assert.rejects(
+    store.save(repo, PATH, { content: bpmnProcess("order", "Mine"), baseVersion: read.baseVersion }),
+    refusedAsBusy,
+  );
+  held.restore();
+  assert.equal(held.args().filter(isTarget).length, 7, "the first read and six more");
+  assert.equal(readFileSync(join(root, PATH), "utf8"), bpmnProcess(), "the file as it was");
+  assert.deepEqual(leftovers(join(root, "processes")), []);
+
+  // let go within the wait: two refused reads, then the save goes through
+  let reads = 0;
+  const brief = fault(fs, "readFileSync", (_n, args) => (isTarget(args) && reads++ < 2 ? "EBUSY" : undefined));
+  t.after(() => brief.restore());
+  const next = bpmnProcess("order", "Saved past the hold");
+  const out = await store.save(repo, PATH, { content: next, baseVersion: read.baseVersion });
+  brief.restore();
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.equal(readFileSync(join(root, PATH), "utf8"), next);
+
+  // the holder comes while the save runs: the rename is refused, and so is the check before each retry
+  let renames = 0;
+  const rename = fault(fsp, "rename", () => (renames++, "EBUSY"), { promises: true });
+  const check = fault(fs, "readFileSync", (_n, args) => (isTarget(args) && renames > 0 ? "EBUSY" : undefined));
+  t.after(() => {
+    rename.restore();
+    check.restore();
+  });
+  await assert.rejects(
+    store.save(repo, PATH, { content: bpmnProcess("order", "Held"), baseVersion: baseVersionOf(next) }),
+    refusedAsBusy,
+  );
+  rename.restore();
+  check.restore();
+  assert.equal(renames, 1, "no rename after a check that did not pass");
+  assert.equal(readFileSync(join(root, PATH), "utf8"), next, "the file as it was");
+  assert.deepEqual(leftovers(join(root, "processes")), []);
+});
+
+test("on Windows a folder that refuses every new file (Controlled folder access) is no other designIQ process", async (t) => {
+  const root = makeRepo({ [PATH]: bpmnProcess() });
+  const { store, repo } = contextFor(root, { platform: "win32", lock: { waitMs: 200 } });
+  const read = await store.read(repo, PATH);
+  // CFA refuses an app it does not know every new file in Documents or Desktop, the lock file first
+  const denied = fault(fs, "openSync", (_n, args) => (String(args[1]).includes("x") ? "EPERM" : undefined));
+  t.after(() => denied.restore());
+  await assert.rejects(
+    store.save(repo, PATH, { content: bpmnProcess("order", "Mine"), baseVersion: read.baseVersion }),
+    (e) => {
+      assert.ok(e instanceof Refusal, String(e));
+      assert.equal(e.code, "content/locked-out");
+      assert.match(
+        e.message,
+        /^processes\/order\.bpmn cannot be saved: Windows refused to create a file in its folder/,
+      );
+      assert.deepEqual(e.facts, { path: PATH, errno: "EPERM" });
+      return true;
+    },
+  );
+  denied.restore();
+  assert.equal(readFileSync(join(root, PATH), "utf8"), bpmnProcess(), "the file as it was");
+  assert.deepEqual(leftovers(join(root, "processes")), []);
+});
+
+test("elsewhere a refused rename is no busy file: it is thrown after one try, as it is", async (t) => {
+  const root = makeRepo({ [PATH]: bpmnProcess() });
+  const { store, repo } = contextFor(root, { platform: "linux" });
+  const read = await store.read(repo, PATH);
+  const refused = fault(fsp, "rename", () => "EPERM", { promises: true });
+  t.after(() => refused.restore());
+  await assert.rejects(
+    store.save(repo, PATH, { content: bpmnProcess("order", "Mine"), baseVersion: read.baseVersion }),
+    (e) => (e as NodeJS.ErrnoException).code === "EPERM" && !(e instanceof Refusal),
+  );
+  refused.restore();
+  assert.equal(refused.calls(), 1);
+  assert.equal(readFileSync(join(root, PATH), "utf8"), bpmnProcess());
 });

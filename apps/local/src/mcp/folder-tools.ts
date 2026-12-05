@@ -14,9 +14,9 @@ import { z } from "zod";
 import { noWords, unseenWords } from "../domain/confirmation.ts";
 import { modelsFolderOf } from "../domain/content-config.ts";
 import {
-  expandHome,
   type FolderAnswer,
   type FolderReport,
+  pastedPath,
   PATH_HINT,
   refusedRoot,
   RULE_NAMES,
@@ -139,7 +139,7 @@ export function registerFolderTools(server: McpServer, tc: ToolContext): void {
     guard(
       "init_content_repo",
       async ({ path, models, confirmed }: { path: string; models?: string; confirmed?: boolean }) => {
-        const raw = expandHome(path.trim(), deps.env.home);
+        const raw = pastedPath(path, deps.env.home);
         if (raw === "" || raw.includes("\0") || !isAbsolute(raw)) {
           throw new Refusal(
             "init/invalid-path",
@@ -315,7 +315,7 @@ function whereamiResult(tc: ToolContext, current: FolderAnswer, report: FolderRe
   const modelerWidgets =
     deps.kind === "mcpb"
       ? `${served} of 7${widgets?.dir ? ` from ${widgets.dir}` : " (no widget files found)"}; ` +
-        `widget key ${widgets?.keyKept ? "kept in a file next to the server" : "for this process only"}`
+        `widget key ${widgets?.keyKept ? `kept in a file next to the server${widgets.keyGuard ? `; ${widgets.keyGuard}` : ""}` : "for this process only"}`
       : "none in the plugin kind; the designIQ local desktop extension has them";
   const lines: string[] = [
     `designIQ local ${deps.version}, kind ${deps.kind} (${r.kindSource}), pid ${r.pid}, node ${r.node}, ${r.platform}, started ${r.startedAt}`,
@@ -323,7 +323,7 @@ function whereamiResult(tc: ToolContext, current: FolderAnswer, report: FolderRe
     `client capabilities (declared): ${JSON.stringify(capabilities)}`,
     `MCP Apps: ${mcpApps}`,
     `modeler widgets: ${modelerWidgets}`,
-    `working directory: ${deps.env.cwd}`,
+    `working directory: ${deps.env.cwd}${tc.folders.fixedStart ? " (the desktop app's fixed start folder)" : ""}`,
     `environment variables set (names only): ${r.envNames.length > 0 ? r.envNames.join(", ") : "none"}`,
     current.ok
       ? `folder of this call: ${current.root} (${current.id}, via ${current.via})${current.outsideRoots ? ", outside the client's roots" : ""}`
@@ -367,9 +367,18 @@ function whereamiResult(tc: ToolContext, current: FolderAnswer, report: FolderRe
     capabilities,
     uiDeclared: ui,
     mcpApps,
-    widgets: deps.kind === "mcpb" ? { served, dir: widgets?.dir ?? null, keyKept: widgets?.keyKept ?? false } : null,
+    widgets:
+      deps.kind === "mcpb"
+        ? {
+            served,
+            dir: widgets?.dir ?? null,
+            keyKept: widgets?.keyKept ?? false,
+            ...(widgets?.keyGuard !== undefined ? { keyGuard: widgets.keyGuard } : {}),
+          }
+        : null,
     modelerWidgets,
     cwd: deps.env.cwd,
+    cwdFixedStart: tc.folders.fixedStart,
     envNames: r.envNames,
     current: current.ok
       ? { root: current.root, repo: current.id, via: current.via, outsideRoots: current.outsideRoots }

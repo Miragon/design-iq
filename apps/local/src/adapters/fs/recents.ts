@@ -14,15 +14,17 @@
  * - Write: a temp file beside it (`wx`, mode 0600), renamed over it, in a folder
  *   created with mode 0700. Synchronous, so a call's answer leaves the list written
  *   (a second process started right after it finds it). Two processes may race; the
- *   last writer wins, which costs at most one entry.
+ *   last writer wins, which costs at most one entry. On Windows (no modes there) a
+ *   rename another program refuses is tried again for about 1.6 s (held-file.ts).
  */
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
 
 import { resolveContentConfigFile } from "@designiq/notations/content";
 
 import type { Recents } from "../../ports/recents.ts";
+import { renameSyncRetrying } from "./held-file.ts";
 
 /** how many recent folders the file keeps */
 export const RECENTS_MAX = 8;
@@ -58,7 +60,11 @@ interface Read {
   readonly writable: boolean;
 }
 
-export function fsRecents(file: string, log: (line: string) => void): Recents {
+export function fsRecents(
+  file: string,
+  log: (line: string) => void,
+  { platform = process.platform }: { readonly platform?: string } = {},
+): Recents {
   let warned = false;
   const warn = (line: string): void => {
     if (warned) return;
@@ -117,7 +123,7 @@ export function fsRecents(file: string, log: (line: string) => void): Recents {
     try {
       mkdirSync(dir, { recursive: true, mode: 0o700 });
       writeFileSync(temp, `${JSON.stringify({ version: 1, folders }, null, 2)}\n`, { mode: 0o600, flag: "wx" });
-      renameSync(temp, file);
+      renameSyncRetrying(temp, file, platform);
     } catch (e) {
       try {
         rmSync(temp, { force: true });

@@ -8,7 +8,7 @@
   "engines": {
     "node": ">=23.6"
   },
-  "//": "Runs from source on Node >= 23.6 (type stripping) in the monorepo; the .mcpb (scripts/) bundles it for Claude.app's own Node. Private until publish-npm.yml names it. stdout is the MCP protocol: nothing in src/ writes to it but the stdio transport (eslint no-console).",
+  "//": "Runs from source on Node >= 23.6 (type stripping) in the monorepo; the .mcpb (scripts/) bundles it for Claude.app's own Node. Private until publish-npm.yml names it. stdout is the MCP protocol: nothing in src/ writes to it but the stdio transport (eslint no-console). test:portable: the suites validate.yml's local-windows job runs on windows-latest; it leaves out the guard and plugin suites, which belong to the plugin kind and parse POSIX shells.",
   "bin": {
     "designiq-local": "./src/server.ts"
   },
@@ -18,7 +18,8 @@
     "build:plugin-zip": "node scripts/build-plugin-zip.ts",
     "build:icon": "node scripts/build-icon.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --test-timeout=300000 --test-force-exit test/*.test.ts"
+    "test": "node --test --test-timeout=300000 --test-force-exit test/*.test.ts",
+    "test:portable": "node --test --test-timeout=300000 --test-force-exit test/folder.test.ts test/path-gate.test.ts test/lock.test.ts test/create-file.test.ts test/write-path.test.ts test/widget-key.test.ts test/race.test.ts test/models.test.ts test/server.test.ts test/server-tools.test.ts test/places.test.ts test/recents.test.ts test/line-endings.test.ts \"test/windows-*.test.ts\" test/mcpb-smoke.test.ts"
   },
   "dependencies": {
     "@designiq/content-core": "workspace:*",

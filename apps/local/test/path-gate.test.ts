@@ -6,15 +6,25 @@
  * read-only files, and what a create may and may not do.
  */
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, linkSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  linkSync,
+  mkdirSync,
+  realpathSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 
 import { replaceTempName } from "@designiq/content-core/replace";
 
 import { openContentRepo } from "../src/adapters/fs/content-repo.ts";
 import { lockPathFor } from "../src/adapters/fs/lock.ts";
 import { type GateIntent, gatePath } from "../src/adapters/fs/path-gate.ts";
+import { fsRepoInit } from "../src/adapters/fs/repo-init.ts";
 import { Refusal } from "../src/domain/refusal.ts";
 import { bpmnProcess, makeRepo } from "./fixtures.ts";
 import { tempDir } from "./temp-dir.ts";
@@ -36,8 +46,10 @@ test("traversal, absolute, drive-letter, backslash and NUL paths are refused", (
   assert.equal(gate(root, "processes/../designiq.yml"), "path/traversal");
   assert.equal(gate(root, "../order.bpmn"), "path/traversal");
   assert.equal(gate(root, "processes/sub/../../order.bpmn"), "path/traversal");
-  assert.equal(gate(root, join(root, "processes/order.bpmn")), "path/absolute");
+  assert.equal(gate(root, join(root, "processes/order.bpmn")), "path/absolute", "the platform's own absolute path");
   assert.equal(gate(root, "C:/processes/order.bpmn"), "path/absolute");
+  // a Windows path as Explorer copies it is refused as absolute, the refusal that names the cure, on every platform
+  assert.equal(gate(root, "C:\\Users\\me\\designIQ\\order.bpmn"), "path/absolute");
   assert.equal(gate(root, "processes\\order.bpmn"), "path/invalid");
   assert.equal(gate(root, "processes/order.bpmn\0.txt"), "path/invalid");
   assert.equal(gate(root, ""), "path/required");
@@ -120,6 +132,40 @@ test("a models folder that leaves the repository through a symlink is not opened
   );
 });
 
+test("the models folder is judged by the native realpath: a junction into .git the JS realpath spells .GIT is refused", (t) => {
+  // on Windows the JS realpath keeps a junction's stored spelling, so ".GIT\\hooks" passed a check for ".git"; the
+  // native one gives the volume's spelling. Linux makes no junction: the native realpath says where it leads
+  const base = makeRepo({}, { models: "models" });
+  mkdirSync(join(base, ".git", "hooks"), { recursive: true });
+  mkdirSync(join(base, "junction"));
+  writeFileSync(join(base, "designiq.yml"), "models: junction\n");
+  const native = realpathSync.native;
+  const junction = join(native(base), "junction");
+  const resolved = mock.method(realpathSync, "native", (p: string) =>
+    p === junction ? join(native(base), ".git", "hooks") : native(p),
+  );
+  t.after(() => resolved.mock.restore());
+  assert.throws(
+    () => openContentRepo(base),
+    (e) => e instanceof Refusal && e.code === "repo/models-folder" && /leads into \.git/.test(e.message),
+  );
+  const fresh = tempDir("designiq-init-junction-");
+  mkdirSync(join(fresh, ".git", "hooks"), { recursive: true });
+  mkdirSync(join(fresh, "junction"));
+  const freshJunction = join(native(fresh), "junction");
+  resolved.mock.restore();
+  const again = mock.method(realpathSync, "native", (p: string) =>
+    p === freshJunction ? join(native(fresh), ".git", "hooks") : native(p),
+  );
+  t.after(() => again.mock.restore());
+  assert.throws(
+    () => fsRepoInit.create(fresh, "junction"),
+    (e) => e instanceof Refusal && e.code === "init/models-folder" && /leads into \.git/.test(e.message),
+  );
+  again.mock.restore();
+  assert.equal(existsSync(join(fresh, "designiq.yml")), false, "nothing written");
+});
+
 test("a designiq.yml with a UTF-8 or UTF-16LE byte order mark is read", () => {
   const utf8 = makeRepo({}, { config: "\uFEFFmodels: processes\n" });
   assert.equal(openContentRepo(utf8).models, "processes");
@@ -163,6 +209,26 @@ test("a write refuses a file with more than one hard link and a read-only file; 
   chmodSync(join(root, "processes/locked.bpmn"), 0o444);
   assert.equal(gate(root, "processes/locked.bpmn", "read"), "ok");
   assert.equal(gate(root, "processes/locked.bpmn", "write"), "path/read-only");
+});
+
+test("a second link that is a create's own temp file (held past its wait, a crash) is removed; another one is not", () => {
+  const root = makeRepo({ "processes/order.bpmn": bpmnProcess(), "processes/other.bpmn": bpmnProcess() });
+  // createExclusive links its temp file to the new name, then removes the temp file: here the removal never came
+  const temp = join(root, "processes", replaceTempName("3f2b8c1e-9a4d-4e7f-b6c5-0d1e2f3a4b5c"));
+  linkSync(join(root, "processes/order.bpmn"), temp);
+  assert.equal(gate(root, "processes/order.bpmn", "read"), "ok", "a read leaves it");
+  assert.ok(existsSync(temp));
+  assert.equal(gate(root, "processes/order.bpmn", "write"), "ok", "a write removes designIQ's own link first");
+  assert.equal(existsSync(temp), false);
+  assert.equal(statSync(join(root, "processes/order.bpmn")).nlink, 1);
+  // a temp file of the same name pattern that is another file is no link of the model's: left alone, and a link the
+  // user made still refuses the write
+  const stray = join(root, "processes", replaceTempName("00000000-0000-4000-8000-000000000000"));
+  writeFileSync(stray, "x");
+  linkSync(join(root, "processes/other.bpmn"), join(root, "processes/twin.bpmn"));
+  assert.equal(gate(root, "processes/other.bpmn", "write"), "path/hard-link");
+  assert.ok(existsSync(stray), "another file is left alone");
+  assert.ok(existsSync(join(root, "processes/twin.bpmn")), "the user's link is left alone");
 });
 
 test("a create resolves the deepest existing folder and refuses anything at the path", () => {

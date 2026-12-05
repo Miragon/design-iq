@@ -23,7 +23,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -650,7 +650,8 @@ test("the folder: `root` wins, then the use_folder pin, then DESIGNIQ_ROOT, CLAU
   const start = await open("start answer", { kind: "plugin", env: { CLAUDE_PROJECT_DIR: fresh } });
   const startAnswer = await start.call("create_model", { path: "processes/order.bpmn" });
   assert.equal(startAnswer.structured?.code, "folder/not-found");
-  assert.match(startAnswer.text, new RegExp(`init_content_repo with path "${fresh}" and confirmed: true`));
+  // a path is no pattern: on Windows its backslashes would be read as escapes
+  assert.ok(startAnswer.text.includes(`init_content_repo with path "${fresh}" and confirmed: true`), "the offer");
   assert.deepEqual(startAnswer.structured?.setUp, [{ path: fresh, source: "CLAUDE_PROJECT_DIR" }]);
   assert.equal((startAnswer.structured?.searched as unknown[]).length, 4, "structuredContent: every searched rule");
   const viaRoot = await start.call("list_models", { root: fresh });
@@ -706,6 +707,7 @@ interface WhereamiStructured {
   mcpApps: string;
   modelerWidgets: string;
   cwd: string;
+  cwdFixedStart: boolean;
   envNames: string[];
   current: { root?: string; repo?: string; via?: string; outsideRoots?: boolean; code?: string; message?: string };
   folder: {
@@ -767,7 +769,11 @@ function assertWhereamiMirrored(label: string, answer: { text: string; structure
   same(apps, s.mcpApps, "MCP Apps");
   assert.equal(s.uiDeclared, !apps.includes("does not declare"), `${label}: uiDeclared`);
   same(next("modeler widgets: "), s.modelerWidgets, "modeler widgets");
-  same(next("working directory: "), s.cwd, "working directory");
+  same(
+    next("working directory: "),
+    `${s.cwd}${s.cwdFixedStart ? " (the desktop app's fixed start folder)" : ""}`,
+    "working directory",
+  );
   same(
     next("environment variables set (names only): "),
     s.envNames.length > 0 ? s.envNames.join(", ") : "none",
@@ -902,6 +908,15 @@ test("the start answer offers the designIQ workspace and the recent folders; whe
   const deskWhere = await desk.call("whereami");
   assertWhereamiMirrored("recents mcpb", deskWhere);
   assert.equal(line(deskWhere.text, "designIQ workspace: "), `designIQ workspace: ${workspace} (not created)`);
+  // "/" is the root the session starts in; on Windows the child's working directory is its drive's root (D:\\)
+  const deskCwd = String(deskWhere.structured?.cwd);
+  assert.equal(dirname(deskCwd), deskCwd, "a filesystem root");
+  assert.equal(
+    line(deskWhere.text, "working directory: "),
+    `working directory: ${deskCwd} (the desktop app's fixed start folder)`,
+    "mcpb: Desktop starts every extension there",
+  );
+  assert.equal(deskWhere.structured?.cwdFixedStart, true);
   assert.equal(
     line(deskWhere.text, "recent folders: "),
     `recent folders: 2 (state file ${stateFile}): ${two}, ${one}`,
@@ -914,6 +929,7 @@ test("the start answer offers the designIQ workspace and the recent folders; whe
   );
   const codeWhere = await code.call("whereami");
   assertWhereamiMirrored("recents plugin", codeWhere);
+  assert.equal(codeWhere.structured?.cwdFixedStart, false, "plugin: the working directory is the project's");
   assert.equal(
     line(codeWhere.text, "recent folders: "),
     `recent folders: 2 (state file ${stateFile}): ${two}, ${one}`,
@@ -1416,8 +1432,18 @@ test("schema errors do not echo the arguments", async () => {
 });
 
 test("stdout carries the MCP protocol only, also while @designiq/decisions loads", async () => {
+  const home = homeDir();
+  // a bare environment, as a client starts the server; on Windows os.homedir() reads USERPROFILE, and Node needs
+  // SystemRoot there
+  const windows = process.env.SystemRoot === undefined ? {} : { SystemRoot: process.env.SystemRoot };
   const child = spawn(process.execPath, [SERVER, "--kind", "plugin", "--root", content], {
-    env: { PATH: process.env.PATH ?? "", HOME: homeDir(), DESIGNIQ_STATE_DIR: tempDir("designiq-state-") },
+    env: {
+      PATH: process.env.PATH ?? "",
+      HOME: home,
+      USERPROFILE: home,
+      DESIGNIQ_STATE_DIR: tempDir("designiq-state-"),
+      ...windows,
+    },
     cwd: tempDir("designiq-cwd-"),
     stdio: ["pipe", "pipe", "pipe"],
   });

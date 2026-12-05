@@ -201,7 +201,8 @@ async function listTools(): Promise<{ name: string; description: string }[]> {
         command: process.execPath,
         args: [join(SERVER_DIR, "index.js"), "--kind", "mcpb", "--key-dir", keyDir],
         cwd: keyDir,
-        env: { HOME: keyDir },
+        // os.homedir() reads USERPROFILE on Windows: the build's server keeps its state in the temp folder there too
+        env: { HOME: keyDir, USERPROFILE: keyDir },
         stderr: "ignore",
       }),
     );
@@ -235,14 +236,17 @@ const LONG_DESCRIPTION = [
     "Every notation but Markdown opens in a designIQ modeler, where you edit the model yourself.",
   "Your models are files in a folder with a designiq.yml. designIQ local uses the folder of your session, a " +
     "recent designIQ folder or a folder you name. When there is none, Claude offers to set up your designIQ " +
-    "workspace, ~/designIQ in your home folder, and does so once you say yes. Nothing is asked at install time.",
+    "workspace, ~/designIQ in your home folder (%USERPROFILE%\\designIQ on Windows), and does so once you say " +
+    "yes. Nothing is asked at install time.",
   "designIQ local makes no network calls and needs no account, login or git. It never hands Claude a model " +
     "file's whole text: Claude sees an outline (names, steps, connections), and when it asks, one section of a " +
     "document or the lines of one element of a Wardley Map or Event Storming board. It changes a model through " +
     "edits designIQ applies, while a modeler loads and saves the file itself.",
   "The modelers show in Claude Desktop's Code tab, in the classic chat and in an incognito chat; in a new chat " +
     "perhaps only after your next message. Reports say they do not show in some unified Chat or Cowork sessions, " +
-    "where the tools still work. Ask Claude to call whereami to see what designIQ local sees.",
+    "where the tools still work. On Windows designIQ local is a preview: designIQ's CI runs the tools' tests on " +
+    "Windows, and the modelers there are not checked yet. Ask Claude to call whereami to see what designIQ local " +
+    "sees.",
 ].join("\n\n");
 
 const manifest = {
@@ -292,7 +296,9 @@ const manifest = {
   // no claude_desktop floor (D9): Desktop's versions were renumbered, and a wrong floor blocks installs;
   // no user_config: no folder is asked at install time
   compatibility: {
-    platforms: ["darwin", "linux"],
+    // win32, a preview: the tools' tests run on windows-latest (local-windows in validate.yml, advisory), which is
+    // all Windows is claimed for; the modelers on Windows are not checked yet (docs/designiq-local.md#windows)
+    platforms: ["darwin", "win32", "linux"],
     runtimes: { node: ">=20.0.0" },
   },
 };
