@@ -139,7 +139,7 @@ const WRAPPERS = {
   unbuffer: {},
   xargs: {
     values: "aEIdLnPs",
-    longs: "--arg-file --eof --replace --delimiter --max-lines --max-args --max-procs --max-chars --process-slot-var",
+    longs: "--arg-file --eof --delimiter --max-lines --max-args --max-procs --max-chars --process-slot-var",
   },
 };
 const SHELLS = setOf("bash sh zsh dash ksh fish");
@@ -842,6 +842,7 @@ const isAssignment = (w) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(w);
  * @property {string[]} chdir the folders env -C and sudo -D run it in, one after the other
  * @property {{ from: number, to: number, value: string }} [split] the string env -S splits into the program
  *   and its first words, and the words it takes up
+ * @property {{ replace?: string }} [xargs] xargs runs it, with the string -I or -i replaces by each name
  */
 
 /**
@@ -856,6 +857,7 @@ function wrapping(words) {
   let i = 0;
   /** @param {string} name @param {string} flag @param {string | undefined} value @param {number} from */
   const note = (name, flag, value, from) => {
+    if (name === "xargs" && /^(-I|-i|--replace)$/.test(flag)) (out.xargs ??= {}).replace = value || "{}";
     if (value === undefined) return;
     if ((name === "env" && (flag === "-C" || flag === "--chdir")) || (name === "sudo" && /^(-D|--chdir)$/.test(flag))) {
       out.chdir.push(value);
@@ -871,6 +873,7 @@ function wrapping(words) {
     const name = programName(w);
     const spec = Object.hasOwn(WRAPPERS, name) ? WRAPPERS[name] : undefined;
     if (!spec) break;
+    if (name === "xargs") out.xargs ??= {};
     i++;
     let operands = spec.operands ?? 0;
     while (i < words.length && !spec.keyword) {
@@ -890,6 +893,9 @@ function wrapping(words) {
       } else if (o.startsWith("-") && o.length > 1) {
         // a cluster: its first letter that takes a value takes the rest of the word, or the next word
         const letters = o.slice(1);
+        // xargs -i takes its replace string glued only (-i@), "{}" without one
+        const optional = name === "xargs" ? letters.indexOf("i") : -1;
+        if (optional >= 0) note(name, "-i", letters.slice(optional + 1), from);
         const k = [...letters].findIndex((l) => (spec.values ?? "").includes(l));
         if (k >= 0) {
           const glued = letters.slice(k + 1);
@@ -1544,8 +1550,24 @@ class Guard {
         );
       }
     }
+    // echo . | xargs tar czf x, xargs -I {} cp -r {} x <<< .: the names it hands the program are its words
+    const names = stdinNames(heredocs, input);
+    if (wrap.xargs && names) {
+      const { replace } = wrap.xargs;
+      const runs =
+        replace === undefined ? [[...args, ...names]] : names.map((n) => args.map((a) => a.replaceAll(replace, n)));
+      for (const name of names) {
+        const reason = this.pathWord(name, cwd);
+        if (reason) return reason;
+      }
+      for (const run of runs) {
+        const each = READERS.has(program) ? readerPlan(program, run) : undefined;
+        const reason = each && this.reader(each, cwd, undefined);
+        if (reason) return reason;
+      }
+    }
     if (GREPS.has(program) || SEARCHERS.has(program)) return this.search(program, args, cwd);
-    if (plan) return this.reader(plan, cwd, input);
+    if (plan) return this.reader(plan, cwd, input, wrap.xargs ? undefined : names);
     return undefined;
   }
 
@@ -1670,9 +1692,10 @@ class Guard {
    * copy is denied too: it is read past the guard, in the same command or later. Names
    * a pipe hands it are judged by the find that prints them.
    * @param {ReaderPlan} plan @param {string} cwd @param {Segment | undefined} input
+   * @param {string[]} [names] the names an echo or a here-string hands it on its standard input
    * @returns {string | undefined}
    */
-  reader(plan, cwd, input) {
+  reader(plan, cwd, input, names) {
     const from = input ? programIndex(input.words) : -1;
     if (plan.fed && input && programName(input.words[from] ?? "") === "find") {
       const args = input.words.slice(from + 1);
@@ -1685,6 +1708,16 @@ class Guard {
       }
       const reason = this.fedFolder(plan, args, cwd);
       if (reason) return reason;
+    }
+    if (plan.fed && names) {
+      // names it reads from where its own options say (tar -C, rsync's source)
+      const base = (plan.namesDirs ?? []).reduce((dir, d) => this.abs(d, dir, cwd), cwd);
+      for (const name of names) {
+        const reason = this.pathWord(name, base);
+        if (reason) return reason;
+        const hit = plan.recurses === false ? undefined : this.sourceHit(name, base, plan.excludes, cwd);
+        if (hit) return reasons.reader(plan, hit, undefined);
+      }
     }
     for (const { word, dirs, excludes } of plan.sources) {
       if (isRemote(word)) continue;
@@ -2352,6 +2385,8 @@ function findExclusion(test, pattern, subtree, files) {
  *   leave out there when that is not `excludes` (tar's are positional)
  * @property {boolean} fed it reads the names a pipe hands it (cpio, pax, tar -T -, zip -@, rsync --files-from=-)
  * @property {boolean} [recurses] it reads a folder it is handed whole (false: the entry alone, as cpio does)
+ * @property {string[]} [namesDirs] the folders the names it is handed are read from, one after the other (tar
+ *   -C, rsync's source)
  * @property {Exclusion[]} excludes what its own exclude options leave out
  * @property {Set<number>} patterns the words (indices into its arguments) that are exclude patterns, no paths it reads
  * @property {string[]} [reads] the files it reads besides its sources, out of a word that is no path (an rsync merge rule)
@@ -2622,6 +2657,7 @@ function tarPlan(args) {
       })),
     fed: list !== undefined,
     recurses: list === undefined || recursesAt(list.at),
+    namesDirs: list === undefined ? [] : moves.filter((m) => m.at < list.at).map((m) => m.value),
     excludes: list === undefined ? [] : excludesAt(list.at),
     patterns: new Set(exclude.map((x) => x.at)),
     option: (name, _path, source) =>
@@ -2730,7 +2766,11 @@ function rsyncPlan(args) {
     const fed = from.some((o) => isStdin(o.value));
     // --files-from turns off the recursion -a brings; only -r itself reads a listed folder whole
     const recurses = hasOption(p, ["-r", "--recursive"]);
-    return fed ? { verb: "copies", sources: [], fed, recurses, excludes: [], patterns: new Set() } : undefined;
+    // the names are read from its source, the first operand
+    const namesDirs = p.operands.slice(0, 1).map((o) => o.word);
+    return fed
+      ? { verb: "copies", sources: [], fed, recurses, namesDirs, excludes: [], patterns: new Set() }
+      : undefined;
   }
   if (p.operands.length < 2) return undefined;
   /** @type {Exclusion[]} */
@@ -2916,6 +2956,24 @@ function narrows(branch) {
     if (a === "-type") return branch[j + 1] === "d";
     return FIND_NAME_TESTS.has(a) && branch[j + 1] !== undefined && globLeavesOut(branch[j + 1] ?? "");
   });
+}
+
+/**
+ * The names a command reads from its standard input when the guard can see them: the words of
+ * the echo or printf (or the here-document a cat prints) that a pipe feeds it, and its own
+ * here-strings and here-documents; undefined when there are none.
+ * @param {string[]} heredocs @param {Segment | undefined} input @returns {string[] | undefined}
+ */
+function stdinNames(heredocs, input) {
+  const from = input ? programName(input.words[programIndex(input.words)] ?? "") : "";
+  const texts = [...(input ? printed(input) : []), ...(input && from === "cat" ? input.heredocs : []), ...heredocs];
+  if (texts.length === 0) return undefined;
+  // printf's and echo -e's \n and \t end a name as a newline does
+  const names = texts
+    .join("\n")
+    .replace(/\\[ntr0]/g, "\n")
+    .split(/\s+/);
+  return names.filter((n) => n !== "");
 }
 
 /**
