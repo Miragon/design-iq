@@ -86,6 +86,11 @@ export type SaveOutcome =
   | { readonly ok: false; readonly conflict: ContentConflictWire }
   | { readonly ok: false; readonly refused: SaveRefusal; readonly findings?: readonly Finding[] };
 
+export interface CreateOptions {
+  /** "block" (the default): validator ERRORs refuse; "warn": they are reported */
+  readonly lint?: Lint;
+}
+
 export type CreateOutcome =
   | { readonly ok: true; readonly file: StoredText; readonly findings: readonly Finding[] }
   | { readonly ok: false; readonly refused: SaveRefusal; readonly findings?: readonly Finding[] };
@@ -117,8 +122,12 @@ export interface ContentStore {
     path: string,
     request: Pick<SaveRequest, "content" | "lint" | "wardley">,
   ): Promise<CheckOutcome>;
-  /** a new model file (O_EXCL, never over an existing one), through the save gate with lint "block" */
-  create(repo: ContentRepo, path: string, content: string): Promise<CreateOutcome>;
+  /**
+   * A new model file (O_EXCL, never over an existing one), through the save gate with lint "block" unless
+   * `options.lint` is "warn" (import_model: a file with validator ERRORs lands and they are reported); a
+   * structured notation's strict read refuses whatever `lint` says
+   */
+  create(repo: ContentRepo, path: string, content: string, options?: CreateOptions): Promise<CreateOutcome>;
   /** a decision's test file (`<stem>.tests.yaml` beside its .dmn): undefined when there is none */
   readTests(repo: ContentRepo, path: string): Promise<StoredText | undefined>;
   /** the first test file of a decision (O_EXCL) */

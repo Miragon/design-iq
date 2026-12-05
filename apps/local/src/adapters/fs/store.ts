@@ -46,6 +46,7 @@ import type {
   CheckOutcome,
   ContentRepo,
   ContentStore,
+  CreateOptions,
   CreateOutcome,
   Lint,
   ModelListing,
@@ -207,11 +208,11 @@ export class FileContentStore implements ContentStore {
     };
   }
 
-  async create(repo: ContentRepo, path: string, content: string): Promise<CreateOutcome> {
+  async create(repo: ContentRepo, path: string, content: string, options: CreateOptions = {}): Promise<CreateOutcome> {
     const tooLarge = sizeRefusal(content, this.#maxBytes);
     if (tooLarge) return { ok: false, refused: tooLarge };
     const file = gatePath(repo, path, { intent: "create" });
-    const gate = await this.#gate(repo, path, content, "block");
+    const gate = await this.#gate(repo, path, content, options.lint ?? "block");
     if (!gate.ok) {
       const { findings, ...refused } = gate;
       return { ok: false, refused, ...(findings ? { findings } : {}) };

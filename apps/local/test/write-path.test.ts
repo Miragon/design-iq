@@ -247,6 +247,29 @@ test("create writes a new file once and never replaces one", async () => {
   assert.throws(() => statSync(join(root, "processes/bad.bpmn")));
 });
 
+test('create with lint "warn" lands a file with validator errors and reports them; a board its reader refuses never', async () => {
+  const root = makeRepo();
+  const { store, repo } = contextFor(root);
+  // a task without its shape: BPMNDI coverage is an ERROR (an import_model of a legacy file)
+  const undrawn = bpmnProcess("order", "Order", '\n    <bpmn:task id="Task_2" name="Ship order" />');
+  const blocked = await store.create(repo, "processes/blocked.bpmn", undrawn);
+  assert.ok(!blocked.ok && (blocked.findings ?? []).some((f) => f.severity === "ERROR"), "block: refused");
+  assert.throws(() => statSync(join(root, "processes/blocked.bpmn")));
+  const warned = await store.create(repo, "processes/warned.bpmn", undrawn, { lint: "warn" });
+  assert.ok(warned.ok, "warn: created");
+  assert.ok(
+    warned.findings.some((f) => f.severity === "ERROR"),
+    "warn: the errors reported",
+  );
+  assert.equal(readFileSync(join(root, "processes/warned.bpmn"), "utf8"), undrawn);
+  const board = `${templateFor("board", "wall", "Wall") ?? ""}not a json line\n`;
+  for (const lint of ["block", "warn"] as const) {
+    const out = await store.create(repo, "processes/wall.board", board, { lint });
+    assert.ok(!out.ok && out.refused.code === "content/invalid-model", `board, lint ${lint}: created`);
+    assert.throws(() => statSync(join(root, "processes/wall.board")), `board, lint ${lint}: on disk`);
+  }
+});
+
 test("two processes saving over one token: exactly one wins, the other gets the conflict", async (t) => {
   const contenders = await startContenders(2);
   t.after(() => contenders.stop());
