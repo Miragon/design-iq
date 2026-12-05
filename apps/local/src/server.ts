@@ -42,6 +42,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 
 import manifest from "../package.json" with { type: "json" };
 import { fsFolderProbe } from "./adapters/fs/folder-probe.ts";
+import { fsImportSource } from "./adapters/fs/import-source.ts";
 import { fsRecents } from "./adapters/fs/recents.ts";
 import { fsRepoInit } from "./adapters/fs/repo-init.ts";
 import { FileContentStore } from "./adapters/fs/store.ts";
@@ -220,6 +221,7 @@ async function main(): Promise<void> {
     },
     store: new FileContentStore({ platform: process.platform }),
     repoInit: fsRepoInit,
+    importSource: fsImportSource({ caseInsensitive: caseInsensitive(process.platform) }),
     bpmnEngine,
     ...(widgets ? { widgets } : {}),
     log,

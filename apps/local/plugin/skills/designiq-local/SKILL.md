@@ -106,6 +106,26 @@ A model file is a file with a registered extension in the models folder that the
 - DMN: `simulate_decision`, `analyze_decision` and `run_decision_tests` read and try a decision.
 - After any change, run `validate` and fix its errors first.
 
+## Bring a model file in
+
+A model file the user has elsewhere on this computer (a download, another tool's export, a file
+attached to the chat) comes into the models folder through `import_model`, never through your own
+tools.
+
+- Never read an attached model file or paste its text into a tool. Ask the user for the file's
+  path instead: on a Mac in Finder, right-click the file, hold Option and choose "Copy … as
+  Pathname"; on Windows in Explorer, hold Shift, right-click the file and choose "Copy as path".
+  A path may start with `~/` for the home folder.
+- `import_model(source, path?, withTests?)` copies the file at `source` (an absolute path) into the
+  models folder, under its own name or, when that is taken, the first free one with -2 to -99, and
+  answers the new path, the validation counts and the outline, never the file's text. The same file
+  again is "already imported". A `.xml` from a BPMN or DMN tool needs `path`, ending in `.bpmn` or
+  `.dmn`. A `.dmn` brings its `<stem>.tests.yaml` along unless withTests is false.
+- It refuses a file whose extension is no notation's, a folder (for a folder of models, call
+  `use_folder` with it), a file in this repository's models folder, a file over the size cap and
+  text that is not UTF-8. A file with validation errors lands and the answer lists them: the modeler
+  may not open it until they are fixed.
+
 ## Show a modeler
 
 The `open_*` tools (`open_modeler`, `open_decision_modeler`, `open_wardley_modeler`,
