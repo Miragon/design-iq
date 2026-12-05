@@ -170,9 +170,9 @@ The two lines must be the same 64 characters. If your browser renamed the file
 In Explorer, hold Shift, right-click the folder and choose **Copy as path**, then paste the path
 into the chat; the quotes around it are fine. `%USERPROFILE%\Models` and `~\Models` name the
 folder `Models` in your user folder. A new model's name cannot contain `< > : " | ? *`, end in a
-dot or a space, or be a name Windows reserves (`CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9`,
-`LPT1` to `LPT9`); designIQ refuses such names on every system, so your folder works on Windows
-too.
+dot or a space, or be a name Windows reserves (`CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`,
+`COM1` to `COM9`, `LPT1` to `LPT9`, and `COM` or `LPT` with `¹`, `²` or `³`); designIQ refuses such
+names on every system, so your folder works on Windows too.
 
 ### A file another program has open
 

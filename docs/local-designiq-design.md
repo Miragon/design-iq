@@ -669,8 +669,10 @@ A path is relative to the repository. NUL, absolute and drive-letter paths, `..`
 `node_modules` segments are refused. A create also refuses, on every platform so that a repository
 stays portable, a name Windows cannot hold (`path/not-portable`, with the path, the segment and
 the rule as facts): the characters `< > : " | ? *` and control characters, a name that ends in a
-dot or a space, and the device names `CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9` and `LPT1` to
-`LPT9` in any case and with any extension. Reading and writing a file that exists is unchanged.
+dot or a space, and the device names `CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to
+`LPT9`, `COM¹` to `COM³` and `LPT¹` to `LPT³` (Microsoft's naming rules: Windows reads the
+superscript digits as digits) and the console's `CONIN$` and `CONOUT$` (Git for Windows keeps them
+out of a checkout too), in any case and with any extension. Reading and writing a file that exists is unchanged.
 Paths are compared by the platform's own rules: on Windows without regard to letter case, with
 either separator (`@designiq/notations/paths` takes the path flavour; the Live Host's calls are
 unchanged). It needs a registered model extension (longest suffix first)
