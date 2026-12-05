@@ -6,7 +6,7 @@
  * read-only files, and what a create may and may not do.
  */
 import assert from "node:assert/strict";
-import { chmodSync, linkSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
@@ -144,7 +144,14 @@ test("a missing file, a folder and a file seen through a file are no model", () 
   assert.equal(gate(root, "processes/missing.bpmn"), "path/not-found");
   assert.equal(gate(root, "processes/dir.bpmn"), "path/not-a-file");
   assert.equal(gate(root, "processes/order.bpmn/x.bpmn"), "path/not-found");
-  assert.equal(gate(root, "processes/Order.bpmn"), "path/not-found", "another spelling of the name is no file here");
+  // another spelling of the name: no file on a file system that keeps case apart (Linux), the file under another
+  // name on one that ignores it (macOS, Windows), which the gate refuses
+  const ignoresCase = existsSync(join(root, "processes/ORDER.bpmn"));
+  assert.equal(
+    gate(root, "processes/Order.bpmn"),
+    ignoresCase ? "path/spelling" : "path/not-found",
+    "another spelling of the name is no file here",
+  );
 });
 
 test("a write refuses a file with more than one hard link and a read-only file; a read takes both", () => {

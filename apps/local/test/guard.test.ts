@@ -5,7 +5,7 @@
  * the reasons are checked for the fixtures' canaries instead.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 
@@ -375,12 +375,12 @@ test("the upward search stops below $HOME, and finds a repository from a subfold
     "proj/designiq.yml": "models: .\n",
     "proj/deep/b.bpmn": "x\n",
   });
-  const env = { HOME: home.root };
-  allowed(
-    call("Read", { file_path: join(home.root, "loose", "a.bpmn") }, home.root, env),
-    "ceiling: $HOME's designiq.yml",
-  );
-  denied(call("Read", { file_path: join(home.root, "proj", "deep", "b.bpmn") }, home.root, env), "ceiling: proj");
+  // a home folder by its own path, as /Users/<name> is, and so its files and the session in it: the temp
+  // folder may lie behind a link (macOS's /var is /private/var), which the ceiling does not follow
+  const dir = realpathSync.native(home.root);
+  const env = { HOME: dir };
+  allowed(call("Read", { file_path: join(dir, "loose", "a.bpmn") }, dir, env), "ceiling: $HOME's designiq.yml");
+  denied(call("Read", { file_path: join(dir, "proj", "deep", "b.bpmn") }, dir, env), "ceiling: proj");
   denied(call("Read", { file_path: at("processes/order.bpmn") }, at("src")), "subfolder session: Read order.bpmn");
 });
 
