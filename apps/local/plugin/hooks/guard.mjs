@@ -106,10 +106,42 @@ const MODEL_TYPES = new Set([
 ]);
 /** characters that make a word a pattern: a shell glob, a brace list or a variable */
 const PATTERN_CHARS = /[*?[\]{}$]/;
-/** shell keywords and wrappers in front of the program a segment runs */
-const WRAPPERS = setOf(
-  "! { builtin caffeinate command do doas elif else env exec if nice nohup stdbuf sudo then time timeout unbuffer until while xargs",
-);
+/**
+ * @typedef {object} Wrapper a shell keyword or a program that runs the program after it
+ * @property {string} [values] the letters of its options that take a value
+ * @property {string} [longs] its long options that take a value
+ * @property {number} [operands] the words it takes before the program (timeout's duration)
+ * @property {boolean} [keyword] a shell keyword: no options
+ */
+/** @type {Readonly<Record<string, Wrapper>>} shell keywords and wrappers in front of the program a segment runs */
+const WRAPPERS = {
+  ...Object.fromEntries([..."! { do elif else if then until while".split(" ")].map((k) => [k, { keyword: true }])),
+  builtin: {},
+  busybox: {},
+  caffeinate: { values: "tw" },
+  chrt: { operands: 1 },
+  command: {},
+  doas: { values: "uC" },
+  env: { values: "uCSP", longs: "--unset --chdir --split-string" },
+  exec: { values: "a" },
+  ionice: { values: "cnpPu", longs: "--class --classdata --pid --pgid --uid" },
+  nice: { values: "n", longs: "--adjustment" },
+  nohup: {},
+  setsid: {},
+  stdbuf: { values: "ioe", longs: "--input --output --error" },
+  sudo: {
+    values: "uUgCDhprtTR",
+    longs: "--user --other-user --group --close-from --chdir --host --prompt --role --type --command-timeout --chroot",
+  },
+  taskset: { operands: 1 },
+  time: { values: "fo", longs: "--format --output" },
+  timeout: { values: "sk", longs: "--signal --kill-after", operands: 1 },
+  unbuffer: {},
+  xargs: {
+    values: "aEIdLnPs",
+    longs: "--arg-file --eof --replace --delimiter --max-lines --max-args --max-procs --max-chars --process-slot-var",
+  },
+};
 const SHELLS = setOf("bash sh zsh dash ksh fish");
 const INTERPRETERS = setOf("python python2 python3 node nodejs deno bun ruby perl php");
 /** the options that hand an interpreter its code inline */
@@ -767,27 +799,79 @@ function ansiC(cmd, from) {
 const isAssignment = (w) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(w);
 
 /**
- * Where the program of a simple command sits: past assignments, shell keywords and
- * wrappers (sudo, env, timeout 5, xargs ...) with their options.
- * @param {string[]} words @returns {number}
+ * @typedef {object} Wrapping what runs in front of the program of a simple command
+ * @property {number} at where the program sits
+ * @property {string[]} chdir the folders env -C and sudo -D run it in, one after the other
+ * @property {{ from: number, to: number, value: string }} [split] the string env -S splits into the program
+ *   and its first words, and the words it takes up
  */
-function programIndex(words) {
+
+/**
+ * Where the program of a simple command sits: past assignments, shell keywords and
+ * wrappers (sudo -u root, env -C dir, timeout -s KILL 5, xargs -I {} ...) with their options,
+ * their values and the words they take before it.
+ * @param {string[]} words @returns {Wrapping}
+ */
+function wrapping(words) {
+  /** @type {Wrapping} */
+  const out = { at: 0, chdir: [] };
   let i = 0;
+  /** @param {string} name @param {string} flag @param {string | undefined} value @param {number} from */
+  const note = (name, flag, value, from) => {
+    if (value === undefined) return;
+    if ((name === "env" && (flag === "-C" || flag === "--chdir")) || (name === "sudo" && /^(-D|--chdir)$/.test(flag))) {
+      out.chdir.push(value);
+    }
+    if (name === "env" && (flag === "-S" || flag === "--split-string")) out.split ??= { from, to: i + 1, value };
+  };
   while (i < words.length) {
     const w = words[i] ?? "";
     if (isAssignment(w)) {
       i++;
-    } else if (WRAPPERS.has(programName(w))) {
-      i++;
-      while (i < words.length) {
-        const o = words[i] ?? "";
-        if (!o.startsWith("-") && !/^\d+(\.\d+)?[smhd]?$/.test(o) && !isAssignment(o)) break;
+      continue;
+    }
+    const name = programName(w);
+    const spec = Object.hasOwn(WRAPPERS, name) ? WRAPPERS[name] : undefined;
+    if (!spec) break;
+    i++;
+    let operands = spec.operands ?? 0;
+    while (i < words.length && !spec.keyword) {
+      const o = words[i] ?? "";
+      const from = i;
+      if (o === "--") {
         i++;
+        break;
       }
-    } else return i;
+      if (o.startsWith("--")) {
+        const eq = o.indexOf("=");
+        const flag = eq > 0 ? o.slice(0, eq) : o;
+        const takes = eq < 0 && (spec.longs ?? "").split(" ").includes(flag);
+        if (takes) i++;
+        note(name, flag, eq > 0 ? o.slice(eq + 1) : takes ? words[i] : undefined, from);
+        i++;
+      } else if (o.startsWith("-") && o.length > 1) {
+        // a cluster: its first letter that takes a value takes the rest of the word, or the next word
+        const letters = o.slice(1);
+        const k = [...letters].findIndex((l) => (spec.values ?? "").includes(l));
+        if (k >= 0) {
+          const glued = letters.slice(k + 1);
+          if (glued === "") i++;
+          note(name, `-${letters[k]}`, glued === "" ? words[i] : glued, from);
+        }
+        i++;
+      } else if (isAssignment(o)) i++;
+      else if (operands > 0) {
+        operands--;
+        i++;
+      } else break;
+    }
   }
-  return i;
+  out.at = i;
+  return out;
 }
+
+/** @param {string[]} words @returns {number} where the program of a simple command sits (wrapping) */
+const programIndex = (words) => wrapping(words).at;
 
 /** @param {string[]} flags @param {readonly string[]} names */
 const hasFlag = (flags, names) => flags.some((f) => names.includes(f.split("=")[0] ?? f));
@@ -1339,17 +1423,29 @@ class Guard {
 
   /**
    * One simple command.
-   * @param {Segment} segment @param {string} cwd @param {number} depth @returns {string | undefined}
+   * @param {Segment} segment @param {string} shellCwd the folder the shell is in @param {number} depth
+   * @returns {string | undefined}
    */
-  segment({ words, heredocs, input }, cwd, depth) {
-    const at = programIndex(words);
+  segment({ words: spelled, heredocs, input }, shellCwd, depth) {
+    let words = spelled;
+    let wrap = wrapping(words);
+    if (wrap.split) {
+      // env -S 'tar czf x .': the string is the program and its first words
+      const { from, to, value } = wrap.split;
+      words = [...words.slice(0, from), ...(splitCommand(value)[0]?.words ?? []), ...words.slice(to)];
+      wrap = wrapping(words);
+    }
+    const { at } = wrap;
     const program = programName(words[at] ?? "");
     const args = words.slice(at + 1);
+    // env -C and sudo -D run the program in another folder; the wrapper's own words are read from the shell's
+    const cwd = wrap.chdir.reduce((dir, d) => this.abs(d, dir, shellCwd), shellCwd);
+    const baseOf = (/** @type {number} */ k) => (k > at ? cwd : shellCwd);
     // what a pipe feeds a shell or an interpreter is code too: echo '...' | python3, cat <<EOF | bash
     const fed = input ? [...printed(input), ...input.heredocs] : [];
-    for (const word of words) {
+    for (const [k, word] of words.entries()) {
       for (const c of candidates(word)) {
-        const reason = this.privateWord(c, cwd);
+        const reason = this.privateWord(c, baseOf(k));
         if (reason) return reason;
       }
     }
@@ -1367,7 +1463,7 @@ class Guard {
       // an exclude option's pattern, or a find's name test, names what the program matches, not a path it reads
       if (patterns?.has(k - at - 1)) continue;
       for (const c of candidates(word)) {
-        const reason = this.pathWord(c, cwd);
+        const reason = this.pathWord(c, baseOf(k));
         if (reason) return reason;
       }
     }
