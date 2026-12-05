@@ -117,6 +117,15 @@ says on a copy of `process-documentation`, checks `tools/list`, `whereami` and `
 runs the zip's guard hook on a Read of a `.bpmn`; it skips when there is no zip.
 `DESIGNIQ_SMOKE_NODE=<path to node>` puts another Node first on the `PATH`, such as Node 20.
 
+## What the guard does not cover
+
+The guard hook keeps Claude's own tools off model files where Claude Code runs it, and no
+further. The design's [What nothing covers](../../docs/local-designiq-design.md#what-nothing-covers)
+lists what it cannot see, and the plugin's skill repeats that list for Claude. One gap is Claude
+Code's own: it checks an Edit's `old_string` before any PreToolUse hook runs, so an Edit on a
+model file whose string is missing or occurs more than once is answered by Claude Code, not by
+the guard. No text comes back, but the answer tells whether a string occurs and how often.
+
 ## npm
 
 Publishing `@miragon/design-iq-local` to npm is not part of this slice: the package stays
