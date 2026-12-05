@@ -302,6 +302,18 @@ const RULE = "Never read, grep, cat or diff model files with your own tools.";
  * @property {string} rel the models folder below it, "/"-separated ("" when it lies in it)
  */
 /** @typedef {Record<string, unknown>} Json */
+/** @typedef {{ cwd: string, old: string, stack: string[] }} Shell where the shell is, was before, and pushd's stack */
+
+/** how many folders the shell may be in that the guard follows at once */
+const MAX_SHELLS = 8;
+
+/** @param {Shell[]} states @returns {Shell[]} each one once, at most MAX_SHELLS */
+function distinct(states) {
+  /** @type {Map<string, Shell>} */
+  const seen = new Map();
+  for (const s of states) seen.set(JSON.stringify([s.cwd, s.old, s.stack]), s);
+  return [...seen.values()].slice(0, MAX_SHELLS);
+}
 
 /** @param {string} p */
 const fold = (p) => (FOLD ? p.toLowerCase() : p);
@@ -490,6 +502,9 @@ function closingParen(s, open) {
  * @property {string[]} words
  * @property {string[]} heredocs the here-documents and here-strings it reads
  * @property {Segment} [input] the command whose output a pipe feeds it
+ * @property {number} [opens] the subshells ("(", "$(") that open right before it
+ * @property {number} [closes] the subshells that close right after it
+ * @property {boolean} [and] "&&" follows it: the next command runs only when it succeeds
  */
 
 /**
@@ -538,6 +553,8 @@ function splitCommand(cmd) {
   let segment = { words: [], heredocs: [] };
   let cur = "";
   let inWord = false;
+  /** subshells opened since the last command: the next one starts inside them */
+  let opens = 0;
   /** the next word is a here-string (<<<) */
   let hereString = false;
   const endWord = () => {
@@ -551,8 +568,22 @@ function splitCommand(cmd) {
   const endSegment = () => {
     endWord();
     hereString = false;
-    if (segment.words.length > 0) segments.push(segment);
+    if (segment.words.length > 0) {
+      if (opens > 0) segment.opens = opens;
+      opens = 0;
+      segments.push(segment);
+    }
     segment = { words: [], heredocs: [] };
+  };
+  const open = () => {
+    endSegment();
+    opens++;
+  };
+  const close = () => {
+    endSegment();
+    const last = segments[segments.length - 1];
+    if (opens > 0) opens--;
+    else if (last) last.closes = (last.closes ?? 0) + 1;
   };
   /** the bodies of the pending here-documents, from `from` on; returns where the command goes on */
   const readHeredocs = (/** @type {number} */ from) => {
@@ -658,10 +689,20 @@ function splitCommand(cmd) {
     } else if (c === "|") {
       endSegment();
       i++;
-    } else if (c === ";" || c === "&" || c === "(" || c === ")" || c === "`") {
+    } else if (c === "&" && cmd[i + 1] === "&") {
+      const before = segments.length;
+      endSegment();
+      const last = segments[segments.length - 1];
+      if (last && segments.length > before) last.and = true;
+      i++;
+    } else if (c === "(") {
+      open();
+    } else if (c === ")") {
+      close();
+    } else if (c === ";" || c === "&" || c === "`") {
       endSegment();
     } else if (c === "$" && cmd[i + 1] === "(") {
-      endSegment();
+      open();
       i++;
     } else {
       cur += c;
@@ -669,7 +710,17 @@ function splitCommand(cmd) {
     }
   }
   endSegment();
-  for (const inner of nested) segments.push(...splitCommand(inner));
+  for (const inner of nested) {
+    // a command substitution runs in a subshell of its own
+    const parsed = splitCommand(inner);
+    const first = parsed[0];
+    const last = parsed[parsed.length - 1];
+    if (first && last) {
+      first.opens = (first.opens ?? 0) + 1;
+      last.closes = (last.closes ?? 0) + 1;
+    }
+    segments.push(...parsed);
+  }
   return segments;
 }
 
@@ -1218,33 +1269,72 @@ class Guard {
   }
 
   /**
-   * A Bash (or PowerShell) command, simple command by simple command; a cd moves the
-   * folder the later ones are read against.
+   * A Bash (or PowerShell) command, simple command by simple command, each read against
+   * every folder the shell may be in by then: a cd moves it, one that may fail (its folder
+   * is not there yet) leaves it where it was too, except for the commands an && after the cd
+   * runs, a subshell's cd ends with the subshell, cd - and popd go back.
    * @param {string} command @param {string} cwd @param {number} depth @returns {string | undefined}
    */
   command(command, cwd, depth) {
-    let here = cwd;
     const before = this.oldpwd;
-    for (const segment of splitCommand(command)) {
-      const reason = this.segment(segment, here, depth);
-      if (reason) return reason;
-      const next = this.nextCwd(segment.words, here);
-      if (next !== here) this.oldpwd = here;
-      here = next;
+    /** @type {Shell[]} */
+    let states = [{ cwd, old: this.oldpwd, stack: [] }];
+    /** @type {Shell[][]} the states at each open subshell */
+    const saved = [];
+    /** @type {Shell[]} where the shell stays when a cd fails, for after the && chain that follows it */
+    let held = [];
+    try {
+      for (const segment of splitCommand(command)) {
+        for (let k = 0; k < (segment.opens ?? 0); k++) saved.push(states);
+        for (const state of states) {
+          this.oldpwd = state.old;
+          const reason = this.segment(segment, state.cwd, depth);
+          if (reason) return reason;
+        }
+        /** @type {Shell[]} */
+        const next = [];
+        for (const state of states) {
+          const { moved, failed } = this.cd(segment.words, state);
+          next.push(moved);
+          if (failed) (segment.and ? held : next).push(failed);
+        }
+        states = distinct(segment.and ? next : [...next, ...held]);
+        if (!segment.and) held = [];
+        for (let k = 0; k < (segment.closes ?? 0); k++) states = saved.pop() ?? states;
+      }
+      return undefined;
+    } finally {
+      this.oldpwd = before;
     }
-    this.oldpwd = before;
-    return undefined;
   }
 
-  /** @param {string[]} words @param {string} cwd */
-  nextCwd(words, cwd) {
+  /**
+   * Where a cd, pushd or popd takes the shell, and where it stays when that fails (its folder
+   * is not there when the hook looks, maybe made by an earlier command).
+   * @param {string[]} words @param {Shell} state @returns {{ moved: Shell, failed?: Shell }}
+   */
+  cd(words, state) {
     const at = programIndex(words);
     const program = words[at];
-    if (program !== "cd" && program !== "pushd") return cwd;
-    const arg = words.slice(at + 1).find((w) => !w.startsWith("-"));
-    if (arg === undefined) return this.home || cwd;
-    const target = this.expand(arg, cwd);
-    return isPattern(target) ? cwd : resolve(cwd, target);
+    if (program !== "cd" && program !== "pushd" && program !== "popd") return { moved: state };
+    const args = words.slice(at + 1);
+    let i = 0;
+    while (i < args.length && /^-[LPe@n]+$/.test(args[i] ?? "")) i++;
+    if (args[i] === "--") i++;
+    const arg = args[i];
+    if (program === "popd" || (program === "pushd" && arg === undefined)) {
+      const top = state.stack[state.stack.length - 1];
+      if (top === undefined || (arg !== undefined && program === "popd")) return { moved: state };
+      const rest = state.stack.slice(0, -1);
+      return { moved: { cwd: top, old: state.cwd, stack: program === "pushd" ? [...rest, state.cwd] : rest } };
+    }
+    if (program === "pushd" && /^[+-]\d+$/.test(arg ?? "")) return { moved: state };
+    const target = arg === undefined ? this.home || state.cwd : arg === "-" ? state.old : this.expand(arg, state.cwd);
+    if (isPattern(target)) return { moved: state };
+    const dir = resolve(state.cwd, target);
+    const stack = program === "pushd" ? [...state.stack, state.cwd] : state.stack;
+    const moved = { cwd: dir, old: state.cwd, stack };
+    return statOf(dir)?.isDirectory() ? { moved } : { moved, failed: state };
   }
 
   /**
