@@ -236,9 +236,9 @@ const LONG_DESCRIPTION = [
   "Your models are files in a folder with a designiq.yml. designIQ local uses the folder of your session, a " +
     "recent designIQ folder or a folder you name. When there is none, Claude offers to set up your designIQ " +
     "workspace, ~/designIQ in your home folder, and does so once you say yes. Nothing is asked at install time.",
-  "designIQ local makes no network calls and needs no account, login or git. Claude never reads a model file's " +
-    "text: it sees an outline (names, steps, connections) and changes a model through edits designIQ applies, " +
-    "while a modeler loads and saves the file itself.",
+  "designIQ local makes no network calls and needs no account, login or git. It never hands Claude a model " +
+    "file's text: Claude sees an outline (names, steps, connections) and changes a model through edits designIQ " +
+    "applies, while a modeler loads and saves the file itself.",
   "The modelers show in Claude Desktop's Code tab, in the classic chat and in an incognito chat. They do not " +
     "show in the unified Chat or in Cowork, where the tools still work. Ask Claude to call whereami to see what " +
     "designIQ local sees.",

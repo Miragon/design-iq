@@ -204,7 +204,7 @@ test(
     const long = manifest.long_description ?? "";
     assert.match(long, /~\/designIQ/, "where models live: the designIQ workspace");
     assert.match(long, /no network calls/, "no network");
-    assert.match(long, /never reads a model file's text/, "the hard rule in plain words");
+    assert.match(long, /never hands Claude a model file's text/, "the hard rule in plain words");
     assert.match(long, /Code tab/, "where the modelers show");
     assert.match(long, /unified Chat or in Cowork/, "and where they do not");
   },
