@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.18.2](https://github.com/Miragon/design-iq/compare/v5.18.1...v5.18.2) (2026-12-05)
+
+
+### Bug Fixes
+
+* **deps, web:** board renderer on DOMPurify 3.5.0, plus ADR 0010 ([#487](https://github.com/Miragon/design-iq/issues/487)) ([0d2c140](https://github.com/Miragon/design-iq/commit/0d2c140e38ad00f5cbf17289fc025ca29ac86b50))
+
 ## [5.18.1](https://github.com/Miragon/design-iq/compare/v5.18.0...v5.18.1) (2026-12-03)
 
 
