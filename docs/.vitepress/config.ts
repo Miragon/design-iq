@@ -34,7 +34,7 @@ export default miragonDocs({
   nav: [
     { text: "Getting started", link: "/getting-started", activeMatch: "^/getting-started" },
     { text: "Self-hosting", link: "/on-prem/", activeMatch: "^/(on-prem/|upgrading-to-5)" },
-    { text: "AI clients", link: "/mcp-integration", activeMatch: "^/mcp-integration" },
+    { text: "AI clients", link: "/mcp-integration", activeMatch: "^/(mcp-integration|designiq-local)" },
     { text: "Extending", link: "/extending/connectors", activeMatch: "^/extending/" },
     { text: "Architecture", link: "/adr/", activeMatch: "^/adr/" },
   ],
@@ -61,7 +61,10 @@ export default miragonDocs({
     },
     {
       text: "AI clients",
-      items: [{ text: "MCP integration", link: "/mcp-integration" }],
+      items: [
+        { text: "MCP integration", link: "/mcp-integration" },
+        { text: "designIQ local", link: "/designiq-local" },
+      ],
     },
     {
       text: "Extending",

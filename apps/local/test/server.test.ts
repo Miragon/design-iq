@@ -306,6 +306,72 @@ test("open_*: one header line and the hint per kind and declared UI capability, 
   assert.match(notStorm.text, /is not an Event Storming board \(/, 'the refusal says "an Event Storming board"');
 });
 
+test("open_*: the hint is worded by the connection's client name, and structuredContent says which", async () => {
+  const lines = lineCount(disk(content, BPMN));
+  const header = `Opened ${BPMN} (BPMN 2.0, ${lines} lines).`;
+  const plain = /if this app renders MCP Apps\. If the user sees no modeler, say so; never read/;
+  const cases: Array<[string, SessionOptions, string, string, RegExp, boolean]> = [
+    // Claude Desktop runs a new chat's calls over local-agent-mode-* too, and shows the modeler
+    // there from the user's next message on (claude-code#108122); in some unified Chat or Cowork
+    // sessions not at all (claude-ai-mcp#1133): the name does not tell them apart
+    [
+      "agent mode",
+      { kind: "mcpb", ui: true, clientName: "local-agent-mode-x" },
+      "may-show",
+      "local-agent-mode",
+      new RegExp(
+        "The modeler shows beside the chat if this app renders MCP Apps\\. Over this connection " +
+          "\\(local-agent-mode-x\\), reports say Claude Desktop shows it in a new chat only after the user's next " +
+          "message, and in some unified Chat or Cowork sessions not at all\\. If the user sees no modeler, ask them " +
+          "to send any message and call this tool again then; if it still does not show, say so and suggest the " +
+          "Code tab or an incognito chat; never read",
+      ),
+      true,
+    ],
+    [
+      "agent mode, no ui",
+      { kind: "mcpb", ui: false, clientName: "local-agent-mode-7f3a" },
+      "may-not-show",
+      "local-agent-mode",
+      /did not declare MCP Apps support .* may not show/,
+      false,
+    ],
+    // the classic chat's own connection: nothing reported beyond the plain hint
+    ["claude-ai", { kind: "mcpb", ui: true, clientName: "claude-ai" }, "may-show", "claude-ai", plain, false],
+    ["other client", { kind: "mcpb", ui: true }, "may-show", "other", plain, false],
+    // the plugin kind shows no modeler on any connection
+    [
+      "plugin agent mode",
+      { kind: "plugin", ui: true, clientName: "local-agent-mode-x" },
+      "plugin",
+      "local-agent-mode",
+      /No modeler shows here/,
+      false,
+    ],
+  ];
+  for (const [label, opts, state, connection, hint, nextMessage] of cases) {
+    const s = await open(label, { ...opts, env: { DESIGNIQ_ROOT: content } });
+    const r = await s.call("open_modeler", { path: BPMN });
+    assert.ok(!r.isError, `${label}: open_modeler answered`);
+    assert.ok(r.text.startsWith(header), `${label}: the header line`);
+    assert.match(r.text, hint, `${label}: the hint`);
+    assert.match(
+      r.text,
+      /never read or print the file yourself|Do not read or print the file yourself/,
+      `${label}: the rule`,
+    );
+    assert.equal(r.structured?.modeler, state, `${label}: structured state`);
+    assert.equal(r.structured?.connection, connection, `${label}: structured connection`);
+    assert.equal(r.structured?.client, opts.clientName ?? "designiq-local-test", `${label}: structured client name`);
+    assert.equal(r.structured?.mayShowAfterNextMessage, nextMessage, `${label}: structured next-message note`);
+    // no connection's name proves that the modeler cannot show
+    assert.doesNotMatch(r.text, /does not show over this connection|do not render/, `${label}: no "never shows"`);
+    if (!nextMessage) assert.doesNotMatch(r.text, /next message/, `${label}: no next-message note`);
+    assert.ok(String(r.structured?.hint).startsWith(header), `${label}: structured repeats the hint`);
+    assert.ok(r.text.startsWith(String(r.structured?.hint)), `${label}: the text starts with that hint`);
+  }
+});
+
 // ── the widget key and the app-only round trip ──────────────────────────────
 
 test("app-only calls without the widget key or with another are refused and point to the open tools", async () => {
@@ -342,10 +408,14 @@ test("rotate-key revokes the key of a running server and says that a restart ser
   assert.equal(cli.status, 0);
   assert.match(cli.stderr, /refuses its modelers from now on/, "the CLI says the running server refuses");
   assert.match(cli.stderr, /after a restart/, "and that a restart serves the new key");
+  // turning the extension off and on may not restart its server (mcpb#304)
+  assert.match(cli.stderr, /quit and reopen Claude Desktop/, "the CLI names the restart that works");
+  assert.doesNotMatch(cli.stderr, /off and on/, "not the toggle, which may keep the process");
   const refused = await s.call("model_version", { path: BPMN });
   assert.ok(refused.isError, "the old key is refused at once");
   assert.match(refused.text, /widget key was rotated/, "says why");
   assert.match(refused.text, /restart designIQ/, "and what helps");
+  assert.match(refused.text, /quit and reopen Claude Desktop/, "the refusal names the restart that works");
   assert.match(refused.text, /never read or print a model file yourself/);
 });
 
@@ -1141,8 +1211,9 @@ test('init_content_repo makes the missing designIQ workspace after the user\'s y
   const again = await chat.call("init_content_repo", { path: "~/designIQ", confirmed: true });
   assert.equal(again.structured?.code, "init/exists", "never over its designiq.yml");
 
-  // a home folder below Documents: no workspace, and init says why
-  const documents = join(homeDir(), "Documents");
+  // a home folder below Documents: no workspace, and init says why (by its own path, as a home folder's
+  // is: the temp folder may lie behind a link, as macOS's /var does)
+  const documents = join(realpathSync.native(homeDir()), "Documents");
   mkdirSync(documents);
   const synced = await open("workspace refused", { kind: "mcpb", env: { HOME: documents }, cwd: "/" });
   const refused = await synced.call("init_content_repo", { path: "~/designIQ", confirmed: true });

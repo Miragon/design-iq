@@ -3,12 +3,19 @@
  * so the widget bundles run unchanged; docs/local-designiq-design.md#open-hint).
  *
  * Input {path, root?}. The model gets one header line and a hint, never the file's
- * text: "Opened <path> (<notation>, N lines)." and then, worded per kind and per the
- * client's declared io.modelcontextprotocol/ui capability, whether a modeler can
- * show. Cowork and bridged routes declare the capability without rendering, so the
- * mcpb hint stays conditional. The widget learns the folder's root id from its first
- * read (ContentWire.repo); the result's _meta["designiq/repo"] carries it too, as a
- * bonus for hosts that pass result _meta on.
+ * text: "Opened <path> (<notation>, N lines)." and then, worded per kind, per the
+ * client's declared io.modelcontextprotocol/ui capability and per the connection the
+ * client's name stands for, whether a modeler can show. Cowork and bridged routes
+ * declare the capability without rendering, so the mcpb hint stays conditional. Claude
+ * Desktop runs a tool over a connection named local-agent-mode-* in its unified Chat and
+ * Cowork, and in a new chat too: there the modeler is reported to show from the user's
+ * next message on, read over the claude-ai connection (claude-code#108122), and in some
+ * cloud sessions not at all (claude-ai-mcp#1133), while a local Cowork session showed
+ * it. The name does not tell these apart, so the hint never says that the modeler
+ * cannot show; it tells Claude to ask for the next message first. All of it is inferred
+ * from reports, not verified. The widget learns the folder's root id from its
+ * first read (ContentWire.repo); the result's _meta["designiq/repo"] carries it too, as
+ * a bonus for hosts that pass result _meta on.
  *
  * Registration never depends on the declared capability. In the mcpb kind an open_*
  * tool with a served widget names its `ui://` resource; in the plugin kind (no
@@ -34,21 +41,52 @@ import type { ServedWidget } from "./widgets.ts";
 /** whether and where a modeler can show, as the hint words it */
 export type ModelerState = "may-show" | "may-not-show" | "no-widget" | "plugin";
 
+/**
+ * The connection a client's name (clientInfo.name) stands for, as far as the hint
+ * words it: the one Claude Desktop runs a tool over in its unified Chat, in Cowork and
+ * in a new chat (local-agent-mode-*), the classic chat's own (claude-ai), or another
+ * client. No name says that a modeler cannot show.
+ */
+export type Connection = "local-agent-mode" | "claude-ai" | "other";
+
+export function connectionOf(clientName: string | undefined): Connection {
+  if (clientName?.startsWith("local-agent-mode-")) return "local-agent-mode";
+  if (clientName === "claude-ai") return "claude-ai";
+  return "other";
+}
+
 export function modelerState(kind: Kind, served: boolean, declared: boolean): ModelerState {
   if (kind === "plugin") return "plugin";
   if (!served) return "no-widget";
   return declared ? "may-show" : "may-not-show";
 }
 
+/**
+ * the hint adds that a new chat may show the modeler only after the user's next message,
+ * and that Claude asks for one before it gives up (claude-code#108122)
+ */
+export const mayShowAfterNextMessage = (state: ModelerState, connection: Connection): boolean =>
+  state === "may-show" && connection === "local-agent-mode";
+
 /** the model-visible answer of an open_* tool */
-export function openHint(state: ModelerState, path: string, label: string, lines: number): string {
+export function openHint(
+  state: ModelerState,
+  path: string,
+  label: string,
+  lines: number,
+  client: { name: string | undefined; connection: Connection } = { name: undefined, connection: "other" },
+): string {
   const opened = `Opened ${path} (${label}, ${lines} ${lines === 1 ? "line" : "lines"}).`;
   switch (state) {
     case "may-show":
-      return (
-        `${opened} The modeler shows beside the chat if this app renders MCP Apps. ` +
-        "If the user sees no modeler, say so; never read or print the file yourself."
-      );
+      return mayShowAfterNextMessage(state, client.connection)
+        ? `${opened} The modeler shows beside the chat if this app renders MCP Apps. Over this connection ` +
+            `(${client.name ?? "local-agent-mode"}), reports say Claude Desktop shows it in a new chat only after ` +
+            "the user's next message, and in some unified Chat or Cowork sessions not at all. If the user sees no " +
+            "modeler, ask them to send any message and call this tool again then; if it still does not show, say " +
+            "so and suggest the Code tab or an incognito chat; never read or print the file yourself."
+        : `${opened} The modeler shows beside the chat if this app renders MCP Apps. ` +
+            "If the user sees no modeler, say so; never read or print the file yourself.";
     case "may-not-show":
       return (
         `${opened} This client did not declare MCP Apps support (io.modelcontextprotocol/ui), so the modeler may ` +
@@ -117,8 +155,10 @@ export function registerOpenTools(server: McpServer, tc: ToolContext, served: re
         // the text is read to count its lines and never leaves this function
         const lines = lineCount((await inFolder(at, () => at.ctx.store.read(at.ctx.repo, path))).content);
         const declared = tc.uiDeclared();
+        const client = tc.server.server.getClientVersion()?.name;
+        const connection = connectionOf(client);
         const state = modelerState(deps.kind, servedWidget !== undefined, declared);
-        const hint = openHint(state, path, label, lines);
+        const hint = openHint(state, path, label, lines, { name: client, connection });
         return modelResult(
           `${hint}${folderLine(at)}${outsideNote(at)}`,
           {
@@ -128,7 +168,10 @@ export function registerOpenTools(server: McpServer, tc: ToolContext, served: re
             ...folderFacts(at),
             repo: at.ctx.id,
             uiDeclared: declared,
+            client: client ?? null,
+            connection,
             modeler: state,
+            mayShowAfterNextMessage: mayShowAfterNextMessage(state, connection),
             hint,
             ...(at.outsideRoots ? { outsideRoots: true } : {}),
           },

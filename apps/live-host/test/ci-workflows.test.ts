@@ -12,12 +12,22 @@
  *   cannot write a release, and pushes an SBOM and a signed provenance attestation with the
  *   image, which SECURITY.md verifies against the workflow and the tag that released it.
  * - validate.yml runs the tests on the Node major of the image, the published packages on the Node
- *   their engines promise, boots the image for a change that reaches it, and reports the check the
- *   ruleset of main requires (validate) on every pull request, after every gate.
+ *   their engines promise, boots the image for a change that reaches it, builds designIQ local's
+ *   .mcpb and runs its suite on macOS for a change that reaches designIQ local, and reports the
+ *   check the ruleset of main requires (validate) on every pull request, after every gate.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { after, before, test } from "node:test";
 
@@ -497,6 +507,162 @@ test("validate.yml boots the image for a pull request that moves a file out of i
 
 test("validate.yml leaves a push to release.yml, which boots main's image before pushing it", () => {
   assert.equal(reaches(["apps/live-host/src/server.ts"], "push"), "false");
+});
+
+// designIQ local (apps/local): the .mcpb build with its smoke test, and its suite on macOS
+const LOCAL_JOBS = ["local-mcpb", "local-macos"] as const;
+const localReach = (job: string): Step =>
+  steps(validate.jobs[job]).find((step) => step.id === "reach") ??
+  assert.fail(`validate.yml: ${job} has no reach step`);
+
+function reachesLocal(job: string, changes: string[], event = "pull_request"): string | undefined {
+  git(clone, "checkout", "--quiet", "--detach", sha.b);
+  commit(clone, changes);
+  const run = runStep(localReach(job), clone, { BASE_SHA: sha.b, GITHUB_EVENT_NAME: event });
+  assert.equal(run.status, 0, run.log);
+  return run.outputs.run;
+}
+
+test("validate.yml gates local-mcpb and local-macos with one script, and every later step on it", () => {
+  assert.equal(localReach("local-macos").run, localReach("local-mcpb").run, "the same gate");
+  for (const job of LOCAL_JOBS) {
+    const all = steps(validate.jobs[job]);
+    const after = all.slice(all.indexOf(localReach(job)) + 1);
+    assert.ok(after.length > 0, job);
+    for (const step of after)
+      assert.equal(step.if, "steps.reach.outputs.run == 'true'", `${job}: ${step.name ?? step.uses ?? step.run}`);
+  }
+});
+
+test("validate.yml builds the .mcpb and runs designIQ local's suite on macOS for a change that reaches either", () => {
+  for (const change of [
+    "apps/local/src/server.ts",
+    "apps/web/src/mcp-app/main.ts",
+    // the widgets import the web app's shared browser modules (keys.ts, engines/*.ts)
+    "apps/web/src/lib/chrome-keys.ts",
+    "apps/web/src/lib/canvas-theme.ts",
+    // the smoke test and the suite run on a copy of the example content
+    "process-documentation/processes/order-to-cash.bpmn",
+    "process-documentation/processes/credit-limit-check.tests.yaml",
+    // a dependency of apps/local, and a package nobody has listed anywhere yet
+    "packages/http-kit/src/index.ts",
+    "packages/someday/index.ts",
+    "apps/web/public/favicon.svg",
+    "pnpm-lock.yaml",
+    "package.json",
+    "pnpm-workspace.yaml",
+    ".npmrc",
+    "patches/x.patch",
+    ".github/workflows/validate.yml",
+  ])
+    for (const job of LOCAL_JOBS)
+      assert.equal(reachesLocal(job, ["docs/index.md", change]), "true", `${job}: ${change}`);
+});
+
+test("validate.yml skips them for a change that reaches neither the .mcpb nor designIQ local's suite", () => {
+  for (const job of LOCAL_JOBS)
+    assert.equal(
+      reachesLocal(job, [
+        "docs/designiq-local.md",
+        "deploy/docker-compose.yml",
+        "apps/live-host/src/server.ts",
+        "apps/vscode/src/extension.ts",
+        "apps/beluga/src/main.ts",
+        ".github/workflows/release-please.yml",
+        "README.md",
+        "CHANGELOG.md",
+      ]),
+      "false",
+      job,
+    );
+});
+
+test("validate.yml runs them for a pull request that moves a file into a folder the gate passes over", () => {
+  // git diff names a rename by its new path alone, and docs/ reaches neither
+  git(clone, "checkout", "--quiet", "--detach", sha.b);
+  mkdirSync(join(clone, "docs"), { recursive: true });
+  git(clone, "mv", "apps/web/index.html", "docs/index.html");
+  commit(clone, []);
+  for (const job of LOCAL_JOBS) {
+    const run = runStep(localReach(job), clone, { BASE_SHA: sha.b, GITHUB_EVENT_NAME: "pull_request" });
+    assert.equal(run.status, 0, run.log);
+    assert.equal(run.outputs.run, "true", `${job}: ${run.log}`);
+  }
+});
+
+test("what local-mcpb's gate leaves out, nothing it builds depends on: no other workspace package names one", () => {
+  // the folders the gate passes over that hold workspace packages, by those packages' names
+  const left = ["apps/live-host", "apps/vscode", "apps/beluga", "docs"].map(
+    (dir) => (JSON.parse(readFileSync(join(REPO, dir, "package.json"), "utf8")) as { name: string }).name,
+  );
+  const manifests = ["apps", "packages"]
+    .flatMap((top) => readdirSync(join(REPO, top)).map((dir) => join(REPO, top, dir, "package.json")))
+    .filter((file) => existsSync(file) && !/\/apps\/(live-host|vscode|beluga)\//.test(file));
+  assert.ok(
+    manifests.some((file) => file.endsWith("apps/local/package.json")),
+    "apps/local is read",
+  );
+  for (const file of manifests) {
+    const pkg = JSON.parse(readFileSync(file, "utf8")) as Record<string, Record<string, string> | undefined>;
+    const named = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"].flatMap((field) =>
+      Object.keys(pkg[field] ?? {}),
+    );
+    for (const name of left) assert.ok(!named.includes(name), `${file} depends on ${name}, which the gate leaves out`);
+  }
+});
+
+// the smoke runs on Node 20, the .mcpb manifest's floor, in validate.yml and in the release
+const NODE20_JOBS = [
+  ["validate.yml", "local-mcpb"],
+  ["release-please.yml", "mcpb"],
+] as const;
+
+/** a folder with a stand-in `node` that prints `version` and records that it ran */
+function standInNode(version: string): { bin: string; ran: string } {
+  const bin = mkdtempSync(join(scratch, "node-"));
+  const ran = join(bin, "ran");
+  writeFileSync(join(bin, "node"), `#!/usr/bin/env bash\necho "$@" >> "${ran}"\necho ${version}\n`);
+  chmodSync(join(bin, "node"), 0o755);
+  return { bin, ran };
+}
+
+test("the Node 20 smoke runs remember a Node 20, and refuse to start without one", () => {
+  for (const [file, id] of NODE20_JOBS) {
+    const all = steps(workflow(file).jobs[id]);
+    const remember =
+      all.find((step) => step.name === "Remember Node 20 for the smoke test") ?? assert.fail(`${file}: ${id}`);
+    const smoke =
+      all.find((step) => /DESIGNIQ_SMOKE_NODE=/.test(step.run ?? "")) ?? assert.fail(`${file}: ${id}: no smoke run`);
+    const at = `${file}: ${id}`;
+    for (const [version, remembered] of [
+      ["v20.19.5", true],
+      ["v24.11.1", false],
+      ["v22.21.0", false],
+    ] as const) {
+      const { bin } = standInNode(version);
+      const githubEnv = join(bin, "github-env");
+      writeFileSync(githubEnv, "");
+      const run = runStep(remember, scratch, { PATH: `${bin}${delimiter}${process.env.PATH}`, GITHUB_ENV: githubEnv });
+      if (remembered) {
+        assert.equal(run.status, 0, `${at}: ${version}: ${run.log}`);
+        assert.equal(readFileSync(githubEnv, "utf8"), `NODE20=${join(bin, "node")}\n`, `${at}: ${version}`);
+      } else {
+        assert.notEqual(run.status, 0, `${at}: a setup that left ${version} on the PATH fails`);
+        assert.equal(readFileSync(githubEnv, "utf8"), "", `${at}: ${version} is not remembered`);
+      }
+    }
+    // without NODE20 the smoke run fails, instead of running the bundle on the PATH's Node 24
+    const { bin, ran } = standInNode("v24.11.1");
+    const path = `${bin}${delimiter}${process.env.PATH}`;
+    // unset (when this process has none to pass on) and empty
+    const without: Array<Record<string, string>> = [{ NODE20: "" }, ...(process.env.NODE20 === undefined ? [{}] : [])];
+    for (const missing of without) {
+      const run = runStep(smoke, scratch, { PATH: path, ...missing });
+      assert.notEqual(run.status, 0, `${at}: the smoke run starts without NODE20 (${JSON.stringify(missing)})`);
+    }
+    assert.ok(!existsSync(ran), `${at}: no node ran without NODE20`);
+    assert.equal(runStep(smoke, scratch, { PATH: path, NODE20: "/opt/node20/bin/node" }).status, 0, at);
+  }
 });
 
 // ── scripts/smoke-live-host-image.sh ──────────────────────────────────────────
