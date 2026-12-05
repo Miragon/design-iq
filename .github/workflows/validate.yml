@@ -223,6 +223,178 @@ jobs:
         if: failure()
         run: cat "$RUNNER_TEMP/live-host.log"
 
+  # designIQ local's desktop extension (apps/local/README.md), as a release builds it: the
+  # widgets of apps/web, the .mcpb from them, twice (one commit, one sha256), and its smoke
+  # test, which runs the bundle the way Claude Desktop does, on Node 24 (the Node Desktop
+  # brings) and on Node 20 (the manifest's floor). `checks` runs the suite before
+  # `pnpm build`, so the smoke test skips there; here DESIGNIQ_SMOKE_REQUIRED=1 makes a
+  # missing bundle a failure. Only for a change that reaches the bundle; a gate with nothing
+  # to do skips its steps, never the job.
+  # Advisory for now (decision D13, 2026-12-05): it is NOT in validate's needs below, so it
+  # holds no merge; it joins them once it has run green for a while.
+  local-mcpb:
+    name: designIQ local .mcpb (build, smoke on Node 24 and 20)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Does the change reach the .mcpb?
+        id: reach
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # the server and what it bundles, the widgets and what they import, the lockfile
+          # (local-macos below names the same list)
+          reaching=(
+            apps/local
+            apps/web/src/mcp-app
+            apps/web/src/notations
+            apps/web/mcp-app.html
+            apps/web/mcp-app-dmn.html
+            apps/web/mcp-app-miragon.html
+            apps/web/vite.widget.config.ts
+            apps/web/scripts/build-widgets.ts
+            apps/web/package.json
+            apps/web/public/favicon.svg
+            packages/content-core
+            packages/notations
+            packages/model-engines
+            packages/decisions
+            packages/validator
+            packages/mcp-kit
+            packages/contracts
+            packages/live-client
+            packages/ui-kit
+            pnpm-lock.yaml
+            .github/workflows/validate.yml
+          )
+          if ! git fetch --no-tags --depth=1 origin "$BASE_SHA"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif ! git diff --quiet "$BASE_SHA" HEAD -- "${reaching[@]}"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "nothing here reaches the .mcpb"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: steps.reach.outputs.run == 'true'
+      # Node 20 first, for the second smoke run; Node 24, set up after it, is the one on the PATH
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.reach.outputs.run == 'true'
+        with:
+          node-version: 20
+      - name: Remember Node 20 for the smoke test
+        if: steps.reach.outputs.run == 'true'
+        run: echo "NODE20=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.reach.outputs.run == 'true'
+        with:
+          node-version: 24
+          cache: pnpm
+      - if: steps.reach.outputs.run == 'true'
+        run: pnpm install --frozen-lockfile
+      - name: Build the seven widgets (apps/web)
+        if: steps.reach.outputs.run == 'true'
+        run: pnpm --filter @designiq/web build
+      - name: Build design-iq-local.mcpb twice; the two must be one sha256
+        if: steps.reach.outputs.run == 'true'
+        run: |
+          pnpm --filter @miragon/design-iq-local build:mcpb
+          first="$(cat apps/local/dist/design-iq-local.mcpb.sha256)"
+          pnpm --filter @miragon/design-iq-local build:mcpb
+          second="$(cat apps/local/dist/design-iq-local.mcpb.sha256)"
+          if [ "$first" != "$second" ]; then
+            echo "::error::two builds of one commit differ: $first, then $second"
+            exit 1
+          fi
+      - name: Smoke test on Node 24, the bundle required
+        if: steps.reach.outputs.run == 'true'
+        working-directory: apps/local
+        env:
+          DESIGNIQ_SMOKE_REQUIRED: "1"
+        run: node --test --test-timeout=300000 test/mcpb-smoke.test.ts
+      - name: Smoke test with the bundle on Node 20 (DESIGNIQ_SMOKE_NODE)
+        if: steps.reach.outputs.run == 'true'
+        working-directory: apps/local
+        env:
+          DESIGNIQ_SMOKE_REQUIRED: "1"
+        run: DESIGNIQ_SMOKE_NODE="$NODE20" node --test --test-timeout=300000 test/mcpb-smoke.test.ts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.reach.outputs.run == 'true'
+        with:
+          name: design-iq-local-mcpb
+          path: |
+            apps/local/dist/design-iq-local.mcpb
+            apps/local/dist/design-iq-local.mcpb.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  # designIQ local's suite on macOS, where Claude Desktop runs the .mcpb: a temp folder behind
+  # a link (/var is /private/var), a file system that ignores case, process.platform darwin. A
+  # test that cannot run there gets a guard that names the reason; none is skipped to get green.
+  # Advisory for now (decision D13), like local-mcpb: NOT in validate's needs.
+  local-macos:
+    name: designIQ local tests (macOS)
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Does the change reach designIQ local?
+        id: reach
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # the same list as local-mcpb's
+          reaching=(
+            apps/local
+            apps/web/src/mcp-app
+            apps/web/src/notations
+            apps/web/mcp-app.html
+            apps/web/mcp-app-dmn.html
+            apps/web/mcp-app-miragon.html
+            apps/web/vite.widget.config.ts
+            apps/web/scripts/build-widgets.ts
+            apps/web/package.json
+            apps/web/public/favicon.svg
+            packages/content-core
+            packages/notations
+            packages/model-engines
+            packages/decisions
+            packages/validator
+            packages/mcp-kit
+            packages/contracts
+            packages/live-client
+            packages/ui-kit
+            pnpm-lock.yaml
+            .github/workflows/validate.yml
+          )
+          if ! git fetch --no-tags --depth=1 origin "$BASE_SHA"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif ! git diff --quiet "$BASE_SHA" HEAD -- "${reaching[@]}"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "nothing here reaches designIQ local"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: steps.reach.outputs.run == 'true'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.reach.outputs.run == 'true'
+        with:
+          node-version: 26
+          cache: pnpm
+      - if: steps.reach.outputs.run == 'true'
+        run: pnpm install --frozen-lockfile
+      - name: designIQ local's suite
+        if: steps.reach.outputs.run == 'true'
+        run: pnpm --filter @miragon/design-iq-local test
+
   # The check the ruleset of main requires. It passes when every gate above passed, so they
   # run side by side and still hold a merge. A gate that has nothing to do for a change
   # skips its steps, never its job, so this check reports on every pull request.
