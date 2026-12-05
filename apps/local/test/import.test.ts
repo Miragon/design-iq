@@ -17,7 +17,17 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
 import path, { join } from "node:path";
 import { test } from "node:test";
@@ -47,20 +57,40 @@ function downloads(files: Record<string, string | Uint8Array> = {}): string {
   return dir;
 }
 
-/** the source adapter, with every path it read */
-function source(options: { maxBytes?: number; caseInsensitive?: boolean } = {}): ImportSource & { reads: string[] } {
+/**
+ * The source adapter, with every path it read; `afterInspect` runs right after the
+ * look at a path, as another process on the computer could change it there.
+ */
+function source(
+  options: { maxBytes?: number; caseInsensitive?: boolean } = {},
+  afterInspect: (path: string) => void = () => {},
+): ImportSource & { reads: string[] } {
   const real = fsImportSource(options);
   const reads: string[] = [];
   return {
     maxBytes: real.maxBytes,
     caseInsensitive: real.caseInsensitive,
-    inspect: (p) => real.inspect(p),
+    inspect: (p) => {
+      const entry = real.inspect(p);
+      afterInspect(p);
+      return entry;
+    },
     canonical: (p) => real.canonical(p),
-    read: (p) => {
+    read: (p, id) => {
       reads.push(p);
-      return real.read(p);
+      return real.read(p, id);
     },
     reads,
+  };
+}
+
+/** `swap` once, right after the look at the path whose name is `name` */
+function swapAfter(name: string, swap: () => void): (path: string) => void {
+  let done = false;
+  return (p) => {
+    if (done || path.basename(p) !== name) return;
+    done = true;
+    swap();
   };
 }
 
@@ -336,6 +366,72 @@ test("a link with a model's name to a file that is none is refused unread", { sk
   assert.deepEqual(im.src.reads, []);
 });
 
+/** what a secret file holds, and whether a result or the models folder carries it */
+function secretFile(): { text: string; seen: (root: string, ...results: unknown[]) => boolean } {
+  const secret = canary();
+  return {
+    text: `AWS_SECRET_ACCESS_KEY=${secret}\n`,
+    seen: (root, ...results) =>
+      JSON.stringify(results).includes(secret) ||
+      readdirSync(join(root, "processes"), { recursive: true, encoding: "utf8" }).some((f) => {
+        try {
+          return readFileSync(join(root, "processes", f), "utf8").includes(secret);
+        } catch {
+          return false; // a folder
+        }
+      }),
+  };
+}
+
+test("a file renamed over the source after it was checked is refused: the read is of the file that was checked", async () => {
+  const secret = secretFile();
+  const dl = downloads({ "order.bpmn": bpmnProcess(), "secret.txt": secret.text });
+  const swap = swapAfter("order.bpmn", () => renameSync(join(dl, "secret.txt"), join(dl, "order.bpmn")));
+  const im = importer(makeRepo(), source({}, swap));
+  const refused = await im.refused({ source: join(dl, "order.bpmn") });
+  assert.equal(refused.code, "import/changed");
+  assert.equal(refused.facts?.source, join(dl, "order.bpmn"));
+  assert.match(refused.message, /import it again/i);
+  assert.deepEqual(files(im.root), [], "nothing written");
+  assert.equal(secret.seen(im.root, refused.message, refused.facts), false);
+});
+
+test(
+  "a link re-pointed after it was checked is refused: a link named .bpmn never reads the file it leads to later",
+  { skip: NO_LINKS },
+  async () => {
+    const secret = secretFile();
+    const dl = downloads({ "real.bpmn": bpmnProcess(), "secret.txt": secret.text });
+    const link = join(dl, "order.bpmn");
+    symlinkSync(join(dl, "real.bpmn"), link);
+    const swap = swapAfter("order.bpmn", () => {
+      unlinkSync(link);
+      symlinkSync(join(dl, "secret.txt"), link);
+    });
+    const im = importer(makeRepo(), source({}, swap));
+    const refused = await im.refused({ source: link });
+    assert.equal(refused.code, "import/changed");
+    assert.deepEqual(files(im.root), [], "nothing written");
+    assert.equal(secret.seen(im.root, refused.message, refused.facts), false);
+  },
+);
+
+test("a decision's test file renamed over after it was checked refuses the import, with the way out", async () => {
+  const secret = secretFile();
+  const dl = downloads({
+    "credit.dmn": example("credit-limit-check.dmn"),
+    "credit.tests.yaml": example("credit-limit-check.tests.yaml"),
+    "secret.txt": secret.text,
+  });
+  const swap = swapAfter("credit.tests.yaml", () => renameSync(join(dl, "secret.txt"), join(dl, "credit.tests.yaml")));
+  const im = importer(makeRepo(), source({}, swap));
+  const refused = await im.refused({ source: join(dl, "credit.dmn") });
+  assert.equal(refused.code, "import/changed");
+  assert.match(refused.message, /withTests: false/);
+  assert.deepEqual(files(im.root), [], "nothing written");
+  assert.equal(secret.seen(im.root, refused.message, refused.facts), false);
+});
+
 test(".xml: refused without a target path, landed with a .bpmn or .dmn one, refused with another notation's", async () => {
   const dl = downloads({
     "export.xml": bpmnProcess("exported", "Exported"),
@@ -382,17 +478,18 @@ test(
       assert.deepEqual(im.src.reads, [], "refused before any open");
       // a path swapped for a pipe after the stat: the open does not wait, the open descriptor's stat refuses it
       const started = Date.now();
-      const read = fsImportSource().read(fifo);
+      const read = fsImportSource().read(fifo, "0:0");
       assert.deepEqual(read, { ok: false, reason: "not-a-file", kind: "fifo" });
       assert.ok(Date.now() - started < 2000, "the read did not wait for a writer");
       // a device: told by the stat, and by the open descriptor's stat (a link named .bpmn to one is no model file)
-      assert.deepEqual(fsImportSource().inspect("/dev/zero"), {
-        found: true,
+      const zero = fsImportSource().inspect("/dev/zero");
+      assert.ok(zero.found);
+      assert.deepEqual([zero.kind, zero.real, zero.size], ["device", "/dev/zero", 0]);
+      assert.deepEqual(fsImportSource().read("/dev/zero", zero.id), {
+        ok: false,
+        reason: "not-a-file",
         kind: "device",
-        real: "/dev/zero",
-        size: 0,
       });
-      assert.deepEqual(fsImportSource().read("/dev/zero"), { ok: false, reason: "not-a-file", kind: "device" });
     } finally {
       server.close();
     }
@@ -434,7 +531,9 @@ test("the size cap: MAX_DOC_BYTES, the save path's own; a larger file is refused
   // the descriptor's own check: a smaller cap, read through the adapter
   const small = fsImportSource({ maxBytes: 100 });
   writeFileSync(join(dl, "mid.md"), `# Mid\n\n${"y".repeat(200)}\n`);
-  assert.deepEqual(small.read(join(dl, "mid.md")), { ok: false, reason: "too-large", size: 208 });
+  const mid = small.inspect(join(dl, "mid.md"));
+  assert.ok(mid.found);
+  assert.deepEqual(small.read(join(dl, "mid.md"), mid.id), { ok: false, reason: "too-large", size: 208 });
 });
 
 test("a source inside this repository's own models folder: refused as already here, also through a link", async () => {
@@ -467,7 +566,8 @@ test("on a file system that ignores letter case, the models folder spelled in an
   // what macOS or Windows answers for the same file under another spelling
   const caseless: ImportSource = {
     ...fs,
-    inspect: (p) => (p === spelled ? { found: true, kind: "file", real: spelled, size: 100 } : fs.inspect(p)),
+    inspect: (p) =>
+      p === spelled ? { found: true, kind: "file", real: spelled, size: 100, id: "1:1" } : fs.inspect(p),
     read: () => assert.fail("not read"),
   };
   const refused = await importer(root, Object.assign(caseless, { reads: [] })).refused({ source: spelled });

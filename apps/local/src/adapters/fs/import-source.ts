@@ -2,13 +2,30 @@
  * The source of import_model on disk (ports/import-source.ts): stat for what a
  * path names, and a read that cannot block. A named pipe opened for reading waits
  * for a writer, so the file is opened with O_NONBLOCK where the platform has it
- * (a pipe then opens at once), the open descriptor is fstat'ed (a regular file
- * only, so a path swapped after the stat is refused too), and at most the size
- * cap and one byte are read from that descriptor: a file larger than the cap is
- * never read whole. Windows has no named pipes in the file system and no
+ * (a pipe then opens at once), the open descriptor is fstat'ed, and at most the
+ * size cap and one byte are read from that descriptor: a file larger than the cap
+ * is never read whole. Windows has no named pipes in the file system and no
  * O_NONBLOCK; its devices (NUL, CON) are refused by the stat and the fstat alike.
+ *
+ * The file read is the file that was checked: another process may rename a file
+ * over the path or re-point a link between the look and the read. `inspect` takes
+ * the identity (device and inode) of the real path's own entry, lstat'ed so a link
+ * put there after the realpath is not followed, and the read refuses a descriptor
+ * whose fstat names another file. So the bytes read are those of the file whose
+ * names (the path as given, the real path) the caller checked, or none.
  */
-import { closeSync, constants, fstatSync, openSync, readSync, realpathSync, type Stats, statSync } from "node:fs";
+import {
+  type BigIntStats,
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readSync,
+  realpathSync,
+  type Stats,
+  statSync,
+} from "node:fs";
 
 import type { ImportSource, SourceBytes, SourceEntry, SourceKind } from "../../ports/import-source.ts";
 import { MAX_DOC_BYTES } from "./store.ts";
@@ -21,7 +38,7 @@ export interface ImportSourceOptions {
 }
 
 /** what a stat says a path is */
-function kindOf(stats: Stats): SourceKind {
+function kindOf(stats: Stats | BigIntStats): SourceKind {
   if (stats.isFile()) return "file";
   if (stats.isDirectory()) return "folder";
   if (stats.isFIFO()) return "fifo";
@@ -29,6 +46,9 @@ function kindOf(stats: Stats): SourceKind {
   if (stats.isSocket()) return "socket";
   return "other";
 }
+
+/** a file's identity: the device and the inode (on Windows the volume's serial number and the file index) */
+const idOf = (stats: BigIntStats): string => `${stats.dev}:${stats.ino}`;
 
 const errnoOf = (e: unknown): string => {
   const code = (e as { code?: unknown } | null)?.code;
@@ -44,15 +64,18 @@ export function fsImportSource(options: ImportSourceOptions = {}): ImportSource 
     maxBytes,
     caseInsensitive: options.caseInsensitive ?? false,
     inspect(path: string): SourceEntry {
-      let stats: Stats;
+      let stats: BigIntStats;
       let real: string;
+      let own: BigIntStats;
       try {
-        stats = statSync(path);
+        stats = statSync(path, { bigint: true });
         real = realpathSync.native(path);
+        // the real path's own entry: a link put there since the realpath names itself, never the file it leads to
+        own = lstatSync(real, { bigint: true });
       } catch (e) {
         return { found: false, errno: errnoOf(e) };
       }
-      return { found: true, kind: kindOf(stats), real, size: stats.size };
+      return { found: true, kind: kindOf(stats), real, size: Number(stats.size), id: idOf(own) };
     },
     canonical(path: string): string | undefined {
       try {
@@ -61,7 +84,7 @@ export function fsImportSource(options: ImportSourceOptions = {}): ImportSource 
         return undefined;
       }
     },
-    read(path: string): SourceBytes {
+    read(path: string, id: string): SourceBytes {
       let fd: number;
       try {
         fd = openSync(path, OPEN_FLAGS);
@@ -69,10 +92,12 @@ export function fsImportSource(options: ImportSourceOptions = {}): ImportSource 
         return { ok: false, reason: "unreadable", errno: errnoOf(e) };
       }
       try {
-        const stats = fstatSync(fd);
+        const stats = fstatSync(fd, { bigint: true });
         const kind = kindOf(stats);
         if (kind !== "file") return { ok: false, reason: "not-a-file", kind };
-        if (stats.size > maxBytes) return { ok: false, reason: "too-large", size: stats.size };
+        // another file than the one inspect saw: renamed over the path, or a link re-pointed since
+        if (idOf(stats) !== id) return { ok: false, reason: "changed" };
+        if (stats.size > BigInt(maxBytes)) return { ok: false, reason: "too-large", size: Number(stats.size) };
         // up to the cap and one byte: a file that grew past the cap since the fstat is refused, never read whole
         const buffer = Buffer.allocUnsafe(maxBytes + 1);
         let length = 0;
