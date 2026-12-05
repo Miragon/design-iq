@@ -402,8 +402,9 @@ export class FolderState {
    */
   async resolve(req: { root?: string; write?: boolean; trigger?: string } = {}): Promise<FolderAnswer> {
     const trigger = req.trigger ?? "a tool call";
-    // "${HOME}/x" is the user's spelling, not a value a host left unsubstituted: expanded before `usable` looks
-    const explicit = usable(req.root === undefined ? undefined : expandHome(req.root.trim(), this.#env.home));
+    // the caller's words, not a host's value: no `usable` here, which would drop a "${…}" path for the folder in
+    // use. A blank `root` names no folder; any other is used or refused (#searchFrom), never ignored.
+    const explicit = req.root?.trim() || undefined;
     if (explicit !== undefined) {
       const found = this.#searchFrom(explicit, "root");
       if (!found.ok) return found.missing === undefined ? found : this.#offerFor(found, found.missing, trigger);

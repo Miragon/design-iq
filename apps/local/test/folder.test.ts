@@ -235,6 +235,34 @@ test('"~", "$HOME" and "${HOME}" stand for the server\'s home folder in `root` a
   assert.equal(expandHome("/srv/~/a", "/h"), "/srv/~/a", "only at the start");
 });
 
+test("a `root` that names no usable folder is refused, never dropped for the pinned or detected folder", async () => {
+  const { home, repo } = sandbox();
+  const detected = repo("home/detected");
+  const pinned = repo("home/pinned");
+  const unusable = ["${XDG_DATA_HOME}/elsewhere", "${CLAUDE_PROJECT_DIR}/sub", "~/${X}", join(detected, "${X}")];
+  for (const pin of [undefined, pinned]) {
+    const folders = state({ home, designiqRoot: detected });
+    if (pin !== undefined) assert.ok(folders.pin(pin).ok);
+    for (const root of unusable) {
+      for (const write of [false, true]) {
+        const answer = await folders.resolve({ root, write });
+        assert.ok(
+          !answer.ok && answer.code === "folder/invalid-root",
+          `${root} (write ${write}, pin ${pin ?? "none"}): ${JSON.stringify(answer)}`,
+        );
+      }
+    }
+  }
+  // "${" is no mark of its own: a folder of that name is a folder like any other
+  const literal = join(detected, "processes", "${X}");
+  mkdirSync(literal);
+  const named = await state({ home }).resolve({ root: literal, write: true });
+  assert.ok(named.ok && named.root === detected && named.via === "root", "a real folder named ${X}");
+  // a blank `root` names no folder: the call goes on as without one
+  const blank = await state({ home, designiqRoot: detected }).resolve({ root: "  ", write: true });
+  assert.ok(blank.ok && blank.root === detected && blank.via === "a", "a blank root is no root");
+});
+
 test("the $HOME ceiling: no search reaches the home folder or above it, and neither is ever a root", async () => {
   const { base, home } = sandbox();
   // a stray designiq.yml in the home folder and one above it

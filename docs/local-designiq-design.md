@@ -518,18 +518,22 @@ out of the VM onto the host ([engineering blog][doc-contain], 2026-05-25), and t
   refused, so a stray `designiq.yml` there cannot turn a whole tree into the repository. The
   2026-12-04 run showed a transient root `…/Application Support/Claude/claude-code-spare`, whose
   upward search would otherwise pass through `$HOME`.
-- **A path may start with `~`.** `root`, `use_folder` and `init_content_repo` read `~`, `$HOME`
-  and `${HOME}`, alone or before a separator, as the server's home folder (2026-12-05; before,
-  `~` was refused although the server knows `$HOME`). `~someone` stays unexpanded and is refused
-  as not absolute. The ceiling is unchanged: `~` itself is the home folder and never a content
-  root.
+- **A path may start with `~`.** `root`, `use_folder` and `init_content_repo` read `~`, `$HOME` and
+  `${HOME}`, alone or before a separator, as the server's home folder (2026-12-05; before, `~` was
+  refused although the server knows `$HOME`). `~someone` stays unexpanded and is refused as not
+  absolute, and so is a path that starts with any other variable (`${XDG_DATA_HOME}/x`). The ceiling
+  is unchanged: `~` itself is the home folder and never a content root.
 - **An optional `root` argument wins.** Every folder-bound tool takes `root`, an absolute path.
   Claude in a Code session passes its session folder; the server searches upward from it. Order:
-  `root`, then the `use_folder` pin, then detection. With several candidates and no `root`, the
-  tool answers with the candidate list. When the client offers roots and the chosen repository
-  lies outside all of them, the result says so, and a write there needs the user's yes in
-  designIQ's confirmation form or `root` passed explicitly; after a person's no in that form,
-  `root` does not override it ([Confirmation forms](#confirmation-forms)).
+  `root`, then the `use_folder` pin, then detection. A `root` that names no usable folder (not
+  absolute, missing, no `designiq.yml` there or above) is refused, never dropped for the pin or
+  detection; only a blank one counts as none. Before 2026-12-05 a `root` holding `${` anywhere
+  counted as none (the check meant for a host's unsubstituted value), and the call, writes included,
+  acted on the folder in use. With several candidates and no `root`, the tool answers with the
+  candidate list. When the client offers roots and the chosen repository lies outside all of them,
+  the result says so, and a write there needs the user's yes in designIQ's confirmation form or
+  `root` passed explicitly; after a person's no in that form, `root` does not override it
+  ([Confirmation forms](#confirmation-forms)).
 - **`use_folder(path)`** takes an absolute path or the path of
   `designiq.yml` itself, searches upward and refuses a folder without a `designiq.yml`. Its pin
   survives roots changes. One extension process may serve several conversations (pending B checks
