@@ -203,3 +203,16 @@ test("the gaps the skill and the design list name what the guard's recursive rea
     assert.match(list, /three folder levels/, `${name}: the bounded look below a folder`);
   }
 });
+
+test("the gaps the skill and the design list name the searches that print names only, an oracle like the Edit check", () => {
+  for (const [name, list] of Object.entries(gapLists())) {
+    for (const search of ["files_with_matches", "rg -l", "grep -rl", "git grep -l"]) {
+      assert.ok(list.includes(search), `${name}: names ${search}`);
+    }
+    assert.match(
+      list,
+      /names only[^]*get_outline`?\s+with\s+view\s+`find`/,
+      `${name}: points to get_outline's find view`,
+    );
+  }
+});

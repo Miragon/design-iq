@@ -128,6 +128,10 @@ The rule holds where the hook cannot see, too:
   found", "Found N matches") instead of the guard's. Never use Edit, or any other tool, to test
   whether a model file holds a string; to find an element, `get_outline` with view `find` searches
   ids, names and types.
+- Searches that print names only stay allowed: Grep in files_with_matches mode (its default),
+  `rg -l`, `grep -rl` and `git grep -l`. Each still tells whether a pattern matches a model file.
+  Never use them to probe what a model file says; to find an element, `get_outline` with view
+  `find` searches ids, names and types.
 - A file the user @-mentions, and the selection an IDE integration sends along.
 - Text Claude Code replays itself: Edit results, and its notices that a file changed (a Markdown
   model the server or a modeler changed).

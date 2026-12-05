@@ -356,6 +356,11 @@ The plugin's skill repeats this list for Claude, and the README of `apps/local` 
   string occurs in the file and how often, so deliberate probing could learn a file's text a
   guess at a time. NotebookEdit on a model file is refused by Claude Code itself ("must be a
   Jupyter notebook"), which tells nothing about the text.
+- Searches that print names only, allowed by design: Grep in `files_with_matches` mode (its
+  default), `rg -l`, `grep -rl` and `git grep -l`. No file text comes back, but each tells whether
+  a regular expression matches a model file, so they are the same oracle as the Edit check: probing
+  could learn a file's text a guess at a time. The skill tells Claude not to use them on model
+  text; `get_outline` with view `find` searches ids, names and types.
 - A file the user `@`-mentions (their own choice), and the selection in an open model file that
   an IDE integration sends along.
 - Text Claude Code replays itself: its Edit results and its notices that a file changed, for a
