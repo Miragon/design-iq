@@ -677,7 +677,7 @@ test("a recursive reader whose own exclude options leave the models folder out i
     "tar cf - --exclude processes .",
     "tar -cf - --exclude=./processes .",
     `tar -czf ${dest}/x.tgz --exclude='*/processes' .`,
-    `tar cf - . ${everyExtension((g) => `--exclude='${g}'`)}`,
+    `tar cf - ${everyExtension((g) => `--exclude='${g}'`)} .`,
     "zip -qr - . -x 'processes/*'",
     `zip -r ${dest}/x.zip . -x '*processes*'`,
     "7z a x.7z . -xr!processes",
@@ -804,4 +804,33 @@ test("git clone of a local content repository and git bundle create in one are d
     allowed(bash(command), `standard repo root: ${command}`);
   }
   allowed(bash(`git bundle create ${dest}/x.bundle --all`, outside.root), "no repo: git bundle create");
+});
+
+test("tar's --exclude, --no-recursion and matching options are positional: they count only for the names after them", () => {
+  for (const command of [
+    `tar -cf ${dest}/o.tar . --exclude=processes`,
+    `tar -czf ${dest}/o.tgz . --exclude processes`,
+    `tar -cf ${dest}/o.tar . --no-recursion`,
+    `tar -cf ${dest}/o.tar --no-recursion --recursion .`,
+    `tar --anchored --exclude=processes -cf ${dest}/o.tar .`,
+    `tar --no-wildcards --exclude='proc*' -cf ${dest}/o.tar .`,
+    `tar --no-wildcards-match-slash --exclude='.*s' -cf ${dest}/o.tar .`,
+    `find . -type f | tar --no-recursion -cf ${dest}/o.tar -T -`,
+  ]) {
+    denied(bash(command), `standard repo root: ${command}`);
+  }
+  for (const command of [
+    `tar --anchored --exclude=./processes -cf ${dest}/o.tar .`,
+    `tar --no-wildcards --exclude=processes -cf ${dest}/o.tar .`,
+    `tar --exclude='.*s' -cf ${dest}/o.tar .`,
+    `tar -cf ${dest}/o.tar --no-recursion .`,
+    `tar -cf ${dest}/o.tar --exclude=processes . --exclude=src`,
+  ]) {
+    allowed(bash(command), `standard repo root: ${command}`);
+  }
+  assert.match(
+    bash(`tar -cf ${dest}/o.tar . --exclude=processes`).reason,
+    /--exclude=processes in front of \./,
+    "the reason says that tar's --exclude goes in front of the folder it reads",
+  );
 });

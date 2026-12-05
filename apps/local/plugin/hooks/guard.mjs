@@ -1232,11 +1232,11 @@ class Guard {
         return reasons.reader(plan, hit, path && `in the find that feeds it (-path ${path} -prune -o -print)`);
       }
     }
-    for (const { word, dirs } of plan.sources) {
+    for (const { word, dirs, excludes } of plan.sources) {
       if (isRemote(word)) continue;
       let base = cwd;
       for (const dir of dirs) base = this.abs(dir, base);
-      const hit = this.sourceHit(word, base, plan.excludes);
+      const hit = this.sourceHit(word, base, excludes ?? plan.excludes);
       if (!hit) continue;
       const stored = joinRel(
         hit.spelled
@@ -1245,7 +1245,7 @@ class Guard {
           .replace(/^\.$/, ""),
         hit.rel,
       );
-      const option = hit.rel === "" ? undefined : plan.option?.(posix.basename(hit.rel), stored);
+      const option = hit.rel === "" ? undefined : plan.option?.(posix.basename(hit.rel), stored, hit.spelled || ".");
       return reasons.reader(plan, hit, option);
     }
     return undefined;
@@ -1753,18 +1753,23 @@ function findExclusion(test, pattern, subtree, files) {
  * @property {boolean} subtree a folder it matches is left out with everything in it
  * @property {boolean} files it leaves out the files it matches
  * @property {boolean} [icase] it matches without case
+ * @property {boolean} [anchored] tar --anchored: the whole member name, not a part of it after a "/"
+ * @property {boolean} [literal] tar --no-wildcards: no pattern, the text itself
+ * @property {boolean} [slash] tar: * and ? cross "/" (false after --no-wildcards-match-slash)
  */
 /**
  * @typedef {object} ReaderPlan a program that reads every file below the folders it is given
  * @property {"compares" | "archives" | "copies" | "compresses"} verb
- * @property {{ word: string, dirs: string[] }[]} sources the folders it reads, each with the folders
- *   (tar -C) its word is read from, one after the other
+ * @property {{ word: string, dirs: string[], excludes?: Exclusion[] }[]} sources the folders it reads, each
+ *   with the folders (tar -C) its word is read from, one after the other, and what its exclude options
+ *   leave out there when that is not `excludes` (tar's are positional)
  * @property {boolean} fed it reads the names a pipe hands it (cpio, pax, tar -T -, zip -@, rsync --files-from=-)
+ * @property {boolean} [recurses] it reads a folder it is handed whole (false: the entry alone, as cpio does)
  * @property {Exclusion[]} excludes what its own exclude options leave out
  * @property {Set<number>} patterns the words (indices into its arguments) that are exclude patterns, no paths it reads
  * @property {string[]} [reads] the files it reads besides its sources, out of a word that is no path (an rsync merge rule)
- * @property {(name: string, path: string) => string} [option] its exclude option for the models folder, by
- *   the folder's name and by its path as the program spells it
+ * @property {(name: string, path: string, source: string) => string} [option] its exclude option for the
+ *   models folder, by the folder's name, by its path as the program spells it and by the source it lies in
  * @property {string} [note] what else it can do without reading the files
  */
 /**
@@ -1953,16 +1958,58 @@ function tarPlan(args) {
     p = { options: [...bundled, ...rest.options], operands: rest.operands };
   } else p = parseOptions(args, TAR_VALUE_LETTERS, TAR_VALUE_FLAGS);
   if (!hasOption(p, ["-c", "-r", "-u", "--create", "--append", "--update"])) return undefined;
-  if (hasOption(p, ["--no-recursion"])) return undefined;
+  // GNU tar: --exclude, the options that say how it matches and --no-recursion are positional, they
+  // count for the names after them only (one after the last name only draws a warning)
+  /** @type {{ at: number, e: Exclusion }[]} */
+  const exclude = [];
+  /** @type {{ at: number, on: boolean }[]} */
+  const recursion = [];
+  const mode = { anchored: false, literal: false, slash: true, icase: false };
+  for (const o of [...p.options].sort((a, b) => a.at - b.at)) {
+    const off = o.name.startsWith("--no-");
+    switch (o.name.replace(/^--no-/, "--")) {
+      case "--anchored":
+        mode.anchored = !off;
+        break;
+      case "--wildcards":
+        mode.literal = off;
+        break;
+      case "--wildcards-match-slash":
+        mode.slash = !off;
+        break;
+      case "--ignore-case":
+        mode.icase = !off;
+        break;
+      case "--recursion":
+        recursion.push({ at: o.at, on: !off });
+        break;
+      case "--exclude":
+        if (o.value !== undefined && !off) exclude.push({ at: o.at, e: { ...excluding(o.value, "tar"), ...mode } });
+        break;
+      default:
+    }
+  }
+  const recursesAt = (/** @type {number} */ at) => recursion.reduce((on, r) => (r.at < at ? r.on : on), true);
+  const excludesAt = (/** @type {number} */ at) => exclude.filter((x) => x.at < at).map((x) => x.e);
   const moves = optionValues(p, ["-C", "--directory"]);
-  const exclude = optionValues(p, ["--exclude"]);
+  const lists = optionValues(p, ["-T", "--files-from"]).filter((o) => o.value === "-" || o.value === "/dev/stdin");
+  const list = lists[0];
   return {
     verb: "archives",
-    sources: p.operands.map((o) => ({ word: o.word, dirs: moves.filter((m) => m.at < o.at).map((m) => m.value) })),
-    fed: optionValues(p, ["-T", "--files-from"]).some((o) => o.value === "-" || o.value === "/dev/stdin"),
-    excludes: exclude.map((o) => excluding(o.value, "tar")),
-    patterns: new Set(exclude.map((o) => o.at)),
-    option: (name) => `with --exclude=${name}`,
+    // a name read without recursion is that entry alone: a folder's, without what it holds
+    sources: p.operands
+      .filter((o) => recursesAt(o.at))
+      .map((o) => ({
+        word: o.word,
+        dirs: moves.filter((m) => m.at < o.at).map((m) => m.value),
+        excludes: excludesAt(o.at),
+      })),
+    fed: list !== undefined,
+    recurses: list === undefined || recursesAt(list.at),
+    excludes: list === undefined ? [] : excludesAt(list.at),
+    patterns: new Set(exclude.map((x) => x.at)),
+    option: (name, _path, source) =>
+      `with --exclude=${name} in front of ${source} (tar applies an --exclude to the names after it only)`,
   };
 }
 
@@ -2160,9 +2207,13 @@ function excludedBy(e, spelled, rel) {
       // a base name: diff -x and find -name
       return test(e.pattern, last, false);
     case "tar": {
-      // GNU tar: the member name, or any part of it after a "/"; * crosses "/"; a trailing "/" matches nothing
+      // GNU tar: the member name, or any part of it after a "/" (unless --anchored); * crosses "/" (unless
+      // --no-wildcards-match-slash); --no-wildcards compares literally; a trailing "/" matches nothing
       const member = joinRel(word.replace(/^\/+/, "").replace(/\/+$/, ""), rel);
-      return suffixes(member).some((s) => test(e.pattern, s, true));
+      const fold = (/** @type {string} */ s) => (e.icase || FOLD ? s.toLowerCase() : s);
+      return (e.anchored ? [member] : suffixes(member)).some((s) =>
+        e.literal ? fold(s) === fold(e.pattern) : test(e.pattern, s, e.slash !== false),
+      );
     }
     case "rsync":
     case "7z-r": {
