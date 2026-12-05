@@ -286,23 +286,54 @@ run yet.
   repository, it is denied unless its own exclude options leave the models folder (or every model
   extension) out: `diff -r` (`-x`), `tar`, `bsdtar` and `gtar` making or adding to an archive
   (`--exclude`, `-C` followed), `zip -r` (`-x 'processes/*'`), `7z a` (`-xr!`), `pax -w`, `cpio -o`
-  and `-p` and the other archivers fed by `find` (its `-prune`), `rsync` (`--exclude`, but no include
-  rule; a model file a merge rule names is denied, as any word that names one), `cp -r`, `scp -r`,
-  `ditto`, `gzip`, `pigz`, `bzip2`, `xz`, `zstd` and `lz4` with `-r`, a `git clone` of a local path
-  (`file://`, its `.git`) and `git bundle create`. A copy is denied too: read in the same command
-  it does not exist when the hook runs, and a copy of the models outside the repository is guarded
-  nowhere. An exclude counts as the program applies it (GNU `tar` matches no trailing `/`, `zip -x`
-  matches the stored path of each file); a glob counts as far as its segments can name a folder on
-  the way to the models folder. `diff -rq` prints names only, and plain `diff` of two folders
-  compares only the files directly in them, so both stay allowed, as do copies of folders that hold
-  no content repository and clones of remote URLs.
+  and `-p` and the other archivers fed by `find` (its `-prune`), `rsync` with `-r` or `-a` (its
+  filter rules; a model file a merge rule names is denied, as any word that names one), `cp -r`,
+  `scp -r`, `ditto`, `gzip`, `pigz`, `bzip2`, `xz`, `zstd` and `lz4` with `-r`, a `git clone` of a
+  local path (`file://`, its `.git`), `git fetch`, `pull` and `push` between a content repository
+  and a local folder, `git diff --no-index` and `git bundle create`. A copy or an archive of a
+  content repository's `.git` is denied too: its objects hold every committed model. A copy is
+  denied as well: read in the same command it does not exist when the hook runs, and a copy of the
+  models outside the repository is guarded nowhere. `diff -rq` and a dry run of `rsync` print names
+  only, plain `diff` of two folders compares only the files directly in them, and a glob that
+  cannot reach as deep as the models folder's files (`*.md` at the root) names none of them, so
+  these stay allowed, as do copies of folders that hold no content repository and clones of remote
+  URLs. The guard reads the command as the programs and bash do:
+  - Options: a long option's unambiguous prefix (`tar --cre`, `cp --rec`, `diff --recur`), and
+    the options `TAR_OPTIONS`, `ZIPOPT`, `GZIP` and `PIGZ` put in front of the program's words
+    (the session's, an `export` or assignment earlier in the command, those in front of the
+    program).
+  - Excludes as the program applies them: GNU `tar`'s `--exclude`, `--no-recursion` and matching
+    options (`--anchored`, `--no-wildcards`, `--no-wildcards-match-slash`) count for the names
+    after them only, and a trailing `/` matches nothing; `zip -x` matches the stored path of each
+    file, its `*` within one folder level after `-ws`, as a name after `-nw`; `rsync` applies its
+    filter rules in order and the first that matches decides (`!` and `clear` empty the list, an
+    include that can name a model file lets one through, a rule that ends in `/` matches folders
+    only, `-R` keeps the source's path).
+  - Sources: `tar --add-file`, `7z -i`, a `zip -R` or `7z -r` pattern at every depth below its
+    folder, `rsync -d` the top of a folder; a glob counts as far as its segments can name a folder
+    on the way to the models folder.
+  - The shell: `$PWD`, `~+` and `~-`, `$'...'`, the folder the shell is in (a subshell's `cd` ends
+    with it, a failing `cd` leaves it where it was, `cd -`, `pushd`, `popd`), wrappers and their
+    options (`sudo -u`, `env -C`, `env -S`, `timeout -s`, `setsid`, `busybox`), a shell's code
+    (`bash -lc`, `sh -c --`, `. /dev/stdin`), the functions and aliases the command defines, and
+    names an `echo`, a here-string, `/dev/fd/0` or a process substitution hands the reader or
+    `xargs`.
+  - `find`: a reader it hands folders (`-T -`, `xargs`, `-exec ... {}`, a shell's code that gets
+    them) reads each whole, so the find has to print files only (`-type f`), as far as its
+    `-maxdepth` and `-mindepth` reach.
+  - Links: a reader that follows symbolic links (`zip`, `7z` and `diff -r` unless told not to,
+    `tar -h`, `cp -L`, `rsync -L`, `-k` and `--copy-unsafe-links`, `pax -L`, `cpio -L`, `find -L`)
+    is held to where a link below its folder leads; `ln -s` reads a relative target from the
+    link's folder.
+
 - **git.** It denies git subcommands that print patches or blobs (`diff`, `show`, `log -p`,
   `stash show -p`, `blame`, `grep`, `cat-file -p` and `--batch`, `fast-export`, `add -p`) unless
   they carry `--stat`, `--name-only` or `--name-status` or a pathspec that leaves out the models
   folder, and points to `git diff --stat` plus `get_outline` and `validate`: Claude runs `git diff`
   routinely to write commit messages. Run from a folder above a content repository, git is held
   to the content repositories its working tree holds below (one with a `.git` of its own is
-  another repository and left out).
+  another repository and left out). An alias given with `-c alias.NAME=...` runs what it names,
+  and `--git-dir`, `--work-tree`, `GIT_DIR` and `GIT_WORK_TREE` name the repository git reads.
 - **The validator** (its bin `designiq-validate`, also when started through `npx`) stays allowed only
   with `--sanitize`, which prints each finding as its severity, file, line and rule id without
   its message, since a parser's message can quote the source ([Server
@@ -343,12 +374,20 @@ The plugin's skill repeats this list for Claude, and the README of `apps/local` 
   `git worktree add` or `git checkout-index --prefix`. A copy of a local content repository
   is denied for that reason ([Guard hook](#guard-hook), recursive readers); these are not.
 - Names an archiver or a copier reads from a list file or from a program other than `find`
-  (`git ls-files | cpio -o`, `tar -T list.txt`, `rsync --files-from=list.txt`).
+  (`git ls-files | cpio -o`, `tar -T list.txt`, `rsync --files-from=list.txt`, `7z a x.7z @list.txt`
+  or `-i@list.txt`).
 - Programs that read or copy a whole folder beyond those the guard knows, such as `jar`,
   `rclone`, `mkisofs`, `npm pack` or `docker build`, and a `git clone` of a bare repository,
   which has no `designiq.yml` to find.
 - A content repository more than three folder levels below the folder a search, a `find` or a
-  recursive reader is given, where the guard stops looking ([Guard hook](#guard-hook)).
+  recursive reader is given, where the guard stops looking ([Guard hook](#guard-hook)), and a
+  symbolic link that deep below the folder of a reader that follows links. A search that follows
+  links (`grep -R`, `rg -L`) is not held to where they lead.
+- What the shell brings from outside the command: functions and aliases from the user's profile
+  (Claude Code runs Bash with a snapshot of them), variables set there that a reader takes options
+  from (`TAR_OPTIONS`, `ZIPOPT`), git aliases from a config file or `--config-env`, and a git remote
+  an earlier command added that names a local folder. The guard knows those the command itself
+  defines and the variables of the process that runs the hook.
 - Claude Code's own checks of a tool's input, which run before the guard and every other
   PreToolUse hook (Claude Code 2.1.336, host test of 2026-12-05). An Edit whose `old_string` is
   missing from a model file gets "String to replace not found in file.", one that occurs more
