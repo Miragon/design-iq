@@ -95,6 +95,8 @@ export interface SessionOptions {
   readonly extraArgs?: readonly string[];
   /** start this instead of src/server.ts (a built bundle); its arguments are taken as given */
   readonly launch?: { readonly command: string; readonly args: readonly string[] };
+  /** the client's name in initialize (clientInfo.name), as a host names its connection; default designiq-local-test */
+  readonly clientName?: string;
 }
 
 let fixtureWidgets: string | undefined;
@@ -172,7 +174,7 @@ export class Session {
     if (opts.roots !== undefined) capabilities.roots = { listChanged: opts.listChanged ?? true };
     if (opts.elicit !== undefined) capabilities.elicitation = { form: {} };
     if (opts.ui) capabilities.extensions = UI_EXTENSION;
-    const client = new Client({ name: "designiq-local-test", version: "0.0.0" }, { capabilities });
+    const client = new Client({ name: opts.clientName ?? "designiq-local-test", version: "0.0.0" }, { capabilities });
     const session = new Session(label, client, stderr, recorded, [...(opts.roots ?? [])]);
     if (opts.roots !== undefined) {
       client.setRequestHandler("roots/list", async () => ({

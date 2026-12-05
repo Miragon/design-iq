@@ -276,7 +276,8 @@ tests](#ci-tests)).
 
 Claude Code hands a tool's `structuredContent` to the model instead of its text
 ([quickstart][doc-quickstart]). A model-visible tool's `structuredContent` therefore repeats what
-its text says (hint, path, notation, counts, `uiDeclared`) and nothing more. An app-only result
+its text says (hint, path, notation, counts, `uiDeclared`, the client name and connection) and
+nothing more. An app-only result
 carries the file text in its text block only, without `structuredContent`: the widgets read the
 first text block (`unwrapToolResult`) anyway, and Desktop is reported to strip
 `structuredContent` on the way to a view ([ext-apps#696][ea696]). The spikes put the text in
@@ -840,6 +841,22 @@ The result starts "Opened `<path>` (Wardley, N lines)." and then:
 - in the `plugin` kind, which has no app-only tools ([Registration and the
   kind](#registration-and-the-kind)), that no modeler will show here and the user should open the
   model in Claude Desktop with the designIQ local desktop extension.
+
+In the `mcpb` kind the hint is also worded by the connection, which the client's name in
+`initialize` names (`whereami` shows it):
+
+- a client named `local-agent-mode-*` (Desktop's unified Chat and Cowork) never reads a `ui://`
+  resource ([claude-ai-mcp#1133][cam1133]), so the hint says "The modeler does not show over this
+  connection" and tells Claude to suggest the Code tab or an incognito chat, whatever the client
+  declares (state `not-on-this-connection`);
+- a client named `claude-ai` (the classic chat) may mount the widget of a new chat only with the
+  next turn ([claude-code#108122][cc108122]), so the "may show" hint adds "In a new chat it may
+  show only after the user's next message."
+
+Both are inferred from reports and are to be worded again after check K3 (the modeler per
+surface, with the client name `whereami` shows). The result's `structuredContent` states them:
+`client` (the name), `connection` (`local-agent-mode`, `claude-ai` or `other`), `modeler` (the
+state) and `mayShowAfterNextMessage`, besides the hint itself.
 
 It answers the 2026-12-03 runs, where Claude claimed an open modeler and improvised. Verified:
 self-test; Claude relayed the declared hint on the user's Mac (2026-12-04).
