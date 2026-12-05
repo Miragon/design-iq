@@ -206,7 +206,8 @@ test(
     assert.match(long, /no network calls/, "no network");
     assert.match(long, /never hands Claude a model file's text/, "the hard rule in plain words");
     assert.match(long, /Code tab/, "where the modelers show");
-    assert.match(long, /unified Chat or in Cowork/, "and where they do not");
+    assert.match(long, /in a new chat perhaps only after your next message/, "a new chat's first turn");
+    assert.match(long, /Reports say they do not show in some unified Chat or Cowork sessions/, "where they may not");
   },
 );
 

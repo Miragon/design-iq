@@ -6,11 +6,14 @@
  * text: "Opened <path> (<notation>, N lines)." and then, worded per kind, per the
  * client's declared io.modelcontextprotocol/ui capability and per the connection the
  * client's name stands for, whether a modeler can show. Cowork and bridged routes
- * declare the capability without rendering, so the mcpb hint stays conditional; Claude
- * Desktop's unified Chat and Cowork connect as local-agent-mode-*, which never reads a
- * ui:// resource (claude-ai-mcp#1133), and its classic chat as claude-ai, where a new
- * chat may mount the widget only with the next message (claude-code#108122). Both are
- * inferred from reports, not verified. The widget learns the folder's root id from its
+ * declare the capability without rendering, so the mcpb hint stays conditional. Claude
+ * Desktop runs a tool over a connection named local-agent-mode-* in its unified Chat and
+ * Cowork, and in a new chat too: there the modeler is reported to show from the user's
+ * next message on, read over the claude-ai connection (claude-code#108122), and in some
+ * cloud sessions not at all (claude-ai-mcp#1133), while a local Cowork session showed
+ * it. The name does not tell these apart, so the hint never says that the modeler
+ * cannot show; it tells Claude to ask for the next message first. All of it is inferred
+ * from reports, not verified. The widget learns the folder's root id from its
  * first read (ContentWire.repo); the result's _meta["designiq/repo"] carries it too, as
  * a bonus for hosts that pass result _meta on.
  *
@@ -36,12 +39,13 @@ import { modelResult, type ToolResult } from "./results.ts";
 import type { ServedWidget } from "./widgets.ts";
 
 /** whether and where a modeler can show, as the hint words it */
-export type ModelerState = "may-show" | "may-not-show" | "not-on-this-connection" | "no-widget" | "plugin";
+export type ModelerState = "may-show" | "may-not-show" | "no-widget" | "plugin";
 
 /**
  * The connection a client's name (clientInfo.name) stands for, as far as the hint
- * words it: Claude Desktop's unified Chat and Cowork (local-agent-mode-*), which never
- * render a local server's modeler, its classic chat (claude-ai), or another client.
+ * words it: the one Claude Desktop runs a tool over in its unified Chat, in Cowork and
+ * in a new chat (local-agent-mode-*), the classic chat's own (claude-ai), or another
+ * client. No name says that a modeler cannot show.
  */
 export type Connection = "local-agent-mode" | "claude-ai" | "other";
 
@@ -51,16 +55,18 @@ export function connectionOf(clientName: string | undefined): Connection {
   return "other";
 }
 
-export function modelerState(kind: Kind, served: boolean, declared: boolean, connection: Connection): ModelerState {
+export function modelerState(kind: Kind, served: boolean, declared: boolean): ModelerState {
   if (kind === "plugin") return "plugin";
   if (!served) return "no-widget";
-  if (connection === "local-agent-mode") return "not-on-this-connection";
   return declared ? "may-show" : "may-not-show";
 }
 
-/** the hint adds that a new chat may show the modeler only after the user's next message */
+/**
+ * the hint adds that a new chat may show the modeler only after the user's next message,
+ * and that Claude asks for one before it gives up (claude-code#108122)
+ */
 export const mayShowAfterNextMessage = (state: ModelerState, connection: Connection): boolean =>
-  state === "may-show" && connection === "claude-ai";
+  state === "may-show" && connection === "local-agent-mode";
 
 /** the model-visible answer of an open_* tool */
 export function openHint(
@@ -73,19 +79,14 @@ export function openHint(
   const opened = `Opened ${path} (${label}, ${lines} ${lines === 1 ? "line" : "lines"}).`;
   switch (state) {
     case "may-show":
-      return (
-        `${opened} The modeler shows beside the chat if this app renders MCP Apps. ` +
-        (mayShowAfterNextMessage(state, client.connection)
-          ? "In a new chat it may show only after the user's next message. "
-          : "") +
-        "If the user sees no modeler, say so; never read or print the file yourself."
-      );
-    case "not-on-this-connection":
-      return (
-        `${opened} The modeler does not show over this connection (${client.name ?? "local-agent-mode"}): Claude ` +
-        "Desktop's unified Chat and Cowork do not render designIQ's modelers. Tell the user so and suggest the Code " +
-        "tab or an incognito chat, where it shows; never read or print the file yourself."
-      );
+      return mayShowAfterNextMessage(state, client.connection)
+        ? `${opened} The modeler shows beside the chat if this app renders MCP Apps. Over this connection ` +
+            `(${client.name ?? "local-agent-mode"}), reports say Claude Desktop shows it in a new chat only after ` +
+            "the user's next message, and in some unified Chat or Cowork sessions not at all. If the user sees no " +
+            "modeler, ask them to send any message and call this tool again then; if it still does not show, say " +
+            "so and suggest the Code tab or an incognito chat; never read or print the file yourself."
+        : `${opened} The modeler shows beside the chat if this app renders MCP Apps. ` +
+            "If the user sees no modeler, say so; never read or print the file yourself.";
     case "may-not-show":
       return (
         `${opened} This client did not declare MCP Apps support (io.modelcontextprotocol/ui), so the modeler may ` +
@@ -156,7 +157,7 @@ export function registerOpenTools(server: McpServer, tc: ToolContext, served: re
         const declared = tc.uiDeclared();
         const client = tc.server.server.getClientVersion()?.name;
         const connection = connectionOf(client);
-        const state = modelerState(deps.kind, servedWidget !== undefined, declared, connection);
+        const state = modelerState(deps.kind, servedWidget !== undefined, declared);
         const hint = openHint(state, path, label, lines, { name: client, connection });
         return modelResult(
           `${hint}${folderLine(at)}${outsideNote(at)}`,

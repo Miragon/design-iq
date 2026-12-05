@@ -92,22 +92,24 @@ permission prompt, or into a folder iCloud Drive or OneDrive syncs.
 The modelers are MCP Apps, which Claude Desktop shows beside the chat only on some of its
 surfaces:
 
-| Where             | Modeler | The tools |
-| ----------------- | ------- | --------- |
-| The Code tab      | shows   | work      |
-| The classic chat  | shows   | work      |
-| An incognito chat | shows   | work      |
-| The unified Chat  | no      | work      |
-| Cowork            | no      | work      |
+| Where             | Modeler                                                                                       | The tools |
+| ----------------- | --------------------------------------------------------------------------------------------- | --------- |
+| The Code tab      | shows                                                                                         | work      |
+| The classic chat  | shows; in a new chat perhaps only after your next message                                     | work      |
+| An incognito chat | shows, as reported                                                                            | work      |
+| The unified Chat  | reported to show only after your next message, or not at all                                  | work      |
+| Cowork            | reported not to show in a session that runs in the cloud, and to show in one on your computer | work      |
 
-Where no modeler shows, designIQ local says so in its answer, and Claude suggests the Code tab or
-an incognito chat. In a new classic chat the modeler may show only after your next message. A
-Code session started from the new-session screen may lack the extension's tools
+Where no modeler shows, Claude asks you to send another message, which is often enough in a new
+chat ([claude-code#108122](https://github.com/anthropics/claude-code/issues/108122)), and
+otherwise suggests the Code tab or an incognito chat. A Code session started from the
+new-session screen may lack the extension's tools
 ([claude-code#113877](https://github.com/anthropics/claude-code/issues/113877)).
 
-The table is what designIQ's own runs and public reports showed in December 2026. Claude Desktop
-changes often; `whereami` names the connection a chat uses (its client name), which helps when a
-report on GitHub needs it.
+The table is what designIQ's own runs (the Code tab, the classic chat) and public reports (the
+rest, [claude-ai-mcp#1133](https://github.com/anthropics/claude-ai-mcp/issues/1133) for Cowork)
+showed in December 2026. Claude Desktop changes often; `whereami` names the connection a chat
+uses (its client name), which helps when a report on GitHub needs it.
 
 ## Update
 
@@ -165,7 +167,7 @@ chosen, the designIQ workspace and the recent folders.
 
 | What you see                           | What helps                                                                                                                                                      |
 | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| No modeler shows                       | See [Where the modelers show](#where-the-modelers-show); open the model in the Code tab or an incognito chat.                                                   |
+| No modeler shows                       | Send any message and ask again; otherwise open the model in the Code tab or an incognito chat ([Where the modelers show](#where-the-modelers-show)).            |
 | Claude finds no designIQ tools         | Check that designIQ local is on in Settings > Extensions. In a Code session, see [claude-code#113877](https://github.com/anthropics/claude-code/issues/113877). |
 | Claude asks for a folder each time     | Several recent folders exist and the chat names none: say which one, or start in the Code tab with the project open.                                            |
 | Claude says the widget key was rotated | Quit and reopen Claude Desktop; turning the extension off and on may keep the old process.                                                                      |
