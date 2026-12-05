@@ -32,6 +32,13 @@ export const INSTRUCTIONS = [
   "To read a model: `list_models` lists them; `get_outline` shows one as a compact outline within a budget, " +
     "with views for one element, its neighbours, a container, a search, a range of DMN rules or one Markdown " +
     "section; `validate` checks one model or all of them. `create_model` makes a new model of any notation.",
+  "To bring in a model file from elsewhere on this computer (a download, an export of another tool, a file the " +
+    "user attached to the chat): never read an attached model file or paste its text into a tool. Ask the user " +
+    "for the file's path instead (on a Mac in Finder: right-click the file, hold Option and choose \"Copy … as " +
+    'Pathname"; on Windows in Explorer: hold Shift, right-click the file and choose "Copy as path"), then call ' +
+    "`import_model` with that path as its source. It copies the file into the models folder under a free name " +
+    "(a .xml from a BPMN or DMN tool needs a `path` ending in .bpmn or .dmn) and answers the outline, never the " +
+    "file's text. For a whole folder of models, call `use_folder` with it instead.",
   "To change a model, by notation: a BPMN process with `edit_model`, operations on its element ids " +
     "(`describe_operations` lists them; `layout_model` tidies or redraws the diagram); a Wardley Map, an Event " +
     "Storming board or a Markdown document with `edit_text`, one exact replacement whose find you copy from " +

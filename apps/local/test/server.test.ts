@@ -37,6 +37,7 @@ import { bpmnProcess, canary, makeRepo } from "./fixtures.ts";
 import {
   APP_ONLY,
   type ElicitAnswer,
+  EXAMPLE,
   exampleCopy,
   FILE_SYNTAX,
   homeDir,
@@ -61,6 +62,7 @@ const MODEL_VISIBLE = [
   "list_models",
   "validate",
   "create_model",
+  "import_model",
   "get_outline",
   "edit_text",
   "edit_model",
@@ -195,6 +197,7 @@ const EFFECT: Readonly<Record<string, "read" | "write" | "state">> = {
   list_models: "read",
   validate: "read",
   create_model: "write",
+  import_model: "write",
   get_outline: "read",
   edit_text: "write",
   edit_model: "write",
@@ -214,7 +217,7 @@ const EFFECT: Readonly<Record<string, "read" | "write" | "state">> = {
 test("every tool has a title and annotations that say what it does: reads read only, writes destructive", async () => {
   const s = sessions.find((x) => x.label === "mcpb ui")!;
   const { tools } = await s.client.listTools();
-  assert.equal(tools.length, 26, "21 model-visible tools and 5 app-only ones");
+  assert.equal(tools.length, 27, "22 model-visible tools and 5 app-only ones");
   assert.deepEqual(tools.map((t) => t.name).sort(), Object.keys(EFFECT).sort(), "every tool has its effect named here");
   for (const t of tools) {
     const a = t.annotations ?? {};
@@ -228,6 +231,15 @@ test("every tool has a title and annotations that say what it does: reads read o
     assert.equal(a.destructiveHint, effect === "write", `${t.name}: destructiveHint for a tool that writes files`);
     if (effect === "read") assert.equal(a.idempotentHint, true, `${t.name}: a read is idempotent`);
   }
+  // import_model never writes over a file, and the same file again is "already imported"
+  const imported = tools.find((t) => t.name === "import_model");
+  assert.equal(imported?.title, "Import a model file into designIQ");
+  assert.deepEqual(imported?.annotations, {
+    readOnlyHint: false,
+    destructiveHint: true,
+    idempotentHint: true,
+    openWorldHint: false,
+  });
 });
 
 test("descriptions name designIQ (open_* also the notation and 'modeler'); full plugin tool names fit 128 characters without dots", async () => {
@@ -598,6 +610,136 @@ test("list_models, validate and create_model answer counts, names and sanitized 
   assert.match(created.text, /open_wardley_modeler/, "create_model names the modeler");
   assert.ok(existsSync(join(content, "processes/wardley/tea.owm")), "create_model wrote the file");
   rmSync(join(content, "processes/wardley"), { recursive: true });
+});
+
+/** what import_model's structuredContent says */
+interface ImportStructured {
+  source: string;
+  path: string;
+  root: string;
+  repo: string;
+  notation: string;
+  renamed: boolean;
+  alreadyImported: boolean;
+  taken?: string;
+  errors: number;
+  warnings: number;
+  diagnostics: string[];
+  tests?: { source: string; path: string };
+  testsNotImported?: { source: string; path: string; code: string };
+  otherRepo?: string;
+  via?: "e";
+  open: string | null;
+  outline: { text: string; truncated: boolean } | null;
+  outlineRefused?: string;
+}
+
+/** import_model's text, rebuilt from its structuredContent alone: the text says nothing structuredContent leaves out */
+function importText(s: ImportStructured): string {
+  const label = byId(s.notation)!.label;
+  const n = (k: number, word: string): string => `${k} ${word}${k === 1 ? "" : "s"}`;
+  const counts = `${n(s.errors, "error")}, ${n(s.warnings, "warning")}`;
+  return [
+    s.alreadyImported
+      ? `Already imported: ${s.path} in ${s.root} holds the same text as ${s.source} (${label}), so nothing was ` +
+        `written: ${counts}.`
+      : `Imported ${s.source} as ${s.path} in ${s.root} (${label}): ${counts}.`,
+    ...(s.taken !== undefined
+      ? [
+          `${s.taken} is taken in the models folder (another file, or a ${label} model of that name), so the new name is ${s.path}.`,
+        ]
+      : []),
+    ...s.diagnostics.map((d) => `- ${d}`),
+    ...(s.errors > 0
+      ? ["With errors, the modeler may not open it; validate lists them, and the user fixes them in the modeler."]
+      : []),
+    ...(s.tests ? [`Its test file came along: ${s.tests.source} as ${s.tests.path}; validate runs its cases.`] : []),
+    ...(s.testsNotImported
+      ? [`Its test file ${s.testsNotImported.source} did not come along (${s.testsNotImported.code}).`]
+      : []),
+    ...(s.otherRepo !== undefined
+      ? [
+          `Note: ${s.source} lies in another designIQ folder, ${s.otherRepo}; to work on its models there instead ` +
+            "of on this copy, call use_folder with that folder.",
+        ]
+      : []),
+    ...(s.open !== null ? [s.open] : []),
+    ...(s.via === "e"
+      ? [`Folder: ${s.root} (the only recent designIQ folder, as none was named; pass \`root\` for another)`]
+      : []),
+    s.outline !== null
+      ? `Outline:\n${s.outline.text}`
+      : `No outline: ${s.path} does not read as ${label} (${s.outlineRefused}); validate says why.`,
+  ].join("\n");
+}
+
+test("import_model: structuredContent states every fact of its text, in both kinds; the outline, never the file", async () => {
+  const other = realpathSync.native(
+    makeRepo({ "processes/shared.storm": "title Shared\nevent Order Placed [10, 10]\n" }),
+  );
+  const dl = tempDir("designiq-downloads-");
+  const files: Record<string, string> = {
+    "order-to-cash.bpmn": bpmnProcess("o2c", "Another order to cash"),
+    "legacy.bpmn": bpmnProcess("legacy", "Legacy", '\n    <bpmn:task id="Task_2" name="Ship order" />'),
+    "credit.dmn": disk(EXAMPLE, DMN),
+    "credit.tests.yaml": disk(EXAMPLE, "processes/credit-limit-check.tests.yaml"),
+    "notes.md": "# Notes\n\nSome text.\n",
+  };
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(dl, name), text);
+  for (const [kind, open_] of [
+    ["plugin", /^open_modeler names it; its modeler shows in Claude Desktop/],
+    ["mcpb", /^open_modeler shows it to the user in the modeler\.$/],
+  ] as const) {
+    const root = realpathSync.native(exampleCopy(`import-${kind}`));
+    const s = await open(`import ${kind}`, { kind, env: { DESIGNIQ_ROOT: root } });
+    const calls: Array<[string, Record<string, unknown>]> = [
+      ["a taken name", { source: join(dl, "order-to-cash.bpmn") }],
+      ["the same file again", { source: join(dl, "order-to-cash.bpmn") }],
+      ["errors", { source: join(dl, "legacy.bpmn") }],
+      ["a decision and its tests", { source: join(dl, "credit.dmn") }],
+      ["a document, no modeler", { source: join(dl, "notes.md"), path: "processes/docs/notes.md" }],
+      ["another repository", { source: join(other, "processes", "shared.storm") }],
+    ];
+    const got = new Map<string, ImportStructured>();
+    for (const [label, args] of calls) {
+      const answer = await s.call("import_model", args);
+      assert.equal(answer.isError, false, `${kind} ${label}: ${String(answer.structured?.code ?? "")}`);
+      const st = answer.structured as unknown as ImportStructured;
+      assert.equal(st.root, root, `${kind} ${label}: the folder`);
+      assert.equal(st.repo, rootIdOf(root), `${kind} ${label}: the root id`);
+      assert.equal(answer.text, importText(st), `${kind} ${label}: the text is its structuredContent`);
+      assert.ok(st.outline !== null && st.outline.text.length > 0, `${kind} ${label}: an outline`);
+      got.set(label, st);
+    }
+    const taken = got.get("a taken name")!;
+    assert.equal(taken.alreadyImported, false);
+    assert.equal(taken.path, "processes/order-to-cash-2.bpmn");
+    assert.equal(taken.taken, BPMN);
+    assert.match(String(taken.open), open_, `${kind}: the open line`);
+    const again = got.get("the same file again")!;
+    assert.equal(again.alreadyImported, true);
+    assert.equal(again.path, "processes/order-to-cash-2.bpmn");
+    const decision = got.get("a decision and its tests")!;
+    assert.deepEqual(decision.tests, { source: join(dl, "credit.tests.yaml"), path: "processes/credit.tests.yaml" });
+    assert.equal(got.get("another repository")!.otherRepo, other);
+    const legacy = got.get("errors")!;
+    assert.equal(legacy.errors, 3, "a task without flows and without its shape");
+    assert.ok(legacy.diagnostics.includes("bpmn/di: bpmn/di finding (Task_2)"), "the missing shape, sanitized");
+    assert.equal(got.get("a document, no modeler")!.open, null);
+    // a refusal: its code, its message and its facts in structuredContent, the folder line in both
+    const refused = await s.call("import_model", { source: join(dl, "nothing.bpmn") });
+    assert.equal(refused.isError, true);
+    assert.equal(refused.structured?.code, "import/not-found");
+    assert.equal(refused.structured?.message, refused.text);
+    assert.equal(refused.structured?.source, join(dl, "nothing.bpmn"));
+    assert.equal(refused.structured?.root, root);
+    assert.ok(refused.text.endsWith(`\nFolder: ${root}`), `${kind}: the refusal names the folder`);
+    // the imported text crossed no wire: the BPMN's process name is the outline's, the text's XML is nowhere
+    for (const r of recorded.filter((x) => x.where.startsWith(`import ${kind} import_model`))) {
+      assert.ok(!r.text.includes("<bpmn:") && !r.text.includes("bpmndi"), `${r.where}: no XML`);
+      assert.ok(!r.text.includes("Some text."), `${r.where}: no document text`);
+    }
+  }
 });
 
 // ── the folder ──────────────────────────────────────────────────────────────
