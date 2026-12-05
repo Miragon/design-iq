@@ -1031,6 +1031,12 @@ const reasons = {
           : "Name only folders that do not hold the models folder."
     }${plan.note ? ` ${plan.note}` : ""} list_models, get_outline and validate (designIQ local) show what the ` +
     `models hold. ${RULE}`,
+  /** @param {ReaderPlan} plan @param {string} gitDir @param {Repo} repo */
+  gitFolder: (plan, gitDir, repo) =>
+    `designIQ blocked this command: it ${plan.verb} ${gitDir}, the git folder of the designIQ content repository ` +
+    `${repo.root}. Its objects hold every model file ever committed, and git show in a copy prints them past the ` +
+    `guard. Work in the repository itself: list_models, get_outline and validate (designIQ local) show what the ` +
+    `models hold. ${RULE}`,
   /** @param {string} what @param {Repo} repo */
   gitCopy: (what, repo) =>
     `designIQ blocked ${what}: it copies the model files in the models folder ${repo.modelsRel} of the designIQ ` +
@@ -1739,7 +1745,12 @@ class Guard {
       let base = cwd;
       for (const dir of dirs) base = this.abs(dir, base, cwd);
       const hit = this.sourceHit(word, base, excludes ?? plan.excludes, cwd);
-      if (!hit) continue;
+      if (!hit) {
+        // a copy or an archive of a content repository's .git: its objects hold every committed model
+        const git = plan.verb === "compares" ? undefined : this.gitSourceHit(word, base, cwd);
+        if (git) return reasons.gitFolder(plan, git.gitDir, git.repo);
+        continue;
+      }
       const stored = joinRel(
         hit.spelled
           .replace(/^(?:\.\/)+|^\/+/, "")
@@ -1799,6 +1810,49 @@ class Guard {
         if (!globReaches(segments, rel) || excludesLeaveOut(excludes, spelled, rel)) continue;
         return { repo, source, spelled, rel };
       }
+    }
+    return undefined;
+  }
+
+  /**
+   * A recursive reader's source that lies in the git folder (.git) of a working tree that holds a
+   * content repository, or a glob whose first segment names that folder.
+   * @param {string} word @param {string} base the folder the word is read from @param {string} cwd
+   * @returns {{ repo: Repo, gitDir: string } | undefined}
+   */
+  gitSourceHit(word, base, cwd) {
+    const w = this.expand(word, cwd);
+    for (const alt of isPattern(w) ? expandBraces(w) : [w]) {
+      const first = alt.search(PATTERN_CHARS);
+      const literal = first < 0 ? alt : alt.slice(0, first);
+      const slash = first < 0 ? -1 : Math.max(literal.lastIndexOf("/"), literal.lastIndexOf("\\"));
+      const source = resolve(base, first < 0 ? alt : slash >= 0 ? literal.slice(0, slash) || "/" : ".");
+      const segment = first < 0 ? undefined : (slash >= 0 ? alt.slice(slash + 1) : alt).split(/[\\/]/)[0];
+      const named =
+        segment !== undefined && globRegExp(segment, false, false)?.test(".git") ? join(source, ".git") : source;
+      const hit = this.gitFolderOf(named);
+      if (hit) return hit;
+    }
+    return undefined;
+  }
+
+  /**
+   * The .git folder `abs` lies in (or is), when its working tree holds a content repository whose
+   * git repository it is.
+   * @param {string} abs @returns {{ repo: Repo, gitDir: string } | undefined}
+   */
+  gitFolderOf(abs) {
+    for (let p = abs, depth = 0; depth < 256; depth++) {
+      if (basename(p) === ".git") {
+        const tree = dirname(p);
+        const repo = [this.findRepo(tree), ...this.reposBelow(tree, true)].find(
+          (r) => r && within(tree, r.root) !== undefined && this.gitTop(r.root) === tree,
+        );
+        return repo ? { repo, gitDir: p } : undefined;
+      }
+      const parent = dirname(p);
+      if (parent === p) return undefined;
+      p = parent;
     }
     return undefined;
   }

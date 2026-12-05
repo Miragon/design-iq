@@ -1166,3 +1166,39 @@ test("git fetch, pull or push between a content repository and a local folder is
     "remote",
   );
 });
+
+test("a copy or an archive of the .git folder of a content repository is denied: its objects hold every committed model", () => {
+  const withGit = fixture("designiq-guard-gitdir-", {
+    "designiq.yml": "models: processes\n",
+    "processes/order.bpmn": "<bpmn:definitions><!-- {canary} --></bpmn:definitions>\n",
+    "src/app.ts": "export const app = 1;\n",
+    ".git/HEAD": "ref: refs/heads/main\n",
+    ".git/objects/ab/cdef0123": "x\n",
+    "vendor/lib/.git/HEAD": "ref: refs/heads/main\n",
+  });
+  const plain = fixture("designiq-guard-plain-git-", { ".git/HEAD": "ref: refs/heads/main\n", "a.txt": "a\n" });
+  for (const command of [
+    `cp -r .git ${dest}/g`,
+    `tar czf ${dest}/g.tgz .git`,
+    `rsync -a .git/ ${dest}/g`,
+    `cp -r .g* ${dest}/g`,
+    `zip -r ${dest}/g.zip .git/objects`,
+    `cp -r ./.git/ ${dest}/g`,
+  ]) {
+    denied(bash(command, withGit.root), `content repo with .git: ${command}`, withGit.canaries);
+  }
+  denied(
+    bash(`rsync -a ${basename(withGit.root)}/.git ${dest}/g`, dirname(withGit.root)),
+    "the parent: rsync of <repo>/.git",
+    withGit.canaries,
+  );
+  denied(monoBash(`cp -r .git ${dest}/g`), "monorepo root: cp -r .git", mono.canaries);
+  for (const command of [
+    `cp -r vendor/lib/.git ${dest}/v`,
+    `cp -r src ${dest}/s`,
+    "find .git -name index.lock -exec rm {} +",
+  ]) {
+    allowed(bash(command, withGit.root), `content repo with .git: ${command}`);
+  }
+  allowed(bash(`cp -r .git ${dest}/p`, plain.root), "no content repository: cp -r .git");
+});
