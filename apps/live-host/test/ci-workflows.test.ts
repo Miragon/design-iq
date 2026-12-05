@@ -13,8 +13,9 @@
  *   image, which SECURITY.md verifies against the workflow and the tag that released it.
  * - validate.yml runs the tests on the Node major of the image, the published packages on the Node
  *   their engines promise, boots the image for a change that reaches it, builds designIQ local's
- *   .mcpb and runs its suite on macOS for a change that reaches designIQ local, and reports the
- *   check the ruleset of main requires (validate) on every pull request, after every gate.
+ *   .mcpb and runs its suite on macOS and its portable suite with the .mcpb on Windows for a
+ *   change that reaches designIQ local, and reports the check the ruleset of main requires
+ *   (validate) on every pull request, after every gate.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -54,6 +55,7 @@ interface Job {
   needs?: string | string[];
   environment?: string;
   permissions?: Record<string, string>;
+  defaults?: { run?: { shell?: string } };
   steps?: Step[];
   uses?: string;
 }
@@ -509,8 +511,9 @@ test("validate.yml leaves a push to release.yml, which boots main's image before
   assert.equal(reaches(["apps/live-host/src/server.ts"], "push"), "false");
 });
 
-// designIQ local (apps/local): the .mcpb build with its smoke test, and its suite on macOS
-const LOCAL_JOBS = ["local-mcpb", "local-macos"] as const;
+// designIQ local (apps/local): the .mcpb build with its smoke test, its suite on macOS, and its
+// portable suite with the .mcpb on Windows
+const LOCAL_JOBS = ["local-mcpb", "local-macos", "local-windows"] as const;
 const localReach = (job: string): Step =>
   steps(validate.jobs[job]).find((step) => step.id === "reach") ??
   assert.fail(`validate.yml: ${job} has no reach step`);
@@ -523,8 +526,9 @@ function reachesLocal(job: string, changes: string[], event = "pull_request"): s
   return run.outputs.run;
 }
 
-test("validate.yml gates local-mcpb and local-macos with one script, and every later step on it", () => {
-  assert.equal(localReach("local-macos").run, localReach("local-mcpb").run, "the same gate");
+test("validate.yml gates local-mcpb, local-macos and local-windows with one script, and every later step on it", () => {
+  for (const job of LOCAL_JOBS)
+    assert.equal(localReach(job).run, localReach("local-mcpb").run, `${job}: the same gate`);
   for (const job of LOCAL_JOBS) {
     const all = steps(validate.jobs[job]);
     const after = all.slice(all.indexOf(localReach(job)) + 1);
@@ -532,6 +536,38 @@ test("validate.yml gates local-mcpb and local-macos with one script, and every l
     for (const step of after)
       assert.equal(step.if, "steps.reach.outputs.run == 'true'", `${job}: ${step.name ?? step.uses ?? step.run}`);
   }
+});
+
+test("validate.yml runs designIQ local's portable suite on windows-latest with the .mcpb local-mcpb built, advisory", () => {
+  const job = validate.jobs["local-windows"] ?? assert.fail("validate.yml has no local-windows job");
+  assert.equal(job["runs-on"], "windows-latest");
+  assert.deepEqual([job.needs].flat(), ["local-mcpb"], "it waits for the .mcpb");
+  assert.equal(job.defaults?.run?.shell, "bash", "the reach gate's shell, on every run step");
+  assert.ok(!([validate.jobs.validate?.needs].flat() as string[]).includes("local-windows"), "advisory (D13)");
+  const all = steps(job);
+  const checkout = all.findIndex((step) => uses(step, "actions/checkout"));
+  assert.ok(
+    all.slice(0, checkout).some((step) => step.run === "git config --global core.autocrlf false"),
+    "the checkout keeps the bytes as committed",
+  );
+  const node = all.find((step) => uses(step, "actions/setup-node"));
+  assert.equal(String(node?.with?.["node-version"]), "24");
+  assert.ok(
+    all.some((step) => step.run === 'pnpm install --frozen-lockfile --filter "@miragon/design-iq-local..."'),
+    "designIQ local and its workspace dependencies only",
+  );
+  const download = all.find((step) => uses(step, "actions/download-artifact"));
+  const upload = steps(validate.jobs["local-mcpb"]).find((step) => uses(step, "actions/upload-artifact"));
+  assert.equal(download?.with?.name, upload?.with?.name, "the artifact local-mcpb uploads");
+  assert.equal(download?.with?.path, "apps/local/dist", "where the smoke test looks for it");
+  const portable = all.find((step) => step.run?.includes("test:portable"));
+  assert.equal(portable?.env?.DESIGNIQ_SMOKE_REQUIRED, "1", "the smoke test runs, never skips");
+  assert.ok(all.indexOf(download!) < all.indexOf(portable!), "the .mcpb is there before the suite");
+  for (const pkg of ["@designiq/notations", "@designiq/content-core"])
+    assert.ok(
+      all.some((step) => step.run?.includes(`pnpm --filter ${pkg} test`)),
+      pkg,
+    );
 });
 
 test("validate.yml builds the .mcpb and runs designIQ local's suite on macOS for a change that reaches either", () => {
