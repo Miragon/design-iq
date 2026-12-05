@@ -39,6 +39,12 @@ type Reply = (message: string) => Answer | Promise<Answer>;
 
 const later = (ms: number, answer: Answer) => () => new Promise<Answer>((done) => setTimeout(() => done(answer), ms));
 const ticked: Answer = { action: "accept", content: { confirm: true } };
+const never: Reply = () => new Promise<Answer>(() => undefined);
+/** the first form gets the first reply, the second the second, and so on; the last one repeats */
+const inTurn = (...replies: Reply[]): Reply => {
+  let n = 0;
+  return (message) => replies[Math.min(n++, replies.length - 1)]!(message);
+};
 
 interface Fake {
   readonly client: Client;
@@ -184,6 +190,38 @@ test("a client that declines after a pause: a person declined, and confirmed: tr
   assert.equal((answer.structured.form as Confirmation).outcome, "no", "structuredContent states the outcome");
   await c.close();
 });
+
+test(
+  "a person's no holds for the next calls: a form that goes unseen after it leaves the chat's yes out, and forms go on",
+  { timeout: 20_000 },
+  async () => {
+    // a steered model calls again with confirmed: true; the person dismisses the repeated form at once, then not at all
+    const project = folder();
+    const c = await fake({
+      reply: inTurn(later(PAUSE, { action: "decline" }), () => ({ action: "decline" }), never, later(PAUSE, ticked)),
+      project,
+    });
+    const no = await c.call("init_content_repo", { path: project, confirmed: true });
+    assert.equal(no.structured.code, "init/declined", "the person's no");
+    for (const how of ["dismissed at once", "left unanswered"]) {
+      const again = await c.call("init_content_repo", { path: project, confirmed: true });
+      assert.equal(again.structured.code, "init/declined", `${how}: the earlier no stands`);
+      assert.ok(!created(project), `${how}: nothing written`);
+      assert.equal((again.structured.form as Confirmation).outcome, "unseen", `${how}: this form's outcome as it was`);
+      assert.equal((again.structured.declinedBefore as Confirmation | undefined)?.outcome, "no", "and the earlier no");
+      assert.match(again.text, /The user declined designIQ's confirmation form .*earlier/, `${how}: it names the no`);
+      assert.match(again.text, /yes in the chat does not override/i, `${how}: and why confirmed: true does not count`);
+      assert.ok(!/confirmed: true only after/.test(again.text), `${how}: it does not ask for confirmed: true`);
+    }
+    assert.equal(c.asked.length, 3, "every call sent the form: an unseen form after a person's answer stops none");
+    const yes = await c.call("init_content_repo", { path: project });
+    assert.ok(!yes.isError, `the user changed their mind in the form (${String(yes.structured.code ?? "")})`);
+    assert.equal(yes.structured.confirmedBy, "form");
+    assert.equal(c.asked.length, 4, "the form was sent again");
+    assert.ok(created(project));
+    await c.close();
+  },
+);
 
 test("a client that accepts: the form's yes is enough, for a folder the client did not name too", async () => {
   const unnamed = folder();

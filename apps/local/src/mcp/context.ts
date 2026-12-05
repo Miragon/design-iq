@@ -91,6 +91,21 @@ export interface ResolvedRepo {
   readonly outsideRoots: boolean;
 }
 
+/** one yes-or-no question for the user's confirmation form */
+export interface FormQuestion {
+  /**
+   * What the question is about, the same text whenever the same thing is asked
+   * (`init_content_repo <folder>`, `write <repository>`): a person's no is kept under it.
+   */
+  readonly subject: string;
+  readonly message: string;
+  /** the box the user ticks to agree */
+  readonly label: string;
+}
+
+/** a person's no in designIQ's form */
+export type FormNo = Extract<Confirmation, { outcome: "no" }>;
+
 export interface ToolContext {
   readonly server: McpServer;
   readonly deps: ServerDeps;
@@ -112,9 +127,18 @@ export interface ToolContext {
    * Asks the user a yes-or-no question in a confirmation form (form elicitation) and
    * judges the answer (domain/confirmation.ts): a yes, a person's no, or unseen (no
    * forms declared, an answer too fast to be a person's, an error, no answer within
-   * the bound). After one unseen form this process sends the client no other.
+   * the bound). A person's no is kept per subject until a yes in the form
+   * (declinedBefore). After an unseen form this process sends the client no other,
+   * unless a person answered one of its forms before: that client shows them.
    */
-  askUser(message: string, label: string): Promise<Confirmation>;
+  askUser(question: FormQuestion): Promise<Confirmation>;
+  /**
+   * The user's no to `subject` in designIQ's form, earlier in this process and not
+   * yet followed by a yes there. A yes in the chat (`confirmed: true`, an explicit
+   * `root`) does not override it, so where a later form on the subject goes unseen
+   * the caller refuses instead of falling back to the chat.
+   */
+  declinedBefore(subject: string): FormNo | undefined;
 }
 
 /** what a folder refusal states as data: the candidates, the start answer's searched rules and offers */
@@ -134,10 +158,14 @@ export function createToolContext(server: McpServer, deps: ServerDeps, folders: 
 
   const timeoutMs = deps.form?.timeoutMs ?? FORM_TIMEOUT_MS;
   const unseenUnderMs = deps.form?.unseenUnderMs ?? FORM_UNSEEN_UNDER_MS;
-  /** set once a form went unseen: the client shows none, and another would only make the user wait */
+  /** set once a form went unseen while no person had answered one: the client shows none, another would only make the user wait */
   let unseenBefore = false;
+  /** a person answered one of designIQ's forms in this process: this client shows them */
+  let answered = false;
+  /** a person's last no per subject, until a yes in the form on the same subject */
+  const declined = new Map<string, FormNo>();
 
-  const askUser = async (message: string, label: string): Promise<Confirmation> => {
+  const askUser = async ({ subject, message, label }: FormQuestion): Promise<Confirmation> => {
     if (!canElicit()) return NO_FORMS;
     if (unseenBefore) return UNSEEN_BEFORE;
     const started = performance.now();
@@ -174,7 +202,14 @@ export function createToolContext(server: McpServer, deps: ServerDeps, folders: 
       `confirmation form: ${judged.outcome}` +
         (reply.kind === "answer" ? ` (${reply.action} after ${Math.round(reply.ms)} ms)` : ` (${reply.kind})`),
     );
-    if (judged.outcome === "unseen") unseenBefore = true;
+    if (judged.outcome === "unseen") {
+      // a client that showed a person a form shows the next one too: this one was dismissed at once or not answered
+      if (!answered) unseenBefore = true;
+    } else {
+      answered = true;
+      if (judged.outcome === "no") declined.set(subject, judged);
+      else declined.delete(subject);
+    }
     return judged;
   };
 
@@ -188,10 +223,11 @@ export function createToolContext(server: McpServer, deps: ServerDeps, folders: 
         const read = await folders.resolve({ trigger: tool });
         if (read.ok) {
           const label = `Write to ${read.root}`;
-          const form = await askUser(
-            `designIQ wants to write to ${read.root}, which lies outside the folders this conversation offered. Allow it?`,
+          const form = await askUser({
+            subject: `write ${read.root}`,
+            message: `designIQ wants to write to ${read.root}, which lies outside the folders this conversation offered. Allow it?`,
             label,
-          );
+          });
           if (form.outcome === "yes") {
             answer = await folders.resolve({ root: read.root, write: true, trigger: tool });
           } else if (form.outcome === "no") {
@@ -227,5 +263,6 @@ export function createToolContext(server: McpServer, deps: ServerDeps, folders: 
     },
     canElicit,
     askUser,
+    declinedBefore: (subject) => declined.get(subject),
   };
 }

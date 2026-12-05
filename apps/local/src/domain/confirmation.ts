@@ -19,7 +19,9 @@
  * Where the form was unseen, or the client declares no forms, the caller falls back
  * to the yes the user gave in the chat (init_content_repo's `confirmed: true`, a
  * write's explicit `root`), under the same rules as for a client without forms. A
- * person's no in the form is never overridden by it.
+ * person's no in the form is never overridden by it, in the same call or a later
+ * one: the caller keeps the no per question until a yes in the form, and a form on
+ * that question that goes unseen then refuses (mcp/context.ts declinedBefore).
  *
  * Pure: the caller sends the form and measures the time.
  */

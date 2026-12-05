@@ -158,22 +158,40 @@ export function registerFolderTools(server: McpServer, tc: ToolContext): void {
         // the form where the client shows one; where nobody saw it, the yes the user gave in the chat
         // (docs/local-designiq-design.md#confirmation-forms)
         const label = "Create designiq.yml";
-        const form = await tc.askUser(
-          `Create a designIQ content repository in ${dir}? designIQ writes designiq.yml there (models folder ` +
+        const subject = `init_content_repo ${dir}`;
+        const form = await tc.askUser({
+          subject,
+          message:
+            `Create a designIQ content repository in ${dir}? designIQ writes designiq.yml there (models folder ` +
             `"${folder.folder}") and adds its lock and temporary files to .gitignore.`,
           label,
-        );
+        });
         if (form.outcome === "no") {
           // only a decline is a no to the question; a closed form or an unticked box may be a slip
           const next =
             form.action === "decline"
-              ? "Do not ask again unless the user brings it up."
-              : `If they still want designiq.yml in ${dir}, call init_content_repo again: the form shows again.`;
+              ? "Do not ask again unless the user brings it up; then call init_content_repo again, and they can " +
+                "agree in the form: a yes in the chat does not override a no there."
+              : `If they still want designiq.yml in ${dir}, call init_content_repo again: the form shows again, and ` +
+                "only a yes there counts.";
           throw new Refusal("init/declined", `${noWords(form, { label })}; nothing was written. ${next}`, undefined, {
             form,
           });
         }
         if (form.outcome === "unseen") {
+          // a person's no to this folder earlier: a form that went unseen now does not reopen the chat's route
+          const earlier = tc.declinedBefore(subject);
+          if (earlier !== undefined) {
+            throw new Refusal(
+              "init/declined",
+              `${noWords(earlier, { about: `for designiq.yml in ${dir} earlier`, label })}, and no answer to this ` +
+                "call's form counts as theirs. A yes in the chat does not override a no in the form, so nothing was " +
+                `written. If the user wants designiq.yml in ${dir}, call init_content_repo again: only a yes in the ` +
+                "form counts now.",
+              undefined,
+              { form, declinedBefore: earlier },
+            );
+          }
           if (confirmed !== true) {
             throw new Refusal(
               "init/unconfirmed",

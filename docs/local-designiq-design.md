@@ -151,7 +151,7 @@ detection](#folder-detection)).
   for after the user said yes in the chat. That flag is the model's promise, not the user's
   consent (outlines carry author-written names and notes into the context, so a cloned repository
   can steer the model), so the form is sent wherever the client declares forms, and a person's no
-  there decides.
+  there decides, for the later calls on the same folder too.
 - `path` must be a folder the client or the launch named (a root, `DESIGNIQ_ROOT`,
   `CLAUDE_PROJECT_DIR`, the working directory)
   or one the user confirmed in the form, never `$HOME`, a folder above it or a filesystem
@@ -185,36 +185,45 @@ Declaring is not showing:
 
 The rule (`src/domain/confirmation.ts`), for every answer designIQ gets to its form:
 
-| Answer                                                  | Counts as                                                   |
-| ------------------------------------------------------- | ----------------------------------------------------------- |
-| `accept` with the box ticked                            | yes, however fast                                           |
-| any other answer after 1.5 s or later                   | a person's no: nothing is written, `confirmed: true` or not |
-| any other answer faster than 1.5 s                      | unseen: nobody could have read the form                     |
-| no answer within 30 s                                   | unseen; the form is withdrawn (`notifications/cancelled`)   |
-| an error answer (a JSON-RPC error, a protocol mismatch) | unseen                                                      |
-| no form elicitation declared                            | unseen, without a form                                      |
+| Answer                                                  | Counts as                                                                                     |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `accept` with the box ticked                            | yes, however fast                                                                             |
+| any other answer after 1.5 s or later                   | a person's no: nothing is written, `confirmed: true` or not, and the no holds for later calls |
+| any other answer faster than 1.5 s                      | unseen: nobody could have read the form                                                       |
+| no answer within 30 s                                   | unseen; the form is withdrawn (`notifications/cancelled`)                                     |
+| an error answer (a JSON-RPC error, a protocol mismatch) | unseen                                                                                        |
+| no form elicitation declared                            | unseen, without a form                                                                        |
 
-- **Unseen falls back to the chat.** `init_content_repo` then needs `confirmed: true`, and only
-  for a folder the client named, as for a client without forms; a write outside the roots then
-  needs `root`. The answer says in plain words what happened ("designIQ could not ask the user
-  itself: the client did not show designIQ's confirmation form: it answered "decline" after 8 ms,
-  too fast for a person to have read it.") and what to do next (ask in the chat, call again with
-  `confirmed: true`). A person's no says what the user did and that nothing was written: a
-  `decline` tells Claude not to ask again unless the user brings it up; a `cancel` after 1.5 s (the
-  user closed the form) and an `accept` with the box left unticked add that a new call shows the
-  form again, and neither is called a decline. Every answer carries the
-  outcome as `form` in its `structuredContent`, and a success says which yes counted
+- **Unseen falls back to the chat,** unless a person said no to the same question before (below).
+  `init_content_repo` then needs `confirmed: true`, and only for a folder the client named, as for a
+  client without forms; a write outside the roots then needs `root`. The answer says in plain words
+  what happened ("designIQ could not ask the user itself: the client did not show designIQ's
+  confirmation form: it answered "decline" after 8 ms, too fast for a person to have read it.") and
+  what to do next (ask in the chat, call again with `confirmed: true`). A person's no says what the
+  user did and that nothing was written: a `decline` tells Claude not to ask again unless the user
+  brings it up; a `cancel` after 1.5 s (the user closed the form) and an `accept` with the box left
+  unticked add that a new call shows the form again, and neither is called a decline. Every answer
+  carries the outcome as `form` in its `structuredContent`, and a success says which yes counted
   (`confirmedBy: "form"` or `"chat"`).
+- **A person's no holds.** designIQ keeps a person's no for the life of the process, per question
+  (`init_content_repo` per folder), until a yes in the form on the same question. A later call
+  sends the form again: its yes counts, its no refuses, and when it goes unseen (dismissed at
+  once, not answered) the chat's yes does not count: the refusal (`init/declined`) says the
+  earlier no stands and carries it as `declinedBefore` beside `form`. Before 2026-12-05 the no
+  was forgotten after its call, so a steered model's repeated call with `confirmed: true` wrote
+  once the person dismissed the repeated form within 1.5 s or left it unanswered.
 - **Why 1.5 s.** The host answers fastest observed were 7 to 500 ms, one about 0.4 s in a headless
-  run; the fastest person 1.8 s. A person's quick no misread as unseen costs little: without
-  `confirmed: true` Claude asks in the chat; with it, the user had said yes there already. A host's
-  answer misread as a person's is the dead end this rule removes, so the threshold leans high.
+  run; the fastest person 1.8 s. A person's quick no to a first form misread as unseen leaves the
+  decision to the chat route, as in a client without forms; that route is the model's promise, so
+  after a person's no to the same question it is closed (above). A host's answer misread as a
+  person's is the dead end this rule removes, so the threshold leans high.
 - **Why 30 s.** Long enough for a person in a terminal to read one sentence and a checkbox, short
   enough that the answer reaches Claude before a host ends the tool call (60 s in a Claude Code
   cloud session, 180 s in Cowork).
 - **One unseen form per process.** After a form went unseen, the process sends that client no
   other: a Cowork user would otherwise wait 30 s on every call. The next confirmation goes the chat
-  route at once.
+  route at once. Not so once a person answered a form of this process: that client shows forms,
+  so an unseen one there was dismissed at once or not answered, and the next is sent all the same.
 - **Not decided here:** the multi-round-trip form of protocol 2026-07-28 (`InputRequiredResult`).
   The SDK refuses a push-style form on that revision; designIQ reads the refusal as an error, so
   the chat route applies. The Desktop Code tab negotiated 2025-11-25 with designIQ (2026-12-04).
