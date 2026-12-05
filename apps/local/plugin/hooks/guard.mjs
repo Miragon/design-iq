@@ -117,6 +117,10 @@ const SEARCHERS = setOf("rg ripgrep ag ack ack-grep ugrep ug");
 const FIND_EXEC = setOf("-exec -execdir -ok -okdir");
 /** find's tests whose value is a name pattern */
 const FIND_NAME_TESTS = setOf("-name -iname -path -ipath -wholename -iwholename");
+/** find's actions: what it does with an entry its expression selects */
+const FIND_ACTIONS = setOf(
+  "-exec -execdir -ok -okdir -print -print0 -printf -fprint -fprint0 -fprintf -ls -fls -delete",
+);
 /** programs whose arguments are what they write to a pipe */
 const PRINTERS = setOf("echo printf");
 /** how far below a folder in no content repository the guard looks for one */
@@ -1102,28 +1106,12 @@ class Guard {
   /**
    * A find that runs a command on what it finds (-exec, -ok, or a pipe into xargs)
    * reads every file it finds: denied over the models folder or a folder above it,
-   * unless it looks for folders only or its name tests leave the model extensions out.
+   * unless its expression looks for folders only or for names no model has (parseFind).
    * @param {string[]} args the words after "find" @param {string} cwd
    */
   find(args, cwd) {
-    let i = 0;
-    while (i < args.length && /^-[HLP]$|^-O\d$/.test(args[i] ?? "")) i++;
-    if (args[i] === "-D") i += 2;
-    /** @type {string[]} */
-    const starts = [];
-    for (; i < args.length; i++) {
-      const a = args[i] ?? "";
-      if (a.startsWith("-") || a === "(" || a === "!" || a === ")") break;
-      starts.push(a);
-    }
-    /** @type {string[]} */
-    const names = [];
-    for (let j = i; j < args.length; j++) {
-      const a = args[j] ?? "";
-      if (a === "-type" && args[j + 1] === "d") return undefined;
-      if (FIND_NAME_TESTS.has(a) && args[j + 1] !== undefined) names.push(args[j + 1] ?? "");
-    }
-    if (names.length > 0 && names.every(globLeavesOut)) return undefined;
+    const { starts, leavesOut } = parseFind(args);
+    if (leavesOut) return undefined;
     for (const start of starts.length > 0 ? starts : ["."]) {
       const where = this.folderOrAbove(this.abs(start, cwd));
       if (where) return reasons.folder(where, "this find");
@@ -1443,6 +1431,62 @@ function inModels(repo, p) {
   const rest = within(repo.models, p);
   if (rest !== undefined || !repo.modelsReal) return rest;
   return within(repo.modelsReal, p);
+}
+
+/**
+ * A find's start folders and whether its expression keeps the model files out by
+ * itself. The expression is read branch by branch (the parts -o separates): an entry
+ * a branch selects is printed or handed to its action, so every branch has to look for
+ * folders only (-type d) or have a name test that no model can match. A branch that
+ * only prunes (no action of its own, an action elsewhere) selects nothing. A negated test (! or -not)
+ * limits nothing, and an expression with parentheses or a comma is not judged.
+ * @param {string[]} args the words after "find"
+ * @returns {{ starts: string[], leavesOut: boolean }}
+ */
+function parseFind(args) {
+  let i = 0;
+  while (i < args.length && /^-[HLP]$|^-O\d$/.test(args[i] ?? "")) i++;
+  if (args[i] === "-D") i += 2;
+  /** @type {string[]} */
+  const starts = [];
+  for (; i < args.length; i++) {
+    const a = args[i] ?? "";
+    if (a.startsWith("-") || a === "(" || a === "!" || a === ")") break;
+    starts.push(a);
+  }
+  /** @type {string[][]} */
+  const branches = [[]];
+  let complex = false;
+  for (let j = i; j < args.length; j++) {
+    const a = args[j] ?? "";
+    const branch = branches[branches.length - 1] ?? [];
+    if (a === "-o" || a === "-or") branches.push([]);
+    else if (a === "(" || a === ")" || a === ",") complex = true;
+    else if (FIND_EXEC.has(a)) {
+      // the command an action runs is no part of the expression: up to its ; or {} +
+      branch.push(a);
+      while (j + 1 < args.length && args[j + 1] !== ";" && !(args[j + 1] === "+" && args[j] === "{}")) j++;
+      j++;
+    } else branch.push(a);
+  }
+  // without an action anywhere, find prints every entry the whole expression is true for, a pruned one too
+  const acts = branches.some((b) => b.some((a) => FIND_ACTIONS.has(a)));
+  const prunes = (/** @type {string[]} */ b) => acts && b.includes("-prune") && !b.some((a) => FIND_ACTIONS.has(a));
+  const leavesOut = !complex && branches.every((b) => prunes(b) || narrows(b));
+  return { starts, leavesOut };
+}
+
+/**
+ * One branch of a find's expression (its tests are all true for an entry it selects)
+ * looks for folders only, or for names no model file has.
+ * @param {string[]} branch
+ */
+function narrows(branch) {
+  return branch.some((a, j) => {
+    if (branch[j - 1] === "!" || branch[j - 1] === "-not") return false;
+    if (a === "-type") return branch[j + 1] === "d";
+    return FIND_NAME_TESTS.has(a) && branch[j + 1] !== undefined && globLeavesOut(branch[j + 1] ?? "");
+  });
 }
 
 /**
