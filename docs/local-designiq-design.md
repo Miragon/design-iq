@@ -199,8 +199,10 @@ The rule (`src/domain/confirmation.ts`), for every answer designIQ gets to its f
   needs `root`. The answer says in plain words what happened ("designIQ could not ask the user
   itself: the client did not show designIQ's confirmation form: it answered "decline" after 8 ms,
   too fast for a person to have read it.") and what to do next (ask in the chat, call again with
-  `confirmed: true`). A person's no says so and that nothing was written; a `cancel` after 1.5 s
-  (the user closed the form) adds that a new call shows the form again. Every answer carries the
+  `confirmed: true`). A person's no says what the user did and that nothing was written: a
+  `decline` tells Claude not to ask again unless the user brings it up; a `cancel` after 1.5 s (the
+  user closed the form) and an `accept` with the box left unticked add that a new call shows the
+  form again, and neither is called a decline. Every answer carries the
   outcome as `form` in its `structuredContent`, and a success says which yes counted
   (`confirmedBy: "form"` or `"chat"`).
 - **Why 1.5 s.** The host answers fastest observed were 7 to 500 ms, one about 0.4 s in a headless

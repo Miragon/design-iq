@@ -72,6 +72,25 @@ export function unseenWords(c: Extract<Confirmation, { outcome: "unseen" }>): st
   return `designIQ could not ask the user itself: ${c.why}.`;
 }
 
+/**
+ * What the user did with the form, as the start of a refusal: "The user declined
+ * designIQ's confirmation form <about> (after 4.2 s)". `about` names what the form
+ * asked ("for writing to /x", or nothing), `label` its box: an accept with the box
+ * unticked is said as that, never as a decline.
+ */
+export function noWords(c: Extract<Confirmation, { outcome: "no" }>, form: { about?: string; label: string }): string {
+  const about = form.about !== undefined ? ` ${form.about}` : "";
+  const after = `(after ${duration(c.ms)})`;
+  switch (c.action) {
+    case "decline":
+      return `The user declined designIQ's confirmation form${about} ${after}`;
+    case "cancel":
+      return `The user closed designIQ's confirmation form${about} without agreeing ${after}`;
+    case "accept":
+      return `The user submitted designIQ's confirmation form${about} with "${form.label}" left unticked ${after}`;
+  }
+}
+
 /** the rule above */
 export function judgeForm(reply: FormReply, bounds: FormBounds): Confirmation {
   const unseenUnder = bounds.unseenUnderMs ?? FORM_UNSEEN_UNDER_MS;

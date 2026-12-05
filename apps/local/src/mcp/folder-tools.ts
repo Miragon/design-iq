@@ -10,7 +10,7 @@ import { isAbsolute, resolve } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
-import { duration, unseenWords } from "../domain/confirmation.ts";
+import { noWords, unseenWords } from "../domain/confirmation.ts";
 import { modelsFolderOf } from "../domain/content-config.ts";
 import {
   expandHome,
@@ -157,23 +157,21 @@ export function registerFolderTools(server: McpServer, tc: ToolContext): void {
 
         // the form where the client shows one; where nobody saw it, the yes the user gave in the chat
         // (docs/local-designiq-design.md#confirmation-forms)
+        const label = "Create designiq.yml";
         const form = await tc.askUser(
           `Create a designIQ content repository in ${dir}? designIQ writes designiq.yml there (models folder ` +
             `"${folder.folder}") and adds its lock and temporary files to .gitignore.`,
-          "Create designiq.yml",
+          label,
         );
         if (form.outcome === "no") {
-          throw new Refusal(
-            "init/declined",
-            form.action === "cancel"
-              ? `The user closed designIQ's confirmation form without agreeing (after ${duration(form.ms)}); nothing ` +
-                  `was written. If they still want designiq.yml in ${dir}, call init_content_repo again: the form ` +
-                  "shows again."
-              : `The user declined designIQ's confirmation form (after ${duration(form.ms)}); nothing was written. ` +
-                  "Do not ask again unless the user brings it up.",
-            undefined,
-            { form },
-          );
+          // only a decline is a no to the question; a closed form or an unticked box may be a slip
+          const next =
+            form.action === "decline"
+              ? "Do not ask again unless the user brings it up."
+              : `If they still want designiq.yml in ${dir}, call init_content_repo again: the form shows again.`;
+          throw new Refusal("init/declined", `${noWords(form, { label })}; nothing was written. ${next}`, undefined, {
+            form,
+          });
         }
         if (form.outcome === "unseen") {
           if (confirmed !== true) {
