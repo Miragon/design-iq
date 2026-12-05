@@ -31,8 +31,9 @@ about the desktop extension.
 - Claude Desktop on macOS or Windows (10 or 11), a current version.
 - No Node, no terminal and no setting: the extension runs in Claude Desktop's own Node.
 
-On Windows the tools work; the modelers on Windows are not checked yet. [Windows](#windows) says
-what that means and what to know there.
+On Windows designIQ local is a preview: designIQ's CI runs the tools' tests on Windows, and the
+modelers on Windows are not checked yet. [Windows](#windows) says what that means and what to know
+there.
 
 ## Download and check
 
@@ -140,13 +141,14 @@ only: `~/Library/Application Support/designIQ/state.json` on macOS,
 
 ## Windows
 
-designIQ local runs on Windows in the Node that Claude Desktop brings, as on macOS. designIQ's CI
-runs its tests on Windows for every change to it, on the extension file too: listing, outlines,
-checks, edits by Claude, creating models and saving. That is what is claimed for Windows: the
-tools work. **The modelers on Windows are not checked yet.**
-Whether they show and save in Claude Desktop on Windows is open until a run on a real Windows
-machine confirms it, and this page says so once one has. Reports say that Claude Desktop on
-Windows may leave out what a modeler needs to show
+designIQ local runs on Windows in the Node that Claude Desktop brings, as on macOS. **On Windows it
+is a preview.** designIQ's CI runs the tools' tests on Windows for every change to designIQ local,
+on the extension file too: listing, outlines, checks, edits by Claude, creating models and saving.
+That job is new and does not hold a release back yet, so its results are no promise yet; this page
+says when they are. **The modelers on Windows are not checked yet.** Whether they show and save in
+Claude Desktop on Windows is open until a run on a real Windows machine confirms it, and this page
+says so once one has. Reports say that Claude Desktop on Windows may leave out what a modeler needs
+to show
 ([claude-ai-mcp#1069](https://github.com/anthropics/claude-ai-mcp/issues/1069),
 [claude-ai-mcp#1384](https://github.com/anthropics/claude-ai-mcp/issues/1384)). Until then, let
 Claude edit the models, or edit them in another tool. If you try a modeler on Windows, an issue
@@ -177,10 +179,11 @@ names on every system, so your folder works on Windows too.
 ### A file another program has open
 
 Windows does not let designIQ replace a model file another program holds open: an editor,
-Explorer's preview pane, a virus scan or a sync client. designIQ tries again for about two
-seconds, then says that the file "is open in another program, which keeps Windows from replacing
-it; close it or wait a moment, then save again." Close the file there, or wait, and save again;
-nothing was changed.
+Explorer's preview pane, a virus scan or a sync client. A program that holds it without letting
+others read it stops designIQ from reading it as well. designIQ tries again for about two seconds,
+then says that the file "is open in another program, which keeps Windows from replacing it; close
+it or wait a moment, then save again." Close the file there, or wait, and save again; nothing was
+changed.
 
 ### Microsoft Defender and Controlled folder access
 
@@ -189,9 +192,12 @@ waits for that, and if the message above comes anyway, the next save usually wor
 (Windows Security > Virus & threat protection > Ransomware protection) goes further: it blocks
 apps it does not know from writing to protected folders such as Documents, Pictures and Desktop,
 and Windows reports "Unauthorized changes blocked". Your designIQ workspace lies in your user
-folder, outside those folders. If you keep models in a protected folder, either move them out or
-allow Claude under **Allow an app through Controlled folder access**; ask your admin first where
-they manage it.
+folder, outside those folders. In a protected folder a save cannot even create the small lock file
+designIQ keeps beside a model while it saves it: after about three seconds designIQ says that
+"Windows refused to create a file in its folder" and names Controlled folder access and the
+folder's permissions; nothing was changed. If you keep models in a protected folder, either move
+them out or allow Claude under **Allow an app through Controlled folder access**; ask your admin
+first where they manage it.
 
 ### OneDrive
 
@@ -240,14 +246,15 @@ Ask Claude: "Call whereami of designIQ local." It answers with what the server s
 names only: its version, the Node it runs on, the client, the folder of this call and how it was
 chosen, the designIQ workspace and the recent folders.
 
-| What you see                           | What helps                                                                                                                                                      |
-| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| No modeler shows                       | Send any message and ask again; otherwise open the model in the Code tab or an incognito chat ([Where the modelers show](#where-the-modelers-show)).            |
-| Claude finds no designIQ tools         | Check that designIQ local is on in Settings > Extensions. In a Code session, see [claude-code#113877](https://github.com/anthropics/claude-code/issues/113877). |
-| Claude asks for a folder each time     | Several recent folders exist and the chat names none: say which one, or start in the Code tab with the project open.                                            |
-| Claude says the widget key was rotated | Quit and reopen Claude Desktop; turning the extension off and on may keep the old process.                                                                      |
-| `whereami` names an older version      | Download the newest file and open it ([Update](#update)).                                                                                                       |
-| A save says the file is open elsewhere | Windows: close the file in the other program, or wait a moment, and save again ([Windows](#a-file-another-program-has-open)).                                   |
+| What you see                                               | What helps                                                                                                                                                                          |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No modeler shows                                           | Send any message and ask again; otherwise open the model in the Code tab or an incognito chat ([Where the modelers show](#where-the-modelers-show)).                                |
+| Claude finds no designIQ tools                             | Check that designIQ local is on in Settings > Extensions. In a Code session, see [claude-code#113877](https://github.com/anthropics/claude-code/issues/113877).                     |
+| Claude asks for a folder each time                         | Several recent folders exist and the chat names none: say which one, or start in the Code tab with the project open.                                                                |
+| Claude says the widget key was rotated                     | Quit and reopen Claude Desktop; turning the extension off and on may keep the old process.                                                                                          |
+| `whereami` names an older version                          | Download the newest file and open it ([Update](#update)).                                                                                                                           |
+| A save says the file is open elsewhere                     | Windows: close the file in the other program, or wait a moment, and save again ([Windows](#a-file-another-program-has-open)).                                                       |
+| A save says Windows refused to create a file in its folder | Windows: Controlled folder access or the folder's permissions block new files there; move the models or allow Claude ([Windows](#microsoft-defender-and-controlled-folder-access)). |
 
 To report a problem, open an issue at
 [github.com/Miragon/design-iq/issues](https://github.com/Miragon/design-iq/issues) with the

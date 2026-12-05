@@ -19,11 +19,12 @@ without a version, so
 link (`.github/workflows/release-please.yml`, jobs `mcpb` and `mcpb-release`). Its users read
 [designIQ local in Claude Desktop](../../docs/designiq-local.md). It is unsigned (signing does not
 work in Claude Desktop yet) and checks for no updates. Its manifest lists macOS, Windows and Linux;
-on Windows the tools work and the modelers are not checked yet (the checks W1 to W6 of the
-[Windows notes](../../docs/local-designiq-design.md#windows) are pending). CI builds it twice and
-runs its smoke test on Node 24 and 20 (`local-mcpb`), runs this suite on macOS (`local-macos`),
-and runs `test:portable` with the smoke test on that `.mcpb` on Windows (`local-windows`); all
-three jobs are advisory, not yet required checks. The design's
+on Windows it is a preview: CI runs the tools' tests there (`local-windows`, below), which is all
+Windows is claimed for until that job has run green, and the modelers are not checked yet (the
+checks W1 to W6 of the [Windows notes](../../docs/local-designiq-design.md#windows) are pending).
+CI builds it twice and runs its smoke test on Node 24 and 20 (`local-mcpb`), runs this suite on
+macOS (`local-macos`), and runs `test:portable` with the smoke test on that `.mcpb` on Windows
+(`local-windows`); all three jobs are advisory, not yet required checks. The design's
 [pending checks](../../docs/local-designiq-design.md#pending-checks) (the real Claude Desktop and
 Claude Code runs) are still open, and the package is not on npm (see [npm](#npm)).
 
