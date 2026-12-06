@@ -930,20 +930,22 @@ The source, in this order (`src/domain/import-rules.ts`, `src/application/import
    is asked as well. The user decides: no yes in the chat lifts the rule, the user copies the file
    to another folder first, and the refusal says so. It is asked of the path as given, compared with
    the home folder as given and by its real path, before the disk is asked anything about the
-   source, then of the real path the look finds, before anything is read, so a link in Downloads
-   that leads into `~/.ssh` is refused too (`privatePlace` in `import-rules.ts`). A source the look
-   does not find is asked where it would lie, by the real path of the nearest folder on its path
-   that is there, before it is "not found": a missing file behind a link into a private place, or
-   spelled with a Windows short name (`APPDAT~1`), gets the refusal a file there gets, so the answer
-   never says whether a file is there. A decision's test file lies in the source's folder; the real
-   path of its own is asked as well, and its refusal points to `withTests: false`. The refusal names
-   the source and the place, never the file's text; its facts are `segment` and `hidden`, or `place`
-   (`Library`, `AppData`), and `resolved` when it is the real path that lies there. `hidden` is
-   `folder` for a hidden folder on the path, `name` for the source's own hidden name as given, which
-   the path alone does not tell a file or a folder ("a hidden file or folder"), and `file` or
-   `folder` for the hidden name the real path ends in, as the look found it. A place a path leads
-   into ("leads into the hidden folder", "leads into ~/Library") is worded the same for a file and a
-   folder in it.
+   source, then of the real path the look finds, before anything is read, so a symbolic link in
+   Downloads that leads into `~/.ssh` is refused too (`privatePlace` in `import-rules.ts`). A hard
+   link is no link that leads anywhere: it is a second name of the file in the other folder, as a
+   copy there is, which is the user's step the refusal asks for, and no look at a path finds a
+   file's other names; it comes in. A source the look does not find is asked where it would lie, by
+   the real path of the nearest folder on its path that is there, before it is "not found": a
+   missing file behind a link into a private place, or spelled with a Windows short name
+   (`APPDAT~1`), gets the refusal a file there gets, so the answer never says whether a file is
+   there. A decision's test file lies in the source's folder; the real path of its own is asked as
+   well, and its refusal points to `withTests: false`. The refusal names the source and the place,
+   never the file's text; its facts are `segment` and `hidden`, or `place` (`Library`, `AppData`),
+   and `resolved` when it is the real path that lies there. `hidden` is `folder` for a hidden folder
+   on the path, `name` for the source's own hidden name as given, which the path alone does not tell
+   a file or a folder ("a hidden file or folder"), and `file` or `folder` for the hidden name the
+   real path ends in, as the look found it. A place a path leads into ("leads into the hidden
+   folder", "leads into ~/Library") is worded the same for a file and a folder in it.
 3. Something there (`import/not-found`); a folder is refused with a pointer to `use_folder`
    (`import/folder`).
 4. A registered notation's extension, in any letter case, or `.xml`, on the path as given and on

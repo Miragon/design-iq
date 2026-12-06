@@ -1011,6 +1011,20 @@ test(
   },
 );
 
+test("a hard link into a private place is a second name of the file in Downloads, as a copy is: it comes in, a decision's test file too", async () => {
+  // no look at a path finds a file's other names, and making one there is the user's step a copy is (the way out)
+  const home = homeDir();
+  const ssh = put(home, ".ssh/order.bpmn", bpmnProcess("order", "Order"));
+  const tests = put(home, ".config/app/credit.tests.yaml", example("credit-limit-check.tests.yaml"));
+  const dl = downloads({ "credit.dmn": example("credit-limit-check.dmn") });
+  linkSync(ssh, join(dl, "order.bpmn"));
+  linkSync(tests, join(dl, "credit.tests.yaml"));
+  const im = importer(makeRepo(), source(), home);
+  assert.equal((await im.run({ source: join(dl, "order.bpmn") })).path, "processes/order.bpmn");
+  const credit = await im.run({ source: join(dl, "credit.dmn") });
+  assert.deepEqual(credit.tests, { source: join(dl, "credit.tests.yaml"), path: "processes/credit.tests.yaml" });
+});
+
 test(
   "the home folder by its real path as well: HOME a link to it, a link from Downloads into its Library",
   { skip: NO_LINKS },

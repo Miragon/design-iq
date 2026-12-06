@@ -125,12 +125,12 @@ tools.
   `use_folder` with it), a file in this repository's models folder, a file over the size cap and
   text that is not UTF-8. A file with validation errors lands and the answer lists them: the modeler
   may not open it until they are fixed.
-- It never reads a file in a private place: a hidden folder or file (a name that starts with a
-  dot, such as `~/.ssh` or `~/.claude`), `~/Library` or `AppData`, also through a link that leads
-  there. iCloud Drive, its app folders (`~/Library/Mobile Documents/<app>/Documents`) and the
-  folders in `~/Library/CloudStorage` are no private place. A yes from
-  the user in the chat changes nothing, and copying the file is the user's step, not yours: ask the
-  user to copy it to another folder, for example Downloads, then import it from there.
+- It never reads a file in a private place: a hidden folder or file (a name that starts with a dot,
+  such as `~/.ssh` or `~/.claude`), `~/Library` or `AppData`, also through a symbolic link that
+  leads there. iCloud Drive, its app folders (`~/Library/Mobile Documents/<app>/Documents`) and the
+  folders in `~/Library/CloudStorage` are no private place. A yes from the user in the chat changes
+  nothing, and copying the file is the user's step, not yours: ask the user to copy it to another
+  folder, for example Downloads, then import it from there.
 
 ## Show a modeler
 
