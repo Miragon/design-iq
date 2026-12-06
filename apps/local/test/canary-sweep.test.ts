@@ -18,8 +18,8 @@
  * fixture, the tool and the case, never a canary or the file's text.
  */
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -37,6 +37,8 @@ const recorded: Recorded[] = [];
 const sessions: Session[] = [];
 const hidden: string[] = [];
 let content = "";
+/** the HOME of the plugin and mcpb sessions: import_model's private places lie in it */
+const home = homeDir();
 let rootId = "";
 let plugin: Session;
 let desk: Session;
@@ -182,8 +184,8 @@ before(async () => {
   );
   rootId = rootIdOf(realpathSync.native(content));
   [plugin, desk] = await Promise.all([
-    Session.open("plugin", recorded, { kind: "plugin", env: { DESIGNIQ_ROOT: content } }),
-    Session.open("mcpb", recorded, { kind: "mcpb", ui: true, env: { DESIGNIQ_ROOT: content } }),
+    Session.open("plugin", recorded, { kind: "plugin", env: { DESIGNIQ_ROOT: content, HOME: home } }),
+    Session.open("mcpb", recorded, { kind: "mcpb", ui: true, env: { DESIGNIQ_ROOT: content, HOME: home } }),
   ]);
   sessions.push(plugin, desk);
 });
@@ -451,13 +453,23 @@ test("import_model: a file's comments, DI, cut-off text and parse errors stay ou
     ),
     put("imported-broken.tt", `{"version": 3, "title": ${hide()}}\n`),
   ];
+  /** a model file in a private place of the sessions' home folder, whose text would read */
+  const inHome = (rel: string, text: string): string => {
+    const file = join(home, ...rel.split("/"));
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, text);
+    return file;
+  };
   const refused = [
     put("imported-notes.txt", `${hide()}\n`),
     put(
       "imported-utf16.bpmn",
       Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(bpmnProcess("utf16", hide()), "utf16le")]),
     ),
+    inHome(".claude/notes.md", `# ${hide()}\n\n${hide()}\n`),
+    inHome("Library/Preferences/x.bpmn", bpmnProcess("preferences", hide())),
   ];
+  const privatePlaces = refused.slice(2);
   const planted = [...sources, ...refused].map((p) => readFileSync(p)).join("\n");
   const plantedUtf16 = readFileSync(refused[1]!).toString("utf16le");
   assert.ok(
@@ -477,6 +489,9 @@ test("import_model: a file's comments, DI, cut-off text and parse errors stay ou
       const label = `${s.label} import ${source.split(/[\\/]/).pop()}`;
       const answer = await s.call("import_model", { source });
       assert.equal(answer.isError, true, `${label}: refused`);
+      if (privatePlaces.includes(source)) {
+        assert.equal(answer.structured?.code, "import/private-place", `${label}: refused for its place`);
+      }
     }
   }
   // the second session found every file imported already: the answer from validate's findings, sanitized too

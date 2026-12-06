@@ -6,7 +6,13 @@
  * and nowhere else, so no refusal, finding or log line can quote it.
  *
  * The source, in order (domain/import-rules.ts for the pure rules):
- *   1. an absolute path, once unquoted and "~" or %USERPROFILE% expanded
+ *   1. an absolute path, once unquoted and "~" or %USERPROFILE% expanded, in no
+ *      private place (a hidden folder or file, ~/Library or AppData but the cloud
+ *      drives a Mac keeps there), which no yes in the chat lifts: the user copies
+ *      the file elsewhere. Asked of the path as given before the disk is, and of
+ *      the real path the look finds (a link, the home folder's real path) before
+ *      anything is read; a decision's test file lies in the source's folder, and
+ *      the real path of its own is asked too
  *   2. something there: a folder is refused with a pointer to use_folder
  *   3. a registered notation's extension or .xml, on the path as given and on the
  *      file it leads to; a .xml needs a target `path` naming .bpmn or .dmn, and a
@@ -48,6 +54,8 @@ import {
   inModels,
   insideOf,
   type NotText,
+  type PrivatePlace,
+  privatePlace,
   sourceExtensions,
   sourceType,
   SUFFIX_FIRST,
@@ -78,7 +86,7 @@ export interface ImportDeps {
   readonly source: ImportSource;
   /** the disk as folder detection sees it: whether the source lies in another content repository */
   readonly probe: FolderProbe;
-  /** the user's home folder ("~", %USERPROFILE%), the ceiling of the content-repository search */
+  /** the user's home folder ("~", %USERPROFILE%), the ceiling of the content-repository search, where ~/Library and AppData lie */
   readonly home: string;
 }
 
@@ -119,6 +127,14 @@ export const SOURCE_HINT =
   'right-click the file, hold Option and choose "Copy … as Pathname"; on Windows in Explorer, hold Shift, ' +
   'right-click it and choose "Copy as path".';
 
+/** the rule behind a refusal of a private place: no yes in the chat lifts it, the user copies the file */
+const PRIVATE_RULE =
+  "import_model reads nothing from a hidden folder or file, ~/Library or AppData, not even when the user agrees " +
+  "in the chat.";
+/** the way out of a refusal of a private place */
+const PRIVATE_WAY_OUT =
+  "Ask the user to copy the file to another folder, for example Downloads, then import it from there.";
+
 /** the refusal codes of the read gate that say a candidate name is taken: the next suffix may be free */
 const TAKEN = new Set(["path/spelling", "path/not-a-file", "path/symlink"]);
 
@@ -133,6 +149,38 @@ const KIND_WORDS: Readonly<Record<SourceKind, string>> = {
 
 const label = (notation: string): string => byId(notation)?.label ?? notation;
 const nameOf = (path: string): string => path.split(/[\\/]/).pop() ?? path;
+
+/**
+ * The refusal of a file in a private place: `what` names the file, `resolved` says
+ * that its real path lies there, not the path as given. Its facts name the place.
+ */
+function privateRefusal(
+  what: string,
+  found: PrivatePlace,
+  resolved: boolean,
+  wayOut: string,
+  facts: Record<string, unknown>,
+): Refusal {
+  const into = resolved ? "leads to a file in" : "lies in";
+  const why =
+    "place" in found
+      ? `${into} ${found.place === "Library" ? "~/Library" : "AppData"}, the folder where programs keep their ` +
+        "settings and keys"
+      : found.hidden === "file"
+        ? `${resolved ? "leads to" : "is"} a hidden file ("${found.segment}")`
+        : `${into} the hidden folder "${found.segment}"`;
+  return new Refusal("import/private-place", `Refused: ${what} ${why}. ${PRIVATE_RULE} ${wayOut}`, undefined, {
+    ...facts,
+    ...found,
+    ...(resolved ? { resolved: true } : {}),
+  });
+}
+
+/** the home folder as given and by its real path, which a real path is compared with */
+function homesOf(deps: ImportDeps): string[] {
+  const real = deps.source.canonical(deps.home);
+  return real !== undefined && real !== deps.home ? [deps.home, real] : [deps.home];
+}
 
 /** the refusal of a source's bytes that are no UTF-8 text */
 function notTextRefusal(what: string, reason: NotText, facts: Record<string, unknown>): Refusal {
@@ -205,6 +253,9 @@ function siblingTests(deps: ImportDeps, source: string, stem: string): { path: s
   const what = `the decision's test file ${path}`;
   const facts = { source, tests: path };
   const skip = " Pass withTests: false to import the decision without it.";
+  // it lies in the source's folder, which is no private place; a link there may lead into one
+  const hidden = privatePlace(entry.real, homesOf(deps), deps.source.caseInsensitive);
+  if (hidden !== undefined) throw privateRefusal(what, hidden, entry.real !== path, skip.trim(), facts);
   if (entry.kind !== "file" || !nameOf(entry.real).toLowerCase().endsWith(TESTS_SUFFIX)) {
     throw new Refusal(
       "import/tests-refused",
@@ -238,6 +289,9 @@ export async function importModel(ctx: RepoContext, deps: ImportDeps, req: Impor
       facts,
     );
   }
+  // 1b. no private place, by the path as given, before the disk is asked anything
+  const givenPlace = privatePlace(source, [deps.home], deps.source.caseInsensitive);
+  if (givenPlace !== undefined) throw privateRefusal(source, givenPlace, false, PRIVATE_WAY_OUT, facts);
 
   // 2. what is there, by stat alone
   const entry = deps.source.inspect(source);
@@ -250,6 +304,11 @@ export async function importModel(ctx: RepoContext, deps: ImportDeps, req: Impor
       undefined,
       { ...facts, errno: entry.errno },
     );
+  }
+  // and by the path it leads to (a link, the home folder by its real path), before anything is read
+  const realPlace = privatePlace(entry.real, homesOf(deps), deps.source.caseInsensitive);
+  if (realPlace !== undefined) {
+    throw privateRefusal(source, realPlace, entry.real !== source, PRIVATE_WAY_OUT, facts);
   }
   if (entry.kind === "folder") {
     throw new Refusal(

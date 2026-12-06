@@ -1,14 +1,17 @@
 /**
  * The rules of import_model that need no disk (docs/local-designiq-design.md#import):
- * how a pasted source path is read, what a source's file name says it is, the names
- * a default target tries, and whether a source's bytes are UTF-8 text.
+ * how a pasted source path is read, whether it lies in a private place, what a
+ * source's file name says it is, the names a default target tries, and whether a
+ * source's bytes are UTF-8 text.
  *
  * A source is a file named by an absolute path ("~", "$HOME", "${HOME}" and
  * %USERPROFILE% stand for the home folder, quotes around a pasted path go). Its own
  * extension must be a registered notation's, matched without regard to letter case
  * (a Windows tool may write "Order.BPMN"), or .xml, which needs a target path that
  * names the notation (.bpmn or .dmn): nothing else is ever read, so import_model
- * cannot copy a key, a document or designIQ's own state into a repository.
+ * cannot copy a key, a document or designIQ's own state into a repository. Nor
+ * is anything read from a private place (privatePlace): a hidden folder or file,
+ * ~/Library or AppData, where programs keep their settings and keys.
  *
  * A structured notation's file (a board) is written as its codec writes every
  * one (store.create writes the save gate's canonical text), so its copy is
@@ -140,6 +143,63 @@ export function decodeText(bytes: Uint8Array):
   }
   if (text.includes("\u0000")) return { ok: false, reason: "nul" };
   return { ok: true, text };
+}
+
+/** a private place a source may not lie in, and why (privatePlace) */
+export type PrivatePlace =
+  /** a folder or file whose name starts with ".": hidden, where programs keep their settings and keys */
+  | { readonly segment: string; readonly hidden: "folder" | "file" }
+  /** the folder below the home folder where programs keep their settings and keys: macOS's Library, Windows' AppData */
+  | { readonly place: "Library" | "AppData" };
+
+/** the folders below the home folder where programs keep their settings and keys, by their name in lower case */
+const SETTINGS_FOLDERS: ReadonlyMap<string, "Library" | "AppData"> = new Map([
+  ["library", "Library"],
+  ["appdata", "AppData"],
+]);
+/** the cloud drives a Mac keeps below ~/Library, in lower case: iCloud Drive, and the File Provider's (OneDrive, Dropbox, ...) */
+const CLOUD_DRIVES: readonly (readonly string[])[] = [
+  ["library", "mobile documents", "com~apple~clouddocs"],
+  ["library", "cloudstorage"],
+];
+
+/**
+ * Whether the source `path` (absolute, normalized) lies in a private place, which
+ * import_model never reads, and the user's yes in the chat changes nothing
+ * (docs/local-designiq-design.md#import): a folder or file anywhere on the path
+ * whose name starts with "." (~/.ssh, ~/.claude, ~/notes/.drafts, ~/.notes.md), or
+ * anything below the first folder below a home folder named Library or AppData, in
+ * any letter case and on every platform. The cloud drives a Mac keeps there are no
+ * such place (Finder's "Copy as Pathname" gives these paths): iCloud Drive
+ * (Library/Mobile Documents/com~apple~CloudDocs) and the File Provider's folders
+ * (Library/CloudStorage); a hidden folder or file within them still is.
+ *
+ * `homes` are the home folder as given and by its real path (a link, macOS's /var
+ * that is /private/var); a relative or empty one is left out. `caseInsensitive`
+ * (macOS, Windows) compares a home folder without letter case. Pure: `p` is the
+ * path flavour.
+ */
+export function privatePlace(
+  path: string,
+  homes: readonly string[],
+  caseInsensitive: boolean,
+  p: PlatformPath = defaultPath,
+): PrivatePlace | undefined {
+  const fold = (s: string): string => (caseInsensitive ? s.toLowerCase() : s);
+  for (const home of homes) {
+    if (home === "" || !p.isAbsolute(home)) continue;
+    const rel = p.relative(fold(p.resolve(home)), fold(path));
+    if (rel === "" || rel === ".." || rel.startsWith(`..${p.sep}`) || p.isAbsolute(rel)) continue;
+    const below = rel.split(p.sep).map((s) => s.toLowerCase());
+    const place = SETTINGS_FOLDERS.get(below[0] ?? "");
+    if (place === undefined || below.length < 2) continue;
+    const cloud = CLOUD_DRIVES.some((drive) => drive.every((name, i) => below[i] === name));
+    if (!cloud) return { place };
+  }
+  const segments = path.split(p.sep === "\\" ? /[\\/]/ : "/").filter((s) => s !== "");
+  const at = segments.findIndex((s) => s.startsWith(".") && s !== "." && s !== "..");
+  if (at === -1) return undefined;
+  return { segment: segments[at]!, hidden: at === segments.length - 1 ? "file" : "folder" };
 }
 
 /**

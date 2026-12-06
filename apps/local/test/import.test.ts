@@ -7,7 +7,9 @@
  * The source rules and their refusals (an absolute path, a folder, a file that is
  * no model, .xml with and without a target, a named pipe, a device, a socket,
  * UTF-16, bytes that are no UTF-8, the size cap, a file inside this repository's
- * own models folder, also through a link and in another letter case), the target
+ * own models folder, also through a link and in another letter case, a private
+ * place: a hidden folder or file, ~/Library and AppData but the cloud drives a Mac
+ * keeps there, by the path as given and by the path it leads to), the target
  * rules (a free default name, the same text already there, -2 to -99, a model of
  * the notation with that name elsewhere, an explicit target that exists, names a
  * checkout on Windows cannot hold), a decision's test file renamed with it, lint
@@ -40,7 +42,14 @@ import { fsImportSource } from "../src/adapters/fs/import-source.ts";
 import { MAX_DOC_BYTES } from "../src/adapters/fs/store.ts";
 import type { RepoContext } from "../src/application/context.ts";
 import { importModel, type ImportRequest, type ImportResult } from "../src/application/import.ts";
-import { candidateNames, cleanSource, decodeText, sourceExtensions, sourceType } from "../src/domain/import-rules.ts";
+import {
+  candidateNames,
+  cleanSource,
+  decodeText,
+  privatePlace,
+  sourceExtensions,
+  sourceType,
+} from "../src/domain/import-rules.ts";
 import { Refusal } from "../src/domain/refusal.ts";
 import type { ImportSource } from "../src/ports/import-source.ts";
 import { bpmnProcess, canary, contextFor, makeRepo } from "./fixtures.ts";
@@ -179,6 +188,56 @@ test("a pasted source path: quotes go, ~ and %USERPROFILE% are the home folder, 
     absolute: true,
   });
   assert.equal(cleanSource("C:\\Users\\me\\Order.bpmn", "/home/me", path.posix).absolute, false, "not on POSIX");
+});
+
+test("a private place: a hidden folder or file anywhere on the path, Library or AppData below the home folder in any letter case, not the cloud drives a Mac keeps there", () => {
+  const posix = (p: string, homes = ["/home/me"], caseless = false): unknown =>
+    privatePlace(p, homes, caseless, path.posix);
+  const win = (p: string): unknown => privatePlace(p, ["C:\\Users\\me"], true, path.win32);
+  const folder = (segment: string): unknown => ({ segment, hidden: "folder" });
+  assert.deepEqual(posix("/home/me/.claude/CLAUDE.md"), folder(".claude"));
+  assert.deepEqual(posix("/home/me/.ssh/x.bpmn"), folder(".ssh"));
+  assert.deepEqual(posix("/home/me/.config/designiq/models/a.bpmn"), folder(".config"), "the outermost one");
+  assert.deepEqual(posix("/home/me/notes/.drafts/a.md"), folder(".drafts"), "deep down");
+  assert.deepEqual(posix("/home/me/.notes.md"), { segment: ".notes.md", hidden: "file" });
+  assert.deepEqual(posix("/srv/share/.git/a.bpmn"), folder(".git"), "outside the home folder too");
+  for (const name of ["Library", "library", "LIBRARY"]) {
+    assert.deepEqual(posix(`/home/me/${name}/Preferences/x.bpmn`), { place: "Library" }, name);
+  }
+  for (const name of ["AppData", "appdata", "APPDATA"]) {
+    assert.deepEqual(posix(`/home/me/${name}/Roaming/x.bpmn`), { place: "AppData" }, `${name}, on every platform`);
+  }
+  assert.deepEqual(win("C:\\Users\\me\\AppData\\Local\\Temp\\x.bpmn"), { place: "AppData" });
+  assert.deepEqual(win("c:\\users\\ME\\APPDATA\\x.bpmn"), { place: "AppData" }, "the home folder in another case");
+  assert.deepEqual(win("C:\\Users\\me\\.ssh\\x.bpmn"), folder(".ssh"));
+  assert.equal(win("C:\\Users\\me\\Downloads\\x.bpmn"), undefined);
+  // the cloud drives a Mac keeps in Library: iCloud Drive and the File Provider's (OneDrive, Dropbox, ...)
+  const mac = (p: string): unknown => privatePlace(p, ["/Users/me"], true, path.posix);
+  assert.equal(mac("/Users/me/Library/Mobile Documents/com~apple~CloudDocs/order.bpmn"), undefined, "iCloud Drive");
+  assert.equal(mac("/Users/me/Library/CloudStorage/OneDrive-Personal/Models/order.bpmn"), undefined, "OneDrive");
+  assert.equal(mac("/Users/me/library/cloudstorage/Dropbox/order.bpmn"), undefined, "in any letter case");
+  assert.deepEqual(mac("/Users/me/Library/Mobile Documents/iCloud~md~obsidian/n.md"), { place: "Library" }, "an app's");
+  assert.deepEqual(mac("/Users/me/Library/Mobile Documents/order.bpmn"), { place: "Library" });
+  assert.deepEqual(mac("/Users/me/Library/CloudStorage/Dropbox/.dropbox.cache/a.bpmn"), folder(".dropbox.cache"));
+  assert.deepEqual(mac("/users/ME/library/x.bpmn"), { place: "Library" }, "a home folder spelled in another case");
+  assert.equal(posix("/users/ME/library/x.bpmn", ["/Users/me"]), undefined, "where letter case counts, another folder");
+  // nothing private
+  for (const p of [
+    "/home/me/Downloads/order.bpmn",
+    "/home/me/Documents/Library/order.bpmn",
+    "/home/me/AppData",
+    "/Library/order.bpmn",
+    "/home/me/my.notes/order.v2.bpmn",
+    // names an object has of its own
+    "/home/me/constructor/order.bpmn",
+    "/home/me/__proto__/order.bpmn",
+    "/home/me/toString/order.bpmn",
+  ]) {
+    assert.equal(posix(p), undefined, p);
+  }
+  // the home folder by its real path as well as as given (macOS: /var is /private/var)
+  assert.deepEqual(posix("/private/var/h/Library/x.bpmn", ["/var/h", "/private/var/h"]), { place: "Library" });
+  assert.equal(posix("/x/Library/a.bpmn", [""]), undefined, "no home folder");
 });
 
 test("a source's bytes: UTF-8 (its byte order mark kept), never UTF-16 or bytes that are no UTF-8", () => {
@@ -456,7 +515,9 @@ test("a file that is no model is refused unread, even with a target path: a key,
   for (const name of ["notes.txt", "id_ed25519", ".designiq-widget-key", "state.json", "order.tests.yaml"]) {
     for (const target of [undefined, "processes/x.bpmn", "processes/x.md"]) {
       const refused = await im.refused({ source: join(dl, name), ...(target ? { path: target } : {}) });
-      assert.equal(refused.code, "import/not-a-model", `${name} → ${target ?? "default"}`);
+      // a hidden file is refused for its place before its name is looked at
+      const code = name.startsWith(".") ? "import/private-place" : "import/not-a-model";
+      assert.equal(refused.code, code, `${name} → ${target ?? "default"}`);
       assert.ok(!JSON.stringify([refused.message, refused.facts]).includes(secret), `${name}: no text in the refusal`);
     }
   }
@@ -704,6 +765,220 @@ test("a source in another content repository comes in, with a note that names th
   assert.equal(out.path, "processes/shared.bpmn");
   assert.equal(out.otherRepo, realpathSync.native(other));
 });
+
+// ── a private place ──────────────────────────────────────────────────────────
+
+/** a file at `rel` (slashes) below `dir`, its folders made */
+function put(dir: string, rel: string, content: string): string {
+  const file = join(dir, ...rel.split("/"));
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, content);
+  return file;
+}
+
+/** the source adapter, with every path it looked at */
+function watched(): { src: ImportSource & { reads: string[] }; looked: string[] } {
+  const looked: string[] = [];
+  return { src: source({}, (p) => looked.push(p)), looked };
+}
+
+const WAY_OUT = "Ask the user to copy the file to another folder, for example Downloads, then import it from there.";
+
+test("a source in a hidden folder or a hidden file is refused before the disk is asked: nothing looked at, read or written", async () => {
+  const secret = canary();
+  const home = homeDir();
+  const { src, looked } = watched();
+  const im = importer(makeRepo(), src, home);
+  const cases: Array<[string, Record<string, string>]> = [
+    [".claude/CLAUDE.md", { segment: ".claude", hidden: "folder" }],
+    [".ssh/x.bpmn", { segment: ".ssh", hidden: "folder" }],
+    [".config/designiq/models/deep/a.bpmn", { segment: ".config", hidden: "folder" }],
+    ["notes/.drafts/a.md", { segment: ".drafts", hidden: "folder" }],
+    [".notes.md", { segment: ".notes.md", hidden: "file" }],
+  ];
+  for (const [rel, expected] of cases) {
+    const file = put(home, rel, rel.endsWith(".md") ? `# ${secret}\n` : bpmnProcess("p", secret));
+    const refused = await im.refused({ source: file });
+    assert.equal(refused.code, "import/private-place", rel);
+    assert.deepEqual(refused.facts, { source: file, ...expected }, rel);
+    const why =
+      expected.hidden === "file"
+        ? `is a hidden file ("${expected.segment}")`
+        : `lies in the hidden folder "${expected.segment}"`;
+    assert.ok(refused.message.startsWith(`Refused: ${file} ${why}.`), `${rel}: the source, and why`);
+    assert.ok(refused.message.includes("not even when the user agrees in the chat"), `${rel}: no exception`);
+    assert.ok(refused.message.endsWith(WAY_OUT), `${rel}: the way out`);
+    assert.ok(!JSON.stringify([refused.message, refused.facts]).includes(secret), `${rel}: no file text`);
+  }
+  // as pasted: "~", %USERPROFILE%, quotes
+  for (const [raw, rel] of [
+    ["~/.ssh/x.bpmn", ".ssh/x.bpmn"],
+    ["%USERPROFILE%/.claude/CLAUDE.md", ".claude/CLAUDE.md"],
+    [' "~/.notes.md" ', ".notes.md"],
+  ] as const) {
+    const refused = await im.refused({ source: raw });
+    assert.equal(refused.code, "import/private-place", raw);
+    assert.equal(refused.facts?.source, join(home, ...rel.split("/")), raw);
+  }
+  // with a target path, too: the place decides before the name
+  assert.equal((await im.refused({ source: "~/.ssh/x.bpmn", path: "processes/x.bpmn" })).code, "import/private-place");
+  assert.deepEqual(looked, [], "nothing looked at");
+  assert.deepEqual(im.src.reads, [], "nothing read");
+  assert.deepEqual(files(im.root), [], "nothing written");
+});
+
+test("a source below Library or AppData in the home folder, in any letter case, is refused before the disk is asked", async () => {
+  const secret = canary();
+  for (const [name, place] of [
+    ["Library", "Library"],
+    ["library", "Library"],
+    ["LIBRARY", "Library"],
+    ["AppData", "AppData"],
+    ["appdata", "AppData"],
+    ["APPDATA", "AppData"],
+  ] as const) {
+    // a home folder each: a file system that ignores letter case holds one of these at a time
+    const home = homeDir();
+    const file = put(home, `${name}/Preferences/x.bpmn`, bpmnProcess("p", secret));
+    const { src, looked } = watched();
+    const im = importer(makeRepo(), src, home);
+    const refused = await im.refused({ source: file });
+    assert.equal(refused.code, "import/private-place", name);
+    assert.deepEqual(refused.facts, { source: file, place }, name);
+    const where = place === "Library" ? "~/Library" : "AppData";
+    assert.ok(
+      refused.message.startsWith(
+        `Refused: ${file} lies in ${where}, the folder where programs keep their settings and keys.`,
+      ),
+      `${name}: the source, and why`,
+    );
+    assert.ok(refused.message.endsWith(WAY_OUT), `${name}: the way out`);
+    const pasted = await im.refused({ source: `%USERPROFILE%/${name}/Preferences/x.bpmn` });
+    assert.deepEqual(pasted.facts, { source: file, place }, `${name}: as %USERPROFILE%`);
+    assert.equal((await im.refused({ source: `~/${name}/Preferences/x.bpmn` })).code, "import/private-place");
+    assert.ok(!JSON.stringify([refused.message, refused.facts]).includes(secret), `${name}: no file text`);
+    assert.deepEqual(looked, [], `${name}: nothing looked at`);
+    assert.deepEqual(im.src.reads, [], `${name}: nothing read`);
+    assert.deepEqual(files(im.root), [], `${name}: nothing written`);
+  }
+});
+
+test("the cloud drives a Mac keeps in ~/Library come in: iCloud Drive, and the File Provider's OneDrive, Dropbox, ...", async () => {
+  const home = homeDir();
+  const icloud = put(home, "Library/Mobile Documents/com~apple~CloudDocs/order.bpmn", bpmnProcess("order", "Order"));
+  put(home, "Library/CloudStorage/OneDrive-Personal/Models/plan.bpmn", bpmnProcess("plan", "Plan"));
+  const app = put(home, "Library/Mobile Documents/iCloud~md~obsidian/Documents/note.md", "# Note\n");
+  const im = importer(makeRepo(), source(), home);
+  assert.equal((await im.run({ source: icloud })).path, "processes/order.bpmn", "iCloud Drive");
+  const onedrive = await im.run({ source: "~/Library/CloudStorage/OneDrive-Personal/Models/plan.bpmn" });
+  assert.equal(onedrive.path, "processes/plan.bpmn", "a File Provider's folder");
+  // an app's own iCloud container is no cloud drive the user browses
+  const refused = await im.refused({ source: app });
+  assert.equal(refused.code, "import/private-place");
+  assert.deepEqual(refused.facts, { source: app, place: "Library" });
+  assert.deepEqual(files(im.root), ["order.bpmn", "plan.bpmn"]);
+});
+
+test(
+  "a path that is fine but leads into a private place is refused by where it leads, before any read: a link from Downloads",
+  { skip: NO_LINKS },
+  async () => {
+    const secret = secretFile();
+    const home = homeDir();
+    const ssh = put(home, ".ssh/order.bpmn", bpmnProcess("order", "Order"));
+    const prefs = put(home, "Library/Preferences/plan.bpmn", bpmnProcess("plan", "Plan"));
+    put(home, ".config/stuff/a.bpmn", bpmnProcess("a", "A"));
+    put(home, ".hidden.bpmn", secret.text);
+    const dl = downloads();
+    symlinkSync(ssh, join(dl, "order.bpmn"));
+    symlinkSync(prefs, join(dl, "plan.bpmn"));
+    symlinkSync(join(home, ".config", "stuff"), join(dl, "stuff"), "dir");
+    symlinkSync(join(home, ".hidden.bpmn"), join(dl, "visible.bpmn"));
+    const im = importer(makeRepo(), source(), home);
+    const cases: Array<[string, Record<string, unknown>, string]> = [
+      ["order.bpmn", { segment: ".ssh", hidden: "folder" }, 'leads to a file in the hidden folder ".ssh"'],
+      [
+        "plan.bpmn",
+        { place: "Library" },
+        "leads to a file in ~/Library, the folder where programs keep their settings and keys",
+      ],
+      ["stuff/a.bpmn", { segment: ".config", hidden: "folder" }, 'leads to a file in the hidden folder ".config"'],
+      ["visible.bpmn", { segment: ".hidden.bpmn", hidden: "file" }, 'leads to a hidden file (".hidden.bpmn")'],
+    ];
+    for (const [rel, expected, why] of cases) {
+      const file = join(dl, ...rel.split("/"));
+      const refused = await im.refused({ source: file });
+      assert.equal(refused.code, "import/private-place", rel);
+      assert.deepEqual(refused.facts, { source: file, ...expected, resolved: true }, rel);
+      assert.ok(refused.message.startsWith(`Refused: ${file} ${why}.`), `${rel}: the source, and why`);
+      assert.ok(refused.message.endsWith(WAY_OUT), `${rel}: the way out`);
+      assert.equal(secret.seen(im.root, refused.message, refused.facts), false, rel);
+    }
+    assert.deepEqual(im.src.reads, [], "nothing read");
+    assert.deepEqual(files(im.root), [], "nothing written");
+  },
+);
+
+test(
+  "the home folder by its real path as well: HOME a link to it, a link from Downloads into its Library",
+  { skip: NO_LINKS },
+  async () => {
+    const real = homeDir();
+    const home = join(tempDir("designiq-home-link-"), "me");
+    symlinkSync(real, home, "dir");
+    put(real, "Library/Preferences/x.bpmn", bpmnProcess("x", "X"));
+    const dl = downloads();
+    symlinkSync(join(real, "Library", "Preferences", "x.bpmn"), join(dl, "x.bpmn"));
+    const { src, looked } = watched();
+    const im = importer(makeRepo(), src, home);
+    const linked = await im.refused({ source: join(dl, "x.bpmn") });
+    assert.equal(linked.code, "import/private-place", "the real path lies in the real home folder's Library");
+    assert.deepEqual(linked.facts, { source: join(dl, "x.bpmn"), place: "Library", resolved: true });
+    // the same file named through the home folder as given: refused before the disk
+    looked.length = 0;
+    const given = await im.refused({ source: "~/Library/Preferences/x.bpmn" });
+    assert.deepEqual(given.facts, { source: join(home, "Library", "Preferences", "x.bpmn"), place: "Library" });
+    assert.deepEqual(looked, [], "nothing looked at");
+    assert.deepEqual(im.src.reads, [], "nothing read");
+    assert.deepEqual(files(im.root), [], "nothing written");
+  },
+);
+
+test(
+  "a decision's test file that leads into a private place refuses the import, unread, with withTests: false as the way out",
+  { skip: NO_LINKS },
+  async () => {
+    const secret = secretFile();
+    const home = homeDir();
+    const hidden = put(home, ".config/credit.tests.yaml", secret.text);
+    const dl = downloads({ "credit.dmn": example("credit-limit-check.dmn") });
+    const tests = join(dl, "credit.tests.yaml");
+    symlinkSync(hidden, tests);
+    const im = importer(makeRepo(), source(), home);
+    const refused = await im.refused({ source: join(dl, "credit.dmn") });
+    assert.equal(refused.code, "import/private-place");
+    assert.deepEqual(refused.facts, {
+      source: join(dl, "credit.dmn"),
+      tests,
+      segment: ".config",
+      hidden: "folder",
+      resolved: true,
+    });
+    assert.ok(
+      refused.message.startsWith(
+        `Refused: the decision's test file ${tests} leads to a file in the hidden folder ".config".`,
+      ),
+      "the test file, and why",
+    );
+    assert.match(refused.message, /Pass withTests: false to import the decision without it\.$/);
+    assert.ok(!im.src.reads.includes(tests), "the test file was not read");
+    assert.deepEqual(files(im.root), [], "nothing written");
+    assert.equal(secret.seen(im.root, refused.message, refused.facts), false);
+    const without = await im.run({ source: join(dl, "credit.dmn"), withTests: false });
+    assert.equal(without.path, "processes/credit.dmn");
+    assert.equal(without.tests, undefined);
+  },
+);
 
 // ── a decision's test file, lint "warn", the board ──────────────────────────
 

@@ -909,15 +909,32 @@ The source, in this order (`src/domain/import-rules.ts`, `src/application/import
 
 1. An absolute path, once its quotes are gone and `~`, `$HOME` or `%USERPROFILE%` is expanded
    (`import/not-absolute`).
-2. Something there (`import/not-found`); a folder is refused with a pointer to `use_folder`
+2. In no private place (`import/private-place`, decided 2026-12-06): no folder or file on the path
+   whose name starts with `.` (`~/.ssh/x.bpmn`, `~/.claude/CLAUDE.md`, `~/notes/.drafts/a.md`,
+   `~/.notes.md`), and nothing below `<home>/Library` or `<home>/AppData`, the first folder below
+   the home folder, in any letter case and on every platform, so the rule is tested everywhere.
+   The cloud drives a Mac keeps there are no private place, as the user's own files live in them
+   and Finder's "Copy … as Pathname" gives these paths: iCloud Drive
+   (`~/Library/Mobile Documents/com~apple~CloudDocs`) and the File Provider's folders
+   (`~/Library/CloudStorage`: OneDrive, Dropbox, Google Drive, Box); a hidden folder or file in
+   them still is one. The user decides: no yes in the chat lifts the rule, the user copies the
+   file to another folder first, and the refusal says so. It is asked twice (`privatePlace` in
+   `import-rules.ts`): of the path as given, before the disk is asked anything, and of the real
+   path the look finds, compared with the home folder as given and by its real path, before
+   anything is read, so a link in Downloads that leads into `~/.ssh` is refused too. A decision's
+   test file lies in the source's folder; the real path of its own is asked as well, and its
+   refusal points to `withTests: false`. The refusal names the source and the place, never the
+   file's text; its facts are `segment` and `hidden` (`folder` or `file`), or `place` (`Library`,
+   `AppData`), and `resolved` when it is the real path that lies there.
+3. Something there (`import/not-found`); a folder is refused with a pointer to `use_folder`
    (`import/folder`).
-3. A registered notation's extension, in any letter case, or `.xml`, on the path as given and on
+4. A registered notation's extension, in any letter case, or `.xml`, on the path as given and on
    the file a link leads to; anything else is refused unread, with or without `path`
    (`import/not-a-model`), so a key, a document or designIQ's own state can never be copied in. A
    `.xml` needs a `path` ending in `.bpmn` or `.dmn` (`import/xml-needs-path`,
    `import/xml-target`); a `path` of another notation than the source's is refused
    (`import/notation-mismatch`).
-4. A regular file: a named pipe, a device or a socket is refused before anything is opened
+5. A regular file: a named pipe, a device or a socket is refused before anything is opened
    (`import/not-a-file`). The read never blocks: the file is opened with `O_NONBLOCK` where the
    platform has it, the open descriptor is checked to be a regular file, and at most the size cap
    and one byte are read from it. The cap is the save path's `MAX_DOC_BYTES` (`import/too-large`).
@@ -925,12 +942,12 @@ The source, in this order (`src/domain/import-rules.ts`, `src/application/import
    inode) of the real path's own entry, a link there not followed, and a descriptor whose `fstat`
    names another file is refused (`import/changed`), so a file another process renames over the
    path, or a link it re-points, between the look and the read is never copied in.
-5. Outside this repository's own models folder, compared by the real path and without letter case
+6. Outside this repository's own models folder, compared by the real path and without letter case
    where the file system ignores it, and no model of it under another name: a file with more than
    one name (a hard link) is compared by its identity with the models the listing has
    (`path/already-here`). A file in another content repository
    is copied, with a note that `use_folder` works on it in place.
-6. UTF-8 text: a UTF-16 byte order mark is refused with "save it as UTF-8" (`import/utf16`),
+7. UTF-8 text: a UTF-16 byte order mark is refused with "save it as UTF-8" (`import/utf16`),
    bytes that are no UTF-8 and a NUL character too (`import/not-utf8`). A UTF-8 byte order mark
    and CRLF line ends are kept: the copy has the source's bytes. A board's copy is the exception:
    `store.create` writes the save gate's canonical text, as the board's reader writes every board
@@ -970,7 +987,9 @@ Without a folder the answer is the start answer: the designIQ workspace is never
 log names the source and the target, nothing else of the file. The canary sweep holds it to the
 hard rule: canaries in a BPMN comment and its DI, in a Wardley note and an Event Storming name
 past the per-item cut, in their comments, in a JSON notation that does not parse, in a refused
-non-model source and in a refused UTF-16 source never reach a model-visible result or the log.
+non-model source, in a refused UTF-16 source and in a model file refused in a private place
+(`~/.claude/notes.md`, `~/Library/Preferences/x.bpmn`) never reach a model-visible result or the
+log.
 
 ### Open hint
 

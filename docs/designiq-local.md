@@ -129,6 +129,13 @@ file larger than a model file may be, and a file that is not UTF-8 text (save a 
 UTF-8 first). A file from another designIQ folder is copied; Claude can also work on it where it is
 when you name that folder.
 
+It never reads a file in a private place, where programs keep their settings and keys: a hidden
+folder or file, whose name starts with a dot (`~/.ssh`, `~/.claude`, `~/.config`, or `.notes.md`
+anywhere), and `~/Library` on a Mac or `AppData` on Windows, also when a link leads there. Your
+cloud drives on a Mac are not private: a file in iCloud Drive or in a folder of
+`~/Library/CloudStorage` (OneDrive, Dropbox, Google Drive, Box) comes in. A yes in the chat does
+not change this. Copy the file to another folder, for example Downloads, then import it from there.
+
 Claude sees the outline of the imported model, never the file's text. Do not attach a model file
 to the chat: its text goes to Claude with your message, before any tool runs. Copy its path and
 paste that instead. If you attached one anyway, designIQ's instructions ask Claude to ask you for
@@ -300,6 +307,7 @@ chosen, the designIQ workspace and the recent folders.
 | No modeler shows                                           | Send any message and ask again; otherwise open the model in the Code tab or an incognito chat ([Where the modelers show](#where-the-modelers-show)).                                |
 | Claude finds no designIQ tools                             | Check that designIQ local is on in Settings > Extensions. In a Code session, see [claude-code#113877](https://github.com/anthropics/claude-code/issues/113877).                     |
 | Claude asks for a folder each time                         | Several recent folders exist and the chat names none: say which one, or start in the Code tab with the project open.                                                                |
+| An import is refused for a private place                   | Copy the file to another folder, for example Downloads, and import it from there ([Bring a model file in](#bring-a-model-file-in)).                                                 |
 | Claude says the widget key was rotated                     | Quit and reopen Claude Desktop; turning the extension off and on may keep the old process.                                                                                          |
 | `whereami` names an older version                          | Download the newest file and open it ([Update](#update)).                                                                                                                           |
 | A save says the file is open elsewhere                     | Windows: close the file in the other program, or wait a moment, and save again ([Windows](#a-file-another-program-has-open)).                                                       |
