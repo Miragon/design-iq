@@ -10,8 +10,9 @@ import { byExtension, byId, NOTATIONS } from "@designiq/notations";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
-import { createModel, listModels } from "../application/models.ts";
+import { createModel, listModels, type ListModelsResult } from "../application/models.ts";
 import { validateModels } from "../application/validate.ts";
+import { LIST_MODELS_CAP } from "../domain/model-list.ts";
 import { isRefusal, Refusal } from "../domain/refusal.ts";
 import { diagnosticLine } from "../domain/sanitize.ts";
 import type { ResolvedRepo, ToolContext } from "./context.ts";
@@ -62,6 +63,28 @@ export async function inFolder<T>(at: ResolvedRepo, work: () => Promise<T>): Pro
   }
 }
 
+/**
+ * list_models' "+N more" line: how many models it left out, where they lie (the
+ * folders one level below the list's folder, the models directly in it first) and how
+ * to narrow the list
+ */
+function moreLine(listed: ListModelsResult): string {
+  const where = [
+    ...(listed.moreIn ?? []).map((f) =>
+      f.direct
+        ? `${f.models} directly in ${f.folder === listed.modelsFolder ? "the models folder" : f.folder}`
+        : `${f.models} in ${f.folder}`,
+    ),
+    ...(listed.moreElsewhere
+      ? [`and ${listed.moreElsewhere.models} in ${count(listed.moreElsewhere.folders, "other folder")}`]
+      : []),
+  ];
+  return (
+    `+${listed.more} more: ${where.join(", ")}. Narrow the list with notation, or with folder (a folder inside the ` +
+    "models folder, as these paths give it)."
+  );
+}
+
 export function registerModelTools(server: McpServer, tc: ToolContext): void {
   const { deps } = tc;
   const guard = <A>(tool: string, fn: (args: A) => Promise<ToolResult>) =>
@@ -72,24 +95,42 @@ export function registerModelTools(server: McpServer, tc: ToolContext): void {
     {
       title: "List designIQ models",
       description:
-        "designIQ: list the models of the content repository (every notation, or one): path, notation, the " +
-        "model's name, a one-line summary and its validation counts. No file contents.",
+        "designIQ: list the models of the content repository (every notation, or one; the whole models folder, or " +
+        "one folder in it): path, notation, the model's name, a one-line summary and its validation counts, by " +
+        `path. At most ${LIST_MODELS_CAP}; then how many more and in which folders, to narrow with notation or ` +
+        "folder. No file contents.",
       inputSchema: z.object({
         notation: z.enum(NOTATION_IDS).optional().describe("only this notation"),
+        folder: z
+          .string()
+          .optional()
+          .describe(
+            "only this folder and the folders below it: repo-relative, inside the models folder, as list_models' " +
+              'paths give it (e.g. "processes/sales")',
+          ),
         root: rootArg,
       }),
       annotations: READ,
     },
-    guard("list_models", async ({ notation, root }: { notation?: string; root?: string }) => {
+    guard("list_models", async ({ notation, folder, root }: { notation?: string; folder?: string; root?: string }) => {
       const at = await tc.repoFor("list_models", { root });
-      const listed = await inFolder(at, () => listModels(at.ctx, notation !== undefined ? { notation } : {}));
-      const head = `${count(listed.models.length, "model")}${notation ? ` (${notation})` : ""} in ${listed.root} (models folder "${at.ctx.repo.models}")`;
+      const listed = await inFolder(at, () =>
+        listModels(at.ctx, {
+          ...(notation !== undefined ? { notation } : {}),
+          ...(folder !== undefined ? { folder } : {}),
+        }),
+      );
+      const scope = `${notation ? ` (${notation})` : ""}${listed.folder !== undefined ? ` below ${listed.folder}` : ""}`;
+      const head =
+        `${count(listed.total, "model")}${scope} in ${listed.root} (models folder "${listed.modelsFolder}")` +
+        (listed.more > 0 ? `; the first ${listed.shown} by path` : "");
       const lines = listed.models.map(
         (m) =>
           `- ${m.path} (${m.notation})${m.name !== null ? ` "${m.name}"` : ""}: ${m.summary}; ` +
           `${count(m.errors, "error")}, ${count(m.warnings, "warning")}`,
       );
       const notes = [
+        ...(listed.more > 0 ? [moreLine(listed)] : []),
         ...(listed.refused !== undefined ? [`The models folder is not read: it ${listed.refused}.`] : []),
         ...(listed.duplicates > 0
           ? [

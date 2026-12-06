@@ -1,0 +1,403 @@
+/**
+ * The caps of the model lists (docs/local-designiq-design.md#tools, #app-only-tools):
+ * list_models names at most LIST_MODELS_CAP models, by path, then "+N more" with
+ * where the rest lies and how to narrow (notation, and a folder inside the models
+ * folder, gated lexically like a path), its structuredContent stating the same.
+ * Part of test:portable: it holds on Windows.
+ *
+ * A failing assertion names the case, never a file's text.
+ */
+import assert from "node:assert/strict";
+import { realpathSync } from "node:fs";
+import { after, before, test } from "node:test";
+
+import type { RepoContext } from "../src/application/context.ts";
+import { listModels } from "../src/application/models.ts";
+import { LIST_MODELS_CAP, LIST_MODELS_MAX_CHARS, LIST_MORE_FOLDERS, listFolder } from "../src/domain/model-list.ts";
+import { Refusal } from "../src/domain/refusal.ts";
+import type { ContentStore } from "../src/ports/content-store.ts";
+import { bpmnProcess, contextFor, makeRepo } from "./fixtures.ts";
+import { type Recorded, Session } from "./mcp-session.ts";
+
+const pad = (n: number): string => String(n).padStart(3, "0");
+const map = (title: string): string => `title ${title}\ncomponent Cup [0.5, 0.5]\n`;
+
+/**
+ * 150 maps directly in the models folder, 60 in processes/sales, 30 in processes/support,
+ * one process directly in it again, and a duplicate stem: 241 models, sorted by path
+ * "processes/a-…" < "processes/sales/…" < "processes/support/…" < "processes/zz.bpmn"
+ */
+function bigRepo(): string {
+  const files: Record<string, string> = {};
+  for (let i = 0; i < 150; i++) files[`processes/a-${pad(i)}.owm`] = map(`Map ${pad(i)}`);
+  for (let i = 0; i < 60; i++) files[`processes/sales/s-${pad(i)}.owm`] = map(`Sales ${pad(i)}`);
+  for (let i = 0; i < 30; i++) files[`processes/support/t-${pad(i)}.owm`] = map(`Support ${pad(i)}`);
+  files["processes/zz.bpmn"] = bpmnProcess("zz", "Last process");
+  // the stem of processes/a-000.owm: left out, counted in duplicates
+  files["processes/support/deep/a-000.wmap"] = map("Shadowed");
+  return makeRepo(files);
+}
+
+/** a context whose store counts the files read */
+function counted(base: RepoContext): { ctx: RepoContext; reads: string[] } {
+  const reads: string[] = [];
+  const store = {
+    list: (repo: RepoContext["repo"]) => base.store.list(repo),
+    read: async (repo: RepoContext["repo"], path: string) => {
+      reads.push(path);
+      return base.store.read(repo, path);
+    },
+  } as unknown as ContentStore;
+  return { ctx: { ...base, store }, reads };
+}
+
+// ── the use-case ────────────────────────────────────────────────────────────
+
+test("list_models' use-case: the first 200 models by path, the total, and where the models not shown lie", async () => {
+  assert.equal(LIST_MODELS_CAP, 200, "the cap the docs name");
+  const { ctx, reads } = counted(contextFor(bigRepo()));
+  const listed = await listModels(ctx);
+  assert.equal(listed.total, 241, "every model of the folder");
+  assert.equal(listed.shown, 200);
+  assert.equal(listed.more, 41);
+  assert.equal(listed.models.length, 200, "the rows are the shown models");
+  assert.equal(listed.modelsFolder, "processes");
+  const paths = listed.models.map((m) => m.path);
+  assert.deepEqual(
+    paths,
+    [...paths].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+    "by path, in code point order",
+  );
+  assert.equal(paths[0], "processes/a-000.owm");
+  assert.equal(paths[199], "processes/sales/s-049.owm", "the cut: 150 maps, then 50 of sales");
+  assert.equal(listed.models[0]!.name, "Map 000", "a row as before: its name");
+  assert.deepEqual(listed.moreIn, [
+    { folder: "processes", models: 1, direct: true },
+    { folder: "processes/sales", models: 10 },
+    { folder: "processes/support", models: 30 },
+  ]);
+  assert.equal(listed.moreElsewhere, undefined, "three folders: all named");
+  assert.equal(listed.duplicates, 1, "the duplicates count stays the folder's");
+  assert.deepEqual(reads, paths, "only the models shown are read, each once");
+});
+
+test("list_models' use-case: rows that would pass 40,000 characters stop the list before 200 models", async () => {
+  assert.equal(LIST_MODELS_MAX_CHARS, 40_000, "the budget the docs name");
+  const folder = `processes/${"a-long-folder-name-".repeat(4)}end`;
+  const files: Record<string, string> = {};
+  for (let i = 0; i < 230; i++) files[`${folder}/model-${pad(i)}.owm`] = map(`${pad(i)} ${"Long name ".repeat(14)}`);
+  const { ctx, reads } = counted(contextFor(makeRepo(files)));
+  const listed = await listModels(ctx);
+  // every row has the same length here: as many as fit into the budget, a comma after each
+  const row = JSON.stringify(listed.models[0]).length + 1;
+  assert.ok(
+    listed.models.every((m) => JSON.stringify(m).length + 1 === row),
+    "fixture: rows of one length",
+  );
+  assert.ok(listed.shown < LIST_MODELS_CAP && listed.shown > 100, `fewer than 200 rows (${listed.shown})`);
+  assert.equal(listed.shown, Math.floor(LIST_MODELS_MAX_CHARS / row), "as many rows as fit");
+  assert.deepEqual([listed.total, listed.more], [230, 230 - listed.shown]);
+  assert.equal(listed.models[0]!.name!.length, 120, "a name is cut to 120 characters, as before");
+  assert.deepEqual(listed.moreIn, [{ folder, models: 230 - listed.shown }]);
+  assert.equal(reads.length, listed.shown + 1, "read: the rows, and the one that did not fit");
+});
+
+test("list_models' use-case: notation and folder narrow it; under the cap no more and nothing on where", async () => {
+  const ctx = contextFor(bigRepo());
+  const bpmn = await listModels(ctx, { notation: "bpmn" });
+  assert.deepEqual([bpmn.total, bpmn.shown, bpmn.more, bpmn.notation], [1, 1, 0, "bpmn"]);
+  assert.equal(bpmn.moreIn, undefined);
+  const sales = await listModels(ctx, { folder: "processes/sales" });
+  assert.equal(sales.folder, "processes/sales");
+  assert.deepEqual([sales.total, sales.shown, sales.more], [60, 60, 0]);
+  assert.ok(
+    sales.models.every((m) => m.path.startsWith("processes/sales/")),
+    "only that folder",
+  );
+  // a trailing "/" is the same folder; a folder holds its subfolders
+  const support = await listModels(ctx, { folder: "processes/support/", notation: "wardley" });
+  assert.equal(support.folder, "processes/support");
+  assert.deepEqual(
+    support.models.map((m) => m.path),
+    Array.from({ length: 30 }, (_, i) => `processes/support/t-${pad(i)}.owm`),
+  );
+  // the models folder itself is a folder inside it
+  const whole = await listModels(ctx, { folder: "processes" });
+  assert.deepEqual([whole.total, whole.shown, whole.more], [241, 200, 41]);
+  // a folder no model lies in lists none
+  const empty = await listModels(ctx, { folder: "processes/nothing-here" });
+  assert.deepEqual([empty.total, empty.shown, empty.more, empty.models.length], [0, 0, 0, 0]);
+  // "processes/sales" is no prefix of "processes/salesforce"
+  const prefix = contextFor(makeRepo({ "processes/sales/a.owm": map("A"), "processes/salesforce/b.owm": map("B") }));
+  assert.deepEqual(
+    (await listModels(prefix, { folder: "processes/sales" })).models.map((m) => m.path),
+    ["processes/sales/a.owm"],
+  );
+});
+
+test("list_models' use-case: where the rest lies names at most 10 folders, then the others as a count", async () => {
+  assert.equal(LIST_MORE_FOLDERS, 10);
+  const files: Record<string, string> = {};
+  for (let i = 0; i < 200; i++) files[`processes/a-${pad(i)}.owm`] = map(`Map ${i}`);
+  for (let i = 1; i <= 12; i++) files[`processes/f${pad(i)}/x-${pad(i)}.owm`] = map(`F ${i}`);
+  files["processes/f012/y.owm"] = map("Second in f012");
+  const ctx = contextFor(makeRepo(files));
+  const listed = await listModels(ctx);
+  assert.deepEqual([listed.total, listed.shown, listed.more], [213, 200, 13]);
+  assert.deepEqual(
+    listed.moreIn,
+    Array.from({ length: 10 }, (_, i) => ({ folder: `processes/f${pad(i + 1)}`, models: 1 })),
+  );
+  assert.deepEqual(listed.moreElsewhere, { models: 3, folders: 2 });
+  // below a folder: the folders one level below it, and the models directly in it
+  const scoped = contextFor(
+    makeRepo({
+      ...Object.fromEntries(Array.from({ length: 201 }, (_, i) => [`processes/x/a-${pad(i)}.owm`, map("A")])),
+      "processes/x/deep/er/b.owm": map("B"),
+    }),
+  );
+  const below = await listModels(scoped, { folder: "processes/x" });
+  assert.deepEqual(below.moreIn, [
+    { folder: "processes/x", models: 1, direct: true },
+    { folder: "processes/x/deep", models: 1 },
+  ]);
+});
+
+test("list_models' use-case: in a models folder that is the repository itself (the workspace's models: .)", async () => {
+  const files: Record<string, string> = {};
+  for (let i = 0; i < 201; i++) files[`m-${pad(i)}.owm`] = map(`Map ${i}`);
+  files["sales/s.owm"] = map("Sales");
+  const ctx = contextFor(makeRepo(files, { models: "." }));
+  const listed = await listModels(ctx);
+  assert.equal(listed.modelsFolder, ".");
+  assert.deepEqual(listed.moreIn, [
+    { folder: ".", models: 1, direct: true },
+    { folder: "sales", models: 1 },
+  ]);
+  assert.deepEqual(
+    (await listModels(ctx, { folder: "sales" })).models.map((m) => m.path),
+    ["sales/s.owm"],
+  );
+});
+
+test("the folder argument is gated like a path: no absolute path, no '..', no hidden segment, inside the models folder", () => {
+  const cases: Array<[string, string, string, string]> = [
+    // [label, folder, code, message]
+    ["empty", "", "path/required", "Refused: folder is empty. Omit it to list the whole models folder."],
+    ["a control character", "processes/\nx", "path/invalid", "Refused: the folder contains a control character."],
+    ["a NUL byte", "processes/\0x", "path/invalid", "Refused: the folder contains a control character."],
+    [
+      "absolute",
+      "/etc",
+      "path/absolute",
+      'Refused: folder "/etc" is an absolute path. Pass a folder relative to the repository, as list_models\' paths give it.',
+    ],
+    [
+      "a Windows drive",
+      "C:\\Users\\me",
+      "path/absolute",
+      'Refused: folder "C:\\Users\\me" is an absolute path. Pass a folder relative to the repository, as list_models\' paths give it.',
+    ],
+    [
+      "a Windows drive with /",
+      "c:/processes",
+      "path/absolute",
+      'Refused: folder "c:/processes" is an absolute path. Pass a folder relative to the repository, as list_models\' paths give it.',
+    ],
+    [
+      "a backslash",
+      "processes\\sales",
+      "path/invalid",
+      'Refused: folder "processes\\sales" contains a backslash; folders are "/"-separated, as list_models\' paths are.',
+    ],
+    [
+      "a traversal",
+      "processes/../secrets",
+      "path/traversal",
+      'Refused: folder "processes/../secrets" contains "..". Pass a folder inside the models folder, as list_models\' paths give it.',
+    ],
+    [
+      "a hidden segment",
+      "processes/.git",
+      "path/hidden",
+      'Refused: folder "processes/.git" lies in a hidden, .git or node_modules folder, or has an empty segment.',
+    ],
+    [
+      "a dot segment",
+      "./processes",
+      "path/hidden",
+      'Refused: folder "./processes" lies in a hidden, .git or node_modules folder, or has an empty segment.',
+    ],
+    [
+      "node_modules",
+      "processes/node_modules",
+      "path/hidden",
+      'Refused: folder "processes/node_modules" lies in a hidden, .git or node_modules folder, or has an empty segment.',
+    ],
+    [
+      "an empty segment",
+      "processes//sales",
+      "path/hidden",
+      'Refused: folder "processes//sales" lies in a hidden, .git or node_modules folder, or has an empty segment.',
+    ],
+    [
+      "outside the models folder",
+      "sales",
+      "path/outside-models",
+      'Refused: folder "sales" is outside the models folder "processes". Pass a folder inside it, as list_models\' paths give it (e.g. "processes/sales").',
+    ],
+    [
+      "a sibling that shares the prefix",
+      "processes-old",
+      "path/outside-models",
+      'Refused: folder "processes-old" is outside the models folder "processes". Pass a folder inside it, as list_models\' paths give it (e.g. "processes/processes-old").',
+    ],
+  ];
+  for (const [label, folder, code, message] of cases) {
+    assert.throws(
+      () => listFolder(folder, "processes"),
+      (e) => {
+        assert.ok(e instanceof Refusal, `${label}: a Refusal`);
+        assert.equal(e.code, code, `${label}: code`);
+        assert.equal(e.message, message, `${label}: message`);
+        // the facts the message states: the folder as given (a control character's message does not echo it),
+        // the models folder it lies outside
+        const facts = message.includes("control character")
+          ? {}
+          : code === "path/outside-models"
+            ? { folder, modelsFolder: "processes" }
+            : { folder };
+        assert.deepEqual(e.facts, facts, `${label}: facts`);
+        return true;
+      },
+      label,
+    );
+  }
+  assert.equal(listFolder("processes/sales/", "processes"), "processes/sales", "a trailing / is dropped");
+  assert.equal(listFolder("processes", "processes"), "processes", "the models folder itself");
+  assert.equal(listFolder("a/b/c", "a/b"), "a/b/c", "a nested models folder");
+  assert.equal(listFolder("sales", "."), "sales", "models: . holds every folder");
+  assert.throws(() => listFolder("a/bc", "a/b"), /outside the models folder "a\/b"/, "a/b is no prefix of a/bc");
+});
+
+// ── over stdio ──────────────────────────────────────────────────────────────
+
+const recorded: Recorded[] = [];
+let repo = "";
+let s: Session;
+
+before(async () => {
+  repo = bigRepo();
+  s = await Session.open("plugin list", recorded, { kind: "plugin", env: { DESIGNIQ_ROOT: repo } });
+});
+
+after(async () => {
+  await s.close().catch(() => undefined);
+});
+
+/** the rows of a list_models text: the paths in its "- <path> (<notation>)" lines */
+const rowPaths = (text: string): string[] =>
+  text
+    .split("\n")
+    .filter((l) => l.startsWith("- "))
+    .map((l) => /^- (\S+) \(/.exec(l)![1]!);
+
+test("list_models over stdio: 200 rows, then +N more with where the rest lies and how to narrow; structuredContent says the same", async () => {
+  const root = realpathSync.native(repo);
+  const answer = await s.call("list_models");
+  assert.equal(answer.isError, false, "answered");
+  const lines = answer.text.split("\n");
+  assert.equal(lines[0], `241 models in ${root} (models folder "processes"); the first 200 by path:`);
+  assert.equal(rowPaths(answer.text).length, 200, "200 rows");
+  assert.equal(
+    lines[201],
+    "+41 more: 1 directly in the models folder, 10 in processes/sales, 30 in processes/support. Narrow the list " +
+      "with notation, or with folder (a folder inside the models folder, as these paths give it).",
+  );
+  assert.equal(lines[202], "1 file left out: same notation and stem as a listed model (validate names them).");
+  assert.equal(lines.length, 203, "nothing after the notes");
+  const st = answer.structured!;
+  assert.deepEqual(
+    [st.total, st.shown, st.more, st.modelsFolder, st.root, st.duplicates],
+    [241, 200, 41, "processes", root, 1],
+  );
+  const models = st.models as Array<{ path: string }>;
+  assert.deepEqual(
+    models.map((m) => m.path),
+    rowPaths(answer.text),
+    "the same rows, in the same order",
+  );
+  assert.deepEqual(st.moreIn, [
+    { folder: "processes", models: 1, direct: true },
+    { folder: "processes/sales", models: 10 },
+    { folder: "processes/support", models: 30 },
+  ]);
+  assert.equal(st.notation, undefined);
+  assert.equal(st.folder, undefined);
+});
+
+test("list_models over stdio: long rows stop the list early; the answer stays below 50,000 characters each way", async () => {
+  const folder = `processes/${"a-long-folder-name-".repeat(4)}end`;
+  const files: Record<string, string> = {};
+  for (let i = 0; i < 230; i++) files[`${folder}/model-${pad(i)}.owm`] = map(`${pad(i)} ${"Long name ".repeat(14)}`);
+  const long = makeRepo(files);
+  const plugin = await Session.open("plugin long rows", recorded, { kind: "plugin", env: { DESIGNIQ_ROOT: long } });
+  try {
+    const answer = await plugin.call("list_models");
+    const shown = answer.structured?.shown as number;
+    assert.ok(shown < 200, `fewer than 200 rows (${shown})`);
+    assert.equal(
+      answer.text.split("\n")[0],
+      `230 models in ${realpathSync.native(long)} (models folder "processes"); the first ${shown} by path:`,
+    );
+    assert.equal(rowPaths(answer.text).length, shown);
+    assert.match(answer.text, new RegExp(`\\n\\+${230 - shown} more: ${230 - shown} in ${folder}\\. Narrow the list`));
+    // Claude Code saves a tool result longer than 50,000 characters to a file instead of showing it
+    assert.ok(answer.text.length < 50_000, `the text: ${answer.text.length} characters`);
+    assert.ok(JSON.stringify(answer.structured).length < 50_000, "structuredContent");
+  } finally {
+    await plugin.close();
+  }
+});
+
+test("list_models over stdio: a folder narrows it, named in the head line and in structuredContent", async () => {
+  const root = realpathSync.native(repo);
+  const sales = await s.call("list_models", { folder: "processes/sales" });
+  assert.equal(sales.isError, false);
+  const lines = sales.text.split("\n");
+  assert.equal(lines[0], `60 models below processes/sales in ${root} (models folder "processes"):`);
+  assert.equal(rowPaths(sales.text).length, 60);
+  assert.ok(!sales.text.includes("more:"), "everything shown: no +N more");
+  assert.deepEqual(
+    [sales.structured?.folder, sales.structured?.total, sales.structured?.shown, sales.structured?.more],
+    ["processes/sales", 60, 60, 0],
+  );
+  assert.equal(sales.structured?.moreIn, undefined);
+  const both = await s.call("list_models", { folder: "processes/support/", notation: "wardley" });
+  assert.match(both.text, new RegExp(`^30 models \\(wardley\\) below processes/support in `));
+  assert.deepEqual([both.structured?.notation, both.structured?.folder], ["wardley", "processes/support"]);
+  const none = await s.call("list_models", { folder: "processes/nothing" });
+  assert.equal(none.text.split("\n")[0], `0 models below processes/nothing in ${root} (models folder "processes").`);
+  const bpmn = await s.call("list_models", { notation: "bpmn" });
+  assert.equal(bpmn.text.split("\n")[0], `1 model (bpmn) in ${root} (models folder "processes"):`);
+  assert.deepEqual([bpmn.structured?.total, bpmn.structured?.shown, bpmn.structured?.more], [1, 1, 0]);
+});
+
+test("list_models over stdio: a refused folder says why, names the folder it was asked in, and lists nothing", async () => {
+  const root = realpathSync.native(repo);
+  for (const [folder, code] of [
+    ["../elsewhere", "path/traversal"],
+    ["/tmp", "path/absolute"],
+    ["processes/.hidden", "path/hidden"],
+    ["sales", "path/outside-models"],
+  ] as const) {
+    const answer = await s.call("list_models", { folder });
+    assert.ok(answer.isError, `${folder}: refused`);
+    assert.equal(answer.structured?.code, code, `${folder}: code`);
+    assert.match(answer.text, /^Refused: folder "/, `${folder}: the refusal`);
+    assert.ok(answer.text.endsWith(`\nFolder: ${root}`), `${folder}: the folder line`);
+    assert.equal(answer.structured?.folder, folder, `${folder}: the folder as given, in the facts`);
+    assert.equal(answer.structured?.root, root, `${folder}: the root, in the facts`);
+    assert.ok(!answer.text.includes("processes/a-"), `${folder}: lists nothing`);
+  }
+});

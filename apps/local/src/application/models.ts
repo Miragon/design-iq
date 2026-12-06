@@ -12,7 +12,8 @@
  *   saveModelText the text lane's save (edit_text): the write path with lint
  *                 "block" by default, findings and refusals sanitized, a conflict
  *                 without the file's text
- *   listModels    list_models: path, notation, name, a one-line summary, finding counts
+ *   listModels    list_models: path, notation, name, a one-line summary, finding counts;
+ *                 at most LIST_MODELS_CAP models, then where the rest lies
  *   createModel   create_model: a new model from the notation's template
  *
  * The wire shapes are the Live Host's (apps/live-host/src/http/mcp.ts), so the
@@ -33,10 +34,19 @@ import { markdownSections } from "@designiq/notations/markdown";
 import { templateFor } from "@designiq/notations/templates";
 import { checkModel, type Finding } from "@miragon/design-iq-validator";
 
+import {
+  inListFolder,
+  LIST_MODELS_CAP,
+  LIST_MODELS_MAX_CHARS,
+  listFolder,
+  type MoreElsewhere,
+  type MoreIn,
+  moreIn,
+} from "../domain/model-list.ts";
 import { ITEM_TEXT_CAP } from "../domain/outline/types.ts";
 import { Refusal } from "../domain/refusal.ts";
 import { diagnosticLine, diagnosticLines, outlineIds, sanitizeFindings } from "../domain/sanitize.ts";
-import type { Lint } from "../ports/content-store.ts";
+import type { Lint, ListedModel } from "../ports/content-store.ts";
 import type { RepoContext } from "./context.ts";
 
 /** get_model_content: the file's text, for the widget only */
@@ -161,50 +171,106 @@ export interface ListModelsResult {
   /** the root id */
   repo: string;
   root: string;
+  /** the models folder, as designiq.yml names it */
+  modelsFolder: string;
+  /** the notation the list is narrowed to */
+  notation?: string;
+  /** the folder the list is narrowed to (listFolder's spelling) */
+  folder?: string;
+  /** the first LIST_MODELS_CAP models that match, by path */
   models: ModelSummary[];
+  /** the models that match */
+  total: number;
+  /** the models in `models` */
+  shown: number;
+  /** the models that match and are not in `models` */
+  more: number;
+  /** where those lie, when there are any (domain/model-list.ts moreIn) */
+  moreIn?: MoreIn[];
+  moreElsewhere?: MoreElsewhere;
   /** files left out because a model listed first has their notation and stem */
   duplicates: number;
   /** why the models folder is not read */
   refused?: string;
 }
 
-/** list_models: every model (of `notation`), with its name, a summary and finding counts */
-export async function listModels(ctx: RepoContext, opts: { notation?: string } = {}): Promise<ListModelsResult> {
+/**
+ * list_models: the models (of `notation`, in `folder`), by path, each with its name, a
+ * summary and finding counts; at most LIST_MODELS_CAP of them and LIST_MODELS_MAX_CHARS
+ * of rows, only those read and validated (and the one that did not fit), then the
+ * count of the rest and where it lies. A folder the gate refuses throws its Refusal
+ * before anything is read.
+ */
+export async function listModels(
+  ctx: RepoContext,
+  opts: { notation?: string; folder?: string } = {},
+): Promise<ListModelsResult> {
+  const folder = opts.folder !== undefined ? listFolder(opts.folder, ctx.repo.models) : undefined;
   const listing = await ctx.store.list(ctx.repo);
   const context = { models: listing.models, modelsFolder: ctx.repo.models };
+  const matching = listing.models.filter(
+    (m) =>
+      (opts.notation === undefined || m.notation === opts.notation) &&
+      (folder === undefined || inListFolder(m.path, folder)),
+  );
   const models: ModelSummary[] = [];
-  for (const m of listing.models) {
-    if (opts.notation !== undefined && m.notation !== opts.notation) continue;
-    let text: string;
-    try {
-      text = (await ctx.store.read(ctx.repo, m.path)).content;
-    } catch (e) {
-      // the gate's refusal, or a read the disk denies (another user's file, one a program holds on Windows)
-      models.push({
-        path: m.path,
-        notation: m.notation,
-        name: null,
-        summary: `not readable: ${readFailure(e)}`,
-        errors: 0,
-        warnings: 0,
-      });
-      continue;
-    }
-    const findings = checkModel(text, { path: m.path, ...context }) ?? [];
-    models.push({
-      path: m.path,
-      notation: m.notation,
-      ...describe(m.path, m.notation, text),
-      errors: findings.filter((f) => f.severity === "ERROR").length,
-      warnings: findings.filter((f) => f.severity === "WARN").length,
-    });
+  let used = 0;
+  for (const m of matching.slice(0, LIST_MODELS_CAP)) {
+    const row = await summarize(ctx, m, context);
+    // a comma between rows
+    used += JSON.stringify(row).length + 1;
+    if (used > LIST_MODELS_MAX_CHARS) break;
+    models.push(row);
   }
+  const left = matching.slice(models.length);
   return {
     repo: ctx.id,
     root: ctx.repo.root,
+    modelsFolder: ctx.repo.models,
+    ...(opts.notation !== undefined ? { notation: opts.notation } : {}),
+    ...(folder !== undefined ? { folder } : {}),
     models,
+    total: matching.length,
+    shown: models.length,
+    more: left.length,
+    ...(left.length > 0
+      ? moreIn(
+          left.map((m) => m.path),
+          folder ?? ctx.repo.models,
+        )
+      : {}),
     duplicates: listing.duplicates.length,
     ...(listing.refused !== undefined ? { refused: listing.refused } : {}),
+  };
+}
+
+/** one row of list_models: the file read and validated; a file that does not read is a row that says so */
+async function summarize(
+  ctx: RepoContext,
+  m: ListedModel,
+  context: { models: readonly ListedModel[]; modelsFolder: string },
+): Promise<ModelSummary> {
+  let text: string;
+  try {
+    text = (await ctx.store.read(ctx.repo, m.path)).content;
+  } catch (e) {
+    // the gate's refusal, or a read the disk denies (another user's file, one a program holds on Windows)
+    return {
+      path: m.path,
+      notation: m.notation,
+      name: null,
+      summary: `not readable: ${readFailure(e)}`,
+      errors: 0,
+      warnings: 0,
+    };
+  }
+  const findings = checkModel(text, { path: m.path, ...context }) ?? [];
+  return {
+    path: m.path,
+    notation: m.notation,
+    ...describe(m.path, m.notation, text),
+    errors: findings.filter((f) => f.severity === "ERROR").length,
+    warnings: findings.filter((f) => f.severity === "WARN").length,
   };
 }
 

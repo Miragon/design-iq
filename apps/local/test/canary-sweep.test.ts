@@ -229,6 +229,22 @@ test("validate, get_outline and the open tools answer a broken file with rule id
   }
 });
 
+test("list_models over broken files, the whole models folder, one folder and one notation: paths, names and counts", async () => {
+  for (const args of [{}, { folder: "processes" }, { folder: "processes/", notation: "wardley" }]) {
+    const label = `list_models ${JSON.stringify(args)}`;
+    const listed = await plugin.call("list_models", args);
+    assert.equal(listed.isError, false, `${label}: answered`);
+    const paths = (listed.structured?.models as Array<{ path: string }>).map((m) => m.path);
+    for (const path of Object.keys(BROKEN).filter((p) => !("notation" in args) || notationOf(p) === "wardley")) {
+      assert.ok(paths.includes(path), `${label}: ${path} is listed, by its path`);
+    }
+    assert.equal(listed.structured?.more, 0, `${label}: under the cap`);
+  }
+  // a refused folder echoes the caller's argument, never a file
+  const refused = await plugin.call("list_models", { folder: "processes/../processes" });
+  assert.equal(refused.structured?.code, "path/traversal", "a traversal: refused");
+});
+
 /** the open tool of a path's notation, if it has a modeler */
 function openToolOf(path: string): string | undefined {
   const id = notationOf(path);

@@ -29,7 +29,8 @@ export const INSTRUCTIONS = [
     "`whereami` shows what the server sees. `init_content_repo` creates a " +
     "designiq.yml: ask the user in the chat first and pass confirmed: true once they said yes; where the client " +
     "shows confirmation forms, designIQ asks there too and the user's answer there decides.",
-  "To read a model: `list_models` lists them; `get_outline` shows one as a compact outline within a budget, " +
+  "To read a model: `list_models` lists them (at most 200 by path, then where the rest lies: narrow with " +
+    "`notation` or `folder`); `get_outline` shows one as a compact outline within a budget, " +
     "with views for one element, its neighbours, a container, a search, a range of DMN rules or one Markdown " +
     "section; `validate` checks one model or all of them. `create_model` makes a new model of any notation.",
   "To bring in a model file from elsewhere on this computer (a download, an export of another tool, a file the " +

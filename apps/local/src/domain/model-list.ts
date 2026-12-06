@@ -1,0 +1,147 @@
+/**
+ * The caps and the narrowing of designIQ local's model lists
+ * (docs/local-designiq-design.md#tools, #app-only-tools): list_models names at most
+ * LIST_MODELS_CAP models and says where the rest lies, so a repository of several
+ * hundred models never floods the model's context; its `folder` argument, a
+ * repo-relative folder inside the models folder, is gated lexically like a model
+ * path (listFolder). The modeler's "Open…" list (widget_list_models) has its own
+ * cap and a query (queryWords, matchesQuery: the picker's own filter rule).
+ *
+ * Pure: strings in, strings and numbers out. A refusal echoes the caller's folder
+ * and the models folder, never a file's text.
+ */
+import { Refusal } from "./refusal.ts";
+
+/**
+ * list_models names at most this many models. A typical row (a process in a subfolder:
+ * its path, the notation, a name, a one-line summary, two counts) is about 150
+ * characters in the text and 200 in structuredContent, so 200 rows are near 30,000
+ * and 40,000 characters: below the 50,000 characters past which Claude Code saves a
+ * tool's result to a file instead of handing it to the model, and below its default
+ * limit of 25,000 tokens. Every row costs a read and a validation of its file, which
+ * the models left out are spared.
+ */
+export const LIST_MODELS_CAP = 200;
+
+/**
+ * ... and stops earlier when its rows would pass this many characters as JSON (a
+ * row's structuredContent; its text line is always shorter): a name and a summary are
+ * cut to ITEM_TEXT_CAP characters each, but a path is as long as the disk allows, so
+ * only this keeps an answer of long rows below Claude Code's 50,000 characters, with
+ * room for the head line, the notes and the folders of the rest.
+ */
+export const LIST_MODELS_MAX_CHARS = 40_000;
+
+/** the "+N more" line of list_models names at most this many folders, then the others as a count */
+export const LIST_MORE_FOLDERS = 10;
+
+/** where models list_models leaves out lie: one folder below the list's folder, or that folder itself */
+export interface MoreIn {
+  /** repo-relative, "/"-separated; the list's own folder for the models directly in it */
+  readonly folder: string;
+  readonly models: number;
+  /** the models lie directly in the list's folder, in no folder below it */
+  readonly direct?: true;
+}
+
+/** the models list_models leaves out in folders the "+N more" line does not name */
+export interface MoreElsewhere {
+  readonly models: number;
+  readonly folders: number;
+}
+
+/**
+ * The folder argument of list_models as the listing compares it: repo-relative,
+ * "/"-separated, a trailing "/" dropped, inside the models folder (or that folder
+ * itself). Refused like a model path (the path gate's codes): empty, a control
+ * character, absolute (a Windows path too), a backslash, "..", a hidden, .git or
+ * node_modules segment, an empty segment, outside the models folder.
+ */
+export function listFolder(folder: string, modelsFolder: string): string {
+  const refuse = (code: string, message: string, facts: Record<string, unknown> = { folder }): never => {
+    throw new Refusal(code, message, undefined, facts);
+  };
+  if (folder === "") refuse("path/required", "Refused: folder is empty. Omit it to list the whole models folder.");
+  // eslint-disable-next-line no-control-regex -- control characters are what this refuses
+  if (/[\u0000-\u001f\u007f\u2028\u2029]/.test(folder)) {
+    // not echoed: a line break in it would start a line of its own in the answer
+    refuse("path/invalid", "Refused: the folder contains a control character.", {});
+  }
+  // a Windows path too (C:\Users, \\server\share), as what it is rather than for its backslashes
+  if (folder.startsWith("/") || folder.startsWith("\\") || /^[A-Za-z]:/.test(folder)) {
+    refuse(
+      "path/absolute",
+      `Refused: folder "${folder}" is an absolute path. Pass a folder relative to the repository, as list_models' paths give it.`,
+    );
+  }
+  if (folder.includes("\\")) {
+    refuse(
+      "path/invalid",
+      `Refused: folder "${folder}" contains a backslash; folders are "/"-separated, as list_models' paths are.`,
+    );
+  }
+  const trimmed = folder.replace(/\/+$/, "");
+  const segments = trimmed.split("/");
+  if (segments.includes("..")) {
+    refuse(
+      "path/traversal",
+      `Refused: folder "${folder}" contains "..". Pass a folder inside the models folder, as list_models' paths give it.`,
+    );
+  }
+  if (segments.some((s) => s === "" || s.startsWith(".") || s === "node_modules")) {
+    refuse(
+      "path/hidden",
+      `Refused: folder "${folder}" lies in a hidden, .git or node_modules folder, or has an empty segment.`,
+    );
+  }
+  const models = modelsFolder.replace(/\/+$/, "");
+  if (models !== "." && models !== "" && trimmed !== models && !trimmed.startsWith(`${models}/`)) {
+    refuse(
+      "path/outside-models",
+      `Refused: folder "${folder}" is outside the models folder "${models}". Pass a folder inside it, as ` +
+        `list_models' paths give it (e.g. "${models}/${trimmed}").`,
+      { folder, modelsFolder: models },
+    );
+  }
+  return trimmed;
+}
+
+/** whether the repo-relative model `path` lies in `folder` (listFolder's) or below it */
+export function inListFolder(path: string, folder: string): boolean {
+  return path.startsWith(`${folder}/`);
+}
+
+/**
+ * Where the models `paths` (repo-relative, sorted) lie below `scope`, the list's
+ * folder (the models folder when the list names none; "." is the repository):
+ * the models directly in it first, then one entry per folder one level below it,
+ * by path; at most LIST_MORE_FOLDERS entries, the rest as a count.
+ */
+export function moreIn(paths: readonly string[], scope: string): { moreIn: MoreIn[]; moreElsewhere?: MoreElsewhere } {
+  let direct = 0;
+  const below = new Map<string, number>();
+  for (const path of paths) {
+    const rel = scope === "." ? path : path.slice(scope.length + 1);
+    const cut = rel.indexOf("/");
+    if (cut < 0) {
+      direct++;
+      continue;
+    }
+    const folder = scope === "." ? rel.slice(0, cut) : `${scope}/${rel.slice(0, cut)}`;
+    below.set(folder, (below.get(folder) ?? 0) + 1);
+  }
+  const all: MoreIn[] = [
+    ...(direct > 0 ? [{ folder: scope, models: direct, direct: true as const }] : []),
+    ...[...below.keys()]
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+      .map((folder) => ({ folder, models: below.get(folder)! })),
+  ];
+  const named = all.slice(0, LIST_MORE_FOLDERS);
+  const others = all.slice(LIST_MORE_FOLDERS);
+  return {
+    moreIn: named,
+    ...(others.length > 0
+      ? { moreElsewhere: { models: others.reduce((n, f) => n + f.models, 0), folders: others.length } }
+      : {}),
+  };
+}
