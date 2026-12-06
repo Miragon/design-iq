@@ -1029,7 +1029,8 @@ test(
   "the home folder by its real path as well: HOME a link to it, a link from Downloads into its Library",
   { skip: NO_LINKS },
   async () => {
-    const real = homeDir();
+    // the real home by its canonical path: on macOS the temp folder lies below /var, a link to /private/var
+    const real = realpathSync.native(homeDir());
     const home = join(tempDir("designiq-home-link-"), "me");
     symlinkSync(real, home, "dir");
     put(real, "Library/Preferences/x.bpmn", bpmnProcess("x", "X"));
