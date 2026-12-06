@@ -216,7 +216,9 @@ export function newModelPlace(open: string | undefined, notation: string): NewPl
 
 /**
  * The new model's path from the typed name: in the proposed folder, with the
- * proposed extension unless the name brings one of the notation's own. The
+ * proposed extension unless the name brings one of the notation's own, in
+ * any letter case, which becomes the registry's spelling (the server matches
+ * extensions exactly: "Coffee.OWM" would be no Wardley Map there). The
  * server's create gates the rest (names Windows cannot hold, a file that
  * exists) and says why.
  */
@@ -224,6 +226,7 @@ export function newModelPath(place: NewPlace, name: string, notation: string): {
   const typed = name.trim();
   if (typed === "") return { error: "Enter a name." };
   if (/[/\\]/.test(typed)) return { error: "Enter a name without / or \\." };
-  const file = extensionOf(typed, notation) ? typed : `${typed}${place.extension}`;
+  const own = extensionOf(typed, notation);
+  const file = own ? `${typed.slice(0, typed.length - own.length)}${own}` : `${typed}${place.extension}`;
   return { path: `${place.folder}${file}` };
 }

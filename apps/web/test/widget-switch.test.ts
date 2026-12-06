@@ -289,7 +289,12 @@ test("a new model: the open model's folder and extension, else the notation's fi
 test("a new model's path: the name in the folder, the extension added unless the name brings one of the notation's", () => {
   const place = { folder: "maps/", extension: ".owm" };
   assert.deepEqual(newModelPath(place, "  Tea shop ", "wardley"), { path: "maps/Tea shop.owm" });
-  assert.deepEqual(newModelPath(place, "tea.WMAP", "wardley"), { path: "maps/tea.WMAP" });
+  // an extension of the notation in any case is the registry's spelling: the server matches it exactly
+  assert.deepEqual(newModelPath(place, "tea.WMAP", "wardley"), { path: "maps/tea.wmap" });
+  assert.deepEqual(newModelPath(place, "Coffee.OWM", "wardley"), { path: "maps/Coffee.owm" });
+  assert.deepEqual(newModelPath({ folder: "", extension: ".ttm.json" }, "Shop.TTM.Json", "team-topology"), {
+    path: "Shop.ttm.json",
+  });
   assert.deepEqual(newModelPath(place, "tea.bpmn", "wardley"), { path: "maps/tea.bpmn.owm" });
   assert.deepEqual(newModelPath(place, "   ", "wardley"), { error: "Enter a name." });
   for (const name of ["sub/tea", "sub\\tea"]) {
