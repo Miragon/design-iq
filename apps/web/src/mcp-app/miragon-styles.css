@@ -3,6 +3,7 @@
  * bring their own CI styling, only the slot is ours. */
 @import "./chrome.css";
 @import "./todos.css";
+@import "./models.css";
 @import "./geist-mono.css";
 @import "../lib/miragon-legend.css";
 

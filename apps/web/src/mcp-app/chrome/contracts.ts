@@ -334,13 +334,20 @@ export type MountZoom = (deps: {
 // ── chrome/panel.ts ─────────────────────────────────────────────────────────
 
 export interface PanelSpec {
-  id: "todos" | "checks" | "legend";
+  /** "models": designIQ local's Open… picker and New … form (models-panel.ts) */
+  id: "todos" | "checks" | "legend" | "models";
   /** the aside (#todos / #checks) */
   panel: HTMLElement;
-  /** the TR toggle (#todo-toggle / #checks-toggle) — starts hidden */
-  toggle: HTMLButtonElement;
+  /** the TR toggle (#todo-toggle / #checks-toggle) — starts hidden; absent
+   *  for a panel the menu opens (the models panel), which has no badge */
+  toggle?: HTMLButtonElement;
   /** the h2 (tabindex=-1) focused on open */
   heading: HTMLElement;
+  /** what takes the focus on open instead of the heading (the picker's filter) */
+  focus?(): HTMLElement;
+  /** where the focus goes back when the panel closes while it holds it (the
+   *  menu button); default: the toggle, while it shows */
+  returnFocus?(): HTMLElement | null;
   /** the panel's own Escape layer (an open inline form) — true when it closed something */
   escape?(): boolean;
   onOpen?(): void;

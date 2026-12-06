@@ -19,6 +19,7 @@ import { widgetPorts } from "../src/mcp-app/core/ports.ts";
 import {
   createThenOpen,
   firstChoice,
+  modelStem,
   newModelPath,
   newModelPlace,
   pickerMove,
@@ -26,6 +27,7 @@ import {
   pickerRows,
   switchModel,
   unsavedReason,
+  withArticle,
 } from "../src/mcp-app/core/switch.ts";
 import { fakeApp, fakeChrome, fakeClaim, type FakeEngine, fakeEngine, fakeMounts, tick, TIMING } from "./fakes.ts";
 
@@ -292,4 +294,14 @@ test("a new model's path: the name in the folder, the extension added unless the
   for (const name of ["sub/tea", "sub\\tea"]) {
     assert.deepEqual(newModelPath(place, name, "wardley"), { error: "Enter a name without / or \\." });
   }
+});
+
+test("a model without a name is its file stem; the heading's article follows the noun", () => {
+  assert.equal(modelStem("maps/one.owm", "wardley"), "one");
+  assert.equal(modelStem("teams/platform.ttm.json", "team-topology"), "platform");
+  assert.equal(modelStem("Order.BPMN", "bpmn"), "Order");
+  assert.equal(modelStem("notes.txt", "bpmn"), "notes.txt");
+  assert.equal(withArticle("Wardley Map"), "a Wardley Map");
+  assert.equal(withArticle("Event Storming board"), "an Event Storming board");
+  assert.equal(withArticle("process"), "a process");
 });

@@ -195,6 +195,16 @@ function extensionOf(path: string, notation: string): string | undefined {
     .sort((a, b) => b.length - a.length)[0];
 }
 
+/** what the picker calls a model without a name of its own: its file stem */
+export function modelStem(path: string, notation: string): string {
+  const file = path.slice(path.lastIndexOf("/") + 1);
+  const ext = extensionOf(file, notation);
+  return ext ? file.slice(0, file.length - ext.length) : file;
+}
+
+/** "a Wardley Map", "an Event Storming board" */
+export const withArticle = (noun: string): string => `${/^[aeiou]/i.test(noun) ? "an" : "a"} ${noun}`;
+
 /** where "New <noun>…" proposes the new model: the open model's folder and
  *  extension, else the notation's first extension */
 export function newModelPlace(open: string | undefined, notation: string): NewPlace {
