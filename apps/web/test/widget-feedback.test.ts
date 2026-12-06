@@ -320,3 +320,32 @@ test("state card actions: at most two, exactly one primary, Open only with a lin
     assert.deepEqual(plan(kind, true, true), [], `${kind}: no actions`);
   }
 });
+
+test("designIQ local's gone file: its card says what happened and what happens to an unsaved change", () => {
+  const clean = stateCopy({ kind: "file-gone", name: "tea-shop" }, "Wardley Map", true);
+  assert.deepEqual(clean, {
+    title: "tea-shop is gone",
+    help:
+      "Its file was moved, renamed or deleted outside this modeler. Open another model or start a new one. " +
+      "If the file comes back, this modeler shows it again.",
+    spinner: false,
+    role: "alert",
+  });
+  const unsaved = stateCopy({ kind: "file-gone", name: "tea-shop", unsaved: true }, "Wardley Map", true);
+  assert.equal(
+    unsaved.help,
+    "Its file was moved, renamed or deleted outside this modeler. Your last change is still on the canvas " +
+      "behind this card, but it cannot be saved there. Opening another model or a new one discards it; " +
+      "if the file comes back, this modeler shows it again and you can save the change.",
+  );
+  const plan = (models?: { noun: string; create: boolean }): string[] =>
+    stateActionPlan("file-gone", { deepLink: false, message: true, ...(models ? { models } : {}) }).map(
+      (a) => `${a.primary ? "*" : ""}${a.label} (${a.icon})`,
+    );
+  assert.deepEqual(plan({ noun: "Wardley Map", create: true }), [
+    "*Open another model (folder-open)",
+    "New Wardley Map… (file-plus)",
+  ]);
+  assert.deepEqual(plan({ noun: "process", create: false }), ["*Open another model (folder-open)"], "a viewer");
+  assert.deepEqual(plan(), [], "no Open… without the models panel");
+});

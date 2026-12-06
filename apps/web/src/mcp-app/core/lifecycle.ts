@@ -243,8 +243,8 @@ export interface PeerLabel {
 }
 
 /** the §5.3 dead ends — centred, the work chrome hidden. The lifecycle raises
- *  only `frozen-failed`; wireApp the boot and load ones and designIQ local's
- *  `open-refused` (loading itself rides
+ *  `frozen-failed` and designIQ local's `file-gone` (fileGone); wireApp the
+ *  boot and load ones and designIQ local's `open-refused` (loading itself rides
  *  setSync({kind:"loading"})). `name` defaults to the last setDocument's. */
 export type StateKind =
   | "booting"
@@ -255,12 +255,15 @@ export type StateKind =
   | "import-failed"
   | "renderer-failed"
   | "frozen-failed"
-  | "open-refused";
+  | "open-refused"
+  | "file-gone";
 export interface StateCard {
   kind: StateKind;
   name?: string;
   /** the mono error box */
   error?: string;
+  /** file-gone: the canvas holds a change that was not saved */
+  unsaved?: boolean;
 }
 
 /** the chrome as the lifecycle sees it — the DOM adapter is shell.ts */
@@ -404,6 +407,12 @@ export interface WidgetLifecycle<E extends WidgetEngine> {
    *  before this arrived) loads again from it, and so does a landed document
    *  of another root while nothing is unsaved. Rejects like load(). */
   bindRepo(repo: string): Promise<void>;
+  /** designIQ local: the change probe found the file of the document shown
+   *  gone (true) or back (false). Gone, its card shows, `unsaved` when the
+   *  canvas holds a change, and nothing saves into the file: no autosave, no
+   *  retry, no Save now, no flush. Back, the card goes and an unsaved change
+   *  saves. The next load ends it, as it ends every card. */
+  fileGone(gone: boolean): void;
   /** designIQ local: the open call was refused (wireApp shows why). A read in
    *  flight never lands, nothing saves from here, and a later tool input loads
    *  nothing: the widget was opened on a file it may not show. */
@@ -472,6 +481,8 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
   let decision = false; // a decision card owns the next step (shown or deferred)
   let reconnecting = false; // the live session died, the reconcile runs
   let failed = false; // the last save threw
+  let orphaned = false; // designIQ local: the file is gone (fileGone) — nothing saves into it
+  let goneCard = false; // its card is the one fileGone showed
   let failures = 0; // consecutive failed autosaves — indexes the backoff
   let retryAt: number | undefined;
   let findings: { errors: string[]; warnings: string[] } | undefined;
@@ -729,6 +740,8 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     clearTimeout(autosaveTimer);
     clearDecision();
     hideEmpty();
+    orphaned = false;
+    goneCard = false;
     autosavePaused = false;
     reconnecting = false;
     clearFailed();
@@ -1122,7 +1135,7 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
 
   async function save(o: SaveOptions = {}): Promise<void> {
     // a lossy canvas never saves: its export would drop what it could not read (review H17)
-    if (!engine || !ref || inactive || saving || live || autosavePaused || localLossy) return;
+    if (!engine || !ref || inactive || saving || live || autosavePaused || localLossy || orphaned) return;
     const doc = ref;
     saving = true;
     clearTimeout(autosaveTimer);
@@ -1400,6 +1413,27 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     await load({ ...input, repo });
   }
 
+  /** designIQ local: the file is gone or back (see WidgetLifecycle.fileGone) */
+  function fileGone(gone: boolean): void {
+    if (inactive) return;
+    if (gone) {
+      orphaned = true;
+      clearTimeout(autosaveTimer);
+      // the card says what the failed save's toast said, and what happens next
+      chrome.dismissToast("save-failed");
+      goneCard = true;
+      chrome.showState({ kind: "file-gone", unsaved: dirty || failed });
+      return;
+    }
+    if (!orphaned) return;
+    orphaned = false;
+    if (goneCard) {
+      goneCard = false;
+      chrome.showState(undefined);
+    }
+    if (dirty || failed) scheduleAutosave();
+  }
+
   /** designIQ local: the open call was refused (see WidgetLifecycle.refuse) */
   function refuse(): void {
     if (inactive) return;
@@ -1446,6 +1480,7 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
       if (input) await load(input);
     },
     bindRepo,
+    fileGone,
     refuse,
     lastInput: () => input,
     hasLoaded: () => input !== undefined,
