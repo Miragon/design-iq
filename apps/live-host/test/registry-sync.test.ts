@@ -11,10 +11,11 @@ import { test } from "node:test";
 
 import type { ConnectionSnapshot, RepoConnectionSource } from "../src/ports/connection-source.ts";
 import { RepoRegistry } from "../src/repos/registry.ts";
+import { virtualClock } from "./virtual-clock.ts";
 
 const settle = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** a source whose listing is what `projects` holds when it is asked, after `delayMs` */
+/** a source whose listing is what `projects` holds when it is asked, after `delayMs` (none: at once) */
 function source(state: {
   projects: string[];
   fail?: string;
@@ -28,7 +29,7 @@ function source(state: {
       state.listings++;
       const projects = [...state.projects];
       const fail = state.fail;
-      await settle(state.delayMs ?? 0);
+      if (state.delayMs) await settle(state.delayMs);
       if (fail) throw new Error(fail);
       return {
         repos: projects.map((fullName, i) => ({
@@ -138,6 +139,8 @@ test("a composed source's connection that failed to list is a problem of the syn
 test("keepFresh: a sync every interval without any event, and a failed one tried again sooner, at doubling waits", async (t) => {
   t.mock.method(console, "error", () => {});
   t.mock.method(console, "log", () => {});
+  // the waits are a virtual clock's (test/virtual-clock.ts): exact, whatever the load
+  const clock = virtualClock(t);
   const state = { projects: ["acme/a"], listings: 0, fail: "down" as string | undefined };
   const registry = new RepoRegistry(new DatabaseSync(":memory:"), source(state), undefined, { coalesceMs: 0 });
   await registry.sync().catch(() => undefined);
@@ -151,24 +154,21 @@ test("keepFresh: a sync every interval without any event, and a failed one tried
   };
   const stop = registry.keepFresh(400, 40);
   t.after(stop);
-  await settle(200);
-  // failing: after 40, then 80 ms later (doubling), ...
-  assert.ok(at.length >= 2, `retried: ${at.join(", ")}`);
-  assert.ok(at[0]! >= 35 && at[0]! < 120, `first retry after about 40 ms: ${at[0]}`);
-  assert.ok(at[1]! - at[0]! >= 70, `then a longer wait: ${at[1]! - at[0]!}`);
-  // it lists again: from now on every interval only
+  await clock.advance(200);
+  // failing: after 40, then 80 ms later (doubling), then 160 ms later (at 280)
+  assert.deepEqual(at, [40, 120], "the first retry after 40 ms, then after twice that");
+  // it lists again (at 280): from now on every interval only
   state.fail = undefined;
-  await settle(400);
+  await clock.advance(400);
   assert.deepEqual(
     registry.list().map((r) => r.fullName),
     ["acme/a"],
   );
-  const count = at.length;
-  await settle(250);
-  assert.ok(at.length <= count + 1, "no more retries once it lists");
+  assert.deepEqual(at, [40, 120, 280], "the doubled retry listed");
+  await clock.advance(250);
+  assert.deepEqual(at, [40, 120, 280, 680], "no more retries once it lists: the next sync 400 ms after it");
   assert.ok(state.listings > listed);
   stop();
-  const stopped = at.length;
-  await settle(500);
-  assert.equal(at.length, stopped, "stopped");
+  await clock.advance(500);
+  assert.equal(at.length, 4, "stopped");
 });

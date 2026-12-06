@@ -25,6 +25,8 @@ export interface VirtualClock {
    * LIMIT_MS on the clock (a few hundred ms of real time), not at the test's time-out.
    */
   run<T>(work: Promise<T>): Promise<T>;
+  /** moves the clock on by `ms`, 1 ms at a time, every promise chain run between steps */
+  advance(ms: number): Promise<void>;
 }
 
 /** turns `t`'s setTimeout, Date and performance.now() virtual until it ends */
@@ -47,6 +49,13 @@ export function virtualClock(t: TestContext): VirtualClock {
         await turn();
       }
       return work;
+    },
+    async advance(ms: number): Promise<void> {
+      await turn();
+      for (let step = 0; step < ms; step++) {
+        t.mock.timers.tick(1);
+        await turn();
+      }
     },
   };
 }

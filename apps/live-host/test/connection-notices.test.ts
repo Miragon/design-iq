@@ -13,6 +13,7 @@ import { test } from "node:test";
 import { CONNECTION_GRACE_MS, connectionNotices, listingDegraded } from "../src/application/connection-notices.ts";
 import type { RepoConnectionSource } from "../src/ports/connection-source.ts";
 import { RepoRegistry } from "../src/repos/registry.ts";
+import { virtualClock } from "./virtual-clock.ts";
 
 const NOW = 1_800_000_000_000;
 const CANNOT_REACH_GITHUB = /^designIQ cannot reach GitHub right now: repositories added there do not show up yet/;
@@ -71,6 +72,8 @@ test("a failure that ended after the last listing but before its grace is told t
 test("keepFresh lists again when a failure's grace ends, between its doubling retries", async (t) => {
   t.mock.method(console, "error", () => {});
   t.mock.method(console, "log", () => {});
+  // the waits are a virtual clock's (test/virtual-clock.ts): exact, whatever the load
+  const clock = virtualClock(t);
   let failing = true;
   const source = {
     id: "github-app",
@@ -94,11 +97,14 @@ test("keepFresh lists again when a failure's grace ends, between its doubling re
   // retries after 1 s, then 2 s (at 3 s); the grace ends at 1.5 s: a listing just after it
   const stop = registry.keepFresh(60_000, 1_000, 1_500);
   t.after(stop);
-  await new Promise((resolve) => setTimeout(resolve, 3_200));
+  await clock.advance(3_200);
   stop();
-  assert.ok(listings.length >= 2, `listings at ${listings.join(", ")} ms`);
-  assert.ok(listings[0]! >= 990 && listings[0]! < 1_400, `the first retry after 1 s: ${listings[0]}`);
-  assert.ok(listings[1]! >= 1_500 && listings[1]! < 2_900, `then one once the grace ended: ${listings[1]}`);
+  assert.equal(listings.length, 2, `listings at ${listings.join(", ")} ms`);
+  assert.equal(listings[0], 1_000, "the first retry after 1 s");
+  assert.ok(
+    listings[1]! >= 1_500 && listings[1]! < 3_000,
+    `then one once the grace ended, before the doubled retry at 3 s: ${listings[1]}`,
+  );
   const health = registry.syncHealth();
   assert.ok(listingDegraded(health.problems[0]!, health.at, 1_500), "that listing still failed: it counts");
   failing = false;
