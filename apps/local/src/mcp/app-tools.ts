@@ -135,6 +135,25 @@ function checkModeler(notation: string): void {
   );
 }
 
+/**
+ * A create the folder refuses, in the New form's words: its user typed a name and
+ * never saw a tool, so the widget's text names neither create_model nor list_models.
+ * The model-visible message stays as it is.
+ */
+function inFormWords(e: unknown, path: string): unknown {
+  if (!(e instanceof Refusal)) return e;
+  if (e.code === "path/same-name" && typeof e.facts?.other === "string") {
+    return new Refusal(
+      e.code,
+      e.message,
+      `${path} would have the same file name as ${e.facts.other}, and only one of the two could be opened. ` +
+        "Choose another name.",
+      e.facts,
+    );
+  }
+  return e;
+}
+
 export function registerAppOnlyTools(
   server: McpServer,
   tc: ToolContext,
@@ -345,10 +364,12 @@ export function registerAppOnlyTools(
       },
       async (a: CreateArgs) => {
         const ctx = await tc.widgetRepo("widget_create_model", { repo: a.repo, root: a.root, write: true });
-        const created = await createModel(
-          ctx,
-          a.title !== undefined ? { path: a.path, title: a.title } : { path: a.path },
-        );
+        let created: Awaited<ReturnType<typeof createModel>>;
+        try {
+          created = await createModel(ctx, a.title !== undefined ? { path: a.path, title: a.title } : { path: a.path });
+        } catch (e) {
+          throw inFormWords(e, a.path);
+        }
         // the path and the root only: never the title, which the user typed
         deps.log(`created ${created.path} in ${ctx.repo.root} from the modeler`);
         return {

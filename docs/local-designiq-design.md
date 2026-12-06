@@ -691,8 +691,11 @@ a failed write there removes the file again; on Windows FAT and exFAT refuse a h
 save would refuse. A second link that is still there (a scan held it longer, a crash came in
 between) is designIQ's own: the next write removes temporary files of that name pattern beside the
 model that are the same file (device and inode) before it counts the links, so the model stays
-saveable; any other second link is still refused. Messages
-echo only the caller's path. The models folder must stay inside the repository
+saveable; any other second link is still refused. A create also refuses a path with the
+notation and the file stem of another model file anywhere in the models folder
+(`path/same-name`, its facts the `path` and the `other`): stems are unique per notation, and
+the second file would either drop the model the user has out of every listing or never show in
+one itself. Messages echo only the caller's path, and the other model's. The models folder must stay inside the repository
 (`modelsFolderRefusal`). A `designiq.yml` with a UTF-8 or UTF-16LE byte order mark (as Windows
 tools write it) is read.
 
@@ -1039,7 +1042,8 @@ live beside the others in `@designiq/contracts/live-host`, so a Live Host can im
   never fails the listing; `list_models` lists it the same way, with `not readable: <code>`.
 - `widget_create_model {widgetKey, repo, root?, notation, path, title?}` writes the starter text
   `create_model` writes, gated exactly as `create_model` (the models folder, the path gate,
-  [names Windows cannot hold](#path-gate), `O_EXCL`, never over a file), and answers
+  [names Windows cannot hold](#path-gate), `O_EXCL`, never over a file nor with another model's
+  file name), and answers
   `WidgetCreateModelWire {repo, path, version, notation, root}`. A write needs the root id the
   widget loaded from, as `save_model_content` does. Its log line names the path and the root
   only, never the title.

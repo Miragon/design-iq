@@ -180,9 +180,9 @@ entries:
   path; the arrow keys move through the list, Enter opens the model and Escape closes the list.
 - **New process…**, **New Wardley Map…** and so on ask for a name and show the file they create:
   in the folder of the model you have open, with its extension. designIQ writes the same starter
-  that Claude's `create_model` writes, and never over a file that exists; when it refuses, the
-  modeler shows why and keeps the name you typed. A modeler that only shows a model offers no
-  New.
+  that Claude's `create_model` writes, never over a file that exists and never with the file
+  name of another model of its kind in another folder; when it refuses, the modeler shows why
+  and keeps the name you typed. A modeler that only shows a model offers no New.
 
 Before it opens the other model, the modeler saves the one you worked on. When that save does not
 go through (no connection, a change of Claude's that waits for your decision on its card, a save
