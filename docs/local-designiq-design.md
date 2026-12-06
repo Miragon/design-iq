@@ -588,11 +588,16 @@ the only recent folder.
 
 A desktop chat names no folder: the extension starts in `/` (Claude's program folder on Windows)
 and gets no roots. In the `mcpb` kind a working directory that is a filesystem root, lies under
-`%SystemRoot%` or under the folder of the app's executable (`process.execPath`) is the desktop
-app's fixed start folder: `whereami` says so (`working directory: <path> (the desktop app's fixed
-start folder)`, `cwdFixedStart` in its structured content), and it is no folder the session
-named, so a yes in the chat never sets designIQ up there, and rule d does not search upward from it
-(below). So the start answer offers two more places (2026-12-05,
+`%SystemRoot%`, under the folder of the app's executable (`process.execPath`) or under Claude's
+program folder `%LOCALAPPDATA%\AnthropicClaude` (`<home>\AppData\Local` where `LOCALAPPDATA` is
+unset) is the desktop app's fixed start folder: `whereami` says so (`working directory: <path> (the
+desktop app's fixed start folder)`, `cwdFixedStart` in its structured content), and it is no folder
+the session named, so a yes in the chat never sets designIQ up there, and rule d does not search
+upward from it (below). Claude's program folder counts by its place (2026-12-06), not only by the
+executable: with "Use built-in Node.js for MCP" off (Settings > Extensions > Advanced settings)
+Desktop runs the extension on the system `node.exe`, whose folder is not Claude's, and a start in
+Claude's program folder then counted as a folder of the user's. Whether Desktop starts the system
+Node there is not verified; the place counts either way. So the start answer offers two more places (2026-12-05,
 `src/domain/places.ts`), after the folders the session named:
 
 - **The designIQ workspace** is `~/designIQ` (`%USERPROFILE%\designIQ` on Windows). The start
@@ -1437,7 +1442,8 @@ What the code does on Windows:
   the realpath; the Live Host's calls are unchanged).
 - A pasted path loses its quotes, `%USERPROFILE%` is the home folder, and the desktop app's fixed
   start folder is named as such and never searched upward from, so a `designiq.yml` in `AppData`
-  does not decide the folder ([designIQ workspace](#the-designiq-workspace-and-recent-folders)).
+  does not decide the folder, also when the extension runs on the system Node
+  ([designIQ workspace](#the-designiq-workspace-and-recent-folders)).
   `rootPath` reads a root URI with `fileURLToPath`, so the `C:\C:\…` of
   [claude-code#103692][cc103692] does not arise here; the tests prove it with Windows' reading of
   the URI on every platform.

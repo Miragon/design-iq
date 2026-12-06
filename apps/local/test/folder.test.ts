@@ -224,6 +224,40 @@ test("mcpb kind: rule d does not search upward from the desktop app's fixed star
   assert.ok(elsewhere.ok && elsewhere.root === project && elsewhere.via === "d", `mcpb: ${JSON.stringify(elsewhere)}`);
 });
 
+test("mcpb kind on the system Node: Claude's program folder is the fixed start folder by its place", async () => {
+  const { base, home, repo } = sandbox();
+  // "Use built-in Node.js for MCP" off: process.execPath is the system node.exe, the working directory still
+  // Claude's program folder under %LOCALAPPDATA%\AnthropicClaude
+  const stray = repo("home/AppData/Local");
+  const app = join(stray, "AnthropicClaude", "app-1.0.0");
+  mkdirSync(join(app, "resources"), { recursive: true });
+  const execPath = join(base, "Program Files", "nodejs", "node.exe");
+  const cases: Array<[string, Partial<FolderEnv> & { home: string }]> = [
+    ["LOCALAPPDATA", { home, cwd: app, execPath, localAppData: stray }],
+    ["LOCALAPPDATA unset: <home>/AppData/Local", { home, cwd: join(app, "resources"), execPath }],
+  ];
+  for (const [label, env] of cases) {
+    const folders = state(env, { kind: "mcpb" });
+    assert.equal(folders.fixedStart, true, label);
+    const answer = await folders.resolve();
+    assert.ok(
+      !answer.ok && answer.code === "folder/not-found",
+      `${label}: not the stray one: ${JSON.stringify(answer)}`,
+    );
+    assert.deepEqual(
+      searched(answer).d,
+      { rule: "d", name: "working directory", input: `working directory=${env.cwd}`, result: FIXED_START_NOTE },
+      label,
+    );
+    assert.deepEqual(await folders.namedFolders(), [], `${label}: not offered for set-up`);
+  }
+  // a folder beside it in LOCALAPPDATA is no fixed start folder, nor is the plugin kind's working directory
+  const beside = join(stray, "Programs", "tool");
+  mkdirSync(beside, { recursive: true });
+  assert.equal(state({ home, cwd: beside, execPath, localAppData: stray }, { kind: "mcpb" }).fixedStart, false);
+  assert.equal(state({ home, cwd: app, execPath, localAppData: stray }, { kind: "plugin" }).fixedStart, false);
+});
+
 test("whereami names the skipped rule d of the fixed start folder; a filesystem root is one too", async () => {
   const { home, repo } = sandbox();
   const stray = repo("home/AppData/Local");

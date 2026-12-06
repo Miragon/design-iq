@@ -91,7 +91,8 @@ When exactly one recent folder exists and the chat names none, designIQ local us
 asking. Every answer names the folder it acted on. Claude Desktop's Code tab hands its project
 folder over, so a session there works on that folder. The folder Claude Desktop starts designIQ
 local in (`/` on macOS, Claude's program folder or `C:\Windows\System32` on Windows) never counts
-as yours: designIQ looks for no `designiq.yml` there or in a folder above it.
+as yours: designIQ looks for no `designiq.yml` there or in a folder above it. That holds also when
+"Use built-in Node.js for MCP" is off in Claude Desktop's settings.
 
 The workspace never goes into Documents, Desktop or Downloads, which macOS guards with a
 permission prompt, or into a folder iCloud Drive or OneDrive syncs.

@@ -210,13 +210,61 @@ test("the desktop app's fixed start folder: a filesystem root, under %SystemRoot
   assert.equal(fixedStartFolder(app, env, win32), true);
   assert.equal(fixedStartFolder(`${app}\\resources`, env, win32), true);
   assert.equal(fixedStartFolder("C:\\Users\\me\\designIQ", env, win32), false);
-  assert.equal(fixedStartFolder("C:\\Users\\me\\AppData\\Local\\AnthropicClaude", env, win32), false);
+  assert.equal(
+    fixedStartFolder("C:\\Users\\me\\AppData\\Local\\AnthropicClaude", env, win32),
+    false,
+    "by the executable alone (no LOCALAPPDATA, no home folder), the folder above it is not",
+  );
   assert.equal(fixedStartFolder("C:\\WindowsApps", env, win32), false, "a sibling that shares the prefix");
   assert.equal(fixedStartFolder("C:\\Users\\me\\designIQ", {}, win32), false, "without the variables");
   assert.equal(fixedStartFolder("/", {}, posix), true);
   assert.equal(fixedStartFolder("/Users/me/projects", { execPath: "/usr/local/bin/node" }, posix), false);
   assert.equal(fixedStartFolder("/usr/local/bin", { execPath: "/usr/local/bin/node" }, posix), true);
   assert.equal(fixedStartFolder("/usr/local/binaries", { execPath: "/usr/local/bin/node" }, posix), false);
+});
+
+test("Claude's program folder is the fixed start folder by its place, also when the extension runs on the system Node", () => {
+  // "Use built-in Node.js for MCP" off (Settings > Extensions > Advanced settings): Desktop runs the extension on
+  // the system node.exe, so process.execPath names no folder of Claude's while the working directory is its folder
+  const home = "C:\\Users\\me";
+  const local = `${home}\\AppData\\Local`;
+  const app = `${local}\\AnthropicClaude\\app-1.2.3`;
+  const systemNode = {
+    home,
+    systemRoot: "C:\\Windows",
+    execPath: "C:\\Program Files\\nodejs\\node.exe",
+    localAppData: local,
+  };
+  assert.equal(fixedStartFolder(app, systemNode, win32), true, "Claude's program folder, by its place");
+  assert.equal(fixedStartFolder(`${app}\\resources`, systemNode, win32), true, "a folder below it");
+  assert.equal(fixedStartFolder(`${local}\\AnthropicClaude`, systemNode, win32), true, "the install folder itself");
+  assert.equal(
+    fixedStartFolder("c:\\users\\me\\appdata\\local\\anthropicclaude\\APP-1.2.3", systemNode, win32),
+    true,
+    "without regard to letter case",
+  );
+  assert.equal(fixedStartFolder(`${local}\\AnthropicClaudeBeta`, systemNode, win32), false, "a sibling's prefix");
+  assert.equal(fixedStartFolder(`${local}\\Programs\\shop`, systemNode, win32), false, "another folder there");
+  assert.equal(fixedStartFolder(local, systemNode, win32), false, "LOCALAPPDATA itself");
+  assert.equal(fixedStartFolder(`${home}\\projects`, systemNode, win32), false);
+  const unset = { home, execPath: systemNode.execPath };
+  assert.equal(fixedStartFolder(app, unset, win32), true, "LOCALAPPDATA unset: <home>\\AppData\\Local");
+  assert.equal(fixedStartFolder(app, { ...unset, localAppData: " " }, win32), true, "blank: as unset");
+  assert.equal(fixedStartFolder(app, { ...unset, localAppData: "AppData" }, win32), true, "relative: as unset");
+  assert.equal(
+    fixedStartFolder("D:\\Apps\\AnthropicClaude\\app-1.2.3", { ...unset, localAppData: "D:\\Apps" }, win32),
+    true,
+    "where LOCALAPPDATA points",
+  );
+
+  // and rule d makes no stat call there or above, so a designiq.yml in AppData\Local is never looked for
+  const { probe, asked } = everywhereProbe();
+  const env = { ...systemNode, cwd: app };
+  const d = runRules(env, undefined, probe, { fixedStart: fixedStartFolder(app, env, win32) }).find(
+    (r) => r.id === "d",
+  );
+  assert.equal(d?.note, "skipped: the desktop app's fixed start folder");
+  assert.deepEqual(asked, []);
 });
 
 /** a disk on which every folder exists and holds a designiq.yml, and which notes every path it is asked about */

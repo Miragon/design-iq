@@ -21,10 +21,11 @@
  *            the engine's module (ENGINE_WORKER_URL)
  *
  * Environment: DESIGNIQ_ROOT, CLAUDE_PROJECT_DIR (the launch folder of Claude Code),
- * DESIGNIQ_DEBUG (an unexpected error's stack goes to stderr), SystemRoot (with
- * process.execPath, the desktop app's fixed start folder), and for the designIQ
- * workspace and the state file of the recent folders (domain/places.ts) USERPROFILE,
- * LOCALAPPDATA, XDG_STATE_HOME and DESIGNIQ_STATE_DIR (the state file's folder, tests).
+ * DESIGNIQ_DEBUG (an unexpected error's stack goes to stderr), SystemRoot and
+ * LOCALAPPDATA (with process.execPath, the desktop app's fixed start folder), and for
+ * the designIQ workspace and the state file of the recent folders (domain/places.ts)
+ * USERPROFILE, LOCALAPPDATA, XDG_STATE_HOME and DESIGNIQ_STATE_DIR (the state file's
+ * folder, tests).
  *
  * stdout is the MCP protocol: the stdio transport is the only writer. The log goes
  * to stderr, one prefixed line per entry, never file text or the widget key.
@@ -212,6 +213,7 @@ async function main(): Promise<void> {
       home: homedir(),
       systemRoot: process.env.SystemRoot,
       execPath: process.execPath,
+      localAppData: process.env.LOCALAPPDATA,
     },
     probe: fsFolderProbe,
     places: {

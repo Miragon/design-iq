@@ -83,6 +83,8 @@ export interface FolderEnv {
   readonly systemRoot?: string;
   /** process.execPath, for the desktop app's fixed start folder */
   readonly execPath?: string;
+  /** %LOCALAPPDATA% (Windows), for Claude's program folder (CLAUDE_PROGRAM_FOLDER), the fixed start folder there */
+  readonly localAppData?: string;
 }
 
 /** one roots/list answer of the client */
@@ -161,21 +163,46 @@ export function pastedPath(raw: string, home: string, p: PlatformPath = defaultP
   return expandHome(unquotePath(raw), home, p);
 }
 
+/** Claude Desktop's program folder on Windows, in %LOCALAPPDATA%: its executable lies in app-<version> below it */
+export const CLAUDE_PROGRAM_FOLDER = "AnthropicClaude";
+
 /**
  * Whether `cwd` is where the desktop app starts every extension, never a folder the
  * user chose: a filesystem root (Claude Desktop on macOS starts in /), a folder under
- * %SystemRoot% (C:\Windows\System32) or under the folder of the app's own executable
- * (process.execPath). Compared by `p`, on Windows without regard to letter case.
+ * %SystemRoot% (C:\Windows\System32), under the folder of the app's own executable
+ * (process.execPath) or under Claude's program folder by its place,
+ * %LOCALAPPDATA%\AnthropicClaude (<home>\AppData\Local where LOCALAPPDATA is unset):
+ * with "Use built-in Node.js for MCP" off, Desktop runs the extension on the system
+ * Node, whose executable lies elsewhere. Compared by `p`, on Windows without regard
+ * to letter case.
  */
 export function fixedStartFolder(
   cwd: string,
-  { systemRoot, execPath }: { readonly systemRoot?: string; readonly execPath?: string },
+  {
+    systemRoot,
+    execPath,
+    localAppData,
+    home,
+  }: {
+    readonly systemRoot?: string;
+    readonly execPath?: string;
+    readonly localAppData?: string;
+    readonly home?: string;
+  },
   p: PlatformPath = defaultPath,
 ): boolean {
   const dir = p.resolve(cwd);
   if (p.parse(dir).root === dir) return true;
   if (systemRoot !== undefined && systemRoot.trim() !== "" && insideFolder(p.resolve(systemRoot), dir, p)) return true;
-  return execPath !== undefined && execPath !== "" && insideFolder(p.dirname(p.resolve(execPath)), dir, p);
+  if (execPath !== undefined && execPath !== "" && insideFolder(p.dirname(p.resolve(execPath)), dir, p)) return true;
+  const set = localAppData?.trim();
+  const local =
+    set !== undefined && set !== "" && p.isAbsolute(set)
+      ? set
+      : home !== undefined && home.trim() !== ""
+        ? p.join(home, "AppData", "Local")
+        : undefined;
+  return local !== undefined && insideFolder(p.resolve(local, CLAUDE_PROGRAM_FOLDER), dir, p);
 }
 
 /** whether `child` is `parent` or lies below it (both absolute, normalized) */
