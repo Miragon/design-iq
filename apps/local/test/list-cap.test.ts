@@ -1,7 +1,8 @@
 /**
  * The caps of the model lists (docs/local-designiq-design.md#tools, #app-only-tools):
  * list_models names at most LIST_MODELS_CAP models, by path, then "+N more" with
- * where the rest lies and how to narrow (notation, and a folder inside the models
+ * where the rest lies, the `after` that continues the list (so every model is
+ * reached) and what would narrow it (notation, and a folder inside the models
  * folder, gated lexically like a path), its structuredContent stating the same.
  * widget_list_models (app-only, the modeler's "Open…") answers at most
  * WIDGET_LIST_CAP rows and WIDGET_LIST_MAX_BYTES of JSON, says how many `more`, and
@@ -191,6 +192,83 @@ test("list_models' use-case: in a models folder that is the repository itself (t
   );
 });
 
+/** 250 maps directly in the models folder: what neither notation nor folder narrows */
+function flatRepo(): string {
+  const files: Record<string, string> = {};
+  for (let i = 0; i < 250; i++) files[`processes/p-${pad(i)}.owm`] = map(`P ${pad(i)}`);
+  return makeRepo(files);
+}
+
+test("list_models' use-case: after continues by path, so every model is reached, also in a folder of one notation that holds them all directly", async () => {
+  const { ctx, reads } = counted(contextFor(flatRepo()));
+  const first = await listModels(ctx);
+  assert.deepEqual([first.total, first.shown, first.more], [250, 200, 50]);
+  assert.equal(first.next, "processes/p-199.owm", "next: the last path shown, to pass as after");
+  assert.deepEqual(first.narrowWith, [], "one notation, every model directly in the folder: nothing narrows it");
+  assert.equal(first.after, undefined);
+  const rest = await listModels(ctx, { after: first.next! });
+  assert.equal(rest.after, "processes/p-199.owm", "the cursor, echoed");
+  assert.deepEqual([rest.total, rest.shown, rest.more], [250, 50, 0], "total: every match, the cursor aside");
+  assert.equal(rest.models[0]!.path, "processes/p-200.owm");
+  assert.equal(rest.models.at(-1)!.path, "processes/p-249.owm");
+  assert.equal(rest.next, undefined, "nothing left: no next");
+  assert.equal(rest.narrowWith, undefined);
+  const seen = new Set([...first.models, ...rest.models].map((m) => m.path));
+  assert.equal(seen.size, 250, "every model, each once");
+  assert.equal(reads.length, 250, "each read once, only when shown");
+  // after a path that is no model's: the models after it by path; after the last: none
+  assert.deepEqual(
+    (await listModels(ctx, { after: "processes/p-123" })).models.slice(0, 2).map((m) => m.path),
+    ["processes/p-123.owm", "processes/p-124.owm"],
+  );
+  const none = await listModels(ctx, { after: "processes/p-249.owm" });
+  assert.deepEqual([none.total, none.shown, none.more, none.models.length], [250, 0, 0, 0]);
+});
+
+test("list_models' use-case: after with notation and folder; narrowWith names only what would shorten the rest", async () => {
+  const ctx = contextFor(bigRepo());
+  const whole = await listModels(ctx);
+  assert.equal(whole.next, "processes/sales/s-049.owm");
+  assert.deepEqual(whole.narrowWith, ["notation", "folder"], "maps and a process; the rest partly in folders");
+  const maps = await listModels(ctx, { notation: "wardley" });
+  assert.deepEqual([maps.total, maps.shown, maps.more], [240, 200, 40]);
+  assert.deepEqual(maps.narrowWith, ["folder"], "one notation: only a folder narrows it");
+  const page = await listModels(ctx, { notation: "wardley", folder: "processes", after: maps.next! });
+  assert.deepEqual([page.total, page.shown, page.more], [240, 40, 0]);
+  assert.deepEqual(
+    page.models.map((m) => m.path),
+    [
+      ...Array.from({ length: 10 }, (_, i) => `processes/sales/s-${pad(i + 50)}.owm`),
+      ...Array.from({ length: 30 }, (_, i) => `processes/support/t-${pad(i)}.owm`),
+    ],
+  );
+  // the models directly in the folder of two notations: notation narrows, folder does not
+  const files: Record<string, string> = {};
+  for (let i = 0; i < 150; i++) files[`processes/a-${pad(i)}.owm`] = map(`A ${i}`);
+  for (let i = 0; i < 60; i++) files[`processes/b-${pad(i)}.bpmn`] = bpmnProcess(`b${i}`, `B ${i}`);
+  const two = await listModels(contextFor(makeRepo(files)));
+  assert.deepEqual([two.more, two.narrowWith], [10, ["notation"]]);
+});
+
+test("the after argument: an empty one or one with a control character is refused, before anything is read", async () => {
+  const { ctx, reads } = counted(contextFor(flatRepo()));
+  for (const [label, after, code, message, facts] of [
+    ["empty", "", "path/required", "Refused: after is empty. Omit it to list from the first model.", { after: "" }],
+    ["a line break", "processes/p-001.owm\nx", "path/invalid", "Refused: after contains a control character.", {}],
+  ] as const) {
+    await assert.rejects(
+      listModels(ctx, { after }),
+      (e) => {
+        assert.ok(e instanceof Refusal, `${label}: a Refusal`);
+        assert.deepEqual([e.code, e.message, e.facts], [code, message, facts], label);
+        return true;
+      },
+      label,
+    );
+  }
+  assert.deepEqual(reads, [], "nothing read");
+});
+
 test("the folder argument is gated like a path: no absolute path, no '..', no hidden segment, inside the models folder", () => {
   const cases: Array<[string, string, string, string]> = [
     // [label, folder, code, message]
@@ -322,8 +400,9 @@ test("list_models over stdio: 200 rows, then +N more with where the rest lies an
   assert.equal(rowPaths(answer.text).length, 200, "200 rows");
   assert.equal(
     lines[201],
-    "+41 more: 1 directly in the models folder, 10 in processes/sales, 30 in processes/support. Narrow the list " +
-      "with notation, or with folder (a folder inside the models folder, as these paths give it).",
+    "+41 more: 1 directly in the models folder, 10 in processes/sales, 30 in processes/support. Continue with " +
+      'after "processes/sales/s-049.owm" (the last path shown), or narrow the list with notation, or with folder ' +
+      "(a folder inside the models folder, as these paths give it).",
   );
   assert.equal(lines[202], "1 file left out: same notation and stem as a listed model (validate names them).");
   assert.equal(lines.length, 203, "nothing after the notes");
@@ -362,10 +441,85 @@ test("list_models over stdio: long rows stop the list early; the answer stays be
       `230 models in ${realpathSync.native(long)} (models folder "processes"); the first ${shown} by path:`,
     );
     assert.equal(rowPaths(answer.text).length, shown);
-    assert.match(answer.text, new RegExp(`\\n\\+${230 - shown} more: ${230 - shown} in ${folder}\\. Narrow the list`));
+    assert.match(
+      answer.text,
+      new RegExp(`\\n\\+${230 - shown} more: ${230 - shown} in ${folder}\\. Continue with after "${folder}/model-`),
+    );
     // Claude Code saves a tool result longer than 50,000 characters to a file instead of showing it
     assert.ok(answer.text.length < 50_000, `the text: ${answer.text.length} characters`);
     assert.ok(JSON.stringify(answer.structured).length < 50_000, "structuredContent");
+  } finally {
+    await plugin.close();
+  }
+});
+
+test("list_models over stdio: the +N more line offers after and only the narrowing that helps; after lists the rest", async () => {
+  const root = realpathSync.native(repo);
+  const whole = await s.call("list_models");
+  assert.ok(
+    whole.text.includes(
+      "\n+41 more: 1 directly in the models folder, 10 in processes/sales, 30 in processes/support. Continue with after " +
+        '"processes/sales/s-049.owm" (the last path shown), or narrow the list with notation, or with folder (a folder ' +
+        "inside the models folder, as these paths give it).\n",
+    ),
+    "the more line",
+  );
+  assert.deepEqual(
+    [whole.structured?.next, whole.structured?.narrowWith],
+    ["processes/sales/s-049.owm", ["notation", "folder"]],
+  );
+  const maps = await s.call("list_models", { notation: "wardley" });
+  assert.match(
+    maps.text,
+    /\n\+40 more: 10 in processes\/sales, 30 in processes\/support\. Continue with after "processes\/sales\/s-049\.owm" \(the last path shown\), or narrow the list with folder \(a folder inside the models folder, as these paths give it\)\.\n/,
+  );
+  const rest = await s.call("list_models", { after: "processes/sales/s-049.owm" });
+  assert.equal(rest.isError, false);
+  const lines = rest.text.split("\n");
+  assert.equal(
+    lines[0],
+    `241 models in ${root} (models folder "processes"); 41 of them after processes/sales/s-049.owm:`,
+  );
+  assert.equal(rowPaths(rest.text)[0], "processes/sales/s-050.owm");
+  assert.equal(rowPaths(rest.text).length, 41);
+  assert.ok(!rest.text.includes("more:"), "the rest shown whole: no +N more");
+  assert.deepEqual(
+    [rest.structured?.after, rest.structured?.total, rest.structured?.shown, rest.structured?.more],
+    ["processes/sales/s-049.owm", 241, 41, 0],
+  );
+  assert.equal(rest.structured?.next, undefined);
+  const refused = await s.call("list_models", { after: "" });
+  assert.ok(refused.isError);
+  assert.equal(refused.structured?.code, "path/required");
+  assert.deepEqual(
+    [refused.structured?.after, refused.structured?.root],
+    ["", root],
+    "the facts: after and the folder",
+  );
+
+  // a flat folder of one notation: only after reaches past the first 200, and the line says nothing else
+  const flat = flatRepo();
+  const plugin = await Session.open("plugin flat", recorded, { kind: "plugin", env: { DESIGNIQ_ROOT: flat } });
+  try {
+    const seen = new Set<string>();
+    let args: Record<string, string> = { folder: "processes", notation: "wardley" };
+    for (let page = 0; page < 3; page++) {
+      const answer = await plugin.call("list_models", args);
+      for (const path of rowPaths(answer.text)) seen.add(path);
+      const next = answer.structured?.next as string | undefined;
+      if (page === 0) {
+        assert.equal(
+          answer.text.split("\n").at(-1),
+          '+50 more: 50 directly in the models folder. Continue with after "processes/p-199.owm" (the last path shown).',
+          "no narrowing offered that would not shorten the list",
+        );
+        assert.deepEqual(answer.structured?.narrowWith, []);
+      }
+      if (next === undefined) break;
+      args = { ...args, after: next };
+    }
+    assert.equal(seen.size, 250, "every model of the folder reached");
+    assert.ok(seen.has("processes/p-249.owm"));
   } finally {
     await plugin.close();
   }

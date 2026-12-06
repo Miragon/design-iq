@@ -229,8 +229,14 @@ test("validate, get_outline and the open tools answer a broken file with rule id
   }
 });
 
-test("list_models over broken files, the whole models folder, one folder and one notation: paths, names and counts", async () => {
-  for (const args of [{}, { folder: "processes" }, { folder: "processes/", notation: "wardley" }]) {
+test("list_models over broken files, the whole models folder, one folder, one notation and after a place: paths, names and counts", async () => {
+  for (const args of [
+    {},
+    { folder: "processes" },
+    { folder: "processes/", notation: "wardley" },
+    // every path of the models folder lies after "processes/"
+    { after: "processes/" },
+  ]) {
     const label = `list_models ${JSON.stringify(args)}`;
     const listed = await plugin.call("list_models", args);
     assert.equal(listed.isError, false, `${label}: answered`);

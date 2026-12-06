@@ -63,10 +63,16 @@ export async function inFolder<T>(at: ResolvedRepo, work: () => Promise<T>): Pro
   }
 }
 
+/** how list_models' "+N more" line names an argument that narrows the list */
+const NARROW_WORDS = {
+  notation: "notation",
+  folder: "folder (a folder inside the models folder, as these paths give it)",
+} as const;
+
 /**
  * list_models' "+N more" line: how many models it left out, where they lie (the
- * folders one level below the list's folder, the models directly in it first) and how
- * to narrow the list
+ * folders one level below the list's folder, the models directly in it first), the
+ * `after` that lists them, and what would narrow the list, only what would shorten it
  */
 function moreLine(listed: ListModelsResult): string {
   const where = [
@@ -79,10 +85,18 @@ function moreLine(listed: ListModelsResult): string {
       ? [`and ${listed.moreElsewhere.models} in ${count(listed.moreElsewhere.folders, "other folder")}`]
       : []),
   ];
+  const narrow = (listed.narrowWith ?? []).map((n) => NARROW_WORDS[n]);
   return (
-    `+${listed.more} more: ${where.join(", ")}. Narrow the list with notation, or with folder (a folder inside the ` +
-    "models folder, as these paths give it)."
+    `+${listed.more} more: ${where.join(", ")}. Continue with after "${listed.next}" (the last path shown)` +
+    `${narrow.length > 0 ? `, or narrow the list with ${narrow.join(", or with ")}` : ""}.`
   );
+}
+
+interface ListModelsArgs {
+  notation?: string;
+  folder?: string;
+  after?: string;
+  root?: string;
 }
 
 export function registerModelTools(server: McpServer, tc: ToolContext): void {
@@ -97,8 +111,8 @@ export function registerModelTools(server: McpServer, tc: ToolContext): void {
       description:
         "designIQ: list the models of the content repository (every notation, or one; the whole models folder, or " +
         "one folder in it): path, notation, the model's name, a one-line summary and its validation counts, by " +
-        `path. At most ${LIST_MODELS_CAP}; then how many more and in which folders, to narrow with notation or ` +
-        "folder. No file contents.",
+        `path. At most ${LIST_MODELS_CAP}; then how many more and in which folders, to continue with after or to ` +
+        "narrow with notation or folder. No file contents.",
       inputSchema: z.object({
         notation: z.enum(NOTATION_IDS).optional().describe("only this notation"),
         folder: z
@@ -108,22 +122,36 @@ export function registerModelTools(server: McpServer, tc: ToolContext): void {
             "only this folder and the folders below it: repo-relative, inside the models folder, as list_models' " +
               'paths give it (e.g. "processes/sales")',
           ),
+        after: z
+          .string()
+          .optional()
+          .describe(
+            "only the models after this path, by path: the last path a list showed (its next), to continue a list " +
+              "that left models out",
+          ),
         root: rootArg,
       }),
       annotations: READ,
     },
-    guard("list_models", async ({ notation, folder, root }: { notation?: string; folder?: string; root?: string }) => {
+    guard("list_models", async ({ notation, folder, after, root }: ListModelsArgs) => {
       const at = await tc.repoFor("list_models", { root });
       const listed = await inFolder(at, () =>
         listModels(at.ctx, {
           ...(notation !== undefined ? { notation } : {}),
           ...(folder !== undefined ? { folder } : {}),
+          ...(after !== undefined ? { after } : {}),
         }),
       );
       const scope = `${notation ? ` (${notation})` : ""}${listed.folder !== undefined ? ` below ${listed.folder}` : ""}`;
+      const first = listed.more > 0 ? `the first ${listed.shown} by path` : "";
+      const range =
+        listed.after !== undefined
+          ? `; ${listed.shown + listed.more} of them after ${listed.after}${first ? `, ${first}` : ""}`
+          : first
+            ? `; ${first}`
+            : "";
       const head =
-        `${count(listed.total, "model")}${scope} in ${listed.root} (models folder "${listed.modelsFolder}")` +
-        (listed.more > 0 ? `; the first ${listed.shown} by path` : "");
+        `${count(listed.total, "model")}${scope} in ${listed.root} (models folder "${listed.modelsFolder}")` + range;
       const lines = listed.models.map(
         (m) =>
           `- ${m.path} (${m.notation})${m.name !== null ? ` "${m.name}"` : ""}: ${m.summary}; ` +

@@ -4,13 +4,17 @@
  * LIST_MODELS_CAP models and says where the rest lies, so a repository of several
  * hundred models never floods the model's context; its `folder` argument, a
  * repo-relative folder inside the models folder, is gated lexically like a model
- * path (listFolder). The modeler's "Open…" list (widget_list_models) has its own
- * caps and a query (queryWords, matchesQuery: the picker's own filter rule).
+ * path (listFolder), and its `after` argument continues a list by path (listAfter),
+ * so every model is reached. The modeler's "Open…" list (widget_list_models) has its
+ * own caps and a query (queryWords, matchesQuery: the picker's own filter rule).
  *
  * Pure: strings in, strings and numbers out. A refusal echoes the caller's folder
  * and the models folder, never a file's text.
  */
 import { Refusal } from "./refusal.ts";
+
+// eslint-disable-next-line no-control-regex -- control characters are what the gates refuse
+const CONTROL = /[\u0000-\u001f\u007f\u2028\u2029]/;
 
 /**
  * list_models names at most this many models. A typical row (a process in a subfolder:
@@ -62,8 +66,7 @@ export function listFolder(folder: string, modelsFolder: string): string {
     throw new Refusal(code, message, undefined, facts);
   };
   if (folder === "") refuse("path/required", "Refused: folder is empty. Omit it to list the whole models folder.");
-  // eslint-disable-next-line no-control-regex -- control characters are what this refuses
-  if (/[\u0000-\u001f\u007f\u2028\u2029]/.test(folder)) {
+  if (CONTROL.test(folder)) {
     // not echoed: a line break in it would start a line of its own in the answer
     refuse("path/invalid", "Refused: the folder contains a control character.", {});
   }
@@ -106,9 +109,59 @@ export function listFolder(folder: string, modelsFolder: string): string {
   return trimmed;
 }
 
+/**
+ * The after argument of list_models as the listing compares it: a place in the order by
+ * path (code point order, as the listing sorts), the last path a list showed (its
+ * `next`) to continue it. Any text is a place, a path no model has too. Refused: empty,
+ * a control character (not echoed: a line break in it would start a line of its own in
+ * the answer).
+ */
+export function listAfter(after: string): string {
+  if (after === "") {
+    throw new Refusal("path/required", "Refused: after is empty. Omit it to list from the first model.", undefined, {
+      after,
+    });
+  }
+  if (CONTROL.test(after)) {
+    throw new Refusal("path/invalid", "Refused: after contains a control character.", undefined, {});
+  }
+  return after;
+}
+
 /** whether the repo-relative model `path` lies in `folder` (listFolder's) or below it */
 export function inListFolder(path: string, folder: string): boolean {
   return path.startsWith(`${folder}/`);
+}
+
+/** an argument of list_models that would shorten the models a list left out */
+export type NarrowWith = "notation" | "folder";
+
+/** whether the repo-relative model `path` lies in a folder below `scope` (the list's folder, "." the repository) */
+function belowScope(path: string, scope: string): boolean {
+  return (scope === "." ? path : path.slice(scope.length + 1)).includes("/");
+}
+
+/**
+ * The arguments that would shorten what a list left out, which its "+N more" line
+ * offers beside after: `notation` when the list holds every notation and the models
+ * from its first row on are of more than one, `folder` when a model left out lies in a
+ * folder below the list's folder. Neither for the models of one notation directly in
+ * that folder: after alone reaches them.
+ */
+export function narrowWith(o: {
+  /** the list is narrowed to a notation */
+  notation: boolean;
+  /** the notations of the models from the list's first row on */
+  notations: ReadonlySet<string>;
+  /** the paths of the models left out */
+  left: readonly string[];
+  /** the list's folder (the models folder when it names none) */
+  scope: string;
+}): NarrowWith[] {
+  return [
+    ...(!o.notation && o.notations.size > 1 ? (["notation"] as const) : []),
+    ...(o.left.some((path) => belowScope(path, o.scope)) ? (["folder"] as const) : []),
+  ];
 }
 
 /**

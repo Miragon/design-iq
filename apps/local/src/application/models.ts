@@ -14,7 +14,8 @@
  *                 "block" by default, findings and refusals sanitized, a conflict
  *                 without the file's text
  *   listModels    list_models: path, notation, name, a one-line summary, finding counts;
- *                 at most LIST_MODELS_CAP models, then where the rest lies
+ *                 at most LIST_MODELS_CAP models, then where the rest lies and the
+ *                 path to continue after
  *   createModel   create_model: a new model from the notation's template
  *
  * The wire shapes are the Live Host's (apps/live-host/src/http/mcp.ts), so the
@@ -39,11 +40,14 @@ import {
   inListFolder,
   LIST_MODELS_CAP,
   LIST_MODELS_MAX_CHARS,
+  listAfter,
   listFolder,
   matchesQuery,
   type MoreElsewhere,
   type MoreIn,
   moreIn,
+  type NarrowWith,
+  narrowWith,
   queryWords,
   utf8Bytes,
   WIDGET_LIST_CAP,
@@ -183,15 +187,21 @@ export interface ListModelsResult {
   notation?: string;
   /** the folder the list is narrowed to (listFolder's spelling) */
   folder?: string;
-  /** the first LIST_MODELS_CAP models that match, by path */
+  /** the list holds the models after this place by path (listAfter's) */
+  after?: string;
+  /** the first LIST_MODELS_CAP models that match (after `after`), by path */
   models: ModelSummary[];
-  /** the models that match */
+  /** the models that match, `after` aside */
   total: number;
   /** the models in `models` */
   shown: number;
-  /** the models that match and are not in `models` */
+  /** the models that match after the last of `models` */
   more: number;
-  /** where those lie, when there are any (domain/model-list.ts moreIn) */
+  /** when there are any: the last path shown, the `after` that lists them */
+  next?: string;
+  /** ... the arguments that would shorten them (domain/model-list.ts narrowWith) */
+  narrowWith?: NarrowWith[];
+  /** ... and where they lie (domain/model-list.ts moreIn) */
   moreIn?: MoreIn[];
   moreElsewhere?: MoreElsewhere;
   /** files left out because a model listed first has their notation and stem */
@@ -201,17 +211,19 @@ export interface ListModelsResult {
 }
 
 /**
- * list_models: the models (of `notation`, in `folder`), by path, each with its name, a
- * summary and finding counts; at most LIST_MODELS_CAP of them and LIST_MODELS_MAX_CHARS
- * of rows, only those read and validated (and the one that did not fit), then the
- * count of the rest and where it lies. A folder the gate refuses throws its Refusal
- * before anything is read.
+ * list_models: the models (of `notation`, in `folder`, after `after`), by path, each with
+ * its name, a summary and finding counts; at most LIST_MODELS_CAP of them and
+ * LIST_MODELS_MAX_CHARS of rows, but at least one, so `after` always moves on; only
+ * those read and validated (and the one that did not fit), then the count of the rest,
+ * the path to continue after, what would narrow it and where it lies. A folder or an
+ * `after` the gate refuses throws its Refusal before anything is read.
  */
 export async function listModels(
   ctx: RepoContext,
-  opts: { notation?: string; folder?: string } = {},
+  opts: { notation?: string; folder?: string; after?: string } = {},
 ): Promise<ListModelsResult> {
   const folder = opts.folder !== undefined ? listFolder(opts.folder, ctx.repo.models) : undefined;
+  const after = opts.after !== undefined ? listAfter(opts.after) : undefined;
   const listing = await ctx.store.list(ctx.repo);
   const context = { models: listing.models, modelsFolder: ctx.repo.models };
   const matching = listing.models.filter(
@@ -219,31 +231,42 @@ export async function listModels(
       (opts.notation === undefined || m.notation === opts.notation) &&
       (folder === undefined || inListFolder(m.path, folder)),
   );
+  // the listing's order is the code point order of the paths, which `>` compares
+  const following = after === undefined ? matching : matching.filter((m) => m.path > after);
   const models: ModelSummary[] = [];
   let used = 0;
-  for (const m of matching.slice(0, LIST_MODELS_CAP)) {
+  for (const m of following.slice(0, LIST_MODELS_CAP)) {
     const row = await summarize(ctx, m, context);
     // a comma between rows
     used += JSON.stringify(row).length + 1;
-    if (used > LIST_MODELS_MAX_CHARS) break;
+    if (used > LIST_MODELS_MAX_CHARS && models.length > 0) break;
     models.push(row);
   }
-  const left = matching.slice(models.length);
+  const left = following.slice(models.length);
+  const scope = folder ?? ctx.repo.models;
+  const leftPaths = left.map((m) => m.path);
   return {
     repo: ctx.id,
     root: ctx.repo.root,
     modelsFolder: ctx.repo.models,
     ...(opts.notation !== undefined ? { notation: opts.notation } : {}),
     ...(folder !== undefined ? { folder } : {}),
+    ...(after !== undefined ? { after } : {}),
     models,
     total: matching.length,
     shown: models.length,
     more: left.length,
     ...(left.length > 0
-      ? moreIn(
-          left.map((m) => m.path),
-          folder ?? ctx.repo.models,
-        )
+      ? {
+          next: models.at(-1)!.path,
+          narrowWith: narrowWith({
+            notation: opts.notation !== undefined,
+            notations: new Set(following.map((m) => m.notation)),
+            left: leftPaths,
+            scope,
+          }),
+          ...moreIn(leftPaths, scope),
+        }
       : {}),
     duplicates: listing.duplicates.length,
     ...(listing.refused !== undefined ? { refused: listing.refused } : {}),

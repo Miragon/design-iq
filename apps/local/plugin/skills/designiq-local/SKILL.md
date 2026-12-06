@@ -71,9 +71,10 @@ A model file is a file with a registered extension in the models folder that the
 
 ## Read
 
-- `list_models(notation?, folder?)`: path, notation, name, a one-line summary and finding counts per
-  model, by path. At most 200; then "+N more" names the folders the rest lies in: list again with
-  `notation` or with `folder` (a folder inside the models folder, as the paths give it).
+- `list_models(notation?, folder?, after?)`: path, notation, name, a one-line summary and finding
+  counts per model, by path. At most 200; then "+N more" names the folders the rest lies in: list
+  again with `after` (the last path shown) for the next ones, or with `notation` or `folder` (a
+  folder inside the models folder, as the paths give it) where the line offers them.
 - `get_outline(path, view?)`: the model as compact text within a budget. Views: `element` (one
   element; for Wardley and Event Storming also its own DSL line, the exact `find` for
   `edit_text`), `around` and `depth`, `scope`, `find`, `rules` (a range of a DMN table),
