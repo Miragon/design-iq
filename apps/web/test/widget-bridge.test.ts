@@ -27,11 +27,13 @@ import {
   modelVersion,
   parseBootConfig,
   reportSaved,
+  reportSwitch,
   runDecisionTests,
   SAVE_REPORT_MAX_BYTES,
   saveDecisionTests,
   savedReport,
   saveModelContent,
+  switchReport,
   widgetCreateModel,
   widgetListModels,
 } from "../src/mcp-app/bridge.ts";
@@ -216,4 +218,43 @@ test("reportSaved hands the model exactly that line", async () => {
     "User saved processes/order.bpmn in the modeler widget.",
     "User saved acme/models/a.bpmn in the modeler widget.",
   ]);
+});
+
+test("switch report, local: one line naming the path and the folder, never the root id, never over 1 KB", () => {
+  const where = { path: "processes/order.bpmn", root: "/Users/ana/designIQ" };
+  assert.equal(
+    switchReport("opened", where),
+    "The user opened processes/order.bpmn in the designIQ modeler, in the folder /Users/ana/designIQ.",
+  );
+  assert.equal(
+    switchReport("created", where),
+    "The user created processes/order.bpmn in the designIQ modeler, in the folder /Users/ana/designIQ.",
+  );
+  assert.equal(
+    switchReport("opened", { path: "maps/tea.owm" }),
+    "The user opened maps/tea.owm in the designIQ modeler.",
+    "a folder the widget does not know is left out",
+  );
+  const long = [
+    { path: `processes/${"a".repeat(5000)}.bpmn`, root: `/Users/${"r".repeat(3000)}` },
+    { path: `maps/${"🗺️".repeat(400)}.owm`, root: `/Users/${"ö".repeat(900)}` },
+    { path: `processes/line\nbreak\u2028and\rmore\u0000.bpmn`, root: "/Users/ana/tab\there" },
+  ];
+  for (const kind of ["opened", "created"] as const) {
+    for (const doc of long) {
+      const line = switchReport(kind, doc);
+      assert.ok(bytes(line) <= SAVE_REPORT_MAX_BYTES, `report over ${SAVE_REPORT_MAX_BYTES} bytes`);
+      assert.ok(line.startsWith(`The user ${kind} `));
+      assert.ok(line.endsWith("."));
+      assert.ok(line.includes(" in the designIQ modeler"), "the sentence stays whole");
+      assert.ok(!/[\p{Cc}\u2028\u2029]/u.test(line), "one line, no control characters");
+    }
+  }
+});
+
+test("reportSwitch hands the model that line, through the save report's channel", async () => {
+  const f = fakeApp();
+  reportSwitch(f.app, "created", { path: "maps/tea.owm", root: "/w" });
+  await Promise.resolve();
+  assert.deepEqual(f.contexts, ["The user created maps/tea.owm in the designIQ modeler, in the folder /w."]);
 });
