@@ -6,6 +6,8 @@
  *   readModel     get_model_content  → ContentWire {repo, path, content, xml, baseVersion}
  *   saveModel     save_model_content → {ok: true, …PutContentResultWire} or the conflict
  *   modelVersion  model_version      → ModelVersionWire
+ *   listWidgetModels widget_list_models → WidgetListModelsWire (paths, notations, names;
+ *                 no text, the modeler's "Open…"); widget_create_model is createModel
  * Model-visible (outlines, counts, ids, names and sanitized diagnostics only):
  *   saveModelText the text lane's save (edit_text): the write path with lint
  *                 "block" by default, findings and refusals sanitized, a conflict
@@ -17,7 +19,13 @@
  * widgets run unchanged; `repo` is the root id (FolderAnswer.id).
  */
 import type { SaveRefusal } from "@designiq/content-core";
-import type { ContentWire, ModelVersionWire, PutContentResultWire } from "@designiq/contracts/live-host";
+import type {
+  ContentWire,
+  ModelVersionWire,
+  PutContentResultWire,
+  WidgetListModelsWire,
+  WidgetModelWire,
+} from "@designiq/contracts/live-host";
 import { byExtension, modelStem, processIdFromName } from "@designiq/notations";
 import { deriveView } from "@designiq/notations/derive";
 import { extractModelGraph } from "@designiq/notations/extract";
@@ -198,6 +206,29 @@ export async function listModels(ctx: RepoContext, opts: { notation?: string } =
     duplicates: listing.duplicates.length,
     ...(listing.refused !== undefined ? { refused: listing.refused } : {}),
   };
+}
+
+/**
+ * widget_list_models: the models of one notation in the models folder, for the
+ * modeler's "Open…" picker. The scan list_models reads (sorted by path, one per
+ * notation and stem: a duplicate is left out as there), each with its own name;
+ * never its text and never its findings, which the picker needs neither of.
+ */
+export async function listWidgetModels(ctx: RepoContext, notation: string): Promise<WidgetListModelsWire> {
+  const listing = await ctx.store.list(ctx.repo);
+  const models: WidgetModelWire[] = [];
+  for (const m of listing.models) {
+    if (m.notation !== notation) continue;
+    let name: string | null = null;
+    try {
+      name = describe(m.path, m.notation, (await ctx.store.read(ctx.repo, m.path)).content).name;
+    } catch (e) {
+      // a file the gate refuses to read is listed without a name, as list_models lists it
+      if (!(e instanceof Refusal)) throw e;
+    }
+    models.push({ path: m.path, notation: m.notation, name });
+  }
+  return { repo: ctx.id, root: ctx.repo.root, models };
 }
 
 export interface CreateModelResult {

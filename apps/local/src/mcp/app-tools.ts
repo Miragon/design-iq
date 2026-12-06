@@ -15,11 +15,24 @@
  * currentContent, baseVersion, message}, ModelVersionWire, the stored test suite
  * and its save with the `currentYaml` conflict alias. Widget saves use lint "warn".
  *
+ * The modeler's "Open…" and "New …" take their own arguments (WidgetListModelsArgs,
+ * WidgetCreateModelArgs: the key, `repo`, `root?` and the widget's `notation`, which
+ * is required and one a modeler opens): `widget_list_models` answers the models of
+ * that notation in the folder (WidgetListModelsWire: paths, notations and names,
+ * never text), `widget_create_model` makes one from create_model's starter text,
+ * gated as create_model is, and answers WidgetCreateModelWire.
+ *
  * No model-visible tool has these names, and no description points the model to
  * them. A call without the right key is refused with a text that sends the model
  * to the open_* tools.
  */
-import type { LocalAppCallArgs } from "@designiq/contracts/live-host";
+import type {
+  LocalAppCallArgs,
+  WidgetCreateModelArgs,
+  WidgetCreateModelWire,
+  WidgetListModelsArgs,
+  WidgetListModelsWire,
+} from "@designiq/contracts/live-host";
 import type { TestCase } from "@designiq/decisions/tests";
 import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
 import { byExtension, byId } from "@designiq/notations";
@@ -28,7 +41,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
 import { getDecisionTests, saveDecisionTests } from "../application/decisions.ts";
-import { modelVersion, readModel, saveModel } from "../application/models.ts";
+import { createModel, listWidgetModels, modelVersion, readModel, saveModel } from "../application/models.ts";
 import { withArticle } from "../domain/article.ts";
 import { Refusal } from "../domain/refusal.ts";
 import type { ToolContext, WidgetDeps } from "./context.ts";
@@ -47,6 +60,21 @@ const appArgs = {
   notation: z.string().optional().describe("internal to the designIQ modeler widget: its notation"),
 };
 type AppArgs = Partial<LocalAppCallArgs> & { path: string };
+
+/** the modeler's own calls ("Open…", "New …"): the key, the root as on every call, and the widget's notation */
+const widgetArgs = {
+  widgetKey: appArgs.widgetKey,
+  repo: appArgs.repo,
+  root: appArgs.root,
+  notation: z.string().describe("internal to the designIQ modeler widget: its notation"),
+};
+/** WidgetListModelsArgs as the handler sees it: the key may be missing (refused), the rest as the wire says */
+type ListArgs = Omit<WidgetListModelsArgs, "widgetKey"> & { widgetKey?: string };
+/** WidgetCreateModelArgs as the handler sees it: a missing key or root id is refused, not a schema error */
+type CreateArgs = Omit<WidgetCreateModelArgs, "widgetKey" | "repo"> & { widgetKey?: string; repo?: string };
+
+/** the notations a designIQ modeler opens: the only ones the modeler's own calls take */
+const MODELER_NOTATIONS: readonly string[] = MCP_APP_WIDGETS.map((w) => w.notation);
 
 /** one test case of a decision suite, the wire shape of `<stem>.tests.yaml` (as the Live Host's) */
 const testCaseSchema = z.object({
@@ -98,6 +126,15 @@ function checkNotation(path: string, notation: string | undefined): void {
   );
 }
 
+/** the modeler's own calls name its notation: one no modeler opens is refused before anything is read */
+function checkModeler(notation: string): void {
+  if (MODELER_NOTATIONS.includes(notation)) return;
+  throw new Refusal(
+    "notation/no-modeler",
+    `Refused: no designIQ modeler opens that notation; the modelers open ${MODELER_NOTATIONS.join(", ")}.`,
+  );
+}
+
 export function registerAppOnlyTools(
   server: McpServer,
   tc: ToolContext,
@@ -114,18 +151,25 @@ export function registerAppOnlyTools(
   const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
   const WRITE = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false } as const;
 
-  /** the key, then the notation, then the handler, all under the app-only error policy */
-  const app = <A extends AppArgs>(tool: string, fn: (args: A) => Promise<unknown>) =>
+  /** the key, then the call's own checks, then the handler, all under the app-only error policy */
+  const keyed = <A extends { widgetKey?: string }>(
+    tool: string,
+    check: (args: A) => void,
+    fn: (args: A) => Promise<unknown>,
+  ) =>
     guarded<A>(
       tool,
       deps.log,
       async (args): Promise<ToolResult> => {
         checkKey(widgets, tool, args.widgetKey);
-        checkNotation(args.path, args.notation);
+        check(args);
         return appResult(await fn(args));
       },
       { app: true, debug: deps.debug },
     );
+  /** a call on one model: a path of another notation than the widget's is refused */
+  const app = <A extends AppArgs>(tool: string, fn: (args: A) => Promise<unknown>) =>
+    keyed<A>(tool, (a) => checkNotation(a.path, a.notation), fn);
 
   registerAppTool(
     server,
@@ -252,5 +296,69 @@ export function registerAppOnlyTools(
       deps.log(`saved ${out.path} in ${ctx.repo.root} from the decision modeler`);
       return { ok: true, ...out };
     }),
+  );
+
+  registerAppTool(
+    server,
+    "widget_list_models",
+    {
+      title: "List models (designIQ modeler widget only)",
+      description:
+        "Internal to the designIQ modeler widget (needs its key): the models of the widget's notation in the folder " +
+        "it loaded from, for its Open… picker: paths and names, no file contents.",
+      inputSchema: z.object(widgetArgs),
+      annotations: READ,
+      _meta: meta(first),
+    },
+    keyed(
+      "widget_list_models",
+      (a: ListArgs) => checkModeler(a.notation),
+      async (a: ListArgs) => {
+        const ctx = await tc.widgetRepo("widget_list_models", { repo: a.repo, root: a.root });
+        return (await listWidgetModels(ctx, a.notation)) satisfies WidgetListModelsWire;
+      },
+    ),
+  );
+
+  registerAppTool(
+    server,
+    "widget_create_model",
+    {
+      title: "Create a model (designIQ modeler widget only)",
+      description:
+        "Internal to the designIQ modeler widget (needs its key): a new model of the widget's notation in the " +
+        "folder it loaded from, from its blank template, for its New… command. Never over an existing file.",
+      inputSchema: z.object({
+        ...widgetArgs,
+        path: z.string().describe("repo-relative path of the new model, with an extension of the widget's notation"),
+        title: z.string().optional().describe("the model's title (default: the file name)"),
+      }),
+      // it writes to the user's disk (destructive, as a connector directory reads it), never over a file
+      annotations: WRITE,
+      _meta: meta(first),
+    },
+    keyed(
+      "widget_create_model",
+      (a: CreateArgs) => {
+        checkModeler(a.notation);
+        checkNotation(a.path, a.notation);
+      },
+      async (a: CreateArgs) => {
+        const ctx = await tc.widgetRepo("widget_create_model", { repo: a.repo, root: a.root, write: true });
+        const created = await createModel(
+          ctx,
+          a.title !== undefined ? { path: a.path, title: a.title } : { path: a.path },
+        );
+        // the path and the root only: never the title, which the user typed
+        deps.log(`created ${created.path} in ${ctx.repo.root} from the modeler`);
+        return {
+          repo: created.repo,
+          path: created.path,
+          version: created.baseVersion,
+          notation: created.notation,
+          root: ctx.repo.root,
+        } satisfies WidgetCreateModelWire;
+      },
+    ),
   );
 }

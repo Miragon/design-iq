@@ -4,8 +4,9 @@
  * outline shows (DI geometry, an attribute, a foreign field, a coordinate), run over
  * stdio through validate, get_outline, open_*, edit_text, edit_model, layout_model, the
  * DMN tools and the save gate (edit_text's save, and the modeler's save_model_content
- * in the mcpb kind), plus fixtures that read but carry canaries in extension elements,
- * unused attributes and DI. Parsers quote their input, so every refusal and every
+ * in the mcpb kind), the modeler's "Open…" and "New …" (widget_list_models,
+ * widget_create_model), plus fixtures that read but carry canaries in extension
+ * elements, unused attributes and DI. Parsers quote their input, so every refusal and every
  * finding must arrive as rule id and line only.
  *
  * At the end: no model-visible result carries a canary or file syntax, and no stderr
@@ -23,6 +24,7 @@ import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
 import { byExtension } from "@designiq/notations";
 
 import { rootIdOf } from "../src/domain/folder.ts";
@@ -498,6 +500,63 @@ test("import_model: a file's comments, DI, cut-off text and parse errors stay ou
   const broken = await desk.call("import_model", { source: sources[3]! });
   assert.equal(broken.structured?.alreadyImported, true, "the broken file: already imported");
   assert.ok((broken.structured?.errors as number) > 0, "the broken file: its parse error counted");
+});
+
+test("the modeler's Open… and New… over broken files: hidden from the model, paths and names only, no text without the key", async () => {
+  const tools = new Map((await desk.client.listTools()).tools.map((t) => [t.name, t]));
+  for (const name of ["widget_list_models", "widget_create_model"]) {
+    const ui = (tools.get(name)?._meta as { ui?: { visibility?: string[] } } | undefined)?.ui;
+    assert.deepEqual(ui?.visibility, ["app"], `${name}: tools/list hides it from the model`);
+    assert.ok(!(await plugin.client.listTools()).tools.some((t) => t.name === name), `${name}: not in the plugin kind`);
+  }
+  const id = (await desk.app<{ repo: string }>("get_model_content", { path: "processes/broken.owm" })).repo;
+  assert.equal(id, rootId, "the modeler's first read names the root id");
+  const ours: Recorded[] = [];
+  for (const { notation } of MCP_APP_WIDGETS) {
+    // a model that calls it anyway, without the key: what it reads back is swept as model-visible
+    const keyless = await desk.call("widget_list_models", { repo: id, notation }, { key: false });
+    assert.ok(keyless.isError, `${notation}: refused without the key`);
+    ours.push({
+      where: `keyless widget_list_models ${notation}`,
+      text: keyless.raw,
+      decoded: keyless.text,
+      visible: true,
+    });
+    assert.ok(!keyless.text.includes("processes/"), `${notation}: a refused list names no model`);
+    // the widget's own list (app-only) carries no file text either: paths, notations and names
+    const listed = await desk.call("widget_list_models", { repo: id, notation });
+    assert.equal(listed.isError, false, `${notation}: listed`);
+    ours.push({ where: `widget_list_models ${notation}`, text: listed.raw, decoded: listed.text, visible: true });
+    const rows = (JSON.parse(listed.text) as { models: Array<Record<string, unknown>> }).models;
+    for (const row of rows)
+      assert.deepEqual(Object.keys(row).sort(), ["name", "notation", "path"], `${notation}: a row`);
+    for (const path of Object.keys(BROKEN).filter((p) => notationOf(p) === notation)) {
+      assert.ok(
+        rows.some((r) => r.path === path),
+        `${notation}: ${path} is listed, by its path`,
+      );
+    }
+  }
+  const title = canary();
+  const keyless = await desk.call(
+    "widget_create_model",
+    { repo: id, notation: "wardley", path: "processes/keyless.owm", title },
+    { key: false },
+  );
+  assert.ok(keyless.isError, "a create without the key: refused");
+  ours.push({ where: "keyless widget_create_model", text: keyless.raw, decoded: keyless.text, visible: true });
+  const created = await desk.call("widget_create_model", {
+    repo: id,
+    notation: "wardley",
+    path: "processes/from-the-modeler.owm",
+    title,
+  });
+  assert.equal(created.isError, false, "the widget's create");
+  ours.push({ where: "widget_create_model", text: created.raw, decoded: created.text, visible: true });
+  assert.ok(disk("processes/from-the-modeler.owm").includes(title), "fixture: the title is in the new file");
+  assert.deepEqual(leaks(ours, [...hidden, title]), [], "a canary or the typed title in an answer of either tool");
+  assert.deepEqual(leaks(ours, FILE_SYNTAX), [], "file syntax in an answer of either tool");
+  assert.ok(!desk.stderr.some((line) => line.includes(title)), "the log never names the typed title");
 });
 
 // ── the sweep ───────────────────────────────────────────────────────────────
