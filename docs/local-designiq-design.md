@@ -1034,7 +1034,9 @@ live beside the others in `@designiq/contracts/live-host`, so a Live Host can im
   `WidgetListModelsWire {repo, root, models: [{path, notation, name}]}`: the models of exactly
   that notation in the models folder, from the scan `list_models` reads (sorted by path, one per
   notation and stem, so the same duplicates rule), each with its own name (`null` when it has
-  none or does not read).
+  none or the file does not read: the gate refuses it, or the disk denies the read, as for a
+  file of another user or one another program holds on Windows). A file that does not read
+  never fails the listing; `list_models` lists it the same way, with `not readable: <code>`.
 - `widget_create_model {widgetKey, repo, root?, notation, path, title?}` writes the starter text
   `create_model` writes, gated exactly as `create_model` (the models folder, the path gate,
   [names Windows cannot hold](#path-gate), `O_EXCL`, never over a file), and answers

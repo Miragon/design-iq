@@ -13,6 +13,7 @@ import { baseVersionOf } from "@designiq/content-core";
 import { NOTATIONS } from "@designiq/notations";
 
 import { bpmnEditIo } from "../src/application/bpmn-io.ts";
+import type { RepoContext } from "../src/application/context.ts";
 import { getDecisionTests, runDecisionTests, saveDecisionTests } from "../src/application/decisions.ts";
 import {
   createModel,
@@ -25,6 +26,7 @@ import {
 } from "../src/application/models.ts";
 import { validateModels } from "../src/application/validate.ts";
 import { Refusal } from "../src/domain/refusal.ts";
+import type { ContentStore } from "../src/ports/content-store.ts";
 import { bpmnProcess, contextFor, makeRepo } from "./fixtures.ts";
 
 /** one new model path per notation, by its first extension */
@@ -224,6 +226,48 @@ test("widget_list_models' use-case: one notation of the models folder, one per s
     "the same rows as list_models",
   );
   assert.deepEqual((await listWidgetModels(ctx, "dmn")).models, [], "a notation without models: none");
+});
+
+test("a model file that cannot be read (denied, busy) is listed without a name; it never fails the listing", async () => {
+  const base = contextFor(
+    makeRepo({
+      "processes/a.owm": "title Tea shop\ncomponent Cup [0.5, 0.5]\n",
+      "processes/b.owm": "title Held map\n",
+    }),
+  );
+  // what readFileSync throws for a file of another user (mode 000), or one another program holds on Windows
+  for (const code of ["EACCES", "EBUSY", "EPERM"]) {
+    const denied = Object.assign(new Error(`${code}: open ${join(base.repo.root, "processes/b.owm")}`), {
+      code,
+      syscall: "open",
+      path: join(base.repo.root, "processes/b.owm"),
+    });
+    const store = {
+      list: (repo: RepoContext["repo"]) => base.store.list(repo),
+      read: async (repo: RepoContext["repo"], path: string) => {
+        if (path === "processes/b.owm") throw denied;
+        return base.store.read(repo, path);
+      },
+    } as unknown as ContentStore;
+    const ctx: RepoContext = { ...base, store };
+    assert.deepEqual(
+      (await listWidgetModels(ctx, "wardley")).models,
+      [
+        { path: "processes/a.owm", notation: "wardley", name: "Tea shop" },
+        { path: "processes/b.owm", notation: "wardley", name: null },
+      ],
+      `${code}: widget_list_models lists both`,
+    );
+    const listed = await listModels(ctx);
+    assert.deepEqual(
+      listed.models.map((m) => [m.path, m.name, m.summary]),
+      [
+        ["processes/a.owm", "Tea shop", listed.models[0]!.summary],
+        ["processes/b.owm", null, `not readable: ${code}`],
+      ],
+      `${code}: list_models lists both and says why one has no summary`,
+    );
+  }
 });
 
 test("the op lane's content I/O: read, a compare-and-set write, a dry run, the model ids", async () => {
