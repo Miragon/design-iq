@@ -32,6 +32,8 @@ export const APP_ONLY = [
   "model_version",
   "get_decision_tests",
   "save_decision_tests",
+  "widget_list_models",
+  "widget_create_model",
 ] as const;
 export const OPEN_TOOLS = MCP_APP_WIDGETS.map((w) => w.tool);
 export const UI_EXTENSION = { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } };

@@ -17,6 +17,7 @@ import { getDecisionTests, runDecisionTests, saveDecisionTests } from "../src/ap
 import {
   createModel,
   listModels,
+  listWidgetModels,
   modelVersion,
   readModel,
   saveModel,
@@ -193,6 +194,36 @@ test("list_models: names, summaries and finding counts, filtered by notation", a
     bpmn.models.map((m) => m.path),
     ["processes/order.bpmn"],
   );
+});
+
+test("widget_list_models' use-case: one notation of the models folder, one per stem, by path, names and no text", async () => {
+  const ctx = contextFor(
+    makeRepo({
+      "processes/order.bpmn": bpmnProcess("order", "Order"),
+      "processes/b/order.bpmn": bpmnProcess("order_b", "Shadowed order"),
+      "processes/a-intake.bpmn": bpmnProcess("intake", "Intake"),
+      "processes/broken.bpmn": "<not a process",
+      "processes/notes.md": "# Notes\n",
+      "elsewhere.bpmn": bpmnProcess("elsewhere", "Elsewhere"),
+    }),
+  );
+  const listed = await listWidgetModels(ctx, "bpmn");
+  assert.deepEqual(listed, {
+    repo: ctx.id,
+    root: ctx.repo.root,
+    models: [
+      { path: "processes/a-intake.bpmn", notation: "bpmn", name: "Intake" },
+      // first by path among the two "order" stems, so processes/order.bpmn is left out, as list_models does
+      { path: "processes/b/order.bpmn", notation: "bpmn", name: "Shadowed order" },
+      { path: "processes/broken.bpmn", notation: "bpmn", name: null },
+    ],
+  });
+  assert.deepEqual(
+    (await listModels(ctx, { notation: "bpmn" })).models.map((m) => m.path),
+    listed.models.map((m) => m.path),
+    "the same rows as list_models",
+  );
+  assert.deepEqual((await listWidgetModels(ctx, "dmn")).models, [], "a notation without models: none");
 });
 
 test("the op lane's content I/O: read, a compare-and-set write, a dry run, the model ids", async () => {
