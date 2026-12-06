@@ -22,6 +22,9 @@
  * app-only call (APP_ONLY_TOOLS) carries; it registers no todo tools and no
  * mint_ws_ticket, and the widget never calls them there (core/local.ts
  * widgetPlan). The model hears of a save in one bounded line (savedReport).
+ * Its modeler lists the models of its own notation and creates one there
+ * (widget_list_models, widget_create_model: "Open…" and "New …"), two more
+ * app-only calls the Live Host does not register yet.
  */
 import type {
   ContentWire,
@@ -31,6 +34,10 @@ import type {
   TodoElementWire,
   TodoWire,
   WidgetBootWire,
+  WidgetCreateModelArgs,
+  WidgetCreateModelWire,
+  WidgetListModelsArgs,
+  WidgetListModelsWire,
 } from "@designiq/contracts/live-host";
 import type { TodoFieldValues, TodoType } from "@designiq/contracts/todo-types";
 import type { DecisionAnalysis } from "@designiq/decisions";
@@ -120,13 +127,17 @@ export function makeApp(boot?: Pick<BootConfig, "widgetKey">): App {
 
 /** the tools a designIQ local server registers with `visibility: ["app"]`:
  *  the host hides them from the model, and the server refuses a call without
- *  the widget key, because only they carry file text (ADR 0010) */
+ *  the widget key, because only they carry file text (ADR 0010), or are the
+ *  modeler's own "Open…" and "New …" (the last two), which the model has its
+ *  own tools for */
 export const APP_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "get_model_content",
   "save_model_content",
   "model_version",
   "get_decision_tests",
   "save_decision_tests",
+  "widget_list_models",
+  "widget_create_model",
 ]);
 
 /** per App: the key its app-only calls carry. Never on another tool, whose
@@ -173,6 +184,22 @@ export const saveModelContent = (
   baseVersion: string,
 ): Promise<SaveResult> =>
   call(app, "save_model_content", { repo: ref.repo, path: ref.path, content, baseVersion, lint: "warn" });
+
+/** designIQ local: the models of the widget's own notation in its folder,
+ *  sorted by path (paths, notations and names; never text), for "Open…".
+ *  The root id once a read named it, else the open call's root, as on a read */
+export const widgetListModels = (
+  app: App,
+  ref: Omit<WidgetListModelsArgs, "widgetKey">,
+): Promise<WidgetListModelsWire> => call(app, "widget_list_models", { ...ref });
+
+/** designIQ local: a new model of the widget's own notation, from the blank
+ *  template create_model writes, never over a file, for "New …"; a refusal
+ *  throws with the server's words */
+export const widgetCreateModel = (
+  app: App,
+  ref: Omit<WidgetCreateModelArgs, "widgetKey">,
+): Promise<WidgetCreateModelWire> => call(app, "widget_create_model", { ...ref });
 
 /** the most a designIQ local save report may hold, in UTF-8 bytes */
 export const SAVE_REPORT_MAX_BYTES = 1024;
