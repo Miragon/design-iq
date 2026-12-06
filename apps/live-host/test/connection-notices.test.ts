@@ -94,17 +94,16 @@ test("keepFresh lists again when a failure's grace ends, between its doubling re
     listings.push(Date.now() - since);
     return original(force, trailing, within);
   };
-  // retries after 1 s, then 2 s (at 3 s); the grace ends at 1.5 s: a listing just after it
+  // retries after 1 s, then 2 s (at 3 s); the grace ends at 1.5 s: a listing 1 s after
+  // it (GRACE_SLACK_MS of src/repos/registry.ts), as a real timer may fire a little early
+  // and a listing made inside the grace must not count as what the grace tells
   const stop = registry.keepFresh(60_000, 1_000, 1_500);
   t.after(stop);
   await clock.advance(3_200);
   stop();
   assert.equal(listings.length, 2, `listings at ${listings.join(", ")} ms`);
   assert.equal(listings[0], 1_000, "the first retry after 1 s");
-  assert.ok(
-    listings[1]! >= 1_500 && listings[1]! < 3_000,
-    `then one once the grace ended, before the doubled retry at 3 s: ${listings[1]}`,
-  );
+  assert.equal(listings[1], 2_500, "then one 1 s after the grace ended, before the doubled retry at 3 s");
   const health = registry.syncHealth();
   assert.ok(listingDegraded(health.problems[0]!, health.at, 1_500), "that listing still failed: it counts");
   failing = false;
