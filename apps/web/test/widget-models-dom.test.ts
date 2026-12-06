@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 
 import type { ChromeActions, WidgetChrome } from "../src/mcp-app/chrome/contracts.ts";
+import type { ModelsPanel } from "../src/mcp-app/models-panel.ts";
 // the "@/" alias the chrome's modules import through
 import { closeDom } from "./renderer-dom.ts";
 import { type ENTRIES, idleActions, page } from "./widget-page.ts";
@@ -66,4 +67,188 @@ test("the Live Host's widgets: no Open… and no New … in the menu", async () 
     assert.ok(!w.labels().some((l) => /^(Open…|New )/.test(l)), kind);
     w.close();
   }
+});
+
+// ── the picker and the name form (models-panel.ts) ──────────────────────────
+
+const MODELS = [
+  { path: "maps/zeta.owm", notation: "wardley", name: "Zeta" },
+  { path: "maps/alpha.owm", notation: "wardley", name: "Tea shop" },
+  { path: "maps/one.owm", notation: "wardley", name: null },
+];
+const tick = (ms = 0): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+async function panelOf(
+  o: {
+    models?: typeof MODELS;
+    open?: (to: { repo: string; path: string; root: string }) => Promise<string | undefined>;
+    create?: (path: string) => Promise<string | undefined>;
+  } = {},
+) {
+  const calls: string[] = [];
+  // the menu's entries reach the panel mounted after the chrome
+  const late: { panel?: ModelsPanel } = {};
+  const w = await chromeOf("miragon", {
+    models: { open: () => late.panel?.showOpen(), create: () => late.panel?.showNew() },
+  });
+  const { mountModelsPanel } = await import("../src/mcp-app/models-panel.ts");
+  const panel = mountModelsPanel({
+    chrome: w.chrome,
+    notation: "wardley",
+    noun: "Wardley Map",
+    plural: "Wardley Maps",
+    current: () => "maps/one.owm",
+    list: async () => {
+      calls.push("list");
+      return { repo: "models@1a2b3c4d", root: "/w", models: o.models ?? MODELS };
+    },
+    open: async (to) => {
+      calls.push(`open ${to.repo} ${to.path} ${to.root}`);
+      return o.open?.(to);
+    },
+    create: async (path) => {
+      calls.push(`create ${path}`);
+      return o.create?.(path);
+    },
+  });
+  late.panel = panel;
+  const $ = <T extends HTMLElement>(sel: string) => w.document.querySelector<T>(sel);
+  const aside = $("#models")!;
+  const key = (target: HTMLElement, k: string): boolean => {
+    const e = new w.window.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true });
+    target.dispatchEvent(e);
+    return e.defaultPrevented;
+  };
+  const type = (input: HTMLInputElement, text: string): void => {
+    input.value = text;
+    input.dispatchEvent(new w.window.Event("input", { bubbles: true }));
+  };
+  const options = () =>
+    [...w.document.querySelectorAll<HTMLElement>('#models [role="option"]')].map((li) => ({
+      text: li.textContent,
+      disabled: li.getAttribute("aria-disabled") === "true",
+      selected: li.getAttribute("aria-selected") === "true",
+      id: li.id,
+    }));
+  return { ...w, panel, calls, $, aside, key, type, options };
+}
+
+test("Open… lists the notation's models by path, the open one marked and not selectable; the filter, the arrows and Enter choose", async () => {
+  const p = await panelOf();
+  p.trigger.click();
+  p.item("open-model")!.click();
+  await tick();
+  assert.equal(p.aside.hidden, false, "the menu's Open… opens the picker");
+  assert.equal(p.$("#models-h")!.textContent, "Open a Wardley Map");
+  const filter = p.$<HTMLInputElement>("#models-filter")!;
+  assert.equal(p.document.activeElement, filter, "the filter takes the focus");
+  assert.equal(filter.getAttribute("role"), "combobox");
+  assert.equal(p.$("#models-list")!.getAttribute("aria-label"), "Wardley Maps in this folder");
+  assert.deepEqual(
+    p.options().map((o) => [o.text, o.disabled]),
+    [
+      ["Tea shopmaps/alpha.owm", false],
+      ["onemaps/one.owmOpen now", true],
+      ["Zetamaps/zeta.owm", false],
+    ],
+  );
+  assert.equal(p.key(filter, "ArrowDown"), true);
+  assert.equal(filter.getAttribute("aria-activedescendant"), p.options()[0]!.id);
+  assert.equal(p.options()[0]!.selected, true);
+  p.key(filter, "ArrowDown");
+  assert.equal(filter.getAttribute("aria-activedescendant"), p.options()[2]!.id, "the open model is stepped over");
+  p.key(filter, "ArrowUp");
+  assert.equal(filter.getAttribute("aria-activedescendant"), p.options()[0]!.id);
+
+  p.type(filter, "zet");
+  assert.deepEqual(
+    p.options().map((o) => o.text),
+    ["Zetamaps/zeta.owm"],
+  );
+  assert.equal(p.options()[0]!.selected, true, "the first match is chosen");
+  p.key(filter, "Enter");
+  await tick();
+  assert.deepEqual(p.calls, ["list", "open models@1a2b3c4d maps/zeta.owm /w"]);
+  assert.equal(p.aside.hidden, true, "a switch that went ahead closes the picker");
+  p.close();
+});
+
+test("the picker: a click on the open model does nothing; Escape closes it and the focus goes back to the menu button", async () => {
+  const p = await panelOf();
+  p.panel.showOpen();
+  await tick();
+  p.$<HTMLElement>('#models [aria-disabled="true"]')!.click();
+  await tick();
+  assert.deepEqual(p.calls, ["list"]);
+  const filter = p.$<HTMLInputElement>("#models-filter")!;
+  p.key(filter, "Escape");
+  assert.equal(p.aside.hidden, true);
+  assert.equal(p.document.activeElement, p.trigger);
+  p.close();
+});
+
+test("the picker says when there is nothing to choose: an empty folder, only the open model, a filter that matches nothing", async () => {
+  const only = await panelOf({ models: [MODELS[2]!] });
+  only.panel.showOpen();
+  await tick();
+  assert.equal(only.$(".models-note")!.textContent, "No other Wardley Maps in this folder yet.");
+  only.type(only.$<HTMLInputElement>("#models-filter")!, "nothing");
+  assert.equal(only.$(".models-note")!.textContent, "No Wardley Maps match “nothing”.");
+  assert.equal(only.key(only.$<HTMLInputElement>("#models-filter")!, "Enter"), true);
+  await tick();
+  assert.deepEqual(only.calls, ["list"], "Enter on nothing opens nothing");
+  only.close();
+  const none = await panelOf({ models: [] });
+  none.panel.showOpen();
+  await tick();
+  assert.equal(none.$(".models-note")!.textContent, "No Wardley Maps in this folder yet.");
+  assert.equal(none.options().length, 0);
+  none.close();
+});
+
+test("a switch that may not go ahead keeps the picker open and says why", async () => {
+  const reason = "Your last change could not be saved, so this model stays open.";
+  const p = await panelOf({ open: async () => reason });
+  p.panel.showOpen();
+  await tick();
+  p.$<HTMLElement>('#models [role="option"]')!.click();
+  await tick();
+  assert.equal(p.aside.hidden, false);
+  const error = p.$(".models-error")!;
+  assert.equal(error.hidden, false);
+  assert.equal(error.getAttribute("role"), "alert");
+  assert.equal(error.textContent, reason);
+  p.close();
+});
+
+test("New <noun>… asks for a name in the panel: the open model's folder and extension, the server's refusal keeps the name", async () => {
+  let refuse: string | undefined = "Refused: maps/Tea shop.owm already exists; pick another name.";
+  const p = await panelOf({ create: async () => refuse });
+  p.trigger.click();
+  p.item("new-model")!.click();
+  await tick();
+  assert.equal(p.aside.hidden, false);
+  assert.equal(p.$("#models-h")!.textContent, "New Wardley Map");
+  const name = p.$<HTMLInputElement>("#models-name")!;
+  assert.equal(p.document.activeElement, name, "the name field takes the focus");
+  assert.equal(p.$(".models-where")!.textContent, "Creates maps/….owm");
+  p.$<HTMLButtonElement>('#models-new button[type="submit"]')!.click();
+  await tick();
+  assert.equal(p.$(".models-error")!.textContent, "Enter a name.");
+  assert.deepEqual(p.calls, [], "nothing asked of the server");
+  p.type(name, "Tea shop");
+  assert.equal(p.$(".models-where")!.textContent, "Creates maps/Tea shop.owm");
+  p.$<HTMLButtonElement>('#models-new button[type="submit"]')!.click();
+  await tick();
+  assert.deepEqual(p.calls, ["create maps/Tea shop.owm"]);
+  assert.equal(p.$(".models-error")!.textContent, refuse);
+  assert.equal(name.value, "Tea shop", "the typed name stays");
+  assert.equal(p.aside.hidden, false);
+  refuse = undefined;
+  p.type(name, "Tea house");
+  p.$<HTMLButtonElement>('#models-new button[type="submit"]')!.click();
+  await tick();
+  assert.deepEqual(p.calls, ["create maps/Tea shop.owm", "create maps/Tea house.owm"]);
+  assert.equal(p.aside.hidden, true, "created and opened: the panel closes");
+  p.close();
 });

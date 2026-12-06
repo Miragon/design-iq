@@ -400,3 +400,37 @@ test("the badge: the count chip (none at 0), the verdict chip, the accessible na
   assert.equal(verdict.hidden, true);
   assert.equal(f.toggle.getAttribute("aria-label"), null);
 });
+
+test("a panel without a toggle (designIQ local's picker): its own field takes the focus, Escape gives it to the menu button", () => {
+  const f = fixture("todos");
+  const trigger = el("button", "fb trigger");
+  const spec = {
+    ...f.spec,
+    id: "models",
+    toggle: undefined,
+    focus: () => f.input,
+    returnFocus: () => trigger,
+  } as unknown as PanelSpec;
+  const other = fixture("checks");
+  const panels = mount();
+  const handle = panels.register(spec);
+  panels.register(other.spec).setAvailable(true);
+  handle.setAvailable(true); // nothing to show or hide: it opens from the menu
+  handle.setBadge({ ariaLabel: "ignored" });
+  handle.open();
+  assert.equal(f.panel.hidden, false);
+  assert.equal(fakeDocument.activeElement, f.input, "the field it names, not the heading");
+  assert.equal(panels.active(), "models");
+  const esc = f.panel.pressEscape(f.input);
+  assert.deepEqual(esc, { prevented: true, stopped: true });
+  assert.equal(f.panel.hidden, true);
+  assert.equal(fakeDocument.activeElement, trigger, "back to the menu button it was opened from");
+  // one panel at a time still holds: another one opening closes it, the focus stays with the other
+  handle.open();
+  other.toggle.onclick!();
+  assert.equal(f.panel.hidden, true);
+  assert.equal(fakeDocument.activeElement, other.heading);
+  handle.open();
+  handle.setAvailable(false);
+  assert.equal(f.panel.hidden, true, "unavailable closes it");
+});

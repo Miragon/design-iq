@@ -1,0 +1,122 @@
+/* designIQ local's Open… picker and New <noun>… form (models-panel.ts) —
+ * the internals only; the card shell (position, head, scroller, callout,
+ * sheet) is chrome.css .panel. Every widget entry sheet imports it: the
+ * panel mounts in local mode only, in any notation. Colours from the ui-kit
+ * aliases; the active option wears the menu's selection look (.mi). */
+
+:is(.models-open, .models-form, .models-note)[hidden] {
+  display: none;
+}
+
+/* the picker: the filter row stays, the list scrolls under it */
+.models-open {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.models-row {
+  flex: none;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.models-row .input,
+.models-form .input {
+  box-sizing: border-box;
+  width: 100%;
+  font: inherit;
+}
+
+#models-list {
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+}
+
+#models-list:empty {
+  display: none;
+}
+
+.models-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 8px;
+  align-items: center;
+  padding: 6px 8px;
+  border-radius: var(--cd-radius-sm);
+  color: var(--foreground);
+  cursor: pointer;
+}
+
+.models-option:hover:not([aria-disabled="true"]),
+.models-option[aria-selected="true"] {
+  background: var(--accent);
+  color: var(--link);
+}
+
+/* the open model: marked, never chosen */
+.models-option[aria-disabled="true"] {
+  color: var(--muted-foreground);
+  cursor: default;
+}
+
+.models-name {
+  grid-column: 1;
+  overflow: hidden;
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.models-path {
+  grid-column: 1;
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-family: var(--designiq-font-mono);
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.models-tag {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--cd-radius-sm);
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.models-note {
+  margin: 0;
+  padding: 12px 14px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+/* the name form */
+.models-form {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 14px 12px;
+}
+
+.models-form label {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.models-where {
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
+  color: var(--muted-foreground);
+  font-family: var(--designiq-font-mono);
+  font-size: 11px;
+}
