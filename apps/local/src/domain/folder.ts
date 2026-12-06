@@ -14,7 +14,8 @@
  *   b  CLAUDE_PROJECT_DIR   the launch folder of Claude Code
  *   c  MCP roots            roots/list (4 s), re-asked after list_changed, and on
  *                           every call for a client without listChanged
- *   d  the working directory
+ *   d  the working directory, unless it is the desktop app's fixed start folder
+ *      (the mcpb kind only, FolderState.fixedStart): no search there or above
  *   e  the only recent folder: the mcpb kind only, when nothing named a folder
  *      (no roots offered, no DESIGNIQ_ROOT, no CLAUDE_PROJECT_DIR) and exactly
  *      one recent designIQ folder still holds a designiq.yml; its choice ends
@@ -272,19 +273,40 @@ export function decide(outcomes: readonly RuleOutcome[]): Decision {
   return { candidates: [] };
 }
 
+/** rule d's note where it does not search: the working directory is the desktop app's fixed start folder */
+export const FIXED_START_SKIP = "skipped: the desktop app's fixed start folder";
+
+/**
+ * Rule d: the working directory, searched upward, unless it is the desktop app's fixed start folder
+ * (`fixedStart`, FolderState's, the mcpb kind only). Desktop starts every extension there, so it is no folder
+ * the user chose, and the search from there would pass through the app's own folders: from its executable's
+ * folder on Windows (under %LOCALAPPDATA%\AnthropicClaude) up through AppData, where a stray designiq.yml would
+ * decide the folder. Then the disk is not asked at all, and the outcome says why.
+ */
+export function workingDirectoryRule(env: FolderEnv, probe: FolderProbe, fixedStart: boolean): RuleOutcome {
+  if (!fixedStart) return upwardRule("d", env.cwd, probe, env.home);
+  return { id: "d", input: `${RULE_NAMES.d}=${env.cwd}`, roots: [], note: FIXED_START_SKIP };
+}
+
 /** rules a to d in their order (rule e, the mcpb kind's, comes from FolderState with the recent folders) */
-export function runRules(env: FolderEnv, roots: RootsAnswer | undefined, probe: FolderProbe): RuleOutcome[] {
+export function runRules(
+  env: FolderEnv,
+  roots: RootsAnswer | undefined,
+  probe: FolderProbe,
+  options: { readonly fixedStart?: boolean } = {},
+): RuleOutcome[] {
   return [
     upwardRule("a", env.designiqRoot, probe, env.home),
     upwardRule("b", env.claudeProjectDir, probe, env.home),
     rootsRule(roots, probe, env.home),
-    upwardRule("d", env.cwd, probe, env.home),
+    workingDirectoryRule(env, probe, options.fixedStart ?? false),
   ];
 }
 
 /**
  * Rule e, in the mcpb kind only (a desktop chat names no folder): the only recent
- * designIQ folder, when no earlier rule found one, the client offered no root
+ * designIQ folder, when no earlier rule found one (rule d skipped in the desktop
+ * app's fixed start folder found none), the client offered no root
  * (none declared, or an empty list) and neither DESIGNIQ_ROOT (--root) nor
  * CLAUDE_PROJECT_DIR names a folder: a folder they name without a designiq.yml is
  * offered for set-up instead. Several recent folders decide nothing: the start
@@ -529,7 +551,7 @@ export class FolderState {
   readonly kind: Kind;
   /**
    * The mcpb kind runs in the desktop app's fixed start folder (fixedStartFolder): its working directory is no
-   * folder the session named, so no yes in the chat sets designIQ up there
+   * folder the session named, so rule d does not search from it and no yes in the chat sets designIQ up there
    */
   readonly fixedStart: boolean;
   readonly #env: FolderEnv;
@@ -996,8 +1018,9 @@ export class FolderState {
 
   async #runDetection(trigger: string): Promise<Detection> {
     const roots = await this.#askRoots(trigger);
-    const rules = runRules(this.#env, roots, this.#probe);
+    const rules = runRules(this.#env, roots, this.#probe, { fixedStart: this.fixedStart });
     if (this.kind === "mcpb" && this.#places !== undefined) {
+      // a rule d skipped in the fixed start folder found nothing: rule e decides as when no rule found anything
       const earlier = rules.some((r) => r.roots.length > 0);
       rules.push(recentRule(this.#env, roots, earlier ? [] : this.#recentsNow(), earlier));
     }

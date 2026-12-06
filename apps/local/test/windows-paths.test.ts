@@ -4,7 +4,8 @@
  * repository stays portable; reading and writing existing files is unchanged), a
  * folder path pasted with quotes (Explorer's "Copy as path") or written with
  * %USERPROFILE%, a root URI with a drive letter in either case, and the desktop
- * app's fixed start folder. The win32 cases run with path.win32 injected.
+ * app's fixed start folder, where rule d does not search. The win32 cases run with
+ * path.win32 injected.
  */
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -13,7 +14,16 @@ import { test } from "node:test";
 
 import { openContentRepo } from "../src/adapters/fs/content-repo.ts";
 import { type GateIntent, gatePath } from "../src/adapters/fs/path-gate.ts";
-import { expandHome, fixedStartFolder, pastedPath, rootPath, unquotePath } from "../src/domain/folder.ts";
+import {
+  expandHome,
+  fixedStartFolder,
+  type FolderProbe,
+  pastedPath,
+  rootPath,
+  ruleLine,
+  runRules,
+  unquotePath,
+} from "../src/domain/folder.ts";
 import { Refusal } from "../src/domain/refusal.ts";
 import { bpmnProcess, makeRepo } from "./fixtures.ts";
 
@@ -207,4 +217,56 @@ test("the desktop app's fixed start folder: a filesystem root, under %SystemRoot
   assert.equal(fixedStartFolder("/Users/me/projects", { execPath: "/usr/local/bin/node" }, posix), false);
   assert.equal(fixedStartFolder("/usr/local/bin", { execPath: "/usr/local/bin/node" }, posix), true);
   assert.equal(fixedStartFolder("/usr/local/binaries", { execPath: "/usr/local/bin/node" }, posix), false);
+});
+
+/** a disk on which every folder exists and holds a designiq.yml, and which notes every path it is asked about */
+function everywhereProbe(): { probe: FolderProbe; asked: string[] } {
+  const asked: string[] = [];
+  const note = <T>(path: string, value: T): T => {
+    asked.push(path);
+    return value;
+  };
+  return {
+    asked,
+    probe: {
+      configFileAt: (dir) => note(dir, "designiq.yml"),
+      isDirectory: (path) => note(path, true),
+      isFile: (path) => note(path, false),
+      canonical: (path) => note(path, path),
+    },
+  };
+}
+
+test("rule d does not search upward from the desktop app's fixed start folder: no stat call there or above", () => {
+  const home = "C:\\Users\\me";
+  const resources = `${home}\\AppData\\Local\\AnthropicClaude\\app-1\\resources`;
+  const env = { home, cwd: resources, execPath: `${resources}\\claude.exe`, systemRoot: "C:\\Windows" };
+  const fixedStart = fixedStartFolder(resources, env, win32);
+  assert.equal(fixedStart, true, "the executable's folder is the fixed start folder");
+  const { probe, asked } = everywhereProbe();
+  const d = runRules(env, undefined, probe, { fixedStart }).find((r) => r.id === "d");
+  assert.deepEqual(d, {
+    id: "d",
+    input: `working directory=${resources}`,
+    roots: [],
+    note: "skipped: the desktop app's fixed start folder",
+  });
+  assert.deepEqual(asked, [], "a designiq.yml in AppData\\Local is never looked for");
+  assert.equal(
+    ruleLine(d!),
+    `d working directory: working directory=${resources} -> skipped: the desktop app's fixed start folder`,
+  );
+  for (const cwd of ["C:\\Windows\\System32", "C:\\"]) {
+    assert.equal(fixedStartFolder(cwd, env, win32), true, cwd);
+    const skipped = runRules({ ...env, cwd }, undefined, probe, { fixedStart: true }).find((r) => r.id === "d");
+    assert.equal(skipped?.note, "skipped: the desktop app's fixed start folder", cwd);
+  }
+  assert.equal(fixedStartFolder("/", {}, posix), true, "macOS starts an extension in /");
+  const posixRoot = runRules({ home: "/Users/me", cwd: "/" }, undefined, probe, { fixedStart: true });
+  assert.equal(posixRoot.find((r) => r.id === "d")?.note, "skipped: the desktop app's fixed start folder");
+  assert.deepEqual(asked, [], "nor in / or C:\\Windows\\System32");
+  // any other start folder: rule d asks the disk, from the start folder up
+  const searched = runRules({ ...env, cwd: `${home}\\projects` }, undefined, probe, { fixedStart: false });
+  assert.equal(searched.find((r) => r.id === "d")?.roots.length, 1, "found");
+  assert.ok(asked.length > 0, "the disk was asked");
 });
