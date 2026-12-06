@@ -9,7 +9,8 @@
  * UTF-16, bytes that are no UTF-8, the size cap, a file inside this repository's
  * own models folder, also through a link and in another letter case, a private
  * place: a hidden folder or file, ~/Library and AppData but the cloud drives a Mac
- * keeps there, by the path as given and by the path it leads to), the target
+ * keeps there, by the path as given and by the path it leads to, a missing file
+ * there answered as one there is), the target
  * rules (a free default name, the same text already there, -2 to -99, a model of
  * the notation with that name elsewhere, an explicit target that exists, names a
  * checkout on Windows cannot hold), a decision's test file renamed with it, lint
@@ -947,6 +948,40 @@ test(
 );
 
 test(
+  "a missing file a path would lead to in a private place is refused for its place, as one there is: the answer never says whether a file is there",
+  { skip: NO_LINKS },
+  async () => {
+    const home = homeDir();
+    put(home, ".config/stuff/a.bpmn", bpmnProcess("a", "A"));
+    put(home, "Library/Preferences/plan.bpmn", bpmnProcess("plan", "Plan"));
+    const dl = downloads();
+    symlinkSync(join(home, ".config", "stuff"), join(dl, "stuff"), "dir");
+    symlinkSync(join(home, "Library", "Preferences"), join(dl, "prefs"), "dir");
+    const im = importer(makeRepo(), source(), home);
+    /** the answer for the source at `rel` below Downloads, its own path told apart: the rest must be the same */
+    const answer = async (rel: string): Promise<{ code: string; message: string; facts: unknown }> => {
+      const file = join(dl, ...rel.split("/"));
+      const refused = await im.refused({ source: file });
+      const facts = { ...refused.facts, source: refused.facts?.source === file ? "<source>" : refused.facts?.source };
+      return { code: refused.code, message: refused.message.replace(file, "<source>"), facts };
+    };
+    const there = await answer("stuff/a.bpmn");
+    assert.equal(there.code, "import/private-place");
+    assert.deepEqual(there.facts, { source: "<source>", segment: ".config", hidden: "folder", resolved: true });
+    assert.ok(there.message.startsWith('Refused: <source> leads into the hidden folder ".config".'), there.message);
+    assert.deepEqual(await answer("stuff/nope.bpmn"), there, "no file there");
+    assert.deepEqual(await answer("stuff/gone/deeper/nope.bpmn"), there, "no folder there");
+    const prefs = await answer("prefs/plan.bpmn");
+    assert.deepEqual(prefs.facts, { source: "<source>", place: "Library", resolved: true });
+    assert.deepEqual(await answer("prefs/nope.bpmn"), prefs, "no file in ~/Library");
+    // a missing file anywhere else is not found, as before
+    assert.equal((await im.refused({ source: join(dl, "nope.bpmn") })).code, "import/not-found");
+    assert.deepEqual(im.src.reads, [], "nothing read");
+    assert.deepEqual(files(im.root), [], "nothing written");
+  },
+);
+
+test(
   "the home folder by its real path as well: HOME a link to it, a link from Downloads into its Library",
   { skip: NO_LINKS },
   async () => {
@@ -965,6 +1000,13 @@ test(
     looked.length = 0;
     const given = await im.refused({ source: "~/Library/Preferences/x.bpmn" });
     assert.deepEqual(given.facts, { source: join(home, "Library", "Preferences", "x.bpmn"), place: "Library" });
+    // and through the home folder's real path, which the disk is not asked about either: a file there or none
+    for (const name of ["x.bpmn", "nope.bpmn"]) {
+      const at = join(real, "Library", "Preferences", name);
+      const refused = await im.refused({ source: at });
+      assert.equal(refused.code, "import/private-place", `${name}: refused for its place, never "not found"`);
+      assert.deepEqual(refused.facts, { source: at, place: "Library" }, name);
+    }
     assert.deepEqual(looked, [], "nothing looked at");
     assert.deepEqual(im.src.reads, [], "nothing read");
     assert.deepEqual(files(im.root), [], "nothing written");

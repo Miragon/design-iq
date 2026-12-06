@@ -9,10 +9,12 @@
  *   1. an absolute path, once unquoted and "~" or %USERPROFILE% expanded, in no
  *      private place (a hidden folder or file, ~/Library or AppData but the cloud
  *      drives a Mac keeps there), which no yes in the chat lifts: the user copies
- *      the file elsewhere. Asked of the path as given before the disk is, and of
- *      the real path the look finds (a link, the home folder's real path) before
- *      anything is read; a decision's test file lies in the source's folder, and
- *      the real path of its own is asked too
+ *      the file elsewhere. Asked of the path as given (by the home folder as
+ *      given and by its real path) before the disk is asked about it, of the real
+ *      path the look finds (a link) before anything is read, and of a missing
+ *      file's place (its nearest folder's real path) before "not found", so the
+ *      answer never says whether a file is there; a decision's test file lies in
+ *      the source's folder, and the real path of its own is asked too
  *   2. something there: a folder is refused with a pointer to use_folder
  *   3. a registered notation's extension or .xml, on the path as given and on the
  *      file it leads to; a .xml needs a target `path` naming .bpmn or .dmn, and a
@@ -40,7 +42,7 @@
  * does not. A board is written as its reader writes every board (writtenText), so
  * "the same text" is the same board in that form.
  */
-import { dirname, join, relative, sep } from "node:path";
+import { basename, dirname, join, relative, sep } from "node:path";
 
 import { baseVersionOf } from "@designiq/content-core";
 import { byExtension, byId, modelStem } from "@designiq/notations";
@@ -155,7 +157,7 @@ const nameOf = (path: string): string => path.split(/[\\/]/).pop() ?? path;
  * that its real path lies there, not the path as given, and `kind` is what the look
  * found there (undefined before the disk is asked): a hidden name is then a file's
  * or a folder's. A place a path leads into is told the same for a file and a
- * folder in it. Its facts name the place.
+ * folder in it and for nothing there. Its facts name the place.
  */
 function privateRefusal(
   what: string,
@@ -187,10 +189,30 @@ function privateRefusal(
   });
 }
 
-/** the home folder as given and by its real path, which a real path is compared with */
+/** the home folder as given and by its real path, which a source's path is compared with */
 function homesOf(deps: ImportDeps): string[] {
   const real = deps.source.canonical(deps.home);
   return real !== undefined && real !== deps.home ? [deps.home, real] : [deps.home];
+}
+
+/**
+ * Where a source the look did not find would lie: the real path of the nearest
+ * folder on its path that is there, then the rest of the path as given. So a
+ * missing file behind a link into a private place, or one spelled otherwise
+ * (Windows' short names: APPDAT~1), is refused for its place as a file there is,
+ * and the answer never says whether a file is there. Undefined when no folder on
+ * the path resolves.
+ */
+function whereMissing(deps: ImportDeps, source: string): string | undefined {
+  const rest: string[] = [];
+  for (let at = source; ;) {
+    const up = dirname(at);
+    if (up === at) return undefined;
+    rest.unshift(basename(at));
+    at = up;
+    const real = deps.source.canonical(at);
+    if (real !== undefined) return join(real, ...rest);
+  }
 }
 
 /** the refusal of a source's bytes that are no UTF-8 text */
@@ -257,7 +279,12 @@ function tooLarge(what: string, size: number, max: number, facts: Record<string,
  * held to the source's rules. A test file that is there and cannot be brought along
  * refuses the import, with a pointer to withTests: false.
  */
-function siblingTests(deps: ImportDeps, source: string, stem: string): { path: string; text: string } | undefined {
+function siblingTests(
+  deps: ImportDeps,
+  homes: readonly string[],
+  source: string,
+  stem: string,
+): { path: string; text: string } | undefined {
   const path = join(dirname(source), `${stem}${TESTS_SUFFIX}`);
   const entry = deps.source.inspect(path);
   if (!entry.found) return undefined;
@@ -265,7 +292,7 @@ function siblingTests(deps: ImportDeps, source: string, stem: string): { path: s
   const facts = { source, tests: path };
   const skip = " Pass withTests: false to import the decision without it.";
   // it lies in the source's folder, which is no private place; a link there may lead into one
-  const hidden = privatePlace(entry.real, homesOf(deps), deps.source.caseInsensitive);
+  const hidden = privatePlace(entry.real, homes, deps.source.caseInsensitive);
   if (hidden !== undefined) throw privateRefusal(what, hidden, entry.real !== path, entry.kind, skip.trim(), facts);
   if (entry.kind !== "file" || !nameOf(entry.real).toLowerCase().endsWith(TESTS_SUFFIX)) {
     throw new Refusal(
@@ -300,13 +327,21 @@ export async function importModel(ctx: RepoContext, deps: ImportDeps, req: Impor
       facts,
     );
   }
-  // 1b. no private place, by the path as given, before the disk is asked anything
-  const givenPlace = privatePlace(source, [deps.home], deps.source.caseInsensitive);
+  // 1b. no private place, by the path as given and the home folder as given and by its real path, before the
+  // disk is asked anything about the source
+  const homes = homesOf(deps);
+  const givenPlace = privatePlace(source, homes, deps.source.caseInsensitive);
   if (givenPlace !== undefined) throw privateRefusal(source, givenPlace, false, undefined, PRIVATE_WAY_OUT, facts);
 
   // 2. what is there, by stat alone
   const entry = deps.source.inspect(source);
   if (!entry.found) {
+    // a missing file where the path leads into a private place is refused as a file there is
+    const missing = whereMissing(deps, source);
+    const missingPlace = missing === undefined ? undefined : privatePlace(missing, homes, deps.source.caseInsensitive);
+    if (missingPlace !== undefined) {
+      throw privateRefusal(source, missingPlace, missing !== source, undefined, PRIVATE_WAY_OUT, facts);
+    }
     throw new Refusal(
       "import/not-found",
       entry.errno === "ENOENT" || entry.errno === "ENOTDIR"
@@ -317,7 +352,7 @@ export async function importModel(ctx: RepoContext, deps: ImportDeps, req: Impor
     );
   }
   // and by the path it leads to (a link, the home folder by its real path), before anything is read
-  const realPlace = privatePlace(entry.real, homesOf(deps), deps.source.caseInsensitive);
+  const realPlace = privatePlace(entry.real, homes, deps.source.caseInsensitive);
   if (realPlace !== undefined) {
     throw privateRefusal(source, realPlace, entry.real !== source, entry.kind, PRIVATE_WAY_OUT, facts);
   }
@@ -433,7 +468,7 @@ export async function importModel(ctx: RepoContext, deps: ImportDeps, req: Impor
   // 5. the text, and a decision's test file
   const text = readText(deps, source, entry.id, source, facts);
   const stem = given.stem;
-  const tests = notation === "dmn" && req.withTests !== false ? siblingTests(deps, source, stem) : undefined;
+  const tests = notation === "dmn" && req.withTests !== false ? siblingTests(deps, homes, source, stem) : undefined;
 
   const otherRoot = findContentRoot(dirname(entry.real), deps.probe, deps.home);
   const otherRepo = otherRoot !== undefined && otherRoot !== root ? otherRoot : undefined;

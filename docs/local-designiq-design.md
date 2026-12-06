@@ -912,25 +912,30 @@ The source, in this order (`src/domain/import-rules.ts`, `src/application/import
 2. In no private place (`import/private-place`, decided 2026-12-06): no folder or file on the path
    whose name starts with `.` (`~/.ssh/x.bpmn`, `~/.claude/CLAUDE.md`, `~/notes/.drafts/a.md`,
    `~/.notes.md`), and nothing below `<home>/Library` or `<home>/AppData`, the first folder below
-   the home folder, in any letter case and on every platform, so the rule is tested everywhere.
-   The cloud drives a Mac keeps there are no private place, as the user's own files live in them
-   and Finder's "Copy … as Pathname" gives these paths: iCloud Drive
+   the home folder, in any letter case and on every platform, so the rule is tested everywhere. The
+   cloud drives a Mac keeps there are no private place, as the user's own files live in them and
+   Finder's "Copy … as Pathname" gives these paths: iCloud Drive
    (`~/Library/Mobile Documents/com~apple~CloudDocs`), an app's folder in it, which is the
-   `Documents` folder of the app's container (`~/Library/Mobile Documents/iCloud~md~obsidian/Documents`
-   for Obsidian, `com~apple~Pages/Documents` for Pages), and the File Provider's folders
-   (`~/Library/CloudStorage`: OneDrive, Dropbox, Google Drive, Box); a hidden folder or file in
-   them still is one, and so is the rest of an app's container, which Finder does not show. The user decides: no yes in the chat lifts the rule, the user copies the
-   file to another folder first, and the refusal says so. It is asked twice (`privatePlace` in
-   `import-rules.ts`): of the path as given, before the disk is asked anything, and of the real
-   path the look finds, compared with the home folder as given and by its real path, before
-   anything is read, so a link in Downloads that leads into `~/.ssh` is refused too. A decision's
-   test file lies in the source's folder; the real path of its own is asked as well, and its
-   refusal points to `withTests: false`. The refusal names the source and the place, never the
-   file's text; its facts are `segment` and `hidden`, or `place` (`Library`, `AppData`), and
-   `resolved` when it is the real path that lies there. `hidden` is `folder` for a hidden folder
-   on the path, `name` for the source's own hidden name as given, which the path alone does not
-   tell a file or a folder ("a hidden file or folder"), and `file` or `folder` for the hidden name
-   the real path ends in, as the look found it. A place a path leads into ("leads into the hidden
+   `Documents` folder of the app's container
+   (`~/Library/Mobile Documents/iCloud~md~obsidian/Documents` for Obsidian,
+   `com~apple~Pages/Documents` for Pages), and the File Provider's folders
+   (`~/Library/CloudStorage`: OneDrive, Dropbox, Google Drive, Box); a hidden folder or file in them
+   still is one, and so is the rest of an app's container, which Finder does not show. The user
+   decides: no yes in the chat lifts the rule, the user copies the file to another folder first, and
+   the refusal says so. It is asked of the path as given, compared with the home folder as given and
+   by its real path, before the disk is asked anything about the source, then of the real path the
+   look finds, before anything is read, so a link in Downloads that leads into `~/.ssh` is refused
+   too (`privatePlace` in `import-rules.ts`). A source the look does not find is asked where it
+   would lie, by the real path of the nearest folder on its path that is there, before it is "not
+   found": a missing file behind a link into a private place, or spelled with a Windows short name
+   (`APPDAT~1`), gets the refusal a file there gets, so the answer never says whether a file is
+   there. A decision's test file lies in the source's folder; the real path of its own is asked as
+   well, and its refusal points to `withTests: false`. The refusal names the source and the place,
+   never the file's text; its facts are `segment` and `hidden`, or `place` (`Library`, `AppData`),
+   and `resolved` when it is the real path that lies there. `hidden` is `folder` for a hidden folder
+   on the path, `name` for the source's own hidden name as given, which the path alone does not tell
+   a file or a folder ("a hidden file or folder"), and `file` or `folder` for the hidden name the
+   real path ends in, as the look found it. A place a path leads into ("leads into the hidden
    folder", "leads into ~/Library") is worded the same for a file and a folder in it.
 3. Something there (`import/not-found`); a folder is refused with a pointer to `use_folder`
    (`import/folder`).
