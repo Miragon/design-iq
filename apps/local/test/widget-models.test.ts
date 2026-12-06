@@ -279,7 +279,12 @@ test("widget_create_model refuses another notation's file, a path out of the mod
     ["beside designiq.yml", { notation: "wardley", path: "top.owm" }, /is outside the models folder/],
     ["a traversal", { notation: "wardley", path: "processes/../escape.owm" }, /contains "\.\."/],
     ["an absolute path", { notation: "wardley", path: join(repo, "processes/abs.owm") }, /is an absolute path/],
-    ["an existing path", { notation: "wardley", path: "processes/tea.owm" }, /exists already/],
+    [
+      "an existing path",
+      { notation: "wardley", path: "processes/tea.owm" },
+      // the New form's words: its user never saw create_model
+      /^processes\/tea\.owm exists already\. Choose another name\.$/,
+    ],
     [
       "the file name of another map",
       { notation: "wardley", path: "processes/c/second.owm" },
@@ -297,6 +302,21 @@ test("widget_create_model refuses another notation's file, a path out of the mod
   }
   assert.equal(readFileSync(join(repo, "processes/tea.owm"), "utf8"), `${TEA}// ${hidden.map}\n`, "the map is kept");
   assert.deepEqual(filesOf(repo), before, "no refused create wrote a file");
+});
+
+test("widget_create_model, eight at once on one path: one creates it, the others hear it exists in the form's words", async () => {
+  const path = "processes/race/one.owm";
+  const answers = await Promise.all(
+    Array.from({ length: 8 }, () => desk.call(CREATE, { repo: repoId, notation: "wardley", path })),
+  );
+  assert.equal(answers.filter((a) => !a.isError).length, 1, "one create");
+  for (const refused of answers.filter((a) => a.isError)) {
+    assert.equal(
+      refused.text,
+      `${path} exists already. Choose another name.`,
+      "the form's words, whichever check saw it",
+    );
+  }
 });
 
 test("widget_create_model needs the root id, and refuses a folder that lost its designiq.yml", async () => {
