@@ -48,9 +48,9 @@ const canary = (): string => `DIQ-${randomBytes(12).toString("hex")}`;
 
 // ── the plan and the tool input ─────────────────────────────────────────────
 
-test("plan: local mounts no live upgrade and no Todos card, but the change probe and Open… and New …; the Live Host as before", () => {
-  assert.deepEqual(widgetPlan({ local: true }), { live: false, todos: false, probe: true, models: true });
-  const host = { live: true, todos: true, probe: false, models: false };
+test("plan: local mounts no live upgrade and no Todos card, but the change probe, Open… and New … and the empty card; the Live Host as before", () => {
+  assert.deepEqual(widgetPlan({ local: true }), { live: false, todos: false, probe: true, models: true, empty: true });
+  const host = { live: true, todos: true, probe: false, models: false, empty: false };
   assert.deepEqual(widgetPlan({}), host);
   assert.deepEqual(widgetPlan({ local: false }), host);
 });

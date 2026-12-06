@@ -103,6 +103,8 @@ export function mountMiragonEngine(
       return modeler.exportText();
     },
     onDirty: (cb: () => void): (() => void) => modeler.onContentChanged(cb),
+    // the starter texts hold a title and no element
+    isEmpty: (): boolean => modeler.elements.list().length === 0,
     selectedElementId(): string | undefined {
       const selected = modeler.elements.selection();
       return selected.length === 1 ? selected[0] : undefined;

@@ -73,6 +73,7 @@ import type {
 } from "../core/engine.ts";
 import { type DiagramView, diagramView, keepWheelZoomDirection } from "./diagram-js.ts";
 import { scenarioOutcome } from "./dmn-outcome.ts";
+import { type DmnDefinitionsLike, dmnIsEmpty } from "./empty.ts";
 import { menuHostIn } from "./menu-host.ts";
 
 /** why the image exports are off in a decision table or a literal expression */
@@ -413,6 +414,7 @@ export const mountDmnEngine: EngineFactory<DmnEngine> = (container, readonly, op
       return () => instance.off("views.changed", cb);
     },
     displayName: () => definitions()?.name?.trim() || undefined,
+    isEmpty: () => dmnIsEmpty(definitions() as DmnDefinitionsLike | undefined),
     scenario: () => scenario,
     openDecisionTable: (decisionId) =>
       muted(async () => {

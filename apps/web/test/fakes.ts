@@ -205,6 +205,8 @@ export interface FakeChrome {
   banners: Array<{ text: string; actions: BannerAction[]; opts?: BannerOptions }>;
   hidden: number;
   states: Array<StateCard | undefined>;
+  /** every setEmpty: the empty card shown (true) or taken away (false) */
+  empties: boolean[];
   /** the current banner's labels ([] when hidden) */
   bannerLabels(): string[];
   /** run the current banner's action by label */
@@ -230,6 +232,7 @@ export function fakeChrome(): FakeChrome {
     banners: [],
     hidden: 0,
     states: [],
+    empties: [],
     port: {
       setDocument: (d) => void c.docs.push(d),
       setStatus: (text, tooltip) => {
@@ -252,6 +255,7 @@ export function fakeChrome(): FakeChrome {
         c.hidden++;
       },
       showState: (card) => void c.states.push(card),
+      setEmpty: (empty) => void c.empties.push(empty),
     },
     bannerLabels: () => current?.actions.map((a) => a.label) ?? [],
     click: (label) => {

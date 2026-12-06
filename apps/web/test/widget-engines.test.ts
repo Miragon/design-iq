@@ -78,6 +78,8 @@ function fakeRenderer(
     outer?: { width: number; height: number };
     fitted?: Box;
     contentBounds?: () => Box | undefined;
+    /** what the element surface lists */
+    elements?: () => Array<{ id: string; name?: string }>;
   } = {},
 ) {
   const handlers = new Map<string, Set<(event?: unknown) => void>>();
@@ -103,7 +105,7 @@ function fakeRenderer(
   const modeler = (editable: boolean): MiragonModeler => ({
     meta: { notation: o.notation ?? "wardley", apiVersion: MODELER_API_VERSION, editable },
     elements: {
-      list: () => [],
+      list: () => o.elements?.() ?? [],
       reveal: () => false,
       selection: () => o.selection ?? [],
       onSelection: () => () => {},
@@ -208,6 +210,14 @@ test("selectedElementId: the element surface's selection when it is one element,
   assert.equal(two.selectedElementId?.(), undefined);
   const none = mountMiragonEngine(SPEC, fakeRenderer().renderer, container, false);
   assert.equal(none.selectedElementId?.(), undefined);
+});
+
+test("isEmpty: a Miragon canvas is empty while its element surface lists nothing", () => {
+  let elements: Array<{ id: string; name?: string }> = [];
+  const engine = mountMiragonEngine(SPEC, fakeRenderer({ elements: () => elements }).renderer, container, false);
+  assert.equal(engine.isEmpty?.(), true);
+  elements = [{ id: "cmp_tea", name: "Tea" }];
+  assert.equal(engine.isEmpty?.(), false);
 });
 
 test("a rejected import rejects the engine's importText, and later edits still count", async () => {

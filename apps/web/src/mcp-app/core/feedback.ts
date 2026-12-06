@@ -3,13 +3,15 @@
  * long a toast stays, keyed replace, which toasts show and which wait —
  * planLane —, where a leaving one fades, which live region speaks it, a
  * timer that pauses while the user reads), the decision card's
- * fixed copy, and the §5.3 state cards — their copy, their role and the at
- * most two actions each one offers. chrome/toasts.ts, decision.ts and
- * state-card.ts render it.
+ * fixed copy, the §5.3 state cards — their copy, their role and the at
+ * most two actions each one offers — and designIQ local's empty card.
+ * chrome/toasts.ts, decision.ts, state-card.ts and shell.ts render it.
  * DOM-free (`.ts` relative imports): node --test loads it.
  */
+import { defaultMessages } from "@miragon/modeler-shell/core";
+
 import type { IconName } from "../icons.ts";
-import { LANE_GAP } from "./layout.ts";
+import { LANE_GAP, type WidgetKind } from "./layout.ts";
 import type { BannerOptions, StateKind, ToastSpec } from "./lifecycle.ts";
 
 // ── panel badges ────────────────────────────────────────────────────────────
@@ -305,6 +307,30 @@ export function stateCopy(
         "designIQ refused to open it, so this modeler shows and saves nothing. Its reason is below; ask the assistant to open the right file.",
       );
   }
+}
+
+// ── the empty card (designIQ local) ─────────────────────────────────────────
+
+export interface EmptyCopy {
+  title: string;
+  /** how this engine adds the first element */
+  hint: string;
+}
+
+/**
+ * designIQ local's empty card: a model that holds create_model's starter and
+ * nothing else (WidgetEngine.isEmpty). It never blocks the canvas, unlike the
+ * state cards above, and goes away with the first edit. The Miragon
+ * renderers' hint is the modeler shell's own empty-file hint (guide §13.5).
+ */
+export function emptyCopy(noun: string, kind: WidgetKind): EmptyCopy {
+  const hint =
+    kind === "bpmn"
+      ? "Click the start event to add the next step, or pick a shape from the palette."
+      : kind === "dmn"
+        ? "Name the input and the output in the table head, then click + under the table to add the first rule."
+        : defaultMessages.emptyHint;
+  return { title: `This ${noun} is empty`, hint };
 }
 
 /** the status line when no tool input arrived in time (shell.ts wireApp), true in each mode like the card */

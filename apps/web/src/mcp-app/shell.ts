@@ -25,6 +25,7 @@ import type {
   WidgetChrome,
 } from "./chrome/contracts.ts";
 import { mountDecision } from "./chrome/decision.ts";
+import { mountEmptyCard } from "./chrome/empty-card.ts";
 import { focusReturn } from "./chrome/focus.ts";
 import { mountHost } from "./chrome/host.ts";
 import { chromeKeyDeps, mountKeys } from "./chrome/keys.ts";
@@ -39,7 +40,7 @@ import { mountToasts } from "./chrome/toasts.ts";
 import { mountViewSwitch } from "./chrome/view-switch.ts";
 import { mountZoom } from "./chrome/zoom.ts";
 import type { DecisionViews, ExportFile, ViewControls } from "./core/engine.ts";
-import { elsewhereDetail, noInputStatus, stateActionPlan } from "./core/feedback.ts";
+import { elsewhereDetail, emptyCopy, noInputStatus, stateActionPlan } from "./core/feedback.ts";
 import type { ChromeKey } from "./core/keymap.ts";
 import { sheetFolds, type WidgetKind } from "./core/layout.ts";
 import { type DocLabel, LoadError, type ModelInput, type SyncState, type ToastSpec } from "./core/lifecycle.ts";
@@ -421,6 +422,9 @@ export function mountChrome(opts: ChromeOptions): WidgetChrome {
     if (!doc && stateCards.current() === undefined) showCard({ kind: "booting" });
   }, 400);
 
+  // designIQ local: the card over a model that holds its starter alone
+  const empty = mountEmptyCard({ before: els.lane, copy: () => emptyCopy(modelNoun, kind), announce: live.polite });
+
   const chrome: WidgetChrome = {
     els,
     kind,
@@ -493,6 +497,7 @@ export function mountChrome(opts: ChromeOptions): WidgetChrome {
       menu.setVisible(false);
       showCard({ ...card, ...(card.name || !doc ? {} : { name: docName(doc) }) });
     },
+    setEmpty: (next) => empty.set(next),
     // ── registries ──
     registerPanel,
     setModeChip(chip) {

@@ -138,6 +138,9 @@ export interface WidgetEngine {
   displayName?(): string | undefined;
   /** a Miragon renderer's own Model, Export and Help entries */
   readonly menu?: ModelerMenu;
+  /** designIQ local's empty card: the canvas holds create_model's starter
+   *  and no element the user added (engines/empty.ts). Absent = never empty */
+  isEmpty?(): boolean;
   destroy(): void;
 }
 
