@@ -26,6 +26,7 @@ import { parseBody, todoBody } from "../src/domain/todo-body.ts";
 import { DefiniteDenial, type RepoConnectionSource } from "../src/ports/connection-source.ts";
 import { GitHostError, hostPerson } from "../src/ports/git-provider.ts";
 import { composeSources } from "../src/repos/sources.ts";
+import { cpuMs } from "./cpu-time.ts";
 import { outsideCode } from "./outside-code.ts";
 import { tempDir } from "./temp-dir.ts";
 
@@ -1425,10 +1426,10 @@ test("a template's quick actions are told from its code examples by CommonMark's
   assert.deepEqual(actions("    ```\n/label ~a\n```"), ["/label ~a"], "indented four: no fence");
   assert.deepEqual(actions("```\n/label ~a\n``` x\n/label ~b"), ["/label ~a", "/label ~b"], "unclosed: hides nothing");
   assert.deepEqual(actions("/label ~a\r/confidential"), ["/label ~a", "/confidential"], "GitLab's line ends");
-  const started = performance.now();
-  // openers no closing fence is long enough for, then fences that close each other
-  actions(`${"`````x\n".repeat(100_000)}${"```\n/label ~a\n".repeat(100_000)}`);
-  assert.ok(performance.now() - started < 2000, "one pass, not a search per opening line");
+  // openers no closing fence is long enough for, then fences that close each other; in
+  // CPU time, not the wall clock's (test/cpu-time.ts): a busy machine does not stretch it
+  const took = cpuMs(() => actions(`${"`````x\n".repeat(100_000)}${"```\n/label ~a\n".repeat(100_000)}`));
+  assert.ok(took < 2000, `one pass, not a search per opening line: ${Math.round(took)} ms of CPU time`);
 });
 
 test("commitEmail: GitLab's private commit email, <id>-<username>@users.noreply.<the host GitLab names itself by>", async (t) => {

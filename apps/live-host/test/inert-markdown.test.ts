@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { codeSpan, lineText, textBlock, titleText, withoutClosingKeywords } from "../src/domain/inert-markdown.ts";
+import { cpuMs } from "./cpu-time.ts";
 
 const NBSP = "\u00a0";
 
@@ -83,12 +84,14 @@ test("lineText: one line, closing keywords inert, never a code span (a name in a
 
 test("each is linear in its text: a long line of backticks, blanks or keywords", () => {
   const long = (unit: string): string => unit.repeat(200_000);
-  const started = performance.now();
-  codeSpan(long("`"));
-  codeSpan(long("fix "), { cell: true });
-  textBlock([long("`"), long(" "), long("close")]);
-  titleText(long("fixes\t"));
-  lineText(long("fixes\n"));
-  withoutClosingKeywords(`close${long(" ")}x`);
-  assert.ok(performance.now() - started < 2000, `${Math.round(performance.now() - started)} ms`);
+  // CPU time, not the wall clock's (test/cpu-time.ts): a busy machine does not stretch it
+  const took = cpuMs(() => {
+    codeSpan(long("`"));
+    codeSpan(long("fix "), { cell: true });
+    textBlock([long("`"), long(" "), long("close")]);
+    titleText(long("fixes\t"));
+    lineText(long("fixes\n"));
+    withoutClosingKeywords(`close${long(" ")}x`);
+  });
+  assert.ok(took < 2000, `${Math.round(took)} ms of CPU time`);
 });
