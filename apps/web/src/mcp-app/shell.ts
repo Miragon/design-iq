@@ -89,6 +89,8 @@ export function mountChrome(opts: ChromeOptions): WidgetChrome {
   const kind = (els.app.dataset.kind ?? "miragon") as WidgetKind;
   const { actions } = opts;
   const mac = isMac();
+  /** the notation's own word for one model ("process", "Wardley Map"): New <noun>… */
+  const modelNoun = byId(opts.notation)?.noun.singular ?? opts.noun;
   let view: ViewControls | undefined;
   let doc: DocLabel | undefined;
   let landed = false; // an import landed once — later state cards float over the inert canvas
@@ -301,6 +303,8 @@ export function mountChrome(opts: ChromeOptions): WidgetChrome {
       ...(views ? { views: { items: views.views(), active: views.activeView()?.id } } : {}),
       ...(modelerMenu ? { modeler: modelerMenu } : {}),
       ...(legend ? { legend: { open: legend.open } } : {}),
+      // designIQ local: New <noun>… writes, so only a canvas that may
+      ...(actions.models ? { models: { noun: modelNoun, create: !opts.readonly && s.editable } } : {}),
       viewport: view?.hasViewport() ?? false,
       fullscreenOffered: fullscreenShown(),
       displayMode: host.state().displayMode,
@@ -324,6 +328,10 @@ export function mountChrome(opts: ChromeOptions): WidgetChrome {
     switch (id) {
       case "open":
         return actions.openInDesignIQ();
+      case "open-model":
+        return actions.models?.open();
+      case "new-model":
+        return actions.models?.create();
       case "save":
         return actions.save();
       case "reload":

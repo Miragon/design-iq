@@ -11,6 +11,10 @@
  * renames an entry needs no change here (runModelerItem dispatches them
  * back).
  *
+ * designIQ local adds "Open…" and "New <noun>…" at the head of the document
+ * group (MenuContext.models): another model of the notation, or a new one, in
+ * this widget. The Live Host's composition never asks for them.
+ *
  * On purpose NOT here: undo/redo (keyboard, like the SPA), Rename, Duplicate,
  * History, Notes, Diagram|Source — web-app moves one click away through Open
  * in designIQ. Superseded: Open only (the instance is a viewer now).
@@ -28,6 +32,8 @@ import type { DisplayMode, WidgetKind } from "./layout.ts";
 /** icons.ts names the menu draws */
 export type MenuIcon =
   | "external-link"
+  | "folder-open"
+  | "file-plus"
   | "save"
   | "refresh-cw"
   | "sticky-note"
@@ -41,11 +47,13 @@ export type MenuIcon =
   | "book-open"
   | ModelerMenuIcon;
 
-/** "open" | "save" | "reload" | "workshop" | "todos" | "checks" | "legend" |
- *  "fit" | "fullscreen" | `view:<dmn view id>` | `modeler:<entry id>` (a
- *  radio option: `modeler:<group id>:<value>`) */
+/** "open" | "open-model" | "new-model" | "save" | "reload" | "workshop" |
+ *  "todos" | "checks" | "legend" | "fit" | "fullscreen" | `view:<dmn view id>`
+ *  | `modeler:<entry id>` (a radio option: `modeler:<group id>:<value>`) */
 export type MenuItemId =
   | "open"
+  | "open-model"
+  | "new-model"
   | "save"
   | "reload"
   | "workshop"
@@ -267,6 +275,10 @@ export interface MenuContext {
   displayMode: DisplayMode;
   /** linkTarget() && publicUrl */
   deepLink: boolean;
+  /** designIQ local: "Open…" another model of the notation, and on a canvas
+   *  that writes "New <noun>…" (the descriptor's noun); the Live Host's
+   *  composition never sets it */
+  models?: { noun: string; create: boolean };
   /** ⌘ vs Ctrl in the hints */
   mac?: boolean;
 }
@@ -287,6 +299,21 @@ export function buildMenu(ctx: MenuContext): MenuGroup[] {
 
   if (ctx.deepLink) document.push({ id: "open", label: "Open in designIQ", icon: "external-link", role: "menuitem" });
   if (!ctx.inactive) {
+    // designIQ local: another model of this notation, or a new one, in this
+    // widget. Both save the canvas first, so they wait for an open decision
+    if (ctx.models) {
+      const wait = ctx.paused ? { disabled: true, hint: "Decide on the open question first" } : {};
+      const entry = (id: "open-model" | "new-model", label: string, icon: MenuIcon): MenuItem => ({
+        id,
+        label,
+        icon,
+        role: "menuitem",
+        dialog: true,
+        ...wait,
+      });
+      document.push(entry("open-model", "Open…", "folder-open"));
+      if (ctx.models.create) document.push(entry("new-model", `New ${ctx.models.noun}…`, "file-plus"));
+    }
     // Save now: editable autosave mode only — live sync saves every edit
     if (ctx.editable && !ctx.live && ctx.saveButton?.visible !== false) {
       const save: MenuItem = {
