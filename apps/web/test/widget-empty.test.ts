@@ -88,7 +88,7 @@ test("the empty card's copy: the noun, and how this engine adds the first elemen
   });
   assert.deepEqual(emptyCopy("decision", "dmn"), {
     title: "This decision is empty",
-    hint: "Name the input and the output in the table head, then click + under the table to add the first rule.",
+    hint: "Name the input and the output in the table head, then click the + at the left of the table to add the first rule.",
   });
   assert.deepEqual(emptyCopy("Wardley Map", "miragon"), {
     title: "This Wardley Map is empty",
