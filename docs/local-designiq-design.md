@@ -1157,7 +1157,8 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    `get_outline`. Today it quotes the parser's message and asks Claude to "fix the file", which in
    local mode pushes Claude towards a file it must not read.
 6. **Save reports.** A widget tells the model only "User saved `<path>` in the modeler widget."
-   plus at most an outline diff, 1 KB in all (a bridge test enforces it).
+   plus at most an outline diff, 1 KB in all (a bridge test enforces it), and, after the user
+   opened or created another model in it, which path and folder it shows now (item 9).
 7. **State cards name no designIQ app and no connector.** A load failure points to the assistant
    instead of "Open in designIQ", and the "No model received" card and its status line (no tool
    input within 8 s, or none with a path) ask the user to have the assistant open the model again
@@ -1187,10 +1188,12 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    unsaved work is dropped. A create flushes once more after the server wrote the file, since the
    canvas beside the form stays live meanwhile; when that save does not go through, the new file
    exists, the model stays open and the panel says both. Then it runs `lifecycle.load` on the
-   other path and root. The model
-   hears one context line, "The user opened (or created) `<path>` in the designIQ modeler, in the
-   folder `<root>`.", within the save report's 1 KB, never the file, its name or its title
-   (`switchReport` in `bridge.ts`; a canary test holds it).
+   other path and root. The widget sends one context line, "The user opened (or created)
+   `<path>` in the designIQ modeler, in the folder `<root>`.", within the save report's 1 KB,
+   never the file, its name or its title (`switchReport` in `bridge.ts`; a canary test holds
+   it). It reaches the model only where the host passes `ui/update-model-context` on, which
+   Claude Desktop is reported not to do ([claude-ai-mcp#826][cam826]; not checked here yet), so
+   the user docs ask the user to name the model when asking Claude about it.
    - **The empty card.** `WidgetEngine.isEmpty?()` says when a model holds only
      `create_model`'s starter: in BPMN one unnamed none start event without a flow, in DMN one
      decision table with no rule and no named column (`engines/empty.ts`), in the five Miragon
@@ -1589,6 +1592,7 @@ GitHub issues (state as of 2026-12-03):
 [doc-contain]: https://www.anthropic.com/engineering/how-we-contain-claude
 [cam274]: https://github.com/anthropics/claude-ai-mcp/issues/274
 [cam383]: https://github.com/anthropics/claude-ai-mcp/issues/383
+[cam826]: https://github.com/anthropics/claude-ai-mcp/issues/826
 [cam1069]: https://github.com/anthropics/claude-ai-mcp/issues/1069
 [cam1133]: https://github.com/anthropics/claude-ai-mcp/issues/1133
 [cam1384]: https://github.com/anthropics/claude-ai-mcp/issues/1384
