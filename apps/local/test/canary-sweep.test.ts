@@ -539,6 +539,23 @@ test("the modeler's Open… and New… over broken files: hidden from the model,
   assert.equal(created.isError, false, "the widget's create");
   ours.push({ where: "widget_create_model", text: created.raw, decoded: created.text, visible: true });
   assert.ok(disk("processes/from-the-modeler.owm").includes(title), "fixture: the title is in the new file");
+  // a create named like a broken model of its notation, or over it: refused by paths, in the model's and the form's words
+  const twin = await plugin.call("create_model", { path: "processes/broken.wmap", title });
+  assert.ok(twin.isError, "create_model with broken.owm's file name: refused");
+  assert.ok(twin.text.includes("processes/broken.owm"), "create_model: the refusal names the other model's path");
+  ours.push({
+    where: "create_model with a broken model's file name",
+    text: twin.raw,
+    decoded: twin.text,
+    visible: true,
+  });
+  for (const path of ["processes/broken.wmap", "processes/broken.owm"]) {
+    const refused = await desk.call("widget_create_model", { repo: id, notation: "wardley", path, title });
+    assert.ok(refused.isError, `widget_create_model ${path}: refused`);
+    assert.ok(refused.text.includes("Choose another name."), `widget_create_model ${path}: in the form's words`);
+    ours.push({ where: `widget_create_model ${path}`, text: refused.raw, decoded: refused.text, visible: true });
+  }
+  assert.ok(!readdirSync(join(content, "processes")).includes("broken.wmap"), "no twin was written");
   assert.deepEqual(leaks(ours, [...hidden, title]), [], "a canary or the typed title in an answer of either tool");
   assert.deepEqual(leaks(ours, FILE_SYNTAX), [], "file syntax in an answer of either tool");
   assert.ok(!desk.stderr.some((line) => line.includes(title)), "the log never names the typed title");
