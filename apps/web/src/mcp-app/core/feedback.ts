@@ -300,7 +300,13 @@ export function stateCopy(
     case "renderer-failed":
       return alert(`The ${notationLabel} modeler could not start`);
     case "frozen-failed":
-      return alert("This copy is inactive", "A newer widget in this chat owns this model.");
+      return alert(
+        "This copy is inactive",
+        // designIQ local: an older modeler may have taken the model with its Open…
+        local
+          ? "Another modeler in this chat opened this model since."
+          : "A newer widget in this chat owns this model.",
+      );
     case "open-refused":
       return alert(
         `Could not open ${name}`,

@@ -231,6 +231,10 @@ test("popover note per mode: autosave unavailable (bpmn/Miragon), autosave by de
   );
   const inactive = syncPopover({ kind: "inactive", mode: "readonly" }, ctx);
   assert.deepEqual(inactive.lines, ["A newer widget in this chat owns this model. This copy no longer saves."]);
+  // designIQ local: a modeler higher up in the chat may have opened the model since (Open…): no "newer"
+  assert.deepEqual(syncPopover({ kind: "inactive", mode: "readonly" }, { ...ctx, local: true }).lines, [
+    "Another modeler in this chat opened this model since. This copy no longer saves.",
+  ]);
   assert.deepEqual(
     inactive.actions.map((a) => a.id),
     ["open"],

@@ -171,6 +171,27 @@ test("a draft the notation's extras hold (the DMN Checks card's test case) keeps
   assert.equal((await switchModel(host, { repo: ROOT, path: TWO })).ok, true);
 });
 
+test("a local modeler that another modeler of this chat took over: its card never sends the user to the newest widget", async () => {
+  // an older modeler higher up in the chat used Open… on the model this one shows: this one freezes
+  const { lc, engine, chrome, claim } = setup();
+  await lc.load({ path: ONE });
+  engine.fire.dirty();
+  claim.supersede();
+  await tick(5);
+  const card = chrome.banners.at(-1)!;
+  assert.equal(card.text, "This model is open in another modeler");
+  assert.equal(
+    card.opts?.detail,
+    "This copy is read-only now. Keep working in the modeler in this chat that opened it last. " +
+      "Your last change was saved before this copy stopped.",
+  );
+  assert.equal(
+    unsavedReason(lc.state()),
+    "This copy is read-only now. Keep working in the modeler in this chat that opened this model last.",
+  );
+  for (const b of chrome.banners) assert.doesNotMatch(`${b.text} ${b.opts?.detail ?? ""}`, /newer|newest/);
+});
+
 test("a file that is gone: the switch discards the canvas, as its card said, without a save", async () => {
   const { lc, engine, names } = setup({ save: () => new Error("Not found: maps/one.owm.") });
   await lc.load({ path: ONE });

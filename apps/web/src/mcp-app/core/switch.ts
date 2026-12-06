@@ -44,7 +44,10 @@ export type SwitchVerdict = { ok: true; doc: DocRef } | { ok: false; reason: str
 
 /** why the canvas may not be left now; undefined when everything on it is saved */
 export function unsavedReason(s: LifecycleState): string | undefined {
-  if (s.inactive) return "This copy is read-only now. Keep working in the newest widget in this chat.";
+  if (s.inactive) {
+    // another modeler of this chat opened the model last: maybe an older one, through its own Open…
+    return "This copy is read-only now. Keep working in the modeler in this chat that opened this model last.";
+  }
   if (s.paused) {
     return "Your last change is waiting for your decision on the card below, so this model stays open. Decide there first.";
   }

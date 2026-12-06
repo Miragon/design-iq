@@ -1190,7 +1190,11 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    (`WidgetExtras.unsaved`). A create flushes once more after the server wrote the file, since the
    canvas beside the form stays live meanwhile; when that save does not go through, the new file
    exists, the model stays open and the panel says both. Then it runs `lifecycle.load` on the
-   other path and root. The widget sends one context line, "The user opened (or created)
+   other path and root. A switch claims the model as a newly opened widget does, so an older
+   modeler higher up in the chat can take a model from a newer one; a local modeler that was
+   taken over therefore says "This model is open in another modeler" and sends the user to the
+   modeler in this chat that opened it last, never to "the newest widget". The widget sends one
+   context line, "The user opened (or created)
    `<path>` in the designIQ modeler, in the folder `<root>`.", within the save report's 1 KB,
    never the file, its name or its title (`core/models-actions.ts` composes it, `switchReport`
    in `bridge.ts` writes it; a canary test drives the composition on the real lifecycle). It reaches the model only where the host passes `ui/update-model-context` on, which
