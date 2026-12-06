@@ -1146,7 +1146,9 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    such as "`<path>` exists already. Choose another name.": they name no tool, since the user
    sees none. A switch or a create first runs `flushNow`: when the canvas does not end
    saved (a conflict, no connection, a refused save) the model stays open with the reason, so no
-   unsaved work is dropped. A create flushes once more after the server wrote the file, since the
+   unsaved work is dropped. A test case the DMN Checks card holds unsaved (its name field open,
+   or its save out) keeps the decision open too, before any flush, which could not save it
+   (`WidgetExtras.unsaved`). A create flushes once more after the server wrote the file, since the
    canvas beside the form stays live meanwhile; when that save does not go through, the new file
    exists, the model stays open and the panel says both. Then it runs `lifecycle.load` on the
    other path and root. The widget sends one context line, "The user opened (or created)

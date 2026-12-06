@@ -5,7 +5,9 @@
  * renders them; core/widget.ts binds them to the lifecycle and the app.
  *
  * A switch never drops unsaved work: it saves the canvas first
- * (lifecycle.flushNow) and goes ahead only when that left nothing unsaved. A
+ * (lifecycle.flushNow) and goes ahead only when that left nothing unsaved,
+ * and it waits for a draft the notation's extras hold beside the canvas (the
+ * DMN Checks card's unsaved test case), which no flush saves. A
  * refused save, a conflict (its decision card), no connection: the model
  * stays open and the reason says why. Then lifecycle.load, which releases the
  * claim on the model it leaves and claims the new one; the change probe, the
@@ -33,6 +35,9 @@ export interface SwitchHost {
   load(input: ModelInput): Promise<void>;
   /** the document the canvas shows */
   document(): DocRef | undefined;
+  /** why a draft the notation's extras hold (the DMN Checks card's test
+   *  case) keeps the model open; undefined when there is none */
+  draft?(): string | undefined;
 }
 
 export type SwitchVerdict = { ok: true; doc: DocRef } | { ok: false; reason: string };
@@ -56,6 +61,9 @@ export function unsavedReason(s: LifecycleState): string | undefined {
 
 /** save what the canvas holds; the reason it may not be left, if any */
 async function settle(host: SwitchHost, discard: boolean): Promise<string | undefined> {
+  // a draft beside the canvas first: the flush cannot save it (a file that is gone takes it along)
+  const draft = discard ? undefined : host.draft?.();
+  if (draft !== undefined) return draft;
   if (!discard) await host.flushNow();
   const s = host.state();
   // a file that is gone keeps no edit to save: only a superseded copy stays put

@@ -150,6 +150,27 @@ test("why a switch waits: each state that leaves work unsaved has its reason; a 
   assert.equal(new Set(reasons).size, 4, "dirty and saving share one: the save is on its way");
 });
 
+test("a draft the notation's extras hold (the DMN Checks card's test case) keeps the model open, before any save", async () => {
+  const { lc, f, engine, claim, names } = setup();
+  f.reply("widget_create_model", () => assert.fail("nothing is created") as never);
+  await lc.load({ path: ONE });
+  engine.fire.dirty();
+  let draft: string | undefined = "Your test case is not saved yet, so this decision stays open.";
+  const host = { ...lc, draft: () => draft };
+  for (const run of [
+    () => switchModel(host, { repo: ROOT, path: TWO }),
+    () => createThenOpen(host, () => widgetCreateModel(f.app, { repo: ROOT, notation: "wardley", path: TWO })),
+  ]) {
+    const verdict = await run();
+    assert.deepEqual(verdict, { ok: false, reason: draft });
+  }
+  assert.deepEqual(names(), [`get_model_content ${ONE}`], "no save, no create, no read: the draft decides first");
+  assert.equal(claim.releases, 0);
+  // the draft saved or cancelled: the switch goes ahead
+  draft = undefined;
+  assert.equal((await switchModel(host, { repo: ROOT, path: TWO })).ok, true);
+});
+
 test("a file that is gone: the switch discards the canvas, as its card said, without a save", async () => {
   const { lc, engine, names } = setup({ save: () => new Error("Not found: maps/one.owm.") });
   await lc.load({ path: ONE });

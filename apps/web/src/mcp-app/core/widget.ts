@@ -108,6 +108,8 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
   /** designIQ local: the file the change probe found gone; its card shows,
    *  or the picker over the inert canvas */
   let gone: DocRef | undefined;
+  /** the notation's extras of the editor (dmn: the Checks card); none on a viewer */
+  let extrasNow: WidgetExtras | undefined;
 
   /** the deep link: the document the widget shows (its own builder), else —
    *  a load that failed before or at the read — the file or the repo route */
@@ -218,8 +220,10 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
     claim: claimDocument,
     chrome,
     openInDesignIQ: { available: () => linkFor() !== undefined, run: openInDesignIQ },
+    // kept for the switch: a draft the extras hold keeps the model open (dmn: the Checks card's test case)
     extras:
-      spec.extras && ((engine) => spec.extras!({ app, engine, readonly: cfg.readonly, chrome, withTodos: plan.todos })),
+      spec.extras &&
+      ((engine) => (extrasNow = spec.extras!({ app, engine, readonly: cfg.readonly, chrome, withTodos: plan.todos }))),
     // both mounts (the superseded freeze re-mounts a viewer): the zoom group,
     // Tools and the layout follow engine.view, the DRD | Table switch an
     // engine with views (dmn)
@@ -259,6 +263,7 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
       flushNow: () => life.flushNow(),
       state: () => life.state(),
       document: () => life.document(),
+      draft: () => extrasNow?.unsaved?.(),
       load: (input) => {
         // the canvas is saved (or gone) and the load owns the widget from here
         gone = undefined;

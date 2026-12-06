@@ -326,6 +326,9 @@ export interface WidgetExtras {
   /** an autosave or Save now landed (dmn: the Checks card re-checks the
    *  stored decision); never after destroy — the superseded flush included */
   onSaved?(doc: DocRef): void;
+  /** designIQ local: why a draft these extras hold keeps the document open
+   *  on Open… or New… (dmn: a test case the Checks card has not saved) */
+  unsaved?(): string | undefined;
   /** superseded by a newer widget — tear down; never called twice */
   destroy(): void;
 }

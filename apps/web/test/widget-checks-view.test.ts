@@ -11,6 +11,7 @@ import type { CaseOutcome, SuiteOutcome } from "@designiq/decisions/tests";
 import {
   annotateRuleIds,
   capturedTitle,
+  caseDraftReason,
   caseLines,
   caseRows,
   coverageLine,
@@ -311,5 +312,17 @@ test("the run toast and the capture toast", () => {
   assert.equal(
     capturedTitle("Key account at the ceiling", "processes/credit-limit-check.tests.yaml"),
     "Saved “Key account at the ceiling” to credit-limit-check.tests.yaml",
+  );
+});
+
+test("a test case the Checks card holds unsaved keeps the decision open on a switch, and says where it is", () => {
+  assert.equal(caseDraftReason({ naming: false, saving: false }), undefined, "nothing held");
+  assert.equal(
+    caseDraftReason({ naming: true, saving: false }),
+    "Your test case in Checks is not saved yet, so this decision stays open. Save it there with Save test case, or cancel it.",
+  );
+  assert.equal(
+    caseDraftReason({ naming: true, saving: true }),
+    "Your test case is still being saved, so this decision stays open. Try again in a moment.",
   );
 });
