@@ -18,8 +18,9 @@
  *      (the mcpb kind only, FolderState.fixedStart): no search there or above
  *   e  the only recent folder: the mcpb kind only, when nothing named a folder
  *      (no roots offered, no DESIGNIQ_ROOT, no CLAUDE_PROJECT_DIR) and exactly
- *      one recent designIQ folder still holds a designiq.yml; its choice ends
- *      when this process adds another recent folder
+ *      one recent designIQ folder still holds a designiq.yml (one at or above
+ *      the fixed start folder does not count); its choice ends when this process
+ *      adds another recent folder
  * Precedence per call: an explicit `root` argument, then the use_folder pin, then
  * detection. Nothing found: the start answer, which offers designIQ set up in a
  * folder the session named, the recent designIQ folders and the designIQ workspace
@@ -332,19 +333,22 @@ export function runRules(
 
 /**
  * Rule e, in the mcpb kind only (a desktop chat names no folder): the only recent
- * designIQ folder, when no earlier rule found one (rule d skipped in the desktop
- * app's fixed start folder found none), the client offered no root
+ * designIQ folder, never one at or above the desktop app's fixed start folder, when
+ * no earlier rule found one (rule d skipped in that folder found none), the client offered no root
  * (none declared, or an empty list) and neither DESIGNIQ_ROOT (--root) nor
  * CLAUDE_PROJECT_DIR names a folder: a folder they name without a designiq.yml is
  * offered for set-up instead. Several recent folders decide nothing: the start
  * answer lists them for the user to pick.
- * `recents` are canonical content roots (FolderState checks them).
+ * `recents` are canonical content roots (FolderState checks them); `leftOut` counts
+ * the recent folders FolderState left out at or above the desktop app's fixed start
+ * folder, which the input names.
  */
 export function recentRule(
   env: FolderEnv,
   roots: RootsAnswer | undefined,
   recents: readonly string[],
   earlier: boolean,
+  leftOut = 0,
 ): RuleOutcome {
   const skip = (input: string): RuleOutcome => ({ id: "e", input, roots: [], note: "skipped" });
   if (earlier) return skip("an earlier rule found a folder");
@@ -355,7 +359,9 @@ export function recentRule(
   if (roots?.supported && roots.error !== undefined)
     return skip("roots/list failed, so the client's folders are unknown");
   if (roots?.supported && roots.uris.length > 0) return skip(`the client offered ${roots.uris.length} root(s)`);
-  const input = `${recents.length} recent folder${recents.length === 1 ? "" : "s"} with a designiq.yml`;
+  const input =
+    `${recents.length} recent folder${recents.length === 1 ? "" : "s"} with a designiq.yml` +
+    (leftOut > 0 ? ` (${leftOut} more at or above the desktop app's fixed start folder, left out)` : "");
   if (recents.length === 1) return { id: "e", input, roots: [...recents], note: "the only one" };
   return { id: "e", input, roots: [], note: recents.length === 0 ? "none" : "several: the user picks one" };
 }
@@ -1049,7 +1055,12 @@ export class FolderState {
     if (this.kind === "mcpb" && this.#places !== undefined) {
       // a rule d skipped in the fixed start folder found nothing: rule e decides as when no rule found anything
       const earlier = rules.some((r) => r.roots.length > 0);
-      rules.push(recentRule(this.#env, roots, earlier ? [] : this.#recentsNow(), earlier));
+      const recents = earlier ? [] : this.#recentsNow();
+      // nor does rule e take a folder at or above the fixed start folder: rule d's search from there found it
+      // (before 2026-12-06), a stray designiq.yml in AppData, so it became a recent folder of no choice of the user's
+      const start = this.fixedStart ? this.#probe.canonical(resolve(this.#env.cwd)) : undefined;
+      const counted = start === undefined ? recents : recents.filter((r) => !within(r, start));
+      rules.push(recentRule(this.#env, roots, counted, earlier, recents.length - counted.length));
     }
     const decision = decide(rules);
     const detection: Detection = { at: new Date().toISOString(), roots, rules, decision };

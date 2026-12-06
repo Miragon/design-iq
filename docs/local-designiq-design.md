@@ -635,14 +635,19 @@ Node there is not verified; the place counts either way. So the start answer off
   From the executable's folder on Windows, under `%LOCALAPPDATA%\AnthropicClaude`, the
   search went up through `AppData`, and from `C:\Windows\System32` through `C:\Windows`, so a
   stray `designiq.yml` there decided the folder (before 2026-12-06 it did). Rule e or the start
-  answer decides instead. The plugin kind, and the `mcpb` kind started in any other folder, search
+  answer decides instead, and rule e does not bring that folder back (below). The plugin kind, and the `mcpb` kind started in any other folder, search
   from the working directory as before.
 - **Rule e** uses the only recent folder without asking, in the `mcpb` kind only (decided
   2026-12-05): when rules a to d found nothing (a rule d skipped in the fixed start folder finds
   nothing), the client offered no root (it declares none, or
   answers an empty list), `DESIGNIQ_ROOT` (or `--root`) and `CLAUDE_PROJECT_DIR` are unset and
   exactly one recent folder still holds a `designiq.yml`. A folder the launch names without a
-  `designiq.yml` is offered for set-up instead. So a later desktop chat works in the workspace without a question. It is a
+  `designiq.yml` is offered for set-up instead. A recent folder at or above the fixed start folder
+  does not count (2026-12-06): it got there when rule d still searched from that folder, a stray
+  `designiq.yml` in `AppData`, and rule e would have kept choosing it after the fix. Rule e's input
+  names how many it left out
+  (`0 recent folders with a designiq.yml (1 more at or above the desktop app's fixed start folder, left out)`),
+  and the start answer still lists such a folder for the user to pick. So a later desktop chat works in the workspace without a question. It is a
   detection rule: `root` and the `use_folder` pin win over it, the `mcpb` write rules hold as for
   every rule, every result names its folder and says that none was named
   ([above](#folder-detection)), and `whereami` says `via e`. Several recent folders

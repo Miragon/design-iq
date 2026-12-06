@@ -258,6 +258,40 @@ test("mcpb kind on the system Node: Claude's program folder is the fixed start f
   assert.equal(state({ home, cwd: app, execPath, localAppData: stray }, { kind: "plugin" }).fixedStart, false);
 });
 
+test("rule e leaves out a recent folder at or above the fixed start folder, which rule d found there before", async () => {
+  const { home, repo } = sandbox();
+  // before 2026-12-06 rule d chose a stray designiq.yml in AppData\Local from Claude's program folder, and every
+  // folder a call used became a recent folder: rule e would choose it again after the upgrade
+  const stray = repo("home/AppData/Local");
+  const app = join(stray, "AnthropicClaude", "app-1.0.0");
+  mkdirSync(app, { recursive: true });
+  const env = { home, cwd: app, execPath: join(app, "claude.exe") };
+  const places = (recents: string[]): FolderPlaces => placesFor(home, { recents }).places;
+
+  const alone = await state(env, { kind: "mcpb", places: places([stray]) }).resolve();
+  assert.ok(!alone.ok && alone.code === "folder/not-found", `not chosen via e: ${JSON.stringify(alone)}`);
+  assert.deepEqual(searched(alone).e, {
+    rule: "e",
+    name: "the only recent folder",
+    input: "0 recent folders with a designiq.yml (1 more at or above the desktop app's fixed start folder, left out)",
+    result: "none",
+  });
+  assert.ok(
+    alone.message.includes(`(1 more at or above the desktop app's fixed start folder, left out) -> none\n`),
+    "the text says it too",
+  );
+  assert.deepEqual(alone.facts?.recents, [stray], "the start answer still lists it, for the user to pick");
+
+  // beside a folder of the user's, that one is the only recent folder rule e counts
+  const project = repo("home/projects/shop");
+  const both = await state(env, { kind: "mcpb", places: places([stray, project]) }).resolve();
+  assert.ok(both.ok && both.root === project && both.via === "e", JSON.stringify(both));
+
+  // only folders at or above the fixed start folder go: from / (macOS) the same folder is the only recent one
+  const fromRoot = await state({ home, cwd: "/" }, { kind: "mcpb", places: places([stray]) }).resolve();
+  assert.ok(fromRoot.ok && fromRoot.root === stray && fromRoot.via === "e", JSON.stringify(fromRoot));
+});
+
 test("whereami names the skipped rule d of the fixed start folder; a filesystem root is one too", async () => {
   const { home, repo } = sandbox();
   const stray = repo("home/AppData/Local");
