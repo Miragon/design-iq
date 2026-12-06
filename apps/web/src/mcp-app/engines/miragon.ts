@@ -22,37 +22,16 @@ import type * as Y from "yjs";
 
 import { routeCanvasChromeKeys } from "../../lib/chrome-keys.ts";
 import { attachPresenceCanvas } from "../../lib/presence-canvas.ts";
-import type {
-  LoadedMiragonRenderer,
-  MiragonMenuHost,
-  MiragonModeler,
-  MiragonRendererSpec,
-} from "../../notations/miragon/spec.ts";
-import type { EngineOptions, Insets, LiveBindHooks, MenuHost, WidgetEngine } from "../core/engine.ts";
+import type { LoadedMiragonRenderer, MiragonModeler, MiragonRendererSpec } from "../../notations/miragon/spec.ts";
+import type { EngineOptions, Insets, LiveBindHooks, WidgetEngine } from "../core/engine.ts";
 import { type DiagramView, diagramView, keepWheelZoomDirection } from "./diagram-js.ts";
+import { menuHostIn } from "./menu-host.ts";
 
 export interface MiragonEngine extends WidgetEngine {
   /** the mounted contract instance — for tests and future extras */
   modeler: MiragonModeler;
   /** fit / zoom; `palette` is the renderer's own (top-centre, tier 1/2) */
   view: DiagramView;
-}
-
-/** the dialogs live in the mount's own host, so they go with it; the
- *  trigger is read when a dialog closes, never copied. The widget has no
- *  source view: its canvas is on screen whenever the menu is, so a popover
- *  that previews on it opens at once */
-function menuHostIn(host: MenuHost, root: HTMLElement, readOnly: boolean): MiragonMenuHost {
-  return {
-    get trigger() {
-      return host.trigger;
-    },
-    fileStem: () => host.fileStem(),
-    download: (build) => host.download(build),
-    root,
-    readOnly,
-    revealCanvas: () => Promise.resolve(),
-  };
 }
 
 /**

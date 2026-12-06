@@ -29,7 +29,11 @@
  * a replayed rule — and a `view` that is the DRD's canvas (the table view has
  * no viewport: it scrolls). The zoom keys and ⇧1 on the DRD's canvas are the
  * chrome's (EngineOptions.chromeKeys), never dmn-js's own zoom, and its wheel
- * zoom never turns around below 20 % (keepWheelZoomDirection).
+ * zoom never turns around below 20 % (keepWheelZoomDirection). With a menu
+ * host (EngineOptions.menuHost) it brings the SPA editor's menu content
+ * (notations/bpmn-io-menu.ts): Export as PNG and SVG of the DRD's own SVG,
+ * disabled with the reason while a decision table or a literal expression is
+ * shown (it has no picture), and the Keyboard shortcuts… dialog.
  *
  * Both value crossings go through `variableOf` from the shared library rather
  * than a local guess, because the two sides do NOT hold the same thing: the
@@ -53,6 +57,7 @@ import DmnViewer from "dmn-js/lib/Viewer";
 import { withDrdCanvasTheme } from "@/lib/canvas-theme";
 import { routeCanvasChromeKeys } from "@/lib/chrome-keys";
 import { dmnSimulationViews } from "@/lib/dmn-simulation";
+import { bpmnIoMenu, dmnShortcuts } from "@/notations/bpmn-io-menu";
 
 import type {
   DecisionView,
@@ -68,6 +73,10 @@ import type {
 } from "../core/engine.ts";
 import { type DiagramView, diagramView, keepWheelZoomDirection } from "./diagram-js.ts";
 import { scenarioOutcome } from "./dmn-outcome.ts";
+import { menuHostIn } from "./menu-host.ts";
+
+/** why the image exports are off in a decision table or a literal expression */
+export const DRD_EXPORT_ONLY = "Open the DRD to export an image";
 
 /** the simulation store of the ACTIVE decision-table view (add-on internals we
  *  depend on deliberately — its published surface, see SimulationStore.d.ts) */
@@ -330,9 +339,27 @@ export const mountDmnEngine: EngineFactory<DmnEngine> = (container, readonly, op
     },
   };
 
+  // the picture is the decision requirements diagram's: a table has none
+  const menu = opts?.menuHost
+    ? bpmnIoMenu(
+        menuHostIn(opts.menuHost, container, readonly),
+        async () => {
+          const viewer =
+            instance.getActiveView()?.type === "drd"
+              ? (instance.getActiveViewer() as { saveSVG?: () => Promise<{ svg: string }> } | undefined)
+              : undefined;
+          if (!viewer?.saveSVG) throw new Error(DRD_EXPORT_ONLY);
+          return (await viewer.saveSVG()).svg;
+        },
+        dmnShortcuts,
+        () => (instance.getActiveView()?.type === "drd" ? undefined : DRD_EXPORT_ONLY),
+      )
+    : undefined;
+
   return {
     editable: !readonly,
     view,
+    ...(menu ? { menu: menu.groups } : {}),
     importText: (xml) =>
       muted(async () => {
         await instance.importXML(xml);
@@ -427,6 +454,7 @@ export const mountDmnEngine: EngineFactory<DmnEngine> = (container, readonly, op
       return applied;
     },
     destroy(): void {
+      menu?.destroy();
       clearTimeout(fitTimer);
       for (const viewer of subscribed) viewer.off("commandStack.changed", onChanged);
       subscribed.clear();

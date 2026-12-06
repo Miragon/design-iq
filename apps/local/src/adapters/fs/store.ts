@@ -46,6 +46,7 @@ import type {
   CheckOutcome,
   ContentRepo,
   ContentStore,
+  CreateOptions,
   CreateOutcome,
   Lint,
   ModelListing,
@@ -137,9 +138,10 @@ export class FileContentStore implements ContentStore {
     return { path, content, baseVersion: baseVersionOf(content) };
   }
 
-  async version(repo: ContentRepo, path: string): Promise<string | null> {
+  async version(repo: ContentRepo, path: string, options: { create?: boolean } = {}): Promise<string | null> {
     try {
-      return (await this.read(repo, path)).baseVersion;
+      const file = gatePath(repo, path, { intent: "read", portable: options.create === true });
+      return baseVersionOf(readFileSync(file.real, "utf8"));
     } catch (e) {
       if (e instanceof Refusal && e.code === "path/not-found") return null;
       throw e;
@@ -207,11 +209,11 @@ export class FileContentStore implements ContentStore {
     };
   }
 
-  async create(repo: ContentRepo, path: string, content: string): Promise<CreateOutcome> {
+  async create(repo: ContentRepo, path: string, content: string, options: CreateOptions = {}): Promise<CreateOutcome> {
     const tooLarge = sizeRefusal(content, this.#maxBytes);
     if (tooLarge) return { ok: false, refused: tooLarge };
     const file = gatePath(repo, path, { intent: "create" });
-    const gate = await this.#gate(repo, path, content, "block");
+    const gate = await this.#gate(repo, path, content, options.lint ?? "block");
     if (!gate.ok) {
       const { findings, ...refused } = gate;
       return { ok: false, refused, ...(findings ? { findings } : {}) };
