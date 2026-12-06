@@ -291,6 +291,9 @@ export interface ChromePort {
   hideBanner(): void;
   /** a dead end owns the screen; undefined clears it */
   showState(card: StateCard | undefined): void;
+  /** designIQ local's empty card (LifecycleDeps.emptyCard): shown over the
+   *  canvas without blocking it, false takes it away */
+  setEmpty?(empty: boolean): void;
 }
 
 /** a load that did not land: `read` = the bridge read rejected, `import` =
@@ -355,6 +358,10 @@ export interface LifecycleDeps<E extends WidgetEngine> {
   /** designIQ local (ADR 0010): the document is a file on disk — the pill's
    *  autosave note says so (the composition also leaves `live` out) */
   local?: boolean;
+  /** designIQ local: an editable model that lands empty (engine.isEmpty)
+   *  shows the empty card until its first edit, its next load or a newer
+   *  widget taking it over */
+  emptyCard?: boolean;
   /** test seams — production keeps the defaults */
   timing?: LifecycleTiming;
 }
@@ -660,6 +667,7 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
   function mountFirst(): E {
     const e = deps.mountEngine(deps.readonly);
     e.onDirty(() => {
+      hideEmpty(); // the first element is on the canvas
       if (live) return; // Yjs already persisted the change
       // the canvas cannot hold its text whole: the edit would save without the rest
       if (localLossy && !inactive) return void undoLossyEdit();
@@ -676,6 +684,26 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     extras = deps.extras?.(e);
     deps.onMount?.(e, false);
     return e;
+  }
+
+  /** the empty card: shown once an empty model landed (deps.emptyCard) */
+  let emptyShown = false;
+  function hideEmpty(): void {
+    if (!emptyShown) return;
+    emptyShown = false;
+    chrome.setEmpty?.(false);
+  }
+  function showEmptyIfSo(e: E): void {
+    if (!deps.emptyCard || !e.editable || !e.isEmpty) return;
+    let empty = false;
+    try {
+      empty = e.isEmpty();
+    } catch {
+      // an engine that cannot tell shows no card
+    }
+    if (!empty) return;
+    emptyShown = true;
+    chrome.setEmpty?.(true);
   }
 
   async function load(delivered: ModelInput): Promise<void> {
@@ -700,6 +728,7 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     clearUnrenderable();
     clearTimeout(autosaveTimer);
     clearDecision();
+    hideEmpty();
     autosavePaused = false;
     reconnecting = false;
     clearFailed();
@@ -786,6 +815,7 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     chrome.setSaveButton({ visible: engine.editable, enabled: localLossy === undefined });
     // the extras of THIS document — a failing/absent tracker never blocks the model
     extras?.onDocument(loaded, next);
+    showEmptyIfSo(engine);
     releaseClaim = deps.claim(roomName(repo, read.path), () => void supersede());
     chrome.setStatus(deps.readonly ? RESTING_STATUS.readonly : RESTING_STATUS.ready);
     syncNow();
@@ -1253,6 +1283,7 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     const wasReconnecting = reconnecting;
     inactive = true;
     clearTimeout(autosaveTimer);
+    hideEmpty();
     clearFailed(); // no "trying again" under the superseded card
     if (wasLive) chrome.setPeers([]);
     live?.destroy();

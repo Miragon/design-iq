@@ -192,6 +192,7 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
     readonly: cfg.readonly,
     noun: spec.noun,
     local: cfg.local === true,
+    emptyCard: plan.empty,
     // the editor (or the boot-flag viewer) first; a viewer for the superseded freeze
     mountEngine: (readonly) =>
       spec.engine(chrome.els.canvas, readonly, {

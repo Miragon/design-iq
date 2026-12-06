@@ -32,6 +32,7 @@ import { bpmnIoMenu, bpmnShortcuts } from "../../notations/bpmn-io-menu.ts";
 import { bpmnStickyModule, bpmnStickyViewModule, stickyModdle } from "../../notations/bpmn-sticky/index.ts";
 import type { EngineFactory, LiveBindHooks, WidgetEngine } from "../core/engine.ts";
 import { type DiagramView, diagramView, keepWheelZoomDirection, selectedElementOf } from "./diagram-js.ts";
+import { type BpmnElementLike, bpmnIsEmpty } from "./empty.ts";
 import { menuHostIn } from "./menu-host.ts";
 
 export interface BpmnEngine extends WidgetEngine {
@@ -107,6 +108,7 @@ export const mountBpmnEngine: EngineFactory<BpmnEngine> = (container, readonly, 
       return () => dirtyCbs.delete(cb);
     },
     selectedElementId: () => selectedElementOf(instance as never),
+    isEmpty: () => bpmnIsEmpty((instance.get("elementRegistry") as { getAll(): BpmnElementLike[] }).getAll()),
     // the menu header: the process name ("Order to Cash"), else the pool's
     displayName(): string | undefined {
       const roots = (instance.getDefinitions() as { rootElements?: BpmnRoot[] } | undefined)?.rootElements ?? [];
