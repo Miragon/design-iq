@@ -969,9 +969,11 @@ export interface RoomPresenceWire {
 }
 
 /** designIQ local (ADR 0010): the arguments of every app-only call a widget makes
- *  to the local server (`get_model_content`, `save_model_content`, `model_version`,
- *  `get_decision_tests`, `save_decision_tests`), next to that tool's own fields
- *  (`content`, `baseVersion`, `lint`, …). The Live Host never sees them. */
+ *  to the local server about one model (`get_model_content`, `save_model_content`,
+ *  `model_version`, `get_decision_tests`, `save_decision_tests`), next to that
+ *  tool's own fields (`content`, `baseVersion`, `lint`, …); `widget_list_models`
+ *  and `widget_create_model` take their own (WidgetListModelsArgs,
+ *  WidgetCreateModelArgs). The Live Host never sees them. */
 export interface LocalAppCallArgs {
   /** WidgetBootWire.widgetKey; a call without the right key is refused */
   widgetKey: string;
@@ -996,6 +998,65 @@ export interface ModelVersionWire {
   path: string;
   /** the file's current version token (ContentWire.baseVersion); null when the file is gone */
   baseVersion: string | null;
+}
+
+/** designIQ local (ADR 0010): the arguments of the app-only `widget_list_models`,
+ *  which the modeler's "Open…" picker calls: the models of the widget's own
+ *  notation in the folder it loaded from. `widgetKey`, `repo` and `root` as on
+ *  every app-only read (LocalAppCallArgs); a Live Host may implement it later
+ *  with the same shapes */
+export interface WidgetListModelsArgs extends Omit<LocalAppCallArgs, "path" | "notation"> {
+  /** the widget's registry notation: only its models are listed, and one no
+   *  modeler opens is refused */
+  notation: string;
+}
+
+/** one model of the `widget_list_models` answer: what the picker shows, never
+ *  the file's text and never its findings */
+export interface WidgetModelWire {
+  /** repo-relative, "/"-separated, as list_models gives it */
+  path: string;
+  /** the registry notation id */
+  notation: string;
+  /** the model's own title, one line; null when it has none or does not read */
+  name: string | null;
+}
+
+/** designIQ local (ADR 0010): the app-only `widget_list_models` answer: the
+ *  models of one notation in the models folder, sorted by path, one per stem
+ *  (the duplicates rule of list_models) */
+export interface WidgetListModelsWire {
+  /** the root id, as in ContentWire.repo */
+  repo: string;
+  /** the folder's absolute path */
+  root: string;
+  models: WidgetModelWire[];
+}
+
+/** designIQ local (ADR 0010): the arguments of the app-only `widget_create_model`,
+ *  which the modeler's "New …" calls: a new model of the widget's own notation
+ *  from create_model's starter text, gated as create_model is */
+export interface WidgetCreateModelArgs extends Omit<LocalAppCallArgs, "repo" | "notation"> {
+  /** the root id the widget loaded from: a write needs it, as save_model_content does */
+  repo: string;
+  /** the widget's registry notation: a path with another notation's extension is refused */
+  notation: string;
+  /** the model's title; the file stem when absent or blank */
+  title?: string;
+}
+
+/** designIQ local (ADR 0010): the app-only `widget_create_model` answer */
+export interface WidgetCreateModelWire {
+  /** the root id, as in ContentWire.repo */
+  repo: string;
+  /** the new model, repo-relative */
+  path: string;
+  /** the new file's version token (as ContentWire.baseVersion) */
+  version: string;
+  /** the registry notation id */
+  notation: string;
+  /** the folder's absolute path */
+  root: string;
 }
 
 /** the boot payload the Live Host bakes into the modeler widgets' HTML
