@@ -20,7 +20,8 @@
  * the plan of core/local.ts: no live upgrade, no Todos card, no deep link (its
  * boot has no publicUrl), the change probe (core/change-probe.ts) and its own
  * "Ask the assistant" text, and the menu's Open… and New <noun>… (the
- * models panel, models-panel.ts, on the rules of core/switch.ts): a switch
+ * models panel, models-panel.ts, with the actions of core/models-actions.ts
+ * on the rules of core/switch.ts): a switch
  * saves the canvas first, loads the other model through the lifecycle and
  * tells the model which one the widget shows now. Everything else is the
  * Live Host's path.
@@ -30,7 +31,7 @@ import { fileDeepLink, repoDeepLink } from "@designiq/contracts/deep-link";
 import { byId, modelStem } from "@designiq/notations";
 import type { App } from "@modelcontextprotocol/ext-apps";
 
-import { bootConfig, claimDocument, makeApp, reportSwitch, widgetCreateModel, widgetListModels } from "../bridge.ts";
+import { bootConfig, claimDocument, makeApp } from "../bridge.ts";
 import type { WidgetChrome } from "../chrome/contracts.ts";
 import { pageSignals } from "../chrome/visibility.ts";
 import { loadInlinedFont, WIDGET_FONT } from "../font.ts";
@@ -41,8 +42,9 @@ import type { DecisionViews, EngineFactory, WidgetEngine } from "./engine.ts";
 import { elsewhereDetail } from "./feedback.ts";
 import { createWidgetLifecycle, type DocRef, type WidgetExtras, type WidgetLifecycle } from "./lifecycle.ts";
 import { localAskText, widgetPlan } from "./local.ts";
+import { modelsActions } from "./models-actions.ts";
 import { widgetPorts } from "./ports.ts";
-import { createThenOpen, type CreateVerdict, type SwitchHost, switchModel, type SwitchVerdict } from "./switch.ts";
+import type { SwitchHost } from "./switch.ts";
 
 export interface ExtrasContext<E extends WidgetEngine> {
   app: App;
@@ -241,10 +243,11 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
 
   /**
    * designIQ local: Open… and New <noun>… The panel lists and names; the
-   * switch (core/switch.ts) saves the canvas first and keeps the model open
-   * when that left something unsaved, with the reason the panel shows. A load
-   * that fails shows its card, like any load. After a switch or a create, one
-   * line of model context names the path and the folder, never the file.
+   * actions (core/models-actions.ts, on core/switch.ts's rules) save the
+   * canvas first and keep the model open when that left something unsaved,
+   * with the reason the panel shows. A load that fails shows its card, like
+   * any load. After a switch or a create, one line of model context names the
+   * path and the folder, never the file.
    * A gone file's card leads here too: its picker or name form shows over
    * the inert canvas without the rest of the chrome (#app[data-gone]), a
    * switch discards the canvas as the card said, and a close without one
@@ -252,13 +255,6 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
    */
   function mountModels(life: WidgetLifecycle<E>): { open(): void; create(): void } {
     const words = byId(spec.notation)?.noun ?? { singular: spec.noun, plural: `${spec.noun}s` };
-    /** the root the widget reads from: its root id once a read named it, else the open call's root */
-    const where = (): { repo?: string; root?: string } => {
-      const repo = life.linkTarget()?.repo ?? life.lastInput()?.repo;
-      if (repo !== undefined) return { repo };
-      const root = life.lastInput()?.root;
-      return root !== undefined ? { root } : {};
-    };
     const host: SwitchHost = {
       flushNow: () => life.flushNow(),
       state: () => life.state(),
@@ -282,43 +278,21 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
       delete chrome.els.app.dataset.gone;
       chrome.els.canvas.inert = false;
     };
-    const discard = (): { discard?: true } => (gone ? { discard: true } : {});
-    /** undefined once the switch went ahead (or its load shows a card), else the reason */
-    async function after(
-      kind: "opened" | "created",
-      verdict: Promise<SwitchVerdict | CreateVerdict>,
-      root: (v: SwitchVerdict | CreateVerdict) => string | undefined,
-    ): Promise<string | undefined> {
-      let v: SwitchVerdict | CreateVerdict;
-      try {
-        v = await verdict;
-      } catch (err) {
-        showLoadFailure(chrome, err);
-        return undefined;
-      }
-      if (!v.ok) return v.reason;
-      const folder = root(v);
-      reportSwitch(app, kind, { path: v.doc.path, ...(folder !== undefined ? { root: folder } : {}) });
-      return undefined;
-    }
     const panel = mountModelsPanel({
       chrome,
       notation: spec.notation,
       noun: words.singular,
       plural: words.plural,
       current: () => life.linkTarget()?.path,
-      list: () => widgetListModels(app, { ...where(), notation: spec.notation }),
-      open: (to) => after("opened", switchModel(host, { repo: to.repo, path: to.path }, discard()), () => to.root),
-      create: (path) => {
-        const { repo } = where();
-        if (repo === undefined) return Promise.resolve("This modeler has not opened a model yet.");
-        const made = createThenOpen(
-          host,
-          () => widgetCreateModel(app, { repo, path, notation: spec.notation }),
-          discard(),
-        );
-        return after("created", made, (v) => ("root" in v ? v.root : undefined));
-      },
+      ...modelsActions({
+        app,
+        notation: spec.notation,
+        host,
+        linkTarget: () => life.linkTarget(),
+        lastInput: () => life.lastInput(),
+        gone: () => gone !== undefined,
+        loadFailed: (err) => showLoadFailure(chrome, err),
+      }),
       // over a gone file's canvas the card takes the focus back
       returnFocus: () => (gone ? null : chrome.els.trigger),
       onClose: () => {

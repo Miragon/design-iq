@@ -1190,8 +1190,8 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    exists, the model stays open and the panel says both. Then it runs `lifecycle.load` on the
    other path and root. The widget sends one context line, "The user opened (or created)
    `<path>` in the designIQ modeler, in the folder `<root>`.", within the save report's 1 KB,
-   never the file, its name or its title (`switchReport` in `bridge.ts`; a canary test holds
-   it). It reaches the model only where the host passes `ui/update-model-context` on, which
+   never the file, its name or its title (`core/models-actions.ts` composes it, `switchReport`
+   in `bridge.ts` writes it; a canary test drives the composition on the real lifecycle). It reaches the model only where the host passes `ui/update-model-context` on, which
    Claude Desktop is reported not to do ([claude-ai-mcp#826][cam826]; not checked here yet), so
    the user docs ask the user to name the model when asking Claude about it.
    - **The empty card.** `WidgetEngine.isEmpty?()` says when a model holds only
