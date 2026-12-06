@@ -203,10 +203,17 @@ test("mayRefresh: a person's Refresh drops their answers at most once per 5 minu
   assert.equal(REFRESH_EVERY_MS, 5 * 60_000);
 });
 
-test("checkTime: the slowest check lately of any connection a refusal could be about; one never timed counts as a second; none to ask, nothing (review of the access cache)", async () => {
+test("checkTime: the slowest check lately of any connection a refusal could be about; one never timed counts as a second; none to ask, nothing (review of the access cache)", async (t) => {
+  // each check takes its connection's latency on a clock of the test's own, as the
+  // cache measures it: exact, whatever else the machine is doing
+  let clock = 0;
+  t.mock.method(performance, "now", () => clock);
   const latency: Record<number, number> = { 1: 40, 2: 5 };
   const cache = new AccessCache(
-    fakeSource((ref) => new Promise((resolve) => setTimeout(() => resolve("write"), latency[ref]))),
+    fakeSource(async (ref) => {
+      clock += latency[ref]!;
+      return "write";
+    }),
   );
   const github = repo("acme/models", 1);
   const gitlab = repo("group/models", 2);
@@ -214,11 +221,10 @@ test("checkTime: the slowest check lately of any connection a refusal could be a
   assert.equal(cache.checkTime([github, gitlab]), UNMEASURED_CHECK_MS, "never timed: a second");
   await cache.canWrite(session(), gitlab);
   assert.equal(cache.checkTime([github, gitlab]), UNMEASURED_CHECK_MS, "the GitLab's is known, GitHub's not");
-  const fast = cache.checkTime([gitlab]);
-  assert.ok(fast >= 4 && fast < 30, `the GitLab alone: ${fast} ms`);
+  assert.equal(cache.checkTime([gitlab]), 5, "the GitLab alone");
   await cache.canWrite(session(), github);
-  const slowest = cache.checkTime([github, gitlab, fallback]);
-  assert.ok(slowest >= 39 && slowest < 100, `GitHub's, the slower: ${slowest} ms`);
+  assert.equal(cache.checkTime([github, gitlab, fallback]), 40, "GitHub's, the slower");
+  assert.equal(cache.checkTime([gitlab]), 5, "the GitLab alone still: its own checks only");
   assert.equal(cache.checkTime([fallback]), 0, "a repository without an installation asks nobody");
   assert.equal(new AccessCache(undefined).checkTime([github]), 0, "no source to ask");
 });
