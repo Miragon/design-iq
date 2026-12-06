@@ -179,12 +179,12 @@ export async function listModels(ctx: RepoContext, opts: { notation?: string } =
     try {
       text = (await ctx.store.read(ctx.repo, m.path)).content;
     } catch (e) {
-      if (!(e instanceof Refusal)) throw e;
+      // the gate's refusal, or a read the disk denies (another user's file, one a program holds on Windows)
       models.push({
         path: m.path,
         notation: m.notation,
         name: null,
-        summary: `not readable: ${e.code}`,
+        summary: `not readable: ${readFailure(e)}`,
         errors: 0,
         warnings: 0,
       });
@@ -222,9 +222,8 @@ export async function listWidgetModels(ctx: RepoContext, notation: string): Prom
     let name: string | null = null;
     try {
       name = describe(m.path, m.notation, (await ctx.store.read(ctx.repo, m.path)).content).name;
-    } catch (e) {
-      // a file the gate refuses to read is listed without a name, as list_models lists it
-      if (!(e instanceof Refusal)) throw e;
+    } catch {
+      // a file the gate refuses or the disk does not let us read is listed without a name, as list_models lists it
     }
     models.push({ path: m.path, notation: m.notation, name });
   }
@@ -317,6 +316,12 @@ export function idsOf(path: string, text: string): Set<string> {
   } catch {
     return new Set();
   }
+}
+
+/** why a model file was not read: the gate's code or the disk's errno, never the error's message */
+function readFailure(e: unknown): string {
+  const code = (e as { code?: unknown } | null)?.code;
+  return typeof code === "string" && /^[\w/.-]{1,64}$/.test(code) ? code : "error";
 }
 
 /** a free text as one line of at most ITEM_TEXT_CAP characters */
