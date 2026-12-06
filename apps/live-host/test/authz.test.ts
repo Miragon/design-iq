@@ -7,7 +7,8 @@
  * A request let in waits for, and asks about, its own repository only.
  *
  * The times are read on a virtual clock (test/virtual-clock.ts), so they are exact: each
- * refusal takes the check time to the millisecond, whatever the load on the machine.
+ * refusal takes the check time to the millisecond and a request let in 0 ms, whatever the
+ * load on the machine.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -102,12 +103,15 @@ test("a connected repository without access is refused once its own check is in 
   assert.deepEqual(asked(), ["acme/secret"]);
 });
 
-test("a request let in waits for, and asks about, its own repository only", async () => {
-  const { deps, answer, asked } = slowProvider({ "acme/models": true }, 10_000);
+test("a request let in waits for, and asks about, its own repository only", async (t) => {
+  const clock = virtualClock(t);
+  const { deps, answer, asked } = slowProvider({ "acme/models": true }, 80);
+  const began = performance.now();
   const allowed = authorizeRepo(deps, NOBODY, "acme/models");
   answer("acme/models");
-  assert.equal(await allowed, MODELS, "no refusal's wait");
-  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(await clock.run(allowed), MODELS);
+  const took = performance.now() - began;
+  assert.equal(took, 0, `let in after ${took} ms: no refusal's wait`);
   assert.deepEqual(asked(), ["acme/models"], "no check of any other connected repository");
 });
 
