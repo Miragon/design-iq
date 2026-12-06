@@ -95,6 +95,9 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
   let listed: WidgetListModelsWire | undefined;
   /** the query `listed` answers ("" for `first`) */
   let listedFor = "";
+  /** the query whose request failed, until the field's text changes: no search is under way for it, and it is
+   *  asked again only when typed again */
+  let failedFor: string | undefined;
   let rows: PickerRow[] = [];
   let active = -1;
   /** a list request in flight is answered only while it is the newest */
@@ -237,7 +240,8 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
 
   function noteText(): string | undefined {
     if (!listed || !first) return undefined;
-    if (pending() && rows.length === 0) return `Searching the ${plural} in this folder…`;
+    if (pending() && rows.length === 0 && asQuery(filter.value) !== failedFor)
+      return `Searching the ${plural} in this folder…`;
     if (listed.more > 0) return `Showing ${rows.length} of ${listed.models.length + listed.more}. Type to filter.`;
     return pickerNote({
       // the folder's models, whatever the newest answer's query
@@ -253,6 +257,8 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
   function filtered(): void {
     if (typing !== undefined) clearTimeout(typing);
     typing = undefined;
+    // typed: a text whose query failed is a new try
+    failedFor = undefined;
     const query = asQuery(filter.value);
     if (capped()) {
       // a request in flight answers a text the field no longer holds: its answer is dropped
@@ -278,8 +284,8 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
       answer = await deps.list(query);
     } catch (err) {
       if (epoch !== listEpoch) return;
-      // the rows stay; the next pause asks again
-      listedFor = query;
+      // the rows stay; the text typed again, also the same one, asks again
+      failedFor = query;
       listFailure(err);
       renderRows();
       return;
@@ -303,6 +309,7 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     first = undefined;
     listed = undefined;
     listedFor = "";
+    failedFor = undefined;
     rows = [];
     active = -1;
     list.replaceChildren();

@@ -442,6 +442,52 @@ test("Open… over more models: a query the server cannot answer says so and kee
   p.close();
 });
 
+test("Open… over more models: a text whose query failed is asked again when typed again, never on its own", async () => {
+  let fail = true;
+  const p = await panelOf({
+    models: MANY,
+    cap: 500,
+    debounceMs: 10,
+    slow: async (query) => {
+      if (fail && query !== undefined) throw new Error("The host bridge is gone.");
+    },
+  });
+  p.panel.showOpen();
+  await tick();
+  const filter = p.$<HTMLInputElement>("#models-filter")!;
+  const note = p.$(".models-note")!;
+  const error = p.$(".models-error")!;
+  p.type(filter, "map 555");
+  await tick(60);
+  assert.deepEqual(p.calls, ["list", "list map 555"], "asked once: a failure is not retried on its own");
+  assert.equal(error.hidden, false);
+  assert.equal(note.textContent, "Showing 0 of 601. Type to filter.", "no search said to be under way");
+  // a character added and taken back before the pause is over: the same text, typed again
+  fail = false;
+  p.type(filter, "map 5555");
+  p.type(filter, "map 555");
+  await tick(60);
+  assert.deepEqual(p.calls, ["list", "list map 555", "list map 555"]);
+  assert.deepEqual(
+    p.options().map((o) => o.text),
+    ["Map 555maps/m-555.owm"],
+  );
+  assert.equal(error.hidden, true, "the answer clears the failure");
+  // the very text typed over itself asks again too
+  fail = true;
+  p.type(filter, "map 556");
+  await tick(60);
+  fail = false;
+  p.type(filter, "map 556");
+  await tick(60);
+  assert.deepEqual(p.calls.slice(3), ["list map 556", "list map 556"]);
+  assert.deepEqual(
+    p.options().map((o) => o.text),
+    ["Map 556maps/m-556.owm"],
+  );
+  p.close();
+});
+
 test("Open… over more models: a text typed while the first answer loads is asked for once it arrives", async () => {
   let release: (() => void) | undefined;
   const p = await panelOf({
