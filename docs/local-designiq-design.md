@@ -1259,8 +1259,9 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    pauses (250 ms), asks `widget_list_models` again with its text as the `query`, so every model
    stays reachable by typing; meanwhile it filters the rows it holds at once, says "Searching the
    `<plural>` in this folder…" while none of them match, and shows only the newest request's
-   answer. A cleared filter shows the first answer again without a request. Without `more` the
-   picker filters its one answer, as before. The filter text goes to the server only, never into
+   answer. A cleared filter shows the first answer again without a request, and a text typed
+   while the first answer loads counts once it arrives. Without `more` the picker filters its one
+   answer, as before. The filter text goes to the server only, never into
    the context line below. "New <noun>…" asks for a name and shows the path it makes: the open
    model's folder and extension; a refusal of `widget_create_model` shows the server's message
    and keeps the name. A name that is taken (the file exists, also when another create came

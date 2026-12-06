@@ -14,7 +14,8 @@
  *    <total>. Type to filter." and the filter, once the typing pauses
  *    (debounceMs), asks the server again with its text as the query: every
  *    model stays reachable. Meanwhile the rows the newest answer holds are
- *    filtered at once; only the newest request's answer is shown. Without
+ *    filtered at once; only the newest request's answer is shown. A text
+ *    typed while the first answer loads counts once it arrives. Without
  *    `more` the picker filters its one answer, as it always did.
  *  - New <noun>…: a name, the new model's path beside it (the open model's
  *    folder and extension); the server's refusal shows its words and the
@@ -321,7 +322,9 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     if (epoch !== listEpoch) return;
     first = answer;
     listed = answer;
-    renderRows();
+    // a text typed while the list loaded counts as typed now: its rows, its choice, and the server asked for it
+    // when this answer left models out
+    filtered();
   }
 
   async function choose(i: number): Promise<void> {

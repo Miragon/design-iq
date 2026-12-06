@@ -442,6 +442,49 @@ test("Open… over more models: a query the server cannot answer says so and kee
   p.close();
 });
 
+test("Open… over more models: a text typed while the first answer loads is asked for once it arrives", async () => {
+  let release: (() => void) | undefined;
+  const p = await panelOf({
+    models: MANY,
+    cap: 500,
+    debounceMs: 10,
+    slow: (query) => (query === undefined ? new Promise<void>((done) => (release = done)) : Promise.resolve()),
+  });
+  p.panel.showOpen();
+  await tick();
+  const filter = p.$<HTMLInputElement>("#models-filter")!;
+  // the user types before the folder's first answer is there
+  p.type(filter, "map 555");
+  await tick(30);
+  assert.deepEqual(p.calls, ["list"], "nothing to ask yet: whether the folder has more is not known");
+  release!();
+  await tick(60);
+  assert.deepEqual(p.calls, ["list", "list map 555"], "the typed text reaches the server");
+  assert.deepEqual(
+    p.options().map((o) => o.text),
+    ["Map 555maps/m-555.owm"],
+  );
+  assert.equal(p.options()[0]!.selected, true, "the first match is chosen, as when typed later");
+  // every model in one answer: the typed text filters it, and the first match is chosen
+  const all = await panelOf({
+    models: MANY.slice(0, 120),
+    cap: 500,
+    slow: (query) => (query === undefined ? new Promise<void>((done) => (release = done)) : Promise.resolve()),
+  });
+  all.panel.showOpen();
+  await tick();
+  all.type(all.$<HTMLInputElement>("#models-filter")!, "map 042");
+  release!();
+  await tick(30);
+  assert.deepEqual(all.calls, ["list"]);
+  assert.deepEqual(
+    all.options().map((o) => [o.text, o.selected]),
+    [["Map 042maps/m-042.owm", true]],
+  );
+  all.close();
+  p.close();
+});
+
 test("a switch that may not go ahead keeps the picker open and says why", async () => {
   const reason = "Your last change could not be saved, so this model stays open.";
   const p = await panelOf({ open: async () => reason });
