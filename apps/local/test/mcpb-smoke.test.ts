@@ -7,7 +7,8 @@
  * list_models, get_outline of a BPMN process (the bundled BPMN worker) and a Wardley
  * Map, open_modeler with its hint and resource, the ui:// resource with the boot in
  * place, get_model_content with the widget key, a save_model_content round trip,
- * edit_model on BPMN, edit_text on Wardley, the decision tests (the lazily loaded
+ * the modeler's "Open…" and "New …" (widget_list_models and widget_create_model with
+ * the key), edit_model on BPMN, edit_text on Wardley, the decision tests (the lazily loaded
  * @designiq/decisions, inferno's production build) and validate. Then the sweep: no
  * model-visible result carries a canary, the key or file syntax, and stdout carried
  * the protocol only.
@@ -235,7 +236,7 @@ test("the size budget: packed below 6,000,000 bytes, each ui:// resource below 2
 });
 
 test(
-  "initialize and tools/list: the model-visible tools the manifest lists, the five app-only ones, seven widgets",
+  "initialize and tools/list: the model-visible tools the manifest lists, the seven app-only ones, seven widgets",
   { skip: SKIP },
   async () => {
     assert.equal(s.client.getServerVersion()?.name, "designiq-local");
@@ -246,6 +247,7 @@ test(
     const app = tools.filter((t) =>
       ((t._meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility ?? []).includes("app"),
     );
+    assert.equal(app.length, 7, "seven app-only tools");
     assert.deepEqual(app.map((t) => t.name).sort(), [...APP_ONLY].sort(), "the app-only tools");
     assert.deepEqual(
       tools.filter((t) => !app.includes(t)).map((t) => t.name),
@@ -367,6 +369,42 @@ test(
       "edit_text: the report",
     );
     assert.match(disk(OWM), /^component Milk \[0\.6, 0\.5\]$/m, "edit_text: on disk");
+  },
+);
+
+test(
+  "the modeler's Open… and New… with the key: the folder's Wardley Maps, then a new one from the blank template",
+  { skip: SKIP },
+  async () => {
+    const listed = await s.app<{ repo: string; models: Array<{ path: string; notation: string; name: unknown }> }>(
+      "widget_list_models",
+      { repo: rootId, notation: "wardley" },
+    );
+    assert.equal(listed.repo, rootId, "widget_list_models: the root id");
+    assert.ok(
+      listed.models.some((m) => m.path === OWM),
+      "widget_list_models: the map",
+    );
+    assert.ok(
+      listed.models.every((m) => m.notation === "wardley" && Object.keys(m).length === 3),
+      "widget_list_models: Wardley Maps only, by path, notation and name",
+    );
+    assert.ok(!JSON.stringify(listed).includes(hidden.owm), "widget_list_models: no file text");
+    const path = "processes/from-the-modeler.owm";
+    const args = { repo: rootId, notation: "wardley", path, title: "From the modeler" };
+    const created = await s.app<{ path: string; version: string; notation: string; root: string }>(
+      "widget_create_model",
+      args,
+    );
+    assert.equal(created.path, path, "widget_create_model: the path");
+    assert.equal(created.notation, "wardley", "widget_create_model: the notation");
+    assert.equal(created.root, realpathSync.native(content), "widget_create_model: the root");
+    assert.equal(created.version, baseVersionOf(disk(path)), "widget_create_model: the version of the file written");
+    assert.match(disk(path), /^title From the modeler$/m, "widget_create_model: the blank map, titled");
+    const again = await s.call("widget_create_model", args);
+    assert.ok(again.isError && /exists already/.test(again.text), "widget_create_model: never over a file");
+    const keyless = await s.call("widget_list_models", { repo: rootId, notation: "wardley" }, { key: false });
+    assert.ok(keyless.isError && /needs its key/.test(keyless.text), "widget_list_models: refused without the key");
   },
 );
 
