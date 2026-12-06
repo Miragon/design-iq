@@ -1,0 +1,507 @@
+/**
+ * designIQ local's "Open…" and "New <noun>…" as DOM-free rules
+ * (src/mcp-app/core/switch.ts, docs/local-designiq-design.md "Widget changes"
+ * 9), driven through the real lifecycle on the local ports with a recording
+ * App: a switch saves the canvas first and goes ahead only when nothing is
+ * left unsaved, then loads the other model, which releases the claim on the
+ * one it leaves; a create is gated the same way and creates nothing when it
+ * may not switch. The composition core/widget.ts binds to the panel
+ * (core/models-actions.ts) decides what the model hears of it. Plus what the
+ * picker lists and how its keys move, and where a new model goes.
+ */
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { test } from "node:test";
+
+import { roomName } from "@designiq/contracts/live";
+
+import { widgetCreateModel } from "../src/mcp-app/bridge.ts";
+import {
+  createWidgetLifecycle,
+  type LifecycleDeps,
+  type LifecycleState,
+  type ModelInput,
+} from "../src/mcp-app/core/lifecycle.ts";
+import { modelsActions } from "../src/mcp-app/core/models-actions.ts";
+import { widgetPorts } from "../src/mcp-app/core/ports.ts";
+import {
+  createThenOpen,
+  firstChoice,
+  modelStem,
+  newModelPath,
+  newModelPlace,
+  pickerMove,
+  pickerNote,
+  pickerRows,
+  switchModel,
+  unsavedReason,
+  withArticle,
+} from "../src/mcp-app/core/switch.ts";
+import { fakeApp, fakeChrome, fakeClaim, type FakeEngine, fakeEngine, fakeMounts, tick, TIMING } from "./fakes.ts";
+
+const ROOT = "models@1a2b3c4d";
+const ONE = "maps/one.owm";
+const TWO = "maps/two.owm";
+
+function setup(o: { save?: (args: Record<string, unknown>) => unknown } = {}) {
+  const f = fakeApp();
+  const engine: FakeEngine = fakeEngine();
+  const chrome = fakeChrome();
+  const claim = fakeClaim();
+  f.reply("get_model_content", (args) => ({
+    repo: ROOT,
+    path: args.path,
+    content: `text of ${args.path}`,
+    baseVersion: "b1",
+  }));
+  f.reply("save_model_content", o.save ?? ((args) => ({ ok: true, path: args.path, baseVersion: "b2", warnings: [] })));
+  const ports = widgetPorts(f.app, { readonly: false, local: true }, { notation: "wardley" });
+  const deps: LifecycleDeps<FakeEngine> = {
+    readonly: false,
+    noun: "Wardley Map",
+    local: true,
+    mountEngine: fakeMounts(engine).mount,
+    bridge: ports.bridge,
+    claim: claim.claim,
+    chrome: chrome.port,
+    timing: { ...TIMING, autosaveMs: 10_000 }, // no autosave of its own: the switch's flush saves
+  };
+  const lc = createWidgetLifecycle(deps);
+  const names = (): string[] => f.calls.map((c) => `${c.name} ${String(c.args.path ?? "")}`.trim());
+  return { lc, f, engine, chrome, claim, names };
+}
+
+test("a switch saves the unsaved edit first, then loads the other model: the claim, the title and the save report follow", async () => {
+  const { lc, f, engine, chrome, claim, names } = setup();
+  await lc.load({ path: ONE });
+  engine.fire.dirty();
+  const verdict = await switchModel(lc, { repo: ROOT, path: TWO });
+  assert.deepEqual(verdict, { ok: true, doc: { repo: ROOT, path: TWO } });
+  assert.deepEqual(names(), [`get_model_content ${ONE}`, `save_model_content ${ONE}`, `get_model_content ${TWO}`]);
+  assert.equal(f.calls[1]?.args.content, "canvas#1", "the edit went out with the save");
+  assert.deepEqual(f.calls[2]?.args, { repo: ROOT, path: TWO, notation: "wardley" }, "read from the same root");
+  assert.deepEqual(claim.keys, [roomName(ROOT, ONE), roomName(ROOT, TWO)]);
+  assert.equal(claim.releases, 1, "the claim on the model it left is released");
+  assert.deepEqual(chrome.docs.at(-1), { repo: ROOT, path: TWO }, "the title names the new path");
+  assert.deepEqual(engine.imported, [`text of ${ONE}`, `text of ${TWO}`]);
+  assert.deepEqual(lc.document(), { repo: ROOT, path: TWO });
+  // the save report names the new path
+  engine.fire.dirty();
+  await lc.save();
+  await tick(0);
+  assert.equal(f.calls.at(-1)?.args.path, TWO);
+  assert.equal(f.contexts.at(-1), `User saved ${TWO} in the modeler widget.`);
+});
+
+test("a clean canvas switches without a save", async () => {
+  const { lc, names } = setup();
+  await lc.load({ path: ONE });
+  assert.equal((await switchModel(lc, { repo: ROOT, path: TWO })).ok, true);
+  assert.deepEqual(names(), [`get_model_content ${ONE}`, `get_model_content ${TWO}`]);
+});
+
+test("a flush that does not end saved keeps the model and says why: a conflict, no connection, a refused save", async () => {
+  const cases: Array<[string, (args: Record<string, unknown>) => unknown, RegExp]> = [
+    [
+      "a conflict",
+      (args) => ({
+        ok: false,
+        conflict: true,
+        path: args.path,
+        currentContent: "theirs",
+        baseVersion: "b9",
+        message: "changed",
+      }),
+      /waiting for your decision/,
+    ],
+    ["no connection", () => new Error("The host bridge is gone."), /could not be saved/],
+    ["a refused save", () => new Error("Refused: maps/one.owm: too large"), /could not be saved/],
+  ];
+  for (const [name, save, reason] of cases) {
+    const { lc, engine, claim, names } = setup({ save });
+    await lc.load({ path: ONE });
+    engine.fire.dirty();
+    const verdict = await switchModel(lc, { repo: ROOT, path: TWO });
+    assert.equal(verdict.ok, false, name);
+    assert.match(verdict.ok ? "" : verdict.reason, reason, name);
+    assert.match(verdict.ok ? "" : verdict.reason, /this model stays open/, name);
+    assert.deepEqual(names(), [`get_model_content ${ONE}`, `save_model_content ${ONE}`], `${name}: nothing else read`);
+    assert.equal(claim.releases, 0, `${name}: the claim stays`);
+    assert.deepEqual(lc.document(), { repo: ROOT, path: ONE }, name);
+    assert.equal(lc.state().dirty, true, `${name}: the edit is still on the canvas`);
+  }
+});
+
+test("why a switch waits: each state that leaves work unsaved has its reason; a saved canvas none", () => {
+  const saved: LifecycleState = {
+    dirty: false,
+    live: false,
+    inactive: false,
+    paused: false,
+    saving: false,
+    failed: false,
+    baseVersion: "b1",
+  };
+  assert.equal(unsavedReason(saved), undefined);
+  const reasons = (["dirty", "saving", "failed", "paused", "inactive"] as const).map((flag) =>
+    unsavedReason({ ...saved, dirty: flag !== "inactive", [flag]: true }),
+  );
+  for (const reason of reasons) assert.ok(reason && reason.length > 0);
+  assert.equal(new Set(reasons).size, 4, "dirty and saving share one: the save is on its way");
+});
+
+test("a draft the notation's extras hold (the DMN Checks card's test case) keeps the model open, before any save", async () => {
+  const { lc, f, engine, claim, names } = setup();
+  f.reply("widget_create_model", () => assert.fail("nothing is created") as never);
+  await lc.load({ path: ONE });
+  engine.fire.dirty();
+  let draft: string | undefined = "Your test case is not saved yet, so this decision stays open.";
+  const host = { ...lc, draft: () => draft };
+  for (const run of [
+    () => switchModel(host, { repo: ROOT, path: TWO }),
+    () => createThenOpen(host, () => widgetCreateModel(f.app, { repo: ROOT, notation: "wardley", path: TWO })),
+  ]) {
+    const verdict = await run();
+    assert.deepEqual(verdict, { ok: false, reason: draft });
+  }
+  assert.deepEqual(names(), [`get_model_content ${ONE}`], "no save, no create, no read: the draft decides first");
+  assert.equal(claim.releases, 0);
+  // the draft saved or cancelled: the switch goes ahead
+  draft = undefined;
+  assert.equal((await switchModel(host, { repo: ROOT, path: TWO })).ok, true);
+});
+
+test("a local modeler that another modeler of this chat took over: its card never sends the user to the newest widget", async () => {
+  // an older modeler higher up in the chat used Open… on the model this one shows: this one freezes
+  const { lc, engine, chrome, claim } = setup();
+  await lc.load({ path: ONE });
+  engine.fire.dirty();
+  claim.supersede();
+  await tick(5);
+  const card = chrome.banners.at(-1)!;
+  assert.equal(card.text, "This model is open in another modeler");
+  assert.equal(
+    card.opts?.detail,
+    "This copy is read-only now. Keep working in the modeler in this chat that opened it last. " +
+      "Your last change was saved before this copy stopped.",
+  );
+  assert.equal(
+    unsavedReason(lc.state()),
+    "This copy is read-only now. Keep working in the modeler in this chat that opened this model last.",
+  );
+  for (const b of chrome.banners) assert.doesNotMatch(`${b.text} ${b.opts?.detail ?? ""}`, /newer|newest/);
+});
+
+test("a file that is gone: the switch discards the canvas, as its card said, without a save", async () => {
+  const { lc, engine, names } = setup({ save: () => new Error("Not found: maps/one.owm.") });
+  await lc.load({ path: ONE });
+  engine.fire.dirty();
+  assert.equal((await switchModel(lc, { repo: ROOT, path: TWO }, { discard: true })).ok, true);
+  assert.deepEqual(names(), [`get_model_content ${ONE}`, `get_model_content ${TWO}`]);
+  assert.equal(lc.state().dirty, false);
+});
+
+test("a create saves first, creates, then opens the new model; it creates nothing while the canvas cannot be saved", async () => {
+  const { lc, f, engine, claim, names } = setup();
+  f.reply("widget_create_model", (args) => ({
+    repo: ROOT,
+    path: args.path,
+    version: "n1",
+    notation: "wardley",
+    root: "/w",
+  }));
+  await lc.load({ path: ONE });
+  engine.fire.dirty();
+  const made = await createThenOpen(lc, () => widgetCreateModel(f.app, { repo: ROOT, notation: "wardley", path: TWO }));
+  assert.deepEqual(made, { ok: true, doc: { repo: ROOT, path: TWO }, root: "/w" });
+  assert.deepEqual(names(), [
+    `get_model_content ${ONE}`,
+    `save_model_content ${ONE}`,
+    `widget_create_model ${TWO}`,
+    `get_model_content ${TWO}`,
+  ]);
+  assert.equal(claim.releases, 1);
+
+  const held = setup({ save: () => new Error("The host bridge is gone.") });
+  await held.lc.load({ path: ONE });
+  held.engine.fire.dirty();
+  const refused = await createThenOpen(held.lc, () => {
+    throw new Error("never called");
+  });
+  assert.equal(refused.ok, false);
+  assert.ok(!held.names().some((n) => n.startsWith("widget_create_model")), "nothing created");
+});
+
+test("an edit made while the server creates the new model is saved before the new model opens", async () => {
+  const { lc, f, engine, names } = setup();
+  let release!: () => void;
+  const gate = new Promise<void>((done) => (release = done));
+  f.reply("widget_create_model", async (args) => {
+    await gate; // the server's round trip: the canvas beside the form is still live
+    return { repo: ROOT, path: args.path, version: "n1", notation: "wardley", root: "/w" };
+  });
+  await lc.load({ path: ONE });
+  const made = createThenOpen(lc, () => widgetCreateModel(f.app, { repo: ROOT, notation: "wardley", path: TWO }));
+  await tick(5);
+  engine.fire.dirty(); // the user moves an element of maps/one.owm meanwhile
+  release();
+  assert.deepEqual(await made, { ok: true, doc: { repo: ROOT, path: TWO }, root: "/w" });
+  assert.deepEqual(names(), [
+    `get_model_content ${ONE}`,
+    `widget_create_model ${TWO}`,
+    `save_model_content ${ONE}`,
+    `get_model_content ${TWO}`,
+  ]);
+  assert.equal(f.calls[2]?.args.content, "canvas#1", "the edit went out before the canvas loaded over it");
+});
+
+test("an edit made during the create that does not save: the new model exists, this one stays open, the reason says both", async () => {
+  const { lc, f, engine, claim, names } = setup({ save: () => new Error("The host bridge is gone.") });
+  let release!: () => void;
+  const gate = new Promise<void>((done) => (release = done));
+  f.reply("widget_create_model", async (args) => {
+    await gate;
+    return { repo: ROOT, path: args.path, version: "n1", notation: "wardley", root: "/w" };
+  });
+  await lc.load({ path: ONE });
+  const made = createThenOpen(lc, () => widgetCreateModel(f.app, { repo: ROOT, notation: "wardley", path: TWO }));
+  await tick(5);
+  engine.fire.dirty();
+  release();
+  const verdict = await made;
+  assert.equal(verdict.ok, false);
+  const reason = verdict.ok ? "" : verdict.reason;
+  assert.match(reason, /^Created maps\/two\.owm\. /, "the file exists now: the reason says so");
+  assert.match(reason, /could not be saved, so this model stays open/);
+  assert.match(reason, /Open…/, "and how to get to the new one");
+  assert.ok(!names().includes(`get_model_content ${TWO}`), "nothing loads over the edit");
+  assert.equal(claim.releases, 0);
+  assert.deepEqual(lc.document(), { repo: ROOT, path: ONE });
+  assert.equal(lc.state().dirty, true, "the edit is still on the canvas");
+});
+
+test("a create the server refuses: its words come back, nothing loads, the model stays open", async () => {
+  const { lc, f, claim, names } = setup();
+  f.reply("widget_create_model", () => new Error("Refused: maps/x.owm already exists; pick another name."));
+  await lc.load({ path: ONE });
+  const verdict = await createThenOpen(lc, () =>
+    widgetCreateModel(f.app, { repo: ROOT, notation: "wardley", path: "maps/x.owm" }),
+  );
+  assert.deepEqual(verdict, {
+    ok: false,
+    reason: "Refused: maps/x.owm already exists; pick another name.",
+    refused: true,
+  });
+  assert.deepEqual(names(), [`get_model_content ${ONE}`, "widget_create_model maps/x.owm"]);
+  assert.equal(claim.releases, 0);
+  assert.deepEqual(lc.document(), { repo: ROOT, path: ONE });
+});
+
+// ── what the picker lists ───────────────────────────────────────────────────
+
+const MODELS = [
+  { path: "maps/zeta.owm", notation: "wardley", name: "Zeta" },
+  { path: "maps/alpha.owm", notation: "wardley", name: "Tea shop" },
+  { path: "maps/one.owm", notation: "wardley", name: null },
+  { path: "archive/old.wmap", notation: "wardley", name: "Platform strategy" },
+];
+
+test("the picker: sorted by path, the open model marked, a filter on path or name, every word, any case", () => {
+  const rows = pickerRows(MODELS, ONE, "");
+  assert.deepEqual(
+    rows.map((r) => [r.path, r.current]),
+    [
+      ["archive/old.wmap", false],
+      ["maps/alpha.owm", false],
+      ["maps/one.owm", true],
+      ["maps/zeta.owm", false],
+    ],
+  );
+  assert.deepEqual(
+    pickerRows(MODELS, ONE, "TEA").map((r) => r.path),
+    ["maps/alpha.owm"],
+    "by name",
+  );
+  assert.deepEqual(
+    pickerRows(MODELS, ONE, "maps  Z").map((r) => r.path),
+    ["maps/zeta.owm"],
+    "every word must match",
+  );
+  assert.deepEqual(
+    pickerRows(MODELS, ONE, "platform").map((r) => r.path),
+    ["archive/old.wmap"],
+    "a name the path does not carry",
+  );
+  assert.deepEqual(
+    pickerRows(MODELS, ONE, "wmap").map((r) => r.path),
+    ["archive/old.wmap"],
+    "by path",
+  );
+});
+
+test("the picker's keys: ↓/↑ step over the open model and stop at the ends, Home/End jump", () => {
+  const rows = pickerRows(MODELS, ONE, "");
+  assert.equal(firstChoice(rows), 0);
+  assert.equal(pickerMove(rows, 0, "ArrowDown"), 1);
+  assert.equal(pickerMove(rows, 1, "ArrowDown"), 3, "the open model is skipped");
+  assert.equal(pickerMove(rows, 3, "ArrowDown"), 3, "the end");
+  assert.equal(pickerMove(rows, 3, "ArrowUp"), 1);
+  assert.equal(pickerMove(rows, 0, "ArrowUp"), 0, "the start");
+  assert.equal(pickerMove(rows, 1, "End"), 3);
+  assert.equal(pickerMove(rows, 3, "Home"), 0);
+  assert.equal(pickerMove(rows, -1, "ArrowDown"), 0, "from the filter field: the first");
+  assert.equal(pickerMove(rows, 1, "a"), 1, "another key moves nothing");
+  const onlyOpen = pickerRows([{ path: ONE, notation: "wardley", name: null }], ONE, "");
+  assert.equal(firstChoice(onlyOpen), -1);
+  assert.equal(pickerMove(onlyOpen, -1, "ArrowDown"), -1, "nothing to choose");
+});
+
+test("the picker's note: an empty folder, a filter that matches nothing, nothing but the open model", () => {
+  const plural = "Wardley Maps";
+  assert.equal(
+    pickerNote({ total: 0, shown: 0, choices: 0, filter: "", plural }),
+    "No Wardley Maps in this folder yet.",
+  );
+  assert.equal(pickerNote({ total: 4, shown: 0, choices: 0, filter: "tea", plural }), "No Wardley Maps match “tea”.");
+  assert.equal(
+    pickerNote({ total: 1, shown: 1, choices: 0, filter: "", plural }),
+    "No other Wardley Maps in this folder yet.",
+  );
+  assert.equal(pickerNote({ total: 4, shown: 3, choices: 2, filter: "", plural }), undefined);
+});
+
+// ── where a new model goes ──────────────────────────────────────────────────
+
+test("a new model: the open model's folder and extension, else the notation's first extension", () => {
+  assert.deepEqual(newModelPlace("archive/old.wmap", "wardley"), { folder: "archive/", extension: ".wmap" });
+  assert.deepEqual(newModelPlace("one.owm", "wardley"), { folder: "", extension: ".owm" });
+  assert.deepEqual(newModelPlace("teams/shop.ttm.json", "team-topology"), {
+    folder: "teams/",
+    extension: ".ttm.json",
+  });
+  assert.deepEqual(newModelPlace(undefined, "bpmn"), { folder: "", extension: ".bpmn" });
+  assert.deepEqual(newModelPlace("maps/odd.txt", "wardley"), { folder: "maps/", extension: ".owm" });
+});
+
+test("a new model's path: the name in the folder, the extension added unless the name brings one of the notation's", () => {
+  const place = { folder: "maps/", extension: ".owm" };
+  assert.deepEqual(newModelPath(place, "  Tea shop ", "wardley"), { path: "maps/Tea shop.owm" });
+  // an extension of the notation in any case is the registry's spelling: the server matches it exactly
+  assert.deepEqual(newModelPath(place, "tea.WMAP", "wardley"), { path: "maps/tea.wmap" });
+  assert.deepEqual(newModelPath(place, "Coffee.OWM", "wardley"), { path: "maps/Coffee.owm" });
+  assert.deepEqual(newModelPath({ folder: "", extension: ".ttm.json" }, "Shop.TTM.Json", "team-topology"), {
+    path: "Shop.ttm.json",
+  });
+  assert.deepEqual(newModelPath(place, "tea.bpmn", "wardley"), { path: "maps/tea.bpmn.owm" });
+  assert.deepEqual(newModelPath(place, "   ", "wardley"), { error: "Enter a name." });
+  for (const name of ["sub/tea", "sub\\tea"]) {
+    assert.deepEqual(newModelPath(place, name, "wardley"), { error: "Enter a name without / or \\." });
+  }
+});
+
+test("a model without a name is its file stem; the heading's article follows the noun", () => {
+  assert.equal(modelStem("maps/one.owm", "wardley"), "one");
+  assert.equal(modelStem("teams/platform.ttm.json", "team-topology"), "platform");
+  assert.equal(modelStem("Order.BPMN", "bpmn"), "Order");
+  assert.equal(modelStem("notes.txt", "bpmn"), "notes.txt");
+  assert.equal(withArticle("Wardley Map"), "a Wardley Map");
+  assert.equal(withArticle("Event Storming board"), "an Event Storming board");
+  assert.equal(withArticle("process"), "a process");
+});
+
+test("the hard rule: what the model hears of a switch and a create is a path and a folder, never the file or its name", async () => {
+  const canary = `DIQ-${randomBytes(12).toString("hex")}`;
+  const { lc, f, engine } = setup();
+  f.reply("get_model_content", (args) => ({
+    repo: ROOT,
+    path: args.path,
+    content: `title ${canary}\ncomponent ${canary} [0.5, 0.5]\n`,
+    baseVersion: "b1",
+  }));
+  f.reply("widget_list_models", () => ({
+    repo: ROOT,
+    root: "/work/maps",
+    models: [{ path: TWO, notation: "wardley", name: canary }],
+  }));
+  f.reply("widget_create_model", (args) => ({
+    repo: ROOT,
+    path: args.path,
+    version: "b1",
+    notation: "wardley",
+    root: "/work/maps",
+  }));
+  // the open call named another root and a title: neither reaches the line, the server's answers do
+  await lc.load({ path: ONE, root: `/elsewhere/${canary}`, title: canary });
+  const actions = composed(lc, f);
+  const listed = await actions.list();
+  assert.equal(await actions.open({ ...listed, path: listed.models[0]!.path }), undefined, "opened");
+  assert.equal(await actions.create("maps/three.owm"), undefined, "created");
+  engine.fire.dirty();
+  await lc.save();
+  await tick(0);
+  assert.deepEqual(f.contexts, [
+    `The user opened ${TWO} in the designIQ modeler, in the folder /work/maps.`,
+    "The user created maps/three.owm in the designIQ modeler, in the folder /work/maps.",
+    "User saved maps/three.owm in the modeler widget.",
+  ]);
+  assert.ok(!f.contexts.some((line) => line.includes(canary)));
+  // the calls name the root id the widget read from, never the open call's root
+  const asked = f.calls.filter((c) => c.name.startsWith("widget_")).map((c) => c.args);
+  assert.deepEqual(asked, [
+    { repo: ROOT, notation: "wardley" },
+    { repo: ROOT, path: "maps/three.owm", notation: "wardley" },
+  ]);
+});
+
+test("the composition: before a read named the root id the list asks by the open call's root, and nothing is created", async () => {
+  const { lc, f } = setup();
+  f.reply("widget_list_models", () => ({ repo: ROOT, root: "/w", models: [] }));
+  const actions = composed(lc, f, { lastInput: () => ({ path: ONE, root: "/w" }) });
+  await actions.list();
+  assert.deepEqual(f.calls.at(-1)?.args, { root: "/w", notation: "wardley" });
+  assert.equal(await actions.create("maps/three.owm"), "This modeler has not opened a model yet.");
+  assert.ok(!f.calls.some((c) => c.name === "widget_create_model"), "nothing created");
+  assert.deepEqual(f.contexts, []);
+});
+
+test("the composition: a switch or a create that does not happen tells the model nothing; a failed load shows its card", async () => {
+  const held = setup({ save: () => new Error("The host bridge is gone.") });
+  await held.lc.load({ path: ONE });
+  const heldActions = composed(held.lc, held.f);
+  held.engine.fire.dirty();
+  assert.match((await heldActions.open({ repo: ROOT, path: TWO, root: "/w" })) ?? "", /could not be saved/);
+  assert.match((await heldActions.create("maps/x.owm")) ?? "", /could not be saved/);
+  assert.ok(!held.f.calls.some((c) => c.name === "widget_create_model"), "nothing created");
+
+  const clean = setup();
+  clean.f.reply("widget_create_model", () => new Error("maps/x.owm exists already. Choose another name."));
+  clean.f.reply("get_model_content", (args) =>
+    args.path === TWO
+      ? new Error("Not found: maps/two.owm.")
+      : { repo: ROOT, path: args.path, content: "text", baseVersion: "b1" },
+  );
+  await clean.lc.load({ path: ONE });
+  const failures: unknown[] = [];
+  const actions = composed(clean.lc, clean.f, { loadFailed: (err) => failures.push(err) });
+  assert.equal(await actions.create("maps/x.owm"), "maps/x.owm exists already. Choose another name.");
+  assert.equal(await actions.open({ repo: ROOT, path: TWO, root: "/w" }), undefined, "the load's card speaks");
+  assert.equal(failures.length, 1, "the failed load shows its card");
+  assert.deepEqual([...held.f.contexts, ...clean.f.contexts], []);
+});
+
+/** core/models-actions.ts as core/widget.ts composes it, on this test's lifecycle and App */
+function composed(
+  lc: ReturnType<typeof setup>["lc"],
+  f: ReturnType<typeof setup>["f"],
+  o: { lastInput?: () => ModelInput | undefined; loadFailed?: (err: unknown) => void } = {},
+) {
+  return modelsActions({
+    app: f.app,
+    notation: "wardley",
+    host: lc,
+    linkTarget: () => (o.lastInput ? undefined : lc.linkTarget()),
+    lastInput: o.lastInput ?? (() => lc.lastInput()),
+    gone: () => false,
+    loadFailed: o.loadFailed ?? ((err) => assert.fail(`no load fails here: ${String(err)}`)),
+  });
+}

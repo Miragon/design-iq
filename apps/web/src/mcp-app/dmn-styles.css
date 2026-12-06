@@ -17,6 +17,7 @@
 @import "@emaarco/dmn-js-simulation/assets/dmn-js-simulation.css";
 @import "../lib/bpmn-io-theme.css";
 @import "./chrome.css";
+@import "./models.css";
 @import "./geist-mono.css";
 
 /* the dmn-js decision-table view scrolls internally; give it the whole pane */

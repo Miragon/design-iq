@@ -7,7 +7,9 @@
  *
  *  - widgetPlan: no live upgrade and no Todos card (the local server has no
  *    mint_ws_ticket and no tracker), the change probe instead
- *    (core/change-probe.ts).
+ *    (core/change-probe.ts), the menu's Open… and New <noun>…
+ *    (core/switch.ts, models-panel.ts), and the empty card over a model
+ *    that holds create_model's starter alone (LifecycleDeps.emptyCard).
  *  - acceptToolInput: a local open tool takes {path, root?}; the root id the
  *    widget then names comes from the server (the first read, the open
  *    result's `_meta`: openedRepo), never from the model's arguments.
@@ -32,11 +34,15 @@ export interface WidgetPlan {
   todos: boolean;
   /** poll model_version while visible and reload a clean canvas that changed */
   probe: boolean;
+  /** the menu's Open… and New <noun>…, the picker and the name form (models-panel.ts) */
+  models: boolean;
+  /** the empty card (LifecycleDeps.emptyCard) */
+  empty: boolean;
 }
 
 export function widgetPlan(boot: Pick<WidgetBootWire, "local">): WidgetPlan {
   const local = boot.local === true;
-  return { live: !local, todos: !local, probe: local };
+  return { live: !local, todos: !local, probe: local, models: local, empty: local };
 }
 
 /** the key of the open result's `_meta` that names the root id (designIQ local) */

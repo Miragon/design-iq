@@ -52,6 +52,8 @@ bootWidget<DmnEngine>({
       },
       // findings and the suite re-check the stored decision (at most every 5 s)
       onSaved: (doc) => checks.saved(doc),
+      // designIQ local's Open… and New decision… wait for a test case the card has not saved
+      unsaved: () => checks.unsaved(),
       destroy: () => {
         generation++;
         checks.destroy();

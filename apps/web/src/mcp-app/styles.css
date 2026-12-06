@@ -8,6 +8,7 @@
 @import "../lib/bpmn-io-theme.css";
 @import "./chrome.css";
 @import "./todos.css";
+@import "./models.css";
 
 /* the palette's slot: the left column under the corner row (core/layout.ts) */
 #app[data-kind="bpmn"] #canvas .djs-palette {

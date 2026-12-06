@@ -56,12 +56,32 @@ textarea {
 }
 
 /* a state card owns the screen: no work chrome around it */
-#app[data-state] :is(.corner, .panel, #menu, #sync-popover) {
+#app[data-state] :is(.corner, .panel, #menu, #sync-popover, .empty-card) {
+  display: none;
+}
+
+/* designIQ local: a gone file's card led to the picker or the name form
+   (core/widget.ts): the panel alone over the inert canvas, as the card was */
+#app[data-gone] :is(.corner, #menu, #sync-popover, .empty-card) {
   display: none;
 }
 
 /* [hidden] must beat the author display of these */
-:is(.fb, .pb, .pill, .zoom, .zoom button, .count, .menu, .popover, .panel, .panel-foot, .callout, .state)[hidden],
+:is(
+  .fb,
+  .pb,
+  .pill,
+  .zoom,
+  .zoom button,
+  .count,
+  .menu,
+  .popover,
+  .panel,
+  .panel-foot,
+  .callout,
+  .state,
+  .empty-card
+)[hidden],
 :is(.slot, .count):empty {
   display: none;
 }
@@ -968,6 +988,49 @@ textarea {
   margin: 0;
   padding: 8px 12px;
   border-top: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+/* ── designIQ local's empty card (chrome/empty-card.ts): over the canvas,
+   in the lane's column and under its centre, where the fit leaves a
+   starter's one shape; above the palette (20), under the corners (30). It
+   takes no pointer: the canvas under it stays live, and the first edit
+   takes it away */
+.empty-card {
+  position: absolute;
+  z-index: 25;
+  top: calc(50% + 48px);
+  left: var(--lane-left);
+  display: flex;
+  justify-content: center;
+  width: var(--lane-w);
+  pointer-events: none;
+}
+
+.empty-card .body {
+  max-width: 320px;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--cd-radius-md);
+  background: var(--card);
+  box-shadow: var(--cd-shadow-1);
+  text-align: center;
+  animation: rise var(--cd-motion-base) var(--cd-ease-out);
+}
+
+.empty-card p {
+  margin: 0;
+}
+
+.empty-card .t {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.empty-card .hint {
+  margin-top: 4px;
   color: var(--muted-foreground);
   font-size: 12px;
   line-height: 1.45;

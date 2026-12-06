@@ -143,7 +143,7 @@ test("tools/list: the plugin kind has the model-visible tools only, no app-only 
   }
 });
 
-test("tools/list: the mcpb kind adds the five app-only tools (visibility app) and the seven widget resources", async () => {
+test("tools/list: the mcpb kind adds the seven app-only tools (visibility app) and the seven widget resources", async () => {
   const s = await open("mcpb ui", { kind: "mcpb", ui: true, env: { DESIGNIQ_ROOT: content } });
   // one name for what the user sees, as the extension's manifest says it; the server id stays
   assert.equal(s.client.getServerVersion()?.title, "designIQ local", "mcpb: serverInfo.title");
@@ -212,12 +212,14 @@ const EFFECT: Readonly<Record<string, "read" | "write" | "state">> = {
   model_version: "read",
   get_decision_tests: "read",
   save_decision_tests: "write",
+  widget_list_models: "read",
+  widget_create_model: "write",
 };
 
 test("every tool has a title and annotations that say what it does: reads read only, writes destructive", async () => {
   const s = sessions.find((x) => x.label === "mcpb ui")!;
   const { tools } = await s.client.listTools();
-  assert.equal(tools.length, 27, "22 model-visible tools and 5 app-only ones");
+  assert.equal(tools.length, 29, "22 model-visible tools and 7 app-only ones");
   assert.deepEqual(tools.map((t) => t.name).sort(), Object.keys(EFFECT).sort(), "every tool has its effect named here");
   for (const t of tools) {
     const a = t.annotations ?? {};
@@ -395,6 +397,8 @@ test("app-only calls without the widget key or with another are refused and poin
     ["save_model_content", { repo: contentId, path: BPMN, content: "x", baseVersion: baseVersionOf(before) }],
     ["get_decision_tests", { path: DMN }],
     ["save_decision_tests", { repo: contentId, path: DMN, cases: [] }],
+    ["widget_list_models", { repo: contentId, notation: "bpmn" }],
+    ["widget_create_model", { repo: contentId, notation: "bpmn", path: "processes/keyless.bpmn" }],
   ];
   for (const [tool, args] of calls) {
     const none = await s.call(tool, args, { key: false });
@@ -409,6 +413,7 @@ test("app-only calls without the widget key or with another are refused and poin
     assert.ok(short.isError, `${tool} with a short key: refused`);
   }
   assert.equal(disk(content, BPMN), before, "no refused save touched the file");
+  assert.ok(!existsSync(join(content, "processes/keyless.bpmn")), "no refused create wrote a file");
 });
 
 test("rotate-key revokes the key of a running server and says that a restart serves the new one", async () => {
