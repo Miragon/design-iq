@@ -1165,6 +1165,35 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    the DRD to export an image" (`ModelerMenuItem.disabled()`). The file goes through the widget's
    one download path, the host's download capability, else the toast that says the client cannot
    save files from the widget. No "Save a copy…", and nothing is written into the folder.
+9. **Other models in the modeler** (B2, 2026-12-06), local mode only (`widgetPlan` in
+   `core/local.ts`); the Live Host's widgets keep their menu and cards. The menu starts with
+   "Open…" and "New <noun>…" (no New in a viewer), and both open one panel
+   (`models-panel.ts`). "Open…" lists `widget_list_models` sorted by path with a filter on path
+   and name; the open model is marked "Open now" and cannot be chosen; the arrow keys, Home, End
+   and Enter work from the filter field (a combobox over a listbox), and the panel says when there
+   is nothing to choose. "New <noun>…" asks for a name and shows the path it makes: the open
+   model's folder and extension; a refusal of `widget_create_model` shows the server's message
+   and keeps the name. A switch or a create first runs `flushNow`: when the canvas does not end
+   saved (a conflict, no connection, a refused save) the model stays open with the reason, so no
+   unsaved work is dropped. Then it runs `lifecycle.load` on the other path and root. The model
+   hears one context line, "The user opened (or created) `<path>` in the designIQ modeler, in the
+   folder `<root>`.", within the save report's 1 KB, never the file, its name or its title
+   (`switchReport` in `bridge.ts`; a canary test holds it).
+   - **The empty card.** `WidgetEngine.isEmpty?()` says when a model holds only
+     `create_model`'s starter: in BPMN one unnamed none start event without a flow, in DMN one
+     decision table with no rule and no named column (`engines/empty.ts`), in the five Miragon
+     renderers an empty element list. The lifecycle then shows a card with the noun and how this
+     engine adds a first element (`chrome/empty-card.ts`). It blocks nothing, takes no focus, is
+     spoken once, goes away with the first edit and gives way to the state cards ("No model
+     received" among them).
+   - **A file that is gone.** The change probe reads a `null` version as the file gone, now
+     also after a failed save, and says it once per change. The widget then shows the
+     "`<Name>` is gone" card with "Open another model" and "New <noun>…", holds every save
+     (`lifecycle.fileGone`) and makes the canvas inert. An unsaved change stays behind the card,
+     which says that opening another model discards it; when the file comes back under its path,
+     the card goes and a pending change is saved.
+   - **After a chat reload** the host replays the tool call that opened the widget, so the
+     widget shows the model it was opened with, not the one it switched to.
 
 **Board and Markdown get no widget in phase 1.** The arch rules `widgets-carry-no-board` and
 `widgets-draw-no-mermaid` forbid both in `apps/web/src/mcp-app`, and lifting them is a decision of
@@ -1260,8 +1289,8 @@ The bpmn-cli worker is bundled as its own entry.
   `node ${__dirname}/server/index.js --kind mcpb`, Node 20 or later, no `user_config`). It runs in
   Claude.app's own Node (verified 2026-12-04: Electron helper, Node 24.22.3, macOS arm64), so
   macOS users need no Node of their own. With the seven widgets, bpmn-cli, the validator and the
-  decisions package it is 4,488,811 bytes packed and 15.9 MB unpacked, its largest `ui://`
-  resource (the DMN modeler) 2,041,990 bytes (2026-12-05; spike 3's was 413,670 bytes packed with
+  decisions package it is 4,566,433 bytes packed and 16.2 MB unpacked, its largest `ui://`
+  resource (the DMN modeler) 2,123,929 bytes (2026-12-06; spike 3's was 413,670 bytes packed with
   the textarea widget). `mcpb-smoke` holds it to a budget: packed below 6,000,000 bytes, each
   `ui://` resource below 2,500,000. It is a release asset that users install themselves: the
   directory no longer accepts `.mcpb` submissions and wants local servers in plugins
@@ -1442,7 +1471,8 @@ Phase 1 ships these in CI:
   Event Storming), while brackets on any other line of that result still fail; on a `get_outline`
   result over its budget (one large fixture per notation included); and on an edit report over
   4 KB. It fixes the [outline budget](#outline-budget).
-- **The bridge test**: what a widget tells the model on a save stays within 1 KB.
+- **The bridge test**: what a widget tells the model on a save stays within 1 KB; on a switch or
+  a create it names the path and the folder only, with no canary of the file in a context line.
 - **The two-process race** (two server processes, one of each kind, saving on one base version,
   400 rounds) and the **stale-lock test** (two processes break one stale lock).
 - **The two-conversation pin test**: two simulated conversations, a pin set in one, a write
