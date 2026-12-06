@@ -147,8 +147,13 @@ export function decodeText(bytes: Uint8Array):
 
 /** a private place a source may not lie in, and why (privatePlace) */
 export type PrivatePlace =
-  /** a folder or file whose name starts with ".": hidden, where programs keep their settings and keys */
-  | { readonly segment: string; readonly hidden: "folder" | "file" }
+  /**
+   * a name that starts with ".": hidden, where programs keep their settings and keys.
+   * `folder` a folder on the path; `name` the source's own name, which the path alone
+   * does not tell a file or a folder; `file` the source's own name once a look at
+   * the disk found a file there (import.ts tells it, never privatePlace)
+   */
+  | { readonly segment: string; readonly hidden: "folder" | "name" | "file" }
   /** the folder below the home folder where programs keep their settings and keys: macOS's Library, Windows' AppData */
   | { readonly place: "Library" | "AppData" };
 
@@ -211,7 +216,7 @@ export function privatePlace(
   const segments = path.split(p.sep === "\\" ? /[\\/]/ : "/").filter((s) => s !== "");
   const at = segments.findIndex((s) => s.startsWith(".") && s !== "." && s !== "..");
   if (at === -1) return undefined;
-  return { segment: segments[at]!, hidden: at === segments.length - 1 ? "file" : "folder" };
+  return { segment: segments[at]!, hidden: at === segments.length - 1 ? "name" : "folder" };
 }
 
 /**

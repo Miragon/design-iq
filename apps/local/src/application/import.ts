@@ -152,26 +152,37 @@ const nameOf = (path: string): string => path.split(/[\\/]/).pop() ?? path;
 
 /**
  * The refusal of a file in a private place: `what` names the file, `resolved` says
- * that its real path lies there, not the path as given. Its facts name the place.
+ * that its real path lies there, not the path as given, and `kind` is what the look
+ * found there (undefined before the disk is asked): a hidden name is then a file's
+ * or a folder's. A place a path leads into is told the same for a file and a
+ * folder in it. Its facts name the place.
  */
 function privateRefusal(
   what: string,
   found: PrivatePlace,
   resolved: boolean,
+  kind: SourceKind | undefined,
   wayOut: string,
   facts: Record<string, unknown>,
 ): Refusal {
-  const into = resolved ? "leads to a file in" : "lies in";
-  const why =
-    "place" in found
-      ? `${into} ${found.place === "Library" ? "~/Library" : "AppData"}, the folder where programs keep their ` +
-        "settings and keys"
-      : found.hidden === "file"
-        ? `${resolved ? "leads to" : "is"} a hidden file ("${found.segment}")`
-        : `${into} the hidden folder "${found.segment}"`;
+  const into = resolved ? "leads into" : "lies in";
+  let place: PrivatePlace = found;
+  let why: string;
+  if ("place" in found) {
+    why = `${into} ${found.place === "Library" ? "~/Library" : "AppData"}, the folder where programs keep their settings and keys`;
+  } else if (found.hidden === "folder") {
+    why = `${into} the hidden folder "${found.segment}"`;
+  } else if (kind === undefined) {
+    why = `is a hidden file or folder ("${found.segment}")`;
+  } else {
+    const verb = resolved ? "leads to" : "is";
+    place = { segment: found.segment, hidden: kind === "folder" ? "folder" : "file" };
+    why =
+      kind === "folder" ? `${verb} the hidden folder "${found.segment}"` : `${verb} a hidden file ("${found.segment}")`;
+  }
   return new Refusal("import/private-place", `Refused: ${what} ${why}. ${PRIVATE_RULE} ${wayOut}`, undefined, {
     ...facts,
-    ...found,
+    ...place,
     ...(resolved ? { resolved: true } : {}),
   });
 }
@@ -255,7 +266,7 @@ function siblingTests(deps: ImportDeps, source: string, stem: string): { path: s
   const skip = " Pass withTests: false to import the decision without it.";
   // it lies in the source's folder, which is no private place; a link there may lead into one
   const hidden = privatePlace(entry.real, homesOf(deps), deps.source.caseInsensitive);
-  if (hidden !== undefined) throw privateRefusal(what, hidden, entry.real !== path, skip.trim(), facts);
+  if (hidden !== undefined) throw privateRefusal(what, hidden, entry.real !== path, entry.kind, skip.trim(), facts);
   if (entry.kind !== "file" || !nameOf(entry.real).toLowerCase().endsWith(TESTS_SUFFIX)) {
     throw new Refusal(
       "import/tests-refused",
@@ -291,7 +302,7 @@ export async function importModel(ctx: RepoContext, deps: ImportDeps, req: Impor
   }
   // 1b. no private place, by the path as given, before the disk is asked anything
   const givenPlace = privatePlace(source, [deps.home], deps.source.caseInsensitive);
-  if (givenPlace !== undefined) throw privateRefusal(source, givenPlace, false, PRIVATE_WAY_OUT, facts);
+  if (givenPlace !== undefined) throw privateRefusal(source, givenPlace, false, undefined, PRIVATE_WAY_OUT, facts);
 
   // 2. what is there, by stat alone
   const entry = deps.source.inspect(source);
@@ -308,7 +319,7 @@ export async function importModel(ctx: RepoContext, deps: ImportDeps, req: Impor
   // and by the path it leads to (a link, the home folder by its real path), before anything is read
   const realPlace = privatePlace(entry.real, homesOf(deps), deps.source.caseInsensitive);
   if (realPlace !== undefined) {
-    throw privateRefusal(source, realPlace, entry.real !== source, PRIVATE_WAY_OUT, facts);
+    throw privateRefusal(source, realPlace, entry.real !== source, entry.kind, PRIVATE_WAY_OUT, facts);
   }
   if (entry.kind === "folder") {
     throw new Refusal(

@@ -199,7 +199,9 @@ test("a private place: a hidden folder or file anywhere on the path, Library or 
   assert.deepEqual(posix("/home/me/.ssh/x.bpmn"), folder(".ssh"));
   assert.deepEqual(posix("/home/me/.config/designiq/models/a.bpmn"), folder(".config"), "the outermost one");
   assert.deepEqual(posix("/home/me/notes/.drafts/a.md"), folder(".drafts"), "deep down");
-  assert.deepEqual(posix("/home/me/.notes.md"), { segment: ".notes.md", hidden: "file" });
+  // the source's own name: a file or a folder, which the path alone does not tell
+  assert.deepEqual(posix("/home/me/.notes.md"), { segment: ".notes.md", hidden: "name" });
+  assert.deepEqual(posix("/home/me/.config"), { segment: ".config", hidden: "name" });
   assert.deepEqual(posix("/srv/share/.git/a.bpmn"), folder(".git"), "outside the home folder too");
   for (const name of ["Library", "library", "LIBRARY"]) {
     assert.deepEqual(posix(`/home/me/${name}/Preferences/x.bpmn`), { place: "Library" }, name);
@@ -806,7 +808,7 @@ test("a source in a hidden folder or a hidden file is refused before the disk is
     [".ssh/x.bpmn", { segment: ".ssh", hidden: "folder" }],
     [".config/designiq/models/deep/a.bpmn", { segment: ".config", hidden: "folder" }],
     ["notes/.drafts/a.md", { segment: ".drafts", hidden: "folder" }],
-    [".notes.md", { segment: ".notes.md", hidden: "file" }],
+    [".notes.md", { segment: ".notes.md", hidden: "name" }],
   ];
   for (const [rel, expected] of cases) {
     const file = put(home, rel, rel.endsWith(".md") ? `# ${secret}\n` : bpmnProcess("p", secret));
@@ -814,8 +816,8 @@ test("a source in a hidden folder or a hidden file is refused before the disk is
     assert.equal(refused.code, "import/private-place", rel);
     assert.deepEqual(refused.facts, { source: file, ...expected }, rel);
     const why =
-      expected.hidden === "file"
-        ? `is a hidden file ("${expected.segment}")`
+      expected.hidden === "name"
+        ? `is a hidden file or folder ("${expected.segment}")`
         : `lies in the hidden folder "${expected.segment}"`;
     assert.ok(refused.message.startsWith(`Refused: ${file} ${why}.`), `${rel}: the source, and why`);
     assert.ok(refused.message.includes("not even when the user agrees in the chat"), `${rel}: no exception`);
@@ -834,6 +836,12 @@ test("a source in a hidden folder or a hidden file is refused before the disk is
   }
   // with a target path, too: the place decides before the name
   assert.equal((await im.refused({ source: "~/.ssh/x.bpmn", path: "processes/x.bpmn" })).code, "import/private-place");
+  // a hidden folder named as the source: what it is, the path alone does not tell
+  const vault = join(home, ".vault");
+  mkdirSync(vault);
+  const folder = await im.refused({ source: "~/.vault" });
+  assert.deepEqual(folder.facts, { source: vault, segment: ".vault", hidden: "name" });
+  assert.ok(folder.message.startsWith(`Refused: ${vault} is a hidden file or folder (".vault").`), folder.message);
   assert.deepEqual(looked, [], "nothing looked at");
   assert.deepEqual(im.src.reads, [], "nothing read");
   assert.deepEqual(files(im.root), [], "nothing written");
@@ -909,16 +917,20 @@ test(
     symlinkSync(prefs, join(dl, "plan.bpmn"));
     symlinkSync(join(home, ".config", "stuff"), join(dl, "stuff"), "dir");
     symlinkSync(join(home, ".hidden.bpmn"), join(dl, "visible.bpmn"));
+    symlinkSync(join(home, ".config"), join(dl, "conf"), "dir");
     const im = importer(makeRepo(), source(), home);
     const cases: Array<[string, Record<string, unknown>, string]> = [
-      ["order.bpmn", { segment: ".ssh", hidden: "folder" }, 'leads to a file in the hidden folder ".ssh"'],
+      ["order.bpmn", { segment: ".ssh", hidden: "folder" }, 'leads into the hidden folder ".ssh"'],
       [
         "plan.bpmn",
         { place: "Library" },
-        "leads to a file in ~/Library, the folder where programs keep their settings and keys",
+        "leads into ~/Library, the folder where programs keep their settings and keys",
       ],
-      ["stuff/a.bpmn", { segment: ".config", hidden: "folder" }, 'leads to a file in the hidden folder ".config"'],
+      ["stuff/a.bpmn", { segment: ".config", hidden: "folder" }, 'leads into the hidden folder ".config"'],
       ["visible.bpmn", { segment: ".hidden.bpmn", hidden: "file" }, 'leads to a hidden file (".hidden.bpmn")'],
+      // a folder: what the look found, never "a hidden file"
+      ["stuff", { segment: ".config", hidden: "folder" }, 'leads into the hidden folder ".config"'],
+      ["conf", { segment: ".config", hidden: "folder" }, 'leads to the hidden folder ".config"'],
     ];
     for (const [rel, expected, why] of cases) {
       const file = join(dl, ...rel.split("/"));
@@ -980,9 +992,7 @@ test(
       resolved: true,
     });
     assert.ok(
-      refused.message.startsWith(
-        `Refused: the decision's test file ${tests} leads to a file in the hidden folder ".config".`,
-      ),
+      refused.message.startsWith(`Refused: the decision's test file ${tests} leads into the hidden folder ".config".`),
       "the test file, and why",
     );
     assert.match(refused.message, /Pass withTests: false to import the decision without it\.$/);

@@ -926,8 +926,12 @@ The source, in this order (`src/domain/import-rules.ts`, `src/application/import
    anything is read, so a link in Downloads that leads into `~/.ssh` is refused too. A decision's
    test file lies in the source's folder; the real path of its own is asked as well, and its
    refusal points to `withTests: false`. The refusal names the source and the place, never the
-   file's text; its facts are `segment` and `hidden` (`folder` or `file`), or `place` (`Library`,
-   `AppData`), and `resolved` when it is the real path that lies there.
+   file's text; its facts are `segment` and `hidden`, or `place` (`Library`, `AppData`), and
+   `resolved` when it is the real path that lies there. `hidden` is `folder` for a hidden folder
+   on the path, `name` for the source's own hidden name as given, which the path alone does not
+   tell a file or a folder ("a hidden file or folder"), and `file` or `folder` for the hidden name
+   the real path ends in, as the look found it. A place a path leads into ("leads into the hidden
+   folder", "leads into ~/Library") is worded the same for a file and a folder in it.
 3. Something there (`import/not-found`); a folder is refused with a pointer to `use_folder`
    (`import/folder`).
 4. A registered notation's extension, in any letter case, or `.xml`, on the path as given and on
