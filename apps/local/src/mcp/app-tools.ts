@@ -19,7 +19,8 @@
  * WidgetCreateModelArgs: the key, `repo`, `root?` and the widget's `notation`, which
  * is required and one a modeler opens): `widget_list_models` answers the models of
  * that notation in the folder (WidgetListModelsWire: paths, notations and names,
- * never text), `widget_create_model` makes one from create_model's starter text,
+ * never text; at most 500 and `more`, narrowed by the picker's `query`),
+ * `widget_create_model` makes one from create_model's starter text,
  * gated as create_model is, and answers WidgetCreateModelWire.
  *
  * No model-visible tool has these names, and no description points the model to
@@ -328,8 +329,11 @@ export function registerAppOnlyTools(
       title: "List models (designIQ modeler widget only)",
       description:
         "Internal to the designIQ modeler widget (needs its key): the models of the widget's notation in the folder " +
-        "it loaded from, for its Open… picker: paths and names, no file contents.",
-      inputSchema: z.object(widgetArgs),
+        "it loaded from, for its Open… picker: paths and names, no file contents; at most 500, and how many more.",
+      inputSchema: z.object({
+        ...widgetArgs,
+        query: z.string().optional().describe("internal to the designIQ modeler widget: its filter text"),
+      }),
       annotations: READ,
       _meta: meta(first),
     },
@@ -338,7 +342,11 @@ export function registerAppOnlyTools(
       (a: ListArgs) => checkModeler(a.notation),
       async (a: ListArgs) => {
         const ctx = await tc.widgetRepo("widget_list_models", { repo: a.repo, root: a.root });
-        return (await listWidgetModels(ctx, a.notation)) satisfies WidgetListModelsWire;
+        return (await listWidgetModels(
+          ctx,
+          a.notation,
+          a.query !== undefined ? { query: a.query } : {},
+        )) satisfies WidgetListModelsWire;
       },
     ),
   );

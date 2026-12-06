@@ -552,6 +552,23 @@ test("the modeler's Open… and New… over broken files: hidden from the model,
         `${notation}: ${path} is listed, by its path`,
       );
     }
+    // the picker's query over the broken files: the same rows, narrowed, and a count
+    const queried = await desk.call("widget_list_models", { repo: id, notation, query: "BROKEN" });
+    assert.equal(queried.isError, false, `${notation}: listed with a query`);
+    ours.push({
+      where: `widget_list_models ${notation} query`,
+      text: queried.raw,
+      decoded: queried.text,
+      visible: true,
+    });
+    const narrowed = JSON.parse(queried.text) as { models: Array<{ path: string }>; more: number };
+    assert.equal(narrowed.more, 0, `${notation}: the query's matches, all of them`);
+    for (const path of Object.keys(BROKEN).filter((p) => notationOf(p) === notation)) {
+      assert.ok(
+        narrowed.models.some((r) => r.path === path),
+        `${notation}: ${path} matches "BROKEN" by its path`,
+      );
+    }
   }
   const title = canary();
   const keyless = await desk.call(

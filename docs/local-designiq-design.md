@@ -1136,13 +1136,24 @@ the app-only error policy, the `mcpb` kind only. They carry no file text; they a
 because the model has its own tools for both (`list_models`, `create_model`). Their wire types
 live beside the others in `@designiq/contracts/live-host`, so a Live Host can implement them later.
 
-- `widget_list_models {widgetKey, repo, root?, notation}` answers
-  `WidgetListModelsWire {repo, root, models: [{path, notation, name}]}`: the models of exactly
-  that notation in the models folder, from the scan `list_models` reads (sorted by path, one per
-  notation and stem, so the same duplicates rule), each with its own name (`null` when it has
-  none or the file does not read: the gate refuses it, or the disk denies the read, as for a
+- `widget_list_models {widgetKey, repo, root?, notation, query?}` answers
+  `WidgetListModelsWire {repo, root, models: [{path, notation, name}], more}`: the models of
+  exactly that notation in the models folder, from the scan `list_models` reads (sorted by path,
+  one per notation and stem, so the same duplicates rule), each with its own name (`null` when it
+  has none or the file does not read: the gate refuses it, or the disk denies the read, as for a
   file of another user or one another program holds on Windows). A file that does not read
   never fails the listing; `list_models` lists it the same way, with `not readable: <code>`.
+  With a `query`, only the models whose path or name holds every word of it, in any letter case:
+  the rule the picker filters by itself. The answer holds at most 500 models
+  (`WIDGET_LIST_CAP`), the first by path, and fewer when its JSON would pass 100,000 bytes
+  (`WIDGET_LIST_MAX_BYTES`, UTF-8): where code execution is on, Claude Desktop hands a widget a
+  pointer to a file instead of a tool result above about 150,000 characters
+  ([MCP Apps troubleshooting][doc-apps-troubleshooting], checked 2026-12-06), and a path is as
+  long as the disk allows.
+  `more` counts the models that match and are left out, 0 when none are; the picker then asks
+  again with its filter text ([Widget changes](#widget-changes) 9). Each row costs a read of its
+  file for the name; a model left out is read only when its path alone does not decide the
+  query. Neither the query nor a name reaches the log.
 - `widget_create_model {widgetKey, repo, root?, notation, path, title?}` writes the starter text
   `create_model` writes, gated exactly as `create_model` (the models folder, the path gate,
   [names Windows cannot hold](#path-gate), `O_EXCL`, never over a file nor with another model's
@@ -1660,6 +1671,7 @@ GitHub issues (state as of 2026-12-03):
 [doc-connectors]: https://claude.com/docs/connectors/overview
 [doc-changelog]: https://claude.com/docs/cowork/changelog
 [doc-cc-mcp]: https://code.claude.com/docs/en/mcp
+[doc-apps-troubleshooting]: https://claude.com/docs/connectors/building/mcp-apps/troubleshooting
 [doc-cc-changelog]: https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md
 [doc-cowork-web]: https://support.claude.com/en/articles/15520349-use-claude-cowork-on-web-desktop-and-mobile
 [doc-contain]: https://www.anthropic.com/engineering/how-we-contain-claude

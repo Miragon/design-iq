@@ -6,8 +6,9 @@
  *   readModel     get_model_content  → ContentWire {repo, path, content, xml, baseVersion}
  *   saveModel     save_model_content → {ok: true, …PutContentResultWire} or the conflict
  *   modelVersion  model_version      → ModelVersionWire
- *   listWidgetModels widget_list_models → WidgetListModelsWire (paths, notations, names;
- *                 no text, the modeler's "Open…"); widget_create_model is createModel
+ *   listWidgetModels widget_list_models → WidgetListModelsWire (paths, notations, names,
+ *                 at most WIDGET_LIST_CAP, a query; no text, the modeler's "Open…");
+ *                 widget_create_model is createModel
  * Model-visible (outlines, counts, ids, names and sanitized diagnostics only):
  *   saveModelText the text lane's save (edit_text): the write path with lint
  *                 "block" by default, findings and refusals sanitized, a conflict
@@ -39,9 +40,14 @@ import {
   LIST_MODELS_CAP,
   LIST_MODELS_MAX_CHARS,
   listFolder,
+  matchesQuery,
   type MoreElsewhere,
   type MoreIn,
   moreIn,
+  queryWords,
+  utf8Bytes,
+  WIDGET_LIST_CAP,
+  WIDGET_LIST_MAX_BYTES,
 } from "../domain/model-list.ts";
 import { ITEM_TEXT_CAP } from "../domain/outline/types.ts";
 import { Refusal } from "../domain/refusal.ts";
@@ -278,22 +284,55 @@ async function summarize(
  * widget_list_models: the models of one notation in the models folder, for the
  * modeler's "Open…" picker. The scan list_models reads (sorted by path, one per
  * notation and stem: a duplicate is left out as there), each with its own name;
- * never its text and never its findings, which the picker needs neither of.
+ * never its text and never its findings, which the picker needs neither of. With
+ * a query, only the models whose path or name holds every word of it. At most
+ * WIDGET_LIST_CAP rows and WIDGET_LIST_MAX_BYTES of JSON, the first by path;
+ * `more` counts the matches left out. A row is read for its name; a model left
+ * out is read only when its path alone does not decide the query.
  */
-export async function listWidgetModels(ctx: RepoContext, notation: string): Promise<WidgetListModelsWire> {
+export async function listWidgetModels(
+  ctx: RepoContext,
+  notation: string,
+  opts: { query?: string } = {},
+): Promise<WidgetListModelsWire> {
   const listing = await ctx.store.list(ctx.repo);
-  const models: WidgetModelWire[] = [];
-  for (const m of listing.models) {
-    if (m.notation !== notation) continue;
-    let name: string | null = null;
+  const words = queryWords(opts.query);
+  const nameOf = async (m: ListedModel): Promise<string | null> => {
     try {
-      name = describe(m.path, m.notation, (await ctx.store.read(ctx.repo, m.path)).content).name;
+      return describe(m.path, m.notation, (await ctx.store.read(ctx.repo, m.path)).content).name;
     } catch {
       // a file the gate refuses or the disk does not let us read is listed without a name, as list_models lists it
+      return null;
     }
-    models.push({ path: m.path, notation: m.notation, name });
+  };
+  const models: WidgetModelWire[] = [];
+  let more = 0;
+  let full = false;
+  // the answer without rows, with room for the digits of `more`
+  let used = utf8Bytes(
+    JSON.stringify({ repo: ctx.id, root: ctx.repo.root, models: [], more: Number.MAX_SAFE_INTEGER }),
+  );
+  for (const m of listing.models) {
+    if (m.notation !== notation) continue;
+    if (models.length >= WIDGET_LIST_CAP) full = true;
+    if (full) {
+      if (words.length === 0 || matchesQuery(words, m.path, null) || matchesQuery(words, m.path, await nameOf(m)))
+        more++;
+      continue;
+    }
+    const row: WidgetModelWire = { path: m.path, notation: m.notation, name: await nameOf(m) };
+    if (!matchesQuery(words, row.path, row.name)) continue;
+    // a comma between rows
+    const size = utf8Bytes(JSON.stringify(row)) + 1;
+    if (used + size > WIDGET_LIST_MAX_BYTES) {
+      full = true;
+      more++;
+      continue;
+    }
+    models.push(row);
+    used += size;
   }
-  return { repo: ctx.id, root: ctx.repo.root, models };
+  return { repo: ctx.id, root: ctx.repo.root, models, more };
 }
 
 export interface CreateModelResult {

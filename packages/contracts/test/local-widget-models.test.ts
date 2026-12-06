@@ -22,10 +22,19 @@ import type {
 const REPO = "models@1a2b3c4d";
 const ROOT = "/work/models";
 
-test("widget_list_models: the widget names its own notation; the answer is paths, notations and names, never text", () => {
+test("widget_list_models: the widget names its own notation and may filter; the answer is paths, notations and names, never text, and how many more", () => {
   const loaded = { widgetKey: "k", repo: REPO, notation: "wardley" } satisfies WidgetListModelsArgs;
   // before a read named the root id, a read passes the open call's root, as every app-only read does
   const first = { widgetKey: "k", root: ROOT, notation: "wardley" } satisfies WidgetListModelsArgs;
+  // the picker asks again with its filter text when an answer left models out
+  const filtered = {
+    widgetKey: "k",
+    repo: REPO,
+    notation: "wardley",
+    query: "tea shop",
+  } satisfies WidgetListModelsArgs;
+  // @ts-expect-error the query is the filter's text, nothing else
+  const wrongQuery: WidgetListModelsArgs = { widgetKey: "k", repo: REPO, notation: "wardley", query: ["tea"] };
   // @ts-expect-error notation is required: a widget lists the models of its own notation only
   const noNotation: WidgetListModelsArgs = { widgetKey: "k", repo: REPO };
   // @ts-expect-error the key is required, as on every app-only call
@@ -37,12 +46,24 @@ test("widget_list_models: the widget names its own notation; the answer is paths
       { path: "maps/a.owm", notation: "wardley", name: "Tea shop" },
       { path: "maps/b.wmap", notation: "wardley", name: null },
     ],
+    more: 0,
   } satisfies WidgetListModelsWire;
+  // @ts-expect-error every answer says how many models it left out, 0 when none
+  const noMore: WidgetListModelsWire = { repo: REPO, root: ROOT, models: [] };
+  const capped: WidgetListModelsWire = { ...answer, more: 312 };
   const row: WidgetModelWire = answer.models[0]!;
   // @ts-expect-error a model without a title says so with null, never by leaving the field out
   const untitled: WidgetModelWire = { path: "maps/c.owm", notation: "wardley" };
   assert.deepEqual(Object.keys(row).sort(), ["name", "notation", "path"], "a row: path, notation and name");
-  assert.deepEqual(Object.keys(answer).sort(), ["models", "repo", "root"], "the answer: the rows, the root and its id");
+  assert.deepEqual(
+    Object.keys(answer).sort(),
+    ["models", "more", "repo", "root"],
+    "the answer: the rows, how many more, the root and its id",
+  );
+  assert.equal(capped.more, 312);
+  assert.equal(noMore.models.length, 0);
+  assert.equal(filtered.query, "tea shop");
+  assert.equal(wrongQuery.notation, "wardley");
   assert.equal(loaded.notation, first.notation);
   assert.equal(noNotation.repo, REPO);
   assert.equal(noKey.notation, "wardley");

@@ -3,6 +3,9 @@
  * list_models names at most LIST_MODELS_CAP models, by path, then "+N more" with
  * where the rest lies and how to narrow (notation, and a folder inside the models
  * folder, gated lexically like a path), its structuredContent stating the same.
+ * widget_list_models (app-only, the modeler's "Open…") answers at most
+ * WIDGET_LIST_CAP rows and WIDGET_LIST_MAX_BYTES of JSON, says how many `more`, and
+ * takes a query, the picker's own filter rule, so every model stays reachable.
  * Part of test:portable: it holds on Windows.
  *
  * A failing assertion names the case, never a file's text.
@@ -12,12 +15,20 @@ import { realpathSync } from "node:fs";
 import { after, before, test } from "node:test";
 
 import type { RepoContext } from "../src/application/context.ts";
-import { listModels } from "../src/application/models.ts";
-import { LIST_MODELS_CAP, LIST_MODELS_MAX_CHARS, LIST_MORE_FOLDERS, listFolder } from "../src/domain/model-list.ts";
+import { listModels, listWidgetModels } from "../src/application/models.ts";
+import { rootIdOf } from "../src/domain/folder.ts";
+import {
+  LIST_MODELS_CAP,
+  LIST_MODELS_MAX_CHARS,
+  LIST_MORE_FOLDERS,
+  listFolder,
+  WIDGET_LIST_CAP,
+  WIDGET_LIST_MAX_BYTES,
+} from "../src/domain/model-list.ts";
 import { Refusal } from "../src/domain/refusal.ts";
 import type { ContentStore } from "../src/ports/content-store.ts";
-import { bpmnProcess, contextFor, makeRepo } from "./fixtures.ts";
-import { type Recorded, Session } from "./mcp-session.ts";
+import { bpmnProcess, canary, contextFor, makeRepo } from "./fixtures.ts";
+import { FILE_SYNTAX, leaks, type Recorded, Session } from "./mcp-session.ts";
 
 const pad = (n: number): string => String(n).padStart(3, "0");
 const map = (title: string): string => `title ${title}\ncomponent Cup [0.5, 0.5]\n`;
@@ -399,5 +410,138 @@ test("list_models over stdio: a refused folder says why, names the folder it was
     assert.equal(answer.structured?.folder, folder, `${folder}: the folder as given, in the facts`);
     assert.equal(answer.structured?.root, root, `${folder}: the root, in the facts`);
     assert.ok(!answer.text.includes("processes/a-"), `${folder}: lists nothing`);
+  }
+});
+
+// ── widget_list_models ──────────────────────────────────────────────────────
+
+/** 620 maps, processes/m-000.owm … m-619.owm titled "Map 000" …, a map whose name its path does not carry, a process */
+function pickerRepo(hidden = ""): string {
+  const files: Record<string, string> = {};
+  for (let i = 0; i < 620; i++)
+    files[`processes/m-${pad(i)}.owm`] = map(`Map ${pad(i)}`) + (hidden ? `// ${hidden}\n` : "");
+  files["processes/z/odd.owm"] = map("Tea Shop Strategy");
+  files["processes/order.bpmn"] = bpmnProcess("order", "Order");
+  return makeRepo(files);
+}
+
+test("widget_list_models' use-case: at most 500 rows by path, more counts the rest; without a query only the rows are read", async () => {
+  assert.equal(WIDGET_LIST_CAP, 500, "the cap the docs name");
+  const { ctx, reads } = counted(contextFor(pickerRepo()));
+  const listed = await listWidgetModels(ctx, "wardley");
+  assert.deepEqual(Object.keys(listed).sort(), ["models", "more", "repo", "root"]);
+  assert.equal(listed.models.length, 500);
+  assert.equal(listed.more, 121, "620 maps and processes/z/odd.owm, 500 of them listed");
+  const paths = listed.models.map((m) => m.path);
+  assert.deepEqual(
+    paths,
+    Array.from({ length: 500 }, (_, i) => `processes/m-${pad(i)}.owm`),
+    "by path",
+  );
+  assert.deepEqual(listed.models[0], { path: "processes/m-000.owm", notation: "wardley", name: "Map 000" });
+  assert.deepEqual(reads, paths, "only the rows are read");
+  const bpmn = await listWidgetModels(ctx, "bpmn");
+  assert.deepEqual([bpmn.models.length, bpmn.more], [1, 0], "under the cap: more is 0");
+});
+
+test("widget_list_models' use-case: a query is the picker's filter, every word in the path or the name in any case; a model beyond the cap is found", async () => {
+  const ctx = contextFor(pickerRepo());
+  const one = await listWidgetModels(ctx, "wardley", { query: "MAP 615" });
+  assert.deepEqual(one.models, [{ path: "processes/m-615.owm", notation: "wardley", name: "Map 615" }]);
+  assert.equal(one.more, 0);
+  assert.deepEqual(
+    (await listWidgetModels(ctx, "wardley", { query: "processes/m-61" })).models.map((m) => m.path),
+    Array.from({ length: 10 }, (_, i) => `processes/m-61${i}.owm`),
+    "by path",
+  );
+  // by its name alone: the path holds none of the words
+  for (const query of ["tea shop", "TEA", "  strategy  tea "]) {
+    assert.deepEqual(
+      (await listWidgetModels(ctx, "wardley", { query })).models.map((m) => m.path),
+      ["processes/z/odd.owm"],
+      JSON.stringify(query),
+    );
+  }
+  assert.deepEqual((await listWidgetModels(ctx, "wardley", { query: "tea coffee" })).models, [], "every word");
+  assert.deepEqual(
+    (await listWidgetModels(ctx, "wardley", { query: "order" })).models,
+    [],
+    "the widget's notation only",
+  );
+  // a query that many match: still at most 500 rows, and more counts the matches left out
+  const { ctx: wide, reads } = counted(ctx);
+  const many = await listWidgetModels(wide, "wardley", { query: "m-" });
+  assert.deepEqual([many.models.length, many.more], [500, 120]);
+  assert.deepEqual(
+    reads.slice(500),
+    ["processes/z/odd.owm"],
+    "beyond the cap a match by its path alone is counted unread; only a path that does not decide is read",
+  );
+  // a blank query is none
+  const blank = await listWidgetModels(ctx, "wardley", { query: "   " });
+  assert.deepEqual([blank.models.length, blank.more], [500, 121]);
+});
+
+test("widget_list_models' use-case: rows stop before 100,000 bytes of JSON, counted in UTF-8", async () => {
+  assert.equal(WIDGET_LIST_MAX_BYTES, 100_000);
+  const folder = `processes/${"ein-langer-ordnername-".repeat(5)}ende`;
+  const files: Record<string, string> = {};
+  // a name of 118 two-byte characters, cut to none of them
+  for (let i = 0; i < 400; i++) files[`${folder}/karte-${pad(i)}.owm`] = map(`${pad(i)} ${"Ä".repeat(114)}`);
+  const ctx = contextFor(makeRepo(files));
+  const listed = await listWidgetModels(ctx, "wardley");
+  const bytes = new TextEncoder().encode(JSON.stringify(listed)).length;
+  assert.ok(bytes <= WIDGET_LIST_MAX_BYTES, `the answer: ${bytes} bytes`);
+  assert.ok(listed.models.length < 400 && listed.models.length > 100, `fewer rows (${listed.models.length})`);
+  // every row has the same size here: as many as fit beside the answer's own fields (room kept for more's digits)
+  const utf8 = (v: unknown): number => new TextEncoder().encode(JSON.stringify(v)).length;
+  const row = utf8(listed.models[0]) + 1;
+  assert.ok(
+    listed.models.every((m) => utf8(m) + 1 === row),
+    "fixture: rows of one size",
+  );
+  const base = utf8({ repo: listed.repo, root: listed.root, models: [], more: Number.MAX_SAFE_INTEGER });
+  assert.equal(listed.models.length, Math.floor((WIDGET_LIST_MAX_BYTES - base) / row), "as many rows as fit");
+  assert.equal(listed.more, 400 - listed.models.length);
+  assert.deepEqual(
+    listed.models.map((m) => m.path),
+    Array.from({ length: listed.models.length }, (_, i) => `${folder}/karte-${pad(i)}.owm`),
+    "the first by path",
+  );
+});
+
+test("widget_list_models over stdio: the cap, more, the query; never a file's text", async () => {
+  const hidden = canary();
+  const big = pickerRepo(hidden);
+  const desk = await Session.open("mcpb picker", recorded, { kind: "mcpb", ui: true, env: { DESIGNIQ_ROOT: big } });
+  try {
+    const repoId = rootIdOf(realpathSync.native(big));
+    const listed = await desk.app<{ models: Array<{ path: string }>; more: number; repo: string; root: string }>(
+      "widget_list_models",
+      { root: big, notation: "wardley" },
+    );
+    assert.deepEqual(Object.keys(listed).sort(), ["models", "more", "repo", "root"]);
+    assert.deepEqual([listed.repo, listed.models.length, listed.more], [repoId, 500, 121]);
+    const found = await desk.app<{ models: Array<{ path: string; name: string | null }>; more: number }>(
+      "widget_list_models",
+      { repo: repoId, notation: "wardley", query: "map 615" },
+    );
+    assert.deepEqual(found, {
+      repo: repoId,
+      root: realpathSync.native(big),
+      models: [{ path: "processes/m-615.owm", notation: "wardley", name: "Map 615" }],
+      more: 0,
+    });
+    const keyless = await desk.call(
+      "widget_list_models",
+      { repo: repoId, notation: "wardley", query: "map" },
+      { key: false },
+    );
+    assert.ok(keyless.isError && /needs its key/.test(keyless.text), "without the key: refused");
+    const ours = recorded.filter((r) => r.where.startsWith("mcpb picker"));
+    assert.deepEqual(leaks(ours, [hidden, ...FILE_SYNTAX], true), [], "no file text in a list answer");
+    assert.ok(!desk.stderr.some((l) => l.includes(hidden) || l.includes("map 615")), "the log: no text, no query");
+  } finally {
+    await desk.close();
   }
 });

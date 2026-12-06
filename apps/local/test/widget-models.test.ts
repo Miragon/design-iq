@@ -154,8 +154,11 @@ test("a call without the widget key, with another or with a short one is refused
 test("widget_list_models: that notation only, the models folder only, the duplicates rule, by path, names and never text", async () => {
   const answer = await desk.call(LIST, { repo: repoId, notation: "wardley" });
   assert.equal(answer.isError, false, "listed");
-  const listed = parse<{ repo: string; root: string; models: Array<Record<string, unknown>> }>(answer.text);
-  assert.deepEqual(Object.keys(listed).sort(), ["models", "repo", "root"], "the answer's keys");
+  const listed = parse<{ repo: string; root: string; models: Array<Record<string, unknown>>; more: number }>(
+    answer.text,
+  );
+  assert.deepEqual(Object.keys(listed).sort(), ["models", "more", "repo", "root"], "the answer's keys");
+  assert.equal(listed.more, 0, "every map listed");
   assert.equal(listed.repo, repoId, "the root id");
   assert.equal(listed.root, realpathSync.native(repo), "the root");
   assert.deepEqual(

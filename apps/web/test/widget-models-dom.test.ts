@@ -100,7 +100,7 @@ async function panelOf(
     current: () => "maps/one.owm",
     list: async () => {
       calls.push("list");
-      return { repo: "models@1a2b3c4d", root: "/w", models: o.models ?? MODELS };
+      return { repo: "models@1a2b3c4d", root: "/w", models: o.models ?? MODELS, more: 0 };
     },
     open: async (to) => {
       calls.push(`open ${to.repo} ${to.path} ${to.root}`);

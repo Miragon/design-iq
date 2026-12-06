@@ -1009,6 +1009,11 @@ export interface WidgetListModelsArgs extends Omit<LocalAppCallArgs, "path" | "n
   /** the widget's registry notation: only its models are listed, and one no
    *  modeler opens is refused */
   notation: string;
+  /** the picker's filter text: only the models whose path or name holds every
+   *  word of it, in any letter case (the rule the picker filters by itself);
+   *  absent or blank: every model. The picker sends it when an answer left
+   *  models out (`more`), so every model stays reachable by typing */
+  query?: string;
 }
 
 /** one model of the `widget_list_models` answer: what the picker shows, never
@@ -1023,14 +1028,18 @@ export interface WidgetModelWire {
 }
 
 /** designIQ local (ADR 0010): the app-only `widget_list_models` answer: the
- *  models of one notation in the models folder, sorted by path, one per stem
- *  (the duplicates rule of list_models) */
+ *  models of one notation in the models folder (that match the query), sorted
+ *  by path, one per stem (the duplicates rule of list_models); the first 500
+ *  at most, and fewer when their rows would pass 100,000 bytes of JSON, so an
+ *  answer stays far below the size at which a widget's tool result breaks */
 export interface WidgetListModelsWire {
   /** the root id, as in ContentWire.repo */
   repo: string;
   /** the folder's absolute path */
   root: string;
   models: WidgetModelWire[];
+  /** the models that match and are not in `models`; 0 when it holds every one */
+  more: number;
 }
 
 /** designIQ local (ADR 0010): the arguments of the app-only `widget_create_model`,

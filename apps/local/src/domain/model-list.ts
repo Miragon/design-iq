@@ -5,7 +5,7 @@
  * hundred models never floods the model's context; its `folder` argument, a
  * repo-relative folder inside the models folder, is gated lexically like a model
  * path (listFolder). The modeler's "Open…" list (widget_list_models) has its own
- * cap and a query (queryWords, matchesQuery: the picker's own filter rule).
+ * caps and a query (queryWords, matchesQuery: the picker's own filter rule).
  *
  * Pure: strings in, strings and numbers out. A refusal echoes the caller's folder
  * and the models folder, never a file's text.
@@ -144,4 +144,37 @@ export function moreIn(paths: readonly string[], scope: string): { moreIn: MoreI
       ? { moreElsewhere: { models: others.reduce((n, f) => n + f.models, 0), folders: others.length } }
       : {}),
   };
+}
+
+/**
+ * widget_list_models answers at most this many rows: about 50,000 bytes of JSON for
+ * typical paths and names, so a picker lists a folder of a few hundred models whole
+ * and filters it as the user types, without asking again.
+ */
+export const WIDGET_LIST_CAP = 500;
+
+/**
+ * ... and stops earlier when the answer's JSON would pass this many bytes (UTF-8):
+ * where code execution is on, Claude Desktop hands a widget a pointer to a file
+ * instead of a tool result above about 150,000 characters (Anthropic's MCP Apps
+ * troubleshooting page), and a path is as long as the disk allows, so only this keeps
+ * an answer of long rows far below that, with room for the escaping of the JSON in
+ * the result's text block.
+ */
+export const WIDGET_LIST_MAX_BYTES = 100_000;
+
+/** a query's words, lower case; none for an absent or blank query */
+export function queryWords(query: string | undefined): string[] {
+  return (query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+/** whether every word lies in the path or the name, in any letter case (the picker's own rule) */
+export function matchesQuery(words: readonly string[], path: string, name: string | null): boolean {
+  const hay = `${path}\n${name ?? ""}`.toLowerCase();
+  return words.every((w) => hay.includes(w));
+}
+
+/** UTF-8 bytes of a text */
+export function utf8Bytes(text: string): number {
+  return new TextEncoder().encode(text).length;
 }
