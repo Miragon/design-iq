@@ -435,6 +435,20 @@ export interface WidgetLifecycle<E extends WidgetEngine> {
   sync(): SyncState;
 }
 
+/** the superseded card's words: the Live Host's newest widget, designIQ local's modeler that opened the model last */
+export const SUPERSEDED = {
+  host: {
+    title: "This model is open in a newer widget",
+    body: "This copy is read-only now. Keep working in the newest widget in this chat.",
+    redo: "Redo it in the newest widget.",
+  },
+  local: {
+    title: "This model is open in another modeler",
+    body: "This copy is read-only now. Keep working in the modeler in this chat that opened it last.",
+    redo: "Redo it there.",
+  },
+} as const;
+
 export const AUTOSAVE_MS = 1500;
 export const FLUSH_DEADLINE_MS = 10_000;
 export const FLUSH_POLL_MS = 100;
@@ -1314,9 +1328,12 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     extras = undefined;
     decision = false; // the superseded card replaces any open decision
     chrome.setSaveButton({ enabled: false });
-    const body = "This copy is read-only now. Keep working in the newest widget in this chat.";
+    // designIQ local: a modeler higher up in the chat may have taken the model with Open…, so the
+    // one that opened it last is not always the newest
+    const words = deps.local ? SUPERSEDED.local : SUPERSEDED.host;
+    const body = words.body;
     const card = (note?: string): void =>
-      chrome.showBanner("This model is open in a newer widget", [], {
+      chrome.showBanner(words.title, [], {
         detail: note ? `${body} ${note}` : body,
         tone: "info",
         deferAs: "inactive",
@@ -1342,8 +1359,7 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
             setDirty(false);
             note = "Your last change was saved before this copy stopped.";
           } else {
-            note =
-              "An earlier change was saved, but your latest one came in while this copy stopped and was not. Redo it in the newest widget.";
+            note = `An earlier change was saved, but your latest one came in while this copy stopped and was not. ${words.redo}`;
           }
         } else {
           note = `Your last change could not be saved: ${result.message}`;
@@ -1356,8 +1372,8 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
       // never flushed (the spec): the decision owned it — but never silently lost
       card(
         wasReconnecting
-          ? "Your unsaved change was not saved — it was waiting for live sync to recover. Redo it in the newest widget."
-          : "Your unsaved change was not saved — it was waiting for your decision. Redo it in the newest widget.",
+          ? `Your unsaved change was not saved — it was waiting for live sync to recover. ${words.redo}`
+          : `Your unsaved change was not saved — it was waiting for your decision. ${words.redo}`,
       );
     }
     if (!old.editable) return; // a viewer is frozen already

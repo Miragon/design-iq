@@ -167,6 +167,7 @@ export function mountChrome(opts: ChromeOptions): WidgetChrome {
         ...(hs.locale ? { locale: hs.locale } : {}),
         ...(hs.timeZone ? { timeZone: hs.timeZone } : {}),
         mac,
+        ...(opts.local ? { local: true } : {}),
       };
     },
     fullscreen: () => host.state().displayMode === "fullscreen",

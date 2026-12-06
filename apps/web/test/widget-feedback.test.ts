@@ -264,6 +264,17 @@ test("state cards: §5.3 copy with the name from the tool input; loading is a st
   assert.equal(stateCopy({ kind: "loading" }, "BPMN 2.0").help, "Reading the model from designIQ");
 });
 
+test("the frozen copy's card, designIQ local: another modeler of this chat opened the model, newer or not", () => {
+  assert.equal(
+    stateCopy({ kind: "frozen-failed" }, "Wardley Map", true).help,
+    "Another modeler in this chat opened this model since.",
+  );
+  assert.equal(
+    stateCopy({ kind: "frozen-failed" }, "Wardley Map", false).help,
+    "A newer widget in this chat owns this model.",
+  );
+});
+
 test("state cards and toasts, designIQ local: no designIQ app to open the model in", () => {
   const read = (local: boolean) => stateCopy({ kind: "read-failed", name: "tea" }, "Wardley Map", local).help;
   assert.equal(
