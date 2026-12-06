@@ -11,7 +11,9 @@
  * claim on the model it leaves and claims the new one; the change probe, the
  * title and the save report follow the document the lifecycle shows. A
  * create is held to the same rule before it writes anything, so a refused
- * save never leaves a new file behind that nobody switched to.
+ * save never leaves a new file behind that nobody switched to, and again
+ * before it loads the new file: the canvas stays live while the server
+ * writes, and an edit made then is saved first or keeps this model open.
  * The one exception is a file that is gone: its card says that opening
  * another model discards the canvas, which nothing can save any more.
  *
@@ -86,6 +88,9 @@ export type CreateVerdict = { ok: true; doc: DocRef; root?: string } | { ok: fal
  * "New <noun>…": after the canvas is saved, `create` writes the new model (the
  * server's create, gated as create_model is), and the widget opens it. A
  * refusal comes back with the server's words (`refused`); nothing loads.
+ * The canvas stays live while the server writes, so an edit made meanwhile is
+ * saved before the load; when that save does not go through, the new model
+ * exists but this one stays open, and the reason says both.
  */
 export async function createThenOpen(
   host: SwitchHost,
@@ -100,6 +105,9 @@ export async function createThenOpen(
   } catch (err) {
     return { ok: false, reason: err instanceof Error ? err.message : String(err), refused: true };
   }
+  const still = await settle(host, o.discard === true);
+  if (still !== undefined)
+    return { ok: false, reason: `Created ${made.path}. ${still} Open it from the menu's Open… afterwards.` };
   const opened = await open(host, { repo: made.repo, path: made.path });
   if (!opened.ok) return opened;
   return { ok: true, doc: opened.doc, ...(made.root !== undefined ? { root: made.root } : {}) };

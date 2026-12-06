@@ -183,6 +183,54 @@ test("a create saves first, creates, then opens the new model; it creates nothin
   assert.ok(!held.names().some((n) => n.startsWith("widget_create_model")), "nothing created");
 });
 
+test("an edit made while the server creates the new model is saved before the new model opens", async () => {
+  const { lc, f, engine, names } = setup();
+  let release!: () => void;
+  const gate = new Promise<void>((done) => (release = done));
+  f.reply("widget_create_model", async (args) => {
+    await gate; // the server's round trip: the canvas beside the form is still live
+    return { repo: ROOT, path: args.path, version: "n1", notation: "wardley", root: "/w" };
+  });
+  await lc.load({ path: ONE });
+  const made = createThenOpen(lc, () => widgetCreateModel(f.app, { repo: ROOT, notation: "wardley", path: TWO }));
+  await tick(5);
+  engine.fire.dirty(); // the user moves an element of maps/one.owm meanwhile
+  release();
+  assert.deepEqual(await made, { ok: true, doc: { repo: ROOT, path: TWO }, root: "/w" });
+  assert.deepEqual(names(), [
+    `get_model_content ${ONE}`,
+    `widget_create_model ${TWO}`,
+    `save_model_content ${ONE}`,
+    `get_model_content ${TWO}`,
+  ]);
+  assert.equal(f.calls[2]?.args.content, "canvas#1", "the edit went out before the canvas loaded over it");
+});
+
+test("an edit made during the create that does not save: the new model exists, this one stays open, the reason says both", async () => {
+  const { lc, f, engine, claim, names } = setup({ save: () => new Error("The host bridge is gone.") });
+  let release!: () => void;
+  const gate = new Promise<void>((done) => (release = done));
+  f.reply("widget_create_model", async (args) => {
+    await gate;
+    return { repo: ROOT, path: args.path, version: "n1", notation: "wardley", root: "/w" };
+  });
+  await lc.load({ path: ONE });
+  const made = createThenOpen(lc, () => widgetCreateModel(f.app, { repo: ROOT, notation: "wardley", path: TWO }));
+  await tick(5);
+  engine.fire.dirty();
+  release();
+  const verdict = await made;
+  assert.equal(verdict.ok, false);
+  const reason = verdict.ok ? "" : verdict.reason;
+  assert.match(reason, /^Created maps\/two\.owm\. /, "the file exists now: the reason says so");
+  assert.match(reason, /could not be saved, so this model stays open/);
+  assert.match(reason, /Open…/, "and how to get to the new one");
+  assert.ok(!names().includes(`get_model_content ${TWO}`), "nothing loads over the edit");
+  assert.equal(claim.releases, 0);
+  assert.deepEqual(lc.document(), { repo: ROOT, path: ONE });
+  assert.equal(lc.state().dirty, true, "the edit is still on the canvas");
+});
+
 test("a create the server refuses: its words come back, nothing loads, the model stays open", async () => {
   const { lc, f, claim, names } = setup();
   f.reply("widget_create_model", () => new Error("Refused: maps/x.owm already exists; pick another name."));
