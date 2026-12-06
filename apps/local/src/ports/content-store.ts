@@ -112,8 +112,11 @@ export interface ContentStore {
   list(repo: ContentRepo): Promise<ModelListing>;
   /** a model file's text and token */
   read(repo: ContentRepo, path: string): Promise<StoredText>;
-  /** a model file's token; null when there is no such file */
-  version(repo: ContentRepo, path: string): Promise<string | null>;
+  /**
+   * a model file's token; null when there is no such file. `create`: the look at a path that is to be
+   * created, which refuses a name a create refuses (path/not-portable) before the disk is asked about it
+   */
+  version(repo: ContentRepo, path: string, options?: { create?: boolean }): Promise<string | null>;
   /** a gated compare-and-set write of an existing model file */
   save(repo: ContentRepo, path: string, request: SaveRequest): Promise<SaveOutcome>;
   /** what save would answer for this text, without the compare-and-set and without writing */

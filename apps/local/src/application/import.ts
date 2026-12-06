@@ -388,7 +388,7 @@ export async function importModel(ctx: RepoContext, deps: ImportDeps, req: Impor
   /** the version of the file at a default target's `candidate`, null when none is there, "taken" when the read gate refuses the name */
   const versionAt = async (candidate: string): Promise<string | null | "taken"> => {
     try {
-      return await ctx.store.version(ctx.repo, candidate);
+      return await ctx.store.version(ctx.repo, candidate, { create: true });
     } catch (e) {
       if (isRefusal(e) && TAKEN.has(e.code)) return "taken";
       throw withFacts(fromSourceName(e), { ...facts, path: candidate });
@@ -411,7 +411,7 @@ export async function importModel(ctx: RepoContext, deps: ImportDeps, req: Impor
   if (target !== undefined) {
     let there: string | null;
     try {
-      there = await ctx.store.version(ctx.repo, target);
+      there = await ctx.store.version(ctx.repo, target, { create: true });
     } catch (e) {
       throw withFacts(e, { ...facts, path: target });
     }

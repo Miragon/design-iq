@@ -33,6 +33,8 @@ import { createServer } from "node:net";
 import path, { join } from "node:path";
 import { test } from "node:test";
 
+import { baseVersionOf } from "@designiq/content-core";
+
 import { fsFolderProbe } from "../src/adapters/fs/folder-probe.ts";
 import { fsImportSource } from "../src/adapters/fs/import-source.ts";
 import { MAX_DOC_BYTES } from "../src/adapters/fs/store.ts";
@@ -360,6 +362,46 @@ test("an explicit target: gated as create_model's, never over a file, never a se
   assert.equal(same.facts?.sameText, true, "it says the same text is there");
   assert.match(same.message, /it was imported before/);
 });
+
+test("a target name Windows cannot hold is refused as such, and a Windows absolute path as absolute", async () => {
+  const dl = downloads({ "order.bpmn": bpmnProcess("order", "Order") });
+  const im = importer(makeRepo());
+  const src = join(dl, "order.bpmn");
+  for (const path of ["processes/a:b.bpmn", "processes/con.bpmn", "processes/x./order.bpmn"]) {
+    const refused = await im.refused({ source: src, path });
+    assert.equal(refused.code, "path/not-portable", path);
+    assert.equal(refused.facts?.path, path, "the target, in its facts");
+    assert.equal(refused.facts?.source, src, "and the source");
+    assert.doesNotMatch(refused.message, /comes from the source file/, "the caller named it");
+  }
+  assert.equal((await im.refused({ source: src, path: "C:/models/order.bpmn" })).code, "path/absolute");
+  assert.deepEqual(files(im.root), [], "nothing written");
+});
+
+test(
+  "the look at a target checks its name before the disk: Windows reads a:b.bpmn as a file on drive A:, con.bpmn as a device",
+  { skip: WINDOWS ? "Windows cannot hold such a file, so no repository has one there" : false },
+  async () => {
+    // made on Linux or macOS, where the names are files: the look must not find them
+    const text = bpmnProcess("order", "Order");
+    const dl = downloads({ "order.bpmn": text, "aux.bpmn": text });
+    const root = makeRepo({ "processes/a:b.bpmn": text, "processes/con.bpmn": text, "processes/aux.bpmn": text });
+    const im = importer(root);
+    for (const path of ["processes/a:b.bpmn", "processes/con.bpmn"]) {
+      const refused = await im.refused({ source: join(dl, "order.bpmn"), path });
+      assert.equal(refused.code, "path/not-portable", `${path}: the name, not what lies there`);
+      assert.equal(refused.facts?.sameText, undefined, path);
+    }
+    const aux = await im.refused({ source: join(dl, "aux.bpmn") });
+    assert.equal(aux.code, "path/not-portable", "a default name: not already imported");
+    assert.match(aux.message, /pass `path` with a name Windows can hold/);
+    // an existing file of such a name is read as before
+    assert.equal(await im.ctx.store.version(im.ctx.repo, "processes/a:b.bpmn"), baseVersionOf(text));
+    await assert.rejects(im.ctx.store.version(im.ctx.repo, "processes/a:b.bpmn", { create: true }), {
+      code: "path/not-portable",
+    });
+  },
+);
 
 test(
   "a source name a checkout on Windows cannot hold: refused, with the way out (`path`)",

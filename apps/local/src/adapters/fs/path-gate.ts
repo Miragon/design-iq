@@ -79,11 +79,17 @@ export function gatePath(
     intent,
     kind = "model",
     platform = process.platform,
+    portable = intent === "create",
   }: {
     intent: GateIntent;
     kind?: GateKind;
     /** process.platform by default; on "win32" the removal of a create's leftover link waits out a scan */
     platform?: string;
+    /**
+     * refuse a name Windows cannot hold before the disk is asked about the path: always for a create, and for
+     * the look at a path that is to be created (on Windows "a:b.bpmn" is a file on drive A:, "con.bpmn" a device)
+     */
+    portable?: boolean;
   },
 ): GatedFile {
   const extensions = kind === "model" ? MODEL_EXTENSIONS : [TESTS_EXTENSION];
@@ -117,8 +123,8 @@ export function gatePath(
     refuse("path/not-a-model", `Refused: ${path} is not a ${noun} (extensions: ${extensions.join(" ")}).`);
   }
   const notation = kind === "model" ? byExtension(path)?.id : undefined;
-  if (intent === "create") {
-    // before anything touches the disk: on Windows "con.bpmn" names a device that exists
+  if (portable) {
+    // before anything touches the disk: on Windows "con.bpmn" names a device that exists, "a:b.bpmn" a file on A:
     const found = notPortable(path);
     if (found !== undefined) {
       throw new Refusal(
