@@ -5,8 +5,9 @@
  * (@designiq/notations/templates templateFor) and on that text with one
  * element the user added. engines/empty.ts's rules are node-tested over the
  * shapes bpmn-js and dmn-js hand out (widget-empty.test.ts); this pins that
- * the real libraries hand out those shapes, and that a Miragon renderer's
- * element surface lists nothing for its starter.
+ * the real libraries hand out those shapes, that a Miragon renderer's
+ * element surface lists nothing for its starter, and that what the surface
+ * leaves out (a note, an attitude, a drawing) still counts.
  */
 import "bpmn-js/dist/assets/diagram-js.css";
 import "bpmn-js/dist/assets/bpmn-js.css";
@@ -116,6 +117,48 @@ test("bpmn-js: the starter's one start event is empty, a task beside it is not",
 test("dmn-js: the starter's empty table is empty, a rule in it is not", { timeout: CASE_MS }, async () => {
   await check("dmn", (c) => mountDmnEngine(c, false, { insets: () => INSETS }));
 });
+
+/**
+ * What the Miragon renderers' element surfaces leave out, as the only thing the user placed:
+ * Wardley's notes and attitudes, Event Storming's notes and drawings, a Team Topology's
+ * annotation. Each import keeps it (the export holds it) and the model is not empty.
+ */
+const NO_ELEMENT: Array<[string, string, (text: string) => string, string]> = [
+  ["wardley", "a note", (text) => `${text}note Ask finance first [0.5, 0.5]\n`, "Ask finance first"],
+  ["wardley", "an attitude", (text) => `${text}pioneers [0.9, 0.1, 0.7, 0.3]\n`, "pioneers"],
+  ["event-storming", "a note", (text) => `${text}note Design-level session [300, 320]\n`, "Design-level session"],
+  ["event-storming", "a line", (text) => `${text}line [[100,100],[200,150],[180,240]] (dashed)\n`, "line"],
+  [
+    "team-topology",
+    "an annotation",
+    (text) => {
+      const doc = JSON.parse(text) as Record<string, unknown>;
+      doc.annotations = [
+        {
+          id: "note_platform",
+          text: "Ask the platform team",
+          position: { x: 200, y: 200 },
+          size: { width: 200, height: 64 },
+        },
+      ];
+      return `${JSON.stringify(doc, null, 2)}\n`;
+    },
+    "Ask the platform team",
+  ],
+];
+
+for (const [notation, what, add, kept] of NO_ELEMENT) {
+  test(`${notation}: a model whose only content is ${what} is not empty`, { timeout: CASE_MS }, async () => {
+    const spec = MIRAGON_RENDERERS.find((s) => s.id === notation)!;
+    const renderer = await spec.load();
+    const container = host(spec.canvasClassName);
+    const engine = mountMiragonEngine(spec, renderer, container, false, { insets: () => INSETS });
+    mounted.push({ engine, container });
+    await engine.importText(add(starter(notation)));
+    expect(await engine.exportText(), `${notation}: the import kept ${what}`).toContain(kept);
+    expect(engine.isEmpty?.(), `${notation}: ${what}`).toBe(false);
+  });
+}
 
 for (const spec of MIRAGON_RENDERERS) {
   test(`${spec.id}: the starter lists no element, one element is not empty`, { timeout: CASE_MS }, async () => {

@@ -80,6 +80,8 @@ function fakeRenderer(
     contentBounds?: () => Box | undefined;
     /** what the element surface lists */
     elements?: () => Array<{ id: string; name?: string }>;
+    /** the canonical text of the canvas's text; default `canonical(<text>)` */
+    exportText?: (text: string) => string;
   } = {},
 ) {
   const handlers = new Map<string, Set<(event?: unknown) => void>>();
@@ -121,7 +123,7 @@ function fakeRenderer(
       emit("import.done");
       return { warnings: [] };
     },
-    exportText: () => `canonical(${state.text})`,
+    exportText: () => (o.exportText ? o.exportText(state.text) : `canonical(${state.text})`),
     onContentChanged(cb) {
       if (!editable) return () => {};
       contentListeners.add(cb);
@@ -212,12 +214,18 @@ test("selectedElementId: the element surface's selection when it is one element,
   assert.equal(none.selectedElementId?.(), undefined);
 });
 
-test("isEmpty: a Miragon canvas is empty while its element surface lists nothing", () => {
+test("isEmpty: a Miragon canvas is empty while its element surface lists nothing and its text holds only the title", async () => {
   let elements: Array<{ id: string; name?: string }> = [];
-  const engine = mountMiragonEngine(SPEC, fakeRenderer({ elements: () => elements }).renderer, container, false);
+  const { renderer, edit } = fakeRenderer({ elements: () => elements, exportText: (text) => text });
+  const engine = mountMiragonEngine(SPEC, renderer, container, false);
+  await engine.importText("title Tea shop\n");
   assert.equal(engine.isEmpty?.(), true);
   elements = [{ id: "cmp_tea", name: "Tea" }];
-  assert.equal(engine.isEmpty?.(), false);
+  assert.equal(engine.isEmpty?.(), false, "an element");
+  elements = [];
+  // a note is no addressable element: the surface lists nothing, the text holds it
+  edit("title Tea shop\nnote Ask finance first [0.5, 0.5]\n");
+  assert.equal(engine.isEmpty?.(), false, "a note");
 });
 
 test("a rejected import rejects the engine's importText, and later edits still count", async () => {

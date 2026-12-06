@@ -1155,7 +1155,9 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    - **The empty card.** `WidgetEngine.isEmpty?()` says when a model holds only
      `create_model`'s starter: in BPMN one unnamed none start event without a flow, in DMN one
      decision table with no rule and no named column (`engines/empty.ts`), in the five Miragon
-     renderers an empty element list. The lifecycle then shows a card with the noun and how this
+     renderers an empty element list and an exported text that holds only the title: their
+     element surfaces leave out Wardley's notes and attitudes and Event Storming's notes and
+     drawings, which still count. The lifecycle then shows a card with the noun and how this
      engine adds a first element (`chrome/empty-card.ts`). It blocks nothing, takes no focus, is
      spoken once, goes away with the first edit and gives way to the state cards ("No model
      received" among them).
