@@ -449,6 +449,9 @@ export interface ChromeActions {
   displayName(): string | undefined;
   /** engine.menu: a Miragon renderer's own Model, Export and Help entries */
   modelerMenu(): ModelerMenu | undefined;
+  /** designIQ local: the menu's "Open…" (the picker) and "New <noun>…" (the
+   *  name form); absent on the Live Host, whose menu has neither */
+  models?: { open(): void; create(): void };
 }
 
 export interface ChromeOptions {
