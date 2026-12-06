@@ -176,6 +176,48 @@ const CLOUD_DRIVES: readonly (readonly string[])[] = [
   ["library", "cloudstorage"],
 ];
 
+/** the place `below` names, the names below a home folder in lower case: Library or AppData with something in it, no cloud drive */
+function settingsPlace(below: readonly string[]): "Library" | "AppData" | undefined {
+  const place = SETTINGS_FOLDERS.get(below[0] ?? "");
+  if (place === undefined || below.length < 2) return undefined;
+  const cloud = CLOUD_DRIVES.some((drive) =>
+    drive.every((name, i) => i < below.length && (name === ANY_FOLDER || below[i] === name)),
+  );
+  return cloud ? undefined : place;
+}
+
+/**
+ * A Windows path (absolute, normalized) as Windows reads it, for the comparison
+ * with a home folder: the device paths \\?\C:\ and \\.\C:\ are C:\,
+ * \\?\UNC\host\share is \\host\share, a drive's admin share \\host\C$ is C:\
+ * (on any host, as the path then names the drive C), and a name's trailing dots and
+ * spaces go, as Windows drops them ("AppData." is AppData).
+ */
+function windowsReading(path: string): string {
+  const read = path
+    .replace(/^\\\\[?.]\\UNC\\/i, "\\\\")
+    .replace(/^\\\\[?.]\\(?=[a-z]:)/i, "")
+    .replace(/^\\\\[^\\]+\\([a-z])\$(?:\\|$)/i, "$1:\\");
+  return read
+    .split("\\")
+    .map((name) => {
+      const trimmed = name === "." || name === ".." ? name : name.replace(/[. ]+$/, "");
+      return trimmed === "" ? name : trimmed;
+    })
+    .join("\\");
+}
+
+/** the names of a Windows network path \\host\share\..., from its share on, in lower case; undefined for any other path */
+function shareNames(path: string): string[] | undefined {
+  if (!path.startsWith("\\\\")) return undefined;
+  const names = path
+    .slice(2)
+    .split("\\")
+    .filter((s) => s !== "")
+    .map((s) => s.toLowerCase());
+  return names.length >= 2 ? names.slice(1) : undefined;
+}
+
 /**
  * Whether the source `path` (absolute, normalized) lies in a private place, which
  * import_model never reads, and the user's yes in the chat changes nothing
@@ -189,6 +231,14 @@ const CLOUD_DRIVES: readonly (readonly string[])[] = [
  * Provider's folders (Library/CloudStorage); a hidden folder or file within them
  * still is, and so is the rest of an app's container.
  *
+ * A Windows path is read as Windows reads it (windowsReading: \\?\C:\, an admin
+ * share \\host\C$, "AppData."). A network path to another share (\\localhost\Users,
+ * a share of the home folder itself) names a folder whose path on its computer is
+ * not known: its names are matched with the home folder's names below its drive, as
+ * far as the share's path shows them, so \\localhost\Users\me\AppData\x is AppData
+ * for the home folder C:\Users\me. A short name (APPDAT~1) only the disk knows: the
+ * real path the look finds is asked as well (import.ts).
+ *
  * `homes` are the home folder as given and by its real path (a link, macOS's /var
  * that is /private/var); a relative or empty one is left out. `caseInsensitive`
  * (macOS, Windows) compares a home folder without letter case. Pure: `p` is the
@@ -201,19 +251,34 @@ export function privatePlace(
   p: PlatformPath = defaultPath,
 ): PrivatePlace | undefined {
   const fold = (s: string): string => (caseInsensitive ? s.toLowerCase() : s);
-  for (const home of homes) {
-    if (home === "" || !p.isAbsolute(home)) continue;
-    const rel = p.relative(fold(p.resolve(home)), fold(path));
-    if (rel === "" || rel === ".." || rel.startsWith(`..${p.sep}`) || p.isAbsolute(rel)) continue;
-    const below = rel.split(p.sep).map((s) => s.toLowerCase());
-    const place = SETTINGS_FOLDERS.get(below[0] ?? "");
-    if (place === undefined || below.length < 2) continue;
-    const cloud = CLOUD_DRIVES.some((drive) =>
-      drive.every((name, i) => i < below.length && (name === ANY_FOLDER || below[i] === name)),
-    );
-    if (!cloud) return { place };
+  const windows = p.sep === "\\";
+  const read = windows ? windowsReading(path) : path;
+  const shared = windows ? shareNames(read) : undefined;
+  for (const given of homes) {
+    if (given === "" || !p.isAbsolute(given)) continue;
+    const home = windows ? windowsReading(p.resolve(given)) : p.resolve(given);
+    const rel = p.relative(fold(home), fold(read));
+    if (rel !== "" && rel !== ".." && !rel.startsWith(`..${p.sep}`) && !p.isAbsolute(rel)) {
+      const place = settingsPlace(rel.split(p.sep).map((s) => s.toLowerCase()));
+      if (place !== undefined) return { place };
+      continue;
+    }
+    if (shared === undefined) continue;
+    // a network path: the home folder's own names, as many as there are before the settings folder
+    const own = home
+      .slice(p.parse(home).root.length)
+      .split(p.sep)
+      .filter((s) => s !== "")
+      .map((s) => s.toLowerCase());
+    for (let at = 1; at < shared.length; at++) {
+      const k = Math.min(at, own.length);
+      if (k === 0 || !SETTINGS_FOLDERS.has(shared[at]!)) continue;
+      if (!shared.slice(at - k, at).every((name, i) => name === own[own.length - k + i])) continue;
+      const place = settingsPlace(shared.slice(at));
+      if (place !== undefined) return { place };
+    }
   }
-  const segments = path.split(p.sep === "\\" ? /[\\/]/ : "/").filter((s) => s !== "");
+  const segments = path.split(windows ? /[\\/]/ : "/").filter((s) => s !== "");
   const at = segments.findIndex((s) => s.startsWith(".") && s !== "." && s !== "..");
   if (at === -1) return undefined;
   return { segment: segments[at]!, hidden: at === segments.length - 1 ? "name" : "folder" };

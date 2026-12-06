@@ -214,6 +214,36 @@ test("a private place: a hidden folder or file anywhere on the path, Library or 
   assert.deepEqual(win("c:\\users\\ME\\APPDATA\\x.bpmn"), { place: "AppData" }, "the home folder in another case");
   assert.deepEqual(win("C:\\Users\\me\\.ssh\\x.bpmn"), folder(".ssh"));
   assert.equal(win("C:\\Users\\me\\Downloads\\x.bpmn"), undefined);
+  // the spellings Windows reads as the same folder: the device paths, an admin share, a share of the home folder's
+  // folders, a name's trailing dots and spaces
+  for (const p of [
+    "\\\\?\\C:\\Users\\me\\AppData\\Roaming\\x.md",
+    "\\\\.\\C:\\Users\\me\\AppData\\Roaming\\x.md",
+    "\\\\localhost\\C$\\Users\\me\\AppData\\Roaming\\x.md",
+    "\\\\127.0.0.1\\c$\\users\\me\\appdata\\x.md",
+    "\\\\?\\UNC\\localhost\\C$\\Users\\me\\AppData\\x.md",
+    "\\\\localhost\\Users\\me\\AppData\\Roaming\\x.md",
+    "\\\\desktop-1\\me\\AppData\\Roaming\\x.md",
+    "C:\\Users\\me\\AppData.\\Roaming\\x.bpmn",
+    "C:\\Users\\me\\AppData . \\Roaming\\x.bpmn",
+    "C:\\Users\\me.\\AppData\\Roaming\\x.bpmn",
+  ]) {
+    assert.deepEqual(win(p), { place: "AppData" }, p);
+  }
+  assert.deepEqual(win("\\\\?\\C:\\Users\\me\\.ssh\\x.bpmn"), folder(".ssh"), "a hidden folder in any spelling");
+  for (const p of [
+    "\\\\localhost\\C$\\Users\\me\\Downloads\\x.bpmn",
+    "\\\\?\\C:\\Users\\me\\Downloads\\x.bpmn",
+    "\\\\nas\\team\\models\\AppData\\x.bpmn",
+    "\\\\localhost\\D$\\Users\\me\\AppData\\x.bpmn",
+    "\\\\localhost\\Users\\you\\AppData\\x.bpmn",
+    "\\\\localhost\\Users\\me\\AppData",
+  ]) {
+    assert.equal(win(p), undefined, p);
+  }
+  // a short name (APPDAT~1) only the disk knows: the real path the look finds is asked (importModel)
+  assert.equal(win("C:\\Users\\me\\APPDAT~1\\Roaming\\x.bpmn"), undefined, "a short name, by the path alone");
+  assert.equal(posix("/home/me/Library./x.bpmn"), undefined, "on POSIX, a trailing dot is part of a name");
   // the cloud drives a Mac keeps in Library: iCloud Drive and the File Provider's (OneDrive, Dropbox, ...)
   const mac = (p: string): unknown => privatePlace(p, ["/Users/me"], true, path.posix);
   assert.equal(mac("/Users/me/Library/Mobile Documents/com~apple~CloudDocs/order.bpmn"), undefined, "iCloud Drive");
