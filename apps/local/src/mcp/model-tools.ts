@@ -75,14 +75,21 @@ const NARROW_WORDS = {
  * `after` that lists them, and what would narrow the list, only what would shorten it
  */
 function moreLine(listed: ListModelsResult): string {
+  const named = listed.moreIn ?? [];
+  const elsewhere = listed.moreElsewhere;
   const where = [
-    ...(listed.moreIn ?? []).map((f) =>
+    ...named.map((f) =>
       f.direct
         ? `${f.models} directly in ${f.folder === listed.modelsFolder ? "the models folder" : f.folder}`
         : `${f.models} in ${f.folder}`,
     ),
-    ...(listed.moreElsewhere
-      ? [`and ${listed.moreElsewhere.models} in ${count(listed.moreElsewhere.folders, "other folder")}`]
+    // none named when the first folder's name alone is longer than LIST_MORE_CHARS
+    ...(elsewhere
+      ? [
+          named.length > 0
+            ? `and ${elsewhere.models} in ${count(elsewhere.folders, "other folder")}`
+            : `${elsewhere.models} in ${count(elsewhere.folders, "folder")}`,
+        ]
       : []),
   ];
   const narrow = (listed.narrowWith ?? []).map((n) => NARROW_WORDS[n]);

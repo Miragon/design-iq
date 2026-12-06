@@ -29,15 +29,39 @@ export const LIST_MODELS_CAP = 200;
 
 /**
  * ... and stops earlier when its rows would pass this many characters as JSON (a
- * row's structuredContent; its text line is always shorter): a name and a summary are
- * cut to ITEM_TEXT_CAP characters each, but a path is as long as the disk allows, so
- * only this keeps an answer of long rows below Claude Code's 50,000 characters, with
- * room for the head line, the notes and the folders of the rest.
+ * row's structuredContent; its text line is always shorter), together with the
+ * answer's own strings (listFrameChars) and the last row's path once more (`next`): a
+ * name and a summary are cut to ITEM_TEXT_CAP characters each, but a path is as long
+ * as the disk allows, so only this keeps an answer of long rows below Claude Code's
+ * 50,000 characters. Beside it come the folders of the rest (LIST_MORE_CHARS) and the
+ * answer's words, keys and counts (below 2,000).
  */
 export const LIST_MODELS_MAX_CHARS = 40_000;
 
 /** the "+N more" line of list_models names at most this many folders, then the others as a count */
 export const LIST_MORE_FOLDERS = 10;
+
+/** ... and at most this many characters of folder names, as JSON, then the others as a count */
+export const LIST_MORE_CHARS = 2_000;
+
+/**
+ * The characters of a list_models answer's own strings that LIST_MODELS_MAX_CHARS
+ * counts beside its rows, as JSON (escapes included) and as often as its text or its
+ * structuredContent repeats them: the root three times (the head line, and the folder
+ * line and the outside note that may follow), the repository's id, the models folder,
+ * the list's folder, `after` and the reason the models folder is not read once each.
+ */
+export function listFrameChars(o: {
+  repo: string;
+  root: string;
+  modelsFolder: string;
+  folder?: string;
+  after?: string;
+  refused?: string;
+}): number {
+  const json = (value: string | undefined): number => (value === undefined ? 0 : JSON.stringify(value).length);
+  return 3 * json(o.root) + json(o.repo) + json(o.modelsFolder) + json(o.folder) + json(o.after) + json(o.refused);
+}
 
 /** where models list_models leaves out lie: one folder below the list's folder, or that folder itself */
 export interface MoreIn {
@@ -168,7 +192,8 @@ export function narrowWith(o: {
  * Where the models `paths` (repo-relative, sorted) lie below `scope`, the list's
  * folder (the models folder when the list names none; "." is the repository):
  * the models directly in it first, then one entry per folder one level below it,
- * by path; at most LIST_MORE_FOLDERS entries, the rest as a count.
+ * by path; at most LIST_MORE_FOLDERS entries and LIST_MORE_CHARS of their folders
+ * as JSON, the rest as a count (all of them when the first folder alone is longer).
  */
 export function moreIn(paths: readonly string[], scope: string): { moreIn: MoreIn[]; moreElsewhere?: MoreElsewhere } {
   let direct = 0;
@@ -189,8 +214,15 @@ export function moreIn(paths: readonly string[], scope: string): { moreIn: MoreI
       .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
       .map((folder) => ({ folder, models: below.get(folder)! })),
   ];
-  const named = all.slice(0, LIST_MORE_FOLDERS);
-  const others = all.slice(LIST_MORE_FOLDERS);
+  let chars = 0;
+  let fit = 0;
+  while (fit < Math.min(all.length, LIST_MORE_FOLDERS)) {
+    chars += JSON.stringify(all[fit]!.folder).length;
+    if (chars > LIST_MORE_CHARS) break;
+    fit++;
+  }
+  const named = all.slice(0, fit);
+  const others = all.slice(fit);
   return {
     moreIn: named,
     ...(others.length > 0

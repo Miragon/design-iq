@@ -42,6 +42,7 @@ import {
   LIST_MODELS_MAX_CHARS,
   listAfter,
   listFolder,
+  listFrameChars,
   matchesQuery,
   type MoreElsewhere,
   type MoreIn,
@@ -213,10 +214,11 @@ export interface ListModelsResult {
 /**
  * list_models: the models (of `notation`, in `folder`, after `after`), by path, each with
  * its name, a summary and finding counts; at most LIST_MODELS_CAP of them and
- * LIST_MODELS_MAX_CHARS of rows, but at least one, so `after` always moves on; only
- * those read and validated (and the one that did not fit), then the count of the rest,
- * the path to continue after, what would narrow it and where it lies. A folder or an
- * `after` the gate refuses throws its Refusal before anything is read.
+ * LIST_MODELS_MAX_CHARS of rows with the answer's own strings and `next`, but at least
+ * one, so `after` always moves on; only those read and validated (and the one that did
+ * not fit), then the count of the rest, the path to continue after, what would narrow
+ * it and where it lies. A folder or an `after` the gate refuses throws its Refusal
+ * before anything is read.
  */
 export async function listModels(
   ctx: RepoContext,
@@ -234,13 +236,23 @@ export async function listModels(
   // the listing's order is the code point order of the paths, which `>` compares
   const following = after === undefined ? matching : matching.filter((m) => m.path > after);
   const models: ModelSummary[] = [];
-  let used = 0;
+  // the rows share the budget with the answer's own strings
+  let used = listFrameChars({
+    repo: ctx.id,
+    root: ctx.repo.root,
+    modelsFolder: ctx.repo.models,
+    ...(folder !== undefined ? { folder } : {}),
+    ...(after !== undefined ? { after } : {}),
+    ...(listing.refused !== undefined ? { refused: listing.refused } : {}),
+  });
   for (const m of following.slice(0, LIST_MODELS_CAP)) {
     const row = await summarize(ctx, m, context);
     // a comma between rows
-    used += JSON.stringify(row).length + 1;
-    if (used > LIST_MODELS_MAX_CHARS && models.length > 0) break;
+    const size = JSON.stringify(row).length + 1;
+    // the last row's path comes once more, as next
+    if (models.length > 0 && used + size + JSON.stringify(row.path).length > LIST_MODELS_MAX_CHARS) break;
     models.push(row);
+    used += size;
   }
   const left = following.slice(models.length);
   const scope = folder ?? ctx.repo.models;

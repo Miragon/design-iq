@@ -21,17 +21,20 @@ import { rootIdOf } from "../src/domain/folder.ts";
 import {
   LIST_MODELS_CAP,
   LIST_MODELS_MAX_CHARS,
+  LIST_MORE_CHARS,
   LIST_MORE_FOLDERS,
   listFolder,
   WIDGET_LIST_CAP,
   WIDGET_LIST_MAX_BYTES,
 } from "../src/domain/model-list.ts";
 import { Refusal } from "../src/domain/refusal.ts";
-import type { ContentStore } from "../src/ports/content-store.ts";
+import type { ContentRepo, ContentStore } from "../src/ports/content-store.ts";
 import { bpmnProcess, canary, contextFor, makeRepo } from "./fixtures.ts";
 import { FILE_SYNTAX, leaks, type Recorded, Session } from "./mcp-session.ts";
 
 const pad = (n: number): string => String(n).padStart(3, "0");
+/** a value's length as JSON, the measure of the list budgets */
+const json = (value: unknown): number => JSON.stringify(value).length;
 const map = (title: string): string => `title ${title}\ncomponent Cup [0.5, 0.5]\n`;
 
 /**
@@ -107,7 +110,11 @@ test("list_models' use-case: rows that would pass 40,000 characters stop the lis
     "fixture: rows of one length",
   );
   assert.ok(listed.shown < LIST_MODELS_CAP && listed.shown > 100, `fewer than 200 rows (${listed.shown})`);
-  assert.equal(listed.shown, Math.floor(LIST_MODELS_MAX_CHARS / row), "as many rows as fit");
+  // the answer's own strings share the budget: the root three times, the id and the models folder once, and the
+  // last row's path once more (next); every path has the same length here
+  const frame = 3 * json(ctx.repo.root) + json(ctx.id) + json("processes");
+  const next = json(listed.models[0]!.path);
+  assert.equal(listed.shown, Math.floor((LIST_MODELS_MAX_CHARS - frame - next) / row), "as many rows as fit");
   assert.deepEqual([listed.total, listed.more], [230, 230 - listed.shown]);
   assert.equal(listed.models[0]!.name!.length, 120, "a name is cut to 120 characters, as before");
   assert.deepEqual(listed.moreIn, [{ folder, models: 230 - listed.shown }]);
@@ -190,6 +197,60 @@ test("list_models' use-case: in a models folder that is the repository itself (t
     (await listModels(ctx, { folder: "sales" })).models.map((m) => m.path),
     ["sales/s.owm"],
   );
+});
+
+/** a context over model paths no disk holds (longer than macOS and Windows allow), each a small map */
+function synthetic(paths: readonly string[], root: string): RepoContext {
+  const sorted = [...paths].sort();
+  const store = {
+    list: async () => ({
+      models: sorted.map((path) => ({ path, notation: "wardley", id: path.slice(path.lastIndexOf("/") + 1, -4) })),
+      duplicates: [],
+    }),
+    read: async (_repo: ContentRepo, path: string) => ({ path, content: map("M"), baseVersion: "v" }),
+  } as unknown as ContentStore;
+  return { store, repo: { root, models: "processes", configFile: "designiq.yml" }, id: "deep@1a2b3c4d" };
+}
+
+/** a folder of `depth` segments of 240 characters below processes/, and 40 folders of 243 below it, 3 maps in each */
+function deepPaths(depth: number): { folder: string; paths: string[] } {
+  const folder = `processes/${[..."abcdefgh"]
+    .slice(0, depth)
+    .map((c) => c.repeat(240))
+    .join("/")}`;
+  const paths: string[] = [];
+  for (let f = 0; f < 40; f++)
+    for (let i = 0; i < 3; i++) paths.push(`${folder}/${pad(f)}${"x".repeat(240)}/m-${pad(f)}-${i}.owm`);
+  return { folder, paths };
+}
+
+test("list_models' use-case: the answer's own strings share the 40,000 with the rows; the folders of the rest have 2,000 of their own", async () => {
+  assert.equal(LIST_MORE_CHARS, 2_000, "the budget the docs name");
+  const root = `/work/${"r".repeat(300)}`;
+  for (const depth of [7, 8]) {
+    const { folder, paths } = deepPaths(depth);
+    const ctx = synthetic(paths, root);
+    const listed = await listModels(ctx, { folder });
+    const label = `a folder of ${folder.length} characters`;
+    const rows = listed.models.reduce((n, m) => n + json(m) + 1, 0);
+    const frame = 3 * json(root) + json(ctx.id) + json("processes") + json(folder);
+    assert.ok(listed.shown >= 1 && listed.more > 0, `${label}: some shown, some left out`);
+    assert.ok(
+      rows + frame + json(listed.next) <= LIST_MODELS_MAX_CHARS,
+      `${label}: the rows, the answer's strings and next: ${rows + frame + json(listed.next)}`,
+    );
+    const named = (listed.moreIn ?? []).reduce((n, f) => n + json(f.folder), 0);
+    assert.ok(named <= LIST_MORE_CHARS, `${label}: the folders named: ${named} characters`);
+    const counted = (listed.moreIn ?? []).reduce((n, f) => n + f.models, 0) + (listed.moreElsewhere?.models ?? 0);
+    assert.equal(counted, listed.more, `${label}: every model left out is counted where it lies`);
+    // what an answer adds to these is its words, keys and counts
+    assert.ok(json(listed) < 46_000, `${label}: the use-case's answer as JSON: ${json(listed)}`);
+  }
+  // a folder of 1,937 characters: each folder below it is 2,181, more than the 2,000: none named, all counted
+  const { folder, paths } = deepPaths(8);
+  const listed = await listModels(synthetic(paths, root), { folder });
+  assert.deepEqual(listed.moreIn, []);
+  assert.equal(listed.moreElsewhere?.models, listed.more);
 });
 
 /** 250 maps directly in the models folder: what neither notation nor folder narrows */
@@ -524,6 +585,36 @@ test("list_models over stdio: the +N more line offers after and only the narrowi
     await plugin.close();
   }
 });
+
+test(
+  "list_models over stdio: a folder of 1,937 characters and the long folders below it stay below 50,000 characters each way",
+  // paths of about 2,250 characters: past macOS's PATH_MAX (1,024) and Windows' MAX_PATH (260) without long paths
+  { skip: process.platform === "darwin" || process.platform === "win32" },
+  async () => {
+    const { folder, paths } = deepPaths(8);
+    const deep = makeRepo(Object.fromEntries(paths.map((p) => [p, map("M")])));
+    const plugin = await Session.open("plugin deep", recorded, { kind: "plugin", env: { DESIGNIQ_ROOT: deep } });
+    try {
+      const above = folder.slice(0, folder.lastIndexOf("/"));
+      for (const [args, line] of [
+        // the folder below the list's: 1,939 characters as JSON, named
+        [{ folder: above }, new RegExp(`\\n\\+\\d+ more: \\d+ in ${folder}\\. Continue with after "`)],
+        // the folders below the list's: 2,183 each, none named, all counted
+        [{ folder }, /\n\+(\d+) more: \1 in \d+ folders\. Continue with after "/],
+      ] as const) {
+        const answer = await plugin.call("list_models", args);
+        const label = `a list below ${args.folder.length} characters`;
+        assert.equal(answer.isError, false, label);
+        // not assert.match: its message would carry the whole answer
+        assert.ok(line.test(answer.text), `${label}: the more line`);
+        assert.ok(answer.text.length < 50_000, `${label}: the text, ${answer.text.length} characters`);
+        assert.ok(json(answer.structured) < 50_000, `${label}: structuredContent, ${json(answer.structured)}`);
+      }
+    } finally {
+      await plugin.close();
+    }
+  },
+);
 
 test("list_models over stdio: a folder narrows it, named in the head line and in structuredContent", async () => {
   const root = realpathSync.native(repo);

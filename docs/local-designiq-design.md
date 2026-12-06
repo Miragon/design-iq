@@ -857,7 +857,16 @@ saves a tool's result to a file and hands Claude only the file's path, and below
 of 25,000 tokens ([Claude Code MCP docs][doc-cc-mcp], checked 2026-12-06). A name and a summary
 are cut to 120 characters each, but a path is as long as the disk allows, so the list also stops
 before its rows would pass 40,000 characters as JSON (`LIST_MODELS_MAX_CHARS`; a row's text line
-is always shorter), which keeps an answer of long rows below the 50,000 too.
+is always shorter). The answer's own strings count against the same 40,000, as JSON and as often as
+the text or `structuredContent` repeats them: the root three times (the head line, the folder line
+and the note on a root outside the client's), the repository's id, the models folder, the list's
+`folder`, `after` and the reason the models folder is not read once each, and the last row's path
+once more (it is `next`). The folders the "+N more" line names have 2,000 characters of their own
+(`LIST_MORE_CHARS`), and the rest of an answer (its words, keys and counts) stays below 2,000, so
+an answer of long paths stays below the 50,000 too. A list shows at least one model, though, so
+that `after` always moves on: when those strings and its first row together pass about 46,000
+characters (an `after` that long, or the long paths only Windows allows), the answer can pass the
+50,000.
 
 When it leaves models out, the head line says how many match and how many follow, and a line
 after the rows says where the rest lies, how to continue and how to narrow the list:
@@ -869,11 +878,13 @@ after the rows says where the rest lies, how to continue and how to narrow the l
 +41 more: 1 directly in the models folder, 10 in processes/sales, 30 in processes/support. Continue with after "processes/sales/s-049.owm" (the last path shown), or narrow the list with notation, or with folder (a folder inside the models folder, as these paths give it).
 ```
 
-That line names at most 10 places (`LIST_MORE_FOLDERS`): the models directly in the list's folder
-first, then the folders one level below it, by path; the others as "and N in M other folders". It
-offers `notation` only when the list holds every notation and its models are of more than one, and
-`folder` only when a model left out lies in a folder below the list's folder: the models of one
-notation directly in one folder are reached with `after` alone, and the line offers nothing else.
+That line names at most 10 places (`LIST_MORE_FOLDERS`) and 2,000 characters of their folders:
+the models directly in the list's folder first, then the folders one level below it, by path; the
+others as "and N in M other folders" ("N in M folders" when the first folder's name alone is
+longer). It offers `notation` only when the list holds every notation and its models are of more
+than one, and `folder` only when a model left out lies in a folder below the list's folder: the
+models of one notation directly in one folder are reached with `after` alone, and the line offers
+nothing else.
 `structuredContent` says `total`, `shown` and `more` on every answer, beside `modelsFolder` and the
 `notation`, `folder` and `after` the list was narrowed to, and when models were left out `next`
 (the `after` that lists them), `narrowWith` (`["notation", "folder"]`, or fewer), `moreIn`
