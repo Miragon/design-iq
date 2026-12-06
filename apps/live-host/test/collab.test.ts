@@ -39,6 +39,7 @@ import { DocSizeGuard } from "../src/domain/doc-size-guard.ts";
 import { installLogger, type LogLevel } from "../src/log.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
 import { tempDir } from "./temp-dir.ts";
+import { virtualClock } from "./virtual-clock.ts";
 
 const REPO: ConnectedRepo = {
   fullName: "acme/models",
@@ -160,7 +161,9 @@ test("onAuthenticate: who first, then the room: without a session every room is 
   assert.equal(await reasonOf("not a room"), SESSION_EXPIRED);
 });
 
-test("onAuthenticate: a refused join answers once the slowest connection's check time has passed since it began, asking about its own repository at most; a join let in asks for its own only and waits for nothing more (review of finding 17, review of the access cache)", async () => {
+test("onAuthenticate: a refused join answers once the slowest connection's check time has passed since it began, asking about its own repository at most; a join let in asks for its own only and waits for nothing more (review of finding 17, review of the access cache)", async (t) => {
+  // its times are a virtual clock's (test/virtual-clock.ts): exact, whatever the load
+  const clock = virtualClock(t);
   const s = session("nobody");
   const SECRET: ConnectedRepo = { ...REPO, fullName: "acme/secret" };
   const CHECK_TIME = 80;
@@ -194,14 +197,19 @@ test("onAuthenticate: a refused join answers once the slowest connection's check
     const join = hooks.onAuthenticate({ token: s.id, documentName: room });
     join.catch(() => {});
     await tick();
+    // the hidden repository's check takes 30 ms: its refusal still answers CHECK_TIME after the join began
+    t.mock.timers.tick(30);
     for (const answer of release.values()) answer();
     asked[room] = [...release.keys()];
-    const reason = await join.then(
-      () => "admitted",
-      (e: unknown) => (e as { reason?: string }).reason ?? "permission-denied",
+    const reason = await clock.run(
+      join.then(
+        () => "admitted",
+        (e: unknown) => (e as { reason?: string }).reason ?? "permission-denied",
+      ),
     );
     assert.equal(reason, "permission-denied", room);
-    assert.ok(performance.now() - began >= CHECK_TIME - 1, `${room}: refused after ${performance.now() - began} ms`);
+    const took = performance.now() - began;
+    assert.equal(took, CHECK_TIME, `${room}: refused after ${took} ms, not the check time`);
   }
   assert.deepEqual(asked["stranger/repo/processes/x.bpmn"], [], "a room of no connected repository asks nothing");
   assert.deepEqual(asked["acme/secret/processes/x.bpmn"], ["acme/secret"], "a hidden one its own repository only");
@@ -214,8 +222,9 @@ test("onAuthenticate: a refused join answers once the slowest connection's check
   const admitted = hooks.onAuthenticate({ token: s.id, documentName: ROOM });
   await tick();
   release.get("acme/models")?.();
-  assert.equal((await admitted).user.login, "nobody");
-  assert.ok(performance.now() - began < CHECK_TIME, "no refusal's wait");
+  assert.equal((await clock.run(admitted)).user.login, "nobody");
+  const took = performance.now() - began;
+  assert.equal(took, 0, `let in after ${took} ms: no refusal's wait`);
   assert.deepEqual([...release.keys()], ["acme/models"], "no other repository was asked about");
 });
 
