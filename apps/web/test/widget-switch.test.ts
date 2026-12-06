@@ -9,11 +9,12 @@
  * where a new model goes.
  */
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { test } from "node:test";
 
 import { roomName } from "@designiq/contracts/live";
 
-import { widgetCreateModel } from "../src/mcp-app/bridge.ts";
+import { reportSwitch, widgetCreateModel, widgetListModels } from "../src/mcp-app/bridge.ts";
 import { createWidgetLifecycle, type LifecycleDeps, type LifecycleState } from "../src/mcp-app/core/lifecycle.ts";
 import { widgetPorts } from "../src/mcp-app/core/ports.ts";
 import {
@@ -304,4 +305,47 @@ test("a model without a name is its file stem; the heading's article follows the
   assert.equal(withArticle("Wardley Map"), "a Wardley Map");
   assert.equal(withArticle("Event Storming board"), "an Event Storming board");
   assert.equal(withArticle("process"), "a process");
+});
+
+test("the hard rule: what the model hears of a switch and a create is a path and a folder, never the file or its name", async () => {
+  const canary = `DIQ-${randomBytes(12).toString("hex")}`;
+  const { lc, f, engine } = setup();
+  f.reply("get_model_content", (args) => ({
+    repo: ROOT,
+    path: args.path,
+    content: `title ${canary}\ncomponent ${canary} [0.5, 0.5]\n`,
+    baseVersion: "b1",
+  }));
+  f.reply("widget_list_models", () => ({
+    repo: ROOT,
+    root: "/work/maps",
+    models: [{ path: TWO, notation: "wardley", name: canary }],
+  }));
+  f.reply("widget_create_model", (args) => ({
+    repo: ROOT,
+    path: args.path,
+    version: "b1",
+    notation: "wardley",
+    root: "/work/maps",
+  }));
+  await lc.load({ path: ONE });
+  // the composition's steps (core/widget.ts): list, switch, report; create, report
+  const listed = await widgetListModels(f.app, { repo: ROOT, notation: "wardley" });
+  const opened = await switchModel(lc, { repo: ROOT, path: listed.models[0]!.path });
+  assert.equal(opened.ok, true);
+  if (opened.ok) reportSwitch(f.app, "opened", { path: opened.doc.path, root: listed.root });
+  const made = await createThenOpen(lc, () =>
+    widgetCreateModel(f.app, { repo: ROOT, path: "maps/three.owm", notation: "wardley" }),
+  );
+  assert.equal(made.ok, true);
+  if (made.ok) reportSwitch(f.app, "created", { path: made.doc.path, ...(made.root ? { root: made.root } : {}) });
+  engine.fire.dirty();
+  await lc.save();
+  await tick(0);
+  assert.deepEqual(f.contexts, [
+    `The user opened ${TWO} in the designIQ modeler, in the folder /work/maps.`,
+    "The user created maps/three.owm in the designIQ modeler, in the folder /work/maps.",
+    "User saved maps/three.owm in the modeler widget.",
+  ]);
+  assert.ok(!f.contexts.some((line) => line.includes(canary)));
 });
