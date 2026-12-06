@@ -339,7 +339,7 @@ export function emptyCopy(noun: string, kind: WidgetKind): EmptyCopy {
     kind === "bpmn"
       ? "Click the start event to add the next step, or pick a shape from the palette."
       : kind === "dmn"
-        ? "Name the input and the output in the table head, then click + under the table to add the first rule."
+        ? "Name the input and the output in the table head, then click the + at the left of the table to add the first rule."
         : defaultMessages.emptyHint;
   return { title: `This ${noun} is empty`, hint };
 }

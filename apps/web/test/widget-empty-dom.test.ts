@@ -39,7 +39,7 @@ test("the empty card names the model and how its engine adds the first element; 
     [
       "dmn",
       "This decision is empty",
-      "Name the input and the output in the table head, then click + under the table to add the first rule.",
+      "Name the input and the output in the table head, then click the + at the left of the table to add the first rule.",
     ],
     ["miragon", "This Event Storming board is empty", "Pick a tool from the palette to start."],
   ] as const) {
