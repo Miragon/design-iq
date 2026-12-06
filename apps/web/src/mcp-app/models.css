@@ -70,13 +70,27 @@
   text-overflow: ellipsis;
 }
 
+/* the folders give way first: the file name, which tells two models apart, stays whole */
 .models-path {
+  display: flex;
   grid-column: 1;
-  overflow: hidden;
+  min-width: 0;
   color: var(--muted-foreground);
   font-family: var(--designiq-font-mono);
   font-size: 11px;
   white-space: nowrap;
+}
+
+.models-dir {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.models-file {
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
   text-overflow: ellipsis;
 }
 

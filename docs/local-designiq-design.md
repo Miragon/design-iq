@@ -1137,7 +1137,8 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    `core/local.ts`); the Live Host's widgets keep their menu and cards. The menu starts with
    "Open…" and "New <noun>…" (no New in a viewer), and both open one panel
    (`models-panel.ts`). "Open…" lists `widget_list_models` sorted by path with a filter on path
-   and name; the open model is marked "Open now" and cannot be chosen; the arrow keys, Home, End
+   and name (a long path loses its folders first, never its file name, and shows whole on hover);
+   the open model is marked "Open now" and cannot be chosen; the arrow keys, Home, End
    and Enter work from the filter field (a combobox over a listbox), and the panel says when there
    is nothing to choose. "New <noun>…" asks for a name and shows the path it makes: the open
    model's folder and extension; a refusal of `widget_create_model` shows the server's message

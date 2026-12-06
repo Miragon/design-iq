@@ -173,11 +173,18 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     rows = pickerRows(models, deps.current(), filter.value);
     list.replaceChildren(
       ...rows.map((row, i) => {
+        // a long path loses its folders first, never the file name that tells two models apart
+        const cut = row.path.lastIndexOf("/") + 1;
         const li = h(
           "li",
-          { id: optionId(i), role: "option", class: "models-option", "aria-selected": "false" },
+          { id: optionId(i), role: "option", class: "models-option", "aria-selected": "false", title: row.path },
           h("span", { class: "models-name" }, row.name ?? modelStem(row.path, notation)),
-          h("span", { class: "models-path" }, row.path),
+          h(
+            "span",
+            { class: "models-path" },
+            cut > 0 ? h("span", { class: "models-dir" }, row.path.slice(0, cut)) : undefined,
+            h("span", { class: "models-file" }, row.path.slice(cut)),
+          ),
           row.current ? h("span", { class: "models-tag" }, "Open now") : undefined,
         );
         if (row.current) li.setAttribute("aria-disabled", "true");

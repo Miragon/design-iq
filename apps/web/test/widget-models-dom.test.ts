@@ -173,6 +173,23 @@ test("Open… lists the notation's models by path, the open one marked and not s
   p.close();
 });
 
+test("a long path keeps its file name in view: the folder part is cut, the file name never, the full path on hover", async () => {
+  const deep = "processes/order-management/fulfilment/ship-order.bpmn.owm";
+  const p = await panelOf({ models: [{ path: deep, notation: "wardley", name: "Ship order" }, MODELS[2]!] });
+  p.panel.showOpen();
+  await tick();
+  // maps/one.owm (open now) sorts first
+  const row = p.$<HTMLElement>('#models [role="option"]:not([aria-disabled])')!;
+  assert.equal(row.getAttribute("title"), deep, "the full path on hover");
+  const path = row.querySelector<HTMLElement>(".models-path")!;
+  assert.equal(path.textContent, deep, "screen readers read the whole path");
+  assert.equal(path.querySelector(".models-dir")?.textContent, "processes/order-management/fulfilment/");
+  assert.equal(path.querySelector(".models-file")?.textContent, "ship-order.bpmn.owm", "the part that is never cut");
+  const top = p.options().find((o) => o.disabled)!;
+  assert.equal(top.text, "onemaps/one.owmOpen now");
+  p.close();
+});
+
 test("the picker: a click on the open model does nothing; Escape closes it and the focus goes back to the menu button", async () => {
   const p = await panelOf();
   p.panel.showOpen();
