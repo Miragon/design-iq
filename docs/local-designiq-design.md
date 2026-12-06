@@ -818,7 +818,8 @@ disk, nothing outside), as a connector directory's review reads them. A tool tha
 `edit_model`, `layout_model`, `save_model_content` and `save_decision_tests` replace a model's
 bytes, and `create_model`, `import_model` and `init_content_repo`, which never write over a file
 (so they are also idempotent: the same file imported again is "already imported"), still write to
-the user's disk. `use_folder` writes no file but changes the
+the user's disk, as the modeler's `widget_create_model` does (not marked idempotent: its repeat is
+refused). `use_folder` writes no file but changes the
 folder later calls use, so it is neither. `test/server.test.ts` holds every registered tool to
 this table.
 
@@ -1063,6 +1064,26 @@ baseVersion}`; `save_model_content` returns `{ok: true, path, baseVersion, warni
 `version` and `currentVersion` are not kept. No model-visible tool has these names, and no
 description points the model to them.
 
+Two more are the modeler's own "Open…" and "New …" (B2, 2026-12-06), on the same terms: the key,
+the app-only error policy, the `mcpb` kind only. They carry no file text; they are app-only
+because the model has its own tools for both (`list_models`, `create_model`). Their wire types
+live beside the others in `@designiq/contracts/live-host`, so a Live Host can implement them later.
+
+- `widget_list_models {widgetKey, repo, root?, notation}` answers
+  `WidgetListModelsWire {repo, root, models: [{path, notation, name}]}`: the models of exactly
+  that notation in the models folder, from the scan `list_models` reads (sorted by path, one per
+  notation and stem, so the same duplicates rule), each with its own name (`null` when it has
+  none or does not read).
+- `widget_create_model {widgetKey, repo, root?, notation, path, title?}` writes the starter text
+  `create_model` writes, gated exactly as `create_model` (the models folder, the path gate,
+  [names Windows cannot hold](#path-gate), `O_EXCL`, never over a file), and answers
+  `WidgetCreateModelWire {repo, path, version, notation, root}`. A write needs the root id the
+  widget loaded from, as `save_model_content` does. Its log line names the path and the root
+  only, never the title.
+
+The `notation` is required, and one no modeler opens (Markdown, the board) is refused; a create
+whose path has another notation's extension is refused (`path/wrong-notation`), as a read is.
+
 **Not registered:** the todo tools, `mint_ws_ticket`, release and git tools.
 
 ### Tool names
@@ -1306,11 +1327,11 @@ and the modelers on Windows are not checked yet.** The docs page, the README and
 description say exactly that, and say "the tools work" only once a green run backs it. The manifest
 lists `win32` (2026-12-05), so the checks below can run on the released file. `local-windows` runs
 `test:portable` (folder, path gate, lock, create, write path, widget key, the two-process race,
-models, both servers' sessions, places, recent folders, line endings, `windows-*` and the smoke
-test on the `.mcpb`), the notations' and content-core's tests, on Node 24, with the line endings as
-committed. It leaves out the guard and plugin suites, which
-belong to the plugin kind and parse POSIX shells. The win32 branches below are also tested on
-Linux with the platform and the path flavour injected.
+models, both servers' sessions, places, recent folders, line endings, import, the modeler's list
+and create, `windows-*` and the smoke test on the `.mcpb`), the notations' and content-core's
+tests, on Node 24, with the line endings as committed. It leaves out the guard and plugin suites,
+which belong to the plugin kind and parse POSIX shells. The win32 branches below are also tested
+on Linux with the platform and the path flavour injected.
 
 Before the job's first run, its suites ran with Windows' own Node (24.23.0, `node.exe` under Wine
 10 on Linux, 2026-12-05): Windows' path module, drive letters, `USERPROFILE` and the working
