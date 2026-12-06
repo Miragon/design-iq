@@ -132,8 +132,9 @@ when you name that folder.
 It never reads a file in a private place, where programs keep their settings and keys: a hidden
 folder or file, whose name starts with a dot (`~/.ssh`, `~/.claude`, `~/.config`, or `.notes.md`
 anywhere), and `~/Library` on a Mac or `AppData` on Windows, also when a link leads there. Your
-cloud drives on a Mac are not private: a file in iCloud Drive or in a folder of
-`~/Library/CloudStorage` (OneDrive, Dropbox, Google Drive, Box) comes in. A yes in the chat does
+cloud drives on a Mac are not private: a file in iCloud Drive, also in an app's folder there
+(Obsidian, Pages), or in a folder of `~/Library/CloudStorage` (OneDrive, Dropbox, Google Drive,
+Box) comes in. A yes in the chat does
 not change this. Copy the file to another folder, for example Downloads, then import it from there.
 
 Claude sees the outline of the imported model, never the file's text. Do not attach a model file

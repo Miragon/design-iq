@@ -216,8 +216,20 @@ test("a private place: a hidden folder or file anywhere on the path, Library or 
   assert.equal(mac("/Users/me/Library/Mobile Documents/com~apple~CloudDocs/order.bpmn"), undefined, "iCloud Drive");
   assert.equal(mac("/Users/me/Library/CloudStorage/OneDrive-Personal/Models/order.bpmn"), undefined, "OneDrive");
   assert.equal(mac("/Users/me/library/cloudstorage/Dropbox/order.bpmn"), undefined, "in any letter case");
+  // an app's folder in iCloud Drive (Obsidian, Pages, ...) is its container's Documents folder, which Finder shows there
+  const vault = "/Users/me/Library/Mobile Documents/iCloud~md~obsidian/Documents";
+  assert.equal(mac(`${vault}/vault/note.md`), undefined, "Obsidian's folder in iCloud Drive");
+  assert.equal(mac("/Users/me/Library/Mobile Documents/com~apple~Pages/Documents/order.bpmn"), undefined, "Pages'");
+  assert.equal(mac("/Users/me/library/mobile documents/ICLOUD~MD~OBSIDIAN/documents/n.md"), undefined, "any case");
+  assert.deepEqual(mac(`${vault}/vault/.obsidian/x.md`), folder(".obsidian"), "a hidden folder in it still is");
   assert.deepEqual(mac("/Users/me/Library/Mobile Documents/iCloud~md~obsidian/n.md"), { place: "Library" }, "an app's");
+  assert.deepEqual(
+    mac("/Users/me/Library/Mobile Documents/iCloud~md~obsidian/Library/n.md"),
+    { place: "Library" },
+    "the rest of an app's container, which Finder does not show",
+  );
   assert.deepEqual(mac("/Users/me/Library/Mobile Documents/order.bpmn"), { place: "Library" });
+  assert.deepEqual(mac("/Users/me/Library/Mobile Documents/Documents/order.bpmn"), { place: "Library" }, "no app");
   assert.deepEqual(mac("/Users/me/Library/CloudStorage/Dropbox/.dropbox.cache/a.bpmn"), folder(".dropbox.cache"));
   assert.deepEqual(mac("/users/ME/library/x.bpmn"), { place: "Library" }, "a home folder spelled in another case");
   assert.equal(posix("/users/ME/library/x.bpmn", ["/Users/me"]), undefined, "where letter case counts, another folder");
@@ -863,20 +875,23 @@ test("a source below Library or AppData in the home folder, in any letter case, 
   }
 });
 
-test("the cloud drives a Mac keeps in ~/Library come in: iCloud Drive, and the File Provider's OneDrive, Dropbox, ...", async () => {
+test("the cloud drives a Mac keeps in ~/Library come in: iCloud Drive and its app folders, and the File Provider's OneDrive, Dropbox, ...", async () => {
   const home = homeDir();
   const icloud = put(home, "Library/Mobile Documents/com~apple~CloudDocs/order.bpmn", bpmnProcess("order", "Order"));
   put(home, "Library/CloudStorage/OneDrive-Personal/Models/plan.bpmn", bpmnProcess("plan", "Plan"));
-  const app = put(home, "Library/Mobile Documents/iCloud~md~obsidian/Documents/note.md", "# Note\n");
+  // Obsidian's folder in iCloud Drive, as Finder's "Copy as Pathname" names a note in it
+  const vault = put(home, "Library/Mobile Documents/iCloud~md~obsidian/Documents/vault/note.md", "# Note\n");
+  const container = put(home, "Library/Mobile Documents/iCloud~md~obsidian/state.md", "# State\n");
   const im = importer(makeRepo(), source(), home);
   assert.equal((await im.run({ source: icloud })).path, "processes/order.bpmn", "iCloud Drive");
   const onedrive = await im.run({ source: "~/Library/CloudStorage/OneDrive-Personal/Models/plan.bpmn" });
   assert.equal(onedrive.path, "processes/plan.bpmn", "a File Provider's folder");
-  // an app's own iCloud container is no cloud drive the user browses
-  const refused = await im.refused({ source: app });
+  assert.equal((await im.run({ source: vault })).path, "processes/note.md", "an app's folder in iCloud Drive");
+  // the rest of an app's iCloud container, outside its Documents folder, is no folder the user browses
+  const refused = await im.refused({ source: container });
   assert.equal(refused.code, "import/private-place");
-  assert.deepEqual(refused.facts, { source: app, place: "Library" });
-  assert.deepEqual(files(im.root), ["order.bpmn", "plan.bpmn"]);
+  assert.deepEqual(refused.facts, { source: container, place: "Library" });
+  assert.deepEqual(files(im.root), ["note.md", "order.bpmn", "plan.bpmn"]);
 });
 
 test(

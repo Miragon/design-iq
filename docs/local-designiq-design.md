@@ -915,9 +915,11 @@ The source, in this order (`src/domain/import-rules.ts`, `src/application/import
    the home folder, in any letter case and on every platform, so the rule is tested everywhere.
    The cloud drives a Mac keeps there are no private place, as the user's own files live in them
    and Finder's "Copy … as Pathname" gives these paths: iCloud Drive
-   (`~/Library/Mobile Documents/com~apple~CloudDocs`) and the File Provider's folders
+   (`~/Library/Mobile Documents/com~apple~CloudDocs`), an app's folder in it, which is the
+   `Documents` folder of the app's container (`~/Library/Mobile Documents/iCloud~md~obsidian/Documents`
+   for Obsidian, `com~apple~Pages/Documents` for Pages), and the File Provider's folders
    (`~/Library/CloudStorage`: OneDrive, Dropbox, Google Drive, Box); a hidden folder or file in
-   them still is one. The user decides: no yes in the chat lifts the rule, the user copies the
+   them still is one, and so is the rest of an app's container, which Finder does not show. The user decides: no yes in the chat lifts the rule, the user copies the
    file to another folder first, and the refusal says so. It is asked twice (`privatePlace` in
    `import-rules.ts`): of the path as given, before the disk is asked anything, and of the real
    path the look finds, compared with the home folder as given and by its real path, before

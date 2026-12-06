@@ -157,9 +157,17 @@ const SETTINGS_FOLDERS: ReadonlyMap<string, "Library" | "AppData"> = new Map([
   ["library", "Library"],
   ["appdata", "AppData"],
 ]);
-/** the cloud drives a Mac keeps below ~/Library, in lower case: iCloud Drive, and the File Provider's (OneDrive, Dropbox, ...) */
+/** any one folder name, in a cloud drive's path (CLOUD_DRIVES) */
+const ANY_FOLDER = "*";
+/**
+ * The cloud drives a Mac keeps below ~/Library, in lower case: iCloud Drive, an
+ * app's folder in it (Obsidian, Pages, ...: the Documents folder of the app's
+ * container, which Finder shows in iCloud Drive), and the File Provider's
+ * (OneDrive, Dropbox, ...).
+ */
 const CLOUD_DRIVES: readonly (readonly string[])[] = [
   ["library", "mobile documents", "com~apple~clouddocs"],
+  ["library", "mobile documents", ANY_FOLDER, "documents"],
   ["library", "cloudstorage"],
 ];
 
@@ -171,8 +179,10 @@ const CLOUD_DRIVES: readonly (readonly string[])[] = [
  * anything below the first folder below a home folder named Library or AppData, in
  * any letter case and on every platform. The cloud drives a Mac keeps there are no
  * such place (Finder's "Copy as Pathname" gives these paths): iCloud Drive
- * (Library/Mobile Documents/com~apple~CloudDocs) and the File Provider's folders
- * (Library/CloudStorage); a hidden folder or file within them still is.
+ * (Library/Mobile Documents/com~apple~CloudDocs), an app's folder in it
+ * (Library/Mobile Documents/<the app's container>/Documents) and the File
+ * Provider's folders (Library/CloudStorage); a hidden folder or file within them
+ * still is, and so is the rest of an app's container.
  *
  * `homes` are the home folder as given and by its real path (a link, macOS's /var
  * that is /private/var); a relative or empty one is left out. `caseInsensitive`
@@ -193,7 +203,9 @@ export function privatePlace(
     const below = rel.split(p.sep).map((s) => s.toLowerCase());
     const place = SETTINGS_FOLDERS.get(below[0] ?? "");
     if (place === undefined || below.length < 2) continue;
-    const cloud = CLOUD_DRIVES.some((drive) => drive.every((name, i) => below[i] === name));
+    const cloud = CLOUD_DRIVES.some((drive) =>
+      drive.every((name, i) => i < below.length && (name === ANY_FOLDER || below[i] === name)),
+    );
     if (!cloud) return { place };
   }
   const segments = path.split(p.sep === "\\" ? /[\\/]/ : "/").filter((s) => s !== "");
