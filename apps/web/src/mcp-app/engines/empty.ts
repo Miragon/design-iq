@@ -4,7 +4,8 @@
  * is empty, any element the user added is not. Read STRUCTURALLY off what
  * bpmn-js and dmn-js hand out (the element registry, the definitions), so
  * node --test checks the rules without a canvas; the Miragon renderers ask
- * their element surface (engines/miragon.ts).
+ * their element surface and judge the text they export (engines/miragon.ts),
+ * since the surface lists addressable elements only.
  *
  * DOM-free (`.ts` relative imports): node --test loads it.
  */
@@ -75,4 +76,33 @@ export function dmnIsEmpty(definitions: DmnDefinitionsLike | undefined): boolean
     inputs.every((i) => blank(i.inputExpression?.text) && blank(i.label)) &&
     outputs.every((o) => blank(o.name) && blank(o.label))
   );
+}
+
+/**
+ * The five Miragon notations, by the canonical text the renderer exports:
+ * their element surfaces list addressable elements only and leave out what
+ * the user placed beside them (Wardley's notes and attitudes, Event
+ * Storming's notes and drawings), so the text decides. A DSL (Wardley, Event
+ * Storming) is empty when every line is its `title`, a JSON document (Team
+ * Topology, Context Map, Value Chain) when every list at its top is. Anything
+ * else, a setting such as a map's size included, is not empty: the card never
+ * calls a model empty that holds something.
+ */
+export function miragonTextIsEmpty(text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed.startsWith("{")) {
+    let doc: unknown;
+    try {
+      doc = JSON.parse(trimmed);
+    } catch {
+      return false;
+    }
+    if (doc === null || typeof doc !== "object" || Array.isArray(doc)) return false;
+    return Object.values(doc).every((value) => !Array.isArray(value) || value.length === 0);
+  }
+  const lines = trimmed
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+  return lines.length > 0 && lines.every((line) => /^title(\s|$)/.test(line));
 }

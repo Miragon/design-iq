@@ -25,6 +25,7 @@ import { attachPresenceCanvas } from "../../lib/presence-canvas.ts";
 import type { LoadedMiragonRenderer, MiragonModeler, MiragonRendererSpec } from "../../notations/miragon/spec.ts";
 import type { EngineOptions, Insets, LiveBindHooks, WidgetEngine } from "../core/engine.ts";
 import { type DiagramView, diagramView, keepWheelZoomDirection } from "./diagram-js.ts";
+import { miragonTextIsEmpty } from "./empty.ts";
 import { menuHostIn } from "./menu-host.ts";
 
 export interface MiragonEngine extends WidgetEngine {
@@ -103,8 +104,8 @@ export function mountMiragonEngine(
       return modeler.exportText();
     },
     onDirty: (cb: () => void): (() => void) => modeler.onContentChanged(cb),
-    // the starter texts hold a title and no element
-    isEmpty: (): boolean => modeler.elements.list().length === 0,
+    // the starter texts hold a title and nothing else: no element, and nothing the surface leaves out
+    isEmpty: (): boolean => modeler.elements.list().length === 0 && miragonTextIsEmpty(modeler.exportText()),
     selectedElementId(): string | undefined {
       const selected = modeler.elements.selection();
       return selected.length === 1 ? selected[0] : undefined;

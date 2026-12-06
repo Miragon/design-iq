@@ -9,10 +9,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { templateFor } from "@designiq/notations/templates";
+
 import { emptyCopy } from "../src/mcp-app/core/feedback.ts";
 import { createWidgetLifecycle, type LifecycleDeps } from "../src/mcp-app/core/lifecycle.ts";
 import { widgetPorts } from "../src/mcp-app/core/ports.ts";
-import { bpmnIsEmpty, dmnIsEmpty } from "../src/mcp-app/engines/empty.ts";
+import { bpmnIsEmpty, dmnIsEmpty, miragonTextIsEmpty } from "../src/mcp-app/engines/empty.ts";
 import { fakeApp, fakeChrome, fakeClaim, type FakeEngine, fakeEngine, fakeMounts, TIMING } from "./fakes.ts";
 
 // ── BPMN: the element registry ──────────────────────────────────────────────
@@ -77,6 +79,40 @@ test("DMN: create_model's starter (one decision, an empty table, no rules) is em
   assert.equal(dmnIsEmpty(defs(table(), { artifact: [{ $type: "dmn:TextAnnotation" }] })), false, "an annotation");
   assert.equal(dmnIsEmpty(defs({ $type: "dmn:LiteralExpression" })), false, "a literal expression");
   assert.equal(dmnIsEmpty(undefined), false, "nothing imported");
+});
+
+// ── the five Miragon notations: the text the renderer exports ─────────────────
+
+test("Miragon: a text that holds only its title is empty; a note, an attitude, a drawing, any entry is not", () => {
+  for (const notation of ["wardley", "event-storming", "team-topology", "context-map", "value-chain"]) {
+    assert.equal(
+      miragonTextIsEmpty(templateFor(notation, "new-model", "New model")!),
+      true,
+      `${notation}: the starter`,
+    );
+  }
+  assert.equal(miragonTextIsEmpty("title Tea shop\r\n\r\n"), true, "CRLF and blank lines");
+  // what the renderers' element surfaces leave out: Wardley's notes and attitudes, Event Storming's notes and lines
+  for (const line of [
+    "note Ask finance first [0.5, 0.5]",
+    "pioneers [0.9, 0.1, 0.7, 0.3]",
+    "line [[100,100],[200,150],[180,240]] (dashed)",
+    "component Tea [0.5, 0.5]",
+    "size [1200, 800]",
+  ]) {
+    assert.equal(miragonTextIsEmpty(`title New model\n${line}\n`), false, line);
+  }
+  assert.equal(miragonTextIsEmpty("note Ask finance first [0.5, 0.5]\n"), false, "no title, one note");
+  const tt = JSON.parse(templateFor("team-topology", "t", "Teams")!) as Record<string, unknown[]>;
+  assert.equal(miragonTextIsEmpty(JSON.stringify({ ...tt, annotations: [] })), true, "an empty list is still empty");
+  assert.equal(
+    miragonTextIsEmpty(JSON.stringify({ ...tt, annotations: [{ id: "a1", text: "Ask platform" }] })),
+    false,
+    "an annotation",
+  );
+  assert.equal(miragonTextIsEmpty(JSON.stringify({ ...tt, nodes: [{ id: "team" }] })), false, "a team");
+  for (const odd of ["", "   ", "{ not json", "[]", "null"])
+    assert.equal(miragonTextIsEmpty(odd), false, JSON.stringify(odd));
 });
 
 // ── the copy ────────────────────────────────────────────────────────────────
