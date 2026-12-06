@@ -280,6 +280,11 @@ test("widget_create_model refuses another notation's file, a path out of the mod
     ["a traversal", { notation: "wardley", path: "processes/../escape.owm" }, /contains "\.\."/],
     ["an absolute path", { notation: "wardley", path: join(repo, "processes/abs.owm") }, /is an absolute path/],
     ["an existing path", { notation: "wardley", path: "processes/tea.owm" }, /exists already/],
+    [
+      "the file name of another map",
+      { notation: "wardley", path: "processes/c/second.owm" },
+      /^processes\/c\/second\.owm would have the same file name as processes\/b\/second\.wmap, and only one of the two could be opened\. Choose another name\.$/,
+    ],
     ["a device name", { notation: "wardley", path: "processes/con.owm" }, /device name CON/],
     ["a colon", { notation: "wardley", path: "processes/a:b.owm" }, /Windows does not allow/],
     ["a trailing dot", { notation: "wardley", path: "processes/maps./x.owm" }, /ends in a dot or a space/],

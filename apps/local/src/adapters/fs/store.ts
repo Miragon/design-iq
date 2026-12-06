@@ -35,7 +35,7 @@ import { dirname } from "node:path";
 import { baseVersionOf, contentGate, type RefContext, sizeRefusal } from "@designiq/content-core";
 import { isBusyError, ReplaceBusyError, replaceFile, WINDOWS_RENAME_DELAYS_MS } from "@designiq/content-core/replace";
 import type { ContentConflictWire } from "@designiq/contracts/live-host";
-import { byId } from "@designiq/notations";
+import { byExtension, byId, modelStem } from "@designiq/notations";
 import { docCodecForPath } from "@designiq/notations/codecs";
 import { scanModels } from "@designiq/notations/content";
 import { parseDSL, patchDSL } from "@miragon/wardley-dsl";
@@ -213,6 +213,17 @@ export class FileContentStore implements ContentStore {
     const tooLarge = sizeRefusal(content, this.#maxBytes);
     if (tooLarge) return { ok: false, refused: tooLarge };
     const file = gatePath(repo, path, { intent: "create" });
+    // stems are unique per notation: a second file with this one would shadow a model or be shadowed itself
+    const other = await this.#sameName(repo, path);
+    if (other !== undefined) {
+      throw new Refusal(
+        "path/same-name",
+        `Refused: ${path} would have the notation and the file name of ${other}, and list_models keeps only one ` +
+          "of the two. Pass another path.",
+        undefined,
+        { path, other },
+      );
+    }
     const gate = await this.#gate(repo, path, content, options.lint ?? "block");
     if (!gate.ok) {
       const { findings, ...refused } = gate;
@@ -354,6 +365,14 @@ export class FileContentStore implements ContentStore {
       if (!(e instanceof ReplaceBusyError)) throw e;
       throw busyRefusal(file.path, e.attempts, e.errno, e.waitedMs);
     }
+  }
+
+  /** the listed model (else a shadowed one) of `path`'s notation whose file stem `path` has, if any */
+  async #sameName(repo: ContentRepo, path: string): Promise<string | undefined> {
+    const notation = byExtension(path)?.id;
+    const id = modelStem(path);
+    const listing = await this.list(repo);
+    return [...listing.models, ...listing.duplicates].find((m) => m.notation === notation && m.id === id)?.path;
   }
 
   /** a new file: its folders, then the file itself, whole or not at all and never over an existing one */

@@ -87,6 +87,46 @@ test("create_model titles a model by its stem when no title is given, and refuse
   );
 });
 
+test("create_model never makes a second model of a notation with a file name another one has, in any folder", async () => {
+  const ctx = contextFor(
+    makeRepo({
+      "processes/tea.owm": "title Tea shop\n",
+      "processes/a/cup.owm": "title Cup\n",
+      "processes/b/cup.wmap": "title Shadowed cup\n",
+    }),
+  );
+  const cases: Array<[string, string]> = [
+    ["processes/maps/tea.owm", "processes/tea.owm"],
+    ["processes/tea.wmap", "processes/tea.owm"],
+    // a stem two files have already: the one list_models keeps is named
+    ["processes/c/cup.owm", "processes/a/cup.owm"],
+  ];
+  for (const [path, other] of cases) {
+    await assert.rejects(
+      createModel(ctx, { path }),
+      (e) =>
+        e instanceof Refusal &&
+        e.code === "path/same-name" &&
+        e.message.includes(other) &&
+        JSON.stringify(e.facts) === JSON.stringify({ path, other }),
+      path,
+    );
+    assert.throws(() => readFileSync(join(ctx.repo.root, path)), /ENOENT/, `${path}: nothing written`);
+  }
+  // the path gate speaks first: a path outside the models folder is refused as that
+  await assert.rejects(
+    createModel(ctx, { path: "elsewhere/tea.owm" }),
+    (e) => e instanceof Refusal && e.code === "path/outside-models",
+  );
+  // another notation's stem is its own namespace (order.bpmn beside order.dmn)
+  assert.equal((await createModel(ctx, { path: "processes/tea.storm" })).path, "processes/tea.storm");
+  assert.deepEqual(
+    (await listModels(ctx, { notation: "wardley" })).models.map((m) => m.path),
+    ["processes/a/cup.owm", "processes/tea.owm"],
+    "the maps the user had stay listed",
+  );
+});
+
 test("get_model_content, save_model_content and model_version answer in the Live Host's shapes", async () => {
   const ctx = contextFor(makeRepo({ "processes/order.bpmn": bpmnProcess() }));
   const path = "processes/order.bpmn";

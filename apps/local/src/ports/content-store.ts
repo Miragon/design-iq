@@ -126,7 +126,9 @@ export interface ContentStore {
     request: Pick<SaveRequest, "content" | "lint" | "wardley">,
   ): Promise<CheckOutcome>;
   /**
-   * A new model file (O_EXCL, never over an existing one), through the save gate with lint "block" unless
+   * A new model file (O_EXCL, never over an existing one, and never with the notation and the file stem of
+   * another model file of the models folder: `path/same-name`, whose facts name the `other` path), through
+   * the save gate with lint "block" unless
    * `options.lint` is "warn" (import_model: a file with validator ERRORs lands and they are reported); a
    * structured notation's strict read refuses whatever `lint` says
    */
