@@ -118,8 +118,10 @@ A modeler moves on to another model of its notation without a new chat message: 
 with "Open…" (the folder's models of that notation, through the app-only `widget_list_models`)
 and "New <noun>…" (a name in the open model's folder, through `widget_create_model`, which writes
 `create_model`'s starter and never over a file). It saves the open model first and stays on it
-when that save does not go through. Claude hears the path and the folder of the model it shows
-now, nothing of the file. A model that holds only its starter shows an empty card until the first
+when that save does not go through. It tells the model the path and the folder of the model it
+shows now, nothing of the file, through `ui/update-model-context`, which Claude Desktop is
+reported not to pass on (claude-ai-mcp#826): the docs ask the user to name the model when asking
+Claude about it. A model that holds only its starter shows an empty card until the first
 edit, and a model whose file was moved or deleted outside the modeler shows a card that offers
 both ways on and saves nothing until the file is back. The widget side is item 9 of the design's
 [widget changes](../../docs/local-designiq-design.md#widget-changes).

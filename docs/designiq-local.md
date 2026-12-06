@@ -186,9 +186,11 @@ entries:
 
 Before it opens the other model, the modeler saves the one you worked on. When that save does not
 go through (no connection, a change of Claude's that waits for your decision on its card, a save
-that failed), the model stays open and the modeler says why, so no change is lost. Claude hears
-the path of the model you opened or created and the folder it is in, never its content; it reads
-the model through its outline when you ask about it.
+that failed), the model stays open and the modeler says why, so no change is lost. The modeler
+tells Claude the path of the model you opened or created and the folder it is in, never its
+content, where your client passes such notes on to Claude; Claude Desktop is reported not to
+([claude-ai-mcp#826](https://github.com/anthropics/claude-ai-mcp/issues/826)). So name the model
+when you ask Claude about it: Claude then reads it through its outline.
 
 ### An empty model
 
