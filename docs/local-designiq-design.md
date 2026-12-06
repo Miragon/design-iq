@@ -1140,7 +1140,10 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    and Enter work from the filter field (a combobox over a listbox), and the panel says when there
    is nothing to choose. "New <noun>…" asks for a name and shows the path it makes: the open
    model's folder and extension; a refusal of `widget_create_model` shows the server's message
-   and keeps the name. A switch or a create first runs `flushNow`: when the canvas does not end
+   and keeps the name. A name that is taken (the file exists, also when another create came
+   first, or another model of the notation has the stem) is refused in the form's own words,
+   such as "`<path>` exists already. Choose another name.": they name no tool, since the user
+   sees none. A switch or a create first runs `flushNow`: when the canvas does not end
    saved (a conflict, no connection, a refused save) the model stays open with the reason, so no
    unsaved work is dropped. Then it runs `lifecycle.load` on the other path and root. The model
    hears one context line, "The user opened (or created) `<path>` in the designIQ modeler, in the

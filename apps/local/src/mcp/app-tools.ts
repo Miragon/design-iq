@@ -142,6 +142,10 @@ function checkModeler(notation: string): void {
  */
 function inFormWords(e: unknown, path: string): unknown {
   if (!(e instanceof Refusal)) return e;
+  // the path gate's look, or the create's own O_EXCL when another create came first
+  if (e.code === "path/exists") {
+    return new Refusal(e.code, e.message, `${path} exists already. Choose another name.`, e.facts ?? { path });
+  }
   if (e.code === "path/same-name" && typeof e.facts?.other === "string") {
     return new Refusal(
       e.code,
