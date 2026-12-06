@@ -24,7 +24,8 @@
  * widgetPlan). The model hears of a save in one bounded line (savedReport).
  * Its modeler lists the models of its own notation and creates one there
  * (widget_list_models, widget_create_model: "Open…" and "New …"), two more
- * app-only calls the Live Host does not register yet.
+ * app-only calls the Live Host does not register yet; after either the model
+ * hears which file the widget shows now in one bounded line (switchReport).
  */
 import type {
   ContentWire,
@@ -201,6 +202,9 @@ export const widgetCreateModel = (
   ref: Omit<WidgetCreateModelArgs, "widgetKey">,
 ): Promise<WidgetCreateModelWire> => call(app, "widget_create_model", { ...ref });
 
+/** a control character would start a line of its own in the model's context */
+const oneLine = (text: string): string => text.replace(/[\p{Cc}\u2028\u2029]/gu, " ");
+
 /** the most a designIQ local save report may hold, in UTF-8 bytes */
 export const SAVE_REPORT_MAX_BYTES = 1024;
 
@@ -213,14 +217,36 @@ export function savedReport(doc: { repo: string; path: string }, local: boolean)
   if (!local) return `User saved ${doc.repo}/${doc.path} in the modeler widget.`;
   const head = "User saved ";
   const tail = " in the modeler widget.";
-  // a control character would start a line of its own in the model's context
-  const path = doc.path.replace(/[\p{Cc}\u2028\u2029]/gu, " ");
+  const path = oneLine(doc.path);
   return `${head}${clipUtf8(path, SAVE_REPORT_MAX_BYTES - utf8Bytes(head + tail))}${tail}`;
 }
 
 /** tell the model a save landed — it re-reads instead of trusting stale text */
 export const reportSaved = (app: App, doc: { repo: string; path: string }, local: boolean): void =>
   void app.updateModelContext({ content: [{ type: "text", text: savedReport(doc, local) }] });
+
+/** the most of the folder a switch report repeats, in UTF-8 bytes: the path gets the rest */
+const SWITCH_ROOT_MAX_BYTES = 300;
+
+/**
+ * What the model hears after the user opened another model or created one
+ * in designIQ local's modeler (ui/update-model-context, as the save report):
+ * one line, "The user opened <path> in the designIQ modeler, in the folder
+ * <root>.", never longer than SAVE_REPORT_MAX_BYTES. The path and the folder
+ * only: no root id, no model name and no word of the file, so the model
+ * reads the model through its own tools (get_outline).
+ */
+export function switchReport(kind: "opened" | "created", doc: { path: string; root?: string }): string {
+  const head = `The user ${kind} `;
+  const verb = " in the designIQ modeler";
+  const root = doc.root ? clipUtf8(oneLine(doc.root), SWITCH_ROOT_MAX_BYTES) : undefined;
+  const tail = root !== undefined ? `${verb}, in the folder ${root}.` : `${verb}.`;
+  return `${head}${clipUtf8(oneLine(doc.path), SAVE_REPORT_MAX_BYTES - utf8Bytes(head + tail))}${tail}`;
+}
+
+/** tell the model which model the widget shows now (designIQ local's Open… and New …) */
+export const reportSwitch = (app: App, kind: "opened" | "created", doc: { path: string; root?: string }): void =>
+  void app.updateModelContext({ content: [{ type: "text", text: switchReport(kind, doc) }] });
 
 const encoder = new TextEncoder();
 const utf8Bytes = (text: string): number => encoder.encode(text).length;
