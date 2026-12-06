@@ -1254,7 +1254,14 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    and name (a long path loses its folders first, never its file name, and shows whole on hover);
    the open model is marked "Open now" and cannot be chosen; the arrow keys, Home, End
    and Enter work from the filter field (a combobox over a listbox), and the panel says when there
-   is nothing to choose. "New <noun>…" asks for a name and shows the path it makes: the open
+   is nothing to choose. When the answer left models out (`more`, past the server's 500), the
+   panel says "Showing `<shown>` of `<total>`. Type to filter." and the filter, once the typing
+   pauses (250 ms), asks `widget_list_models` again with its text as the `query`, so every model
+   stays reachable by typing; meanwhile it filters the rows it holds at once, says "Searching the
+   `<plural>` in this folder…" while none of them match, and shows only the newest request's
+   answer. A cleared filter shows the first answer again without a request. Without `more` the
+   picker filters its one answer, as before. The filter text goes to the server only, never into
+   the context line below. "New <noun>…" asks for a name and shows the path it makes: the open
    model's folder and extension; a refusal of `widget_create_model` shows the server's message
    and keeps the name. A name that is taken (the file exists, also when another create came
    first, or another model of the notation has the stem) is refused in the form's own words,

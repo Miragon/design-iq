@@ -78,9 +78,29 @@ const MODELS = [
 ];
 const tick = (ms = 0): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
+/** what widget_list_models answers over `models`: the query's matches (every word in the path or the name), the
+ *  first `cap` by path, and how many more */
+function serverList(models: typeof MODELS, cap: number, query = "") {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = [...models]
+    .sort((a, b) => (a.path < b.path ? -1 : 1))
+    .filter((m) => words.every((w) => `${m.path}\n${m.name ?? ""}`.toLowerCase().includes(w)));
+  return {
+    repo: "models@1a2b3c4d",
+    root: "/w",
+    models: matches.slice(0, cap),
+    more: Math.max(0, matches.length - cap),
+  };
+}
+
 async function panelOf(
   o: {
     models?: typeof MODELS;
+    /** answer as the server does, at most this many rows */
+    cap?: number;
+    /** each list answer waits for this (a slow server) */
+    slow?: (query: string | undefined) => Promise<void>;
+    debounceMs?: number;
     open?: (to: { repo: string; path: string; root: string }) => Promise<string | undefined>;
     create?: (path: string) => Promise<string | undefined>;
   } = {},
@@ -98,10 +118,14 @@ async function panelOf(
     noun: "Wardley Map",
     plural: "Wardley Maps",
     current: () => "maps/one.owm",
-    list: async () => {
-      calls.push("list");
-      return { repo: "models@1a2b3c4d", root: "/w", models: o.models ?? MODELS, more: 0 };
+    list: async (query) => {
+      calls.push(query === undefined ? "list" : `list ${query}`);
+      await o.slow?.(query);
+      return o.cap === undefined
+        ? { repo: "models@1a2b3c4d", root: "/w", models: o.models ?? MODELS, more: 0 }
+        : serverList(o.models ?? MODELS, o.cap, query);
     },
+    ...(o.debounceMs !== undefined ? { debounceMs: o.debounceMs } : {}),
     open: async (to) => {
       calls.push(`open ${to.repo} ${to.path} ${to.root}`);
       return o.open?.(to);
@@ -221,6 +245,201 @@ test("the picker says when there is nothing to choose: an empty folder, only the
   assert.equal(none.$(".models-note")!.textContent, "No Wardley Maps in this folder yet.");
   assert.equal(none.options().length, 0);
   none.close();
+});
+
+// ── a folder with more models than one answer holds ─────────────────────────
+
+/** 600 maps, maps/m-000.owm … maps/m-599.owm, "Map 000" …, and maps/one.owm, the open one */
+const MANY = [
+  ...Array.from({ length: 600 }, (_, i) => {
+    const n = String(i).padStart(3, "0");
+    return { path: `maps/m-${n}.owm`, notation: "wardley", name: `Map ${n}` as string | null };
+  }),
+  { path: "maps/one.owm", notation: "wardley", name: null },
+];
+
+test("Open… over more models than an answer holds: the hint, the server asked with the filter, a model beyond the cap opened by typing", async () => {
+  const p = await panelOf({ models: MANY, cap: 500, debounceMs: 20 });
+  p.panel.showOpen();
+  await tick();
+  const filter = p.$<HTMLInputElement>("#models-filter")!;
+  const note = p.$(".models-note")!;
+  assert.equal(p.options().length, 500, "the first answer's rows");
+  assert.equal(note.hidden, false);
+  assert.equal(note.textContent, "Showing 500 of 601. Type to filter.");
+  assert.equal(note.getAttribute("role"), "status", "a status, read out politely");
+
+  p.type(filter, "map 555");
+  // at once: the rows the first answer holds that match, none here; the server's answer follows
+  assert.deepEqual(p.options(), []);
+  assert.equal(note.textContent, "Searching the Wardley Maps in this folder…");
+  assert.deepEqual(p.calls, ["list"], "not yet: the filter waits for the typing to pause");
+  await tick(60);
+  assert.deepEqual(p.calls, ["list", "list map 555"]);
+  assert.deepEqual(
+    p.options().map((o) => o.text),
+    ["Map 555maps/m-555.owm"],
+  );
+  assert.equal(note.hidden, true, "every match shown: nothing to say");
+  assert.equal(p.document.activeElement, filter, "the focus stays in the filter");
+  assert.equal(p.options()[0]!.selected, true, "the first match is chosen");
+  assert.equal(p.key(filter, "Enter"), true);
+  await tick();
+  assert.deepEqual(p.calls, ["list", "list map 555", "open models@1a2b3c4d maps/m-555.owm /w"]);
+  assert.equal(p.aside.hidden, true, "opened: the picker closes");
+  p.close();
+});
+
+test("Open… over more models: a query many match keeps the hint; the keys work on the server's rows; a cleared filter needs no call", async () => {
+  const p = await panelOf({ models: MANY, cap: 500, debounceMs: 20 });
+  p.panel.showOpen();
+  await tick();
+  const filter = p.$<HTMLInputElement>("#models-filter")!;
+  const note = p.$(".models-note")!;
+  // every map's path holds "m-", maps/one.owm's does not
+  p.type(filter, "m-");
+  await tick(60);
+  assert.deepEqual(p.calls, ["list", "list m-"]);
+  assert.equal(p.options().length, 500);
+  assert.equal(note.textContent, "Showing 500 of 600. Type to filter.", "the query's own total");
+  p.key(filter, "ArrowDown");
+  assert.equal(p.options()[1]!.selected, true, "↓ from the first match");
+  p.key(filter, "PageDown");
+  assert.equal(p.options()[499]!.selected, true, "the end");
+  assert.equal(filter.getAttribute("aria-activedescendant"), p.options()[499]!.id);
+  // the typing pauses only once: one call, with the last text
+  p.type(filter, "map 59");
+  p.type(filter, "map 598");
+  p.type(filter, "map 5989");
+  p.type(filter, "map 598");
+  await tick(60);
+  assert.deepEqual(p.calls, ["list", "list m-", "list map 598"]);
+  assert.deepEqual(
+    p.options().map((o) => o.text),
+    ["Map 598maps/m-598.owm"],
+  );
+  p.type(filter, "");
+  await tick(60);
+  assert.deepEqual(p.calls.length, 3, "a cleared filter shows the first answer again, without a call");
+  assert.equal(p.options().length, 500);
+  assert.equal(note.textContent, "Showing 500 of 601. Type to filter.");
+  assert.equal(filter.getAttribute("aria-activedescendant"), null, "nothing chosen without a filter");
+  p.key(filter, "Escape");
+  assert.equal(p.aside.hidden, true);
+  assert.equal(p.document.activeElement, p.trigger, "Escape: the focus back on the menu button");
+  p.close();
+});
+
+test("Open… over more models: a slow answer to an older filter never replaces a newer one; a match nobody has says so", async () => {
+  const waits = new Map<string, () => void>();
+  const p = await panelOf({
+    models: MANY,
+    cap: 500,
+    debounceMs: 10,
+    slow: (query) => (query === "map 1" ? new Promise<void>((done) => waits.set("map 1", done)) : Promise.resolve()),
+  });
+  p.panel.showOpen();
+  await tick();
+  const filter = p.$<HTMLInputElement>("#models-filter")!;
+  p.type(filter, "map 1");
+  await tick(30);
+  p.type(filter, "map 123");
+  await tick(30);
+  assert.deepEqual(
+    p.options().map((o) => o.text),
+    ["Map 123maps/m-123.owm"],
+  );
+  waits.get("map 1")!();
+  await tick(10);
+  assert.deepEqual(
+    p.options().map((o) => o.text),
+    ["Map 123maps/m-123.owm"],
+    "the older answer came last and changed nothing",
+  );
+  p.type(filter, "tea");
+  await tick(30);
+  assert.deepEqual(p.options(), []);
+  assert.equal(p.$(".models-note")!.textContent, "No Wardley Maps match “tea”.");
+  p.close();
+});
+
+test("Open… over more models: an answer to a text the field no longer holds is dropped, also when the field went back", async () => {
+  const waits: Array<() => void> = [];
+  const p = await panelOf({
+    models: MANY,
+    cap: 500,
+    debounceMs: 10,
+    slow: (query) => (query === undefined ? Promise.resolve() : new Promise<void>((done) => waits.push(done))),
+  });
+  p.panel.showOpen();
+  await tick();
+  const filter = p.$<HTMLInputElement>("#models-filter")!;
+  // cleared while its request is out: the first answer stays, the late one changes nothing
+  p.type(filter, "map 5");
+  await tick(30);
+  p.type(filter, "");
+  waits.shift()!();
+  await tick(10);
+  assert.equal(p.options().length, 500, "the first answer's rows");
+  assert.equal(p.$(".models-note")!.textContent, "Showing 500 of 601. Type to filter.");
+  // answered for "map 59", out for "map 591", back to "map 59": the late answer for "map 591" is dropped
+  p.type(filter, "map 59");
+  await tick(30);
+  waits.shift()!();
+  await tick(10);
+  assert.equal(p.options().length, 16, "Map 059, 159 … 559 and Map 590 … 599");
+  p.type(filter, "map 591");
+  await tick(30);
+  p.type(filter, "map 59");
+  waits.shift()!();
+  await tick(10);
+  assert.equal(p.options().length, 16, "still every match of the field's text");
+  assert.equal(p.calls.length, 4, "no request for a text the newest answer already answers");
+  p.close();
+});
+
+test("Open… with every model in one answer filters as it did: no second call", async () => {
+  const p = await panelOf({ models: MANY.slice(0, 120), cap: 500, debounceMs: 10 });
+  p.panel.showOpen();
+  await tick();
+  const filter = p.$<HTMLInputElement>("#models-filter")!;
+  assert.equal(p.$(".models-note")!.hidden, true, "no hint");
+  p.type(filter, "map 042");
+  await tick(30);
+  assert.deepEqual(p.calls, ["list"]);
+  assert.deepEqual(
+    p.options().map((o) => o.text),
+    ["Map 042maps/m-042.owm"],
+  );
+  p.close();
+});
+
+test("Open… over more models: a query the server cannot answer says so and keeps the rows", async () => {
+  let fail = false;
+  const p = await panelOf({
+    models: MANY,
+    cap: 500,
+    debounceMs: 10,
+    slow: async (query) => {
+      if (fail && query !== undefined) throw new Error("The host bridge is gone.");
+    },
+  });
+  p.panel.showOpen();
+  await tick();
+  fail = true;
+  p.type(p.$<HTMLInputElement>("#models-filter")!, "map 00");
+  await tick(30);
+  const error = p.$(".models-error")!;
+  assert.equal(error.hidden, false);
+  assert.equal(error.textContent, "Could not list the Wardley Maps: The host bridge is gone.");
+  // Map 000 … Map 009, and m-100, m-200, m-300 and m-400 by their paths
+  assert.equal(p.options().length, 14, "the first answer's matches stay");
+  fail = false;
+  p.type(p.$<HTMLInputElement>("#models-filter")!, "map 001");
+  await tick(30);
+  assert.equal(error.hidden, true, "the next answer clears it");
+  assert.equal(p.options().length, 1);
+  p.close();
 });
 
 test("a switch that may not go ahead keeps the picker open and says why", async () => {

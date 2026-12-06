@@ -422,6 +422,7 @@ test("the hard rule: what the model hears of a switch and a create is a path and
     repo: ROOT,
     root: "/work/maps",
     models: [{ path: TWO, notation: "wardley", name: canary }],
+    more: 0,
   }));
   f.reply("widget_create_model", (args) => ({
     repo: ROOT,
@@ -453,9 +454,27 @@ test("the hard rule: what the model hears of a switch and a create is a path and
   ]);
 });
 
+test("the composition: the picker's filter text goes to the server as the query, a blank one not at all, and never to the model", async () => {
+  const { lc, f } = setup();
+  const canary = `DIQ-${randomBytes(12).toString("hex")}`;
+  f.reply("widget_list_models", () => ({ repo: ROOT, root: "/w", models: [], more: 0 }));
+  await lc.load({ path: ONE });
+  const actions = composed(lc, f);
+  await actions.list(`tea ${canary}`);
+  await actions.list("   ");
+  await actions.list();
+  const asked = f.calls.filter((c) => c.name === "widget_list_models").map((c) => c.args);
+  assert.deepEqual(asked, [
+    { repo: ROOT, notation: "wardley", query: `tea ${canary}` },
+    { repo: ROOT, notation: "wardley" },
+    { repo: ROOT, notation: "wardley" },
+  ]);
+  assert.ok(!f.contexts.some((line) => line.includes(canary)), "the model hears nothing of a filter");
+});
+
 test("the composition: before a read named the root id the list asks by the open call's root, and nothing is created", async () => {
   const { lc, f } = setup();
-  f.reply("widget_list_models", () => ({ repo: ROOT, root: "/w", models: [] }));
+  f.reply("widget_list_models", () => ({ repo: ROOT, root: "/w", models: [], more: 0 }));
   const actions = composed(lc, f, { lastInput: () => ({ path: ONE, root: "/w" }) });
   await actions.list();
   assert.deepEqual(f.calls.at(-1)?.args, { root: "/w", notation: "wardley" });

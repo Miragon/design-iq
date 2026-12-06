@@ -187,8 +187,10 @@ export const saveModelContent = (
   call(app, "save_model_content", { repo: ref.repo, path: ref.path, content, baseVersion, lint: "warn" });
 
 /** designIQ local: the models of the widget's own notation in its folder,
- *  sorted by path (paths, notations and names; never text), for "Open…".
- *  The root id once a read named it, else the open call's root, as on a read */
+ *  sorted by path (paths, notations and names; never text), for "Open…": at
+ *  most 500, with `more` counting the rest, narrowed by the picker's filter
+ *  text as `query`. The root id once a read named it, else the open call's
+ *  root, as on a read */
 export const widgetListModels = (
   app: App,
   ref: Omit<WidgetListModelsArgs, "widgetKey">,

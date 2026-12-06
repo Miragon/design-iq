@@ -9,7 +9,13 @@
  *    and never chosen. A filter field (WAI-ARIA combobox) keeps the focus:
  *    ↓/↑ move through the list (aria-activedescendant), PageUp/PageDown jump
  *    to the ends, Enter opens, Escape closes and the focus goes back to the
- *    menu button. A list with nothing to choose says so.
+ *    menu button. A list with nothing to choose says so. An answer that left
+ *    models out (`more`, past the server's cap) says "Showing <shown> of
+ *    <total>. Type to filter." and the filter, once the typing pauses
+ *    (debounceMs), asks the server again with its text as the query: every
+ *    model stays reachable. Meanwhile the rows the newest answer holds are
+ *    filtered at once; only the newest request's answer is shown. Without
+ *    `more` the picker filters its one answer, as it always did.
  *  - New <noun>…: a name, the new model's path beside it (the open model's
  *    folder and extension); the server's refusal shows its words and the
  *    typed name stays.
@@ -47,8 +53,10 @@ export interface ModelsPanelDeps {
   plural: string;
   /** the path of the model the canvas shows */
   current(): string | undefined;
-  /** widget_list_models */
-  list(): Promise<WidgetListModelsWire>;
+  /** widget_list_models; `query`: the filter text, sent once an answer left models out */
+  list(query?: string): Promise<WidgetListModelsWire>;
+  /** how long the filter waits for the typing to pause before it asks the server; default 250 ms */
+  debounceMs?: number;
   /** open the listed model `path` (of the list answer's `repo` and `root`);
    *  the reason when the model stays open */
   open(to: { repo: string; path: string; root: string }): Promise<string | undefined>;
@@ -74,15 +82,27 @@ type Mode = "open" | "new";
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
+/** the filter text as a query: what decides whether two texts ask the same */
+const asQuery = (text: string): string => text.trim().replace(/\s+/g, " ");
+
 export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
   const { chrome, notation, noun, plural } = deps;
   let mode: Mode = "open";
-  /** the last list answer; undefined while it loads or when it failed */
+  /** the answer without a query; undefined while it loads or when it failed */
+  let first: WidgetListModelsWire | undefined;
+  /** the answer the rows come from: `first`, or the newest answer to a query */
   let listed: WidgetListModelsWire | undefined;
+  /** the query `listed` answers ("" for `first`) */
+  let listedFor = "";
   let rows: PickerRow[] = [];
   let active = -1;
   /** a list request in flight is answered only while it is the newest */
   let listEpoch = 0;
+  /** the filter's pause before it asks the server */
+  let typing: ReturnType<typeof setTimeout> | undefined;
+  /** the error callout shows a failed list request (a newer answer clears it) */
+  let listFailed = false;
+  const debounceMs = deps.debounceMs ?? 250;
   /** a switch or a create is under way: nothing else is chosen meanwhile */
   let busy = false;
   let place: NewPlace = { folder: "", extension: "" };
@@ -151,8 +171,13 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
   chrome.els.lane.before(panel);
 
   const say = (text: string | undefined): void => {
+    listFailed = false;
     error.hidden = text === undefined;
     error.textContent = text ?? "";
+  };
+  const listFailure = (err: unknown): void => {
+    say(`Could not list the ${plural}: ${errorText(err)}`);
+    listFailed = true;
   };
 
   // ── the picker ──
@@ -197,22 +222,86 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
       }),
     );
     if (listed) {
-      const text = pickerNote({
-        total: models.length,
-        shown: rows.length,
-        choices: rows.filter((r) => !r.current).length,
-        filter: filter.value,
-        plural,
-      });
+      const text = noteText();
       note.hidden = text === undefined;
       note.textContent = text ?? "";
     }
     paintActive();
   }
 
+  /** the first answer left models out: the filter asks the server */
+  const capped = (): boolean => (first?.more ?? 0) > 0;
+  /** the newest answer is to another filter text than the field's */
+  const pending = (): boolean => capped() && asQuery(filter.value) !== listedFor;
+
+  function noteText(): string | undefined {
+    if (!listed || !first) return undefined;
+    if (pending() && rows.length === 0) return `Searching the ${plural} in this folder…`;
+    if (listed.more > 0) return `Showing ${rows.length} of ${listed.models.length + listed.more}. Type to filter.`;
+    return pickerNote({
+      // the folder's models, whatever the newest answer's query
+      total: first.models.length + first.more,
+      shown: rows.length,
+      choices: rows.filter((r) => !r.current).length,
+      filter: filter.value,
+      plural,
+    });
+  }
+
+  /** the field's text changed: the rows at once, the server once the typing pauses */
+  function filtered(): void {
+    if (typing !== undefined) clearTimeout(typing);
+    typing = undefined;
+    const query = asQuery(filter.value);
+    if (capped()) {
+      // a request in flight answers a text the field no longer holds: its answer is dropped
+      listEpoch++;
+      if (query === "") {
+        // back to the first answer: no request
+        listed = first;
+        listedFor = "";
+      }
+    }
+    renderRows();
+    active = filter.value.trim() === "" ? -1 : firstChoice(rows);
+    paintActive();
+    if (pending()) typing = setTimeout(() => void ask(query), debounceMs);
+  }
+
+  /** widget_list_models with the filter's text; its answer only while it is the newest request */
+  async function ask(query: string): Promise<void> {
+    typing = undefined;
+    const epoch = ++listEpoch;
+    let answer: WidgetListModelsWire;
+    try {
+      answer = await deps.list(query);
+    } catch (err) {
+      if (epoch !== listEpoch) return;
+      // the rows stay; the next pause asks again
+      listedFor = query;
+      listFailure(err);
+      renderRows();
+      return;
+    }
+    if (epoch !== listEpoch) return;
+    if (listFailed) say(undefined);
+    const was = active >= 0 ? rows[active]?.path : undefined;
+    listed = answer;
+    listedFor = query;
+    renderRows();
+    // the row the keys chose stays chosen when the answer has it
+    const kept = was === undefined ? -1 : rows.findIndex((r) => r.path === was && !r.current);
+    active = kept >= 0 ? kept : filter.value.trim() === "" ? -1 : firstChoice(rows);
+    paintActive();
+  }
+
   async function load(): Promise<void> {
     const epoch = ++listEpoch;
+    if (typing !== undefined) clearTimeout(typing);
+    typing = undefined;
+    first = undefined;
     listed = undefined;
+    listedFor = "";
     rows = [];
     active = -1;
     list.replaceChildren();
@@ -226,10 +315,11 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
       if (epoch !== listEpoch) return;
       note.hidden = true;
       note.textContent = "";
-      say(`Could not list the ${plural}: ${errorText(err)}`);
+      listFailure(err);
       return;
     }
     if (epoch !== listEpoch) return;
+    first = answer;
     listed = answer;
     renderRows();
   }
@@ -251,11 +341,7 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     else say(reason);
   }
 
-  filter.addEventListener("input", () => {
-    renderRows();
-    active = filter.value.trim() === "" ? -1 : firstChoice(rows);
-    paintActive();
-  });
+  filter.addEventListener("input", filtered);
   filter.addEventListener("keydown", (e) => {
     if (e.isComposing) return;
     const key = e.key === "PageUp" ? "Home" : e.key === "PageDown" ? "End" : e.key;
@@ -336,6 +422,8 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     returnFocus: () => (deps.returnFocus ? deps.returnFocus() : chrome.els.trigger),
     onClose() {
       listEpoch++;
+      if (typing !== undefined) clearTimeout(typing);
+      typing = undefined;
       deps.onClose?.();
     },
   });
