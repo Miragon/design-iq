@@ -40,7 +40,7 @@ import { mountToasts } from "./chrome/toasts.ts";
 import { mountViewSwitch } from "./chrome/view-switch.ts";
 import { mountZoom } from "./chrome/zoom.ts";
 import type { DecisionViews, ExportFile, ViewControls } from "./core/engine.ts";
-import { elsewhereDetail, emptyCopy, noInputStatus, stateActionPlan } from "./core/feedback.ts";
+import { elsewhereDetail, emptyCopy, noInputStatus, type StateActionId, stateActionPlan } from "./core/feedback.ts";
 import type { ChromeKey } from "./core/keymap.ts";
 import { sheetFolds, type WidgetKind } from "./core/layout.ts";
 import { type DocLabel, LoadError, type ModelInput, type SyncState, type ToastSpec } from "./core/lifecycle.ts";
@@ -349,12 +349,17 @@ export function mountChrome(opts: ChromeOptions): WidgetChrome {
 
   /** the §5.3 actions (core/feedback.ts picks them) bound to the lifecycle */
   function stateActions(card: StateCardSpec): StateAction[] {
-    const run = {
+    const run: Record<StateActionId, () => void> = {
       retry: () => actions.retry(),
       open: () => actions.openInDesignIQ(),
       ask: () => actions.askAssistant(card.error ?? ""),
+      // designIQ local: a gone file's ways on (the picker, the name form)
+      "open-model": () => actions.models?.open(),
+      "new-model": () => actions.models?.create(),
     };
-    return stateActionPlan(card.kind, { deepLink: actions.deepLink(), message: host.state().message }).map((a) => ({
+    const models = actions.models ? { noun: modelNoun, create: !opts.readonly && actions.state().editable } : undefined;
+    const can = { deepLink: actions.deepLink(), message: host.state().message, ...(models ? { models } : {}) };
+    return stateActionPlan(card.kind, can).map((a) => ({
       label: a.label,
       icon: a.icon,
       primary: a.primary,
@@ -493,8 +498,9 @@ export function mountChrome(opts: ChromeOptions): WidgetChrome {
         stateCards.show(undefined);
         return;
       }
-      // a failed load hides the menu trigger until a load succeeds (§6.1)
-      menu.setVisible(false);
+      // a failed load hides the menu trigger until a load succeeds (§6.1); a
+      // gone file's card goes when the file is back, with no load to reveal it
+      if (card.kind !== "file-gone") menu.setVisible(false);
       showCard({ ...card, ...(card.name || !doc ? {} : { name: docName(doc) }) });
     },
     setEmpty: (next) => empty.set(next),

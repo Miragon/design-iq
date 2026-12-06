@@ -259,7 +259,7 @@ export interface StateCopy {
  * connector: the assistant opens the model again.
  */
 export function stateCopy(
-  card: { kind: StateCardKind; name?: string | undefined },
+  card: { kind: StateCardKind; name?: string | undefined; unsaved?: boolean | undefined },
   notationLabel: string,
   local = false,
 ): StateCopy {
@@ -306,6 +306,17 @@ export function stateCopy(
         `Could not open ${name}`,
         "designIQ refused to open it, so this modeler shows and saves nothing. Its reason is below; ask the assistant to open the right file.",
       );
+    case "file-gone": {
+      // designIQ local only: the change probe found the file gone
+      const what = "Its file was moved, renamed or deleted outside this modeler.";
+      return alert(
+        `${name} is gone`,
+        card.unsaved
+          ? `${what} Your last change is still on the canvas behind this card, but it cannot be saved there. ` +
+              "Opening another model or a new one discards it; if the file comes back, this modeler shows it again and you can save the change."
+          : `${what} Open another model or start a new one. If the file comes back, this modeler shows it again.`,
+      );
+    }
   }
 }
 
@@ -355,11 +366,11 @@ export function elsewhereDetail(what: "export" | "fix", local: boolean): string 
     : "Open the model in designIQ and fix it there.";
 }
 
-export type StateActionId = "retry" | "open" | "ask";
+export type StateActionId = "retry" | "open" | "ask" | "open-model" | "new-model";
 export interface StateActionPlan {
   id: StateActionId;
   label: string;
-  icon: "rotate-ccw" | "external-link" | "send";
+  icon: "rotate-ccw" | "external-link" | "send" | "folder-open" | "file-plus";
   primary: boolean;
 }
 
@@ -371,9 +382,13 @@ const ASK = { id: "ask", label: "Ask the assistant to fix it", icon: "send" } as
  * The actions a state card offers — at most two, exactly one primary when
  * there are any. `deepLink`: a link can be built (path known → the file
  * route, else the repo route); `message`: the host takes ui/message (Ask the
- * assistant).
+ * assistant); `models`: designIQ local's Open… and New <noun>… (a gone file's
+ * ways on; `create` false in a viewer).
  */
-export function stateActionPlan(kind: StateCardKind, can: { deepLink: boolean; message: boolean }): StateActionPlan[] {
+export function stateActionPlan(
+  kind: StateCardKind,
+  can: { deepLink: boolean; message: boolean; models?: { noun: string; create: boolean } },
+): StateActionPlan[] {
   const open = can.deepLink ? [OPEN] : [];
   let plan: Array<Omit<StateActionPlan, "primary">>;
   switch (kind) {
@@ -389,6 +404,16 @@ export function stateActionPlan(kind: StateCardKind, can: { deepLink: boolean; m
       break;
     case "frozen-failed":
       plan = open;
+      break;
+    case "file-gone":
+      plan = can.models
+        ? [
+            { id: "open-model", label: "Open another model", icon: "folder-open" },
+            ...(can.models.create
+              ? [{ id: "new-model" as const, label: `New ${can.models.noun}…`, icon: "file-plus" as const }]
+              : []),
+          ]
+        : [];
       break;
     default:
       plan = [];

@@ -34,7 +34,7 @@ import { bootConfig, claimDocument, makeApp, reportSwitch, widgetCreateModel, wi
 import type { WidgetChrome } from "../chrome/contracts.ts";
 import { pageSignals } from "../chrome/visibility.ts";
 import { loadInlinedFont, WIDGET_FONT } from "../font.ts";
-import { type ModelsPanel, mountModelsPanel } from "../models-panel.ts";
+import { mountModelsPanel } from "../models-panel.ts";
 import { downloadExport, mountChrome, openExternal, showLoadFailure, wireApp } from "../shell.ts";
 import { startChangeProbe } from "./change-probe.ts";
 import type { DecisionViews, EngineFactory, WidgetEngine } from "./engine.ts";
@@ -101,8 +101,11 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
    *  into a fresh viewer, which opens on the DRD, and the extras that open
    *  the table are gone by then: the composition puts the user's view back */
   let lastView: string | undefined;
-  /** designIQ local: the Open… picker and the New <noun>… form (plan.models) */
-  let models: ModelsPanel | undefined;
+  /** designIQ local: Open… and New <noun>… (plan.models) */
+  let models: { open(): void; create(): void } | undefined;
+  /** designIQ local: the file the change probe found gone; its card shows,
+   *  or the picker over the inert canvas */
+  let gone: DocRef | undefined;
 
   /** the deep link: the document the widget shows (its own builder), else —
    *  a load that failed before or at the read — the file or the repo route */
@@ -184,7 +187,7 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
       },
       displayName: () => lc?.engine()?.displayName?.(),
       modelerMenu: () => lc?.engine()?.menu,
-      ...(plan.models ? { models: { open: () => models?.showOpen(), create: () => models?.showNew() } } : {}),
+      ...(plan.models ? { models: { open: () => models?.open(), create: () => models?.create() } } : {}),
     },
   });
 
@@ -242,8 +245,12 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
    * when that left something unsaved, with the reason the panel shows. A load
    * that fails shows its card, like any load. After a switch or a create, one
    * line of model context names the path and the folder, never the file.
+   * A gone file's card leads here too: its picker or name form shows over
+   * the inert canvas without the rest of the chrome (#app[data-gone]), a
+   * switch discards the canvas as the card said, and a close without one
+   * brings the card back.
    */
-  function mountModels(life: WidgetLifecycle<E>): ModelsPanel {
+  function mountModels(life: WidgetLifecycle<E>): { open(): void; create(): void } {
     const words = byId(spec.notation)?.noun ?? { singular: spec.noun, plural: `${spec.noun}s` };
     /** the root the widget reads from: its root id once a read named it, else the open call's root */
     const where = (): { repo?: string; root?: string } => {
@@ -257,11 +264,25 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
       state: () => life.state(),
       document: () => life.document(),
       load: (input) => {
-        // the canvas is saved and the load owns the widget from here
+        // the canvas is saved (or gone) and the load owns the widget from here
+        gone = undefined;
+        leaveGone();
         panel.close();
         return life.load(input);
       },
     };
+    /** the picker or the name form over a gone file's canvas */
+    const enterGone = (): void => {
+      chrome.showState(undefined);
+      chrome.els.app.dataset.gone = "";
+      chrome.els.canvas.inert = true;
+    };
+    const leaveGone = (): void => {
+      if (chrome.els.app.dataset.gone === undefined) return;
+      delete chrome.els.app.dataset.gone;
+      chrome.els.canvas.inert = false;
+    };
+    const discard = (): { discard?: true } => (gone ? { discard: true } : {});
     /** undefined once the switch went ahead (or its load shows a card), else the reason */
     async function after(
       kind: "opened" | "created",
@@ -287,15 +308,40 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
       plural: words.plural,
       current: () => life.linkTarget()?.path,
       list: () => widgetListModels(app, { ...where(), notation: spec.notation }),
-      open: (to) => after("opened", switchModel(host, { repo: to.repo, path: to.path }), () => to.root),
+      open: (to) => after("opened", switchModel(host, { repo: to.repo, path: to.path }, discard()), () => to.root),
       create: (path) => {
         const { repo } = where();
         if (repo === undefined) return Promise.resolve("This modeler has not opened a model yet.");
-        const made = createThenOpen(host, () => widgetCreateModel(app, { repo, path, notation: spec.notation }));
+        const made = createThenOpen(
+          host,
+          () => widgetCreateModel(app, { repo, path, notation: spec.notation }),
+          discard(),
+        );
         return after("created", made, (v) => ("root" in v ? v.root : undefined));
       },
+      // over a gone file's canvas the card takes the focus back
+      returnFocus: () => (gone ? null : chrome.els.trigger),
+      onClose: () => {
+        if (!gone) return;
+        leaveGone();
+        life.fileGone(true);
+      },
     });
-    return panel;
+    const show = (run: () => void): void => {
+      if (gone) enterGone();
+      run();
+    };
+    return { open: () => show(() => panel.showOpen()), create: () => show(() => panel.showNew()) };
+  }
+
+  /** designIQ local: the change probe found the file gone, or back */
+  function fileGone(life: WidgetLifecycle<E>, doc: DocRef | undefined): void {
+    gone = doc;
+    if (!doc && chrome.els.app.dataset.gone !== undefined) {
+      delete chrome.els.app.dataset.gone;
+      chrome.els.canvas.inert = false;
+    }
+    life.fileGone(doc !== undefined);
   }
 
   /** designIQ local: reload a clean canvas whose file changed outside it */
@@ -318,6 +364,8 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
       },
       version,
       signals: pageSignals(chrome.els.app),
+      onGone: (doc) => fileGone(life, doc),
+      onBack: () => fileGone(life, undefined),
       onReloaded: () =>
         chrome.toast({
           tone: "info",

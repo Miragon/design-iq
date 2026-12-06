@@ -54,7 +54,8 @@ export interface ModelsPanelDeps {
   open(to: { repo: string; path: string; root: string }): Promise<string | undefined>;
   /** create `path` and open it; the reason (the server's refusal) when not */
   create(path: string): Promise<string | undefined>;
-  /** where the focus goes back on close; default the menu button */
+  /** where the focus goes back on close (null: nowhere, a card takes it);
+   *  default the menu button */
   returnFocus?(): HTMLElement | null;
   /** the panel closed (Escape, Close, a switch that went ahead) */
   onClose?(): void;
@@ -325,7 +326,7 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     panel,
     heading,
     focus: field,
-    returnFocus: () => deps.returnFocus?.() ?? chrome.els.trigger,
+    returnFocus: () => (deps.returnFocus ? deps.returnFocus() : chrome.els.trigger),
     onClose() {
       listEpoch++;
       deps.onClose?.();

@@ -60,6 +60,12 @@ textarea {
   display: none;
 }
 
+/* designIQ local: a gone file's card led to the picker or the name form
+   (core/widget.ts): the panel alone over the inert canvas, as the card was */
+#app[data-gone] :is(.corner, #menu, #sync-popover, .empty-card) {
+  display: none;
+}
+
 /* [hidden] must beat the author display of these */
 :is(
   .fb,

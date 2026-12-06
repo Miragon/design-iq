@@ -252,3 +252,31 @@ test("New <noun>… asks for a name in the panel: the open model's folder and ex
   assert.equal(p.aside.hidden, true, "created and opened: the panel closes");
   p.close();
 });
+
+// ── a file that is gone ─────────────────────────────────────────────────────
+
+test("a gone file's card: what happened, Open another model and New <noun>…; back, the menu button is there", async () => {
+  const chosen: string[] = [];
+  const w = await chromeOf("miragon", {
+    models: { open: () => void chosen.push("open"), create: () => void chosen.push("create") },
+  });
+  w.chrome.showState({ kind: "file-gone", unsaved: true });
+  const state = w.document.getElementById("state")!;
+  assert.equal(w.document.getElementById("app")!.dataset.state, "file-gone");
+  assert.equal(state.querySelector("h2")!.textContent, "one is gone");
+  assert.match(state.textContent ?? "", /Your last change is still on the canvas behind this card/);
+  const buttons = [...state.querySelectorAll("button")];
+  assert.deepEqual(
+    buttons.map((b) => [b.textContent, b.classList.contains("primary")]),
+    [
+      ["Open another model", true],
+      ["New Wardley Map…", false],
+    ],
+  );
+  buttons[0]!.click();
+  buttons[1]!.click();
+  assert.deepEqual(chosen, ["open", "create"]);
+  w.chrome.showState(undefined);
+  assert.equal(w.trigger.hidden, false, "the file is back: the menu button is there without a load");
+  w.close();
+});
