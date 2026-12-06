@@ -485,6 +485,59 @@ test("Open… over more models: a text typed while the first answer loads is ask
   p.close();
 });
 
+test("Open… then New …: the picker's requests still out are dropped, a failure never shows in the name form", async () => {
+  const waits: Array<() => void> = [];
+  let first = true;
+  const p = await panelOf({
+    models: MANY,
+    cap: 500,
+    debounceMs: 10,
+    slow: async (query) => {
+      if (query === undefined && first) {
+        first = false;
+        return;
+      }
+      await new Promise<void>((done) => waits.push(done));
+      throw new Error("The host bridge is gone.");
+    },
+  });
+  p.panel.showOpen();
+  await tick();
+  const filter = p.$<HTMLInputElement>("#models-filter")!;
+  const error = p.$(".models-error")!;
+  // a query out when the user picks New …
+  p.type(filter, "map 555");
+  await tick(30);
+  assert.deepEqual(p.calls, ["list", "list map 555"]);
+  p.panel.showNew();
+  waits.shift()!();
+  await tick(10);
+  assert.equal(p.$("#models-h")!.textContent, "New Wardley Map");
+  assert.equal(error.hidden, true, "the late query's failure is not the name form's");
+  // the folder's list still out when the user picks New …
+  p.panel.showOpen();
+  await tick();
+  assert.deepEqual(p.calls, ["list", "list map 555", "list"]);
+  p.panel.showNew();
+  waits.shift()!();
+  await tick(10);
+  assert.equal(error.hidden, true, "the late first list's failure is not the name form's either");
+  // a pause not yet over when the user picks New …: no request follows
+  first = true;
+  p.panel.showOpen();
+  await tick();
+  p.type(filter, "map 556");
+  p.panel.showNew();
+  await tick(40);
+  assert.deepEqual(
+    p.calls,
+    ["list", "list map 555", "list", "list"],
+    "the pause asks nothing once the name form shows",
+  );
+  assert.equal(error.hidden, true);
+  p.close();
+});
+
 test("a switch that may not go ahead keeps the picker open and says why", async () => {
   const reason = "Your last change could not be saved, so this model stays open.";
   const p = await panelOf({ open: async () => reason });

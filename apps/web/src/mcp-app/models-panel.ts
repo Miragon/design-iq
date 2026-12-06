@@ -402,6 +402,10 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
   // ── the panel ──
   function setMode(next: Mode): void {
     mode = next;
+    // the picker's requests still out and its typing's pause belong to the mode left: their answers are dropped
+    listEpoch++;
+    if (typing !== undefined) clearTimeout(typing);
+    typing = undefined;
     say(undefined);
     title.textContent = next === "open" ? `Open ${withArticle(noun)}` : `New ${noun}`;
     heading.replaceChild(icon(next === "open" ? "folder-open" : "file-plus"), heading.firstChild!);
