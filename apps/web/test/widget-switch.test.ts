@@ -5,8 +5,9 @@
  * App: a switch saves the canvas first and goes ahead only when nothing is
  * left unsaved, then loads the other model, which releases the claim on the
  * one it leaves; a create is gated the same way and creates nothing when it
- * may not switch. Plus what the picker lists and how its keys move, and
- * where a new model goes.
+ * may not switch. The composition core/widget.ts binds to the panel
+ * (core/models-actions.ts) decides what the model hears of it. Plus what the
+ * picker lists and how its keys move, and where a new model goes.
  */
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
@@ -14,8 +15,14 @@ import { test } from "node:test";
 
 import { roomName } from "@designiq/contracts/live";
 
-import { reportSwitch, widgetCreateModel, widgetListModels } from "../src/mcp-app/bridge.ts";
-import { createWidgetLifecycle, type LifecycleDeps, type LifecycleState } from "../src/mcp-app/core/lifecycle.ts";
+import { widgetCreateModel } from "../src/mcp-app/bridge.ts";
+import {
+  createWidgetLifecycle,
+  type LifecycleDeps,
+  type LifecycleState,
+  type ModelInput,
+} from "../src/mcp-app/core/lifecycle.ts";
+import { modelsActions } from "../src/mcp-app/core/models-actions.ts";
 import { widgetPorts } from "../src/mcp-app/core/ports.ts";
 import {
   createThenOpen,
@@ -381,17 +388,12 @@ test("the hard rule: what the model hears of a switch and a create is a path and
     notation: "wardley",
     root: "/work/maps",
   }));
-  await lc.load({ path: ONE });
-  // the composition's steps (core/widget.ts): list, switch, report; create, report
-  const listed = await widgetListModels(f.app, { repo: ROOT, notation: "wardley" });
-  const opened = await switchModel(lc, { repo: ROOT, path: listed.models[0]!.path });
-  assert.equal(opened.ok, true);
-  if (opened.ok) reportSwitch(f.app, "opened", { path: opened.doc.path, root: listed.root });
-  const made = await createThenOpen(lc, () =>
-    widgetCreateModel(f.app, { repo: ROOT, path: "maps/three.owm", notation: "wardley" }),
-  );
-  assert.equal(made.ok, true);
-  if (made.ok) reportSwitch(f.app, "created", { path: made.doc.path, ...(made.root ? { root: made.root } : {}) });
+  // the open call named another root and a title: neither reaches the line, the server's answers do
+  await lc.load({ path: ONE, root: `/elsewhere/${canary}`, title: canary });
+  const actions = composed(lc, f);
+  const listed = await actions.list();
+  assert.equal(await actions.open({ ...listed, path: listed.models[0]!.path }), undefined, "opened");
+  assert.equal(await actions.create("maps/three.owm"), undefined, "created");
   engine.fire.dirty();
   await lc.save();
   await tick(0);
@@ -401,4 +403,63 @@ test("the hard rule: what the model hears of a switch and a create is a path and
     "User saved maps/three.owm in the modeler widget.",
   ]);
   assert.ok(!f.contexts.some((line) => line.includes(canary)));
+  // the calls name the root id the widget read from, never the open call's root
+  const asked = f.calls.filter((c) => c.name.startsWith("widget_")).map((c) => c.args);
+  assert.deepEqual(asked, [
+    { repo: ROOT, notation: "wardley" },
+    { repo: ROOT, path: "maps/three.owm", notation: "wardley" },
+  ]);
 });
+
+test("the composition: before a read named the root id the list asks by the open call's root, and nothing is created", async () => {
+  const { lc, f } = setup();
+  f.reply("widget_list_models", () => ({ repo: ROOT, root: "/w", models: [] }));
+  const actions = composed(lc, f, { lastInput: () => ({ path: ONE, root: "/w" }) });
+  await actions.list();
+  assert.deepEqual(f.calls.at(-1)?.args, { root: "/w", notation: "wardley" });
+  assert.equal(await actions.create("maps/three.owm"), "This modeler has not opened a model yet.");
+  assert.ok(!f.calls.some((c) => c.name === "widget_create_model"), "nothing created");
+  assert.deepEqual(f.contexts, []);
+});
+
+test("the composition: a switch or a create that does not happen tells the model nothing; a failed load shows its card", async () => {
+  const held = setup({ save: () => new Error("The host bridge is gone.") });
+  await held.lc.load({ path: ONE });
+  const heldActions = composed(held.lc, held.f);
+  held.engine.fire.dirty();
+  assert.match((await heldActions.open({ repo: ROOT, path: TWO, root: "/w" })) ?? "", /could not be saved/);
+  assert.match((await heldActions.create("maps/x.owm")) ?? "", /could not be saved/);
+  assert.ok(!held.f.calls.some((c) => c.name === "widget_create_model"), "nothing created");
+
+  const clean = setup();
+  clean.f.reply("widget_create_model", () => new Error("maps/x.owm exists already. Choose another name."));
+  clean.f.reply("get_model_content", (args) =>
+    args.path === TWO
+      ? new Error("Not found: maps/two.owm.")
+      : { repo: ROOT, path: args.path, content: "text", baseVersion: "b1" },
+  );
+  await clean.lc.load({ path: ONE });
+  const failures: unknown[] = [];
+  const actions = composed(clean.lc, clean.f, { loadFailed: (err) => failures.push(err) });
+  assert.equal(await actions.create("maps/x.owm"), "maps/x.owm exists already. Choose another name.");
+  assert.equal(await actions.open({ repo: ROOT, path: TWO, root: "/w" }), undefined, "the load's card speaks");
+  assert.equal(failures.length, 1, "the failed load shows its card");
+  assert.deepEqual([...held.f.contexts, ...clean.f.contexts], []);
+});
+
+/** core/models-actions.ts as core/widget.ts composes it, on this test's lifecycle and App */
+function composed(
+  lc: ReturnType<typeof setup>["lc"],
+  f: ReturnType<typeof setup>["f"],
+  o: { lastInput?: () => ModelInput | undefined; loadFailed?: (err: unknown) => void } = {},
+) {
+  return modelsActions({
+    app: f.app,
+    notation: "wardley",
+    host: lc,
+    linkTarget: () => (o.lastInput ? undefined : lc.linkTarget()),
+    lastInput: o.lastInput ?? (() => lc.lastInput()),
+    gone: () => false,
+    loadFailed: o.loadFailed ?? ((err) => assert.fail(`no load fails here: ${String(err)}`)),
+  });
+}
