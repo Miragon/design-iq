@@ -44,6 +44,7 @@ import type { PanelHandle, WidgetChrome } from "./chrome/contracts";
 import { h } from "./chrome/dom";
 import {
   capturedTitle,
+  caseDraftReason,
   caseLines,
   type CaseRow,
   caseRows,
@@ -87,6 +88,8 @@ export interface ChecksHandle {
   read(ref: ProcessRef): void;
   /** a save landed — the stored decision changed: re-run what depends on it */
   saved(ref: ProcessRef): void;
+  /** why a test case the card holds unsaved keeps the decision open (designIQ local's switch) */
+  unsaved(): string | undefined;
   /** superseded: the toggle and the card go for good */
   destroy(): void;
 }
@@ -922,6 +925,7 @@ export function mountChecks(deps: {
         );
       }
     },
+    unsaved: () => caseDraftReason({ naming: naming !== undefined, saving }),
     destroy() {
       destroyed = true;
       generation++;

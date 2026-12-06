@@ -423,3 +423,16 @@ export function runToast(o: Pick<SuiteOutcome, "passed" | "failed" | "pending" |
 
 /** the success toast after Save as test case */
 export const capturedTitle = (name: string, path: string): string => `Saved “${name}” to ${fileName(path)}`;
+
+/**
+ * Why designIQ local's Open… and New decision… wait for the Checks card: a
+ * test case it holds and has not saved (its name field is open), or one whose
+ * save is out. The switch would drop it with the decision it belongs to.
+ */
+export function caseDraftReason(o: { naming: boolean; saving: boolean }): string | undefined {
+  if (o.saving) return "Your test case is still being saved, so this decision stays open. Try again in a moment.";
+  if (o.naming) {
+    return "Your test case in Checks is not saved yet, so this decision stays open. Save it there with Save test case, or cancel it.";
+  }
+  return undefined;
+}
