@@ -939,7 +939,10 @@ The source, in this order (`src/domain/import-rules.ts`, `src/application/import
    below means the same board in that form (`writtenText` in `import-rules.ts`).
 
 The target is gated exactly as `create_model`'s (the models folder, the path gate, the names a
-checkout on Windows cannot hold). An explicit `path` that exists is refused (`path/exists`, its
+checkout on Windows cannot hold). Its name is checked before the disk is asked whether anything
+lies at the target (`store.version` with `create`), because on Windows `a:b.bpmn` names a file on
+drive A: and `con.bpmn` a device (found by the first run on `windows-latest`). An explicit `path`
+that exists is refused (`path/exists`, its
 facts say whether it holds the same text), and so is one that would give a second model of the
 notation the same file name (`import/same-name`). Without `path` the target is
 `<models>/<source name>`, the extension in the registry's spelling: the same text there is

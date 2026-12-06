@@ -138,9 +138,10 @@ export class FileContentStore implements ContentStore {
     return { path, content, baseVersion: baseVersionOf(content) };
   }
 
-  async version(repo: ContentRepo, path: string): Promise<string | null> {
+  async version(repo: ContentRepo, path: string, options: { create?: boolean } = {}): Promise<string | null> {
     try {
-      return (await this.read(repo, path)).baseVersion;
+      const file = gatePath(repo, path, { intent: "read", portable: options.create === true });
+      return baseVersionOf(readFileSync(file.real, "utf8"));
     } catch (e) {
       if (e instanceof Refusal && e.code === "path/not-found") return null;
       throw e;
