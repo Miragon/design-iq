@@ -240,6 +240,12 @@ test("every tool has a title and annotations that say what it does: reads read o
     idempotentHint: true,
     openWorldHint: false,
   });
+  // the private places are named up front, so the model does not ask the user for such a path at all
+  assert.match(
+    imported?.description ?? "",
+    /never from a hidden folder or file \(a name that starts with a dot\), ~\/Library or AppData/,
+  );
+  assert.doesNotMatch(imported?.description ?? "", /from anywhere on this computer/);
 });
 
 test("descriptions name designIQ (open_* also the notation and 'modeler'); full plugin tool names fit 128 characters without dots", async () => {

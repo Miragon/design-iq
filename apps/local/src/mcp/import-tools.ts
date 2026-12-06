@@ -90,7 +90,8 @@ export function registerImportTools(server: McpServer, tc: ToolContext): void {
     {
       title: "Import a model file into designIQ",
       description:
-        "designIQ: copy a model file from anywhere on this computer into the content repository's models folder, " +
+        "designIQ: copy a model file from elsewhere on this computer into the content repository's models folder, " +
+        "never from a hidden folder or file (a name that starts with a dot), ~/Library or AppData, " +
         "by the absolute path the user copied (BPMN, DMN, Wardley Map, Team Topology, Event Storming, Context Map, " +
         "Value Chain, Markdown, board; a .xml from a BPMN or DMN tool with a path ending in .bpmn or .dmn). Never " +
         "over an existing file: a taken name gets -2 to -99, the same file again is already imported. A .dmn " +
