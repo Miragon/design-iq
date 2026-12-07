@@ -22,14 +22,15 @@ const TURN_MS = 0.05;
  * performance.now(), setTimeout and setImmediate on one clock of the test's, with
  * Node's arithmetic (lib/internal/timers.js insert): a timer is due at the whole
  * millisecond of the clock when it is set, plus its delay truncated (at least 1), and
- * fires then; a turn of the event loop takes TURN_MS. `turnsAt` holds when each turn ran,
- * `pending` counts the turns asked for and not yet run, `most` the most there were at once.
+ * fires then, or `late` ms after it (a loaded machine); a turn of the event loop takes
+ * TURN_MS. `turnsAt` holds when each turn ran, `pending` counts the turns asked for and
+ * not yet run, `most` the most there were at once.
  */
-function nodeLoop(t: { mock: typeof test.mock }, { start = 0 } = {}) {
+function nodeLoop(t: { mock: typeof test.mock }, { start = 0, late = 0 } = {}) {
   const state = { now: start, waits: [] as number[], turnsAt: [] as number[], turns: 0, pending: 0, most: 0 };
   t.mock.method(performance, "now", () => state.now);
   t.mock.method(globalThis, "setTimeout", ((fn: () => void, ms: number) => {
-    state.now = Math.max(state.now, Math.floor(state.now) + Math.max(Math.trunc(ms), 1));
+    state.now = Math.max(state.now, Math.floor(state.now) + Math.max(Math.trunc(ms), 1) + late);
     state.waits.push(ms);
     queueMicrotask(fn);
     return 0;
@@ -71,6 +72,18 @@ test("refusalWait answers no sooner than a deadline between two milliseconds, an
   const clock = nodeLoop(t, { start: 0.7 });
   const at = await answeredAt(clock, refusalWait(80.4));
   assert.ok(at >= 80.4 && at < 80.4 + TURN_MS, `answered at ${at} ms, its deadline is 80.4`);
+});
+
+test("a timer that fires up to 1.9 ms late still leaves the answer to the turns of the event loop, whatever the deadline's fraction: the tail is long enough", async (t) => {
+  // with a tail shorter than the timer is late, the answer would come when the timer fires, past the deadline
+  for (let i = 0; i < 20; i++) {
+    const deadline = 80 + i / 20;
+    await t.test(`deadline ${deadline}`, async (st) => {
+      const clock = nodeLoop(st, { late: 1.9 });
+      const at = await answeredAt(clock, refusalWait(deadline));
+      assert.ok(at >= deadline && at < deadline + TURN_MS, `answered at ${at} ms, its deadline is ${deadline}`);
+    });
+  }
 });
 
 test("refusalWait ends its last REFUSAL_TAIL_MS in turns of the event loop, never by a timer, and waits for nothing past its deadline", async (t) => {
