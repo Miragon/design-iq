@@ -16,7 +16,11 @@
  * 5. the safety net: the model graphs before and after differ by exactly the ids
  *    the operations declare; any other difference is `unexpected-change`;
  * 6. a JSON notation's write that drops fields the operations did not ask for is
- *    a note with a count and a place, never a key's name (core/fields.ts).
+ *    a note with a count and a place, never a key's name (core/fields.ts). Only
+ *    a text JSON notation's (docShape "text": Context Map, Team Topology, Value
+ *    Chain), whose schema model serializes the file: a structured notation's
+ *    text is its codec's format (the board's: JSON lines), which keeps every key
+ *    its strict reader takes (step 3).
  *
  * The findings' messages are the validator's, as BPMN's engine reports them; a
  * host that must not show a model file's text (designIQ local) gives each its
@@ -143,7 +147,7 @@ function reportOf(out: EngineOutput, warnings: string[], notes: string[]): Chang
   };
 }
 
-/** a JSON text parsed, or undefined: a text that is no JSON drops no field, its findings say what it is */
+/** a JSON text parsed, or undefined: a text JSON notation's text that is no JSON drops no field, its findings say what it is */
 function json(text: string): unknown {
   try {
     return JSON.parse(text) as unknown;
@@ -221,9 +225,12 @@ export async function gatedApply(text: string, request: GateRequest): Promise<Ap
     );
   }
 
-  // a JSON notation's serializer may drop what it does not know
+  // a JSON notation's serializer may drop what it does not know. Not a
+  // structured notation's: the board's codec writes back every key its strict
+  // reader took, so a key a board's write lacks is its engine's own (PR 6 of
+  // docs/local-designiq-phase-2.md decides how its gate sees that)
   const notes: string[] = [];
-  if (descriptor?.mediaKind === "json") {
+  if (descriptor?.mediaKind === "json" && descriptor.docShape === "text") {
     const note = droppedFieldsNote(droppedFields(json(input), json(out.text), declared), descriptor.label);
     if (note !== undefined) notes.push(note);
   }

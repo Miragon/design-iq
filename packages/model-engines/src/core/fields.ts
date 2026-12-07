@@ -1,6 +1,7 @@
 /**
  * The dropped-fields count of a JSON notation's write (docs/local-designiq-phase-2.md,
- * 3.3 step 2.6). The safety net compares model graphs, which cannot see a field
+ * 3.3 step 2.6), for the notations whose file is one JSON document (docShape
+ * "text"; the gate leaves the board's JSON lines to its codec). The safety net compares model graphs, which cannot see a field
  * the serializer drops: the Context Map and Team Topology schema models keep a
  * foreign key at the top level of the document and of each element, but drop a
  * key nested in `position`. So the gate counts the keys of the input, at every

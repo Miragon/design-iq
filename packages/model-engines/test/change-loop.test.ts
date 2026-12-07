@@ -179,7 +179,8 @@ const modelNode = (file: string): Record<string, unknown> => ({
 /**
  * A toy board engine, so the gate meets a structured notation (a strict reader)
  * and references by path: `show` adds a model node, `repeat` writes the last
- * element's line twice (a text the board's reader refuses).
+ * element's line twice (a text the board's reader refuses), `forget` drops a key
+ * of the board's meta.
  */
 const boardToy: ModelEngine = {
   notation: "board",
@@ -198,6 +199,8 @@ const boardToy: ModelEngine = {
         ids.created.push(op.id!);
       } else if (op.op === "repeat") {
         repeat = true;
+      } else if (op.op === "forget") {
+        delete snapshot.meta[op.key!];
       }
     }
     const lines = BOARD.encode(snapshot).trimEnd().split("\n");
@@ -646,6 +649,26 @@ test("a nested field the serializer drops is a note with a count and no key name
   ]);
   assert.doesNotMatch(JSON.stringify(out), /CANARY_zx81/);
   assert.doesNotMatch(io.doc(), /CANARY_zx81/);
+});
+
+test("a structured notation's text is its codec's, no JSON document: the dropped-fields count leaves it out", async () => {
+  // the same drop on a board with and without an element: JSON.parse reads only the one-line board
+  const header = (elements: Record<string, Record<string, unknown>>): string => {
+    const lines = board(elements).trimEnd().split("\n");
+    const head = JSON.parse(lines[0]!) as { meta: Record<string, unknown> };
+    head.meta.CANARY_zx81 = "kept by the codec";
+    return `${[JSON.stringify(head), ...lines.slice(1)].join("\n")}\n`;
+  };
+  const boards: Record<string, Record<string, unknown>>[] = [{}, { n_first: modelNode(PATH) }];
+  for (const elements of boards) {
+    const io = memoryIo(header(elements));
+    const out = await editModel(io, BOARD_PATH, [{ op: "forget", key: "CANARY_zx81" }], {
+      registry: BOARD_REGISTRY,
+      words: WORDS,
+    });
+    assert.ok(out.ok && out.written, Object.keys(elements).join());
+    assert.deepEqual(out.change.notes, [], Object.keys(elements).join());
+  }
 });
 
 test("a change that leaves the text as it was writes nothing, also when the file has CRLF line endings", async () => {
