@@ -10,12 +10,11 @@
  */
 import { byId } from "@designiq/notations";
 import { docCodecFor } from "@designiq/notations/codecs";
-import { deriveDecision } from "@designiq/notations/derive";
 import { extractModelGraph, type ModelGraph, parseXml, XMLValidator } from "@designiq/notations/extract";
 
 import { withArticle } from "../article.ts";
 import { cut } from "./budget.ts";
-import { dmnCounts, dmnView } from "./dmn.ts";
+import { dmnCounts, dmnModel, dmnView } from "./dmn.ts";
 import { stormModel } from "./event-storming.ts";
 import { graphView, type Refuse, type ViewContext } from "./graph.ts";
 import { boardModel, contextMapModel, teamTopologyModel, valueChainModel } from "./graph-notations.ts";
@@ -34,6 +33,8 @@ import { wardleyModel } from "./wardley.ts";
 /** how the header names a count: singular, plural */
 const NOUNS: Readonly<Record<string, readonly [string, string]>> = {
   inputData: ["input data", "input data"],
+  knowledgeSources: ["knowledge source", "knowledge sources"],
+  businessKnowledgeModels: ["business knowledge model", "business knowledge models"],
   readmodels: ["read model", "read models"],
   orgUnits: ["org unit", "org units"],
   policies: ["policy", "policies"],
@@ -163,8 +164,8 @@ export function outline(input: OutlineInput): OutlineResult {
   }
   const { graph } = read;
   if (descriptor.id === "dmn") {
-    const decision = deriveDecision(graph);
-    return dmnView(decision, input.view, contextFor(dmnCounts(decision)));
+    const model = dmnModel(graph);
+    return dmnView(model, input.view, contextFor(dmnCounts(model)));
   }
   const built =
     descriptor.id === "wardley"
