@@ -60,10 +60,11 @@ would need interval arithmetic, because a false "unreachable" is worse than a mi
 import { analyzeDecision } from "@designiq/decisions/analyze";
 ```
 
-`./analyze` loads the analysis and the derived view it reads, with `feelin` for the FEEL,
-and not the simulator. The package index does load it, and its `inferno` announces its
-development build on stdout ("Inferno is in development mode."), where a stdio MCP server
-speaks its protocol. So an editing engine in such a server checks a decision through
+`./analyze` loads `analyze.ts` and `model.ts` with `feelin` for the FEEL, and not the
+simulator; the derived view of `@designiq/notations/derive` is only the input type it reads.
+The package index does load the simulator, and its `inferno` announces its development
+build on stdout ("Inferno is in development mode."), where a stdio MCP server speaks its
+protocol. So an editing engine in such a server checks a decision through
 `./analyze`: no `inferno` module is loaded and nothing is printed
 (`test/analyze-entry.test.ts` imports it in a child process and pins both).
 
