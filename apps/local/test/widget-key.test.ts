@@ -8,7 +8,7 @@
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { chmodSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import fs, { chmodSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
@@ -18,9 +18,16 @@ import {
   keyRotated,
   loadWidgetKey,
   rotateWidgetKey,
+  widgetKeyGuard,
 } from "../src/adapters/fs/widget-key.ts";
 import { startContenders } from "./contenders.ts";
+import { fault } from "./fs-fault.ts";
 import { tempDir } from "./temp-dir.ts";
+
+/** the tests of the key file's mode 0600 and of a folder made read-only by its mode: Windows keeps no POSIX modes
+ *  (chmod there only sets the read-only attribute, which a folder does not hold a new file back with) */
+const POSIX_MODES =
+  process.platform === "win32" ? "Windows keeps no POSIX modes; the profile's ACL guards the key" : false;
 
 const digest = (key: string): string => createHash("sha256").update(key).digest("hex");
 
@@ -29,7 +36,7 @@ function fileKey(dir: string): string {
   return readFileSync(join(dir, KEY_FILE_NAME), "utf8").split(" ")[0] ?? "";
 }
 
-test("a new key is 32 random bytes in a file of mode 0600, even under umask 0", async () => {
+test("a new key is 32 random bytes in a file of mode 0600, even under umask 0", { skip: POSIX_MODES }, async () => {
   const dir = tempDir("designiq-key-");
   const before = process.umask(0);
   let key;
@@ -59,33 +66,41 @@ test("the key is kept across starts of one version and rotated by a new version 
   assert.deepEqual(readdirSync(dir), [KEY_FILE_NAME], "the old keys are removed");
 });
 
-test("a key file that holds no key is replaced; one copied with looser bits goes back to 0600", async () => {
-  const dir = tempDir("designiq-key-");
-  writeFileSync(join(dir, KEY_FILE_NAME), "garbage\n", { mode: 0o644 });
-  const key = await loadWidgetKey(dir, "5.18.1");
-  assert.ok(fileKey(dir) === key.key);
-  chmodSync(join(dir, KEY_FILE_NAME), 0o644);
-  const kept = await loadWidgetKey(dir, "5.18.1");
-  assert.ok(kept.key === key.key);
-  assert.equal(statSync(join(dir, KEY_FILE_NAME)).mode & 0o777, 0o600);
-});
+test(
+  "a key file that holds no key is replaced; one copied with looser bits goes back to 0600",
+  { skip: POSIX_MODES },
+  async () => {
+    const dir = tempDir("designiq-key-");
+    writeFileSync(join(dir, KEY_FILE_NAME), "garbage\n", { mode: 0o644 });
+    const key = await loadWidgetKey(dir, "5.18.1");
+    assert.ok(fileKey(dir) === key.key);
+    chmodSync(join(dir, KEY_FILE_NAME), 0o644);
+    const kept = await loadWidgetKey(dir, "5.18.1");
+    assert.ok(kept.key === key.key);
+    assert.equal(statSync(join(dir, KEY_FILE_NAME)).mode & 0o777, 0o600);
+  },
+);
 
-test("a folder that takes no new file gives a key for this process only, and keeps one it has", async (t) => {
-  const dir = tempDir("designiq-key-");
-  chmodSync(dir, 0o500);
-  t.after(() => chmodSync(dir, 0o700));
-  const a = await loadWidgetKey(dir, "5.18.1");
-  const b = await loadWidgetKey(dir, "5.18.1");
-  assert.match(a.key, /^[0-9a-f]{64}$/);
-  assert.match(a.source, /^this process only/);
-  assert.ok(a.key !== b.key, "nothing was kept");
-  // a key written before the folder became read-only is still used
-  const kept = tempDir("designiq-key-");
-  const written = await loadWidgetKey(kept, "5.18.1");
-  chmodSync(kept, 0o500);
-  t.after(() => chmodSync(kept, 0o700));
-  assert.ok((await loadWidgetKey(kept, "5.18.1")).key === written.key);
-});
+test(
+  "a folder that takes no new file gives a key for this process only, and keeps one it has",
+  { skip: POSIX_MODES },
+  async (t) => {
+    const dir = tempDir("designiq-key-");
+    chmodSync(dir, 0o500);
+    t.after(() => chmodSync(dir, 0o700));
+    const a = await loadWidgetKey(dir, "5.18.1");
+    const b = await loadWidgetKey(dir, "5.18.1");
+    assert.match(a.key, /^[0-9a-f]{64}$/);
+    assert.match(a.source, /^this process only/);
+    assert.ok(a.key !== b.key, "nothing was kept");
+    // a key written before the folder became read-only is still used
+    const kept = tempDir("designiq-key-");
+    const written = await loadWidgetKey(kept, "5.18.1");
+    chmodSync(kept, 0o500);
+    t.after(() => chmodSync(kept, 0o700));
+    assert.ok((await loadWidgetKey(kept, "5.18.1")).key === written.key);
+  },
+);
 
 test("keyMatches: the key matches, anything else does not, a non-string included", async () => {
   const { key } = await loadWidgetKey(tempDir("designiq-key-"), "5.18.1");
@@ -130,4 +145,48 @@ test("a running server learns that rotate-key wrote another key; a key file gone
   assert.equal(check(), false, "a file that holds no key");
   rmSync(join(kept, KEY_FILE_NAME));
   assert.equal(check(), false, "a file that is gone");
+});
+
+// ── Windows (docs/local-designiq-design.md#widget-key) ──
+
+test("on Windows the key file is never chmod-ed: the user profile's access rights guard it, as whereami says", async (t) => {
+  const chmod = fault(fs, "chmodSync", () => undefined);
+  t.after(() => chmod.restore());
+  const dir = tempDir("designiq-key-");
+  const made = await loadWidgetKey(dir, "5.18.1", { platform: "win32" });
+  assert.match(made.source, /^created /);
+  // a key file copied with other bits stays as it is: there chmod only sets the read-only attribute
+  writeFileSync(join(dir, KEY_FILE_NAME), `${made.key} 5.18.1\n`, { mode: 0o644 });
+  const kept = await loadWidgetKey(dir, "5.18.1", { platform: "win32" });
+  assert.ok(kept.key === made.key, "kept");
+  chmod.restore();
+  assert.equal(chmod.calls(), 0, "no chmod on win32");
+  // elsewhere both still happen: the temp file's mode past the umask, and a looser file back to 0600
+  const posix = fault(fs, "chmodSync", () => undefined);
+  t.after(() => posix.restore());
+  await loadWidgetKey(tempDir("designiq-key-"), "5.18.1", { platform: "linux" });
+  posix.restore();
+  assert.equal(posix.calls(), 1, "the temp file's 0600 on POSIX");
+  assert.equal(widgetKeyGuard("win32"), "the user profile's access rights guard it (Windows keeps no file mode 0600)");
+  for (const platform of ["darwin", "linux"]) assert.equal(widgetKeyGuard(platform), undefined, platform);
+});
+
+test("on Windows a rename of the key file another program refuses is tried again", async (t) => {
+  const dir = tempDir("designiq-key-");
+  const held = fault(fs, "renameSync", (n) => (n <= 2 ? "EPERM" : undefined));
+  t.after(() => held.restore());
+  const key = await loadWidgetKey(dir, "5.18.1", { platform: "win32" });
+  held.restore();
+  assert.equal(held.calls(), 3, "two refused, the third done");
+  assert.match(key.source, /^created /, "kept in the file");
+  assert.ok(fileKey(dir) === key.key);
+  assert.deepEqual(readdirSync(dir), [KEY_FILE_NAME], "no temp file left");
+  // elsewhere a refused rename is no busy file: the key lives as long as the process
+  const other = tempDir("designiq-key-");
+  const refused = fault(fs, "renameSync", () => "EPERM");
+  t.after(() => refused.restore());
+  const once = await loadWidgetKey(other, "5.18.1", { platform: "linux" });
+  refused.restore();
+  assert.equal(refused.calls(), 1);
+  assert.match(once.source, /^this process only, .* is not usable \(EPERM\)$/);
 });

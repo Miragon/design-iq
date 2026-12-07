@@ -39,7 +39,8 @@ export function openContentRepo(root: string): ContentRepo {
       `${configFile} in ${canonical} names no usable models folder (expected a line like "models: processes").`,
     );
   }
-  const refused = modelsFolderRefusal(canonical, config.models);
+  // the native realpath, as the path gate's: on Windows the JS one keeps a junction's spelling (".GIT")
+  const refused = modelsFolderRefusal(canonical, config.models, { realpath: (p) => realpathSync.native(p) });
   if (refused !== undefined) {
     throw new Refusal(
       "repo/models-folder",

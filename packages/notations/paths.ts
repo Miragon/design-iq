@@ -10,9 +10,12 @@
  * Lexical checks are blind to symlinks: the realpath guard of a model file is
  * modelFileRefusal (./content).
  */
-import { resolve } from "node:path";
+import path, { type posix } from "node:path";
 
 import { EDITABLE_EXTENSIONS } from "./index.ts";
+
+/** a path flavour: node:path itself, path.posix or path.win32 (all three have the module's shape) */
+export type PlatformPath = typeof posix;
 
 /**
  * Why the repo-relative `path` may name no model or doc, undefined when it may:
@@ -34,17 +37,32 @@ export function modelPathRefusal(
  * Where an absolute path `disk` lies against the workspace's models folder
  * (`modelsFolder`, repo-relative, from designiq.yml), lexically: undefined
  * inside it, "models" outside the models folder, "workspace" outside the
- * workspace itself. resolve() normalizes both sides, so "." (root), "a//b",
- * trailing slashes etc. all compare correctly. Blind to symlinks like every
- * lexical check here (./content modelFileRefusal sees them).
+ * workspace itself. Compared by relative() of the path flavour `p` (node:path,
+ * the platform's own, by default), which normalizes both sides, so "." (root),
+ * "a//b", trailing separators etc. all compare correctly, and on Windows
+ * (path.win32) a drive letter or a name in another letter case and "/" beside
+ * "\" do too (a comparison with "/" put every Windows path outside the models
+ * folder). On the Live Host's resolve()d paths it answers as the "/" comparison
+ * did. Blind to symlinks like every lexical check here (./content
+ * modelFileRefusal sees them).
  */
 export function outsideModelsFolder(
   workspace: string,
   modelsFolder: string,
   disk: string,
+  p: PlatformPath = path,
 ): "models" | "workspace" | undefined {
-  const procRoot = resolve(workspace, modelsFolder);
-  if (disk !== procRoot && !disk.startsWith(procRoot + "/")) return "models";
-  if (!disk.startsWith(workspace + "/")) return "workspace";
+  if (!insideFolder(p.resolve(workspace, modelsFolder), disk, p)) return "models";
+  if (!insideFolder(workspace, disk, p) || p.relative(workspace, disk) === "") return "workspace";
   return undefined;
+}
+
+/**
+ * Whether the absolute path `child` is the folder `parent` or lies below it,
+ * lexically, by relative() of the path flavour `p`: on Windows without regard
+ * to letter case, with "/" and "\" alike.
+ */
+export function insideFolder(parent: string, child: string, p: PlatformPath = path): boolean {
+  const rel = p.relative(parent, child);
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${p.sep}`) && !p.isAbsolute(rel));
 }

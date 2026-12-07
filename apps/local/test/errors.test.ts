@@ -108,3 +108,33 @@ test("a refusal is data: its code and message for the model, the widget's text f
   assert.equal(app.structuredContent, undefined, "an app-only result has no structuredContent");
   assert.deepEqual(lines, [], "a refusal is not logged as a failure");
 });
+
+test("content/busy (a file another program holds on Windows): the widget shows its text, the model gets its facts", async () => {
+  const busy = new Refusal(
+    "content/busy",
+    "processes/order.bpmn is open in another program, which keeps Windows from replacing it; close it or wait a " +
+      "moment, then save again.",
+    undefined,
+    { path: "processes/order.bpmn", attempts: 7, errno: "EBUSY", waitedMs: 1575 },
+  );
+  const lines: string[] = [];
+  const throwing = async (): Promise<ToolResult> => {
+    throw busy;
+  };
+  const app = await guarded("save_model_content", (l) => lines.push(l), throwing, { app: true })({});
+  assert.equal(app.isError, true);
+  assert.equal(textOf(app), busy.message, "the widget's text (appFailure)");
+  assert.equal(app.structuredContent, undefined);
+  const model = await guarded("edit_model", (l) => lines.push(l), throwing)({});
+  assert.equal(textOf(model), busy.message);
+  assert.deepEqual(model.structuredContent, {
+    ok: false,
+    code: "content/busy",
+    message: busy.message,
+    path: "processes/order.bpmn",
+    attempts: 7,
+    errno: "EBUSY",
+    waitedMs: 1575,
+  });
+  assert.deepEqual(lines, [], "an expected refusal is no log line");
+});

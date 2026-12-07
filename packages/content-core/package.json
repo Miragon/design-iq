@@ -7,7 +7,7 @@
   "engines": {
     "node": ">=23.6"
   },
-  "//": "Two entries, both Node-only: '.' (baseVersionOf, PutOutcome, SaveCheck, sizeRefusal, modelFindings, contentGate) and ./replace (replaceFile and the name of its temp file). CI-enforced: pnpm arch, rule content-core-stays-core (no Yjs, Hocuspocus, live-client, http-kit, child_process, sqlite or network builtins) and rule content-core-not-in-browser (apps/web may not import it).",
+  "//": "Two entries, both Node-only: '.' (baseVersionOf, PutOutcome, SaveCheck, sizeRefusal, modelFindings, contentGate) and ./replace (replaceFile, the retry of a rename Windows refuses while another program holds the file, and the name of its temp file). CI-enforced: pnpm arch, rule content-core-stays-core (no Yjs, Hocuspocus, live-client, http-kit, child_process, sqlite or network builtins) and rule content-core-not-in-browser (apps/web may not import it).",
   "exports": {
     ".": "./src/index.ts",
     "./replace": "./src/replace.ts"

@@ -195,6 +195,19 @@ export interface DiscoveredModel {
   notation: string;
 }
 
+/** how modelsFolderRefusal and modelFileRefusal canonicalize a path */
+export interface RealpathOptions {
+  /**
+   * node:fs realpathSync by default. designIQ local passes realpathSync.native, which
+   * spells a path as the volume does: on Windows the JS realpath keeps the caller's
+   * letter case and 8.3 short names, and a junction's stored spelling (".GIT" for
+   * .git), so a models folder written in another case than the disk's would split
+   * from the real file the gate resolved natively, and a junction into .git would
+   * pass the .git check
+   */
+  readonly realpath?: (path: string) => string;
+}
+
 /**
  * Why the models folder `folder` (repo-relative) of the checkout at `root` is
  * not read, or undefined when it may be: it lies inside the real checkout and
@@ -203,14 +216,20 @@ export interface DiscoveredModel {
  * repository's checkout next to it, the host's file system), would list,
  * index, validate and, through the Live Host, move and delete files no
  * permission on this repository covers. A missing folder is no refusal: it
- * has nothing to read.
+ * has nothing to read. `realpath` canonicalizes the root and the folder:
+ * node:fs realpathSync by default, the Live Host's and the validator's call for
+ * call; designIQ local passes realpathSync.native (RealpathOptions).
  */
-export function modelsFolderRefusal(root: string, folder: string): string | undefined {
+export function modelsFolderRefusal(
+  root: string,
+  folder: string,
+  { realpath = realpathSync }: RealpathOptions = {},
+): string | undefined {
   let realRoot: string;
   let real: string;
   try {
-    realRoot = realpathSync(root);
-    real = realpathSync(join(root, folder));
+    realRoot = realpath(root);
+    real = realpath(join(root, folder));
   } catch {
     return undefined;
   }
@@ -238,8 +257,16 @@ export function modelsFolderRefusal(root: string, folder: string): string | unde
  * `modelsFolder` is the content config's folder (repo-relative). Undefined
  * when the path is safe, else why not ("is a symlink"); each caller throws
  * its own error, a typed one on REST, a plain one on the ws path.
+ * `realpath` canonicalizes the file (or its nearest existing folder), the
+ * workspace and the models folder: node:fs realpathSync by default, the Live
+ * Host's call for call; designIQ local's path gate passes realpathSync.native.
  */
-export function modelFileRefusal(disk: string, workspace: string, modelsFolder: string): string | undefined {
+export function modelFileRefusal(
+  disk: string,
+  workspace: string,
+  modelsFolder: string,
+  { realpath = realpathSync }: RealpathOptions = {},
+): string | undefined {
   let file: ReturnType<typeof lstatSync>;
   try {
     file = lstatSync(disk, { throwIfNoEntry: false });
@@ -255,8 +282,8 @@ export function modelFileRefusal(disk: string, workspace: string, modelsFolder: 
   if (file && !file.isFile()) return "is not a regular file";
   let probe = disk;
   while (!existsSync(probe)) probe = dirname(probe);
-  const real = realpathSync(probe);
-  const realWorkspace = realpathSync(workspace);
+  const real = realpath(probe);
+  const realWorkspace = realpath(workspace);
   if (real !== realWorkspace && !real.startsWith(realWorkspace + sep)) {
     return "leaves the workspace through a symlink";
   }
@@ -265,7 +292,7 @@ export function modelFileRefusal(disk: string, workspace: string, modelsFolder: 
   // no models folder: no file in it either, nothing to read, and a write
   // cannot land (writeFile creates no folders)
   if (!existsSync(models)) return undefined;
-  const realModels = realpathSync(models);
+  const realModels = realpath(models);
   if (real !== realModels && !real.startsWith(realModels + sep)) {
     return "leaves the models folder through a symlink";
   }

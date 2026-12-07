@@ -295,7 +295,9 @@ tools from the model ("No such tool available", spike 2 r2, 2026-12-03). So ever
 carries a key:
 
 - 32 random bytes, kept in a file next to the server with mode 0600 (created so that two
-  concurrent starts agree, per process when that folder is read-only), injected into the widget
+  concurrent starts agree, per process when that folder is read-only; on Windows the file gets no
+  mode, since `chmod` there only sets the read-only flag: the user profile's access rights guard
+  it, and `whereami` says so), injected into the widget
   HTML when it is served, compared in constant time, never in a result, in `whereami` or in the
   server's log.
 - It rotates when the package version changes and with `designiq-local rotate-key`. A running
@@ -527,9 +529,11 @@ the only recent folder.
   refused, so a stray `designiq.yml` there cannot turn a whole tree into the repository. The
   2026-12-04 run showed a transient root `…/Application Support/Claude/claude-code-spare`, whose
   upward search would otherwise pass through `$HOME`.
-- **A path may start with `~`.** `root`, `use_folder` and `init_content_repo` read `~`, `$HOME` and
-  `${HOME}`, alone or before a separator, as the server's home folder (2026-12-05; before, `~` was
-  refused although the server knows `$HOME`). `~someone` stays unexpanded and is refused as not
+- **A path may start with `~`.** `root`, `use_folder` and `init_content_repo` read `~`, `$HOME`,
+  `${HOME}` and `%USERPROFILE%` (in any case), alone or before a separator, as the server's home
+  folder (2026-12-05; before, `~` was refused although the server knows `$HOME`); a backslash
+  separates on Windows only. A pair of quotes around the whole path goes, as Explorer's "Copy as
+  path" puts them there. `~someone` stays unexpanded and is refused as not
   absolute, and so is a path that starts with any other variable (`${XDG_DATA_HOME}/x`). The ceiling
   is unchanged: `~` itself is the home folder and never a content root.
 - **An optional `root` argument wins.** Every folder-bound tool takes `root`, an absolute path.
@@ -583,7 +587,11 @@ the only recent folder.
 ### The designIQ workspace and recent folders
 
 A desktop chat names no folder: the extension starts in `/` (Claude's program folder on Windows)
-and gets no roots. So the start answer offers two more places (2026-12-05,
+and gets no roots. In the `mcpb` kind a working directory that is a filesystem root, lies under
+`%SystemRoot%` or under the folder of the app's executable (`process.execPath`) is the desktop
+app's fixed start folder: `whereami` says so (`working directory: <path> (the desktop app's fixed
+start folder)`, `cwdFixedStart` in its structured content), and it is no folder the session
+named, so a yes in the chat never sets designIQ up there. So the start answer offers two more places (2026-12-05,
 `src/domain/places.ts`), after the folders the session named:
 
 - **The designIQ workspace** is `~/designIQ` (`%USERPROFILE%\designIQ` on Windows). The start
@@ -631,7 +639,8 @@ and gets no roots. So the start answer offers two more places (2026-12-05,
 - **Data at rest.** The state file holds paths and the time of last use, never a file's text:
   `{version: 1, folders: [{path, lastUsed}]}` (a `lastUsed` that is no ISO time is written back
   empty, so a rewrite carries no other text forward), mode 0600 in a folder of mode 0700 on POSIX,
-  written through a temporary file renamed over it. A folder whose `designiq.yml` is gone is
+  written through a temporary file renamed over it (on Windows a rename another program refuses
+  is tried again for about 1.6 s). A folder whose `designiq.yml` is gone is
   dropped by a `stat`; a corrupt file (not JSON, or not this shape) reads as empty with one log
   line, and the next write replaces it. A file designIQ could not read (a denied or busy read),
   one larger than it writes and one a newer designIQ wrote (a higher `version`, say from a plugin
@@ -657,7 +666,16 @@ it makes the folder first.
 ### Path gate
 
 A path is relative to the repository. NUL, absolute and drive-letter paths, `..`, hidden and
-`node_modules` segments are refused. It needs a registered model extension (longest suffix first)
+`node_modules` segments are refused. A create also refuses, on every platform so that a repository
+stays portable, a name Windows cannot hold (`path/not-portable`, with the path, the segment and
+the rule as facts): the characters `< > : " | ? *` and control characters, a name that ends in a
+dot or a space, and the device names `CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to
+`LPT9`, `COM¹` to `COM³` and `LPT¹` to `LPT³` (Microsoft's naming rules: Windows reads the
+superscript digits as digits) and the console's `CONIN$` and `CONOUT$` (Git for Windows keeps them
+out of a checkout too), in any case and with any extension. Reading and writing a file that exists is unchanged.
+Paths are compared by the platform's own rules: on Windows without regard to letter case, with
+either separator (`@designiq/notations/paths` takes the path flavour; the Live Host's calls are
+unchanged). It needs a registered model extension (longest suffix first)
 and must lie inside the models folder both as written and after the native `realpath`, so a
 symlink cannot escape. A path whose case or Unicode normalization differs from the directory
 entry is refused, so one file never gets two lock names on a case-insensitive or normalizing file
@@ -667,7 +685,13 @@ parent, checks that it lies inside the models folder and creates the file whole 
 the text goes into a synced temporary file beside it, which is hard-linked to the new name (the
 link fails when anything is there), so a failed write or a crash never leaves an empty file that
 would refuse the retry. A file system without hard links gets the name opened with `O_EXCL`, and
-a failed write there removes the file again. Messages
+a failed write there removes the file again; on Windows FAT and exFAT refuse a hard link with
+`EISDIR`, which counts the same. On Windows the temporary file's removal is tried again for up to
+1 s, since a virus scan that holds it would leave the new file with a second link, which the next
+save would refuse. A second link that is still there (a scan held it longer, a crash came in
+between) is designIQ's own: the next write removes temporary files of that name pattern beside the
+model that are the same file (device and inode) before it counts the links, so the model stays
+saveable; any other second link is still refused. Messages
 echo only the caller's path. The models folder must stay inside the repository
 (`modelsFolderRefusal`). A `designiq.yml` with a UTF-8 or UTF-16LE byte order mark (as Windows
 tools write it) is read.
@@ -683,9 +707,16 @@ in spike 3 but not tested; case, normalization and hard links are new.
 
 A file that does not round-trip bytes to UTF-8 to bytes (Windows-1252, Latin-1, broken UTF-8) is
 refused, since a save would rewrite bytes nobody edited. BOM and CRLF survive an unedited save. A
-read-only file is refused, because `rename` would bypass the flag; the file mode survives; a
-symlink inside the models folder stays a symlink. Whether a widget's own export converts CRLF is
-not tested.
+read-only file is refused, because `rename` would bypass the flag; the file mode survives (on
+POSIX; Windows keeps none); a symlink inside the models folder stays a symlink. A file keeps its
+own line ending and BOM (decision D8, 2026-12-05): bpmn-js, dmn-js and the DSL exports write LF
+without a BOM, so a save of a text notation whose text has no CRLF gets the file's dominant line
+ending, and one without a BOM the file's BOM; a text that brings either keeps that choice, and a
+board is written as given. A JSON notation (Team Topology, Context Map, Value Chain) keeps its line
+ending but gets no BOM back: JSON with a BOM does not parse, so the validator reported the saved
+file as broken, and the save that drops it repairs the file. `edit_text` reads `find` and `replace` in the file's dominant line
+ending, so a multi-line `find` written with `\n` matches a CRLF file and the lines it adds are
+CRLF (`test/line-endings.test.ts`).
 
 ### Lock
 
@@ -696,10 +727,23 @@ refuses: "`<path>` is being saved by another designIQ process; try again." Every
 wait checks the deadline and yields, so a lock that cannot be removed ends in the refusal, never
 in a busy loop. A lock is stale when its pid is gone on the same host, or when it is older than
 10 s; the holder refreshes it while the save gate runs. A folder or a symlink at the lock path
-(a cloned repository can hold one) is no lock of designIQ's: it is never taken over, and the save
-is refused at once. A stale lock is taken over atomically, so that a second waiter cannot take
+(a cloned repository can hold one) is no lock of designIQ's: it is never opened or taken over,
+and the save is refused at once. Nothing lstat finds at the path of a lock or a takeover marker is
+opened for a create: `O_EXCL` refuses a dangling symlink on POSIX, but Windows' create follows it
+and makes the file it names, wherever that is (found by the first run on `windows-latest`). A stale lock is taken over atomically, so that a second waiter cannot take
 over the fresh one: spike 3's bare unlink and retry let two waiters that both saw a stale lock
-hold it at once. A test breaks one stale lock with two processes.
+hold it at once. A test breaks one stale lock with two processes. On Windows a create of the lock
+that the system refuses with `EPERM`, `EACCES` or `EBUSY` (a lock file being deleted, a scan that
+holds it) counts as held, and the wait goes on until its deadline. When every create was refused
+that way and no lock file is there at the deadline, no designIQ process held the name: Windows
+refuses designIQ new files in that folder (Controlled folder access, the folder's permissions).
+The refusal says so, `content/locked-out`: "`<path>` cannot be saved: Windows refused to create a
+file in its folder (`<errno>`), so designIQ could not take the file's lock. Controlled folder
+access (Windows Security) or the folder's permissions can do that; allow the app there or use
+another folder, then save again." Its facts are the path and the error code. A scan may also hold
+the lock file when its holder releases it: on Windows the removal of a lock and of a takeover
+marker is tried again for up to 1 s, so a lock this process released does not stay behind and hold
+off its own next save until it is stale.
 
 Temporary files are the ones `@designiq/content-core/replace` writes, `.designiq-<uuid>.tmp`
 (`replaceTempName`): a fixed length, so a long file name cannot fail with `ENAMETOOLONG`, and
@@ -721,6 +765,17 @@ updates (spike 1); with it, none. Spike 3, one `mcpb`-kind and one `plugin`-kind
 20.20.2 and 24.23.0: 400 of 400 rounds with exactly one winner, no lost update, the winner's
 version equal to the disk. Against an editor, which takes no lock, the window is the gap between
 the last hash and the rename.
+
+On Windows a rename onto a file another program holds (an editor, Explorer's preview, a virus
+scan, a sync client) fails with `EPERM`, `EACCES` or `EBUSY` for a moment. Local's store sets
+`replaceFile`'s `renameRetry`, on win32 only: the rename is tried again after 25, 50, 100, 200, 400
+and 800 ms (about 1.6 s), the second hash before each try, and then refused as `content/busy`:
+"`<path>` is open in another program, which keeps Windows from replacing it; close it or wait a
+moment, then save again." Its facts are the path, the attempts, the error code and the time
+waited; a widget gets the same text. A holder that opened the file without sharing reading refuses
+the second hash as well (`EBUSY`): that counts as a refused try, and no rename follows a hash that
+did not pass. The read of the file inside the lock waits the same way and ends in the same
+refusal. Without the option, the Live Host's call sequence is unchanged.
 
 ### Save gate
 
@@ -1086,8 +1141,8 @@ The bpmn-cli worker is bundled as its own entry.
   extension installed from a file never updates itself; one an organization uploads offers its
   updates to the members.
 - **The manifest** sets no `compatibility.claude_desktop` (Desktop's versions were renumbered and
-  a wrong floor blocks installs) and lists `darwin` and `linux`; `win32` comes with the Windows
-  work below.
+  a wrong floor blocks installs) and lists `darwin`, `win32` and `linux`; what Windows gets is
+  [below](#windows).
 - **The icon** is the Miragon app icon the web app shows (`apps/web/public/favicon.svg`),
   rasterized by `apps/local/scripts/icon.ts` (`@resvg/resvg-wasm`) at 512 pixels (`icon`) and at
   64, 128 and 256 (`icons`) into `apps/local/assets`. `test/icon.test.ts` renders them again and
@@ -1096,8 +1151,10 @@ The bpmn-cli worker is bundled as its own entry.
   drawn. The brand owners are to replace it with a designIQ app icon, vendored with
   `brand-assets.mjs` like the tokens.
 - **CI.** `validate.yml` builds the `.mcpb` twice with the smoke test on Node 24 and 20
-  (`local-mcpb`) and runs the `apps/local` suite on macOS (`local-macos`). Both are advisory: not
-  in `validate`'s needs until they have run green for a while. One gate skips their steps for a
+  (`local-mcpb`), runs the `apps/local` suite on macOS (`local-macos`) and, on `windows-latest`
+  with that `.mcpb`, the portable suite, the smoke test and the notations' and content-core's
+  tests (`local-windows`). All three are advisory: not in `validate`'s needs until they have run
+  green for a while. One gate skips their steps for a
   change that touches only what reaches neither: the docs, `deploy/`, the Live Host, the VS Code
   extension, Beluga, the other workflows and the Markdown at the root. Everything else runs
   them, so the widgets' imports from `apps/web/src/lib` and the example content the smoke test
@@ -1111,13 +1168,80 @@ The bpmn-cli worker is bundled as its own entry.
 
 ### Windows
 
-Windows is a risk, not a claim. Spike 2's `sh start.sh` launcher fails there (no `sh`); `npx`
-replaces it, but on Windows `npx` is a `.cmd` shim, and whether Claude Code spawns it without a
-shell is untested. Reported: root URIs mangled to `C:\C:\…` ([claude-code#103692][cc103692]); the
-Windows bridge drops `ui.resourceUri` ([claude-ai-mcp#1069][cam1069]); Windows Chat omits result
-`_meta` ([claude-ai-mcp#1384][cam1384]); local tool calls freeze while the tab is hidden
-([claude-code#93133][cc93133]). Editor locks (`EPERM`, `EBUSY`) on rename are untested. No Windows
-run exists; Windows support is not claimed until one passes the spike 3 plan.
+What Windows gets is what CI on `windows-latest` proves (`local-windows`, advisory, decision D13),
+and that job is new: until it has run green, Windows is **a preview: CI runs the tools' tests there,
+and the modelers on Windows are not checked yet.** The docs page, the README and the `.mcpb`'s
+description say exactly that, and say "the tools work" only once a green run backs it. The manifest
+lists `win32` (2026-12-05), so the checks below can run on the released file. `local-windows` runs
+`test:portable` (folder, path gate, lock, create, write path, widget key, the two-process race,
+models, both servers' sessions, places, recent folders, line endings, `windows-*` and the smoke
+test on the `.mcpb`), the notations' and content-core's tests, on Node 24, with the line endings as
+committed. It leaves out the guard and plugin suites, which
+belong to the plugin kind and parse POSIX shells. The win32 branches below are also tested on
+Linux with the platform and the path flavour injected.
+
+Before the job's first run, its suites ran with Windows' own Node (24.23.0, `node.exe` under Wine
+10 on Linux, 2026-12-05): Windows' path module, drive letters, `USERPROFILE` and the working
+directory as Windows gives them. That run found assertions that held on POSIX only (a working
+directory of `/`, paths built into regular expressions, `isReplaceTemp` on a whole Windows path,
+the `runAsWindows` loader on Windows itself) and the path gate refusing a Windows absolute path for
+its backslashes; all are fixed. In the last run `test:portable`, with the Windows-only suites and
+the `.mcpb` smoke, passed 176 of 196 tests (8 skipped); the 12 that failed need what Wine lacks: 7
+create a symlink, 3 hold a file through PowerShell, and 2 start a server of their own, which under
+Wine misses the loader hook that stands in for pnpm's symlinked `node_modules`. The notations
+suite passed 258 of 262 (the other 4 create symlinks), content-core 21 of 24 (3 skipped). Wine
+shows no NTFS sharing rules, 8.3 names, symlinks or PowerShell, so the job's first run on
+`windows-latest` is what counts. That run (2026-12-05) passed 186 of the 196 tests of
+`test:portable`, the PowerShell holders included (9 skipped). The one that failed found that
+Windows' create of the lock followed a dangling symlink at the lock path and made its target;
+the lock now opens no path where lstat finds something ([lock](#lock)).
+
+What the code does on Windows:
+
+- A model path is compared with `path.win32`: drive letters and names without regard to case,
+  either separator (`outsideModelsFolder`, `insideFolder`), and the model guard canonicalizes
+  with the native `realpath`.
+- A rename another program refuses is tried again for about 1.6 s and then refused as
+  `content/busy` ([compare-and-set](#compare-and-set)); a holder that denies reading as well makes
+  the save's read and its second hash wait the same way and end in the same refusal. The widget
+  key and the recent folders' state file wait too. A lock create Windows refuses counts as held,
+  and when every create was refused and no lock file is there, the save is refused as
+  `content/locked-out` (Controlled folder access, the folder's permissions) instead of blaming
+  another designIQ process; the removals of a lock and of a takeover marker wait out a scan
+  ([lock](#lock)). FAT's `EISDIR` and a temporary file a scan holds are handled on a create, and a
+  temporary file left as a second link is removed at the next write ([path gate](#path-gate)).
+- The widget key file gets no mode; the profile's access rights guard it ([widget
+  key](#widget-key)).
+- A create refuses the names Windows cannot hold, on every platform, `COM¹` to `LPT³`, `CONIN$` and
+  `CONOUT$` included ([path gate](#path-gate)). A Windows absolute path (`C:\Users\...`) is refused
+  as absolute, not for its backslashes.
+- The models folder is judged by the native `realpath` when a repository opens or is set up, so a
+  junction into `.git` that the JS `realpath` spells `.GIT` is refused (`modelsFolderRefusal` takes
+  the realpath; the Live Host's calls are unchanged).
+- A pasted path loses its quotes, `%USERPROFILE%` is the home folder, and the desktop app's fixed
+  start folder is named as such ([designIQ workspace](#the-designiq-workspace-and-recent-folders)).
+  `rootPath` reads a root URI with `fileURLToPath`, so the `C:\C:\…` of
+  [claude-code#103692][cc103692] does not arise here; the tests prove it with Windows' reading of
+  the URI on every platform.
+- A file keeps its CRLF and BOM when a modeler saves LF; a JSON notation keeps its line ending but
+  gets no BOM back ([bytes are kept](#bytes-are-kept)).
+
+Pending: the first green run of `local-windows`, before the docs say the tools work on Windows;
+then, on a real Windows machine, the checks W1 to W6 of the plan, before they promise the modelers
+on Windows:
+
+- **W1, install:** `Get-FileHash` against the `.sha256`, and the wording of the install dialog.
+- **W2, runtime:** `whereami`'s node, `win32`, working directory and client lines.
+- **W3, a start without a folder:** `%USERPROFILE%\designIQ` set up after one yes.
+- **W4, the modelers:** in the classic chat, the incognito chat and the Code tab.
+- **W5, an edit by Claude:** `edit_model` on a process, the BPMN worker on Windows.
+- **W6, a file another program holds:** `content/busy` after about 2 s, a save after it is let go.
+
+Reported and still open: the Windows bridge drops `ui.resourceUri` ([claude-ai-mcp#1069][cam1069]);
+Windows Chat omits result `_meta` ([claude-ai-mcp#1384][cam1384]); local tool calls freeze while
+the tab is hidden ([claude-code#93133][cc93133]). For the plugin kind, whether Claude Code spawns
+`npx` (a `.cmd` shim on Windows) without a shell is untested; spike 2's `sh start.sh` launcher
+failed there.
 
 ## Phases
 
@@ -1174,6 +1298,10 @@ Phase 1 ships these in CI:
   file is still denied; the guard is held to a latency budget.
 - **The instruction-drift test** against `tools/list` and the server instructions, including the
   sentence that keeps Claude's own tools off model files.
+- **Windows** (`local-windows`): the portable suite on `windows-latest`, and `windows-fs`, which
+  holds a model from a PowerShell child (`[IO.File]::Open` with read sharing): a save waits and
+  succeeds once it is let go, or is refused as `content/busy` past the wait, and a created model
+  takes 20 saves right after its create.
 
 ## Pending checks
 
@@ -1200,6 +1328,9 @@ stay open as exit criteria of phase 1 and run against its server, not the spike:
   string, not the app version). Then the drafted comment on [claude-ai-mcp#274][cam274] is posted.
 - **The real widgets** (bpmn-js, dmn-js, the five Miragon renderers) loading and saving through a
   local server in Desktop. The `.mcpb`'s size with all seven is measured ([Distribution](#distribution)).
+- **`local-windows` green, then W1 to W6 on a real Windows machine** ([Windows](#windows)): until
+  the job has run green, the docs call Windows a preview whose tools' tests CI runs; until W1 to W6
+  pass, they say the modelers on Windows are not checked yet.
 
 ## Sources
 

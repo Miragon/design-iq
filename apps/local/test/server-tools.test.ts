@@ -652,8 +652,18 @@ test("the BPMN engine: its worker URL is injectable, and the server ends with th
   assert.equal(failed.isError, true, "a missing worker: refused");
   assert.equal(failed.structured?.code, "bpmn-engine/failed", "a missing worker: the engine did not start");
 
+  const home = homeDir();
+  // a bare environment, as a client starts the server; on Windows os.homedir() reads USERPROFILE, and Node needs
+  // SystemRoot there
+  const windows = process.env.SystemRoot === undefined ? {} : { SystemRoot: process.env.SystemRoot };
   const child = spawn(process.execPath, [SERVER, "--kind", "plugin", "--root", content], {
-    env: { PATH: process.env.PATH ?? "", HOME: homeDir(), DESIGNIQ_STATE_DIR: tempDir("designiq-state-") },
+    env: {
+      PATH: process.env.PATH ?? "",
+      HOME: home,
+      USERPROFILE: home,
+      DESIGNIQ_STATE_DIR: tempDir("designiq-state-"),
+      ...windows,
+    },
     cwd: tempDir("designiq-cwd-"),
     stdio: ["pipe", "pipe", "pipe"],
   });

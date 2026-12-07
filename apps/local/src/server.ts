@@ -21,7 +21,8 @@
  *            the engine's module (ENGINE_WORKER_URL)
  *
  * Environment: DESIGNIQ_ROOT, CLAUDE_PROJECT_DIR (the launch folder of Claude Code),
- * DESIGNIQ_DEBUG (an unexpected error's stack goes to stderr), and for the designIQ
+ * DESIGNIQ_DEBUG (an unexpected error's stack goes to stderr), SystemRoot (with
+ * process.execPath, the desktop app's fixed start folder), and for the designIQ
  * workspace and the state file of the recent folders (domain/places.ts) USERPROFILE,
  * LOCALAPPDATA, XDG_STATE_HOME and DESIGNIQ_STATE_DIR (the state file's folder, tests).
  *
@@ -45,7 +46,7 @@ import { fsRecents } from "./adapters/fs/recents.ts";
 import { fsRepoInit } from "./adapters/fs/repo-init.ts";
 import { FileContentStore } from "./adapters/fs/store.ts";
 import { loadWidgetFiles } from "./adapters/fs/widget-files.ts";
-import { keyMatches, keyRotated, loadWidgetKey, rotateWidgetKey } from "./adapters/fs/widget-key.ts";
+import { keyMatches, keyRotated, loadWidgetKey, rotateWidgetKey, widgetKeyGuard } from "./adapters/fs/widget-key.ts";
 import type { Kind } from "./domain/folder.ts";
 import { caseInsensitive, defaultWorkspace, type PlacesInput, stateFile } from "./domain/places.ts";
 import type { WidgetDeps } from "./mcp/context.ts";
@@ -125,7 +126,7 @@ async function main(): Promise<void> {
   const keyDir = resolve(opts.keyDir ?? HERE);
 
   if (opts.command === "rotate-key") {
-    const rotated = await rotateWidgetKey(keyDir, version);
+    const rotated = await rotateWidgetKey(keyDir, version, { platform: process.platform });
     log(
       `new widget key (${rotated.source}). A designIQ server that is running refuses its modelers from now on ` +
         "and serves the new key only after a restart: restart it (quit and reopen Claude Desktop), then open the " +
@@ -150,13 +151,15 @@ async function main(): Promise<void> {
   if (opts.kind === "mcpb") {
     const candidates = opts.widgets ? [opts.widgets] : [HERE, join(HERE, "widgets"), resolve(HERE, "../../web/dist")];
     const files = loadWidgetFiles(candidates, WIDGET_FILES);
-    const key = await loadWidgetKey(keyDir, version);
+    const key = await loadWidgetKey(keyDir, version, { platform: process.platform });
     const keyKept = !key.source.startsWith("this process only");
+    const keyGuard = keyKept ? widgetKeyGuard(process.platform) : undefined;
     widgets = {
       dir: files.dir,
       html: files.html,
       key: key.key,
       keyKept,
+      ...(keyGuard !== undefined ? { keyGuard } : {}),
       matches: (given) => keyMatches(given, key.key),
       // a key only this process holds has no file rotate-key could write another one to
       ...(keyKept ? { rotated: keyRotated(keyDir, key.key) } : {}),
@@ -206,14 +209,16 @@ async function main(): Promise<void> {
       claudeProjectDir: process.env.CLAUDE_PROJECT_DIR,
       cwd: process.cwd(),
       home: homedir(),
+      systemRoot: process.env.SystemRoot,
+      execPath: process.execPath,
     },
     probe: fsFolderProbe,
     places: {
       workspace: defaultWorkspace(placesInput),
       caseInsensitive: caseInsensitive(process.platform),
-      recents: fsRecents(stateFile(placesInput), log),
+      recents: fsRecents(stateFile(placesInput), log, { platform: process.platform }),
     },
-    store: new FileContentStore(),
+    store: new FileContentStore({ platform: process.platform }),
     repoInit: fsRepoInit,
     bpmnEngine,
     ...(widgets ? { widgets } : {}),

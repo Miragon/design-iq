@@ -3,7 +3,8 @@
  * (docs/local-designiq-design.md#path-gate), and a decision's test file with it.
  *
  * A path is relative to the repository and "/"-separated, as list_models gives it.
- * Refused: an empty path, NUL, a backslash, absolute and drive-letter paths, "..",
+ * Refused: an empty path, NUL, absolute and drive-letter paths (a Windows one too,
+ * backslashes and all), a backslash, "..",
  * hidden, .git and node_modules segments (modelPathRefusal), the names of the
  * write path's own temp and lock files, an extension that is no registered model
  * extension (longest suffix first), a path outside the models folder as written
@@ -13,10 +14,17 @@
  * differs from the directory entry in letter case or Unicode form, so one file
  * never gets two lock names on a case-insensitive or normalizing file system. A
  * write also refuses a file with more than one hard link (`rename` would split it)
- * and a read-only one (`rename` would bypass the flag). A create resolves the
+ * and a read-only one (`rename` would bypass the flag). A second link that is
+ * designIQ's own, the temp file a create linked to the new name and could not
+ * remove (a virus scan held it past its wait on Windows, a crash in between), is
+ * removed first: it names the same file, so nothing is lost, and the new model
+ * stays saveable. A create resolves the
  * deepest existing folder, checks it lies inside the models folder
  * (modelFileRefusal of the missing file) and refuses a path that exists, a
- * dangling link included.
+ * dangling link included, and, on every platform, a name Windows cannot hold
+ * (domain/portable-name.ts), so a repository made here stays portable. The
+ * realpath is the native one throughout, so on Windows and macOS the letter case
+ * of the disk is what the models folder is compared with.
  *
  * Messages echo the caller's path and the server's own words, never file text.
  * The gate guards against mistakes and the server's own tools, not against a
@@ -31,8 +39,10 @@ import { byExtension, NOTATIONS } from "@designiq/notations";
 import { modelFileRefusal } from "@designiq/notations/content";
 import { modelPathRefusal, outsideModelsFolder } from "@designiq/notations/paths";
 
+import { notPortable, notPortableReason } from "../../domain/portable-name.ts";
 import { Refusal } from "../../domain/refusal.ts";
 import type { ContentRepo } from "../../ports/content-store.ts";
+import { unlinkSyncQuietly } from "./held-file.ts";
 import { isLockName } from "./lock.ts";
 
 /** every registered model extension */
@@ -54,6 +64,9 @@ export interface GatedFile {
   readonly notation: string | undefined;
 }
 
+/** the realpath the gate compares with: the disk's own spelling, as content-repo.ts canonicalizes the root */
+const NATIVE = { realpath: (p: string): string => realpathSync.native(p) };
+
 const refuse = (code: string, message: string): never => {
   throw new Refusal(code, message);
 };
@@ -62,24 +75,34 @@ const refuse = (code: string, message: string): never => {
 export function gatePath(
   repo: ContentRepo,
   path: string,
-  { intent, kind = "model" }: { intent: GateIntent; kind?: GateKind },
+  {
+    intent,
+    kind = "model",
+    platform = process.platform,
+  }: {
+    intent: GateIntent;
+    kind?: GateKind;
+    /** process.platform by default; on "win32" the removal of a create's leftover link waits out a scan */
+    platform?: string;
+  },
 ): GatedFile {
   const extensions = kind === "model" ? MODEL_EXTENSIONS : [TESTS_EXTENSION];
   const noun = kind === "model" ? "model file" : "decision test file";
   if (typeof path !== "string" || path === "")
     refuse("path/required", "A path is required (repo-relative, as list_models gives it).");
   if (path.includes("\0")) refuse("path/invalid", "Refused: the path contains a NUL byte.");
-  if (path.includes("\\"))
-    refuse(
-      "path/invalid",
-      `Refused: ${path} contains a backslash; paths are "/"-separated, as list_models gives them.`,
-    );
+  // an absolute path first: a Windows one (C:\Users\...) is refused as what it is, not for its backslashes
   if (path.startsWith("/") || isAbsolute(path) || /^[A-Za-z]:/.test(path)) {
     refuse(
       "path/absolute",
       `Refused: ${path} is an absolute path. Pass a repo-relative path, as list_models gives it.`,
     );
   }
+  if (path.includes("\\"))
+    refuse(
+      "path/invalid",
+      `Refused: ${path} contains a backslash; paths are "/"-separated, as list_models gives them.`,
+    );
   const segments = path.split("/");
   if (segments.includes(".."))
     refuse("path/traversal", `Refused: ${path} contains "..". Pass a repo-relative path, as list_models gives it.`);
@@ -94,6 +117,18 @@ export function gatePath(
     refuse("path/not-a-model", `Refused: ${path} is not a ${noun} (extensions: ${extensions.join(" ")}).`);
   }
   const notation = kind === "model" ? byExtension(path)?.id : undefined;
+  if (intent === "create") {
+    // before anything touches the disk: on Windows "con.bpmn" names a device that exists
+    const found = notPortable(path);
+    if (found !== undefined) {
+      throw new Refusal(
+        "path/not-portable",
+        `Refused: ${path} cannot be created: ${notPortableReason(found)}`,
+        undefined,
+        { path, ...found },
+      );
+    }
+  }
 
   const abs = resolve(repo.root, ...segments);
   const outside = outsideModelsFolder(repo.root, repo.models, abs);
@@ -103,7 +138,7 @@ export function gatePath(
 
   if (intent === "create") {
     if (exists(abs)) refuse("path/exists", `Refused: ${path} exists already; create_model never replaces a file.`);
-    const escaped = modelFileRefusal(abs, repo.root, repo.models);
+    const escaped = modelFileRefusal(abs, repo.root, repo.models, NATIVE);
     if (escaped !== undefined) refuse("path/symlink", `Refused: ${path} ${escaped}.`);
     let probe = dirname(abs);
     while (!exists(probe)) probe = dirname(probe);
@@ -119,7 +154,7 @@ export function gatePath(
   } catch {
     return refuse("path/not-found", `Not found: ${path}. list_models shows the models of this repository.`);
   }
-  const escaped = modelFileRefusal(real, repo.root, repo.models);
+  const escaped = modelFileRefusal(real, repo.root, repo.models, NATIVE);
   if (escaped === "is not a regular file") refuse("path/not-a-file", `Refused: ${path} is not a regular file.`);
   if (escaped !== undefined) refuse("path/symlink", `Refused: ${path} ${escaped}.`);
   if (real !== abs) {
@@ -133,7 +168,7 @@ export function gatePath(
     }
   }
   if (intent === "write") {
-    if (statSync(real).nlink > 1) {
+    if (statSync(real).nlink > 1 && !ownTempLinksRemoved(real, platform)) {
       refuse("path/hard-link", `Refused: ${path} has more than one hard link; a save would split them.`);
     }
     try {
@@ -143,6 +178,28 @@ export function gatePath(
     }
   }
   return { path, abs, real, notation };
+}
+
+/**
+ * Remove the second links of `real` that are designIQ's own: temp files of a create
+ * (replaceTempName, beside it) with its device and inode, which createExclusive links
+ * to the new name and then removes. True when the file has one link left.
+ */
+function ownTempLinksRemoved(real: string, platform: string): boolean {
+  const target = statSync(real, { bigint: true });
+  const dir = dirname(real);
+  for (const name of readdirSync(dir)) {
+    if (!isReplaceTemp(name)) continue;
+    const temp = join(dir, name);
+    let st;
+    try {
+      st = lstatSync(temp, { bigint: true });
+    } catch {
+      continue;
+    }
+    if (st.isFile() && st.dev === target.dev && st.ino === target.ino) unlinkSyncQuietly(temp, platform);
+  }
+  return statSync(real).nlink === 1;
 }
 
 /** whether anything is at `path`, a dangling link included */

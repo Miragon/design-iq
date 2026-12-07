@@ -37,6 +37,8 @@ export interface WidgetDeps {
   readonly key: string;
   /** whether the key outlives the process (kept in its file) or not */
   readonly keyKept: boolean;
+  /** what guards the kept key file where it has no mode 0600 (Windows: the user profile), for whereami */
+  readonly keyGuard?: string;
   /** compares a call's widgetKey with the key in constant time */
   matches(given: unknown): boolean;
   /** rotate-key wrote another key since this process started: the key it serves is revoked until a restart */

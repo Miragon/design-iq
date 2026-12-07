@@ -251,8 +251,8 @@ jobs:
           # process-documentation) nor the apps/local suite is passed over: the docs, deploy/,
           # the Live Host, the VS Code extension, Beluga, the other workflows and the Markdown
           # at the root. Everything else reaches, a path nobody listed included, so a new
-          # input runs these jobs instead of skipping them. local-mcpb and local-macos share
-          # this step, word for word (apps/live-host/test/ci-workflows.test.ts).
+          # input runs these jobs instead of skipping them. local-mcpb, local-macos and
+          # local-windows share this step, word for word (apps/live-host/test/ci-workflows.test.ts).
           reaches() {
             case "$1" in
               .github/workflows/validate.yml) return 0 ;;
@@ -368,8 +368,8 @@ jobs:
           # process-documentation) nor the apps/local suite is passed over: the docs, deploy/,
           # the Live Host, the VS Code extension, Beluga, the other workflows and the Markdown
           # at the root. Everything else reaches, a path nobody listed included, so a new
-          # input runs these jobs instead of skipping them. local-mcpb and local-macos share
-          # this step, word for word (apps/live-host/test/ci-workflows.test.ts).
+          # input runs these jobs instead of skipping them. local-mcpb, local-macos and
+          # local-windows share this step, word for word (apps/live-host/test/ci-workflows.test.ts).
           reaches() {
             case "$1" in
               .github/workflows/validate.yml) return 0 ;;
@@ -408,6 +408,94 @@ jobs:
       - name: designIQ local's suite
         if: steps.reach.outputs.run == 'true'
         run: pnpm --filter @miragon/design-iq-local test
+
+  # designIQ local on Windows, where Claude Desktop runs the .mcpb too: the portable suite
+  # (test:portable, which leaves out the plugin kind's guard and plugin suites), the notations'
+  # and content-core's tests, and the smoke test on the .mcpb local-mcpb built, so Windows is
+  # claimed only as far as this job proves it. Advisory for now (decision D13): NOT in
+  # validate's needs, like local-mcpb and local-macos. Every run step is bash (Git Bash), the
+  # reach gate's shell.
+  local-windows:
+    name: designIQ local tests (Windows)
+    runs-on: windows-latest
+    needs: [local-mcpb]
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # the runner checks out with core.autocrlf true; the suites compare bytes as committed (LF),
+      # and CRLF files are what the line-ending tests make themselves
+      - name: Keep line endings as committed
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Does the change reach designIQ local or its .mcpb?
+        id: reach
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # Only what reaches neither the .mcpb (the server and what it bundles, the widgets
+          # and what they import from apps/web), its smoke test (a copy of
+          # process-documentation) nor the apps/local suite is passed over: the docs, deploy/,
+          # the Live Host, the VS Code extension, Beluga, the other workflows and the Markdown
+          # at the root. Everything else reaches, a path nobody listed included, so a new
+          # input runs these jobs instead of skipping them. local-mcpb, local-macos and
+          # local-windows share this step, word for word (apps/live-host/test/ci-workflows.test.ts).
+          reaches() {
+            case "$1" in
+              .github/workflows/validate.yml) return 0 ;;
+              .github/* | docs/* | deploy/* | apps/live-host/* | apps/vscode/* | apps/beluga/*) return 1 ;;
+              */*) return 0 ;;
+              *.md) return 1 ;;
+              *) return 0 ;;
+            esac
+          }
+          run=false
+          if ! git fetch --no-tags --depth=1 origin "$BASE_SHA"; then
+            run=true
+          else
+            while IFS= read -r file; do
+              if reaches "$file"; then
+                run=true
+                echo "reaches designIQ local: $file"
+                break
+              fi
+            # --no-renames: a file moved out of what reaches (into docs/, say) is named by its old path too
+            done < <(git diff --name-only --no-renames "$BASE_SHA" HEAD)
+          fi
+          if [ "$run" = false ]; then
+            echo "nothing here reaches designIQ local or its .mcpb"
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: steps.reach.outputs.run == 'true'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.reach.outputs.run == 'true'
+        with:
+          node-version: 24
+          cache: pnpm
+      # designIQ local and the workspace packages it depends on, nothing else: no Beluga with
+      # Electron, no web, docs or VS Code toolchain to install on Windows
+      - if: steps.reach.outputs.run == 'true'
+        run: pnpm install --frozen-lockfile --filter "@miragon/design-iq-local..."
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.reach.outputs.run == 'true'
+        with:
+          name: design-iq-local-mcpb
+          path: apps/local/dist
+      - name: designIQ local's portable suite, the smoke test on the .mcpb required
+        if: steps.reach.outputs.run == 'true'
+        env:
+          DESIGNIQ_SMOKE_REQUIRED: "1"
+        run: pnpm --filter @miragon/design-iq-local test:portable
+      - name: The notations' and content-core's tests
+        if: steps.reach.outputs.run == 'true'
+        run: |
+          pnpm --filter @designiq/notations test
+          pnpm --filter @designiq/content-core test
 
   # The check the ruleset of main requires. It passes when every gate above passed, so they
   # run side by side and still hold a merge. A gate that has nothing to do for a change
