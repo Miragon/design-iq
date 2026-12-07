@@ -563,7 +563,7 @@ test("validate.yml runs designIQ local's portable suite on windows-latest with t
   const portable = all.find((step) => step.run?.includes("test:portable"));
   assert.equal(portable?.env?.DESIGNIQ_SMOKE_REQUIRED, "1", "the smoke test runs, never skips");
   assert.ok(all.indexOf(download!) < all.indexOf(portable!), "the .mcpb is there before the suite");
-  for (const pkg of ["@designiq/notations", "@designiq/content-core"])
+  for (const pkg of ["@designiq/notations", "@designiq/content-core", "@designiq/model-engines"])
     assert.ok(
       all.some((step) => step.run?.includes(`pnpm --filter ${pkg} test`)),
       pkg,
