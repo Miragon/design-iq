@@ -96,17 +96,21 @@ export const REFUSAL_TAIL_MS = 2;
 const inTail: Array<{ deadline: number; answer: () => void }> = [];
 let turnAsked = false;
 
-/** one turn of the event loop: every refusal whose deadline has passed answers, and another turn is asked for while any waits */
+/**
+ * One turn of the event loop: every refusal whose deadline has passed answers, the others
+ * keep their place, and another turn is asked for while any waits. One pass: after the
+ * loop stalled under many refusals, one turn may answer tens of thousands, and taking
+ * each out of the list on its own took seconds.
+ */
 function tailTurn(): void {
   const now = performance.now();
-  for (let i = 0; i < inTail.length;) {
-    const refusal = inTail[i]!;
-    if (refusal.deadline <= now) {
-      inTail.splice(i, 1);
-      refusal.answer();
-    } else i++;
+  let kept = 0;
+  for (const refusal of inTail) {
+    if (refusal.deadline <= now) refusal.answer();
+    else inTail[kept++] = refusal;
   }
-  turnAsked = inTail.length > 0;
+  inTail.length = kept;
+  turnAsked = kept > 0;
   if (turnAsked) setImmediate(tailTurn);
 }
 

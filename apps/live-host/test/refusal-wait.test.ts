@@ -22,11 +22,11 @@ const TURN_MS = 0.05;
  * performance.now(), setTimeout and setImmediate on one clock of the test's, with
  * Node's arithmetic (lib/internal/timers.js insert): a timer is due at the whole
  * millisecond of the clock when it is set, plus its delay truncated (at least 1), and
- * fires then; a turn of the event loop takes TURN_MS. `pending` counts the turns asked
- * for and not yet run, `most` the most there were at once.
+ * fires then; a turn of the event loop takes TURN_MS. `turnsAt` holds when each turn ran,
+ * `pending` counts the turns asked for and not yet run, `most` the most there were at once.
  */
 function nodeLoop(t: { mock: typeof test.mock }, { start = 0 } = {}) {
-  const state = { now: start, waits: [] as number[], turns: 0, pending: 0, most: 0 };
+  const state = { now: start, waits: [] as number[], turnsAt: [] as number[], turns: 0, pending: 0, most: 0 };
   t.mock.method(performance, "now", () => state.now);
   t.mock.method(globalThis, "setTimeout", ((fn: () => void, ms: number) => {
     state.now = Math.max(state.now, Math.floor(state.now) + Math.max(Math.trunc(ms), 1));
@@ -41,6 +41,7 @@ function nodeLoop(t: { mock: typeof test.mock }, { start = 0 } = {}) {
       state.pending--;
       state.turns++;
       state.now += TURN_MS;
+      state.turnsAt.push(state.now);
       fn();
     });
     return 0;
@@ -89,6 +90,22 @@ test("refusals in their tail at once share one turn of the event loop, and each 
   const deadlines = Array.from({ length: 10 }, (_, i) => 40 + i * 0.3);
   const answered = await Promise.all(deadlines.map((d) => answeredAt(clock, refusalWait(d))));
   answered.forEach((at, i) => assert.ok(at >= deadlines[i]!, `answered at ${at} ms, its deadline is ${deadlines[i]}`));
+  assert.equal(clock.most, 1, "never more than one turn asked for at a time");
+});
+
+test("refusals whose deadlines come in any order each answer in the first turn of the event loop at or past their own", async (t) => {
+  const clock = nodeLoop(t);
+  // the first due last: a turn answers those due and keeps the others, whatever their place
+  const deadlines = [41.5, 40, 41, 40.2, 42, 40.1, 41.45];
+  const answered = await Promise.all(deadlines.map((d) => answeredAt(clock, refusalWait(d))));
+  answered.forEach((at, i) => {
+    const deadline = deadlines[i]!;
+    assert.equal(
+      at,
+      clock.turnsAt.find((turn) => turn >= deadline),
+      `deadline ${deadline}: answered at ${at} ms`,
+    );
+  });
   assert.equal(clock.most, 1, "never more than one turn asked for at a time");
 });
 
