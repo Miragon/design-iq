@@ -25,7 +25,8 @@
     "./paths": "./paths.ts",
     "./cli": "./cli.ts",
     "./codecs": "./codecs.ts",
-    "./team-topology": "./team-topology.ts"
+    "./team-topology": "./team-topology.ts",
+    "./xml-losses": "./xml-losses.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

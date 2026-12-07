@@ -271,12 +271,13 @@ function dmnWithCanaries(k: string[]): string {
   <inputData id="InputData_amount" name="Amount" camunda:note="${k[6]}">
     <variable id="Variable_${k[7]}" name="amount" typeRef="number" />
   </inputData>
-  <knowledgeSource id="Source_1" name="${k[8]}" />
+  <knowledgeSource id="Source_1" name="${k[8]}"><type>${k[25]}</type></knowledgeSource>
   <textAnnotation id="Annotation_1"><text>${k[9]}</text></textAnnotation>
   <decision id="discount" name="Discount" camunda:versionTag="${k[10]}">
     <extensionElements><camunda:property name="x" value="${k[11]}" /></extensionElements>
     <variable id="Variable_discount" name="discount" typeRef="number" />
     <informationRequirement id="IR_${k[12]}"><requiredInput href="#InputData_amount" /></informationRequirement>
+    <authorityRequirement id="AR_${k[26]}"><requiredAuthority href="#Source_1" /></authorityRequirement>
     <!-- ${k[13]} -->
     <decisionTable id="Table_${k[14]}" hitPolicy="FIRST" outputLabel="${k[15]}">
       <input id="Input_amount" label="Amount" camunda:inputVariable="${k[16]}">
@@ -540,22 +541,40 @@ flowchart LR
 
 test("canaries in comments, DI, extension elements and unused attributes never reach an outline", () => {
   const found: string[] = [];
-  const planted: Array<{ c: Case; k: string[] }> = [];
-  const make = (notation: string, path: string, build: (k: string[]) => string, n: number): void => {
+  const planted: Array<{ c: Case; k: string[]; shown: Set<string> }> = [];
+  /** `shown`: the canaries planted in a slot the outline shows on purpose (a name), held to the budget instead */
+  const make = (
+    notation: string,
+    path: string,
+    build: (k: string[]) => string,
+    n: number,
+    shown: readonly number[] = [],
+  ): void => {
     const k = canaries(n);
-    planted.push({ c: { name: `canary ${notation}`, notation, path, text: build(k) }, k });
+    planted.push({
+      c: { name: `canary ${notation}`, notation, path, text: build(k) },
+      k,
+      shown: new Set(shown.map((i) => k[i]!)),
+    });
   };
-  make("dmn", "processes/discount.dmn", dmnWithCanaries, 25);
+  // k[8] names the knowledge source, which the outline shows by its name
+  make("dmn", "processes/discount.dmn", dmnWithCanaries, 27, [8]);
   make("wardley", "maps/canary.owm", wardleyWithCanaries, 18);
   make("event-storming", "boards/canary.storm", stormWithCanaries, 11);
   make("team-topology", "teams/canary.tt", teamTopologyWithCanaries, 10);
   make("context-map", "maps/canary.cm.json", contextMapWithCanaries, 6);
   make("value-chain", "chains/canary.vc.json", valueChainWithCanaries, 6);
   make("board", "boards/canary.board", boardWithCanaries, 5);
-  for (const { c, k } of planted) {
+  for (const { c, k, shown } of planted) {
     const overview = outline({ notation: c.notation, path: c.path, text: c.text, view: { kind: "overview" } });
     assert.ok(overview.ok, `${c.name}: the overview reads`);
-    found.push(...sweep(c, noCanary(c, k)));
+    for (const canary of shown) assert.ok(overview.text.includes(canary), `${c.name}: a name the outline shows`);
+    found.push(
+      ...sweep(
+        c,
+        noCanary(c, k, (_view, canary) => shown.has(canary)),
+      ),
+    );
   }
   assert.deepEqual(found, []);
 });

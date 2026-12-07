@@ -504,6 +504,176 @@ test("dmn element on a column whose id begins another column's id shows its own 
   );
 });
 
+test("dmn element: a rule's cell of 300 characters shows whole, where the overview cuts it at 120", () => {
+  const long = `"${"k".repeat(298)}"`;
+  assert.equal(long.length, 300);
+  const model: Model = {
+    notation: "dmn",
+    path: "processes/long-cell.dmn",
+    text: DMN.replace('<text>"key-account"</text>', `<text>${long}</text>`),
+  };
+  const element = run(model, { kind: "element", id: "Rule_key_account" });
+  assert.ok(element.ok, "dmn element Rule_key_account: answered");
+  has(element.text.split("\n"), `  when Customer segment: ${long}`, "dmn element: the whole cell");
+  const overview = run(model, { kind: "overview" });
+  assert.ok(overview.ok && !overview.text.includes(long), "dmn overview: the cell is cut");
+  assert.ok(
+    overview.ok && overview.text.split("\n").some((l) => l.startsWith(`  3 Rule_key_account | ${long.slice(0, 119)}…`)),
+    "dmn overview: cut at 120",
+  );
+});
+
+/** the lines of `view` on the example decision whose key-account cell is a string literal of `length` characters */
+function longCell(length: number, view: OutlineView = { kind: "element", id: "Rule_key_account" }): string[] {
+  const cell = `"${"k".repeat(length - 2)}"`;
+  assert.equal(cell.length, length);
+  const result = run(
+    {
+      notation: "dmn",
+      path: "processes/long-cell.dmn",
+      text: DMN.replace('<text>"key-account"</text>', `<text>${cell}</text>`),
+    },
+    view,
+  );
+  assert.ok(result.ok, `dmn ${view.kind}, a cell of ${length}: answered`);
+  return result.text.split("\n");
+}
+
+test("dmn element: a rule's cell of 1000 characters shows whole, one of 1001 is cut to 999 and the cut mark", () => {
+  const whole = `"${"k".repeat(998)}"`;
+  has(longCell(1000), `  when Customer segment: ${whole}`, "dmn element: a cell of 1000 characters, whole");
+  has(longCell(1001), `  when Customer segment: "${"k".repeat(998)}…`, "dmn element: a cell of 1001 characters, cut");
+});
+
+test("dmn element: a rule's cut note names the element view's 1000 characters and sends to no other view", () => {
+  const element = longCell(1001);
+  assert.equal(
+    element.at(-1),
+    "… marks text cut: a cell or the text at 1000 characters, an id, a name or a label sooner.",
+    "dmn element: the rule's cut note",
+  );
+  assert.ok(!element.some((line) => line.includes("view element")), "dmn element: no pointer to the view it is");
+  // the overview cuts the same cell at 120 and points to view element, which shows more
+  assert.equal(
+    longCell(1001, { kind: "overview" }).at(-1),
+    "… marks text cut at 120 characters; view element shows more.",
+    "dmn overview: the cut note",
+  );
+  assert.ok(!longCell(1000).some((line) => line.startsWith("… marks")), "dmn element: nothing cut, no note");
+});
+
+/** a decision with what is no table: a knowledge source, a business knowledge model, their requirements, part of it drawn */
+const DRD = `<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" xmlns:dmndi="https://www.omg.org/spec/DMN/20191111/DMNDI/" xmlns:dc="http://www.omg.org/spec/DMN/20180521/DC/" xmlns:di="http://www.omg.org/spec/DMN/20180521/DI/" id="Definitions_credit" name="Credit" namespace="http://example.com/credit">
+  <inputData id="InputData_amount" name="Amount">
+    <variable id="Variable_amount" name="amount" typeRef="number" />
+  </inputData>
+  <inputData id="InputData_region" name="Region">
+    <variable id="Variable_region" name="region" />
+  </inputData>
+  <knowledgeSource id="Source_policy" name="Credit policy">
+    <authorityRequirement id="AuthorityRequirement_region_policy"><requiredInput href="#InputData_region" /></authorityRequirement>
+  </knowledgeSource>
+  <businessKnowledgeModel id="Bkm_score" name="Risk score">
+    <variable id="Variable_score" name="riskScore" />
+    <authorityRequirement id="AuthorityRequirement_policy_score"><requiredAuthority href="#Source_policy" /></authorityRequirement>
+  </businessKnowledgeModel>
+  <decision id="limit" name="Credit limit">
+    <variable id="Variable_limit" name="limit" typeRef="number" />
+    <informationRequirement id="InformationRequirement_amount"><requiredInput href="#InputData_amount" /></informationRequirement>
+    <knowledgeRequirement id="KnowledgeRequirement_score"><requiredKnowledge href="#Bkm_score" /></knowledgeRequirement>
+    <authorityRequirement id="AuthorityRequirement_policy_limit"><requiredAuthority href="#Source_policy" /></authorityRequirement>
+    <decisionTable id="DecisionTable_limit" hitPolicy="FIRST">
+      <input id="Input_amount" label="Amount">
+        <inputExpression id="InputExpression_amount" typeRef="number"><text>amount</text></inputExpression>
+      </input>
+      <output id="Output_limit" name="limit" typeRef="number" />
+      <rule id="Rule_small">
+        <inputEntry id="UnaryTests_small"><text>&lt; 1000</text></inputEntry>
+        <outputEntry id="LiteralExpression_small"><text>1000</text></outputEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+  <dmndi:DMNDI>
+    <dmndi:DMNDiagram id="DMNDiagram_credit">
+      <dmndi:DMNShape id="DMNShape_limit" dmnElementRef="limit"><dc:Bounds height="80" width="180" x="160" y="100" /></dmndi:DMNShape>
+      <dmndi:DMNShape id="DMNShape_amount" dmnElementRef="InputData_amount"><dc:Bounds height="45" width="125" x="100" y="300" /></dmndi:DMNShape>
+      <dmndi:DMNShape id="DMNShape_policy" dmnElementRef="Source_policy"><dc:Bounds height="63" width="100" x="400" y="100" /></dmndi:DMNShape>
+      <dmndi:DMNEdge id="DMNEdge_amount" dmnElementRef="InformationRequirement_amount"><di:waypoint x="160" y="300" /><di:waypoint x="250" y="180" /></dmndi:DMNEdge>
+      <dmndi:DMNEdge id="DMNEdge_policy_limit" dmnElementRef="AuthorityRequirement_policy_limit"><di:waypoint x="400" y="130" /><di:waypoint x="340" y="140" /></dmndi:DMNEdge>
+    </dmndi:DMNDiagram>
+  </dmndi:DMNDI>
+</definitions>`;
+
+const drd: Model = { notation: "dmn", path: "processes/credit.dmn", text: DRD };
+
+test("dmn: knowledge sources and business knowledge models, read with their requirements", () => {
+  const overview = run(drd, { kind: "overview" });
+  assert.ok(overview.ok, "dmn drd overview: answered");
+  const lines = overview.text.split("\n");
+  assert.equal(
+    lines[0],
+    "processes/credit.dmn · DMN · 1 decision, 2 input data, 1 knowledge source, 1 business knowledge model, 1 rule",
+  );
+  assert.deepEqual(overview.counts, {
+    decisions: 1,
+    inputData: 2,
+    knowledgeSources: 1,
+    businessKnowledgeModels: 1,
+    rules: 1,
+  });
+  has(lines, "knowledge sources (1):", "dmn drd overview");
+  has(
+    lines,
+    '  knowledgeSource Source_policy "Credit policy" · authority InputData_region · authority for limit, Bkm_score · requirements not drawn: InputData_region',
+    "dmn drd overview: the knowledge source",
+  );
+  has(lines, "business knowledge models (1):", "dmn drd overview");
+  has(
+    lines,
+    '  businessKnowledgeModel Bkm_score "Risk score" · invoked by limit · authority Source_policy · not drawn · requirements not drawn: Source_policy',
+    "dmn drd overview: the BKM",
+  );
+  has(lines, "  invokes Bkm_score", "dmn drd overview: the decision's knowledge requirement");
+  has(lines, "  authority Source_policy", "dmn drd overview: the decision's authority requirement");
+  has(lines, "  requirements not drawn: Bkm_score", "dmn drd overview: the decision's undrawn requirement");
+  has(
+    lines,
+    '  inputData InputData_region "Region" region: Any · authority for Source_policy · not drawn',
+    "dmn drd overview: an input data that informs a knowledge source",
+  );
+
+  const element = run(drd, { kind: "element", id: "Source_policy" });
+  assert.ok(element.ok && element.text.split("\n")[1]!.startsWith("knowledgeSource Source_policy "), "element");
+  const byName = run(drd, { kind: "element", id: "Risk score" });
+  assert.ok(byName.ok && byName.text.split("\n")[1]!.startsWith("businessKnowledgeModel Bkm_score "), "by name");
+  const around = run(drd, { kind: "around", id: "Source_policy" });
+  assert.ok(around.ok, "dmn drd around: answered");
+  const aroundLines = around.text.split("\n");
+  has(aroundLines, "around Source_policy, depth 1: 3 neighbours", "dmn drd around");
+  has(aroundLines, "  InputData_region -> Source_policy (authority) · not drawn", "dmn drd around");
+  has(aroundLines, "  Source_policy -> limit (authority)", "dmn drd around");
+  const find = run(drd, { kind: "find", text: "knowledge" });
+  assert.ok(
+    find.ok &&
+      find.text.includes("knowledgeSource Source_policy") &&
+      find.text.includes("businessKnowledgeModel Bkm_score"),
+    "dmn drd find: by type",
+  );
+  const scope = run(drd, { kind: "scope", id: "Bkm_score" });
+  assert.ok(scope.ok && scope.text.includes("holds nothing"), "dmn drd scope");
+});
+
+test("dmn: without a diagram one line says so, and no element is flagged on its own", () => {
+  const bare: Model = { ...drd, text: DRD.replace(/\s*<dmndi:DMNDI>[\s\S]*<\/dmndi:DMNDI>/, "") };
+  const overview = run(bare, { kind: "overview" });
+  assert.ok(overview.ok, "dmn bare overview: answered");
+  assert.ok(overview.text.includes("no diagram: nothing in this file is drawn"), "dmn bare: the diagram line");
+  assert.ok(!overview.text.includes("not drawn"), "dmn bare: no flag per element");
+  // the example draws everything: no flag at all
+  assert.ok(!ok("dmn", { kind: "overview" }).text.includes("drawn"), "dmn example: nothing flagged");
+});
+
 // ── Markdown ────────────────────────────────────────────────────────────────
 
 test("markdown overview: the section tree with ids, headings, line ranges and fences", () => {

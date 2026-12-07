@@ -195,6 +195,44 @@ test("validate: no canary of a broken model reaches the result", async () => {
   }
 });
 
+test("validate: a DMN requirement is named by its ends, never by its own id, even in a finding about that id", async () => {
+  // one canary per requirement kind, each id used twice: dmn/ids quotes the id in its raw message
+  const [information, knowledge, authority] = [canary(), canary(), canary()];
+  const twice = (xml: string): string => `${xml}\n    ${xml}`;
+  const path = "processes/limit.dmn";
+  const dmn = `<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="Definitions_limit" name="Limit" namespace="http://example.com/limit">
+  <inputData id="InputData_amount" name="Amount" />
+  <knowledgeSource id="Source_policy" name="Credit policy" />
+  <businessKnowledgeModel id="Bkm_score" name="Risk score" />
+  <decision id="limit" name="Credit limit">
+    ${twice(`<informationRequirement id="IR_${information}"><requiredInput href="#InputData_amount" /></informationRequirement>`)}
+    <informationRequirement id="IR_gone"><requiredInput href="#InputData_gone" /></informationRequirement>
+    ${twice(`<knowledgeRequirement id="KR_${knowledge}"><requiredKnowledge href="#Bkm_score" /></knowledgeRequirement>`)}
+    ${twice(`<authorityRequirement id="AR_${authority}"><requiredAuthority href="#Source_policy" /></authorityRequirement>`)}
+    <literalExpression id="LiteralExpression_limit"><text>1000</text></literalExpression>
+  </decision>
+</definitions>
+`;
+  const raw = checkModel(dmn, { path }) ?? [];
+  for (const c of [information, knowledge, authority]) {
+    assert.ok(
+      raw.some((f) => f.ruleId === "dmn/ids" && leaks(f.message, c)),
+      "precondition: dmn/ids quotes a repeated requirement id",
+    );
+  }
+  const ctx = contextFor(makeRepo({ [path]: dmn }));
+  for (const result of [await validateModels(ctx), await validateModels(ctx, { path })]) {
+    const ids = result.diagnostics.filter((d) => d.ruleId === "dmn/ids");
+    assert.ok(ids.length >= 3, "validate: the repeated ids are found");
+    for (const d of ids) assert.deepEqual(d.elements, [], "dmn/ids: no requirement's own id");
+    for (const c of [information, knowledge, authority]) assert.ok(!leaks(result, c), "validate: a requirement id");
+    // the ids the outline shows still survive: the decision whose requirement names nothing
+    const dangling = result.diagnostics.find((d) => d.ruleId === "dmn/requirements");
+    assert.deepEqual(dangling?.elements, ["limit"], "dmn/requirements: the decision, by its id");
+  }
+});
+
 test("list_models: a broken model is counted, never quoted", async () => {
   const c = canary();
   const ctx = contextFor(makeRepo(fixtures(c)));

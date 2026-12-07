@@ -374,16 +374,72 @@ export function requirementHref(req: Record<string, any>): { href: string; local
   return { href, local: href.startsWith("#") };
 }
 
+/** what a requirement of each kind names the element it requires by, in lookup order */
+const REQUIRED_BY_KIND = {
+  knowledgeRequirement: ["requiredKnowledge"],
+  authorityRequirement: ["requiredDecision", "requiredInput", "requiredAuthority"],
+} as const;
+
+/** the href a knowledge or an authority requirement names, as requirementHref reads an information requirement's */
+function requiredHref(req: Record<string, unknown>, keys: readonly string[]): string | undefined {
+  for (const key of keys) {
+    const href = (req[key] as Record<string, unknown> | undefined)?.["@_href"];
+    if (typeof href === "string") return href;
+  }
+  return undefined;
+}
+
+/** an element's text attribute, "" when it has none */
+const attributeOf = (element: Record<string, unknown>, name: string): string => {
+  const value = element[`@_${name}`];
+  return typeof value === "string" ? value : "";
+};
+
+/** every element the DMNDI draws a shape or an edge for, by the dmnElementRef it names (as the validator reads it) */
+function drawnDmnRefs(di: unknown): Set<string> {
+  const drawn = new Set<string>();
+  const visit = (value: unknown): void => {
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item);
+      return;
+    }
+    if (value === null || typeof value !== "object") return;
+    for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+      if (key === "DMNShape" || key === "DMNEdge") {
+        for (const element of asArray(child as Record<string, unknown> | Record<string, unknown>[])) {
+          const ref = element?.["@_dmnElementRef"];
+          if (typeof ref === "string" && ref !== "") drawn.add(ref);
+        }
+      }
+      visit(child);
+    }
+  };
+  visit(di);
+  return drawn;
+}
+
 /**
- * DMN: decisions (with their full decision-table logic), input data and the
- * information requirements between them. The table detail rides in
- * node.extra — deriveDecision (derive.ts) turns it into the decision view,
- * and the simulator (@designiq/decisions) into its evaluation model, so this is
- * the ONE DMN parser on the server side.
+ * DMN: the requirements graph (DRD) and every decision's logic. Nodes are the
+ * decisions (with their full decision-table logic), the input data, the
+ * knowledge sources and the business knowledge models; edges the information,
+ * knowledge and authority requirements between them, each from the element
+ * required to the one that requires it. The table detail rides in node.extra:
+ * deriveDecision (derive.ts) turns it into the decision view, and the
+ * simulator (@designiq/decisions) into its evaluation model, so this is the
+ * ONE DMN parser on the server side. Both read information requirements only.
+ *
+ * Every node and requirement says whether the diagram draws it (`drawn`, a
+ * DMNShape or DMNEdge naming it) and meta whether the file has a diagram at
+ * all (`diagram`): dmn-js draws only what its DMNDI names. A decision
+ * variable, an input column and an output column without a typeRef read as
+ * "string" (what the simulation compares them as); `typeRefDeclared` says
+ * whether the file declares the type, as an absent typeRef declares none.
  */
 function extractDmn(raw: string): ModelGraph {
   // the tree parseXml gives, of the DMN parse
   const defs = (dmnXml.parse(raw) as ReturnType<typeof parseXml>).definitions ?? {};
+  const drawnRefs = drawnDmnRefs(defs.DMNDI);
+  const drawn = (id: unknown): boolean => typeof id === "string" && drawnRefs.has(id);
   const nodes: ModelNode[] = [];
   const edges: ModelEdge[] = [];
   for (const input of asArray(defs.inputData as Record<string, any>[])) {
@@ -399,10 +455,12 @@ function extractDmn(raw: string): ModelGraph {
         // new InputData. A simulation takes the type of the value it is given
         // (@designiq/decisions), never a string by default (review M10)
         typeRef: input.variable?.["@_typeRef"] ?? "Any",
+        drawn: drawn(input["@_id"]),
       },
     });
   }
-  for (const decision of asArray(defs.decision as Record<string, any>[])) {
+  const decisions = asArray(defs.decision as Record<string, any>[]);
+  for (const decision of decisions) {
     const table = decision.decisionTable;
     const literal = decision.literalExpression;
     nodes.push({
@@ -413,6 +471,8 @@ function extractDmn(raw: string): ModelGraph {
         // downstream decisions reference THIS name, not the decision id
         variable: decision.variable?.["@_name"] ?? decision["@_name"] ?? decision["@_id"],
         typeRef: decision.variable?.["@_typeRef"] ?? "string",
+        typeRefDeclared: decision.variable?.["@_typeRef"] !== undefined,
+        drawn: drawn(decision["@_id"]),
         ...(table
           ? {
               kind: "decisionTable",
@@ -423,6 +483,7 @@ function extractDmn(raw: string): ModelGraph {
                 label: i["@_label"] ?? textOf(i.inputExpression?.text),
                 expression: textOf(i.inputExpression?.text),
                 typeRef: i.inputExpression?.["@_typeRef"] ?? "string",
+                typeRefDeclared: i.inputExpression?.["@_typeRef"] !== undefined,
                 inputValues: splitFeelList(textOf(i.inputValues?.text)),
               })),
               outputs: asArray(table.output as Record<string, any>[]).map((o, n) => ({
@@ -430,6 +491,7 @@ function extractDmn(raw: string): ModelGraph {
                 name: o["@_name"] ?? o["@_label"] ?? "",
                 label: o["@_label"] ?? o["@_name"] ?? "",
                 typeRef: o["@_typeRef"] ?? "string",
+                typeRefDeclared: o["@_typeRef"] !== undefined,
                 outputValues: splitFeelList(textOf(o.outputValues?.text)),
               })),
               rules: asArray(table.rule as Record<string, any>[]).map((r, n) => ({
@@ -452,6 +514,36 @@ function extractDmn(raw: string): ModelGraph {
           from: target.href.replace(/^#/, ""),
           to: decision["@_id"],
           kind: "informationRequirement",
+          extra: { drawn: drawn(req["@_id"]) },
+        });
+      }
+    }
+  }
+  // after the decisions and their information requirements, so a file
+  // without these keeps its nodes, edges and fallback ids as they were
+  const sources = asArray(defs.knowledgeSource as Record<string, unknown>[]);
+  const models = asArray(defs.businessKnowledgeModel as Record<string, unknown>[]);
+  for (const [type, elements] of [
+    ["knowledgeSource", sources],
+    ["businessKnowledgeModel", models],
+  ] as const) {
+    for (const element of elements) {
+      const id = attributeOf(element, "id");
+      nodes.push({ id, type, name: attributeOf(element, "name"), extra: { drawn: drawn(id) } });
+    }
+  }
+  for (const element of [...(decisions as Record<string, unknown>[]), ...sources, ...models]) {
+    for (const kind of ["knowledgeRequirement", "authorityRequirement"] as const) {
+      for (const req of asArray(element[kind] as Record<string, unknown>[])) {
+        const href = requiredHref(req, REQUIRED_BY_KIND[kind]);
+        if (!href) continue;
+        const id = attributeOf(req, "id");
+        edges.push({
+          id: id || `req-${edges.length}`,
+          from: href.replace(/^#/, ""),
+          to: attributeOf(element, "id"),
+          kind,
+          extra: { drawn: drawn(id) },
         });
       }
     }
@@ -460,7 +552,12 @@ function extractDmn(raw: string): ModelGraph {
     notation: "dmn",
     nodes,
     edges,
-    meta: { name: defs["@_name"] ?? null, namespace: defs["@_namespace"] ?? null },
+    meta: {
+      name: defs["@_name"] ?? null,
+      namespace: defs["@_namespace"] ?? null,
+      // the validator's measure: a file whose DMNDI names no element draws nothing (dmn/di)
+      diagram: drawnRefs.size > 0,
+    },
   };
 }
 
