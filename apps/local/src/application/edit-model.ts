@@ -9,9 +9,11 @@
  * MAX_ATTEMPTS times unless `baseVersion` is pinned. A notation without an engine
  * is refused here, before anything is read, with what to use instead.
  *
- * Everything an engine says reaches the model, so it passes engineText (local
- * tool words, no quoted source, platform findings with their fixed messages) and
- * the report is fitted to ANSWER_LIMIT. The ids a finding may keep are the ones
+ * Everything an engine says reaches the model, so it passes its notation's
+ * words (engineWordsOf: BPMN's engineText, with local tool words, no quoted
+ * source and platform findings with their fixed messages; a registered engine's
+ * own words with the findings' fixed messages only) and the report is fitted to
+ * ANSWER_LIMIT. The ids a finding may keep are the ones
  * the file's outline shows before the change and after it (host-internal: the
  * text after it is the one the loop hands the save gate). An engine refusal (an
  * exposed AppError) becomes a Refusal with the same treatment.
@@ -42,7 +44,7 @@ import { byExtension, byId } from "@designiq/notations";
 
 import { fitLists } from "../domain/answer.ts";
 import { insteadOf } from "../domain/edit-lanes.ts";
-import { engineText, localWords } from "../domain/engine-words.ts";
+import { engineText, type EngineWords, engineWordsOf, localWords } from "../domain/engine-words.ts";
 import { Refusal } from "../domain/refusal.ts";
 import type { RepoContext } from "./context.ts";
 import { modelEditIo } from "./model-io.ts";
@@ -65,12 +67,20 @@ export interface EditEngines {
   readonly registry: EngineRegistry;
 }
 
-/** `fn`, with an exposed engine error (AppError) turned into a Refusal in local words without quoted source */
-export async function asRefusal<T>(fn: () => Promise<T>, ids?: ReadonlySet<string>): Promise<T> {
+/**
+ * `fn`, with an exposed engine error (AppError) turned into a Refusal in local
+ * words without quoted source; `words`: the engine's (BPMN's engineText unless
+ * named)
+ */
+export async function asRefusal<T>(
+  fn: () => Promise<T>,
+  ids?: ReadonlySet<string>,
+  words: EngineWords = engineText,
+): Promise<T> {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof AppError && e.expose) throw new Refusal(e.code, engineText(e.message, ids));
+    if (e instanceof AppError && e.expose) throw new Refusal(e.code, words(e.message, ids));
     throw e;
   }
 }
@@ -137,7 +147,8 @@ export type ChangeAnswer =
   | { ok: false; conflict: true; path: string; attempts: number; message: string };
 
 function answerOf(path: string, notation: string, out: ModelEditResult, ids: ReadonlySet<string>): ChangeAnswer {
-  const words = (text: string): string => engineText(text, ids);
+  const wordsOf = engineWordsOf(notation);
+  const words = (text: string): string => wordsOf(text, ids);
   if (!out.ok) return { ok: false, conflict: true, path, attempts: out.attempts, message: words(out.message) };
   const c = out.change;
   return fitLists({
@@ -217,7 +228,11 @@ export async function editModel(
 ): Promise<ChangeAnswer> {
   const notation = opLaneNotation("edit_model", req.path, engines.registry);
   const { io, ids } = await changeIo(ctx, engines, req.path);
-  const out = await asRefusal(() => dispatchEdit(io, req.path, req.ops, options(req, engines)), ids);
+  const out = await asRefusal(
+    () => dispatchEdit(io, req.path, req.ops, options(req, engines)),
+    ids,
+    engineWordsOf(notation),
+  );
   return answerOf(req.path, notation, out, ids);
 }
 
@@ -234,7 +249,11 @@ export async function layoutModel(
     ...(req.expand ? { expand: req.expand } : {}),
     ...(req.collapse ? { collapse: req.collapse } : {}),
   };
-  const out = await asRefusal(() => dispatchLayout(io, req.path, request, options(req, engines)), ids);
+  const out = await asRefusal(
+    () => dispatchLayout(io, req.path, request, options(req, engines)),
+    ids,
+    engineWordsOf(notation),
+  );
   return answerOf(req.path, notation, out, ids);
 }
 

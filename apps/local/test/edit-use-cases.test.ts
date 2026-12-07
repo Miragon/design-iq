@@ -12,7 +12,7 @@ import { test } from "node:test";
 
 import { editText } from "../src/application/text-edit.ts";
 import { capText, fitLists, jsonBytes, LINE_CAP } from "../src/domain/answer.ts";
-import { engineOutlineLines, engineText, localWords } from "../src/domain/engine-words.ts";
+import { engineOutlineLines, engineText, engineWordsOf, localWords } from "../src/domain/engine-words.ts";
 import type { ContentStore } from "../src/ports/content-store.ts";
 import { canary, contextFor, makeRepo } from "./fixtures.ts";
 
@@ -125,6 +125,20 @@ test("engine words: a parser's message, an import warning and a platform finding
   assert.ok(!listed.includes(secret), "a listed platform finding: replaced");
   assert.match(listed, /- \[W_C7_BAD_VALUE\] camunda value/, "the engine's own finding stays");
   assert.equal(engineText("E_NOT_FOUND in ops[0] (Task_x): No element"), "E_NOT_FOUND in ops[0] (Task_x): No element");
+});
+
+test("engine words: a registered engine's own words pass unchanged, the findings the gate lists get their fixed message", () => {
+  const secret = canary();
+  const own =
+    'op 0 (connect): unknown type of relationship; send instead {"op":"connect","pattern":"partnership"}\n' +
+    'title "duplicate ID review: unknown attribute"';
+  assert.equal(engineWordsOf("context-map")(own), own, "the engine's own phrases are its own");
+  assert.notEqual(engineWordsOf("bpmn")(own), own, "BPMN's text still loses an importer's phrases");
+  const gate = engineWordsOf("context-map")(
+    `the change would add 1 error the save gate refuses (lint 'block'):\n- [refs/dangling] ${secret} names nothing`,
+  );
+  assert.ok(!gate.includes(secret), "a listed platform finding: replaced");
+  assert.match(gate, /^- \[refs\/dangling\] /m, "a listed platform finding: its rule stays");
 });
 
 test("fitLists: every listed string cut to a line, the report's JSON within the limit, a cut list ending in +N more", () => {

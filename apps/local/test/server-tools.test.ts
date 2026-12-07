@@ -602,6 +602,10 @@ test("edit_model: a warning the change adds keeps the id of the element the chan
   );
 });
 
+/** a refusal of the toy in a registered engine's words: phrases the BPMN importer's warnings also use */
+const TOY_REFUSAL = (i: number, verb: string): string =>
+  `op ${i} (${verb}): unknown type ${verb}, the toy knows title only; send instead {"op":"title","name":"..."}`;
+
 /** a toy Context Map engine: `title` sets the map's title; its layout modes leave the map as it is */
 function toyContextMap(): ModelEngine {
   const run = (text: string, ops: readonly unknown[]): EngineOutput => {
@@ -610,7 +614,7 @@ function toyContextMap(): ModelEngine {
     ops.forEach((raw, i) => {
       const op = raw as { op?: unknown; name?: unknown };
       if (op.op !== "title" || typeof op.name !== "string") {
-        throw new EngineRefusal("usage", `op ${i}: the toy knows title only`, "usage", { op: i });
+        throw new EngineRefusal("usage", TOY_REFUSAL(i, String(op.op)), "usage", { op: i });
       }
       doc.title = op.name;
       changed.push(`title "${op.name}"`);
@@ -720,6 +724,20 @@ test("edit_model, describe_operations and layout_model through an injected engin
 
     const refused = await local.call("edit_model", { path: CM, ops: [{ op: "add" }] });
     assert.equal(refused.structured?.code, "context-map-edit/usage", "an op the toy refuses: its code");
+    // an engine's own words pass unchanged, even where they use a phrase of the BPMN importer's warnings
+    assert.ok(refused.text.startsWith(`${TOY_REFUSAL(0, "add")}\n`), "an op the toy refuses: its words, unchanged");
+    assert.equal(
+      String(refused.structured?.message).split("\n")[0],
+      TOY_REFUSAL(0, "add"),
+      "an op the toy refuses: its words in structuredContent",
+    );
+    const named = "Duplicate ID check: unknown type of map, duplicate ID found";
+    const renamed = await local.call("edit_model", { path: CM, ops: [{ op: "title", name: named }] });
+    assert.deepEqual(
+      (renamed.structured as { changed: string[] }).changed,
+      [`title "${named}"`],
+      "a name with such a phrase: unchanged",
+    );
     const tt = await local.call("edit_model", { path: TT, ops: [{ op: "add" }] });
     assert.equal(tt.structured?.code, "edit-model/no-engine", "team topology: still no engine");
 

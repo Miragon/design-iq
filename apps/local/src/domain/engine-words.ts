@@ -14,6 +14,12 @@
  * - a platform validator finding inside an engine message (`[design-iq] rule:
  *   message`, `- [rule] message`) gets the sanitizer's fixed message of its rule.
  *
+ * A registered engine of @designiq/model-engines/engines words its texts in
+ * local tool words and never quotes the file (docs/local-designiq-phase-2.md,
+ * 3.6), so its lines get only the last of these (modelEngineText): a BPMN
+ * rewrite would turn an engine's own "unknown type" into "content the engine
+ * cannot read" and lose its "send instead".
+ *
  * Pure: no I/O.
  */
 import { sanitizeFinding } from "./sanitize.ts";
@@ -63,11 +69,15 @@ function fixed(ruleId: string, raw: string, ids: ReadonlySet<string> | undefined
   return `${d.message}${d.elements.length > 0 ? ` (${d.elements.join(", ")})` : ""}`;
 }
 
-/** one line of the engine's text, in local words and without quoted source */
+/** one line of the BPMN engine's text, in local words and without quoted source */
 function line(text: string, ids: ReadonlySet<string> | undefined): string {
   // "Cannot parse BPMN XML: <the parser's first line, which quotes the file>"
-  let out = localWords(text).replace(PARSE_FAILURE, "cannot read the file as BPMN XML (validate names the line)");
-  out = out.replace(IMPORT_WARNING, UNREADABLE_CONTENT);
+  const out = localWords(text).replace(PARSE_FAILURE, "cannot read the file as BPMN XML (validate names the line)");
+  return findingLine(out.replace(IMPORT_WARNING, UNREADABLE_CONTENT), ids);
+}
+
+/** a platform finding in a line (`- [rule] message`, `[design-iq] rule: message`) with its rule's fixed message */
+function findingLine(out: string, ids: ReadonlySet<string> | undefined): string {
   const listed = LISTED_FINDING.exec(out);
   if (listed && RULE_ID.test(listed[2]!)) return `${listed[1]}[${listed[2]}] ${fixed(listed[2]!, listed[3]!, ids)}`;
   const finding = DESIGN_IQ_FINDING.exec(out);
@@ -96,6 +106,25 @@ export function engineText(text: string, ids?: ReadonlySet<string>): string {
   }
   return lines.map((l) => line(l, ids)).join("\n");
 }
+
+/**
+ * Any text a registered engine or the gate around it produced, in local words:
+ * its own fixed words pass unchanged (docs/local-designiq-phase-2.md, 3.6), and
+ * a platform finding the gate lists gets its rule's fixed message. None of the
+ * BPMN rewrites above: no bpmn-moddle warning or BPMN parser message reaches
+ * here, and an engine's line that uses one of their phrases ("unknown type") is
+ * its own.
+ */
+export function modelEngineText(text: string, ids?: ReadonlySet<string>): string {
+  return text
+    .split("\n")
+    .map((l) => findingLine(localWords(l), ids))
+    .join("\n");
+}
+
+/** what an engine of `notation` says, in local words: BPMN's text through engineText, a registered engine's its own */
+export type EngineWords = (text: string, ids?: ReadonlySet<string>) => string;
+export const engineWordsOf = (notation: string): EngineWords => (notation === "bpmn" ? engineText : modelEngineText);
 
 /**
  * bpmn-cli's own checks in its outline ("state: N errors, M warnings (bpmn validate
