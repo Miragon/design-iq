@@ -376,14 +376,17 @@ function cellProblem(slot: CellSlot): CellProblem | undefined {
   return undefined;
 }
 
+/**
+ * What the hit policy needs. An unknown hit policy or aggregation is named by
+ * the lists it is none of, never by its text: derive drops a value it does not
+ * know and the outline prints UNIQUE, so the file's text would reach the model.
+ */
 function hitPolicyProblems(decision: string, table: DecisionTableElement): CellProblem[] {
   const ids = [decision];
   const at = `decision ${cut(decision)}`;
   const policy = table.hitPolicy ?? "UNIQUE";
   if (!HIT_POLICIES.includes(policy)) {
-    return [
-      { code: "hit-policy", what: `${at}: ${cut(policy, 40)} is no hit policy (${HIT_POLICIES.join(", ")})`, ids },
-    ];
+    return [{ code: "hit-policy", what: `${at}: its hit policy is none of ${HIT_POLICIES.join(", ")}`, ids }];
   }
   const outputs = table.output ?? [];
   if (RANKING.has(policy) && !outputs.some((output) => (output.outputValues?.text ?? "").trim() !== "")) {
@@ -393,13 +396,7 @@ function hitPolicyProblems(decision: string, table: DecisionTableElement): CellP
   const aggregation = table.aggregation;
   if (aggregation === undefined) return [];
   if (!AGGREGATIONS.includes(aggregation)) {
-    return [
-      {
-        code: "hit-policy",
-        what: `${at}: ${cut(aggregation, 40)} is no aggregation (${AGGREGATIONS.join(", ")})`,
-        ids,
-      },
-    ];
+    return [{ code: "hit-policy", what: `${at}: its aggregation is none of ${AGGREGATIONS.join(", ")}`, ids }];
   }
   if (policy !== "COLLECT") {
     return [

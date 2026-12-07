@@ -346,13 +346,13 @@ test("hit-policy: PRIORITY and OUTPUT ORDER need allowed output values, an aggre
   rabatt.aggregation = "AVG";
   assert.deepEqual(
     tableProblems("rabatt", rabatt, scope).map((p) => p.what),
-    ["decision rabatt: AVG is no aggregation (SUM, MIN, MAX, COUNT)"],
+    ["decision rabatt: its aggregation is none of SUM, MIN, MAX, COUNT"],
   );
   rabatt.aggregation = undefined;
   rabatt.hitPolicy = "BOGUS";
   assert.deepEqual(
     tableProblems("rabatt", rabatt, scope).map((p) => p.what),
-    ["decision rabatt: BOGUS is no hit policy (UNIQUE, FIRST, PRIORITY, ANY, COLLECT, RULE ORDER, OUTPUT ORDER)"],
+    ["decision rabatt: its hit policy is none of UNIQUE, FIRST, PRIORITY, ANY, COLLECT, RULE ORDER, OUTPUT ORDER"],
   );
 
   const credit2 = await tableOf(CREDIT, "credit-limit-check");
@@ -366,6 +366,48 @@ test("hit-policy: PRIORITY and OUTPUT ORDER need allowed output values, an aggre
       ["credit-limit-check"],
     ),
   ]);
+});
+
+test("hit-policy: an unknown hit policy or aggregation is refused without its text, which the outline never shows", async () => {
+  // derive drops a hit policy or an aggregation it does not know, and the outline prints UNIQUE: the file's text stays out
+  const xml = (attributes: string): string => `<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="Definitions_d" name="D" namespace="http://designiq.dev/dmn/d">
+  <decision id="d" name="D">
+    <decisionTable id="DecisionTable_d" ${attributes}>
+      <input id="Input_a"><inputExpression id="InputExpression_a" typeRef="string"><text>a</text></inputExpression></input>
+      <output id="Output_o" name="o" typeRef="string" />
+      <rule id="Rule_x"><inputEntry id="UnaryTests_x"><text>"x"</text></inputEntry><outputEntry id="LiteralExpression_x"><text>"y"</text></outputEntry></rule>
+    </decisionTable>
+  </decision>
+</definitions>
+`;
+  const cases: ReadonlyArray<readonly [string, string]> = [
+    [
+      'hitPolicy="CANARY_hit_policy_7f3a"',
+      "decision d: its hit policy is none of UNIQUE, FIRST, PRIORITY, ANY, COLLECT, RULE ORDER, OUTPUT ORDER",
+    ],
+    [
+      'hitPolicy="COLLECT" aggregation="CANARY_aggregation_7f3a"',
+      "decision d: its aggregation is none of SUM, MIN, MAX, COUNT",
+    ],
+    // an aggregation the checks do not know, under a hit policy that takes none
+    [
+      'hitPolicy="FIRST" aggregation="CANARY_aggregation_7f3a"',
+      "decision d: its aggregation is none of SUM, MIN, MAX, COUNT",
+    ],
+  ];
+  for (const [attributes, words] of cases) {
+    const table = await tableOf(xml(attributes), "d");
+    for (const scope of [undefined, { hitPolicy: true }]) {
+      const problems = tableProblems("d", table, scope);
+      assert.deepEqual(
+        problems.map((p) => p.what),
+        [words],
+        attributes,
+      );
+      for (const p of problems) assert.ok(!cellRefusal(p, { op: 0, verb: "set" }).message.includes("CANARY"), p.what);
+    }
+  }
 });
 
 test("a check scoped to what an operation touched leaves a broken cell elsewhere alone; a column takes every rule's cell in it", async () => {
