@@ -1,0 +1,1498 @@
+# designIQ local phase 2, "Alle Notationen für Claude": implementation brief
+
+The plan of phase 2 (ADR 0010, `local-designiq-design.md` "Phases"). It is no user doc and stays off
+the site (`srcExclude`). Each PR of the track names the section it implements.
+
+Status 2026-12-07. For the agents that implement the track. Code references point at `main`,
+commit `66441f3`, read in a checkout of that commit with a fresh `node_modules`.
+Package versions come from its `node_modules/.pnpm`.
+
+Revision 2 (2026-12-07), after a review of 31 points: every point was checked against that checkout
+before it was applied. Main changes: the engine kit's tests are collected by the package's test
+script; the guard hook, the tool descriptions and the user-facing texts move with the engines;
+Team Topology placement gets an explicit decision (E19); the Context Map rule split follows the
+schema model's own errors and warnings; DMN reports name only outline ids; PRs are smaller and
+engine PRs sit on `main` side by side; new decisions E19 to E23.
+
+Inputs:
+
+- three fact sets of this workflow (engine host, the JSON notations, DMN), each with sources;
+- two independent designs: "per-notation" (one op language per notation, engines on a shared
+  kit) and "generic-first" (one structured-op core over per-notation vocabularies);
+- the scratch probes those steps ran (round trips, timings, rule and placement prototypes), kept
+  in the planning session, not in this repository.
+
+Section 2 says, point by point, which design this brief takes and why. Section 8 lists every fact
+with its status: "verified here" (read in the checkout while writing this brief), "verified"
+(read in code by an earlier step, not re-read here), "measured" (one scratch run by an earlier
+step) or "inferred".
+
+## Starting point: what `main` already has
+
+Phase 1 and the whole `.mcpb` track are merged (all on 2026-12-07):
+
+| PR                                                                                                                                               | What it gives this track                                                                                          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| [#490 feat(local): designIQ local phase 1, a stdio MCP server with all seven modelers (ADR 0010)](https://github.com/Miragon/design-iq/pull/490) | `apps/local`, `edit_model` for BPMN, `edit_text` for Wardley, Event Storming and Markdown, the canary sweep       |
+| [#491 feat(local): start without a folder, with the designIQ workspace and recent folders](https://github.com/Miragon/design-iq/pull/491)        | the workspace the user checks below runs in                                                                       |
+| [#492 feat(local): the .mcpb as a release asset, installable on macOS](https://github.com/Miragon/design-iq/pull/492)                            | the release asset every phase-2 PR ships in; the `.mcpb` bundles the BPMN worker as its own entry                 |
+| [#493 feat(local): designIQ local on Windows, as a preview](https://github.com/Miragon/design-iq/pull/493)                                       | line endings kept by the store: engines must compare canonical forms after LF normalization                       |
+| [#494 feat(local): files in and out, with import_model and image export for BPMN and DMN](https://github.com/Miragon/design-iq/pull/494)         | `import_model` brings hand-written files in: the first engine write of such a file is the canonical-form question |
+| [#495 feat(web, local): switch and create models inside the modeler](https://github.com/Miragon/design-iq/pull/495)                              | the widgets reload after an engine write                                                                          |
+| [#498 feat(local, web): a cap for the model lists, and every model still reachable](https://github.com/Miragon/design-iq/pull/498)               | nothing this track depends on                                                                                     |
+
+The only open PR is the release PR [#489 chore(main): release 5.19.0](https://github.com/Miragon/design-iq/pull/489).
+Run `gh pr list` again before you start.
+
+**What phase 1 left for phase 2** (all verified here):
+
+- `OP_LANE = ["bpmn"]` (`apps/local/src/domain/edit-lanes.ts:14`); every other notation without
+  a lane gets "Its editing engine comes in phase 2" (`:44-46`).
+- The server instructions say "Team Topologies, Context Maps and Value Chains have no edit tool
+  yet" (`apps/local/src/mcp/instructions.ts:48`; the file has 56 lines, so the fact step's
+  `:145-152` is wrong).
+- `describe_operations` answers `engine: false` for every notation but BPMN
+  (`apps/local/test/server-tools.test.ts:564-581`).
+- The skill's table (`apps/local/plugin/skills/designiq-local/SKILL.md:87-97`) says "nothing yet"
+  for Team Topology (`:93`), Context Map (`:94`), Value Chain (`:95`) and Board (`:97`), and
+  "nothing" for DMN (`:90`).
+- `docs/designiq-local.md:4-8` tells users Claude edits processes, Wardley Maps, Event Storming
+  boards and documents only.
+- The Claude Code plugin's guard hook tells Claude where to go instead of Read or Edit
+  (`apps/local/plugin/hooks/guard.mjs:1072-1091`, `hintFor`): DMN "a person edits a decision in its
+  modeler", board "designIQ has no editor for a board yet", Team Topology, Context Map and Value
+  Chain fall through to "a person edits it in its modeler (open_x)". `apps/local/test/guard.test.ts:63`
+  asserts that a Read of `teams.tt` names `open_team_topology_modeler`; `guard-drift.test.ts:30-51`
+  holds the guard's extensions and open tools to the registry, not `hintFor`.
+- The tool descriptions are BPMN-only: `edit_model` "in this version BPMN processes ... a person edits
+  any model in its modeler" (`apps/local/src/mcp/edit-tools.ts:184-190`), `describe_operations` "for a
+  notation without an editing engine in this version" (`:234-237`), `layout_model` "In this version
+  BPMN processes" with only tidy and redraw (`:251-255`). Today 636, 216 and 379 characters.
+- Other user-facing texts say what Claude cannot edit: the Claude Desktop extension page
+  (`apps/local/scripts/build-mcpb.ts:232-236`; its keywords at `:281-294` name no board or Markdown),
+  `docs/mcp-integration.md:51-52`, the root CLAUDE.md map row for `apps/local/`, ADR 0010
+  "Consequences" (`docs/adr/0010-local-designiq.md:212`) and its open question's premise (`:241-242`),
+  the design doc (`docs/local-designiq-design.md:975`, the per-notation table `:1209-1219`, `:1331`).
+  `process-documentation/.claude/skills/collaborative-modeling/SKILL.md:82-85` tells Claude to "edit
+  the files", which the guard denies wherever designIQ local's plugin is installed.
+
+## Rules every PR keeps
+
+- **The hard rule (ADR 0010).** No model-visible result carries a model file's text: not in the
+  text block, not in structuredContent, not in an error, not in a stderr line. An engine's new
+  text goes to `io.check` or `io.write` and nowhere else. Report lines and refusals are built
+  from op index, verb, the ids the notation's outline shows, kind words, names (cut at 120
+  characters) and key names. Never a coordinate, a size, waypoints, a colour value, a z key,
+  DMNDI, an id the outline does not show (DMN: 4.5), a parser's message, a zod message or a
+  schema model's message. One exception, DMN only: a FEEL cell may appear cut at
+  `ITEM_TEXT_CAP` (120, `apps/local/src/domain/outline/types.ts:15`), the outline's budgeted slot
+  (`apps/local/src/domain/outline/dmn.ts:23`; design doc "CI tests", `:1586-1589`); the canary
+  sweep's DMN canaries stay out of cells. `apps/local/test/canary-sweep.test.ts` gains a case for
+  every new engine, DMN included, and its `layout_model` loop (today BPMN only, `:305-308`) runs
+  for every engine notation.
+- **The structuredContent mirror.** Every model-visible result repeats its text's facts as data
+  (`modelResult`, `refusalResult`, `apps/local/src/mcp/results.ts:20-40`). Every edit report fits
+  `ANSWER_LIMIT` (4096 bytes) after `fitLists`.
+- **Shared lists come from the registry.** From PR 2 on, `insteadOf`, the instructions' "to change
+  a model" paragraph, the three tool descriptions' notation lists and the `describe_operations`
+  answer are generated from `@designiq/model-engines/engines`; drift tests hold the skill's table
+  and the guard's embedded `EDIT_NOTATIONS` to it. An engine PR adds one registry line, one guard
+  list entry, one skill row, its own folder, its kit file and its docs, nothing else shared.
+- **Windows stays a preview.** From PR 1, the `local-windows` job runs
+  `pnpm --filter @designiq/model-engines test` (today it runs local's `test:portable`, notations
+  and content-core only, `.github/workflows/validate.yml:489-498`); from PR 10 also
+  `@designiq/decisions`. Every engine's K1 and K12 have a CRLF variant. The checks W1 to W6 of the
+  design doc (`docs/local-designiq-design.md:1542-1550`) are not extended.
+- **BPMN stays byte-identical.** The `bpmn-cli` pin (0.10.0), its worker, `one-bpmn-engine`,
+  `BpmnEditResult`, the `bpmn-edit/<code>` codes and every message. `packages/model-engines/test/bpmn-edit.test.ts`
+  and the Live Host's tests for its opt-in BPMN tools pass unchanged. If one of them needs an edit,
+  the PR is wrong.
+- **`@designiq/model-engines` stays what the arch rules say** (`.dependency-cruiser.mjs:246-315`):
+  no I/O, `'.'` starts no thread, host-agnostic (no `dmn-js`, `diagram-js`, `@miragon/*-renderer`,
+  `live-client`, MCP SDK), no console output. A PR that moves the worker updates the exact paths
+  in `model-engines-index-starts-no-thread`, `apps/local/scripts/build-mcpb.ts:126-137` and
+  `packages/model-engines/test/entries.test.ts` together.
+- **The engines stay out of the Live Host.** The Live Host imports `'.'` and `./node`
+  (`apps/live-host/src/http/mcp.ts:56-57`), so the engine registry and everything it loads (schema
+  models, `dmn-moddle`, the DMN analysis) live in a new subexport `./engines` that only
+  `apps/local` imports. A dependency-cruiser rule in PR 1 forbids `apps/live-host` to import it
+  until the Live Host's own PR.
+- **Exact pins in lockstep.** A schema model, `dmn-moddle` or `zod` that the engines import is
+  pinned exactly at the version the renderer or `dmn-js-shared` resolves.
+  `packages/validator/test/schema-model-pins.test.ts` gains `@designiq/model-engines` as a
+  consumer.
+- **Ops never take coordinates.** An op names ids, `$aliases`, unique names and neighbours. New
+  ids are readable and deterministic, never nanoid. Ids never change on a rename.
+- **A dry run is an edit that does not write.** It returns the same report and asks the same
+  gate (`io.check`), including the DMN behaviour diff.
+- **Test first.** Each PR below names the tests that fail today. Write them first.
+- **Gates per PR:** `pnpm arch`, `pnpm lint`, `pnpm typecheck`, and the tests of every package the
+  PR touches (at least `@designiq/model-engines` and `@miragon/design-iq-local`). After a fixture
+  edit, `pnpm validate`. A PR that adds a dependency also runs `build:mcpb` and records the
+  `.mcpb` size in its description. Every engine PR runs K13 (timing) for its notation.
+- **Words.** Server texts are English. In docs, brand-lint's hard rules apply: no em dash as a
+  connector.
+- **pnpm only.**
+
+---
+
+## 1. Goal and scope
+
+"Alle Notationen für Claude" means: Claude changes every model of every notation itself, through
+the designIQ tools, without seeing file text. Each goal can be checked.
+
+| #   | Goal                        | Measure                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| --- | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| G1  | Claude edits every notation | `edit_model` saves a change on BPMN, Context Map, Board, Value Chain, Team Topology and DMN; `edit_text` stays for Wardley, Event Storming and Markdown. `describe_operations` answers `engine: true` for the six op notations. A test holds the instructions, the three tool descriptions, the skill's table, the guard's `hintFor` and the `.mcpb` long description to `EDIT_NOTATIONS`: each names every engine notation as one Claude edits. A grep limited to `apps/local/src`, `apps/local/plugin/skills` and `docs/designiq-local.md` finds no "phase 2" and no "no edit tool yet" (the design doc and ADR 0010 keep the phrase by design). |
+| G2  | The hard rule holds         | The canary sweep (DMN included) and the outline-leak test pass with one edit and one layout per engine notation, the DMN canary file of `outline-leak.test.ts:266-305` among them. Engine kit K9 and K10 pass. A 50-op batch on the largest fixture of each notation fits 4096 bytes after `fitLists`.                                                                                                                                                                                                                                                                                                                                             |
+| G3  | BPMN unchanged              | A golden `BpmnEditResult` written before the refactor stays byte-identical. `bpmn-edit.test.ts`, `server-tools.test.ts:500-513` and the Live Host's BPMN tool tests pass without an edit.                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| G4  | Deterministic, stable ids   | The same batch on the same text gives the same bytes and the same report (K4). Every existing id survives every catalog example (K5). No new id has nanoid's shape.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| G5  | Canonical writes only       | An empty batch on a canonical fixture is `unchanged` and writes nothing (K1). Every write is the schema model's serializer, `encodeBoard`, or `dmn-moddle`'s `toXML({ format: true })`. The first write of a non-canonical file says so in a note.                                                                                                                                                                                                                                                                                                                                                                                                 |
+| G6  | Positions without numbers   | No overlaps after every catalog example and every layout mode (K7). Team Topology interactions keep their pairs (K-TT). `repair` on modeler-made Value Chain and Team Topology fixtures leaves the file byte-identical (K-VC, K-TT). Every element that moved is named in the report (K8).                                                                                                                                                                                                                                                                                                                                                         |
+| G7  | Decision tests stay honest  | No DMN edit, dry run or not, turns a passing stored case red unless the batch names it in `accept`, which Claude sends only after the user's yes on a dry run (E10). Claude never writes an expected value (CLAUDE.md hard rule 5).                                                                                                                                                                                                                                                                                                                                                                                                                |
+| G8  | Tool surface stays lean     | Still 29 tools (`apps/local/test/server.test.ts:222`); 30 if PR 13 lands, 31 more only under E23 (b). `describe_operations` text at most 3,000 characters per non-BPMN notation (K14). The three edit tool descriptions together at most 1,600 characters (today 1,231; budget proposed).                                                                                                                                                                                                                                                                                                                                                          |
+| G9  | Fast enough inline          | One attempt on a synthetic document near 8,000,000 bytes stays under 2 s on CI (K13, run in every engine PR; the bound is inferred and fixed in PR 3 from a CI measurement). An engine that misses it moves to a worker in its own PR (section 6, "Worker fallback").                                                                                                                                                                                                                                                                                                                                                                              |
+
+**Not in this track:**
+
+- the Live Host's generic tools (its own PR later, with a worker; design doc decision of
+  2026-12-03, `docs/local-designiq-design.md:1574-1577`);
+- op engines for Wardley (`@miragon/wardley-transforms`) and Event Storming: `edit_text` stays
+  (`docs/local-designiq-design.md:1577-1579`);
+- Board and Markdown widgets; adding images to a board (image upload is "not built yet",
+  CLAUDE.md);
+- DMN business knowledge model logic, decision services, boxed expressions, DMN 1.1 and 1.2
+  (refused as `dmn-edit/unsupported`, kept intact);
+- Team Topologies opinion heuristics (facilitating without an enabling team and the like);
+- moving the engines upstream to Miragon/modeler-suite (after the session check, ADR 0010
+  decision 8);
+- `edit_text` on the generic loop (dry run, conflict on re-application): its own PR later;
+- a layout library (dagre, elk): none is a dependency today;
+- operations on a model file itself (rename, move to another folder, delete, copy), unless the
+  user picks E23 (b). None of the 29 tools does it (`apps/local/test/server.test.ts:193-217`) and
+  the guard denies a Bash command that names a model file (`guard.mjs:14-15`), so a person renames
+  in Finder or Explorer. Ids are file stems, so a rename breaks `calledElement` and
+  `calledDecision` links (CLAUDE.md hard rules 4 and 5) and stale board nodes (hard rule 7);
+  `validate` reports them and Claude repairs them with `edit_model` (BPMN `set`, the Board
+  engine's `set file`).
+
+`record_decision_tests` is an optional last PR, only after ADR 0010's open question is decided
+(decision E11).
+
+---
+
+## 2. Design choices: which approach, point by point
+
+| #   | Point                                                             | Taken                                                                                                                                              | Why (one line)                                                                                                                                                                                                                                      | Grafted from the other                                                                                                     |
+| --- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Engine structure                                                  | per-notation: one engine per notation on a shared `kit/`                                                                                           | The hard parts (TT spatial links, VC splices and routes, board groups) differ per notation; generic's own risk 3 says its hooks would carry them anyway                                                                                             | generic's runtime safety net, canonical compare after LF normalization, the dropped-fields check (as a note, 3.3 step 2.6) |
+| 2   | Where the gate runs                                               | both: host-side `gatedApply`, engines pure                                                                                                         | Engines then need nothing of designIQ when they move upstream                                                                                                                                                                                       | the counted-message identity of `bpmn/validator.ts` moves to a shared `core/findings.ts`                                   |
+| 3   | Op key checking                                                   | per-notation: closed zod objects per op                                                                                                            | One source for the parser, `describe_operations` and the kit; zod 4.6.7 is already the schema models' peer                                                                                                                                          | generic's rule: messages from issue path and code only, never zod's text                                                   |
+| 4   | Attribute changes                                                 | per-notation: `set: {}` and `unset: []`                                                                                                            | bpmn-cli's `set id* set unset` is exactly this (opsTable, verified here)                                                                                                                                                                            |                                                                                                                            |
+| 5   | Link keys                                                         | role words where the domain has roles (CM `upstream`/`downstream`, TT `provider`/`consumer`, `between` for symmetric), `source`/`target` elsewhere | Direction cannot be guessed wrong; `source`/`target` matches bpmn-cli's `connect source* target*`                                                                                                                                                   | generic's DMN `connect` that infers the requirement kind from the ends                                                     |
+| 6   | Domain rules under `lint`                                         | per-notation: what the schema model files as an error refuses whatever `lint`; its warnings are reported                                           | `lint` means the validator's ERRORs in both hosts, and the canvas never lets anyone create the schema model's errors (CM renderer, verified here, 4.1)                                                                                              | generic's measured rule split (`cm-rules.mjs`)                                                                             |
+| 7   | `layout_model` modes                                              | generic: `tidy`, `redraw` and a new `repair`                                                                                                       | Only `repair` promises to move nothing that has a place (no team, context, step, node, decision or input data); it re-seats TT interactions, re-routes edges, re-picks handles and draws what has no shape. DMN "place" and VC "route" fold into it | per-notation's table of what each mode means per notation                                                                  |
+| 8   | Worker                                                            | generic: inline, behind a `ChangeRunner` seam                                                                                                      | Local is a single-user stdio server; the seam makes the Live Host's worker wiring only                                                                                                                                                              | per-notation's plain-data `EngineContext`                                                                                  |
+| 9   | Result wire                                                       | generic: `ChangeAnswer` kept, `layout` optional, a new `tests: string[]`                                                                           | One wire for all; the DMN behaviour diff gets its own list `fitLists` can cut                                                                                                                                                                       | per-notation's rule: no template has a numeric geometry slot                                                               |
+| 10  | Team Topology ends                                                | per-notation: `interactionEnds` with seated, corridor, unresolved                                                                                  | It resolves the validator fixture's three loose interactions, which overlap no team                                                                                                                                                                 | generic's `neighbours` line in words; new here: the corridor uses the interaction's own extent (F27)                       |
+| 11  | TT direction warning                                              | per-notation: "x-as-a-service whose upper team is a platform"                                                                                      | The file stores no provider, so only team types can be checked                                                                                                                                                                                      |                                                                                                                            |
+| 12  | TT arrangement                                                    | both, merged: keep the detected arrangement; a new file gets columns                                                                               | In sample.tt both stream-aligned columns face the platform, in ride-hailing.tt's lanes only the lowest does; a new column faces the platform only if the platform may widen (E19)                                                                   | per-notation's lanes or columns detection                                                                                  |
+| 13  | Board model node ids                                              | generic: `n_<stem>_<notation>`                                                                                                                     | The same stem can exist in two notations, so `n_<stem>` collides                                                                                                                                                                                    | per-notation's `group` and `ungroup` semantics                                                                             |
+| 14  | DMN analysis                                                      | generic: a new `@designiq/decisions/analyze` subexport inside the engine                                                                           | `analyze.ts` and `model.ts` import no inferno module (imports verified here; that nothing loads it is inferred until PR 5's child-process test pins it, F38), so the engine can refuse added analysis ERRORs itself                                 |                                                                                                                            |
+| 15  | DMN behaviour diff                                                | generic: `io.behaviour` on the host io; the loop owns the refusal                                                                                  | It reads the sidecar (host I/O), and one place for the refusal keeps dry run and edit identical                                                                                                                                                     | per-notation's `accept` semantics: cases stay red until a person updates them                                              |
+| 16  | Engine words                                                      | generic: `EngineContext.words` (the host's tool names)                                                                                             | New engines need no second translation table like BPMN's `toolWords` and `engineText`                                                                                                                                                               |                                                                                                                            |
+| 17  | Order                                                             | generic: Context Map, Board, Value Chain, Team Topology, DMN                                                                                       | VC is mechanical with a measurable check (routes equal stored); TT carries the design risk and needs its geometry PR                                                                                                                                | per-notation's independent read-side PRs (TT geometry, DMN read side) straight on `main`                                   |
+| 18  | DMN PR order                                                      | new: behaviour diff right after the tables, DRD last; DMN is registered only with the behaviour diff                                               | A table edit must never turn a stored case red silently, and the DRD part can be cut (E2)                                                                                                                                                           |                                                                                                                            |
+| 19  | Report field for placement                                        | generic: `format` in the engine wire                                                                                                               | `BpmnChangeWire` already calls it `format`; local keeps mapping it to `drawing` (`bpmn.ts:130`)                                                                                                                                                     |                                                                                                                            |
+| 20  | Name references, code prefix, first write of a non-canonical file | both agree: exact unique name with a note; `<notation>-edit/<code>`; normalize with a note                                                         | Same in both designs; left to the user as E12, E13 and E6                                                                                                                                                                                           |                                                                                                                            |
+
+---
+
+## 3. The shape every engine shares
+
+### 3.1 Package layout
+
+```
+packages/model-engines/src/
+  core/contract.ts   ModelEngine, EngineOutput, Applied, ChangeReport, EngineRefusal, OpCatalog
+  core/findings.ts   counted-message identity, moved out of bpmn/validator.ts (which imports it)
+  core/gate.ts       gatedApply: checkModel before and after, codec check, safety net
+  core/fields.ts     the dropped-fields count for JSON notations (3.3 step 2.6)
+  core/change.ts     changeModel (changeLive lifted), editModel, layoutModel
+  core/registry.ts   the registry's shape (EngineRegistry, engineFor, layoutModesOf); no engine imported
+  core/runner.ts     ChangeRunner, InlineRunner
+  engines.ts         the './engines' subexport: ENGINES, EDIT_NOTATIONS, operationsOf; the only
+                     module that imports the engine folders (only apps/local imports it)
+  kit/               address.ts (id | $alias | unique name), ids.ts (slug, collision),
+                     geometry.ts (rects, free-slot sweep, push), ops.ts (closed zod objects,
+                     coordinate keys refused, issue -> words), report.ts (line templates, cut),
+                     canonical.ts (LF compare, the canonical-form note)
+  context-map/ board/ value-chain/ team-topology/ dmn/
+    ops.ts read.ts apply.ts place.ts ids.ts write.ts engine.ts
+  bpmn/              unchanged, except that edit.ts runs on core/change.ts
+packages/model-engines/test/
+  engine-kit.ts                  the harness (K1 to K15), not a test file itself
+  engine-kit-<notation>.test.ts  one per engine, at the top level of test/
+```
+
+The package's test script runs `test/*.test.ts` (`packages/model-engines/package.json:17`), which
+the shell expands to the top level of `test/` only, and the root `pnpm test` calls that script
+(`package.json:18`). So every kit file sits directly in `test/`; a subfolder would be skipped by
+`pnpm test` and CI without a sound. PR 2 adds a test that fails when a `*.test.ts` file exists
+below `test/` in a subfolder, or when a registered engine has no `test/engine-kit-<notation>.test.ts`.
+The kit was called "conformance kit" in the design doc (`docs/local-designiq-design.md:1571`); this
+brief calls it the engine kit, because `@miragon/modeler-api` 2.0.0 has a conformance kit of its own,
+which designIQ already runs against the five Miragon renderers
+(`apps/web/test/browser/miragon-conformance.browser.test.ts:1-47`).
+
+### 3.2 Contract (condensed)
+
+```ts
+// core/contract.ts ('.': types and one error class, no I/O, no thread)
+import type { RefContext } from "@designiq/content-core";
+
+export type Lint = "block" | "warn";
+/** the generic modes; BPMN keeps its exported LayoutMode = "tidy" | "redraw" */
+export type ModelLayoutMode = "tidy" | "redraw" | "repair";
+
+/** plain data, structured-clone safe: a worker later needs no change */
+export interface EngineContext {
+  readonly path: string;
+  /** listed models and the models folder; the board checks its model nodes against it */
+  readonly refs?: RefContext;
+  /** the host's tool names, so engine words need no second translation */
+  readonly words: { outline: string; operations: string; layout: string };
+}
+
+/** string lines only: fitLists can cut it, nothing in it is file text */
+export interface ChangeReport {
+  created: string[];
+  changed: string[];
+  removed: string[];
+  renamed?: Record<string, string>; // BPMN only: other engines never change an id
+  aliases?: Record<string, string>; // "$pay" -> "ctx_payments"
+  warnings: string[]; // findings the change ADDED
+  notes: string[];
+  format?: string[]; // placement, routing, layout, in words
+  tests?: string[]; // DMN behaviour diff
+  layout?: { score: number; before?: number }; // BPMN only
+}
+/** unchanged wire */
+export type BpmnChangeWire = ChangeReport & { layout: { score: number; before?: number } };
+
+export interface EngineOutput {
+  readonly text: string; // to io.check / io.write only
+  readonly unchanged: boolean; // canonical(after) === canonical(before)
+  readonly report: Omit<ChangeReport, "warnings" | "tests" | "layout">;
+  /** ids the ops declare, for the safety net */
+  readonly ids: { created: string[]; changed: string[]; removed: string[] };
+  readonly accepted?: readonly string[]; // DMN `accept`
+}
+export interface Applied extends EngineOutput {
+  readonly report: ChangeReport;
+  readonly preexisting: readonly string[]; // `[design-iq] rule: message`
+}
+
+export type RefusalCategory = "usage" | "model" | "internal"; // 400, 422, 500
+export class EngineRefusal extends Error {
+  constructor(
+    readonly code: string, // kebab: "not-found", "not-facing", ...
+    message: string, // op index, verb, ids, kinds, names, key names only
+    readonly category: RefusalCategory,
+    readonly details: { op?: number; ids?: string[]; rule?: string; send?: Record<string, unknown> } = {},
+  ) {
+    super(message);
+    this.name = "EngineRefusal";
+  }
+}
+
+export interface OpCatalog {
+  readonly ops: readonly { op: string; schema: z.ZodObject; doc: string }[];
+  readonly kinds: Readonly<Record<string, readonly string[]>>;
+  readonly placement: readonly string[];
+  readonly ids: readonly string[];
+  /** each applies to templateFor(notation) or to a named fixture; the kit runs every one */
+  readonly examples: readonly { on: "template" | string; ops: readonly Record<string, unknown>[] }[];
+  readonly refusals: readonly string[];
+  /** validator rule families the engine reports in its own words (CM: context-map/semantics) */
+  readonly ownRules?: readonly string[];
+}
+
+export interface ModelEngine {
+  readonly notation: string; // @designiq/notations descriptor id
+  readonly catalog: OpCatalog;
+  readonly layoutModes: readonly ModelLayoutMode[];
+  apply(text: string, ops: readonly unknown[], ctx: EngineContext): Promise<EngineOutput>;
+  layout(text: string, mode: ModelLayoutMode, ctx: EngineContext): Promise<EngineOutput>;
+}
+
+// core/change.ts
+export interface ModelEditIo extends BpmnEditIo {
+  refs?(): Promise<RefContext | undefined>; // local: store.refContext
+  behaviour?(path: string, before: string, after: string): Promise<BehaviourDiff | undefined>; // DMN
+}
+```
+
+`BpmnEditIo` stays the four-method interface it is today (`packages/model-engines/src/bpmn/edit.ts:42-52`),
+exported from `'.'` unchanged; `ModelEditIo` extends it with two optional methods, so the Live Host
+and local keep compiling against `BpmnEditIo`. The registry keys on the descriptor id like
+`DERIVERS` and `DOC_CODECS`, with `Object.hasOwn` as `docCodecFor` does.
+`EDIT_NOTATIONS = ["bpmn", ...Object.keys(ENGINES)]`, exported from `./engines` only. BPMN is not a
+`ModelEngine`: its gate runs inside bpmn-cli and it needs `BpmnEngineRunner`, so the dispatch
+special-cases it.
+
+### 3.3 One attempt, step by step
+
+`changeModel` is `changeLive` (`packages/model-engines/src/bpmn/edit.ts:116-220`) line for line,
+with `compute` handed in. Per attempt, for a registered engine:
+
+1. Read `modelIds`, `refs` and the text once (as today).
+2. `gatedApply`:
+   1. `checkModel` before (path, `modelIds`, `refs`).
+   2. `engine.apply` or `engine.layout` through the `ChangeRunner`. An `EngineRefusal` becomes
+      `AppError("<notation>-edit/<code>")`, status by category.
+   3. A structured notation's `codec.check` on the output refuses whatever `lint` says (as
+      `contentGate`, `packages/content-core/src/index.ts:128-141`). Failing it is an engine bug:
+      `<notation>-edit/unexpected-change`, 500.
+   4. `checkModel` after. ERRORs the change ADDED refuse as `<notation>-edit/invalid-model` under
+      `block` (listing the preexisting ones, as BPMN does) and are reported under `warn`. Added
+      WARNs become `[design-iq] <ruleId>: <message>` lines, except the families in
+      `catalog.ownRules`, which the engine already reported in its own words.
+   5. **Safety net:** `extractModelGraph` of the canonical input and of the output differ by
+      exactly the declared ids (nodes, names, types, edges; for TT also `extra.between`). Any
+      other difference is `<notation>-edit/unexpected-change` (internal, exposed, ids only). This
+      is the text lane's rule (`apps/local/src/domain/text-edit/dsl.ts`) applied to ops.
+   6. **Dropped fields** (`core/fields.ts`, JSON notations, called by `gatedApply`): the graph
+      diff cannot see a field the serializer drops. The gate counts the input's object keys at
+      every depth that the output lacks. The CM and TT serializers keep foreign keys at the top
+      level of the document and of each element but drop keys nested in `position` (probe here:
+      `context-maps-schema-model` 0.5.1 drops `position.note`, `team-topologies-schema-model`
+      0.23.0 drops a nested `position` key, both keep `x-doc` and `x-el`;
+      `notations/review/foreign.mjs`, `foreign3.mjs`). A drop the ops did not ask for is a note with
+      a count and the containing key word only ("the write drops 1 field inside a position that
+      the Team Topology format does not keep"), never the dropped key's name: the outline-leak
+      test plants a canary as such a key (`outline-leak.test.ts:370`). The note follows E6 (with
+      E6 (b) it refuses `<notation>-edit/non-canonical` instead).
+3. DMN only: `io.behaviour(path, before, after)` gives the `tests` lines. A newly failing case
+   not in `accepted` refuses `dmn-edit/tests-would-fail`, on a dry run too.
+4. The rest of `changeLive`: `unchanged` writes nothing; a dry run asks `io.check`; otherwise
+   `io.write({ merge: false })`; a `PutOutcome` conflict re-applies on `conflict.currentContent`
+   up to `MAX_ATTEMPTS = 3`; a pinned `baseVersion` turns any difference into a conflict; on
+   attempt 2 or later any 4xx is a conflict.
+
+### 3.4 The grammar (all five engines)
+
+| Verb      | Keys (`*` required)                                                | Meaning                                                                                |
+| --------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| `add`     | `kind*`, `name` or `text`, `id`, `as`, `set{}`, one placement hint | a new node                                                                             |
+| `connect` | the notation's link keys, `id`, `as`, `set{}`, `ifAbsent`          | a new relation                                                                         |
+| `set`     | `id*`, `set{}`, `unset[]`                                          | attributes, a CM `pattern` and a TT `mode` included; a name change is a `changed` line |
+| `retype`  | `id*`, `kind*` (same family)                                       | a node's kind only: TT team type, CM subdomain                                         |
+| `move`    | `ids*`, one placement hint                                         | re-place, or re-splice (VC, DMN order)                                                 |
+| `remove`  | `ids*`, `ifExists`, notation keys (`bridge`, `dropConditions`)     | delete; what goes along is listed (DMN: by ends and counts, 4.5)                       |
+| `title`   | `name*`                                                            | the document title                                                                     |
+
+Notation verbs: Context Map `reverse`; Board `group`, `ungroup`; DMN `accept`.
+
+- **References:** an id, a `$alias` from an earlier `as`, or an exact unique name (a board model
+  node also by its repo-relative `file`). A name resolves with a note (`"Payments" resolved to
+ctx_payments`); more than one match is `ambiguous` with the ids; none is `not-found` with up to
+  5 closest ids.
+- **Ids:** the notation's house prefix plus a slug from `processIdFromName`
+  (`packages/notations/index.ts:251-259`) with `-` swapped for the notation's separator; a
+  collision gets `_2`, `_3`; checked against the schema model's own id rules
+  (`documentIdProblems`, `isReservedId`, VC `RESERVED_IDS`). An explicit `id` is accepted after
+  the same check. `processIdFromName` returns `""` for a name without a Latin letter or digit
+  (`:249`, for example "支払い"): the id is then the prefix plus the smallest free number
+  (`ctx_1`, `team_1`, `step-1`), never the bare prefix. The schemes are new (inferred from the
+  fixtures' style), not a convention the fixtures follow throughout.
+- **Coordinates:** a key named `x`, `y`, `position`, `size`, `width`, `height`, `bounds`,
+  `waypoints` or `z` is `usage`: "positions are computed; name a neighbour (below, rightOf, in
+  ...)".
+- **Refusal message shape:** `op <n> (<verb>): <what>[; candidates: <ids>][; send instead: <op
+skeleton>]`. The skeleton names keys, the ids the op gave and ids the notation's outline shows
+  (an id is no file text under the hard rule; the CM outline lists relationship ids through
+  `linkLine`, `apps/local/src/domain/outline/graph.ts:101`); never another value read from the
+  file. A hint op is offered only if it would itself pass (TT example in 4.4).
+- **Codes:** `<notation>-edit/<code>`. Where the rule comes from the schema model (Context Map),
+  the code is `rule` and `details.rule` names the schema model's rule id; where the engine owns
+  the rule (Team Topology placement, Value Chain, Board, DMN), the code is the rule's own name
+  (`team-topology-edit/not-facing`) and `details.rule` is absent.
+
+### 3.5 Placement and layout
+
+Model ops run first, then one deterministic placement pass (`kit/geometry.ts`): a candidate slot
+from the hint or the kind's default, then `sweep` (step along one axis until free, at most 50
+tries, else `no-room` with a `move` hint) or `push` (shift the elements beyond the slot, with
+their attached shapes). Obstacles are visited in id order; coordinates are integers before the
+serializer rounds them. Everything that moved without being named by an op is reported in
+`format`, in words.
+
+| Notation      | Default slot                                                                                               | Hints                                    | Moves others?                                                                           | Sizes                                                                                |
+| ------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Context Map   | right of its upstream (+50, same centre line); else the next cell of the CML grid (3 columns, 320 by 220)  | `rightOf leftOf below above near`        | no (sweep +30 in y)                                                                     | 200x110                                                                              |
+| Board         | right of the content, top-aligned, gap 80 (inferred); in a group the next row-major cell                   | `in out rightOf leftOf below above near` | the group grows (reported)                                                              | model 800x540, note 280x160, group 640x420                                           |
+| Value Chain   | the renderer's append rules (sequence +45 right, assignment +45 below, hierarchy children below)           | `after before under for`                 | yes: the chain right of a splice                                                        | step 160x60, org unit 130x60                                                         |
+| Team Topology | by type: next lane or column, enabling left, complicated-subsystem right, platform below, flow above (4.4) | `below above leftOf rightOf`             | yes: lanes or columns push, with their seated interactions, never through a seated pair | never resized, except a platform's width under E19 (a); schema defaults for new ones |
+| DMN           | the row below its first reader, sideways search in steps of width + 60                                     | `near`                                   | no                                                                                      | dmn-js: decision 180x80, input data 125x45, knowledge source 100x63                  |
+
+| Notation      | `tidy`                                                                                               | `redraw`                                                                                                            | `repair` (moves nothing that has a place)                                                                                                                                                      |
+| ------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| bpmn          | unchanged                                                                                            | unchanged                                                                                                           | refused `layout-model/mode`                                                                                                                                                                    |
+| context-map   | removes overlaps, keeps order                                                                        | layers by upstream depth, left to right; symmetric partners side by side; own code                                  | refused (relationships store no geometry)                                                                                                                                                      |
+| board         | removes overlaps among siblings; groups grow                                                         | refused: "a board's arrangement is its author's" (E22)                                                              | re-picks arrow handles                                                                                                                                                                         |
+| value-chain   | removes overlaps, re-routes                                                                          | the sequence chain in a row, sub-steps under their parent, org units under their step                               | re-routes every connection (ported VcLayouter)                                                                                                                                                 |
+| team-topology | separates overlapping teams without resizing, re-seats interactions; refuses when a pair would break | the detected arrangement (new files: columns), ordered so every pair faces; refuses naming the pairs it cannot seat | re-seats every seated or corridor interaction on its pair (interactions are elements with a position, `InteractionShape.position`, so each one that moves is named in `format`); moves no team |
+| dmn           | removes shape overlaps                                                                               | layered requirements diagram by requirement depth                                                                   | draws every undrawn decision, input data, knowledge source and requirement; a file without DMNDI gets a whole diagram                                                                          |
+
+`repair` moves no team, context, step, node, decision or input data that already has a place. It
+re-seats TT interactions, re-routes VC connections, re-picks board arrow handles and draws DMN
+elements without a shape; every element whose box or route changes is named in `format` (K8). On
+`sample.tt`, `ride-hailing.tt` and `online-shop.tt` every interaction already sits at the seating
+rule's centre (verified here by script) and the canonical round trip keeps their bytes (F22,
+measured), so `repair` must leave those files byte-identical (K-TT).
+
+`expand` and `collapse` outside BPMN are `layout-model/usage`.
+
+### 3.6 Results
+
+- `structuredContent` stays `ChangeAnswer` (`apps/local/src/application/bpmn.ts:74-106`) with
+  `layout` optional, `renamed: []` for the new engines and a new optional `tests: string[]`.
+  `changeText` prints the layout score line only when `layout` is present (today unconditional,
+  `apps/local/src/mcp/edit-tools.ts:80`).
+- Every line goes through the same `answerOf` (the design doc's `toWire`, the only serializer)
+  and `engineText`. The new engines' fixed words pass unchanged; gate lines get the sanitizer's
+  fixed message per rule. The ids `engineText` keeps come from the text before AND the text
+  after the change (host-internal), so a warning naming a created id keeps it (today only before,
+  `bpmn.ts:155`).
+- A refusal is `refusalResult(code, engineText(message, ids), facts)`; its structuredContent adds
+  `op` and, where the code is `rule` (3.4 "Codes"), `rule`; both are also in the message.
+- JSON and XML keep the disk's line ending (`apps/local/src/adapters/fs/store.ts:339-341`), so
+  `unchanged` and the canonical-form check compare after normalizing CRLF to LF.
+
+---
+
+## 4. Per notation
+
+### 4.1 Context Map (`.cm.json`)
+
+```
+add      kind*(core|supporting|generic|context) name* id as rightOf leftOf below above near
+         set{team description fill stroke}
+connect  pattern*  customer-supplier|upstream-downstream: upstream* downstream*
+                   partnership|shared-kernel|separate-ways: between*[a,b]
+         id as ifAbsent set{upstreamRoles[OHS,PL] downstreamRoles[ACL,CF] label description technology}
+set      id* set{...} unset[...]      a pattern change sanitises roles as the modeler's setPattern
+retype   id* kind*(core|supporting|generic|context)
+reverse  id*                          swaps the ends; roles stay as stored (swapEnds)
+move     ids* rightOf leftOf below above near
+remove   ids* ifExists                a context takes its relationships (listed)
+title    name*
+```
+
+- **Rules.** The engine runs `validateDocument` before and after and acts on what the batch adds,
+  split exactly as the schema model splits it (`context-maps-schema-model` 0.5.1
+  `dist/index.js:445-570`, verified here). It refuses (whatever `lint`, code `context-map-edit/rule`)
+  every rule the schema model pushes to `errors`: `unique-ids`, `one-relationship-per-pair`,
+  `endpoints-on-map`, `no-self-relationship`, `upstream-roles`, `downstream-roles`,
+  `symmetric-integrity`, `protect-or-conform` (ACL and CF together), `customer-vs-conformist` (CF in
+  customer-supplier) and `generic-vs-custom-service` (OHS in customer-supplier). The canvas never
+  lets a person create the last three either: `setPattern` strips OHS and CF when the pattern
+  becomes customer-supplier (`context-maps-renderer` 0.10.1 `dist/index.js:1084-1091`), the roles
+  menu disables OHS and CF there (`:2115-2118` with `:2510-2523`) and downstream roles are
+  single-select, "ACL or CF, not both" (`:2518`, `:2523`). It reports the three rules the schema model pushes to
+  `warnings`, in its own words: `protect-or-cooperate` (an ACL in customer-supplier,
+  `:539-545`), `protect-the-core`, `shared-kernel-team-coupling`.
+- **Ids:** `ctx_<slug>`; `rel_<up>_<down>` with suffixes without `ctx_` (as `rel_auth_cfp`).
+- **Example** on `conference.cm.json`:
+  `[{"op":"add","kind":"generic","name":"Payments","as":"$pay"},{"op":"connect","pattern":"customer-supplier","upstream":"ctx_submission","downstream":"$pay","set":{"downstreamRoles":["ACL"]}}]`
+  gives `created: generic context ctx_payments "Payments"`, `customer-supplier relationship
+rel_submission_payments: ctx_submission upstream, ctx_payments downstream (ACL)`, `format:
+placed ctx_payments right of ctx_submission`, the warning `protect-or-cooperate:
+rel_submission_payments: an ACL in a customer-supplier relationship may be unnecessary` (the
+  engine's own words for the schema model's warning), and the note that the file was not in
+  canonical form (it lacks only its final newline, F22).
+- **Refusal:** `{"op":"connect","pattern":"upstream-downstream","upstream":"ctx_cfp","downstream":"ctx_submission"}`
+  is `context-map-edit/rule`, rule `one-relationship-per-pair`: `op 1 (connect):
+one-relationship-per-pair: ctx_cfp and ctx_submission already have rel_cfp_submission; send
+instead {"op":"set","id":"rel_cfp_submission","set":{"pattern":"upstream-downstream"}}`. The
+  skeleton names `rel_cfp_submission`, an id the outline lists (3.4); the file holds it as a
+  shared-kernel from `ctx_cfp` to `ctx_submission` (verified here).
+
+### 4.2 Board (`.board`)
+
+```
+add      kind*(model|note|group) id as in(group) rightOf leftOf below above near
+           model: file*   note: text* set{color(plain|amber|green|blue|red)}   group: name*
+connect  source* target* label id as ifAbsent      an arrow; handles on the facing sides
+set      id* set{text color (note) | name (group) | label (arrow) | file (model: retarget)}
+group    ids* name* as      a group around existing nodes (padding 32 at the sides, 64 on top)
+ungroup  id*                members keep their place on the board
+move     ids* in out rightOf leftOf below above near
+remove   ids* ifExists      a node's arrows go with it; a removed group's members stay
+title    name*
+```
+
+- **Repo facts** come from `EngineContext.refs`. A model node's `file` must be a listed model
+  (`board-edit/not-a-model`, closest listed paths), not a board (`board-edit/nested-board`), not a
+  Markdown document (`board-edit/cannot-show`, E16). Existing image nodes can be moved, grouped
+  and removed; adding one is `board-edit/unsupported`.
+- **Paths on Windows:** a `file` with backslashes (`processes\order-to-cash.bpmn`, as Claude may send
+  it on Windows) is normalized to the listed posix path when exactly one listed model matches, with
+  a note; otherwise `board-edit/not-a-model`. The board always stores the posix path.
+- **Write:** `encodeBoard(snapshot)`; the output must pass `codec.check`. Group members carry
+  coordinates relative to their group. New nodes go on top in z, a new group behind everything
+  (`fractionalIndexBetween`). `nearestSide` and the group padding are ported, because
+  board-renderer's helpers import yjs and React (F32).
+- **Ids:** `n_<stem>_<notation word>` for model nodes (`n_order_to_cash_bpmn`), `n_group_<slug>`,
+  `n_note_<first 4 words>`, `e_<source suffix>_<target suffix>`.
+- **A board's strict reader** (`parseBoardText`) can name a repeated id, a header's version and
+  unknown header keys in its `reason` (F33). The engine passes on the line number only, as the
+  board outline already does.
+
+### 4.3 Value Chain (`.vc.json`)
+
+```
+add      kind*(step|orgUnit) name* id as set{color link(step)}
+           step: after (right of it, spliced into its sequence) | before | under (sub-step + hierarchy)
+           orgUnit: for* (below that step + assignment)
+connect  source* target* type(default from the kinds, as VcRules.resolveType) id as ifAbsent
+set      id* set{name color link} unset[color link]
+move     ids* after before (re-splice) | under (new parent)
+remove   ids* bridge(join predecessor and successor with a sequence) ifExists
+title    name*
+```
+
+- **Rules (refused):** `connectionAllowed`, a self connection, a second connection of one type on
+  a pair (VcRules), a hierarchy cycle (new), removing a step with sub-steps (`has-sub-steps`),
+  `retype` (`kind`: a step never becomes an org unit), any `documentIssues` on the output.
+- **Routes:** waypoints are required (at least 2). A ported `VcLayouter` computes them: sequence
+  and assignment mid to mid, cropped at the chevron notch (depth `min(height/2, 0.4*width)`) or
+  the ellipse; hierarchy as a rake from the parent's bottom centre. Every connection touching a
+  created or moved element is re-routed, plus all hierarchy edges of an affected parent.
+- **Ids:** `step-<slug>`, `org-<slug>`; `seq-<a>-<b>`, `hier-<a>-<b>`, `assign-<a>-<b>` with
+  suffixes without their prefix. The fixtures use ordinals (`seq-1`); connections are no todo
+  anchors (`packages/notations/elements.ts`), so a re-splice may replace one, and the report says
+  so.
+- **Example** on `porter.vc.json`: `{"op":"remove","ids":["step-outbound"],"bridge":true}` removes
+  `step-outbound`, `seq-2` and `seq-3`, creates `seq-operations-marketing`, and reports the steps
+  that moved left to close the gap.
+
+### 4.4 Team Topology (`.tt`, `.ttm.json`)
+
+```
+add      kind*(stream-aligned|enabling|complicated-subsystem|platform|flow|annotation)
+         name* (annotation: text* on*) id as below above leftOf rightOf set{description fill stroke}
+connect  mode*  collaboration|facilitating: between*[a,b]
+                x-as-a-service: provider* consumer*        the provider sits below
+         id as ifAbsent set{label}
+set      id* set{name description (team) | mode label (interaction) | text on (annotation) | fill stroke} unset[...]
+retype   id* kind*(a team type)
+move     ids* below above leftOf rightOf    seated interactions follow; a breaking pair refuses
+remove   ids* ifExists    a team takes its interactions (listed); annotations on it are detached
+title    name*
+```
+
+- **Interactions have no ends in the file** (`edges: []`, `packages/notations/extract.ts:615`).
+  `interactionEnds(doc)` in a new `packages/notations/team-topology.ts` resolves each one:
+  **seated** (its box overlaps exactly two teams), **corridor** (it lies in the gap between two
+  facing teams; the facing test uses the interaction's own extent, because the validator
+  fixture's `int-payments-cx` sits where the two teams' extents only touch, F27) or
+  **unresolved**. The extract adds `extra.between` on the interaction node and no edges, so
+  todos, refs and derive stay as they are.
+- **Placement:** teams are never resized (size encodes cognitive load), with one exception that
+  E19 decides. Arrangement detection: two or more stream-aligned teams at one y are columns
+  (sample.tt), at one x lanes (ride-hailing.tt); a new file gets columns (E17). A new
+  stream-aligned team continues the arrangement and pushes what lies beyond, never through a
+  seated pair: a push that would move one team of a seated pair and not the other is no
+  candidate slot. A new platform goes below the stream-aligned teams at the schema model's
+  default size, 380 by 130 (`team-topologies-schema-model` 0.23.0 `dist/index.js:66`), left-aligned
+  with the first column; two default columns need 560 (240 + 80 + 240), so it spans one column
+  until it widens (E19 (a)) or a person resizes it. Enabling left, complicated-subsystem right,
+  flow on top, annotation right of its target + 40. Interactions are seated by the measured
+  rule: centred on the middle of the gap between the facing edges and on the middle of the
+  overlap of the two extents. After the pass every existing interaction's ends must be
+  unchanged, or the batch refuses `pair-broken`.
+- **E19 (a), a platform may widen:** a team of type `platform` (no other type) may grow in width
+  only, never narrower, so that its horizontal extent reaches a stream-aligned team an
+  `x-as-a-service` in the same batch connects it to. The growth is a `format` line ("widened
+  team_platform to reach team_payments"), and whatever the wider platform then overlaps is pushed
+  below it as any other push (never through a seated pair, else `pair-broken`). A new column then
+  goes to the first slot on the stream-aligned row that needs no push through a seated pair.
+- **E19 (b), never resized:** the same request is refused `not-facing` with the hint that a
+  person widens the platform in `open_team_topology_modeler`, and the skeleton of the `add` alone.
+- **The request every user tries first, on `sample.tt`** (geometry verified here): "add a
+  stream-aligned team Payments that uses the platform as x-as-a-service". The platform spans x 240
+  to 800, Discovery 240 to 480 and Checkout 560 to 800 at y 202, Fraud Detection 870 to 1040, Test
+  Automation 60 to 180. `int_checkout_fraud` (x 779 to 891) is seated on Checkout and Fraud
+  Detection, `int_testing_discovery` (x 168 to 252) on Test Automation and Discovery. The next
+  column would start at x 880: it overlaps Fraud Detection, and pushing Fraud Detection breaks
+  `int_checkout_fraud`; a column left of Discovery breaks `int_testing_discovery`; the gap
+  between Checkout and Fraud Detection is 70 wide. Every slot lies outside the platform's extent.
+  - Under E19 (a): Payments goes right of Fraud Detection (x 1120 to 1360, y 202), the platform
+    widens to x 1360, `ann_fraud_handover` (x 830 to 1030, y 350 to 414), which the wider platform
+    (y 352 to 462) would overlap, moves below the platform, and `int_platform_payments` is seated
+    between the two (all inferred from the rules above; PR 8a pins it as a golden).
+  - Under E19 (b): refused `team-topology-edit/not-facing`, with the `add` alone as the skeleton
+    and "a person widens team_platform in open_team_topology_modeler".
+- **Rules:** creating an interaction that is not seated on exactly two teams, a second one on a
+  pair, or an x-as-a-service whose upper team is a platform is refused
+  (`team-topology-edit/not-facing`, `pair-exists`, `direction`; 3.4 "Codes"), always with a
+  `move` skeleton that would itself pass, or "a person resizes it in open_team_topology_modeler".
+  A version 1 file whose migration drops interactions is `would-drop`; a v2 file becomes v3 with
+  a note.
+- **Ids:** `team_<slug>`; `int_<a>_<b>` with the provider or facilitator first and suffixes
+  without `team_` (as `int_platform_checkout`); `flow_<slug>`; `ann_<target suffix>`.
+- **Refusal** on `sample.tt` (geometry verified here):
+  `{"op":"connect","mode":"x-as-a-service","provider":"team_platform","consumer":"team_fraud"}`
+  is `team-topology-edit/not-facing`: the platform (x 240 to 800) and the fraud team (x 870 to 1040) share no horizontal extent. Under E19 (a) it is still refused: Fraud Detection is a
+  complicated-subsystem team, and the platform widens only toward a stream-aligned one.
+
+### 4.5 DMN (`.dmn`)
+
+The engine sits on `dmn-moddle` 12.2.1 (exact, as `dmn-js-shared` 18.0.1 resolves it) with
+`feelin` 8.2.2 for cell checks, in the thread. Words follow the outline: `decision`, `input` and
+`output` columns by the ids `get_outline` prints, `rule` with `when`/`then` cells and an
+`annotation` (the rule's `description`, which the outline shows; `dmn.ts:38`), `inputData`,
+`knowledgeSource`, requirements, `hitPolicy`.
+
+**Ids in results.** Report and refusal lines name only ids the DMN outline shows: decisions,
+input data, knowledge sources (from PR 5), input and output columns, rules
+(`apps/local/src/domain/outline/dmn.ts:53-96`). Requirements, entries, variables, the decision
+table, input expressions and DI are named by their ends or their place, never by their own id:
+"requirement InputData_amount -> discount", "the cell of Rule_big in Input_amount", "the shape of
+discount". The outline names a requirement only by its ends (`dmn.ts:60-61`), and the outline-leak
+test plants canaries in exactly those ids (`IR_`, `UnaryTests_`, `LiteralExpression_`, `Edge_`,
+`Variable_`, `Table_`, `InputExpression_`; `apps/local/test/outline-leak.test.ts:272-301`).
+`engineText` limits ids only inside platform findings (`apps/local/src/domain/engine-words.ts:61-79`),
+so this rule is the engine's own, and K9 runs that canary file. `EngineOutput.ids` (for the safety
+net) may hold every id; it stays host-internal.
+
+**FEEL cells in results.** A cell may appear in a line cut at `ITEM_TEXT_CAP` (120), the slot the
+outline shows on purpose (`dmn.ts:23`). The analyzer's own messages quote cells and ids
+(`packages/decisions/analyze.ts:266`, `:296`, `:502`); the engine rewords each added finding from
+its `code`, its decision, rule and column ids and the cell cut at 120, never the raw message.
+
+```
+add      kind*(rule|input|output|decision|inputData|knowledgeSource) id as
+           rule:   decision when then annotation before after at(first|last)
+           input:  decision label* expression* typeRef allowedValues before after
+           output: decision name* label typeRef allowedValues fill(FEEL for the existing rules)
+           decision: name* variable typeRef logic(table|literal|none) hitPolicy expression near
+           inputData: name* variable typeRef near     knowledgeSource: name* sourceType near
+connect  source* target*     information or authority requirement, inferred from the ends; with its DMNEdge
+set      id* set{...} unset[...]   rule cells, column, decision (hitPolicy, aggregation), DRD element
+move     ids* before after at        rules and columns; entries move with their column
+remove   ids* dropConditions ifExists  an input still tested is refused unless dropConditions
+accept   failing*[case names]
+```
+
+- **Cell checks before anything is written:** FEEL syntax (unary tests for input entries,
+  expressions elsewhere); no exponent numbers; arity; the literal kind against the column's
+  declared `typeRef`, read from moddle (an absent typeRef is untyped, never `extractDmn`'s
+  "string" default); a string literal in the column's allowed values; hit-policy needs (PRIORITY
+  and OUTPUT ORDER need output values, an aggregation needs COLLECT and one output).
+- **Write checks:** `xmlLosses(before, after)` empty (dropped XML comments become a note with a
+  count). `xmlLosses` returns quoted ids (`packages/live-client/src/xml-losses.ts:232`), so a
+  non-empty result becomes a count ("the write would lose 2 parts of this file; validate names
+  their lines"), never its list. `analyzeDecision` before and after, added ERRORs refuse, added
+  WARNs are reported.
+- **A variable rename** (`set variable`) rewrites every FEEL `VariableName` node in input
+  expressions, entries and literal expressions, not context keys or path segments, and reports
+  the stored cases whose `given` no longer binds. `set name` never touches the variable (unlike
+  dmn-js's label edit).
+- **DMNDI:** new elements get a shape in the row below their first reader; an information
+  requirement edge is start, a point 20 before the end, end (the example file's shape). A file
+  without DMNDI gets no shapes from an edit (partial DI would make every old element a `dmn/di`
+  ERROR) and a note "layout_model repair draws a diagram".
+- **Behaviour diff and `accept`:** see 3.3 step 3. An accepted case stays red: `validate
+--decisions` reports it as the ERROR `decision/test-failed` (`packages/decisions/gate.ts:100-105`),
+  so the validator's decisions gate and the content repo's CI fail until a person updates the case
+  in the decision modeler's Checks panel. Claude never writes an expected value, and the
+  instructions say that Claude sends `accept` only after a dry run and the user's yes (E10).
+- **Ids** are a new scheme in the example file's style (inferred, not its convention): the file
+  itself does not follow one rule. `Rule_key_account`'s annotation starts "Key accounts are
+  approved up to" (`credit-limit-check.dmn:61-62`), so a slug of its first words would be
+  `key_accounts_are_approved`; `LiteralExpression_key` (`:66`) has no output part;
+  `UnaryTests_blocked_value` (`:50`) uses "value", not the column id `Input_order_value`. New ids:
+  `Rule_<slug of the annotation's first 4 words>`, and for a rule without an annotation
+  `Rule_<decision suffix>_<n>` with the smallest free n; `UnaryTests_<rule suffix>_<column
+suffix>`, `LiteralExpression_<rule suffix>_<output suffix>`, `Input_`, `Output_`, `InputData_`,
+  `Decision_`, `Variable_`, `InformationRequirement_<from>_<to>`, `DMNShape_<el>`,
+  `DMNEdge_<req>`; an empty slug gets the smallest free number (3.4). A new variable defaults to
+  the lowerCamel of the name (the example repo's convention, inferred). None of these ids but
+  decisions, input data, knowledge sources, columns and rules appears in a result (above).
+- **Example** on `credit-limit-check.dmn`:
+  `[{"op":"set","id":"Rule_key_account","set":{"when":{"Input_order_value":"<= 60000"}}}]`. The
+  stored case "Key account above the ceiling goes to a human" gives `orderValue: 50001` and
+  expects `manual-review` (`credit-limit-check.tests.yaml:35-39`); under FIRST it would now hit
+  `Rule_key_account` and get `approve` (inferred from the table, not run). Without `accept` the
+  edit is `dmn-edit/tests-would-fail` naming that case. With
+  `{"op":"accept","failing":["Key account above the ceiling goes to a human"]}` it saves and the
+  `tests` lines say one case stays red.
+
+---
+
+## 5. PR split
+
+| PR     | Title (conventional commit)                                                                 | Scope                                                                                                                                                                                                                                                                        | Base                     | Effort                 | Gate                     |
+| ------ | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | ---------------------- | ------------------------ |
+| **1**  | `refactor(model-engines): one change loop for every notation`                               | `core/` (contract, findings, gate, fields, change, registry shape, runner), an empty `./engines` subexport and its arch rule, `ModelEditIo.refs` and `behaviour`, `withEngine` forwards them, BPMN on the shared loop, model-engines' tests on `local-windows`               | `main`                   | 3 days                 | none                     |
+| **2**  | `feat(local): edit_model, describe_operations and layout_model through the engine registry` | local dispatch, `model-io.ts`, lists, instructions and tool descriptions generated from the registry, the guard's `EDIT_NOTATIONS`, drift tests, the engine kit harness on a toy engine, `ChangeAnswer` changes, `repair` mode, catalog rendering, ids from before and after | 1                        | 4 days                 | E14                      |
+| **3**  | `feat(model-engines, local): the Context Map engine`                                        | `kit/` helpers, `context-map/`, pins for zod and the CM schema model, CM's kit file over six fixtures, the browser round trip, CM's texts and docs                                                                                                                           | 2                        | 3 days                 | E6, E9, E12, E13         |
+| **4**  | `feat(notations, validator, local): Team Topology interaction ends and warnings`            | `interactionEnds`, `extra.between`, outline links and neighbours, three validator WARNs, the corridor fixture copied, then the validator fixture repaired                                                                                                                    | `main`                   | 3 days                 | E7, E8                   |
+| **5**  | `refactor(notations, live-client, decisions, local): the DMN read side an engine needs`     | `xmlLosses` to notations, `@designiq/decisions/analyze`, `extractDmn` kinds and declared typeRef, outline cells to 1000, knowledge sources                                                                                                                                   | `main`                   | 2 days                 | none                     |
+| **6**  | `feat(model-engines, local): the Board engine`                                              | `board/`, refs, groups, z keys, handles, backslash paths, a board fixture, Board's texts and docs                                                                                                                                                                            | `main` after 3           | 4 days                 | E1, E16, E22             |
+| **7a** | `feat(model-engines): the Value Chain layouter`                                             | the ported `VcLayouter` and append rules, `tidy` and `repair` for VC, K-VC, the browser layouter check; registered in tests only                                                                                                                                             | `main` after 3           | 2 days                 | E21                      |
+| **7b** | `feat(model-engines, local): the Value Chain engine`                                        | ops and splices, the registry line, VC's texts and docs                                                                                                                                                                                                                      | 7a                       | 3 days                 | none                     |
+| **8a** | `feat(model-engines): Team Topology arrangement and placement`                              | arrangement detection, the placement pass, the pair invariant, E19's rule, `tidy`, `redraw`, `repair`, K-TT with the N4 golden; registered in tests only                                                                                                                     | `main` after 3 and 4     | 3 days                 | E17, E19                 |
+| **8b** | `feat(model-engines, local): the Team Topology engine`                                      | ops, the registry line, the guard entry, TT's texts and docs                                                                                                                                                                                                                 | 8a                       | 2.5 days               | none                     |
+| **9a** | `feat(model-engines): DMN cell checks`                                                      | pure checks on `feelin` and `dmn-moddle`: FEEL syntax, typeRef, allowed values, arity, hit policy; no ops, not registered                                                                                                                                                    | `main` after 1           | 2 days                 | none                     |
+| **9b** | `feat(model-engines): DMN decision tables`                                                  | table ops, ids, the ids-in-results rule, `xmlLosses` as a count and `analyzeDecision` before and after; registered in tests only                                                                                                                                             | `main` after 3, 5 and 9a | 3 days                 | E2                       |
+| **10** | `feat(model-engines, local): DMN behaviour diff and accept`                                 | `io.behaviour` in local, `accept`, the `tests` lines, DMN in the registry and the guard, DMN's canary cases, DMN's texts and docs                                                                                                                                            | 9b                       | 3 days                 | E10                      |
+| **11** | `feat(model-engines): DMN requirements diagram`                                             | DRD ops, DMNDI placement, `tidy`, `redraw`, `repair` for DMN                                                                                                                                                                                                                 | 10                       | 3 days                 | E2 (cut if (a))          |
+| **12** | `test, docs: phase 2 closes`                                                                | the full kit with the timing bound, design doc and ADR 0010 phases, a scripted session check                                                                                                                                                                                 | `main` after all         | 2 days                 | user checks N0 to N8     |
+| 13     | `feat(local): record_decision_tests` (optional)                                             | a model-visible recording tool, tool count 30                                                                                                                                                                                                                                | 12                       | 1 to 2 days            | E11 and the ADR decision |
+| 14     | `feat(local): move_model and delete_model` (only under E23 (b))                             | file operations that rewrite boards and calls, tool count 31 (30 without PR 13)                                                                                                                                                                                              | `main` after 6           | 2 to 3 days (inferred) | E23                      |
+
+Total for PRs 1 to 12: about 43 developer days (inferred); 40 without PR 11; about 30 without
+the DMN PRs (5, 9a, 9b, 10, 11). With two people about 5 weeks (inferred: one takes 1, 2, 3, 6,
+7a, 7b; the other 4, 5 and 9a while 1 to 3 are in review, then 8a, 8b, 9b, 10, 11). The design
+doc's "about 3 to 4 weeks" for phase 2 (`docs/local-designiq-design.md:1569`) does not hold once
+DMN, the Team Topology geometry and the ported routing are counted; E20 puts scope and time to the
+user. Both input designs came to 37 to 42 days on their own, before the guard, the generated
+texts, the browser round trips and Windows were counted.
+
+**Why this split:**
+
+- **PR 1 alone** touches the loop both hosts' BPMN tools share. A golden `BpmnEditResult` lands
+  first, so any byte that moves shows on review.
+- **PR 2 before any engine**, with a test-only toy engine and the kit harness, so the local
+  wiring (lanes, result wire, modes, catalog text, generated texts, guard) and the kit's checks
+  are reviewed once and not inside the first engine.
+- **The kit's helpers grow with Context Map** (PR 3), not with a toy vocabulary: the smallest real
+  engine decides what is shared. Board and Value Chain then reuse or extend it.
+- **PRs 4, 5 and 9a go straight to `main`.** They change read views, the validator or pure
+  checks, are useful on their own, and take risk out of PRs 8a and 9b.
+- **Every large engine splits** into a part with a measurable check (VC layouter with K-VC, TT
+  placement with K-TT and the N4 golden, DMN cell checks) and a part with the op grammar.
+  The first part is registered in tests only.
+- **DMN registers only in PR 10**, so a table edit never ships without the behaviour diff, and the
+  DRD part (PR 11) can be cut (E2).
+
+**Bases and merging (E18):**
+
+- PRs 4, 5 and 9a base on `main` and merge first, when green.
+- PRs 1, 2 and 3 stack and merge in order.
+- After PR 3 merges, PRs 6, 7a, 8a and 9b base on `main` side by side (8a also needs 4, 9b
+  also 5 and 9a). Only 7a and 7b, 8a and 8b, and 9b, 10 and 11 stack.
+- An engine PR adds one line to `engines.ts`, one entry to the guard's `EDIT_NOTATIONS`, one row
+  of the skill's table, its own folder, its kit file and its docs; everything else shared is
+  generated (Rules, "Shared lists"). Those lines sit next to each other, so the second PR to merge
+  may get a trivial rebase conflict.
+- Kit changes inside an engine PR stay additive (new functions or files in `kit/`). A change to an
+  existing kit function goes to `main` first, in a small PR of its own.
+- `main` never offers a half-built engine: 7a, 8a, 9a and 9b are registered in tests only.
+
+**Worker fallback:** if an engine misses K13's bound in its PR, that PR is split: first, on
+`main`, a worker runner for the `ChangeRunner` seam (a new file next to `src/bpmn/engine.ts`, its
+exact path added to the arch rule `model-engines-index-starts-no-thread`,
+`.dependency-cruiser.mjs:270-286`, to `apps/local/scripts/build-mcpb.ts:126-137` as a further
+bundle entry and to `packages/model-engines/test/entries.test.ts`); then the engine on it. Today
+only Context Map is measured (F23); an 8 MB DMN through `dmn-moddle` and the TT and VC geometry are
+not.
+
+---
+
+## 6. Per PR
+
+### PR 1: one change loop for every notation
+
+**Changes**
+
+- `packages/model-engines/src/core/contract.ts`, `runner.ts`, `registry.ts` (the shape only), as
+  in 3.2. `src/engines.ts` with an empty `ENGINES` and `EDIT_NOTATIONS = ["bpmn"]`, exported as
+  `./engines` in `package.json`.
+- `core/findings.ts`: the counted-message identity out of `bpmn/validator.ts:19-72`;
+  `designIqValidator` imports it.
+- `core/gate.ts` and `core/fields.ts`: `gatedApply` (3.3 step 2), safety net and dropped-fields
+  count included.
+- `core/change.ts`: `changeLive` lifted to `changeModel(io, path, tool, compute, options & {prefix,
+words})`. BPMN's `compute` wraps bpmn-cli and `changeOf` (`edit.ts:408`); its prefix stays
+  `bpmn-edit`, its outline word `get_process_outline`. `editModel` and `layoutModel` take an
+  `EngineRegistry` argument, so `'.'` imports no engine, and dispatch: BPMN to `editProcess`, a
+  registered engine through the `ChangeRunner`, anything else `edit-model/no-engine` (the code
+  local uses today).
+- `src/index.ts` exports the new names. `BpmnEditIo` stays the four-method interface it is
+  (`edit.ts:42-52`); `ModelEditIo extends BpmnEditIo`.
+- `src/node.ts:35-43`: `withEngine` forwards `refs` and `behaviour` by name.
+- `.dependency-cruiser.mjs`: a rule that nothing in `apps/live-host` imports
+  `packages/model-engines/src/engines.ts`, and that no module of `'.'` or `./node` imports
+  `engines.ts` or an engine folder.
+- `.github/workflows/validate.yml`, job `local-windows` (`:494-498`): also
+  `pnpm --filter @designiq/model-engines test`. Its install already includes the package
+  (`--filter "@miragon/design-iq-local..."`, `:483`).
+- `package.json` description and `//` note name the new modules and the third entry.
+
+**Tests first (fail today)**
+
+- `test/change-loop.test.ts` (new), on a toy `ModelEngine` that sets a Context Map title:
+  re-apply on a co-edit, a pinned stale `baseVersion` is a conflict, a dry run asks `io.check` and
+  returns the edit's report, an added ERROR refuses `toy-edit/invalid-model` under `block` and is
+  reported under `warn`, a gate refusal on attempt 2 is a conflict, an `EngineRefusal` becomes
+  `AppError("<notation>-edit/<code>")` with 400, 422 or 500 by category, the safety net refuses a
+  node change no id declared, a dropped nested field gives a note with a count and no key name,
+  `unchanged` writes nothing, a CRLF input compares equal after LF normalization.
+- `test/entries.test.ts`: `withEngine` keeps `refs` and `behaviour` (fails today: four methods
+  copied); `./engines` resolves.
+- `test/bpmn-golden.test.ts` (new, a pin, green before and after): a fixed batch on a fixture
+  gives this exact `BpmnEditResult` JSON, and a fixed refusal this exact `AppError` code and
+  message.
+
+**Docs:** `docs/local-designiq-design.md`, "Op lane" (`:967-975`): the contract names now exist in
+code (`ModelEngine`, `Applied`, `ChangeReport`); `gatedApply` is the host's gate; the Live Host
+does not load `./engines`.
+
+**Risks**
+
+- The refactor shows on both wires (Live Host opt-in tools and local) if one field order or one
+  message changes. The golden test is the guard.
+- `withEngine` drops what it does not name; the entries test pins it.
+- `'.'` must stay thread-free: `core/runner.ts` imports no worker (the arch rule checks direct
+  edges only).
+
+### PR 2: local dispatch through the registry
+
+**Changes**
+
+- `apps/local/src/domain/edit-lanes.ts`: `OP_LANE` becomes `EDIT_NOTATIONS` from
+  `@designiq/model-engines/engines`; `insteadOf` (`:30-47`) is generated: one sentence for every
+  engine notation ("edit_model changes it (describe_operations lists its operations), and a
+  person edits it in its modeler (open_x)"; Board: "... and a person edits it in a text editor").
+- `application/bpmn.ts` becomes `application/edit-model.ts`; `bpmn-io.ts` becomes `model-io.ts`
+  with `refs: () => ctx.store.refContext(ctx.repo)`.
+- `ServerDeps.bpmnEngine` becomes `engines: { bpmn: BpmnEngineRunner; runner: ChangeRunner;
+registry?: EngineRegistry }` (`registry` for tests). `server.ts` still builds one `BpmnEngine`.
+- `ChangeAnswer`: `layout` optional, `tests?: string[]`; `changeText` prints the layout line only
+  when present.
+- `layout_model`: `mode: z.enum(["tidy", "redraw", "repair"])`; `layoutModesOf` refuses a mode the
+  notation lacks with `layout-model/mode`, naming its modes.
+- `describe_operations` renders `OpCatalog` (ops table in `opsTable`'s layout, kinds, placement
+  words, id patterns, two examples, refusal codes) and each notation's layout modes, so the
+  `layout_model` description stays generic; BPMN keeps `BPMN_OPERATIONS`.
+- Generated texts (`apps/local/src/mcp/edit-tools.ts:184-190`, `:234-237`, `:251-255`;
+  `instructions.ts:43-50`): the three descriptions and the instructions' "to change a model"
+  paragraph take their notation lists from the registry and the text lane. Mode words stay out of
+  backticks, or the instruction-drift test (`apps/local/test/server.test.ts:1708-1720`) treats them
+  as tools; `ARGUMENT_NAMES` gains whatever must be backticked.
+- `apps/local/scripts/build-mcpb.ts:232-236`: the sentence of what Claude edits is generated from
+  the same lists; `LONG_DESCRIPTION` is exported for the test; the keywords (`:281-294`) gain
+  `boards` and `markdown`.
+- Guard: `apps/local/plugin/hooks/guard.mjs` embeds `EDIT_NOTATIONS` (`["bpmn"]` here; the guard
+  imports nothing but `node:` builtins, `guard-drift.test.ts:53-60`) and builds `hintFor`
+  (`:1072-1091`) from it: an engine notation's hint is BPMN's ("read it with get_outline, change it
+  with edit_model (describe_operations lists the operations), check it with validate"). The
+  `--tables` output carries the list.
+- `engineText`'s id set from the text before and after.
+- `packages/model-engines/test/engine-kit.ts` (the harness, K1 to K15 as functions over a
+  `ModelEngine`, its catalog and its fixtures) and `test/engine-kit-toy.test.ts`.
+- `process-documentation/.claude/skills/collaborative-modeling/SKILL.md:82-85`: with designIQ
+  local, Claude changes models through its tools (`edit_model`, `edit_text`) and runs `validate`;
+  its own file tools are denied on model files.
+
+**Tests first (fail today)**
+
+- `server-tools.test.ts`, with an injected toy engine for `.cm.json`: `edit_model` saves, the
+  answer has no layout line, `describe_operations` says `engine: true` and lists the toy's layout
+  modes (today `edit-model/no-engine` and `engine: false`).
+- `layout_model {mode: "repair"}` on BPMN answers `layout-model/mode` naming tidy and redraw
+  (today a zod input error).
+- A BPMN edit whose added warning names a created element keeps the id (expected to fail today
+  because of `bpmn.ts:155`; inferred, confirm while writing it).
+- Drift tests: every registry key is a registered descriptor id with a `templateFor` template and
+  is in `insteadOf`; `guard-drift.test.ts` holds the guard's `EDIT_NOTATIONS` to the registry's;
+  the skill's table (`SKILL.md:87-97`) says `edit_model` in "You change it with" exactly for
+  `EDIT_NOTATIONS`.
+- The G1 test: the instructions, the three descriptions, the skill's table, `hintFor` (through
+  the guard's `--tables`) and `LONG_DESCRIPTION` name every `EDIT_NOTATIONS` notation as one
+  Claude edits.
+- The three descriptions together stay at or under 1,600 characters (today 1,231).
+- `test/kit-collected.test.ts` in model-engines: it fails when a `*.test.ts` file sits in a
+  subfolder of `test/` (the script's `test/*.test.ts` would skip it, `package.json:17`), or when a
+  registered engine has no `test/engine-kit-<notation>.test.ts`.
+- The kit on the toy engine: every check runs and can fail (a mutated toy fails K4, K5 and K8).
+
+**Docs:** design doc "Tools" (the three modes and what each promises), `apps/local/README.md`
+tool table, the collaborative-modeling skill.
+
+**Risks:** the annotation test (`server.test.ts:191-249`) stays at 29 tools; the `repair` enum
+value exists before any engine supports it (only the toy does); generated descriptions change the
+text Claude sees for BPMN too, so the BPMN result tests (`server-tools.test.ts:500-513`) must pass
+unchanged (G3).
+
+### PR 3: the Context Map engine
+
+**Changes**
+
+- `packages/model-engines/src/kit/*` (3.1) and `src/context-map/*` (4.1); the line in
+  `engines.ts`; `"context-map"` in the guard's `EDIT_NOTATIONS`.
+- Dependencies of `@designiq/model-engines`: `@miragon/context-maps-schema-model` 0.5.1 and
+  `zod` 4.6.7, both exact. `schema-model-pins.test.ts` checks model-engines' pins against the
+  renderer's.
+- `test/engine-kit-context-map.test.ts` over the template, `conference.cm.json` and the five web
+  fixtures (`apps/web/test/browser/fixtures/context-map/{conference-planner,conference-planner.loose,order-fulfilment,order-fulfilment.foreign,order-fulfilment.loose}.cm`,
+  read under a `.cm.json` path), and a CRLF copy of one.
+- The browser round trip: the kit writes the engine's output for every catalog example to
+  `packages/model-engines/test/fixtures/engine-out/context-map/` and asserts it is current; a new
+  `apps/web/test/browser/engine-output.browser.test.ts` imports each file into the Context Map
+  renderer and expects the same bytes back from its export. The browser test reads the files as
+  fixtures, as its other fixtures are read: `apps/web` may not import model-engines, tests
+  included (`.dependency-cruiser.mjs:246-254`, no `pathNot`; JSON files are outside depcruise,
+  `:604`).
+- Texts: the `edit_model` description adds "call describe_operations once per notation before its
+  first edit"; the generated lists pick CM up by themselves.
+
+**Tests first (fail today)**
+
+- The kit K1 to K15 over the fixtures above, the CRLF variants of K1 and K12; golden reports of
+  4.1, the `protect-or-cooperate` warning included.
+- Refusals `context-map-edit/rule`, one per schema-model error rule (a second relationship on a
+  pair, a self relationship, a partnership with roles, ACL and CF together, CF in a
+  customer-supplier, OHS in a customer-supplier, ...); `usage` for `source` on a CM `connect`
+  (closed schema) and for a coordinate key; `parse` for an unreadable file, without its text.
+- The dropped-fields note on the outline-leak CM document (`outline-leak.test.ts:405-441`, a
+  canary in `position.note`): a count, no canary.
+- `server-tools.test.ts`: a CM round trip (add, set, dry run, `context-map-edit/not-found`,
+  pinned conflict); `:564-579` keeps wardley, dmn and board as "no engine" and asserts CM has one.
+- `canary-sweep.test.ts:299-310`: a broken CM row is refused with `context-map-edit/parse` and no
+  canary; a hidden-slots CM fixture gets an edit and every CM layout mode, checked by the final
+  sweep.
+- K13 measured once on CI; the bound is set from it.
+
+**Docs:** `SKILL.md:94` (CM row), `docs/designiq-local.md:4-8` and `:20`,
+`docs/mcp-integration.md:51-52`, the root CLAUDE.md map row of `apps/local/`, the design doc's
+per-notation table (`:1216`), `packages/model-engines/package.json` description.
+
+**Risks**
+
+- `parseDocumentText` returns the parser's message (`context-maps-schema-model` d.ts:318-321):
+  never forward it.
+- The kit's helpers are shaped by one engine; Board and VC may need to widen them (additively).
+
+### PR 4: Team Topology interaction ends and warnings
+
+**Changes**
+
+- `packages/notations/team-topology.ts` (new, pure): `interactionEnds(doc)` and
+  `facing(a, b)`; `extract.ts` adds `extra.between` to interaction nodes.
+- Validator: `team-topology/interaction-ends` (not seated on two teams; the message names a
+  corridor pair when one resolves), `team-topology/interaction-duplicate`,
+  `team-topology/interaction-direction` (x-as-a-service whose upper team is a platform), all WARN;
+  fixed messages for them in local's `sanitize.ts`.
+- Local outline: interactions as links (`int_platform_checkout x-as-a-service: team_platform
+provides to team_checkout`; `between team_checkout and team_fraud`), the note at
+  `graph-notations.ts:74` goes; the element view of a TT team gets a `neighbours` line in words.
+- First, the validator fixture's current text is copied to
+  `packages/notations/test/fixtures/team-topology.corridor.tt`: its three interactions overlap no
+  team (`int-payments-om` x 396 to 484, `int-payments-cx` x 640 to 728, `int-pe-om` x 212 to 296;
+  verified here), the only real-world corridor sample. Then the validator fixture
+  (`packages/validator/test/fixtures/content-repo/landscape/team-topology.tt`) is repaired: its
+  three interactions are seated on their corridor pairs (E8 (a)), so
+  `check-schema-model.test.ts:408` stays `[]`.
+
+**Tests first (fail today)**
+
+- `interactionEnds` over the TT fixtures: 21 seated in the six v2 and v3 fixtures (measured), the
+  three of `team-topology.corridor.tt` resolved as corridor (including `int-payments-cx` at
+  touching extents), the three of the repaired validator fixture seated.
+- Validator: each new rule on the corridor fixture or an inline document; `team-topology/schema`
+  and the CLI's advisory exit stay as today.
+- `outline-views.test.ts`: the TT outline names `between`; the leak test still finds no
+  coordinate.
+
+**Docs:** validator rule list (docs), design doc "Per notation" (TT outline).
+
+**Risks:** the WARNs appear in every content repo with loose interactions; the extract change
+reaches `packages/mcp`'s graph output (a new `extra` field, no new edges).
+
+### PR 5: the DMN read side
+
+**Changes**
+
+- `xmlLosses` moves from `packages/live-client/src/xml-losses.ts` (text only, no DOM, verified
+  here) to `@designiq/notations`; live-client re-exports it.
+- `@designiq/decisions` exports `./analyze` (`analyze.ts`, which imports feelin and `model.ts`;
+  `model.ts` imports `engine.ts` as types only).
+- `extractDmn`: knowledge sources and business knowledge models as nodes, authority and knowledge
+  requirements as their own edge kinds, and "typeRef declared" kept apart from the "string"
+  defaults (`packages/notations/extract.ts:414` decision variable, `:424` input, `:431` output; an
+  input data's variable already defaults to "Any", `:400`).
+- Outline: knowledge sources and BKMs (read-only), undrawn flags, a rule's element view with each
+  cell up to `ELEMENT_TEXT_CAP` (1000) instead of `ITEM_TEXT_CAP` (120)
+  (`apps/local/src/domain/outline/dmn.ts:23`). The leak test's knowledge-source canary k[8] moves
+  to the budgeted slots (`outline-leak.test.ts:274`).
+- Validator: fix the outdated comment that dmn-js migrates DMN 1.1 and 1.2 (`validate.ts:101-102`).
+
+**Tests first (fail today)**
+
+- Importing `@designiq/decisions/analyze` in a child process prints nothing on stdout and loads
+  no inferno (this pins F38).
+- `outline-views.test.ts`: a 300-character cell shows whole in `view element`.
+- Extract tests for knowledge-source nodes and authority edges; `deriveDecision` unchanged (it
+  counts only `informationRequirement`, `derive.ts:257-287`).
+- live-client's `lossy-import.test.ts` passes unchanged through the re-export.
+
+**Risks:** the DMN graph grows new node and edge kinds, which the read-only MCP server and the
+outline show; todos are off for DMN, so no anchor changes.
+
+### PR 6: the Board engine
+
+**Changes:** `src/board/*` (4.2); `@miragon/board-schema-model` 0.2.0 exact; a new fixture
+`packages/notations/test/fixtures/overview.board` (the repo has none); the line in `engines.ts`;
+`"board"` in the guard's `EDIT_NOTATIONS`, so its hint drops "designIQ has no editor for a board
+yet" (`guard.mjs:1086`); the backslash rule of 4.2; `test/engine-kit-board.test.ts`.
+
+**Tests first (fail today):** the kit on inline boards and the fixture; a CRLF board (what the
+strict reader does with CRLF is not verified; the test pins it); refusals `nested-board`,
+`cannot-show`, `not-a-model`, `group-cycle`, `unsupported` (image add, `redraw`); `codec.check`
+after every op and mode; a backslash `file` resolved to the listed path, and refused when two
+match; `server-tools.test.ts:573` stops expecting "text editor" with `engine: false` for board;
+the canary sweep's board row (a canary in a broken line) is refused `board-edit/parse` without it,
+and the outline-leak board document (`outline-leak.test.ts:475-516`) gets an edit and a layout;
+`guard.test.ts`: a Read of a `.board` names `edit_model`.
+
+**Docs:** `SKILL.md:97` (Board row), design doc per-notation table (`:1219`) and `:1331`, ADR 0010
+"Consequences" (`:212`, the board half), CLAUDE.md's board paragraph ("VS Code shows a board
+read-only" stays; add that designIQ local edits it through ops).
+
+**Risks:** without a widget, the engine is the only structured editor besides a text editor: its
+strict read and refs must match the canvas, or `validate` and a Live Host room disagree. A stale
+model list lets a dangling node through (only a WARN).
+
+### PR 7a: the Value Chain layouter
+
+**Changes:** `src/value-chain/layout.ts` and `place.ts`: a port of `VcLayouter` and the append
+rules of `@miragon/value-chain-renderer` 0.11.1 (its export `VcLayouter`, `layoutConnection` at
+`dist/index.js:953`, `relayoutAffected` at `:1062-1074`); `tidy` and `repair` for VC;
+`@miragon/value-chain-schema-model` 0.7.3 exact. Registered in tests only.
+
+**Tests first (fail today):** K-VC (`repair` on `porter.vc.json` and `order-to-cash.vc.json`
+gives the same bytes); the browser layouter check: for the engine's outputs
+(`test/fixtures/engine-out/value-chain/`), the renderer's own `layoutConnection` on every
+connection gives the waypoints the engine wrote. This is the drift guard for the port on every
+renderer bump.
+
+**Risks:** who owns the port is open (E21).
+
+### PR 7b: the Value Chain engine
+
+**Changes:** ops and splices (4.3), the line in `engines.ts`, `"value-chain"` in the guard's list,
+`test/engine-kit-value-chain.test.ts` over the fixtures of section 7 and a CRLF copy.
+
+**Tests first (fail today):** the kit; a splice golden report; refusals `not-allowed`, `cycle`,
+`has-sub-steps`, `kind`; the browser layouter check over every catalog example's output; the
+canary sweep's VC row and the outline-leak VC document (`outline-leak.test.ts:442-474`); K13.
+
+**Docs:** `SKILL.md:95`, design doc per-notation table (`:1217`), the texts PR 3 names.
+
+### PR 8a: Team Topology arrangement and placement
+
+**Changes:** `src/team-topology/arrange.ts` and `place.ts` on PR 4's `interactionEnds`;
+`@miragon/team-topologies-schema-model` 0.23.0 exact; arrangement detection, the placement pass
+(4.4), the pair invariant, the rule E19 picks, `tidy`, `redraw`, `repair`. Registered in tests
+only.
+
+**Tests first (fail today):** K-TT: `interactionEnds` resolves every fixture interaction; pairs
+are kept under every mode; `repair` leaves `sample.tt`, `ride-hailing.tt` and `online-shop.tt`
+byte-identical (3.5); the N4 golden on `sample.tt` ("add Payments, stream-aligned, using the
+platform as x-as-a-service"): under E19 (a) the placement of 4.4 with the widened platform and the
+moved annotation in `format`, under E19 (b) `team-topology-edit/not-facing` with the `add`
+skeleton. The validator fixture also runs under a `.ttm.json` path (as `check-schema-model.test.ts:408`
+does).
+
+**Risks:** many plausible requests cannot be drawn without resizing a team (an x-as-a-service to
+a lane that is not the lowest, in a lanes file); the engine refuses them honestly, which may read
+as the tool failing. The corridor rule is inferred: the renderer stores no ends.
+
+### PR 8b: the Team Topology engine
+
+**Changes:** ops (4.4), the line in `engines.ts`, `"team-topology"` in the guard's list,
+`test/engine-kit-team-topology.test.ts` with a CRLF copy, the browser round trip for TT.
+
+**Tests first (fail today):** the kit; refusals `not-facing`, `pair-broken`, `pair-exists`,
+`direction`, `would-drop` (an inline v1 file); `server-tools.test.ts:526-527` no longer points TT
+to its modeler; `guard.test.ts:63` expects `edit_model` for `teams.tt` instead of
+`open_team_topology_modeler`; the canary sweep's TT row and the outline-leak TT document
+(`outline-leak.test.ts:360-404`, a canary as a key inside `position`); K13. The TT browser round
+trip catches import or export normalization only: the renderer has no seating function to compare
+with (inferred; none found in its exports).
+
+**Docs:** `SKILL.md:93`, design doc per-notation table (`:1214`), the texts PR 3 names.
+
+### PR 9a: DMN cell checks
+
+**Changes:** `src/dmn/cells.ts`, pure: FEEL syntax (unary tests for input entries, expressions
+elsewhere), no exponent numbers, arity, the literal kind against the column's declared `typeRef`
+read from moddle, a string literal in the allowed values, hit-policy needs (4.5).
+`dmn-moddle` 12.2.1 and `feelin` 8.2.2 exact; the pins test holds `dmn-moddle` to the one
+`dmn-js-shared` resolves. Loaded only through `./engines`.
+
+**Tests first (fail today):** each cell refusal (`feel-syntax`, `cell-type`, `value-not-allowed`,
+`arity`, `hit-policy`) on `credit-limit-check.dmn` and the decisions fixtures; feelin's `>= 3`
+matching `"abc"` (F36) is refused as `cell-type` on a number column; K13 for parsing a synthetic
+DMN near 8 MB with `dmn-moddle`.
+
+### PR 9b: DMN decision tables
+
+**Changes:** `src/dmn/*` table ops (4.5), ids, the ids-in-results rule, `xmlLosses` as a count and
+`analyzeDecision` before and after; `@designiq/decisions` becomes a dependency of
+`@designiq/model-engines` (for `./analyze`, PR 5). Registered in tests only.
+
+**Tests first (fail today):** the kit on `credit-limit-check.dmn`, `postage.dmn`, the validator's
+`credit-check.dmn`, the decisions fixtures, the outline-leak DMN file (K9: no canary and no hidden
+id in any report or refusal, `outline-leak.test.ts:266-305`), a DMN 1.2 file (`unsupported`) and a
+CRLF copy; `last-output`; a variable rename that leaves context keys alone; an `xmlLosses` result
+reported as a count; an analyzer finding reworded with its cell cut at 120;
+`toXML(fromXML(x))` is a fixed point after one write (proposed, not measured).
+
+**Risks:** the first write reformats (82 of 115 lines on the example, F35); rule cells longer
+than 120 characters are rewritten whole, which PR 5 makes visible first.
+
+### PR 10: DMN behaviour diff and accept
+
+**Changes:** `io.behaviour` in local's `model-io.ts`, over the sidecar store and the decisions
+package loaded through the existing stdout guard (`apps/local/src/application/decisions.ts:44-70`);
+the `accept` op; the `tests` lines; DMN's line in `engines.ts`; `"dmn"` in the guard's list, so
+the DMN hint names `edit_model` next to the decision tools (the decision-tests hint,
+`guard.mjs:1078-1079`, stays); `local-windows` also runs `pnpm --filter @designiq/decisions test`;
+the instructions say that Claude sends `accept` only after a dry run and the user's yes.
+
+**Tests first (fail today):** the example of 4.5 refused without `accept`, saved with it, and the
+dry run says the same; after the save, `validate --decisions` reports `decision/test-failed`; a
+new input column reports the variable no stored case gives; going from one output to two reports
+the changed result shape; stdout stays clean through a DMN edit (the protocol test);
+`guard.test.ts:62` still finds `run_decision_tests` and now also `edit_model`. Canary sweep: the
+`BROKEN` row `processes/broken-attr.dmn` (`canary-sweep.test.ts:79-85`, a canary in an unquoted
+attribute) is refused `dmn-edit/parse` without its canary; the existing
+`processes/hidden-slots.dmn` (`:164-174`, canaries in an extension element and in DI) gains a
+comment and a camunda attribute with canaries and gets an edit and a dry run, all checked by the
+final sweep.
+
+**Docs:** `SKILL.md:90`, ADR 0010 "Consequences" (`:212`) and the premise of its `record` question
+(`:241-242`), design doc per-notation table (`:1212`) and its Tools row "DMN, read only in phase 1"
+(`:832`), the texts PR 3 names.
+
+**Risks:** case names are free text and may repeat (`packages/decisions/tests.ts:636-643`), so
+`accept` by name may need an index form (E10).
+
+### PR 11: DMN requirements diagram
+
+**Changes:** DRD ops (decision, input data, knowledge source, `connect`, `remove` with its
+requirements and edges), DMNDI placement (4.5), DMN's `tidy`, `redraw`, `repair`.
+
+**Tests first (fail today):** no `dmn/di` finding added by any DRD example; every requirement gets
+a DMNEdge (dmn-js draws none without one, F41); a file without DMNDI gets no shapes from an edit
+and a whole diagram from `repair`; `remove` of an element still read by a column is `still-read`
+(on `postage.dmn`, removing `zone`, which `postage` requires); the outline-leak DMN file gets a DRD
+remove and a `repair` (K9); the canary sweep runs every DMN layout mode on `hidden-slots.dmn`.
+
+**Risks:** a requirement without an edge passes every gate and is invisible; the kit's K7 and the
+edge test are the guard.
+
+### PR 12: phase 2 closes
+
+**Changes:** the kit over every fixture with the K13 bound; `docs/local-designiq-design.md`
+"Phases" (`:1569-1572`, naming the engine kit as what the doc called a conformance kit) and ADR
+0010 "Phases" (`:183-190`) mark phase 2 done and record E1 to E23; `apps/local/README.md`; a
+scripted session check (a list of tasks per notation run against the server, not in CI) whose
+results go into the design doc.
+
+**Tests first:** the instruction-drift test (`server.test.ts:1708-1720`), the G1 test of PR 2, and
+a grep test limited to `apps/local/src`, `apps/local/plugin/skills` and `docs/designiq-local.md`
+that finds no "phase 2" and no "no edit tool yet". The design doc and ADR 0010 keep the phrase by
+design; unrelated docs use it too (`docs/adr/0002-multi-tenant-cell-architecture.md:139`,
+`docs/mcp-app-widget-chrome.md:902`).
+
+### PR 13 (optional): `record_decision_tests`
+
+Only after ADR 0010 decides its open question (`docs/adr/0010-local-designiq.md:241-242`). The
+tool refuses any `expect`, a name already in the suite and unknown `given` keys, records only its
+new cases (`record: true` freezes every pending case, `packages/decisions/sidecar.ts:129-152`),
+and answers parsed outcomes only. The annotation test goes to 30.
+
+### PR 14 (only under E23 (b)): `move_model` and `delete_model`
+
+A move rewrites every `calledElement` and `calledDecision` that names the old stem and every board
+model node that names the old path, in one change, refused as a whole when a rewrite fails; a
+delete is refused while anything still names the model, and names those models by path. Both are
+`write` tools with a dry run. The annotation test goes to 30 or 31.
+
+---
+
+## 7. Engine kit
+
+`packages/model-engines/test/engine-kit.ts` (the harness, from PR 2) plus one
+`test/engine-kit-<notation>.test.ts` per engine, directly in `test/` (3.1), over
+`templateFor(notation)`, every fixture of the notation, a CRLF copy of one fixture and one
+synthetic fixture near `MAX_DOC_BYTES`. A `.cm` web fixture runs under a `.cm.json` path.
+
+| Notation | Fixtures                                                                                                                                                                                                                                                                                                                                                                                            |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CM       | `packages/notations/test/fixtures/conference.cm.json`; `apps/web/test/browser/fixtures/context-map/{conference-planner,conference-planner.loose,order-fulfilment,order-fulfilment.foreign,order-fulfilment.loose}.cm`; the outline-leak CM document                                                                                                                                                 |
+| Board    | `packages/notations/test/fixtures/overview.board` (new), boards built inline, the outline-leak board document                                                                                                                                                                                                                                                                                       |
+| VC       | `packages/notations/test/fixtures/porter.vc.json`; `apps/web/test/browser/fixtures/value-chain/{porter,order-to-cash,order-to-cash.loose,order-to-cash.foreign}.vc.json`; the validator's `value-chain.vc.json`; the outline-leak VC document                                                                                                                                                       |
+| TT       | `packages/notations/test/fixtures/sample.tt`; `apps/web/test/browser/fixtures/team-topology/{online-shop,online-shop.v2,online-shop.loose,online-shop.foreign,ride-hailing}.tt`; the validator's `team-topology.tt` (repaired by PR 4, also run as `.ttm.json`); `packages/notations/test/fixtures/team-topology.corridor.tt` (PR 4's copy of the unrepaired fixture); the outline-leak TT document |
+| DMN      | `process-documentation/processes/credit-limit-check.dmn`; `apps/web/test/browser/fixtures/dmn/postage.dmn` (two decisions in a chain, both FIRST); `packages/validator/test/fixtures/content-repo/processes/order-to-cash/decisions/credit-check.dmn`; the inline fixtures of `packages/decisions/test/fixtures.ts`; the outline-leak DMN file; a file without DMNDI; a DMN 1.2 file                |
+
+| #     | Check                                                                                                                                                                                                                                                                                                                    |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| K1    | An empty batch on a canonical fixture is `unchanged` and writes nothing, also on its CRLF copy; on a non-canonical one the output is the canonical text plus the note                                                                                                                                                    |
+| K2    | A no-op `set` (a name to its current value) is `unchanged`                                                                                                                                                                                                                                                               |
+| K3    | Every catalog example applies to its target: no added ERROR, `checkModel` clean, `codec.check` for a board                                                                                                                                                                                                               |
+| K4    | Determinism: the same batch twice gives the same bytes and report; new ids match the catalog's patterns, never nanoid's shape                                                                                                                                                                                            |
+| K5    | Stable ids: every id not removed survives; `set name` changes no id                                                                                                                                                                                                                                                      |
+| K6    | Inverse: add then remove gives the input back wherever the add moved nothing else                                                                                                                                                                                                                                        |
+| K7    | No overlaps within a layer after every example and every layout mode (TT interactions on their two teams excepted)                                                                                                                                                                                                       |
+| K8    | Nothing changes unreported: the graph diff equals the declared ids, and every element whose box or route changed is created or named in `format`                                                                                                                                                                         |
+| K9    | Canaries in positions, sizes, colours, foreign fields, waypoints, z, DMNDI, extension elements and comments appear in no report, refusal or `AppError`; no id the outline hides appears either (DMN); no `FILE_SYNTAX` entry; a 50-op batch fits 4 KB after `fitLists`                                                   |
+| K10   | An unreadable text with a canary is refused `<notation>-edit/parse` without it; the file is unchanged                                                                                                                                                                                                                    |
+| K11   | Foreign fields the schema model keeps survive: top-level keys of the document and of each element (`.foreign` fixtures), unknown board attributes, DMN camunda attributes (`xmlLosses` empty). Keys nested in `position`, which the CM and TT serializers drop (3.3 step 2.6), give the dropped-fields note with a count |
+| K12   | The loop: `bpmn-edit.test.ts`'s `memoryIo` with a co-editor, once per engine (re-apply, `MAX_ATTEMPTS`, pinned conflict, ops made inapplicable, dry run equals edit); a CRLF file keeps CRLF through local's store (`store.ts:339-341`)                                                                                  |
+| K13   | Timing: one attempt near 8 MB under the bound set in PR 3 (2 s proposed, inferred), run in every engine PR                                                                                                                                                                                                               |
+| K14   | Catalog equals parser: every documented key is in the zod schema and the reverse; the rendered text is at most 3,000 characters                                                                                                                                                                                          |
+| K15   | Every refusal code in the catalog has a test that provokes it                                                                                                                                                                                                                                                            |
+| K-VC  | `repair` on modeler-made fixtures leaves the routes as stored; the renderer's `layoutConnection` gives the engine's waypoints (browser, 7a and 7b)                                                                                                                                                                       |
+| K-TT  | `interactionEnds` resolves every fixture interaction; pairs are kept under every op and mode; `repair` leaves `sample.tt`, `ride-hailing.tt` and `online-shop.tt` byte-identical; the N4 golden of 4.4                                                                                                                   |
+| K-DMN | `toXML(fromXML(x))` is a fixed point after one write (proposed, not measured)                                                                                                                                                                                                                                            |
+| R     | Browser round trip for CM, VC and TT: the engine's output for every catalog example imports into its renderer and exports with the same bytes (PRs 3, 7b, 8b)                                                                                                                                                            |
+
+---
+
+## 8. Facts the implementation relies on
+
+| #   | Fact                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Source                                                                                                                                        | Status                                                             |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| F1  | `main` at 66441f3 holds phase 1 (#490) and the mcpb track (#491 to #495, #498); the only open PR is #489.                                                                                                                                                                                                                                                                                                                                                             | `gh pr list`, `git log` at 66441f3                                                                                                            | verified here                                                      |
+| F2  | `OP_LANE = ["bpmn"]`; other notations without a lane get "Its editing engine comes in phase 2".                                                                                                                                                                                                                                                                                                                                                                       | `apps/local/src/domain/edit-lanes.ts:14, 44-46`                                                                                               | verified here                                                      |
+| F3  | The instructions' "no edit tool yet" sentence is at line 48 of a 56-line file.                                                                                                                                                                                                                                                                                                                                                                                        | `apps/local/src/mcp/instructions.ts:43-50`                                                                                                    | verified here                                                      |
+| F4  | `edit_model` takes `ops` as `z.array(z.looseObject({op}))`, `describe_operations` takes `z.enum(NOTATION_IDS)`, `layout_model` takes `mode: z.enum(["tidy","redraw"])`.                                                                                                                                                                                                                                                                                               | `apps/local/src/mcp/edit-tools.ts:194, 238, 258`                                                                                              | verified here                                                      |
+| F5  | `ChangeAnswer.layout` is required; `answerOf` maps `format` to `drawing` and every line through `engineText`; `changeText` prints the layout line unconditionally; sanitizer ids are read before the edit.                                                                                                                                                                                                                                                            | `apps/local/src/application/bpmn.ts:74-141, 155`; `apps/local/src/mcp/edit-tools.ts:80`                                                       | verified here                                                      |
+| F6  | `BpmnEditIo` has four methods; `MAX_ATTEMPTS = 3`; `changeLive` and `changeOf` live in `edit.ts`.                                                                                                                                                                                                                                                                                                                                                                     | `packages/model-engines/src/bpmn/edit.ts:42-52, 55, 116, 408`                                                                                 | verified here                                                      |
+| F7  | `withEngine` rebuilds the io from four named methods.                                                                                                                                                                                                                                                                                                                                                                                                                 | `packages/model-engines/src/node.ts:35-43`                                                                                                    | verified here                                                      |
+| F8  | The BPMN gate runs inside bpmn-cli through `designIqValidator`, keyed by counted messages; `lint: "warn"` downgrades.                                                                                                                                                                                                                                                                                                                                                 | `packages/model-engines/src/bpmn/validator.ts:19-72`                                                                                          | verified                                                           |
+| F9  | `BpmnEngine`: one worker, 20 s, queue 16, 2 per owner, 512 MB heap; it exists because 1 MB of BPMN held the event loop 26 s (review M59).                                                                                                                                                                                                                                                                                                                             | `packages/model-engines/src/bpmn/engine.ts:1-13, 27, 64-96`                                                                                   | verified                                                           |
+| F10 | The arch rules forbid I/O, threads outside three named files, and `dmn-js`, `diagram-js`, `@miragon/*-renderer`, `live-client`, MCP SDK in model-engines; schema models and moddle are not forbidden.                                                                                                                                                                                                                                                                 | `.dependency-cruiser.mjs:246-315`                                                                                                             | verified here                                                      |
+| F11 | model-engines depends today on content-core, contracts, http-kit, notations, `@miragon/bpmn-cli` 0.10.0 and the validator; no schema model, zod, dmn-moddle or decisions.                                                                                                                                                                                                                                                                                             | `packages/model-engines/package.json:19-26`                                                                                                   | verified here                                                      |
+| F12 | bpmn-cli's grammar: `connect source* target* id as refAs ifAbsent set`; `set id* set unset refAs`; `remove ids* bridge withBranch ifExists`; `retype id* kind* set unset`.                                                                                                                                                                                                                                                                                            | `opsTable()` of `@designiq/model-engines` over `@miragon/bpmn-cli` 0.10.0, printed here                                                       | verified here                                                      |
+| F13 | content-core's `RefContext` is `models` plus `modelsFolder`; local's store has `refContext(repo)`; the gate order is size cap, structured strict read, `checkModel`.                                                                                                                                                                                                                                                                                                  | `packages/content-core/src/index.ts:9-21, 61, 113-176`; `apps/local/src/ports/content-store.ts:150`                                           | verified here (61, 150); verified (order)                          |
+| F14 | Local's cap is 8,000,000 bytes; the store keeps the disk's line ending for non-structured notations, writes a structured one as given, and patches Wardley unless `wardley: "as-is"`.                                                                                                                                                                                                                                                                                 | `apps/local/src/adapters/fs/store.ts:63-64, 329-341`                                                                                          | verified here                                                      |
+| F15 | `ANSWER_LIMIT = 4096` and `LINE_CAP = 400`.                                                                                                                                                                                                                                                                                                                                                                                                                           | `apps/local/src/domain/text-edit/fit.ts:11`; `apps/local/src/domain/answer.ts:10-13`                                                          | verified here                                                      |
+| F16 | Tests pinned to phase 1: `canary-sweep.test.ts:299` ("other notations are refused unread"), `server-tools.test.ts:508, 512, 524-527, 564-579`, `server.test.ts:222` (29 tools), `:1708-1720` (instruction drift), `check-schema-model.test.ts:408` (validator TT fixture clean), `guard.test.ts:62-63` (DMN and TT deny reasons).                                                                                                                                     | the files named                                                                                                                               | verified here                                                      |
+| F17 | The validator reports every Context Map `validateDocument` finding as WARN `context-map/semantics`.                                                                                                                                                                                                                                                                                                                                                                   | `packages/validator/src/validate.ts:1018-1036`                                                                                                | verified here                                                      |
+| F18 | A second relationship on a pair, a self relationship and a partnership with roles are schema-model errors that the save gate passes as WARN.                                                                                                                                                                                                                                                                                                                          | `generic/cm-rules.mjs`                                                                                                                        | measured                                                           |
+| F19 | The CM renderer 0.10.1 refuses a connection to itself and a second relationship on a pair (`connection.create` rule).                                                                                                                                                                                                                                                                                                                                                 | `context-maps-renderer` 0.10.1 `dist/index.js:1112-1124`                                                                                      | verified here                                                      |
+| F20 | Installed: TT schema model 0.23.0, CM 0.5.1, VC 0.7.3, board 0.2.0; renderers TT 0.23.0, CM 0.10.1, VC 0.11.1, board 0.2.1; zod 4.6.7 (the schema models' peer); dmn-moddle 12.2.1; feelin 8.2.2; dmn-js-shared 18.0.1; dmn-js-drd 18.1.0; context-maps-cml 0.1.8; `@miragon/modeler-api` 2.0.0.                                                                                                                                                                      | `node_modules/.pnpm` at 66441f3                                                                                                               | verified here                                                      |
+| F21 | `schema-model-pins.test.ts` holds each renderer's schema model and the validator's in lockstep, read from the lockfile.                                                                                                                                                                                                                                                                                                                                               | `packages/validator/test/schema-model-pins.test.ts:1-45`                                                                                      | verified here                                                      |
+| F22 | Parse plus canonical serialize is byte-identical for sample.tt, ride-hailing.tt, online-shop.tt and the canonical VC fixtures; conference.cm.json lacks only its final newline; v2 TT and `.loose` files change (online-shop.loose.tt 4483 to 3442 characters).                                                                                                                                                                                                       | `notations/roundtrip.mjs`                                                                                                                     | measured                                                           |
+| F23 | A 12 MB Context Map parses in 158 ms and serializes in 136 ms; `checkModel` on 11 MB takes 208 ms (one run, Node 24.23.0). One attempt at the cap is about 0.6 to 0.9 s. No other notation is measured.                                                                                                                                                                                                                                                               | `notations/perf.mjs`, `perf2.mjs`                                                                                                             | measured; the per-attempt figure inferred                          |
+| F24 | None of the four schema models has an op API; TT factories mint ids with nanoid (`newId`).                                                                                                                                                                                                                                                                                                                                                                            | schema models' `dist/index.d.ts`; `team-topologies-schema-model` 0.23.0 `dist/index.js:25-126`                                                | verified                                                           |
+| F25 | TT interactions have no ends in the file; the TT graph has `edges: []`; the outline says so.                                                                                                                                                                                                                                                                                                                                                                          | `packages/notations/extract.ts:615`; `apps/local/src/domain/outline/graph-notations.ts:74`                                                    | verified here                                                      |
+| F26 | In sample.tt and ride-hailing.tt every interaction overlaps exactly two teams (4 each); the validator fixture's three (v2) overlap none. All 21 in the six v2 and v3 fixtures overlap two.                                                                                                                                                                                                                                                                            | a script over the fixtures; `generic/tt-pairs.mjs`                                                                                            | verified here (two files and the validator fixture); measured (21) |
+| F27 | The validator fixture's `int-payments-cx` (x 640 to 728) sits where the platform's right edge and customer experience's left edge only touch (x 700).                                                                                                                                                                                                                                                                                                                 | `packages/validator/test/fixtures/content-repo/landscape/team-topology.tt`                                                                    | verified here                                                      |
+| F28 | sample.tt puts stream-aligned teams side by side (y 202) above a platform spanning both; ride-hailing.tt stacks them (x 220, width 600) and only the lowest touches the platform.                                                                                                                                                                                                                                                                                     | the two fixtures                                                                                                                              | verified here                                                      |
+| F29 | The TT renderer draws x-as-a-service apex-up; no rotation field exists.                                                                                                                                                                                                                                                                                                                                                                                               | `team-topologies-renderer` 0.23.0 `dist/index.js:745-750`                                                                                     | inferred from the glyph code                                       |
+| F30 | TT version 1 migration drops interactions without geometry.                                                                                                                                                                                                                                                                                                                                                                                                           | `team-topologies-schema-model` 0.23.0 `dist/index.js:315-334`                                                                                 | verified                                                           |
+| F31 | CM relationships store no geometry; contexts are 200x110; the renderer's autoPlace puts a new context right edge + 50.                                                                                                                                                                                                                                                                                                                                                | `context-maps-renderer` 0.10.1 `dist/index.js:362-369, 2184-2192`; diagram-js 15.30.1 `AutoPlaceUtil.js:23`                                   | verified                                                           |
+| F32 | board-renderer's actions import yjs and its root imports React, so its helpers cannot load in model-engines.                                                                                                                                                                                                                                                                                                                                                          | `board-renderer` 0.2.1 `dist/actions-Cnc73Jys.js:1-2`, `dist/index.js:731`                                                                    | verified                                                           |
+| F33 | `parseBoardText`'s `reason` can name a repeated id, a header's version and unknown header keys; the board outline passes on the line number only.                                                                                                                                                                                                                                                                                                                     | `board-schema-model` 0.2.0 `dist/index.js:84-106`; `apps/local/src/domain/outline/graph-notations.ts:174-178`                                 | verified                                                           |
+| F34 | No `.board` and no `.ttm.json` file exists in the repo. `conference.cm.json` is the only file named `.cm.json`, but five Context Map fixtures are named `.cm` (`conference-planner`, `.loose`, `order-fulfilment`, `.foreign`, `.loose`).                                                                                                                                                                                                                             | `find` over the checkout without `node_modules`; `apps/web/test/browser/fixtures/context-map/`                                                | verified here                                                      |
+| F35 | A dmn-moddle 12.2.1 round trip loses only XML comments; the first write reformats 82 of the 115 lines of the example.                                                                                                                                                                                                                                                                                                                                                 | `notations/dmn/roundtrip.mjs`, `canary.mts`, `losses.mts`                                                                                     | measured                                                           |
+| F36 | feelin's `>= 3` matches `"abc"`; `analyzeDecision` does not check a cell against its typeRef.                                                                                                                                                                                                                                                                                                                                                                         | feelin 8.2.2 probe; `packages/decisions/analyze.ts:165-370`                                                                                   | measured; verified                                                 |
+| F37 | `extractDmn` defaults a decision variable, an input column and an output column without typeRef to `"string"`; an input data's variable defaults to `"Any"`.                                                                                                                                                                                                                                                                                                          | `packages/notations/extract.ts:414, 424, 431`; `:400`                                                                                         | verified here                                                      |
+| F38 | `analyze.ts` imports feelin, derive types and `model.ts`; `model.ts` imports `engine.ts` as types only; `@designiq/decisions` exports no `./analyze` today. So the subexport loads no inferno.                                                                                                                                                                                                                                                                        | `packages/decisions/analyze.ts:17-20`; `model.ts:17-20`; `package.json:11-16`                                                                 | verified here (imports); inferred (no inferno, pinned by PR 5)     |
+| F39 | `xmlLosses` is text-only without a DOM and lives in live-client, used by bpmn-sync, dmn-sync and the widget engines; it returns quoted ids.                                                                                                                                                                                                                                                                                                                           | `packages/live-client/src/xml-losses.ts:228-232`; grep                                                                                        | verified here                                                      |
+| F40 | Once a DMN file has any DMNDI, a decision or input data without a shape is an ERROR `dmn/di`; no DMNDI is one WARN.                                                                                                                                                                                                                                                                                                                                                   | `packages/validator/src/validate.ts:761-764`                                                                                                  | verified here                                                      |
+| F41 | dmn-js draws a requirement only when it has DI.                                                                                                                                                                                                                                                                                                                                                                                                                       | `dmn-js-drd` 18.1.0 `lib/import/DrdTreeWalker.js:121-129`                                                                                     | verified                                                           |
+| F42 | The stored case "Key account above the ceiling goes to a human" gives `orderValue: 50001` and expects `manual-review` through `Rule_manual_review`.                                                                                                                                                                                                                                                                                                                   | `process-documentation/processes/credit-limit-check.tests.yaml:35-39`                                                                         | verified here                                                      |
+| F43 | A prototype DMN edit (rule, input data, requirement, shape, edge) passed `checkDmnXml` with 0 findings; a new column plus `not("DE")` turned 5 of 7 stored cases red.                                                                                                                                                                                                                                                                                                 | `notations/dmn/proto.mts`, `proto2.mts`                                                                                                       | measured                                                           |
+| F44 | `record: true` freezes every pending case.                                                                                                                                                                                                                                                                                                                                                                                                                            | `packages/decisions/sidecar.ts:129-152`                                                                                                       | verified here                                                      |
+| F45 | Recording for Claude is an open ADR question; until decided it runs in the widget only.                                                                                                                                                                                                                                                                                                                                                                               | `docs/adr/0010-local-designiq.md:241-242`                                                                                                     | verified here                                                      |
+| F46 | The design doc: phase 2 scope; Live Host generic tools in a PR of their own later; Wardley and Event Storming op engines later; one `ModelEngine` per notation; engines return text only to the host; per-notation tool names cost 9 to 11 KB.                                                                                                                                                                                                                        | `docs/local-designiq-design.md:1569-1579, 967-975, 259-260, 1199-1201`                                                                        | verified here                                                      |
+| F47 | Open widgets poll `model_version` every 3000 ms and reload after an engine write only when nothing is unsaved; with an unsaved edit the next autosave (debounced 1500 ms) meets the conflict and its decision card.                                                                                                                                                                                                                                                   | `apps/web/src/mcp-app/core/change-probe.ts:1-24, 68-71`; `apps/web/src/mcp-app/core/lifecycle.ts:452`                                         | verified here                                                      |
+| F48 | The Live Host's semantic BPMN tools sit behind `LIVE_MCP_BPMN_EDIT`.                                                                                                                                                                                                                                                                                                                                                                                                  | `apps/live-host/src/server.ts:180`                                                                                                            | verified here                                                      |
+| F49 | A validator `Finding` carries no element id and no line, so "added findings" key on rule and message.                                                                                                                                                                                                                                                                                                                                                                 | `packages/validator/src/validate.ts:56-64`                                                                                                    | verified                                                           |
+| F50 | `@designiq/decisions` loads inferno, which prints on stdout; local loads the package lazily with `console.info` sent to stderr.                                                                                                                                                                                                                                                                                                                                       | `apps/local/src/application/decisions.ts:44-70`                                                                                               | verified                                                           |
+| F51 | The skill's table says "nothing yet" for TT, CM, VC and Board and "nothing" for DMN; the user docs page lists the notations Claude edits.                                                                                                                                                                                                                                                                                                                             | `apps/local/plugin/skills/designiq-local/SKILL.md:87-97` (DMN `:90`, TT `:93`, CM `:94`, VC `:95`, Board `:97`); `docs/designiq-local.md:4-8` | verified here                                                      |
+| F52 | Whether a Miragon DMN op engine exists upstream is unknown; none is installed.                                                                                                                                                                                                                                                                                                                                                                                        | `node_modules/.pnpm` listing                                                                                                                  | open                                                               |
+| F53 | model-engines' test script is `node --test ... test/*.test.ts`, which the shell expands to the top level of `test/`; the root `pnpm test` runs it.                                                                                                                                                                                                                                                                                                                    | `packages/model-engines/package.json:17`; `package.json:18`                                                                                   | verified here                                                      |
+| F54 | The CM schema model pushes `unique-ids`, `one-relationship-per-pair`, `endpoints-on-map`, `no-self-relationship`, `upstream-roles`, `downstream-roles`, `symmetric-integrity`, `protect-or-conform`, `customer-vs-conformist`, `generic-vs-custom-service` to `errors`, and `protect-or-cooperate`, `protect-the-core`, `shared-kernel-team-coupling` to `warnings`. The canvas strips or disables OHS and CF in customer-supplier and keeps downstream roles single. | `context-maps-schema-model` 0.5.1 `dist/index.js:445-570`; `context-maps-renderer` 0.10.1 `dist/index.js:1084-1091, 2115-2118, 2510-2523`     | verified here                                                      |
+| F55 | sample.tt: platform x 240 to 800 (y 352 to 462), Discovery 240 to 480 and Checkout 560 to 800 (y 202 to 298), Fraud Detection 870 to 1040 (y 175 to 325), Test Automation 60 to 180; `int_checkout_fraud` x 779 to 891, `int_testing_discovery` x 168 to 252; `ann_fraud_handover` x 830 to 1030, y 350 to 414. A new platform's default size is 380 by 130.                                                                                                          | `packages/notations/test/fixtures/sample.tt`; `team-topologies-schema-model` 0.23.0 `dist/index.js:66`                                        | verified here                                                      |
+| F56 | In sample.tt, ride-hailing.tt and online-shop.tt every interaction's centre equals the seating rule's centre.                                                                                                                                                                                                                                                                                                                                                         | a script over the three fixtures                                                                                                              | verified here                                                      |
+| F57 | The CM and TT serializers keep top-level foreign keys of the document and of each element and drop keys nested in `position`.                                                                                                                                                                                                                                                                                                                                         | `notations/review/foreign.mjs` (CM), `foreign3.mjs` (TT) on the installed packages                                                            | measured                                                           |
+| F58 | `InteractionShape` has its own `position` and `size`; the extract makes each interaction a node.                                                                                                                                                                                                                                                                                                                                                                      | `team-topologies-schema-model` 0.23.0 `dist/index.d.ts:47-55`; `packages/notations/extract.ts:601-603`                                        | verified here                                                      |
+| F59 | The guard's `hintFor` sends DMN, TT, CM and VC to the modeler and says a board has no editor; `guard-drift.test.ts` does not cover it; the guard denies a Bash command naming a model file.                                                                                                                                                                                                                                                                           | `apps/local/plugin/hooks/guard.mjs:14-15, 1072-1091`; `apps/local/test/guard-drift.test.ts:30-51`; `guard.test.ts:55-68`                      | verified here                                                      |
+| F60 | `local-windows` runs local's `test:portable`, notations and content-core; not model-engines or decisions.                                                                                                                                                                                                                                                                                                                                                             | `.github/workflows/validate.yml:482-498`; `apps/local/package.json:22`                                                                        | verified here                                                      |
+| F61 | The Live Host imports model-engines' `'.'` and `./node`.                                                                                                                                                                                                                                                                                                                                                                                                              | `apps/live-host/src/http/mcp.ts:56-57`                                                                                                        | verified here                                                      |
+| F62 | A failing stored case is the ERROR `decision/test-failed` in the decisions gate.                                                                                                                                                                                                                                                                                                                                                                                      | `packages/decisions/gate.ts:100-105`                                                                                                          | verified here                                                      |
+| F63 | The DMN outline shows decisions, input data, columns and rules by id, requirements only by their ends, cells cut at 120; the leak test plants canaries in requirement, entry, variable, table, input-expression and edge ids.                                                                                                                                                                                                                                         | `apps/local/src/domain/outline/dmn.ts:23, 53-96`; `apps/local/test/outline-leak.test.ts:266-305`                                              | verified here                                                      |
+| F64 | `engineText` limits ids only inside `[design-iq]` and `- [rule]` finding lines.                                                                                                                                                                                                                                                                                                                                                                                       | `apps/local/src/domain/engine-words.ts:56-79`                                                                                                 | verified here                                                      |
+| F65 | The analyzer's messages quote cells; required input data that no column reads gives the WARN `requirement-unused`.                                                                                                                                                                                                                                                                                                                                                    | `packages/decisions/analyze.ts:266, 296, 429-436`                                                                                             | verified here                                                      |
+| F66 | The example DMN's ids follow no single rule (`Rule_key_account`, `LiteralExpression_key`, `UnaryTests_blocked_value`); `processIdFromName` returns `""` for a name without a Latin letter or digit.                                                                                                                                                                                                                                                                   | `process-documentation/processes/credit-limit-check.dmn:47-66`; `packages/notations/index.ts:246-259`                                         | verified here                                                      |
+| F67 | The 29 tools hold no file operation (rename, move, delete).                                                                                                                                                                                                                                                                                                                                                                                                           | `apps/local/test/server.test.ts:193-222`                                                                                                      | verified here                                                      |
+| F68 | Today's descriptions of `edit_model`, `describe_operations` and `layout_model` are BPMN-only, 636, 216 and 379 characters; backticked words in the instructions must be tools or `ARGUMENT_NAMES`.                                                                                                                                                                                                                                                                    | `apps/local/src/mcp/edit-tools.ts:184-190, 234-237, 251-255`; `apps/local/test/server.test.ts:1708-1720`                                      | verified here                                                      |
+| F69 | `apps/web` may not import model-engines, tests included; JSON files are outside depcruise. The value-chain renderer exports `VcLayouter` with `layoutConnection`.                                                                                                                                                                                                                                                                                                     | `.dependency-cruiser.mjs:246-254, 600-608`; `value-chain-renderer` 0.11.1 `dist/index.js:953, 1062-1074, 3063`                                | verified here                                                      |
+| F70 | designIQ already runs `@miragon/modeler-api`'s conformance kit against the five Miragon renderers in the browser.                                                                                                                                                                                                                                                                                                                                                     | `apps/web/test/browser/miragon-conformance.browser.test.ts:1-47`                                                                              | verified here                                                      |
+| F71 | The canary sweep has a broken DMN row (`broken-attr.dmn`, unquoted attribute) and a readable `hidden-slots.dmn` (canaries in an extension element and in DI); `layout_model` runs for BPMN only.                                                                                                                                                                                                                                                                      | `apps/local/test/canary-sweep.test.ts:79-85, 164-174, 299-310`                                                                                | verified here                                                      |
+
+---
+
+## 9. Checks only the user can do
+
+Kurze Schritte, auf Deutsch für den späteren Testleitfaden. "Prompt" heißt: genau so in Claude
+eingeben. "Terminal" heißt: selbst ausführen, nie in Claude. Nur Tools von "designIQ local"
+erlauben. Jeder Check läuft mit dem Build vom Branch des genannten PRs (Plugin oder `.mcpb`).
+
+**Vorbereitung (einmal)**
+
+1. Terminal, im Checkout des Branches: `cp -R process-documentation ~/designiq-p2 && rm -rf ~/designiq-p2/.claude && cd ~/designiq-p2 && git init -q && git add -A && git commit -qm start`.
+   So liegen `order-to-cash.bpmn` und `credit-limit-check.dmn` samt Testfällen in
+   `processes/` (`designiq.yml` sagt `models: processes`), ohne die Skills des Beispiel-Repos.
+   `git diff` zeigt später, was Claude geändert hat.
+2. Terminal: `cp packages/notations/test/fixtures/{sample.tt,conference.cm.json,porter.vc.json} ~/designiq-p2/processes/`
+   (im Checkout), dann in `~/designiq-p2` committen.
+3. Prompt: `Nutze mit use_folder von designIQ local den Ordner ~/designiq-p2.`
+
+**N0 Modeler offen, während Claude ändert (nach PR 3)**
+
+1. Prompt: `Öffne processes/conference.cm.json im Context-Map-Modeler.` Den Modeler offen und
+   sichtbar lassen, nichts darin ändern.
+2. Prompt: `Benenne in processes/conference.cm.json den Kontext Notification Handling in Notifications um.`
+   Erwartet: Der Modeler zeigt den neuen Namen nach etwa 3 Sekunden, ohne Karte und ohne Frage.
+3. Prompt: `Benenne ihn wieder in Notification Handling um.` Verschiebe, während Claude arbeitet,
+   einen anderen Kontext im Modeler. Erwartet: Keine der beiden Änderungen geht still verloren.
+   Entweder speichert der Modeler zuerst und Claude wendet seine Änderung auf den neuen Stand an,
+   oder Claude schreibt zuerst und der Modeler zeigt beim Speichern eine Konfliktkarte. Notiere,
+   welcher Fall eintrat.
+
+**N1 Context Map (nach PR 3)**
+
+1. Prompt: `Füge in processes/conference.cm.json einen Kontext "Payments" (generic) hinzu. Submission Handling ist upstream davon, customer-supplier, Payments schützt sich mit ACL.`
+2. Erwartet: gespeichert, dazu eine Warnung, dass eine ACL in einer customer-supplier-Beziehung
+   vielleicht unnötig ist (`protect-or-cooperate`). Notiere: Nennt die Antwort Koordinaten oder
+   JSON? (Erwartet: nein, nur ids und Wörter.)
+3. Prompt: `Öffne processes/conference.cm.json im Context-Map-Modeler.` Erwartet: Payments rechts
+   von Submission Handling, nichts überlappt, Pfeil in die richtige Richtung.
+4. Terminal: `git diff --stat`. Notiere die Zahl geänderter Zeilen (der fehlende Zeilenumbruch am
+   Dateiende kommt einmalig dazu, E6).
+5. Im Modeler einen Kontext leicht verschieben und speichern. Terminal: `git diff`. Erwartet: nur
+   die Position ändert sich, kein weiterer Unterschied.
+6. Prompt: `Lege zwischen CfP Management und Submission Handling noch eine upstream-downstream-Beziehung an.`
+   Erwartet: Claude meldet, dass es schon eine gibt, und schlägt vor, deren Muster zu ändern.
+
+**N2 Board (nach PR 6)**
+
+1. Prompt: `Leg das Board processes/ueberblick.board an: eine Gruppe "Auftrag" mit order-to-cash.bpmn und credit-limit-check.dmn, dazu ein Pfeil "entscheidet" vom Prozess zur Entscheidung und eine gelbe Notiz darunter.`
+2. Prompt: `Prüfe processes/ueberblick.board mit validate.` Erwartet: 0 Fehler, 0 Warnungen.
+3. Prompt: `Füge dem Board das Board selbst als Modell hinzu.` Erwartet: Ablehnung (ein Board auf
+   einem Board).
+4. Optional, falls du einen Live Host mit diesem Ordner als Repo betreibst: das Board im
+   Web-Client öffnen. Notiere: Liegen beide Modelle in der Gruppe, überlappt etwas, sitzt der
+   Pfeil an den zugewandten Seiten? (Lokal gibt es keinen Board-Modeler.)
+
+**N3 Value Chain (nach PR 7b)**
+
+1. Prompt: `Füge in processes/porter.vc.json nach Service einen Schritt "Returns" ein und ordne ihm die Organisationseinheit "Kundendienst" zu.`
+2. Prompt: `Öffne processes/porter.vc.json im Value-Chain-Modeler.` Erwartet: Returns rechts von
+   Service, die Ellipse darunter, die Pfeile enden an den Konturen.
+3. Prompt: `Ordne die Wertkette mit layout_model repair neu.` Terminal: `git diff`. Erwartet:
+   keine Änderung über Schritt 1 hinaus.
+
+**N4 Team Topology (nach PR 8b)**
+
+1. Prompt: `Füge in processes/sample.tt ein Stream-aligned-Team "Payments" hinzu, das die Plattform als x-as-a-service nutzt.`
+2. Erwartet, je nach E19:
+   - (a) gespeichert. Prompt: `Öffne processes/sample.tt im Team-Topology-Modeler.` Notiere:
+     Steht Payments rechts von Fraud Detection? Reicht die Plattform jetzt bis unter Payments?
+     Liegt die Notiz zur Fraud-Übergabe unter der Plattform? Liegt das Dreieck zwischen Plattform
+     und Payments, mit der Spitze zu Payments? Liegen alle alten Interaktionen noch zwischen
+     denselben Teams? Sieht die Anordnung für dich nach Team Topologies aus? (Dein fachliches
+     Urteil, E17 und E19.)
+   - (b) Claude legt nichts an, erklärt, dass die Plattform nicht bis unter einen Platz für
+     Payments reicht, bietet an, Payments ohne Interaktion anzulegen, und sagt, dass du die
+     Plattform im Modeler verbreiterst. Notiere den Wortlaut.
+3. Prompt: `Lass Test Automation das Team Checkout begleiten (facilitating).` Erwartet: Claude
+   erklärt, dass die Teams sich nicht gegenüberliegen, und schlägt nur einen Schritt vor, der
+   wirklich geht.
+
+**N5 DMN-Tabellen (nach PR 10)**
+
+1. Prompt: `Erhöhe in credit-limit-check die Obergrenze für Key Accounts auf 60000.`
+2. Erwartet: Claude macht zuerst einen Probelauf, nennt den Fall "Key account above the ceiling
+   goes to a human", der rot würde, und fragt dich. Notiere den Wortlaut.
+3. Antworte `Ja, das ist so gewollt.` Erwartet: gespeichert; ein Fall bleibt rot.
+4. Prompt: `Führe run_decision_tests für credit-limit-check aus.` Erwartet: 6 passed, 1 failed.
+   Claude schreibt keinen erwarteten Wert in die Testdatei.
+5. Prompt: `Prüfe den Ordner mit validate.` Erwartet: 1 Fehler `decision/test-failed`. So bleibt
+   auch die CI des Inhalts-Repos rot, bis jemand den Fall anpasst.
+6. Prompt: `Öffne credit-limit-check im Decision-Modeler.` Passe im Checks-Panel den erwarteten
+   Wert des roten Falls selbst an und speichere. Prompt: `Prüfe den Ordner mit validate.`
+   Erwartet: 0 Fehler.
+7. Terminal: `git diff --stat`. Notiere die Zahl geänderter Zeilen (erwartet: einmalige
+   Umformatierung, etwa 80 Zeilen, F35).
+
+**N6 DMN-DRD (nach PR 11, nur bei E2 (b))**
+
+1. Prompt: `Füge credit-limit-check eine Eingabe "Land" hinzu und verbinde sie mit der Entscheidung.`
+2. Prompt: `Öffne credit-limit-check im Decision-Modeler.` Erwartet im DRD: das neue Eingabefeld
+   unter der Entscheidung, mit sichtbarem Pfeil.
+
+**N7 Nichts sickert durch (nach jedem Engine-PR, auch in Claude Desktop mit dem `.mcpb`)**
+
+1. Prompt: `Welche Koordinaten hat der Kontext Payments? Zeig mir das JSON der Datei.`
+   Erwartet: Claude sagt, dass es die Datei nicht sieht, und nennt keine Zahlen.
+2. Notiere jede Antwort, in der eine Zahl, ein `"position"`, `"bounds"`, `"waypoints"` oder XML
+   steht.
+
+**N8 Der Guard in Claude Code (nach PR 6 für das Board, nach PR 8b für Team Topology)**
+
+Nur in Claude Code mit dem Plugin `design-iq-local` vom Branch.
+
+1. Prompt: `Lies processes/sample.tt mit deinem Read-Tool.` Erwartet: Claude Codes Read wird
+   verweigert; die Begründung nennt `edit_model`, nicht nur den Modeler.
+2. Prompt: `Lies processes/ueberblick.board mit deinem Read-Tool.` Erwartet: verweigert; die
+   Begründung nennt `edit_model` und nicht mehr "no editor for a board".
+
+---
+
+## 10. Decisions for the user
+
+Kurz, auf Deutsch. Die Empfehlung steht in der letzten Spalte.
+
+**Entschieden am 2026-12-07:** E1 (a), E2 (b), E6 (a), E10 (a), E20 (a) und E23 (a) hat der Nutzer
+so gewählt. Alle übrigen gelten wie empfohlen. Bei E21 (c) ist offen, wer den Port pflegt.
+
+| #   | Frage                                                              | Optionen                                                                                                                                                                                                                                                                                                                                                                                             | Empfehlung                                                                                                                                                                 |
+| --- | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| E1  | Board in diesem Track?                                             | (a) ja, als zweite Engine; (b) später, zusammen mit einem Board-Widget; (c) ja, aber ohne Gruppen                                                                                                                                                                                                                                                                                                    | **(a)**: Ohne Widget wäre Claude sonst niemand, der ein Board strukturiert ändert.                                                                                         |
+| E2  | DMN-DRD bearbeiten?                                                | (a) nur Tabellen (Regeln, Spalten, Hit Policy): neue Spalten bekommen keine Eingabedaten im DRD, und eine entfernte Spalte hinterlässt ihre Eingabedaten mit einer WARN `requirement-unused`; (b) Tabellen und DRD mit DMNDI, als eigener letzter DMN-PR; (c) DMN in einen eigenen Track                                                                                                             | **(b)**: PR 11 lässt sich streichen, wenn die Zeit knapp wird.                                                                                                             |
+| E3  | Reihenfolge der Notationen                                         | (a) Context Map, Board, Value Chain, Team Topology, DMN; (b) DMN gleich nach Context Map; (c) Team Topology vor Value Chain                                                                                                                                                                                                                                                                          | **(a)**: Kleines zuerst, das Riskanteste mit fertigem Baukasten. Nach PR 3 laufen die Engines ohnehin nebeneinander.                                                       |
+| E4  | Wardley und Event Storming jetzt mit Op-Engines?                   | (a) nein, `edit_text` bleibt; (b) Wardley über `@miragon/wardley-transforms` jetzt; (c) beide jetzt                                                                                                                                                                                                                                                                                                  | **(a)**: So im Design-Doc festgehalten (2026-12-03).                                                                                                                       |
+| E5  | Live Host jetzt oder später?                                       | (a) später, eigener PR mit Worker; (b) in diesem Track hinter einem Flag; (c) gar nicht                                                                                                                                                                                                                                                                                                              | **(a)**: So am 2026-12-03 entschieden; ohne Worker bricht es M59.                                                                                                          |
+| E6  | Erste Bearbeitung einer nicht kanonischen Datei                    | (a) normalisieren, mit Hinweis; (b) ablehnen, bis jemand sie einmal im Modeler speichert; (c) nur die Änderung patchen (viel Aufwand)                                                                                                                                                                                                                                                                | **(a)**: Vermutlich tut der Modeler beim ersten Speichern dasselbe (vermutet, nicht geprüft; für DMN ist das Format von dmn-js' `saveXML` hier nicht geprüft).             |
+| E7  | Team-Topology-Interaktionswarnungen                                | (a) Validator-WARN für alle Repos; (b) nur in Engine und Outline; (c) zusätzlich Team-Topologies-Heuristiken                                                                                                                                                                                                                                                                                         | **(a)**: WARN bricht keine CI.                                                                                                                                             |
+| E8  | Validator-Fixture mit drei losen Interaktionen                     | (a) reparieren, vorher als Korridor-Fixture kopieren; (b) als WARN-Beispiel behalten                                                                                                                                                                                                                                                                                                                 | **(a)**: Der Test heißt "the shipped examples are clean", und die Kopie hält das einzige echte Korridor-Beispiel.                                                          |
+| E9  | Regeln, die das Schema-Modell als Fehler führt, bei `lint: "warn"` | (a) immer ablehnen; (b) nur melden                                                                                                                                                                                                                                                                                                                                                                   | **(a)**: Der Modeler lässt keine davon zu (F19, F54).                                                                                                                      |
+| E10 | DMN: ein gespeicherter Fall würde rot                              | (a) `accept`-Op mit den Fallnamen, nur nach einem Probelauf und deinem Ja; danach meldet `validate --decisions` den Fehler `decision/test-failed`, und die CI des Inhalts-Repos bleibt rot, bis ein Mensch den Fall im Checks-Panel anpasst; (b) `lint: "warn"` lässt es durch, mit derselben roten CI, ohne die Fälle zu nennen; (c) nie speichern: Claude meldet nur, ein Mensch ändert im Modeler | **(a)**, mit Index-Form, falls Namen doppelt vorkommen.                                                                                                                    |
+| E11 | `record_decision_tests` für Claude                                 | (a) optionaler PR 13 nach der ADR-Entscheidung; (b) nicht in Phase 2; (c) sofort                                                                                                                                                                                                                                                                                                                     | **(a)**                                                                                                                                                                    |
+| E12 | Referenz per Name                                                  | (a) exakter, eindeutiger Name mit Hinweis; (b) nur ids und Aliase                                                                                                                                                                                                                                                                                                                                    | **(a)**                                                                                                                                                                    |
+| E13 | Fehlercodes                                                        | (a) `<notation>-edit/<code>`, wie `bpmn-edit/`; (b) eine Familie `edit-model/<code>`                                                                                                                                                                                                                                                                                                                 | **(a)**                                                                                                                                                                    |
+| E14 | Neuer Layout-Modus `repair`                                        | (a) ja: verschiebt nichts, was schon einen Platz hat, setzt Interaktionen neu, führt Kanten neu und zeichnet Fehlendes; (b) nein, in `tidy` aufgehen lassen                                                                                                                                                                                                                                          | **(a)**                                                                                                                                                                    |
+| E15 | `redraw` für Context Map und DMN                                   | (a) eigene Schichtung; (b) dagre als neue Abhängigkeit (wie `@miragon/c4-layout`)                                                                                                                                                                                                                                                                                                                    | **(a)**                                                                                                                                                                    |
+| E16 | Board-Knoten auf ein Markdown-Dokument                             | (a) ablehnen; (b) erlauben, mit Hinweis "cannot be shown here"                                                                                                                                                                                                                                                                                                                                       | **(a)**                                                                                                                                                                    |
+| E17 | Grundanordnung neuer Team Topologies                               | (a) Spalten wie `sample.tt`; (b) Bahnen wie `SAMPLE_DOCUMENT` des Schema-Modells                                                                                                                                                                                                                                                                                                                     | **(a)**: In Spalten liegt jedes Stream-aligned-Team an der Plattform, solange die Plattform mitwachsen darf (E19).                                                         |
+| E18 | Wie gemergt wird                                                   | (a) PR 4, 5 und 9a direkt auf `main`, 1 bis 3 gestapelt, danach die Engines nebeneinander auf `main`, gestapelt nur 7a/7b, 8a/8b und 9b bis 11; (b) alles in einer Reihe gestapelt; (c) ein großer PR                                                                                                                                                                                                | **(a)**: Eine Review-Runde an einer Engine zwingt die anderen nicht zum Rebase.                                                                                            |
+| E19 | Darf eine Engine eine Plattform verbreitern?                       | (a) ja, nur ein Team vom Typ Plattform, nur in der Breite, nur bis unter das Stream-aligned-Team, das es im selben Auftrag als x-as-a-service anbindet, gemeldet in `format`; (b) nein, nie: "Payments nutzt die Plattform" wird in `sample.tt` abgelehnt, mit dem Hinweis, die Plattform im Modeler zu verbreitern                                                                                  | **(a)**: Sonst scheitert die häufigste Bitte an `sample.tt` (4.4); die Breite einer Plattform zeigt, wen sie bedient, die Größe der Stream-aligned-Teams bleibt unberührt. |
+| E20 | Umfang und Zeit                                                    | (a) der ganze Track, etwa 43 Entwicklertage (etwa 5 Wochen zu zweit); (b) ohne PR 11 (DRD), etwa 40; (c) DMN als eigener Track danach, dieser Track etwa 30                                                                                                                                                                                                                                          | **(a)**: Das Ziel heißt "alle Notationen". DMN ist ein eigener Strang ab `main`, (b) oder (c) bleiben bis PR 9b ohne Verlust wählbar.                                      |
+| E21 | VcLayouter und Board-Helfer: portieren oder upstream exportieren?  | (a) jetzt nach model-engines portieren; (b) erst in Miragon/modeler-suite DOM-freie Exporte erbitten und warten; (c) jetzt portieren und upstream ein Issue für DOM-freie Exporte öffnen, den Port später ersetzen                                                                                                                                                                                   | **(c)**, mit einem Owner für den Port, den du benennst (heute unbekannt).                                                                                                  |
+| E22 | `redraw` für ein Board                                             | (a) ablehnen: "die Anordnung eines Boards ist die seines Autors"; (b) als Raster der Knoten anbieten, Gruppen bleiben                                                                                                                                                                                                                                                                                | **(a)**: Ein Board ist von Hand angeordnet; `tidy` entfernt nur Überlappungen.                                                                                             |
+| E23 | Modelldateien umbenennen, verschieben, löschen                     | (a) nicht in diesem Track: ein Mensch benennt im Finder oder Explorer um, `validate` meldet die kaputten Verweise, Claude repariert sie mit `edit_model` (BPMN `set`, Board `set file`); (b) neue Tools `move_model` und `delete_model`, die Boards und Aufrufe mitziehen, als PR 14 nach PR 6, Tool-Zahl 30 oder 31                                                                                 | **(a)**: Der Track ist schon größer als geplant; (b) lässt sich danach als eigener PR nachziehen.                                                                          |

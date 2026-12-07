@@ -1569,7 +1569,8 @@ tests below. It ends when the [pending checks](#pending-checks) have passed agai
 **Phase 2** (about 3 to 4 weeks, inferred): op engines for Team Topology, Context Map (its engine
 is small and may come earlier), Value Chain, Board and DMN; `layout_model` modes; Team Topology
 interaction warnings; a conformance kit over all fixtures (reads back unchanged, stable ids, no
-overlaps, no leaked text).
+overlaps, no leaked text). Its plan, PR by PR, with the decisions of 2026-12-07:
+[local-designiq-phase-2.md](./local-designiq-phase-2.md).
 
 **Later:** the engines upstream; the Live Host gets the generic tools in a PR of its own once they
 have proven themselves locally (decided 2026-12-03), which also decides whether its
