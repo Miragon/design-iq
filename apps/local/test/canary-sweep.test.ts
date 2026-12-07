@@ -63,6 +63,8 @@ function breakAt(name: string, text: string, pattern: RegExp, replace: (canary: 
 /** broken on the canary's line, per notation: path → how it breaks */
 const BROKEN: Record<string, string> = {};
 const VENDOR_BPMN = "processes/vendor-slots.bpmn";
+/** a decision whose requirements repeat an id that holds a canary */
+const REQUIREMENT_IDS = "processes/requirement-ids.dmn";
 /** canaries in a BPMN element's vendor attribute and extension element, swept by their own test */
 const vendor = { attribute: canary(), value: canary(), body: canary() };
 const vendorRecorded: Recorded[] = [];
@@ -172,8 +174,30 @@ before(async () => {
       )
       .replace(/<dc:Bounds /, () => `<dc:Bounds xmlns:x="urn:designiq-test" x:label="${hide()}" `),
   );
+  // a requirement's own id, used twice: dmn/ids quotes it, and the outline names a requirement by its ends only
+  const requirement = (kind: string, ref: string, href: string, id: string): string =>
+    `<${kind} id="${id}"><${ref} href="${href}" /></${kind}>`;
+  const informationId = `IR_${hide()}`;
+  const authorityId = `AR_${hide()}`;
+  write(
+    REQUIREMENT_IDS,
+    dmn
+      .replace(
+        /<decision id="credit-limit-check" name="Credit limit check">/,
+        (m) => `<knowledgeSource id="Source_policy" name="Credit policy" />\n  ${m}`,
+      )
+      .replace(/<decisionTable id="DecisionTable_credit_limit_check"/, (m) =>
+        [
+          requirement("informationRequirement", "requiredInput", "#InputData_segment", informationId),
+          requirement("informationRequirement", "requiredInput", "#InputData_segment", informationId),
+          requirement("authorityRequirement", "requiredAuthority", "#Source_policy", authorityId),
+          requirement("authorityRequirement", "requiredAuthority", "#Source_policy", authorityId),
+          m,
+        ].join("\n    "),
+      ),
+  );
   const planted = Object.keys(BROKEN)
-    .concat(["processes/hidden-slots.bpmn", "processes/hidden-slots.dmn"])
+    .concat(["processes/hidden-slots.bpmn", "processes/hidden-slots.dmn", REQUIREMENT_IDS])
     .map(disk)
     .join("\n");
   assert.ok(
@@ -347,6 +371,25 @@ test("the DMN tools on a broken decision and on one with hidden slots answer wit
   });
   assert.equal(sim.isError, false, "simulate on a decision with hidden slots: answered");
   assert.equal((await plugin.call("analyze_decision", { path: hiddenPath })).isError, false, "analyze: answered");
+});
+
+test("validate names a DMN requirement by its ends, never by its own id, even in a finding about that id", async () => {
+  const path = REQUIREMENT_IDS;
+  const checked = await plugin.call("validate", { path });
+  assert.equal(checked.isError, false, "requirement ids validate: answered");
+  const reported = (checked.structured?.diagnostics as Array<{ ruleId: string }>) ?? [];
+  assert.ok(
+    reported.filter((d) => d.ruleId === "dmn/ids").length >= 2,
+    "requirement ids validate: both repeated ids are found",
+  );
+  for (const view of [
+    { kind: "overview" },
+    { kind: "element", id: "credit-limit-check" },
+    { kind: "around", id: "Source_policy" },
+  ]) {
+    const outlined = await plugin.call("get_outline", { path, view });
+    assert.equal(outlined.isError, false, `requirement ids get_outline ${view.kind}: answered`);
+  }
 });
 
 test("the modeler's save through the save gate: a broken text is refused or saved with findings, the log stays clean", async () => {

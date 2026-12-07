@@ -246,14 +246,21 @@ export function diagnosticLines(
 }
 
 /** the ids of a model graph's nodes and edges: what its outline shows anyway. Names are left
- *  out on purpose: a name like "Order" would match the validator's own words */
+ *  out on purpose: a name like "Order" would match the validator's own words. A DMN graph's
+ *  edges are its requirements, which the outline names by their ends only, never by their own
+ *  id (docs/local-designiq-phase-2.md 4.5), so a DMN file gives its nodes' ids alone */
 export function outlineIds(
   graph:
-    | { nodes: ReadonlyArray<{ id: string; name?: string }>; edges: ReadonlyArray<{ id: string; name?: string }> }
+    | {
+        notation?: string;
+        nodes: ReadonlyArray<{ id: string; name?: string }>;
+        edges: ReadonlyArray<{ id: string; name?: string }>;
+      }
     | undefined,
 ): Set<string> {
   const ids = new Set<string>();
-  for (const item of [...(graph?.nodes ?? []), ...(graph?.edges ?? [])]) {
+  const edges = graph?.notation === "dmn" ? [] : (graph?.edges ?? []);
+  for (const item of [...(graph?.nodes ?? []), ...edges]) {
     if (item.id) ids.add(item.id);
   }
   return ids;
