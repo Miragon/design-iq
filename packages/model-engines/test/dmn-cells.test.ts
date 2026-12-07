@@ -286,6 +286,18 @@ test("value-not-allowed: a string the column's allowed values do not hold, in an
   assert.deepEqual(tests('!= "blocked"'), []);
   assert.deepEqual(tests('"key-account", "standard"'), []);
   assert.deepEqual(tests('not("blocked")'), []);
+  // a string is its FEEL value: an escape is read by FEEL, so one string written two ways is one value
+  assert.deepEqual(tests('"st\\u0061ndard"'), []);
+  assert.equal(tests('"st\\u0061ndard\\u0021"')[0]?.code, "value-not-allowed");
+  // FEEL reads \u with five or six hex digits as one code point: \u002Dac is U+2DAC, not "-ac"
+  assert.equal(tests('"key\\u002Daccount"')[0]?.code, "value-not-allowed");
+  const values = table.input![0]!.inputValues!;
+  const shipped = values.text;
+  values.text = '"x\\"y","standard"';
+  assert.deepEqual(tests('"x\\"y"'), []);
+  assert.deepEqual(tests('"x\\u0022y"'), []);
+  assert.equal(tests('"x\\\\y"')[0]?.code, "value-not-allowed");
+  values.text = shipped;
   // a comparison orders strings, it names no value: no allowed value to hold it
   assert.deepEqual(tests('< "m"'), []);
   assert.deepEqual(tests('>= "gold"'), []);
@@ -533,22 +545,24 @@ test("a problem is refused as the engine's EngineRefusal, dmn-edit/<code> with 4
   assert.deepEqual(cellRefusal(problem("arity", "x", ["d"])).details, { ids: ["d"] });
 });
 
-test("K13: dmn-moddle reads a synthetic decision near 8 MB, and the checks take its whole table, each under 2 s", async (t) => {
+test("K13: dmn-moddle reads a synthetic decision near 8 MB with allowed values, and the checks take its whole table, each under 2 s", async (t) => {
+  // allowed values of strings on an input and on the output column: every string a cell tests or returns is looked up
   const head = `<?xml version="1.0" encoding="UTF-8"?>
 <definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="Definitions_big" name="Big" namespace="http://designiq.dev/dmn/big">
   <decision id="big" name="Big">
     <variable id="Variable_big" name="big" typeRef="string" />
     <decisionTable id="DecisionTable_big" hitPolicy="FIRST">
-      <input id="Input_segment" label="Segment"><inputExpression id="InputExpression_segment" typeRef="string"><text>segment</text></inputExpression></input>
+      <input id="Input_segment" label="Segment"><inputExpression id="InputExpression_segment" typeRef="string"><text>segment</text></inputExpression><inputValues id="UnaryTests_segment_values"><text>"gold","silver","bronze"</text></inputValues></input>
       <input id="Input_amount" label="Amount"><inputExpression id="InputExpression_amount" typeRef="number"><text>amount</text></inputExpression></input>
-      <output id="Output_result" name="result" typeRef="string" />
+      <output id="Output_result" name="result" typeRef="string"><outputValues id="UnaryTests_result_values"><text>"approve","reject"</text></outputValues></output>
 `;
   const tail = "    </decisionTable>\n  </decision>\n</definitions>\n";
+  const segments = ['"gold", "silver"', '"bronze"', 'not("gold")', '= "silver"'];
   const rule = (n: number): string => `      <rule id="Rule_${n}">
         <description>Rule ${n} of the synthetic table.</description>
-        <inputEntry id="UnaryTests_${n}_segment"><text>"segment-${n}"</text></inputEntry>
+        <inputEntry id="UnaryTests_${n}_segment"><text>${segments[n % segments.length]}</text></inputEntry>
         <inputEntry id="UnaryTests_${n}_amount"><text>[${n}..${n + 10}]</text></inputEntry>
-        <outputEntry id="LiteralExpression_${n}"><text>"result-${n}"</text></outputEntry>
+        <outputEntry id="LiteralExpression_${n}"><text>${n % 2 === 0 ? '"approve"' : '"reject"'}</text></outputEntry>
       </rule>
 `;
   const parts = [head];
@@ -572,8 +586,11 @@ test("K13: dmn-moddle reads a synthetic decision near 8 MB, and the checks take 
   const checked = performance.now() - started;
   assert.deepEqual(problems, []);
 
+  // Read and check are two steps of one attempt. Together they sit at the bound PR 3 proposes for an attempt (2 s):
+  // about 2.0 s alone, 2.4 s with the package's other test files beside them. A DMN attempt also writes, analyses
+  // and validates, so the DMN bound is set from these numbers (PR 3, 9b); this test holds each step under 2 s.
   t.diagnostic(
-    `${xml.length} bytes, ${table.rule.length} rules: read in ${Math.round(parsed)} ms, checked in ${Math.round(checked)} ms`,
+    `${xml.length} bytes, ${table.rule.length} rules: read in ${Math.round(parsed)} ms, checked in ${Math.round(checked)} ms, ${Math.round(parsed + checked)} ms together`,
   );
   assert.ok(parsed < 2000, `dmn-moddle read it in ${Math.round(parsed)} ms`);
   assert.ok(checked < 2000, `the checks took ${Math.round(checked)} ms`);

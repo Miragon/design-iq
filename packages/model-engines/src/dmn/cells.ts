@@ -282,8 +282,14 @@ function expressionLiteral(tree: FeelTree, text: string): Literal | undefined {
 const fits = (literal: Kind | "temporal", column: Kind): boolean =>
   literal === "temporal" ? TEMPORAL.has(column) : literal === column;
 
-/** a string literal's value (FEEL's escapes read by FEEL itself) */
+/**
+ * A string literal's value: without a backslash its text between the quotes (all
+ * feelin's parseString changes is an escape), else FEEL's escapes read by FEEL
+ * itself. An evaluation per literal costs about 10 µs, a table near 8 MB holds
+ * tens of thousands of them (K13).
+ */
 function stringValue(literal: string): string | undefined {
+  if (!literal.includes("\\")) return literal.slice(1, -1);
   try {
     const { value } = evaluate(literal, {});
     return typeof value === "string" ? value : undefined;
@@ -292,12 +298,23 @@ function stringValue(literal: string): string | undefined {
   }
 }
 
+/** a string literal's value, read once per literal text for one table's check: cells repeat */
+type StringValues = (literal: string) => string | undefined;
+
+function stringValues(): StringValues {
+  const known = new Map<string, string | undefined>();
+  return (literal) => {
+    if (!known.has(literal)) known.set(literal, stringValue(literal));
+    return known.get(literal);
+  };
+}
+
 /**
  * A column's allowed values when they are strings (and null) alone; undefined
  * when there are none or they test anything else (a range, a comparison, a
  * number): then they hold no list of strings to check a cell against.
  */
-function allowedValues(values: FeelTextElement | undefined): AllowedValues | undefined {
+function allowedValues(values: FeelTextElement | undefined, valueOf: StringValues): AllowedValues | undefined {
   const text = values?.text ?? "";
   if (text.trim() === "") return undefined;
   const tree = parsed("unary", text);
@@ -309,7 +326,7 @@ function allowedValues(values: FeelTextElement | undefined): AllowedValues | und
     const inner = test.firstChild;
     if (inner?.name === "null") continue;
     if (inner?.name !== "StringLiteral") return undefined;
-    const value = stringValue(text.slice(inner.from, inner.to));
+    const value = valueOf(text.slice(inner.from, inner.to));
     if (value === undefined) return undefined;
     strings.add(value);
   }
@@ -349,6 +366,7 @@ interface CellSlot extends FeelSlot {
   readonly columnName: string;
   readonly typeRef: string | undefined;
   readonly allowed: AllowedValues | undefined;
+  readonly valueOf: StringValues;
 }
 
 /** a column's allowed values, as written and as the strings they hold */
@@ -390,7 +408,7 @@ function cellProblem(slot: CellSlot): CellProblem | undefined {
   for (const literal of literals) {
     if (!literal.value || literal.kind !== "string") continue;
     const written = slot.text.slice(literal.node.from, literal.node.to);
-    const value = stringValue(written);
+    const value = slot.valueOf(written);
     if (value === undefined || slot.allowed.strings.has(value)) continue;
     const what = `${slot.where} ${slot.verb} ${cut(written)}, which is not one of the allowed values of ${slot.columnName}: ${cut(slot.allowed.text)}`;
     return { code: "value-not-allowed", what, ids: slot.ids };
@@ -456,6 +474,7 @@ export function tableProblems(decision: string, table: DecisionTableElement, sco
   const push = (problem: CellProblem | undefined): void => {
     if (problem) problems.push(problem);
   };
+  const valueOf = stringValues();
   // each column's allowed values once, not once per cell
   const inputAllowed = new Map<number, AllowedValues | undefined>();
   const outputAllowed = new Map<number, AllowedValues | undefined>();
@@ -464,7 +483,7 @@ export function tableProblems(decision: string, table: DecisionTableElement, sco
     n: number,
     values: FeelTextElement | undefined,
   ): AllowedValues | undefined => {
-    if (!memo.has(n)) memo.set(n, allowedValues(values));
+    if (!memo.has(n)) memo.set(n, allowedValues(values, valueOf));
     return memo.get(n);
   };
 
@@ -530,6 +549,7 @@ export function tableProblems(decision: string, table: DecisionTableElement, sco
           columnName,
           typeRef: column.inputExpression?.typeRef,
           allowed: allowedOf(inputAllowed, c, column.inputValues),
+          valueOf,
         }),
       );
     });
@@ -549,6 +569,7 @@ export function tableProblems(decision: string, table: DecisionTableElement, sco
           columnName,
           typeRef: column.typeRef,
           allowed: allowedOf(outputAllowed, c, column.outputValues),
+          valueOf,
         }),
       );
     });
