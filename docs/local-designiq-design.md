@@ -506,13 +506,13 @@ Spikes 2 and 3 settle the detection order. The first rule that finds at least on
 repository decides. Exactly one is used; several give a candidate list, Claude asks the user and
 passes the choice.
 
-| Rule | Source                                                                                                                                      | Verified                                                                                                                                                                                                 |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| a    | `DESIGNIQ_ROOT` (a development override)                                                                                                    | self-test                                                                                                                                                                                                |
-| b    | `CLAUDE_PROJECT_DIR`, the launch folder (not the git root)                                                                                  | 2026-12-03, headless 2.1.335: launched in a subfolder, the upward search found the repository (r3); none anywhere gave the clear message (r4)                                                            |
-| c    | MCP `roots/list` (4 s timeout; refreshed on `notifications/roots/list_changed`, polled per call without `listChanged`)                      | 2026-12-03, `--add-dir` (r8); 2026-12-04, Desktop Code tab with the `.mcpb`: exactly the session folder; a second root `…/Claude/claude-code-spare` appeared for about 7 s and did not change the choice |
-| d    | the working directory                                                                                                                       | `/` for a desktop extension on macOS (2026-12-04; official since Desktop v18.19841.1, 2026-12-01, [changelog][doc-changelog])                                                                            |
-| e    | the only recent designIQ folder, in the `mcpb` kind only, when nothing named a folder ([below](#the-designiq-workspace-and-recent-folders)) | self-test; decided 2026-12-05                                                                                                                                                                            |
+| Rule | Source                                                                                                                                            | Verified                                                                                                                                                                                                 |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| a    | `DESIGNIQ_ROOT` (a development override)                                                                                                          | self-test                                                                                                                                                                                                |
+| b    | `CLAUDE_PROJECT_DIR`, the launch folder (not the git root)                                                                                        | 2026-12-03, headless 2.1.335: launched in a subfolder, the upward search found the repository (r3); none anywhere gave the clear message (r4)                                                            |
+| c    | MCP `roots/list` (4 s timeout; refreshed on `notifications/roots/list_changed`, polled per call without `listChanged`)                            | 2026-12-03, `--add-dir` (r8); 2026-12-04, Desktop Code tab with the `.mcpb`: exactly the session folder; a second root `…/Claude/claude-code-spare` appeared for about 7 s and did not change the choice |
+| d    | the working directory, unless it is the desktop app's fixed start folder in the `mcpb` kind ([below](#the-designiq-workspace-and-recent-folders)) | `/` for a desktop extension on macOS (2026-12-04; official since Desktop v18.19841.1, 2026-12-01, [changelog][doc-changelog]); not searched from the fixed start folder since 2026-12-06                 |
+| e    | the only recent designIQ folder, in the `mcpb` kind only, when nothing named a folder ([below](#the-designiq-workspace-and-recent-folders))       | self-test; decided 2026-12-05                                                                                                                                                                            |
 
 Spike 2 had a rule e of its own, a scan of Cowork's VM mounts. It is not carried over: local
 servers moved out of the VM onto the host ([engineering blog][doc-contain], 2026-05-25), and the
@@ -588,10 +588,16 @@ the only recent folder.
 
 A desktop chat names no folder: the extension starts in `/` (Claude's program folder on Windows)
 and gets no roots. In the `mcpb` kind a working directory that is a filesystem root, lies under
-`%SystemRoot%` or under the folder of the app's executable (`process.execPath`) is the desktop
-app's fixed start folder: `whereami` says so (`working directory: <path> (the desktop app's fixed
-start folder)`, `cwdFixedStart` in its structured content), and it is no folder the session
-named, so a yes in the chat never sets designIQ up there. So the start answer offers two more places (2026-12-05,
+`%SystemRoot%`, under the folder of the app's executable (`process.execPath`) or under Claude's
+program folder `%LOCALAPPDATA%\AnthropicClaude` (`<home>\AppData\Local` where `LOCALAPPDATA` is
+unset) is the desktop app's fixed start folder: `whereami` says so (`working directory: <path> (the
+desktop app's fixed start folder)`, `cwdFixedStart` in its structured content), and it is no folder
+the session named, so a yes in the chat never sets designIQ up there, and rule d does not search
+upward from it (below). Claude's program folder counts by its place (2026-12-06), not only by the
+executable: with "Use built-in Node.js for MCP" off (Settings > Extensions > Advanced settings)
+Desktop runs the extension on the system `node.exe`, whose folder is not Claude's, and a start in
+Claude's program folder then counted as a folder of the user's. Whether Desktop starts the system
+Node there is not verified; the place counts either way. So the start answer offers two more places (2026-12-05,
 `src/domain/places.ts`), after the folders the session named:
 
 - **The designIQ workspace** is `~/designIQ` (`%USERPROFILE%\designIQ` on Windows). The start
@@ -622,11 +628,26 @@ named, so a yes in the chat never sets designIQ up there. So the start answer of
   rules), and the next call detects again, since a new `designiq.yml` can change what the rules
   find.
 
+- **Rule d skips the fixed start folder** (2026-12-06), in the `mcpb` kind only: it makes no
+  `stat` call there or above, and `whereami`'s rule line and the start answer's searched rules
+  say so:
+  `d working directory: working directory=<path> -> skipped: the desktop app's fixed start folder`.
+  From the executable's folder on Windows, under `%LOCALAPPDATA%\AnthropicClaude`, the
+  search went up through `AppData`, and from `C:\Windows\System32` through `C:\Windows`, so a
+  stray `designiq.yml` there decided the folder (before 2026-12-06 it did). Rule e or the start
+  answer decides instead, and rule e does not bring that folder back (below). The plugin kind, and the `mcpb` kind started in any other folder, search
+  from the working directory as before.
 - **Rule e** uses the only recent folder without asking, in the `mcpb` kind only (decided
-  2026-12-05): when rules a to d found nothing, the client offered no root (it declares none, or
+  2026-12-05): when rules a to d found nothing (a rule d skipped in the fixed start folder finds
+  nothing), the client offered no root (it declares none, or
   answers an empty list), `DESIGNIQ_ROOT` (or `--root`) and `CLAUDE_PROJECT_DIR` are unset and
   exactly one recent folder still holds a `designiq.yml`. A folder the launch names without a
-  `designiq.yml` is offered for set-up instead. So a later desktop chat works in the workspace without a question. It is a
+  `designiq.yml` is offered for set-up instead. A recent folder at or above the fixed start folder
+  does not count (2026-12-06): it got there when rule d still searched from that folder, a stray
+  `designiq.yml` in `AppData`, and rule e would have kept choosing it after the fix. Rule e's input
+  names how many it left out
+  (`0 recent folders with a designiq.yml (1 more at or above the desktop app's fixed start folder, left out)`),
+  and the start answer still lists such a folder for the user to pick. So a later desktop chat works in the workspace without a question. It is a
   detection rule: `root` and the `use_folder` pin win over it, the `mcpb` write rules hold as for
   every rule, every result names its folder and says that none was named
   ([above](#folder-detection)), and `whereami` says `via e`. Several recent folders
@@ -1425,7 +1446,9 @@ What the code does on Windows:
   junction into `.git` that the JS `realpath` spells `.GIT` is refused (`modelsFolderRefusal` takes
   the realpath; the Live Host's calls are unchanged).
 - A pasted path loses its quotes, `%USERPROFILE%` is the home folder, and the desktop app's fixed
-  start folder is named as such ([designIQ workspace](#the-designiq-workspace-and-recent-folders)).
+  start folder is named as such and never searched upward from, so a `designiq.yml` in `AppData`
+  does not decide the folder, also when the extension runs on the system Node
+  ([designIQ workspace](#the-designiq-workspace-and-recent-folders)).
   `rootPath` reads a root URI with `fileURLToPath`, so the `C:\C:\…` of
   [claude-code#103692][cc103692] does not arise here; the tests prove it with Windows' reading of
   the URI on every platform.

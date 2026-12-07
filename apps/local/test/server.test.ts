@@ -1012,6 +1012,8 @@ test("whereami: structuredContent states every fact of its text (Claude Code sho
     ["whereami mcpb ui", { kind: "mcpb", ui: true, roots: [a] }, {}],
     ["whereami candidates", { kind: "plugin", roots: [a, b] }, {}],
     ["whereami none", { kind: "plugin" }, {}],
+    // a desktop chat: Claude Desktop starts the extension in / (on Windows the drive's root here)
+    ["whereami mcpb fixed start", { kind: "mcpb", cwd: "/" }, {}],
   ];
   for (const [label, opts, args] of cases) {
     const s = await open(label, opts);
@@ -1023,6 +1025,51 @@ test("whereami: structuredContent states every fact of its text (Claude Code sho
   const where = (await plugin.call("whereami")).structured as unknown as WhereamiStructured;
   assert.match(where.modelerWidgets, /^none in the plugin kind/, "plugin: no widgets, in words");
   assert.match(String(where.protocol), /^\d{4}-\d{2}-\d{2}$/, "the negotiated protocol");
+  // rule d does not search upward from the desktop app's fixed start folder, and whereami's rule trace says so
+  const desk = await sessions.find((x) => x.label === "whereami mcpb fixed start")!.call("whereami");
+  const deskWhere = desk.structured as unknown as WhereamiStructured;
+  assert.equal(deskWhere.cwdFixedStart, true, "/ is the fixed start folder");
+  const skip = `working directory=${deskWhere.cwd} -> skipped: the desktop app's fixed start folder`;
+  assert.ok(desk.text.includes(`\n  d working directory: ${skip}\n`), `the rule line: ${desk.text}`);
+  assert.deepEqual(
+    deskWhere.folder.rules.find((r) => r.id === "d"),
+    {
+      id: "d",
+      name: "working directory",
+      input: `working directory=${deskWhere.cwd}`,
+      roots: [],
+      note: "skipped: the desktop app's fixed start folder",
+    },
+    "and its structuredContent",
+  );
+});
+
+test("mcpb kind on the system Node: Claude's program folder is the fixed start folder by its place", async () => {
+  // "Use built-in Node.js for MCP" off: Desktop runs the extension on the system Node (here the test's own), whose
+  // executable lies outside Claude's program folder, while the working directory is still that folder
+  const home = realpathSync.native(homeDir());
+  const local = join(home, "AppData", "Local");
+  const app = join(local, "AnthropicClaude", "app-1.0.0");
+  mkdirSync(app, { recursive: true });
+  // a stray designiq.yml in AppData\Local, which the upward search from Claude's program folder would reach
+  mkdirSync(join(local, "processes"));
+  writeFileSync(join(local, "designiq.yml"), "models: processes\n");
+  const s = await open("program folder system node", {
+    kind: "mcpb",
+    env: { HOME: home, LOCALAPPDATA: local },
+    cwd: app,
+  });
+  const where = await s.call("whereami");
+  assertWhereamiMirrored("program folder system node", where);
+  const structured = where.structured as unknown as WhereamiStructured;
+  assert.equal(structured.cwdFixedStart, true, `Claude's program folder: ${where.text}`);
+  assert.ok(where.text.includes(`working directory: ${app} (the desktop app's fixed start folder)\n`), where.text);
+  assert.equal(
+    structured.folder.rules.find((r) => r.id === "d")?.note,
+    "skipped: the desktop app's fixed start folder",
+  );
+  const start = await s.call("list_models");
+  assert.equal(start.structured?.code, "folder/not-found", `the stray designiq.yml does not decide: ${start.text}`);
 });
 
 test("the start answer offers the designIQ workspace and the recent folders; whereami shows both", async () => {

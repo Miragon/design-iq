@@ -21,6 +21,7 @@ import {
   refusedRoot,
   rootIdOf,
   type RootsAnswer,
+  ruleLine,
   usable,
 } from "../src/domain/folder.ts";
 import type { Workspace } from "../src/domain/places.ts";
@@ -164,6 +165,163 @@ test("in the mcpb kind the desktop app's fixed start folder is no folder the ses
     [{ path: app, source: "working directory" }],
     "plugin: Claude Code starts the server in the project, which counts",
   );
+});
+
+/** a start answer's searched rules (structuredContent), by rule */
+function searched(answer: Awaited<ReturnType<FolderState["resolve"]>>): Record<string, unknown> {
+  assert.ok(!answer.ok && Array.isArray(answer.facts?.searched), JSON.stringify(answer));
+  return Object.fromEntries((answer.facts.searched as Array<{ rule: string }>).map((r) => [r.rule, r]));
+}
+
+const FIXED_START_NOTE = "skipped: the desktop app's fixed start folder";
+
+test("mcpb kind: rule d does not search upward from the desktop app's fixed start folder", async () => {
+  const { home, repo } = sandbox();
+  // Claude Desktop on Windows starts an extension in the folder of its own executable, under %LOCALAPPDATA%: the
+  // search from there would pass through AppData, where a stray designiq.yml would decide the folder
+  const stray = repo("home/AppData/Local");
+  const resources = join(stray, "AnthropicClaude", "app-1", "resources");
+  mkdirSync(resources, { recursive: true });
+  const env = { home, cwd: resources, execPath: join(resources, "claude.exe") };
+
+  const desk = await state(env, { kind: "mcpb" }).resolve();
+  assert.ok(
+    !desk.ok && desk.code === "folder/not-found",
+    `the stray designiq.yml is not chosen: ${JSON.stringify(desk)}`,
+  );
+  assert.deepEqual(
+    searched(desk).d,
+    { rule: "d", name: "working directory", input: `working directory=${resources}`, result: FIXED_START_NOTE },
+    "the start answer's structuredContent says why rule d found nothing",
+  );
+  assert.ok(
+    desk.message.includes(`- d working directory: working directory=${resources} -> ${FIXED_START_NOTE}\n`),
+    "and so does its text",
+  );
+  assert.deepEqual(searched(desk).e, undefined, "no places: no rule e");
+
+  // with places, rule e decides as when no earlier rule found anything: the only recent folder
+  const recent = repo("home/recent");
+  const one = await state(env, { kind: "mcpb", places: placesFor(home, { recents: [recent] }).places }).resolve();
+  assert.ok(one.ok && one.root === recent && one.via === "e", `rule e: ${JSON.stringify(one)}`);
+  // and with none, the start answer, which offers the designIQ workspace
+  const none = await state(env, { kind: "mcpb", places: placesFor(home).places }).resolve();
+  assert.ok(!none.ok && none.code === "folder/not-found", JSON.stringify(none));
+  assert.deepEqual(searched(none).e, {
+    rule: "e",
+    name: "the only recent folder",
+    input: "0 recent folders with a designiq.yml",
+    result: "none",
+  });
+  assert.ok(none.message.includes("the designIQ workspace"), "the start answer offers the workspace");
+
+  // the plugin kind searches from the same folder: Claude Code starts the server in the project
+  const code = await state(env, { kind: "plugin" }).resolve();
+  assert.ok(code.ok && code.root === stray && code.via === "d", `plugin: ${JSON.stringify(code)}`);
+  // and the mcpb kind started anywhere else searches as before
+  const project = repo("home/projects/shop");
+  const elsewhere = await state({ ...env, cwd: join(project, "processes") }, { kind: "mcpb" }).resolve();
+  assert.ok(elsewhere.ok && elsewhere.root === project && elsewhere.via === "d", `mcpb: ${JSON.stringify(elsewhere)}`);
+});
+
+test("mcpb kind on the system Node: Claude's program folder is the fixed start folder by its place", async () => {
+  const { base, home, repo } = sandbox();
+  // "Use built-in Node.js for MCP" off: process.execPath is the system node.exe, the working directory still
+  // Claude's program folder under %LOCALAPPDATA%\AnthropicClaude
+  const stray = repo("home/AppData/Local");
+  const app = join(stray, "AnthropicClaude", "app-1.0.0");
+  mkdirSync(join(app, "resources"), { recursive: true });
+  const execPath = join(base, "Program Files", "nodejs", "node.exe");
+  const cases: Array<[string, Partial<FolderEnv> & { home: string }]> = [
+    ["LOCALAPPDATA", { home, cwd: app, execPath, localAppData: stray }],
+    ["LOCALAPPDATA unset: <home>/AppData/Local", { home, cwd: join(app, "resources"), execPath }],
+  ];
+  for (const [label, env] of cases) {
+    const folders = state(env, { kind: "mcpb" });
+    assert.equal(folders.fixedStart, true, label);
+    const answer = await folders.resolve();
+    assert.ok(
+      !answer.ok && answer.code === "folder/not-found",
+      `${label}: not the stray one: ${JSON.stringify(answer)}`,
+    );
+    assert.deepEqual(
+      searched(answer).d,
+      { rule: "d", name: "working directory", input: `working directory=${env.cwd}`, result: FIXED_START_NOTE },
+      label,
+    );
+    assert.deepEqual(await folders.namedFolders(), [], `${label}: not offered for set-up`);
+  }
+  // a folder beside it in LOCALAPPDATA is no fixed start folder, nor is the plugin kind's working directory
+  const beside = join(stray, "Programs", "tool");
+  mkdirSync(beside, { recursive: true });
+  assert.equal(state({ home, cwd: beside, execPath, localAppData: stray }, { kind: "mcpb" }).fixedStart, false);
+  assert.equal(state({ home, cwd: app, execPath, localAppData: stray }, { kind: "plugin" }).fixedStart, false);
+});
+
+test("rule e leaves out a recent folder at or above the fixed start folder, which rule d found there before", async () => {
+  const { home, repo } = sandbox();
+  // before 2026-12-06 rule d chose a stray designiq.yml in AppData\Local from Claude's program folder, and every
+  // folder a call used became a recent folder: rule e would choose it again after the upgrade
+  const stray = repo("home/AppData/Local");
+  const app = join(stray, "AnthropicClaude", "app-1.0.0");
+  mkdirSync(app, { recursive: true });
+  const env = { home, cwd: app, execPath: join(app, "claude.exe") };
+  const places = (recents: string[]): FolderPlaces => placesFor(home, { recents }).places;
+
+  const alone = await state(env, { kind: "mcpb", places: places([stray]) }).resolve();
+  assert.ok(!alone.ok && alone.code === "folder/not-found", `not chosen via e: ${JSON.stringify(alone)}`);
+  assert.deepEqual(searched(alone).e, {
+    rule: "e",
+    name: "the only recent folder",
+    input: "0 recent folders with a designiq.yml (1 more at or above the desktop app's fixed start folder, left out)",
+    result: "none",
+  });
+  assert.ok(
+    alone.message.includes(`(1 more at or above the desktop app's fixed start folder, left out) -> none\n`),
+    "the text says it too",
+  );
+  assert.deepEqual(alone.facts?.recents, [stray], "the start answer still lists it, for the user to pick");
+
+  // beside a folder of the user's, that one is the only recent folder rule e counts
+  const project = repo("home/projects/shop");
+  const both = await state(env, { kind: "mcpb", places: places([stray, project]) }).resolve();
+  assert.ok(both.ok && both.root === project && both.via === "e", JSON.stringify(both));
+
+  // only folders at or above the fixed start folder go: from / (macOS) the same folder is the only recent one
+  const fromRoot = await state({ home, cwd: "/" }, { kind: "mcpb", places: places([stray]) }).resolve();
+  assert.ok(fromRoot.ok && fromRoot.root === stray && fromRoot.via === "e", JSON.stringify(fromRoot));
+});
+
+test("whereami names the skipped rule d of the fixed start folder; a filesystem root is one too", async () => {
+  const { home, repo } = sandbox();
+  const stray = repo("home/AppData/Local");
+  const app = join(stray, "AnthropicClaude", "app-1");
+  mkdirSync(join(app, "resources"), { recursive: true });
+  const folders = state(
+    { home, cwd: join(app, "resources"), execPath: join(app, "resources", "claude.exe") },
+    { kind: "mcpb" },
+  );
+  assert.equal(folders.fixedStart, true);
+  const report = await folders.report();
+  assert.equal(report.detected, undefined, "nothing chosen");
+  const d = report.rules.find((r) => r.id === "d");
+  assert.deepEqual(d, {
+    id: "d",
+    input: `working directory=${join(app, "resources")}`,
+    roots: [],
+    note: FIXED_START_NOTE,
+  });
+  assert.equal(
+    ruleLine(d!),
+    `d working directory: working directory=${join(app, "resources")} -> ${FIXED_START_NOTE}`,
+    "whereami's rule line",
+  );
+  // macOS starts an extension in /: no search there either, and the line says why
+  const root = await state({ home, cwd: "/" }, { kind: "mcpb" }).report();
+  assert.equal(root.rules.find((r) => r.id === "d")?.note, FIXED_START_NOTE);
+  // the plugin kind searched from /, and says what it found
+  const plugin = await state({ home, cwd: "/" }, { kind: "plugin" }).report();
+  assert.equal(plugin.rules.find((r) => r.id === "d")?.note, "no designiq.yml there or above (below the home folder)");
 });
 
 test("nothing found in a folder the session named: the start answer offers to set up designIQ there", async () => {

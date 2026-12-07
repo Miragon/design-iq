@@ -14,11 +14,13 @@
  *   b  CLAUDE_PROJECT_DIR   the launch folder of Claude Code
  *   c  MCP roots            roots/list (4 s), re-asked after list_changed, and on
  *                           every call for a client without listChanged
- *   d  the working directory
+ *   d  the working directory, unless it is the desktop app's fixed start folder
+ *      (the mcpb kind only, FolderState.fixedStart): no search there or above
  *   e  the only recent folder: the mcpb kind only, when nothing named a folder
  *      (no roots offered, no DESIGNIQ_ROOT, no CLAUDE_PROJECT_DIR) and exactly
- *      one recent designIQ folder still holds a designiq.yml; its choice ends
- *      when this process adds another recent folder
+ *      one recent designIQ folder still holds a designiq.yml (one at or above
+ *      the fixed start folder does not count); its choice ends when this process
+ *      adds another recent folder
  * Precedence per call: an explicit `root` argument, then the use_folder pin, then
  * detection. Nothing found: the start answer, which offers designIQ set up in a
  * folder the session named, the recent designIQ folders and the designIQ workspace
@@ -82,6 +84,8 @@ export interface FolderEnv {
   readonly systemRoot?: string;
   /** process.execPath, for the desktop app's fixed start folder */
   readonly execPath?: string;
+  /** %LOCALAPPDATA% (Windows), for Claude's program folder (CLAUDE_PROGRAM_FOLDER), the fixed start folder there */
+  readonly localAppData?: string;
 }
 
 /** one roots/list answer of the client */
@@ -160,21 +164,46 @@ export function pastedPath(raw: string, home: string, p: PlatformPath = defaultP
   return expandHome(unquotePath(raw), home, p);
 }
 
+/** Claude Desktop's program folder on Windows, in %LOCALAPPDATA%: its executable lies in app-<version> below it */
+export const CLAUDE_PROGRAM_FOLDER = "AnthropicClaude";
+
 /**
  * Whether `cwd` is where the desktop app starts every extension, never a folder the
  * user chose: a filesystem root (Claude Desktop on macOS starts in /), a folder under
- * %SystemRoot% (C:\Windows\System32) or under the folder of the app's own executable
- * (process.execPath). Compared by `p`, on Windows without regard to letter case.
+ * %SystemRoot% (C:\Windows\System32), under the folder of the app's own executable
+ * (process.execPath) or under Claude's program folder by its place,
+ * %LOCALAPPDATA%\AnthropicClaude (<home>\AppData\Local where LOCALAPPDATA is unset):
+ * with "Use built-in Node.js for MCP" off, Desktop runs the extension on the system
+ * Node, whose executable lies elsewhere. Compared by `p`, on Windows without regard
+ * to letter case.
  */
 export function fixedStartFolder(
   cwd: string,
-  { systemRoot, execPath }: { readonly systemRoot?: string; readonly execPath?: string },
+  {
+    systemRoot,
+    execPath,
+    localAppData,
+    home,
+  }: {
+    readonly systemRoot?: string;
+    readonly execPath?: string;
+    readonly localAppData?: string;
+    readonly home?: string;
+  },
   p: PlatformPath = defaultPath,
 ): boolean {
   const dir = p.resolve(cwd);
   if (p.parse(dir).root === dir) return true;
   if (systemRoot !== undefined && systemRoot.trim() !== "" && insideFolder(p.resolve(systemRoot), dir, p)) return true;
-  return execPath !== undefined && execPath !== "" && insideFolder(p.dirname(p.resolve(execPath)), dir, p);
+  if (execPath !== undefined && execPath !== "" && insideFolder(p.dirname(p.resolve(execPath)), dir, p)) return true;
+  const set = localAppData?.trim();
+  const local =
+    set !== undefined && set !== "" && p.isAbsolute(set)
+      ? set
+      : home !== undefined && home.trim() !== ""
+        ? p.join(home, "AppData", "Local")
+        : undefined;
+  return local !== undefined && insideFolder(p.resolve(local, CLAUDE_PROGRAM_FOLDER), dir, p);
 }
 
 /** whether `child` is `parent` or lies below it (both absolute, normalized) */
@@ -272,30 +301,54 @@ export function decide(outcomes: readonly RuleOutcome[]): Decision {
   return { candidates: [] };
 }
 
+/** rule d's note where it does not search: the working directory is the desktop app's fixed start folder */
+export const FIXED_START_SKIP = "skipped: the desktop app's fixed start folder";
+
+/**
+ * Rule d: the working directory, searched upward, unless it is the desktop app's fixed start folder
+ * (`fixedStart`, FolderState's, the mcpb kind only). Desktop starts every extension there, so it is no folder
+ * the user chose, and the search from there would pass through the app's own folders: from its executable's
+ * folder on Windows (under %LOCALAPPDATA%\AnthropicClaude) up through AppData, where a stray designiq.yml would
+ * decide the folder. Then the disk is not asked at all, and the outcome says why.
+ */
+export function workingDirectoryRule(env: FolderEnv, probe: FolderProbe, fixedStart: boolean): RuleOutcome {
+  if (!fixedStart) return upwardRule("d", env.cwd, probe, env.home);
+  return { id: "d", input: `${RULE_NAMES.d}=${env.cwd}`, roots: [], note: FIXED_START_SKIP };
+}
+
 /** rules a to d in their order (rule e, the mcpb kind's, comes from FolderState with the recent folders) */
-export function runRules(env: FolderEnv, roots: RootsAnswer | undefined, probe: FolderProbe): RuleOutcome[] {
+export function runRules(
+  env: FolderEnv,
+  roots: RootsAnswer | undefined,
+  probe: FolderProbe,
+  options: { readonly fixedStart?: boolean } = {},
+): RuleOutcome[] {
   return [
     upwardRule("a", env.designiqRoot, probe, env.home),
     upwardRule("b", env.claudeProjectDir, probe, env.home),
     rootsRule(roots, probe, env.home),
-    upwardRule("d", env.cwd, probe, env.home),
+    workingDirectoryRule(env, probe, options.fixedStart ?? false),
   ];
 }
 
 /**
  * Rule e, in the mcpb kind only (a desktop chat names no folder): the only recent
- * designIQ folder, when no earlier rule found one, the client offered no root
+ * designIQ folder, never one at or above the desktop app's fixed start folder, when
+ * no earlier rule found one (rule d skipped in that folder found none), the client offered no root
  * (none declared, or an empty list) and neither DESIGNIQ_ROOT (--root) nor
  * CLAUDE_PROJECT_DIR names a folder: a folder they name without a designiq.yml is
  * offered for set-up instead. Several recent folders decide nothing: the start
  * answer lists them for the user to pick.
- * `recents` are canonical content roots (FolderState checks them).
+ * `recents` are canonical content roots (FolderState checks them); `leftOut` counts
+ * the recent folders FolderState left out at or above the desktop app's fixed start
+ * folder, which the input names.
  */
 export function recentRule(
   env: FolderEnv,
   roots: RootsAnswer | undefined,
   recents: readonly string[],
   earlier: boolean,
+  leftOut = 0,
 ): RuleOutcome {
   const skip = (input: string): RuleOutcome => ({ id: "e", input, roots: [], note: "skipped" });
   if (earlier) return skip("an earlier rule found a folder");
@@ -306,7 +359,9 @@ export function recentRule(
   if (roots?.supported && roots.error !== undefined)
     return skip("roots/list failed, so the client's folders are unknown");
   if (roots?.supported && roots.uris.length > 0) return skip(`the client offered ${roots.uris.length} root(s)`);
-  const input = `${recents.length} recent folder${recents.length === 1 ? "" : "s"} with a designiq.yml`;
+  const input =
+    `${recents.length} recent folder${recents.length === 1 ? "" : "s"} with a designiq.yml` +
+    (leftOut > 0 ? ` (${leftOut} more at or above the desktop app's fixed start folder, left out)` : "");
   if (recents.length === 1) return { id: "e", input, roots: [...recents], note: "the only one" };
   return { id: "e", input, roots: [], note: recents.length === 0 ? "none" : "several: the user picks one" };
 }
@@ -529,7 +584,7 @@ export class FolderState {
   readonly kind: Kind;
   /**
    * The mcpb kind runs in the desktop app's fixed start folder (fixedStartFolder): its working directory is no
-   * folder the session named, so no yes in the chat sets designIQ up there
+   * folder the session named, so rule d does not search from it and no yes in the chat sets designIQ up there
    */
   readonly fixedStart: boolean;
   readonly #env: FolderEnv;
@@ -996,10 +1051,16 @@ export class FolderState {
 
   async #runDetection(trigger: string): Promise<Detection> {
     const roots = await this.#askRoots(trigger);
-    const rules = runRules(this.#env, roots, this.#probe);
+    const rules = runRules(this.#env, roots, this.#probe, { fixedStart: this.fixedStart });
     if (this.kind === "mcpb" && this.#places !== undefined) {
+      // a rule d skipped in the fixed start folder found nothing: rule e decides as when no rule found anything
       const earlier = rules.some((r) => r.roots.length > 0);
-      rules.push(recentRule(this.#env, roots, earlier ? [] : this.#recentsNow(), earlier));
+      const recents = earlier ? [] : this.#recentsNow();
+      // nor does rule e take a folder at or above the fixed start folder: rule d's search from there found it
+      // (before 2026-12-06), a stray designiq.yml in AppData, so it became a recent folder of no choice of the user's
+      const start = this.fixedStart ? this.#probe.canonical(resolve(this.#env.cwd)) : undefined;
+      const counted = start === undefined ? recents : recents.filter((r) => !within(r, start));
+      rules.push(recentRule(this.#env, roots, counted, earlier, recents.length - counted.length));
     }
     const decision = decide(rules);
     const detection: Detection = { at: new Date().toISOString(), roots, rules, decision };
