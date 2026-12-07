@@ -5,6 +5,7 @@ import { miragonDocs } from "@miragon/docs-starter";
 
 export default miragonDocs({
   repo: "Miragon/design-iq",
+  siteUrl: "https://miragon.github.io",
   // The product name (corporate design: a tool is "Miragon" plus its name); the packages
   // keep their @miragon/design-iq-* and @designiq/* names.
   title: "Miragon designIQ",
