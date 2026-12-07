@@ -6,17 +6,22 @@
  * serializer keeps only x and y of a position, as the real ones drop keys nested
  * in it (docs/local-designiq-phase-2.md, 3.3 step 2.6).
  *
+ * A second toy edits a board, so the gate meets a structured notation's strict
+ * reader and references by path, which only the listed models resolve.
+ *
  * The loop is BPMN's (bpmn-edit.test.ts): re-apply on a co-edit, a pinned
  * baseVersion, a dry run that asks the save gate; the gate is new: checkModel
- * before and after, the safety net over the model graph, the dropped-fields note,
- * an EngineRefusal as the house AppError, `unchanged` after LF normalization.
+ * before and after (with the listed models), the strict reader, the safety net
+ * over the model graph, the dropped-fields note, an EngineRefusal as the house
+ * AppError, `unchanged` after LF normalization.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { baseVersionOf, type PutOutcome, type RefContext, type SaveCheck } from "@designiq/content-core";
 import { AppError } from "@designiq/http-kit";
-import { newCmJson } from "@designiq/notations/templates";
+import { docCodecFor } from "@designiq/notations/codecs";
+import { newBoardText, newCmJson } from "@designiq/notations/templates";
 import { BpmnError } from "@miragon/bpmn-cli";
 import { checkModel } from "@miragon/design-iq-validator";
 
@@ -91,6 +96,7 @@ function toy(ownRules?: string[]): ModelEngine {
     const doc = JSON.parse(text) as CmDoc;
     const report = { created: [] as string[], changed: [] as string[], removed: [] as string[], notes: [] as string[] };
     const ids = { created: [] as string[], changed: [] as string[], removed: [] as string[] };
+    let garbled = false;
     ops.forEach((raw, i) => {
       const op = raw as Record<string, string>;
       switch (op.op) {
@@ -117,6 +123,10 @@ function toy(ownRules?: string[]): ModelEngine {
           // a label changed that no operation declares: an engine bug the safety net catches
           doc.contexts.find((c) => c.id === op.id)!.label = op.label!;
           break;
+        case "garble":
+          // an engine bug: a text no reader takes, so the safety net cannot compare it
+          garbled = true;
+          break;
         case "refuse":
           throw new EngineRefusal(op.code!, `op ${i} (refuse): the toy refuses`, op.category as RefusalCategory, {
             op: i,
@@ -126,7 +136,7 @@ function toy(ownRules?: string[]): ModelEngine {
           throw new EngineRefusal("usage", `op ${i}: unknown op`, "usage", { op: i });
       }
     });
-    const out = serialize(doc);
+    const out = garbled ? serialize(doc).slice(0, 40) : serialize(doc);
     return { text: out, unchanged: out === text, report, ids };
   };
   return {
@@ -148,6 +158,57 @@ function toy(ownRules?: string[]): ModelEngine {
 
 const REGISTRY: EngineRegistry = { "context-map": toy() };
 
+const BOARD_PATH = "maps/overview.board";
+const BOARD = docCodecFor("board")!;
+
+/** a board with the given elements, in its codec's canonical text */
+function board(elements: Record<string, Record<string, unknown>> = {}): string {
+  const { meta } = BOARD.decode(newBoardText("overview", "Overview"));
+  return BOARD.encode({ elements, meta });
+}
+
+/** a model node showing `file` */
+const modelNode = (file: string): Record<string, unknown> => ({
+  kind: "node",
+  type: "model",
+  file,
+  position: { x: 0, y: 0 },
+  size: { width: 800, height: 540 },
+});
+
+/**
+ * A toy board engine, so the gate meets a structured notation (a strict reader)
+ * and references by path: `show` adds a model node, `repeat` writes the last
+ * element's line twice (a text the board's reader refuses).
+ */
+const boardToy: ModelEngine = {
+  notation: "board",
+  catalog: { ops: [], kinds: {}, placement: [], ids: [], examples: [], refusals: [] },
+  layoutModes: [],
+  apply: async (text, ops) => {
+    const snapshot = BOARD.decode(text);
+    const report = { created: [] as string[], changed: [] as string[], removed: [] as string[], notes: [] as string[] };
+    const ids = { created: [] as string[], changed: [] as string[], removed: [] as string[] };
+    let repeat = false;
+    for (const raw of ops) {
+      const op = raw as Record<string, string>;
+      if (op.op === "show") {
+        snapshot.elements[op.id!] = modelNode(op.file!);
+        report.created.push(`model node ${op.id}`);
+        ids.created.push(op.id!);
+      } else if (op.op === "repeat") {
+        repeat = true;
+      }
+    }
+    const lines = BOARD.encode(snapshot).trimEnd().split("\n");
+    const out = `${(repeat ? [...lines, lines.at(-1)!] : lines).join("\n")}\n`;
+    return { text: out, unchanged: out === text, report, ids };
+  },
+  layout: async () => assert.fail("the toy board has no layout"),
+};
+
+const BOARD_REGISTRY: EngineRegistry = { board: boardToy };
+
 /** an engine that must not be asked: the dispatch sends a Context Map to the registry */
 const NO_BPMN: BpmnEngineRunner = {
   run: () => assert.fail("the BPMN engine was asked for a Context Map"),
@@ -161,17 +222,33 @@ interface MemoryIo extends ModelEditIo {
   refsAsked: number;
 }
 
-/** an in-memory map; the save gate is checkModel's, `coEdit` runs before each of the first `conflicts` writes */
+/** the listed models and the models folder the io answers by default: the map itself, in maps/ */
+const MAP_REFS: RefContext = {
+  models: [{ path: PATH, notation: "context-map", id: "conference" }],
+  modelsFolder: "maps",
+};
+
+/**
+ * An in-memory model; the save gate is checkModel's, `coEdit` runs before each of
+ * the first `conflicts` writes; `refs` and `modelIds` are what the repository
+ * lists (the map alone unless handed in).
+ */
 function memoryIo(
   text: string,
-  { conflicts = 0, coEdit = (t: string) => t }: { conflicts?: number; coEdit?: (t: string) => string } = {},
+  {
+    conflicts = 0,
+    coEdit = (t: string) => t,
+    refs = MAP_REFS,
+    modelIds = new Map([["context-map", new Set(["conference"])]]),
+  }: {
+    conflicts?: number;
+    coEdit?: (t: string) => string;
+    refs?: RefContext;
+    modelIds?: ReadonlyMap<string, ReadonlySet<string>>;
+  } = {},
 ): MemoryIo {
   let doc = text;
   let left = conflicts;
-  const refs: RefContext = {
-    models: [{ path: PATH, notation: "context-map", id: "conference" }],
-    modelsFolder: "maps",
-  };
   const gate = (path: string, content: string, lint: string | undefined): SaveCheck => {
     const findings = checkModel(content, { path }) ?? [];
     const errors = findings.filter((f) => f.severity === "ERROR").map((f) => f.message);
@@ -215,7 +292,7 @@ function memoryIo(
       io.checks.push(body.content);
       return gate(path, body.content, body.lint);
     },
-    modelIds: async () => new Map([["context-map", new Set(["conference"])]]),
+    modelIds: async () => modelIds,
     refs: async () => {
       io.refsAsked++;
       return refs;
@@ -371,6 +448,31 @@ test("an ERROR the change adds refuses <notation>-edit/invalid-model under lint 
   assert.deepEqual(out.save?.errors?.length, 1, "the save reports the whole document's errors");
 });
 
+test("errors the document had before refuse the save under 'block', listed as the change's preexisting ones, on the edit and its dry run", async () => {
+  // two contexts with one id: an ERROR before the change, which a title leaves alone
+  const broken = map([context("ctx_payments", "Payments"), context("ctx_payments", "Payments too")]);
+  const retitle = [{ op: "title", name: "Planner" }];
+  const expected =
+    "the save gate refuses a model with errors (lint 'block'), and the document had these before your change " +
+    "(your operations added none):\n" +
+    '- [context-map/schema] contexts.1.id: duplicate id "ctx_payments"; ids must be unique across contexts and ' +
+    "relationships\n" +
+    "Repair them in the same call (add the operations that fix them), or pass lint 'warn' if the user wants to " +
+    "save the model with its errors.";
+
+  const io = memoryIo(broken);
+  const e = await refused(edit(io, retitle));
+  assert.equal(e.code, "context-map-edit/invalid-model");
+  assert.equal(e.status, 422);
+  assert.equal(e.expose, true);
+  assert.equal(e.message, expected);
+  assert.equal(io.doc(), broken);
+
+  const dry = await edit(memoryIo(broken), retitle, { dryRun: true });
+  assert.ok(dry.ok && dry.dryRun && dry.wouldSave === false);
+  assert.equal(dry.refused, expected);
+});
+
 test("an added WARN is a [design-iq] line, unless the engine reports its rule family in its own words", async () => {
   const self = [{ op: "relate", id: "rel_self", from: "ctx_payments", to: "ctx_payments" }];
   const out = await edit(memoryIo(map()), self);
@@ -384,6 +486,37 @@ test("an added WARN is a [design-iq] line, unless the engine reports its rule fa
   });
   assert.ok(own.ok && own.written);
   assert.deepEqual(own.change.warnings, []);
+});
+
+test("the listed models and the models folder reach checkModel: a board node naming where a model was is refs/stale-path", async () => {
+  const io = memoryIo(board(), {
+    refs: {
+      models: [
+        { path: "maps/order-to-cash.bpmn", notation: "bpmn", id: "order-to-cash" },
+        { path: BOARD_PATH, notation: "board", id: "overview" },
+      ],
+      modelsFolder: "maps",
+    },
+    // the ids alone resolve the moved model: only the listed paths tell it moved
+    modelIds: new Map([
+      ["bpmn", new Set(["order-to-cash"])],
+      ["board", new Set(["overview"])],
+    ]),
+  });
+  const out = await editModel(
+    io,
+    BOARD_PATH,
+    [
+      { op: "show", id: "n_moved", file: "maps/old/order-to-cash.bpmn" },
+      { op: "show", id: "n_gone", file: "maps/gone.bpmn" },
+    ],
+    { registry: BOARD_REGISTRY, words: WORDS },
+  );
+  assert.ok(out.ok && out.written);
+  assert.deepEqual(out.change.warnings, [
+    "[design-iq] refs/dangling: board node n_gone shows bpmn 'gone', which is not a model in this repo (deleted or renamed?)",
+    "[design-iq] refs/stale-path: board node n_moved shows 'maps/old/order-to-cash.bpmn', which moved to 'maps/order-to-cash.bpmn'",
+  ]);
 });
 
 test("a gate refusal on attempt 2 is a conflict: the co-editor's change made the ops fail, not the caller", async () => {
@@ -462,6 +595,43 @@ test("the safety net refuses a change to the model graph that no operation decla
   assert.doesNotMatch(e.message, /Secret label|Payments/);
   assert.deepEqual(e.details, { ids: ["ctx_payments"] });
   assert.equal(io.writes, 0);
+});
+
+test("a structured notation's text its strict reader refuses is an engine bug: unexpected-change, whatever lint says", async () => {
+  for (const lint of ["block", "warn"] as const) {
+    for (const dryRun of [false, true]) {
+      const io = memoryIo(board({ n_first: modelNode("maps/conference.cm.json") }));
+      const e = await refused(
+        editModel(io, BOARD_PATH, [{ op: "show", id: "n_second", file: PATH }, { op: "repeat" }], {
+          registry: BOARD_REGISTRY,
+          words: WORDS,
+          lint,
+          dryRun,
+        }),
+      );
+      assert.equal(e.code, "board-edit/unexpected-change", `${lint} ${dryRun}`);
+      assert.equal(e.status, 500);
+      assert.equal(e.expose, true);
+      assert.equal(e.message, "the engine wrote a board text its reader refuses; nothing was written");
+      assert.equal(io.writes, 0);
+      assert.equal(io.checks.length, 0);
+    }
+  }
+});
+
+test("a text the gate cannot read before and after the change is refused, also under lint 'warn'", async () => {
+  const io = memoryIo(map());
+  const e = await refused(edit(io, [{ op: "title", name: "x" }, { op: "garble" }], { lint: "warn" }));
+  assert.equal(e.code, "context-map-edit/unexpected-change");
+  assert.equal(e.status, 500);
+  assert.equal(e.expose, true);
+  assert.equal(
+    e.message,
+    "the gate cannot read the model before and after the change, so it cannot check what the change did; " +
+      "nothing was written",
+  );
+  assert.equal(io.writes, 0);
+  assert.equal(io.doc(), map());
 });
 
 test("a nested field the serializer drops is a note with a count and no key name", async () => {
