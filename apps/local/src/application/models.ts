@@ -1,0 +1,322 @@
+/**
+ * The model use-cases of designIQ local (ADR 0010,
+ * docs/local-designiq-design.md#tools and #app-only-tools).
+ *
+ * App-only (the widget, key required; the only results that carry file text):
+ *   readModel     get_model_content  → ContentWire {repo, path, content, xml, baseVersion}
+ *   saveModel     save_model_content → {ok: true, …PutContentResultWire} or the conflict
+ *   modelVersion  model_version      → ModelVersionWire
+ * Model-visible (outlines, counts, ids, names and sanitized diagnostics only):
+ *   saveModelText the text lane's save (edit_text): the write path with lint
+ *                 "block" by default, findings and refusals sanitized, a conflict
+ *                 without the file's text
+ *   listModels    list_models: path, notation, name, a one-line summary, finding counts
+ *   createModel   create_model: a new model from the notation's template
+ *
+ * The wire shapes are the Live Host's (apps/live-host/src/http/mcp.ts), so the
+ * widgets run unchanged; `repo` is the root id (FolderAnswer.id).
+ */
+import type { SaveRefusal } from "@designiq/content-core";
+import type { ContentWire, ModelVersionWire, PutContentResultWire } from "@designiq/contracts/live-host";
+import { byExtension, modelStem, processIdFromName } from "@designiq/notations";
+import { deriveView } from "@designiq/notations/derive";
+import { extractModelGraph } from "@designiq/notations/extract";
+import { markdownSections } from "@designiq/notations/markdown";
+import { templateFor } from "@designiq/notations/templates";
+import { checkModel, type Finding } from "@miragon/design-iq-validator";
+
+import { ITEM_TEXT_CAP } from "../domain/outline/types.ts";
+import { Refusal } from "../domain/refusal.ts";
+import { diagnosticLine, diagnosticLines, outlineIds, sanitizeFindings } from "../domain/sanitize.ts";
+import type { Lint } from "../ports/content-store.ts";
+import type { RepoContext } from "./context.ts";
+
+/** get_model_content: the file's text, for the widget only */
+export async function readModel(ctx: RepoContext, path: string): Promise<ContentWire> {
+  const stored = await ctx.store.read(ctx.repo, path);
+  // `xml` is the deprecated alias of `content` (#154) the widgets still accept
+  return {
+    repo: ctx.id,
+    path: stored.path,
+    content: stored.content,
+    xml: stored.content,
+    baseVersion: stored.baseVersion,
+  };
+}
+
+/** save_model_content's answer, the Live Host's shape */
+export type SaveModelResult =
+  | ({ ok: true } & PutContentResultWire)
+  | { ok: false; conflict: true; path: string; currentContent: string; baseVersion: string; message: string };
+
+/**
+ * save_model_content: the widget's save, lint "warn" unless it says otherwise. A
+ * stale baseVersion is the conflict result (the widgets' "Load their version"
+ * card); a save gate refusal is a thrown Refusal whose `widgetMessage` is the
+ * validator's own text (the widget shows it to its user) and whose `message` is
+ * sanitized.
+ */
+export async function saveModel(
+  ctx: RepoContext,
+  req: { path: string; content: string; baseVersion: string; lint?: Lint },
+): Promise<SaveModelResult> {
+  const out = await ctx.store.save(ctx.repo, req.path, {
+    content: req.content,
+    baseVersion: req.baseVersion,
+    lint: req.lint ?? "warn",
+  });
+  if (out.ok) return { ok: true, ...out.result };
+  if ("conflict" in out) {
+    return {
+      ok: false,
+      conflict: true,
+      path: out.conflict.path,
+      currentContent: out.conflict.currentContent,
+      baseVersion: out.conflict.baseVersion,
+      message: out.conflict.error,
+    };
+  }
+  throw gateRefusal(req.path, req.content, out.refused, out.findings);
+}
+
+/** model_version: the file's current token, null when it is gone */
+export async function modelVersion(ctx: RepoContext, path: string): Promise<ModelVersionWire> {
+  return { repo: ctx.id, path, baseVersion: await ctx.store.version(ctx.repo, path) };
+}
+
+/** the text lane's save answer: what the model may see of it */
+export type SaveTextResult =
+  | { ok: true; path: string; baseVersion: string; warnings: string[]; errors?: string[] }
+  | { ok: false; conflict: true; path: string; baseVersion: string; message: string };
+
+/**
+ * The save of a text an AI edit computed (the text lane): lint "block" unless the
+ * caller passes "warn", the validator's findings as sanitized lines, a conflict
+ * without the file's text, a gate refusal as a Refusal with a sanitized message.
+ * `wardley` as SaveRequest.wardley.
+ */
+export async function saveModelText(
+  ctx: RepoContext,
+  req: { path: string; content: string; baseVersion: string; lint?: Lint; wardley?: "patch" | "as-is" },
+): Promise<SaveTextResult> {
+  const out = await ctx.store.save(ctx.repo, req.path, {
+    content: req.content,
+    baseVersion: req.baseVersion,
+    lint: req.lint ?? "block",
+    ...(req.wardley ? { wardley: req.wardley } : {}),
+  });
+  if (out.ok) {
+    const ids = idsOf(req.path, out.next);
+    const warnings = diagnosticLines(
+      out.findings.filter((f) => f.severity === "WARN"),
+      { ids, text: out.next },
+    );
+    const errors = diagnosticLines(
+      out.findings.filter((f) => f.severity === "ERROR"),
+      { ids, text: out.next },
+    );
+    return {
+      ok: true,
+      path: out.result.path,
+      baseVersion: out.result.baseVersion,
+      warnings,
+      ...(errors.length > 0 ? { errors } : {}),
+    };
+  }
+  if ("conflict" in out) {
+    return {
+      ok: false,
+      conflict: true,
+      path: out.conflict.path,
+      baseVersion: out.conflict.baseVersion,
+      message: `${out.conflict.path} changed on disk since your baseVersion; read its outline again and repeat the edit.`,
+    };
+  }
+  throw gateRefusal(req.path, req.content, out.refused, out.findings);
+}
+
+/** one row of list_models */
+export interface ModelSummary {
+  path: string;
+  /** the notation's registry id */
+  notation: string;
+  /** the model's own title (one line, at most ITEM_TEXT_CAP characters); null when it has none */
+  name: string | null;
+  /** one line of counts: "Process with 7 steps, 2 gateways" */
+  summary: string;
+  /** the validator's findings of the file */
+  errors: number;
+  warnings: number;
+}
+
+export interface ListModelsResult {
+  /** the root id */
+  repo: string;
+  root: string;
+  models: ModelSummary[];
+  /** files left out because a model listed first has their notation and stem */
+  duplicates: number;
+  /** why the models folder is not read */
+  refused?: string;
+}
+
+/** list_models: every model (of `notation`), with its name, a summary and finding counts */
+export async function listModels(ctx: RepoContext, opts: { notation?: string } = {}): Promise<ListModelsResult> {
+  const listing = await ctx.store.list(ctx.repo);
+  const context = { models: listing.models, modelsFolder: ctx.repo.models };
+  const models: ModelSummary[] = [];
+  for (const m of listing.models) {
+    if (opts.notation !== undefined && m.notation !== opts.notation) continue;
+    let text: string;
+    try {
+      text = (await ctx.store.read(ctx.repo, m.path)).content;
+    } catch (e) {
+      if (!(e instanceof Refusal)) throw e;
+      models.push({
+        path: m.path,
+        notation: m.notation,
+        name: null,
+        summary: `not readable: ${e.code}`,
+        errors: 0,
+        warnings: 0,
+      });
+      continue;
+    }
+    const findings = checkModel(text, { path: m.path, ...context }) ?? [];
+    models.push({
+      path: m.path,
+      notation: m.notation,
+      ...describe(m.path, m.notation, text),
+      errors: findings.filter((f) => f.severity === "ERROR").length,
+      warnings: findings.filter((f) => f.severity === "WARN").length,
+    });
+  }
+  return {
+    repo: ctx.id,
+    root: ctx.repo.root,
+    models,
+    duplicates: listing.duplicates.length,
+    ...(listing.refused !== undefined ? { refused: listing.refused } : {}),
+  };
+}
+
+export interface CreateModelResult {
+  /** the root id */
+  repo: string;
+  path: string;
+  notation: string;
+  baseVersion: string;
+  errors: number;
+  warnings: number;
+  /** the new model's findings, sanitized (a template validates clean, so normally none) */
+  diagnostics: string[];
+}
+
+/**
+ * create_model: a new model at `path` from its notation's template (all nine
+ * notations), titled `title` (the file stem when blank). Never over an existing
+ * file; through the save gate with lint "block".
+ */
+export async function createModel(ctx: RepoContext, req: { path: string; title?: string }): Promise<CreateModelResult> {
+  const notation = byExtension(req.path)?.id;
+  const stem = modelStem(req.path);
+  if (notation === undefined) {
+    throw new Refusal("path/not-a-model", `Refused: ${req.path} is not a model file of a registered notation.`);
+  }
+  const title = oneLine(req.title ?? "") || stem;
+  // the XML notations need an NCName id; links resolve by the file stem, never by this id
+  const content = templateFor(notation, processIdFromName(stem) || "model", title);
+  if (content === undefined)
+    throw new Refusal("create/no-template", `Refused: ${notation} models cannot be created here.`);
+  const out = await ctx.store.create(ctx.repo, req.path, content);
+  if (!out.ok) throw gateRefusal(req.path, content, out.refused, out.findings);
+  const { diagnostics, more } = sanitizeFindings(out.findings, { ids: idsOf(req.path, out.file.content) });
+  return {
+    repo: ctx.id,
+    path: out.file.path,
+    notation,
+    baseVersion: out.file.baseVersion,
+    errors: out.findings.filter((f) => f.severity === "ERROR").length,
+    warnings: out.findings.filter((f) => f.severity === "WARN").length,
+    diagnostics: [...diagnostics.map(diagnosticLine), ...(more > 0 ? [`+${more} more`] : [])],
+  };
+}
+
+// ── shared ──
+
+/** a save gate refusal as a Refusal: the sanitized message for the model, the raw one for a widget */
+export function gateRefusal(
+  path: string,
+  attempted: string,
+  refused: SaveRefusal,
+  findings: readonly Finding[] = [],
+): Refusal {
+  if (refused.code !== "content/invalid-model") {
+    return new Refusal(refused.code, `Refused: ${path}: ${refused.message}`, refused.message);
+  }
+  const ctx = { ids: idsOf(path, attempted), text: attempted };
+  const errors = findings.filter((f) => f.severity === "ERROR");
+  // the codec's strict read refuses without findings: its reason is one finding of its own
+  const raw =
+    errors.length > 0
+      ? errors
+      : [
+          {
+            severity: "ERROR" as const,
+            ruleId: `${byExtension(path)?.id ?? "model"}/parse`,
+            file: path,
+            message: refused.message,
+          },
+        ];
+  const listed = diagnosticLines(raw, ctx)
+    .map((l) => `- ${l}`)
+    .join("\n");
+  return new Refusal(
+    "content/invalid-model",
+    `Refused: ${path} would not pass the save gate:\n${listed}`,
+    refused.message,
+  );
+}
+
+/** the element ids the model's outline shows (the sanitizer keeps only these) */
+export function idsOf(path: string, text: string): Set<string> {
+  try {
+    return outlineIds(extractModelGraph(path, text));
+  } catch {
+    return new Set();
+  }
+}
+
+/** a free text as one line of at most ITEM_TEXT_CAP characters */
+function oneLine(value: string): string {
+  const line = value
+    // eslint-disable-next-line no-control-regex -- control characters are what this removes
+    .replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return line.length > ITEM_TEXT_CAP ? `${line.slice(0, ITEM_TEXT_CAP - 1)}…` : line;
+}
+
+/** the name and the one-line summary of a model, from what its outline shows */
+function describe(path: string, notation: string, text: string): { name: string | null; summary: string } {
+  const label = byExtension(path)?.label ?? notation;
+  if (notation === "markdown") {
+    const sections = markdownSections(text);
+    const title = sections.find((s) => s.level === 1)?.heading;
+    const headed = sections.filter((s) => s.level > 0).length;
+    return {
+      name: title ? oneLine(title) || null : null,
+      summary: `Document with ${headed} ${headed === 1 ? "section" : "sections"}`,
+    };
+  }
+  try {
+    const graph = extractModelGraph(path, text);
+    const view = graph ? deriveView(graph) : undefined;
+    if (view) return { name: view.name ? oneLine(view.name) || null : null, summary: oneLine(view.summary) };
+    if (graph)
+      return { name: null, summary: `${label} with ${graph.nodes.length} elements, ${graph.edges.length} edges` };
+  } catch {
+    /* a file that does not read: validate says why */
+  }
+  return { name: null, summary: `${label} that does not read; validate says why` };
+}

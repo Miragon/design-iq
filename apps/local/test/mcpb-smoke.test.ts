@@ -1,0 +1,321 @@
+/**
+ * The built .mcpb as Claude Desktop runs it (scripts/build-mcpb.ts): unpacked with
+ * @anthropic-ai/mcpb's own unpacker into a folder with a space in its path, started
+ * with the manifest's command line (`node ${__dirname}/server/index.js --kind mcpb`)
+ * on a temp copy of process-documentation (DESIGNIQ_ROOT), and driven over stdio the
+ * way the host and a modeler do: initialize with the MCP Apps extension, tools/list,
+ * list_models, get_outline of a BPMN process (the bundled BPMN worker) and a Wardley
+ * Map, open_modeler with its hint and resource, the ui:// resource with the boot in
+ * place, get_model_content with the widget key, a save_model_content round trip,
+ * edit_model on BPMN, edit_text on Wardley, the decision tests (the lazily loaded
+ * @designiq/decisions, inferno's production build) and validate. Then the sweep: no
+ * model-visible result carries a canary, the key or file syntax, and stdout carried
+ * the protocol only.
+ *
+ * It runs when apps/local/dist/design-iq-local.mcpb exists and skips otherwise:
+ *
+ *   pnpm --filter @designiq/web build && pnpm --filter @miragon/design-iq-local build:mcpb
+ *
+ * DESIGNIQ_SMOKE_NODE names another node binary to run the bundle with (Node 20, the
+ * manifest's floor). A failing assertion names the step, never a canary or the key.
+ */
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { join, relative } from "node:path";
+import { after, before, test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { baseVersionOf } from "@designiq/content-core";
+import { WIDGET_FILES } from "@designiq/mcp-kit/widgets";
+
+import { rootIdOf } from "../src/domain/folder.ts";
+import { OUTLINE_BUDGET } from "../src/domain/outline/types.ts";
+import { canary } from "./fixtures.ts";
+import { APP_ONLY, exampleCopy, FILE_SYNTAX, leaks, OPEN_TOOLS, type Recorded, Session } from "./mcp-session.ts";
+import { tempDir } from "./temp-dir.ts";
+
+const APP = fileURLToPath(new URL("..", import.meta.url));
+const BUNDLE = join(APP, "dist/design-iq-local.mcpb");
+const SKIP = existsSync(BUNDLE)
+  ? false
+  : "no apps/local/dist/design-iq-local.mcpb: pnpm --filter @miragon/design-iq-local build:mcpb builds it";
+const NODE = process.env.DESIGNIQ_SMOKE_NODE?.trim() || process.execPath;
+const REPO = fileURLToPath(new URL("../../..", import.meta.url));
+
+const BPMN = "processes/order-to-cash.bpmn";
+const DMN = "processes/credit-limit-check.dmn";
+const OWM = "processes/tea.owm";
+
+interface Manifest {
+  manifest_version: string;
+  name: string;
+  display_name: string;
+  version: string;
+  server: { type: string; entry_point: string; mcp_config: { command: string; args: string[] } };
+  tools: Array<{ name: string; description: string }>;
+  user_config?: unknown;
+  compatibility: { runtimes: { node: string } };
+}
+
+const recorded: Recorded[] = [];
+const hidden = { bpmn: canary(), owm: canary() };
+/** answers exempt from the bracket check: a Wardley element's own DSL line, the DMN tools' JSON */
+const bounded = new Set<string>();
+let install = "";
+let manifest: Manifest;
+let content = "";
+let rootId = "";
+let s: Session;
+
+const disk = (path: string): string => readFileSync(join(content, path), "utf8");
+const sizeOf = (dir: string): number =>
+  readdirSync(dir, { withFileTypes: true }).reduce(
+    (sum, e) => sum + (e.isDirectory() ? sizeOf(join(dir, e.name)) : statSync(join(dir, e.name)).size),
+    0,
+  );
+
+before(async () => {
+  if (SKIP) return;
+  install = join(tempDir("designiq-mcpb-"), "Claude Extensions", "design-iq-local");
+  mkdirSync(install, { recursive: true });
+  const { unpackExtension } = await import("@anthropic-ai/mcpb");
+  assert.equal(await unpackExtension({ mcpbPath: BUNDLE, outputDir: install, silent: true }), true, "unpacked");
+  manifest = JSON.parse(readFileSync(join(install, "manifest.json"), "utf8")) as Manifest;
+
+  content = exampleCopy();
+  writeFileSync(
+    join(content, BPMN),
+    disk(BPMN).replace("?>\n", () => `?>\n<!-- ${hidden.bpmn} -->\n`),
+  );
+  writeFileSync(
+    join(content, OWM),
+    `${readFileSync(join(REPO, "packages/notations/test/fixtures/tea.owm"), "utf8")}// ${hidden.owm}\n`,
+  );
+  rootId = rootIdOf(realpathSync.native(content));
+  const args = manifest.server.mcp_config.args.map((a) => a.split("${__dirname}").join(install));
+  s = await Session.open("mcpb bundle", recorded, {
+    kind: "mcpb",
+    ui: true,
+    env: { DESIGNIQ_ROOT: content },
+    launch: { command: NODE, args },
+  });
+});
+
+after(async () => {
+  await s?.close().catch(() => undefined);
+});
+
+test(
+  "the manifest: 0.3, design-iq-local at the package's version, node server/index.js --kind mcpb",
+  { skip: SKIP },
+  (t) => {
+    const pkg = JSON.parse(readFileSync(join(APP, "package.json"), "utf8")) as { version: string };
+    assert.equal(manifest.manifest_version, "0.3");
+    assert.equal(manifest.name, "design-iq-local");
+    assert.equal(manifest.display_name, "designIQ local");
+    assert.equal(manifest.version, pkg.version);
+    assert.equal(manifest.server.type, "node");
+    assert.equal(manifest.server.entry_point, "server/index.js");
+    assert.deepEqual(manifest.server.mcp_config, {
+      command: "node",
+      args: ["${__dirname}/server/index.js", "--kind", "mcpb"],
+    });
+    assert.equal(manifest.compatibility.runtimes.node, ">=20.0.0");
+    assert.equal(manifest.user_config, undefined, "no folder is asked at install time");
+    const files = (dir: string): string[] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+        e.isDirectory() ? files(join(dir, e.name)) : [relative(install, join(dir, e.name)).split("\\").join("/")],
+      );
+    const shipped = files(install)
+      .filter((f) => !f.startsWith("server/.designiq-widget-key"))
+      .sort();
+    assert.deepEqual(
+      shipped,
+      [
+        "manifest.json",
+        "server/engine-worker.js",
+        "server/index.js",
+        "server/package.json",
+        ...WIDGET_FILES.map((f) => `server/widgets/${f}`),
+      ].sort(),
+      "the bundle holds the server, its BPMN worker and the seven widgets, nothing else",
+    );
+    t.diagnostic(`packed ${statSync(BUNDLE).size} bytes, unpacked ${sizeOf(install)} bytes`);
+  },
+);
+
+test(
+  "initialize and tools/list: the model-visible tools the manifest lists, the five app-only ones, seven widgets",
+  { skip: SKIP },
+  async () => {
+    assert.equal(s.client.getServerVersion()?.name, "designiq-local");
+    assert.equal(s.client.getServerVersion()?.title, manifest.display_name, "one name: serverInfo as the manifest");
+    assert.equal(s.client.getServerVersion()?.version, manifest.version);
+    assert.ok((s.client.getInstructions() ?? "").length > 200, "the server instructions");
+    const { tools } = await s.client.listTools();
+    const app = tools.filter((t) =>
+      ((t._meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility ?? []).includes("app"),
+    );
+    assert.deepEqual(app.map((t) => t.name).sort(), [...APP_ONLY].sort(), "the app-only tools");
+    assert.deepEqual(
+      tools.filter((t) => !app.includes(t)).map((t) => t.name),
+      manifest.tools.map((t) => t.name),
+      "the manifest lists the model-visible tools",
+    );
+    assert.equal(s.resources.size, 7, "seven widget resources");
+    assert.match(s.key ?? "", /^[0-9a-f]{64}$/, "the widget key from the resources");
+    assert.ok(
+      s.stderr.some((l) => /modeler widgets: 7 of 7 from .*server[/\\]widgets/.test(l)),
+      "the widgets come from the bundle",
+    );
+    const node = spawnSync(NODE, ["--version"], { encoding: "utf8" }).stdout.trim();
+    const ready = `ready: kind mcpb (--kind mcpb), version ${manifest.version}, node ${node};`;
+    assert.ok(
+      s.stderr.some((l) => l.includes(ready)),
+      `the bundle runs on ${node}`,
+    );
+  },
+);
+
+test(
+  "list_models and get_outline of a BPMN process (the bundled worker) and a Wardley Map",
+  { skip: SKIP },
+  async () => {
+    const listed = await s.call("list_models");
+    assert.equal(listed.isError, false, "list_models answered");
+    const paths = (listed.structured?.models as Array<{ path: string }>).map((m) => m.path);
+    for (const p of [BPMN, DMN, OWM]) assert.ok(paths.includes(p), `list_models lists ${p}`);
+    const bpmn = await s.call("get_outline", { path: BPMN });
+    assert.equal(bpmn.isError, false, "bpmn outline answered");
+    assert.match(bpmn.text, /^process \S+ /m, "bpmn outline: the engine's show lines");
+    assert.ok(Buffer.byteLength(bpmn.text) <= OUTLINE_BUDGET + 512, "bpmn outline within its budget");
+    const owm = await s.call("get_outline", { path: OWM });
+    assert.equal(owm.isError, false, "wardley outline answered");
+    assert.match(owm.text, /evo \d/, "wardley outline: evolution spelled out");
+  },
+);
+
+test(
+  "open_modeler: the hint, the root id and the resource; the ui:// resource with the boot and the key",
+  { skip: SKIP },
+  async () => {
+    const opened = await s.call("open_modeler", { path: BPMN });
+    assert.equal(opened.isError, false, "open_modeler answered");
+    assert.match(opened.text, /^Opened processes\/order-to-cash\.bpmn \(BPMN 2\.0, \d+ lines\)/, "the header line");
+    assert.match(opened.text, /The modeler shows beside the chat if this app renders MCP Apps/, "the hint: may show");
+    assert.equal(opened.structured?.modeler, "may-show", "the hint in structuredContent");
+    assert.equal(opened.meta?.["designiq/repo"], rootId, "the root id in _meta");
+    const { tools } = await s.client.listTools();
+    const uri = (tools.find((t) => t.name === "open_modeler")?._meta as { ui?: { resourceUri?: string } } | undefined)
+      ?.ui?.resourceUri;
+    assert.match(uri ?? "", /^ui:\/\/designiq-local\/[a-z-]+-[0-9a-f]{8}\.html$/, "open_modeler names its resource");
+    const read = await s.client.readResource({ uri: uri! });
+    const first = read.contents[0] as { mimeType?: string; text?: string };
+    assert.equal(first.mimeType, "text/html;profile=mcp-app");
+    const html = first.text ?? "";
+    assert.ok(html.length > 100_000, "the real modeler, not a placeholder");
+    assert.ok(!html.includes('"__DESIGNIQ_BOOT__"'), "the marker is gone");
+    const literal = /window\.DESIGNIQ_BOOT = ("(?:[^"\\]|\\.)*");/.exec(html)?.[1];
+    assert.ok(literal, "a boot string");
+    const boot = JSON.parse(JSON.parse(literal)) as Record<string, unknown>;
+    assert.deepEqual(boot, { readonly: false, local: true, widgetKey: s.key }, "the local boot with the key");
+    for (const t of OPEN_TOOLS)
+      assert.ok(
+        tools.some((x) => x.name === t),
+        `${t} is registered`,
+      );
+  },
+);
+
+test(
+  "the modeler's read and save with the key, then edit_model on BPMN and edit_text on Wardley",
+  { skip: SKIP },
+  async () => {
+    const read = await s.app<{ content: string; baseVersion: string; repo: string }>("get_model_content", {
+      path: BPMN,
+    });
+    assert.equal(read.content, disk(BPMN), "get_model_content: the file");
+    assert.equal(read.baseVersion, baseVersionOf(disk(BPMN)), "get_model_content: its version");
+    assert.equal(read.repo, rootId, "get_model_content: the root id");
+    const changed = read.content.replace(/name="Validate order"/, 'name="Check the order"');
+    assert.notEqual(changed, read.content, "fixture: a task to rename");
+    const saved = await s.app<{ ok: boolean; baseVersion: string }>("save_model_content", {
+      repo: rootId,
+      path: BPMN,
+      content: changed,
+      baseVersion: read.baseVersion,
+    });
+    assert.equal(saved.ok, true, "save_model_content: saved");
+    assert.equal(disk(BPMN), changed, "save_model_content: on disk");
+    const version = await s.app<{ baseVersion: string | null }>("model_version", { repo: rootId, path: BPMN });
+    assert.equal(version.baseVersion, saved.baseVersion, "model_version: the saved version");
+    const stale = await s.app<{ ok: boolean; conflict?: boolean }>("save_model_content", {
+      repo: rootId,
+      path: BPMN,
+      content: read.content,
+      baseVersion: read.baseVersion,
+    });
+    assert.equal(stale.conflict, true, "save_model_content on the old version: the conflict");
+
+    const edited = await s.call("edit_model", {
+      path: BPMN,
+      ops: [{ op: "add", kind: "userTask", name: "Pack goods", after: "Task_fulfill_order" }],
+    });
+    assert.equal(edited.isError, false, "edit_model answered");
+    assert.equal(edited.structured?.written, true, "edit_model: written");
+    assert.match(disk(BPMN), /name="Pack goods"/, "edit_model: on disk");
+
+    const element = await s.call("get_outline", { path: OWM, view: { kind: "element", id: "Public" } });
+    bounded.add(element.raw);
+    const line = /^\s+L\d+: (.*)$/m.exec(element.text)?.[1];
+    assert.ok(line, "the element's DSL line");
+    const text = await s.call("edit_text", { path: OWM, find: line, replace: `${line}\ncomponent Milk [0.6, 0.5]` });
+    assert.equal(text.isError, false, "edit_text answered");
+    assert.deepEqual(
+      (text.structured as { report: { added: string[] } }).report.added,
+      ["Milk"],
+      "edit_text: the report",
+    );
+    assert.match(disk(OWM), /^component Milk \[0\.6, 0\.5\]$/m, "edit_text: on disk");
+  },
+);
+
+test(
+  "the decision tests and validate: @designiq/decisions loads in the bundle, stdout stays the protocol",
+  { skip: SKIP },
+  async () => {
+    const run = await s.call("run_decision_tests", { path: DMN });
+    bounded.add(run.raw);
+    assert.equal(run.isError, false, "run_decision_tests answered");
+    const ran = JSON.parse(run.text) as { cases: Array<{ status: string }> };
+    assert.ok(ran.cases.length > 0 && ran.cases.every((c) => c.status === "pass"), "the stored cases pass");
+    const checked = await s.call("validate");
+    assert.equal(checked.isError, false, "validate answered");
+    assert.equal(checked.structured?.errors, 0, "validate: no errors after the edits");
+    assert.deepEqual(s.protocolErrors, [], "stdout carried JSON-RPC only");
+  },
+);
+
+test(
+  "the sweep: no model-visible result carries a canary, the key or file syntax; stderr no stack",
+  { skip: SKIP },
+  () => {
+    assert.ok(recorded.filter((r) => r.visible).length >= 8, "the sweep has results to look at");
+    const secrets = [...Object.values(hidden), s.key ?? "no key"];
+    assert.deepEqual(leaks(recorded, secrets), [], "a canary or the key in a model-visible result");
+    const brackets = FILE_SYNTAX.filter((n) => n instanceof RegExp);
+    const syntax = FILE_SYNTAX.filter((n) => !(n instanceof RegExp));
+    assert.deepEqual(leaks(recorded, syntax), [], "file syntax in a model-visible result");
+    assert.deepEqual(
+      leaks(
+        recorded.filter((r) => !bounded.has(r.text)),
+        brackets,
+      ),
+      [],
+      "coordinate brackets outside an element's own DSL line",
+    );
+    const bad = s.stderr.filter((line) => secrets.some((x) => line.includes(x)) || /^\s+at /.test(line));
+    assert.equal(bad.length, 0, "stderr carries a canary, the key or a stack");
+  },
+);

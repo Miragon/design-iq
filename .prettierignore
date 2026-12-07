@@ -31,6 +31,10 @@ packages/validator/schemas/
 
 # build outputs / caches
 apps/web/dist/
+# the .mcpb staging folder, the .mcpb and the plugin zip (pnpm --filter @miragon/design-iq-local
+# build:mcpb, build:plugin-zip);
+# git ignores it through apps/local/.gitignore, which prettier does not read
+apps/local/dist/
 apps/vscode/out/
 apps/vscode/.vscode-test/
 process-documentation/.vitepress/cache/

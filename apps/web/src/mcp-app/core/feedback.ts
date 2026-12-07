@@ -250,8 +250,17 @@ export interface StateCopy {
   role: "status" | "alert";
 }
 
-/** the §5.3 copy — `name` is the stem from the tool input (never "Loading…") */
-export function stateCopy(card: { kind: StateCardKind; name?: string | undefined }, notationLabel: string): StateCopy {
+/**
+ * The §5.3 copy — `name` is the stem from the tool input (never "Loading…").
+ * `local`: designIQ local serves the widget from a folder on the user's
+ * computer, so there is no designIQ app to open the model in, and no
+ * connector: the assistant opens the model again.
+ */
+export function stateCopy(
+  card: { kind: StateCardKind; name?: string | undefined },
+  notationLabel: string,
+  local = false,
+): StateCopy {
   const name = card.name?.trim() || "the model";
   const alert = (title: string, help?: string): StateCopy => ({
     title,
@@ -267,7 +276,10 @@ export function stateCopy(card: { kind: StateCardKind; name?: string | undefined
     case "no-input":
       return alert(
         "No model received",
-        "Your chat client did not send this widget its input. Open the connector in claude.ai or Claude Desktop.",
+        // designIQ local has no connector and no claude.ai: its modeler opens when the assistant opens a model
+        local
+          ? "Your chat client did not tell this widget which model to open. Ask the assistant to open the model again."
+          : "Your chat client did not send this widget its input. Open the connector in claude.ai or Claude Desktop.",
       );
     case "no-repo":
       return alert("This widget was opened without a repository", "Ask the assistant to open the model again.");
@@ -277,7 +289,9 @@ export function stateCopy(card: { kind: StateCardKind; name?: string | undefined
       return alert(
         `Could not load ${name}`,
         // no guessed cause: the card shows designIQ's own reason right below
-        "designIQ did not return the model. Its reason is below; try again, or open the model in designIQ.",
+        local
+          ? "designIQ did not return the model. Its reason is below; try again, or ask the assistant to open it again."
+          : "designIQ did not return the model. Its reason is below; try again, or open the model in designIQ.",
       );
     case "import-failed":
       return alert(`${name} could not be displayed`);
@@ -285,7 +299,34 @@ export function stateCopy(card: { kind: StateCardKind; name?: string | undefined
       return alert(`The ${notationLabel} modeler could not start`);
     case "frozen-failed":
       return alert("This copy is inactive", "A newer widget in this chat owns this model.");
+    case "open-refused":
+      return alert(
+        `Could not open ${name}`,
+        "designIQ refused to open it, so this modeler shows and saves nothing. Its reason is below; ask the assistant to open the right file.",
+      );
   }
+}
+
+/** the status line when no tool input arrived in time (shell.ts wireApp), true in each mode like the card */
+export function noInputStatus(local: boolean): string {
+  return local
+    ? "No tool input received. Ask the assistant to open the model again."
+    : "No tool input received — open this connector in claude.ai or Claude Desktop.";
+}
+
+/**
+ * Where a toast sends the user when the widget cannot do something itself: the
+ * model in designIQ, or with designIQ local, where the model is, the file in
+ * the user's folder, which the user (never the assistant) may open.
+ */
+export function elsewhereDetail(what: "export" | "fix", local: boolean): string {
+  if (what === "export")
+    return local
+      ? "The model is a file in your folder: open it there with an app that exports it."
+      : "Open the model in designIQ to export it.";
+  return local
+    ? "Open the file in an editor on your computer and fix it there."
+    : "Open the model in designIQ and fix it there.";
 }
 
 export type StateActionId = "retry" | "open" | "ask";

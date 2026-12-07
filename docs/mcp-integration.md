@@ -46,6 +46,16 @@ Mermaid diagram goes (a `mermaid` fence in a document; a model of any notation i
 created, never redrawn in Mermaid), the tools that work for every notation (start with
 `list_models`; on the Live Host, `list_repos` first), and where BPMN and DMN go deeper.
 
+A third server is in the works: **designIQ local** (`apps/local`,
+[ADR 0010](adr/0010-local-designiq.md)), a stdio server on the content repository open on your own
+computer, without login, git or live sync. It reads every notation as outlines, edits BPMN with
+operations and Wardley Maps, Event Storming boards and Markdown with exact replacements, validates,
+and opens the seven modelers in Claude Desktop. Unlike the two above, it never hands a model
+file's text to the model: the modelers load and save the file themselves. It ships as a Claude
+Desktop extension (`.mcpb`) and a Claude Code plugin, and is not published to npm yet;
+[its README](https://github.com/Miragon/design-iq/blob/main/apps/local/README.md) says how to build
+and install it.
+
 ## Connect an AI client
 
 The Live Host's endpoint is `https://<host>/mcp`. In the web app, **Connect an AI client** on the

@@ -1,0 +1,209 @@
+/**
+ * get_outline (ADR 0010, docs/local-designiq-design.md#tools, #outline-budget):
+ * a model as compact text within its budget, never its file. BPMN's outline is
+ * the BPMN engine's (bpmn-cli `show` or `find` lines, @designiq/model-engines
+ * outlineProcess, on the process's one shared engine), in local words and cut to
+ * the budget by fitBudget; every other notation is rendered by the outline
+ * module (domain/outline). Every result names the file's version, the token
+ * edit_text and edit_model take as `baseVersion`.
+ *
+ * The two bounded views that carry file text are the outline module's: one
+ * Markdown section per call (view section) and one Wardley or Event Storming
+ * element's own DSL lines (view element). BPMN has neither.
+ */
+import {
+  type BpmnEngineRunner,
+  type EngineResults,
+  outlineProcess,
+  type OutlineRequest,
+} from "@designiq/model-engines";
+import { byExtension, byId } from "@designiq/notations";
+import { deriveView } from "@designiq/notations/derive";
+import { extractModelGraph } from "@designiq/notations/extract";
+
+import { cutLongNames } from "../domain/bpmn-names.ts";
+import { type EngineSeen, withoutVendorValues } from "../domain/bpmn-vendor.ts";
+import { engineOutlineLines } from "../domain/engine-words.ts";
+import {
+  cut,
+  CUT_NOTE,
+  ELEMENT_TEXT_CAP,
+  fitBudget,
+  outline,
+  OUTLINE_BUDGET,
+  type OutlineView,
+  utf8Bytes,
+} from "../domain/outline/index.ts";
+import { countsLine } from "../domain/outline/outline.ts";
+import { Refusal } from "../domain/refusal.ts";
+import { asRefusal } from "./bpmn.ts";
+import { bpmnEditIo } from "./bpmn-io.ts";
+import type { RepoContext } from "./context.ts";
+import { idsOf } from "./models.ts";
+
+export interface OutlineAnswer {
+  path: string;
+  /** the notation's registry id */
+  notation: string;
+  /** the view's kind */
+  view: OutlineView["kind"];
+  /** the outline: a header line, the version line, then the body */
+  text: string;
+  /** whether the budget cut something ("+N more …" is then the last line) */
+  truncated: boolean;
+  counts: Record<string, number>;
+  /** the file's token, for edit_text's and edit_model's `baseVersion` */
+  baseVersion: string;
+}
+
+/** the line after the header that names the version */
+const versionLine = (baseVersion: string): string => `baseVersion ${baseVersion}`;
+
+/** the version line inserted after the header line */
+function withVersion(text: string, baseVersion: string): string {
+  const at = text.indexOf("\n");
+  return at === -1
+    ? `${text}\n${versionLine(baseVersion)}`
+    : `${text.slice(0, at)}\n${versionLine(baseVersion)}${text.slice(at)}`;
+}
+
+/** the outline of one model in one view */
+export async function getOutline(
+  ctx: RepoContext,
+  engine: BpmnEngineRunner,
+  req: { path: string; view?: OutlineView },
+): Promise<OutlineAnswer> {
+  const view = req.view ?? { kind: "overview" };
+  const notation = byExtension(req.path)?.id;
+  if (notation === "bpmn") return bpmnOutline(ctx, engine, req.path, view);
+  const stored = await ctx.store.read(ctx.repo, req.path);
+  // the version line is part of the result: the budget and a section's page hold with its bytes
+  const reserved = utf8Bytes(versionLine(stored.baseVersion)) + 1;
+  const result = outline({ notation: notation ?? "", path: stored.path, text: stored.content, view, reserved });
+  if (!result.ok) throw new Refusal(result.code, result.message);
+  return {
+    path: stored.path,
+    notation: notation ?? "",
+    view: view.kind,
+    text: withVersion(result.text, stored.baseVersion),
+    truncated: result.truncated,
+    counts: { ...result.counts },
+    baseVersion: stored.baseVersion,
+  };
+}
+
+/** a line of the engine's outline cut to `cap` characters, its indentation (the structure) kept */
+function capLine(line: string, cap: number): string {
+  const points = Array.from(line);
+  return points.length <= cap ? line : `${points.slice(0, cap - 1).join("")}…`;
+}
+
+/** the engine's request for a view; rules and section have no BPMN counterpart */
+function bpmnRequest(path: string, view: OutlineView): OutlineRequest {
+  const clamp = (depth: number | undefined): number => Math.min(3, Math.max(1, Math.trunc(depth ?? 1)));
+  switch (view.kind) {
+    case "overview":
+      return {};
+    case "element":
+      return { element: view.id };
+    case "around":
+      return { around: view.id, depth: clamp(view.depth) };
+    case "scope":
+      return { scope: view.id };
+    case "find":
+      return { find: view.text };
+    case "rules":
+      throw new Refusal(
+        "outline/view-not-supported",
+        `View rules applies to a decision (DMN); ${path} is a BPMN process.`,
+      );
+    case "section":
+      throw new Refusal(
+        "outline/view-not-supported",
+        `View section applies to a Markdown document; ${path} is a BPMN process.`,
+      );
+  }
+}
+
+/** BPMN: the engine's outline in local words, the save gate's verdict in one line, cut to the budget */
+async function bpmnOutline(
+  ctx: RepoContext,
+  engine: BpmnEngineRunner,
+  path: string,
+  view: OutlineView,
+): Promise<OutlineAnswer> {
+  const request = bpmnRequest(path, view);
+  const io = bpmnEditIo(ctx);
+  // the engine reads the file through `io`: what it read gives the counts and the ids the sanitizer keeps
+  let read: { path: string; content: string; baseVersion: string } | undefined;
+  // and what it saw (show's view, find's hits) names the vendor attributes and extension elements
+  let seen: EngineSeen | undefined;
+  const watched: BpmnEngineRunner = {
+    async run(task, owner) {
+      const result = await engine.run(task, owner);
+      if (task.kind === "show") seen = { view: (result as EngineResults["show"]).view };
+      if (task.kind === "find") seen = { hits: (result as EngineResults["find"]).hits };
+      return result;
+    },
+  };
+  const wire = await asRefusal(() =>
+    outlineProcess(
+      {
+        read: async (p) => (read = await io.read(p)),
+        write: (p, body) => io.write(p, body),
+        check: (p, body) => io.check(p, body),
+        modelIds: () => io.modelIds(),
+        engine: watched,
+      },
+      path,
+      request,
+    ),
+  );
+  const text = read?.content ?? "";
+  const counts = bpmnCounts(path, text);
+  const gate = wire.saveGate;
+  const errors = gate && "errors" in gate ? (gate.errors?.length ?? 0) : 0;
+  const warnings = gate && "warnings" in gate ? gate.warnings.length : 0;
+  const gateLine =
+    gate && "refused" in gate
+      ? "save gate: refuses this file as it is (validate says why)"
+      : `save gate: ${errors} ${errors === 1 ? "error" : "errors"}, ${warnings} ${warnings === 1 ? "warning" : "warnings"}` +
+        (errors + warnings > 0 ? " (validate lists them)" : "") +
+        (errors > 0 ? "; an edit saves only without errors unless lint is warn" : "");
+  const label = byId("bpmn")?.label ?? "BPMN";
+  const header = `${cut(wire.path, 300)} · ${label} · ${countsLine(counts)}`;
+  // a name longer than ITEM_TEXT_CAP is cut in every view but element, which shows it whole
+  const named = cutLongNames(withoutVendorValues(wire.outline, seen), seen);
+  const lines = [
+    versionLine(wire.baseVersion),
+    gateLine,
+    ...engineOutlineLines(named.text, idsOf(path, text)).map((l) => capLine(l, ELEMENT_TEXT_CAP)),
+    ...(named.cut ? [CUT_NOTE] : []),
+  ];
+  const fitted = fitBudget(header, lines, OUTLINE_BUDGET);
+  return {
+    path: wire.path,
+    notation: "bpmn",
+    view: view.kind,
+    text: fitted.text,
+    truncated: fitted.truncated,
+    counts: { ...counts, errors, warnings },
+    baseVersion: wire.baseVersion,
+  };
+}
+
+/** a process's counts as its derived view has them (steps, events, gateways, flows, roles) */
+function bpmnCounts(path: string, text: string): Record<string, number> {
+  try {
+    const graph = extractModelGraph(path, text);
+    const stats = graph ? deriveView(graph)?.stats : undefined;
+    if (stats)
+      return Object.fromEntries(Object.entries(stats).filter(([, v]) => typeof v === "number")) as Record<
+        string,
+        number
+      >;
+  } catch {
+    /* a file the extractor cannot read: the engine's outline says so */
+  }
+  return {};
+}

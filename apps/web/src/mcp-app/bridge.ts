@@ -16,9 +16,17 @@
  * tools/list over the app bridge, so absence is detected on the first call —
  * `isMissingTool` separates "capability absent" (hide the UI) from a real
  * tracker error (show it; those messages are actionable).
+ *
+ * designIQ local (ADR 0010) serves the same widgets from a stdio server on a
+ * folder. Its boot payload sets `local` and a `widgetKey`, which every
+ * app-only call (APP_ONLY_TOOLS) carries; it registers no todo tools and no
+ * mint_ws_ticket, and the widget never calls them there (core/local.ts
+ * widgetPlan). The model hears of a save in one bounded line (savedReport).
  */
 import type {
   ContentWire,
+  LocalAppCallArgs,
+  ModelVersionWire,
   PutContentResultWire,
   TodoElementWire,
   TodoWire,
@@ -66,42 +74,95 @@ export type SaveResult = ({ ok: true } & PutContentResultWire) | SaveConflict;
  *  A parsed payload WITHOUT publicUrl (older Live Host) keeps it absent — the
  *  "Open in designIQ" button hides rather than dead-link. */
 export function bootConfig(): BootConfig {
-  const raw = (window as { DESIGNIQ_BOOT?: unknown }).DESIGNIQ_BOOT;
+  return parseBootConfig((window as { DESIGNIQ_BOOT?: unknown }).DESIGNIQ_BOOT, window.location.origin);
+}
+
+/** bootConfig's rule on the raw marker value, each field taken only with its
+ *  own type. A local boot (designIQ local) never has a deep-link base: there
+ *  is no web app to open, and the sandbox origin would be a dead link. */
+export function parseBootConfig(raw: unknown, origin: string): BootConfig {
   if (typeof raw === "string" && !raw.startsWith("__")) {
+    let parsed: unknown;
     try {
-      return JSON.parse(raw) as BootConfig;
+      parsed = JSON.parse(raw);
     } catch {
       /* fall through to the default */
     }
+    if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const p = parsed as Record<string, unknown>;
+      const local = p.local === true;
+      return {
+        readonly: p.readonly === true,
+        ...(typeof p.publicUrl === "string" && !local ? { publicUrl: p.publicUrl } : {}),
+        ...(typeof p.widgetKey === "string" && p.widgetKey !== "" ? { widgetKey: p.widgetKey } : {}),
+        ...(local ? { local: true } : {}),
+      };
+    }
   }
-  return { readonly: false, publicUrl: window.location.origin };
+  return { readonly: false, publicUrl: origin };
 }
 
 /** inline + fullscreen; NO auto-resize — the widget declares its inline
  *  height after connect and re-declares it only when the frame crosses 600px
  *  wide or returns to inline (core/host-context.ts planInlineHeight, spec
  *  §2.6); cards, toasts and panels float over the canvas instead of growing
- *  the frame */
-export function makeApp(): App {
-  return new App(
+ *  the frame. The boot's widget key (designIQ local) rides along on every
+ *  app-only call this App makes. */
+export function makeApp(boot?: Pick<BootConfig, "widgetKey">): App {
+  const app = new App(
     { name: "designiq-modeler", version: "1.0.0" },
     { availableDisplayModes: ["inline", "fullscreen"] },
     { autoResize: false },
   );
+  bindWidgetKey(app, boot?.widgetKey);
+  return app;
+}
+
+/** the tools a designIQ local server registers with `visibility: ["app"]`:
+ *  the host hides them from the model, and the server refuses a call without
+ *  the widget key, because only they carry file text (ADR 0010) */
+export const APP_ONLY_TOOLS: ReadonlySet<string> = new Set([
+  "get_model_content",
+  "save_model_content",
+  "model_version",
+  "get_decision_tests",
+  "save_decision_tests",
+]);
+
+/** per App: the key its app-only calls carry. Never on another tool, whose
+ *  arguments the host may show the model. */
+const widgetKeys = new WeakMap<object, string>();
+
+/** the key `app`'s app-only calls carry from now on; absent or empty: none
+ *  (the Live Host's boot has no key) */
+export function bindWidgetKey(app: object, key: string | undefined): void {
+  if (key) widgetKeys.set(app, key);
+  else widgetKeys.delete(app);
 }
 
 /** one tool call → parsed JSON payload; tool `isError` becomes a throw with
  *  the server's agent-readable message (the widget shows it verbatim) —
  *  decoding is the shared @designiq/mcp-kit codec, the inverse of the server's ok() */
 async function call<T>(app: App, name: string, args: Record<string, unknown>): Promise<T> {
-  return unwrapToolResult<T>(await app.callServerTool({ name, arguments: args }), name);
+  const widgetKey = APP_ONLY_TOOLS.has(name) ? widgetKeys.get(app) : undefined;
+  const sent = widgetKey ? { ...args, widgetKey } : args;
+  return unwrapToolResult<T>(await app.callServerTool({ name, arguments: sent }), name);
 }
 
 // ── the widget core (core/widget.ts): the notation-generic tools ────────────
 
+/** designIQ local's read arguments (LocalAppCallArgs without the key, which
+ *  `call` adds): the root id once a read named it, else the open call's root */
+export type LocalContentRef = Omit<LocalAppCallArgs, "widgetKey">;
+
 /** the live text + baseVersion of a model of ANY notation */
-export const getModelContent = (app: App, ref: ModelRef): Promise<ContentWire> =>
+export const getModelContent = (app: App, ref: ModelRef | LocalContentRef): Promise<ContentWire> =>
   call(app, "get_model_content", { ...ref });
+
+/** designIQ local: the file's current version, polled by the change probe
+ *  (core/change-probe.ts); `baseVersion` is null when the file is gone */
+export const modelVersion = (app: App, ref: { repo: string; path: string }): Promise<ModelVersionWire> =>
+  call(app, "model_version", { repo: ref.repo, path: ref.path });
 
 /** lint:"warn" — the widget autosaves like the live rooms do: findings inform,
  *  never block; the strict default stays for agent saves */
@@ -112,6 +173,46 @@ export const saveModelContent = (
   baseVersion: string,
 ): Promise<SaveResult> =>
   call(app, "save_model_content", { repo: ref.repo, path: ref.path, content, baseVersion, lint: "warn" });
+
+/** the most a designIQ local save report may hold, in UTF-8 bytes */
+export const SAVE_REPORT_MAX_BYTES = 1024;
+
+/** what the model hears after a landed save (ui/update-model-context): the
+ *  Live Host's names the repository too; designIQ local's is the one line
+ *  "User saved <path> in the modeler widget.", never longer than
+ *  SAVE_REPORT_MAX_BYTES and never more than that line (ADR 0010: no file
+ *  text, the model reads the change through get_outline) */
+export function savedReport(doc: { repo: string; path: string }, local: boolean): string {
+  if (!local) return `User saved ${doc.repo}/${doc.path} in the modeler widget.`;
+  const head = "User saved ";
+  const tail = " in the modeler widget.";
+  // a control character would start a line of its own in the model's context
+  const path = doc.path.replace(/[\p{Cc}\u2028\u2029]/gu, " ");
+  return `${head}${clipUtf8(path, SAVE_REPORT_MAX_BYTES - utf8Bytes(head + tail))}${tail}`;
+}
+
+/** tell the model a save landed — it re-reads instead of trusting stale text */
+export const reportSaved = (app: App, doc: { repo: string; path: string }, local: boolean): void =>
+  void app.updateModelContext({ content: [{ type: "text", text: savedReport(doc, local) }] });
+
+const encoder = new TextEncoder();
+const utf8Bytes = (text: string): number => encoder.encode(text).length;
+
+/** `text` cut to at most `max` UTF-8 bytes on a code point boundary, an
+ *  ellipsis marking the cut */
+function clipUtf8(text: string, max: number): string {
+  if (utf8Bytes(text) <= max) return text;
+  const ellipsis = "…";
+  let budget = max - utf8Bytes(ellipsis);
+  let out = "";
+  for (const ch of text) {
+    const size = utf8Bytes(ch);
+    if (size > budget) break;
+    out += ch;
+    budget -= size;
+  }
+  return out + ellipsis;
+}
 
 // ── DMN decision checks (the decision widget's Checks card) ─────────────────
 // The wire shapes below are the LIB's own types (@designiq/decisions, isomorphic —

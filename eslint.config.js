@@ -108,6 +108,7 @@ export default tseslint.config(
   {
     files: [
       "apps/live-host/test/**/*.ts",
+      "apps/local/test/**/*.ts",
       "apps/beluga/test/*.ts",
       "packages/content-core/test/**/*.ts",
       "packages/github-app/test/**/*.ts",
@@ -142,6 +143,12 @@ export default tseslint.config(
       "packages/notations/paths.ts",
     ],
     rules: { "no-console": "error" },
+  },
+  // designIQ local itself: stdout carries the MCP protocol, so its own log goes to
+  // stderr (console.error/console.warn) and nothing else writes to the console.
+  {
+    files: ["apps/local/src/**/*.ts"],
+    rules: { "no-console": ["error", { allow: ["error", "warn"] }] },
   },
   // ── architecture complement (see .dependency-cruiser.mjs) — rules a dependency
   //    graph can't see, because they're globals/properties, not imports.

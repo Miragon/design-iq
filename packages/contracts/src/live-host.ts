@@ -968,6 +968,36 @@ export interface RoomPresenceWire {
   peers: PresencePeerWire[];
 }
 
+/** designIQ local (ADR 0010): the arguments of every app-only call a widget makes
+ *  to the local server (`get_model_content`, `save_model_content`, `model_version`,
+ *  `get_decision_tests`, `save_decision_tests`), next to that tool's own fields
+ *  (`content`, `baseVersion`, `lint`, …). The Live Host never sees them. */
+export interface LocalAppCallArgs {
+  /** WidgetBootWire.widgetKey; a call without the right key is refused */
+  widgetKey: string;
+  /** the root id from the first read's ContentWire.repo; absent on that first read */
+  repo?: string;
+  /** the open call's `root` argument, passed through on the first read when the model gave one */
+  root?: string;
+  /** repo-relative model path */
+  path: string;
+  /** the widget's registry notation, on a read: a path of another notation is
+   *  refused (path/wrong-notation), so a modeler never loads, and then autosaves
+   *  over, another notation's file */
+  notation?: string;
+}
+
+/** designIQ local (ADR 0010): the app-only `model_version` answer, which an open
+ *  widget polls while it is visible (and reads on focus) to reload a clean model
+ *  that changed on disk */
+export interface ModelVersionWire {
+  /** the root id, as in ContentWire.repo */
+  repo: string;
+  path: string;
+  /** the file's current version token (ContentWire.baseVersion); null when the file is gone */
+  baseVersion: string | null;
+}
+
 /** the boot payload the Live Host bakes into the modeler widgets' HTML
  *  (the __DESIGNIQ_BOOT__ marker, http/mcp.ts) — parsed back by the widgets'
  *  bridge.ts. The widget iframe is sandboxed on the HOST's origin, so this is
@@ -978,4 +1008,10 @@ export interface WidgetBootWire {
   /** the instance's public origin — the base for "Open in designIQ" deep links;
    *  absent when an older Live Host injects a pre-publicUrl payload */
   publicUrl?: string;
+  /** designIQ local (ADR 0010): the key every app-only call carries as its
+   *  `widgetKey` argument; never set by the Live Host */
+  widgetKey?: string;
+  /** designIQ local (ADR 0010): the model is a file on disk. No live session, no
+   *  todo card, no deep link; the widget polls `model_version` for changes */
+  local?: boolean;
 }
