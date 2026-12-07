@@ -469,11 +469,17 @@ export function makeCollabHooks(deps: CollabDeps) {
     // the checkout waits behind whatever the repository's chain runs: a rename, a move
     // or a delete there retires the room without waiting for this store (it would wait
     // for the chain this store waits for), and its state went with the retire. Found
-    // retired, the store writes nothing, or the old file would come back
+    // retired, the store writes nothing, or the old file would come back. Retired, a
+    // failure on its way there (the checkout's fetch, the file guard that found the file
+    // renamed under it) fails nothing either: thrown, it failed the store, and Hocuspocus
+    // kept the retired room loaded for good
     const checkedOut = migrations?.awaitCheckout?.(documentName);
     let disk: string;
     try {
       disk = await resolveRoom(documentName);
+    } catch (e) {
+      if (migrations?.isRetired(documentName)) return;
+      throw e;
     } finally {
       checkedOut?.();
     }

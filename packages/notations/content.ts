@@ -280,9 +280,7 @@ export function modelFileRefusal(
   }
   if (file?.isSymbolicLink()) return "is a symlink";
   if (file && !file.isFile()) return "is not a regular file";
-  let probe = disk;
-  while (!existsSync(probe)) probe = dirname(probe);
-  const real = realpath(probe);
+  const real = nearestReal(disk, realpath);
   const realWorkspace = realpath(workspace);
   if (real !== realWorkspace && !real.startsWith(realWorkspace + sep)) {
     return "leaves the workspace through a symlink";
@@ -292,11 +290,40 @@ export function modelFileRefusal(
   // no models folder: no file in it either, nothing to read, and a write
   // cannot land (writeFile creates no folders)
   if (!existsSync(models)) return undefined;
-  const realModels = realpath(models);
+  let realModels: string;
+  try {
+    realModels = realpath(models);
+  } catch (err) {
+    // gone since the check, as a delete of the folder runs beside the guard: as above
+    if (existsSync(models)) throw err;
+    return undefined;
+  }
   if (real !== realModels && !real.startsWith(realModels + sep)) {
     return "leaves the models folder through a symlink";
   }
   return undefined;
+}
+
+/**
+ * The canonical path of `path`'s nearest existing ancestor, `path` itself included.
+ * A path that went between the check and its canonicalization is judged as if it
+ * had gone before: a rename, a move or a delete runs in the thread pool while a
+ * guard runs on the main thread (the store of a room a rename retired found its
+ * file, then threw ENOENT on it). One that is still there is never judged by a
+ * folder above it: realpath and the kernel can disagree for good (a link into
+ * another mount namespace), and the read or write it guards would follow it.
+ * A root that does not exist (a drive gone on Windows) throws, it is no loop.
+ */
+function nearestReal(path: string, realpath: (path: string) => string): string {
+  let probe = path;
+  for (;;) {
+    while (!existsSync(probe) && dirname(probe) !== probe) probe = dirname(probe);
+    try {
+      return realpath(probe);
+    } catch (err) {
+      if (existsSync(probe) || dirname(probe) === probe) throw err;
+    }
+  }
 }
 
 /**
@@ -312,9 +339,7 @@ export function realInsideRefusal(
   target: string,
   workspace: string,
 ): "escapes the workspace" | "leads into .git" | undefined {
-  let probe = target;
-  while (!existsSync(probe)) probe = dirname(probe);
-  const real = realpathSync(probe);
+  const real = nearestReal(target, realpathSync);
   const realWorkspace = realpathSync(workspace);
   if (real !== realWorkspace && !real.startsWith(realWorkspace + sep)) return "escapes the workspace";
   // a link into the checkout's own git folder: a write there could be a hook or config git runs

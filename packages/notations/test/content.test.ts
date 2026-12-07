@@ -5,9 +5,9 @@
  * normalization are pinned here (the canonical copy; live-host re-exports it).
  */
 import assert from "node:assert/strict";
-import fs, { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { mkdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { mock, test } from "node:test";
 
 import {
@@ -462,6 +462,105 @@ test("modelFileRefusal canonicalizes with the realpath it is given; without one,
     assert.deepEqual(
       calls.mock.calls.map((c) => c.arguments[0]),
       [file, ws, join(ws, "processes")],
+    );
+  } finally {
+    calls.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
+test("modelFileRefusal: a file renamed between its check and its canonicalization is judged by the folder it was in, never a raw ENOENT", () => {
+  const ws = contentRepo();
+  const file = join(ws, "processes", "order.bpmn");
+  writeFileSync(file, "<bpmn/>");
+  // a rename runs in libuv's thread pool while the guard runs on the main thread: the store of a room a
+  // rename retired (collab.ts writeThrough) found the file there, and it was gone when it was canonicalized.
+  // The store threw ENOENT instead of finding its room retired, and the room stayed loaded for good
+  const goneOn =
+    (path: string, then: () => void) =>
+    (asked: string): string => {
+      if (asked === path) then();
+      return realpathSync(asked);
+    };
+  const renamed = goneOn(file, () => renameSync(file, join(ws, "processes", "shipping.bpmn")));
+  assert.equal(modelFileRefusal(file, ws, "processes", { realpath: renamed }), undefined);
+  // the folder it was in still answers for it: one that is a link out of the workspace refuses
+  const outside = tempDir("designiq-guard-out-");
+  symlinkSync(outside, join(ws, "processes", "out"));
+  const linked = join(ws, "processes", "out", "host.bpmn");
+  writeFileSync(linked, "<bpmn/>");
+  const deleted = goneOn(linked, () => rmSync(linked));
+  assert.equal(
+    modelFileRefusal(linked, ws, "processes", { realpath: deleted }),
+    "leaves the workspace through a symlink",
+  );
+  // any other failure of the canonicalization is thrown as before
+  const denied = (asked: string): string => {
+    if (asked === join(ws, "processes", "shipping.bpmn")) throw Object.assign(new Error("EACCES"), { code: "EACCES" });
+    return realpathSync(asked);
+  };
+  assert.throws(() => modelFileRefusal(join(ws, "processes", "shipping.bpmn"), ws, "processes", { realpath: denied }), {
+    code: "EACCES",
+  });
+  // a path still there is never judged by a folder above it, whatever realpath says: it and the kernel can
+  // disagree for good (a link into another mount namespace, /proc/<pid>/cwd), and the read follows the link
+  const elsewhere = join(ws, "processes", "elsewhere");
+  mkdirSync(elsewhere);
+  writeFileSync(join(elsewhere, "x.bpmn"), "<bpmn/>");
+  const unresolvable = (asked: string): string => {
+    if (asked.startsWith(elsewhere)) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+    return realpathSync(asked);
+  };
+  assert.throws(() => modelFileRefusal(join(elsewhere, "x.bpmn"), ws, "processes", { realpath: unresolvable }), {
+    code: "ENOENT",
+  });
+});
+
+test("modelFileRefusal: a models folder deleted between its check and its canonicalization holds nothing, never a raw ENOENT", () => {
+  const ws = contentRepo();
+  const models = join(ws, "processes");
+  const file = join(models, "order.bpmn");
+  writeFileSync(file, "<bpmn/>");
+  const realpath = (asked: string): string => {
+    if (asked === models) rmSync(models, { recursive: true });
+    return realpathSync(asked);
+  };
+  assert.equal(modelFileRefusal(file, ws, "processes", { realpath }), undefined);
+});
+
+test("modelFileRefusal: a root that is not there (a drive gone on Windows) throws, it is no endless loop", () => {
+  const exists = mock.method(fs, "existsSync", () => false);
+  syncBuiltinESMExports();
+  const realpath = (asked: string): string => {
+    throw Object.assign(new Error(`ENOENT: ${asked}`), { code: "ENOENT" });
+  };
+  try {
+    const gone = join(sep, "gone");
+    assert.throws(() => modelFileRefusal(join(gone, "processes", "order.bpmn"), gone, "processes", { realpath }), {
+      code: "ENOENT",
+    });
+  } finally {
+    exists.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
+test("realInsideRefusal: a folder deleted between its check and its canonicalization is judged by the one it was in, never a raw ENOENT", () => {
+  const ws = contentRepo();
+  const folder = join(ws, "processes", "new");
+  mkdirSync(folder);
+  const original = fs.realpathSync;
+  const calls = mock.method(fs, "realpathSync", (path: string) => {
+    if (path === folder) rmSync(folder, { recursive: true });
+    return original(path);
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.equal(realInsideRefusal(join(folder, "order.bpmn"), ws), undefined);
+    assert.deepEqual(
+      calls.mock.calls.map((c) => c.arguments[0]),
+      [folder, join(ws, "processes"), ws],
+      "the folder, gone; the one it was in; the workspace",
     );
   } finally {
     calls.mock.restore();
