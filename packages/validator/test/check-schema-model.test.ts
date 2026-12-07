@@ -208,6 +208,22 @@ test("team topology: an interaction not seated on two teams is a WARN that names
   ]);
 });
 
+test("team topology: an interaction in the gap below a stream-aligned team names that gap, not the wider one across it", () => {
+  // sample.tt with int_platform_checkout dragged off its teams into the 54 wide gap between
+  // team_checkout and team_platform; team_test_automation and team_fraud face across it 690 apart
+  const sample = JSON.parse(fixture("../../notations/test/fixtures/sample.tt"));
+  const moved = sample.interactions.find((i: { id: string }) => i.id === "int_platform_checkout");
+  moved.position = { x: 636, y: 300 };
+  moved.size = { width: 88, height: 50 };
+  assert.deepEqual(brief(checkSchemaModel(JSON.stringify(sample), { notation: "team-topology" })), [
+    [
+      "WARN",
+      "team-topology/interaction-ends",
+      'interaction "int_platform_checkout" sits in the gap between "team_checkout" and "team_platform" without overlapping either: place it over the edges of both',
+    ],
+  ]);
+});
+
 test("team topology: a second interaction on a pair and an x-as-a-service under its consumer are WARNs", () => {
   const doc = teamTopology({
     nodes: [

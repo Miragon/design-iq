@@ -10,12 +10,15 @@
  *    modeler places, in every modeler-made fixture);
  *  - **corridor**: it overlaps no team and lies in the gap between two teams
  *    that face each other across it: the nearest team on each side within the
- *    interaction's OWN extent, on one axis only. The interaction's extent, not
- *    the two teams', because two teams whose extents only touch can still
- *    hold an interaction between them (the validator fixture's
- *    `int-payments-cx` did);
- *  - **unresolved**: anything else (one team, three or more, no gap, or a gap
- *    on both axes).
+ *    interaction's OWN extent. The interaction's extent, not the two teams',
+ *    because two teams whose extents only touch can still hold an interaction
+ *    between them (the validator fixture's `int-payments-cx` did). When it lies
+ *    in a gap on both axes, the narrower gap holds it, the one whose facing
+ *    edges are closer: in the standard layout an interaction dropped between
+ *    the stream-aligned row and the platform also has the enabling team on its
+ *    left and a complicated-subsystem team on its right, far apart;
+ *  - **unresolved**: anything else (one team, three or more, no gap, or two
+ *    gaps of the same width).
  *
  * `between` names the two teams in reading order, the upper one first when
  * they are stacked, the left one first when they sit side by side. The
@@ -170,13 +173,19 @@ function crossingOn(
   };
 }
 
+/** a corridor pair on one axis and how far apart its facing edges are */
+interface Gap {
+  readonly pair: readonly [Team, Team];
+  readonly width: number;
+}
+
 /** the nearest team before and after `box` on one axis, among those crossing its extent; one each or none */
 function nearestPair(
   box: Box,
   crossing: readonly Team[],
   start: (b: Box) => number,
   end: (b: Box) => number,
-): readonly [Team, Team] | undefined {
+): Gap | undefined {
   let before: Team[] = [];
   let after: Team[] = [];
   let beforeEdge = -Infinity;
@@ -192,7 +201,9 @@ function nearestPair(
       else if (edge === afterEdge) after.push(team);
     }
   }
-  return before.length === 1 && after.length === 1 ? [before[0]!, after[0]!] : undefined;
+  return before.length === 1 && after.length === 1
+    ? { pair: [before[0]!, after[0]!], width: afterEdge - beforeEdge }
+    : undefined;
 }
 
 const byOrder = (p: Team, q: Team): number => p.order - q.order;
@@ -260,8 +271,11 @@ export function interactionEnds(doc: unknown): InteractionEnds[] {
     if (overlaps.length === 0) {
       const vertical = nearestPair(box, column, (b) => b.y, bottom);
       const horizontal = nearestPair(box, acrossY(box.y, bottom(box)), (b) => b.x, right);
-      if (vertical && !horizontal) return resolved("corridor", vertical, "stacked");
-      if (horizontal && !vertical) return resolved("corridor", horizontal, "side-by-side");
+      // in a gap on both axes, the narrower one holds it: the pair whose facing edges are closer
+      if (vertical && (!horizontal || vertical.width < horizontal.width))
+        return resolved("corridor", vertical.pair, "stacked");
+      if (horizontal && (!vertical || horizontal.width < vertical.width))
+        return resolved("corridor", horizontal.pair, "side-by-side");
     }
     ends.push({ index, id, seating: "unresolved", overlaps: overlaps.map((t) => t.id) });
   });

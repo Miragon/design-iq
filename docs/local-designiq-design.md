@@ -1222,7 +1222,8 @@ A Team Topology file names no ends for an interaction: it is a shape placed betw
 relates. The outline reads them from where it sits (`@designiq/notations/team-topology`, the
 extract's `extra.between`): an interaction is seated when it overlaps exactly two teams, and in a
 corridor when it overlaps none and lies in the gap between the nearest team on each side within its
-own extent. Its line names them in words, or says it is not seated on two teams:
+own extent; in a gap on both axes, the narrower one counts, and two gaps of the same width name no
+pair. Its line names them in words, or says it is not seated on two teams:
 `interaction int_platform_checkout x-as-a-service: team_platform provides to team_checkout`,
 `collaboration between team_checkout and team_fraud` (the lower team of a stacked x-as-a-service
 provides, as the renderer draws the glyph apex up). `view: "element"` on a team lists its neighbours the same way

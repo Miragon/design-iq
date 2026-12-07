@@ -112,8 +112,9 @@ message: the canvas opens such a map and marks the finding.
 A Team Topology's interaction names no teams: it is a shape placed between the two it relates.
 Its ends are read from where it sits: it is seated when it overlaps exactly two teams, and lies
 in a gap when it overlaps none and the nearest team on each side, within the interaction's own
-extent, faces it on one axis only. The canvas opens the file whatever an interaction overlaps,
-so these are WARNs:
+extent, faces it. When it lies in a gap on both axes, the narrower one counts (the pair whose
+facing edges are closer); two gaps of the same width name no pair. The canvas opens the file
+whatever an interaction overlaps, so these are WARNs:
 
 - `team-topology/interaction-ends`: an interaction not seated on two teams. When it lies in the
   gap between two teams the message names them, e.g.

@@ -198,7 +198,7 @@ test("unresolved: an interaction on one team, on three, or in no single gap name
       interaction("three", 50, 50, 200, 300),
       // in no gap: nothing faces it from both sides
       interaction("alone", 600, 600),
-      // between "top" and "below", and between "left" and "right": two gaps, no single pair
+      // between "left" and "right" (100 apart) and between "top" and "below" (500 apart): the narrower gap
       interaction("crossing", 140, 40, 20, 20),
       // a corridor across the gap between "left" and "below"
       interaction("down", 40, 150),
@@ -210,10 +210,42 @@ test("unresolved: an interaction on one team, on three, or in no single gap name
       ["one", "unresolved", null, ["left"]],
       ["three", "unresolved", null, ["left", "right", "below"]],
       ["alone", "unresolved", null, []],
-      ["crossing", "unresolved", null, []],
+      ["crossing", "corridor", ["left", "right"], []],
       ["down", "corridor", ["left", "below"], []],
     ],
   );
+});
+
+test("in two gaps at once, the one whose facing edges are closer is the corridor; two equal gaps name no ends", () => {
+  // sample.tt with both x-as-a-service interactions dragged off their teams, into the gap between the
+  // stream-aligned row (bottom 298) and the platform (top 352): the enabling team on the left and the
+  // complicated-subsystem team on the right face each other across them too, 690 apart
+  const sample = read(MODELER_MADE[0]!);
+  for (const [id, x] of [
+    ["int_platform_checkout", 636],
+    ["int_platform_discovery", 316],
+  ] as const) {
+    const moved = sample.interactions.find((i: { id: string }) => i.id === id);
+    moved.position = { x, y: 300 };
+    moved.size = { width: 88, height: 50 };
+  }
+  assert.deepEqual(brief(interactionEnds(sample)), [
+    ["int_checkout_fraud", "seated", ["team_checkout", "team_fraud"], "side-by-side", null],
+    ["int_platform_checkout", "corridor", ["team_checkout", "team_platform"], "stacked", "team_platform"],
+    ["int_platform_discovery", "corridor", ["team_discovery", "team_platform"], "stacked", "team_platform"],
+    ["int_testing_discovery", "seated", ["team_test_automation", "team_discovery"], "side-by-side", null],
+  ]);
+  // a gap of 100 on each axis: neither pair is nearer
+  const even = {
+    nodes: [
+      team("north", 0, -100, 300, 100),
+      team("south", 0, 100, 300, 100),
+      team("west", 0, 0, 100, 100),
+      team("east", 200, 0, 100, 100),
+    ],
+    interactions: [interaction("even", 140, 40)],
+  };
+  assert.deepEqual(brief(interactionEnds(even)), [["even", "unresolved", null, null, null]]);
 });
 
 test("a seated x-as-a-service names the lower team as its provider, a side-by-side one names none", () => {
