@@ -42,9 +42,9 @@ minimumReleaseAgeExclude:
   - "@miragon/team-topologies-renderer@0.23.0"
   - "@miragon/team-topologies-schema-model@0.23.0"
   - "@miragon/board-renderer@0.2.1"
-  # the Miragon docs kit as a package (@miragon/docs-starter 1.0.0, kit 1.32.0,
-  # Miragon/corporate-identity#102): published 2026-11-19, adopted on 2026-11-19
-  - "@miragon/docs-starter@1.0.0"
+  # the Miragon docs kit 2.0.0 (siteUrl, sitemap and link previews,
+  # Miragon/brand-toolbox#356): published 2026-12-07, adopted on 2026-12-07
+  - "@miragon/docs-starter@2.0.0"
   # the DMN simulation add-on 0.5.1, which reads a DRD value by its column's
   # type and highlights without requestAnimationFrame again, so its patch went
   # (emaarco/dmn-js-simulation#95, #96): published 2026-12-02, adopted on 2026-12-02
