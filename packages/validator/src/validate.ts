@@ -99,8 +99,10 @@ let dmnReaderModel: object | undefined;
  * moddle-xml parses inside its promise's executor, so the warnings are all
  * in the parse's context once fromXML returns (the pinned versions; a reader
  * that parsed later would report no root, and model-integrity.test.ts would
- * fail). undefined when it reads no root of its own (another namespace: dmn-js
- * migrates a DMN 1.1 or 1.2 file before it reads it).
+ * fail). undefined when it reads no root of its own (another namespace, a
+ * DMN 1.1 or 1.2 file among them: dmn-js 18 migrates none, it refuses such a
+ * file as "unsupported DMN 1.x file detected; only DMN 1.3 files can be
+ * opened", dmn-js-shared's Manager).
  */
 function moddleWarnings(raw: string, family: "bpmn" | "dmn"): Array<{ message: string }> | undefined {
   const model =
