@@ -65,7 +65,11 @@ export interface Facing {
   readonly arrangement: Arrangement;
   /** whether the first box given is the upper (stacked) or the left (side by side) one */
   readonly aFirst: boolean;
-  /** the facing edges along the arrangement's axis, the first box's edge first; equal when they touch */
+  /**
+   * the facing edges along the arrangement's axis, in reading order: the upper
+   * (stacked) or left (side by side) box's edge first, whichever box was given
+   * first; equal when they touch
+   */
   readonly gap: readonly [number, number];
   /** the extent both boxes share across that axis, never empty */
   readonly overlap: readonly [number, number];
