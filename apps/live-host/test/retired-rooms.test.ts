@@ -131,7 +131,14 @@ async function liveHost(opts: { debounce?: number } = {}) {
   const lineage = new LineageStore(new DatabaseSync(":memory:"), REPO.fullName);
   const migrations = new RoomMigrations();
   const liveDocs = new Set<string>();
-  const gates: { store?: Promise<void>; waiting: number; loadEnd?: Promise<void>; loads: number } = {
+  const gates: {
+    store?: Promise<void>;
+    waiting: number;
+    /** thrown by the checkout a store waited for (a fetch or a clone that failed) */
+    fail?: Error;
+    loadEnd?: Promise<void>;
+    loads: number;
+  } = {
     waiting: 0,
     loads: 0,
   };
@@ -153,6 +160,7 @@ async function liveHost(opts: { debounce?: number } = {}) {
           if (gate) {
             gates.waiting++;
             await gate;
+            if (gates.fail) throw gates.fail;
           }
           return workspace;
         },
@@ -324,6 +332,31 @@ test("a rename while the room's store is on its way: the old file does not come 
   await until("the old room unloaded", () => !host.server.hocuspocus.documents.has(ORDER));
   assert.equal(host.exists(ORDER_PATH), false, "the old file stays gone: its store wrote it before the rename");
   assert.match(host.file("processes/shipping.bpmn"), /<!-- typed -->/);
+});
+
+test("a rename while the room's store is on its way, whose checkout then fails: the store writes nothing, and the room unloads", async () => {
+  const host = await liveHost();
+  const store = await storeOnItsWay(host, "<!-- typed -->");
+  // the room's state went with the retire, so a store that finds the room retired writes nothing; one
+  // that failed on its way there (its checkout; the file guard that found the file gone, which CI
+  // hit) failed the store instead, and Hocuspocus kept the retired room loaded for good
+  host.gates.fail = new Error("the fetch behind the checkout failed");
+  const renamed = renameModel(REPO, host.workspace, { path: ORDER_PATH, name: "shipping" }, "Bob", {
+    liveDocs: () => [...host.liveDocs],
+    rooms: { retire: host.previews.retire, hold: host.previews.hold },
+    lineage: {
+      save: (room, state) => host.lineage.save(room, state),
+      drop: (room) => host.lineage.drop(room),
+      rename: (from, to) => host.lineage.rename(from, to),
+    },
+    editContent: async () => undefined,
+  });
+  await store.releaseOnRetire();
+  await renamed;
+  await until("the old room unloaded", () => !host.server.hocuspocus.documents.has(ORDER));
+  assert.equal(host.exists(ORDER_PATH), false, "the old file stays gone");
+  assert.match(host.file("processes/shipping.bpmn"), /<!-- typed -->/, "the edit went with the retire");
+  assert.equal(host.migrations.isRetired(ORDER), false, "unloaded: a file created at the old path is a new room");
 });
 
 /**
