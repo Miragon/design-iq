@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 
-import type { BpmnEngineRunner } from "@designiq/model-engines";
+import { type BpmnEngineRunner, InlineRunner } from "@designiq/model-engines";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 
@@ -82,7 +82,7 @@ async function fake(opts: {
     store: new FileContentStore(),
     repoInit: fsRepoInit,
     importSource: fsImportSource(),
-    bpmnEngine: engine,
+    engines: { bpmn: engine, runner: new InlineRunner({}) },
     log: () => undefined,
     runtime: { pid: 0, node: process.version, platform: "test", startedAt: "", kindSource: "test", envNames: [] },
     form: { timeoutMs: TIMEOUT, unseenUnderMs: UNSEEN_UNDER },

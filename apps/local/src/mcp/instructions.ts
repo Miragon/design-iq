@@ -6,14 +6,58 @@
  * exist in both (their result says whether a modeler can show).
  *
  * It names every model-visible tool by the task it serves; test/server.test.ts pins
- * every name in it against tools/list.
+ * every name in it against tools/list. Which notation changes with which tool is
+ * generated from the registry and the text lane (domain/edit-lanes.ts), so an
+ * engine that lands is named here without an edit.
  */
 import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
 import { byId } from "@designiq/notations";
 
+import { EDIT_NOTATIONS, joinWords, modelerTool, modelsWord, modelWord, unedited } from "../domain/edit-lanes.ts";
+import { TEXT_LANE } from "../domain/text-edit/types.ts";
+
 const OPEN_TOOLS = MCP_APP_WIDGETS.map((w) => `\`${w.tool}\` (${byId(w.notation)?.label ?? w.notation})`).join(", ");
 
-export const INSTRUCTIONS = [
+/**
+ * "To change a model, by notation: ...": which tool changes which notation, from
+ * the notations edit_model changes (`edit`) and the text lane. Mode words stay
+ * out of backticks: a backticked word is a tool or an argument (server.test.ts).
+ */
+function changeParagraph(edit: readonly string[]): string {
+  const rest = unedited(edit);
+  const byModeler = rest.filter((n) => n !== "dmn" && modelerTool(n) !== undefined);
+  const byText = rest.filter((n) => n !== "dmn" && modelerTool(n) === undefined);
+  const decisions = edit.includes("dmn")
+    ? "A DMN decision is also tried with `simulate_decision`, `analyze_decision` and `run_decision_tests`; " +
+      "people edit its test cases in the modeler."
+    : "A DMN decision is read with `get_outline` and tried with `simulate_decision`, `analyze_decision` and " +
+      "`run_decision_tests`; people edit it and its test cases in the modeler.";
+  const others = [
+    ...(byModeler.length > 0
+      ? [`${joinWords(byModeler.map(modelsWord))} have no edit tool yet: people edit them in the modeler`]
+      : []),
+    ...(byText.length > 0
+      ? [`${joinWords(byText.map(modelWord), "or")} is edited in a text editor and checked with \`validate\``]
+      : []),
+  ];
+  return [
+    `To change a model, by notation: ${joinWords(edit.map(modelWord), "or")} with \`edit_model\`, operations on ` +
+      "its element ids (`describe_operations` lists them and the notation's layout modes; `layout_model` lays " +
+      `out the diagram); ${joinWords(TEXT_LANE.map(modelWord), "or")} with \`edit_text\`, one exact replacement ` +
+      "whose find you copy from `get_outline` (view element, or view section for Markdown).",
+    decisions,
+    ...(others.length > 0 ? [`${others.join("; ")}.`] : []),
+    "Pass the `baseVersion` from `get_outline` when a repeated edit must not apply twice, and run `validate` " +
+      "after a change.",
+  ].join(" ");
+}
+
+/** the instructions for a server whose edit_model changes `edit` (the registry's EDIT_NOTATIONS, or a test's) */
+export function instructionsFor(edit: readonly string[]): string {
+  return [...INTRO, changeParagraph(edit), ...OUTRO].join("\n\n");
+}
+
+const INTRO = [
   "designIQ local works on a designIQ content repository on this computer: a folder with a designiq.yml whose " +
     "models folder holds one model per file (BPMN processes, DMN decisions, Wardley Maps, Team Topologies, Event " +
     "Storming boards, Context Maps, Value Chains, Markdown documents and boards).",
@@ -40,17 +84,15 @@ export const INSTRUCTIONS = [
     "`import_model` with that path as its source. It copies the file into the models folder under a free name " +
     "(a .xml from a BPMN or DMN tool needs a `path` ending in .bpmn or .dmn) and answers the outline, never the " +
     "file's text. For a whole folder of models, call `use_folder` with it instead.",
-  "To change a model, by notation: a BPMN process with `edit_model`, operations on its element ids " +
-    "(`describe_operations` lists them; `layout_model` tidies or redraws the diagram); a Wardley Map, an Event " +
-    "Storming board or a Markdown document with `edit_text`, one exact replacement whose find you copy from " +
-    "`get_outline` (view element, or view section for Markdown). A DMN decision is read with `get_outline` and " +
-    "tried with `simulate_decision`, `analyze_decision` and `run_decision_tests`; people edit it and its test " +
-    "cases in the modeler. Team Topologies, Context Maps and Value Chains have no edit tool yet: people edit them " +
-    "in the modeler; a board is edited in a text editor and checked with `validate`. Pass the `baseVersion` from " +
-    "`get_outline` when a repeated edit must not apply twice, and run `validate` after a change.",
+];
+
+const OUTRO = [
   `To show a model to the user, open it in its modeler: ${OPEN_TOOLS}. The modeler loads and saves the file ` +
     "itself and you get one line back, which says whether a modeler can show here; if the user sees none, say so.",
   "Model files never pass through this conversation whole. Never use your own Read, Edit, Write, Grep or Bash, " +
     "or any other file tool, on a model file or on a decision's .tests.yaml in the models folder: use the designIQ " +
     "tools above. The one exception is a Markdown document, which your own Edit may change.",
-].join("\n\n");
+];
+
+/** the instructions designIQ local sends: edit_model changes the registry's EDIT_NOTATIONS */
+export const INSTRUCTIONS = instructionsFor(EDIT_NOTATIONS);

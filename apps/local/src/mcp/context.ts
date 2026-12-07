@@ -4,7 +4,7 @@
  * the helpers every tool shares: the repository a model-visible call acts on, the
  * repository a widget's call acts on, the client's declared capabilities.
  */
-import type { BpmnEngineRunner } from "@designiq/model-engines";
+import type { BpmnEngineRunner, ChangeRunner, EngineRegistry } from "@designiq/model-engines";
 import { getUiCapability, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import type { McpServer } from "@modelcontextprotocol/server";
 
@@ -74,11 +74,19 @@ export interface ServerDeps {
   /** import_model's source side: a file anywhere on this computer, read once, never written */
   readonly importSource: ImportSource;
   /**
-   * The process's one BPMN engine (bpmn-cli in a worker thread, @designiq/model-engines
-   * BpmnEngine): get_outline, edit_model and layout_model on a BPMN process run on it.
-   * Its worker starts with the first BPMN call; src/server.ts ends it on exit.
+   * The model engines. `bpmn`: the process's one BPMN engine (bpmn-cli in a worker
+   * thread, @designiq/model-engines BpmnEngine): get_outline, edit_model and
+   * layout_model on a BPMN process run on it; its worker starts with the first BPMN
+   * call, and src/server.ts ends it on exit. `runner`: where the registered engines
+   * of the other notations run (an InlineRunner over the registry). `registry`: the
+   * engines edit_model, layout_model and describe_operations know, the shipped
+   * @designiq/model-engines/engines ENGINES unless a test hands in its own.
    */
-  readonly bpmnEngine: BpmnEngineRunner;
+  readonly engines: {
+    readonly bpmn: BpmnEngineRunner;
+    readonly runner: ChangeRunner;
+    readonly registry?: EngineRegistry;
+  };
   /** the mcpb kind's widgets and key; absent in the plugin kind, which registers neither */
   readonly widgets?: WidgetDeps;
   /** one line on stderr, prefixed */

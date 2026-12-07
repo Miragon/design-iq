@@ -1,23 +1,37 @@
 /**
- * The edit tools of phase 1 (docs/local-designiq-design.md#tools, #text-lane,
- * #op-lane):
+ * The edit tools (docs/local-designiq-design.md#tools, #text-lane, #op-lane):
  *   edit_text            one exact, unique replacement in a Wardley Map, an Event
  *                        Storming board or a Markdown document (the text lane)
- *   edit_model           operations on a model's ids (the op lane; BPMN in phase 1)
- *   describe_operations  the operations edit_model takes for a notation
- *   layout_model         a BPMN diagram tidied or redrawn
+ *   edit_model           operations on a model's ids (the op lane: BPMN and every
+ *                        notation the engine registry has an engine for)
+ *   describe_operations  the operations edit_model takes for a notation, and its layout modes
+ *   layout_model         a diagram tidied, redrawn or repaired, in the modes its notation has
+ *
+ * The op tools' descriptions name the notations they change from the registry
+ * and the text lane (domain/edit-lanes.ts), so an engine that lands is named
+ * without an edit here.
  *
  * Model-visible: what changed (derived elements, edges, sections; the engine's
  * change lines), the save's sanitized findings, the new version and the folder it
  * acted on (folderLine). Never the file's text, before or after. Every write goes through the write path: path gate, lock,
  * compare-and-set, the save gate with lint "block" unless the caller says "warn".
  */
+import { editNotationsOf, type EngineRegistry, type ModelLayoutMode } from "@designiq/model-engines";
+import { ENGINES } from "@designiq/model-engines/engines";
 import { byId, NOTATIONS } from "@designiq/notations";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
-import { type ChangeAnswer, describeOperations, editModel, layoutModel } from "../application/bpmn.ts";
+import {
+  type ChangeAnswer,
+  describeOperations,
+  type EditEngines,
+  editModel,
+  layoutModel,
+} from "../application/edit-model.ts";
 import { editText, type EditTextAnswer } from "../application/text-edit.ts";
+import { joinWords, modelsWord } from "../domain/edit-lanes.ts";
+import { TEXT_LANE } from "../domain/text-edit/types.ts";
 import type { ToolContext } from "./context.ts";
 import { guarded } from "./errors.ts";
 import { rootArg } from "./folder-tools.ts";
@@ -48,6 +62,40 @@ const dryRunArg = z
 
 const label = (notation: string): string => byId(notation)?.label ?? notation;
 
+/** the layout modes layout_model takes; a notation has some of them (describe_operations names which) */
+const LAYOUT_MODES = ["tidy", "redraw", "repair"] as const satisfies readonly ModelLayoutMode[];
+
+/**
+ * The op tools' descriptions for a server whose edit_model changes `edit` (the
+ * registry's notations): which notations each serves comes from the lists, the
+ * rest is fixed. test/edit-notations.test.ts holds the three to 1,600 characters.
+ */
+export function editToolDescriptions(edit: readonly string[]): {
+  edit_model: string;
+  describe_operations: string;
+  layout_model: string;
+} {
+  const changed = joinWords(edit.map(modelsWord));
+  return {
+    edit_model:
+      "designIQ: change a model with operations on its element ids (get_outline lists them) instead of " +
+      `rewriting its file; in this version ${changed} (describe_operations lists the operations). One ` +
+      "transaction: refused as a whole when an operation fails or the change adds a validation error (unless " +
+      "lint is 'warn'); a file changed meanwhile gets the operations applied again (baseVersion makes it a " +
+      "conflict). The answer lists what changed and the save's findings, never the file. " +
+      `${joinWords(TEXT_LANE.map(modelsWord))} change with edit_text; a person edits any model in its modeler.`,
+    describe_operations:
+      `designIQ: the operations edit_model takes for a notation (${changed}): their keys, kinds, examples and ` +
+      "layout modes; for another notation, what changes it instead (edit_text, the modeler).",
+    layout_model:
+      `designIQ: lay out a model's diagram (${changed}, in the modes describe_operations names); only the ` +
+      "geometry changes. 'tidy' keeps the drawing and only removes overlaps and small gaps; 'redraw' draws it " +
+      "anew (colours and ids survive, positions do not): only when asked, or for a model built from scratch; " +
+      "'repair' moves nothing that has a place and only draws, routes or seats what has none. edit_model lays " +
+      "out what it changes itself. Saved like edit_model.",
+  };
+}
+
 /** "- a" lines under a heading, or nothing for an empty list */
 function listed(heading: string, items: readonly string[]): string[] {
   return items.length > 0 ? [`${heading}:`, ...items.map((i) => `- ${i}`)] : [];
@@ -77,7 +125,10 @@ export function changeText(tool: "edit_model" | "layout_model", out: ChangeAnswe
   const head =
     `${out.dryRun ? `Dry run on ${out.path}` : `${verb} ${out.path}`} (${label(out.notation)}): ${state}, ` +
     `baseVersion ${out.baseVersion}${out.attempts > 1 ? `, attempt ${out.attempts}` : ""}.`;
-  const layout = `layout score ${out.layout.score}${out.layout.before !== undefined ? ` (before ${out.layout.before})` : ""}`;
+  // BPMN's layout score; an engine without one has no line
+  const layout = out.layout
+    ? [`layout score ${out.layout.score}${out.layout.before !== undefined ? ` (before ${out.layout.before})` : ""}`]
+    : [];
   return [
     head,
     ...listed("created", out.created),
@@ -88,7 +139,8 @@ export function changeText(tool: "edit_model" | "layout_model", out: ChangeAnswe
     ...listed("warnings the change added", out.warnings),
     ...listed("notes", out.notes),
     ...listed("drawing", out.drawing),
-    layout,
+    ...listed("decision tests", out.tests ?? []),
+    ...layout,
     ...saveLines(out.save),
     ...(out.refused !== undefined ? [`refused: ${out.refused}`] : []),
   ].join("\n");
@@ -125,6 +177,9 @@ export function editTextText(out: Extract<EditTextAnswer, { ok: true }>): string
 
 export function registerEditTools(server: McpServer, tc: ToolContext): void {
   const { deps } = tc;
+  const registry: EngineRegistry = deps.engines.registry ?? ENGINES;
+  const engines: EditEngines = { bpmn: deps.engines.bpmn, runner: deps.engines.runner, registry };
+  const descriptions = editToolDescriptions(editNotationsOf(registry));
   const guard = <A>(tool: string, fn: (args: A) => Promise<ToolResult>) =>
     guarded<A>(tool, deps.log, fn, { debug: deps.debug });
 
@@ -180,14 +235,7 @@ export function registerEditTools(server: McpServer, tc: ToolContext): void {
     "edit_model",
     {
       title: "Edit a designIQ model",
-      description:
-        "designIQ: change a model with operations on its element ids (get_outline lists them) instead of " +
-        "rewriting its file; in this version BPMN processes (describe_operations lists the operations and their " +
-        "keys). One transaction: refused as a whole when an operation fails or the change adds a validation error " +
-        "(unless lint is 'warn'); a file that changed meanwhile gets the operations applied again (baseVersion " +
-        "makes it a conflict). The answer lists what was created, changed and removed and the save's findings, " +
-        "never the file. Wardley Maps, Event Storming boards and Markdown change with edit_text; a person edits " +
-        "any model in its modeler.",
+      description: descriptions.edit_model,
       inputSchema: z.object({
         path: pathArg,
         ops: z
@@ -213,7 +261,7 @@ export function registerEditTools(server: McpServer, tc: ToolContext): void {
       }) => {
         const at = await tc.repoFor("edit_model", { root: args.root, write: args.dryRun !== true });
         const out = await inFolder(at, () =>
-          editModel(at.ctx, deps.bpmnEngine, {
+          editModel(at.ctx, engines, {
             path: args.path,
             ops: args.ops,
             ...(args.dryRun !== undefined ? { dryRun: args.dryRun } : {}),
@@ -231,15 +279,12 @@ export function registerEditTools(server: McpServer, tc: ToolContext): void {
     "describe_operations",
     {
       title: "Describe designIQ edit operations",
-      description:
-        "designIQ: the operations edit_model takes for a notation, with their keys, the element kinds and an " +
-        "example; for a notation without an editing engine in this version, what changes it instead (edit_text, " +
-        "the modeler).",
+      description: descriptions.describe_operations,
       inputSchema: z.object({ notation: z.enum(NOTATION_IDS).describe("the notation (bpmn, dmn, wardley, ...)") }),
       annotations: READ,
     },
     guard("describe_operations", async ({ notation }: { notation: string }) => {
-      const out = describeOperations(notation);
+      const out = describeOperations(notation, registry);
       return modelResult(out.text, { ...out });
     }),
   );
@@ -248,14 +293,10 @@ export function registerEditTools(server: McpServer, tc: ToolContext): void {
     "layout_model",
     {
       title: "Lay out a designIQ model",
-      description:
-        "designIQ: lay out a model's diagram; only the geometry changes. In this version BPMN processes: 'tidy' " +
-        "keeps the drawing and only removes overlaps and small gaps; 'redraw' draws the whole diagram anew " +
-        "(colours and ids survive, positions do not), so redraw only when asked, or for a process built from " +
-        "scratch. edit_model lays out what it changes by itself. Saved like edit_model.",
+      description: descriptions.layout_model,
       inputSchema: z.object({
         path: pathArg,
-        mode: z.enum(["tidy", "redraw"]),
+        mode: z.enum(LAYOUT_MODES),
         expand: z.array(z.string()).optional().describe("redraw: sub-process ids to draw expanded"),
         collapse: z.array(z.string()).optional().describe("redraw: sub-process ids to draw collapsed"),
         dryRun: dryRunArg,
@@ -269,7 +310,7 @@ export function registerEditTools(server: McpServer, tc: ToolContext): void {
       "layout_model",
       async (args: {
         path: string;
-        mode: "tidy" | "redraw";
+        mode: ModelLayoutMode;
         expand?: string[];
         collapse?: string[];
         dryRun?: boolean;
@@ -279,7 +320,7 @@ export function registerEditTools(server: McpServer, tc: ToolContext): void {
       }) => {
         const at = await tc.repoFor("layout_model", { root: args.root, write: args.dryRun !== true });
         const out = await inFolder(at, () =>
-          layoutModel(at.ctx, deps.bpmnEngine, {
+          layoutModel(at.ctx, engines, {
             path: args.path,
             mode: args.mode,
             ...(args.expand !== undefined ? { expand: args.expand } : {}),

@@ -156,7 +156,7 @@ export function registerImportTools(server: McpServer, tc: ToolContext): void {
         let outlineRefused: string | undefined;
         try {
           const reserved = Math.min(utf8Bytes(before) + utf8Bytes("\nOutline:\n"), OUTLINE_FLOOR);
-          outline = await getOutline(at.ctx, deps.bpmnEngine, { path: out.path, reserved });
+          outline = await getOutline(at.ctx, deps.engines.bpmn, { path: out.path, reserved });
         } catch (e) {
           if (!isRefusal(e)) deps.log(unexpectedLine("import_model outline", e));
           outlineRefused = isRefusal(e) ? e.code : "outline/failed";
