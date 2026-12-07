@@ -127,7 +127,13 @@ test("a long editing run fills the limit; the next open renews the lineage and e
       first.session.destroy();
       reloads++;
       first = open();
-      await until("synced after the reload", () => first.state.synced);
+      // a reload syncs before anything of it can be refused (a first sync step is never
+      // counted): one closed before its sync fails here, with its reason, not 20 s later
+      await until("synced or closed after the reload", () => first.state.synced || first.state.closed !== "");
+      assert.ok(
+        first.state.synced,
+        `the reload was closed before it synced: ${first.state.closed}\n${log.slice(-10).join("\n")}`,
+      );
       lastTaken = first.session.content.toString();
     }
     updateText(first.session.content, moved(edits));
