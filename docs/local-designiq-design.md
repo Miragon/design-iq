@@ -143,8 +143,10 @@ detection](#folder-detection)).
   `use_folder` or `root` for an existing designIQ folder (a path may start with `~/`). A `root` or
   `use_folder` path without a `designiq.yml` gets the same steps, the offer only when the session
   named that folder (where a yes in the chat counts, [Confirmation forms](#confirmation-forms)).
-  The `structuredContent` states the searched rules (`searched`) and the offers (`setUp`); a
-  default workspace or recently used folders would be one more kind of offer.
+  Between the two it lists the recent designIQ folders (`use_folder`) and the designIQ workspace
+  ([The designIQ workspace and recent folders](#the-designiq-workspace-and-recent-folders)). The
+  `structuredContent` states the searched rules (`searched`), the offers (`setUp`), the workspace
+  (`workspace`) and the recent folders (`recents`).
 - **`init_content_repo(path, models?, confirmed?)`** writes a `designiq.yml` only after the user
   has confirmed it ([Confirmation forms](#confirmation-forms)): in designIQ's confirmation form
   where the client shows one, otherwise through `confirmed: true`, which its description reserves
@@ -153,11 +155,13 @@ detection](#folder-detection)).
   can steer the model), so the form is sent wherever the client declares forms, and a person's no
   there decides, for the later calls on the same folder too.
 - `path` must be a folder the client or the launch named (a root, `DESIGNIQ_ROOT`,
-  `CLAUDE_PROJECT_DIR`, the working directory)
-  or one the user confirmed in the form, never `$HOME`, a folder above it or a filesystem
-  root ([Folder detection](#folder-detection)). `models` passes `modelsFolderRefusal` before
-  anything is written. The file is created whole or not at all and never replaces an existing
-  one (a synced temporary file hard-linked to its name, see the [path gate](#path-gate)), and
+  `CLAUDE_PROJECT_DIR`, the working directory), the designIQ workspace, or one the user confirmed
+  in the form, never `$HOME`, a folder above it or a filesystem root ([Folder
+  detection](#folder-detection)). A missing folder is refused, except the designIQ workspace,
+  which is made after the user's yes ([The designIQ workspace and recent
+  folders](#the-designiq-workspace-and-recent-folders)). `models` passes `modelsFolderRefusal`
+  before anything is written. The file is created whole or not at all and never replaces an
+  existing one (a synced temporary file hard-linked to its name, see the [path gate](#path-gate)), and
   `.gitignore` gains the lock and temporary-file patterns of the [write path](#write-path),
   appended so the bytes already there stay as they are. A `.gitignore` that cannot be written is
   skipped and the result says so: `designiq.yml` exists by then.
@@ -497,16 +501,18 @@ Spikes 2 and 3 settle the detection order. The first rule that finds at least on
 repository decides. Exactly one is used; several give a candidate list, Claude asks the user and
 passes the choice.
 
-| Rule | Source                                                                                                                 | Verified                                                                                                                                                                                                 |
-| ---- | ---------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| a    | `DESIGNIQ_ROOT` (a development override)                                                                               | self-test                                                                                                                                                                                                |
-| b    | `CLAUDE_PROJECT_DIR`, the launch folder (not the git root)                                                             | 2026-12-03, headless 2.1.335: launched in a subfolder, the upward search found the repository (r3); none anywhere gave the clear message (r4)                                                            |
-| c    | MCP `roots/list` (4 s timeout; refreshed on `notifications/roots/list_changed`, polled per call without `listChanged`) | 2026-12-03, `--add-dir` (r8); 2026-12-04, Desktop Code tab with the `.mcpb`: exactly the session folder; a second root `…/Claude/claude-code-spare` appeared for about 7 s and did not change the choice |
-| d    | the working directory                                                                                                  | `/` for a desktop extension on macOS (2026-12-04; official since Desktop v18.19841.1, 2026-12-01, [changelog][doc-changelog])                                                                            |
+| Rule | Source                                                                                                                                      | Verified                                                                                                                                                                                                 |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| a    | `DESIGNIQ_ROOT` (a development override)                                                                                                    | self-test                                                                                                                                                                                                |
+| b    | `CLAUDE_PROJECT_DIR`, the launch folder (not the git root)                                                                                  | 2026-12-03, headless 2.1.335: launched in a subfolder, the upward search found the repository (r3); none anywhere gave the clear message (r4)                                                            |
+| c    | MCP `roots/list` (4 s timeout; refreshed on `notifications/roots/list_changed`, polled per call without `listChanged`)                      | 2026-12-03, `--add-dir` (r8); 2026-12-04, Desktop Code tab with the `.mcpb`: exactly the session folder; a second root `…/Claude/claude-code-spare` appeared for about 7 s and did not change the choice |
+| d    | the working directory                                                                                                                       | `/` for a desktop extension on macOS (2026-12-04; official since Desktop v18.19841.1, 2026-12-01, [changelog][doc-changelog])                                                                            |
+| e    | the only recent designIQ folder, in the `mcpb` kind only, when nothing named a folder ([below](#the-designiq-workspace-and-recent-folders)) | self-test; decided 2026-12-05                                                                                                                                                                            |
 
-Spike 2 had a rule e, a scan of Cowork's VM mounts. It is not carried over: local servers moved
-out of the VM onto the host ([engineering blog][doc-contain], 2026-05-25), and the Cowork run of
-2026-12-03 never hit it. Step C can bring it back.
+Spike 2 had a rule e of its own, a scan of Cowork's VM mounts. It is not carried over: local
+servers moved out of the VM onto the host ([engineering blog][doc-contain], 2026-05-25), and the
+Cowork run of 2026-12-03 never hit it. Step C can bring it back under another letter; e now names
+the only recent folder.
 
 - **Roots are a convenience, not proof.** Desktop's shared local-server pool takes its roots from
   a Code session, every linked conversation inherits them, and the desktop chat client itself
@@ -547,6 +553,17 @@ out of the VM onto the host ([engineering blog][doc-contain], 2026-05-25), and t
   lies outside them does not depend on a detection having run before. A self-test runs two
   simulated conversations, sets a pin in one and checks that a write without `root` in the other
   is refused.
+- **Every result names its folder.** A model-visible result of a tool that works on a folder
+  names the root it acted on, refusals inside the folder included, and its `structuredContent`
+  has `root`. `list_models`, `validate` and `create_model` name it in their first line;
+  `get_outline` has a line `Folder: <root>` after its header and version lines, counted in the
+  [outline budget](#outline-budget); the edits, `layout_model`, the open tools and a refusal
+  end with that line; the DMN tools put `root` into their JSON. For a folder rule e chose, the
+  line adds the words
+  ``(the only recent designIQ folder, as none was named; pass `root` for another)``, the first
+  three tools add the line too, and `structuredContent` and the DMN JSON carry `via: "e"`.
+  Before 2026-12-05 the outlines, the edits and the DMN tools named no folder, so an edit in a
+  folder rule e chose said only the model's path.
 - **An open modeler stays with its folder.** A save goes to the root the widget loaded from; a
   roots change or another conversation's `use_folder` cannot redirect it ([Widget
   changes](#widget-changes); spike 3 self-test step 14: identical bytes in two folders, the save
@@ -557,13 +574,82 @@ out of the VM onto the host ([engineering blog][doc-contain], 2026-05-25), and t
 - **`whereami`** is a diagnostics tool: client name and declared capabilities, roots history,
   chosen rule, runtime. It shows paths and environment variable names, never file text or the
   key. In the `mcpb` kind it names the root of the current call and only the count of other roots
-  this process used, since those may belong to another conversation.
+  this process used, since those may belong to another conversation. The recent folders it lists
+  by path, as the start answer does ([below](#the-designiq-workspace-and-recent-folders)).
+
+### The designIQ workspace and recent folders
+
+A desktop chat names no folder: the extension starts in `/` (Claude's program folder on Windows)
+and gets no roots. So the start answer offers two more places (2026-12-05,
+`src/domain/places.ts`), after the folders the session named:
+
+- **The designIQ workspace** is `~/designIQ` (`%USERPROFILE%\designIQ` on Windows). The start
+  answer offers it with `init_content_repo`, its path and `confirmed: true` once the user said
+  yes, or with `use_folder` once it holds a `designiq.yml`. Nothing is created before that yes,
+  and a `root` or `use_folder` that names it before it exists gets the same offer. It is the one
+  folder `init_content_repo` makes, only after that yes and only its last segment, in the home
+  folder as the disk spells it, so no link on the way leads it elsewhere; a yes in the chat counts
+  for it as for a folder the session named. Its `designiq.yml` says `models: .` (decided
+  2026-12-05), so a file dropped into the folder is a model at once; moving it to the starter's
+  layout later needs a move. Every other folder keeps the default `processes`. It never lies
+  in a folder OneDrive or iCloud Drive syncs, nor below Documents, Desktop or Downloads, where
+  macOS asks for permission and OneDrive's Known Folder Move takes over: where the home folder
+  lies in one of them, the answer says why and offers no workspace. The same holds for where
+  `~/designIQ` leads on disk, so a link into one of them is not offered either, and a yes in the
+  chat counts for the workspace itself, never for a folder below it (before 2026-12-05 a link to a
+  broad folder such as `~/projects` made every folder there one the session named).
+- **The recent folders** are the content repositories designIQ local used, newest first, at most
+  eight, kept in a state file outside every repository:
+  - `~/Library/Application Support/designIQ/state.json` on macOS;
+  - `%LOCALAPPDATA%\designIQ\state.json` on Windows;
+  - `${XDG_STATE_HOME:-~/.local/state}/designiq/state.json` on Linux;
+  - `$DESIGNIQ_STATE_DIR/state.json` before all of them (tests).
+
+  Every call that resolves a folder (through `root`, the pin, a rule or `init_content_repo`)
+  remembers it, once per folder and process, and the start answer lists them for `use_folder`.
+  A folder `init_content_repo` made also counts as one this process used (the `mcpb` write
+  rules), and the next call detects again, since a new `designiq.yml` can change what the rules
+  find.
+
+- **Rule e** uses the only recent folder without asking, in the `mcpb` kind only (decided
+  2026-12-05): when rules a to d found nothing, the client offered no root (it declares none, or
+  answers an empty list), `DESIGNIQ_ROOT` (or `--root`) and `CLAUDE_PROJECT_DIR` are unset and
+  exactly one recent folder still holds a `designiq.yml`. A folder the launch names without a
+  `designiq.yml` is offered for set-up instead. So a later desktop chat works in the workspace without a question. It is a
+  detection rule: `root` and the `use_folder` pin win over it, the `mcpb` write rules hold as for
+  every rule, every result names its folder and says that none was named
+  ([above](#folder-detection)), and `whereami` says `via e`. Several recent folders
+  decide nothing; the start answer lists them. Its choice lasts while the folder is the only
+  one: when the process adds another recent folder (a `root`, a pin, `init_content_repo`), the
+  next call detects again, so after `init_content_repo` made the workspace, a write without
+  `root` gets the start answer instead of landing in the earlier folder (before 2026-12-05 it did,
+  unless `whereami` had run in between). The plugin kind never applies it: a Claude Code session
+  has its project folder, which the start answer offers first.
+- **Data at rest.** The state file holds paths and the time of last use, never a file's text:
+  `{version: 1, folders: [{path, lastUsed}]}` (a `lastUsed` that is no ISO time is written back
+  empty, so a rewrite carries no other text forward), mode 0600 in a folder of mode 0700 on POSIX,
+  written through a temporary file renamed over it. A folder whose `designiq.yml` is gone is
+  dropped by a `stat`; a corrupt file (not JSON, or not this shape) reads as empty with one log
+  line, and the next write replaces it. A file designIQ could not read (a denied or busy read),
+  one larger than it writes and one a newer designIQ wrote (a higher `version`, say from a plugin
+  updated beside an `.mcpb` that is not) read as empty as well, and nothing is written over them,
+  so the list never shrinks to the one folder written next (before 2026-12-05 it did, and rule e
+  could then pick that folder). One file serves both kinds; two processes may race, and the last
+  writer wins. It stays when the extension is removed, as the models do.
+- **`whereami`** shows `designIQ workspace: <path>` (exists, with or without `designiq.yml`; not
+  created; or not offered and why) and `recent folders: N (state file <path>): <paths>`, by path
+  in both kinds (decided 2026-12-05). The recent folders are the user's own list across
+  conversations, and every start answer offers them by path; a count in `whereami` beside a
+  start answer that names them protected nothing. Which of them this `mcpb` process serves now
+  stays a count (`other folders this process used`), since that says what another conversation
+  may be working on.
 
 ## Write path
 
 This is normative for every writer of a model (widget saves, `edit_text`, `edit_model`,
 `create_model`). `init_content_repo` writes only a root `designiq.yml`, created as a new file is
-([Content contract](#content-contract)), and appends to `.gitignore`.
+([Content contract](#content-contract)), and appends to `.gitignore`; for the designIQ workspace
+it makes the folder first.
 
 ### Path gate
 
@@ -675,8 +761,9 @@ this table.
 
 ### Outline budget
 
-A `get_outline` result has a default budget (4 to 8 KB, fixed with the leak test): a summary
-first, then "+N more" with the view that shows the rest (`element`, `find`, `rules` with a
+A `get_outline` result has a default budget (4 to 8 KB, fixed with the leak test), its version
+line and the line naming its folder included: a summary first, then "+N more" with the view that
+shows the rest (`element`, `find`, `rules` with a
 range). Free text (names, BPMN documentation and text annotations, notes, rule annotations, board
 notes) is cut per item to about 120 characters, with a pointer to `view: "element"`, in every view
 but `element`; a BPMN `find` hit included, whose label the engine prints whole.
