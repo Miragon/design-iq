@@ -504,7 +504,7 @@ test("dmn element on a column whose id begins another column's id shows its own 
   );
 });
 
-test("dmn element: a rule's cell shows whole up to 1000 characters, where the overview cuts it at 120", () => {
+test("dmn element: a rule's cell of 300 characters shows whole, where the overview cuts it at 120", () => {
   const long = `"${"k".repeat(298)}"`;
   assert.equal(long.length, 300);
   const model: Model = {
@@ -521,6 +521,26 @@ test("dmn element: a rule's cell shows whole up to 1000 characters, where the ov
     overview.ok && overview.text.split("\n").some((l) => l.startsWith(`  3 Rule_key_account | ${long.slice(0, 119)}…`)),
     "dmn overview: cut at 120",
   );
+});
+
+test("dmn element: a rule's cell of 1000 characters shows whole, one of 1001 is cut to 999 and the cut mark", () => {
+  const element = (length: number): string[] => {
+    const cell = `"${"k".repeat(length - 2)}"`;
+    assert.equal(cell.length, length);
+    const result = run(
+      {
+        notation: "dmn",
+        path: "processes/long-cell.dmn",
+        text: DMN.replace('<text>"key-account"</text>', `<text>${cell}</text>`),
+      },
+      { kind: "element", id: "Rule_key_account" },
+    );
+    assert.ok(result.ok, `dmn element, a cell of ${length}: answered`);
+    return result.text.split("\n");
+  };
+  const whole = `"${"k".repeat(998)}"`;
+  has(element(1000), `  when Customer segment: ${whole}`, "dmn element: a cell of 1000 characters, whole");
+  has(element(1001), `  when Customer segment: "${"k".repeat(998)}…`, "dmn element: a cell of 1001 characters, cut");
 });
 
 /** a decision with what is no table: a knowledge source, a business knowledge model, their requirements, part of it drawn */
