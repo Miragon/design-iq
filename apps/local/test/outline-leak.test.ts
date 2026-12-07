@@ -560,6 +560,43 @@ test("canaries in comments, DI, extension elements and unused attributes never r
   assert.deepEqual(found, []);
 });
 
+test("a Team Topology interaction's mode shows only as one of the notation's three, never as the file's text", () => {
+  // a file the schema model refuses can carry any string as a mode: one seated on two teams (so it
+  // reaches the overview, the team's neighbours and view around) and one on no team
+  const k = canaries(2);
+  const team = (id: string, type: string, y: number) => ({
+    id,
+    type,
+    label: id,
+    position: { x: 0, y },
+    size: { width: 100, height: 50 },
+  });
+  const text = json({
+    version: 3,
+    title: "Modes",
+    nodes: [team("a", "stream-aligned", 0), team("b", "platform", 100)],
+    interactions: [
+      { id: "i", mode: `${k[0]}${"x".repeat(600)}`, position: { x: 40, y: 40 }, size: { width: 20, height: 70 } },
+      { id: "j", mode: k[1], position: { x: 900, y: 900 }, size: { width: 20, height: 20 } },
+      { id: "s", mode: "x-as-a-service", position: { x: 70, y: 40 }, size: { width: 20, height: 70 } },
+    ],
+    flows: [],
+    annotations: [],
+  });
+  const c: Case = { name: "team-topology modes", notation: "team-topology", path: "teams/modes.tt", text };
+  const long = (view: OutlineView, result: OutlineResult): string[] => {
+    const shown = result.ok ? result.text : result.message;
+    return /x{120}/.test(shown) ? [`${label(c, view)}: a run of the mode's text reached the outline`] : [];
+  };
+  const found = sweep(c, (view, result) => [...noCanary(c, k)(view, result), ...long(view, result)]);
+  assert.deepEqual(found, []);
+  // a mode the notation knows still shows, in the overview and among the team's neighbours
+  const overview = outline({ notation: c.notation, path: c.path, text, view: { kind: "overview" } });
+  assert.ok(overview.ok && overview.text.includes("x-as-a-service: b provides to a"));
+  const element = outline({ notation: c.notation, path: c.path, text, view: { kind: "element", id: "a" } });
+  assert.ok(element.ok && element.text.includes("uses x-as-a-service from b (s)"));
+});
+
 test("a Markdown canary shows only in the page of the section that holds it", () => {
   const k = canaries(3);
   const { text, sectionOf } = markdownWithCanaries(k);

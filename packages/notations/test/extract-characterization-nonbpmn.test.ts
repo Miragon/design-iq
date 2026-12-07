@@ -19,7 +19,9 @@
  *    `(outsource)` suffix are dropped;
  *  - team-topology: relations are spatial, so a .tt yields ZERO edges: an
  *    interaction is a placed shape between its teams and becomes a node of
- *    type "interaction" (its `mode` in extra), and so do a flow of change
+ *    type "interaction" (its `mode` in extra, and the two teams it sits on or
+ *    between as `between`, the lower one of an x-as-a-service as `provider`,
+ *    read from where it sits: team-topology.ts), and so do a flow of change
  *    ("flow") and an annotation ("annotation", its text as name, the element
  *    it is attached to in extra, never an edge); position and size are
  *    dropped;
@@ -196,10 +198,27 @@ test("extractTeamTopology: the shipped sample.tt example is pinned — interacti
         name: "Test Automation",
         extra: { description: "Coaches stream-aligned teams in test automation, then steps back." },
       },
-      { id: "int_checkout_fraud", type: "interaction", name: "fraud rules", extra: { mode: "collaboration" } },
-      { id: "int_platform_checkout", type: "interaction", extra: { mode: "x-as-a-service" } },
-      { id: "int_platform_discovery", type: "interaction", extra: { mode: "x-as-a-service" } },
-      { id: "int_testing_discovery", type: "interaction", extra: { mode: "facilitating" } },
+      {
+        id: "int_checkout_fraud",
+        type: "interaction",
+        name: "fraud rules",
+        extra: { mode: "collaboration", between: ["team_checkout", "team_fraud"] },
+      },
+      {
+        id: "int_platform_checkout",
+        type: "interaction",
+        extra: { mode: "x-as-a-service", between: ["team_checkout", "team_platform"], provider: "team_platform" },
+      },
+      {
+        id: "int_platform_discovery",
+        type: "interaction",
+        extra: { mode: "x-as-a-service", between: ["team_discovery", "team_platform"], provider: "team_platform" },
+      },
+      {
+        id: "int_testing_discovery",
+        type: "interaction",
+        extra: { mode: "facilitating", between: ["team_test_automation", "team_discovery"] },
+      },
       { id: "flow_main", type: "flow", name: "Flow of change" },
       {
         id: "ann_fraud_handover",
@@ -211,6 +230,27 @@ test("extractTeamTopology: the shipped sample.tt example is pinned — interacti
     edges: [],
     meta: { title: "Online shop — team topology" },
   });
+});
+
+test("extractTeamTopology: an interaction in the gap between two teams names them in between, and no edge comes of it", () => {
+  const graph = extractModelGraph("teams/corridor.tt", fixture("team-topology.corridor.tt"));
+  assert.deepEqual(
+    graph?.nodes.filter((n) => n.type === "interaction").map((n) => JSON.parse(JSON.stringify(n.extra))),
+    [
+      {
+        mode: "x-as-a-service",
+        between: ["team-order-management", "team-payments-platform"],
+        provider: "team-payments-platform",
+      },
+      {
+        mode: "x-as-a-service",
+        between: ["team-customer-experience", "team-payments-platform"],
+        provider: "team-payments-platform",
+      },
+      { mode: "facilitating", between: ["team-process-excellence", "team-order-management"] },
+    ],
+  );
+  assert.deepEqual(graph?.edges, []);
 });
 
 test("extractTeamTopology: an annotation keeps only a connector the canvas draws, to a team, interaction or flow", () => {

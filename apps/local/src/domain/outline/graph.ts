@@ -72,6 +72,12 @@ export interface GraphModel {
   readonly notes?: readonly string[];
   /** container id → what it holds, besides the items whose `in` or `on` names it */
   readonly holds?: ReadonlyMap<string, readonly string[]>;
+  /** pairs of ids the notation relates without a link (a Team Topology interaction and each
+   *  team it sits between): view around walks them */
+  readonly ties?: ReadonlyArray<readonly [string, string]>;
+  /** element id → its neighbours in words, already safe (a Team Topology team: the teams its
+   *  interactions connect it to); view element lists them */
+  readonly neighbours?: ReadonlyMap<string, readonly string[]>;
   /** view element: the element's own DSL lines */
   readonly dslLines?: (item: Item) => readonly DslLine[];
 }
@@ -248,6 +254,14 @@ function elementView(model: GraphModel, wanted: string, ctx: ViewContext): Outli
   if (item.text) blocks.push({ head: [`text: ${cut(item.text, ELEMENT_TEXT_CAP)}`], body: [] });
   if (item.in) blocks.push({ head: [`in ${brief(item.in)}`], body: [] });
   if (item.on) blocks.push({ head: [`on ${brief(item.on)}`], body: [] });
+  const near = model.neighbours?.get(item.id) ?? [];
+  if (near.length > 0) {
+    blocks.push({
+      head: [`neighbours (${near.length}):`],
+      body: indent(near),
+      more: (n) => `${n} more neighbours (use view around ${cut(item.id, ITEM_TEXT_CAP)})`,
+    });
+  }
   const held = containment(model).get(item.id) ?? [];
   if (held.length > 0) {
     blocks.push({
@@ -304,6 +318,7 @@ function around(model: GraphModel, wanted: string, depthAsked: number | undefine
     neighbours.get(b)!.add(a);
   };
   for (const link of model.links) connect(link.from, link.to);
+  for (const [a, b] of model.ties ?? []) connect(a, b);
   for (const [parent, children] of containment(model)) for (const child of children) connect(parent, child);
 
   const hop = new Map<string, number>([[center, 0]]);

@@ -128,6 +128,13 @@ function ok(
   return { text: result.text, lines: result.text.split("\n"), result };
 }
 
+/** the overview of a model written in the test, failing when it is refused */
+function ok_(model: Model): { text: string; lines: string[] } {
+  const result = run(model, { kind: "overview" });
+  assert.ok(result.ok, `${model.path} get_outline overview: refused`);
+  return { text: result.text, lines: result.text.split("\n") };
+}
+
 /** the refusal, failing with the fixture and view when it is not refused with `code` */
 function refused(key: string, view: OutlineView, code: string): string {
   const result = run(MODELS[key]!, view);
@@ -282,10 +289,25 @@ test("event storming: element with its DSL line, around by hops, the timeline wi
 
 // ── the graph notations ─────────────────────────────────────────────────────
 
-test("team topology: teams by type with their text, interactions with their mode, annotations on what they note", () => {
-  const { lines } = ok("tt", { kind: "overview" });
+test("team topology: teams by type with their text, interactions with their mode and ends, annotations on what they note", () => {
+  const { lines, text } = ok("tt", { kind: "overview" });
   has(lines, "teams (5):", "tt overview");
-  has(lines, '  interaction int_checkout_fraud "fraud rules" collaboration', "tt overview");
+  has(
+    lines,
+    '  interaction int_checkout_fraud "fraud rules" collaboration between team_checkout and team_fraud',
+    "tt overview",
+  );
+  has(
+    lines,
+    "  interaction int_platform_checkout x-as-a-service: team_platform provides to team_checkout",
+    "tt overview",
+  );
+  has(
+    lines,
+    "  interaction int_testing_discovery facilitating between team_test_automation and team_discovery",
+    "tt overview",
+  );
+  assert.ok(!text.includes("names no ends"), "tt overview: the old note is gone");
   assert.ok(
     lines.some((l) => l.startsWith("  annotation ann_fraud_handover on int_checkout_fraud · ")),
     "tt overview: annotation",
@@ -295,6 +317,52 @@ test("team topology: teams by type with their text, interactions with their mode
     find.lines.some((l) => l.includes("team_platform")),
     "tt find",
   );
+});
+
+test("team topology: a team's element view names its neighbours in words, around walks its interactions", () => {
+  const checkout = ok("tt", { kind: "element", id: "team_checkout" });
+  has(checkout.lines, "neighbours (2):", "tt element");
+  has(checkout.lines, "  collaboration with team_fraud (int_checkout_fraud)", "tt element");
+  has(checkout.lines, "  uses x-as-a-service from team_platform (int_platform_checkout)", "tt element");
+  const platform = ok("tt", { kind: "element", id: "Cloud Platform" });
+  has(platform.lines, "  provides x-as-a-service to team_checkout (int_platform_checkout)", "tt element");
+  has(platform.lines, "  provides x-as-a-service to team_discovery (int_platform_discovery)", "tt element");
+  const around = ok("tt", { kind: "around", id: "team_checkout" });
+  has(around.lines, "1 hop (2):", "tt around");
+  assert.ok(
+    around.text.includes("int_checkout_fraud") && around.text.includes("int_platform_checkout"),
+    "tt around: its interactions",
+  );
+  const deeper = ok("tt", { kind: "around", id: "team_checkout", depth: 2 });
+  assert.ok(
+    deeper.lines.some((l) => l.startsWith("  complicated-subsystem team_fraud ")) &&
+      deeper.lines.some((l) => l.startsWith("  platform team_platform ")),
+    "tt around: the teams beyond them",
+  );
+});
+
+test("team topology: an interaction in a gap names the two teams, one on no two teams says so", () => {
+  const corridor: Model = {
+    notation: "team-topology",
+    path: "teams/corridor.tt",
+    text: fixture("packages/notations/test/fixtures/team-topology.corridor.tt"),
+  };
+  has(
+    ok_(corridor).lines,
+    '  interaction int-pe-om "modeling conventions" facilitating between team-process-excellence and team-order-management',
+    "tt corridor",
+  );
+  const loose: Model = {
+    notation: "team-topology",
+    path: "teams/loose.tt",
+    text: JSON.stringify({
+      version: 3,
+      title: "Loose",
+      nodes: [{ id: "a", type: "platform", label: "A", position: { x: 0, y: 0 }, size: { width: 100, height: 50 } }],
+      interactions: [{ id: "i", mode: "collaboration", position: { x: 90, y: 0 }, size: { width: 20, height: 20 } }],
+    }),
+  };
+  has(ok_(loose).lines, "  interaction i collaboration, not seated on two teams", "tt loose");
 });
 
 test("context map: relationships as 'id: from -> to (label) pattern · roles'", () => {

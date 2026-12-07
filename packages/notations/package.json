@@ -24,7 +24,8 @@
     "./content": "./content.ts",
     "./paths": "./paths.ts",
     "./cli": "./cli.ts",
-    "./codecs": "./codecs.ts"
+    "./codecs": "./codecs.ts",
+    "./team-topology": "./team-topology.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

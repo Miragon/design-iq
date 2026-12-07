@@ -9,8 +9,11 @@
  * view, never the canary.
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 
+import { extractModelGraph } from "@designiq/notations/extract";
 import { templateFor } from "@designiq/notations/templates";
 import { checkModel } from "@miragon/design-iq-validator";
 
@@ -22,6 +25,7 @@ import { Refusal } from "../src/domain/refusal.ts";
 import {
   diagnosticLine,
   diagnosticLines,
+  outlineIds,
   positionOf,
   sanitizeFinding,
   sanitizeFindings,
@@ -113,6 +117,34 @@ test("a map or board that reads, with a line the reader skipped, names that prob
   // a parse finding of no known shape keeps the family's sentence
   const unknown = sanitizeFinding({ severity: "ERROR", ruleId: "wardley/parse", file: "m.owm", message: "boom" });
   assert.equal(unknown.message, "the file does not parse as Wardley Map");
+});
+
+test("a Team Topology's interaction findings keep their rule id and the outline's ids, not their words", () => {
+  const corridor = readFileSync(
+    join(import.meta.dirname, "..", "..", "..", "packages/notations/test/fixtures/team-topology.corridor.tt"),
+    "utf8",
+  );
+  const path = "processes/teams.tt";
+  const ids = outlineIds(extractModelGraph(path, corridor));
+  assert.deepEqual(diagnosticLines(checkModel(corridor, { path }) ?? [], { ids }), [
+    "team-topology/interaction-ends: an interaction sits in the gap between two teams without overlapping either (int-payments-om, team-order-management, team-payments-platform)",
+    "team-topology/interaction-ends: an interaction sits in the gap between two teams without overlapping either (int-payments-cx, team-customer-experience, team-payments-platform)",
+    "team-topology/interaction-ends: an interaction sits in the gap between two teams without overlapping either (int-pe-om, team-process-excellence, team-order-management)",
+  ]);
+  const message = (ruleId: string, text: string): string =>
+    sanitizeFinding({ severity: "WARN", ruleId, file: path, message: text }).message;
+  assert.equal(
+    message("team-topology/interaction-ends", 'interaction "i" is not seated on two teams (it overlaps only "a")'),
+    "an interaction is not seated on two teams, so the teams it connects are unknown",
+  );
+  assert.equal(
+    message("team-topology/interaction-duplicate", 'interaction "b" connects "x" and "y"'),
+    "two interactions connect the same two teams",
+  );
+  assert.equal(
+    message("team-topology/interaction-direction", 'x-as-a-service interaction "s" has the platform team "p" above'),
+    "an x-as-a-service interaction has a platform team above the team it serves; the provider sits below",
+  );
 });
 
 test("a JSON position becomes a line and column counted in the text", () => {

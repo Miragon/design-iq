@@ -193,8 +193,10 @@ export default {
         "the gate does, and so is graph.ts, the flow analyses (paths, cycles) the stdio " +
         "MCP servers share — no fs, no yaml, no fast-xml-parser " +
         "there; those live behind ./content and ./extract. " +
+        "team-topology.ts, the ends of a Team Topology's interactions read from where they sit, " +
+        "is held to it as well. " +
         "This was an unenforced header comment in both files until it mattered.",
-      from: { path: "^packages/notations/(index|derive|templates|counts|mermaid|markdown|graph)\\.ts$" },
+      from: { path: "^packages/notations/(index|derive|templates|counts|mermaid|markdown|graph|team-topology)\\.ts$" },
       to: {
         dependencyTypesNot: ["type-only"],
         path: ["^(node:)?(fs|fs/promises|path|child_process)$", "(^|/)node_modules/(yaml|fast-xml-parser)/"],

@@ -136,6 +136,136 @@ test("team topology: unless the file is version 1, an interaction without positi
   assert.deepEqual(check(1), [["ERROR", "team-topology/schema", MODE]]);
 });
 
+/** a team or interaction at x, y with its own size */
+const placedAt = (x: number, y: number, width: number, height: number) => ({
+  position: { x, y },
+  size: { width, height },
+});
+const typed = (id: string, type: string, x: number, y: number, width = 100, height = 50): object => ({
+  id,
+  type,
+  label: id,
+  ...placedAt(x, y, width, height),
+});
+const talk = (id: string, mode: string, x: number, y: number, width = 20, height = 20): object => ({
+  id,
+  mode,
+  ...placedAt(x, y, width, height),
+});
+
+test("team topology: an interaction not seated on two teams is a WARN that names the gap it sits in", () => {
+  const corridor = checkSchemaModel(fixture("../../notations/test/fixtures/team-topology.corridor.tt"), {
+    file: "models/teams.tt",
+    notation: "team-topology",
+  });
+  assert.deepEqual(brief(corridor), [
+    [
+      "WARN",
+      "team-topology/interaction-ends",
+      'interaction "int-payments-om" sits in the gap between "team-order-management" and "team-payments-platform" without overlapping either: place it over the edges of both',
+    ],
+    [
+      "WARN",
+      "team-topology/interaction-ends",
+      'interaction "int-payments-cx" sits in the gap between "team-customer-experience" and "team-payments-platform" without overlapping either: place it over the edges of both',
+    ],
+    [
+      "WARN",
+      "team-topology/interaction-ends",
+      'interaction "int-pe-om" sits in the gap between "team-process-excellence" and "team-order-management" without overlapping either: place it over the edges of both',
+    ],
+  ]);
+  assert.ok(corridor.every((f) => f.file === "models/teams.tt"));
+
+  const loose = teamTopology({
+    nodes: [
+      typed("a", "stream-aligned", 0, 0),
+      typed("b", "stream-aligned", 200, 0),
+      typed("c", "platform", 0, 200, 300),
+    ],
+    interactions: [
+      talk("one", "collaboration", 90, 20),
+      talk("three", "collaboration", 50, 20, 200, 200),
+      talk("away", "facilitating", 900, 900),
+    ],
+  });
+  assert.deepEqual(brief(checkSchemaModel(loose, { notation: "team-topology" })), [
+    [
+      "WARN",
+      "team-topology/interaction-ends",
+      'interaction "one" is not seated on two teams (it overlaps only "a"), so the teams it connects are unknown',
+    ],
+    [
+      "WARN",
+      "team-topology/interaction-ends",
+      'interaction "three" is not seated on two teams (it overlaps 3 teams: "a", "b", "c"), so the teams it connects are unknown',
+    ],
+    [
+      "WARN",
+      "team-topology/interaction-ends",
+      'interaction "away" is not seated on two teams (it overlaps no team and lies in no single gap between two), so the teams it connects are unknown',
+    ],
+  ]);
+});
+
+test("team topology: an interaction in the gap below a stream-aligned team names that gap, not the wider one across it", () => {
+  // sample.tt with int_platform_checkout dragged off its teams into the 54 wide gap between
+  // team_checkout and team_platform; team_test_automation and team_fraud face across it 690 apart
+  const sample = JSON.parse(fixture("../../notations/test/fixtures/sample.tt"));
+  const moved = sample.interactions.find((i: { id: string }) => i.id === "int_platform_checkout");
+  moved.position = { x: 636, y: 300 };
+  moved.size = { width: 88, height: 50 };
+  assert.deepEqual(brief(checkSchemaModel(JSON.stringify(sample), { notation: "team-topology" })), [
+    [
+      "WARN",
+      "team-topology/interaction-ends",
+      'interaction "int_platform_checkout" sits in the gap between "team_checkout" and "team_platform" without overlapping either: place it over the edges of both',
+    ],
+  ]);
+});
+
+test("team topology: a second interaction on a pair and an x-as-a-service under its consumer are WARNs", () => {
+  const doc = teamTopology({
+    nodes: [
+      typed("app", "stream-aligned", 0, 0, 300),
+      typed("platform", "platform", 0, 200, 300),
+      typed("ops", "platform", 400, 0, 100),
+      typed("shop", "stream-aligned", 400, 200, 100),
+    ],
+    interactions: [
+      talk("svc", "x-as-a-service", 100, 40, 40, 180),
+      talk("pairing", "collaboration", 200, 40, 40, 180),
+      // the platform is the upper team: drawn apex up, the glyph says shop provides to ops
+      talk("upside", "x-as-a-service", 430, 40, 40, 180),
+      // side by side: no upper team, no direction
+      talk("beside", "x-as-a-service", 290, 10, 120, 20),
+    ],
+  });
+  assert.deepEqual(brief(checkSchemaModel(doc, { notation: "team-topology" })), [
+    [
+      "WARN",
+      "team-topology/interaction-duplicate",
+      'interaction "pairing" connects "app" and "platform", which interaction "svc" connects already',
+    ],
+    [
+      "WARN",
+      "team-topology/interaction-direction",
+      'x-as-a-service interaction "upside" has the platform team "ops" above "shop": the provider sits below the team it serves, so it reads as "shop" providing to "ops"',
+    ],
+  ]);
+});
+
+test("team topology: the interaction rules run on a document its schema model takes, never beside its refusal", () => {
+  const refused = teamTopology({
+    nodes: [typed("a", "stream-aligned", 0, 0), typed("a", "stream-aligned", 200, 0)],
+    interactions: [talk("loose", "collaboration", 900, 900)],
+  });
+  assert.deepEqual(
+    brief(checkSchemaModel(refused, { notation: "team-topology" })).map(([severity, ruleId]) => [severity, ruleId]),
+    [["ERROR", "team-topology/schema"]],
+  );
+});
+
 test("context map: a list, a newer version, a coordinate or size out of range and reserved ids are refused", () => {
   const check = (raw: string) => brief(checkSchemaModel(raw, { file: "models/m.cm.json", notation: "context-map" }));
   assert.deepEqual(check("[]"), [["ERROR", "context-map/schema", "(root): expected an object, got a list"]]);
@@ -442,4 +572,16 @@ test("the CLI fails on what a canvas refuses and passes an advisory context-map 
   const advisory = run("advisory");
   assert.equal(advisory.status, 0, advisory.out);
   assert.match(advisory.out, /0 error\(s\), 2 warning\(s\) — OK/);
+});
+
+test("the CLI passes a Team Topology whose interactions only warn", () => {
+  const dir = tempDir("validator-interactions-");
+  writeFileSync(join(dir, "designiq.yml"), "models: models\n");
+  mkdirSync(join(dir, "models"));
+  writeFileSync(join(dir, "models", "teams.tt"), fixture("../../notations/test/fixtures/team-topology.corridor.tt"));
+  const r = spawnSync(process.execPath, [VALIDATE, "--root", dir], { encoding: "utf8" });
+  const out = `${r.stdout}${r.stderr}`;
+  assert.equal(r.status, 0, out);
+  assert.match(out, /\[WARN\] models\/teams\.tt: interaction "int-pe-om" sits in the gap between/);
+  assert.match(out, /0 error\(s\), 3 warning\(s\) \u2014 OK/);
 });

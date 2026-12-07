@@ -23,6 +23,7 @@ export { XMLValidator } from "fast-xml-parser";
 
 import { BPMN_DI_ARTIFACT_TAGS, BPMN_FLOW_NODE_TAGS, BPMN_SUB_CONTAINER_TAGS } from "./bpmn-kinds.ts";
 import { byExtension, byId, modelStem, type NotationDescriptor } from "./index.ts";
+import { interactionEnds } from "./team-topology.ts";
 
 export interface ModelNode {
   id: string;
@@ -570,6 +571,11 @@ function extractWardley(raw: string): ModelGraph {
 // like the schema model's migrate() drops them. In any other file, one
 // without a version included, the schema model refuses such an interaction
 // instead, so it stays in the view of the file the validator names it in.
+// The teams an interaction connects are read from where it sits
+// (team-topology.ts): `between` names the two it is seated on, or lies in the
+// gap between, and `provider` the lower one of an x-as-a-service; an
+// interaction that resolves to no pair names neither. Still no edge: todos,
+// refs and the derived views stay as they are.
 // A flow of change and an annotation are placed shapes too: the flow is
 // named by its label, the annotation by its text, like an Event Storming
 // note. An annotation's `attachedTo` survives only when it names a team,
@@ -598,9 +604,20 @@ function extractTeamTopology(raw: string): ModelGraph {
     extra: n.description ? { description: n.description } : undefined,
   }));
   const placed = (i: object): boolean => "position" in i && "size" in i;
-  const interactions: ModelNode[] = objects(data.interactions)
-    .filter((i) => data.version !== TT_EDGE_INTERACTIONS_VERSION || placed(i))
-    .map((i) => ({ id: i.id, type: "interaction", name: i.label, extra: { mode: i.mode } }));
+  const ends = new Map(interactionEnds(data).map((e) => [e.index, e]));
+  const interactions: ModelNode[] = list(data.interactions).flatMap((i, index) => {
+    if (i === null || typeof i !== "object") return [];
+    if (data.version === TT_EDGE_INTERACTIONS_VERSION && !placed(i)) return [];
+    const { between, provider } = ends.get(index) ?? {};
+    return [
+      {
+        id: i.id,
+        type: "interaction",
+        name: i.label,
+        extra: { mode: i.mode, ...(between ? { between: [...between] } : {}), ...(provider ? { provider } : {}) },
+      },
+    ];
+  });
   const flows: ModelNode[] = objects(data.flows).map((f) => ({ id: f.id, type: "flow", name: text(f.label) }));
   const attachable = new Set([...teams, ...interactions, ...flows].map((n) => n.id));
   const annotations: ModelNode[] = objects(data.annotations).map((a) => ({

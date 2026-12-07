@@ -125,3 +125,28 @@ test("schema-model rule families", () => {
   );
   assert.deepEqual(ids("[]", "value-chain"), ["value-chain/schema"]);
 });
+
+test("team topology interaction rule families", () => {
+  const box = (x: number, y: number, width: number, height: number) => ({
+    position: { x, y },
+    size: { width, height },
+  });
+  const team = (id: string, type: string, x: number, y: number) => ({ id, type, label: id, ...box(x, y, 100, 50) });
+  const doc = JSON.stringify({
+    version: 3,
+    title: "T",
+    nodes: [team("app", "platform", 0, 0), team("base", "stream-aligned", 0, 100)],
+    interactions: [
+      { id: "svc", mode: "x-as-a-service", ...box(40, 40, 20, 70) },
+      { id: "again", mode: "collaboration", ...box(10, 40, 20, 70) },
+      { id: "loose", mode: "collaboration", ...box(500, 500, 20, 20) },
+    ],
+    flows: [],
+    annotations: [],
+  });
+  const findings = checkSchemaModel(doc, { notation: "team-topology" });
+  assert.equal(ruleOf(findings, /is not seated on two teams/), "team-topology/interaction-ends");
+  assert.equal(ruleOf(findings, /connects already/), "team-topology/interaction-duplicate");
+  assert.equal(ruleOf(findings, /the provider sits below/), "team-topology/interaction-direction");
+  assert.ok(findings.every((f) => f.severity === "WARN"));
+});

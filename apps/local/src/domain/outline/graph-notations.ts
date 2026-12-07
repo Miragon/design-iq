@@ -3,9 +3,14 @@
  * from their ModelGraph (@designiq/notations/extract). A document that misses
  * its schema can hold any JSON where an id, a name or a type belongs: only
  * strings and numbers are shown, never an object, and never what the graph
- * carries for the canvas (positions, sizes, colours).
+ * carries for the canvas (positions, sizes, colours). A Team Topology
+ * interaction names the two teams it sits on or between in words, read from
+ * the canvas by the extract (`extra.between`), never the geometry itself, and
+ * its mode only when it is one of the notation's three: a file the schema
+ * model refuses can hold any text there.
  */
 import type { ModelEdge, ModelGraph, ModelNode } from "@designiq/notations/extract";
+import { interactionMode } from "@designiq/notations/team-topology";
 
 import { cut } from "./budget.ts";
 import type { GraphModel, Item, Link } from "./graph.ts";
@@ -26,8 +31,47 @@ export const str = (value: unknown): string | undefined =>
 const idOf = (node: ModelNode | ModelEdge): string => str(node.id) ?? "(no id)";
 const titleOf = (graph: ModelGraph, key = "title"): string | null => str(graph.meta?.[key]) ?? null;
 
+/** an interaction's two teams (`extra.between`), `a` the provider when `provides` */
+interface Ends {
+  readonly a: string;
+  readonly b: string;
+  readonly provides: boolean;
+}
+
+function endsOf(n: ModelNode): Ends | undefined {
+  const between = n.extra?.between;
+  if (!Array.isArray(between) || between.length !== 2) return undefined;
+  const [first, second] = between.map(str);
+  if (first === undefined || second === undefined) return undefined;
+  const provider = str(n.extra?.provider);
+  if (provider === second) return { a: second, b: first, provides: true };
+  return { a: first, b: second, provides: provider === first };
+}
+
+/** what an interaction connects, in words: "x-as-a-service: a provides to b", "collaboration between a and b" */
+function interactionDetail(mode: string | undefined, ends: Ends | undefined): string {
+  if (!ends) return mode ? `${mode}, not seated on two teams` : "not seated on two teams";
+  const [a, b] = [cut(ends.a), cut(ends.b)];
+  if (ends.provides) return `${mode ?? "x-as-a-service"}: ${a} provides to ${b}`;
+  return `${mode ? `${mode} ` : ""}between ${a} and ${b}`;
+}
+
+/** one team's neighbour through an interaction, in words from that team's side */
+function neighbourLine(team: string, mode: string | undefined, ends: Ends, via: string): string {
+  const other = cut(team === ends.a ? ends.b : ends.a);
+  const through = `(${cut(via)})`;
+  if (ends.provides) {
+    return team === ends.a
+      ? `provides ${mode ?? "x-as-a-service"} to ${other} ${through}`
+      : `uses ${mode ?? "x-as-a-service"} from ${other} ${through}`;
+  }
+  return `${mode ?? "interaction"} with ${other} ${through}`;
+}
+
 export function teamTopologyModel(graph: ModelGraph): NotationOutline {
   const special = new Set(["interaction", "flow", "annotation"]);
+  const ties: Array<readonly [string, string]> = [];
+  const neighbours = new Map<string, string[]>();
   const items: Item[] = graph.nodes.map((n) => {
     const type = str(n.type) ?? "team";
     const name = str(n.name);
@@ -36,8 +80,21 @@ export function teamTopologyModel(graph: ModelGraph): NotationOutline {
       return { id: idOf(n), type, block: "annotations", ...(name ? { text: name } : {}), ...(on ? { on } : {}) };
     }
     if (type === "interaction") {
-      const mode = str(n.extra?.mode);
-      return { id: idOf(n), type, block: "interactions", ...(name ? { name } : {}), ...(mode ? { detail: mode } : {}) };
+      const mode = interactionMode(n.extra?.mode);
+      const ends = endsOf(n);
+      if (ends) {
+        for (const team of [ends.a, ends.b]) {
+          ties.push([idOf(n), team]);
+          neighbours.set(team, [...(neighbours.get(team) ?? []), neighbourLine(team, mode, ends, idOf(n))]);
+        }
+      }
+      return {
+        id: idOf(n),
+        type,
+        block: "interactions",
+        ...(name ? { name } : {}),
+        detail: interactionDetail(mode, ends),
+      };
     }
     if (type === "flow") return { id: idOf(n), type, block: "flows", ...(name ? { name } : {}) };
     const description = str(n.extra?.description);
@@ -68,13 +125,8 @@ export function teamTopologyModel(graph: ModelGraph): NotationOutline {
       items,
       links: [],
       linkNoun: ["link", "links"],
-      ...(count("interactions") > 0
-        ? {
-            notes: [
-              "Interactions sit between the teams they connect on the canvas; the file names no ends, so no links are listed.",
-            ],
-          }
-        : {}),
+      ties,
+      neighbours,
     },
   };
 }

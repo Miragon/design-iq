@@ -109,9 +109,25 @@ A Context Map's strategic-DDD rules (`validateDocument`, e.g. `protect-or-confor
 `endpoints-on-map`) are WARNs, `context-map/semantics`, with the rule named at the end of the
 message: the canvas opens such a map and marks the finding.
 
+A Team Topology's interaction names no teams: it is a shape placed between the two it relates.
+Its ends are read from where it sits: it is seated when it overlaps exactly two teams, and lies
+in a gap when it overlaps none and the nearest team on each side, within the interaction's own
+extent, faces it. When it lies in a gap on both axes, the narrower one counts (the pair whose
+facing edges are closer); two gaps of the same width name no pair. The canvas opens the file
+whatever an interaction overlaps, so these are WARNs:
+
+- `team-topology/interaction-ends`: an interaction not seated on two teams. When it lies in the
+  gap between two teams the message names them, e.g.
+  `interaction "int-pe-om" sits in the gap between "team-process-excellence" and "team-order-management" without overlapping either`;
+  otherwise it says what the interaction overlaps (one team, three or more, or none);
+- `team-topology/interaction-duplicate`: a second interaction between the same two teams;
+- `team-topology/interaction-direction`: an x-as-a-service whose upper team is a platform. The
+  canvas draws the x-as-a-service glyph apex up, so the lower team is the provider; the file
+  stores no provider, so only the team types show that the picture is upside down.
+
 Paths count in the file, a Team Topology's interactions included. Some rules only run once the
-document's shape is valid: the id rules of a Team Topology and a Value Chain, and a Context Map's
-strategic-DDD rules. Fixing the reported errors can therefore bring up further ones, so check
+document's shape is valid: the id rules of a Team Topology and a Value Chain, a Team Topology's
+interaction rules and a Context Map's strategic-DDD rules. Fixing the reported errors can therefore bring up further ones, so check
 again until the file is clean.
 
 ## Boards
