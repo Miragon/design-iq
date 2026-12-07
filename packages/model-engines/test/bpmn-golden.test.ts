@@ -21,7 +21,11 @@ import { editProcess, layoutProcess } from "../src/node.ts";
 const PATH = "processes/order-to-cash.bpmn";
 const EXAMPLE = readFileSync(join(import.meta.dirname, "fixtures", "bpmn-edit", "order-to-cash.bpmn"), "utf8");
 
-/** an in-memory document as bpmn-edit.test.ts has it, with a save gate, a co-editor and a dry run's verdict to choose */
+/**
+ * An in-memory document as bpmn-edit.test.ts has it, with a save gate, a
+ * co-editor and a dry run's verdict to choose; the gate's save under lint "warn"
+ * reports the model's errors.
+ */
 function memoryIo(
   text: string,
   {
@@ -63,7 +67,13 @@ function memoryIo(
       doc = body.content;
       return {
         ok: true,
-        result: { path, baseVersion: baseVersionOf(doc), warnings: ["the save's warning"] },
+        result: {
+          path,
+          baseVersion: baseVersionOf(doc),
+          warnings: ["the save's warning"],
+          // lint "warn": the save takes the model and reports its errors
+          ...(errors.length > 0 ? { errors: errors.map((f) => f.message) } : {}),
+        },
         previous,
         next: doc,
       };
@@ -268,6 +278,53 @@ test("golden: the save gate's refusal of errors the document had before, on an e
       `(the layout added none):\n${PREEXISTING}\n` +
       "Repair them first (edit_process), or pass lint 'warn' if the user wants to save the model with its errors.",
   });
+});
+
+test("golden: a save under lint 'warn' that reports the model's errors, written and as a dry run", async () => {
+  const withErrors = withStarts(2);
+  const errors = PREEXISTING.split("\n").map((line) => line.replace(/^- \[[^\]]+\] /, ""));
+  same(await editProcess(memoryIo(withErrors, { gate: true }), PATH, RENAME_VALIDATE, { lint: "warn" }), {
+    ok: true,
+    attempts: 1,
+    path: PATH,
+    change: {
+      created: [],
+      changed: ['userTask Task_validate_order "Check order" - name=Check order'],
+      removed: [],
+      warnings: [],
+      notes: [],
+      layout: { score: 1, before: 21 },
+    },
+    written: true,
+    baseVersion: "odSfkrizicHIxA0IauOOJ7ClYs5W43-Y4u-ERK5gVlg",
+    save: { warnings: ["the save's warning"], errors },
+  });
+
+  const reporting = async (): Promise<SaveCheck> => ({ ok: true, warnings: ["the save's warning"], errors });
+  same(
+    await editProcess(memoryIo(withErrors, { check: reporting }), PATH, RENAME_VALIDATE, {
+      lint: "warn",
+      dryRun: true,
+    }),
+    {
+      ok: true,
+      attempts: 1,
+      path: PATH,
+      change: {
+        created: [],
+        changed: ['userTask Task_validate_order "Check order" - name=Check order'],
+        removed: [],
+        warnings: [],
+        notes: [],
+        layout: { score: 1, before: 21 },
+      },
+      written: false,
+      baseVersion: baseVersionOf(withErrors),
+      dryRun: true,
+      wouldSave: true,
+      save: { warnings: ["the save's warning"], errors },
+    },
+  );
 });
 
 test("golden: an engine refusal, and the conflicts of the loop", async () => {
