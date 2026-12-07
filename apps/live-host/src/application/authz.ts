@@ -27,11 +27,17 @@
  * repository's connection (GitHub beside a slower GitLab) nor what was cached tells
  * them apart, nor another request of the same person running at the same time: the
  * wait reads no cache, and what it reads, it reads before the request asks anything.
- * To a fraction of a millisecond they still differ: when the hidden repository's check
- * reaches the provider, its answer wakes the event loop during the wait, and when a
- * timer fires depends on the loop's wakes (a probe measured about 0.4 ms in the
- * median); on REST, from the cache too, the log line only that refusal writes shows a
- * little.
+ * Nor, to a fraction of a millisecond, how the event loop ran meanwhile: when a timer
+ * fires depends on the loop's wakes, and the provider's answer wakes it during a hidden
+ * repository's wait and never during an unknown name's (a probe measured about 0.4 ms in
+ * the median). So a timer brings the wait to its last REFUSAL_TAIL_MS only, and turns of
+ * the event loop end it: the answer comes in the first turn at or past the deadline
+ * (refusalWait), and from there both kinds run the same code. What still differs is how
+ * warm the host runs it: when the hidden repository's check comes in within the last few
+ * milliseconds before the deadline, the host has just run the provider's answer, and it
+ * answers some 20 to 35 µs sooner than after an unknown name's sleep (measured over
+ * loopback: there a probe told the two apart; with the check in earlier or from the
+ * cache, it mostly could not).
  * A request that is let in asks for its own repository only and waits for nothing
  * more. Refusals used to read the person's access to every connected repository and
  * wait for it: each sent the provider up to one check per connected repository, and
@@ -72,15 +78,61 @@ export function refusalDeadline(deps: {
   return performance.now() + (Number.isNaN(checkTime) ? MAX_CHECK_MS : Math.min(Math.max(checkTime, 0), MAX_CHECK_MS));
 }
 
-/** what a refusal waits for before it answers: until `deadline` (refusalDeadline), never
- *  sooner. Node truncates a timer's delay to whole milliseconds (below 1 it counts as 1)
- *  and counts it from a clock of whole milliseconds, so a timer fires up to about 2 ms
- *  before performance.now() says it is due: what an early timer left is waited for
- *  again, until the deadline has passed. Resolves, never rejects */
-export async function refusalWait(deadline: number): Promise<void> {
-  for (let left = deadline - performance.now(); left > 0; left = deadline - performance.now()) {
-    await new Promise((resolve) => setTimeout(resolve, left));
+/**
+ * The last part of a refusal's wait, in turns of the event loop instead of a timer
+ * (refusalWait). A timer set for the deadline less this fires up to about 2 ms sooner
+ * than asked (Node truncates its delay to whole milliseconds and counts it from a clock
+ * of whole milliseconds) or later under load, so the turns take up to about twice this
+ * long; as long as the timer is not later than this, the answer's time is the deadline's
+ * and not the timer's. The turns keep the event loop busy while any refusal is in its
+ * tail, with the loop's I/O between them: a refusal costs about 3 ms of CPU instead of
+ * 0.2, and from about 330 refusals a second on, the host's main thread is one busy core.
+ */
+export const REFUSAL_TAIL_MS = 2;
+
+/** the refusals in their last REFUSAL_TAIL_MS, and whether a turn of the event loop is asked
+ *  for. A turn asked for and never run (a test that mocks setImmediate and drops it) leaves
+ *  every later refusal of the process waiting */
+const inTail: Array<{ deadline: number; answer: () => void }> = [];
+let turnAsked = false;
+
+/** one turn of the event loop: every refusal whose deadline has passed answers, and another turn is asked for while any waits */
+function tailTurn(): void {
+  const now = performance.now();
+  for (let i = 0; i < inTail.length;) {
+    const refusal = inTail[i]!;
+    if (refusal.deadline <= now) {
+      inTail.splice(i, 1);
+      refusal.answer();
+    } else i++;
   }
+  turnAsked = inTail.length > 0;
+  if (turnAsked) setImmediate(tailTurn);
+}
+
+/**
+ * What a refusal waits for before it answers: until `deadline` (refusalDeadline), never
+ * sooner, and in the first turn of the event loop at or past it. A timer brings it to
+ * its last REFUSAL_TAIL_MS; turns of the event loop (setImmediate) end it, one chain of
+ * turns for every refusal in its tail at once, with the loop's I/O between them. One
+ * timer to the deadline answered up to about 2 ms sooner, and how much sooner depended
+ * on the loop's wakes, which a hidden repository's check adds. A deadline that has
+ * passed waits for nothing. Resolves, never rejects.
+ */
+export function refusalWait(deadline: number): Promise<void> {
+  return new Promise((answer) => {
+    const left = deadline - performance.now();
+    if (!(left > 0)) return answer();
+    const toTail = (): void => {
+      inTail.push({ deadline, answer });
+      if (!turnAsked) {
+        turnAsked = true;
+        setImmediate(tailTurn);
+      }
+    };
+    if (left > REFUSAL_TAIL_MS) setTimeout(toTail, left - REFUSAL_TAIL_MS);
+    else toTail();
+  });
 }
 
 export interface AuthzDeps {
@@ -117,13 +169,15 @@ export async function authorizeRepo(deps: AuthzDeps, session: Session, fullName:
   if (!writes) {
     if (!knows) {
       // the provider's no, or no answer while it could not give one (an outage, a rate
-      // limit) and no fresh one known: the log keeps which
+      // limit) and no fresh one known: the log keeps which. Written before the wait, so
+      // the time it takes is inside the wait: after it, only this refusal would answer
+      // later by that time
       const refusal =
         (deps.access.known?.(session, repo) ?? true)
           ? `@${session.user.login} has no access to ${repo.fullName}`
           : `@${session.user.login}'s access to ${repo.fullName} could not be checked (the provider gave no answer)`;
-      await refusalWait(refuseAt);
       console.log(`${refusal}: answered as a repository not connected`);
+      await refusalWait(refuseAt);
       throw new AppError("repo/not-connected", notConnectedMessage(fullName), { status: 404, expose: true });
     }
     throw new AppError("repo/no-write-access", noWriteAccessMessage(session.user.login, repo.fullName), {

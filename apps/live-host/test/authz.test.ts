@@ -103,6 +103,23 @@ test("a connected repository without access is refused once its own check is in 
   assert.deepEqual(asked(), ["acme/secret"]);
 });
 
+test("a hidden repository's refusal writes its log line once its check is in, before its wait ends: after it, only that refusal would answer later by the line's time", async (t) => {
+  const clock = virtualClock(t);
+  const logged: number[] = [];
+  t.mock.method(console, "log", () => void logged.push(performance.now()));
+  const { deps, answer } = slowProvider({ "acme/models": true }, 80);
+  const began = performance.now();
+  const hidden = authorizeRepo(deps, NOBODY, "acme/secret");
+  t.mock.timers.tick(30);
+  answer("acme/secret");
+  await assert.rejects(clock.run(hidden), notConnected("acme/secret"));
+  assert.deepEqual(
+    logged.map((at) => at - began),
+    [30],
+    "the line is written when the check is in, 30 ms after the request began",
+  );
+});
+
 test("a request let in waits for, and asks about, its own repository only", async (t) => {
   const clock = virtualClock(t);
   const { deps, answer, asked } = slowProvider({ "acme/models": true }, 80);
