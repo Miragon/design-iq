@@ -77,21 +77,21 @@ test("./engines resolves by the package's name: the registry, empty, and the not
   assert.deepEqual(engines.EDIT_NOTATIONS, ["bpmn"]);
 });
 
-test("withEngine forwards every method of ModelEditIo by name, refs and behaviour included (an io of class methods)", async () => {
+test("withEngine forwards every method of ModelEditIo by name with its arguments, refs and behaviour included (an io of class methods)", async () => {
   const { withEngine } = await import("../src/node.ts");
   const calls: string[] = [];
   class ClassIo {
     async read(path: string) {
-      calls.push("read");
+      calls.push(`read:${path}`);
       return { path, content: "", baseVersion: "v" };
     }
-    async write(): Promise<PutOutcome> {
-      calls.push("write");
+    async write(path: string, body: { content: string; baseVersion: string }): Promise<PutOutcome> {
+      calls.push(`write:${path}:${body.content}:${body.baseVersion}`);
       const conflict = { path: "p", currentContent: "", currentXml: "", baseVersion: "v" };
       return { ok: false, conflict: { error: "changed", code: "content/conflict", ...conflict } };
     }
-    async check(): Promise<SaveCheck> {
-      calls.push("check");
+    async check(path: string, body: { content: string }): Promise<SaveCheck> {
+      calls.push(`check:${path}:${body.content}`);
       return { ok: true, warnings: [] };
     }
     async modelIds() {
@@ -102,23 +102,30 @@ test("withEngine forwards every method of ModelEditIo by name, refs and behaviou
       calls.push("refs");
       return { modelsFolder: "maps" };
     }
-    async behaviour(): Promise<BehaviourDiff> {
-      calls.push("behaviour");
+    async behaviour(path: string, before: string, after: string): Promise<BehaviourDiff> {
+      calls.push(`behaviour:${path}:${before}:${after}`);
       return { lines: ["case A: was approve, now reject"], newlyFailing: ["case A"] };
     }
   }
   const bound = withEngine(new ClassIo());
   assert.ok(bound.engine instanceof BpmnEngine);
-  await bound.read("p");
-  await bound.write("p", { content: "", baseVersion: "v" });
-  await bound.check("p", { content: "" });
+  await bound.read("r.dmn");
+  await bound.write("w.dmn", { content: "new", baseVersion: "v1" });
+  await bound.check("c.dmn", { content: "checked" });
   await bound.modelIds();
   assert.deepEqual(await bound.refs?.(), { modelsFolder: "maps" });
-  assert.deepEqual(await bound.behaviour?.("p", "a", "b"), {
+  assert.deepEqual(await bound.behaviour?.("b.dmn", "before", "after"), {
     lines: ["case A: was approve, now reject"],
     newlyFailing: ["case A"],
   });
-  assert.deepEqual(calls, ["read", "write", "check", "modelIds", "refs", "behaviour"]);
+  assert.deepEqual(calls, [
+    "read:r.dmn",
+    "write:w.dmn:new:v1",
+    "check:c.dmn:checked",
+    "modelIds",
+    "refs",
+    "behaviour:b.dmn:before:after",
+  ]);
 
   // an io without the two optional methods gets none
   const plain = withEngine({
