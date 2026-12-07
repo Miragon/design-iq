@@ -1,0 +1,18 @@
+/**
+ * The './engines' entry of @designiq/model-engines: the registry of the model
+ * engines (ENGINES, notation id to its ModelEngine) and the notations edit_model
+ * changes. The only module that imports the engine folders, and only designIQ
+ * local imports it: the Live Host loads '.' and './node', which take a registry
+ * as an argument and load no engine (pnpm arch: model-engines-index-loads-no-engine,
+ * live-host-loads-no-engines).
+ *
+ * BPMN is no ModelEngine (bpmn-cli, its gate inside, its worker thread): it is
+ * never in ENGINES, and the dispatch (core/dispatch.ts) sends it to its own use-cases.
+ */
+import type { EngineRegistry } from "./core/registry.ts";
+
+/** the registered engines; empty until the first engine lands */
+export const ENGINES: EngineRegistry = {};
+
+/** the notations edit_model changes: BPMN and every registered engine's */
+export const EDIT_NOTATIONS: readonly string[] = ["bpmn", ...Object.keys(ENGINES)];

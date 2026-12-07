@@ -7,24 +7,10 @@
 import type { Validator, ValidatorFinding } from "@miragon/bpmn-cli";
 import { checkModel } from "@miragon/design-iq-validator";
 
-import type { Lint } from "./edit.ts";
+import type { Lint } from "../core/contract.ts";
+import { countedKey, sameProblem } from "../core/findings.ts";
 
 // ── the platform validator inside the engine's transaction ───────────────────
-
-/**
- * A counted finding after the change is the one before when its count stayed,
- * or shrank without reaching the expected one: 3 start events to 2 is the same
- * problem, to 0 (no start at all) or to 4 a new one.
- */
-const sameProblem = (count: number, before: number | undefined): boolean =>
-  before !== undefined && (count === before || (count > 1 && count < before));
-
-/** design-iq messages that carry a count: the count changes while the problem stays the same one */
-const COUNTED = [
-  /^(expected exactly one start event in .+, found )(\d+)$/,
-  /^(.+ has )(\d+)( start events)$/,
-  /^()(\d+)( activities — .*)$/,
-];
 
 /**
  * design-iq's checkModel as a bpmn-cli validator: the engine runs it on the
@@ -52,18 +38,13 @@ export function designIqValidator(
           ruleId: f.ruleId,
           message: f.message,
         };
-        for (const re of COUNTED) {
-          const m = re.exec(f.message);
-          if (!m) continue;
-          const key = `${f.ruleId}:${m[1]}#${m[3] ?? ""}`;
-          const count = Number(m[2]);
-          if (ctx.phase === "before") {
-            before.set(key, count);
-            finding.key = key;
-          } else if (sameProblem(count, before.get(key))) {
-            finding.key = key;
-          }
-          break;
+        // a counted message keeps its identity while its count is the same problem (core/findings.ts)
+        const counted = countedKey(f.ruleId, f.message);
+        if (counted && ctx.phase === "before") {
+          before.set(counted.key, counted.count);
+          finding.key = counted.key;
+        } else if (counted && sameProblem(counted.count, before.get(counted.key))) {
+          finding.key = counted.key;
         }
         return finding;
       });

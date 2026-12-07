@@ -1,19 +1,23 @@
 /**
  * @designiq/model-engines: the model engines both designIQ servers share (ADR
- * 0010), the Live Host's /mcp and designIQ local. Today one: BPMN on
- * @miragon/bpmn-cli (ADR 0009), with the read, compute and compare-and-set loop
- * of its edit, layout and outline use-cases, the save gate as a validator inside
- * the engine, the engine's errors in tool words and the tool copy derived from
- * the pinned engine.
+ * 0010), the Live Host's /mcp and designIQ local. BPMN on @miragon/bpmn-cli (ADR
+ * 0009), with its edit, layout and outline use-cases, the save gate as a
+ * validator inside the engine, the engine's errors in tool words and the tool copy
+ * derived from the pinned engine. Around them the shape every other notation's
+ * engine shares: the contract (ModelEngine, its output, its refusals), the change
+ * loop, the gate a host runs around an engine, the registry's shape and the
+ * runner seam, and editModel and layoutModel, which dispatch a path to BPMN or to
+ * the engine a registry holds for its notation. The engines themselves are the
+ * './engines' entry, which this one never loads.
  *
- * This entry is DOM-free and starts no thread: content I/O (BpmnEditIo) and the
- * engine (BpmnEngineRunner) are handed in. It is still Node-only (the validator
- * reads node:fs, http-kit loads node:crypto). The worker thread runner,
- * BpmnEngine, and the use-cases bound to one shared engine are the Node entry
- * (./node). No logging: stdout is the protocol of the stdio server.
+ * This entry is DOM-free and starts no thread: content I/O (BpmnEditIo,
+ * ModelEditIo), the BPMN engine (BpmnEngineRunner) and the registry are handed in.
+ * It is still Node-only (the validator reads node:fs, http-kit loads
+ * node:crypto). The worker thread runner, BpmnEngine, and the use-cases bound to
+ * one shared engine are the Node entry (./node). No logging: stdout is the
+ * protocol of the stdio server.
  */
 export {
-  type BpmnChangeWire,
   type BpmnEditIo,
   type BpmnEditResult,
   type ChangeOptions,
@@ -24,8 +28,6 @@ export {
   type LayoutMode,
   layoutProcess,
   type LayoutRequest,
-  type Lint,
-  MAX_ATTEMPTS,
   OP_NAMES,
   opsTable,
   outlineProcess,
@@ -36,3 +38,43 @@ export {
 } from "./bpmn/edit.ts";
 export type { BpmnEngineRunner, EngineLimits, EngineResults, EngineTask, ValidatorContext } from "./bpmn/tasks.ts";
 export { designIqValidator } from "./bpmn/validator.ts";
+export {
+  type Attempt,
+  type AttemptContext,
+  changeModel,
+  type ChangeResult,
+  type ChangeTool,
+  type LoopOptions,
+  MAX_ATTEMPTS,
+  type ModelEditIo,
+  type ModelEditResult,
+} from "./core/change.ts";
+export {
+  type Applied,
+  type BehaviourDiff,
+  type BpmnChangeWire,
+  type ChangeReport,
+  type EngineContext,
+  type EngineOutput,
+  EngineRefusal,
+  type Lint,
+  type ModelEngine,
+  type ModelLayoutMode,
+  type OpCatalog,
+  type OpSchema,
+  type RefusalCategory,
+  type RefusalDetails,
+  type ToolWords,
+} from "./core/contract.ts";
+export {
+  editModel,
+  layoutModel,
+  type ModelChangeOptions,
+  type ModelEditIoWithEngine,
+  type ModelLayoutRequest,
+} from "./core/dispatch.ts";
+export { type DroppedFields, droppedFields, droppedFieldsNote } from "./core/fields.ts";
+export { addedFindings, countedKey, sameProblem } from "./core/findings.ts";
+export { gatedApply, type GateRequest, type GateTask, lf, refusalError } from "./core/gate.ts";
+export { engineFor, type EngineRegistry, layoutModesOf } from "./core/registry.ts";
+export { type ChangeRunner, type ChangeTask, InlineRunner } from "./core/runner.ts";

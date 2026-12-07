@@ -1,0 +1,143 @@
+/**
+ * edit_model and layout_model for every notation: BPMN to its own use-cases
+ * (bpmn/edit.ts, bpmn-cli in the engine handed in), a notation with a registered
+ * engine through the ChangeRunner and the gate (core/gate.ts) on the shared loop
+ * (core/change.ts), anything else `edit-model/no-engine`. The registry is an
+ * argument: '.' imports no engine, './engines' holds them (only designIQ local
+ * imports it).
+ */
+import { AppError } from "@designiq/http-kit";
+import { byExtension, byId } from "@designiq/notations";
+
+import { type ChangeOptions, editProcess, layoutProcess } from "../bpmn/edit.ts";
+import type { BpmnEngineRunner } from "../bpmn/tasks.ts";
+import { changeModel, type ChangeTool, type ModelEditIo, type ModelEditResult } from "./change.ts";
+import type { ModelEngine, ModelLayoutMode, ToolWords } from "./contract.ts";
+import { gatedApply, type GateTask } from "./gate.ts";
+import { engineFor, type EngineRegistry, layoutModesOf } from "./registry.ts";
+import { type ChangeRunner, InlineRunner } from "./runner.ts";
+
+export interface ModelChangeOptions extends ChangeOptions {
+  /** the registered engines ('./engines' ENGINES); BPMN is never in it */
+  registry: EngineRegistry;
+  /** the host's tool names, for a registered engine's words (BPMN's texts keep the Live Host's, bpmn/edit.ts) */
+  words: ToolWords;
+  /** where a registered engine runs: an InlineRunner over `registry` unless one is handed in */
+  runner?: ChangeRunner;
+}
+
+export interface ModelLayoutRequest {
+  mode: ModelLayoutMode;
+  /** BPMN redraw: sub-processes to draw expanded */
+  expand?: string[];
+  /** BPMN redraw: sub-processes to draw collapsed */
+  collapse?: string[];
+}
+
+/** a model's io with the BPMN engine, which a BPMN path runs on */
+export type ModelEditIoWithEngine = ModelEditIo & { engine: BpmnEngineRunner };
+
+const labelOf = (notation: string): string => byId(notation)?.label ?? notation;
+
+/** the engine registered for the path's notation, or `edit-model/no-engine` */
+function registered(registry: EngineRegistry, path: string): { notation: string; engine: ModelEngine } {
+  const notation = byExtension(path)?.id;
+  const engine = notation === undefined ? undefined : engineFor(registry, notation);
+  if (notation === undefined || engine === undefined) {
+    throw new AppError(
+      "edit-model/no-engine",
+      notation === undefined
+        ? `${path} is no model file of a registered notation`
+        : `no editing engine changes ${labelOf(notation)} models in this version`,
+      { status: 400, expose: true },
+    );
+  }
+  return { notation, engine };
+}
+
+/** a registered engine's change on the shared loop: refs read once, every attempt through the gate */
+async function changeWithEngine(
+  io: ModelEditIo,
+  path: string,
+  tool: ChangeTool,
+  { notation, engine }: { notation: string; engine: ModelEngine },
+  task: GateTask,
+  options: ModelChangeOptions,
+): Promise<ModelEditResult> {
+  const refs = await io.refs?.();
+  const runner = options.runner ?? new InlineRunner(options.registry);
+  return changeModel(
+    io,
+    path,
+    tool,
+    (text, context) =>
+      gatedApply(text, {
+        notation,
+        engine,
+        runner,
+        task,
+        path: context.path,
+        lint: context.lint,
+        ...(context.modelIds ? { modelIds: context.modelIds } : {}),
+        ...(refs ? { refs } : {}),
+        words: options.words,
+        ...(options.owner !== undefined ? { owner: options.owner } : {}),
+      }),
+    { ...options, prefix: `${notation}-edit`, words: options.words },
+  );
+}
+
+/** `ops`: the notation's batch (an array of {op, ...}); checked by its engine */
+export async function editModel(
+  io: ModelEditIoWithEngine,
+  path: string,
+  ops: unknown,
+  options: ModelChangeOptions,
+): Promise<ModelEditResult> {
+  if (byExtension(path)?.id === "bpmn") return editProcess(io, path, ops, options);
+  const target = registered(options.registry, path);
+  if (!Array.isArray(ops)) {
+    throw new AppError(`${target.notation}-edit/usage`, "`ops` is an array of operations ({op, ...})", {
+      status: 400,
+      expose: true,
+    });
+  }
+  return changeWithEngine(io, path, "edit", target, { kind: "apply", ops }, options);
+}
+
+/** a mode `notation` does not have */
+const noMode = (notation: string, mode: string, modes: readonly string[]): AppError =>
+  new AppError(
+    "layout-model/mode",
+    `${labelOf(notation)} has no layout mode '${mode}'; its modes: ${modes.join(", ")}`,
+    {
+      status: 400,
+      expose: true,
+    },
+  );
+
+/** a layout in one of the notation's modes */
+export async function layoutModel(
+  io: ModelEditIoWithEngine,
+  path: string,
+  request: ModelLayoutRequest,
+  options: ModelChangeOptions,
+): Promise<ModelEditResult> {
+  if (byExtension(path)?.id === "bpmn") {
+    const mode = request.mode;
+    if (mode === "repair") throw noMode("bpmn", mode, layoutModesOf(options.registry, "bpmn"));
+    return layoutProcess(io, path, { ...request, mode }, options);
+  }
+  const target = registered(options.registry, path);
+  if (request.expand?.length || request.collapse?.length) {
+    throw new AppError(
+      "layout-model/usage",
+      `\`expand\` and \`collapse\` draw BPMN sub-processes; a ${labelOf(target.notation)} has none`,
+      { status: 400, expose: true },
+    );
+  }
+  if (!target.engine.layoutModes.includes(request.mode)) {
+    throw noMode(target.notation, request.mode, target.engine.layoutModes);
+  }
+  return changeWithEngine(io, path, "layout", target, { kind: "layout", mode: request.mode }, options);
+}

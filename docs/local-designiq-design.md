@@ -968,11 +968,19 @@ from `view: "element"` (Wardley, Event Storming) and `view: "section"` (Markdown
 
 One `ModelEngine` per notation, registered by notation id like `DERIVERS`. Ops name ids or unique
 names and neighbours, never coordinates; new ids are readable and deterministic, never nanoid. The
-host loop follows `@designiq/model-engines` (`src/bpmn/edit.ts`): hash, apply, refuse added ERRORs
-(unless `lint: "warn"`), read back, compare-and-set, re-apply up to three times unless
-`baseVersion` is pinned. BPMN is bpmn-cli
-as in ADR 0009 (exactly pinned 0.10.0, core only, in a worker thread) and comes in phase 1. Team
-Topology, Context Map, Value Chain, Board and DMN engines come in phase 2.
+contract is code in `@designiq/model-engines` (`src/core/contract.ts`): an engine's `apply` and
+`layout` take the text and answer an `EngineOutput` (the new text, a `ChangeReport` of lines, the
+ids its operations declare) or throw an `EngineRefusal`; the gate makes it `Applied`. The host
+loop is `changeModel` (`src/core/change.ts`), which BPMN runs on too: hash, apply, refuse added
+ERRORs (unless `lint: "warn"`), read back, compare-and-set, re-apply up to three times unless
+`baseVersion` is pinned. Around a registered engine the host runs the gate, `gatedApply`
+(`src/core/gate.ts`): checkModel before and after, a structured notation's strict reader, the
+safety net (the model graph changes by exactly the declared ids) and, for a JSON notation, a note
+when the write drops fields. `editModel` and `layoutModel` take the registry as an argument. The
+registry is the package's `./engines` entry, which only designIQ local imports: the Live Host does
+not load it (`pnpm arch`). BPMN is bpmn-cli as in ADR 0009 (exactly pinned 0.10.0, core only, in a
+worker thread) and comes in phase 1. Team Topology, Context Map, Value Chain, Board and DMN engines
+come in phase 2.
 
 ### DMN in phase 1
 
