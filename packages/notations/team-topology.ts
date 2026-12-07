@@ -31,6 +31,19 @@
  * windows keep a large file from comparing every interaction with every team.
  */
 
+/**
+ * The notation's interaction modes, as `@miragon/team-topologies-schema-model`
+ * lists them (INTERACTION_MODES; the tests hold this copy to it).
+ */
+export const INTERACTION_MODES = ["collaboration", "x-as-a-service", "facilitating"] as const;
+
+export type InteractionMode = (typeof INTERACTION_MODES)[number];
+
+/** a value as one of the notation's interaction modes, or undefined for anything else */
+export function interactionMode(value: unknown): InteractionMode | undefined {
+  return INTERACTION_MODES.find((mode) => mode === value);
+}
+
 /** a box on the canvas, as a shape's position and size give it */
 export interface Box {
   readonly x: number;

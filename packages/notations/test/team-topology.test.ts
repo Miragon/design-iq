@@ -16,9 +16,16 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { SAMPLE_DOCUMENT } from "@miragon/team-topologies-schema-model";
+import { INTERACTION_MODES as SCHEMA_MODES, SAMPLE_DOCUMENT } from "@miragon/team-topologies-schema-model";
 
-import { type Box, facing, type InteractionEnds, interactionEnds } from "../team-topology.ts";
+import {
+  type Box,
+  facing,
+  INTERACTION_MODES,
+  type InteractionEnds,
+  interactionEnds,
+  interactionMode,
+} from "../team-topology.ts";
 
 const REPO = join(import.meta.dirname, "..", "..", "..");
 const read = (path: string): Record<string, any> => JSON.parse(readFileSync(join(REPO, path), "utf8"));
@@ -297,4 +304,11 @@ test("lenient input: what is no interaction or team is skipped, a shape without 
       [4, undefined, "unresolved", ["a"]],
     ],
   );
+});
+
+test("the interaction modes are the schema model's three; any other value names no mode", () => {
+  assert.deepEqual([...INTERACTION_MODES], [...SCHEMA_MODES]);
+  for (const mode of SCHEMA_MODES) assert.equal(interactionMode(mode), mode);
+  for (const value of ["", "X-as-a-service", "collaboration ", "squad", 7, null, undefined, {}, ["facilitating"]])
+    assert.equal(interactionMode(value), undefined, JSON.stringify(value));
 });

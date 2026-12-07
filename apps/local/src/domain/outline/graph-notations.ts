@@ -5,9 +5,12 @@
  * strings and numbers are shown, never an object, and never what the graph
  * carries for the canvas (positions, sizes, colours). A Team Topology
  * interaction names the two teams it sits on or between in words, read from
- * the canvas by the extract (`extra.between`), never the geometry itself.
+ * the canvas by the extract (`extra.between`), never the geometry itself, and
+ * its mode only when it is one of the notation's three: a file the schema
+ * model refuses can hold any text there.
  */
 import type { ModelEdge, ModelGraph, ModelNode } from "@designiq/notations/extract";
+import { interactionMode } from "@designiq/notations/team-topology";
 
 import { cut } from "./budget.ts";
 import type { GraphModel, Item, Link } from "./graph.ts";
@@ -77,7 +80,7 @@ export function teamTopologyModel(graph: ModelGraph): NotationOutline {
       return { id: idOf(n), type, block: "annotations", ...(name ? { text: name } : {}), ...(on ? { on } : {}) };
     }
     if (type === "interaction") {
-      const mode = str(n.extra?.mode);
+      const mode = interactionMode(n.extra?.mode);
       const ends = endsOf(n);
       if (ends) {
         for (const team of [ends.a, ends.b]) {
