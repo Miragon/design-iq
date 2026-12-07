@@ -5,6 +5,10 @@
  * as the slowest connection's access checks take, whichever connection the hidden
  * repository is on, whatever was cached, and whatever else the person asks meanwhile.
  * A request let in waits for, and asks about, its own repository only.
+ *
+ * The times are read on a virtual clock (test/virtual-clock.ts), so they are exact: each
+ * refusal takes the check time to the millisecond and a request let in 0 ms, whatever the
+ * load on the machine.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -17,6 +21,7 @@ import { authorizeRepo } from "../src/application/authz.ts";
 import type { RepoConnectionSource } from "../src/ports/connection-source.ts";
 import { AccessCache, UNMEASURED_CHECK_MS } from "../src/repos/access.ts";
 import type { ConnectedRepo } from "../src/repos/registry.ts";
+import { type VirtualClock, virtualClock } from "./virtual-clock.ts";
 
 const repo = (fullName: string, installationId = 1): ConnectedRepo => ({
   fullName,
@@ -72,32 +77,41 @@ async function settled(p: Promise<unknown>): Promise<boolean> {
 const notConnected = (name: string) => (e: unknown) =>
   e instanceof AppError && e.status === 404 && e.code === "repo/not-connected" && e.message.endsWith(name);
 
-test("a name that is not connected asks the provider nothing and is refused once the slowest connection's check time has passed (review of finding 17)", async () => {
+test("a name that is not connected asks the provider nothing and is refused once the slowest connection's check time has passed (review of finding 17)", async (t) => {
+  const clock = virtualClock(t);
   const { deps, asked } = slowProvider({ "acme/models": true }, 80);
   const began = performance.now();
-  await assert.rejects(authorizeRepo(deps, NOBODY, "acme/nope"), notConnected("acme/nope"));
-  assert.ok(performance.now() - began >= 79, `waited ${performance.now() - began} ms`);
+  await assert.rejects(clock.run(authorizeRepo(deps, NOBODY, "acme/nope")), notConnected("acme/nope"));
+  const took = performance.now() - began;
+  assert.equal(took, 80, `refused after ${took} ms, not the check time`);
   assert.deepEqual(asked(), [], "no check of any repository");
 });
 
-test("a connected repository without access is refused once its own check is in and the same time has passed since the request began", async () => {
+test("a connected repository without access is refused once its own check is in and the same time has passed since the request began", async (t) => {
+  const clock = virtualClock(t);
   const { deps, answer, asked } = slowProvider({ "acme/models": true }, 80);
   const began = performance.now();
   const hidden = authorizeRepo(deps, NOBODY, "acme/secret");
   assert.equal(await settled(hidden), false);
   assert.deepEqual(asked(), ["acme/secret"], "its own repository, and no other");
+  // its check takes 30 ms: the refusal still answers 80 ms after the request began
+  t.mock.timers.tick(30);
   answer("acme/secret");
-  await assert.rejects(hidden, notConnected("acme/secret"));
-  assert.ok(performance.now() - began >= 79, `waited ${performance.now() - began} ms`);
+  await assert.rejects(clock.run(hidden), notConnected("acme/secret"));
+  const took = performance.now() - began;
+  assert.equal(took, 80, `refused after ${took} ms, not the check time counted from the request's start`);
   assert.deepEqual(asked(), ["acme/secret"]);
 });
 
-test("a request let in waits for, and asks about, its own repository only", async () => {
-  const { deps, answer, asked } = slowProvider({ "acme/models": true }, 10_000);
+test("a request let in waits for, and asks about, its own repository only", async (t) => {
+  const clock = virtualClock(t);
+  const { deps, answer, asked } = slowProvider({ "acme/models": true }, 80);
+  const began = performance.now();
   const allowed = authorizeRepo(deps, NOBODY, "acme/models");
   answer("acme/models");
-  assert.equal(await allowed, MODELS, "no refusal's wait");
-  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(await clock.run(allowed), MODELS);
+  const took = performance.now() - began;
+  assert.equal(took, 0, `let in after ${took} ms: no refusal's wait`);
   assert.deepEqual(asked(), ["acme/models"], "no check of any other connected repository");
 });
 
@@ -161,9 +175,14 @@ test("a provider that cannot answer (GitLab refusing the platform's token): the 
 /**
  * A provider behind the real AccessCache whose checks of each connection (installation)
  * take that connection's latency, and the registry of `blocks`: each a run of
- * repositories of one connection, in the registry's order.
+ * repositories of one connection, in the registry's order. Its times are the virtual
+ * clock's (test/virtual-clock.ts): the checks' latency, the cache's measure of it, the
+ * refusals' wait and how long each refusal took, exact whatever the load.
  */
-function timedHost(blocks: ReadonlyArray<{ owner: string; installation: number; latencyMs: number }>) {
+function timedHost(
+  clock: VirtualClock,
+  blocks: ReadonlyArray<{ owner: string; installation: number; latencyMs: number }>,
+) {
   const latency = new Map(blocks.map((b) => [b.installation, b.latencyMs]));
   const sent: string[] = [];
   const source = {
@@ -183,21 +202,28 @@ function timedHost(blocks: ReadonlyArray<{ owner: string; installation: number; 
   };
   /** a colleague's overview: every repository read once, so each connection's checks are timed */
   const overview = async (): Promise<void> => {
-    await Promise.all(repos.map((r) => access.canWrite(person("colleague"), r)));
+    await clock.run(Promise.all(repos.map((r) => access.canWrite(person("colleague"), r))));
   };
-  /** one refusal of `name` for `who`: how long it took */
+  /** one refusal of `name` for `who`, begun now: how long it took */
   const refusal = async (who: Session, name: string): Promise<number> => {
     const began = performance.now();
     await assert.rejects(authorizeRepo(deps, who, name), notConnected(name));
     return performance.now() - began;
   };
-  return { deps, sent, overview, refusal };
+  /** one refusal, the clock moved on until it answered: how long it took */
+  const refused = (who: Session, name: string): Promise<number> => clock.run(refusal(who, name));
+  return { deps, sent, overview, refusal, refused };
 }
 
 const SLOW = 200;
 const FAST = 20;
-/** how far two refusals' times may lie apart: a timer's jitter on a busy machine, far below SLOW - FAST */
-const TOLERANCE = 60;
+
+/** every refusal of `times` took `ms`, on the virtual clock */
+function allTook(times: Record<string, number>, ms: number, what: string): void {
+  for (const [refusal, took] of Object.entries(times)) {
+    assert.equal(took, ms, `${what}, ${refusal}: ${JSON.stringify(times)}`);
+  }
+}
 
 test("both refusals take the same time when the connections differ in latency (GitHub beside a slower GitLab), whichever connection the hidden repository is on, cold and warm, in both orders of the registry (review of the access cache)", async (t) => {
   t.mock.method(console, "log", () => {});
@@ -211,45 +237,43 @@ test("both refusals take the same time when the connections differ in latency (G
       { owner: "z-group", installation: 2, latencyMs: SLOW },
     ],
   };
+  const clock = virtualClock(t);
   for (const [order, blocks] of Object.entries(orders)) {
-    const host = timedHost(blocks);
+    const host = timedHost(clock, blocks);
     await host.overview();
     const times: Record<string, number> = {};
-    times.unknown = await host.refusal(person("p1"), "a-org/no-such-repo");
-    times["unknown, another name"] = await host.refusal(person("p2"), "m-team/models");
-    times["hidden on a-org, cold"] = await host.refusal(person("p3"), "a-org/repo-03");
-    times["hidden on z-group, cold"] = await host.refusal(person("p4"), "z-group/repo-03");
-    times["hidden on a-org, warm"] = await host.refusal(person("p3"), "a-org/repo-03");
-    times["hidden on z-group, warm"] = await host.refusal(person("p4"), "z-group/repo-03");
-    const values = Object.values(times);
-    const spread = Math.max(...values) - Math.min(...values);
-    assert.ok(spread < TOLERANCE, `${order}: ${JSON.stringify(times)}`);
-    assert.ok(Math.min(...values) >= SLOW - 1, `${order}: no refusal before the slow connection's time`);
+    times.unknown = await host.refused(person("p1"), "a-org/no-such-repo");
+    times["unknown, another name"] = await host.refused(person("p2"), "m-team/models");
+    times["hidden on a-org, cold"] = await host.refused(person("p3"), "a-org/repo-03");
+    times["hidden on z-group, cold"] = await host.refused(person("p4"), "z-group/repo-03");
+    times["hidden on a-org, warm"] = await host.refused(person("p3"), "a-org/repo-03");
+    times["hidden on z-group, warm"] = await host.refused(person("p4"), "z-group/repo-03");
+    // each the slow connection's time: no sooner, and none later than another
+    allTook(times, SLOW, order);
   }
 });
 
 test("a connection not timed since the start: a hidden repository on it is refused no sooner than an unknown name, though its own check is far quicker (the wait is read at the request's start)", async (t) => {
   t.mock.method(console, "log", () => {});
+  const clock = virtualClock(t);
   const blocks = [{ owner: "a-org", installation: 1, latencyMs: FAST }];
   // each on a host where nothing was asked yet
-  const hidden = await timedHost(blocks).refusal(person("p1"), "a-org/repo-03");
-  const unknown = await timedHost(blocks).refusal(person("p1"), "a-org/no-such-repo");
+  const hidden = await timedHost(clock, blocks).refused(person("p1"), "a-org/repo-03");
+  const unknown = await timedHost(clock, blocks).refused(person("p1"), "a-org/no-such-repo");
   // on one host: the unknown name first (it times nothing), then the hidden repository
-  const host = timedHost(blocks);
-  const unknownFirst = await host.refusal(person("p2"), "a-org/no-such-repo");
-  const hiddenAfter = await host.refusal(person("p2"), "a-org/repo-03");
-  const times = { hidden, unknown, unknownFirst, hiddenAfter };
-  const values = Object.values(times);
-  assert.ok(Math.max(...values) - Math.min(...values) < TOLERANCE, JSON.stringify(times));
-  assert.ok(Math.min(...values) >= UNMEASURED_CHECK_MS - 1, `no refusal before a second: ${JSON.stringify(times)}`);
+  const host = timedHost(clock, blocks);
+  const unknownFirst = await host.refused(person("p2"), "a-org/no-such-repo");
+  const hiddenAfter = await host.refused(person("p2"), "a-org/repo-03");
+  allTook({ hidden, unknown, unknownFirst, hiddenAfter }, UNMEASURED_CHECK_MS, "a connection never timed");
 });
 
 test("two refusals of the same person at once take the same time whether the first was a hidden repository or an unknown name (review of the access cache)", async (t) => {
   t.mock.method(console, "log", () => {});
+  const clock = virtualClock(t);
   const LATENCY = 60;
   for (const count of [2, 10]) {
     const owner = `acme${count}`;
-    const host = timedHost([{ owner, installation: 1, latencyMs: LATENCY }]);
+    const host = timedHost(clock, [{ owner, installation: 1, latencyMs: LATENCY }]);
     await host.overview();
     // a registry of `count` repositories
     const repos = host.deps.registry.list().slice(0, count);
@@ -261,11 +285,10 @@ test("two refusals of the same person at once take the same time whether the fir
       const b = host.refusal(who, `${owner}/random-${who.user.login}`);
       return Promise.all([a, b]);
     };
-    const hidden = await pair(person(`h${count}`), repos[count - 1]!.fullName);
-    const unknown = await pair(person(`u${count}`), `${owner}/no-such-repo`);
-    assert.ok(
-      Math.abs(hidden[0] - unknown[0]) < TOLERANCE / 2 && Math.abs(hidden[1] - unknown[1]) < TOLERANCE / 2,
-      `${count} repositories: after a hidden repository ${hidden.map(Math.round)} ms, after an unknown name ${unknown.map(Math.round)} ms`,
-    );
+    const hidden = await clock.run(pair(person(`h${count}`), repos[count - 1]!.fullName));
+    const unknown = await clock.run(pair(person(`u${count}`), `${owner}/no-such-repo`));
+    const said = `${count} repositories: after a hidden repository ${hidden} ms, after an unknown name ${unknown} ms`;
+    assert.deepEqual(hidden, unknown, said);
+    assert.deepEqual(hidden, [LATENCY, LATENCY], said);
   }
 });
