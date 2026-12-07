@@ -920,7 +920,8 @@ range). Free text (names, BPMN documentation and text annotations, notes, rule a
 notes) is cut per item to about 120 characters, with a pointer to `view: "element"`, in every view
 but `element`; a BPMN `find` hit included, whose label the engine prints whole. A DMN rule's FEEL
 cells are such text: its row cuts each at 120 characters, and `view: "element"` on the rule shows
-each up to 1000 (phase 2: an editing engine rewrites a cell whole, so Claude sees it whole first).
+each up to 1000, its cut note naming that bound and no other view (phase 2: an editing engine
+rewrites a cell whole, so Claude sees it whole first).
 A DMN outline also reads the knowledge sources and business knowledge models with their knowledge
 and authority requirements, names a requirement by its ends only, flags what the diagram does not
 draw ("not drawn") and says once when a file has no diagram at all.

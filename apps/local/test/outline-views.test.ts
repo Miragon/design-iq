@@ -523,24 +523,43 @@ test("dmn element: a rule's cell of 300 characters shows whole, where the overvi
   );
 });
 
+/** the lines of `view` on the example decision whose key-account cell is a string literal of `length` characters */
+function longCell(length: number, view: OutlineView = { kind: "element", id: "Rule_key_account" }): string[] {
+  const cell = `"${"k".repeat(length - 2)}"`;
+  assert.equal(cell.length, length);
+  const result = run(
+    {
+      notation: "dmn",
+      path: "processes/long-cell.dmn",
+      text: DMN.replace('<text>"key-account"</text>', `<text>${cell}</text>`),
+    },
+    view,
+  );
+  assert.ok(result.ok, `dmn ${view.kind}, a cell of ${length}: answered`);
+  return result.text.split("\n");
+}
+
 test("dmn element: a rule's cell of 1000 characters shows whole, one of 1001 is cut to 999 and the cut mark", () => {
-  const element = (length: number): string[] => {
-    const cell = `"${"k".repeat(length - 2)}"`;
-    assert.equal(cell.length, length);
-    const result = run(
-      {
-        notation: "dmn",
-        path: "processes/long-cell.dmn",
-        text: DMN.replace('<text>"key-account"</text>', `<text>${cell}</text>`),
-      },
-      { kind: "element", id: "Rule_key_account" },
-    );
-    assert.ok(result.ok, `dmn element, a cell of ${length}: answered`);
-    return result.text.split("\n");
-  };
   const whole = `"${"k".repeat(998)}"`;
-  has(element(1000), `  when Customer segment: ${whole}`, "dmn element: a cell of 1000 characters, whole");
-  has(element(1001), `  when Customer segment: "${"k".repeat(998)}…`, "dmn element: a cell of 1001 characters, cut");
+  has(longCell(1000), `  when Customer segment: ${whole}`, "dmn element: a cell of 1000 characters, whole");
+  has(longCell(1001), `  when Customer segment: "${"k".repeat(998)}…`, "dmn element: a cell of 1001 characters, cut");
+});
+
+test("dmn element: a rule's cut note names the element view's 1000 characters and sends to no other view", () => {
+  const element = longCell(1001);
+  assert.equal(
+    element.at(-1),
+    "… marks text cut: a cell or the text at 1000 characters, an id, a name or a label sooner.",
+    "dmn element: the rule's cut note",
+  );
+  assert.ok(!element.some((line) => line.includes("view element")), "dmn element: no pointer to the view it is");
+  // the overview cuts the same cell at 120 and points to view element, which shows more
+  assert.equal(
+    longCell(1001, { kind: "overview" }).at(-1),
+    "… marks text cut at 120 characters; view element shows more.",
+    "dmn overview: the cut note",
+  );
+  assert.ok(!longCell(1000).some((line) => line.startsWith("… marks")), "dmn element: nothing cut, no note");
 });
 
 /** a decision with what is no table: a knowledge source, a business knowledge model, their requirements, part of it drawn */
