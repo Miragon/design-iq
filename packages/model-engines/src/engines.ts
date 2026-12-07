@@ -9,10 +9,10 @@
  * BPMN is no ModelEngine (bpmn-cli, its gate inside, its worker thread): it is
  * never in ENGINES, and the dispatch (core/dispatch.ts) sends it to its own use-cases.
  */
-import type { EngineRegistry } from "./core/registry.ts";
+import { editNotationsOf, type EngineRegistry } from "./core/registry.ts";
 
 /** the registered engines; empty until the first engine lands */
 export const ENGINES: EngineRegistry = {};
 
 /** the notations edit_model changes: BPMN and every registered engine's */
-export const EDIT_NOTATIONS: readonly string[] = ["bpmn", ...Object.keys(ENGINES)];
+export const EDIT_NOTATIONS: readonly string[] = editNotationsOf(ENGINES);

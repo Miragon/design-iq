@@ -6,9 +6,9 @@
  * derived from the pinned engine. Around them the shape every other notation's
  * engine shares: the contract (ModelEngine, its output, its refusals), the change
  * loop, the gate a host runs around an engine, the registry's shape and the
- * runner seam, and editModel and layoutModel, which dispatch a path to BPMN or to
- * the engine a registry holds for its notation. The engines themselves are the
- * './engines' entry, which this one never loads.
+ * runner seam, editModel and layoutModel, which dispatch a path to BPMN or to
+ * the engine a registry holds for its notation, and an engine's catalog as text.
+ * The engines themselves are the './engines' entry, which this one never loads.
  *
  * This entry is DOM-free and starts no thread: content I/O (BpmnEditIo,
  * ModelEditIo), the BPMN engine (BpmnEngineRunner) and the registry are handed in.
@@ -38,6 +38,7 @@ export {
 } from "./bpmn/edit.ts";
 export type { BpmnEngineRunner, EngineLimits, EngineResults, EngineTask, ValidatorContext } from "./bpmn/tasks.ts";
 export { designIqValidator } from "./bpmn/validator.ts";
+export { catalogText, LAYOUT_PROMISES, layoutModesText } from "./core/catalog.ts";
 export {
   type Attempt,
   type AttemptContext,
@@ -76,5 +77,5 @@ export {
 export { type DroppedFields, droppedFields, droppedFieldsNote } from "./core/fields.ts";
 export { addedFindings, countedKey, sameProblem } from "./core/findings.ts";
 export { gatedApply, type GateRequest, type GateTask, lf, refusalError } from "./core/gate.ts";
-export { engineFor, type EngineRegistry, layoutModesOf } from "./core/registry.ts";
+export { editNotationsOf, engineFor, type EngineRegistry, layoutModesOf } from "./core/registry.ts";
 export { type ChangeRunner, type ChangeTask, InlineRunner } from "./core/runner.ts";

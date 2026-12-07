@@ -1,0 +1,690 @@
+/**
+ * The engine kit (docs/local-designiq-phase-2.md, section 7): the checks K1 to K15
+ * every model engine passes, as functions over a KitSubject (the engine, its
+ * fixtures and the few hooks only its notation can answer). Not a test file
+ * itself: each engine's `test/engine-kit-<notation>.test.ts`, directly in test/
+ * (kit-collected.test.ts), runs every check of KIT on its subject.
+ *
+ * A check runs the engine as a host does: through the gate (gatedApply, with an
+ * InlineRunner over a registry of this engine alone) or the whole change loop
+ * (editModel over an in-memory io), and throws an AssertionError that names the
+ * check, the fixture and the op index or id, never a fixture's text or a canary.
+ *
+ * What a host adds on top stays the host's to test: designIQ local's fitLists
+ * and its ANSWER_LIMIT, its store's line endings and its sanitizer have their own
+ * tests (apps/local); K9 here holds a report to what fitLists can cut (string
+ * lines of at most LINE_CAP characters, no other values), and K12 the loop's
+ * line-ending rule to LF.
+ */
+import assert from "node:assert/strict";
+
+import { baseVersionOf, type PutOutcome, type SaveCheck } from "@designiq/content-core";
+import { AppError } from "@designiq/http-kit";
+import { byId } from "@designiq/notations";
+import { extractModelGraph } from "@designiq/notations/extract";
+import { templateFor } from "@designiq/notations/templates";
+import { checkModel } from "@miragon/design-iq-validator";
+
+import { droppedFields } from "../src/core/fields.ts";
+import {
+  type Applied,
+  type BpmnEngineRunner,
+  catalogText,
+  editModel,
+  type EngineContext,
+  type EngineOutput,
+  type EngineRegistry,
+  gatedApply,
+  type GateTask,
+  InlineRunner,
+  lf,
+  type Lint,
+  MAX_ATTEMPTS,
+  type ModelEditIo,
+  type ModelEngine,
+  type ToolWords,
+} from "../src/index.ts";
+
+/** a batch of operations, as a caller sends it */
+export type Ops = readonly Record<string, unknown>[];
+
+/** a text the kit runs under a name; the name is what a failure says, never the text */
+export interface KitText {
+  readonly name: string;
+  readonly text: string;
+}
+
+export interface KitFixture extends KitText {
+  /** an empty batch leaves it as it is (after LF normalization): it is in the engine's canonical form */
+  readonly canonical: boolean;
+  /** K11: it carries foreign fields (keys the format does not know) */
+  readonly foreign?: boolean;
+}
+
+/** an element's box: K6 to K8 compare them, by layer */
+export interface Box {
+  readonly id: string;
+  /** the boxes of one layer must not overlap (Team Topology interactions sit on their teams: another layer) */
+  readonly layer: string;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface KitSubject {
+  readonly engine: ModelEngine;
+  /** a path of the notation every text runs under ("kit/map.cm.json") */
+  readonly path: string;
+  /** every fixture of the notation; the kit adds templateFor's text and a CRLF copy of the first canonical one */
+  readonly fixtures: readonly KitFixture[];
+  /** K2: a `set` of an element's name to the name it has; undefined where the text has no element */
+  readonly noop: (text: string) => Ops | undefined;
+  /** K5: a `set` of an element's name to a new one; undefined where the text has no element */
+  readonly rename: (text: string) => Ops | undefined;
+  /** K6 to K8: the boxes of a text */
+  readonly boxes: (text: string) => readonly Box[];
+  /** K9: texts with canaries where no result may show them (positions, sizes, colours, foreign fields, ...) */
+  readonly canaried: readonly (KitText & { readonly canaries: readonly string[] })[];
+  /** K9: a batch of `n` operations that applies to `text` */
+  readonly batch: (text: string, n: number) => Ops;
+  /** K10: texts the engine cannot read, each with a canary */
+  readonly unreadable: readonly (KitText & { readonly canary: string })[];
+  /** K12: operations on `on`, and a co-editor's change that makes them inapplicable (removes what they name) */
+  readonly inapplicable: { readonly on: string; readonly ops: Ops; readonly coEdit: (text: string) => string };
+  /** K13: a synthetic text near KIT_MAX_DOC_BYTES, and one operation for it */
+  readonly large: { readonly text: () => string; readonly ops: Ops; readonly boundMs?: number };
+  /** K15: per refusal code of the catalog, a text and a batch that provoke it */
+  readonly provoke: Readonly<Record<string, { readonly on: string; readonly ops: Ops }>>;
+}
+
+export type Check = (subject: KitSubject) => Promise<void>;
+
+/** the host's tool names (designIQ local's) */
+export const KIT_WORDS: ToolWords = {
+  outline: "get_outline",
+  edit: "edit_model",
+  operations: "describe_operations",
+  layout: "layout_model",
+};
+
+/** designIQ local's size cap (apps/local/src/adapters/fs/store.ts MAX_DOC_BYTES) */
+export const KIT_MAX_DOC_BYTES = 8_000_000;
+/** K13: one attempt near the cap (docs/local-designiq-phase-2.md, G9: proposed, fixed by the first engine) */
+export const KIT_BOUND_MS = 2_000;
+/** K9: a host cuts a line longer than this (apps/local/src/domain/answer.ts LINE_CAP) */
+export const KIT_LINE_CAP = 400;
+/** K14: the rendered catalog of a notation stays at most this long */
+export const KIT_CATALOG_CAP = 3_000;
+
+/** file syntax no report or refusal may carry (apps/local/test/mcp-session.ts FILE_SYNTAX) */
+export const KIT_FILE_SYNTAX: readonly (string | RegExp)[] = [
+  "<bpmn:",
+  "<dmn:",
+  "<?xml",
+  "<definitions",
+  '"waypoints"',
+  '"position"',
+  '"bounds"',
+  '{"kind":"node"',
+  /\[\d+(\.\d+)?, ?\d+(\.\d+)?\]/,
+];
+
+/** an id of nanoid's shape: 21 characters of its alphabet with upper case, lower case and a digit */
+const NANOID = /(?:^|[_-])(?=[A-Za-z0-9_-]{21}$)(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/;
+
+// ── running an engine as a host does ────────────────────────────────────────
+
+const notationOf = (s: KitSubject): string => s.engine.notation;
+const registryOf = (s: KitSubject): EngineRegistry => ({ [notationOf(s)]: s.engine });
+const contextOf = (s: KitSubject): EngineContext => ({ path: s.path, words: KIT_WORDS });
+
+/** the notation's template */
+export function templateOf(s: KitSubject): string {
+  const text = templateFor(notationOf(s), "kit", "Kit");
+  assert.ok(text !== undefined, `${notationOf(s)}: the notation has a template`);
+  return text;
+}
+
+/** every text the kit runs a check on: the template, the fixtures and a CRLF copy of the first canonical one */
+function texts(s: KitSubject): KitFixture[] {
+  const first = s.fixtures.find((f) => f.canonical);
+  return [
+    { name: "template", text: templateOf(s), canonical: true },
+    ...s.fixtures,
+    ...(first ? [{ ...first, name: `${first.name} (CRLF)`, text: first.text.replaceAll("\n", "\r\n") }] : []),
+  ];
+}
+
+/** an example's target text */
+function targetOf(s: KitSubject, on: string): string {
+  if (on === "template") return templateOf(s);
+  const fixture = s.fixtures.find((f) => f.name === on);
+  assert.ok(fixture, `${notationOf(s)}: an example names the fixture ${on}, which the subject has`);
+  return fixture.text;
+}
+
+/** one attempt through the gate */
+export function gate(s: KitSubject, text: string, task: GateTask, lint: Lint = "block"): Promise<Applied> {
+  return gatedApply(text, {
+    notation: notationOf(s),
+    engine: s.engine,
+    runner: new InlineRunner(registryOf(s)),
+    task,
+    path: s.path,
+    lint,
+    words: KIT_WORDS,
+  });
+}
+
+const apply = (s: KitSubject, text: string, ops: Ops): Promise<EngineOutput> =>
+  s.engine.apply(lf(text), ops, contextOf(s));
+
+/** the error a call throws, or undefined when it answers */
+async function thrown(fn: () => Promise<unknown>): Promise<unknown> {
+  try {
+    await fn();
+    return undefined;
+  } catch (e) {
+    return e;
+  }
+}
+
+/** a co-editor's in-memory document: the loop's io (bpmn-edit.test.ts's memoryIo) */
+function memoryIo(
+  text: string,
+  { conflicts = 0, coEdit = (t: string) => t }: { conflicts?: number; coEdit?: (t: string) => string } = {},
+): ModelEditIo & { engine: BpmnEngineRunner; doc: () => string; writes: number; checks: number } {
+  let doc = text;
+  let left = conflicts;
+  const io = {
+    writes: 0,
+    checks: 0,
+    doc: () => doc,
+    engine: { run: () => Promise.reject(new Error("the engine kit runs no BPMN")) } as BpmnEngineRunner,
+    read: async (p: string) => ({ path: p, content: doc, baseVersion: baseVersionOf(doc) }),
+    write: async (p: string, body: { content: string; baseVersion: string }): Promise<PutOutcome> => {
+      io.writes++;
+      if (left > 0) {
+        left--;
+        doc = coEdit(doc);
+      }
+      if (body.baseVersion !== baseVersionOf(doc)) {
+        return {
+          ok: false,
+          conflict: {
+            error: "changed",
+            code: "content/conflict",
+            path: p,
+            baseVersion: baseVersionOf(doc),
+            currentContent: doc,
+            currentXml: doc,
+          },
+        };
+      }
+      const previous = doc;
+      doc = body.content;
+      return {
+        ok: true,
+        result: { path: p, baseVersion: baseVersionOf(doc), warnings: [] },
+        previous,
+        next: doc,
+      };
+    },
+    check: async (): Promise<SaveCheck> => {
+      io.checks++;
+      return { ok: true, warnings: [] };
+    },
+    modelIds: async () => undefined,
+  };
+  return io;
+}
+
+/** an edit through the whole loop, on `io` */
+const edit = (
+  s: KitSubject,
+  io: ReturnType<typeof memoryIo>,
+  ops: Ops,
+  options: { dryRun?: boolean; baseVersion?: string } = {},
+) => editModel(io, s.path, ops, { ...options, registry: registryOf(s), words: KIT_WORDS });
+
+/** the ids of a text's model graph, nodes and edges */
+function graphIds(s: KitSubject, text: string): Set<string> {
+  const graph = extractModelGraph(notationOf(s), lf(text));
+  assert.ok(graph, `${notationOf(s)}: the notation has a model graph`);
+  return new Set([...graph.nodes.map((n) => n.id), ...graph.edges.map((e) => e.id)]);
+}
+
+const boxKey = (b: Box): string => `${b.layer} ${b.x} ${b.y} ${b.width} ${b.height}`;
+
+/** the pairs of boxes of one layer that overlap (a shared edge is no overlap) */
+function overlaps(boxes: readonly Box[]): Set<string> {
+  const out = new Set<string>();
+  const sorted = [...boxes].sort((a, b) => a.id.localeCompare(b.id));
+  for (const [i, a] of sorted.entries()) {
+    for (const b of sorted.slice(i + 1)) {
+      if (a.layer !== b.layer) continue;
+      const apart = a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+      if (!apart) out.add(`${a.id} ${b.id}`);
+    }
+  }
+  return out;
+}
+
+/** `id` as a word of `line` */
+const names = (line: string, id: string): boolean =>
+  new RegExp(`(^|[^A-Za-z0-9_$-])${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^A-Za-z0-9_-])`).test(line);
+
+/** a catalog id pattern ("ctx_<slug>", "rel_<up>_<down>") as a regular expression */
+function idPattern(pattern: string): RegExp {
+  const parts = pattern.split(/<[^>]+>/).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  return new RegExp(`^${parts.join("[A-Za-z0-9_.-]+")}$`);
+}
+
+/**
+ * The keys an op's documented line names: space-separated words at depth 0, each
+ * a key with an optional `*` (required) and `(values)`, `{keys}` or `[values]`
+ * after it; after two spaces, free text.
+ */
+export function docKeys(doc: string): { key: string; required: boolean }[] {
+  const tokens: string[] = [];
+  let depth = 0;
+  let current = "";
+  for (let i = 0; i < doc.length; i++) {
+    const c = doc[i]!;
+    if (depth === 0 && c === " ") {
+      if (doc[i + 1] === " ") break;
+      if (current !== "") tokens.push(current);
+      current = "";
+      continue;
+    }
+    if ("({[".includes(c)) depth++;
+    if (")}]".includes(c)) depth--;
+    current += c;
+  }
+  if (current !== "") tokens.push(current);
+  return tokens.map((t) => {
+    const m = /^([A-Za-z$][A-Za-z0-9]*)(\*?)/.exec(t);
+    assert.ok(m, `the documented word ${t} starts with a key`);
+    return { key: m[1]!, required: m[2] === "*" };
+  });
+}
+
+/** whether a schema value (zod) is optional, where it says so */
+function optionalOf(value: unknown): boolean | undefined {
+  const v = value as { isOptional?: () => boolean } | null;
+  return typeof v?.isOptional === "function" ? v.isOptional() : undefined;
+}
+
+/** an AppError's text and details: what a host shows of a refusal */
+const refusalText = (e: unknown): string =>
+  e instanceof AppError ? `${e.code}\n${e.message}\n${JSON.stringify(e.details ?? {})}` : String(e);
+
+function assertNoLeak(where: string, shown: string, canaries: readonly string[]): void {
+  for (const c of canaries) assert.ok(!shown.includes(c), `${where}: a canary in what the host shows`);
+  for (const syntax of KIT_FILE_SYNTAX) {
+    const hit = typeof syntax === "string" ? shown.includes(syntax) : syntax.test(shown);
+    assert.ok(!hit, `${where}: file syntax (${String(syntax)}) in what the host shows`);
+  }
+}
+
+// ── the checks ──────────────────────────────────────────────────────────────
+
+/** K1: an empty batch on a canonical text is unchanged and writes nothing (CRLF too); a non-canonical one is normalized with a note */
+const K1: Check = async (s) => {
+  for (const f of texts(s)) {
+    const io = memoryIo(f.text);
+    const out = await edit(s, io, []);
+    assert.ok(out.ok, `K1 ${f.name}: answered`);
+    if (f.canonical) {
+      assert.equal(out.unchanged, true, `K1 ${f.name}: an empty batch on a canonical text is unchanged`);
+      assert.equal(io.writes, 0, `K1 ${f.name}: nothing written`);
+      continue;
+    }
+    assert.equal(out.written, true, `K1 ${f.name}: a non-canonical text is written in canonical form`);
+    assert.ok(out.change.notes.length > 0, `K1 ${f.name}: a note says the text was not in canonical form`);
+    const again = await gate(s, io.doc(), { kind: "apply", ops: [] });
+    assert.equal(again.unchanged, true, `K1 ${f.name}: the written text is canonical`);
+  }
+};
+
+/** K2: a set of a name to its current value is unchanged */
+const K2: Check = async (s) => {
+  let ran = 0;
+  for (const f of texts(s).filter((t) => t.canonical)) {
+    const ops = s.noop(f.text);
+    if (ops === undefined) continue;
+    ran++;
+    const out = await gate(s, f.text, { kind: "apply", ops });
+    assert.equal(out.unchanged, true, `K2 ${f.name}: a no-op set is unchanged`);
+  }
+  assert.ok(ran > 0, "K2: a fixture has an element to set");
+};
+
+/** K3: every catalog example applies to its target: no added ERROR, the gate takes it, something changes */
+const K3: Check = async (s) => {
+  const { examples } = s.engine.catalog;
+  assert.ok(examples.length >= 2, "K3: the catalog has two examples");
+  for (const [i, ex] of examples.entries()) {
+    const text = targetOf(s, ex.on);
+    const out = await gate(s, text, { kind: "apply", ops: ex.ops });
+    assert.equal(out.unchanged, false, `K3 example ${i}: it changes ${ex.on}`);
+    const before = (checkModel(lf(text), { path: s.path, notation: notationOf(s) }) ?? []).filter(
+      (f) => f.severity === "ERROR",
+    ).length;
+    const after = (checkModel(out.text, { path: s.path, notation: notationOf(s) }) ?? []).filter(
+      (f) => f.severity === "ERROR",
+    ).length;
+    assert.ok(after <= before, `K3 example ${i}: no error added on ${ex.on}`);
+  }
+};
+
+/** K4: the same batch twice gives the same bytes and report; new ids match the catalog's patterns, none is nanoid's shape */
+const K4: Check = async (s) => {
+  const patterns = s.engine.catalog.ids.map(idPattern);
+  for (const [i, ex] of s.engine.catalog.examples.entries()) {
+    const text = targetOf(s, ex.on);
+    const a = await gate(s, text, { kind: "apply", ops: ex.ops });
+    const b = await gate(s, text, { kind: "apply", ops: ex.ops });
+    assert.equal(a.text, b.text, `K4 example ${i}: the same bytes twice`);
+    assert.deepEqual(a.report, b.report, `K4 example ${i}: the same report twice`);
+    for (const id of a.ids.created) {
+      assert.ok(!NANOID.test(id), `K4 example ${i}: the new id ${id} is not of nanoid's shape`);
+      assert.ok(
+        patterns.some((p) => p.test(id)),
+        `K4 example ${i}: the new id ${id} matches an id pattern of the catalog`,
+      );
+    }
+  }
+};
+
+/** K5: every id an example does not remove survives it; a rename changes no id */
+const K5: Check = async (s) => {
+  for (const [i, ex] of s.engine.catalog.examples.entries()) {
+    const text = targetOf(s, ex.on);
+    const out = await apply(s, text, ex.ops);
+    const removed = new Set(out.ids.removed);
+    const after = graphIds(s, out.text);
+    for (const id of graphIds(s, text)) {
+      if (!removed.has(id)) assert.ok(after.has(id), `K5 example ${i}: ${id} survives`);
+    }
+  }
+  let ran = 0;
+  for (const f of texts(s)) {
+    const ops = s.rename(f.text);
+    if (ops === undefined) continue;
+    ran++;
+    const out = await apply(s, f.text, ops);
+    assert.equal(out.unchanged, false, `K5 ${f.name}: the rename changes the text`);
+    assert.deepEqual(
+      [...graphIds(s, out.text)].sort(),
+      [...graphIds(s, f.text)].sort(),
+      `K5 ${f.name}: a rename changes no id`,
+    );
+  }
+  assert.ok(ran > 0, "K5: a fixture has an element to rename");
+};
+
+/** K6: an add then a remove of what it created gives the input back, where the add moved nothing else */
+const K6: Check = async (s) => {
+  let ran = 0;
+  for (const [i, ex] of s.engine.catalog.examples.entries()) {
+    const text = lf(targetOf(s, ex.on));
+    const canonical = (await apply(s, text, [])).text;
+    const added = await apply(s, canonical, ex.ops);
+    if (added.ids.created.length === 0) continue;
+    const created = new Set(added.ids.created);
+    const before = new Map(s.boxes(canonical).map((b) => [b.id, boxKey(b)]));
+    const moved = s.boxes(added.text).some((b) => !created.has(b.id) && before.get(b.id) !== boxKey(b));
+    const changedOther =
+      added.ids.changed.length + added.ids.removed.length + added.report.changed.length + added.report.removed.length >
+      0;
+    if (moved || changedOther) continue;
+    ran++;
+    const removed = await apply(s, added.text, [{ op: "remove", ids: [...created], ifExists: true }]);
+    assert.equal(removed.text, canonical, `K6 example ${i}: removing what it created gives ${ex.on} back`);
+  }
+  assert.ok(ran > 0, "K6: an example adds without moving anything else");
+};
+
+/** the outputs K7 and K8 look at: every example on its target, every layout mode on every text */
+async function changes(s: KitSubject): Promise<{ where: string; before: string; out: Applied }[]> {
+  const out: { where: string; before: string; out: Applied }[] = [];
+  for (const [i, ex] of s.engine.catalog.examples.entries()) {
+    const text = targetOf(s, ex.on);
+    out.push({ where: `example ${i}`, before: lf(text), out: await gate(s, text, { kind: "apply", ops: ex.ops }) });
+  }
+  for (const f of texts(s)) {
+    for (const mode of s.engine.layoutModes) {
+      let laid: Applied;
+      try {
+        laid = await gate(s, f.text, { kind: "layout", mode });
+      } catch (e) {
+        // a mode may refuse a text it cannot lay out (Team Topology: a pair it would break); an engine bug is a 500
+        if (e instanceof AppError && e.status < 500) continue;
+        throw e;
+      }
+      out.push({ where: `${mode} on ${f.name}`, before: lf(f.text), out: laid });
+    }
+  }
+  return out;
+}
+
+/** K7: no overlap within a layer that a change added; after tidy and redraw none at all */
+const K7: Check = async (s) => {
+  for (const c of await changes(s)) {
+    const before = overlaps(s.boxes(c.before));
+    const after = overlaps(s.boxes(c.out.text));
+    for (const pair of after) assert.ok(before.has(pair), `K7 ${c.where}: no overlap added (${pair})`);
+    if (/^(tidy|redraw) /.test(c.where)) assert.equal(after.size, 0, `K7 ${c.where}: no overlap left`);
+  }
+};
+
+/** K8: the graph changes by the declared ids (the gate's safety net), and every box that moved is created or named in format */
+const K8: Check = async (s) => {
+  for (const c of await changes(s)) {
+    const before = new Map(s.boxes(c.before).map((b) => [b.id, boxKey(b)]));
+    const created = new Set(c.out.ids.created);
+    const format = c.out.report.format ?? [];
+    for (const b of s.boxes(c.out.text)) {
+      if (created.has(b.id) || before.get(b.id) === boxKey(b) || !before.has(b.id)) continue;
+      assert.ok(
+        format.some((line) => names(line, b.id)),
+        `K8 ${c.where}: ${b.id} moved and the report's format names it`,
+      );
+    }
+  }
+};
+
+/** K9: no canary and no file syntax in any report or refusal; a 50-op batch is lines a host can cut */
+const K9: Check = async (s) => {
+  for (const t of s.canaried) {
+    const batches: Ops[] = [
+      [],
+      ...[s.noop(t.text), s.rename(t.text)].filter((o): o is Ops => o !== undefined),
+      s.batch(t.text, 50),
+      ...s.engine.catalog.examples.map((e) => e.ops),
+      ...Object.values(s.provoke).map((p) => p.ops),
+    ];
+    const tasks: GateTask[] = [
+      ...batches.map((ops): GateTask => ({ kind: "apply", ops })),
+      ...s.engine.layoutModes.map((mode): GateTask => ({ kind: "layout", mode })),
+    ];
+    for (const [i, task] of tasks.entries()) {
+      let shown: string;
+      try {
+        const out = await gate(s, t.text, task, "warn");
+        shown = JSON.stringify(out.report);
+      } catch (e) {
+        shown = refusalText(e);
+      }
+      assertNoLeak(`K9 ${t.name} task ${i}`, shown, t.canaries);
+    }
+    const big = await gate(s, t.text, { kind: "apply", ops: s.batch(t.text, 50) }, "warn");
+    for (const [key, value] of Object.entries(big.report)) {
+      const lines = Array.isArray(value) ? value : Object.values(value as Record<string, unknown>);
+      for (const line of lines) {
+        assert.equal(typeof line, "string", `K9 ${t.name}: the 50-op report's ${key} holds lines only`);
+        assert.ok(
+          (line as string).length <= KIT_LINE_CAP,
+          `K9 ${t.name}: a line of the 50-op report's ${key} fits ${KIT_LINE_CAP}`,
+        );
+      }
+    }
+  }
+};
+
+/** K10: an unreadable text is refused `<notation>-edit/parse` without its canary, and stays as it was */
+const K10: Check = async (s) => {
+  assert.ok(s.unreadable.length > 0, "K10: the subject has an unreadable text");
+  for (const t of s.unreadable) {
+    const io = memoryIo(t.text);
+    const e = await thrown(() => edit(s, io, s.batch(templateOf(s), 1)));
+    assert.ok(e instanceof AppError, `K10 ${t.name}: refused`);
+    assert.equal(e.code, `${notationOf(s)}-edit/parse`, `K10 ${t.name}: the parse refusal`);
+    assertNoLeak(`K10 ${t.name}`, refusalText(e), [t.canary]);
+    assert.equal(io.doc(), t.text, `K10 ${t.name}: unchanged`);
+    assert.equal(io.writes, 0, `K10 ${t.name}: nothing written`);
+  }
+};
+
+/** K11: the foreign fields the format keeps survive a change; a drop inside a position or size is a note with a count */
+const K11: Check = async (s) => {
+  const descriptor = byId(notationOf(s));
+  const foreign = s.fixtures.filter((f) => f.foreign);
+  assert.ok(foreign.length > 0, "K11: the subject has a fixture with foreign fields");
+  for (const f of foreign) {
+    const out = await gate(s, f.text, { kind: "apply", ops: [{ op: "title", name: "Kit title" }] });
+    assert.equal(out.unchanged, false, `K11 ${f.name}: the title changed`);
+    if (descriptor?.mediaKind !== "json" || descriptor.docShape !== "text") continue;
+    const dropped = droppedFields(JSON.parse(lf(f.text)), JSON.parse(out.text), new Set());
+    for (const [place, n] of dropped) {
+      assert.ok(/^inside an? (position|size)$/.test(place), `K11 ${f.name}: ${n} dropped ${place}`);
+    }
+    if (dropped.size > 0) {
+      assert.ok(
+        out.report.notes.some((n) => /^the write drops \d+ fields? /.test(n)),
+        `K11 ${f.name}: the drop is a note with a count`,
+      );
+    }
+  }
+};
+
+/** K12: the loop on a co-edited document: re-apply, MAX_ATTEMPTS, a pinned conflict, ops made inapplicable, a dry run equals the edit */
+const K12: Check = async (s) => {
+  const text = lf(s.inapplicable.on);
+  const ops = s.batch(text, 1);
+  // the co-editor retitles the document, a different title each time
+  const titles: string[] = [text];
+  for (let i = 1; i <= MAX_ATTEMPTS; i++) {
+    titles.push((await apply(s, titles[i - 1]!, [{ op: "title", name: `Co-edited ${i}` }])).text);
+  }
+  const chain = (t: string): string => titles[titles.indexOf(t) + 1] ?? t;
+
+  const reapplied = memoryIo(titles[0]!, { conflicts: 1, coEdit: chain });
+  const out = await edit(s, reapplied, ops);
+  assert.ok(out.ok && out.written, "K12: re-applied on the co-edited text and written");
+  assert.equal(out.attempts, 2, "K12: on the second attempt");
+  assert.ok(
+    out.change.notes.some((n) => /applied to a newer version of the document \(attempt 2\)/.test(n)),
+    "K12: the re-application is a note",
+  );
+  assert.ok(reapplied.doc().includes("Co-edited 1"), "K12: the co-editor's change survives");
+
+  const busy = memoryIo(titles[0]!, { conflicts: MAX_ATTEMPTS, coEdit: chain });
+  const gaveUp = await edit(s, busy, ops);
+  assert.ok(!gaveUp.ok && gaveUp.conflict, "K12: a document that keeps changing is a conflict");
+  assert.equal(gaveUp.attempts, MAX_ATTEMPTS, `K12: after ${MAX_ATTEMPTS} attempts`);
+
+  const pinned = memoryIo(titles[0]!, { conflicts: 1, coEdit: chain });
+  const stale = await edit(s, pinned, ops, { baseVersion: baseVersionOf(titles[0]!) });
+  assert.ok(!stale.ok && stale.conflict, "K12: a pinned baseVersion turns a co-edit into a conflict");
+  assert.equal(pinned.doc(), titles[1], "K12: the pinned edit wrote nothing over the co-edit");
+
+  const gone = memoryIo(text, { conflicts: 1, coEdit: s.inapplicable.coEdit });
+  const inapplicable = await edit(s, gone, s.inapplicable.ops);
+  assert.ok(!inapplicable.ok && inapplicable.conflict, "K12: ops a co-edit made inapplicable are a conflict");
+  assert.match(inapplicable.message, /no longer apply/, "K12: the conflict says why");
+
+  const dry = memoryIo(text);
+  const wet = memoryIo(text);
+  const dried = await edit(s, dry, ops, { dryRun: true });
+  const wetted = await edit(s, wet, ops);
+  assert.ok(dried.ok && wetted.ok, "K12: the dry run and the edit answer");
+  assert.deepEqual(dried.change, wetted.change, "K12: a dry run reports what the edit does");
+  assert.equal(dry.writes, 0, "K12: a dry run writes nothing");
+  assert.equal(dry.checks, 1, "K12: a dry run asks the save gate");
+
+  const crlf = text.replaceAll("\n", "\r\n");
+  const ended = memoryIo(crlf);
+  const unchanged = await edit(s, ended, []);
+  assert.ok(unchanged.ok && unchanged.unchanged, "K12: a CRLF text the batch leaves alone is unchanged");
+};
+
+/** K13: one attempt near the size cap stays under the bound */
+const K13: Check = async (s) => {
+  const text = s.large.text();
+  const bytes = Buffer.byteLength(text, "utf8");
+  assert.ok(bytes > KIT_MAX_DOC_BYTES * 0.9 && bytes <= KIT_MAX_DOC_BYTES, "K13: the text lies near the cap");
+  const started = performance.now();
+  const out = await gate(s, text, { kind: "apply", ops: s.large.ops }, "warn");
+  const ms = performance.now() - started;
+  assert.equal(out.unchanged, false, "K13: the operation changed the large text");
+  const bound = s.large.boundMs ?? KIT_BOUND_MS;
+  assert.ok(ms < bound, `K13: one attempt near the cap took ${Math.round(ms)} ms, the bound is ${bound} ms`);
+};
+
+/** K14: the catalog documents exactly the keys its schemas take, and renders within KIT_CATALOG_CAP */
+const K14: Check = async (s) => {
+  const { ops } = s.engine.catalog;
+  assert.ok(ops.length > 0, "K14: the catalog has operations");
+  assert.equal(new Set(ops.map((o) => o.op)).size, ops.length, "K14: every operation once");
+  for (const o of ops) {
+    const documented = docKeys(o.doc);
+    const keys = Object.keys(o.schema.shape).filter((k) => k !== "op");
+    assert.deepEqual(
+      documented.map((d) => d.key).sort(),
+      [...keys].sort(),
+      `K14 ${o.op}: the documented keys are the schema's`,
+    );
+    for (const d of documented) {
+      const optional = optionalOf(o.schema.shape[d.key]);
+      if (optional !== undefined) assert.equal(d.required, !optional, `K14 ${o.op}: ${d.key} required as documented`);
+    }
+  }
+  const text = catalogText(s.engine, KIT_WORDS);
+  assert.ok(text.length <= KIT_CATALOG_CAP, `K14: the catalog renders in ${text.length} characters`);
+  for (const o of ops) assert.ok(text.includes(o.op), `K14: the rendered catalog names ${o.op}`);
+  for (const mode of s.engine.layoutModes) assert.ok(text.includes(mode), `K14: it names the layout mode ${mode}`);
+};
+
+/** K15: every refusal code of the catalog has a batch that provokes it */
+const K15: Check = async (s) => {
+  const { refusals } = s.engine.catalog;
+  assert.deepEqual(Object.keys(s.provoke).sort(), [...refusals].sort(), "K15: a provocation per refusal code");
+  for (const code of refusals) {
+    const p = s.provoke[code]!;
+    const e = await thrown(() => gate(s, p.on, { kind: "apply", ops: p.ops }));
+    assert.ok(e instanceof AppError, `K15 ${code}: refused`);
+    assert.equal(e.code, `${notationOf(s)}-edit/${code}`, `K15 ${code}: the code`);
+  }
+};
+
+/** every check of the kit, by its number */
+export const KIT: Readonly<Record<string, Check>> = {
+  K1,
+  K2,
+  K3,
+  K4,
+  K5,
+  K6,
+  K7,
+  K8,
+  K9,
+  K10,
+  K11,
+  K12,
+  K13,
+  K14,
+  K15,
+};
