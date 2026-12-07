@@ -270,8 +270,21 @@ export function deriveDecision(graph: ModelGraph): DerivedDecision {
         kind: (extra.kind as DecisionView["kind"]) ?? "none",
         ...(HIT_POLICIES.has(hitPolicy) ? { hitPolicy: hitPolicy as HitPolicy } : {}),
         ...(AGGREGATIONS.has(aggregation) ? { aggregation: aggregation as Aggregation } : {}),
-        inputs: ((extra.inputs as DecisionInput[] | undefined) ?? []).map((i) => ({ ...i })),
-        outputs: ((extra.outputs as DecisionOutput[] | undefined) ?? []).map((o) => ({ ...o })),
+        // the view's own fields only: the graph's columns carry more (typeRefDeclared)
+        inputs: ((extra.inputs as DecisionInput[] | undefined) ?? []).map((i) => ({
+          id: i.id,
+          label: i.label,
+          expression: i.expression,
+          typeRef: i.typeRef,
+          inputValues: i.inputValues,
+        })),
+        outputs: ((extra.outputs as DecisionOutput[] | undefined) ?? []).map((o) => ({
+          id: o.id,
+          name: o.name,
+          label: o.label,
+          typeRef: o.typeRef,
+          outputValues: o.outputValues,
+        })),
         rules: rules.map((r) => ({
           id: String(r.id ?? ""),
           when: (r.inputEntries as string[] | undefined) ?? [],
