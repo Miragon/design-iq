@@ -36,7 +36,7 @@
       "label": "Payments & Billing Platform",
       "position": {
         "x": 320,
-        "y": 420
+        "y": 260
       },
       "size": {
         "width": 380,
@@ -49,7 +49,7 @@
       "type": "enabling",
       "label": "Process Excellence",
       "position": {
-        "x": 60,
+        "x": 140,
         "y": 130
       },
       "size": {
@@ -65,7 +65,7 @@
       "mode": "x-as-a-service",
       "position": {
         "x": 396,
-        "y": 260
+        "y": 194
       },
       "size": {
         "width": 88,
@@ -77,8 +77,8 @@
       "id": "int-payments-cx",
       "mode": "x-as-a-service",
       "position": {
-        "x": 640,
-        "y": 260
+        "x": 656,
+        "y": 194
       },
       "size": {
         "width": 88,
@@ -90,8 +90,8 @@
       "id": "int-pe-om",
       "mode": "facilitating",
       "position": {
-        "x": 212,
-        "y": 140
+        "x": 248,
+        "y": 126
       },
       "size": {
         "width": 84,
