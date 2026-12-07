@@ -178,6 +178,50 @@ from a modeler. Whether it does that for a desktop extension like this one is no
 Where it does not, the modeler says that your client cannot save files from it. designIQ local
 never writes an exported image into your designIQ folder.
 
+## Other models in the modeler
+
+A modeler stays open while you move on to another model of its notation. Its menu starts with two
+entries:
+
+- **Open…** lists the models of the modeler's notation in your designIQ folder, sorted by path,
+  each with its name. The model you have open is marked "Open now". Type to filter by name or
+  path; the arrow keys move through the list, Enter opens the model and Escape closes the list.
+- **New process…**, **New Wardley Map…** and so on ask for a name and show the file they create:
+  in the folder of the model you have open, with its extension. designIQ writes the same starter
+  that Claude's `create_model` writes, never over a file that exists and never with the file
+  name of another model of its kind in another folder; when it refuses, the modeler shows why
+  and keeps the name you typed. A modeler that only shows a model offers no New.
+
+Before it opens the other model, the modeler saves the one you worked on. When that save does not
+go through (no connection, a change of Claude's that waits for your decision on its card, a save
+that failed), the model stays open and the modeler says why, so no change is lost. A decision
+also stays open while its Checks card holds a test case you have not saved yet. The modeler
+tells Claude the path of the model you opened or created and the folder it is in, never its
+content, where your client passes such notes on to Claude; Claude Desktop is reported not to
+([claude-ai-mcp#826](https://github.com/anthropics/claude-ai-mcp/issues/826)). So name the model
+when you ask Claude about it: Claude then reads it through its outline.
+
+### An empty model
+
+A model that holds only its starter (a process's start event, a decision's empty table, a map's
+title) shows a card such as "This process is empty" or "This Wardley Map is empty", with how to
+add the first element. It does not block the canvas and goes away with your first change.
+
+### A file that is gone
+
+While you can see it, the modeler checks every few seconds that its file is still there. When the
+file was moved, renamed or deleted outside the modeler, a card says so and offers **Open another
+model** and **New process…** (or the modeler's own kind of model). Nothing is saved meanwhile. A
+change you had not saved yet stays on the canvas behind the card, and the card says that opening
+another model discards it. When the file comes back under its name, the card goes away and the
+modeler saves that change.
+
+### After a reload of the chat
+
+A modeler belongs to the call that opened it. When you reload the chat, the modeler shows the
+model it was opened with again, not the one you switched to later. Your saved changes are in
+the files either way: open the other model again from the menu, or ask Claude to open it.
+
 ## Update
 
 An installed extension does not update itself, and designIQ local makes no update check. To
@@ -311,6 +355,7 @@ chosen, the designIQ workspace and the recent folders.
 | An import is refused for a private place                   | Copy the file to another folder, for example Downloads, and import it from there ([Bring a model file in](#bring-a-model-file-in)).                                                 |
 | Claude says the widget key was rotated                     | Quit and reopen Claude Desktop; turning the extension off and on may keep the old process.                                                                                          |
 | `whereami` names an older version                          | Download the newest file and open it ([Update](#update)).                                                                                                                           |
+| The modeler says the model is gone                         | Its file was moved, renamed or deleted outside the modeler: open another model from the card, or put the file back ([A file that is gone](#a-file-that-is-gone)).                   |
 | A save says the file is open elsewhere                     | Windows: close the file in the other program, or wait a moment, and save again ([Windows](#a-file-another-program-has-open)).                                                       |
 | A save says Windows refused to create a file in its folder | Windows: Controlled folder access or the folder's permissions block new files there; move the models or allow Claude ([Windows](#microsoft-defender-and-controlled-folder-access)). |
 

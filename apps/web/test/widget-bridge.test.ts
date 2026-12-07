@@ -27,11 +27,15 @@ import {
   modelVersion,
   parseBootConfig,
   reportSaved,
+  reportSwitch,
   runDecisionTests,
   SAVE_REPORT_MAX_BYTES,
   saveDecisionTests,
   savedReport,
   saveModelContent,
+  switchReport,
+  widgetCreateModel,
+  widgetListModels,
 } from "../src/mcp-app/bridge.ts";
 import { fakeApp } from "./fakes.ts";
 
@@ -72,13 +76,15 @@ test("boot: every field only with its own type", () => {
   assert.deepEqual(parsed, { readonly: false });
 });
 
-test("the app-only tools are exactly the five that carry file text", () => {
+test("the app-only tools are exactly the five that carry file text and the modeler's list and create", () => {
   assert.deepEqual([...APP_ONLY_TOOLS].sort(), [
     "get_decision_tests",
     "get_model_content",
     "model_version",
     "save_decision_tests",
     "save_model_content",
+    "widget_create_model",
+    "widget_list_models",
   ]);
 });
 
@@ -100,7 +106,9 @@ test("a bound key rides on every app-only call, and on no other tool", async () 
   await listTodoTypes(f.app, ROOT);
   await createTodo(f.app, DOC, { title: "t", elements: [] });
   await closeTodo(f.app, ROOT, "1");
-  assert.equal(f.calls.length, 13);
+  await widgetListModels(f.app, { repo: ROOT, notation: "bpmn" });
+  await widgetCreateModel(f.app, { repo: ROOT, notation: "bpmn", path: "processes/new.bpmn" });
+  assert.equal(f.calls.length, 15);
   for (const { name, args } of f.calls) {
     if (APP_ONLY_TOOLS.has(name)) assert.ok(args.widgetKey === widgetKey, `${name} carries the widget key`);
     else assert.ok(!("widgetKey" in args), `${name} carries no widget key`);
@@ -110,6 +118,36 @@ test("a bound key rides on every app-only call, and on no other tool", async () 
   assert.deepEqual(Object.keys(save.args).sort(), ["baseVersion", "content", "lint", "path", "repo", "widgetKey"]);
   const first = f.calls[0]!;
   assert.deepEqual(Object.keys(first.args).sort(), ["path", "root", "widgetKey"]);
+});
+
+test("the modeler's list and create send the wire's arguments and hand back the wire's answers", async () => {
+  const f = fakeApp();
+  const widgetKey = newKey();
+  bindWidgetKey(f.app, widgetKey);
+  const models = [{ path: "processes/order.bpmn", notation: "bpmn", name: "Order" }];
+  f.reply("widget_list_models", () => ({ repo: ROOT, root: "/work/models", models }));
+  const created = { repo: ROOT, path: "processes/new.bpmn", version: "v1", notation: "bpmn", root: "/work/models" };
+  f.reply("widget_create_model", () => created);
+  const listed = await widgetListModels(f.app, { repo: ROOT, notation: "bpmn" });
+  assert.deepEqual(listed, { repo: ROOT, root: "/work/models", models });
+  // a widget whose first read has not named the root id passes the open call's root, as its reads do
+  await widgetListModels(f.app, { root: "/work/models", notation: "bpmn" });
+  assert.deepEqual(await widgetCreateModel(f.app, { repo: ROOT, notation: "bpmn", path: created.path }), created);
+  await widgetCreateModel(f.app, { repo: ROOT, notation: "bpmn", path: "processes/titled.bpmn", title: "Titled" });
+  const keys = f.calls.map((c) => Object.keys(c.args).sort());
+  assert.deepEqual(keys, [
+    ["notation", "repo", "widgetKey"],
+    ["notation", "root", "widgetKey"],
+    ["notation", "path", "repo", "widgetKey"],
+    ["notation", "path", "repo", "title", "widgetKey"],
+  ]);
+  for (const { args } of f.calls) assert.ok(args.widgetKey === widgetKey, "each carries the widget key");
+  f.reply("widget_create_model", () => new Error("Refused: processes/new.bpmn exists already."));
+  await assert.rejects(
+    widgetCreateModel(f.app, { repo: ROOT, notation: "bpmn", path: "processes/new.bpmn" }),
+    /exists already/,
+    "a refusal reaches the widget with the server's words",
+  );
 });
 
 test("makeApp binds the boot's key; without one (the Live Host) no call carries a key field at all", async () => {
@@ -180,4 +218,43 @@ test("reportSaved hands the model exactly that line", async () => {
     "User saved processes/order.bpmn in the modeler widget.",
     "User saved acme/models/a.bpmn in the modeler widget.",
   ]);
+});
+
+test("switch report, local: one line naming the path and the folder, never the root id, never over 1 KB", () => {
+  const where = { path: "processes/order.bpmn", root: "/Users/ana/designIQ" };
+  assert.equal(
+    switchReport("opened", where),
+    "The user opened processes/order.bpmn in the designIQ modeler, in the folder /Users/ana/designIQ.",
+  );
+  assert.equal(
+    switchReport("created", where),
+    "The user created processes/order.bpmn in the designIQ modeler, in the folder /Users/ana/designIQ.",
+  );
+  assert.equal(
+    switchReport("opened", { path: "maps/tea.owm" }),
+    "The user opened maps/tea.owm in the designIQ modeler.",
+    "a folder the widget does not know is left out",
+  );
+  const long = [
+    { path: `processes/${"a".repeat(5000)}.bpmn`, root: `/Users/${"r".repeat(3000)}` },
+    { path: `maps/${"🗺️".repeat(400)}.owm`, root: `/Users/${"ö".repeat(900)}` },
+    { path: `processes/line\nbreak\u2028and\rmore\u0000.bpmn`, root: "/Users/ana/tab\there" },
+  ];
+  for (const kind of ["opened", "created"] as const) {
+    for (const doc of long) {
+      const line = switchReport(kind, doc);
+      assert.ok(bytes(line) <= SAVE_REPORT_MAX_BYTES, `report over ${SAVE_REPORT_MAX_BYTES} bytes`);
+      assert.ok(line.startsWith(`The user ${kind} `));
+      assert.ok(line.endsWith("."));
+      assert.ok(line.includes(" in the designIQ modeler"), "the sentence stays whole");
+      assert.ok(!/[\p{Cc}\u2028\u2029]/u.test(line), "one line, no control characters");
+    }
+  }
+});
+
+test("reportSwitch hands the model that line, through the save report's channel", async () => {
+  const f = fakeApp();
+  reportSwitch(f.app, "created", { path: "maps/tea.owm", root: "/w" });
+  await Promise.resolve();
+  assert.deepEqual(f.contexts, ["The user created maps/tea.owm in the designIQ modeler, in the folder /w."]);
 });

@@ -691,8 +691,11 @@ a failed write there removes the file again; on Windows FAT and exFAT refuse a h
 save would refuse. A second link that is still there (a scan held it longer, a crash came in
 between) is designIQ's own: the next write removes temporary files of that name pattern beside the
 model that are the same file (device and inode) before it counts the links, so the model stays
-saveable; any other second link is still refused. Messages
-echo only the caller's path. The models folder must stay inside the repository
+saveable; any other second link is still refused. A create also refuses a path with the
+notation and the file stem of another model file anywhere in the models folder
+(`path/same-name`, its facts the `path` and the `other`): stems are unique per notation, and
+the second file would either drop the model the user has out of every listing or never show in
+one itself. Messages echo only the caller's path, and the other model's. The models folder must stay inside the repository
 (`modelsFolderRefusal`). A `designiq.yml` with a UTF-8 or UTF-16LE byte order mark (as Windows
 tools write it) is read.
 
@@ -818,7 +821,8 @@ disk, nothing outside), as a connector directory's review reads them. A tool tha
 `edit_model`, `layout_model`, `save_model_content` and `save_decision_tests` replace a model's
 bytes, and `create_model`, `import_model` and `init_content_repo`, which never write over a file
 (so they are also idempotent: the same file imported again is "already imported"), still write to
-the user's disk. `use_folder` writes no file but changes the
+the user's disk, as the modeler's `widget_create_model` does (not marked idempotent: its repeat is
+refused). `use_folder` writes no file but changes the
 folder later calls use, so it is neither. `test/server.test.ts` holds every registered tool to
 this table.
 
@@ -1063,6 +1067,29 @@ baseVersion}`; `save_model_content` returns `{ok: true, path, baseVersion, warni
 `version` and `currentVersion` are not kept. No model-visible tool has these names, and no
 description points the model to them.
 
+Two more are the modeler's own "Open…" and "New …" (B2, 2026-12-06), on the same terms: the key,
+the app-only error policy, the `mcpb` kind only. They carry no file text; they are app-only
+because the model has its own tools for both (`list_models`, `create_model`). Their wire types
+live beside the others in `@designiq/contracts/live-host`, so a Live Host can implement them later.
+
+- `widget_list_models {widgetKey, repo, root?, notation}` answers
+  `WidgetListModelsWire {repo, root, models: [{path, notation, name}]}`: the models of exactly
+  that notation in the models folder, from the scan `list_models` reads (sorted by path, one per
+  notation and stem, so the same duplicates rule), each with its own name (`null` when it has
+  none or the file does not read: the gate refuses it, or the disk denies the read, as for a
+  file of another user or one another program holds on Windows). A file that does not read
+  never fails the listing; `list_models` lists it the same way, with `not readable: <code>`.
+- `widget_create_model {widgetKey, repo, root?, notation, path, title?}` writes the starter text
+  `create_model` writes, gated exactly as `create_model` (the models folder, the path gate,
+  [names Windows cannot hold](#path-gate), `O_EXCL`, never over a file nor with another model's
+  file name), and answers
+  `WidgetCreateModelWire {repo, path, version, notation, root}`. A write needs the root id the
+  widget loaded from, as `save_model_content` does. Its log line names the path and the root
+  only, never the title.
+
+The `notation` is required, and one no modeler opens (Markdown, the board) is refused; a create
+whose path has another notation's extension is refused (`path/wrong-notation`), as a read is.
+
 **Not registered:** the todo tools, `mint_ws_ticket`, release and git tools.
 
 ### Tool names
@@ -1130,7 +1157,8 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    `get_outline`. Today it quotes the parser's message and asks Claude to "fix the file", which in
    local mode pushes Claude towards a file it must not read.
 6. **Save reports.** A widget tells the model only "User saved `<path>` in the modeler widget."
-   plus at most an outline diff, 1 KB in all (a bridge test enforces it).
+   plus at most an outline diff, 1 KB in all (a bridge test enforces it), and, after the user
+   opened or created another model in it, which path and folder it shows now (item 9).
 7. **State cards name no designIQ app and no connector.** A load failure points to the assistant
    instead of "Open in designIQ", and the "No model received" card and its status line (no tool
    input within 8 s, or none with a path) ask the user to have the assistant open the model again
@@ -1144,6 +1172,52 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    the DRD to export an image" (`ModelerMenuItem.disabled()`). The file goes through the widget's
    one download path, the host's download capability, else the toast that says the client cannot
    save files from the widget. No "Save a copy…", and nothing is written into the folder.
+9. **Other models in the modeler** (B2, 2026-12-06), local mode only (`widgetPlan` in
+   `core/local.ts`); the Live Host's widgets keep their menu and cards. The menu starts with
+   "Open…" and "New <noun>…" (no New in a viewer), and both open one panel
+   (`models-panel.ts`). "Open…" lists `widget_list_models` sorted by path with a filter on path
+   and name (a long path loses its folders first, never its file name, and shows whole on hover);
+   the open model is marked "Open now" and cannot be chosen; the arrow keys, Home, End
+   and Enter work from the filter field (a combobox over a listbox), and the panel says when there
+   is nothing to choose. "New <noun>…" asks for a name and shows the path it makes: the open
+   model's folder and extension; a refusal of `widget_create_model` shows the server's message
+   and keeps the name. A name that is taken (the file exists, also when another create came
+   first, or another model of the notation has the stem) is refused in the form's own words,
+   such as "`<path>` exists already. Choose another name.": they name no tool, since the user
+   sees none. A switch or a create first runs `flushNow`: when the canvas does not end
+   saved (a conflict, no connection, a refused save) the model stays open with the reason, so no
+   unsaved work is dropped. A test case the DMN Checks card holds unsaved (its name field open,
+   or its save out) keeps the decision open too, before any flush, which could not save it
+   (`WidgetExtras.unsaved`). A create flushes once more after the server wrote the file, since the
+   canvas beside the form stays live meanwhile; when that save does not go through, the new file
+   exists, the model stays open and the panel says both. Then it runs `lifecycle.load` on the
+   other path and root. A switch claims the model as a newly opened widget does, so an older
+   modeler higher up in the chat can take a model from a newer one; a local modeler that was
+   taken over therefore says "This model is open in another modeler" and sends the user to the
+   modeler in this chat that opened it last, never to "the newest widget". The widget sends one
+   context line, "The user opened (or created)
+   `<path>` in the designIQ modeler, in the folder `<root>`.", within the save report's 1 KB,
+   never the file, its name or its title (`core/models-actions.ts` composes it, `switchReport`
+   in `bridge.ts` writes it; a canary test drives the composition on the real lifecycle). It reaches the model only where the host passes `ui/update-model-context` on, which
+   Claude Desktop is reported not to do ([claude-ai-mcp#826][cam826]; not checked here yet), so
+   the user docs ask the user to name the model when asking Claude about it.
+   - **The empty card.** `WidgetEngine.isEmpty?()` says when a model holds only
+     `create_model`'s starter: in BPMN one unnamed none start event without a flow, in DMN one
+     decision table with no rule and no named column (`engines/empty.ts`), in the five Miragon
+     renderers an empty element list and an exported text that holds only the title: their
+     element surfaces leave out Wardley's notes and attitudes and Event Storming's notes and
+     drawings, which still count. The lifecycle then shows a card with the noun and how this
+     engine adds a first element (`chrome/empty-card.ts`). It blocks nothing, takes no focus, is
+     spoken once, goes away with the first edit and gives way to the state cards ("No model
+     received" among them).
+   - **A file that is gone.** The change probe reads a `null` version as the file gone, now
+     also after a failed save, and says it once per change. The widget then shows the
+     "`<Name>` is gone" card with "Open another model" and "New <noun>…", holds every save
+     (`lifecycle.fileGone`) and makes the canvas inert. An unsaved change stays behind the card,
+     which says that opening another model discards it; when the file comes back under its path,
+     the card goes and a pending change is saved.
+   - **After a chat reload** the host replays the tool call that opened the widget, so the
+     widget shows the model it was opened with, not the one it switched to.
 
 **Board and Markdown get no widget in phase 1.** The arch rules `widgets-carry-no-board` and
 `widgets-draw-no-mermaid` forbid both in `apps/web/src/mcp-app`, and lifting them is a decision of
@@ -1239,8 +1313,8 @@ The bpmn-cli worker is bundled as its own entry.
   `node ${__dirname}/server/index.js --kind mcpb`, Node 20 or later, no `user_config`). It runs in
   Claude.app's own Node (verified 2026-12-04: Electron helper, Node 24.22.3, macOS arm64), so
   macOS users need no Node of their own. With the seven widgets, bpmn-cli, the validator and the
-  decisions package it is 4,488,811 bytes packed and 15.9 MB unpacked, its largest `ui://`
-  resource (the DMN modeler) 2,041,990 bytes (2026-12-05; spike 3's was 413,670 bytes packed with
+  decisions package it is 4,566,433 bytes packed and 16.2 MB unpacked, its largest `ui://`
+  resource (the DMN modeler) 2,123,929 bytes (2026-12-06; spike 3's was 413,670 bytes packed with
   the textarea widget). `mcpb-smoke` holds it to a budget: packed below 6,000,000 bytes, each
   `ui://` resource below 2,500,000. It is a release asset that users install themselves: the
   directory no longer accepts `.mcpb` submissions and wants local servers in plugins
@@ -1306,11 +1380,11 @@ and the modelers on Windows are not checked yet.** The docs page, the README and
 description say exactly that, and say "the tools work" only once a green run backs it. The manifest
 lists `win32` (2026-12-05), so the checks below can run on the released file. `local-windows` runs
 `test:portable` (folder, path gate, lock, create, write path, widget key, the two-process race,
-models, both servers' sessions, places, recent folders, line endings, `windows-*` and the smoke
-test on the `.mcpb`), the notations' and content-core's tests, on Node 24, with the line endings as
-committed. It leaves out the guard and plugin suites, which
-belong to the plugin kind and parse POSIX shells. The win32 branches below are also tested on
-Linux with the platform and the path flavour injected.
+models, both servers' sessions, places, recent folders, line endings, import, the modeler's list
+and create, `windows-*` and the smoke test on the `.mcpb`), the notations' and content-core's
+tests, on Node 24, with the line endings as committed. It leaves out the guard and plugin suites,
+which belong to the plugin kind and parse POSIX shells. The win32 branches below are also tested
+on Linux with the platform and the path flavour injected.
 
 Before the job's first run, its suites ran with Windows' own Node (24.23.0, `node.exe` under Wine
 10 on Linux, 2026-12-05): Windows' path module, drive letters, `USERPROFILE` and the working
@@ -1421,7 +1495,8 @@ Phase 1 ships these in CI:
   Event Storming), while brackets on any other line of that result still fail; on a `get_outline`
   result over its budget (one large fixture per notation included); and on an edit report over
   4 KB. It fixes the [outline budget](#outline-budget).
-- **The bridge test**: what a widget tells the model on a save stays within 1 KB.
+- **The bridge test**: what a widget tells the model on a save stays within 1 KB; on a switch or
+  a create it names the path and the folder only, with no canary of the file in a context line.
 - **The two-process race** (two server processes, one of each kind, saving on one base version,
   400 rounds) and the **stale-lock test** (two processes break one stale lock).
 - **The two-conversation pin test**: two simulated conversations, a pin set in one, a write
@@ -1524,6 +1599,7 @@ GitHub issues (state as of 2026-12-03):
 [doc-contain]: https://www.anthropic.com/engineering/how-we-contain-claude
 [cam274]: https://github.com/anthropics/claude-ai-mcp/issues/274
 [cam383]: https://github.com/anthropics/claude-ai-mcp/issues/383
+[cam826]: https://github.com/anthropics/claude-ai-mcp/issues/826
 [cam1069]: https://github.com/anthropics/claude-ai-mcp/issues/1069
 [cam1133]: https://github.com/anthropics/claude-ai-mcp/issues/1133
 [cam1384]: https://github.com/anthropics/claude-ai-mcp/issues/1384

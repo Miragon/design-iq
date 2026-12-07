@@ -6,6 +6,8 @@
  *   readModel     get_model_content  → ContentWire {repo, path, content, xml, baseVersion}
  *   saveModel     save_model_content → {ok: true, …PutContentResultWire} or the conflict
  *   modelVersion  model_version      → ModelVersionWire
+ *   listWidgetModels widget_list_models → WidgetListModelsWire (paths, notations, names;
+ *                 no text, the modeler's "Open…"); widget_create_model is createModel
  * Model-visible (outlines, counts, ids, names and sanitized diagnostics only):
  *   saveModelText the text lane's save (edit_text): the write path with lint
  *                 "block" by default, findings and refusals sanitized, a conflict
@@ -17,7 +19,13 @@
  * widgets run unchanged; `repo` is the root id (FolderAnswer.id).
  */
 import type { SaveRefusal } from "@designiq/content-core";
-import type { ContentWire, ModelVersionWire, PutContentResultWire } from "@designiq/contracts/live-host";
+import type {
+  ContentWire,
+  ModelVersionWire,
+  PutContentResultWire,
+  WidgetListModelsWire,
+  WidgetModelWire,
+} from "@designiq/contracts/live-host";
 import { byExtension, modelStem, processIdFromName } from "@designiq/notations";
 import { deriveView } from "@designiq/notations/derive";
 import { extractModelGraph } from "@designiq/notations/extract";
@@ -171,12 +179,12 @@ export async function listModels(ctx: RepoContext, opts: { notation?: string } =
     try {
       text = (await ctx.store.read(ctx.repo, m.path)).content;
     } catch (e) {
-      if (!(e instanceof Refusal)) throw e;
+      // the gate's refusal, or a read the disk denies (another user's file, one a program holds on Windows)
       models.push({
         path: m.path,
         notation: m.notation,
         name: null,
-        summary: `not readable: ${e.code}`,
+        summary: `not readable: ${readFailure(e)}`,
         errors: 0,
         warnings: 0,
       });
@@ -198,6 +206,28 @@ export async function listModels(ctx: RepoContext, opts: { notation?: string } =
     duplicates: listing.duplicates.length,
     ...(listing.refused !== undefined ? { refused: listing.refused } : {}),
   };
+}
+
+/**
+ * widget_list_models: the models of one notation in the models folder, for the
+ * modeler's "Open…" picker. The scan list_models reads (sorted by path, one per
+ * notation and stem: a duplicate is left out as there), each with its own name;
+ * never its text and never its findings, which the picker needs neither of.
+ */
+export async function listWidgetModels(ctx: RepoContext, notation: string): Promise<WidgetListModelsWire> {
+  const listing = await ctx.store.list(ctx.repo);
+  const models: WidgetModelWire[] = [];
+  for (const m of listing.models) {
+    if (m.notation !== notation) continue;
+    let name: string | null = null;
+    try {
+      name = describe(m.path, m.notation, (await ctx.store.read(ctx.repo, m.path)).content).name;
+    } catch {
+      // a file the gate refuses or the disk does not let us read is listed without a name, as list_models lists it
+    }
+    models.push({ path: m.path, notation: m.notation, name });
+  }
+  return { repo: ctx.id, root: ctx.repo.root, models };
 }
 
 export interface CreateModelResult {
@@ -286,6 +316,12 @@ export function idsOf(path: string, text: string): Set<string> {
   } catch {
     return new Set();
   }
+}
+
+/** why a model file was not read: the gate's code or the disk's errno, never the error's message */
+function readFailure(e: unknown): string {
+  const code = (e as { code?: unknown } | null)?.code;
+  return typeof code === "string" && /^[\w/.-]{1,64}$/.test(code) ? code : "error";
 }
 
 /** a free text as one line of at most ITEM_TEXT_CAP characters */

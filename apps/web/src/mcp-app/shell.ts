@@ -25,6 +25,7 @@ import type {
   WidgetChrome,
 } from "./chrome/contracts.ts";
 import { mountDecision } from "./chrome/decision.ts";
+import { mountEmptyCard } from "./chrome/empty-card.ts";
 import { focusReturn } from "./chrome/focus.ts";
 import { mountHost } from "./chrome/host.ts";
 import { chromeKeyDeps, mountKeys } from "./chrome/keys.ts";
@@ -39,7 +40,7 @@ import { mountToasts } from "./chrome/toasts.ts";
 import { mountViewSwitch } from "./chrome/view-switch.ts";
 import { mountZoom } from "./chrome/zoom.ts";
 import type { DecisionViews, ExportFile, ViewControls } from "./core/engine.ts";
-import { elsewhereDetail, noInputStatus, stateActionPlan } from "./core/feedback.ts";
+import { elsewhereDetail, emptyCopy, noInputStatus, type StateActionId, stateActionPlan } from "./core/feedback.ts";
 import type { ChromeKey } from "./core/keymap.ts";
 import { sheetFolds, type WidgetKind } from "./core/layout.ts";
 import { type DocLabel, LoadError, type ModelInput, type SyncState, type ToastSpec } from "./core/lifecycle.ts";
@@ -89,6 +90,8 @@ export function mountChrome(opts: ChromeOptions): WidgetChrome {
   const kind = (els.app.dataset.kind ?? "miragon") as WidgetKind;
   const { actions } = opts;
   const mac = isMac();
+  /** the notation's own word for one model ("process", "Wardley Map"): New <noun>… */
+  const modelNoun = byId(opts.notation)?.noun.singular ?? opts.noun;
   let view: ViewControls | undefined;
   let doc: DocLabel | undefined;
   let landed = false; // an import landed once — later state cards float over the inert canvas
@@ -164,6 +167,7 @@ export function mountChrome(opts: ChromeOptions): WidgetChrome {
         ...(hs.locale ? { locale: hs.locale } : {}),
         ...(hs.timeZone ? { timeZone: hs.timeZone } : {}),
         mac,
+        ...(opts.local ? { local: true } : {}),
       };
     },
     fullscreen: () => host.state().displayMode === "fullscreen",
@@ -301,6 +305,8 @@ export function mountChrome(opts: ChromeOptions): WidgetChrome {
       ...(views ? { views: { items: views.views(), active: views.activeView()?.id } } : {}),
       ...(modelerMenu ? { modeler: modelerMenu } : {}),
       ...(legend ? { legend: { open: legend.open } } : {}),
+      // designIQ local: New <noun>… writes, so only a canvas that may
+      ...(actions.models ? { models: { noun: modelNoun, create: !opts.readonly && s.editable } } : {}),
       viewport: view?.hasViewport() ?? false,
       fullscreenOffered: fullscreenShown(),
       displayMode: host.state().displayMode,
@@ -324,6 +330,10 @@ export function mountChrome(opts: ChromeOptions): WidgetChrome {
     switch (id) {
       case "open":
         return actions.openInDesignIQ();
+      case "open-model":
+        return actions.models?.open();
+      case "new-model":
+        return actions.models?.create();
       case "save":
         return actions.save();
       case "reload":
@@ -340,12 +350,17 @@ export function mountChrome(opts: ChromeOptions): WidgetChrome {
 
   /** the §5.3 actions (core/feedback.ts picks them) bound to the lifecycle */
   function stateActions(card: StateCardSpec): StateAction[] {
-    const run = {
+    const run: Record<StateActionId, () => void> = {
       retry: () => actions.retry(),
       open: () => actions.openInDesignIQ(),
       ask: () => actions.askAssistant(card.error ?? ""),
+      // designIQ local: a gone file's ways on (the picker, the name form)
+      "open-model": () => actions.models?.open(),
+      "new-model": () => actions.models?.create(),
     };
-    return stateActionPlan(card.kind, { deepLink: actions.deepLink(), message: host.state().message }).map((a) => ({
+    const models = actions.models ? { noun: modelNoun, create: !opts.readonly && actions.state().editable } : undefined;
+    const can = { deepLink: actions.deepLink(), message: host.state().message, ...(models ? { models } : {}) };
+    return stateActionPlan(card.kind, can).map((a) => ({
       label: a.label,
       icon: a.icon,
       primary: a.primary,
@@ -412,6 +427,9 @@ export function mountChrome(opts: ChromeOptions): WidgetChrome {
   setTimeout(() => {
     if (!doc && stateCards.current() === undefined) showCard({ kind: "booting" });
   }, 400);
+
+  // designIQ local: the card over a model that holds its starter alone
+  const empty = mountEmptyCard({ before: els.lane, copy: () => emptyCopy(modelNoun, kind), announce: live.polite });
 
   const chrome: WidgetChrome = {
     els,
@@ -481,10 +499,12 @@ export function mountChrome(opts: ChromeOptions): WidgetChrome {
         stateCards.show(undefined);
         return;
       }
-      // a failed load hides the menu trigger until a load succeeds (§6.1)
-      menu.setVisible(false);
+      // a failed load hides the menu trigger until a load succeeds (§6.1); a
+      // gone file's card goes when the file is back, with no load to reveal it
+      if (card.kind !== "file-gone") menu.setVisible(false);
       showCard({ ...card, ...(card.name || !doc ? {} : { name: docName(doc) }) });
     },
+    setEmpty: (next) => empty.set(next),
     // ── registries ──
     registerPanel,
     setModeChip(chip) {

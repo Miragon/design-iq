@@ -22,6 +22,9 @@
  *    deferred; the shell decides when (core/layout.ts sheetFolds)
  *  - every change is an onChange: the shell re-measures the layout (an open
  *    card's right inset re-fits an untouched diagram) and refreshes the menu
+ *  - a panel without a toggle (designIQ local's Open… picker, opened from the
+ *    menu) names the field its opening focuses and where the focus goes back
+ *    (the menu button); it has no badge and nothing to show or hide
  */
 import { TEXT_FIELD_SELECTOR } from "@miragon/modeler-shell/core";
 
@@ -73,18 +76,21 @@ export const mountPanels: MountPanels = (deps) => {
     // the scroll offsets a collapse left behind — the toggle reopens there
     let memory: number[] | undefined;
     const isOpen = (): boolean => !panel.hidden;
-    toggle.setAttribute("aria-controls", panel.id);
-    toggle.setAttribute("aria-expanded", "false");
+    toggle?.setAttribute("aria-controls", panel.id);
+    toggle?.setAttribute("aria-expanded", "false");
     heading.setAttribute("tabindex", "-1");
+    /** where the focus goes back to: the panel's own place, else its toggle while it shows */
+    const back = (): { focus(o?: FocusOptions): void } | null =>
+      spec.returnFocus ? spec.returnFocus() : toggle && !toggle.hidden ? toggle : null;
 
     const hide = (returnFocus: boolean): void => {
       if (!isOpen()) return;
       const hadFocus = panel.contains(document.activeElement);
       if (folded?.panel === panel) unfold(false);
       panel.hidden = true;
-      toggle.setAttribute("aria-expanded", "false");
+      toggle?.setAttribute("aria-expanded", "false");
       if (active === spec.id) active = undefined;
-      if (hadFocus && returnFocus && !toggle.hidden) toggle.focus({ preventScroll: true });
+      if (hadFocus && returnFocus) back()?.focus({ preventScroll: true });
       spec.onClose?.();
       emit();
     };
@@ -94,13 +100,13 @@ export const mountPanels: MountPanels = (deps) => {
       if (active && active !== spec.id) entries.get(active)?.hide(false);
       deps.closeTools();
       panel.hidden = false;
-      toggle.setAttribute("aria-expanded", "true");
+      toggle?.setAttribute("aria-expanded", "true");
       active = spec.id;
       spec.onOpen?.();
       const offsets = restore ? memory : undefined;
       memory = undefined;
       if (offsets) scrollBack(panel, offsets);
-      heading.focus({ preventScroll: true });
+      (spec.focus?.() ?? heading).focus({ preventScroll: true });
       emit();
     };
 
@@ -122,13 +128,13 @@ export const mountPanels: MountPanels = (deps) => {
         // closing is unconditional: the shell's superseded retire may have
         // hidden the toggle already, the panel must still let go of `active`
         if (!available) hide(false);
-        if (toggle.hidden === !available) return;
+        if (!toggle || toggle.hidden === !available) return;
         toggle.hidden = !available;
         emit();
       },
       setBadge(next) {
         const key = badgeKey(next);
-        if (key === badge) return;
+        if (!toggle || key === badge) return;
         badge = key;
         const count = toggle.querySelector<HTMLElement>(".count");
         if (count) {
@@ -152,7 +158,7 @@ export const mountPanels: MountPanels = (deps) => {
       },
     };
 
-    toggle.onclick = () => handle.toggle();
+    if (toggle) toggle.onclick = () => handle.toggle();
     panel.addEventListener("keydown", (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.isComposing) return;
       if (!(e.target as Element | null)?.closest?.(TEXT_FIELD_SELECTOR)) return; // the document's Escape layering

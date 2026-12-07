@@ -108,6 +108,49 @@ test("superseded: Open only — everything else is removed, not disabled", () =>
   assert.deepEqual(ids({ ...base, inactive: true, deepLink: false }), [], "no link: an empty menu");
 });
 
+test("designIQ local: Open… and New <noun>… lead the document group; the Live Host's menu has neither", () => {
+  const local: MenuContext = {
+    ...base,
+    kind: "miragon",
+    workshop: undefined,
+    todos: undefined,
+    deepLink: false,
+    models: { noun: "Wardley Map", create: true },
+  };
+  assert.deepEqual(ids(local)[0], ["open-model", "new-model", "save", "reload"]);
+  assert.deepEqual(item(local, "open-model"), {
+    id: "open-model",
+    label: "Open…",
+    icon: "folder-open",
+    role: "menuitem",
+    dialog: true,
+  });
+  assert.deepEqual(item(local, "new-model"), {
+    id: "new-model",
+    label: "New Wardley Map…",
+    icon: "file-plus",
+    role: "menuitem",
+    dialog: true,
+  });
+  assert.equal(item({ ...local, models: { noun: "process", create: true } }, "new-model")?.label, "New process…");
+  // the Live Host's composition passes no `models`: its document group is as it was
+  for (const ctx of [base, { ...base, editable: false }, { ...base, live: true }]) {
+    assert.equal(item(ctx, "open-model"), undefined);
+    assert.equal(item(ctx, "new-model"), undefined);
+  }
+  // a canvas that cannot write offers Open… only; superseded, neither
+  assert.deepEqual(
+    ids({ ...local, editable: false, dirty: false, models: { noun: "Wardley Map", create: false } })[0],
+    ["open-model", "reload"],
+  );
+  assert.deepEqual(ids({ ...local, inactive: true }), []);
+  // a decision card owns the next step: both wait for it, as Save now does
+  for (const id of ["open-model", "new-model"]) {
+    const off = item({ ...local, paused: true }, id);
+    assert.deepEqual([off?.disabled, off?.hint], [true, "Decide on the open question first"], id);
+  }
+});
+
 test("empty groups collapse; Fullscreen only when offered, labelled by the actual mode", () => {
   const bare: MenuContext = {
     ...base,

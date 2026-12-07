@@ -13,10 +13,12 @@ import { baseVersionOf } from "@designiq/content-core";
 import { NOTATIONS } from "@designiq/notations";
 
 import { bpmnEditIo } from "../src/application/bpmn-io.ts";
+import type { RepoContext } from "../src/application/context.ts";
 import { getDecisionTests, runDecisionTests, saveDecisionTests } from "../src/application/decisions.ts";
 import {
   createModel,
   listModels,
+  listWidgetModels,
   modelVersion,
   readModel,
   saveModel,
@@ -24,6 +26,7 @@ import {
 } from "../src/application/models.ts";
 import { validateModels } from "../src/application/validate.ts";
 import { Refusal } from "../src/domain/refusal.ts";
+import type { ContentStore } from "../src/ports/content-store.ts";
 import { bpmnProcess, contextFor, makeRepo } from "./fixtures.ts";
 
 /** one new model path per notation, by its first extension */
@@ -81,6 +84,46 @@ test("create_model titles a model by its stem when no title is given, and refuse
   await assert.rejects(
     createModel(ctx, { path: "elsewhere/x.bpmn" }),
     (e) => e instanceof Refusal && e.code === "path/outside-models",
+  );
+});
+
+test("create_model never makes a second model of a notation with a file name another one has, in any folder", async () => {
+  const ctx = contextFor(
+    makeRepo({
+      "processes/tea.owm": "title Tea shop\n",
+      "processes/a/cup.owm": "title Cup\n",
+      "processes/b/cup.wmap": "title Shadowed cup\n",
+    }),
+  );
+  const cases: Array<[string, string]> = [
+    ["processes/maps/tea.owm", "processes/tea.owm"],
+    ["processes/tea.wmap", "processes/tea.owm"],
+    // a stem two files have already: the one list_models keeps is named
+    ["processes/c/cup.owm", "processes/a/cup.owm"],
+  ];
+  for (const [path, other] of cases) {
+    await assert.rejects(
+      createModel(ctx, { path }),
+      (e) =>
+        e instanceof Refusal &&
+        e.code === "path/same-name" &&
+        e.message.includes(other) &&
+        JSON.stringify(e.facts) === JSON.stringify({ path, other }),
+      path,
+    );
+    assert.throws(() => readFileSync(join(ctx.repo.root, path)), /ENOENT/, `${path}: nothing written`);
+  }
+  // the path gate speaks first: a path outside the models folder is refused as that
+  await assert.rejects(
+    createModel(ctx, { path: "elsewhere/tea.owm" }),
+    (e) => e instanceof Refusal && e.code === "path/outside-models",
+  );
+  // another notation's stem is its own namespace (order.bpmn beside order.dmn)
+  assert.equal((await createModel(ctx, { path: "processes/tea.storm" })).path, "processes/tea.storm");
+  assert.deepEqual(
+    (await listModels(ctx, { notation: "wardley" })).models.map((m) => m.path),
+    ["processes/a/cup.owm", "processes/tea.owm"],
+    "the maps the user had stay listed",
   );
 });
 
@@ -193,6 +236,78 @@ test("list_models: names, summaries and finding counts, filtered by notation", a
     bpmn.models.map((m) => m.path),
     ["processes/order.bpmn"],
   );
+});
+
+test("widget_list_models' use-case: one notation of the models folder, one per stem, by path, names and no text", async () => {
+  const ctx = contextFor(
+    makeRepo({
+      "processes/order.bpmn": bpmnProcess("order", "Order"),
+      "processes/b/order.bpmn": bpmnProcess("order_b", "Shadowed order"),
+      "processes/a-intake.bpmn": bpmnProcess("intake", "Intake"),
+      "processes/broken.bpmn": "<not a process",
+      "processes/notes.md": "# Notes\n",
+      "elsewhere.bpmn": bpmnProcess("elsewhere", "Elsewhere"),
+    }),
+  );
+  const listed = await listWidgetModels(ctx, "bpmn");
+  assert.deepEqual(listed, {
+    repo: ctx.id,
+    root: ctx.repo.root,
+    models: [
+      { path: "processes/a-intake.bpmn", notation: "bpmn", name: "Intake" },
+      // first by path among the two "order" stems, so processes/order.bpmn is left out, as list_models does
+      { path: "processes/b/order.bpmn", notation: "bpmn", name: "Shadowed order" },
+      { path: "processes/broken.bpmn", notation: "bpmn", name: null },
+    ],
+  });
+  assert.deepEqual(
+    (await listModels(ctx, { notation: "bpmn" })).models.map((m) => m.path),
+    listed.models.map((m) => m.path),
+    "the same rows as list_models",
+  );
+  assert.deepEqual((await listWidgetModels(ctx, "dmn")).models, [], "a notation without models: none");
+});
+
+test("a model file that cannot be read (denied, busy) is listed without a name; it never fails the listing", async () => {
+  const base = contextFor(
+    makeRepo({
+      "processes/a.owm": "title Tea shop\ncomponent Cup [0.5, 0.5]\n",
+      "processes/b.owm": "title Held map\n",
+    }),
+  );
+  // what readFileSync throws for a file of another user (mode 000), or one another program holds on Windows
+  for (const code of ["EACCES", "EBUSY", "EPERM"]) {
+    const denied = Object.assign(new Error(`${code}: open ${join(base.repo.root, "processes/b.owm")}`), {
+      code,
+      syscall: "open",
+      path: join(base.repo.root, "processes/b.owm"),
+    });
+    const store = {
+      list: (repo: RepoContext["repo"]) => base.store.list(repo),
+      read: async (repo: RepoContext["repo"], path: string) => {
+        if (path === "processes/b.owm") throw denied;
+        return base.store.read(repo, path);
+      },
+    } as unknown as ContentStore;
+    const ctx: RepoContext = { ...base, store };
+    assert.deepEqual(
+      (await listWidgetModels(ctx, "wardley")).models,
+      [
+        { path: "processes/a.owm", notation: "wardley", name: "Tea shop" },
+        { path: "processes/b.owm", notation: "wardley", name: null },
+      ],
+      `${code}: widget_list_models lists both`,
+    );
+    const listed = await listModels(ctx);
+    assert.deepEqual(
+      listed.models.map((m) => [m.path, m.name, m.summary]),
+      [
+        ["processes/a.owm", "Tea shop", listed.models[0]!.summary],
+        ["processes/b.owm", null, `not readable: ${code}`],
+      ],
+      `${code}: list_models lists both and says why one has no summary`,
+    );
+  }
 });
 
 test("the op lane's content I/O: read, a compare-and-set write, a dry run, the model ids", async () => {

@@ -269,6 +269,8 @@ export interface PopoverContext {
   timeZone?: string;
   /** ⌘S vs Ctrl+S */
   mac?: boolean;
+  /** designIQ local: another modeler of the chat, not always a newer one, may own the model */
+  local?: boolean;
 }
 
 export function formatTime(epochMs: number, locale?: string, timeZone?: string): string {
@@ -348,7 +350,11 @@ export function syncPopover(state: SyncState, ctx: PopoverContext): SyncPopover 
       lines.push("This chat opened the model read-only. Open it in designIQ to edit.");
       break;
     case "inactive":
-      lines.push("A newer widget in this chat owns this model. This copy no longer saves.");
+      lines.push(
+        ctx.local
+          ? "Another modeler in this chat opened this model since. This copy no longer saves."
+          : "A newer widget in this chat owns this model. This copy no longer saves.",
+      );
       break;
   }
   // the lifecycle's own copy (today's status line) when it adds something —

@@ -114,6 +114,18 @@ the first start; `node server/index.js rotate-key` there replaces it. The runnin
 its modelers from then on: quit and reopen Claude Desktop so it serves the new key (turning the
 extension off and on in Settings > Extensions may keep the old process running).
 
+A modeler moves on to another model of its notation without a new chat message: its menu starts
+with "Open…" (the folder's models of that notation, through the app-only `widget_list_models`)
+and "New <noun>…" (a name in the open model's folder, through `widget_create_model`, which writes
+`create_model`'s starter and never over a file). It saves the open model first and stays on it
+when that save does not go through. It tells the model the path and the folder of the model it
+shows now, nothing of the file, through `ui/update-model-context`, which Claude Desktop is
+reported not to pass on (claude-ai-mcp#826): the docs ask the user to name the model when asking
+Claude about it. A model that holds only its starter shows an empty card until the first
+edit, and a model whose file was moved or deleted outside the modeler shows a card that offers
+both ways on and saves nothing until the file is back. The widget side is item 9 of the design's
+[widget changes](../../docs/local-designiq-design.md#widget-changes).
+
 `test/mcpb-smoke.test.ts` runs the built bundle the way Claude Desktop does (unpacked, started
 with the manifest's command line, driven over stdio) and skips when there is no bundle;
 `DESIGNIQ_SMOKE_REQUIRED=1` (CI, the release) makes a missing bundle a failure. It holds the
@@ -189,13 +201,13 @@ are tested on every platform with the platform and the path flavour injected
 recent folders), and `windows-fs.test.ts` runs on Windows only. The design's
 [CI tests](../../docs/local-designiq-design.md#ci-tests) live here:
 
-| CI test                                      | Where                                                                                                                                               |
-| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The canary sweep                             | `canary-sweep.test.ts` (broken files, `import_model`), `server.test.ts`, `server-tools.test.ts`, `outline-leak.test.ts`, `text-edit-canary.test.ts` |
-| The leak test                                | `outline-leak.test.ts` (every view, the budgets, one large fixture per notation), the sweeps of `server-tools.test.ts`                              |
-| The two-process race and the stale-lock test | `race.test.ts` (two servers, one of each kind), `write-path.test.ts` and `lock.test.ts` (forked processes)                                          |
-| The two-conversation pin test                | `server.test.ts`                                                                                                                                    |
-| The guard's fail-closed test and its latency | `guard-fail-closed.test.ts`, `guard-latency.test.ts`                                                                                                |
-| The instruction-drift test                   | `server.test.ts` (against `tools/list`, the instructions, the plugin's skill and guard)                                                             |
-| The bridge test                              | `apps/web/test/widget-bridge.test.ts`                                                                                                               |
-| Windows                                      | `test:portable` on `windows-latest` (`local-windows`), `windows-fs.test.ts` (a model held from PowerShell)                                          |
+| CI test                                      | Where                                                                                                                                                                                                       |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The canary sweep                             | `canary-sweep.test.ts` (broken files, `import_model`, the modeler's list and create), `server.test.ts`, `server-tools.test.ts`, `widget-models.test.ts`, `outline-leak.test.ts`, `text-edit-canary.test.ts` |
+| The leak test                                | `outline-leak.test.ts` (every view, the budgets, one large fixture per notation), the sweeps of `server-tools.test.ts`                                                                                      |
+| The two-process race and the stale-lock test | `race.test.ts` (two servers, one of each kind), `write-path.test.ts` and `lock.test.ts` (forked processes)                                                                                                  |
+| The two-conversation pin test                | `server.test.ts`                                                                                                                                                                                            |
+| The guard's fail-closed test and its latency | `guard-fail-closed.test.ts`, `guard-latency.test.ts`                                                                                                                                                        |
+| The instruction-drift test                   | `server.test.ts` (against `tools/list`, the instructions, the plugin's skill and guard)                                                                                                                     |
+| The bridge test                              | `apps/web/test/widget-bridge.test.ts`, `apps/web/test/widget-switch.test.ts` (what a switch and a create tell the model)                                                                                    |
+| Windows                                      | `test:portable` on `windows-latest` (`local-windows`), `windows-fs.test.ts` (a model held from PowerShell)                                                                                                  |

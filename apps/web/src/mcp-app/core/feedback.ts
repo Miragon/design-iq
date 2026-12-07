@@ -3,13 +3,15 @@
  * long a toast stays, keyed replace, which toasts show and which wait —
  * planLane —, where a leaving one fades, which live region speaks it, a
  * timer that pauses while the user reads), the decision card's
- * fixed copy, and the §5.3 state cards — their copy, their role and the at
- * most two actions each one offers. chrome/toasts.ts, decision.ts and
- * state-card.ts render it.
+ * fixed copy, the §5.3 state cards — their copy, their role and the at
+ * most two actions each one offers — and designIQ local's empty card.
+ * chrome/toasts.ts, decision.ts, state-card.ts and shell.ts render it.
  * DOM-free (`.ts` relative imports): node --test loads it.
  */
+import { defaultMessages } from "@miragon/modeler-shell/core";
+
 import type { IconName } from "../icons.ts";
-import { LANE_GAP } from "./layout.ts";
+import { LANE_GAP, type WidgetKind } from "./layout.ts";
 import type { BannerOptions, StateKind, ToastSpec } from "./lifecycle.ts";
 
 // ── panel badges ────────────────────────────────────────────────────────────
@@ -257,7 +259,7 @@ export interface StateCopy {
  * connector: the assistant opens the model again.
  */
 export function stateCopy(
-  card: { kind: StateCardKind; name?: string | undefined },
+  card: { kind: StateCardKind; name?: string | undefined; unsaved?: boolean | undefined },
   notationLabel: string,
   local = false,
 ): StateCopy {
@@ -298,13 +300,54 @@ export function stateCopy(
     case "renderer-failed":
       return alert(`The ${notationLabel} modeler could not start`);
     case "frozen-failed":
-      return alert("This copy is inactive", "A newer widget in this chat owns this model.");
+      return alert(
+        "This copy is inactive",
+        // designIQ local: an older modeler may have taken the model with its Open…
+        local
+          ? "Another modeler in this chat opened this model since."
+          : "A newer widget in this chat owns this model.",
+      );
     case "open-refused":
       return alert(
         `Could not open ${name}`,
         "designIQ refused to open it, so this modeler shows and saves nothing. Its reason is below; ask the assistant to open the right file.",
       );
+    case "file-gone": {
+      // designIQ local only: the change probe found the file gone
+      const what = "Its file was moved, renamed or deleted outside this modeler.";
+      return alert(
+        `${name} is gone`,
+        card.unsaved
+          ? `${what} Your last change is still on the canvas behind this card, but it cannot be saved there. ` +
+              "Opening another model or a new one discards it; if the file comes back, this modeler shows it again and you can save the change."
+          : `${what} Open another model or start a new one. If the file comes back, this modeler shows it again.`,
+      );
+    }
   }
+}
+
+// ── the empty card (designIQ local) ─────────────────────────────────────────
+
+export interface EmptyCopy {
+  title: string;
+  /** how this engine adds the first element */
+  hint: string;
+}
+
+/**
+ * designIQ local's empty card: a model that holds create_model's starter and
+ * nothing else (WidgetEngine.isEmpty). It never blocks the canvas, unlike the
+ * state cards above, and goes away with the first edit. The Miragon
+ * renderers' hint is the modeler shell's own empty-file hint (guide §13.5).
+ */
+export function emptyCopy(noun: string, kind: WidgetKind): EmptyCopy {
+  const hint =
+    kind === "bpmn"
+      ? "Click the start event to add the next step, or pick a shape from the palette."
+      : kind === "dmn"
+        ? "Name the input and the output in the table head, then click the + at the left of the table to add the first rule."
+        : defaultMessages.emptyHint;
+  return { title: `This ${noun} is empty`, hint };
 }
 
 /** the status line when no tool input arrived in time (shell.ts wireApp), true in each mode like the card */
@@ -329,11 +372,11 @@ export function elsewhereDetail(what: "export" | "fix", local: boolean): string 
     : "Open the model in designIQ and fix it there.";
 }
 
-export type StateActionId = "retry" | "open" | "ask";
+export type StateActionId = "retry" | "open" | "ask" | "open-model" | "new-model";
 export interface StateActionPlan {
   id: StateActionId;
   label: string;
-  icon: "rotate-ccw" | "external-link" | "send";
+  icon: "rotate-ccw" | "external-link" | "send" | "folder-open" | "file-plus";
   primary: boolean;
 }
 
@@ -345,9 +388,13 @@ const ASK = { id: "ask", label: "Ask the assistant to fix it", icon: "send" } as
  * The actions a state card offers — at most two, exactly one primary when
  * there are any. `deepLink`: a link can be built (path known → the file
  * route, else the repo route); `message`: the host takes ui/message (Ask the
- * assistant).
+ * assistant); `models`: designIQ local's Open… and New <noun>… (a gone file's
+ * ways on; `create` false in a viewer).
  */
-export function stateActionPlan(kind: StateCardKind, can: { deepLink: boolean; message: boolean }): StateActionPlan[] {
+export function stateActionPlan(
+  kind: StateCardKind,
+  can: { deepLink: boolean; message: boolean; models?: { noun: string; create: boolean } },
+): StateActionPlan[] {
   const open = can.deepLink ? [OPEN] : [];
   let plan: Array<Omit<StateActionPlan, "primary">>;
   switch (kind) {
@@ -363,6 +410,16 @@ export function stateActionPlan(kind: StateCardKind, can: { deepLink: boolean; m
       break;
     case "frozen-failed":
       plan = open;
+      break;
+    case "file-gone":
+      plan = can.models
+        ? [
+            { id: "open-model", label: "Open another model", icon: "folder-open" },
+            ...(can.models.create
+              ? [{ id: "new-model" as const, label: `New ${can.models.noun}…`, icon: "file-plus" as const }]
+              : []),
+          ]
+        : [];
       break;
     default:
       plan = [];

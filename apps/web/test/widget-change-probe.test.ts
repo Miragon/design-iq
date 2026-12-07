@@ -9,7 +9,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { type ChangeProbeDeps, probeMayReload, startChangeProbe } from "../src/mcp-app/core/change-probe.ts";
+import {
+  type ChangeProbeDeps,
+  probeMayAsk,
+  probeMayReload,
+  startChangeProbe,
+} from "../src/mcp-app/core/change-probe.ts";
 import { createWidgetLifecycle, type DocRef } from "../src/mcp-app/core/lifecycle.ts";
 import { fakeBridge, fakeChrome, fakeClaim, fakeEngine, fakeMounts, tick, TIMING } from "./fakes.ts";
 
@@ -46,7 +51,15 @@ function fakeSignals(visible = true) {
 
 /** a loaded local widget (lifecycle + fakes) and a probe on it; the disk's
  *  version and content are the test's to move */
-async function setup(o: { visible?: boolean; autosaveMs?: number; version?: ChangeProbeDeps["version"] } = {}) {
+async function setup(
+  o: {
+    visible?: boolean;
+    autosaveMs?: number;
+    version?: ChangeProbeDeps["version"];
+    onGone?: ChangeProbeDeps["onGone"];
+    onBack?: ChangeProbeDeps["onBack"];
+  } = {},
+) {
   const engine = fakeEngine({ live: false });
   const bridge = fakeBridge();
   let disk = { content: "v1", baseVersion: "b1" };
@@ -81,10 +94,13 @@ async function setup(o: { visible?: boolean; autosaveMs?: number; version?: Chan
       }),
     signals: signals.signals,
     onReloaded: (doc) => void reloaded.push(doc),
+    ...(o.onGone ? { onGone: o.onGone } : {}),
+    ...(o.onBack ? { onBack: o.onBack } : {}),
     intervalMs: INTERVAL,
   });
   return {
     lc,
+    chrome,
     engine,
     bridge,
     probe,
@@ -280,5 +296,69 @@ test("a superseded widget, a decision card or a save in flight: no question, no 
     assert.equal(probeMayReload({ ...t.lc.state(), inactive: false, [flag]: true }), false, flag);
   }
   assert.equal(probeMayReload({ ...t.lc.state(), inactive: false }), true);
+  t.probe.stop();
+});
+
+test("a file that is gone: the probe says so once and when it is back, and never reads a gone file", async () => {
+  const gone: DocRef[] = [];
+  const back: DocRef[] = [];
+  let answer: string | null = null;
+  const t = await setup({
+    visible: false,
+    version: async () => answer,
+    onGone: (doc) => void gone.push(doc),
+    onBack: (doc) => void back.push(doc),
+  });
+  const doc = { repo: ROOT, path: PATH };
+  t.signals.show(true); // asks at once
+  await tick(1);
+  await t.probe.check();
+  assert.deepEqual(gone, [doc], "said once");
+  assert.equal(t.bridge.loads.length, 1, "nothing read");
+  answer = "b1"; // back as it was: nothing to read
+  await t.probe.check();
+  assert.deepEqual(back, [doc]);
+  assert.equal(t.bridge.loads.length, 1);
+  answer = null;
+  await t.probe.check();
+  assert.equal(gone.length, 2, "gone again");
+  t.setDisk({ content: "v2", baseVersion: "b2" });
+  answer = "b2"; // back, and changed meanwhile: a clean canvas reads it
+  await t.probe.check();
+  assert.equal(back.length, 2);
+  assert.deepEqual(t.engine.imported, ["v1", "v2"]);
+  t.probe.stop();
+});
+
+test("a save that failed: the probe still asks whether the file is there, and reloads nothing over the edit", async () => {
+  const gone: DocRef[] = [];
+  let calls = 0;
+  let answer: string | null = "b9";
+  const t = await setup({
+    visible: false,
+    version: async () => {
+      calls++;
+      return answer;
+    },
+    onGone: (doc) => void gone.push(doc),
+  });
+  t.bridge.onSave(async () => {
+    throw new Error(`Not found: ${PATH}. list_models shows the models of this repository.`);
+  });
+  t.engine.fire.dirty();
+  // the autosave ran and failed; its first automatic retry is still ahead
+  await tick(TIMING.autosaveMs + 5);
+  assert.equal(t.lc.state().failed, true);
+  t.signals.show(true); // asks at once
+  await tick(1);
+  assert.equal(calls, 1, "asked while the save failed");
+  assert.equal(t.bridge.loads.length, 1, "a moved version never reloads over the unsaved edit");
+  answer = null;
+  await t.probe.check();
+  assert.deepEqual(gone, [{ repo: ROOT, path: PATH }]);
+  assert.equal(probeMayAsk({ ...t.lc.state(), failed: true, dirty: true }), true);
+  for (const flag of ["inactive", "paused", "saving", "live"] as const) {
+    assert.equal(probeMayAsk({ ...t.lc.state(), failed: true, [flag]: true }), false, flag);
+  }
   t.probe.stop();
 });

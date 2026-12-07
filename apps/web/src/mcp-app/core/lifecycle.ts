@@ -243,8 +243,8 @@ export interface PeerLabel {
 }
 
 /** the §5.3 dead ends — centred, the work chrome hidden. The lifecycle raises
- *  only `frozen-failed`; wireApp the boot and load ones and designIQ local's
- *  `open-refused` (loading itself rides
+ *  `frozen-failed` and designIQ local's `file-gone` (fileGone); wireApp the
+ *  boot and load ones and designIQ local's `open-refused` (loading itself rides
  *  setSync({kind:"loading"})). `name` defaults to the last setDocument's. */
 export type StateKind =
   | "booting"
@@ -255,12 +255,15 @@ export type StateKind =
   | "import-failed"
   | "renderer-failed"
   | "frozen-failed"
-  | "open-refused";
+  | "open-refused"
+  | "file-gone";
 export interface StateCard {
   kind: StateKind;
   name?: string;
   /** the mono error box */
   error?: string;
+  /** file-gone: the canvas holds a change that was not saved */
+  unsaved?: boolean;
 }
 
 /** the chrome as the lifecycle sees it — the DOM adapter is shell.ts */
@@ -291,6 +294,9 @@ export interface ChromePort {
   hideBanner(): void;
   /** a dead end owns the screen; undefined clears it */
   showState(card: StateCard | undefined): void;
+  /** designIQ local's empty card (LifecycleDeps.emptyCard): shown over the
+   *  canvas without blocking it, false takes it away */
+  setEmpty?(empty: boolean): void;
 }
 
 /** a load that did not land: `read` = the bridge read rejected, `import` =
@@ -320,6 +326,9 @@ export interface WidgetExtras {
   /** an autosave or Save now landed (dmn: the Checks card re-checks the
    *  stored decision); never after destroy — the superseded flush included */
   onSaved?(doc: DocRef): void;
+  /** designIQ local: why a draft these extras hold keeps the document open
+   *  on Open… or New… (dmn: a test case the Checks card has not saved) */
+  unsaved?(): string | undefined;
   /** superseded by a newer widget — tear down; never called twice */
   destroy(): void;
 }
@@ -355,6 +364,10 @@ export interface LifecycleDeps<E extends WidgetEngine> {
   /** designIQ local (ADR 0010): the document is a file on disk — the pill's
    *  autosave note says so (the composition also leaves `live` out) */
   local?: boolean;
+  /** designIQ local: an editable model that lands empty (engine.isEmpty)
+   *  shows the empty card until its first edit, its next load or a newer
+   *  widget taking it over */
+  emptyCard?: boolean;
   /** test seams — production keeps the defaults */
   timing?: LifecycleTiming;
 }
@@ -397,6 +410,12 @@ export interface WidgetLifecycle<E extends WidgetEngine> {
    *  before this arrived) loads again from it, and so does a landed document
    *  of another root while nothing is unsaved. Rejects like load(). */
   bindRepo(repo: string): Promise<void>;
+  /** designIQ local: the change probe found the file of the document shown
+   *  gone (true) or back (false). Gone, its card shows, `unsaved` when the
+   *  canvas holds a change, and nothing saves into the file: no autosave, no
+   *  retry, no Save now, no flush. Back, the card goes and an unsaved change
+   *  saves. The next load ends it, as it ends every card. */
+  fileGone(gone: boolean): void;
   /** designIQ local: the open call was refused (wireApp shows why). A read in
    *  flight never lands, nothing saves from here, and a later tool input loads
    *  nothing: the widget was opened on a file it may not show. */
@@ -415,6 +434,20 @@ export interface WidgetLifecycle<E extends WidgetEngine> {
   /** the pill state last reported (setSync) */
   sync(): SyncState;
 }
+
+/** the superseded card's words: the Live Host's newest widget, designIQ local's modeler that opened the model last */
+export const SUPERSEDED = {
+  host: {
+    title: "This model is open in a newer widget",
+    body: "This copy is read-only now. Keep working in the newest widget in this chat.",
+    redo: "Redo it in the newest widget.",
+  },
+  local: {
+    title: "This model is open in another modeler",
+    body: "This copy is read-only now. Keep working in the modeler in this chat that opened it last.",
+    redo: "Redo it there.",
+  },
+} as const;
 
 export const AUTOSAVE_MS = 1500;
 export const FLUSH_DEADLINE_MS = 10_000;
@@ -465,6 +498,8 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
   let decision = false; // a decision card owns the next step (shown or deferred)
   let reconnecting = false; // the live session died, the reconcile runs
   let failed = false; // the last save threw
+  let orphaned = false; // designIQ local: the file is gone (fileGone) — nothing saves into it
+  let goneCard = false; // its card is the one fileGone showed
   let failures = 0; // consecutive failed autosaves — indexes the backoff
   let retryAt: number | undefined;
   let findings: { errors: string[]; warnings: string[] } | undefined;
@@ -660,6 +695,7 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
   function mountFirst(): E {
     const e = deps.mountEngine(deps.readonly);
     e.onDirty(() => {
+      hideEmpty(); // the first element is on the canvas
       if (live) return; // Yjs already persisted the change
       // the canvas cannot hold its text whole: the edit would save without the rest
       if (localLossy && !inactive) return void undoLossyEdit();
@@ -676,6 +712,26 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     extras = deps.extras?.(e);
     deps.onMount?.(e, false);
     return e;
+  }
+
+  /** the empty card: shown once an empty model landed (deps.emptyCard) */
+  let emptyShown = false;
+  function hideEmpty(): void {
+    if (!emptyShown) return;
+    emptyShown = false;
+    chrome.setEmpty?.(false);
+  }
+  function showEmptyIfSo(e: E): void {
+    if (!deps.emptyCard || !e.editable || !e.isEmpty) return;
+    let empty = false;
+    try {
+      empty = e.isEmpty();
+    } catch {
+      // an engine that cannot tell shows no card
+    }
+    if (!empty) return;
+    emptyShown = true;
+    chrome.setEmpty?.(true);
   }
 
   async function load(delivered: ModelInput): Promise<void> {
@@ -700,6 +756,9 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     clearUnrenderable();
     clearTimeout(autosaveTimer);
     clearDecision();
+    hideEmpty();
+    orphaned = false;
+    goneCard = false;
     autosavePaused = false;
     reconnecting = false;
     clearFailed();
@@ -786,6 +845,7 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     chrome.setSaveButton({ visible: engine.editable, enabled: localLossy === undefined });
     // the extras of THIS document — a failing/absent tracker never blocks the model
     extras?.onDocument(loaded, next);
+    showEmptyIfSo(engine);
     releaseClaim = deps.claim(roomName(repo, read.path), () => void supersede());
     chrome.setStatus(deps.readonly ? RESTING_STATUS.readonly : RESTING_STATUS.ready);
     syncNow();
@@ -1092,7 +1152,7 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
 
   async function save(o: SaveOptions = {}): Promise<void> {
     // a lossy canvas never saves: its export would drop what it could not read (review H17)
-    if (!engine || !ref || inactive || saving || live || autosavePaused || localLossy) return;
+    if (!engine || !ref || inactive || saving || live || autosavePaused || localLossy || orphaned) return;
     const doc = ref;
     saving = true;
     clearTimeout(autosaveTimer);
@@ -1253,6 +1313,7 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     const wasReconnecting = reconnecting;
     inactive = true;
     clearTimeout(autosaveTimer);
+    hideEmpty();
     clearFailed(); // no "trying again" under the superseded card
     if (wasLive) chrome.setPeers([]);
     live?.destroy();
@@ -1267,9 +1328,12 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     extras = undefined;
     decision = false; // the superseded card replaces any open decision
     chrome.setSaveButton({ enabled: false });
-    const body = "This copy is read-only now. Keep working in the newest widget in this chat.";
+    // designIQ local: a modeler higher up in the chat may have taken the model with Open…, so the
+    // one that opened it last is not always the newest
+    const words = deps.local ? SUPERSEDED.local : SUPERSEDED.host;
+    const body = words.body;
     const card = (note?: string): void =>
-      chrome.showBanner("This model is open in a newer widget", [], {
+      chrome.showBanner(words.title, [], {
         detail: note ? `${body} ${note}` : body,
         tone: "info",
         deferAs: "inactive",
@@ -1295,8 +1359,7 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
             setDirty(false);
             note = "Your last change was saved before this copy stopped.";
           } else {
-            note =
-              "An earlier change was saved, but your latest one came in while this copy stopped and was not. Redo it in the newest widget.";
+            note = `An earlier change was saved, but your latest one came in while this copy stopped and was not. ${words.redo}`;
           }
         } else {
           note = `Your last change could not be saved: ${result.message}`;
@@ -1309,8 +1372,8 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
       // never flushed (the spec): the decision owned it — but never silently lost
       card(
         wasReconnecting
-          ? "Your unsaved change was not saved — it was waiting for live sync to recover. Redo it in the newest widget."
-          : "Your unsaved change was not saved — it was waiting for your decision. Redo it in the newest widget.",
+          ? `Your unsaved change was not saved — it was waiting for live sync to recover. ${words.redo}`
+          : `Your unsaved change was not saved — it was waiting for your decision. ${words.redo}`,
       );
     }
     if (!old.editable) return; // a viewer is frozen already
@@ -1369,6 +1432,27 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     await load({ ...input, repo });
   }
 
+  /** designIQ local: the file is gone or back (see WidgetLifecycle.fileGone) */
+  function fileGone(gone: boolean): void {
+    if (inactive) return;
+    if (gone) {
+      orphaned = true;
+      clearTimeout(autosaveTimer);
+      // the card says what the failed save's toast said, and what happens next
+      chrome.dismissToast("save-failed");
+      goneCard = true;
+      chrome.showState({ kind: "file-gone", unsaved: dirty || failed });
+      return;
+    }
+    if (!orphaned) return;
+    orphaned = false;
+    if (goneCard) {
+      goneCard = false;
+      chrome.showState(undefined);
+    }
+    if (dirty || failed) scheduleAutosave();
+  }
+
   /** designIQ local: the open call was refused (see WidgetLifecycle.refuse) */
   function refuse(): void {
     if (inactive) return;
@@ -1415,6 +1499,7 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
       if (input) await load(input);
     },
     bindRepo,
+    fileGone,
     refuse,
     lastInput: () => input,
     hasLoaded: () => input !== undefined,
