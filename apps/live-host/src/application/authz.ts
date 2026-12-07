@@ -27,6 +27,11 @@
  * repository's connection (GitHub beside a slower GitLab) nor what was cached tells
  * them apart, nor another request of the same person running at the same time: the
  * wait reads no cache, and what it reads, it reads before the request asks anything.
+ * To a fraction of a millisecond they still differ: when the hidden repository's check
+ * reaches the provider, its answer wakes the event loop during the wait, and when a
+ * timer fires depends on the loop's wakes (a probe measured about 0.4 ms in the
+ * median); on REST, from the cache too, the log line only that refusal writes shows a
+ * little.
  * A request that is let in asks for its own repository only and waits for nothing
  * more. Refusals used to read the person's access to every connected repository and
  * wait for it: each sent the provider up to one check per connected repository, and
@@ -36,6 +41,7 @@
 import { AppError } from "@designiq/http-kit";
 
 import type { Session } from "../adapters/sqlite/sessions.ts";
+import { MAX_CHECK_MS } from "../repos/access.ts";
 import type { ConnectedRepo } from "../repos/registry.ts";
 
 /** the access a refusal reads: the write check, whether an answer was known
@@ -54,20 +60,27 @@ export interface RefusalAccess {
  * registry's checks take. Read at the request's start, before it asks anything: read
  * once the hidden repository's own check was in, it counted the connection that check
  * had just timed, which an unknown name's refusal had not (a connection not timed since
- * the start counts as UNMEASURED_CHECK_MS, its check far less).
+ * the start counts as UNMEASURED_CHECK_MS, its check far less). A check time past
+ * MAX_CHECK_MS, or one that is not a number, waits MAX_CHECK_MS: never for good, and
+ * never not at all.
  */
 export function refusalDeadline(deps: {
   registry: { list(): readonly ConnectedRepo[] };
   access: RefusalAccess;
 }): number {
-  return performance.now() + (deps.access.checkTime?.(deps.registry.list()) ?? 0);
+  const checkTime = deps.access.checkTime?.(deps.registry.list()) ?? 0;
+  return performance.now() + (Number.isNaN(checkTime) ? MAX_CHECK_MS : Math.min(Math.max(checkTime, 0), MAX_CHECK_MS));
 }
 
-/** what a refusal waits for before it answers: until `deadline` (refusalDeadline).
- *  Resolves, never rejects */
+/** what a refusal waits for before it answers: until `deadline` (refusalDeadline), never
+ *  sooner. Node truncates a timer's delay to whole milliseconds (below 1 it counts as 1)
+ *  and counts it from a clock of whole milliseconds, so a timer fires up to about 2 ms
+ *  before performance.now() says it is due: what an early timer left is waited for
+ *  again, until the deadline has passed. Resolves, never rejects */
 export async function refusalWait(deadline: number): Promise<void> {
-  const left = deadline - performance.now();
-  if (left > 0) await new Promise((resolve) => setTimeout(resolve, left));
+  for (let left = deadline - performance.now(); left > 0; left = deadline - performance.now()) {
+    await new Promise((resolve) => setTimeout(resolve, left));
+  }
 }
 
 export interface AuthzDeps {
