@@ -12,6 +12,9 @@
  * (@designiq/model-engines/engines) read and write it with the same schema model,
  * on the zod that schema model resolves: an engine on another one would write a
  * file the canvas reads differently (docs/local-designiq-phase-2.md, "Exact pins").
+ * The model engines (@designiq/model-engines) read and write a decision with
+ * dmn-moddle, so they pin the one dmn-js reads it with (through dmn-js-shared),
+ * and check its FEEL cells with the feelin the decision analysis reads them with.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -28,6 +31,7 @@ interface Lockfile {
 const lock = parse(read("../../../pnpm-lock.yaml")) as Lockfile;
 const validator = JSON.parse(read("../package.json")) as { dependencies: Record<string, string> };
 const engines = JSON.parse(read("../../model-engines/package.json")) as { dependencies: Record<string, string> };
+const decisions = JSON.parse(read("../../decisions/package.json")) as { dependencies: Record<string, string> };
 
 /** "0.11.2(zod@4.6.7)" → "0.11.2": a lockfile version without its peer suffix */
 const bare = (version: string | undefined): string | undefined => version?.replace(/\(.*$/, "");
@@ -80,3 +84,18 @@ for (const [renderer, schemaModel] of ENGINE_SCHEMA_MODELS) {
     assert.equal(engines.dependencies.zod, zodOf(schemaModel, version), "@designiq/model-engines pins its zod");
   });
 }
+
+test("@designiq/model-engines pins the dmn-moddle that apps/web's dmn-js reads a decision with (through dmn-js-shared)", () => {
+  const dmnJs = lock.importers["apps/web"]?.dependencies?.["dmn-js"]?.version;
+  assert.ok(dmnJs, "apps/web resolves dmn-js");
+  const shared = bare(lock.snapshots[`dmn-js@${dmnJs}`]?.dependencies?.["dmn-js-shared"]);
+  assert.ok(shared, "dmn-js depends on dmn-js-shared");
+  const moddle = bare(lock.snapshots[`dmn-js-shared@${shared}`]?.dependencies?.["dmn-moddle"]);
+  assert.ok(moddle, "dmn-js-shared depends on dmn-moddle");
+  assert.equal(engines.dependencies["dmn-moddle"], moddle);
+});
+
+test("@designiq/model-engines checks FEEL cells with the feelin @designiq/decisions analyses them with", () => {
+  assert.match(decisions.dependencies["feelin"] ?? "", /^\d+\.\d+\.\d+$/, "an exact pin");
+  assert.equal(engines.dependencies["feelin"], decisions.dependencies["feelin"]);
+});
