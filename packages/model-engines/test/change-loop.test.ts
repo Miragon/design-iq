@@ -705,7 +705,7 @@ test("the registry: an engine by its notation's own key, BPMN's layout modes, no
   assert.deepEqual(layoutModesOf(REGISTRY, "toString"), []);
 });
 
-test("dispatch: BPMN goes to its own engine, a notation without an engine is edit-model/no-engine", async () => {
+test("dispatch: BPMN goes to its own engine, a notation without an engine is edit-model/no-engine, a path of none path/not-a-model", async () => {
   const asked: string[] = [];
   const bpmn: BpmnEngineRunner = {
     run: async (task) => {
@@ -726,7 +726,16 @@ test("dispatch: BPMN goes to its own engine, a notation without an engine is edi
   assert.equal(none.code, "edit-model/no-engine");
   assert.equal(none.status, 400);
   assert.match(none.message, /Markdown/);
-  assert.equal((await refused(editModel(io, "notes/x.txt", [], options))).code, "edit-model/no-engine");
+  // a path of no notation is no model at all: designIQ local's code for it, on an edit and a layout
+  for (const run of [
+    editModel(io, "notes/x.txt", [], options),
+    layoutModel(io, "notes/x.txt", { mode: "tidy" }, options),
+  ]) {
+    const notModel = await refused(run);
+    assert.equal(notModel.code, "path/not-a-model");
+    assert.equal(notModel.status, 400);
+    assert.equal(notModel.message, "notes/x.txt is not a model file of a registered notation");
+  }
   // an engine that is not registered is no engine, whatever its notation has
   assert.equal(
     (await refused(editModel(memoryIo(map()), PATH, [], { registry: {}, words: WORDS }))).code,

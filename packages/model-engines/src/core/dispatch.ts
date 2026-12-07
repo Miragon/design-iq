@@ -2,9 +2,9 @@
  * edit_model and layout_model for every notation: BPMN to its own use-cases
  * (bpmn/edit.ts, bpmn-cli in the engine handed in), a notation with a registered
  * engine through the ChangeRunner and the gate (core/gate.ts) on the shared loop
- * (core/change.ts), anything else `edit-model/no-engine`. The registry is an
- * argument: '.' imports no engine, './engines' holds them (only designIQ local
- * imports it).
+ * (core/change.ts), any other notation `edit-model/no-engine` and a path of none
+ * `path/not-a-model`. The registry is an argument: '.' imports no engine,
+ * './engines' holds them (only designIQ local imports it).
  */
 import { AppError } from "@designiq/http-kit";
 import { byExtension, byId } from "@designiq/notations";
@@ -39,17 +39,28 @@ export type ModelEditIoWithEngine = ModelEditIo & { engine: BpmnEngineRunner };
 
 const labelOf = (notation: string): string => byId(notation)?.label ?? notation;
 
-/** the engine registered for the path's notation, or `edit-model/no-engine` */
+/**
+ * The engine registered for the path's notation. A path of no notation is
+ * `path/not-a-model`, a notation without an engine `edit-model/no-engine`: the
+ * codes designIQ local answers both with (its own words stay its own).
+ */
 function registered(registry: EngineRegistry, path: string): { notation: string; engine: ModelEngine } {
   const notation = byExtension(path)?.id;
-  const engine = notation === undefined ? undefined : engineFor(registry, notation);
-  if (notation === undefined || engine === undefined) {
+  if (notation === undefined) {
+    throw new AppError("path/not-a-model", `${path} is not a model file of a registered notation`, {
+      status: 400,
+      expose: true,
+    });
+  }
+  const engine = engineFor(registry, notation);
+  if (engine === undefined) {
     throw new AppError(
       "edit-model/no-engine",
-      notation === undefined
-        ? `${path} is no model file of a registered notation`
-        : `no editing engine changes ${labelOf(notation)} models in this version`,
-      { status: 400, expose: true },
+      `no editing engine changes ${labelOf(notation)} models in this version`,
+      {
+        status: 400,
+        expose: true,
+      },
     );
   }
   return { notation, engine };
