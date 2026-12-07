@@ -669,8 +669,11 @@ export function makeCollabHooks(deps: CollabDeps) {
       throw e;
     }
     if (!(await access.canWrite(session, repo))) {
+      // made before the wait, as a room of no connected repository's was: after it, only
+      // this refusal would answer later by the time it takes (its stack)
+      const refusal = new Error(`@${session.user.login}: no write access to ${repo.fullName}`);
       await refusalWait(refuseAt);
-      throw new Error(`@${session.user.login}: no write access to ${repo.fullName}`);
+      throw refusal;
     }
     return repo;
   };

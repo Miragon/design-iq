@@ -229,6 +229,49 @@ test("onAuthenticate: a refused join answers once the slowest connection's check
   assert.deepEqual([...release.keys()], ["acme/models"], "no other repository was asked about");
 });
 
+test("onAuthenticate: a hidden repository's refused join makes its error once the check is in, before its wait ends: after it, only that refusal would answer later by the time it takes (its stack)", async (t) => {
+  const clock = virtualClock(t);
+  // when the error's message reads who joined
+  const read: number[] = [];
+  const nobody = session("nobody");
+  const s: Session = {
+    ...nobody,
+    user: {
+      ...nobody.user,
+      get login() {
+        read.push(performance.now());
+        return "nobody";
+      },
+    },
+  };
+  const SECRET: ConnectedRepo = { ...REPO, fullName: "acme/secret" };
+  let release = (): void => {};
+  const { hooks } = setup({
+    sessions: { get: (id) => (id === s.id ? s : undefined) },
+    registry: {
+      get: (n) => [REPO, SECRET].find((r) => r.fullName === n.toLowerCase()),
+      list: () => [REPO, SECRET],
+    },
+    access: {
+      canWrite: () => new Promise<boolean>((resolve) => (release = () => resolve(false))),
+      checkTime: () => 80,
+    },
+  });
+  const began = performance.now();
+  const join = hooks.onAuthenticate({ token: s.id, documentName: "acme/secret/processes/x.bpmn" });
+  join.catch(() => {});
+  await new Promise((r) => setImmediate(r));
+  t.mock.timers.tick(30);
+  release();
+  await assert.rejects(clock.run(join));
+  assert.equal(performance.now() - began, 80, "refused at the check time");
+  assert.deepEqual(
+    read.map((at) => at - began),
+    [30],
+    "the error is made when the check is in, 30 ms after the join began",
+  );
+});
+
 test("onAuthenticate: an unknown token is invalid; LIVE_AUTH=none makes every join the local principal", async () => {
   const { hooks } = setup();
   await assert.rejects(() => hooks.onAuthenticate({ token: "wrong", documentName: ROOM }), /invalid session/);

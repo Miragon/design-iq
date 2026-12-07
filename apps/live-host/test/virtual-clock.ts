@@ -9,7 +9,9 @@
  * random under load.
  *
  * Only setTimeout and Date are virtual: setImmediate stays real, so a test can still let
- * every promise chain run (run() does so between its steps).
+ * every promise chain run (run() does so between its steps), and a refusal's wait still
+ * ends: its last REFUSAL_TAIL_MS runs in turns of setImmediate (application/authz.ts
+ * refusalWait), and a turn dropped leaves every later refusal of the process waiting.
  */
 import type { TestContext } from "node:test";
 
