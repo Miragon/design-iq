@@ -311,7 +311,15 @@ const inputName = (column: InputClauseElement | undefined, n: number): string =>
   column?.id ? cut(column.id) : `input column ${n + 1}`;
 const outputName = (column: OutputClauseElement | undefined, n: number): string =>
   column?.id ? cut(column.id) : `output column ${n + 1}`;
-const ruleName = (rule: DecisionRuleElement, n: number): string => (rule.id ? cut(rule.id) : `rule ${n + 1}`);
+/**
+ * A rule's words: its id, or its place in its decision's table when it has none
+ * ("rule 2 of decision d"), since the outline numbers its rows through the whole
+ * file. `rule` puts the kind word in front of an id ("rule Rule_x").
+ */
+const ruleName = (rule: DecisionRuleElement, n: number, decision: string): string =>
+  rule.id ? cut(rule.id) : `rule ${n + 1} of decision ${cut(decision)}`;
+const ruleWords = (rule: DecisionRuleElement, n: number, decision: string): string =>
+  rule.id ? `rule ${cut(rule.id)}` : ruleName(rule, n, decision);
 
 const idsOf = (...ids: Array<string | undefined>): string[] => ids.filter((id): id is string => !!id);
 
@@ -475,17 +483,17 @@ export function tableProblems(decision: string, table: DecisionTableElement, sco
   const tableWords = `the table of decision ${cut(decision)}`;
   (table.rule ?? []).forEach((rule, r) => {
     const wholeRule = inScope(scope?.rules, rule.id);
-    const name = ruleName(rule, r);
+    const name = ruleName(rule, r, decision);
     const when = rule.inputEntry ?? [];
     const then = rule.outputEntry ?? [];
     if (wholeRule) {
       const ids = idsOf(decision, rule.id);
       if (when.length !== inputs.length) {
-        const what = `rule ${name} has ${count(when.length, "input cell")}, but ${tableWords} has ${count(inputs.length, "input column")}`;
+        const what = `${ruleWords(rule, r, decision)} has ${count(when.length, "input cell")}, but ${tableWords} has ${count(inputs.length, "input column")}`;
         push({ code: "arity", what, ids });
       }
       if (then.length !== outputs.length) {
-        const what = `rule ${name} has ${count(then.length, "output cell")}, but ${tableWords} has ${count(outputs.length, "output column")}`;
+        const what = `${ruleWords(rule, r, decision)} has ${count(then.length, "output cell")}, but ${tableWords} has ${count(outputs.length, "output column")}`;
         push({ code: "arity", what, ids });
       }
     }

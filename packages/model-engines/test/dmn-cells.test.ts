@@ -331,6 +331,28 @@ test("arity: a rule with fewer input cells or more output cells than the table h
   ]);
 });
 
+test("a rule without an id is named by its place in its decision's table, once", async () => {
+  // the outline numbers rule rows through the whole file, so a bare "rule 2" could name another decision's row
+  const table = await tableOf(CREDIT, "credit-limit-check");
+  const second = table.rule![1]!;
+  delete second.id;
+  second.inputEntry!.pop();
+  second.outputEntry![0]!.text = '"approve" +';
+  assert.deepEqual(
+    tableProblems("credit-limit-check", table).map((p) => [p.what, p.ids]),
+    [
+      [
+        "rule 2 of decision credit-limit-check has 2 input cells, but the table of decision credit-limit-check has 3 input columns",
+        ["credit-limit-check"],
+      ],
+      [
+        'the cell of rule 2 of decision credit-limit-check in Output_credit_decision is no FEEL expression: "approve" +',
+        ["credit-limit-check", "Output_credit_decision"],
+      ],
+    ],
+  );
+});
+
 test("hit-policy: PRIORITY and OUTPUT ORDER need allowed output values, an aggregation needs COLLECT and one output", async () => {
   const scope = { hitPolicy: true };
 
