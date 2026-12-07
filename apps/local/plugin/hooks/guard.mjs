@@ -38,8 +38,10 @@
  * Zero dependencies, Node 20 and later: node: builtins only, no network, only stat,
  * realpath and folder-listing calls plus reading a designiq.yml, since an
  * account-installed plugin runs it before every matching tool call in every session. It embeds the notation
- * registry's extensions and the modeler tool names; apps/local/test/guard-drift.test.ts
- * holds them to @designiq/notations and @designiq/mcp-kit/widgets (`--tables`).
+ * registry's extensions, the modeler tool names and the notations edit_model changes;
+ * apps/local/test/guard-drift.test.ts holds them to @designiq/notations,
+ * @designiq/mcp-kit/widgets and @designiq/model-engines/engines (`--tables`, which also
+ * prints the deny hint of every notation).
  * For the same reason it requires its builtins rather than importing them: an import of a
  * builtin builds that module's ES module facade at every start, and the facades of
  * node:process, node:fs and node:path took about 6 ms of each run (guard-latency.test.ts).
@@ -80,6 +82,11 @@ const NOTATIONS = {
   markdown: { label: "Markdown", extensions: [".md"] },
   board: { label: "Board", extensions: [".board"] },
 };
+/**
+ * @type {readonly string[]} the notations edit_model changes, embedded: BPMN and every
+ * notation @designiq/model-engines/engines registers an engine for (EDIT_NOTATIONS)
+ */
+const EDIT_NOTATIONS = ["bpmn"];
 /** a decision's test suite, next to its .dmn */
 const DECISION_TESTS = ".tests.yaml";
 /** every registered extension, longest first (".vc.json" before a ".json") */
@@ -1070,9 +1077,10 @@ function labelOf(notation) {
 
 /** @param {string} notation @returns {string} where to go instead, for this notation */
 function hintFor(notation) {
+  if (EDIT_NOTATIONS.includes(notation)) {
+    return "Use the designIQ local tools: read it with get_outline, change it with edit_model (describe_operations lists the operations), check it with validate.";
+  }
   switch (notation) {
-    case "bpmn":
-      return "Use the designIQ local tools: read it with get_outline, change it with edit_model (describe_operations lists the operations), check it with validate.";
     case "dmn":
       return "Use the designIQ local tools: read it with get_outline and try it with simulate_decision, analyze_decision and run_decision_tests; a person edits a decision in its modeler (open_decision_modeler).";
     case "decision-tests":
@@ -3786,6 +3794,8 @@ if (process.argv[2] === "--tables") {
     decisionTests: DECISION_TESTS,
     keyFile: KEY_FILE,
     validatorFlag: VALIDATOR_SAFE_FLAG,
+    editNotations: EDIT_NOTATIONS,
+    hints: Object.fromEntries([...Object.keys(NOTATIONS), "decision-tests"].map((n) => [n, hintFor(n)])),
   };
   writeSync(1, `${JSON.stringify(tables)}\n`);
 } else {
