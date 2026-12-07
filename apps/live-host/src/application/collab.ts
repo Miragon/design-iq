@@ -940,6 +940,12 @@ export function makeCollabHooks(deps: CollabDeps) {
         }
         if (verdict === "ours" && connection) historyChecked.add(connection);
       }
+      // a first sync step is a state vector: Hocuspocus answers it and applies nothing
+      // (y-protocols readSyncStep1), so it never grows the document. Counted, a join was
+      // refused on an estimate at the limit (one no store had re-anchored yet: a second
+      // close's store waits behind one that still runs) and closed before it ever synced,
+      // and a provider does not sync again after a doc-level close: the reload waited for good
+      if (syncPayload(update)?.kind === "state") return;
       if (!docGuard.admit(documentName, update.length, () => Y.encodeStateAsUpdate(document).length)) {
         closeAtLimit(documentName, document, instance);
         throw Object.assign(new Error(`${documentName}: update rejected — document is at the ${maxDocBytes}B cap`), {

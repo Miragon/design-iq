@@ -16,6 +16,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 
 import {
+  DOC_TOO_LARGE,
   HISTORY_RENEWED,
   isGoneRefusal,
   parseStoreNotice,
@@ -649,12 +650,20 @@ function loggedAs(error: unknown): LogLevel | undefined {
   return level;
 }
 
+/** `n` bytes framed as a sync UPDATE (varString "" + type Sync + sync type 2): what the
+ *  guard counts. All zeros would read as a first sync step, which it never counts */
+const syncBytes = (n: number): Uint8Array => {
+  const message = new Uint8Array(n);
+  message[2] = 2;
+  return message;
+};
+
 test("beforeHandleMessage rejects when the guard rejects, passes small updates", async () => {
   const { hooks } = setup({ docGuard: new DocSizeGuard(10), maxDocBytes: 10 });
   const doc = new Y.Doc();
-  await hooks.beforeHandleMessage({ documentName: ROOM, document: doc, update: new Uint8Array(3) });
+  await hooks.beforeHandleMessage({ documentName: ROOM, document: doc, update: syncBytes(3) });
   const atCap = await hooks
-    .beforeHandleMessage({ documentName: ROOM, document: doc, update: new Uint8Array(50) })
+    .beforeHandleMessage({ documentName: ROOM, document: doc, update: syncBytes(50) })
     .catch((e: unknown) => e);
   assert.match(String(atCap), /update rejected — document is at the 10B cap/);
   assert.equal(loggedAs(atCap), "error", "an edit not stored: an error line, as docs/on-prem/README.md (Logs) says");
@@ -664,7 +673,7 @@ test("beforeHandleMessage passes AWARENESS traffic even on an at-cap doc (#115 �
   const { hooks } = setup({ docGuard: new DocSizeGuard(10), maxDocBytes: 10 });
   const doc = new Y.Doc();
   // fill the guard to the cap with sync bytes …
-  await hooks.beforeHandleMessage({ documentName: ROOM, document: doc, update: new Uint8Array(10) });
+  await hooks.beforeHandleMessage({ documentName: ROOM, document: doc, update: syncBytes(10) });
   // … an awareness-framed message (varString "" + type 1) still passes —
   // Hocuspocus would CLOSE the connection on a rejection here, kicking even
   // read-only viewers off an at-cap doc for moving the pointer
@@ -672,7 +681,7 @@ test("beforeHandleMessage passes AWARENESS traffic even on an at-cap doc (#115 �
   await hooks.beforeHandleMessage({ documentName: ROOM, document: doc, update: awareness });
   // sync bytes past the cap still reject — the guard itself is untouched
   await assert.rejects(
-    () => hooks.beforeHandleMessage({ documentName: ROOM, document: doc, update: new Uint8Array(50) }),
+    () => hooks.beforeHandleMessage({ documentName: ROOM, document: doc, update: syncBytes(50) }),
     /update rejected — document is at the 10B cap/,
   );
 });
@@ -773,6 +782,35 @@ const syncMessage = (syncType: 0 | 1 | 2, payload: Uint8Array): Uint8Array => {
     ...payload,
   ]);
 };
+
+test("a client's first sync step is answered whatever the size guard estimates: it asks, it applies nothing", async () => {
+  const docGuard = new DocSizeGuard(1_000, 60_000);
+  const { hooks } = setup({ docGuard, maxDocBytes: 1_000 });
+  const room = new Y.Doc();
+  room.getText("content").insert(0, "<bpmn/>\n");
+  // the estimate a refusal leaves while no store re-anchored it: within a few bytes of the
+  // limit, inside the measure cooldown (one measure, then estimates only)
+  docGuard.load(ROOM, 900);
+  assert.equal(
+    docGuard.admit(ROOM, 200, () => 900),
+    false,
+  );
+  while (docGuard.admit(ROOM, 1, () => 900));
+  const handle = (update: Uint8Array, connection: object = {}) =>
+    hooks.beforeHandleMessage({ documentName: ROOM, document: room, update, connection });
+
+  // a reload's join: a fresh client's state vector, and one that holds the room's history
+  await handle(syncMessage(0, Y.encodeStateVector(new Y.Doc())));
+  const peer = new Y.Doc();
+  Y.applyUpdate(peer, Y.encodeStateAsUpdate(room));
+  await handle(syncMessage(0, Y.encodeStateVector(peer)));
+  // what it sends to the room still meets the limit
+  peer.getText("content").insert(0, "x");
+  const refused = await handle(syncMessage(2, Y.encodeStateAsUpdate(peer, Y.encodeStateVector(room)))).catch(
+    (e: unknown) => e,
+  );
+  assert.equal((refused as { reason?: string }).reason, DOC_TOO_LARGE);
+});
 
 test("beforeHandleMessage refuses a client that brings the history of another document under the room's name", async () => {
   const { ws, hooks } = setup();
