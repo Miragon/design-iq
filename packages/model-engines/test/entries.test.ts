@@ -71,6 +71,26 @@ test("'.' and ./node load no engine: importing them in a fresh process resolves 
   assert.deepEqual(reported(run.stderr), []);
 });
 
+test("'.' and ./node load no DMN engine code: importing them resolves no src/dmn/ module and no feelin", () => {
+  // dmn-moddle they load already, through the validator's reader; the cell checks and FEEL are the engine's
+  const run = node(`
+    import { registerHooks } from "node:module";
+    const seen = [];
+    registerHooks({
+      resolve(specifier, context, next) {
+        const resolved = next(specifier, context);
+        if (/\\/src\\/dmn\\/|\\/feelin\\//.test(resolved.url)) seen.push(resolved.url);
+        return resolved;
+      },
+    });
+    await import(${JSON.stringify(INDEX)});
+    await import(${JSON.stringify(NODE)});
+    process.stderr.write(JSON.stringify(seen) + "\\n");
+  `);
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(reported(run.stderr), []);
+});
+
 test("./engines resolves by the package's name: the registry and the notations edit_model changes", async () => {
   const engines = await import("@designiq/model-engines/engines");
   assert.deepEqual(Object.keys(engines.ENGINES), ["context-map"]);
