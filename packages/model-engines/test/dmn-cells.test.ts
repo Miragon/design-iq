@@ -140,6 +140,12 @@ test("feel-syntax: an input cell that is no unary test, an output cell that is n
       ["credit-limit-check", "Rule_key_account", "Output_credit_decision"],
     ),
   ]);
+
+  // an empty output cell yields null: the analysis warns, it is no FEEL to parse
+  cellOf(table, "Rule_key_account", "Output_credit_decision").text = "";
+  assert.deepEqual(tableProblems("credit-limit-check", table, scope), []);
+  cellOf(table, "Rule_key_account", "Output_credit_decision").text = "  ";
+  assert.deepEqual(tableProblems("credit-limit-check", table, scope), []);
 });
 
 test("feel-syntax: a column's expression, its allowed values and a literal expression", async () => {
@@ -158,6 +164,13 @@ test("feel-syntax: a column's expression, its allowed values and a literal expre
     problem("feel-syntax", 'the allowed values of Input_segment are no FEEL unary tests: "blocked","key-account', [
       "credit-limit-check",
       "Input_segment",
+    ]),
+  ]);
+  credit.output![0]!.outputValues!.text = '"reject","approve';
+  assert.deepEqual(tableProblems("credit-limit-check", credit, { columns: ["Output_credit_decision"] }), [
+    problem("feel-syntax", 'the allowed values of Output_credit_decision are no FEEL unary tests: "reject","approve', [
+      "credit-limit-check",
+      "Output_credit_decision",
     ]),
   ]);
 
@@ -254,6 +267,62 @@ test("cell-type reads the typeRef dmn-moddle reads: an absent one is untyped, ne
   assert.deepEqual(tableProblems("frist", fristen), []);
 });
 
+test("cell-type: the number and legacy type names dmn-js reads, the temporal constructors and the @ literal", async () => {
+  const table = await tableOf(CREDIT, "credit-limit-check");
+  const order = table.input![1]!.inputExpression!;
+  const tests = (typeRef: string, cell: string): string[] => {
+    order.typeRef = typeRef;
+    cellOf(table, "Rule_key_account", "Input_order_value").text = cell;
+    return tableProblems("credit-limit-check", table, { rules: ["Rule_key_account"] }).map((p) => p.what);
+  };
+  for (const typeRef of ["integer", "long", "double"]) {
+    assert.deepEqual(tests(typeRef, '"abc"'), [
+      `the cell of Rule_key_account in Input_order_value tests a string, but Input_order_value is of type ${typeRef}: "abc"`,
+    ]);
+    assert.deepEqual(tests(typeRef, "<= 50000"), []);
+  }
+  // dateTime is the name dmn-js still reads for date and time
+  assert.deepEqual(tests("dateTime", '"abc"'), [
+    'the cell of Rule_key_account in Input_order_value tests a string, but Input_order_value is of type dateTime: "abc"',
+  ]);
+  assert.deepEqual(tests("dateTime", '>= date and time("2024-01-01T10:00:00")'), []);
+  assert.deepEqual(tests("dateTime", '>= date("2024-01-01")'), [
+    'the cell of Rule_key_account in Input_order_value tests a date, but Input_order_value is of type dateTime: >= date("2024-01-01")',
+  ]);
+  // an @ literal is a date, a time, a date and time or a duration by its text: any temporal column takes it, no other
+  assert.deepEqual(tests("date", '@"2024-01-01"'), []);
+  assert.deepEqual(tests("string", '@"2024-01-01"'), [
+    'the cell of Rule_key_account in Input_order_value tests a date, time or duration, but Input_order_value is of type string: @"2024-01-01"',
+  ]);
+
+  // an output cell: a duration is a duration, under either duration type
+  const fristen = await tableOf(decisionFixtures.FRISTEN, "frist");
+  const output = (typeRef: string, cell: string): string[] => {
+    fristen.output![0]!.typeRef = typeRef;
+    cellOf(fristen, "Rule_dauer", "Output_frist").text = cell;
+    return tableProblems("frist", fristen, { rules: ["Rule_dauer"] }).map((p) => p.what);
+  };
+  assert.deepEqual(output("days and time duration", 'duration("P1DT2H")'), []);
+  assert.deepEqual(output("dayTimeDuration", 'duration("P1DT2H")'), []);
+  assert.deepEqual(output("years and months duration", 'duration("P1M")'), []);
+  // the legacy duration names are durations, not untyped: a date is refused
+  for (const typeRef of ["dayTimeDuration", "yearMonthDuration"]) {
+    assert.deepEqual(output(typeRef, 'date("2024-03-01")'), [
+      `the cell of Rule_dauer in Output_frist is a date, but Output_frist is of type ${typeRef}: date("2024-03-01")`,
+    ]);
+  }
+  assert.deepEqual(output("date", 'duration("P1DT2H")'), [
+    'the cell of Rule_dauer in Output_frist is a duration, but Output_frist is of type date: duration("P1DT2H")',
+  ]);
+  assert.deepEqual(output("string", 'duration("P1D")'), [
+    'the cell of Rule_dauer in Output_frist is a duration, but Output_frist is of type string: duration("P1D")',
+  ]);
+  assert.deepEqual(output("date", '@"P1D"'), []);
+  assert.deepEqual(output("string", '@"P1D"'), [
+    'the cell of Rule_dauer in Output_frist is a date, time or duration, but Output_frist is of type string: @"P1D"',
+  ]);
+});
+
 test("value-not-allowed: a string the column's allowed values do not hold, in an input cell and an output cell", async () => {
   const table = await tableOf(CREDIT, "credit-limit-check");
   const scope = { rules: ["Rule_key_account"] };
@@ -297,6 +366,15 @@ test("value-not-allowed: a string the column's allowed values do not hold, in an
   assert.deepEqual(tests('"x\\"y"'), []);
   assert.deepEqual(tests('"x\\u0022y"'), []);
   assert.equal(tests('"x\\\\y"')[0]?.code, "value-not-allowed");
+  // null among the allowed values is no string to hold, and the strings still count
+  values.text = '"blocked","key-account","standard",null';
+  assert.deepEqual(
+    tests('"gold"').map((p) => p.what),
+    [
+      'the cell of Rule_key_account in Input_segment tests "gold", which is not one of the allowed values of Input_segment: "blocked","key-account","standard",null',
+    ],
+  );
+  assert.deepEqual(tests("null"), []);
   values.text = shipped;
   // a comparison orders strings, it names no value: no allowed value to hold it
   assert.deepEqual(tests('< "m"'), []);
