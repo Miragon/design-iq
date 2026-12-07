@@ -1,5 +1,28 @@
 # Changelog
 
+## [5.19.0](https://github.com/Miragon/design-iq/compare/v5.18.1...v5.19.0) (2026-12-07)
+
+
+### Features
+
+* **local, web:** a cap for the model lists, and every model still reachable ([#498](https://github.com/Miragon/design-iq/issues/498)) ([de06647](https://github.com/Miragon/design-iq/commit/de0664740c55eed3d22f4ee37ef4068a0e8cc5c5))
+* **local:** designIQ local on Windows, as a preview ([#493](https://github.com/Miragon/design-iq/issues/493)) ([01b3ace](https://github.com/Miragon/design-iq/commit/01b3ace228780a56309ab398fa3a4077231282d1))
+* **local:** designIQ local phase 1, a stdio MCP server with all seven modelers (ADR 0010) ([#490](https://github.com/Miragon/design-iq/issues/490)) ([5ea01c2](https://github.com/Miragon/design-iq/commit/5ea01c2e06c2f8025812fd9c62c7e27f514b7c31))
+* **local:** files in and out, with import_model and image export for BPMN and DMN ([#494](https://github.com/Miragon/design-iq/issues/494)) ([f43fd15](https://github.com/Miragon/design-iq/commit/f43fd159ea3b3b4becc3f94e70edfb9b016430a1))
+* **local:** start without a folder, with the designIQ workspace and recent folders ([#491](https://github.com/Miragon/design-iq/issues/491)) ([41f3a99](https://github.com/Miragon/design-iq/commit/41f3a991659b0ae9f4512f75adaf4128dd571700))
+* **local:** the .mcpb as a release asset, installable on macOS ([#492](https://github.com/Miragon/design-iq/issues/492)) ([190a2ba](https://github.com/Miragon/design-iq/commit/190a2ba9e445c6e6de17f769b52ded1ce6dd5cd7))
+* **web, local:** switch and create models inside the modeler ([#495](https://github.com/Miragon/design-iq/issues/495)) ([db0b0fd](https://github.com/Miragon/design-iq/commit/db0b0fd38448c9cdedd661a961b3f211dea1c9bf))
+
+
+### Bug Fixes
+
+* **deps, web:** board renderer on DOMPurify 3.5.0, plus ADR 0010 ([#487](https://github.com/Miragon/design-iq/issues/487)) ([0d2c140](https://github.com/Miragon/design-iq/commit/0d2c140e38ad00f5cbf17289fc025ca29ac86b50))
+* **live-host:** a join's first sync step is never refused on the size estimate ([#502](https://github.com/Miragon/design-iq/issues/502)) ([b08cfdb](https://github.com/Miragon/design-iq/commit/b08cfdb63148f9aeb3f6b65b3b4ec7d5c1bfcdbb))
+* **live-host:** a refusal answers at its deadline, never sooner, also when Node's timer fires early ([#499](https://github.com/Miragon/design-iq/issues/499)) ([9fc89c9](https://github.com/Miragon/design-iq/commit/9fc89c98752aaa655ae7c835ec4b60665deae556))
+* **live-host:** a refusal ends its wait in turns of the event loop, not on a timer ([#501](https://github.com/Miragon/design-iq/issues/501)) ([66441f3](https://github.com/Miragon/design-iq/commit/66441f395da9badcf94a95b6d66f747195e69d37))
+* **local:** rule d does not search upward from the desktop app's fixed start folder ([#497](https://github.com/Miragon/design-iq/issues/497)) ([39f98df](https://github.com/Miragon/design-iq/commit/39f98dff29d307dca7fb73e256e39759365cadd1))
+* **notations, live-host:** a rename beside a store no longer keeps the retired room loaded ([#503](https://github.com/Miragon/design-iq/issues/503)) ([6f04898](https://github.com/Miragon/design-iq/commit/6f0489858c71e8e1c9eca82d8eb287eef196587f))
+
 ## [5.18.1](https://github.com/Miragon/design-iq/compare/v5.18.0...v5.18.1) (2026-12-03)
 
 
