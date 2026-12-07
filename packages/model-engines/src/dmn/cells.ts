@@ -229,11 +229,14 @@ const KIND_WORDS: Readonly<Record<Kind | "temporal", string>> = {
 interface Literal {
   readonly kind: Kind | "temporal";
   readonly node: FeelNode;
-  /** a value as such, not a comparison's or an interval's end */
+  /** a value it tests for equality (bare, under `=` or `!=`, inside `not(...)`) or returns, not an ordering's or an interval's end */
   readonly value: boolean;
 }
 
-/** the literals of a unary test, `not(...)` included: values, comparisons' and intervals' ends */
+/** the comparisons that test for equality: `= "gold"` matches as `"gold"` does, `!= "gold"` as `not("gold")` */
+const EQUALITY = new Set(["=", "!="]);
+
+/** the literals of a unary test, `not(...)` included: values (`=` and `!=` operands too), comparisons' and intervals' ends */
 function unaryLiterals(tree: FeelTree, text: string): Literal[] {
   const literals: Literal[] = [];
   const add = (node: FeelNode, value: boolean): void => {
@@ -249,9 +252,10 @@ function unaryLiterals(tree: FeelTree, text: string): Literal[] {
         add(inner, true);
         continue;
       }
+      const op = inner.firstChild?.name === "CompareOp" ? text.slice(inner.firstChild.from, inner.firstChild.to) : "";
       for (const piece of childrenOf(inner)) {
         if (piece.name === "Interval") for (const end of childrenOf(piece)) add(end, false);
-        else if (piece.name !== "CompareOp") add(piece, false);
+        else if (piece.name !== "CompareOp") add(piece, EQUALITY.has(op.trim()));
       }
     }
   }

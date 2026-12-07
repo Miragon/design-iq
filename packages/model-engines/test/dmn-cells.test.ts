@@ -272,10 +272,23 @@ test("value-not-allowed: a string the column's allowed values do not hold, in an
   ]);
   assert.deepEqual(tests('"key-account", "gold"'), tests('"gold"'));
   assert.equal(tests('not("gold")')[0]?.code, "value-not-allowed");
+  // = and != test for equality as a bare value and not(...) do: feelin matches = "gold" as it matches "gold"
+  assert.equal(unaryTest('= "gold"', { "?": "gold" }).value, true);
+  assert.deepEqual(
+    tests('= "gold"').map((p) => p.what),
+    [
+      'the cell of Rule_key_account in Input_segment tests "gold", which is not one of the allowed values of Input_segment: "blocked","key-account","standard"',
+    ],
+  );
+  assert.equal(tests('!= "gold"')[0]?.code, "value-not-allowed");
+  assert.equal(tests('not(= "gold")')[0]?.code, "value-not-allowed");
+  assert.deepEqual(tests('= "standard"'), []);
+  assert.deepEqual(tests('!= "blocked"'), []);
   assert.deepEqual(tests('"key-account", "standard"'), []);
   assert.deepEqual(tests('not("blocked")'), []);
   // a comparison orders strings, it names no value: no allowed value to hold it
   assert.deepEqual(tests('< "m"'), []);
+  assert.deepEqual(tests('>= "gold"'), []);
 
   cellOf(table, "Rule_key_account", "Input_segment").text = '"key-account"';
   cellOf(table, "Rule_key_account", "Output_credit_decision").text = '"maybe"';
