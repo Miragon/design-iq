@@ -312,3 +312,87 @@ test("the interaction modes are the schema model's three; any other value names 
   for (const value of ["", "X-as-a-service", "collaboration ", "squad", 7, null, undefined, {}, ["facilitating"]])
     assert.equal(interactionMode(value), undefined, JSON.stringify(value));
 });
+
+/** the rules above, read off every team for every interaction: the searches must find what this finds */
+function everyTeamEnds(doc: { nodes: any[]; interactions: any[] }) {
+  const teams = doc.nodes.map((n) => ({ id: n.id as string, box: boxOf(n) }));
+  const end = { x: (b: Box) => b.x + b.width, y: (b: Box) => b.y + b.height };
+  const crosses = (axis: "x" | "y", t: Box, b: Box): boolean => t[axis] < end[axis](b) && end[axis](t) > b[axis];
+  const nearest = (axis: "x" | "y", box: Box) => {
+    const across = axis === "x" ? "y" : "x";
+    const crossing = teams.filter((t) => crosses(across, t.box, box));
+    const before = crossing.filter((t) => end[axis](t.box) <= box[axis]);
+    const after = crossing.filter((t) => t.box[axis] >= end[axis](box));
+    const edge = Math.max(...before.map((t) => end[axis](t.box)));
+    const next = Math.min(...after.map((t) => t.box[axis]));
+    const closest = before.filter((t) => end[axis](t.box) === edge);
+    const following = after.filter((t) => t.box[axis] === next);
+    return closest.length === 1 && following.length === 1
+      ? { pair: [closest[0]!.id, following[0]!.id], width: next - edge }
+      : undefined;
+  };
+  return doc.interactions.map((i) => {
+    const box = boxOf(i);
+    const overlaps = teams.filter((t) => crosses("x", t.box, box) && crosses("y", t.box, box));
+    const ids = overlaps.map((t) => t.id);
+    if (overlaps.length === 2) {
+      const [a, b] = overlaps as [(typeof teams)[number], (typeof teams)[number]];
+      const face = facing(a.box, b.box);
+      const dx = Math.max(a.box.x, b.box.x) - Math.min(end.x(a.box), end.x(b.box));
+      const dy = Math.max(a.box.y, b.box.y) - Math.min(end.y(a.box), end.y(b.box));
+      const arrangement = face?.arrangement ?? (dy >= dx ? "stacked" : "side-by-side");
+      const [ca, cb] = [a, b].map((t) => ({ x: t.box.x + t.box.width / 2, y: t.box.y + t.box.height / 2 }));
+      const aFirst =
+        arrangement === "stacked"
+          ? ca!.y < cb!.y || (ca!.y === cb!.y && ca!.x <= cb!.x)
+          : ca!.x < cb!.x || (ca!.x === cb!.x && ca!.y <= cb!.y);
+      const between = aFirst ? [a.id, b.id] : [b.id, a.id];
+      const provider = i.mode === "x-as-a-service" && arrangement === "stacked" ? between[1] : null;
+      return [i.id, "seated", between, arrangement, provider, ids];
+    }
+    if (overlaps.length === 0) {
+      const vertical = nearest("y", box);
+      const horizontal = nearest("x", box);
+      const pick =
+        vertical && (!horizontal || vertical.width < horizontal.width)
+          ? { ...vertical, arrangement: "stacked" }
+          : horizontal && (!vertical || horizontal.width < vertical.width)
+            ? { ...horizontal, arrangement: "side-by-side" }
+            : undefined;
+      if (pick) {
+        const provider = i.mode === "x-as-a-service" && pick.arrangement === "stacked" ? pick.pair[1] : null;
+        return [i.id, "corridor", pick.pair, pick.arrangement, provider, ids];
+      }
+    }
+    return [i.id, "unresolved", null, null, null, ids];
+  });
+}
+
+test("the indexed searches find what comparing every interaction with every team finds", () => {
+  // a seeded generator (mulberry32): coordinates on a coarse grid, so edges touch and tie often
+  let seed = 0x7e57;
+  const random = (): number => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const step = (max: number): number => Math.floor(random() * max) * 20;
+  const modes = ["collaboration", "x-as-a-service", "facilitating"];
+  for (let round = 0; round < 400; round++) {
+    const nodes = Array.from({ length: 2 + Math.floor(random() * 25) }, (_, n) =>
+      // now and then a team as wide or as tall as the canvas, like a platform under every column
+      random() < 0.1
+        ? team(`t${n}`, 0, step(30), 600, 20 + step(5), "platform")
+        : random() < 0.05
+          ? team(`t${n}`, step(30), 0, 20 + step(5), 600)
+          : team(`t${n}`, step(30), step(30), 20 + step(8), 20 + step(8)),
+    );
+    const interactions = Array.from({ length: 1 + Math.floor(random() * 25) }, (_, n) =>
+      interaction(`i${n}`, step(30), step(30), 20 + step(3), 20 + step(3), modes[n % 3]),
+    );
+    const doc = { version: 3, nodes, interactions };
+    const found = interactionEnds(doc).map((e) => [...brief([e])[0]!, e.overlaps]);
+    assert.deepEqual(found, everyTeamEnds(doc), `round ${round}`);
+  }
+});

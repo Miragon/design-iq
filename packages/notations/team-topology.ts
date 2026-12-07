@@ -27,8 +27,13 @@
  * between teams side by side names no provider.
  *
  * Pure and lenient: it takes any JSON value, and a team or interaction
- * without a string id or finite, non-negative geometry is no box. Sorted
- * windows keep a large file from comparing every interaction with every team.
+ * without a string id or finite, non-negative geometry is no box. The teams
+ * are sorted on both axes, so each search looks at the teams near an
+ * interaction on the axis where fewer lie, and at the ceil(sqrt(n)) longest
+ * teams: columns over one platform as wide as the canvas and lanes stacked
+ * over one another, their interactions seated or loose, cost about as much
+ * as columns over their own platforms. Only a layout crowded on both axes
+ * around many interactions still makes each of them look at many teams.
  */
 
 /**
@@ -155,35 +160,76 @@ interface Team {
 }
 
 /**
- * The teams whose extent on one axis overlaps (from, to) with some width,
- * found in the teams sorted by where they start on that axis: a team that
- * starts at or before `from` minus the longest extent ends before `from`.
+ * The teams on one axis. To find those whose extent on it crosses (from, to)
+ * with some width: `sorted` by where they start, the longest kept apart. A
+ * team that starts at or before `from` minus `reach` (the longest of the
+ * sorted ones) ends before `from`, so the sorted teams that can cross lie in
+ * one window, found by binary search; the long ones are looked at every time.
+ * Keeping the ceil(sqrt(n)) longest apart stops one team as wide as the canvas
+ * (a platform under every column) from stretching every window to the start.
+ * To find the nearest team before or after an interaction: every team by
+ * where it starts and by where it ends.
  */
-function crossingOn(
-  teams: readonly Team[],
-  start: (b: Box) => number,
-  length: (b: Box) => number,
-): (from: number, to: number) => Team[] {
-  const sorted = [...teams].sort((p, q) => start(p.box) - start(q.box));
-  const longest = teams.reduce((max, t) => Math.max(max, length(t.box)), 0);
-  return (from, to) => {
-    const floor = from - longest;
-    let lo = 0;
-    let hi = sorted.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (start(sorted[mid]!.box) <= floor) lo = mid + 1;
-      else hi = mid;
-    }
-    const found: Team[] = [];
-    for (let i = lo; i < sorted.length; i++) {
-      const team = sorted[i]!;
-      const begin = start(team.box);
-      if (begin >= to) break;
-      if (begin + length(team.box) > from) found.push(team);
-    }
-    return found;
+interface Axis {
+  readonly sorted: readonly Team[];
+  readonly long: readonly Team[];
+  readonly reach: number;
+  readonly byStart: readonly Team[];
+  readonly byEnd: readonly Team[];
+  readonly start: (b: Box) => number;
+  readonly end: (b: Box) => number;
+}
+
+function axisOf(teams: readonly Team[], start: (b: Box) => number, length: (b: Box) => number): Axis {
+  const end = (b: Box): number => start(b) + length(b);
+  const byLength = [...teams].sort((p, q) => length(q.box) - length(p.box));
+  const apart = Math.ceil(Math.sqrt(teams.length));
+  const byStart = (p: Team, q: Team): number => start(p.box) - start(q.box);
+  return {
+    sorted: byLength.slice(apart).sort(byStart),
+    long: byLength.slice(0, apart),
+    reach: apart < byLength.length ? length(byLength[apart]!.box) : 0,
+    byStart: [...teams].sort(byStart),
+    byEnd: [...teams].sort((p, q) => end(p.box) - end(q.box)),
+    start,
+    end,
   };
+}
+
+/** the first index of `order` whose team's `edge` lies past `at` (or on it, when `onIt`) */
+function firstPast(order: readonly Team[], edge: (b: Box) => number, at: number, onIt: boolean): number {
+  let lo = 0;
+  let hi = order.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    const e = edge(order[mid]!.box);
+    if (e < at || (e === at && !onIt)) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** the index range of the sorted teams of `axis` that can cross (from, to) */
+function windowOf(axis: Axis, from: number, to: number): readonly [number, number] {
+  const lo = firstPast(axis.sorted, axis.start, from - axis.reach, false);
+  return [lo, Math.max(lo, firstPast(axis.sorted, axis.start, to, true))];
+}
+
+/** the teams of `axis` whose extent on it crosses (from, to) with some width and that `keep` takes */
+function crossing(
+  axis: Axis,
+  [lo, hi]: readonly [number, number],
+  from: number,
+  to: number,
+  keep: (team: Team) => boolean = () => true,
+): Team[] {
+  const found: Team[] = [];
+  const take = (team: Team): void => {
+    if (axis.start(team.box) < to && axis.end(team.box) > from && keep(team)) found.push(team);
+  };
+  for (let i = lo; i < hi; i++) take(axis.sorted[i]!);
+  for (const team of axis.long) take(team);
+  return found;
 }
 
 /** a corridor pair on one axis and how far apart its facing edges are */
@@ -192,31 +238,93 @@ interface Gap {
   readonly width: number;
 }
 
-/** the nearest team before and after `box` on one axis, among those crossing its extent; one each or none */
-function nearestPair(
-  box: Box,
-  crossing: readonly Team[],
-  start: (b: Box) => number,
-  end: (b: Box) => number,
+/** the one team before and the one after, at their nearest edges; anything else is no pair */
+function pairOf(
+  before: readonly Team[],
+  beforeEdge: number,
+  after: readonly Team[],
+  afterEdge: number,
 ): Gap | undefined {
+  return before.length === 1 && after.length === 1
+    ? { pair: [before[0]!, after[0]!], width: afterEdge - beforeEdge }
+    : undefined;
+}
+
+/** the nearest team before and after `box` on `axis`, among the teams given (those crossing its other extent) */
+function nearestAmong(box: Box, candidates: readonly Team[], axis: Axis): Gap | undefined {
   let before: Team[] = [];
   let after: Team[] = [];
   let beforeEdge = -Infinity;
   let afterEdge = Infinity;
-  for (const team of crossing) {
-    if (end(team.box) <= start(box)) {
-      const edge = end(team.box);
+  for (const team of candidates) {
+    if (axis.end(team.box) <= axis.start(box)) {
+      const edge = axis.end(team.box);
       if (edge > beforeEdge) [before, beforeEdge] = [[team], edge];
       else if (edge === beforeEdge) before.push(team);
-    } else if (start(team.box) >= end(box)) {
-      const edge = start(team.box);
+    } else if (axis.start(team.box) >= axis.end(box)) {
+      const edge = axis.start(team.box);
       if (edge < afterEdge) [after, afterEdge] = [[team], edge];
       else if (edge === afterEdge) after.push(team);
     }
   }
-  return before.length === 1 && after.length === 1
-    ? { pair: [before[0]!, after[0]!], width: afterEdge - beforeEdge }
-    : undefined;
+  return pairOf(before, beforeEdge, after, afterEdge);
+}
+
+/**
+ * Walks `order` from index `from` by `step`, past the teams `keep` refuses, to
+ * the first it takes and every other at the same edge. Null when there is
+ * none; undefined when more than `budget` teams lie on the way.
+ */
+function walk(
+  order: readonly Team[],
+  from: number,
+  step: 1 | -1,
+  edgeOf: (b: Box) => number,
+  keep: (team: Team) => boolean,
+  budget: number,
+): { readonly edge: number; readonly teams: readonly Team[] } | null | undefined {
+  const teams: Team[] = [];
+  let edge = 0;
+  let walked = 0;
+  for (let i = from; i >= 0 && i < order.length; i += step) {
+    const team = order[i]!;
+    const e = edgeOf(team.box);
+    if (teams.length > 0 && e !== edge) break;
+    if (++walked > budget) return undefined;
+    if (!keep(team)) continue;
+    if (teams.length === 0) edge = e;
+    teams.push(team);
+  }
+  return teams.length > 0 ? { edge, teams } : null;
+}
+
+/**
+ * The nearest team before and after `box` on `axis` among those crossing its
+ * extent on `other`, one each or none. Two ways find them: walking `axis` out
+ * from the box (quick where the nearest team on each side is near, as in
+ * stacked lanes), or looking at every team in the box's window on `other`
+ * (quick where few teams cross that extent, as in columns). The walk gives up
+ * once it has passed as many teams as the window holds.
+ */
+function nearestPair(box: Box, axis: Axis, other: Axis): Gap | undefined {
+  const [from, to] = [other.start(box), other.end(box)];
+  const keep = (team: Team): boolean => other.start(team.box) < to && other.end(team.box) > from;
+  const span = windowOf(other, from, to);
+  const budget = span[1] - span[0] + other.long.length;
+  const before = walk(
+    axis.byEnd,
+    firstPast(axis.byEnd, axis.end, axis.start(box), false) - 1,
+    -1,
+    axis.end,
+    keep,
+    budget,
+  );
+  if (before === null) return undefined;
+  const after =
+    before && walk(axis.byStart, firstPast(axis.byStart, axis.start, axis.end(box), true), 1, axis.start, keep, budget);
+  if (after === null) return undefined;
+  if (!before || !after) return nearestAmong(box, crossing(other, span, from, to), axis);
+  return pairOf(before.teams, before.edge, after.teams, after.edge);
 }
 
 const byOrder = (p: Team, q: Team): number => p.order - q.order;
@@ -234,12 +342,12 @@ export function interactionEnds(doc: unknown): InteractionEnds[] {
     const box = boxOf(node);
     if (box) teams.push({ id: node["id"], box, order: teams.length });
   }
-  const acrossX = crossingOn(
+  const xAxis = axisOf(
     teams,
     (b) => b.x,
     (b) => b.width,
   );
-  const acrossY = crossingOn(
+  const yAxis = axisOf(
     teams,
     (b) => b.y,
     (b) => b.height,
@@ -254,9 +362,15 @@ export function interactionEnds(doc: unknown): InteractionEnds[] {
       ends.push({ index, id, seating: "unresolved", overlaps: [] });
       return;
     }
-    // teams crossing its horizontal extent: those it overlaps, and those above or below it
-    const column = acrossX(box.x, right(box));
-    const overlaps = column.filter((t) => t.box.y < bottom(box) && bottom(t.box) > box.y).sort(byOrder);
+    // the teams it overlaps cross both its extents: look through the axis with the narrower window
+    // (stacked lanes all cross its horizontal extent, columns all cross its vertical one)
+    const across = windowOf(xAxis, box.x, right(box));
+    const along = windowOf(yAxis, box.y, bottom(box));
+    const overlaps = (
+      across[1] - across[0] <= along[1] - along[0]
+        ? crossing(xAxis, across, box.x, right(box), (t) => t.box.y < bottom(box) && bottom(t.box) > box.y)
+        : crossing(yAxis, along, box.y, bottom(box), (t) => t.box.x < right(box) && right(t.box) > box.x)
+    ).sort(byOrder);
     const resolved = (seating: Seating, pair: readonly [Team, Team], arrangement: Arrangement): void => {
       const between = [pair[0].id, pair[1].id] as const;
       const xaas = interaction["mode"] === "x-as-a-service" && arrangement === "stacked";
@@ -282,8 +396,8 @@ export function interactionEnds(doc: unknown): InteractionEnds[] {
       return;
     }
     if (overlaps.length === 0) {
-      const vertical = nearestPair(box, column, (b) => b.y, bottom);
-      const horizontal = nearestPair(box, acrossY(box.y, bottom(box)), (b) => b.x, right);
+      const vertical = nearestPair(box, yAxis, xAxis);
+      const horizontal = nearestPair(box, xAxis, yAxis);
       // in a gap on both axes, the narrower one holds it: the pair whose facing edges are closer
       if (vertical && (!horizontal || vertical.width < horizontal.width))
         return resolved("corridor", vertical.pair, "stacked");
