@@ -23,6 +23,7 @@ export default miragonDocs({
     "multi-repo-architecture.md",
     "mcp-app-widget-chrome.md",
     "local-designiq-design.md",
+    "local-designiq-phase-2.md",
   ],
 
   // A folder's README.md is its index page on GitHub; here it becomes the section's index
