@@ -13,7 +13,10 @@
  * SILENTLY on import, so no dirty suppression is needed here (contrast the
  * DSL engines). The zoom keys and ⇧1 on the canvas are the chrome's
  * (EngineOptions.chromeKeys), never bpmn-js's own zoom, and its wheel zoom
- * never turns around below 20 % (keepWheelZoomDirection).
+ * never turns around below 20 % (keepWheelZoomDirection). With a menu host
+ * (EngineOptions.menuHost) it brings the SPA editor's menu content
+ * (notations/bpmn-io-menu.ts): Export as PNG and SVG of bpmn-js's own SVG and
+ * the Keyboard shortcuts… dialog, in the editor and the viewer.
  */
 import { bindBpmn } from "@designiq/live-client/bpmn-sync";
 import { xmlLosses } from "@designiq/live-client/xml-losses";
@@ -25,9 +28,11 @@ import { BPMN_CANVAS_OPTIONS } from "../../lib/canvas-theme.ts";
 import { routeCanvasChromeKeys } from "../../lib/chrome-keys.ts";
 import { attachPresenceCanvas } from "../../lib/presence-canvas.ts";
 import { bpmnColorModule } from "../../notations/bpmn-color.ts";
+import { bpmnIoMenu, bpmnShortcuts } from "../../notations/bpmn-io-menu.ts";
 import { bpmnStickyModule, bpmnStickyViewModule, stickyModdle } from "../../notations/bpmn-sticky/index.ts";
 import type { EngineFactory, LiveBindHooks, WidgetEngine } from "../core/engine.ts";
 import { type DiagramView, diagramView, keepWheelZoomDirection, selectedElementOf } from "./diagram-js.ts";
+import { menuHostIn } from "./menu-host.ts";
 
 export interface BpmnEngine extends WidgetEngine {
   /** the underlying bpmn-js instance — todos, the t.BPM switch and the live
@@ -64,6 +69,14 @@ export const mountBpmnEngine: EngineFactory<BpmnEngine> = (container, readonly, 
     ? routeCanvasChromeKeys(instance as never, container.ownerDocument, opts.chromeKeys)
     : undefined;
   const unguardWheel = keepWheelZoomDirection(instance as never);
+  // the picture is bpmn-js's own SVG of the canvas, in the editor and the viewer alike
+  const menu = opts?.menuHost
+    ? bpmnIoMenu(
+        menuHostIn(opts.menuHost, container, readonly),
+        async () => (await instance.saveSVG()).svg,
+        bpmnShortcuts,
+      )
+    : undefined;
   const dirtyCbs = new Set<() => void>();
   if (!readonly) {
     // fires on every applied/undone command — exactly the web editor's signal
@@ -75,6 +88,7 @@ export const mountBpmnEngine: EngineFactory<BpmnEngine> = (container, readonly, 
     raw: instance,
     editable: !readonly,
     view,
+    ...(menu ? { menu: menu.groups } : {}),
     async importText(xml: string): Promise<void> {
       await instance.importXML(xml);
       // with insets import.done has fitted already (diagramView)
@@ -113,6 +127,7 @@ export const mountBpmnEngine: EngineFactory<BpmnEngine> = (container, readonly, 
       };
     },
     destroy(): void {
+      menu?.destroy();
       unrouteKeys?.();
       unguardWheel();
       view.destroy();

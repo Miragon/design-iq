@@ -10,7 +10,9 @@
  * The tables name the keys bpmn-js 18, the dmn-js DRD and its decision
  * table bind (diagram-js's KeyboardBindings, BpmnKeyboardBindings,
  * DrdKeyboardBindings, the decision table's Keyboard). Loaded with the
- * editor's engine chunk, the shell's stylesheet with it.
+ * editor's engine chunk, the shell's stylesheet with it. The widget's BPMN
+ * and DMN engines (mcp-app/engines/bpmn.ts, dmn.ts) mount the same content
+ * into the widget menu.
  */
 import "@miragon/modeler-shell/shell.css";
 
@@ -116,20 +118,24 @@ export function dmnShortcuts(chrome: Chrome): ShortcutGroup[] {
  * canvas's own SVG; it throws where there is none to export) as PNG and
  * SVG, and its keys (`shortcuts`). No Model entries: those notations keep
  * their own in the canvas (the context pad, the properties of a table).
+ * `exportOff` says why there is no picture right now (a DMN decision table),
+ * for a menu that shows the exports disabled with the reason (the widget's).
  */
 export function bpmnIoMenu(
   host: MiragonMenuHost,
   svg: () => Promise<string>,
   shortcuts: (chrome: Chrome) => readonly ShortcutGroup[],
+  exportOff?: () => string | undefined,
 ): { groups: ModelerMenu; destroy(): void } {
   const exports = imageExports(host, svg, (picture) => svgToPng(picture, { background: PNG_BACKGROUND.ground }));
   const keys = shortcutsDialog(host, shortcuts);
+  const off = exportOff ? { disabled: exportOff } : {};
   return {
     groups: {
       model: [],
       export: [
-        { kind: "action", id: "export-png", label: "Export as PNG", icon: "file-image", ...exports.png },
-        { kind: "action", id: "export-svg", label: "Export as SVG", icon: "file-code-corner", ...exports.svg },
+        { kind: "action", id: "export-png", label: "Export as PNG", icon: "file-image", ...off, ...exports.png },
+        { kind: "action", id: "export-svg", label: "Export as SVG", icon: "file-code-corner", ...off, ...exports.svg },
       ],
       help: [
         {

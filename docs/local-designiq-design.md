@@ -782,6 +782,9 @@ refusal. Without the option, the Live Host's call sequence is unchanged.
 - **Order**, as in the Live Host: size cap; the codec's strict check (a board is refused whatever
   `lint` says); `checkModel` with the `discoverModels` context, whose ERRORs refuse unless `lint`
   is `"warn"`. The widgets save with `"warn"`, as they do today; AI edits default to `"block"`.
+- **A refusal** names the path and lists the findings sanitized (`gateRefusal`); its facts carry
+  the same, `path` and `diagnostics`, so a model-visible refusal's `structuredContent` states them
+  too. A widget gets the validator's own words (`widgetMessage`).
 - **A Wardley save stores `patchDSL(disk, parseDSL(text))`,** from the widget and from the text
   lane alike: the canvas exports canonical DSL, and a move plus a rename on a hand-written map
   otherwise changes 10 lines instead of 3 (measured 2026-12-03).
@@ -799,6 +802,7 @@ refusal. Without the option, the Live Host's call sequence is unchanged.
 | `get_outline(path, view?)`                                                                                                                                                           | the model as compact text in one grammar: bpmn-cli's `show` lines for BPMN, a renderer over `extractModelGraph` and `deriveView` for the others, a compact grid for DMN, the section tree for Markdown (a new `markdownSections` scanner). Views: `element` (for Wardley and Event Storming also that element's own DSL line or lines, decided 2026-12-04), `around`/`depth`, `scope`, `find`, `rules` (DMN, a range), `section` (Markdown, the text of one section per call, paged at 8 KB, decided 2026-12-04). No geometry, except Wardley's evolution and visibility, which overview outlines spell `evo 0.62 vis 0.40`, not with the DSL's brackets: there they are the strategy; and the coordinates on an element's own DSL line in `view: "element"` (Wardley, Event Storming). Every result has a budget ([Outline budget](#outline-budget)) |
 | `validate(path?)`                                                                                                                                                                    | `checkModel` plus the DMN tests (the validator's `--decisions`), sanitized and capped                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `create_model(path, title)`                                                                                                                                                          | a new model from `TEMPLATES` (all nine notations)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `import_model(source, path?, withTests?)`                                                                                                                                            | a model file from anywhere on the computer, by the absolute path the user copied, into the models folder under a free name, never over a file; answers the outline, never the text ([Import](#import))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `edit_text(path, find, replace, baseVersion?)`                                                                                                                                       | the text lane for Wardley, Event Storming and Markdown (accepted 2026-12-03); [Text lane](#text-lane)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `edit_model(path, ops[], dryRun?, baseVersion?, lint?)`                                                                                                                              | the op lane for the structured notations, with `describe_operations(notation)` and, per engine, `layout_model`; [Op lane](#op-lane)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `simulate_decision`, `analyze_decision`, `run_decision_tests`                                                                                                                        | DMN, read only in phase 1; [DMN in phase 1](#dmn-in-phase-1)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -812,8 +816,9 @@ There is no `view: "source"` on any tool.
 disk, nothing outside), as a connector directory's review reads them. A tool that only reads is
 `readOnlyHint: true`. A tool that writes a file is `destructiveHint: true`: `edit_text`,
 `edit_model`, `layout_model`, `save_model_content` and `save_decision_tests` replace a model's
-bytes, and `create_model` and `init_content_repo`, which never write over a file (so they are
-also idempotent), still write to the user's disk. `use_folder` writes no file but changes the
+bytes, and `create_model`, `import_model` and `init_content_repo`, which never write over a file
+(so they are also idempotent: the same file imported again is "already imported"), still write to
+the user's disk. `use_folder` writes no file but changes the
 folder later calls use, so it is neither. `test/server.test.ts` holds every registered tool to
 this table.
 
@@ -886,6 +891,125 @@ Decided 2026-12-03: Claude reads (the compact grid), simulates, analyzes and run
 person edits, in the widget. The tools have the Live Host's names and shapes without the `xml`
 dry-run argument, which would invite the model to send XML. The model sees a test suite only as
 parsed cases in `run_decision_tests` results, never as YAML.
+
+### Import
+
+`import_model(source, path?, withTests?, root?)` brings a model file from anywhere on the computer
+into the models folder, in both kinds (decided 2026-12-05, D6(a)). It is the answer to a model file
+the user attached to the chat: the instructions and the plugin's skill tell Claude never to read
+or paste such a file but to ask the user for its path (Finder: right-click, hold Option, "Copy … as
+Pathname"; Explorer: hold Shift, right-click, "Copy as path") and call `import_model`. The file's
+text goes from the source to the store and nowhere else. An attachment's own text has reached the
+model with the user's message already: the instructions keep it out of tool calls and lead to the
+path, but they cannot take it back, and in Claude Desktop no hook holds Claude to them (whether it
+asks for the path is unchecked, see [Pending checks](#pending-checks)). So the user docs tell the
+user not to attach a model file but to paste its path.
+
+The source, in this order (`src/domain/import-rules.ts`, `src/application/import.ts`):
+
+1. An absolute path, once its quotes are gone and `~`, `$HOME` or `%USERPROFILE%` is expanded
+   (`import/not-absolute`).
+2. In no private place (`import/private-place`, decided 2026-12-06): no folder or file on the path
+   whose name starts with `.` (`~/.ssh/x.bpmn`, `~/.claude/CLAUDE.md`, `~/notes/.drafts/a.md`,
+   `~/.notes.md`), and nothing below `<home>/Library` or `<home>/AppData`, the first folder below
+   the home folder, in any letter case and on every platform, so the rule is tested everywhere. The
+   cloud drives a Mac keeps there are no private place, as the user's own files live in them and
+   Finder's "Copy … as Pathname" gives these paths: iCloud Drive
+   (`~/Library/Mobile Documents/com~apple~CloudDocs`), an app's folder in it, which is the
+   `Documents` folder of the app's container
+   (`~/Library/Mobile Documents/iCloud~md~obsidian/Documents` for Obsidian,
+   `com~apple~Pages/Documents` for Pages), and the File Provider's folders
+   (`~/Library/CloudStorage`: OneDrive, Dropbox, Google Drive, Box); a hidden folder or file in them
+   still is one, and so is the rest of an app's container, which Finder does not show. A Windows
+   path is read as Windows reads it: `\\?\C:\` and `\\.\C:\` are `C:\`, a drive's admin share
+   `\\host\C$` is `C:\`, and a name's trailing dots and spaces go (`AppData.`). A network path to
+   another share names a folder whose path on its computer is not known, so its folders are matched
+   with the home folder's own names below its drive, as far as the share's path shows them:
+   `\\localhost\Users\me\AppData\x.md` and `\\desktop-1\me\AppData\x.md` lie in AppData for the home
+   folder `C:\Users\me`. A short name (`APPDAT~1`) only the disk knows; the real path the look finds
+   is asked as well. The user decides: no yes in the chat lifts the rule, the user copies the file
+   to another folder first, and the refusal says so. It is asked of the path as given, compared with
+   the home folder as given and by its real path, before the disk is asked anything about the
+   source, then of the real path the look finds, before anything is read, so a symbolic link in
+   Downloads that leads into `~/.ssh` is refused too (`privatePlace` in `import-rules.ts`). A hard
+   link is no link that leads anywhere: it is a second name of the file in the other folder, as a
+   copy there is, which is the user's step the refusal asks for, and no look at a path finds a
+   file's other names; it comes in. A source the look does not find is asked where it would lie, by
+   the real path of the nearest folder on its path that is there, before it is "not found": a
+   missing file behind a link into a private place, or spelled with a Windows short name
+   (`APPDAT~1`), gets the refusal a file there gets, so the answer never says whether a file is
+   there. A decision's test file lies in the source's folder; the real path of its own is asked as
+   well, and its refusal points to `withTests: false`. The refusal names the source and the place,
+   never the file's text; its facts are `segment` and `hidden`, or `place` (`Library`, `AppData`),
+   and `resolved` when it is the real path that lies there. `hidden` is `folder` for a hidden folder
+   on the path, `name` for the source's own hidden name as given, which the path alone does not tell
+   a file or a folder ("a hidden file or folder"), and `file` or `folder` for the hidden name the
+   real path ends in, as the look found it. A place a path leads into ("leads into the hidden
+   folder", "leads into ~/Library") is worded the same for a file and a folder in it.
+3. Something there (`import/not-found`); a folder is refused with a pointer to `use_folder`
+   (`import/folder`).
+4. A registered notation's extension, in any letter case, or `.xml`, on the path as given and on
+   the file a link leads to; anything else is refused unread, with or without `path`
+   (`import/not-a-model`), so a key, a document or designIQ's own state can never be copied in. A
+   `.xml` needs a `path` ending in `.bpmn` or `.dmn` (`import/xml-needs-path`,
+   `import/xml-target`); a `path` of another notation than the source's is refused
+   (`import/notation-mismatch`).
+5. A regular file: a named pipe, a device or a socket is refused before anything is opened
+   (`import/not-a-file`). The read never blocks: the file is opened with `O_NONBLOCK` where the
+   platform has it, the open descriptor is checked to be a regular file, and at most the size cap
+   and one byte are read from it. The cap is the save path's `MAX_DOC_BYTES` (`import/too-large`).
+   The read is of the file that was checked: the look at the path takes the identity (device and
+   inode) of the real path's own entry, a link there not followed, and a descriptor whose `fstat`
+   names another file is refused (`import/changed`), so a file another process renames over the
+   path, or a link it re-points, between the look and the read is never copied in.
+6. Outside this repository's own models folder, compared by the real path and without letter case
+   where the file system ignores it, and no model of it under another name: a file with more than
+   one name (a hard link) is compared by its identity with the models the listing has
+   (`path/already-here`). A file in another content repository
+   is copied, with a note that `use_folder` works on it in place.
+7. UTF-8 text: a UTF-16 byte order mark is refused with "save it as UTF-8" (`import/utf16`),
+   bytes that are no UTF-8 and a NUL character too (`import/not-utf8`). A UTF-8 byte order mark
+   and CRLF line ends are kept: the copy has the source's bytes. A board's copy is the exception:
+   `store.create` writes the save gate's canonical text, as the board's reader writes every board
+   (one line per element, keys in order, LF line ends), so a board with CRLF line ends, spaces or
+   another key order comes in with other bytes (`normalized` in the answer), and "the same text"
+   below means the same board in that form (`writtenText` in `import-rules.ts`).
+
+The target is gated exactly as `create_model`'s (the models folder, the path gate, the names a
+checkout on Windows cannot hold). Its name is checked before the disk is asked whether anything
+lies at the target (`store.version` with `create`), because on Windows `a:b.bpmn` names a file on
+drive A: and `con.bpmn` a device (found by the first run on `windows-latest`). An explicit `path`
+that exists is refused (`path/exists`, its
+facts say whether it holds the same text), and so is one that would give a second model of the
+notation the same file name (`import/same-name`). Without `path` the target is
+`<models>/<source name>`, the extension in the registry's spelling: the same text there is
+"already imported" and nothing is written; otherwise the stem gets `-2` to `-99`, passing over a
+name that another model of the notation has anywhere in the models folder, a test file a
+decision would bring along and a name taken between the look and the create: a link that leads
+nowhere, or the same file imported twice at once by a client's retry, which is then "already
+imported". Past `-99` the import is refused (`import/no-free-name`). A `.dmn` brings its sibling
+`<stem>.tests.yaml` along (`withTests`, default true), held to the same reading, renamed with the
+model and written through `createTests`; one that cannot come refuses the import, with a pointer
+to `withTests: false`.
+
+The file is created with the save gate's lint `"warn"` (`store.create(..., { lint: "warn" })`): a
+legacy file with validator ERRORs lands, and the answer reports them sanitized and says the
+modeler may not open it until they are fixed; a board its strict reader refuses is still refused.
+
+The answer: "Imported `<source>` as `<path>` in `<root>` (`<notation>`): N errors, M warnings",
+the sanitized findings, the test file that came along, the note on another content repository,
+the open hint per kind (the `mcpb` kind's modeler; in the `plugin` kind, the desktop extension),
+the folder line when rule e chose the folder, and the outline within the [outline
+budget](#outline-budget). `structuredContent` states every fact of the text (`source`, `path`,
+`root`, `repo`, `notation`, `renamed`, `alreadyImported`, `normalized`, `taken`, `errors`, `warnings`,
+`diagnostics`, `tests`, `otherRepo`, `via`, `open`, `outline`), and a refusal carries its facts.
+Without a folder the answer is the start answer: the designIQ workspace is never made here. The
+log names the source and the target, nothing else of the file. The canary sweep holds it to the
+hard rule: canaries in a BPMN comment and its DI, in a Wardley note and an Event Storming name
+past the per-item cut, in their comments, in a JSON notation that does not parse, in a refused
+non-model source, in a refused UTF-16 source and in a model file refused in a private place
+(`~/.claude/notes.md`, `~/Library/Preferences/x.bpmn`) never reach a model-visible result or the
+log.
 
 ### Open hint
 
@@ -1012,6 +1136,14 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    input within 8 s, or none with a path) ask the user to have the assistant open the model again
    instead of naming a connector in claude.ai, which designIQ local is not
    (`core/feedback.ts`, 2026-12-05).
+8. **Export as PNG and SVG in the BPMN and DMN modelers** (D7(a), 2026-12-05), as the five
+   Miragon modelers have them: the engines (`engines/bpmn.ts`, `engines/dmn.ts`) mount the SPA
+   editors' menu content (`notations/bpmn-io-menu.ts`) when the chrome hands them a menu host,
+   with the Keyboard shortcuts… dialog. BPMN's picture is bpmn-js's `saveSVG`, DMN's the DRD
+   viewer's; in a decision table or a literal expression the two exports show disabled with "Open
+   the DRD to export an image" (`ModelerMenuItem.disabled()`). The file goes through the widget's
+   one download path, the host's download capability, else the toast that says the client cannot
+   save files from the widget. No "Save a copy…", and nothing is written into the folder.
 
 **Board and Markdown get no widget in phase 1.** The arch rules `widgets-carry-no-board` and
 `widgets-draw-no-mermaid` forbid both in `apps/web/src/mcp-app`, and lifting them is a decision of
@@ -1328,6 +1460,13 @@ stay open as exit criteria of phase 1 and run against its server, not the spike:
   string, not the app version). Then the drafted comment on [claude-ai-mcp#274][cam274] is posted.
 - **The real widgets** (bpmn-js, dmn-js, the five Miragon renderers) loading and saving through a
   local server in Desktop. The `.mcpb`'s size with all seven is measured ([Distribution](#distribution)).
+- **K1, a download from a desktop extension's modeler:** does Claude Desktop open its save dialog
+  when Export as PNG or SVG asks the host to download a file from a local `.mcpb`'s modeler
+  (`ui/download-file`)? Unchecked; until it is, the docs say the export depends on it.
+- **A model file attached to the chat:** with a `.bpmn` attached and "import the attached file",
+  does Claude ask for the file's path and call `import_model`, or work from the attachment?
+  Unchecked; the docs tell the user not to attach a model file either way, since its text reaches
+  Claude with the message.
 - **`local-windows` green, then W1 to W6 on a real Windows machine** ([Windows](#windows)): until
   the job has run green, the docs call Windows a preview whose tools' tests CI runs; until W1 to W6
   pass, they say the modelers on Windows are not checked yet.

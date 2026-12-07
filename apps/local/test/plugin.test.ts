@@ -145,6 +145,7 @@ test("one skill, named by its folder, with the prerequisite, the tools and the r
     "get_outline",
     "validate",
     "create_model",
+    "import_model",
     "edit_text",
     "edit_model",
     "layout_model",

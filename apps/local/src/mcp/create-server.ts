@@ -18,6 +18,7 @@ import { createToolContext, type ServerDeps, type ToolContext } from "./context.
 import { registerDecisionTools } from "./decision-tools.ts";
 import { registerEditTools } from "./edit-tools.ts";
 import { registerFolderTools } from "./folder-tools.ts";
+import { registerImportTools } from "./import-tools.ts";
 import { INSTRUCTIONS } from "./instructions.ts";
 import { registerModelTools } from "./model-tools.ts";
 import { registerOpenTools } from "./open-tools.ts";
@@ -66,6 +67,7 @@ export function createLocalServer(deps: ServerDeps): LocalServer {
 
   registerFolderTools(server, tools);
   registerModelTools(server, tools);
+  registerImportTools(server, tools);
   registerOutlineTools(server, tools);
   registerEditTools(server, tools);
   registerDecisionTools(server, tools);

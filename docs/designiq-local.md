@@ -3,8 +3,9 @@
 designIQ local lets Claude work with the models on your own computer, without a server, a login
 or git. It reads BPMN processes, DMN decisions, Wardley Maps, Team Topologies, Event Storming
 boards, Context Maps, Value Chains and Markdown documents as outlines, checks them, edits
-processes, Wardley Maps, Event Storming boards and documents, and opens every notation but
-Markdown in a designIQ modeler, where you edit the model yourself.
+processes, Wardley Maps, Event Storming boards and documents, brings in a model file from elsewhere
+on your computer, and opens every notation but Markdown in a designIQ modeler, where you edit the
+model yourself.
 
 It comes as a Claude Desktop extension, a file named `design-iq-local.mcpb` that every designIQ
 release carries. It runs in the Node that Claude Desktop brings, so you install nothing else.
@@ -97,6 +98,50 @@ To name a folder, paste its full path into the chat. A path in your home folder 
 `~/` (on Windows also `%USERPROFILE%\`), and the quotes Windows Explorer's "Copy as path" puts
 around a path are fine.
 
+## Bring a model file in
+
+A model file you have elsewhere, a download or another tool's export, comes into your designIQ
+folder by its path. Copy the file's path and paste it into the chat, for example "Import
+/Users/me/Downloads/order-intake.bpmn with designIQ local":
+
+- **On a Mac**, in Finder: right-click the file, hold the Option key and choose "Copy … as
+  Pathname".
+- **On Windows**, in Explorer: hold Shift, right-click the file and choose "Copy as path".
+
+Claude calls `import_model`, which copies the file into the models folder of your designIQ folder:
+
+- under its own name, or, when a file or a model of that name is there already, under the first
+  free one from `-2` to `-99` (`order-intake-2.bpmn`). It never writes over a file. The same file
+  imported again is "already imported", and nothing is written.
+- A `.xml` file from a BPMN or DMN tool comes in when you say which it is, as a name ending in
+  `.bpmn` or `.dmn` ("Import ... as processes/order-intake.bpmn").
+- A decision (`.dmn`) brings its test file `<name>.tests.yaml` along when it lies beside it.
+- A file with validation errors comes in, and Claude tells you about them: the modeler may not
+  open it until they are fixed.
+- A board (`.board`) is saved the way designIQ saves every board, so its bytes may differ from the
+  file's (line ends, spaces, the order of its keys) while its content is the same. The same board
+  imported again is "already imported" too.
+
+It refuses a file whose extension is no model's (`.bpmn`, `.dmn`, `.owm`, `.wmap`, `.tt`,
+`.ttm.json`, `.storm`, `.cm.json`, `.vc.json`, `.md`, `.board`, or `.xml` with a name as above), a
+folder (name it as your designIQ folder instead), a file that is in this folder's models already, a
+file larger than a model file may be, and a file that is not UTF-8 text (save a UTF-16 file as
+UTF-8 first). A file from another designIQ folder is copied; Claude can also work on it where it is
+when you name that folder.
+
+It never reads a file in a private place, where programs keep their settings and keys: a hidden
+folder or file, whose name starts with a dot (`~/.ssh`, `~/.claude`, `~/.config`, or `.notes.md`
+anywhere), and `~/Library` on a Mac or `AppData` on Windows, also when a symbolic link leads there.
+Your cloud drives on a Mac are not private: a file in iCloud Drive, also in an app's folder there
+(Obsidian, Pages), or in a folder of `~/Library/CloudStorage` (OneDrive, Dropbox, Google Drive, Box)
+comes in. A yes in the chat does not change this. Copy the file to another folder, for example
+Downloads, then import it from there.
+
+Claude sees the outline of the imported model, never the file's text. Do not attach a model file
+to the chat: its text goes to Claude with your message, before any tool runs. Copy its path and
+paste that instead. If you attached one anyway, designIQ's instructions ask Claude to ask you for
+the path and import the file from there, not to work from the attachment.
+
 ## Where the modelers show
 
 The modelers are MCP Apps, which Claude Desktop shows beside the chat only on some of its
@@ -120,6 +165,18 @@ The table is what designIQ's own runs (the Code tab, the classic chat) and publi
 rest, [claude-ai-mcp#1133](https://github.com/anthropics/claude-ai-mcp/issues/1133) for Cowork)
 showed in December 2026. Claude Desktop changes often; `whereami` names the connection a chat
 uses (its client name), which helps when a report on GitHub needs it.
+
+### Export an image
+
+Every modeler's menu offers Export as PNG and Export as SVG: the BPMN and DMN modelers as well as
+the Wardley Map, Team Topology, Event Storming, Context Map and Value Chain ones. The image is
+named after the model's file. The DMN modeler exports its decision requirements diagram (DRD); in a
+decision table the two entries stay off, with "Open the DRD to export an image".
+
+The modeler hands the image to Claude Desktop, which offers to save it where it supports downloads
+from a modeler. Whether it does that for a desktop extension like this one is not checked yet.
+Where it does not, the modeler says that your client cannot save files from it. designIQ local
+never writes an exported image into your designIQ folder.
 
 ## Update
 
@@ -251,6 +308,7 @@ chosen, the designIQ workspace and the recent folders.
 | No modeler shows                                           | Send any message and ask again; otherwise open the model in the Code tab or an incognito chat ([Where the modelers show](#where-the-modelers-show)).                                |
 | Claude finds no designIQ tools                             | Check that designIQ local is on in Settings > Extensions. In a Code session, see [claude-code#113877](https://github.com/anthropics/claude-code/issues/113877).                     |
 | Claude asks for a folder each time                         | Several recent folders exist and the chat names none: say which one, or start in the Code tab with the project open.                                                                |
+| An import is refused for a private place                   | Copy the file to another folder, for example Downloads, and import it from there ([Bring a model file in](#bring-a-model-file-in)).                                                 |
 | Claude says the widget key was rotated                     | Quit and reopen Claude Desktop; turning the extension off and on may keep the old process.                                                                                          |
 | `whereami` names an older version                          | Download the newest file and open it ([Update](#update)).                                                                                                                           |
 | A save says the file is open elsewhere                     | Windows: close the file in the other program, or wait a moment, and save again ([Windows](#a-file-another-program-has-open)).                                                       |

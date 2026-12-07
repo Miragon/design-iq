@@ -36,7 +36,7 @@ import { WIDGET_FILES } from "@designiq/mcp-kit/widgets";
 import { ICON_DIR, ICON_FILES } from "../scripts/icon.ts";
 import { rootIdOf } from "../src/domain/folder.ts";
 import { OUTLINE_BUDGET } from "../src/domain/outline/types.ts";
-import { canary } from "./fixtures.ts";
+import { bpmnProcess, canary } from "./fixtures.ts";
 import { APP_ONLY, exampleCopy, FILE_SYNTAX, leaks, OPEN_TOOLS, type Recorded, Session } from "./mcp-session.ts";
 import { tempDir } from "./temp-dir.ts";
 
@@ -78,7 +78,7 @@ interface Manifest {
 }
 
 const recorded: Recorded[] = [];
-const hidden = { bpmn: canary(), owm: canary() };
+const hidden = { bpmn: canary(), owm: canary(), imported: canary() };
 /** answers exempt from the bracket check: a Wardley element's own DSL line, the DMN tools' JSON */
 const bounded = new Set<string>();
 let install = "";
@@ -367,6 +367,31 @@ test(
       "edit_text: the report",
     );
     assert.match(disk(OWM), /^component Milk \[0\.6, 0\.5\]$/m, "edit_text: on disk");
+  },
+);
+
+test(
+  "import_model: a BPMN file from another folder lands in the models folder; the answer has the outline, not the file",
+  { skip: SKIP },
+  async () => {
+    const downloads = tempDir("designiq-downloads-");
+    const source = join(downloads, "Order Intake.bpmn");
+    const text = bpmnProcess("intake", "Order intake").replace("?>\n", () => `?>\n<!-- ${hidden.imported} -->\n`);
+    writeFileSync(source, text);
+    const imported = await s.call("import_model", { source });
+    assert.equal(imported.isError, false, `import_model answered (${String(imported.structured?.code ?? "")})`);
+    assert.equal(imported.structured?.path, "processes/Order Intake.bpmn", "import_model: the source's name");
+    assert.equal(disk("processes/Order Intake.bpmn"), text, "import_model: the same text on disk");
+    assert.match(imported.text, /^Imported .* as processes\/Order Intake\.bpmn in .* \(BPMN 2\.0\): 0 errors/);
+    assert.match(
+      imported.text,
+      /\nOutline:\nprocesses\/Order Intake\.bpmn · BPMN 2\.0 · .*\n[\s\S]*^process intake "Order intake" /m,
+      "import_model: the outline, the bundled worker's show lines",
+    );
+    assert.ok(!imported.text.includes(hidden.imported), "import_model: not the comment");
+    assert.match(imported.text, /open_modeler shows it to the user in the modeler\./, "import_model: the modeler");
+    const again = await s.call("import_model", { source });
+    assert.equal(again.structured?.alreadyImported, true, "import_model: the same file again");
   },
 );
 

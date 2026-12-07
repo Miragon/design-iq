@@ -86,6 +86,11 @@ export type SaveOutcome =
   | { readonly ok: false; readonly conflict: ContentConflictWire }
   | { readonly ok: false; readonly refused: SaveRefusal; readonly findings?: readonly Finding[] };
 
+export interface CreateOptions {
+  /** "block" (the default): validator ERRORs refuse; "warn": they are reported */
+  readonly lint?: Lint;
+}
+
 export type CreateOutcome =
   | { readonly ok: true; readonly file: StoredText; readonly findings: readonly Finding[] }
   | { readonly ok: false; readonly refused: SaveRefusal; readonly findings?: readonly Finding[] };
@@ -107,8 +112,11 @@ export interface ContentStore {
   list(repo: ContentRepo): Promise<ModelListing>;
   /** a model file's text and token */
   read(repo: ContentRepo, path: string): Promise<StoredText>;
-  /** a model file's token; null when there is no such file */
-  version(repo: ContentRepo, path: string): Promise<string | null>;
+  /**
+   * a model file's token; null when there is no such file. `create`: the look at a path that is to be
+   * created, which refuses a name a create refuses (path/not-portable) before the disk is asked about it
+   */
+  version(repo: ContentRepo, path: string, options?: { create?: boolean }): Promise<string | null>;
   /** a gated compare-and-set write of an existing model file */
   save(repo: ContentRepo, path: string, request: SaveRequest): Promise<SaveOutcome>;
   /** what save would answer for this text, without the compare-and-set and without writing */
@@ -117,8 +125,12 @@ export interface ContentStore {
     path: string,
     request: Pick<SaveRequest, "content" | "lint" | "wardley">,
   ): Promise<CheckOutcome>;
-  /** a new model file (O_EXCL, never over an existing one), through the save gate with lint "block" */
-  create(repo: ContentRepo, path: string, content: string): Promise<CreateOutcome>;
+  /**
+   * A new model file (O_EXCL, never over an existing one), through the save gate with lint "block" unless
+   * `options.lint` is "warn" (import_model: a file with validator ERRORs lands and they are reported); a
+   * structured notation's strict read refuses whatever `lint` says
+   */
+  create(repo: ContentRepo, path: string, content: string, options?: CreateOptions): Promise<CreateOutcome>;
   /** a decision's test file (`<stem>.tests.yaml` beside its .dmn): undefined when there is none */
   readTests(repo: ContentRepo, path: string): Promise<StoredText | undefined>;
   /** the first test file of a decision (O_EXCL) */

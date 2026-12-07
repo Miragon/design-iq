@@ -102,6 +102,12 @@ interface ModelerMenuItem {
   readonly icon?: ModelerMenuIcon;
   /** a view-only entry (Type captions) stays usable on a read-only canvas */
   readonly keepEnabledWhenReadOnly?: boolean;
+  /** why the entry is off right now (the DMN exports in a decision table:
+   *  "Open the DRD to export an image"), read at every build of the menu;
+   *  undefined = on. A disabled entry shows the reason and runs nothing.
+   *  `true` and `false` are the modeler shell's own form (a renderer's menu,
+   *  Wardley's mapMenu in Explore mode): off without a reason of its own, on */
+  disabled?(): string | boolean | undefined;
 }
 export interface ModelerMenuAction extends ModelerMenuItem {
   readonly kind: "action";
@@ -135,17 +141,26 @@ export interface ModelerMenu {
 }
 
 const READ_ONLY_HINT = "Read-only";
+/** an entry the renderer turned off (`disabled()` true) without saying why */
+const OFF_HINT = "Not available";
+
+/** why an entry is off right now, if it is (a radio group never is) */
+function offReason(entry: ModelerMenuEntry): string | undefined {
+  const off = entry.kind === "radio" ? undefined : entry.disabled?.();
+  return off === true ? OFF_HINT : off === false ? undefined : off;
+}
 
 /**
  * A renderer's entries as items of one designIQ group. On a read-only canvas
  * the Model entries that change the document are disabled (guide §13.5),
- * view-only ones stay; Export and Help never change it.
+ * view-only ones stay; Export and Help never change it. An entry that says
+ * why it is off right now (`disabled()`) is disabled with that reason.
  */
 function modelerItems(entries: readonly ModelerMenuEntry[], changesDocument: boolean): MenuItem[] {
   const items: MenuItem[] = [];
   for (const entry of entries) {
-    const off =
-      changesDocument && entry.keepEnabledWhenReadOnly !== true ? { disabled: true, hint: READ_ONLY_HINT } : {};
+    const reason = changesDocument && entry.keepEnabledWhenReadOnly !== true ? READ_ONLY_HINT : offReason(entry);
+    const off = reason !== undefined ? { disabled: true, hint: reason } : {};
     if (entry.kind === "radio") {
       const value = entry.value();
       for (const option of entry.options) {
@@ -189,7 +204,8 @@ function modelerItems(entries: readonly ModelerMenuEntry[], changesDocument: boo
   return items;
 }
 
-/** runs the renderer entry behind a `modeler:` item; false for any other id */
+/** runs the renderer entry behind a `modeler:` item, unless it is off right
+ *  now (`disabled()`); false for any other id */
 export function runModelerItem(menu: ModelerMenu, id: MenuItemId): boolean {
   if (!id.startsWith("modeler:")) return false;
   const key = id.slice("modeler:".length);
@@ -202,6 +218,7 @@ export function runModelerItem(menu: ModelerMenu, id: MenuItemId): boolean {
       return true;
     }
     if (entry.id !== key) continue;
+    if (offReason(entry) !== undefined) return true;
     if (entry.kind === "checkbox") entry.onToggle(!entry.checked());
     else entry.onSelect();
     return true;

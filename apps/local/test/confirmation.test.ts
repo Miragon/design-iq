@@ -21,6 +21,7 @@ import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 
 import { fsFolderProbe } from "../src/adapters/fs/folder-probe.ts";
+import { fsImportSource } from "../src/adapters/fs/import-source.ts";
 import { fsRepoInit } from "../src/adapters/fs/repo-init.ts";
 import { FileContentStore } from "../src/adapters/fs/store.ts";
 import { type Confirmation, FORM_TIMEOUT_MS, FORM_UNSEEN_UNDER_MS, judgeForm } from "../src/domain/confirmation.ts";
@@ -80,6 +81,7 @@ async function fake(opts: {
     probe: fsFolderProbe,
     store: new FileContentStore(),
     repoInit: fsRepoInit,
+    importSource: fsImportSource(),
     bpmnEngine: engine,
     log: () => undefined,
     runtime: { pid: 0, node: process.version, platform: "test", startedAt: "", kindSource: "test", envNames: [] },

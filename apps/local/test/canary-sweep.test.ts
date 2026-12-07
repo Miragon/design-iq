@@ -18,8 +18,8 @@
  * fixture, the tool and the case, never a canary or the file's text.
  */
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -37,6 +37,8 @@ const recorded: Recorded[] = [];
 const sessions: Session[] = [];
 const hidden: string[] = [];
 let content = "";
+/** the HOME of the plugin and mcpb sessions: import_model's private places lie in it */
+const home = homeDir();
 let rootId = "";
 let plugin: Session;
 let desk: Session;
@@ -182,8 +184,8 @@ before(async () => {
   );
   rootId = rootIdOf(realpathSync.native(content));
   [plugin, desk] = await Promise.all([
-    Session.open("plugin", recorded, { kind: "plugin", env: { DESIGNIQ_ROOT: content } }),
-    Session.open("mcpb", recorded, { kind: "mcpb", ui: true, env: { DESIGNIQ_ROOT: content } }),
+    Session.open("plugin", recorded, { kind: "plugin", env: { DESIGNIQ_ROOT: content, HOME: home } }),
+    Session.open("mcpb", recorded, { kind: "mcpb", ui: true, env: { DESIGNIQ_ROOT: content, HOME: home } }),
   ]);
   sessions.push(plugin, desk);
 });
@@ -416,6 +418,86 @@ test("the start answer, the designIQ workspace and the recent folders name paths
     state.every((text) => !hidden.some((h) => text.includes(h)) && !text.includes("<bpmn")),
     "the state file holds paths only",
   );
+});
+
+test("import_model: a file's comments, DI, cut-off text and parse errors stay out of the answer; a refused source is never echoed", async () => {
+  const downloads = tempDir("designiq-downloads-");
+  const first = hidden.length;
+  const put = (name: string, text: string | Uint8Array): string => {
+    writeFileSync(join(downloads, name), text);
+    return join(downloads, name);
+  };
+  // past the 120 characters an outline shows of a note or a sticky's name (the design's per-item cut)
+  const words =
+    "Ask the team about the kettle before anyone orders another one for the shop floor and the café ".repeat(2);
+  assert.ok(words.length > 150, "fixture: the text before the canary is longer than the cut");
+  const sources = [
+    put(
+      "imported-slots.bpmn",
+      bpmnProcess("imported_slots", "Imported slots")
+        .replace("?>\n", () => `?>\n<!-- ${hide()} -->\n`)
+        .replace(
+          '<dc:Bounds x="392" y="102"',
+          () => `<dc:Bounds xmlns:x="urn:designiq-test" x="392" y="102" x:label="${hide()}"`,
+        ),
+    ),
+    put(
+      "imported-notes.owm",
+      `${fixture("packages/notations/test/fixtures/tea.owm")}note ${words}${hide()} [0.4, 0.3]\n// ${hide()}\n`,
+    ),
+    put(
+      "imported-lines.storm",
+      fixture("process-documentation/processes/order-to-cash.storm")
+        .replace("command Ship Order [980, 300]", () => `command Ship Order [980, 300] // ${hide()}`)
+        .concat(`hotspot ${words}${hide()} [620, 700]\n`),
+    ),
+    put("imported-broken.tt", `{"version": 3, "title": ${hide()}}\n`),
+  ];
+  /** a model file in a private place of the sessions' home folder, whose text would read */
+  const inHome = (rel: string, text: string): string => {
+    const file = join(home, ...rel.split("/"));
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, text);
+    return file;
+  };
+  const refused = [
+    put("imported-notes.txt", `${hide()}\n`),
+    put(
+      "imported-utf16.bpmn",
+      Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(bpmnProcess("utf16", hide()), "utf16le")]),
+    ),
+    inHome(".claude/notes.md", `# ${hide()}\n\n${hide()}\n`),
+    inHome("Library/Preferences/x.bpmn", bpmnProcess("preferences", hide())),
+  ];
+  const privatePlaces = refused.slice(2);
+  const planted = [...sources, ...refused].map((p) => readFileSync(p)).join("\n");
+  const plantedUtf16 = readFileSync(refused[1]!).toString("utf16le");
+  assert.ok(
+    hidden.slice(first).every((c) => planted.includes(c) || plantedUtf16.includes(c)),
+    "fixture: every import canary is planted",
+  );
+  for (const s of [plugin, desk]) {
+    for (const source of sources) {
+      const label = `${s.label} import ${source.split(/[\\/]/).pop()}`;
+      const answer = await s.call("import_model", { source });
+      assert.equal(answer.isError, false, `${label}: imported (${String(answer.structured?.code ?? "")})`);
+      // the outline is in the answer, so the sweep holds it to the cut; a file that does not parse has none
+      const parses = !source.endsWith(".tt");
+      assert.equal(answer.structured?.outline !== null, parses, `${label}: an outline ${parses ? "" : "not "}shown`);
+    }
+    for (const source of refused) {
+      const label = `${s.label} import ${source.split(/[\\/]/).pop()}`;
+      const answer = await s.call("import_model", { source });
+      assert.equal(answer.isError, true, `${label}: refused`);
+      if (privatePlaces.includes(source)) {
+        assert.equal(answer.structured?.code, "import/private-place", `${label}: refused for its place`);
+      }
+    }
+  }
+  // the second session found every file imported already: the answer from validate's findings, sanitized too
+  const broken = await desk.call("import_model", { source: sources[3]! });
+  assert.equal(broken.structured?.alreadyImported, true, "the broken file: already imported");
+  assert.ok((broken.structured?.errors as number) > 0, "the broken file: its parse error counted");
 });
 
 // ── the sweep ───────────────────────────────────────────────────────────────

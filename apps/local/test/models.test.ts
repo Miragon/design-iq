@@ -131,7 +131,12 @@ test("save_model_content: a refused save carries the validator's text for the wi
       e.code === "content/invalid-model" &&
       e.message.startsWith(`Refused: ${path} would not pass the save gate:\n- bpmn/xml`) &&
       typeof e.widgetMessage === "string" &&
-      e.widgetMessage.startsWith("validation failed:"),
+      e.widgetMessage.startsWith("validation failed:") &&
+      // its facts: the path and the sanitized findings the message lists
+      e.facts?.path === path &&
+      Array.isArray(e.facts.diagnostics) &&
+      e.facts.diagnostics.length > 0 &&
+      (e.facts.diagnostics as string[]).every((d) => e.message.includes(`\n- ${d}`)),
   );
 });
 

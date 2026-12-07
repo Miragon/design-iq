@@ -24,6 +24,7 @@ import type { FolderAnswer, FolderEnv, FolderPlaces, FolderProbe, FolderState, K
 import { usable } from "../domain/folder.ts";
 import { Refusal } from "../domain/refusal.ts";
 import type { ContentStore } from "../ports/content-store.ts";
+import type { ImportSource } from "../ports/import-source.ts";
 import type { RepoInit } from "../ports/repo-init.ts";
 import { errorCode, type Log } from "./errors.ts";
 
@@ -70,6 +71,8 @@ export interface ServerDeps {
   readonly places?: FolderPlaces;
   readonly store: ContentStore;
   readonly repoInit: RepoInit;
+  /** import_model's source side: a file anywhere on this computer, read once, never written */
+  readonly importSource: ImportSource;
   /**
    * The process's one BPMN engine (bpmn-cli in a worker thread, @designiq/model-engines
    * BpmnEngine): get_outline, edit_model and layout_model on a BPMN process run on it.
