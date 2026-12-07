@@ -465,6 +465,41 @@ test("a check scoped to what an operation touched leaves a broken cell elsewhere
   assert.equal(tableProblems("credit-limit-check", table).length, 2);
 });
 
+test("a scope that names an output column checks what the hit policy needs of the output columns, and nothing else of it", async () => {
+  const ranking =
+    "decision credit-limit-check: hit policy PRIORITY ranks the rules by the allowed values of the output columns, and no output column has any";
+  const credit = await tableOf(CREDIT, "credit-limit-check");
+  credit.hitPolicy = "PRIORITY";
+  delete credit.output![0]!.outputValues;
+  // an op that removed the allowed values of the only output column under PRIORITY
+  assert.deepEqual(
+    tableProblems("credit-limit-check", credit, { columns: ["Output_credit_decision"] }).map((p) => p.what),
+    [ranking],
+  );
+  // an input column, a rule or a cell is no output column: the hit policy is not theirs
+  assert.deepEqual(tableProblems("credit-limit-check", credit, { columns: ["Input_segment"] }), []);
+  assert.deepEqual(tableProblems("credit-limit-check", credit, { rules: ["Rule_key_account"] }), []);
+
+  // an op that added a second output column under COLLECT SUM
+  const rabatt = await tableOf(decisionFixtures.RABATT, "rabatt");
+  rabatt.hitPolicy = "COLLECT";
+  rabatt.aggregation = "SUM";
+  rabatt.output!.push({ id: "Output_2", name: "second", typeRef: "number" });
+  assert.deepEqual(
+    tableProblems("rabatt", rabatt, { columns: ["Output_2"] }).map((p) => p.what),
+    ["decision rabatt: aggregation SUM needs exactly one output column, and the table has 2"],
+  );
+
+  // what no output column op causes stays with { hitPolicy: true }: an unknown hit policy, an aggregation under FIRST
+  rabatt.output!.pop();
+  rabatt.hitPolicy = "FIRST";
+  assert.deepEqual(tableProblems("rabatt", rabatt, { columns: ["Output_1"] }), []);
+  assert.equal(tableProblems("rabatt", rabatt, { hitPolicy: true }).length, 1);
+  rabatt.hitPolicy = "BOGUS";
+  assert.deepEqual(tableProblems("rabatt", rabatt, { columns: ["Output_1"] }), []);
+  assert.equal(tableProblems("rabatt", rabatt, { hitPolicy: true }).length, 1);
+});
+
 test("a problem is refused as the engine's EngineRefusal, dmn-edit/<code> with 422, its op named; no file text but the cell cut at 120", async () => {
   const table = await tableOf(CREDIT, "credit-limit-check");
   const long = `"${"x".repeat(150)}${"q".repeat(150)}`;

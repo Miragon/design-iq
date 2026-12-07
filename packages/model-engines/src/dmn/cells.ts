@@ -82,9 +82,19 @@ export interface CellProblem {
 
 /** what an operation touched; the checks leave a problem elsewhere in the table alone */
 export interface CellScope {
-  /** the hit policy and what it needs */
+  /**
+   * The hit policy and what it needs. Set it for an op that sets the hit policy
+   * or the aggregation, and for one that removes an output column: a column gone
+   * is in no table to name in `columns`.
+   */
   readonly hitPolicy?: boolean;
-  /** columns by id: their expression, their allowed values and every rule's cell in them */
+  /**
+   * Columns by id: their expression, their allowed values and every rule's cell
+   * in them. An output column also checks what the hit policy needs of the
+   * output columns (allowed values under PRIORITY and OUTPUT ORDER, one output
+   * column under an aggregation), so an op that adds one or sets its allowed
+   * values needs no `hitPolicy`.
+   */
   readonly columns?: readonly string[];
   /** rules by id: their arity and every cell */
   readonly rules?: readonly string[];
@@ -389,15 +399,19 @@ function cellProblem(slot: CellSlot): CellProblem | undefined {
 }
 
 /**
- * What the hit policy needs. An unknown hit policy or aggregation is named by
- * the lists it is none of, never by its text: derive drops a value it does not
- * know and the outline prints UNIQUE, so the file's text would reach the model.
+ * What the hit policy needs: `all` for the hit policy itself, `outputs` for an
+ * output column (what it needs of the output columns only; an unknown hit policy
+ * or aggregation and an aggregation under another policy are no output column's
+ * doing). An unknown hit policy or aggregation is named by the lists it is none
+ * of, never by its text: derive drops a value it does not know and the outline
+ * prints UNIQUE, so the file's text would reach the model.
  */
-function hitPolicyProblems(decision: string, table: DecisionTableElement): CellProblem[] {
+function hitPolicyProblems(decision: string, table: DecisionTableElement, of: "all" | "outputs"): CellProblem[] {
   const ids = [decision];
   const at = `decision ${cut(decision)}`;
   const policy = table.hitPolicy ?? "UNIQUE";
   if (!HIT_POLICIES.includes(policy)) {
+    if (of === "outputs") return [];
     return [{ code: "hit-policy", what: `${at}: its hit policy is none of ${HIT_POLICIES.join(", ")}`, ids }];
   }
   const outputs = table.output ?? [];
@@ -408,9 +422,11 @@ function hitPolicyProblems(decision: string, table: DecisionTableElement): CellP
   const aggregation = table.aggregation;
   if (aggregation === undefined) return [];
   if (!AGGREGATIONS.includes(aggregation)) {
+    if (of === "outputs") return [];
     return [{ code: "hit-policy", what: `${at}: its aggregation is none of ${AGGREGATIONS.join(", ")}`, ids }];
   }
   if (policy !== "COLLECT") {
+    if (of === "outputs") return [];
     return [
       { code: "hit-policy", what: `${at}: aggregation ${aggregation} needs hit policy COLLECT, not ${policy}`, ids },
     ];
@@ -452,7 +468,9 @@ export function tableProblems(decision: string, table: DecisionTableElement, sco
     return memo.get(n);
   };
 
-  if (scope === undefined || scope.hitPolicy) problems.push(...hitPolicyProblems(decision, table));
+  if (scope === undefined || scope.hitPolicy) problems.push(...hitPolicyProblems(decision, table, "all"));
+  else if (outputs.some((column) => inScope(scope.columns, column.id)))
+    problems.push(...hitPolicyProblems(decision, table, "outputs"));
 
   inputs.forEach((column, n) => {
     if (!inScope(scope?.columns, column.id)) return;
