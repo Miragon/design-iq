@@ -35,6 +35,8 @@ npx @miragon/design-iq-mcp --root ./my-content-repo
 
 Claude Desktop, other clients and a host with login: [MCP integration](./mcp-integration.md).
 
+Models on your own computer, without a host: install [designIQ local](./designiq-local.md) in Claude Desktop. It opens the modelers in the chat and never hands a model file's whole text to Claude.
+
 ## Use your own models
 
 A content repo is any Git repo with a root `designiq.yml` that names its models folder, for example `models: processes`. Create one from the template [process-documentation-starter](https://github.com/Miragon/process-documentation-starter), then give it to the container. The volume keeps the clone and the live edits across restarts.
