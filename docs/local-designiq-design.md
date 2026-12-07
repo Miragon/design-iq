@@ -822,7 +822,7 @@ refusal. Without the option, the Live Host's call sequence is unchanged.
 
 | Tool                                                                                                                                                                                 | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `list_models(notation?)`                                                                                                                                                             | path, notation, name, a one-line summary, finding counts                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `list_models(notation?, folder?, after?)`                                                                                                                                            | path, notation, name, a one-line summary, finding counts, by path; at most 200, then "+N more", the folders the rest lies in and the `after` that continues the list ([Model lists](#model-lists))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `get_outline(path, view?)`                                                                                                                                                           | the model as compact text in one grammar: bpmn-cli's `show` lines for BPMN, a renderer over `extractModelGraph` and `deriveView` for the others, a compact grid for DMN, the section tree for Markdown (a new `markdownSections` scanner). Views: `element` (for Wardley and Event Storming also that element's own DSL line or lines, decided 2026-12-04), `around`/`depth`, `scope`, `find`, `rules` (DMN, a range), `section` (Markdown, the text of one section per call, paged at 8 KB, decided 2026-12-04). No geometry, except Wardley's evolution and visibility, which overview outlines spell `evo 0.62 vis 0.40`, not with the DSL's brackets: there they are the strategy; and the coordinates on an element's own DSL line in `view: "element"` (Wardley, Event Storming). Every result has a budget ([Outline budget](#outline-budget)) |
 | `validate(path?)`                                                                                                                                                                    | `checkModel` plus the DMN tests (the validator's `--decisions`), sanitized and capped                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `create_model(path, title)`                                                                                                                                                          | a new model from `TEMPLATES` (all nine notations)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
@@ -846,6 +846,70 @@ the user's disk, as the modeler's `widget_create_model` does (not marked idempot
 refused). `use_folder` writes no file but changes the
 folder later calls use, so it is neither. `test/server.test.ts` holds every registered tool to
 this table.
+
+### Model lists
+
+`list_models` names at most 200 models (`LIST_MODELS_CAP` in `domain/model-list.ts`), the first
+by path, and reads and validates only those. A typical row (a process in a subfolder, measured on
+2026-12-06) is about 150 characters in the text and 200 in `structuredContent`, so 200 rows are
+near 30,000 and 40,000 characters. Both stay below the 50,000 characters past which Claude Code
+saves a tool's result to a file and hands Claude only the file's path, and below its default limit
+of 25,000 tokens ([Claude Code MCP docs][doc-cc-mcp], checked 2026-12-06). A name and a summary
+are cut to 120 characters each, but a path is as long as the disk allows, so the list also stops
+before its rows would pass 40,000 characters as JSON (`LIST_MODELS_MAX_CHARS`; a row's text line
+is always shorter). The answer's own strings count against the same 40,000, as JSON and as often as
+the text or `structuredContent` repeats them: the root three times (the head line, the folder line
+and the note on a root outside the client's), the repository's id, the models folder, the list's
+`folder`, `after` and the reason the models folder is not read once each, and the last row's path
+once more (it is `next`). The folders the "+N more" line names have 2,000 characters of their own
+(`LIST_MORE_CHARS`), and the rest of an answer (its words, keys and counts) stays below 2,000, so
+an answer of long paths stays below the 50,000 too. A list shows at least one model, though, so
+that `after` always moves on: when those strings and its first row together pass about 46,000
+characters (an `after` that long, or the long paths only Windows allows), the answer can pass the
+50,000.
+
+When it leaves models out, the head line says how many match and how many follow, and a line
+after the rows says where the rest lies, how to continue and how to narrow the list:
+
+```text
+241 models in /work/shop (models folder "processes"); the first 200 by path:
+- processes/a-000.owm (wardley) "Map 000": …
+…
++41 more: 1 directly in the models folder, 10 in processes/sales, 30 in processes/support. Continue with after "processes/sales/s-049.owm" (the last path shown), or narrow the list with notation, or with folder (a folder inside the models folder, as these paths give it).
+```
+
+That line names at most 10 places (`LIST_MORE_FOLDERS`) and 2,000 characters of their folders:
+the models directly in the list's folder first, then the folders one level below it, by path; the
+others as "and N in M other folders" ("N in M folders" when the first folder's name alone is
+longer). It offers `notation` only when the list holds every notation and its models are of more
+than one, and `folder` only when a model left out lies in a folder below the list's folder: the
+models of one notation directly in one folder are reached with `after` alone, and the line offers
+nothing else.
+`structuredContent` says `total`, `shown` and `more` on every answer, beside `modelsFolder` and the
+`notation`, `folder` and `after` the list was narrowed to, and when models were left out `next`
+(the `after` that lists them), `narrowWith` (`["notation", "folder"]`, or fewer), `moreIn`
+(`[{folder, models, direct?}]`) and `moreElsewhere` (`{models, folders}`). The order by path, the
+count of duplicates (of the whole models folder) and `refused` stay as they were.
+
+`after` continues a list: the models after it by path, in the order the list has (the code point
+order of the paths), so the last path a list showed lists the next ones, and every model is
+reached however many lie in one folder. Any text is a place in that order, a path no model has
+too; an empty one (`path/required`) and one with a control character (`path/invalid`, not echoed)
+are refused before anything is read. `total` stays the count of every match, and the head line
+says how many follow the place: "241 models in /work/shop (models folder "processes"); 41 of them
+after processes/sales/s-049.owm:". A list that leaves models out shows at least one, so `after`
+always moves on.
+
+`folder` is repo-relative, as the paths in the answer are, and lies inside the models folder (or is
+that folder); the list holds the models in it and in the folders below it, and a head line names
+it ("60 models below processes/sales in …"). It is gated lexically, like a path, with the
+[path gate](#path-gate)'s codes, before anything is read: empty (`path/required`), a control
+character (`path/invalid`, not echoed), absolute, a Windows path included (`path/absolute`), a
+backslash (`path/invalid`), `..` (`path/traversal`), a hidden, `.git` or `node_modules` segment or
+an empty one (`path/hidden`), outside the models folder (`path/outside-models`, whose message
+proposes the folder below the models folder and whose facts name it). A trailing `/` is dropped.
+A refusal's facts carry the folder as given, and the folder line names the repository. A folder no
+model lies in lists none.
 
 ### Outline budget
 
@@ -1093,13 +1157,24 @@ the app-only error policy, the `mcpb` kind only. They carry no file text; they a
 because the model has its own tools for both (`list_models`, `create_model`). Their wire types
 live beside the others in `@designiq/contracts/live-host`, so a Live Host can implement them later.
 
-- `widget_list_models {widgetKey, repo, root?, notation}` answers
-  `WidgetListModelsWire {repo, root, models: [{path, notation, name}]}`: the models of exactly
-  that notation in the models folder, from the scan `list_models` reads (sorted by path, one per
-  notation and stem, so the same duplicates rule), each with its own name (`null` when it has
-  none or the file does not read: the gate refuses it, or the disk denies the read, as for a
+- `widget_list_models {widgetKey, repo, root?, notation, query?}` answers
+  `WidgetListModelsWire {repo, root, models: [{path, notation, name}], more}`: the models of
+  exactly that notation in the models folder, from the scan `list_models` reads (sorted by path,
+  one per notation and stem, so the same duplicates rule), each with its own name (`null` when it
+  has none or the file does not read: the gate refuses it, or the disk denies the read, as for a
   file of another user or one another program holds on Windows). A file that does not read
   never fails the listing; `list_models` lists it the same way, with `not readable: <code>`.
+  With a `query`, only the models whose path or name holds every word of it, in any letter case:
+  the rule the picker filters by itself. The answer holds at most 500 models
+  (`WIDGET_LIST_CAP`), the first by path, and fewer when its JSON would pass 100,000 bytes
+  (`WIDGET_LIST_MAX_BYTES`, UTF-8): where code execution is on, Claude Desktop hands a widget a
+  pointer to a file instead of a tool result above about 150,000 characters
+  ([MCP Apps troubleshooting][doc-apps-troubleshooting], checked 2026-12-06), and a path is as
+  long as the disk allows.
+  `more` counts the models that match and are left out, 0 when none are; the picker then asks
+  again with its filter text ([Widget changes](#widget-changes) 9). Each row costs a read of its
+  file for the name; a model left out is read only when its path alone does not decide the
+  query. Neither the query nor a name reaches the log.
 - `widget_create_model {widgetKey, repo, root?, notation, path, title?}` writes the starter text
   `create_model` writes, gated exactly as `create_model` (the models folder, the path gate,
   [names Windows cannot hold](#path-gate), `O_EXCL`, never over a file nor with another model's
@@ -1200,7 +1275,15 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    and name (a long path loses its folders first, never its file name, and shows whole on hover);
    the open model is marked "Open now" and cannot be chosen; the arrow keys, Home, End
    and Enter work from the filter field (a combobox over a listbox), and the panel says when there
-   is nothing to choose. "New <noun>…" asks for a name and shows the path it makes: the open
+   is nothing to choose. When the answer left models out (`more`, past the server's 500), the
+   panel says "Showing `<shown>` of `<total>`. Type to filter." and the filter, once the typing
+   pauses (250 ms), asks `widget_list_models` again with its text as the `query`, so every model
+   stays reachable by typing; meanwhile it filters the rows it holds at once, says "Searching the
+   `<plural>` in this folder…" while none of them match, and shows only the newest request's
+   answer. A cleared filter shows the first answer again without a request, and a text typed
+   while the first answer loads counts once it arrives. Without `more` the picker filters its one
+   answer, as before. The filter text goes to the server only, never into
+   the context line below. "New <noun>…" asks for a name and shows the path it makes: the open
    model's folder and extension; a refusal of `widget_create_model` shows the server's message
    and keeps the name. A name that is taken (the file exists, also when another create came
    first, or another model of the notation has the stem) is refused in the form's own words,
@@ -1617,6 +1700,7 @@ GitHub issues (state as of 2026-12-03):
 [doc-connectors]: https://claude.com/docs/connectors/overview
 [doc-changelog]: https://claude.com/docs/cowork/changelog
 [doc-cc-mcp]: https://code.claude.com/docs/en/mcp
+[doc-apps-troubleshooting]: https://claude.com/docs/connectors/building/mcp-apps/troubleshooting
 [doc-cc-changelog]: https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md
 [doc-cowork-web]: https://support.claude.com/en/articles/15520349-use-claude-cowork-on-web-desktop-and-mobile
 [doc-contain]: https://www.anthropic.com/engineering/how-we-contain-claude

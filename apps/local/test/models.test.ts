@@ -259,6 +259,7 @@ test("widget_list_models' use-case: one notation of the models folder, one per s
       { path: "processes/b/order.bpmn", notation: "bpmn", name: "Shadowed order" },
       { path: "processes/broken.bpmn", notation: "bpmn", name: null },
     ],
+    more: 0,
   });
   assert.deepEqual(
     (await listModels(ctx, { notation: "bpmn" })).models.map((m) => m.path),

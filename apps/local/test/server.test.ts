@@ -74,7 +74,7 @@ const MODEL_VISIBLE = [
   ...OPEN_TOOLS,
 ];
 /** argument names the instructions quote, which are no tools */
-const ARGUMENT_NAMES = new Set(["root", "path", "notation", "models", "confirmed", "title"]);
+const ARGUMENT_NAMES = new Set(["root", "path", "notation", "folder", "after", "models", "confirmed", "title"]);
 
 const recorded: Recorded[] = [];
 const sessions: Session[] = [];

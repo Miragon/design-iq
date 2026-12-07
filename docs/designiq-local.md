@@ -189,6 +189,8 @@ entries:
 - **Open…** lists the models of the modeler's notation in your designIQ folder, sorted by path,
   each with its name. The model you have open is marked "Open now". Type to filter by name or
   path; the arrow keys move through the list, Enter opens the model and Escape closes the list.
+  A folder with more than 500 models of the notation shows the first 500 and says how many there
+  are, such as "Showing 500 of 812. Type to filter.": what you type then searches all of them.
 - **New process…**, **New Wardley Map…** and so on ask for a name and show the file they create:
   in the folder of the model you have open, with its extension. designIQ writes the same starter
   that Claude's `create_model` writes, never over a file that exists and never with the file

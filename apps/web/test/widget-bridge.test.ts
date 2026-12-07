@@ -125,23 +125,27 @@ test("the modeler's list and create send the wire's arguments and hand back the 
   const widgetKey = newKey();
   bindWidgetKey(f.app, widgetKey);
   const models = [{ path: "processes/order.bpmn", notation: "bpmn", name: "Order" }];
-  f.reply("widget_list_models", () => ({ repo: ROOT, root: "/work/models", models }));
+  f.reply("widget_list_models", () => ({ repo: ROOT, root: "/work/models", models, more: 0 }));
   const created = { repo: ROOT, path: "processes/new.bpmn", version: "v1", notation: "bpmn", root: "/work/models" };
   f.reply("widget_create_model", () => created);
   const listed = await widgetListModels(f.app, { repo: ROOT, notation: "bpmn" });
-  assert.deepEqual(listed, { repo: ROOT, root: "/work/models", models });
+  assert.deepEqual(listed, { repo: ROOT, root: "/work/models", models, more: 0 });
   // a widget whose first read has not named the root id passes the open call's root, as its reads do
   await widgetListModels(f.app, { root: "/work/models", notation: "bpmn" });
+  // the picker's filter text, when an answer left models out
+  await widgetListModels(f.app, { repo: ROOT, notation: "bpmn", query: "order intake" });
   assert.deepEqual(await widgetCreateModel(f.app, { repo: ROOT, notation: "bpmn", path: created.path }), created);
   await widgetCreateModel(f.app, { repo: ROOT, notation: "bpmn", path: "processes/titled.bpmn", title: "Titled" });
   const keys = f.calls.map((c) => Object.keys(c.args).sort());
   assert.deepEqual(keys, [
     ["notation", "repo", "widgetKey"],
     ["notation", "root", "widgetKey"],
+    ["notation", "query", "repo", "widgetKey"],
     ["notation", "path", "repo", "widgetKey"],
     ["notation", "path", "repo", "title", "widgetKey"],
   ]);
   for (const { args } of f.calls) assert.ok(args.widgetKey === widgetKey, "each carries the widget key");
+  assert.equal(f.calls[2]!.args.query, "order intake", "the query as typed");
   f.reply("widget_create_model", () => new Error("Refused: processes/new.bpmn exists already."));
   await assert.rejects(
     widgetCreateModel(f.app, { repo: ROOT, notation: "bpmn", path: "processes/new.bpmn" }),

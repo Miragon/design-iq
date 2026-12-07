@@ -6,13 +6,16 @@
  *   readModel     get_model_content  → ContentWire {repo, path, content, xml, baseVersion}
  *   saveModel     save_model_content → {ok: true, …PutContentResultWire} or the conflict
  *   modelVersion  model_version      → ModelVersionWire
- *   listWidgetModels widget_list_models → WidgetListModelsWire (paths, notations, names;
- *                 no text, the modeler's "Open…"); widget_create_model is createModel
+ *   listWidgetModels widget_list_models → WidgetListModelsWire (paths, notations, names,
+ *                 at most WIDGET_LIST_CAP, a query; no text, the modeler's "Open…");
+ *                 widget_create_model is createModel
  * Model-visible (outlines, counts, ids, names and sanitized diagnostics only):
  *   saveModelText the text lane's save (edit_text): the write path with lint
  *                 "block" by default, findings and refusals sanitized, a conflict
  *                 without the file's text
- *   listModels    list_models: path, notation, name, a one-line summary, finding counts
+ *   listModels    list_models: path, notation, name, a one-line summary, finding counts;
+ *                 at most LIST_MODELS_CAP models, then where the rest lies and the
+ *                 path to continue after
  *   createModel   create_model: a new model from the notation's template
  *
  * The wire shapes are the Live Host's (apps/live-host/src/http/mcp.ts), so the
@@ -33,10 +36,28 @@ import { markdownSections } from "@designiq/notations/markdown";
 import { templateFor } from "@designiq/notations/templates";
 import { checkModel, type Finding } from "@miragon/design-iq-validator";
 
+import {
+  inListFolder,
+  LIST_MODELS_CAP,
+  LIST_MODELS_MAX_CHARS,
+  listAfter,
+  listFolder,
+  listFrameChars,
+  matchesQuery,
+  type MoreElsewhere,
+  type MoreIn,
+  moreIn,
+  type NarrowWith,
+  narrowWith,
+  queryWords,
+  utf8Bytes,
+  WIDGET_LIST_CAP,
+  WIDGET_LIST_MAX_BYTES,
+} from "../domain/model-list.ts";
 import { ITEM_TEXT_CAP } from "../domain/outline/types.ts";
 import { Refusal } from "../domain/refusal.ts";
 import { diagnosticLine, diagnosticLines, outlineIds, sanitizeFindings } from "../domain/sanitize.ts";
-import type { Lint } from "../ports/content-store.ts";
+import type { Lint, ListedModel } from "../ports/content-store.ts";
 import type { RepoContext } from "./context.ts";
 
 /** get_model_content: the file's text, for the widget only */
@@ -161,50 +182,136 @@ export interface ListModelsResult {
   /** the root id */
   repo: string;
   root: string;
+  /** the models folder, as designiq.yml names it */
+  modelsFolder: string;
+  /** the notation the list is narrowed to */
+  notation?: string;
+  /** the folder the list is narrowed to (listFolder's spelling) */
+  folder?: string;
+  /** the list holds the models after this place by path (listAfter's) */
+  after?: string;
+  /** the first LIST_MODELS_CAP models that match (after `after`), by path */
   models: ModelSummary[];
+  /** the models that match, `after` aside */
+  total: number;
+  /** the models in `models` */
+  shown: number;
+  /** the models that match after the last of `models` */
+  more: number;
+  /** when there are any: the last path shown, the `after` that lists them */
+  next?: string;
+  /** ... the arguments that would shorten them (domain/model-list.ts narrowWith) */
+  narrowWith?: NarrowWith[];
+  /** ... and where they lie (domain/model-list.ts moreIn) */
+  moreIn?: MoreIn[];
+  moreElsewhere?: MoreElsewhere;
   /** files left out because a model listed first has their notation and stem */
   duplicates: number;
   /** why the models folder is not read */
   refused?: string;
 }
 
-/** list_models: every model (of `notation`), with its name, a summary and finding counts */
-export async function listModels(ctx: RepoContext, opts: { notation?: string } = {}): Promise<ListModelsResult> {
+/**
+ * list_models: the models (of `notation`, in `folder`, after `after`), by path, each with
+ * its name, a summary and finding counts; at most LIST_MODELS_CAP of them and
+ * LIST_MODELS_MAX_CHARS of rows with the answer's own strings and `next`, but at least
+ * one, so `after` always moves on; only those read and validated (and the one that did
+ * not fit), then the count of the rest, the path to continue after, what would narrow
+ * it and where it lies. A folder or an `after` the gate refuses throws its Refusal
+ * before anything is read.
+ */
+export async function listModels(
+  ctx: RepoContext,
+  opts: { notation?: string; folder?: string; after?: string } = {},
+): Promise<ListModelsResult> {
+  const folder = opts.folder !== undefined ? listFolder(opts.folder, ctx.repo.models) : undefined;
+  const after = opts.after !== undefined ? listAfter(opts.after) : undefined;
   const listing = await ctx.store.list(ctx.repo);
   const context = { models: listing.models, modelsFolder: ctx.repo.models };
+  const matching = listing.models.filter(
+    (m) =>
+      (opts.notation === undefined || m.notation === opts.notation) &&
+      (folder === undefined || inListFolder(m.path, folder)),
+  );
+  // the listing's order is the code point order of the paths, which `>` compares
+  const following = after === undefined ? matching : matching.filter((m) => m.path > after);
   const models: ModelSummary[] = [];
-  for (const m of listing.models) {
-    if (opts.notation !== undefined && m.notation !== opts.notation) continue;
-    let text: string;
-    try {
-      text = (await ctx.store.read(ctx.repo, m.path)).content;
-    } catch (e) {
-      // the gate's refusal, or a read the disk denies (another user's file, one a program holds on Windows)
-      models.push({
-        path: m.path,
-        notation: m.notation,
-        name: null,
-        summary: `not readable: ${readFailure(e)}`,
-        errors: 0,
-        warnings: 0,
-      });
-      continue;
-    }
-    const findings = checkModel(text, { path: m.path, ...context }) ?? [];
-    models.push({
-      path: m.path,
-      notation: m.notation,
-      ...describe(m.path, m.notation, text),
-      errors: findings.filter((f) => f.severity === "ERROR").length,
-      warnings: findings.filter((f) => f.severity === "WARN").length,
-    });
+  // the rows share the budget with the answer's own strings
+  let used = listFrameChars({
+    repo: ctx.id,
+    root: ctx.repo.root,
+    modelsFolder: ctx.repo.models,
+    ...(folder !== undefined ? { folder } : {}),
+    ...(after !== undefined ? { after } : {}),
+    ...(listing.refused !== undefined ? { refused: listing.refused } : {}),
+  });
+  for (const m of following.slice(0, LIST_MODELS_CAP)) {
+    const row = await summarize(ctx, m, context);
+    // a comma between rows
+    const size = JSON.stringify(row).length + 1;
+    // the last row's path comes once more, as next
+    if (models.length > 0 && used + size + JSON.stringify(row.path).length > LIST_MODELS_MAX_CHARS) break;
+    models.push(row);
+    used += size;
   }
+  const left = following.slice(models.length);
+  const scope = folder ?? ctx.repo.models;
+  const leftPaths = left.map((m) => m.path);
   return {
     repo: ctx.id,
     root: ctx.repo.root,
+    modelsFolder: ctx.repo.models,
+    ...(opts.notation !== undefined ? { notation: opts.notation } : {}),
+    ...(folder !== undefined ? { folder } : {}),
+    ...(after !== undefined ? { after } : {}),
     models,
+    total: matching.length,
+    shown: models.length,
+    more: left.length,
+    ...(left.length > 0
+      ? {
+          next: models.at(-1)!.path,
+          narrowWith: narrowWith({
+            notation: opts.notation !== undefined,
+            notations: new Set(following.map((m) => m.notation)),
+            left: leftPaths,
+            scope,
+          }),
+          ...moreIn(leftPaths, scope),
+        }
+      : {}),
     duplicates: listing.duplicates.length,
     ...(listing.refused !== undefined ? { refused: listing.refused } : {}),
+  };
+}
+
+/** one row of list_models: the file read and validated; a file that does not read is a row that says so */
+async function summarize(
+  ctx: RepoContext,
+  m: ListedModel,
+  context: { models: readonly ListedModel[]; modelsFolder: string },
+): Promise<ModelSummary> {
+  let text: string;
+  try {
+    text = (await ctx.store.read(ctx.repo, m.path)).content;
+  } catch (e) {
+    // the gate's refusal, or a read the disk denies (another user's file, one a program holds on Windows)
+    return {
+      path: m.path,
+      notation: m.notation,
+      name: null,
+      summary: `not readable: ${readFailure(e)}`,
+      errors: 0,
+      warnings: 0,
+    };
+  }
+  const findings = checkModel(text, { path: m.path, ...context }) ?? [];
+  return {
+    path: m.path,
+    notation: m.notation,
+    ...describe(m.path, m.notation, text),
+    errors: findings.filter((f) => f.severity === "ERROR").length,
+    warnings: findings.filter((f) => f.severity === "WARN").length,
   };
 }
 
@@ -212,22 +319,55 @@ export async function listModels(ctx: RepoContext, opts: { notation?: string } =
  * widget_list_models: the models of one notation in the models folder, for the
  * modeler's "Open…" picker. The scan list_models reads (sorted by path, one per
  * notation and stem: a duplicate is left out as there), each with its own name;
- * never its text and never its findings, which the picker needs neither of.
+ * never its text and never its findings, which the picker needs neither of. With
+ * a query, only the models whose path or name holds every word of it. At most
+ * WIDGET_LIST_CAP rows and WIDGET_LIST_MAX_BYTES of JSON, the first by path;
+ * `more` counts the matches left out. A row is read for its name; a model left
+ * out is read only when its path alone does not decide the query.
  */
-export async function listWidgetModels(ctx: RepoContext, notation: string): Promise<WidgetListModelsWire> {
+export async function listWidgetModels(
+  ctx: RepoContext,
+  notation: string,
+  opts: { query?: string } = {},
+): Promise<WidgetListModelsWire> {
   const listing = await ctx.store.list(ctx.repo);
-  const models: WidgetModelWire[] = [];
-  for (const m of listing.models) {
-    if (m.notation !== notation) continue;
-    let name: string | null = null;
+  const words = queryWords(opts.query);
+  const nameOf = async (m: ListedModel): Promise<string | null> => {
     try {
-      name = describe(m.path, m.notation, (await ctx.store.read(ctx.repo, m.path)).content).name;
+      return describe(m.path, m.notation, (await ctx.store.read(ctx.repo, m.path)).content).name;
     } catch {
       // a file the gate refuses or the disk does not let us read is listed without a name, as list_models lists it
+      return null;
     }
-    models.push({ path: m.path, notation: m.notation, name });
+  };
+  const models: WidgetModelWire[] = [];
+  let more = 0;
+  let full = false;
+  // the answer without rows, with room for the digits of `more`
+  let used = utf8Bytes(
+    JSON.stringify({ repo: ctx.id, root: ctx.repo.root, models: [], more: Number.MAX_SAFE_INTEGER }),
+  );
+  for (const m of listing.models) {
+    if (m.notation !== notation) continue;
+    if (models.length >= WIDGET_LIST_CAP) full = true;
+    if (full) {
+      if (words.length === 0 || matchesQuery(words, m.path, null) || matchesQuery(words, m.path, await nameOf(m)))
+        more++;
+      continue;
+    }
+    const row: WidgetModelWire = { path: m.path, notation: m.notation, name: await nameOf(m) };
+    if (!matchesQuery(words, row.path, row.name)) continue;
+    // a comma between rows
+    const size = utf8Bytes(JSON.stringify(row)) + 1;
+    if (used + size > WIDGET_LIST_MAX_BYTES) {
+      full = true;
+      more++;
+      continue;
+    }
+    models.push(row);
+    used += size;
   }
-  return { repo: ctx.id, root: ctx.repo.root, models };
+  return { repo: ctx.id, root: ctx.repo.root, models, more };
 }
 
 export interface CreateModelResult {

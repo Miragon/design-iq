@@ -10,8 +10,9 @@ import { byExtension, byId, NOTATIONS } from "@designiq/notations";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
-import { createModel, listModels } from "../application/models.ts";
+import { createModel, listModels, type ListModelsResult } from "../application/models.ts";
 import { validateModels } from "../application/validate.ts";
+import { LIST_MODELS_CAP } from "../domain/model-list.ts";
 import { isRefusal, Refusal } from "../domain/refusal.ts";
 import { diagnosticLine } from "../domain/sanitize.ts";
 import type { ResolvedRepo, ToolContext } from "./context.ts";
@@ -62,6 +63,49 @@ export async function inFolder<T>(at: ResolvedRepo, work: () => Promise<T>): Pro
   }
 }
 
+/** how list_models' "+N more" line names an argument that narrows the list */
+const NARROW_WORDS = {
+  notation: "notation",
+  folder: "folder (a folder inside the models folder, as these paths give it)",
+} as const;
+
+/**
+ * list_models' "+N more" line: how many models it left out, where they lie (the
+ * folders one level below the list's folder, the models directly in it first), the
+ * `after` that lists them, and what would narrow the list, only what would shorten it
+ */
+function moreLine(listed: ListModelsResult): string {
+  const named = listed.moreIn ?? [];
+  const elsewhere = listed.moreElsewhere;
+  const where = [
+    ...named.map((f) =>
+      f.direct
+        ? `${f.models} directly in ${f.folder === listed.modelsFolder ? "the models folder" : f.folder}`
+        : `${f.models} in ${f.folder}`,
+    ),
+    // none named when the first folder's name alone is longer than LIST_MORE_CHARS
+    ...(elsewhere
+      ? [
+          named.length > 0
+            ? `and ${elsewhere.models} in ${count(elsewhere.folders, "other folder")}`
+            : `${elsewhere.models} in ${count(elsewhere.folders, "folder")}`,
+        ]
+      : []),
+  ];
+  const narrow = (listed.narrowWith ?? []).map((n) => NARROW_WORDS[n]);
+  return (
+    `+${listed.more} more: ${where.join(", ")}. Continue with after "${listed.next}" (the last path shown)` +
+    `${narrow.length > 0 ? `, or narrow the list with ${narrow.join(", or with ")}` : ""}.`
+  );
+}
+
+interface ListModelsArgs {
+  notation?: string;
+  folder?: string;
+  after?: string;
+  root?: string;
+}
+
 export function registerModelTools(server: McpServer, tc: ToolContext): void {
   const { deps } = tc;
   const guard = <A>(tool: string, fn: (args: A) => Promise<ToolResult>) =>
@@ -72,24 +116,56 @@ export function registerModelTools(server: McpServer, tc: ToolContext): void {
     {
       title: "List designIQ models",
       description:
-        "designIQ: list the models of the content repository (every notation, or one): path, notation, the " +
-        "model's name, a one-line summary and its validation counts. No file contents.",
+        "designIQ: list the models of the content repository (every notation, or one; the whole models folder, or " +
+        "one folder in it): path, notation, the model's name, a one-line summary and its validation counts, by " +
+        `path. At most ${LIST_MODELS_CAP}; then how many more and in which folders, to continue with after or to ` +
+        "narrow with notation or folder. No file contents.",
       inputSchema: z.object({
         notation: z.enum(NOTATION_IDS).optional().describe("only this notation"),
+        folder: z
+          .string()
+          .optional()
+          .describe(
+            "only this folder and the folders below it: repo-relative, inside the models folder, as list_models' " +
+              'paths give it (e.g. "processes/sales")',
+          ),
+        after: z
+          .string()
+          .optional()
+          .describe(
+            "only the models after this path, by path: the last path a list showed (its next), to continue a list " +
+              "that left models out",
+          ),
         root: rootArg,
       }),
       annotations: READ,
     },
-    guard("list_models", async ({ notation, root }: { notation?: string; root?: string }) => {
+    guard("list_models", async ({ notation, folder, after, root }: ListModelsArgs) => {
       const at = await tc.repoFor("list_models", { root });
-      const listed = await inFolder(at, () => listModels(at.ctx, notation !== undefined ? { notation } : {}));
-      const head = `${count(listed.models.length, "model")}${notation ? ` (${notation})` : ""} in ${listed.root} (models folder "${at.ctx.repo.models}")`;
+      const listed = await inFolder(at, () =>
+        listModels(at.ctx, {
+          ...(notation !== undefined ? { notation } : {}),
+          ...(folder !== undefined ? { folder } : {}),
+          ...(after !== undefined ? { after } : {}),
+        }),
+      );
+      const scope = `${notation ? ` (${notation})` : ""}${listed.folder !== undefined ? ` below ${listed.folder}` : ""}`;
+      const first = listed.more > 0 ? `the first ${listed.shown} by path` : "";
+      const range =
+        listed.after !== undefined
+          ? `; ${listed.shown + listed.more} of them after ${listed.after}${first ? `, ${first}` : ""}`
+          : first
+            ? `; ${first}`
+            : "";
+      const head =
+        `${count(listed.total, "model")}${scope} in ${listed.root} (models folder "${listed.modelsFolder}")` + range;
       const lines = listed.models.map(
         (m) =>
           `- ${m.path} (${m.notation})${m.name !== null ? ` "${m.name}"` : ""}: ${m.summary}; ` +
           `${count(m.errors, "error")}, ${count(m.warnings, "warning")}`,
       );
       const notes = [
+        ...(listed.more > 0 ? [moreLine(listed)] : []),
         ...(listed.refused !== undefined ? [`The models folder is not read: it ${listed.refused}.`] : []),
         ...(listed.duplicates > 0
           ? [

@@ -9,7 +9,9 @@
  * line with the path of the document the lifecycle shows after the load and
  * the folder the server named in its list or create answer. Never a model's
  * name from the list, never an argument of the open call (its `root`, its
- * title), never the file; nothing when the switch did not happen.
+ * title), never the file, never what the user typed into the picker's filter
+ * (it goes to the server only, as the list's query); nothing when the switch
+ * did not happen.
  *
  * DOM-free (`.ts` relative imports): node --test loads it.
  */
@@ -37,8 +39,9 @@ export interface ModelsActionsDeps {
 }
 
 export interface ModelsActions {
-  /** widget_list_models in the folder the widget reads from */
-  list(): Promise<WidgetListModelsWire>;
+  /** widget_list_models in the folder the widget reads from; `query`, the picker's
+   *  filter text, narrows it on the server (a blank one is none) */
+  list(query?: string): Promise<WidgetListModelsWire>;
   /** open a listed model; the reason when the model stays open, else undefined */
   open(to: { repo: string; path: string; root: string }): Promise<string | undefined>;
   /** create `path` and open it; the reason (the server's refusal among them) when not */
@@ -75,7 +78,12 @@ export function modelsActions(d: ModelsActionsDeps): ModelsActions {
   }
 
   return {
-    list: () => widgetListModels(d.app, { ...where(), notation: d.notation }),
+    list: (query) =>
+      widgetListModels(d.app, {
+        ...where(),
+        notation: d.notation,
+        ...(query !== undefined && query.trim() !== "" ? { query } : {}),
+      }),
     open: (to) => after("opened", switchModel(d.host, { repo: to.repo, path: to.path }, discard()), () => to.root),
     create: (path) => {
       const { repo } = where();
