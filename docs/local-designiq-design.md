@@ -1211,12 +1211,25 @@ differs:
 | BPMN           | bpmn-cli `show` lines                                                               | `open_modeler` (bpmn-js)         | `edit_model` (bpmn-cli), phase 1                    | in the widget                                                  |
 | DMN            | compact grid, `rules` ranges; simulate, analyze, run tests                          | `open_decision_modeler` (dmn-js) | nothing in phase 1; `edit_model`, phase 2           | in the widget, its test suite too                              |
 | Wardley        | elements with evolution and visibility; one element's DSL line in `view: "element"` | `open_wardley_modeler`           | `edit_text`, phase 1; an op engine later            | in the widget                                                  |
-| Team Topology  | graph outline                                                                       | `open_team_topology_modeler`     | `edit_model`, phase 2                               | in the widget                                                  |
+| Team Topology  | graph outline; interactions name their two teams in words, a team its neighbours    | `open_team_topology_modeler`     | `edit_model`, phase 2                               | in the widget                                                  |
 | Event Storming | graph outline; one element's DSL line in `view: "element"`                          | `open_event_storming_modeler`    | `edit_text`, phase 1; an op engine later            | in the widget                                                  |
 | Context Map    | graph outline                                                                       | `open_context_map_modeler`       | `edit_model`, phase 2 (may come earlier)            | in the widget                                                  |
 | Value Chain    | graph outline                                                                       | `open_value_chain_modeler`       | `edit_model`, phase 2                               | in the widget                                                  |
 | Markdown       | section tree, one section's text per call, paged at 8 KB                            | none                             | `edit_text` per section, phase 1; Claude's own Edit | in any editor                                                  |
 | Board          | graph outline                                                                       | none                             | `edit_model`, phase 2                               | no designIQ editor (a text editor, checked only by `validate`) |
+
+A Team Topology file names no ends for an interaction: it is a shape placed between the teams it
+relates. The outline reads them from where it sits (`@designiq/notations/team-topology`, the
+extract's `extra.between`): an interaction is seated when it overlaps exactly two teams, and in a
+corridor when it overlaps none and lies in the gap between the nearest team on each side within its
+own extent. Its line names them in words, or says it is not seated on two teams:
+`interaction int_platform_checkout x-as-a-service: team_platform provides to team_checkout`,
+`collaboration between team_checkout and team_fraud` (the lower team of a stacked x-as-a-service
+provides, as the renderer draws the glyph apex up). `view: "element"` on a team lists its neighbours the same way
+(`uses x-as-a-service from team_platform (int_platform_checkout)`), and `view: "around"` walks from
+a team through its interactions to the teams beyond. No coordinate is shown; the validator's
+interaction WARNs (`team-topology/interaction-ends`, `-duplicate`, `-direction`) reach the model
+with fixed messages and the outline's ids.
 
 ## Widget changes
 

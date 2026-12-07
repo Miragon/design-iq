@@ -119,6 +119,16 @@ const FIXED: Table = {
   "event-storming/parse": dslReaderFindings("board"),
   "board/nested-board": "a board node shows another board, which a board cannot show",
   "context-map/semantics": "a Context Map relationship contradicts its pattern",
+  "team-topology/interaction-ends": [
+    [
+      /^interaction .* sits in the gap between /,
+      "an interaction sits in the gap between two teams without overlapping either",
+    ],
+    [/^/, "an interaction is not seated on two teams, so the teams it connects are unknown"],
+  ],
+  "team-topology/interaction-duplicate": "two interactions connect the same two teams",
+  "team-topology/interaction-direction":
+    "an x-as-a-service interaction has a platform team above the team it serves; the provider sits below",
   "mermaid/diagram-type": "a mermaid fence names a diagram type Mermaid does not know",
   "decision/test-failed": "a test case fails",
   "decision/test-pending": "a test case has no expectation yet",
