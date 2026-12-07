@@ -14,7 +14,8 @@
  * this module: the two implementations of one wire shape must stay equal.
  *
  * The snapshot shape mirrors @designiq/notations/codecs StructuredSnapshot
- * structurally (this package deliberately has no notations dependency).
+ * structurally: of @designiq/notations this package imports only the
+ * text-only ./xml-losses, never ./codecs and the schema models behind it.
  */
 import { ELEMENTS_KEY, META_KEY } from "@designiq/contracts/live";
 import * as Y from "yjs";

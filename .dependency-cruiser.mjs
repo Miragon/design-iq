@@ -180,6 +180,17 @@ export default {
       to: { dependencyTypesNot: ["type-only"], path: ".+" },
     },
     {
+      name: "notations-xml-losses-has-zero-imports",
+      severity: "error",
+      comment:
+        "xml-losses.ts is the text-only loss check of an XML model: live-client re-exports it into the " +
+        "browser's canvases and the MCP-App widget, and an editing engine without a DOM checks its write " +
+        "with it. It reads the text with regular expressions and may import nothing (./extract would drag " +
+        "fast-xml-parser into every canvas bundle).",
+      from: { path: "^packages/notations/xml-losses\\.ts$" },
+      to: { dependencyTypesNot: ["type-only"], path: ".+" },
+    },
+    {
       name: "notations-index-and-derive-stay-browser-safe",
       severity: "error",
       comment:

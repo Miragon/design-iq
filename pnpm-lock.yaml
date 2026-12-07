@@ -607,6 +607,9 @@ importers:
       '@designiq/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@designiq/notations':
+        specifier: workspace:*
+        version: link:../notations
       '@hocuspocus/provider':
         specifier: 4.9.0
         version: 4.9.0(y-protocols@1.0.7(yjs@13.6.33))(yjs@13.6.33)
