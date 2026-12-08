@@ -982,13 +982,58 @@ thread 1.7 s of 1.9 to 2.0 s. With one queue for both, two saves of a small proc
 attempts on the board took 6.2 to 8.1 s (and while the checks ran inside the lock, the second ran
 out its 3 s and was refused as `content/locked`); on a worker of their own 0.12 to 0.14 s, one
 saved and one a conflict. The engine kit's K16 holds every registered engine in the worker to its inline
-run, byte for byte, and the save gate on what each attempt hands a save. What stays on the server's
-thread is the read and the outline ids of the text before and after (0.15 to 0.2 s each on the
+run, byte for byte, and the save gate on what each attempt hands a save. What stayed on the server's
+thread was the read and the outline ids of the text before and after (0.15 to 0.2 s each on the
 board). PR 10 adds a decision table near the cap (7.4 MB) to the engine-stall test, a rule added at
 its top and a cell set: the call took 25 s, and the longest ping was 1.9 s at a load of 9 on the
-12-core VM (the bound 2 s). There the outline ids of the text before and after are the server's
-longest steps, 0.6 s each for a decision near the cap (`idsOf`: the model graph); moving them off
-its thread is a later PR's.
+12-core VM (the bound 2 s). There the outline ids of the text before and after were the server's
+longest steps, 0.6 s each for a decision near the cap (`idsOf`: the model graph).
+
+**The outline ids off the server's thread** (after PR 10): every synchronous step `edit_model`,
+`layout_model`, `save_model_content` and `validate` take on the server's thread, measured per
+notation near the cap (warm, three runs, a load of about 2 on the 12-core VM). Small: the read,
+`baseVersionOf` (15 to 33 ms), the line endings (2 to 32 ms), the bytes check (4 to 13 ms), the
+answer's lists and JSON (under 1 ms). Not small: the outline ids, which a change read for the text
+before it, every text it handed the gate and what the save wrote (0.69 to 0.93 s each for a
+7.2 MB process, 0.56 to 0.75 s for the decision, 0.15 to 0.2 s for the board and the team topology,
+0.03 to 0.06 s for the context map and the value chain), and the sanitizer, whose RegExp per id and
+finding took 1.7 to 3.2 s for 20 findings on the board (0.8 to 2 s on the other notations but DMN,
+whose outline ids are its two node ids). So the saves' worker also reads a text's graph ids
+(`WorkerRunner.graphIds` over model-engines' `graphIdsOf`, which K16 holds to the inline read), and
+local's `idsReader` (`src/application/outline-ids.ts`) sends it every text over 200,000 characters;
+a smaller one it reads on its own thread, where the round trip costs more than the read. Ids are
+read only for an answer with findings to sanitize (without one they keep nothing), once per text
+and change. The sanitizer finds an id with `indexOf` and the same word bounds, 12 to 48 ms for the
+20 findings now. Which ids a finding keeps does not change: `outline-ids.test.ts` holds the reader
+and the sanitizer to the code they replace over the kit's fixtures, the outline-leak files and
+their CRLF and cut copies (more than 10,000 findings) and 20,000 seeded messages, and an edit, a
+dry run, a tidy, a validate and two saves of a board over the threshold answer the same with the
+worker as without. `server-thread.test.ts` pins it without a time bound: under Node's CPU profiler
+the server's thread holds no sample in `extractModelGraph` during an edit, a dry run and a tidy of
+a board over the threshold (904 samples of 0.1 ms before). The longest ping through local's stdio
+server per call, before / after (the probe, at a load of 0.5 to 1.5 before and 1 to 5 after):
+
+| Model near the cap          | `edit_model`   | `layout_model` | `validate`   | `save_model_content` |
+| --------------------------- | -------------- | -------------- | ------------ | -------------------- |
+| Context Map                 | 108 / 34 ms    | 55 / 23 ms     | 258 / 206 ms | 289 / 263 ms         |
+| Board                       | 165 / 30 ms    | 194 / 73 ms    | 709 / 581 ms | 183 / 171 ms         |
+| Value Chain                 | 117 / 82 ms    | 91 / 82 ms     | 267 / 229 ms | 157 / 145 ms         |
+| Team Topology               | 138 / 24 ms    | 114 / 12 ms    | 377 / 260 ms | 162 / 137 ms         |
+| DMN                         | 688 / 65 ms    | none (PR 11)   | 4.6 / 4.3 s  | 238 / 186 ms         |
+| DMN with a stored test case | 1308 / 1257 ms | none (PR 11)   | 5.3 / 4.6 s  | 245 / 235 ms         |
+| BPMN, 2 MB                  | 415 / 65 ms    | 193 / 10 ms    | 1.3 / 1.4 s  | 16 / 13 ms           |
+| BPMN, 7.2 MB                | 759 / 24 ms    | 760 / 61 ms    | 4.5 / 4.0 s  | 244 / 322 ms         |
+
+The engine-stall test's own cases, before / after (at a load of 1.4 before and 3.4 to 4.1 after):
+the board's edit 174 / 86 ms, its tidy 208 / 77 ms, the value chain's edit 118 / 93 ms and redraw
+94 / 64 ms, the decision's edit 726 / 52 ms, the modeler's save of the board 192 / 198 ms. What
+stays on the server's thread: `validate`'s `checkModel` and the decision tests (the column above;
+on the decision the tests' gate alone took 1.9 s without test cases and 10.9 s with 20), the behaviour
+diff's decision views when a decision has stored test cases (`viewOf`, 0.55 to 0.6 s a text: the
+1.26 s ping above, a call refused as `dmn-edit/tests-too-large`; PR 10's, not moved here), the BPMN
+outline's rendering and `list_models`'s checks. Moving `validate` off the thread is a later PR's.
+The 7.2 MB process runs out bpmn-cli's 20 s before a change is done (`bpmn-engine/timeout`), before
+and after, so the 2 MB process is measured too.
 
 DMN is measured (PR 9b) and misses G9: one gated attempt on a 7.7 MB table of about 14,000 rules
 took 11.5 to 12.6 s for a rule added and a cell set, 13.2 to 15.2 s for an input column added and

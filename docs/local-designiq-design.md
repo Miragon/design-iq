@@ -255,7 +255,11 @@ tests](#ci-tests)).
   source, because parsers quote their input: on Node 24.23.0, `JSON.parse` of a broken file
   answers `Unexpected token 'D', "{"a": DIQ-CANARY"... is not valid JSON` (run 2026-12-03), and
   the validator passes such messages on as `baseline/parse` (`packages/validator/src/validate.ts`).
-  A quote stays only where it holds a name the outline shows anyway.
+  A quote stays only where it holds a name the outline shows anyway. The element ids a finding
+  keeps are the outline's (the model graph's ids); designIQ local reads them only for an answer
+  with findings, and for a text over 200,000 characters in the save gate's worker thread, not on
+  the server's own (near the cap reading them took that thread 0.15 to 0.9 s;
+  `docs/local-designiq-phase-2.md`, G9).
 - **Engines** return text only to the host (`Applied.text`). `toWire(ChangeReport)` is the only
   serializer of an edit result, and a dry run returns the same report as an edit.
 - **Verified:** spike 3's self-test (2026-12-03, Node 20.20.2 and 24.23.0) found a canary in none
