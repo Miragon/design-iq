@@ -718,11 +718,17 @@ a failed write there removes the file again; on Windows FAT and exFAT refuse a h
 save would refuse. A second link that is still there (a scan held it longer, a crash came in
 between) is designIQ's own: the next write removes temporary files of that name pattern beside the
 model that are the same file (device and inode) before it counts the links, so the model stays
-saveable; any other second link is still refused. A create also refuses a path with the
+saveable; any other second link is still refused. When the deepest existing entry on a create's
+way is a link (a symlink, on Windows also a junction) whose target is gone, out of reach or a loop
+of links, the create is refused as `path/symlink`, naming the link by its repo-relative path
+(facts `path` and `link`), never with the system's error, which would carry an absolute path and
+an errno; a link to a file there is `path/not-a-folder`, as a file is, and a link that leads
+nowhere at the name itself is `path/exists`. A read or a write through such a link finds no file
+(`path/not-found`). A create also refuses a path with the
 notation and the file stem of another model file anywhere in the models folder
 (`path/same-name`, its facts the `path` and the `other`): stems are unique per notation, and
 the second file would either drop the model the user has out of every listing or never show in
-one itself. Messages echo only the caller's path, and the other model's. The models folder must stay inside the repository
+one itself. Messages echo only the caller's path, and the other model's or the link's, both repo-relative. The models folder must stay inside the repository
 (`modelsFolderRefusal`). A `designiq.yml` with a UTF-8 or UTF-16LE byte order mark (as Windows
 tools write it) is read.
 
@@ -731,7 +737,10 @@ can already write the folder (a folder swapped for a symlink between check and r
 scope). Verified: spike 3 self-test steps 4 and 17 (traversal, backslash, absolute, hidden,
 symlink, folder and missing paths; the legacy file and precedence) and the BOM cases in spike 1's
 skeptic test, section G (2026-12-03). Drive-letter, NUL and `node_modules` paths are implemented
-in spike 3 but not tested; case, normalization and hard links are new.
+in spike 3 but not tested; case, normalization and hard links are new. A link that leads nowhere
+on a create's way is tested through the gate and through `create_model` and `import_model` on the
+stdio server, with junctions for the folder links so the cases run on Windows too
+(`apps/local/test/path-gate.test.ts`, `apps/local/test/server.test.ts`).
 
 ### Bytes are kept
 

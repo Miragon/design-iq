@@ -21,17 +21,21 @@
  * stays saveable. A create resolves the
  * deepest existing folder, checks it lies inside the models folder
  * (modelFileRefusal of the missing file) and refuses a path that exists, a
- * dangling link included, and, on every platform, a name Windows cannot hold
+ * dangling link included, a folder link on the way that leads nowhere (gone, out
+ * of reach, a loop; a junction on Windows too: folderOnTheWay, by its repo path,
+ * never the system's error with its absolute path and errno), and, on every
+ * platform, a name Windows cannot hold
  * (domain/portable-name.ts), so a repository made here stays portable. The
  * realpath is the native one throughout, so on Windows and macOS the letter case
  * of the disk is what the models folder is compared with.
  *
- * Messages echo the caller's path and the server's own words, never file text.
+ * Messages echo the caller's path (and a link on it) and the server's own words,
+ * never file text, a path the caller did not write or an errno.
  * The gate guards against mistakes and the server's own tools, not against a
  * process that can already write the folder: a folder swapped for a symlink
  * between the check and the rename is out of scope.
  */
-import { accessSync, constants, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { accessSync, constants, lstatSync, readdirSync, realpathSync, type Stats, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import { isReplaceTemp } from "@designiq/content-core/replace";
@@ -148,7 +152,7 @@ export function gatePath(
     if (escaped !== undefined) refuse("path/symlink", `Refused: ${path} ${escaped}.`);
     let probe = dirname(abs);
     while (!exists(probe)) probe = dirname(probe);
-    if (!statSync(probe).isDirectory())
+    if (!folderOnTheWay(repo, probe, path).isDirectory())
       refuse("path/not-a-folder", `Refused: a folder on the way to ${path} is a file.`);
     return { path, abs, real: abs, notation };
   }
@@ -206,6 +210,30 @@ function ownTempLinksRemoved(real: string, platform: string): boolean {
     if (st.isFile() && st.dev === target.dev && st.ino === target.ino) unlinkSyncQuietly(temp, platform);
   }
   return statSync(real).nlink === 1;
+}
+
+/**
+ * What a create's deepest existing entry `probe` on the way to `path` leads to. A link
+ * there (a symlink, a junction on Windows) whose target the system cannot reach (gone,
+ * behind a file, out of reach, or links in a circle) is refused as path/symlink, by its
+ * repo-relative path: the system's error names the absolute path and an errno, and a
+ * write through it could only fail.
+ */
+function folderOnTheWay(repo: ContentRepo, probe: string, path: string): Stats {
+  try {
+    return statSync(probe);
+  } catch (e) {
+    // anything else than a link (gone since lstat saw it, say) stays the unexpected error it is
+    if (!lstatSync(probe, { throwIfNoEntry: false })?.isSymbolicLink()) throw e;
+    const link = relative(repo.root, probe).split(sep).join("/");
+    throw new Refusal(
+      "path/symlink",
+      `Refused: ${link} on the way to ${path} is a link that leads to no folder (its target is missing or out of ` +
+        "reach, or the links lead in a circle); nothing is created through it. Pass another path.",
+      undefined,
+      { path, link },
+    );
+  }
 }
 
 /** whether anything is at `path`, a dangling link included */

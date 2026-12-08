@@ -11,13 +11,15 @@ import {
   existsSync,
   linkSync,
   mkdirSync,
+  readdirSync,
   realpathSync,
+  rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { mock, test } from "node:test";
+import { mock, test, type TestContext } from "node:test";
 
 import { replaceTempName } from "@designiq/content-core/replace";
 
@@ -240,6 +242,134 @@ test("a create resolves the deepest existing folder and refuses anything at the 
   assert.equal(gate(root, "processes/dangling.bpmn", "create"), "path/exists", "a dangling link counts");
   assert.equal(gate(root, "processes/notes.md/new.bpmn", "create"), "path/not-a-folder");
   assert.equal(gate(root, "other/new.bpmn", "create"), "path/outside-models");
+});
+
+/** the refusal the gate throws for `path` (a raw error fails the test, as it would reach the caller) */
+function refusalOf(root: string, path: string, intent: GateIntent, kind: "model" | "tests" = "model"): Refusal {
+  try {
+    gatePath(openContentRepo(root), path, { intent, kind });
+  } catch (e) {
+    if (e instanceof Refusal) return e;
+    const { code, syscall } = e as NodeJS.ErrnoException;
+    assert.fail(`${intent} ${kind} ${path}: a raw ${String(code)} from ${String(syscall)}, no refusal`);
+  }
+  return assert.fail(`${intent} ${kind} ${path}: not refused`);
+}
+
+/** what a refusal says (message and facts) that it must not: an absolute path of this machine, an errno */
+function unsafeIn(refusal: Refusal, absolute: readonly string[]): string[] {
+  const said = [refusal.message, ...Object.values(refusal.facts ?? {}).map(String)];
+  return [...absolute, "ENOENT", "ELOOP", "ENOTDIR"].filter((x) => said.some((s) => s.includes(x)));
+}
+
+/**
+ * A link to a file: a symbolic link, which Windows lets only an account with the privilege (or Developer Mode)
+ * create; a junction there takes none, so the folder links below are junctions (elsewhere the type is ignored)
+ */
+function fileLink(t: TestContext, target: string, link: string): boolean {
+  try {
+    symlinkSync(target, link, "file");
+    return true;
+  } catch (e) {
+    if (process.platform !== "win32" || (e as NodeJS.ErrnoException).code !== "EPERM") throw e;
+    t.skip("a symbolic link to a file on Windows needs a privilege this account lacks");
+    return false;
+  }
+}
+
+test("a create through a folder link that leads nowhere is refused as path/symlink, naming the link by its repo path", () => {
+  // where the links once led: outside the repository, and a folder of the models folder that is gone
+  const away = tempDir("designiq-gone-");
+  const root = makeRepo({ "processes/notes.md": "# Notes\n" });
+  mkdirSync(join(root, "processes/a"));
+  symlinkSync(join(away, "gone"), join(root, "processes/gone"), "junction");
+  symlinkSync(join(root, "processes/removed"), join(root, "processes/gone-in"), "junction");
+  symlinkSync(join(away, "gone"), join(root, "processes/a/gone"), "junction");
+  symlinkSync(join(root, "processes/l2"), join(root, "processes/l1"), "junction");
+  symlinkSync(join(root, "processes/l1"), join(root, "processes/l2"), "junction");
+  symlinkSync(join(root, "processes/notes.md/sub"), join(root, "processes/via-file"), "junction");
+  // the models folder itself a link whose folder is gone
+  const bare = makeRepo();
+  rmSync(join(bare, "processes"), { recursive: true });
+  symlinkSync(join(away, "models"), join(bare, "processes"), "junction");
+  const cases: Array<[string, string, string]> = [
+    [root, "processes/gone/new.bpmn", "processes/gone"],
+    [root, "processes/gone-in/new.bpmn", "processes/gone-in"],
+    [root, "processes/a/gone/b/new.bpmn", "processes/a/gone"],
+    [root, "processes/l1/new.bpmn", "processes/l1"],
+    [root, "processes/l1/x/new.bpmn", "processes/l1"],
+    [root, "processes/via-file/new.bpmn", "processes/via-file"],
+    [bare, "processes/new.bpmn", "processes"],
+  ];
+  const absolute = [root, bare, away, realpathSync.native(root), realpathSync.native(bare), realpathSync.native(away)];
+  for (const [repo, model, link] of cases) {
+    for (const kind of ["model", "tests"] as const) {
+      const path = kind === "model" ? model : model.replace(/\.bpmn$/, ".tests.yaml");
+      const refused = refusalOf(repo, path, "create", kind);
+      assert.equal(refused.code, "path/symlink", `create ${kind} ${path}: code`);
+      assert.deepEqual(refused.facts, { path, link }, `create ${kind} ${path}: facts`);
+      assert.equal(
+        refused.message,
+        `Refused: ${link} on the way to ${path} is a link that leads to no folder (its target is missing or out of ` +
+          "reach, or the links lead in a circle); nothing is created through it. Pass another path.",
+        `create ${kind} ${path}: message`,
+      );
+      assert.deepEqual(unsafeIn(refused, absolute), [], `create ${kind} ${path}: no absolute path, no errno`);
+      // a read and a write find no such file, as ever
+      for (const intent of ["read", "write"] as const) {
+        const notFound = refusalOf(repo, path, intent, kind);
+        assert.equal(notFound.code, "path/not-found", `${intent} ${kind} ${path}`);
+        assert.deepEqual(unsafeIn(notFound, absolute), [], `${intent} ${kind} ${path}: no absolute path, no errno`);
+      }
+    }
+  }
+  assert.deepEqual(readdirSync(away), [], "nothing made where a link leads");
+});
+
+test("a link to a file on the way and a link that leads nowhere at the name keep their refusals; a read finds nothing", (t) => {
+  const away = tempDir("designiq-gone-");
+  const root = makeRepo({ "processes/notes.md": "# Notes\n" });
+  if (!fileLink(t, join(root, "processes/notes.md"), join(root, "processes/f"))) return;
+  fileLink(t, join(away, "nowhere.bpmn"), join(root, "processes/out.bpmn"));
+  fileLink(t, join(root, "processes/nowhere.bpmn"), join(root, "processes/new.bpmn"));
+  fileLink(t, join(root, "processes/self.bpmn"), join(root, "processes/self.bpmn"));
+  fileLink(t, join(away, "nowhere.tests.yaml"), join(root, "processes/out.tests.yaml"));
+  const absolute = [root, away, realpathSync.native(root), realpathSync.native(away)];
+  const kindOf = (path: string): "model" | "tests" => (path.endsWith(".tests.yaml") ? "tests" : "model");
+  // path, intent, code and the words of today's refusals, kept
+  type Case = [string, GateIntent, string, string];
+  const cases: Case[] = [
+    ...["processes/f/new.bpmn", "processes/f/x/new.bpmn", "processes/f/new.tests.yaml"].map((path): Case => [
+      path,
+      "create",
+      "path/not-a-folder",
+      `Refused: a folder on the way to ${path} is a file.`,
+    ]),
+    ...["processes/out.bpmn", "processes/new.bpmn", "processes/self.bpmn", "processes/out.tests.yaml"].map(
+      (path): Case => [
+        path,
+        "create",
+        "path/exists",
+        `Refused: ${path} exists already; create_model never replaces a file.`,
+      ],
+    ),
+    ...["processes/f/new.bpmn", "processes/out.bpmn", "processes/new.bpmn", "processes/self.bpmn"].flatMap((path) =>
+      (["read", "write"] as const).map((intent): Case => [
+        path,
+        intent,
+        "path/not-found",
+        `Not found: ${path}. list_models shows the models of this repository.`,
+      ]),
+    ),
+  ];
+  for (const [path, intent, code, message] of cases) {
+    const kind = kindOf(path);
+    const refused = refusalOf(root, path, intent, kind);
+    assert.equal(refused.code, code, `${intent} ${kind} ${path}: code`);
+    assert.equal(refused.message, message, `${intent} ${kind} ${path}: message`);
+    assert.deepEqual(unsafeIn(refused, absolute), [], `${intent} ${kind} ${path}: no absolute path, no errno`);
+  }
+  assert.deepEqual(readdirSync(away), [], "nothing made where a link leads");
 });
 
 test("messages echo the caller's path and the server's own words only", () => {
