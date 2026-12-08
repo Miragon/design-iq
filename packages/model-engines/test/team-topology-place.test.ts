@@ -1658,13 +1658,14 @@ function everyBlock(format: readonly string[] | undefined, blocks: number, line:
 
 /**
  * K13's bound (docs/local-designiq-phase-2.md G9), with the kit's factor for
- * windows-latest (kitBoundOn). PR 3 set 2 s from the Context Map's slowest CI
- * runner, about twice its time. A Team Topology attempt does more on a text of
- * that size: the schema model's parse, and the ends of the interactions read
- * by the engine, the validator and the safety net. With the whole suite
- * running, its slowest attempt took 1,503 ms on the machine this was written
- * on, where the Context Map's took 928 ms; 2 s would leave a loaded run there
- * no room. The bound is about twice that time.
+ * windows-latest (kitBoundOn). A Team Topology attempt does more on a text of
+ * that size than a Context Map's: the schema model's parse, and the ends of
+ * the interactions read by the engine, the validator and the safety net. This
+ * PR's first CI run measured its slowest attempt (the new column with E19) at
+ * 1,196 ms on ubuntu-latest and 1,079 ms on windows-latest, the Context Map's
+ * at 1,048 and 985 ms; with the whole suite running on a loaded machine it
+ * took up to 1,610 ms, where 2 s would leave no room. The bound is about twice
+ * that time.
  */
 const K13_BOUND_MS = 3_000;
 
