@@ -1,0 +1,232 @@
+/**
+ * G9 (docs/local-designiq-phase-2.md): while one edit_model or layout_model
+ * attempt runs on a model near the size cap, designIQ local's stdio server keeps
+ * answering. The registered engines and their gate, and the store's save gate on
+ * the write, run in a worker thread (@designiq/model-engines/node WorkerRunner,
+ * src/server.ts), so the server's own thread is never blocked longer than G9's
+ * bound (kitBoundOn of the engine kit: 2 s, on windows-latest 2.5 times that) and
+ * MCP requests, pings and the modelers' widget calls get their answers in the
+ * meantime.
+ *
+ * The server is started as the plugin starts it (node src/server.ts over stdio)
+ * on a temp copy of process-documentation with a board and a value chain near the
+ * size cap. While an attempt runs, the client pings it over and over; the longest
+ * round trip is the longest the server's event loop stood still. What the server
+ * still does on its own thread (the read, the outline ids of the text before and
+ * after, the write) is part of what is measured. The measured times are printed
+ * as diagnostics. Part of test:portable: it holds on Windows, with kitBoundOn's
+ * factor.
+ *
+ * A failing assertion names the case and the times, never a file's text.
+ */
+import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+
+import { docCodecForPath } from "@designiq/notations/codecs";
+
+import { KIT_BOUND_MS, KIT_MAX_DOC_BYTES, kitBoundOn } from "../../../packages/model-engines/test/engine-kit.ts";
+import { exampleCopy, type Recorded, Session, type ToolAnswer } from "./mcp-session.ts";
+
+const BOARD = "processes/large.board";
+const CHAIN = "processes/large.vc.json";
+/** G9 on this runner */
+const BOUND_MS = kitBoundOn(KIT_BOUND_MS);
+/** the client's pause between two pings */
+const PING_GAP_MS = 10;
+
+type Attrs = Record<string, unknown>;
+
+/** `build(n)` for the largest n whose text stays within `share` of the size cap, by the bytes of one more element */
+function nearCap(build: (n: number) => string, share: number, sample: number): string {
+  const per = (Buffer.byteLength(build(sample * 2)) - Buffer.byteLength(build(sample))) / sample;
+  const base = Buffer.byteLength(build(0));
+  return build(Math.floor((KIT_MAX_DOC_BYTES * share - base) / per));
+}
+
+/**
+ * A board of notes in rows of 200, about 95 % of the size cap, every second note
+ * over half of the one before it: tidy moves half the notes (the engine kit's
+ * costliest tidy near the cap, engine-kit-board.test.ts "K13 timings").
+ */
+function largeBoard(): string {
+  const codec = docCodecForPath(BOARD);
+  assert.ok(codec, "a board has its codec");
+  return nearCap(
+    (n) => {
+      const elements: Record<string, Attrs> = {};
+      for (let i = 0; i < n; i++) {
+        const c = i % 200;
+        const id = `n_${String(i).padStart(8, "0")}`;
+        elements[id] = {
+          kind: "node",
+          type: "text",
+          text: `Note ${id} of the large board.`,
+          x: 100_000 + Math.floor(c / 2) * 720 + (c % 2) * 200,
+          y: 100_000 + Math.floor(i / 200) * 240,
+          width: 280,
+          height: 160,
+          z: "a",
+        };
+      }
+      return codec.encode({ elements, meta: { title: "Large", version: 1 } });
+    },
+    0.95,
+    1_000,
+  );
+}
+
+const stepId = (prefix: string, i: number): string => `${prefix}-${String(i).padStart(6, "0")}`;
+
+/**
+ * Rows of 40 steps in sequence, every third with a sub-step and its org unit,
+ * about 93 % of the size cap (engine-kit-value-chain.test.ts's large chain): a
+ * splice after the first step pushes nearly every element and routes its
+ * connections, a redraw lays the whole chain out anew.
+ */
+function largeChain(): string {
+  const box = (x: number, y: number, width: number) => ({ x, y, width, height: 60 });
+  const route = (x1: number, y1: number, x2: number, y2: number) => [
+    { x: x1, y: y1 },
+    { x: x2, y: y2 },
+  ];
+  return nearCap(
+    (n) => {
+      const elements: Attrs[] = [];
+      const connections: Attrs[] = [];
+      for (let i = 0; i < n; i++) {
+        const x = 40 + (i % 40) * 220;
+        const y = 40 + Math.floor(i / 40) * 400;
+        const step = stepId("step", i);
+        elements.push({ id: step, elementType: "step", name: `Step ${i} of the large chain`, bounds: box(x, y, 160) });
+        if (i % 40 > 0) {
+          connections.push({
+            id: `seq-${i}`,
+            connectionType: "sequence",
+            source: stepId("step", i - 1),
+            target: step,
+            waypoints: route(x - 60, y + 30, x + 30, y + 30),
+          });
+        }
+        if (i % 3 !== 0) continue;
+        const sub = stepId("sub", i);
+        const org = stepId("org", i);
+        elements.push({ id: sub, elementType: "step", name: sub, bounds: box(x, y + 120, 160) });
+        elements.push({ id: org, elementType: "orgUnit", name: org, bounds: box(x + 15, y + 240, 130) });
+        connections.push(
+          {
+            id: `hier-${i}`,
+            connectionType: "hierarchy",
+            source: step,
+            target: sub,
+            waypoints: route(x + 80, y + 60, x + 80, y + 120),
+          },
+          {
+            id: `assign-${i}`,
+            connectionType: "assignment",
+            source: sub,
+            target: org,
+            waypoints: route(x + 80, y + 180, x + 80, y + 240),
+          },
+        );
+      }
+      return `${JSON.stringify({ schemaVersion: 1, meta: { name: "Large" }, elements, connections }, null, 2)}\n`;
+    },
+    0.93,
+    600,
+  );
+}
+
+const recorded: Recorded[] = [];
+let s: Session;
+
+before(async () => {
+  const content = exampleCopy();
+  for (const [path, text] of [
+    [BOARD, largeBoard()],
+    [CHAIN, largeChain()],
+  ] as const) {
+    const bytes = Buffer.byteLength(text);
+    assert.ok(bytes > KIT_MAX_DOC_BYTES * 0.9 && bytes <= KIT_MAX_DOC_BYTES, `${path} lies near the cap`);
+    writeFileSync(join(content, path), text);
+  }
+  s = await Session.open("stall", recorded, { kind: "plugin", env: { DESIGNIQ_ROOT: content } });
+  // the folder is found on the first call: not part of what is measured
+  assert.equal((await s.call("list_models")).isError, false, "list_models answered");
+});
+
+after(async () => {
+  await s?.close().catch(() => undefined);
+});
+
+/** `call` on the server while the client pings it: the answer, the call's time and the longest ping round trip */
+async function whileRunning(
+  call: () => Promise<ToolAnswer>,
+): Promise<{ answer: ToolAnswer; ms: number; longest: number; pings: number }> {
+  let done = false;
+  let longest = 0;
+  let pings = 0;
+  const started = performance.now();
+  const running = call().finally(() => {
+    done = true;
+  });
+  while (!done) {
+    const sent = performance.now();
+    await s.client.ping();
+    longest = Math.max(longest, performance.now() - sent);
+    pings++;
+    await new Promise((resolve) => setTimeout(resolve, PING_GAP_MS));
+  }
+  const answer = await running;
+  return { answer, ms: performance.now() - started, longest, pings };
+}
+
+const CASES: [string, () => Promise<ToolAnswer>][] = [
+  [
+    "edit_model on the board: a note and an arrow to it",
+    () =>
+      s.call("edit_model", {
+        path: BOARD,
+        ops: [
+          { op: "add", kind: "note", text: "Large", as: "$large" },
+          { op: "connect", source: "n_00000000", target: "$large", label: "feeds" },
+        ],
+      }),
+  ],
+  ["layout_model on the board: tidy moves half the notes", () => s.call("layout_model", { path: BOARD, mode: "tidy" })],
+  [
+    "edit_model on the value chain: three steps spliced in after the first, a step moved before it",
+    () =>
+      s.call("edit_model", {
+        path: CHAIN,
+        ops: [
+          { op: "add", kind: "step", name: "Large 1", after: stepId("step", 0) },
+          { op: "add", kind: "step", name: "Large 2", after: stepId("step", 0) },
+          { op: "add", kind: "step", name: "Large 3", after: stepId("step", 0) },
+          { op: "move", ids: [stepId("step", 3)], before: stepId("step", 0) },
+        ],
+      }),
+  ],
+  [
+    "layout_model on the value chain: redraw lays it out anew",
+    () => s.call("layout_model", { path: CHAIN, mode: "redraw" }),
+  ],
+];
+
+for (const [what, call] of CASES) {
+  test(`G9: the server answers pings while it runs ${what}`, async (t) => {
+    const { answer, ms, longest, pings } = await whileRunning(call);
+    t.diagnostic(
+      `G9 ${process.platform}: ${what}: ${Math.round(ms)} ms, the longest ping ${Math.round(longest)} ms ` +
+        `of ${pings} (the bound: ${BOUND_MS} ms)`,
+    );
+    assert.equal(answer.isError, false, `${what}: answered (${String(answer.structured?.code ?? "")})`);
+    assert.equal(answer.structured?.written, true, `${what}: written`);
+    assert.ok(pings > 1, `${what}: the client pinged while it ran`);
+    assert.ok(
+      longest < BOUND_MS,
+      `${what}: the server stood still for ${Math.round(longest)} ms, the bound is ${BOUND_MS} ms`,
+    );
+  });
+}

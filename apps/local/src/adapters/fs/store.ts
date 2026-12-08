@@ -17,7 +17,9 @@
  *   4. the content checks of @designiq/content-core (contentGate): a structured
  *      notation's strict read whatever `lint` says, then the validator, whose
  *      ERRORs refuse unless `lint` is "warn" ("block" is the default: AI edits;
- *      the widgets save with "warn")
+ *      the widgets save with "warn"). They run where the store's gate runs them:
+ *      on this thread by default, in the change worker when the server hands the
+ *      store that one (FileStoreOptions.gate, src/server.ts; G9)
  *   5. compare-and-set: the disk's version against the caller's baseVersion
  *   6. replaceFile with fsync, the exact mode and a second hash of the target right
  *      before the rename; the new version is the hash of the text written, never
@@ -63,9 +65,25 @@ import { type GatedFile, gatePath } from "./path-gate.ts";
 /** the Live Host's default document cap (LIVE_MAX_DOC_BYTES) */
 export const MAX_DOC_BYTES = 8_000_000;
 
+/**
+ * The content checks of a save (step 4): content-core's contentGate with the
+ * path's codec, its refs read only if the checks ask for them. On this thread by
+ * default; designIQ local's server hands the store the change worker's
+ * (@designiq/model-engines/node WorkerRunner.contentGate), which answers the same.
+ */
+export type SaveGate = (
+  text: string,
+  request: { path: string; lint: Lint; refs: () => Promise<RefContext> },
+) => ReturnType<typeof contentGate>;
+
+/** contentGate on this thread */
+const inlineGate: SaveGate = (text, request) => contentGate(text, { ...request, codec: docCodecForPath(request.path) });
+
 export interface FileStoreOptions {
   /** the size cap of a save, in UTF-8 bytes */
   readonly maxBytes?: number;
+  /** where the content checks run: contentGate on this thread by default */
+  readonly gate?: SaveGate;
   /** the lock's timings (tests) */
   readonly lock?: LockOptions;
   /** process.platform by default; on "win32" a rename another program refuses is retried, a lock create Windows
@@ -117,9 +135,11 @@ export class FileContentStore implements ContentStore {
   readonly #maxBytes: number;
   readonly #lock: LockOptions;
   readonly #platform: string;
+  readonly #saveGate: SaveGate;
 
   constructor(options: FileStoreOptions = {}) {
     this.#maxBytes = options.maxBytes ?? MAX_DOC_BYTES;
+    this.#saveGate = options.gate ?? inlineGate;
     this.#platform = options.platform ?? process.platform;
     this.#lock = { platform: this.#platform, ...options.lock };
   }
@@ -342,7 +362,7 @@ export class FileContentStore implements ContentStore {
   }
 
   #gate(repo: ContentRepo, path: string, text: string, lint: Lint) {
-    return contentGate(text, { path, lint, codec: docCodecForPath(path), refs: () => this.refContext(repo) });
+    return this.#saveGate(text, { path, lint, refs: () => this.refContext(repo) });
   }
 
   /**

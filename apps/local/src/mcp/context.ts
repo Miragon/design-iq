@@ -78,8 +78,10 @@ export interface ServerDeps {
    * thread, @designiq/model-engines BpmnEngine): get_outline, edit_model and
    * layout_model on a BPMN process run on it; its worker starts with the first BPMN
    * call, and src/server.ts ends it on exit. `runner`: where the registered engines
-   * of the other notations run (an InlineRunner over the registry). `registry`: the
-   * engines edit_model, layout_model and describe_operations know, the shipped
+   * of the other notations and their gate run (src/server.ts: the change worker,
+   * @designiq/model-engines WorkerRunner, a worker thread that runs the shipped
+   * registry; a test: an InlineRunner over its own). `registry`: the engines
+   * edit_model, layout_model and describe_operations know, the shipped
    * @designiq/model-engines/engines ENGINES unless a test hands in its own.
    */
   readonly engines: {

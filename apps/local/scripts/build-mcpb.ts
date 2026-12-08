@@ -12,6 +12,7 @@
  *   mcpb/icon.png, icon-*.png     the icon at 512, 64, 128 and 256 pixels, from apps/local/assets
  *   mcpb/server/index.js          src/server.ts as one CommonJS file for Node 20 and later
  *   mcpb/server/engine-worker.js  the BPMN engine's worker thread, its own entry
+ *   mcpb/server/change-worker.js  the change worker: the registered engines and their gate, its own entry
  *   mcpb/server/package.json      {"type": "commonjs"}, whatever package.json sits above
  *   mcpb/server/widgets/*.html    the seven MCP-App widgets, copied from apps/web/dist
  *   design-iq-local.mcpb          the staging folder, its manifest validated by @anthropic-ai/mcpb
@@ -23,14 +24,15 @@
  * disk's modes instead; its unpackExtension reads the packed file back before the hash
  * is written.
  *
- * build-plugin-zip.ts ships the three files of mcpb/server in the plugin zip too.
+ * build-plugin-zip.ts ships the four files of mcpb/server in the plugin zip too.
  *
  * process.env.NODE_ENV is "production" in the bundle, so @designiq/decisions carries
  * inferno's production build, which prints nothing on stdout (stdout is the
- * protocol). The worker's file name reaches the server as a build-time constant
- * (DESIGNIQ_BUNDLED_ENGINE_WORKER, read in src/server.ts), which hands it to the
- * engine's workerUrl option. The manifest's tool list is what the built bundle
- * answers on tools/list, without the app-only tools.
+ * protocol). Each worker's file name reaches the server as a build-time constant
+ * (DESIGNIQ_BUNDLED_ENGINE_WORKER and DESIGNIQ_BUNDLED_CHANGE_WORKER, read in
+ * src/server.ts), which hands it to its runner's workerUrl option (BpmnEngine,
+ * WorkerRunner). The manifest's tool list is what the built bundle answers on
+ * tools/list, without the app-only tools.
  *
  * This is a build script, not part of the server: it prints its report on stdout.
  * `pnpm build` does not run it, because it needs apps/web's build output.
@@ -78,6 +80,7 @@ const WEB_DIST = resolve(APP, "../web/dist");
 const WEB_WIDGET_SOURCES = resolve(APP, "../web/src/mcp-app");
 const BOOT_MARKER = '"__DESIGNIQ_BOOT__"';
 const WORKER_FILE = "engine-worker.js";
+const CHANGE_WORKER_FILE = "change-worker.js";
 const MCPB_VERSION = "2.1.2";
 const MANIFEST_SCHEMA =
   "https://raw.githubusercontent.com/modelcontextprotocol/mcpb/main/schemas/mcpb-manifest-v0.3.schema.json";
@@ -121,13 +124,18 @@ if (noIcon.length > 0) {
   fail(`apps/local/assets lacks ${noIcon.join(", ")}: pnpm --filter @miragon/design-iq-local build:icon writes them`);
 }
 
-// ── 2. the bundle: the server and the BPMN worker as two entries ────────────
+// ── 2. the bundle: the server and its two workers as three entries ──────────
 
 /** the worker next to @designiq/model-engines' engine (bpmn/engine.ts loads it by URL) */
 const workerSource = fileURLToPath(
   new URL("./bpmn/engine-worker.ts", import.meta.resolve("@designiq/model-engines/node")),
 );
 if (!existsSync(workerSource)) fail(`the BPMN engine's worker is not at ${workerSource}`);
+/** the change worker next to @designiq/model-engines' WorkerRunner (worker/runner.ts loads it by URL) */
+const changeWorkerSource = fileURLToPath(
+  new URL("./worker/change-worker.ts", import.meta.resolve("@designiq/model-engines/node")),
+);
+if (!existsSync(changeWorkerSource)) fail(`the change worker is not at ${changeWorkerSource}`);
 
 rmSync(STAGE, { recursive: true, force: true });
 rmSync(OUT, { force: true });
@@ -135,7 +143,11 @@ rmSync(`${OUT}.sha256`, { force: true });
 mkdirSync(WIDGETS_DIR, { recursive: true });
 
 const result = await build({
-  entryPoints: { index: join(APP, "src/server.ts"), "engine-worker": workerSource },
+  entryPoints: {
+    index: join(APP, "src/server.ts"),
+    "engine-worker": workerSource,
+    "change-worker": changeWorkerSource,
+  },
   outdir: SERVER_DIR,
   bundle: true,
   platform: "node",
@@ -144,7 +156,8 @@ const result = await build({
   define: {
     "process.env.NODE_ENV": JSON.stringify("production"),
     DESIGNIQ_BUNDLED_ENGINE_WORKER: JSON.stringify(WORKER_FILE),
-    // CommonJS has no import.meta: the engine resolves its default worker URL from it at load
+    DESIGNIQ_BUNDLED_CHANGE_WORKER: JSON.stringify(CHANGE_WORKER_FILE),
+    // CommonJS has no import.meta: each runner resolves its default worker URL from it at load
     "import.meta.url": "__designiq_import_meta_url",
   },
   banner: { js: 'var __designiq_import_meta_url = require("node:url").pathToFileURL(__filename).href;' },

@@ -4,7 +4,8 @@
  * file whose bytes would not survive is refused untouched, the mode and a symlink
  * survive, a stale baseVersion is the Live Host's conflict, a gate refusal leaves
  * the file as it was, a Wardley map's untouched lines stay as written, and the
- * returned token is the hash of what is on disk.
+ * returned token is the hash of what is on disk. A store handed a gate (designIQ
+ * local's server hands it the change worker's) runs its content checks through it.
  */
 import assert from "node:assert/strict";
 import fs, {
@@ -21,10 +22,12 @@ import fsp from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { baseVersionOf } from "@designiq/content-core";
+import { baseVersionOf, contentGate } from "@designiq/content-core";
+import { docCodecForPath } from "@designiq/notations/codecs";
 import { templateFor } from "@designiq/notations/templates";
 import { parseDSL, serializeDSL } from "@miragon/wardley-dsl";
 
+import type { FileStoreOptions } from "../src/adapters/fs/store.ts";
 import { Refusal } from "../src/domain/refusal.ts";
 import { startContenders } from "./contenders.ts";
 import { bpmnProcess, canary, contextFor, makeRepo } from "./fixtures.ts";
@@ -424,4 +427,39 @@ test("elsewhere a refused rename is no busy file: it is thrown after one try, as
   refused.restore();
   assert.equal(refused.calls(), 1);
   assert.equal(readFileSync(join(root, PATH), "utf8"), bpmnProcess());
+});
+
+test("a store handed a gate runs every content check through it: save, check and create, with path, lint and refs", async () => {
+  const root = makeRepo({ [PATH]: bpmnProcess() });
+  const calls: { path: string; lint: string | undefined; folder: string | undefined }[] = [];
+  const gate: NonNullable<FileStoreOptions["gate"]> = async (text, request) => {
+    calls.push({ path: request.path, lint: request.lint, folder: (await request.refs()).modelsFolder });
+    return contentGate(text, { ...request, codec: docCodecForPath(request.path) });
+  };
+  const { store, repo } = contextFor(root, { gate });
+  const read = await store.read(repo, PATH);
+  assert.equal((await store.check(repo, PATH, { content: bpmnProcess("order", "Checked") })).ok, true);
+  const saved = await store.save(repo, PATH, {
+    content: bpmnProcess("order", "Saved"),
+    baseVersion: read.baseVersion,
+    lint: "warn",
+  });
+  assert.equal(saved.ok, true);
+  assert.equal((await store.create(repo, "processes/new.bpmn", bpmnProcess("new", "New"))).ok, true);
+  assert.deepEqual(calls, [
+    { path: PATH, lint: "block", folder: "processes" },
+    { path: PATH, lint: "warn", folder: "processes" },
+    { path: "processes/new.bpmn", lint: "block", folder: "processes" },
+  ]);
+
+  // the gate's refusal is the store's, and the file stays as it was
+  const refused = { ok: false as const, code: "content/invalid-model", status: 422, message: "the gate refused it" };
+  const refusing = contextFor(root, { gate: async () => refused });
+  const now = await refusing.store.read(refusing.repo, PATH);
+  const out = await refusing.store.save(refusing.repo, PATH, {
+    content: bpmnProcess("order", "Refused"),
+    baseVersion: now.baseVersion,
+  });
+  assert.deepEqual(out, { ok: false, refused });
+  assert.equal(readFileSync(join(root, PATH), "utf8"), bpmnProcess("order", "Saved"));
 });

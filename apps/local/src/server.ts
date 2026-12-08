@@ -31,18 +31,20 @@
  * to stderr, one prefixed line per entry, never file text or the widget key.
  *
  * The BPMN engine (one per process) starts its worker thread with the first BPMN
- * call and is ended when the client closes the connection or on SIGINT and SIGTERM.
- * The registered engines of the other notations (@designiq/model-engines/engines)
- * run inline, on this thread: a single-user stdio server.
+ * call; the registered engines of the other notations (@designiq/model-engines/engines)
+ * and the gate around them run in a worker thread of their own (WorkerRunner, the
+ * change worker), and so does the store's save gate on every save, the worker
+ * started with the first of them, so an attempt or a save near the size cap does
+ * not keep this thread from answering (docs/local-designiq-phase-2.md, G9). Both
+ * are ended when the client closes the connection or on SIGINT and SIGTERM.
  */
 import { homedir } from "node:os";
 import path, { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { WIDGET_FILES } from "@designiq/mcp-kit/widgets";
-import { InlineRunner } from "@designiq/model-engines";
 import { ENGINES } from "@designiq/model-engines/engines";
-import { BpmnEngine } from "@designiq/model-engines/node";
+import { BpmnEngine, WorkerRunner } from "@designiq/model-engines/node";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 
 import manifest from "../package.json" with { type: "json" };
@@ -72,6 +74,11 @@ const HERE = typeof __dirname === "string" ? __dirname : dirname(fileURLToPath(i
 declare const DESIGNIQ_BUNDLED_ENGINE_WORKER: string | undefined;
 const BUNDLED_ENGINE_WORKER =
   typeof DESIGNIQ_BUNDLED_ENGINE_WORKER === "string" ? join(HERE, DESIGNIQ_BUNDLED_ENGINE_WORKER) : undefined;
+/** likewise the bundled change worker (the registered engines' thread); undefined when run from source, where
+ *  the runner takes the one next to its module (@designiq/model-engines CHANGE_WORKER_URL) */
+declare const DESIGNIQ_BUNDLED_CHANGE_WORKER: string | undefined;
+const BUNDLED_CHANGE_WORKER =
+  typeof DESIGNIQ_BUNDLED_CHANGE_WORKER === "string" ? join(HERE, DESIGNIQ_BUNDLED_CHANGE_WORKER) : undefined;
 
 interface Options {
   readonly command: "serve" | "rotate-key";
@@ -182,11 +189,18 @@ async function main(): Promise<void> {
   // one engine per process; its worker thread starts with the first BPMN call
   const engineWorker = opts.engineWorker ?? BUNDLED_ENGINE_WORKER;
   const bpmnEngine = new BpmnEngine(engineWorker ? { workerUrl: pathToFileURL(resolve(engineWorker)) } : {});
+  // the registered engines and their gate: one worker thread, started with the first change of such a model
+  const changeRunner = new WorkerRunner(
+    BUNDLED_CHANGE_WORKER ? { workerUrl: pathToFileURL(BUNDLED_CHANGE_WORKER) } : {},
+  );
   let closing = false;
   const closeEngine = async (): Promise<void> => {
     if (closing) return;
     closing = true;
-    await bpmnEngine.close().catch((e: unknown) => log(unexpectedLine("BPMN engine close", e)));
+    await Promise.all([
+      bpmnEngine.close().catch((e: unknown) => log(unexpectedLine("BPMN engine close", e))),
+      changeRunner.close().catch((e: unknown) => log(unexpectedLine("model engine close", e))),
+    ]);
   };
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.once(signal, () => {
@@ -225,10 +239,14 @@ async function main(): Promise<void> {
       caseInsensitive: caseInsensitive(process.platform),
       recents: fsRecents(stateFile(placesInput), log, { platform: process.platform }),
     },
-    store: new FileContentStore({ platform: process.platform }),
+    // the save gate in the change worker too: near the cap it is a board's longest step on this thread (G9)
+    store: new FileContentStore({
+      platform: process.platform,
+      gate: (text, request) => changeRunner.contentGate(text, request),
+    }),
     repoInit: fsRepoInit,
     importSource: fsImportSource({ caseInsensitive: caseInsensitive(process.platform) }),
-    engines: { bpmn: bpmnEngine, runner: new InlineRunner(ENGINES) },
+    engines: { bpmn: bpmnEngine, runner: changeRunner, registry: ENGINES },
     ...(widgets ? { widgets } : {}),
     log,
     debug,
