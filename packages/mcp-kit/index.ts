@@ -64,6 +64,61 @@ export function unwrapToolResult<T>(
   return JSON.parse(text) as T;
 }
 
+/**
+ * One answer of a read that may come in parts: designIQ local answers a model
+ * near the size cap in parts (get_model_content, LocalContentWire), each well
+ * inside what an MCP client's stdio reader takes in one message. `content` is
+ * the part's text, `next` where the next part starts (UTF-16 code units into
+ * the text), absent on the last part. A server that answers the whole text at
+ * once (the Live Host) never sets `next`.
+ */
+export interface TextPart {
+  content: string;
+  baseVersion: string;
+  next?: number;
+}
+
+/** how often a read in parts starts over when the text changed between two of its parts, before it gives up */
+export const PART_READ_RESTARTS = 3;
+
+/**
+ * The whole text of a read that may come in parts. `read(undefined, undefined)`
+ * asks for the first part, `read(from, first)` for the part that starts at
+ * `from` of the text whose first part was `first` (its repo names the folder for
+ * the rest). An answer without `next` is returned as it came. A part of another
+ * version than the first's means the text changed in between: the read starts
+ * over, at most PART_READ_RESTARTS times, and then throws. A `next` that does
+ * not move past the part's start is refused rather than asked for again.
+ */
+export async function readInParts<T extends TextPart>(
+  read: (from: number | undefined, first: T | undefined) => Promise<T>,
+): Promise<Omit<T, "next">> {
+  for (let attempt = 0; attempt <= PART_READ_RESTARTS; attempt++) {
+    const first = await read(undefined, undefined);
+    if (first.next === undefined) return first;
+    const parts = [first.content];
+    let from = 0;
+    let next: number | undefined = first.next;
+    let changed = false;
+    while (next !== undefined) {
+      if (!Number.isInteger(next) || next <= from)
+        throw new Error("The model's text came in a part that does not move on.");
+      from = next;
+      const part = await read(from, first);
+      if (part.baseVersion !== first.baseVersion) {
+        changed = true;
+        break;
+      }
+      parts.push(part.content);
+      next = part.next;
+    }
+    if (changed) continue;
+    const { next: _last, ...whole } = first;
+    return { ...whole, content: parts.join("") };
+  }
+  throw new Error("The model kept changing while it loaded. Open it again.");
+}
+
 /** "capability absent on this host" (hide the UI) vs a real tool error (show
  *  it). There is no tools/list over the MCP-App bridge, so absence is detected
  *  on the first call — by the host's not-found message naming the tool. */
