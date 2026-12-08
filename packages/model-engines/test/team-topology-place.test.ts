@@ -879,6 +879,62 @@ test("tidy refuses when separating the teams would part a pair, naming it and th
   assert.match(e.message, /edit_model/, "the host's tool to move a team with first");
 });
 
+test("tidy moves a team the smallest way off its overlap that keeps every pair: the platform dragged into the row goes back down", async () => {
+  // sample.tt with the platform dragged 60 up, 6 into Discovery and Checkout: sideways it would part both its pairs
+  const dragged = parsed(SAMPLE);
+  dragged.nodes.find((t) => t.id === "team_platform")!.position.y -= 60;
+  const text = serializeDocument(dragged);
+  assert.deepEqual(pairs(parsed(text)), pairs(parsed(SAMPLE)), "the interactions still sit on their pairs");
+  const out = await layout(text, "tidy");
+  assert.deepEqual(out.report.format, ["moved team_platform down, off its overlap with team_discovery"]);
+  assert.equal(out.text, SAMPLE, "back where the modeler drew it, 54 below the stream-aligned teams");
+});
+
+test("tidy in lanes: a team dragged onto the end of a lane goes back beside it, not down through the lanes", async () => {
+  // ride-hailing.tt with Pricing dragged 80 left and 51 down, onto Booking and Payments
+  const dragged = parsed(RIDE_HAILING);
+  dragged.nodes.find((t) => t.id === "team_pricing")!.position = { x: 800, y: 300 };
+  const text = serializeDocument(dragged);
+  assert.deepEqual(pairs(parsed(text)), pairs(parsed(RIDE_HAILING)), "the interactions still sit on their pairs");
+  assert.equal(arrangementOf(parsed(text).nodes).orientation, "lanes");
+  const out = await layout(text, "tidy");
+  assert.deepEqual(out.report.format, [
+    "moved team_pricing right, off its overlap with team_booking",
+    "re-seated int_booking_pricing on team_booking and team_pricing",
+    "moved ann_pricing_handover with int_booking_pricing",
+  ]);
+  const doc = parsed(out.text);
+  assert.deepEqual(
+    boxes(doc).get("team_pricing"),
+    { x: 880, y: 300, width: 170, height: 150 },
+    "60 right of the lanes",
+  );
+  assert.deepEqual(boxes(doc).get("int_booking_pricing"), { x: 794, y: 300, width: 112, height: 72 });
+  assert.deepEqual(boxes(doc).get("ann_pricing_handover"), { x: 880, y: 435, width: 200, height: 64 });
+  assert.deepEqual(pairs(doc), pairs(parsed(RIDE_HAILING)), "every pair kept");
+  assert.equal(teamOverlaps(doc).size, 0);
+  for (const id of ["team_onboarding", "team_booking", "team_payments", "team_platform", "team_security"]) {
+    assert.deepEqual(boxes(doc).get(id), boxes(parsed(RIDE_HAILING)).get(id), `${id} stays`);
+  }
+  assertNamed("tidy in lanes", parsed(text), doc, out.report.format ?? []);
+
+  // Booking dragged 35 down onto Payments, every interaction still seated: Payments, next in reading order, goes
+  // down, the smallest way that keeps the platform's pair (sideways it would leave the platform, up past the lanes)
+  const lane = parsed(RIDE_HAILING);
+  lane.nodes.find((t) => t.id === "team_booking")!.position.y += 35;
+  const laneText = serializeDocument(lane);
+  assert.deepEqual(pairs(parsed(laneText)), pairs(parsed(RIDE_HAILING)));
+  const down = await layout(laneText, "tidy");
+  assert.deepEqual(down.report.format, [
+    "moved team_payments down, off its overlap with team_booking",
+    "re-seated int_platform_payments on team_payments and team_platform",
+  ]);
+  const downDoc = parsed(down.text);
+  assert.deepEqual(boxes(downDoc).get("team_payments"), { x: 220, y: 437, width: 600, height: 96 }, "30 below Booking");
+  assert.deepEqual(pairs(downDoc), pairs(parsed(RIDE_HAILING)), "every pair kept");
+  assert.equal(teamOverlaps(downDoc).size, 0);
+});
+
 test("an interaction that connects no pair: a change that would connect it says so, and that a person places it", async () => {
   // sample.tt with Checkout dragged 100 left onto Discovery: int_checkout_fraud sits on Fraud Detection alone
   const dragged = parsed(SAMPLE);

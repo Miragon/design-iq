@@ -10,9 +10,13 @@
  *   note; one seated where its teams do not face each other stays as it is. On a
  *   modeler-made file every interaction sits on its seat already, so `repair`
  *   writes the bytes it read (K-TT).
- * - **tidy** separates overlapping teams in reading order along the
- *   arrangement (columns: right, 60 apart; lanes: down, 30 apart), then moves an
- *   interaction with its teams when both moved alike, or re-seats it.
+ * - **tidy** separates overlapping teams in reading order, each the smallest
+ *   way off the teams it overlaps (right, down, left or up, the house gap
+ *   apart: 60 beside, 54 below in columns, 30 in lanes) that keeps every pair
+ *   of its own facing, covers no other interaction and runs into no team it
+ *   did not overlap; where no way does, along the arrangement (columns:
+ *   right; lanes: down), for the final check to refuse. Then an interaction
+ *   moves with its teams when both moved alike, or is re-seated.
  * - **redraw** draws the detected arrangement again: the stream-aligned teams as
  *   columns or lanes from where the first one stands (in columns a team an
  *   enabling team works with first, one with a complicated-subsystem team last;
@@ -27,7 +31,7 @@ import type { InteractionEnds } from "@designiq/notations/team-topology";
 import type { TeamNode, TeamType, TtDocument } from "@miragon/team-topologies-schema-model";
 
 import { EngineRefusal, type ToolWords } from "../core/contract.ts";
-import { type Rect, RectIndex, SWEEP_TRIES, within } from "../kit/geometry.ts";
+import { overlaps, type Rect, RectIndex, SWEEP_TRIES, within } from "../kit/geometry.ts";
 import { cut, idList } from "../kit/report.ts";
 import {
   arrangementOf,
@@ -44,6 +48,7 @@ import {
   right,
   roundedLine,
   sameEnds,
+  seatOf,
   seatOn,
   SIDE_GAP,
   STACK_GAP,
@@ -221,32 +226,117 @@ function follow(
   return format;
 }
 
-/** tidy: overlapping teams apart along the arrangement, in reading order; their interactions follow */
+/** the ways tidy tries to move a team off its overlaps, the arrangement's own first: the order breaks a tie */
+const TIDY_WAYS: Readonly<Record<"columns" | "lanes", readonly Direction[]>> = {
+  columns: ["right", "down", "left", "up"],
+  lanes: ["down", "right", "up", "left"],
+};
+
+/**
+ * tidy: overlapping teams apart in reading order, each the smallest way that
+ * keeps its pairs (else along the arrangement); their interactions follow
+ */
 export function tidy(doc: TtDocument, before: ReadonlyMap<string, InteractionEnds>, words: ToolWords): LayoutResult {
-  const columns = arrangementOf(doc.nodes).orientation === "columns";
+  const orientation = arrangementOf(doc.nodes).orientation;
+  const columns = orientation === "columns";
   const was = new Map(doc.nodes.map((t) => [t.id, rectOf(t)]));
   const reading = [...doc.nodes].sort((a, b) =>
     columns
       ? a.position.x - b.position.x || a.position.y - b.position.y || byId(a, b)
       : a.position.y - b.position.y || a.position.x - b.position.x || byId(a, b),
   );
+  const teams = new Map(doc.nodes.map((t) => [t.id, t]));
+  /** the teams separated so far, at their new places; the others wait where they were read */
   const kept = new RectIndex<TeamNode>();
+  const waiting = new RectIndex<TeamNode>();
+  for (const t of doc.nodes) waiting.add(rectOf(t), t);
+  const done = new Set<string>();
+  const interactions = new RectIndex<string>();
+  for (const i of doc.interactions) interactions.add(rectOf(i), i.id);
+  /** each team's interactions with a pair, as read */
+  const own = new Map<string, { id: string; size: Rect; ends: InteractionEnds }[]>();
+  for (const i of doc.interactions) {
+    const ends = before.get(i.id);
+    if (ends?.between === undefined) continue;
+    for (const t of new Set(ends.between)) {
+      const list = own.get(t) ?? [];
+      list.push({ id: i.id, size: rectOf(i), ends });
+      own.set(t, list);
+    }
+  }
+  const boxNow = (id: string): Rect => rectOf(teams.get(id)!);
+  const teamsOver = (rect: Rect, self: string): Set<string> => {
+    const out = new Set<string>();
+    for (const h of kept.all(rect)) if (h.value.id !== self) out.add(h.value.id);
+    for (const h of waiting.all(rect)) if (!done.has(h.value.id) && h.value.id !== self) out.add(h.value.id);
+    return out;
+  };
+  const gapOf = (dir: Direction): number =>
+    dir === "right" || dir === "left" ? SIDE_GAP : columns ? STACK_GAP : LANE_GAP;
+
+  /** `start` moved toward `dir` past every separated team it covers, or undefined where it leaves the bounds */
+  const clear = (start: Rect, dir: Direction): Rect | undefined => {
+    const gap = gapOf(dir);
+    let rect = start;
+    for (let n = 0; n <= doc.nodes.length; n++) {
+      if (!within(rect, BOUND)) return undefined;
+      const hits = kept.all(rect).map((h) => h.rect);
+      if (hits.length === 0) return rect;
+      rect =
+        dir === "right"
+          ? { ...rect, x: Math.round(Math.max(...hits.map(right)) + gap) }
+          : dir === "left"
+            ? { ...rect, x: Math.round(Math.min(...hits.map((h) => h.x)) - gap - rect.width) }
+            : dir === "down"
+              ? { ...rect, y: Math.round(Math.max(...hits.map(bottom)) + gap) }
+              : { ...rect, y: Math.round(Math.min(...hits.map((h) => h.y)) - gap - rect.height) };
+    }
+    return undefined;
+  };
+
+  /** whether `t` at `rect` keeps every pair of its own facing as it faced, near enough to seat on both */
+  const keepsPairs = (t: TeamNode, rect: Rect): boolean =>
+    (own.get(t.id) ?? []).every(({ size, ends }) => {
+      const [a, b] = ends.between!.map((id) => (id === t.id ? rect : boxNow(id))) as [Rect, Rect];
+      const seat = seatOf(a, b, size);
+      return (
+        seat !== undefined &&
+        seat.facing.aFirst &&
+        seat.facing.arrangement === ends.arrangement &&
+        overlaps(seat, a) &&
+        overlaps(seat, b)
+      );
+    });
+
+  /** whether `t` at `rect` covers an interaction that is not its own and that its old box did not cover */
+  const coversOther = (t: TeamNode, rect: Rect, old: Rect): boolean => {
+    const mine = new Set((own.get(t.id) ?? []).map((i) => i.id));
+    return interactions.all(rect).some((h) => !mine.has(h.value) && !overlaps(old, h.rect));
+  };
+
   const format: string[] = [];
   for (const t of reading) {
-    let first: string | undefined;
-    for (;;) {
-      const hit = kept.first(rectOf(t))?.value;
-      if (hit === undefined) break;
-      first ??= hit.id;
-      const h = rectOf(hit);
-      t.position = columns
-        ? { x: Math.round(right(h) + SIDE_GAP), y: t.position.y }
-        : { x: t.position.x, y: Math.round(bottom(h) + LANE_GAP) };
-      if (!within(rectOf(t), BOUND)) throw noRoomFor("tidy", t.id);
+    const old = rectOf(t);
+    const hit = kept.first(old)?.value;
+    if (hit !== undefined) {
+      const overlapped = teamsOver(old, t.id);
+      const ways = TIDY_WAYS[orientation].map((dir) => ({ dir, rect: clear(old, dir) }));
+      const fits = (rect: Rect): boolean =>
+        [...teamsOver(rect, t.id)].every((id) => overlapped.has(id)) &&
+        keepsPairs(t, rect) &&
+        !coversOther(t, rect, old);
+      const moved = (r: Rect): number => Math.abs(r.x - old.x) + Math.abs(r.y - old.y);
+      const best = ways
+        .filter((w): w is { dir: Direction; rect: Rect } => w.rect !== undefined && fits(w.rect))
+        .sort((a, b) => moved(a.rect) - moved(b.rect))[0];
+      // no way keeps every pair: along the arrangement, for the final check to name the pair it parts
+      const chosen = best ?? ways[0]!;
+      if (chosen.rect === undefined) throw noRoomFor("tidy", t.id);
+      t.position = { x: chosen.rect.x, y: chosen.rect.y };
+      format.push(`moved ${cut(t.id)} ${chosen.dir}, off its overlap with ${cut(hit.id)}`);
     }
-    if (first !== undefined)
-      format.push(`moved ${cut(t.id)} ${columns ? "right" : "down"}, off its overlap with ${cut(first)}`);
     kept.add(rectOf(t), t);
+    done.add(t.id);
   }
   if (format.length === 0) return { format, notes: [] };
   format.push(...follow(doc, before, was, false));
