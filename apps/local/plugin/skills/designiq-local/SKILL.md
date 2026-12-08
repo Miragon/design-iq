@@ -122,10 +122,11 @@ A model file is a file with a registered extension in the models folder that the
   `edit_model`.
 - `create_model(path, title)` makes a new model of any notation from a template.
 - DMN: `simulate_decision`, `analyze_decision` and `run_decision_tests` read and try a decision.
-  An edit that turns a stored test case red is refused, its dry run too, with the case and what
-  changes. Show the user those lines; only if they say yes, send the same operations again with
-  the `accept` op the refusal names. The case then stays red, and `validate` reports it, until a
-  person updates it in `open_decision_modeler`. Never write a case's expected value yourself.
+  Try a DMN edit with `dryRun` first: a change that turns a stored test case red is refused, its
+  dry run too, naming the cases and the `accept` op to send. Show the user those lines and send
+  the `accept` op only after a dry run and the user's yes. The case then stays red, and `validate`
+  reports it, until a person updates it in `open_decision_modeler`. Never write a case's expected
+  value yourself.
 - After any change, run `validate` and fix its errors first.
 
 ## Bring a model file in

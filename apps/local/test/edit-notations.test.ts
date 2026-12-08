@@ -22,6 +22,7 @@ import { byId, NOTATIONS } from "@designiq/notations";
 import { templateFor } from "@designiq/notations/templates";
 
 import { LONG_DESCRIPTION, longDescriptionFor } from "../scripts/manifest-text.ts";
+import { describeOperations } from "../src/application/edit-model.ts";
 import { insteadOf, joinWords, modelerTool, modelsWord, modelWord } from "../src/domain/edit-lanes.ts";
 import { TEXT_LANE } from "../src/domain/text-edit/types.ts";
 import { editToolDescriptions } from "../src/mcp/edit-tools.ts";
@@ -149,6 +150,17 @@ test("G1: the instructions, the three descriptions, the skill, the guard and the
     assert.ok(table.get(notation)?.includes("`edit_model`"), `the skill: ${notation} changes with edit_model`);
     assert.ok(tables.hints[notation]?.includes("change it with edit_model"), `the guard: ${notation} to edit_model`);
   }
+});
+
+test("accept is said one way, in the instructions, the skill and the operations: only after a dry run and the user's yes, never an expected value", () => {
+  const rule = "only after a dry run and the user's yes";
+  const decisions = changeParagraph(INSTRUCTIONS);
+  assert.ok(decisions.includes(`send the accept op ${rule}`), "the instructions");
+  assert.ok(decisions.includes("Never write a case's expected value yourself."), "the instructions: no expected value");
+  assert.ok(SKILL.includes(`send\n  the \`accept\` op ${rule}`), "the skill");
+  assert.ok(SKILL.includes("Never write a case's expected\n  value yourself."), "the skill: no expected value");
+  const operations = describeOperations("dmn", ENGINES).text;
+  assert.ok(operations.includes(rule), "describe_operations' accept op");
 });
 
 test("the extension's long description names every notation's models, and the ones no modeler opens", () => {
