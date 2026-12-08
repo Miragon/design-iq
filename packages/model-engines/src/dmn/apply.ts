@@ -247,6 +247,30 @@ export class DmnBatch {
     return element;
   }
 
+  /** the refusal that `key` of an op names one element twice: a slip of the caller, never a second move, remove or cell */
+  private twice(op: ParsedOp, key: string, entry: Entry): EngineRefusal {
+    return this.usage(op, `${cut(entry.id)} is named twice in ${key}`, [entry.id]);
+  }
+
+  /**
+   * The refusal when `refs` name one element twice, by id, alias or name; a
+   * reference that does not resolve is left to the op, which refuses it in
+   * its turn (or passes it over, under ifExists).
+   */
+  private onceEach(op: ParsedOp, refs: readonly string[], key: string): void {
+    const seen = new Set<ModdleElement>();
+    for (const ref of refs) {
+      let entry: Entry;
+      try {
+        entry = resolve(ref, { op: op.index, verb: op.verb }, this.space()).element;
+      } catch {
+        continue;
+      }
+      if (seen.has(entry.el)) throw this.twice(op, key, entry);
+      seen.add(entry.el);
+    }
+  }
+
   private usage(op: ParsedOp, what: string, ids: string[] = []): EngineRefusal {
     return new EngineRefusal("usage", `${opAt(op.index, op.verb)}: ${what}`, "usage", {
       op: op.index,
@@ -469,11 +493,15 @@ export class DmnBatch {
     const outputs = table.output ?? [];
     const when = new Map<InputClause, string>();
     for (const [ref, text] of Object.entries((v.when ?? {}) as Record<string, string>)) {
-      when.set(this.column(op, ref, "input", decision).el as InputClause, text);
+      const column = this.column(op, ref, "input", decision);
+      if (when.has(column.el as InputClause)) throw this.twice(op, "when", column);
+      when.set(column.el as InputClause, text);
     }
     const then = new Map<OutputClause, string>();
     for (const [ref, text] of Object.entries((v.then ?? {}) as Record<string, string>)) {
-      then.set(this.column(op, ref, "output", decision).el as OutputClause, text);
+      const column = this.column(op, ref, "output", decision);
+      if (then.has(column.el as OutputClause)) throw this.twice(op, "then", column);
+      then.set(column.el as OutputClause, text);
     }
     const at = this.indexAt(rules, place, (ref) => this.neighbour(op, ref, "rule", decision).el as DecisionRule);
     const annotation = typeof v.annotation === "string" && v.annotation.trim() !== "" ? v.annotation : undefined;
@@ -635,8 +663,11 @@ export class DmnBatch {
       if (cells === undefined) continue;
       const columns: readonly (InputClause | OutputClause)[] = (kind === "input" ? table.input : table.output) ?? [];
       const entries = (kind === "input" ? rule.inputEntry : rule.outputEntry) ?? [];
+      const named = new Set<ModdleElement>();
       for (const [ref, text] of Object.entries(cells)) {
         const column = this.column(op, ref, kind, decision);
+        if (named.has(column.el)) throw this.twice(op, kind === "input" ? "when" : "then", column);
+        named.add(column.el);
         const n = columns.indexOf(column.el as InputClause & OutputClause);
         if (entries.length !== columns.length) {
           throw this.model(
@@ -899,6 +930,11 @@ export class DmnBatch {
   private move(op: ParsedOp): void {
     const refs = op.value.ids as string[];
     const entries = refs.map((ref) => this.find(ref, op));
+    const seen = new Set<ModdleElement>();
+    for (const entry of entries) {
+      if (seen.has(entry.el)) throw this.twice(op, "ids", entry);
+      seen.add(entry.el);
+    }
     const first = entries[0]!;
     const kind = first.kind;
     if (
@@ -985,6 +1021,7 @@ export class DmnBatch {
 
   private remove(op: ParsedOp): void {
     const v = op.value;
+    this.onceEach(op, v.ids as string[], "ids");
     for (const ref of v.ids as string[]) {
       let entry: Entry;
       try {

@@ -1084,6 +1084,64 @@ test("a file without DMNDI gets no diagram from a table edit", async () => {
   assert.ok(!out.text.includes("DMNDI"));
 });
 
+test("an op that names one rule or column twice, by id, alias or name, is a usage refusal, never a second move, remove or cell", async () => {
+  const cases: [Ops, string][] = [
+    [
+      [{ op: "move", ids: ["Rule_key_account", "Rule_key_account"], at: "first" }],
+      "op 0 (move): Rule_key_account is named twice in ids",
+    ],
+    [
+      [{ op: "move", ids: ["Input_segment", "Input_segment"], at: "last" }],
+      "op 0 (move): Input_segment is named twice in ids",
+    ],
+    [
+      [
+        { op: "add", kind: "rule", decision: "credit-limit-check", as: "$new" },
+        { op: "move", ids: ["$new", "Rule_credit_limit_check_1"], at: "first" },
+      ],
+      "op 1 (move): Rule_credit_limit_check_1 is named twice in ids",
+    ],
+    [
+      [{ op: "remove", ids: ["Rule_key_account", "Rule_key_account"] }],
+      "op 0 (remove): Rule_key_account is named twice in ids",
+    ],
+    [
+      [{ op: "remove", ids: ["Rule_key_account", "Rule_key_account"], ifExists: true }],
+      "op 0 (remove): Rule_key_account is named twice in ids",
+    ],
+    [
+      [{ op: "remove", ids: ["Output_credit_decision", "Credit decision"] }],
+      "op 0 (remove): Output_credit_decision is named twice in ids",
+    ],
+    [
+      [
+        {
+          op: "add",
+          kind: "rule",
+          decision: "credit-limit-check",
+          when: { Input_segment: '"standard"', "Customer segment": '"blocked"' },
+        },
+      ],
+      "op 0 (add): Input_segment is named twice in when",
+    ],
+    [
+      [
+        {
+          op: "set",
+          id: "Rule_key_account",
+          set: { then: { Output_credit_decision: '"approve"', "Credit decision": '"reject"' } },
+        },
+      ],
+      "op 0 (set): Output_credit_decision is named twice in then",
+    ],
+  ];
+  for (const [ops, message] of cases) {
+    const e = await refusal(CREDIT_CANON, ops);
+    assert.equal(e.code, "dmn-edit/usage", JSON.stringify(ops));
+    assert.equal(e.message, message);
+  }
+});
+
 test("the ops' usage refusals: a key another kind takes, a decision without a table, a remove of a decision", async () => {
   const cases: [Ops, RegExp][] = [
     [[{ op: "add", kind: "rule", decision: "credit-limit-check", label: "x" }], /^op 0 \(add\): a rule takes /],
