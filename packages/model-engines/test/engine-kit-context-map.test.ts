@@ -444,6 +444,14 @@ test("a rule refusal names the op that caused it: the connect for a pair, the la
       /^op 0 \(connect\): one-relationship-per-pair: /,
     ],
     [
+      "a later role set on a second relationship of a pair",
+      [
+        { op: "connect", pattern: "upstream-downstream", upstream: "ctx_cfp", downstream: "ctx_submission", as: "$r" },
+        { op: "set", id: "$r", set: { downstreamRoles: ["ACL"] } },
+      ],
+      /^op 0 \(connect\): one-relationship-per-pair: /,
+    ],
+    [
       "a role set between two label sets",
       [
         { op: "connect", pattern: "customer-supplier", upstream: "ctx_auth", downstream: "ctx_schedule", as: "$r" },
@@ -784,6 +792,59 @@ test("near: the first side free as it is, else the first a sweep frees, else no 
   const e = await refusal(boxed, [{ op: "add", kind: "core", name: "Near", near: "ctx_a" }]);
   assert.equal(e.code, "context-map-edit/no-room");
   assert.equal(e.message, "op 0 (add): no room near ctx_a; move a neighbour first, or name another one");
+});
+
+test("an op to send instead is offered only where it would pass, and a no-room side only where it has room", async () => {
+  // the set in place of this connect would itself break a rule (OHS in a customer-supplier)
+  const failing = await refusal(CONFERENCE, [
+    {
+      op: "connect",
+      pattern: "customer-supplier",
+      upstream: "ctx_cfp",
+      downstream: "ctx_submission",
+      set: { upstreamRoles: ["OHS"] },
+    },
+  ]);
+  assert.match(failing.message, /^op 0 \(connect\): one-relationship-per-pair: /);
+  assert.doesNotMatch(failing.message, /send instead/, "no send that the rules would refuse");
+  assert.equal((failing.details as { send?: unknown }).send, undefined, "and none in the details");
+  // right is walled off, below and above are taken all along their sweep, left has room
+  const walled = map([
+    ctx("ctx_a", "A", 0, 0),
+    { ...ctx("ctx_wall", "Wall", 260, -200), size: { width: 200, height: 4000 } },
+    { ...ctx("ctx_floor", "Floor", -100, 160), size: { width: 400, height: 2000 } },
+    { ...ctx("ctx_ceiling", "Ceiling", -100, -2200), size: { width: 400, height: 2150 } },
+  ]);
+  const ops = [{ op: "add", kind: "generic", name: "Squeezed", rightOf: "ctx_a" }];
+  const room = await refusal(walled, ops);
+  const send = (room.details as { send?: Record<string, unknown> }).send;
+  assert.deepEqual(send, { op: "add", kind: "generic", name: "Squeezed", leftOf: "ctx_a" }, "the side with room");
+  const sent = await apply(walled, [send!]);
+  assert.deepEqual(sent.report.format, ["placed ctx_squeezed left of ctx_a"], "the op sent instead places");
+});
+
+test("a new neighbour whose own hint names a new context goes by its hint, not the other's default", async () => {
+  const out = await apply(SMALL, [
+    { op: "add", kind: "core", name: "Shop", as: "$shop" },
+    { op: "add", kind: "core", name: "Catalog", leftOf: "$shop", as: "$catalog" },
+    { op: "connect", pattern: "upstream-downstream", upstream: "$catalog", downstream: "$shop" },
+  ]);
+  assert.deepEqual(out.report.format, [
+    "placed ctx_shop in the next free cell of the map's grid",
+    "placed ctx_catalog left of ctx_shop, further along where it was free",
+  ]);
+});
+
+test("a finding the map had before stays the same finding when a change renames a context or a team it names", async () => {
+  const planner = read(`${WEB}conference-planner.cm`);
+  const core = (await apply(planner, [{ op: "retype", id: "ctx_notification", kind: "core" }])).text;
+  const teams = (await apply(core, [{ op: "set", id: "ctx_cfp", set: { team: "Call for Papers Team" } }])).text;
+  assert.equal(validateDocument(parsed(teams)).warnings.length >= 2, true, "protect-the-core and team coupling before");
+  const out = await apply(teams, [
+    { op: "set", id: "ctx_notification", set: { name: "Notifications" } },
+    { op: "set", id: "ctx_cfp", set: { team: "Papers Team" } },
+  ]);
+  assert.deepEqual(out.report.warnings, [], "no warning line: the findings were there before");
 });
 
 test("connect ifAbsent: a pair that has a relationship keeps it, and the alias names it", async () => {
