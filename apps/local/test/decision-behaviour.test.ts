@@ -305,6 +305,116 @@ test("a refusal for many red cases with long names stays within its bytes, names
   );
 });
 
+// ── accept in both directions (E10: exactly the cases the change turns red) ─
+
+/** Rule_key_account answers manual-review: case 3 and 4 (key accounts approved by it) turn red */
+const DEMOTE = [{ op: "set", id: "Rule_key_account", set: { then: { Output_credit_decision: '"manual-review"' } } }];
+const CASE_3 = "Two overdue invoices are still tolerated (boundary below the limit)";
+const CASE_4 = "Key account exactly at the 50,000 EUR ceiling is approved";
+
+test("two cases turn red and accept names one: refused naming exactly the other, the dry run alike, nothing written", async () => {
+  const { ctx, disk } = repo();
+  const ops = [...DEMOTE, { op: "accept", failing: [3] }];
+  for (const dryRun of [false, true]) {
+    const e = await refused(edit(ctx, ops, { dryRun }));
+    assert.equal(e.code, "dmn-edit/tests-would-fail", `dry run ${dryRun}`);
+    assert.equal(
+      e.message.split("\n")[0],
+      `the change would turn 1 stored test case red that the batch does not accept: case 4 "${CASE_4}"; nothing ` +
+        "was written. The decision's tests:",
+      `dry run ${dryRun}: the other case, only`,
+    );
+    assert.ok(
+      e.message.includes(
+        `send the same operations again with their accept ops replaced by ` +
+          `{"op":"accept","failing":["${CASE_3}","${CASE_4}"]}: the cases stay red`,
+      ),
+      `dry run ${dryRun}: the op for both`,
+    );
+    assert.ok(e.message.includes(`- case 3 "${CASE_3}" turns red: `), "the host's line for the accepted one too");
+  }
+  assert.equal(disk(), CREDIT, "nothing written");
+  const both = await edit(ctx, [...DEMOTE, { op: "accept", failing: [CASE_3, 4] }]);
+  assert.ok(both.ok && both.written, "accepting both saves");
+  assert.equal(both.tests?.filter((l) => l.includes("stays red, as accepted")).length, 2);
+});
+
+test("a case without an expected value that gives a variable the decision no longer reads turns red: refused, saved with accept, then red in validate", async () => {
+  const pending =
+    "decision: credit-limit-check\ncases:\n  - name: Pending\n" +
+    "    given: { customerSegment: standard, orderValue: 1000, overdueInvoices: 0 }\n";
+  const { ctx, disk } = repo(pending);
+  const before = await validateModels(ctx, { path: DMN });
+  assert.deepEqual(
+    before.diagnostics.filter((d) => d.ruleId === "decision/test-failed"),
+    [],
+    "pending, not failed, before the change",
+  );
+  const rename = [{ op: "set", id: "InputData_order_value", set: { variable: "amount" } }];
+  const e = await refused(edit(ctx, rename));
+  assert.equal(e.code, "dmn-edit/tests-would-fail");
+  assert.match(
+    e.message,
+    /^the change would turn 1 stored test case red that the batch does not accept: case 1 "Pending"; /,
+  );
+  assert.ok(e.message.includes("- case 1 gives orderValue, which the decision no longer reads"));
+  assert.equal(disk(), CREDIT, "nothing written");
+  const saved = await edit(ctx, [...rename, { op: "accept", failing: ["Pending"] }]);
+  assert.ok(saved.ok && saved.written, "accepted: saved");
+  const after = await validateModels(ctx, { path: DMN });
+  assert.equal(
+    after.diagnostics.filter((d) => d.ruleId === "decision/test-failed").length,
+    1,
+    "validate reports it red",
+  );
+});
+
+test("a case the change turns green is named, and needs no accept", async () => {
+  // case 5 expects the key account's rule above the ceiling: red today, green once the ceiling moves
+  const red = CREDIT_TESTS.replace(
+    "    given: { customerSegment: key-account, orderValue: 50001, overdueInvoices: 0 }\n" +
+      "    expect:\n      value: manual-review\n      rules: [Rule_manual_review]\n",
+    "    given: { customerSegment: key-account, orderValue: 50001, overdueInvoices: 0 }\n" +
+      "    expect:\n      value: approve\n      rules: [Rule_key_account]\n",
+  );
+  assert.notEqual(red, CREDIT_TESTS, "fixture: case 5 expects the raised ceiling");
+  const { ctx } = repo(red);
+  const out = await edit(ctx, RAISE);
+  assert.ok(out.ok && out.written, "nothing turns red: saved");
+  assert.deepEqual(out.tests, [
+    "7 stored test cases, run on the decision before and after the change: 1 turns green",
+    `case 5 "${RAISED}" turns green`,
+  ]);
+});
+
+test("a result shape that moves under an expected value of expect.decisions is named", async () => {
+  const viaDecisions =
+    "decision: credit-limit-check\ncases:\n  - name: Via decisions\n" +
+    "    given: { customerSegment: standard, orderValue: 1000, overdueInvoices: 0 }\n" +
+    "    expect:\n      decisions:\n        credit-limit-check: { value: approve }\n";
+  const { ctx } = repo(viaDecisions);
+  const e = await refused(
+    edit(ctx, [
+      { op: "add", kind: "output", decision: "credit-limit-check", name: "limit", typeRef: "number", fill: "0" },
+    ]),
+  );
+  assert.equal(e.code, "dmn-edit/tests-would-fail");
+  assert.ok(
+    e.message.includes(
+      "- decision credit-limit-check gives an object of 2 outputs after the change, one value before it: a stored " +
+        "expected value of it compares against the new shape",
+    ),
+    "the shape line, from expect.decisions alone",
+  );
+});
+
+test("a text after the change that does not read as DMN fails every case on it: each that passed turns red", async () => {
+  const { ctx } = repo();
+  const diff = await decisionBehaviour(ctx, DMN, CREDIT, "<definitions");
+  assert.deepEqual(diff?.newlyFailing, [1, 2, 3, 4, 5, 6, 7]);
+  assert.equal(diff?.lines[0], "7 stored test cases, run on the decision before and after the change: 7 turn red");
+});
+
 // ── the budget (K13 for the behaviour step) ────────────────────────────────
 
 /** a test file of `count` cases like case 4 (a key account at the ceiling, approved) */
