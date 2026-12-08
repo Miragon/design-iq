@@ -594,6 +594,14 @@ title    name*
 - **Example** on `porter.vc.json`: `{"op":"remove","ids":["step-outbound"],"bridge":true}` removes
   `step-outbound`, `seq-2` and `seq-3`, creates `seq-operations-marketing`, and reports the steps
   that moved left to close the gap.
+- **Bounds and budgets:** no element goes past the format's bound (`COORDINATE_LIMIT`, 1,000,000,000
+  on either axis); a slot, a push or a move past it, and a slot still taken after 50 sweeps down, is
+  `value-chain-edit/no-room`. A batch moves at most 1,000,000 elements, and its bridges (a remove
+  with `bridge`, the chain a `move` leaves) add at most 2,000 sequences, counted before any is made:
+  a bridge joins every step before a step to every step after it, so a step between many would grow
+  the file by their product. Past either, `no-room` (the engine runs on the server's own thread).
+  Whether a pair has a connection is one look, so an op next to a step with thousands of
+  connections stays linear.
 
 ### 4.4 Team Topology (`.tt`, `.ttm.json`)
 
