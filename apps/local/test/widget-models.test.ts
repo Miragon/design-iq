@@ -10,7 +10,7 @@
  * A failing assertion names the case, never a canary or the key.
  */
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 
@@ -268,7 +268,9 @@ test("widget_create_model makes a model of each of the seven modelers' notations
   }
 });
 
-test("widget_create_model refuses another notation's file, a path out of the models folder, an existing one, a name Windows cannot hold", async () => {
+test("widget_create_model refuses another notation's file, a path out of the models folder, an existing one, a folder link that leads nowhere, a name Windows cannot hold", async () => {
+  // a junction, which Windows lets anyone make (elsewhere a symlink), to a folder that is gone
+  symlinkSync(join(tempDir("designiq-gone-"), "gone"), join(repo, "processes/gone"), "junction");
   const before = filesOf(repo);
   const cases: Array<[string, Record<string, unknown>, RegExp]> = [
     [
@@ -292,6 +294,12 @@ test("widget_create_model refuses another notation's file, a path out of the mod
       "the file name of another map",
       { notation: "wardley", path: "processes/c/second.owm" },
       /^processes\/c\/second\.owm would have the same file name as processes\/b\/second\.wmap, and only one of the two could be opened\. Choose another name\.$/,
+    ],
+    [
+      "a folder link that leads nowhere",
+      { notation: "wardley", path: "processes/gone/new.owm" },
+      // the form's words, not "Pass another path."
+      /^processes\/gone on the way to processes\/gone\/new\.owm is a link that leads to no folder\. Choose another folder or name\.$/,
     ],
     ["a device name", { notation: "wardley", path: "processes/con.owm" }, /device name CON/],
     ["a colon", { notation: "wardley", path: "processes/a:b.owm" }, /Windows does not allow/],

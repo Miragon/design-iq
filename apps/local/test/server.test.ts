@@ -14,6 +14,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -588,6 +589,146 @@ test("a path outside the models folder, a traversal, an absolute path and a non-
     assert.ok(r.text.includes(String(args.path)), `${tool}: the message names the caller's path`);
   }
   assert.ok(!existsSync(join(content, "elsewhere")), "nothing was created outside the models folder");
+});
+
+test("create_model and import_model through a link that leads nowhere: a refusal with the repo path, no errno, nothing written", async (t) => {
+  // where the links once led; folder links are junctions, which Windows lets anyone make (elsewhere: symlinks)
+  const away = tempDir("designiq-gone-");
+  const root = makeRepo({ "processes/notes.md": "# Notes\n" });
+  mkdirSync(join(root, "processes/a"));
+  symlinkSync(join(away, "gone"), join(root, "processes/gone"), "junction");
+  symlinkSync(join(away, "gone"), join(root, "processes/a/gone"), "junction");
+  symlinkSync(join(root, "processes/l2"), join(root, "processes/l1"), "junction");
+  symlinkSync(join(root, "processes/l1"), join(root, "processes/l2"), "junction");
+  symlinkSync(join(root, "processes/notes.md/sub"), join(root, "processes/via-file"), "junction");
+  // a link to a file needs a privilege on Windows: those cases only where the account may make one
+  let fileLinks = true;
+  try {
+    symlinkSync(join(root, "processes/notes.md"), join(root, "processes/f"), "file");
+    symlinkSync(join(away, "nowhere.bpmn"), join(root, "processes/new.bpmn"), "file");
+  } catch (e) {
+    if (process.platform !== "win32" || (e as NodeJS.ErrnoException).code !== "EPERM") throw e;
+    fileLinks = false;
+    t.diagnostic("the links to a file are left out: on Windows they need a privilege this account lacks");
+  }
+  // POSIX: links to a folder behind one this user may not search, and to one it may not search itself
+  const shut = tempDir("designiq-shut-");
+  const modes = process.platform !== "win32" && process.getuid?.() !== 0;
+  if (modes) {
+    mkdirSync(join(shut, "locked/inner"), { recursive: true });
+    mkdirSync(join(shut, "closed"));
+    symlinkSync(join(shut, "locked/inner"), join(root, "processes/locked"), "junction");
+    symlinkSync(join(shut, "closed"), join(root, "processes/closed"), "junction");
+    for (const folder of ["locked", "closed"]) {
+      chmodSync(join(shut, folder), 0o000);
+      t.after(() => chmodSync(join(shut, folder), 0o755));
+    }
+  } else t.diagnostic("the links out of reach are left out: file modes do not keep this user out (Windows, root)");
+  const real = realpathSync.native(root);
+  const absolute = [root, real, away, realpathSync.native(away), shut, realpathSync.native(shut)];
+  const s = await open("plugin links that lead nowhere", { kind: "plugin", env: { DESIGNIQ_ROOT: root } });
+  const dl = tempDir("designiq-downloads-");
+  writeFileSync(join(dl, "order.bpmn"), bpmnProcess());
+
+  /** every string in a value, unescaped (JSON would double a Windows path's backslashes) */
+  const leaves = (v: unknown): string[] =>
+    typeof v === "string" ? [v] : v !== null && typeof v === "object" ? Object.values(v).flatMap(leaves) : [];
+  /** the strings of an answer as the model reads them, the folder line and the root it names left out */
+  const said = (r: { text: string; structured: Record<string, unknown> | undefined }): string[] => {
+    const own = (text: string): string => text.replace(`\nFolder: ${real}`, "");
+    const { root: named, message, ...rest } = r.structured ?? {};
+    assert.equal(named, real, "structuredContent names the folder");
+    return [own(r.text), own(String(message)), ...leaves(rest)];
+  };
+  const leaked = (strings: string[]): string[] =>
+    [...absolute, "ENOENT", "ELOOP", "ENOTDIR", "EACCES", "EPERM"].filter((x) => strings.some((v) => v.includes(x)));
+
+  /** tool, arguments, code, and the link the refusal names */
+  type Case = [string, Record<string, unknown>, string, string | undefined];
+  const cases: Case[] = [
+    ["create_model", { path: "processes/gone/new.bpmn" }, "path/symlink", "processes/gone"],
+    ["create_model", { path: "processes/a/gone/b/new.bpmn" }, "path/symlink", "processes/a/gone"],
+    ["create_model", { path: "processes/l1/new.bpmn" }, "path/symlink", "processes/l1"],
+    ["create_model", { path: "processes/via-file/new.bpmn" }, "path/symlink", "processes/via-file"],
+    [
+      "import_model",
+      { source: join(dl, "order.bpmn"), path: "processes/gone/order.bpmn" },
+      "path/symlink",
+      "processes/gone",
+    ],
+    [
+      "import_model",
+      { source: join(dl, "order.bpmn"), path: "processes/l1/order.bpmn" },
+      "path/symlink",
+      "processes/l1",
+    ],
+    ...(fileLinks
+      ? [
+          ["create_model", { path: "processes/f/new.bpmn" }, "path/not-a-folder", undefined] satisfies Case,
+          ["create_model", { path: "processes/new.bpmn" }, "path/exists", undefined] satisfies Case,
+        ]
+      : []),
+    ...(modes
+      ? [
+          ["create_model", { path: "processes/locked/new.bpmn" }, "path/symlink", "processes/locked"] satisfies Case,
+          ["create_model", { path: "processes/closed/new.bpmn" }, "path/symlink", "processes/closed"] satisfies Case,
+          [
+            "import_model",
+            { source: join(dl, "order.bpmn"), path: "processes/locked/order.bpmn" },
+            "path/symlink",
+            "processes/locked",
+          ] satisfies Case,
+        ]
+      : []),
+  ];
+  for (const [tool, args, code, link] of cases) {
+    const path = String(args.path);
+    const r = await s.call(tool, args);
+    assert.ok(r.isError, `${tool} ${path}: refused`);
+    assert.equal(r.structured?.code, code, `${tool} ${path}: code`);
+    assert.equal(
+      r.structured?.path,
+      link !== undefined || tool === "import_model" ? path : undefined,
+      `${tool} ${path}: path`,
+    );
+    assert.equal(r.structured?.link, link, `${tool} ${path}: the link`);
+    assert.ok(r.text.startsWith("Refused: ") && r.text.includes(path), `${tool} ${path}: the server's words, the path`);
+    if (link !== undefined)
+      assert.ok(r.text.includes(`${link} on the way to ${path}`), `${tool} ${path}: names the link`);
+    // the source a call names is the caller's own, as import_model answers it everywhere; nothing else absolute
+    const strings = said(r).map((v) => v.replaceAll(String(args.source ?? "\0"), ""));
+    assert.deepEqual(leaked(strings), [], `${tool} ${path}: no absolute path, no errno`);
+  }
+  assert.deepEqual(readdirSync(away), [], "nothing made where a link leads");
+  if (modes) {
+    for (const folder of ["locked", "closed"]) chmodSync(join(shut, folder), 0o755);
+    assert.deepEqual(
+      [...readdirSync(join(shut, "locked/inner")), ...readdirSync(join(shut, "closed"))],
+      [],
+      "nothing made where a link out of reach leads",
+    );
+  }
+  assert.deepEqual(
+    readdirSync(join(root, "processes")).sort(),
+    [
+      "a",
+      ...(modes ? ["closed"] : []),
+      ...(fileLinks ? ["f"] : []),
+      "gone",
+      "l1",
+      "l2",
+      ...(modes ? ["locked"] : []),
+      ...(fileLinks ? ["new.bpmn"] : []),
+      "notes.md",
+      "via-file",
+    ],
+    "nothing written in the models folder",
+  );
+  assert.deepEqual(
+    s.stderr.filter((line) => / failed: /.test(line)),
+    [],
+    "a refusal, no unexpected error in the log",
+  );
 });
 
 // ── the model tools ─────────────────────────────────────────────────────────

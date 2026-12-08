@@ -718,11 +718,18 @@ a failed write there removes the file again; on Windows FAT and exFAT refuse a h
 save would refuse. A second link that is still there (a scan held it longer, a crash came in
 between) is designIQ's own: the next write removes temporary files of that name pattern beside the
 model that are the same file (device and inode) before it counts the links, so the model stays
-saveable; any other second link is still refused. A create also refuses a path with the
+saveable; any other second link is still refused. When the deepest existing entry on a create's
+way is a link (a symlink, on Windows also a junction) whose target is gone, out of reach (in a
+folder this user may not search, `EACCES` or `EPERM`) or a loop of links, or leads through a file,
+the create is refused as `path/symlink`, naming the link by its repo-relative path
+(facts `path` and `link`), never with the system's error, which would carry an absolute path and
+an errno; a link to a file there is `path/not-a-folder`, as a file is, and a link that leads
+nowhere at the name itself is `path/exists`. A read or a write through such a link finds no file
+(`path/not-found`). A create also refuses a path with the
 notation and the file stem of another model file anywhere in the models folder
 (`path/same-name`, its facts the `path` and the `other`): stems are unique per notation, and
 the second file would either drop the model the user has out of every listing or never show in
-one itself. Messages echo only the caller's path, and the other model's. The models folder must stay inside the repository
+one itself. Messages echo only the caller's path, and the other model's or the link's, both repo-relative. The models folder must stay inside the repository
 (`modelsFolderRefusal`). A `designiq.yml` with a UTF-8 or UTF-16LE byte order mark (as Windows
 tools write it) is read.
 
@@ -731,7 +738,11 @@ can already write the folder (a folder swapped for a symlink between check and r
 scope). Verified: spike 3 self-test steps 4 and 17 (traversal, backslash, absolute, hidden,
 symlink, folder and missing paths; the legacy file and precedence) and the BOM cases in spike 1's
 skeptic test, section G (2026-12-03). Drive-letter, NUL and `node_modules` paths are implemented
-in spike 3 but not tested; case, normalization and hard links are new.
+in spike 3 but not tested; case, normalization and hard links are new. A link that leads nowhere
+on a create's way is tested through the gate and through `create_model` and `import_model` on the
+stdio server, with junctions for the folder links so the cases run on Windows too
+(`apps/local/test/path-gate.test.ts`, `apps/local/test/server.test.ts`); a link whose target this
+user may not search (`EACCES`), on POSIX only, where file modes keep a user out.
 
 ### Bytes are kept
 
@@ -1451,8 +1462,9 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    model's folder and extension; a refusal of `widget_create_model` shows the server's message
    and keeps the name. A name that is taken (the file exists, also when another create came
    first, or another model of the notation has the stem) is refused in the form's own words,
-   such as "`<path>` exists already. Choose another name.": they name no tool, since the user
-   sees none. A switch or a create first runs `flushNow`: when the canvas does not end
+   such as "`<path>` exists already. Choose another name.", and so is a folder link on the way
+   that leads nowhere ("`<link>` on the way to `<path>` is a link that leads to no folder. Choose
+   another folder or name."): they name no tool, since the user sees none. A switch or a create first runs `flushNow`: when the canvas does not end
    saved (a conflict, no connection, a refused save) the model stays open with the reason, so no
    unsaved work is dropped. A test case the DMN Checks card holds unsaved (its name field open,
    or its save out) keeps the decision open too, before any flush, which could not save it
