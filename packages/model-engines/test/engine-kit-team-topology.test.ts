@@ -579,7 +579,7 @@ function overlapsIn(text: string): string[] {
   return out;
 }
 
-test("4.4: redraw after the N4 golden: the platform widened under every column it works with, every interaction seated, a fixed point", async () => {
+test("4.4: redraw after the N4 golden: the platform widened under every column it serves, every interaction seated, a fixed point", async () => {
   const n4 = await apply(SAMPLE, [
     { op: "add", kind: "stream-aligned", name: "Payments", as: "$payments" },
     { op: "connect", mode: "x-as-a-service", provider: "Cloud Platform", consumer: "$payments" },

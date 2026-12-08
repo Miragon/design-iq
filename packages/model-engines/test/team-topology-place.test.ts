@@ -14,7 +14,7 @@
  * - The rules: the arrangement (columns, lanes, columns for a new file), a new
  *   team's place by type, hints, pushes never through a seated pair, a move's
  *   seated interactions, the connect refusals, E19 (a)'s limits, and redraw's
- *   platforms: first in their row, widened under the columns they work with, a
+ *   platforms: first in their row, widened under the columns they serve, a
  *   refusal naming the platform below a column another one cannot reach.
  * - The bounds: a file with an element outside them is no-room at once, and
  *   nothing the engine places or lays out goes past them.
@@ -331,7 +331,7 @@ test("K-TT: every layout mode keeps every pair of every fixture, resizes no team
       assert.deepEqual(pairs(after), pairs(before), `${mode} on ${f.name}: every interaction keeps its pair`);
       for (const t of after.nodes) {
         const was = before.nodes.find((n) => n.id === t.id)!;
-        // redraw widens a platform, never narrower, to reach a column it works with (the corridor fixture's)
+        // redraw widens a platform, never narrower, to reach a column it serves (the corridor fixture's)
         const widened = mode === "redraw" && t.type === "platform" && t.size.width > was.size.width;
         const size = widened ? { ...t.size, width: was.size.width } : t.size;
         assert.deepEqual(size, was.size, `${mode} on ${f.name}: ${t.id} keeps its size`);
@@ -1148,7 +1148,7 @@ test("redraw refuses naming the pairs it cannot seat in the arrangement", async 
   assert.match(e.message, /^redraw cannot seat int_ac on team_a and team_c/);
 });
 
-test("redraw widens a platform under a column it works with that its own width does not reach: the corridor fixture", async () => {
+test("redraw widens a platform under a column it serves that its own width does not reach: the corridor fixture", async () => {
   const text = FIXTURES.find((f) => f.name === "team-topology.corridor.tt")!.text;
   const before = parsed(text);
   assert.equal(endsOf(before).get("int-payments-cx")?.seating, "corridor", "the platform only touches the column");
@@ -1232,8 +1232,8 @@ test("redraw widens no platform that reaches its column at its width, even where
   );
 });
 
-test("redraw puts a platform that works with columns first in its row, under them, before one that works with none", async () => {
-  // team_spare lies left of the columns and works with no team; team_p works with both columns
+test("redraw puts a platform that serves columns first in its row, under them, before one that serves none", async () => {
+  // team_spare lies left of the columns and serves no team; team_p serves both columns
   const text = topology(
     [
       { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
@@ -1346,8 +1346,8 @@ test("redraw widens no platform for a pair that moves with both its teams: team_
   assert.deepEqual(pairs(parsed(out.text)), pairs(before), "every pair kept");
 });
 
-test("redraw refuses, naming why, a platform whose columns are not neighbours and another platform works with the column between", async () => {
-  // team_p works with team_a and team_c; team_q with team_b. Redraw puts team_c (Fraud's partner) last, so
+test("redraw refuses, naming why, a platform whose column lies left of where the row puts it, under another platform", async () => {
+  // team_p serves team_a and team_c; team_q serves team_b. Redraw puts team_c (Fraud's partner) last, so
   // team_b comes between team_a and team_c, and team_p, widened under both, lies below team_b as well
   const text = topology(
     [
