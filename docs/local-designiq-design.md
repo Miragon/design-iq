@@ -1801,7 +1801,7 @@ Markdown. The layout modes are `tidy`, `redraw` and the new `repair`, as each no
 names them; Team Topology gained its interaction warnings; the engines and their gate run in a
 worker thread, the store's save gate and the outline ids of a large text in a second one. What
 this section called a conformance kit is the engine kit (`packages/model-engines/test/engine-kit.ts`,
-the checks K1 to K16 of the plan's section 7, renamed because `@miragon/modeler-api` has a
+the checks K1 to K17 of the plan's section 7, renamed because `@miragon/modeler-api` has a
 conformance kit of its own): one `engine-kit-<notation>.test.ts` per engine runs it over the
 notation's template, every fixture the plan names for it, a CRLF copy and a synthetic text near
 the size cap, whose timing (K13) holds through `kitBoundOn`. Two DMN fixtures the engine refuses

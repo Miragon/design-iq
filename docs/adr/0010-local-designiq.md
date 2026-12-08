@@ -191,7 +191,7 @@ Phase 2 is done (planned at about 3 to 4 weeks, inferred; its plan, PR by PR:
 Topology and DMN (its tables, with the behaviour diff and `accept`, and its requirements diagram)
 behind `edit_model`, `describe_operations` and `layout_model` (`tidy`, `redraw` and the new
 `repair`), Team Topology's interaction warnings, and the engines and their gate in a worker thread.
-What the design called a conformance kit is the engine kit (K1 to K16), which every engine passes
+What the design called a conformance kit is the engine kit (K1 to K17), which every engine passes
 over its notation's template, the fixtures the plan names, a CRLF copy and a text near the size
 cap; two DMN fixtures the engine refuses by design, the DMN 1.2 file and the decisions package's
 `VERSAND`, are its refusals `dmn-edit/unsupported` and `dmn-edit/lossy`. Its last gate, the
