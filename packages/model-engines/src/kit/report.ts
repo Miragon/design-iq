@@ -40,8 +40,13 @@ export function joinWords(words: readonly string[], last = "and"): string {
   return words.length <= 1 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} ${last} ${words.at(-1)}`;
 }
 
-/** at most `max` ids, then how many more */
-export function idList(ids: readonly string[], max = 10): string {
+/**
+ * At most `max` ids, then how many more ("a, b, c and 2 more"). With `last`, a
+ * list that names them all joins its last id with that word ("a, b and c"),
+ * as a sentence does; without, with a comma ("a, b, c")
+ */
+export function idList(ids: readonly string[], max = 10, last?: string): string {
   const shown = ids.slice(0, max).map((id) => cut(id));
-  return ids.length > max ? `${shown.join(", ")} and ${ids.length - max} more` : shown.join(", ");
+  if (ids.length > max) return `${shown.join(", ")} and ${ids.length - max} more`;
+  return last === undefined ? shown.join(", ") : joinWords(shown, last);
 }

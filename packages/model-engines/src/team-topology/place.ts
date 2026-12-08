@@ -69,7 +69,7 @@ import {
   SWEEP_TRIES,
   within,
 } from "../kit/geometry.ts";
-import { cut, idList, joinWords, opAt, whole } from "../kit/report.ts";
+import { cut, idList, opAt, whole } from "../kit/report.ts";
 import {
   annotationSize,
   arrangementOf,
@@ -385,17 +385,8 @@ const sizeOf = (r: Rect): Size => ({ width: r.width, height: r.height });
 const at = (r: { readonly op: number; readonly kind: string }): string => (r.op >= 0 ? `${opAt(r.op, r.kind)}: ` : "");
 const opOf = (r: { readonly op: number }): { op?: number } => (r.op >= 0 ? { op: r.op } : {});
 
-/** how many ids a line names before it counts the rest */
+/** how many ids a line names before it counts the rest ("a, b and c", "a, b, c and 2 more") */
 const FEW = 3;
-
-/** "a", "a and b", "a, b and c", "a, b, c and 2 more": ids cut as the outline cuts them */
-const few = (ids: readonly string[]): string =>
-  ids.length <= FEW
-    ? joinWords(ids.map((id) => cut(id)))
-    : `${ids
-        .slice(0, FEW)
-        .map((id) => cut(id))
-        .join(", ")} and ${ids.length - FEW} more`;
 
 /**
  * The placement pass: every request in op order. Answers the format lines;
@@ -796,7 +787,7 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
     if (!within(slot, BOUND)) {
       throw new EngineRefusal(
         "no-room",
-        `${at(r)}no room for ${few(ids)} ${SIDE_WORDS[side]} ${cut(anchor)} inside the area the engine works ` +
+        `${at(r)}no room for ${idList(ids, FEW, "and")} ${SIDE_WORDS[side]} ${cut(anchor)} inside the area the engine works ` +
           "in; name another neighbour",
         "model",
         { ...opOf(r), ids: [...ids, anchor].map((id) => cut(id)) },
@@ -848,8 +839,8 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
     const named = shapes.length > 0 ? shapes : taken;
     return new EngineRefusal(
       "no-room",
-      `${at(r)}${few(named)} ${named.length === 1 ? "lies" : "lie"} ${SIDE_WORDS[side]} ${cut(anchor)}, where ` +
-        `${few(ids)} would go; name another neighbour, or a person makes room in ${MODELER}`,
+      `${at(r)}${idList(named, FEW, "and")} ${named.length === 1 ? "lies" : "lie"} ${SIDE_WORDS[side]} ${cut(anchor)}, where ` +
+        `${idList(ids, FEW, "and")} would go; name another neighbour, or a person makes room in ${MODELER}`,
       "model",
       { ...opOf(r), ids: [...ids, anchor, ...named.slice(0, FEW)].map((id) => cut(id)) },
     );
