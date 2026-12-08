@@ -30,7 +30,9 @@
  * stdout is the MCP protocol: the stdio transport is the only writer. The log goes
  * to stderr, one prefixed line per entry, never file text or the widget key. The
  * transport takes a request as large as a modeler's save of a text within the size
- * cap (requestMaxBytes, domain/content-parts.ts), not only the SDK's 10 MiB.
+ * cap (requestMaxBytes, domain/content-parts.ts), not only the SDK's 10 MiB, and
+ * reads stdin as whole lines (adapters/stdio/line-reader.ts), so the read of such
+ * a request costs as much as its bytes, not their square.
  *
  * The BPMN engine (one per process) starts its worker thread with the first BPMN
  * call; the registered engines of the other notations (@designiq/model-engines/engines)
@@ -61,6 +63,7 @@ import { fsRepoInit } from "./adapters/fs/repo-init.ts";
 import { FileContentStore, MAX_DOC_BYTES } from "./adapters/fs/store.ts";
 import { loadWidgetFiles } from "./adapters/fs/widget-files.ts";
 import { keyMatches, keyRotated, loadWidgetKey, rotateWidgetKey, widgetKeyGuard } from "./adapters/fs/widget-key.ts";
+import { LineReader } from "./adapters/stdio/line-reader.ts";
 import { idsReader } from "./application/outline-ids.ts";
 import { requestMaxBytes } from "./domain/content-parts.ts";
 import type { Kind } from "./domain/folder.ts";
@@ -274,14 +277,22 @@ async function main(): Promise<void> {
         .sort(),
     },
   });
+  // the SDK's stdio reader takes 10 MiB in one message and closes the connection past it: a modeler's save of a
+  // text near the size cap may take more once JSON escapes it (domain/content-parts.ts). It reads whole lines,
+  // which it then joins and searches once each (adapters/stdio/line-reader.ts)
+  const maxRequestBytes = requestMaxBytes(MAX_DOC_BYTES);
+  const lines = new LineReader(maxRequestBytes);
+  const transport = new StdioServerTransport(lines, process.stdout, { maxBufferSize: maxRequestBytes });
+  // what the transport does with an error of its own stdin
+  process.stdin.on("error", (e) => transport.onerror?.(e));
+  process.stdin.pipe(lines);
   server.server.onclose = () => {
+    // as the transport pauses its stdin once closed
+    process.stdin.unpipe(lines);
+    process.stdin.pause();
     void closeEngine();
   };
-  // the SDK's stdio reader takes 10 MiB in one message and closes the connection past it: a modeler's save of a
-  // text near the size cap may take more once JSON escapes it (domain/content-parts.ts)
-  await server.connect(
-    new StdioServerTransport(process.stdin, process.stdout, { maxBufferSize: requestMaxBytes(MAX_DOC_BYTES) }),
-  );
+  await server.connect(transport);
   log(
     `ready: kind ${opts.kind} (${opts.kindSource}), version ${version}, node ${process.version}` +
       `${opts.root ? `, --root ${opts.root}` : ""}${opts.engineWorker ? `, --engine-worker ${opts.engineWorker}` : ""}; ` +

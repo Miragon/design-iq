@@ -39,7 +39,7 @@ import { checkModel } from "@miragon/design-iq-validator";
 import { STDIO_DEFAULT_MAX_BUFFER_SIZE } from "@modelcontextprotocol/client";
 
 import { KIT_BOUND_MS, KIT_MAX_DOC_BYTES, kitBoundOn } from "../../../packages/model-engines/test/engine-kit.ts";
-import { APP_ANSWER_MAX_BYTES, CONTENT_PART_MAX_BYTES } from "../src/domain/content-parts.ts";
+import { APP_ANSWER_MAX_BYTES, CONTENT_PART_MAX_BYTES, requestMaxBytes } from "../src/domain/content-parts.ts";
 import { exampleCopy, type Recorded, Session, type ToolAnswer } from "./mcp-session.ts";
 import { largeBoard, largeChain, largeDecision, longIdDecision, manyFindingsProcess, quotingName } from "./near-cap.ts";
 
@@ -475,4 +475,31 @@ test("a file above the size cap: its modeler is refused at open, and get_model_c
   assert.ok(read.bytes < 4096, `the refusal took ${read.bytes} bytes`);
   assert.match(read.answer.text, /larger than 8 MB/, "in words the widget shows");
   assert.ok(!read.answer.text.includes("component Thing"), "no word of the file");
+});
+
+test("G9 while the server reads a request as large as its reader takes: every ping answered within the bound", async (t) => {
+  const path = "processes/big.owm";
+  writeFileSync(join(content, path), "title Big\n");
+  const { loaded } = await load(path, "wardley");
+  // control characters take six bytes each in the request's JSON, the most any byte of a text takes
+  const text = `title Big\n${"\u0001".repeat(KIT_MAX_DOC_BYTES - 10)}`;
+  const args = { repo: loaded.repo, path, content: text, baseVersion: loaded.baseVersion, lint: "warn" };
+  const request = requestBytes("save_model_content", args);
+  const most = requestMaxBytes(KIT_MAX_DOC_BYTES);
+  assert.ok(request > 0.95 * most && request <= most, `precondition: the request takes ${request} of ${most} bytes`);
+  // a key the server refuses right after the read: what is timed is the read
+  const started = performance.now();
+  const { value, longest, pings } = await pinging(() =>
+    desk.call("save_model_content", args, { key: "f".repeat(64) }).finally(() => {
+      recorded.length = 0;
+    }),
+  );
+  t.diagnostic(
+    `a request of ${mb(request)} (the reader takes ${mb(most)}): answered in ${Math.round(performance.now() - started)} ` +
+      `ms; the longest ping ${Math.round(longest)} ms of ${pings} (the bound: ${BOUND_MS} ms)`,
+  );
+  await stillOpen("the large request");
+  assert.equal(value.isError, true);
+  assert.match(value.text, /widget key does not match/, "read whole, then refused for its key");
+  assert.ok(longest < BOUND_MS, `the server stood still ${Math.round(longest)} ms while it read the request`);
 });
