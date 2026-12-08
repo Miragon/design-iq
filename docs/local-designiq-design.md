@@ -1059,6 +1059,17 @@ two cases share, by its number. The case then stays red, and `validate` reports 
 `decision/test-failed`, until a person updates it in the widget's Checks panel; Claude never
 writes an expected value.
 
+The save gate runs the platform validator without the decision gate, which `validate` adds (the
+decision analysis and the test cases), and a decision's `edit_model` and `layout_model` answer
+says so on the gate's line: "save gate (without the decision analysis and the test cases, which
+validate adds): 0 errors, 0 warnings", its structuredContent in `save.validateAdds`. A warning of
+the analysis that the change added stands under "warnings the change added", outside the gate's
+count, and `validate` reports it as `decision/<code>`; nothing runs the analysis again for the
+line. A warning the engine words itself is not the analysis': a `disconnect` whose requirement
+the decision's cells still read stands under "warnings the change added" as well, and `validate`
+reports nothing for it. Every other notation's save gate checks what `validate` checks, and its
+line keeps its words.
+
 The same `edit_model` changes the requirements diagram (PR 11): it adds decisions, input data and
 knowledge sources, `connect` joins two of them with the requirement dmn-js would draw between
 them, `disconnect` and `remove` take requirements away, and an element a decision's cells still

@@ -12,6 +12,13 @@
  *
  * The lines name cases by number and name, cut as the outline cuts a name, and their
  * failures cut at the outline's item slot; never the test file's YAML.
+ *
+ * The save gate runs the platform validator without the decision gate, so a decision's
+ * answer says on the gate's line what validate adds (the decision analysis and the
+ * test cases): a warning of the analysis the change added is then no contradiction of
+ * "0 warnings" there, and it is counted once, under the change's warnings. A warning
+ * the engine words itself (a disconnect whose requirement the cells still read) is
+ * the engine's alone: validate does not report it.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -26,11 +33,12 @@ import { extractModelGraph } from "@designiq/notations/extract";
 import { KIT_MAX_DOC_BYTES, kitBoundOn } from "../../../packages/model-engines/test/engine-kit.ts";
 import { decisionBehaviour } from "../src/application/decisions.ts";
 import type { EditEngines } from "../src/application/edit-model.ts";
-import { editModel } from "../src/application/edit-model.ts";
+import { editModel, layoutModel } from "../src/application/edit-model.ts";
 import { validateModels } from "../src/application/validate.ts";
 import { ANSWER_LIMIT } from "../src/domain/answer.ts";
 import { BEHAVIOUR_BUDGET, behaviourLines, type CaseRun, caseWeight } from "../src/domain/decision-behaviour.ts";
 import { Refusal } from "../src/domain/refusal.ts";
+import { changeText } from "../src/mcp/edit-tools.ts";
 import { refusalResult } from "../src/mcp/results.ts";
 import { canary, contextFor, makeRepo } from "./fixtures.ts";
 
@@ -129,6 +137,48 @@ test("a change that turns no case red saves without accept and says every verdic
   const accept = await refused(edit(bare.ctx, [{ op: "accept", failing: [1] }]));
   assert.equal(accept.code, "dmn-edit/not-found");
   assert.match(accept.message, /the decision has no stored test cases/);
+});
+
+/** the user's check N6.1: an input "Land" added and connected in one call, which no column reads yet */
+const LAND = [
+  { op: "add", kind: "inputData", name: "Land", as: "$land" },
+  { op: "connect", source: "$land", target: "credit-limit-check" },
+];
+const UNUSED =
+  "decision credit-limit-check requires InputData_land, whose variable no column reads (requirement-unused)";
+/** what validate checks of a decision that the save gate does not */
+const LEFT_OUT = "the decision analysis and the test cases";
+const GATE_LINE = (errors: string, warnings: string): RegExp =>
+  new RegExp(`^save gate \\(without ${LEFT_OUT}, which validate adds\\): ${errors}, ${warnings}$`, "m");
+
+test("a warning of the decision analysis the change adds: the save gate's line names what it leaves out, and the answer counts the warning once, as validate does", async () => {
+  const { ctx } = repo();
+  const dry = await edit(ctx, LAND, { dryRun: true });
+  const saved = await edit(ctx, LAND);
+  const checked = await validateModels(ctx, { path: DMN });
+  assert.deepEqual(
+    checked.diagnostics.map((d) => [d.severity, d.ruleId, d.elements]),
+    [["WARN", "decision/requirement-unused", ["credit-limit-check", "InputData_land"]]],
+    "validate: the one warning of the decision analysis",
+  );
+  for (const [what, out] of [
+    ["the dry run", dry],
+    ["the edit", saved],
+  ] as const) {
+    assert.ok(out.ok && out.save !== undefined, `${what}: answered with the save gate's findings`);
+    assert.deepEqual(out.warnings, [UNUSED], `${what}: the analysis' warning the change added`);
+    assert.match(changeText("edit_model", out), GATE_LINE("0 errors", "0 warnings"), `${what}: the line says so`);
+    // the warnings the answer names, the change's and the save gate's, are the ones validate counts for the file
+    assert.equal(out.warnings.length + out.save.warnings.length, checked.warnings, `${what}: validate's warnings`);
+    assert.equal(out.save.errors?.length ?? 0, checked.errors, `${what}: validate's errors`);
+    assert.deepEqual(out.save, { warnings: [], validateAdds: LEFT_OUT }, `${what}: the gate's, and what it leaves out`);
+  }
+
+  // a layout of the decision is saved through the same gate: its line names the same
+  const laid = await layoutModel(ctx, ENGINES_HERE, { path: DMN, mode: "redraw" });
+  assert.ok(laid.ok && laid.written && laid.save !== undefined, "layout_model: saved");
+  assert.equal(laid.save.validateAdds, LEFT_OUT, "layout_model: what the gate leaves out");
+  assert.match(changeText("layout_model", laid), GATE_LINE("0 errors", "0 warnings"), "layout_model: the line");
 });
 
 test("a new input column reports the variable no stored case gives", async () => {

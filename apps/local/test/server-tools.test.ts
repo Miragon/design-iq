@@ -1036,6 +1036,86 @@ test("edit_model on a DMN decision through the shipped engine: the example of 4.
   assert.match(redrawn.text, /redrew credit-limit-check in row 1/, "layout_model redraw: the format names it");
 });
 
+test("edit_model: the save gate's line agrees with validate, a decision's naming what validate adds, a Context Map's as it is", async () => {
+  /** an answer's facts on findings, and validate's */
+  type Answer = { written: boolean; warnings: string[]; save: { warnings: string[]; errors?: string[] } };
+  type Checked = { errors: number; warnings: number; diagnostics: Array<{ ruleId: string; elements?: string[] }> };
+
+  // the user's check N6.1: an input "Land" added and connected in one call, which no column reads yet
+  const path = "processes/gate-line.dmn";
+  writeFileSync(join(content, path), disk(DMN));
+  writeFileSync(join(content, "processes/gate-line.tests.yaml"), disk("processes/credit-limit-check.tests.yaml"));
+  const land = await plugin.call("edit_model", {
+    path,
+    ops: [
+      { op: "add", kind: "inputData", name: "Land", as: "$land" },
+      { op: "connect", source: "$land", target: "credit-limit-check" },
+    ],
+  });
+  assert.equal(land.isError, false, "dmn: answered");
+  const out = land.structured as Answer;
+  assert.equal(out.written, true, "dmn: saved");
+  assert.deepEqual(
+    out.warnings,
+    ["decision credit-limit-check requires InputData_land, whose variable no column reads (requirement-unused)"],
+    "dmn: the decision analysis' warning the change added",
+  );
+  assert.match(
+    land.text,
+    /^save gate \(without the decision analysis and the test cases, which validate adds\): 0 errors, 0 warnings$/m,
+    "dmn: the gate's line names what it leaves out",
+  );
+  const checked = (await plugin.call("validate", { path })).structured as Checked;
+  assert.deepEqual(
+    checked.diagnostics.map((d) => [d.ruleId, d.elements]),
+    [["decision/requirement-unused", ["credit-limit-check", "InputData_land"]]],
+    "dmn: validate reports the analysis' warning",
+  );
+  assert.equal(out.warnings.length + out.save.warnings.length, checked.warnings, "dmn: the answer counts validate's");
+  assert.equal(out.save.errors?.length ?? 0, checked.errors, "dmn: and its errors");
+  assert.deepEqual(
+    out.save,
+    { warnings: [], validateAdds: "the decision analysis and the test cases" },
+    "dmn: the save gate's findings, and what it leaves out",
+  );
+
+  // the Context Map of N1.1: the engine words the gate's WARN in its own words, and the gate counts it as validate does
+  const cm = "processes/gate-line.cm.json";
+  writeFileSync(join(content, cm), fixture("packages/notations/test/fixtures/conference.cm.json"));
+  const payments = await plugin.call("edit_model", {
+    path: cm,
+    ops: [
+      { op: "add", kind: "generic", name: "Payments", as: "$pay" },
+      {
+        op: "connect",
+        pattern: "customer-supplier",
+        upstream: "ctx_submission",
+        downstream: "$pay",
+        set: { downstreamRoles: ["ACL"] },
+      },
+    ],
+  });
+  assert.equal(payments.isError, false, "cm: answered");
+  const added = payments.structured as Answer;
+  assert.ok(
+    added.warnings.some((w) => w.startsWith("protect-or-cooperate: rel_submission_payments: ")),
+    "cm: the engine's warning",
+  );
+  assert.equal(Object.hasOwn(added.save, "validateAdds"), false, "cm: the gate leaves nothing out");
+  assert.match(
+    payments.text,
+    /^save gate: 0 errors, 1 warning\n- context-map\/semantics: a Context Map relationship contradicts its pattern \(rel_submission_payments\)$/m,
+    "cm: the gate's line as it is",
+  );
+  const cmChecked = (await plugin.call("validate", { path: cm })).structured as Checked;
+  assert.deepEqual(
+    cmChecked.diagnostics.map((d) => d.ruleId),
+    ["context-map/semantics"],
+    "cm: validate reports the gate's warning",
+  );
+  assert.equal(added.save.warnings.length, cmChecked.warnings, "cm: the gate counts validate's warnings");
+});
+
 test("edit_model: a warning the change adds keeps the id of the element the change created, on a dry run too", async () => {
   const path = "processes/created-ids.bpmn";
   writeFileSync(join(content, path), bpmnProcess("created-ids", "Created ids"));
