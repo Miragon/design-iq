@@ -1,0 +1,1145 @@
+/**
+ * The Team Topology arrangement and placement (src/team-topology/,
+ * docs/local-designiq-phase-2.md 4.4 and PR 8a): K-TT of section 7 and the rules
+ * the placement pass and the layout modes keep. The engine is registered in tests
+ * only (no line in src/engines.ts until its operations land, PR 8b): the layout
+ * modes run through the gate on a registry of this engine alone, the placement
+ * pass on a document a test changes as the operations will (a team or an
+ * interaction added at the schema model's default size, then placed).
+ *
+ * - K-TT: interactionEnds resolves every fixture interaction; every layout mode
+ *   keeps every pair on every fixture (the validator's fixture also under a
+ *   .ttm.json path); `repair` leaves sample.tt, ride-hailing.tt and
+ *   online-shop.tt byte-identical; the N4 golden of 4.4 under E19 (a).
+ * - The rules: the arrangement (columns, lanes, columns for a new file), a new
+ *   team's place by type, hints, pushes never through a seated pair, a move's
+ *   seated interactions, the connect refusals, E19 (a)'s limits.
+ * - The hard rule: no line or refusal carries a coordinate, a canary, or an id
+ *   the outline cuts beyond what it shows.
+ * - K13: the layouts and one placement on a topology near 8 MB, timed.
+ *
+ * A failing assertion names the fixture, the request or the id, never a canary.
+ */
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+import { AppError } from "@designiq/http-kit";
+import { interactionEnds } from "@designiq/notations/team-topology";
+import { checkModel } from "@miragon/design-iq-validator";
+import {
+  type InteractionMode,
+  parseDocument,
+  serializeDocument,
+  type TeamType,
+  type TtDocument,
+} from "@miragon/team-topologies-schema-model";
+
+import {
+  type Applied,
+  type EngineContext,
+  type EngineOutput,
+  EngineRefusal,
+  gatedApply,
+  type GateTask,
+  InlineRunner,
+  type Lint,
+  type ModelEngine,
+  type ModelLayoutMode,
+} from "../src/index.ts";
+import { arrangementOf, endsOf, rectOf } from "../src/team-topology/arrange.ts";
+import { teamTopologyEngine } from "../src/team-topology/engine.ts";
+import {
+  freshAnnotation,
+  freshFlow,
+  freshInteraction,
+  freshTeam,
+  placeAll,
+  type PlaceRequest,
+} from "../src/team-topology/place.ts";
+import { readTopology, writeChanged } from "../src/team-topology/read.ts";
+import { KIT_FILE_SYNTAX, KIT_MAX_DOC_BYTES, KIT_WORDS } from "./engine-kit.ts";
+
+const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
+const WEB = "../../../apps/web/test/browser/fixtures/team-topology/";
+
+const SAMPLE = read("../../notations/test/fixtures/sample.tt");
+const RIDE_HAILING = read(`${WEB}ride-hailing.tt`);
+const ONLINE_SHOP = read(`${WEB}online-shop.tt`);
+
+/** every Team Topology fixture of the repository, by name, with the path it runs under */
+const FIXTURES: readonly { name: string; path: string; text: string }[] = [
+  { name: "sample.tt", path: "kit/sample.tt", text: SAMPLE },
+  { name: "ride-hailing.tt", path: "kit/ride-hailing.tt", text: RIDE_HAILING },
+  { name: "online-shop.tt", path: "kit/online-shop.tt", text: ONLINE_SHOP },
+  { name: "online-shop.v2.tt", path: "kit/online-shop.v2.tt", text: read(`${WEB}online-shop.v2.tt`) },
+  { name: "online-shop.loose.tt", path: "kit/online-shop.loose.tt", text: read(`${WEB}online-shop.loose.tt`) },
+  { name: "online-shop.foreign.tt", path: "kit/online-shop.foreign.tt", text: read(`${WEB}online-shop.foreign.tt`) },
+  {
+    name: "the validator's team-topology.tt",
+    path: "landscape/team-topology.tt",
+    text: read("../../validator/test/fixtures/content-repo/landscape/team-topology.tt"),
+  },
+  {
+    // check-schema-model.test.ts runs it under this path as well
+    name: "the validator's team-topology.tt as .ttm.json",
+    path: "landscape/team-topology.ttm.json",
+    text: read("../../validator/test/fixtures/content-repo/landscape/team-topology.tt"),
+  },
+  {
+    name: "team-topology.corridor.tt",
+    path: "kit/team-topology.corridor.tt",
+    text: read("../../notations/test/fixtures/team-topology.corridor.tt"),
+  },
+];
+
+const MODES: readonly ModelLayoutMode[] = ["tidy", "redraw", "repair"];
+
+// ── running the engine as a host does ───────────────────────────────────────
+
+const REGISTRY = { "team-topology": teamTopologyEngine };
+
+/** one attempt through the gate, the engine registered in this test alone */
+function gate(text: string, task: GateTask, path = "kit/topology.tt", lint: Lint = "block"): Promise<Applied> {
+  return gatedApply(text, {
+    notation: "team-topology",
+    engine: teamTopologyEngine,
+    runner: new InlineRunner(REGISTRY),
+    task,
+    path,
+    lint,
+    words: KIT_WORDS,
+  });
+}
+
+const layout = (text: string, mode: ModelLayoutMode, path?: string, lint?: Lint): Promise<Applied> =>
+  gate(text, { kind: "layout", mode }, path, lint);
+
+/** the AppError a call throws */
+async function refusalOf(fn: () => Promise<unknown>): Promise<AppError> {
+  try {
+    await fn();
+  } catch (e) {
+    assert.ok(e instanceof AppError, "refused with the house AppError");
+    return e;
+  }
+  assert.fail("refused");
+}
+
+/** the EngineRefusal a call throws */
+function refused(fn: () => unknown): EngineRefusal {
+  try {
+    fn();
+  } catch (e) {
+    assert.ok(e instanceof EngineRefusal, "refused with an EngineRefusal");
+    return e;
+  }
+  assert.fail("refused");
+}
+
+const parsed = (text: string): TtDocument => {
+  const out = parseDocument(JSON.parse(text.replaceAll("\r\n", "\n")));
+  assert.ok(out.ok, "the text reads as a Team Topology");
+  return out.document;
+};
+
+type Box = { x: number; y: number; width: number; height: number };
+
+/** every element's box by id */
+function boxes(doc: TtDocument): Map<string, Box> {
+  const out = new Map<string, Box>();
+  for (const e of [...doc.nodes, ...doc.interactions, ...doc.flows, ...doc.annotations]) out.set(e.id, rectOf(e));
+  return out;
+}
+
+/** each interaction's ends, `a|b` in reading order, or `-` for none */
+const pairs = (doc: TtDocument): Map<string, string> =>
+  new Map([...endsOf(doc)].map(([id, e]) => [id, e.between ? e.between.join("|") : "-"]));
+
+const apart = (a: Box, b: Box): boolean =>
+  a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+
+/** the pairs of teams that overlap */
+function teamOverlaps(doc: TtDocument): Set<string> {
+  const out = new Set<string>();
+  const teams = [...doc.nodes].sort((a, b) => (a.id < b.id ? -1 : 1));
+  for (const [i, a] of teams.entries()) {
+    for (const b of teams.slice(i + 1)) if (!apart(rectOf(a), rectOf(b))) out.add(`${a.id} ${b.id}`);
+  }
+  return out;
+}
+
+/** `id` as a word of `line` */
+const names = (line: string, id: string): boolean =>
+  new RegExp(`(^|[^A-Za-z0-9_$-])${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^A-Za-z0-9_-])`).test(line);
+
+/** K8 for a change: every element whose box changed is new or named in a format line */
+function assertNamed(
+  where: string,
+  before: TtDocument,
+  after: TtDocument,
+  format: readonly string[],
+  fresh = new Set<string>(),
+): void {
+  const was = boxes(before);
+  for (const [id, box] of boxes(after)) {
+    if (fresh.has(id) || !was.has(id)) continue;
+    if (JSON.stringify(was.get(id)) === JSON.stringify(box)) continue;
+    assert.ok(
+      format.some((line) => names(line, id)),
+      `${where}: ${id} moved and a format line names it`,
+    );
+  }
+}
+
+/** the hard rule for what a host shows: no coordinate, no file syntax, no canary or a part of one */
+function assertClean(where: string, shown: string, canaries: readonly string[] = []): void {
+  for (const c of canaries) {
+    for (let i = 0; i + 8 <= c.length; i++) {
+      assert.ok(!shown.includes(c.slice(i, i + 8)), `${where}: a part of a canary in what the host shows`);
+    }
+  }
+  for (const syntax of KIT_FILE_SYNTAX) {
+    const hit = typeof syntax === "string" ? shown.includes(syntax) : syntax.test(shown);
+    assert.ok(!hit, `${where}: file syntax (${String(syntax)}) in what the host shows`);
+  }
+  assert.ok(!/\b(x|y|width|height)\b ?[:=] ?-?\d/.test(shown), `${where}: a coordinate in what the host shows`);
+}
+
+// ── the placement pass, driven as the operations will drive it ─────────────
+
+type Fresh =
+  | { team: string; type: TeamType; label?: string }
+  | { interaction: string; mode: InteractionMode }
+  | { flow: string }
+  | { annotation: string; on: string };
+
+/** `text` read, the `fresh` elements added at their default size, then the pass: its lines and the document */
+function pass(
+  text: string,
+  fresh: readonly Fresh[],
+  requests: readonly PlaceRequest[],
+): { format: string[]; doc: TtDocument } {
+  const { doc } = readTopology(text);
+  const ids = new Set<string>();
+  for (const f of fresh) {
+    if ("team" in f) {
+      doc.nodes.push(freshTeam(f.team, f.type, f.label ?? f.team));
+      ids.add(f.team);
+    } else if ("interaction" in f) {
+      doc.interactions.push(freshInteraction(f.interaction, f.mode));
+      ids.add(f.interaction);
+    } else if ("flow" in f) {
+      doc.flows.push(freshFlow(f.flow, "Flow of change"));
+      ids.add(f.flow);
+    } else {
+      doc.annotations.push(freshAnnotation(f.annotation, "A note", f.on));
+      ids.add(f.annotation);
+    }
+  }
+  const format = placeAll(doc, requests, { fresh: ids });
+  return { format, doc };
+}
+
+/** a topology's text: teams, interactions, flows and annotations as given, canonical */
+function topology(
+  nodes: { id: string; type: TeamType; x: number; y: number; width?: number; height?: number }[],
+  interactions: { id: string; mode: InteractionMode; x: number; y: number; width?: number; height?: number }[] = [],
+): string {
+  return serializeDocument({
+    version: 3,
+    title: "Kit",
+    nodes: nodes.map((n) => ({
+      id: n.id,
+      type: n.type,
+      label: n.id,
+      position: { x: n.x, y: n.y },
+      size: {
+        width: n.width ?? { "stream-aligned": 240, enabling: 120, "complicated-subsystem": 170, platform: 380 }[n.type],
+        height:
+          n.height ?? { "stream-aligned": 96, enabling: 200, "complicated-subsystem": 150, platform: 130 }[n.type],
+      },
+    })),
+    interactions: interactions.map((i) => ({
+      id: i.id,
+      mode: i.mode,
+      position: { x: i.x, y: i.y },
+      size: {
+        width: i.width ?? { collaboration: 112, "x-as-a-service": 88, facilitating: 84 }[i.mode],
+        height: i.height ?? { collaboration: 72, "x-as-a-service": 78, facilitating: 84 }[i.mode],
+      },
+    })),
+    flows: [],
+    annotations: [],
+  });
+}
+
+// ── K-TT ────────────────────────────────────────────────────────────────────
+
+test("K-TT: interactionEnds resolves every interaction of every fixture", () => {
+  for (const f of FIXTURES) {
+    const ends = interactionEnds(JSON.parse(f.text));
+    assert.ok(ends.length > 0, `${f.name}: it has interactions`);
+    for (const e of ends) assert.notEqual(e.seating, "unresolved", `${f.name}: ${e.id} resolves to a pair`);
+  }
+});
+
+test("K-TT: repair leaves sample.tt, ride-hailing.tt and online-shop.tt byte-identical", async () => {
+  for (const [name, text] of [
+    ["sample.tt", SAMPLE],
+    ["ride-hailing.tt", RIDE_HAILING],
+    ["online-shop.tt", ONLINE_SHOP],
+  ] as const) {
+    const out = await teamTopologyEngine.layout(text, "repair", { path: "kit/t.tt", words: KIT_WORDS });
+    assert.equal(out.text, text, `${name}: repair writes the bytes it read`);
+    assert.equal(out.unchanged, true, `${name}: unchanged`);
+    assert.deepEqual(out.report.format ?? [], [], `${name}: nothing moved`);
+    const gated = await layout(text, "repair");
+    assert.equal(gated.unchanged, true, `${name}: unchanged through the gate`);
+  }
+});
+
+test("K-TT: every layout mode keeps every pair of every fixture, resizes no team and names what moved", async () => {
+  for (const f of FIXTURES) {
+    const before = parsed(f.text);
+    for (const mode of MODES) {
+      let out: Applied;
+      try {
+        out = await layout(f.text, mode, f.path, "warn");
+      } catch (e) {
+        // a mode may refuse a topology it cannot lay out without parting a pair; never as an engine bug
+        assert.ok(e instanceof AppError && e.status < 500, `${mode} on ${f.name}: refused, never an engine bug`);
+        assert.match(e.code, /^team-topology-edit\/(pair-broken|no-room)$/, `${mode} on ${f.name}: the refusal`);
+        continue;
+      }
+      const after = parsed(out.text);
+      assert.deepEqual(pairs(after), pairs(before), `${mode} on ${f.name}: every interaction keeps its pair`);
+      for (const t of after.nodes) {
+        const was = before.nodes.find((n) => n.id === t.id)!;
+        assert.deepEqual(t.size, was.size, `${mode} on ${f.name}: ${t.id} keeps its size`);
+      }
+      const added = [...teamOverlaps(after)].filter((p) => !teamOverlaps(before).has(p));
+      assert.deepEqual(added, [], `${mode} on ${f.name}: no overlap of teams added`);
+      assertNamed(`${mode} on ${f.name}`, before, after, out.report.format ?? []);
+      assert.deepEqual(out.report.warnings, [], `${mode} on ${f.name}: no finding added`);
+    }
+  }
+});
+
+test("K-TT: the N4 golden on sample.tt under E19 (a): Payments right of Fraud Detection, the platform widened under it", () => {
+  const { format, doc } = pass(
+    SAMPLE,
+    [
+      { team: "team_payments", type: "stream-aligned", label: "Payments" },
+      { interaction: "int_platform_payments", mode: "x-as-a-service" },
+    ],
+    [
+      { kind: "add", id: "team_payments", op: 0 },
+      { kind: "connect", id: "int_platform_payments", op: 1, ends: ["team_platform", "team_payments"] },
+    ],
+  );
+  assert.deepEqual(format, [
+    "placed team_payments as the next column, right of team_fraud, the first slot that parts no seated pair",
+    "widened team_platform to reach team_payments",
+    "pushed ann_fraud_handover below team_platform",
+    "seated int_platform_payments on team_payments and team_platform",
+  ]);
+  const at = boxes(doc);
+  assert.deepEqual(at.get("team_payments"), { x: 1120, y: 202, width: 240, height: 96 }, "Payments right of Fraud");
+  assert.deepEqual(at.get("team_platform"), { x: 240, y: 352, width: 1120, height: 110 }, "widened to x 1360 only");
+  assert.deepEqual(at.get("ann_fraud_handover"), { x: 830, y: 502, width: 200, height: 64 }, "below the platform");
+  assert.deepEqual(at.get("int_platform_payments"), { x: 1196, y: 286, width: 88, height: 78 }, "seated between");
+  const before = boxes(parsed(SAMPLE));
+  for (const [id, box] of before) {
+    if (["team_platform", "ann_fraud_handover"].includes(id)) continue;
+    assert.deepEqual(at.get(id), box, `${id} stays where it was`);
+  }
+  const ends = endsOf(doc);
+  assert.deepEqual(
+    pairs(doc),
+    new Map([...pairs(parsed(SAMPLE)), ["int_platform_payments", "team_payments|team_platform"]]),
+    "every old interaction keeps its pair, the new one sits on Payments and the platform",
+  );
+  assert.equal(ends.get("int_platform_payments")?.seating, "seated");
+  assert.equal(ends.get("int_platform_payments")?.provider, "team_platform", "the platform provides, from below");
+  const text = writeChanged(doc);
+  const findings = (checkModel(text, { path: "kit/sample.tt", notation: "team-topology" }) ?? []).map((f) => f.ruleId);
+  assert.deepEqual(
+    findings,
+    [],
+    "the validator finds nothing: every interaction seated, none duplicated or upside down",
+  );
+});
+
+test("4.4: an x-as-a-service from the platform to Fraud Detection is not-facing, even under E19 (a)", () => {
+  const e = refused(() =>
+    pass(
+      SAMPLE,
+      [{ interaction: "int_platform_fraud", mode: "x-as-a-service" }],
+      [{ kind: "connect", id: "int_platform_fraud", op: 0, ends: ["team_platform", "team_fraud"] }],
+    ),
+  );
+  assert.equal(e.code, "not-facing");
+  assert.equal(e.category, "model");
+  assert.equal(e.details.op, 0);
+  assert.match(e.message, /^op 0 \(connect\): team_platform and team_fraud do not face each other/);
+  assert.match(e.message, /a person resizes or moves one of them in the Team Topology modeler/, "no move passes");
+  assert.equal(e.details.send, undefined, "no op to send instead: none would pass");
+});
+
+// ── the arrangement ─────────────────────────────────────────────────────────
+
+test("arrangement: columns in sample.tt, lanes in ride-hailing.tt, columns for a new file (E17 (a))", () => {
+  const ids = (text: string) => {
+    const a = arrangementOf(parsed(text).nodes);
+    return [a.orientation, a.members.map((m) => m.id), a.gap];
+  };
+  assert.deepEqual(ids(SAMPLE), ["columns", ["team_discovery", "team_checkout"], 80]);
+  assert.deepEqual(ids(RIDE_HAILING), ["lanes", ["team_onboarding", "team_booking", "team_payments"], 30]);
+  assert.deepEqual(ids(topology([])), ["columns", [], 80]);
+  assert.deepEqual(ids(topology([{ id: "team_a", type: "stream-aligned", x: 0, y: 0 }])), ["columns", ["team_a"], 80]);
+});
+
+test("a new stream-aligned team continues the arrangement: the first at the origin, then the next column", () => {
+  const { format, doc } = pass(
+    topology([]),
+    [
+      { team: "team_a", type: "stream-aligned" },
+      { team: "team_b", type: "stream-aligned" },
+    ],
+    [
+      { kind: "add", id: "team_a", op: 0 },
+      { kind: "add", id: "team_b", op: 1 },
+    ],
+  );
+  assert.deepEqual(format, ["placed team_a as the first stream-aligned team", "placed team_b as the next column"]);
+  assert.deepEqual(boxes(doc).get("team_a"), { x: 240, y: 200, width: 240, height: 96 });
+  assert.deepEqual(boxes(doc).get("team_b"), { x: 560, y: 200, width: 240, height: 96 });
+});
+
+test("a new lane goes below the last one, past the platform where a push would part its seated pair", () => {
+  const { format, doc } = pass(
+    RIDE_HAILING,
+    [{ team: "team_rides", type: "stream-aligned" }],
+    [{ kind: "add", id: "team_rides", op: 0 }],
+  );
+  assert.deepEqual(format, [
+    "placed team_rides as the next lane, below team_platform, the first slot that parts no seated pair",
+  ]);
+  assert.deepEqual(boxes(doc).get("team_rides"), { x: 220, y: 692, width: 240, height: 96 });
+  assert.deepEqual(pairs(doc), pairs(parsed(RIDE_HAILING)), "every pair kept");
+});
+
+test("a push moves what lies beyond the new column and names it; it never parts a seated pair", () => {
+  const free = topology([
+    { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
+    { id: "team_b", type: "stream-aligned", x: 560, y: 200 },
+    { id: "team_c", type: "complicated-subsystem", x: 880, y: 173 },
+  ]);
+  const { format, doc } = pass(
+    free,
+    [{ team: "team_d", type: "stream-aligned" }],
+    [{ kind: "add", id: "team_d", op: 0 }],
+  );
+  assert.deepEqual(format, ["placed team_d as the next column", "pushed team_c right of team_d"]);
+  assert.deepEqual(boxes(doc).get("team_d"), { x: 880, y: 200, width: 240, height: 96 });
+  assert.deepEqual(boxes(doc).get("team_c"), { x: 1160, y: 173, width: 170, height: 150 });
+
+  // the same team seated with team_b: pushing it would part the pair, so the column goes past it
+  const seated = topology(
+    [
+      { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
+      { id: "team_b", type: "stream-aligned", x: 560, y: 200 },
+      { id: "team_c", type: "complicated-subsystem", x: 860, y: 173 },
+    ],
+    [{ id: "int_bc", mode: "collaboration", x: 774, y: 212 }],
+  );
+  assert.deepEqual(pairs(parsed(seated)), new Map([["int_bc", "team_b|team_c"]]));
+  const past = pass(seated, [{ team: "team_d", type: "stream-aligned" }], [{ kind: "add", id: "team_d", op: 0 }]);
+  assert.deepEqual(past.format, [
+    "placed team_d as the next column, right of team_c, the first slot that parts no seated pair",
+  ]);
+  assert.deepEqual(boxes(past.doc).get("team_d"), { x: 1110, y: 200, width: 240, height: 96 });
+  assert.deepEqual(boxes(past.doc).get("team_c"), boxes(parsed(seated)).get("team_c"), "team_c stays");
+});
+
+test("a new team's place by type: enabling left, complicated-subsystem right, platform below, flow on top, a note beside", () => {
+  const { format, doc } = pass(
+    SAMPLE,
+    [
+      { team: "team_coach", type: "enabling" },
+      { team: "team_search", type: "complicated-subsystem" },
+      { team: "team_data", type: "platform" },
+      { flow: "flow_second" },
+      { annotation: "ann_checkout", on: "team_checkout" },
+    ],
+    [
+      { kind: "add", id: "team_coach", op: 0 },
+      { kind: "add", id: "team_search", op: 1 },
+      { kind: "add", id: "team_data", op: 2 },
+      { kind: "add", id: "flow_second", op: 3 },
+      { kind: "add", id: "ann_checkout", op: 4 },
+    ],
+  );
+  assert.deepEqual(format, [
+    "placed team_coach left of the stream-aligned teams, further left where it was free",
+    "placed team_search right of the stream-aligned teams, further right where it was free",
+    "placed team_data below the stream-aligned teams, further down where it was free",
+    "placed flow_second above the teams",
+    "placed ann_checkout right of team_checkout, further down where it was free",
+  ]);
+  const at = boxes(doc);
+  assert.deepEqual(at.get("team_coach"), { x: -120, y: 150, width: 120, height: 200 });
+  assert.deepEqual(at.get("team_search"), { x: 1100, y: 175, width: 170, height: 150 });
+  assert.deepEqual(at.get("team_data"), { x: 240, y: 516, width: 380, height: 130 }, "the default size, left-aligned");
+  assert.deepEqual(at.get("flow_second"), { x: -120, y: -58, width: 520, height: 64 });
+  assert.deepEqual(at.get("ann_checkout"), { x: 840, y: 454, width: 200, height: 64 });
+  assert.deepEqual(pairs(doc), pairs(parsed(SAMPLE)), "every pair kept");
+  const added = [...teamOverlaps(doc)].filter((p) => !teamOverlaps(parsed(SAMPLE)).has(p));
+  assert.deepEqual(added, [], "no overlap added");
+});
+
+test("a hint places next to its neighbour, sweeping past what is in the way", () => {
+  const { format, doc } = pass(
+    SAMPLE,
+    [{ team: "team_x", type: "stream-aligned" }],
+    [{ kind: "add", id: "team_x", op: 0, hint: { side: "below", anchor: "team_fraud" } }],
+  );
+  assert.deepEqual(format, ["placed team_x below team_fraud, further along where it was free"]);
+  assert.deepEqual(boxes(doc).get("team_x"), { x: 835, y: 468, width: 240, height: 96 });
+});
+
+// ── moves and connects ──────────────────────────────────────────────────────
+
+test("move: a seated interaction follows when both its teams move, is re-seated when it can be, else pair-broken", () => {
+  const two = topology(
+    [
+      { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
+      { id: "team_b", type: "stream-aligned", x: 560, y: 200 },
+      { id: "team_c", type: "stream-aligned", x: 240, y: 600 },
+    ],
+    [{ id: "int_ab", mode: "collaboration", x: 464, y: 212 }],
+  );
+  assert.deepEqual(pairs(parsed(two)), new Map([["int_ab", "team_a|team_b"]]));
+  const both = pass(
+    two,
+    [],
+    [{ kind: "move", ids: ["team_a", "team_b"], op: 0, hint: { side: "below", anchor: "team_c" } }],
+  );
+  assert.deepEqual(both.format, [
+    "moved team_a below team_c",
+    "moved team_b below team_c",
+    "moved int_ab with team_a and team_b",
+  ]);
+  assert.deepEqual(pairs(both.doc), new Map([["int_ab", "team_a|team_b"]]), "the pair moved whole");
+
+  const wide = topology(
+    [
+      { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
+      { id: "team_b", type: "stream-aligned", x: 560, y: 200 },
+      { id: "team_platform", type: "platform", x: 240, y: 350, width: 960, height: 130 },
+    ],
+    [{ id: "int_pa", mode: "x-as-a-service", x: 316, y: 284 }],
+  );
+  assert.deepEqual(pairs(parsed(wide)), new Map([["int_pa", "team_a|team_platform"]]));
+  const reseated = pass(
+    wide,
+    [],
+    [{ kind: "move", ids: ["team_a"], op: 0, hint: { side: "rightOf", anchor: "team_b" } }],
+  );
+  assert.deepEqual(reseated.format, ["moved team_a right of team_b", "re-seated int_pa on team_a and team_platform"]);
+  assert.deepEqual(boxes(reseated.doc).get("int_pa"), { x: 936, y: 284, width: 88, height: 78 });
+  assert.deepEqual(pairs(reseated.doc), new Map([["int_pa", "team_a|team_platform"]]));
+
+  const e = refused(() =>
+    pass(SAMPLE, [], [{ kind: "move", ids: ["team_fraud"], op: 2, hint: { side: "below", anchor: "team_platform" } }]),
+  );
+  assert.equal(e.code, "pair-broken");
+  assert.equal(e.details.op, 2);
+  assert.match(e.message, /^op 2 \(move\): the move would part int_checkout_fraud from team_checkout and team_fraud/);
+});
+
+test("connect: pair-exists, direction, an x-as-a-service side by side, and teams with a third between them", () => {
+  const exists = refused(() =>
+    pass(
+      SAMPLE,
+      [{ interaction: "int_again", mode: "facilitating" }],
+      [{ kind: "connect", id: "int_again", op: 0, ends: ["team_fraud", "team_checkout"] }],
+    ),
+  );
+  assert.equal(exists.code, "pair-exists");
+  assert.match(exists.message, /int_checkout_fraud already connects team_checkout and team_fraud/);
+  assert.deepEqual(exists.details.send, { op: "set", id: "int_checkout_fraud", set: { mode: "facilitating" } });
+
+  const upside = refused(() =>
+    pass(
+      SAMPLE,
+      [{ interaction: "int_up", mode: "x-as-a-service" }],
+      [{ kind: "connect", id: "int_up", op: 0, ends: ["team_discovery", "team_platform"] }],
+    ),
+  );
+  assert.equal(upside.code, "pair-exists", "Discovery and the platform have an interaction already");
+
+  const platformAbove = topology([
+    { id: "team_platform", type: "platform", x: 240, y: 100 },
+    { id: "team_a", type: "stream-aligned", x: 240, y: 284 },
+  ]);
+  const direction = refused(() =>
+    pass(
+      platformAbove,
+      [{ interaction: "int_x", mode: "x-as-a-service" }],
+      [{ kind: "connect", id: "int_x", op: 0, ends: ["team_a", "team_platform"] }],
+    ),
+  );
+  assert.equal(direction.code, "direction");
+  assert.match(direction.message, /the platform team_platform sits above team_a/);
+
+  const providerAbove = refused(() =>
+    pass(
+      platformAbove,
+      [{ interaction: "int_x", mode: "x-as-a-service" }],
+      [{ kind: "connect", id: "int_x", op: 0, ends: ["team_platform", "team_a"] }],
+    ),
+  );
+  assert.equal(providerAbove.code, "direction", "a platform above provides upside down");
+
+  const sideBySide = refused(() =>
+    pass(
+      SAMPLE,
+      [{ interaction: "int_s", mode: "x-as-a-service" }],
+      [{ kind: "connect", id: "int_s", op: 0, ends: ["team_fraud", "team_discovery"] }],
+    ),
+  );
+  assert.equal(sideBySide.code, "not-facing", "team_checkout lies between them");
+
+  const between = refused(() =>
+    pass(
+      SAMPLE,
+      [{ interaction: "int_f", mode: "facilitating" }],
+      [{ kind: "connect", id: "int_f", op: 0, ends: ["team_test_automation", "team_checkout"] }],
+    ),
+  );
+  assert.equal(between.code, "not-facing");
+  assert.match(between.message, /team_test_automation and team_checkout do not face each other/);
+});
+
+test("connect: an x-as-a-service between teams side by side is not-facing, with a move that would pass", () => {
+  const side = topology([
+    { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
+    { id: "team_p", type: "platform", x: 560, y: 183 },
+  ]);
+  const e = refused(() =>
+    pass(
+      side,
+      [{ interaction: "int_pa", mode: "x-as-a-service" }],
+      [{ kind: "connect", id: "int_pa", op: 3, ends: ["team_p", "team_a"] }],
+    ),
+  );
+  assert.equal(e.code, "not-facing");
+  assert.match(e.message, /an x-as-a-service needs its provider below the team it serves/);
+  assert.ok(e.details.send, "a move to send first");
+  // the move it offers, then the connect, passes
+  const send = e.details.send as { op: string; ids: string[] } & Record<string, string>;
+  const side_ = (["below", "above", "leftOf", "rightOf"] as const).find((s) => typeof send[s] === "string")!;
+  const ok = pass(
+    side,
+    [{ interaction: "int_pa", mode: "x-as-a-service" }],
+    [
+      { kind: "move", ids: send.ids, op: 0, hint: { side: side_, anchor: send[side_]! } },
+      { kind: "connect", id: "int_pa", op: 1, ends: ["team_p", "team_a"] },
+    ],
+  );
+  assert.equal(endsOf(ok.doc).get("int_pa")?.provider, "team_p");
+});
+
+test("E19 (a): a platform widens only in width, toward a stream-aligned team, either way; a push it needs never parts a pair", () => {
+  const left = topology([
+    { id: "team_left", type: "stream-aligned", x: 240, y: 202 },
+    { id: "team_platform", type: "platform", x: 560, y: 352 },
+  ]);
+  const { format, doc } = pass(
+    left,
+    [{ interaction: "int_platform_left", mode: "x-as-a-service" }],
+    [{ kind: "connect", id: "int_platform_left", op: 0, ends: ["team_platform", "team_left"] }],
+  );
+  assert.deepEqual(format, [
+    "widened team_platform to reach team_left",
+    "seated int_platform_left on team_left and team_platform",
+  ]);
+  assert.deepEqual(
+    boxes(doc).get("team_platform"),
+    { x: 240, y: 352, width: 700, height: 130 },
+    "only wider, leftwards",
+  );
+  assert.deepEqual(boxes(doc).get("int_platform_left"), { x: 316, y: 286, width: 88, height: 78 });
+
+  // a complicated-subsystem team below a stream-aligned one provides nothing by widening
+  const notPlatform = topology([
+    { id: "team_left", type: "stream-aligned", x: 240, y: 202 },
+    { id: "team_cs", type: "complicated-subsystem", x: 560, y: 352 },
+  ]);
+  const cs = refused(() =>
+    pass(
+      notPlatform,
+      [{ interaction: "int_cs", mode: "x-as-a-service" }],
+      [{ kind: "connect", id: "int_cs", op: 0, ends: ["team_cs", "team_left"] }],
+    ),
+  );
+  assert.equal(cs.code, "not-facing", "only a platform widens");
+
+  // the widened platform covers team_c, which a push below it would part from team_b
+  const crowded = topology(
+    [
+      { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
+      { id: "team_b", type: "stream-aligned", x: 560, y: 200 },
+      { id: "team_p", type: "platform", x: 240, y: 352, width: 240, height: 130 },
+      { id: "team_c", type: "complicated-subsystem", x: 700, y: 330, width: 170, height: 150 },
+    ],
+    [
+      { id: "int_pa", mode: "x-as-a-service", x: 316, y: 285 },
+      { id: "int_bc", mode: "collaboration", x: 694, y: 277 },
+    ],
+  );
+  assert.deepEqual(
+    pairs(parsed(crowded)),
+    new Map([
+      ["int_bc", "team_b|team_c"],
+      ["int_pa", "team_a|team_p"],
+    ]),
+  );
+  const broken = refused(() =>
+    pass(
+      crowded,
+      [{ interaction: "int_pb", mode: "x-as-a-service" }],
+      [{ kind: "connect", id: "int_pb", op: 4, ends: ["team_p", "team_b"] }],
+    ),
+  );
+  assert.equal(broken.code, "pair-broken");
+  assert.equal(broken.details.op, 4);
+  assert.match(broken.message, /widening team_p to reach team_b would part int_bc from team_b and team_c/);
+});
+
+// ── the layout modes ────────────────────────────────────────────────────────
+
+test("tidy separates overlapping teams without resizing them and re-seats their interactions", async () => {
+  const overlapping = topology(
+    [
+      { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
+      { id: "team_b", type: "stream-aligned", x: 400, y: 200 },
+      { id: "team_p", type: "platform", x: 240, y: 350, width: 800, height: 130 },
+    ],
+    [{ id: "int_pb", mode: "x-as-a-service", x: 564, y: 284 }],
+  );
+  assert.deepEqual(pairs(parsed(overlapping)), new Map([["int_pb", "team_b|team_p"]]));
+  const out = await layout(overlapping, "tidy");
+  assert.deepEqual(out.report.format, [
+    "moved team_b right, off its overlap with team_a",
+    "re-seated int_pb on team_b and team_p",
+  ]);
+  const doc = parsed(out.text);
+  assert.deepEqual(boxes(doc).get("team_b"), { x: 540, y: 200, width: 240, height: 96 });
+  assert.deepEqual(pairs(doc), new Map([["int_pb", "team_b|team_p"]]));
+  assert.equal(teamOverlaps(doc).size, 0);
+  const again = await layout(out.text, "tidy");
+  assert.equal(again.unchanged, true, "a tidy topology stays as it is");
+});
+
+test("tidy refuses when separating the teams would part a pair, naming it and the way out", async () => {
+  // team_p sits under the part of team_b that team_a does not cover; once team_b moves off team_a, they no longer face
+  const stuck = topology(
+    [
+      { id: "team_a", type: "stream-aligned", x: 240, y: 200, width: 240, height: 96 },
+      { id: "team_b", type: "stream-aligned", x: 300, y: 200, width: 400, height: 96 },
+      { id: "team_p", type: "platform", x: 480, y: 350, width: 60, height: 90 },
+    ],
+    [{ id: "int_pb", mode: "x-as-a-service", x: 490, y: 284, width: 40 }],
+  );
+  assert.deepEqual(pairs(parsed(stuck)), new Map([["int_pb", "team_b|team_p"]]));
+  const e = await refusalOf(() => layout(stuck, "tidy"));
+  assert.equal(e.code, "team-topology-edit/pair-broken");
+  assert.match(e.message, /^tidy: separating the teams would part int_pb from team_b and team_p/);
+  assert.match(e.message, /edit_model/, "the host's tool to move a team with first");
+});
+
+test("redraw: the detected arrangement, ordered so every pair faces; ride-hailing and online-shop come back as they are", async () => {
+  for (const [name, text] of [
+    ["ride-hailing.tt", RIDE_HAILING],
+    ["online-shop.tt", ONLINE_SHOP],
+  ] as const) {
+    const out = await layout(text, "redraw");
+    assert.equal(out.unchanged, true, `${name}: already drawn in its lanes`);
+  }
+  const out = await layout(SAMPLE, "redraw");
+  const doc = parsed(out.text);
+  assert.deepEqual(pairs(doc), pairs(parsed(SAMPLE)), "every pair kept");
+  const at = boxes(doc);
+  assert.deepEqual(at.get("team_fraud"), { x: 860, y: 175, width: 170, height: 150 }, "60 right of the columns");
+  assert.deepEqual(at.get("team_discovery"), boxes(parsed(SAMPLE)).get("team_discovery"));
+  assert.ok((out.report.format ?? []).includes("redrew team_fraud right of the stream-aligned teams"));
+  assertNamed("redraw on sample.tt", parsed(SAMPLE), doc, out.report.format ?? []);
+});
+
+test("redraw refuses naming the pairs it cannot seat in the arrangement", async () => {
+  const apartPair = topology(
+    [
+      { id: "team_e", type: "enabling", x: 60, y: 148 },
+      { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
+      { id: "team_c", type: "stream-aligned", x: 560, y: 200 },
+      { id: "team_f", type: "complicated-subsystem", x: 860, y: 173 },
+      { id: "team_b", type: "stream-aligned", x: 1200, y: 200 },
+    ],
+    [
+      { id: "int_ea", mode: "facilitating", x: 168, y: 206 },
+      { id: "int_ac", mode: "collaboration", x: 464, y: 212 },
+      { id: "int_cf", mode: "collaboration", x: 774, y: 212 },
+    ],
+  );
+  assert.deepEqual(
+    pairs(parsed(apartPair)),
+    new Map([
+      ["int_ac", "team_a|team_c"],
+      ["int_cf", "team_c|team_f"],
+      ["int_ea", "team_e|team_a"],
+    ]),
+  );
+  const e = await refusalOf(() => layout(apartPair, "redraw"));
+  assert.equal(e.code, "team-topology-edit/pair-broken");
+  assert.match(e.message, /^redraw cannot seat int_ac on team_a and team_c/);
+});
+
+test("repair re-seats an interaction off its seat, leaves one it cannot seat with a note, and moves no team", async () => {
+  const corridor = topology(
+    [
+      { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
+      { id: "team_p", type: "platform", x: 240, y: 350, width: 560 },
+      { id: "team_far", type: "stream-aligned", x: 240, y: 800 },
+      { id: "team_q", type: "platform", x: 240, y: 1100, width: 560 },
+    ],
+    [
+      { id: "int_pa", mode: "x-as-a-service", x: 100, y: 285 },
+      { id: "int_far", mode: "x-as-a-service", x: 316, y: 950 },
+    ],
+  );
+  // int_pa lies in no gap (left of both teams): unresolved; int_far in a gap wider than it: corridor
+  const ends = endsOf(parsed(corridor));
+  assert.equal(ends.get("int_pa")?.seating, "unresolved");
+  assert.equal(ends.get("int_far")?.seating, "corridor");
+  const out = await layout(corridor, "repair");
+  assert.equal(out.unchanged, true, "nothing it can seat");
+  assert.deepEqual(out.report.notes, [
+    "left int_far between team_far and team_q: their gap is wider than it, so it cannot sit on both; " +
+      "a person moves them closer in the Team Topology modeler",
+  ]);
+
+  const offSeat = topology(
+    [
+      { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
+      { id: "team_p", type: "platform", x: 240, y: 350, width: 560 },
+    ],
+    [{ id: "int_pa", mode: "x-as-a-service", x: 420, y: 290 }],
+  );
+  assert.deepEqual(pairs(parsed(offSeat)), new Map([["int_pa", "team_a|team_p"]]));
+  const fixed = await layout(offSeat, "repair");
+  assert.deepEqual(fixed.report.format, ["re-seated int_pa on team_a and team_p"]);
+  assert.deepEqual(boxes(parsed(fixed.text)).get("int_pa"), { x: 316, y: 284, width: 88, height: 78 });
+  assert.deepEqual(parsed(fixed.text).nodes, parsed(offSeat).nodes, "no team moved");
+});
+
+// ── reading and writing ─────────────────────────────────────────────────────
+
+test("read: an unreadable file is parse without its text; a version 1 file that would drop interactions is would-drop", async () => {
+  const canary = `Q${randomBytes(12).toString("hex")}`;
+  const broken = `{"version": 3, "title": "${canary}", "nodes": [ ${canary} ]}`;
+  const e = await refusalOf(() => layout(broken, "tidy"));
+  assert.equal(e.code, "team-topology-edit/parse");
+  assertClean("parse", `${e.message}\n${JSON.stringify(e.details ?? {})}`, [canary]);
+
+  const badColour = topology([{ id: "team_a", type: "stream-aligned", x: 0, y: 0 }]).replace(
+    '"label": "team_a",',
+    `"label": "team_a", "fill": "${canary}",`,
+  );
+  const colour = await refusalOf(() => layout(badColour, "repair"));
+  assert.equal(colour.code, "team-topology-edit/parse", "a fill the schema model refuses");
+  assertClean("parse", colour.message, [canary]);
+
+  const v1 = JSON.stringify({
+    version: 1,
+    title: "Old",
+    nodes: [
+      { id: "team_a", type: "stream-aligned", label: "A", position: { x: 0, y: 0 }, size: { width: 240, height: 96 } },
+    ],
+    interactions: [{ id: "int_old", mode: "collaboration", source: "team_a", target: "team_a" }],
+    flows: [],
+  });
+  const drop = await refusalOf(() => layout(v1, "tidy"));
+  assert.equal(drop.code, "team-topology-edit/would-drop");
+  assert.match(drop.message, /version 1 Team Topology with 1 interaction drawn as a line/);
+});
+
+test("write: a version 2 file becomes version 3 with a note; the engine reads back what it writes", async () => {
+  const v2 = read(`${WEB}online-shop.v2.tt`);
+  const out = await layout(v2, "repair");
+  assert.equal(out.unchanged, false);
+  assert.equal(JSON.parse(out.text).version, 3);
+  assert.ok(
+    out.report.notes.includes(
+      "the file was a Team Topology of version 2; this write makes it version 3, as the modeler does",
+    ),
+    "the version note",
+  );
+  const doc = parsed(SAMPLE);
+  doc.nodes[0]!.size = { width: 0, height: 96 };
+  const e = refused(() => writeChanged(doc));
+  assert.equal(e.code, "unexpected-change");
+  assert.equal(e.category, "internal");
+  assert.equal(
+    writeChanged(parsed(SAMPLE)),
+    SAMPLE,
+    "a topology the canvas reads is written as the serializer writes it",
+  );
+});
+
+test("the engine takes no operations yet: an empty batch normalizes, any operation is usage", async () => {
+  const empty = await gate(SAMPLE, { kind: "apply", ops: [] });
+  assert.equal(empty.unchanged, true);
+  const e = await refusalOf(() => gate(SAMPLE, { kind: "apply", ops: [{ op: "title", name: "x" }] }));
+  assert.equal(e.code, "team-topology-edit/usage");
+  assert.deepEqual(teamTopologyEngine.layoutModes, ["tidy", "redraw", "repair"]);
+});
+
+// ── the hard rule ───────────────────────────────────────────────────────────
+
+test("no line or refusal carries a coordinate, a canary, or more of an id than the outline shows", async () => {
+  const k = Array.from({ length: 6 }, () => `Q${randomBytes(12).toString("hex")}`);
+  const longA = `team_${"a".repeat(150)}${k[0]}`;
+  const longB = `team_${"b".repeat(150)}${k[1]}`;
+  const longP = `team_${"p".repeat(150)}${k[2]}`;
+  const longI = `int_${"i".repeat(150)}${k[3]}`;
+  const text = `${JSON.stringify(
+    {
+      version: 3,
+      title: "Canary topology",
+      [k[4]!]: true,
+      nodes: [
+        {
+          id: longA,
+          type: "stream-aligned",
+          label: "A",
+          position: { x: 240, y: 200, [k[5]!]: 1 },
+          size: { width: 240, height: 96 },
+        },
+        {
+          id: longB,
+          type: "stream-aligned",
+          label: "B",
+          position: { x: 400, y: 200 },
+          size: { width: 240, height: 96 },
+        },
+        { id: longP, type: "platform", label: "P", position: { x: 240, y: 350 }, size: { width: 800, height: 130 } },
+      ],
+      interactions: [
+        { id: longI, mode: "x-as-a-service", position: { x: 564, y: 284 }, size: { width: 88, height: 78 } },
+      ],
+      flows: [],
+    },
+    null,
+    2,
+  )}\n`;
+  for (const mode of MODES) {
+    let shown: string;
+    try {
+      const out = await layout(text, mode, "kit/canary.tt", "warn");
+      shown = JSON.stringify(out.report);
+      if (mode === "tidy") {
+        assert.ok(
+          out.report.notes.some((n) => /^the write drops 1 field inside a position/.test(n)),
+          "the dropped field is a note with a count",
+        );
+      }
+    } catch (e) {
+      shown = e instanceof AppError ? `${e.code}\n${e.message}\n${JSON.stringify(e.details ?? {})}` : String(e);
+    }
+    assertClean(mode, shown, k);
+  }
+  const e = refused(() =>
+    pass(
+      text,
+      [{ interaction: "int_new", mode: "facilitating" }],
+      [{ kind: "connect", id: "int_new", op: 0, ends: [longA, longP] }],
+    ),
+  );
+  assertClean("a refusal", `${e.message}\n${JSON.stringify(e.details)}`, k);
+});
+
+// ── K13 ─────────────────────────────────────────────────────────────────────
+
+/**
+ * A topology near KIT_MAX_DOC_BYTES: rows of blocks, each two columns over a
+ * platform, an enabling team left and a complicated-subsystem team right, four
+ * seated interactions and a note; the last block of the first row has room on
+ * its right, where a new column goes.
+ */
+function large(): string {
+  const block = (r: number, c: number) => {
+    const ox = c * 1600;
+    const oy = r * 700;
+    const id = (s: string) => `${s}_${r}_${c}`;
+    return {
+      nodes: [
+        {
+          id: id("team_d"),
+          type: "stream-aligned",
+          label: `Discovery ${r} ${c}`,
+          position: { x: ox + 240, y: oy + 202 },
+          size: { width: 240, height: 96 },
+          description: "Owns search and browsing end to end.",
+        },
+        {
+          id: id("team_c"),
+          type: "stream-aligned",
+          label: `Checkout ${r} ${c}`,
+          position: { x: ox + 560, y: oy + 202 },
+          size: { width: 240, height: 96 },
+          description: "Owns the checkout journey end to end.",
+        },
+        {
+          id: id("team_f"),
+          type: "complicated-subsystem",
+          label: `Fraud ${r} ${c}`,
+          position: { x: ox + 860, y: oy + 175 },
+          size: { width: 170, height: 150 },
+        },
+        {
+          id: id("team_p"),
+          type: "platform",
+          label: `Platform ${r} ${c}`,
+          position: { x: ox + 240, y: oy + 352 },
+          size: { width: 560, height: 110 },
+        },
+        {
+          id: id("team_t"),
+          type: "enabling",
+          label: `Testing ${r} ${c}`,
+          position: { x: ox + 60, y: oy + 150 },
+          size: { width: 120, height: 200 },
+        },
+      ],
+      interactions: [
+        {
+          id: id("int_cf"),
+          mode: "collaboration",
+          position: { x: ox + 774, y: oy + 214 },
+          size: { width: 112, height: 72 },
+        },
+        {
+          id: id("int_pc"),
+          mode: "x-as-a-service",
+          position: { x: ox + 636, y: oy + 286 },
+          size: { width: 88, height: 78 },
+        },
+        {
+          id: id("int_pd"),
+          mode: "x-as-a-service",
+          position: { x: ox + 316, y: oy + 286 },
+          size: { width: 88, height: 78 },
+        },
+        {
+          id: id("int_td"),
+          mode: "facilitating",
+          position: { x: ox + 168, y: oy + 208 },
+          size: { width: 84, height: 84 },
+        },
+      ],
+      annotations: [
+        {
+          id: id("ann"),
+          text: "Collaboration until the rules are stable",
+          position: { x: ox + 830, y: oy + 500 },
+          size: { width: 200, height: 64 },
+          attachedTo: id("int_cf"),
+        },
+      ],
+    };
+  };
+  const build = (n: number): string => {
+    const doc = {
+      version: 3,
+      title: "Large",
+      nodes: [] as unknown[],
+      interactions: [] as unknown[],
+      flows: [],
+      annotations: [] as unknown[],
+    };
+    const columns = 40;
+    for (let i = 0; i < n; i++) {
+      const b = block(Math.floor(i / columns), i % columns);
+      doc.nodes.push(...b.nodes);
+      doc.interactions.push(...b.interactions);
+      doc.annotations.push(...b.annotations);
+    }
+    return serializeDocument(doc as TtDocument);
+  };
+  const unit = Buffer.byteLength(build(2), "utf8") - Buffer.byteLength(build(1), "utf8");
+  const n = Math.floor((KIT_MAX_DOC_BYTES * 0.95 - Buffer.byteLength(build(0), "utf8")) / unit);
+  return build(n);
+}
+
+/** K13's placement, gated as the operations will be: the next column of the first row and an x-as-a-service to it */
+const placing: ModelEngine = {
+  ...teamTopologyEngine,
+  apply: async (text: string, _ops: readonly unknown[], _ctx: EngineContext): Promise<EngineOutput> => {
+    const { doc } = readTopology(text);
+    doc.nodes.push(freshTeam("team_new", "stream-aligned", "New"));
+    doc.interactions.push(freshInteraction("int_new", "x-as-a-service"));
+    const format = placeAll(
+      doc,
+      [
+        { kind: "add", id: "team_new", op: 0 },
+        { kind: "connect", id: "int_new", op: 1, ends: ["team_p_0_39", "team_new"] },
+      ],
+      { fresh: new Set(["team_new", "int_new"]) },
+    );
+    const out = writeChanged(doc);
+    return {
+      text: out,
+      unchanged: false,
+      report: { created: ["team_new", "int_new"], changed: [], removed: [], notes: [], format },
+      ids: { created: ["team_new", "int_new"], changed: [], removed: [] },
+    };
+  },
+};
+
+test("K13 timings: the layouts and one placement on a topology near 8 MB, each gated", async (t) => {
+  const text = large();
+  const bytes = Buffer.byteLength(text, "utf8");
+  assert.ok(bytes > KIT_MAX_DOC_BYTES * 0.9 && bytes <= KIT_MAX_DOC_BYTES, "the text lies near the cap");
+  // the bound of PR 3 (engine-kit-context-map.test.ts): 2 s, about twice the slowest runner's time there
+  const bound = 2_000;
+  const tasks: [string, GateTask, ModelEngine][] = [
+    ["tidy", { kind: "layout", mode: "tidy" }, teamTopologyEngine],
+    ["repair", { kind: "layout", mode: "repair" }, teamTopologyEngine],
+    ["redraw", { kind: "layout", mode: "redraw" }, teamTopologyEngine],
+    ["a column and an x-as-a-service (placement and E19)", { kind: "apply", ops: [] }, placing],
+  ];
+  for (const [what, task, engine] of tasks) {
+    const started = performance.now();
+    try {
+      const out = await gatedApply(text, {
+        notation: "team-topology",
+        engine,
+        runner: new InlineRunner({ "team-topology": engine }),
+        task,
+        path: "kit/large.tt",
+        lint: "warn",
+        words: KIT_WORDS,
+      });
+      if (engine === placing) assert.equal(out.unchanged, false, `${what}: it changed the large text`);
+    } catch (e) {
+      assert.ok(e instanceof AppError && e.status < 500, `${what}: answered or refused, never an engine bug`);
+    }
+    const ms = Math.round(performance.now() - started);
+    t.diagnostic(`K13 ${process.platform}: ${what}: ${ms} ms`);
+    assert.ok(ms < bound, `${what}: ${ms} ms, the bound is ${bound} ms`);
+  }
+});

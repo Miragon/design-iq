@@ -1,0 +1,400 @@
+/**
+ * The Team Topology layout modes (docs/local-designiq-phase-2.md, 3.5): what
+ * `layout_model` does to a topology. No mode resizes a team, and after each
+ * one every interaction connects the teams it connected, in the same order, or
+ * the mode refuses `pair-broken` naming the first it would part. Pure.
+ *
+ * - **repair** moves no team: it re-seats every seated or corridor interaction
+ *   on its pair by the measured rule (arrange.ts seatOf), where the seat lies on
+ *   those two teams and no third. One in a corridor it cannot seat stays, with a
+ *   note; one seated where its teams do not face each other stays as it is. On a
+ *   modeler-made file every interaction sits on its seat already, so `repair`
+ *   writes the bytes it read (K-TT).
+ * - **tidy** separates overlapping teams in reading order along the
+ *   arrangement (columns: right, 60 apart; lanes: down, 30 apart), then moves an
+ *   interaction with its teams when both moved alike, or re-seats it.
+ * - **redraw** draws the detected arrangement again: the stream-aligned teams as
+ *   columns or lanes from where the first one stands (in columns a team an
+ *   enabling team works with first, one with a complicated-subsystem team last;
+ *   in lanes one a platform serves last), the platforms in a row below them, the
+ *   enabling teams left, the complicated-subsystem teams right, the flows above,
+ *   every interaction seated again, every annotation with what it is on.
+ */
+import type { InteractionEnds } from "@designiq/notations/team-topology";
+import type { TeamNode, TeamType, TtDocument } from "@miragon/team-topologies-schema-model";
+
+import { EngineRefusal, type ToolWords } from "../core/contract.ts";
+import { type Rect, RectIndex, SWEEP_TRIES } from "../kit/geometry.ts";
+import { cut, idList } from "../kit/report.ts";
+import {
+  arrangementOf,
+  bottom,
+  boundsOf,
+  COLUMN_GAP,
+  type Direction,
+  endsOf,
+  LANE_GAP,
+  NOTE_GAP,
+  ORIGIN,
+  rectOf,
+  right,
+  roundedLine,
+  sameEnds,
+  seatOn,
+  SIDE_GAP,
+  STACK_GAP,
+  stepPast,
+  teamSize,
+} from "./arrange.ts";
+
+/** the modeler, where a person does what the engine does not */
+const MODELER = "the Team Topology modeler";
+
+export interface LayoutResult {
+  readonly format: string[];
+  readonly notes: string[];
+}
+
+const byIdOrder = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+const byId = (a: { id: string }, b: { id: string }): number => byIdOrder(a.id, b.id);
+
+/** an index of the teams' boxes as they stand, and the teams it finds where a rect lies */
+function teamsIndex(teams: readonly TeamNode[]): (rect: Rect) => string[] {
+  const index = new RectIndex<string>();
+  for (const t of teams) index.add(rectOf(t), t.id);
+  return (rect) => index.all(rect).map((hit) => hit.value);
+}
+
+const moveTo = (e: { position: { x: number; y: number } }, rect: Rect): void => {
+  e.position = { x: rect.x, y: rect.y };
+};
+
+/**
+ * The first interaction (by id) whose ends after a mode differ from `before`,
+ * with every other one, or undefined when every pair is kept.
+ */
+function partedPairs(
+  doc: TtDocument,
+  before: ReadonlyMap<string, InteractionEnds>,
+): { first: string; pair: readonly [string, string] | undefined; others: string[] } | undefined {
+  const after = endsOf(doc);
+  const broken = [...before.keys()].filter((id) => !sameEnds(before.get(id), after.get(id))).sort(byIdOrder);
+  if (broken.length === 0) return undefined;
+  const [first, ...others] = broken as [string, ...string[]];
+  return { first, pair: before.get(first)?.between, others };
+}
+
+const pairWords = (pair: readonly [string, string] | undefined): string =>
+  pair ? ` on ${cut(pair[0])} and ${cut(pair[1])}` : "";
+const alsoWords = (others: readonly string[]): string => (others.length > 0 ? `; so would ${idList(others, 3)}` : "");
+
+// ── repair ──────────────────────────────────────────────────────────────────
+
+/** repair: every seated or corridor interaction on its seat, where it can sit; no team moves */
+export function repair(doc: TtDocument, before: ReadonlyMap<string, InteractionEnds>): LayoutResult {
+  const teams = new Map(doc.nodes.map((t) => [t.id, t]));
+  const teamsAt = teamsIndex(doc.nodes);
+  const format: string[] = [];
+  const notes: string[] = [];
+  for (const i of [...doc.interactions].sort(byId)) {
+    const ends = before.get(i.id);
+    if (ends?.between === undefined) continue;
+    const [a, b] = ends.between.map((id) => teams.get(id)!) as [TeamNode, TeamNode];
+    const seat = seatOn({ id: a.id, box: rectOf(a) }, { id: b.id, box: rectOf(b) }, i.size, teamsAt, ends.arrangement);
+    if (seat.ok) {
+      if (seat.rect.x !== i.position.x || seat.rect.y !== i.position.y) {
+        moveTo(i, seat.rect);
+        format.push(`re-seated ${cut(i.id)} on ${cut(a.id)} and ${cut(b.id)}`);
+      }
+      continue;
+    }
+    // a seated one sits on both teams already: it stays as it is
+    if (ends.seating !== "corridor") continue;
+    const why =
+      seat.why === "gap"
+        ? `their gap is wider than it, so it cannot sit on both; a person moves them closer in ${MODELER}`
+        : seat.why === "between"
+          ? `${cut(seat.team)} lies where it would sit; a person moves one of the three in ${MODELER}`
+          : `they do not face each other, so it cannot sit on both; a person moves one of them in ${MODELER}`;
+    notes.push(`left ${cut(i.id)} between ${cut(a.id)} and ${cut(b.id)}: ${why}`);
+  }
+  const parted = partedPairs(doc, before);
+  if (parted !== undefined) {
+    throw new EngineRefusal(
+      "unexpected-change",
+      `repair would part ${cut(parted.first)}${pairWords(parted.pair)}; nothing was written`,
+      "internal",
+    );
+  }
+  return { format, notes };
+}
+
+// ── tidy ────────────────────────────────────────────────────────────────────
+
+/**
+ * What follows the teams a mode moved (`was`: the boxes of the teams and flows
+ * before it). An interaction is re-seated on its pair where its teams moved
+ * apart, or wherever it can be when `reseatAll`; one whose teams moved alike
+ * that is not re-seated moves with them; any other stays, for the final check
+ * to refuse. An annotation moves with what it is on.
+ */
+function follow(
+  doc: TtDocument,
+  before: ReadonlyMap<string, InteractionEnds>,
+  was: ReadonlyMap<string, Rect>,
+  reseatAll: boolean,
+): string[] {
+  const format: string[] = [];
+  const teams = new Map(doc.nodes.map((t) => [t.id, t]));
+  const teamsAt = teamsIndex(doc.nodes);
+  const still = { dx: 0, dy: 0 };
+  const moved = new Map<string, { dx: number; dy: number }>();
+  for (const e of [...doc.nodes, ...doc.flows]) {
+    const old = was.get(e.id);
+    if (old && (old.x !== e.position.x || old.y !== e.position.y)) {
+      moved.set(e.id, { dx: e.position.x - old.x, dy: e.position.y - old.y });
+    }
+  }
+  for (const i of [...doc.interactions].sort(byId)) {
+    const ends = before.get(i.id);
+    const pair = ends?.between;
+    if (pair === undefined) continue;
+    const [da, db] = [moved.get(pair[0]) ?? still, moved.get(pair[1]) ?? still];
+    const alike = da.dx === db.dx && da.dy === db.dy;
+    const stays = alike && da.dx === 0 && da.dy === 0;
+    if (stays && !reseatAll) continue;
+    if (reseatAll || !alike) {
+      const [a, b] = pair.map((id) => teams.get(id)!) as [TeamNode, TeamNode];
+      const seat = seatOn(
+        { id: a.id, box: rectOf(a) },
+        { id: b.id, box: rectOf(b) },
+        i.size,
+        teamsAt,
+        ends?.arrangement,
+      );
+      if (seat.ok) {
+        const d = { dx: seat.rect.x - i.position.x, dy: seat.rect.y - i.position.y };
+        if (d.dx !== 0 || d.dy !== 0) {
+          moveTo(i, seat.rect);
+          moved.set(i.id, d);
+          format.push(`re-seated ${cut(i.id)} on ${cut(a.id)} and ${cut(b.id)}`);
+        }
+        continue;
+      }
+    }
+    if (!alike || stays) continue;
+    i.position = { x: i.position.x + da.dx, y: i.position.y + da.dy };
+    moved.set(i.id, da);
+    format.push(`moved ${cut(i.id)} with ${cut(pair[0])} and ${cut(pair[1])}`);
+  }
+  for (const n of [...doc.annotations].sort(byId)) {
+    const on = n.attachedTo;
+    const d = on === undefined ? undefined : moved.get(on);
+    if (on === undefined || d === undefined) continue;
+    n.position = { x: n.position.x + d.dx, y: n.position.y + d.dy };
+    format.push(`moved ${cut(n.id)} with ${cut(on)}`);
+  }
+  return format;
+}
+
+/** tidy: overlapping teams apart along the arrangement, in reading order; their interactions follow */
+export function tidy(doc: TtDocument, before: ReadonlyMap<string, InteractionEnds>, words: ToolWords): LayoutResult {
+  const columns = arrangementOf(doc.nodes).orientation === "columns";
+  const was = new Map(doc.nodes.map((t) => [t.id, rectOf(t)]));
+  const reading = [...doc.nodes].sort((a, b) =>
+    columns
+      ? a.position.x - b.position.x || a.position.y - b.position.y || byId(a, b)
+      : a.position.y - b.position.y || a.position.x - b.position.x || byId(a, b),
+  );
+  const kept = new RectIndex<TeamNode>();
+  const format: string[] = [];
+  for (const t of reading) {
+    let first: string | undefined;
+    for (;;) {
+      const hit = kept.first(rectOf(t))?.value;
+      if (hit === undefined) break;
+      first ??= hit.id;
+      const h = rectOf(hit);
+      t.position = columns
+        ? { x: Math.round(right(h) + SIDE_GAP), y: t.position.y }
+        : { x: t.position.x, y: Math.round(bottom(h) + LANE_GAP) };
+    }
+    if (first !== undefined)
+      format.push(`moved ${cut(t.id)} ${columns ? "right" : "down"}, off its overlap with ${cut(first)}`);
+    kept.add(rectOf(t), t);
+  }
+  if (format.length === 0) return { format, notes: [] };
+  format.push(...follow(doc, before, was, false));
+  const parted = partedPairs(doc, before);
+  if (parted !== undefined) {
+    const [a, b] = parted.pair ?? [];
+    const how =
+      a !== undefined && b !== undefined
+        ? `; move ${cut(a)} or ${cut(b)} with ${words.edit} first, then tidy again`
+        : `; move it with ${words.edit} first, then tidy again`;
+    throw new EngineRefusal(
+      "pair-broken",
+      `tidy: separating the teams would part ${cut(parted.first)}${parted.pair ? ` from ${cut(parted.pair[0])} and ${cut(parted.pair[1])}` : ""}` +
+        `${how}${alsoWords(parted.others)}`,
+      "model",
+      { ids: [parted.first, ...(parted.pair ?? [])].map((id) => cut(id)) },
+    );
+  }
+  return { format, notes: [] };
+}
+
+// ── redraw ──────────────────────────────────────────────────────────────────
+
+/** redraw: the detected arrangement drawn again, ordered so the pairs face each other */
+export function redraw(doc: TtDocument, before: ReadonlyMap<string, InteractionEnds>): LayoutResult {
+  const { orientation, gap } = arrangementOf(doc.nodes);
+  const columns = orientation === "columns";
+  const was = new Map<string, Rect>();
+  for (const e of [...doc.nodes, ...doc.flows]) was.set(e.id, rectOf(e));
+  const typeOf = new Map(doc.nodes.map((t) => [t.id, t.type]));
+  /** the types of the teams each team has an interaction with */
+  const partners = new Map<string, Set<TeamType>>();
+  for (const e of before.values()) {
+    if (e.between === undefined) continue;
+    const [a, b] = e.between;
+    if (!partners.has(a)) partners.set(a, new Set());
+    if (!partners.has(b)) partners.set(b, new Set());
+    partners.get(a)!.add(typeOf.get(b)!);
+    partners.get(b)!.add(typeOf.get(a)!);
+  }
+  const works = (t: TeamNode, type: TeamType): boolean => partners.get(t.id)?.has(type) ?? false;
+  const rank = (t: TeamNode): number =>
+    columns ? (works(t, "enabling") ? 0 : works(t, "complicated-subsystem") ? 2 : 1) : works(t, "platform") ? 1 : 0;
+  const along = (t: TeamNode): number => (columns ? t.position.x : t.position.y);
+  const across = (t: TeamNode): number => (columns ? t.position.y : t.position.x);
+  const ofType = (type: TeamType): TeamNode[] => doc.nodes.filter((t) => t.type === type);
+
+  const placed = new RectIndex<string>();
+  const boxes = new Map<string, Rect>();
+  const put = (id: string, rect: Rect): void => {
+    placed.add(rect, id);
+    boxes.set(id, rect);
+  };
+  const sweep = (start: Rect, dir: Direction, step: number): Rect | undefined =>
+    stepPast(start, dir, step, (rect) => placed.all(rect).map((h) => ({ id: h.value, box: h.rect })))?.rect;
+  /** the first free slot from `start` toward `dir`, or `no-room` for `id` */
+  const free = (id: string, start: Rect, dir: Direction, step: number): Rect => {
+    const rect = sweep(start, dir, step);
+    if (rect !== undefined) return rect;
+    throw new EngineRefusal(
+      "no-room",
+      `redraw finds no room for ${cut(id)} within ${SWEEP_TRIES} slots of its place; tidy keeps the drawing instead`,
+      "model",
+      { ids: [cut(id)] },
+    );
+  };
+  const format: string[] = [];
+  const say = (e: { id: string }, line: string): void => {
+    const old = was.get(e.id);
+    const now = boxes.get(e.id);
+    if (old && now && (old.x !== now.x || old.y !== now.y)) format.push(line);
+  };
+
+  // the stream-aligned teams, from where the first one stands
+  const streams = ofType("stream-aligned").sort(
+    (a, b) => rank(a) - rank(b) || along(a) - along(b) || across(a) - across(b) || byId(a, b),
+  );
+  const first = boundsOf(streams.map(rectOf));
+  const origin = first ? { x: Math.round(first.x), y: Math.round(first.y) } : ORIGIN;
+  let cursor = columns ? origin.x : origin.y;
+  for (const [k, t] of streams.entries()) {
+    const rect = columns ? { x: cursor, y: origin.y, ...t.size } : { x: origin.x, y: cursor, ...t.size };
+    cursor = Math.round(columns ? right(rect) + gap : bottom(rect) + gap);
+    put(t.id, rect);
+    say(t, `redrew ${cut(t.id)} as ${columns ? "column" : "lane"} ${k + 1}`);
+  }
+  const band = boundsOf(streams.map((t) => boxes.get(t.id)!)) ?? { ...ORIGIN, ...teamSize("stream-aligned") };
+  const byPlace = (a: TeamNode, b: TeamNode): number =>
+    a.position.x - b.position.x || a.position.y - b.position.y || byId(a, b);
+  const byHeight = (a: TeamNode, b: TeamNode): number =>
+    a.position.y - b.position.y || a.position.x - b.position.x || byId(a, b);
+
+  // the platforms in a row below them, left-aligned with the first column
+  let x = Math.round(band.x);
+  for (const t of ofType("platform").sort(byPlace)) {
+    const rect = free(t.id, { x, y: Math.round(bottom(band) + STACK_GAP), ...t.size }, "right", COLUMN_GAP);
+    x = Math.round(right(rect) + COLUMN_GAP);
+    put(t.id, rect);
+    say(t, `redrew ${cut(t.id)} below the stream-aligned teams`);
+  }
+  const middle = (h: number): number => Math.round(band.y + band.height / 2 - h / 2);
+  // the enabling teams left of them (beside the first lane in lanes), the complicated-subsystem teams right
+  let left = band.x - SIDE_GAP;
+  for (const t of ofType("enabling").sort(byHeight)) {
+    const start = {
+      x: Math.round(left - t.size.width),
+      y: columns ? middle(t.size.height) : Math.round(band.y),
+      ...t.size,
+    };
+    const rect = free(t.id, start, "left", SIDE_GAP);
+    left = rect.x - SIDE_GAP;
+    put(t.id, rect);
+    say(t, `redrew ${cut(t.id)} left of the stream-aligned teams`);
+  }
+  let rightEdge = right(band) + SIDE_GAP;
+  for (const t of ofType("complicated-subsystem").sort(byHeight)) {
+    const rect = free(t.id, { x: Math.round(rightEdge), y: middle(t.size.height), ...t.size }, "right", SIDE_GAP);
+    rightEdge = right(rect) + SIDE_GAP;
+    put(t.id, rect);
+    say(t, `redrew ${cut(t.id)} right of the stream-aligned teams`);
+  }
+  for (const t of doc.nodes) moveTo(t, boxes.get(t.id) ?? rectOf(t));
+
+  // the flows above the teams, left-aligned with the leftmost one
+  const teamsBox = boundsOf(doc.nodes.map(rectOf)) ?? band;
+  let top = teamsBox.y - STACK_GAP;
+  for (const f of [...doc.flows].sort((a, b) => b.position.y - a.position.y || byId(a, b))) {
+    const rect = free(
+      f.id,
+      { x: Math.round(teamsBox.x), y: Math.round(top - f.size.height), ...f.size },
+      "up",
+      STACK_GAP,
+    );
+    top = rect.y - STACK_GAP;
+    put(f.id, rect);
+    moveTo(f, rect);
+    say(f, `redrew ${cut(f.id)} above the teams`);
+  }
+
+  // every interaction seated again, every annotation with what it is on and off what it would cover
+  format.push(...follow(doc, before, was, true));
+  for (const i of doc.interactions) placed.add(rectOf(i), i.id);
+  for (const n of [...doc.annotations].sort(byId)) {
+    const box = rectOf(n);
+    const hit = placed.first(box)?.value;
+    // a note with no free slot below it stays where it is: it covers no team's place in the drawing
+    const rect = hit === undefined ? undefined : sweep(box, "down", NOTE_GAP);
+    if (hit !== undefined && rect !== undefined) {
+      moveTo(n, rect);
+      format.push(`moved ${cut(n.id)} down, off its overlap with ${cut(hit)}`);
+    }
+    placed.add(rectOf(n), n.id);
+  }
+
+  const parted = partedPairs(doc, before);
+  if (parted !== undefined) {
+    throw new EngineRefusal(
+      "pair-broken",
+      `redraw cannot seat ${cut(parted.first)}${pairWords(parted.pair)} in the ${orientation} it draws` +
+        `${alsoWords(parted.others)}; tidy keeps the drawing instead`,
+      "model",
+      { ids: [parted.first, ...(parted.pair ?? [])].map((id) => cut(id)) },
+    );
+  }
+  return { format, notes: [] };
+}
+
+/** the format lines of the elements whose position or size the canonical text rounds */
+export function rounded(doc: TtDocument): string[] {
+  const out: string[] = [];
+  for (const e of [...doc.nodes, ...doc.interactions, ...doc.flows, ...doc.annotations]) {
+    const line = roundedLine(e, cut(e.id));
+    if (line !== undefined) out.push(line);
+  }
+  return out;
+}
