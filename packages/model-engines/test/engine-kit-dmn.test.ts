@@ -972,6 +972,27 @@ test("a variable rename rewrites the FEEL names that read it, never a context ke
   assert.equal(bad.code, "dmn-edit/usage");
 });
 
+test("a variable rename onto a name another element of the file has is refused (exists): a rename, never a merge", async () => {
+  for (const [to, other] of [
+    ["customerSegment", "InputData_segment"],
+    ["creditDecision", "credit-limit-check"],
+  ] as const) {
+    const e = await refusal(CREDIT_CANON, [{ op: "set", id: "InputData_order_value", set: { variable: to } }]);
+    assert.equal(e.code, "dmn-edit/exists", to);
+    assert.equal(e.status, 400, to);
+    assert.equal(
+      e.message,
+      `op 0 (set): ${to} is the variable of ${other}; give the variable a name no other element of the file has`,
+    );
+    assert.deepEqual(e.details, { op: 0, ids: ["InputData_order_value", other] });
+  }
+  // its own name again is no rename at all
+  const same = await applied(CREDIT_CANON, [
+    { op: "set", id: "InputData_order_value", set: { variable: "orderValue" } },
+  ]);
+  assert.equal(same.unchanged, true);
+});
+
 test("ids the outline does not show name nothing: an entry, a requirement, a table and a variable are not found, and no candidate is one", async () => {
   for (const hidden of [
     "UnaryTests_key_value",

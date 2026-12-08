@@ -821,6 +821,21 @@ export class DmnBatch {
     const el = entry.el as DecisionElement;
     const from = el.variable?.name ?? el.name ?? "";
     if (from === to) return;
+    // another element's variable or name: the cells that read both would read one
+    const other = (this.root.drgElement ?? []).find(
+      (drg) =>
+        drg !== el &&
+        drg.$type !== "dmn:KnowledgeSource" &&
+        ((drg as DecisionElement).variable?.name === to || drg.name === to),
+    );
+    if (other !== undefined) {
+      throw new EngineRefusal(
+        "exists",
+        `${opAt(op.index, op.verb)}: ${variableWords(to)} is the ${(other as DecisionElement).variable?.name === to ? "variable" : "name"} of ${cut(other.id ?? "")}; give the variable a name no other element of the file has`,
+        "usage",
+        { op: op.index, ids: [cut(entry.id), cut(other.id ?? "")] },
+      );
+    }
     if (el.variable === undefined) {
       el.variable = this.moddle.create<VariableElement>("dmn:InformationItem", {
         id: this.take(columnPartId("Variable_", entry.id, this.isTaken)),
