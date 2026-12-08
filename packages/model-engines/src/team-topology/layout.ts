@@ -451,11 +451,14 @@ const cannotReach = (work: ColumnWork, platform: string, under: string | undefin
 /**
  * One drawing of redraw (see the header). `widen`, in columns: the platforms
  * that work with columns come first in their row, in the order of the first
- * column each works with, and a platform whose place in the row, at its width,
+ * column each works with. Where a platform's place in the row, at its width,
  * would not keep a pair with a column (seated, or carried along with both its
- * teams) grows to the right, in width only, as far as the far edge of each
- * such column (E19 (a)). A column that lies left of where the row puts the
- * platform cannot be reached: `pair-broken`, naming the platform below it.
+ * teams) and does not reach that column, which lies right of it, the platform
+ * grows to the right, in width only, as far as the far edge of each such
+ * column (E19 (a), which widens only toward a team it does not reach); a pair
+ * it reaches and cannot seat (the gap below a taller column) is left to the
+ * final check. A column that lies left of where the row puts the platform
+ * cannot be reached: `pair-broken`, naming the platform below it.
  */
 function draw(doc: TtDocument, before: ReadonlyMap<string, InteractionEnds>, widen: boolean): LayoutResult {
   const { orientation, gap } = arrangementOf(doc.nodes);
@@ -554,7 +557,9 @@ function draw(doc: TtDocument, before: ReadonlyMap<string, InteractionEnds>, wid
   for (const t of row) {
     let rect = free(t.id, { x, y: Math.round(bottom(band) + STACK_GAP), ...t.size }, "right", COLUMN_GAP);
     const far = (withColumns.get(t.id) ?? []).filter((w) => !keeps(t, rect, w)).sort(byColumn);
-    const reached = [...new Set(far.map((w) => w.column))].filter((c) => right(boxes.get(c)!) > right(rect));
+    // E19 (a): only toward a column it does not reach, right of it, as place.ts widens; a column it reaches
+    // but cannot seat (the gap below a taller column) is the final check's, as no width closes that
+    const reached = [...new Set(far.map((w) => w.column))].filter((c) => boxes.get(c)!.x >= right(rect));
     if (reached.length > 0) {
       rect = { ...rect, width: Math.max(...reached.map((c) => right(boxes.get(c)!))) - rect.x };
     }

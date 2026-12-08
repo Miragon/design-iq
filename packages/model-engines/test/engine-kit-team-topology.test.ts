@@ -478,6 +478,17 @@ async function refusal(text: string, ops: Ops, lint: "block" | "warn" = "block")
 const apply = (text: string, ops: Ops, lint: "block" | "warn" = "block"): Promise<Applied> =>
   gate(SUBJECT, text, { kind: "apply", ops }, lint);
 
+/** the AppError a gated call throws */
+async function refusalOf(fn: () => Promise<unknown>): Promise<AppError> {
+  try {
+    await fn();
+  } catch (e) {
+    assert.ok(e instanceof AppError, "refused with the house AppError");
+    return e;
+  }
+  assert.fail("refused");
+}
+
 /** each interaction's ends, `a|b` in reading order, or `-` for none */
 const pairs = (text: string): Map<string, string> =>
   new Map([...endsOf(parsed(text))].map(([id, e]) => [id, e.between ? e.between.join("|") : "-"]));
@@ -604,6 +615,21 @@ test("4.4: redraw after the N4 golden: the platform widened under every column i
   assert.equal((await laid(out.text, "redraw")).unchanged, true, "a redraw of the redraw changes nothing");
   // tidy and repair leave N4's drawing as it is
   for (const mode of ["tidy", "repair"] as const) assert.equal((await laid(n4.text, mode)).unchanged, true, mode);
+});
+
+test("redraw widens no platform that reaches its column already: a seat the gap below a taller column keeps from it stays refused", async () => {
+  // Test Automation as a column (120 by 200) makes the row of columns taller than Discovery and Checkout, so the
+  // platform comes to lie further below them than an x-as-a-service reaches; at its width it still lies under both
+  const tall = await apply(SAMPLE, [{ op: "retype", id: "team_test_automation", kind: "stream-aligned" }]);
+  const e = await refusalOf(() => laid(tall.text, "redraw"));
+  assert.equal(e.code, "team-topology-edit/pair-broken");
+  assert.equal(
+    e.message,
+    "redraw cannot seat int_platform_checkout on team_checkout and team_platform in the columns it draws; " +
+      "tidy keeps the drawing instead",
+    "refused as before, no platform widened: width does not close a gap below a column",
+  );
+  assertClean("the gap refusal", shownOf(e));
 });
 
 /**
