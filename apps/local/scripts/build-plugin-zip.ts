@@ -12,10 +12,10 @@
  *   design-iq-local-plugin.zip         one folder, design-iq-local/: plugin/ and server/
  *   design-iq-local-plugin.zip.sha256  its hash, `<sha256>  design-iq-local-plugin.zip`
  *
- * The server is the .mcpb's: index.js, engine-worker.js and package.json from
- * dist/mcpb/server, compared byte for byte with the packed .mcpb; the widgets stay
- * out, the plugin kind serves none. The build stops when dist/mcpb is missing, was
- * built for another version, or is older than apps/local/src.
+ * The server is the .mcpb's: index.js, engine-worker.js, change-worker.js and
+ * package.json from dist/mcpb/server, compared byte for byte with the packed .mcpb;
+ * the widgets stay out, the plugin kind serves none. The build stops when dist/mcpb
+ * is missing, was built for another version, or is older than apps/local/src.
  *
  * The plugin's files are plugin/'s, but for the lines that name the npx start, which
  * the copies say anew (the sources stay as they are): .mcp.json starts

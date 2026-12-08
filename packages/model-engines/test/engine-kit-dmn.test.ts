@@ -12,8 +12,9 @@
  * finding reworded with its cell cut at 120, the fixed point of dmn-moddle's
  * write (K-DMN), K13's timings by step, and a stdout that stays empty.
  *
- * The engine is registered in tests only (PR 10 adds its registry line). A
- * failing assertion names the fixture, the op or the rule, never a canary.
+ * The engine is registered in tests only (PR 10 adds its registry line), so K16,
+ * which runs the shipped engines in the worker, skips it until then. A failing
+ * assertion names the fixture, the op or the rule, never a canary.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -421,8 +422,18 @@ const SUBJECT: KitSubject = {
   },
 };
 
+/** K16 holds a registered engine in the worker to its inline run: the worker loads the shipped engines, which PR 10
+ *  gives DMN, and K16 runs here from then on */
+const WORKER_ONLY = new Set(["K16"]);
+
 for (const [name, check] of Object.entries(KIT)) {
-  test(`${name} holds for the DMN engine`, () => check(SUBJECT));
+  test(
+    `${name} holds for the DMN engine`,
+    {
+      skip: WORKER_ONLY.has(name) ? "registered in tests only: the worker runs the shipped engines (./engines)" : false,
+    },
+    () => check(SUBJECT),
+  );
 }
 
 // ── what the engine answers ─────────────────────────────────────────────────

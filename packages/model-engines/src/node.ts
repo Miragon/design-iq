@@ -1,10 +1,14 @@
 /**
  * The Node entry of @designiq/model-engines (./node): the BPMN engine's worker
  * thread runner (BpmnEngine, bpmn/engine.ts, which loads bpmn/engine-worker.ts
- * by URL) and the edit use-cases of '.' bound to one shared engine, with the
- * signatures the Live Host calls them with.
+ * by URL), the change worker that runs the registered engines and their gate, and
+ * a store's save gate, in a thread (WorkerRunner, worker/runner.ts, which loads
+ * worker/change-worker.ts by URL, and that one the shipped registry) and the edit
+ * use-cases of '.' bound to one shared BPMN engine, with the signatures the Live
+ * Host calls them with.
  *
- * The shared engine starts its worker with the first call, not at import.
+ * Both runners start their worker with the first call, not at import, so
+ * importing this entry loads no engine of ./engines.
  */
 import type { Finding as PlatformFinding } from "@miragon/design-iq-validator";
 
@@ -22,8 +26,9 @@ import {
 } from "./bpmn/edit.ts";
 import { BpmnEngine } from "./bpmn/engine.ts";
 import type { ModelEditIo } from "./core/change.ts";
+import { type ContentGateOutcome, WorkerRunner } from "./worker/runner.ts";
 
-export { BpmnEngine };
+export { BpmnEngine, type ContentGateOutcome, WorkerRunner };
 
 /** the engine's worker thread, started with the first call (bpmn/engine.ts) */
 let shared: BpmnEngine | undefined;

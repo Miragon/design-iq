@@ -5,9 +5,10 @@
  * PATH, CLAUDE_PLUGIN_ROOT set) in a temp copy of process-documentation, and driven
  * over stdio: initialize, tools/list (the model-visible tools only, no ui://
  * resource), whereami (the plugin kind, the folder from the working directory, the
- * node on the PATH) and list_models. Then the zip's guard runs the way its hooks.json
- * says, on a Read of the process's .bpmn, and denies it. A canary in that file shows
- * in no model-visible result and in no output of the guard.
+ * node on the PATH), list_models and edit_model on a Value Chain (the bundled change
+ * worker). Then the zip's guard runs the way its hooks.json says, on a Read of the
+ * process's .bpmn, and denies it. A canary in that file shows in no model-visible
+ * result and in no output of the guard.
  *
  * It runs when apps/local/dist/design-iq-local-plugin.zip exists and skips otherwise:
  *
@@ -23,6 +24,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFi
 import { delimiter, dirname, join, relative } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
+
+import { templateFor } from "@designiq/notations/templates";
 
 import { canary } from "./fixtures.ts";
 import { guardDecision, guardEnv, hookInput } from "./guard-harness.ts";
@@ -41,6 +44,7 @@ const MCPB_SERVER = join(APP, "dist/mcpb/server");
 const BPMN = "processes/order-to-cash.bpmn";
 const DMN = "processes/credit-limit-check.dmn";
 const STORM = "processes/order-to-cash.storm";
+const VC = "processes/smoke.vc.json";
 const PLUGIN_FILES = [
   ".claude-plugin/plugin.json",
   ".mcp.json",
@@ -48,7 +52,7 @@ const PLUGIN_FILES = [
   "hooks/hooks.json",
   "skills/designiq-local/SKILL.md",
 ];
-const SERVER_FILES = ["server/engine-worker.js", "server/index.js", "server/package.json"];
+const SERVER_FILES = ["server/change-worker.js", "server/engine-worker.js", "server/index.js", "server/package.json"];
 
 interface McpJson {
   mcpServers: Record<string, { command: string; args: string[] }>;
@@ -92,6 +96,7 @@ before(async () => {
     bpmn,
     readFileSync(bpmn, "utf8").replace("?>\n", () => `?>\n<!-- ${hidden} -->\n`),
   );
+  writeFileSync(join(content, VC), templateFor("value-chain", "smoke", "Smoke")!);
   const server = (JSON.parse(inZip(".mcp.json")) as McpJson).mcpServers["designiq-local"]!;
   s = await Session.open("plugin zip", recorded, {
     kind: "plugin",
@@ -215,9 +220,16 @@ test(
     const listed = await s.call("list_models");
     assert.equal(listed.isError, false, "list_models answered");
     const paths = (listed.structured?.models as Array<{ path: string }>).map((m) => m.path);
-    for (const p of [BPMN, DMN, STORM]) assert.ok(paths.includes(p), `list_models lists ${p}`);
+    for (const p of [BPMN, DMN, STORM, VC]) assert.ok(paths.includes(p), `list_models lists ${p}`);
   },
 );
+
+test("edit_model on a Value Chain runs on the zip's change worker", { skip: SKIP }, async () => {
+  const edited = await s.call("edit_model", { path: VC, ops: [{ op: "add", kind: "step", name: "Take the order" }] });
+  assert.equal(edited.isError, false, `edit_model answered (${String(edited.structured?.code ?? "")})`);
+  assert.equal(edited.structured?.written, true, "edit_model: written");
+  assert.match(readFileSync(join(content, VC), "utf8"), /"name": "Take the order"/, "edit_model: on disk");
+});
 
 test("the zip's guard, run as its hooks.json says, denies a Read of the .bpmn", { skip: SKIP }, () => {
   const hooks = JSON.parse(inZip("hooks/hooks.json")) as HooksJson;

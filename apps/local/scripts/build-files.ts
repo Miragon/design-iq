@@ -18,8 +18,9 @@ export const MCPB_STAGE = join(DIST, "mcpb");
 /** the bundled server in it, which the plugin zip ships too */
 export const MCPB_SERVER = join(MCPB_STAGE, "server");
 export const MCPB_BUNDLE = join(DIST, "design-iq-local.mcpb");
-/** the bundled server: src/server.ts, the BPMN engine's worker thread, the package.json that keeps both CommonJS */
-export const SERVER_FILES = ["engine-worker.js", "index.js", "package.json"] as const;
+/** the bundled server: the change worker (the registered engines' thread), the BPMN engine's worker thread,
+ *  src/server.ts, the package.json that keeps the three CommonJS */
+export const SERVER_FILES = ["change-worker.js", "engine-worker.js", "index.js", "package.json"] as const;
 
 export const pkg = JSON.parse(readFileSync(join(APP, "package.json"), "utf8")) as { name: string; version: string };
 

@@ -13,9 +13,10 @@
  * This entry is DOM-free and starts no thread: content I/O (BpmnEditIo,
  * ModelEditIo), the BPMN engine (BpmnEngineRunner) and the registry are handed in.
  * It is still Node-only (the validator reads node:fs, http-kit loads
- * node:crypto). The worker thread runner, BpmnEngine, and the use-cases bound to
- * one shared engine are the Node entry (./node). No logging: stdout is the
- * protocol of the stdio server.
+ * node:crypto). The worker thread runners, BpmnEngine and WorkerRunner (the
+ * registered engines and their gate in a thread), and the use-cases bound to one
+ * shared engine are the Node entry (./node). No logging: stdout is the protocol
+ * of the stdio server.
  */
 export {
   type BpmnEditIo,
@@ -79,4 +80,4 @@ export { type DroppedFields, droppedFields, droppedFieldsNote } from "./core/fie
 export { addedFindings, countedKey, sameProblem } from "./core/findings.ts";
 export { gatedApply, type GateRequest, type GateTask, lf, refusalError } from "./core/gate.ts";
 export { editNotationsOf, engineFor, type EngineRegistry, layoutModesOf } from "./core/registry.ts";
-export { type ChangeRunner, type ChangeTask, InlineRunner } from "./core/runner.ts";
+export { type ChangeRunner, type ChangeTask, type GatedTask, InlineRunner } from "./core/runner.ts";

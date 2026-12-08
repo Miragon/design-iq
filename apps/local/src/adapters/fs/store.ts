@@ -5,10 +5,10 @@
  *
  * A save, in order:
  *   1. the size cap (sizeRefusal), before anything else
- *   2. the server's own checks of the target: the path gate (path-gate.ts), then,
- *      inside the file's lock (lock.ts), that the bytes on disk are kept (bytes.ts).
- *      On Windows a read another program refuses (a holder that denies reading) is
- *      tried again after the rename's delays, then refused as content/busy
+ *   2. the server's own checks of the target: the path gate (path-gate.ts), then
+ *      that the bytes on disk are kept (bytes.ts). On Windows a read another
+ *      program refuses (a holder that denies reading) is tried again after the
+ *      rename's delays, then refused as content/busy
  *   3. a Wardley map's text becomes patchDSL(disk, parseDSL(text)), so the lines
  *      nobody edited stay as they are (the canvas exports canonical DSL); a text
  *      notation's text without CRLF or a BOM gets the file's own (keepEndings, D8:
@@ -17,8 +17,17 @@
  *   4. the content checks of @designiq/content-core (contentGate): a structured
  *      notation's strict read whatever `lint` says, then the validator, whose
  *      ERRORs refuse unless `lint` is "warn" ("block" is the default: AI edits;
- *      the widgets save with "warn")
- *   5. compare-and-set: the disk's version against the caller's baseVersion
+ *      the widgets save with "warn"). They run where the store's gate runs them:
+ *      on this thread by default, in a worker thread when the server hands the
+ *      store that one (FileStoreOptions.gate, src/server.ts; G9), and before the
+ *      file's lock: there they may wait for other work first, and a lock held
+ *      meanwhile would hold off every other save of the file and, past the
+ *      lock's wait, refuse it as content/locked
+ *   5. inside the file's lock (lock.ts): the bytes on disk read again (as in 2).
+ *      When they changed since 2, a save whose baseVersion is not theirs is a
+ *      conflict, and one whose baseVersion they are (the file changed back) goes
+ *      through 3 and 4 again on them, inside the lock. Then compare-and-set: the
+ *      disk's version against the caller's baseVersion
  *   6. replaceFile with fsync, the exact mode and a second hash of the target right
  *      before the rename; the new version is the hash of the text written, never
  *      re-read after the rename. On Windows a rename another program refuses (an
@@ -63,9 +72,29 @@ import { type GatedFile, gatePath } from "./path-gate.ts";
 /** the Live Host's default document cap (LIVE_MAX_DOC_BYTES) */
 export const MAX_DOC_BYTES = 8_000_000;
 
+/**
+ * The content checks of a save (step 4): content-core's contentGate with the
+ * path's codec, its refs read only if the checks ask for them. On this thread by
+ * default; designIQ local's server hands the store a change worker's of its own
+ * (@designiq/model-engines/node WorkerRunner.contentGate, a thread beside the
+ * attempts' so a save never waits behind one), which answers the same.
+ */
+export type SaveGate = (
+  text: string,
+  request: { path: string; lint: Lint; refs: () => Promise<RefContext> },
+) => ReturnType<typeof contentGate>;
+
+/** what the content checks answer when the text passes */
+type GatePassed = Extract<Awaited<ReturnType<SaveGate>>, { ok: true }>;
+
+/** contentGate on this thread */
+const inlineGate: SaveGate = (text, request) => contentGate(text, { ...request, codec: docCodecForPath(request.path) });
+
 export interface FileStoreOptions {
   /** the size cap of a save, in UTF-8 bytes */
   readonly maxBytes?: number;
+  /** where the content checks run: contentGate on this thread by default */
+  readonly gate?: SaveGate;
   /** the lock's timings (tests) */
   readonly lock?: LockOptions;
   /** process.platform by default; on "win32" a rename another program refuses is retried, a lock create Windows
@@ -117,9 +146,11 @@ export class FileContentStore implements ContentStore {
   readonly #maxBytes: number;
   readonly #lock: LockOptions;
   readonly #platform: string;
+  readonly #saveGate: SaveGate;
 
   constructor(options: FileStoreOptions = {}) {
     this.#maxBytes = options.maxBytes ?? MAX_DOC_BYTES;
+    this.#saveGate = options.gate ?? inlineGate;
     this.#platform = options.platform ?? process.platform;
     this.#lock = { platform: this.#platform, ...options.lock };
   }
@@ -152,18 +183,24 @@ export class FileContentStore implements ContentStore {
     const tooLarge = sizeRefusal(request.content, this.#maxBytes);
     if (tooLarge) return { ok: false, refused: tooLarge };
     const file = gatePath(repo, path, { intent: "write", platform: this.#platform });
+    // the content checks before the lock: they may wait for the worker that runs them (src/server.ts), and a lock
+    // held meanwhile would hold off every other save of the file and refuse it as content/locked past its wait
+    const disk = await this.#keptText(file);
+    const checked = await this.#checked(repo, file, path, disk, request);
+    if (!checked.ok) return checked.refusal;
     return this.#locked(file, async () => {
-      const disk = await this.#keptText(file);
-      const text = this.#incoming(file, path, disk, request);
-      const patchedTooLarge = text === request.content ? undefined : sizeRefusal(text, this.#maxBytes);
-      if (patchedTooLarge) return { ok: false, refused: patchedTooLarge };
-      const gate = await this.#gate(repo, path, text, request.lint ?? "block");
-      if (!gate.ok) {
-        const { findings, ...refused } = gate;
-        return { ok: false, refused, ...(findings ? { findings } : {}) };
+      const now = await this.#keptText(file);
+      const current = baseVersionOf(now);
+      let gate = checked.gate;
+      if (now !== disk) {
+        // changed since the checks: a stale save is a conflict as ever, and one whose base the file changed back
+        // to is made and checked again on what is there now
+        if (current !== request.baseVersion) return { ok: false, conflict: conflictOf(path, now) };
+        const again = await this.#checked(repo, file, path, now, request);
+        if (!again.ok) return again.refusal;
+        gate = again.gate;
       }
-      const current = baseVersionOf(disk);
-      if (current !== request.baseVersion) return { ok: false, conflict: conflictOf(path, disk) };
+      if (current !== request.baseVersion) return { ok: false, conflict: conflictOf(path, now) };
       const next = gate.canonical;
       try {
         await this.#replace(file, next, current);
@@ -179,7 +216,7 @@ export class FileContentStore implements ContentStore {
           warnings: gate.warnings,
           ...(gate.errors.length > 0 ? { errors: gate.errors } : {}),
         },
-        previous: disk,
+        previous: now,
         next,
         findings: gate.findings,
       };
@@ -342,7 +379,27 @@ export class FileContentStore implements ContentStore {
   }
 
   #gate(repo: ContentRepo, path: string, text: string, lint: Lint) {
-    return contentGate(text, { path, lint, codec: docCodecForPath(path), refs: () => this.refContext(repo) });
+    return this.#saveGate(text, { path, lint, refs: () => this.refContext(repo) });
+  }
+
+  /** the text a save of `request` writes over `disk` and its content checks (steps 3 and 4): passed, or the
+   *  refusal the save answers */
+  async #checked(
+    repo: ContentRepo,
+    file: GatedFile,
+    path: string,
+    disk: string,
+    request: SaveRequest,
+  ): Promise<{ ok: true; gate: GatePassed } | { ok: false; refusal: SaveOutcome }> {
+    const text = this.#incoming(file, path, disk, request);
+    const patchedTooLarge = text === request.content ? undefined : sizeRefusal(text, this.#maxBytes);
+    if (patchedTooLarge) return { ok: false, refusal: { ok: false, refused: patchedTooLarge } };
+    const gate = await this.#gate(repo, path, text, request.lint ?? "block");
+    if (!gate.ok) {
+      const { findings, ...refused } = gate;
+      return { ok: false, refusal: { ok: false, refused, ...(findings ? { findings } : {}) } };
+    }
+    return { ok: true, gate };
   }
 
   /**

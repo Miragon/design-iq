@@ -8,10 +8,11 @@
  * Map, open_modeler with its hint and resource, the ui:// resource with the boot in
  * place, get_model_content with the widget key, a save_model_content round trip,
  * the modeler's "Open…" and "New …" (widget_list_models and widget_create_model with
- * the key), edit_model on BPMN, edit_text on Wardley, the decision tests (the lazily loaded
- * @designiq/decisions, inferno's production build) and validate. Then the sweep: no
- * model-visible result carries a canary, the key or file syntax, and stdout carried
- * the protocol only.
+ * the key), edit_model on BPMN, edit_text on Wardley, edit_model and layout_model on a
+ * Value Chain (the bundled change worker, which runs the registered engines and their
+ * gate), the decision tests (the lazily loaded @designiq/decisions, inferno's production
+ * build) and validate. Then the sweep: no model-visible result carries a canary, the
+ * key or file syntax, and stdout carried the protocol only.
  *
  * It runs when apps/local/dist/design-iq-local.mcpb exists and skips otherwise:
  *
@@ -33,6 +34,7 @@ import { fileURLToPath } from "node:url";
 
 import { baseVersionOf } from "@designiq/content-core";
 import { WIDGET_FILES } from "@designiq/mcp-kit/widgets";
+import { templateFor } from "@designiq/notations/templates";
 
 import { ICON_DIR, ICON_FILES } from "../scripts/icon.ts";
 import { rootIdOf } from "../src/domain/folder.ts";
@@ -59,6 +61,7 @@ const REPO = fileURLToPath(new URL("../../..", import.meta.url));
 const BPMN = "processes/order-to-cash.bpmn";
 const DMN = "processes/credit-limit-check.dmn";
 const OWM = "processes/tea.owm";
+const VC = "processes/smoke.vc.json";
 
 interface Manifest {
   manifest_version: string;
@@ -79,7 +82,7 @@ interface Manifest {
 }
 
 const recorded: Recorded[] = [];
-const hidden = { bpmn: canary(), owm: canary(), imported: canary() };
+const hidden = { bpmn: canary(), owm: canary(), vc: canary(), imported: canary() };
 /** answers exempt from the bracket check: a Wardley element's own DSL line, the DMN tools' JSON */
 const bounded = new Set<string>();
 let install = "";
@@ -112,6 +115,9 @@ before(async () => {
     join(content, OWM),
     `${readFileSync(join(REPO, "packages/notations/test/fixtures/tea.owm"), "utf8")}// ${hidden.owm}\n`,
   );
+  // a foreign field, which the Value Chain's format keeps and no result may show
+  const chain = JSON.parse(templateFor("value-chain", "smoke", "Smoke")!) as Record<string, unknown>;
+  writeFileSync(join(content, VC), `${JSON.stringify({ ...chain, "x-note": hidden.vc }, null, 2)}\n`);
   rootId = rootIdOf(realpathSync.native(content));
   const args = manifest.server.mcp_config.args.map((a) => a.split("${__dirname}").join(install));
   s = await Session.open("mcpb bundle", recorded, {
@@ -165,12 +171,13 @@ test(
       [
         "manifest.json",
         ...ICON_FILES.map((i) => i.file),
+        "server/change-worker.js",
         "server/engine-worker.js",
         "server/index.js",
         "server/package.json",
         ...WIDGET_FILES.map((f) => `server/widgets/${f}`),
       ].sort(),
-      "the bundle holds the icon, the server, its BPMN worker and the seven widgets, nothing else",
+      "the bundle holds the icon, the server, its two workers and the seven widgets, nothing else",
     );
     t.diagnostic(`packed ${statSync(BUNDLE).size} bytes, unpacked ${sizeOf(install)} bytes`);
   },
@@ -369,6 +376,21 @@ test(
       "edit_text: the report",
     );
     assert.match(disk(OWM), /^component Milk \[0\.6, 0\.5\]$/m, "edit_text: on disk");
+  },
+);
+
+test(
+  "edit_model and layout_model on a Value Chain: the registered engine and its gate on the bundled change worker",
+  { skip: SKIP },
+  async () => {
+    const edited = await s.call("edit_model", { path: VC, ops: [{ op: "add", kind: "step", name: "Take the order" }] });
+    assert.equal(edited.isError, false, `edit_model answered (${String(edited.structured?.code ?? "")})`);
+    assert.equal(edited.structured?.written, true, "edit_model: written");
+    assert.match(disk(VC), /"name": "Take the order"/, "edit_model: on disk");
+    assert.ok(disk(VC).includes(hidden.vc), "edit_model: the foreign field kept");
+    const laid = await s.call("layout_model", { path: VC, mode: "redraw" });
+    assert.equal(laid.isError, false, `layout_model answered (${String(laid.structured?.code ?? "")})`);
+    assert.ok(!s.stderr.some((l) => /model engine/.test(l)), "no engine failure in the log");
   },
 );
 

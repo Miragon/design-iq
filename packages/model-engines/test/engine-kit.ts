@@ -9,6 +9,10 @@
  * InlineRunner over a registry of this engine alone) or the whole change loop
  * (editModel over an in-memory io), and throws an AssertionError that names the
  * check, the fixture and the op index or id, never a fixture's text or a canary.
+ * K16 runs the same attempts through the worker runner designIQ local runs the
+ * engines on (WorkerRunner of ./node, which loads the shipped registry, ENGINES, in
+ * its thread) and holds its answers to the inline ones, byte for byte, the store's
+ * save gate on what a save then gets included.
  *
  * What a host adds on top stays the host's to test: designIQ local's fitLists
  * and its ANSWER_LIMIT, its store's line endings and its sanitizer have their own
@@ -18,21 +22,27 @@
  */
 import assert from "node:assert/strict";
 
-import { baseVersionOf, type PutOutcome, type RefContext, type SaveCheck } from "@designiq/content-core";
+import { baseVersionOf, contentGate, type PutOutcome, type RefContext, type SaveCheck } from "@designiq/content-core";
 import { AppError } from "@designiq/http-kit";
 import { byId } from "@designiq/notations";
+import { docCodecForPath } from "@designiq/notations/codecs";
 import { extractModelGraph } from "@designiq/notations/extract";
 import { templateFor } from "@designiq/notations/templates";
 import { checkModel } from "@miragon/design-iq-validator";
 
 import { droppedFields } from "../src/core/fields.ts";
+import { ENGINES } from "../src/engines.ts";
 import {
   type Applied,
   type BpmnEngineRunner,
   catalogText,
+  type ChangeRunner,
+  type ChangeTask,
   editModel,
   type EngineContext,
+  engineFor,
   type EngineOutput,
+  EngineRefusal,
   type EngineRegistry,
   gatedApply,
   type GateTask,
@@ -44,6 +54,7 @@ import {
   type ModelEngine,
   type ToolWords,
 } from "../src/index.ts";
+import { WorkerRunner } from "../src/node.ts";
 
 /** a batch of operations, as a caller sends it */
 export type Ops = readonly Record<string, unknown>[];
@@ -194,12 +205,18 @@ function targetOf(s: KitSubject, on: string): string {
   return fixture.text;
 }
 
-/** one attempt through the gate */
-export function gate(s: KitSubject, text: string, task: GateTask, lint: Lint = "block"): Promise<Applied> {
+/** one attempt through the gate, inline unless another runner is named */
+export function gate(
+  s: KitSubject,
+  text: string,
+  task: GateTask,
+  lint: Lint = "block",
+  runner: ChangeRunner = new InlineRunner(registryOf(s)),
+): Promise<Applied> {
   return gatedApply(text, {
     notation: notationOf(s),
     engine: s.engine,
-    runner: new InlineRunner(registryOf(s)),
+    runner,
     task,
     path: s.path,
     lint,
@@ -727,6 +744,95 @@ const K15: Check = async (s) => {
   }
 };
 
+/** what a call answers, or what it throws, as data K16 compares: an error by its class and its fields */
+async function outcome(fn: () => Promise<unknown>): Promise<unknown> {
+  try {
+    return { answer: await fn() };
+  } catch (e) {
+    if (e instanceof AppError) {
+      return { appError: { code: e.code, message: e.message, status: e.status, expose: e.expose, details: e.details } };
+    }
+    if (e instanceof EngineRefusal) {
+      return { refusal: { code: e.code, message: e.message, category: e.category, details: e.details } };
+    }
+    const err = e as Error;
+    return { error: { class: err?.constructor?.name, name: err?.name, message: err?.message } };
+  }
+}
+
+/**
+ * K16: the worker runner (WorkerRunner of ./node, the engines and their gate in a
+ * worker thread) answers as the inline run, byte for byte: the gated attempt
+ * (its new text, report and preexisting errors, or its refusal as the same
+ * AppError) and the engine's task alone (its output, or its EngineRefusal), on
+ * an empty batch, a rename and every layout mode of every text, every catalog
+ * example, every provocation, every unreadable text and the text near the cap.
+ * The store's save gate (content-core's contentGate) on what a save then gets,
+ * each attempt's new text and each unreadable text, answers as inline too.
+ * The worker runs the shipped engines (./engines ENGINES), so the subject's
+ * engine is the one registered for its notation.
+ */
+const K16: Check = async (s) => {
+  const notation = notationOf(s);
+  assert.equal(engineFor(ENGINES, notation), s.engine, `K16: the worker runs ${notation}'s registered engine`);
+  const cases: { name: string; text: string; task: GateTask; lint: Lint }[] = [];
+  for (const f of texts(s)) {
+    cases.push({ name: `${f.name}: an empty batch`, text: f.text, task: { kind: "apply", ops: [] }, lint: "block" });
+    const rename = s.rename(f.text);
+    if (rename)
+      cases.push({ name: `${f.name}: a rename`, text: f.text, task: { kind: "apply", ops: rename }, lint: "block" });
+    for (const mode of s.engine.layoutModes) {
+      cases.push({ name: `${f.name}: ${mode}`, text: f.text, task: { kind: "layout", mode }, lint: "warn" });
+    }
+  }
+  for (const [i, ex] of s.engine.catalog.examples.entries()) {
+    cases.push({ name: `example ${i}`, text: targetOf(s, ex.on), task: { kind: "apply", ops: ex.ops }, lint: "block" });
+  }
+  for (const [code, p] of Object.entries(s.provoke)) {
+    cases.push({ name: `refusal ${code}`, text: p.on, task: { kind: "apply", ops: p.ops }, lint: "block" });
+  }
+  for (const t of s.unreadable) {
+    const ops = s.batch(templateOf(s), 1);
+    cases.push({ name: `unreadable ${t.name}`, text: t.text, task: { kind: "apply", ops }, lint: "block" });
+  }
+  cases.push({ name: "near the cap", text: s.large.text(), task: { kind: "apply", ops: s.large.ops }, lint: "warn" });
+
+  const inline = new InlineRunner(registryOf(s));
+  const worker = new WorkerRunner();
+  try {
+    for (const c of cases) {
+      const here = await outcome(() => gate(s, c.text, c.task, c.lint));
+      const there = await outcome(() => gate(s, c.text, c.task, c.lint, worker));
+      assert.deepStrictEqual(there, here, `K16 ${c.name}: the gated attempt in the worker is the inline one`);
+      // what a store's save gate then gets: the attempt's new text, or the text its reader refuses
+      const saved = (here as { answer?: { text: string; unchanged: boolean } }).answer;
+      const offered = saved && !saved.unchanged ? saved.text : c.name.startsWith("unreadable") ? c.text : undefined;
+      if (offered !== undefined) {
+        const refs = async () => s.refs;
+        assert.deepStrictEqual(
+          await outcome(() => worker.contentGate(offered, { path: s.path, lint: c.lint, refs })),
+          await outcome(() =>
+            contentGate(offered, { path: s.path, lint: c.lint, codec: docCodecForPath(s.path), refs }),
+          ),
+          `K16 ${c.name}: the save gate in the worker is the inline one`,
+        );
+      }
+      const ctx = contextOf(s);
+      const task: ChangeTask =
+        c.task.kind === "apply"
+          ? { kind: "apply", notation, text: lf(c.text), ops: c.task.ops, ctx }
+          : { kind: "layout", notation, text: lf(c.text), mode: c.task.mode, ctx };
+      assert.deepStrictEqual(
+        await outcome(() => worker.run(task)),
+        await outcome(() => inline.run(task)),
+        `K16 ${c.name}: the engine's task in the worker is the inline one`,
+      );
+    }
+  } finally {
+    await worker.close();
+  }
+};
+
 /** every check of the kit, by its number */
 export const KIT: Readonly<Record<string, Check>> = {
   K1,
@@ -744,4 +850,5 @@ export const KIT: Readonly<Record<string, Check>> = {
   K13,
   K14,
   K15,
+  K16,
 };

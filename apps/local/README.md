@@ -37,7 +37,7 @@ and `src/server.ts` is the only place that reads arguments and the environment.
 
 | Path                          | What it is                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/server.ts`               | Composition root: `--kind mcpb\|plugin` (default plugin), `--root`, `--widgets`, `--key-dir`, `--engine-worker`, `rotate-key`, `DESIGNIQ_ROOT`, `CLAUDE_PROJECT_DIR`, `DESIGNIQ_DEBUG`, the places' `USERPROFILE`, `LOCALAPPDATA`, `XDG_STATE_HOME` and `DESIGNIQ_STATE_DIR`; the stdio transport; the BPMN engine (a worker started on first use, closed on exit) and the engine registry of `@designiq/model-engines/engines` (run inline); the log goes to stderr only |
+| `src/server.ts`               | Composition root: `--kind mcpb\|plugin` (default plugin), `--root`, `--widgets`, `--key-dir`, `--engine-worker`, `rotate-key`, `DESIGNIQ_ROOT`, `CLAUDE_PROJECT_DIR`, `DESIGNIQ_DEBUG`, the places' `USERPROFILE`, `LOCALAPPDATA`, `XDG_STATE_HOME` and `DESIGNIQ_STATE_DIR`; the stdio transport; the BPMN engine and two change workers (the engine registry with its gate; the save gate): threads started on first use and ended on exit; the log goes to stderr only |
 | `src/mcp/`                    | Tool and resource registration, result shapes, the error policy, the server instructions                                                                                                                                                                                                                                                                                                                                                                                  |
 | `src/domain/folder.ts`        | Folder detection (rules a to e, the `$HOME` ceiling, candidates) and the start answer                                                                                                                                                                                                                                                                                                                                                                                     |
 | `src/domain/places.ts`        | Where the designIQ workspace and the state file of the recent folders lie, per platform                                                                                                                                                                                                                                                                                                                                                                                   |
@@ -80,15 +80,17 @@ pnpm --filter @miragon/design-iq-local build:mcpb
 ```
 
 This writes `apps/local/dist/design-iq-local.mcpb` and `design-iq-local.mcpb.sha256` next to it
-(`dist/` is git-ignored; about 4.5 MB packed and 16 MB unpacked). Inside: `manifest.json`
+(`dist/` is git-ignored; about 5 MB packed and 18 MB unpacked). Inside: `manifest.json`
 (manifest 0.3, `node ${__dirname}/server/index.js --kind mcpb`, Node 20 or later, no settings;
 the docs page as `homepage` and `documentation`, the repository's issues as `support`, a
 `long_description` for users), the icon (`icon.png` and `icon-64.png`, `icon-128.png`,
 `icon-256.png`), `server/index.js` (the server as one CommonJS file, with `NODE_ENV` set to
-`production`), `server/engine-worker.js` (the BPMN engine's worker thread), `server/package.json`
-and `server/widgets/` (the seven modelers). The manifest's tool list is what the built server
-answers on `tools/list`, without the app-only tools. The build stops with a message when
-`apps/web/dist` lacks a widget, and warns when the widget sources changed after it was built.
+`production`), `server/engine-worker.js` (the BPMN engine's worker thread),
+`server/change-worker.js` (the change worker: the registered engines and their gate in one thread,
+the store's save gate in another), `server/package.json` and `server/widgets/` (the seven
+modelers). The manifest's tool list is what the built server answers on `tools/list`, without the
+app-only tools. The build stops with a message when `apps/web/dist` lacks a widget, and warns when
+the widget sources changed after it was built.
 `pnpm build` does not run it.
 
 The pack is reproducible: sorted entries, mode 0644 and one time on every entry, the moment
@@ -149,15 +151,16 @@ pnpm --filter @miragon/design-iq-local build:plugin-zip
 ```
 
 This writes `apps/local/dist/design-iq-local-plugin.zip` and `design-iq-local-plugin.zip.sha256`
-next to it (about 1.6 MB packed and 7 MB unpacked). It holds one folder, `design-iq-local/`:
+next to it (about 2.1 MB packed and 9.5 MB unpacked). It holds one folder, `design-iq-local/`:
 `plugin/` (`.claude-plugin/plugin.json`, `.mcp.json`, `hooks/`, `skills/`) and `server/` with the
-`.mcpb`'s `index.js`, `engine-worker.js` and `package.json`, byte for byte, without the widgets (the
-plugin kind serves none). Only the lines that name the npx start differ from `plugin/`: the zip's
-`.mcp.json` starts `node ${CLAUDE_PLUGIN_ROOT}/server/index.js --kind plugin` under the same server
-name, so the tools keep their names, and `plugin.json` and the skill ask for Node 20 without npx.
-The build rewrites those lines in its copies and stops when the source no longer holds one of them,
-when `dist/mcpb` is missing, or when `apps/local/src` changed after it was built. The same sources
-give the same zip, byte for byte.
+`.mcpb`'s `index.js`, `engine-worker.js`, `change-worker.js` and `package.json`, byte for byte,
+without the widgets (the plugin kind serves none). Only the lines that name the npx start differ
+from `plugin/`: the zip's `.mcp.json` starts
+`node ${CLAUDE_PLUGIN_ROOT}/server/index.js --kind plugin` under the same server name, so the tools
+keep their names, and `plugin.json` and the skill ask for Node 20 without npx. The build rewrites
+those lines in its copies and stops when the source no longer holds one of them, when `dist/mcpb` is
+missing, or when `apps/local/src` changed after it was built. The same sources give the same zip,
+byte for byte.
 
 To install it in Claude Desktop, open Customize > Plugins > Add > Upload plugin and choose the zip.
 For Claude Code, unpack it and start `claude --plugin-dir <unpacked>/design-iq-local`. Either way
@@ -167,8 +170,9 @@ test build: the plugin reaches its users through npm and the Miragon/skills mark
 package is published.
 
 `test/plugin-zip-smoke.test.ts` unpacks the zip, starts its server the way the zip's `.mcp.json`
-says on a copy of `process-documentation`, checks `tools/list`, `whereami` and `list_models`, and
-runs the zip's guard hook on a Read of a `.bpmn`; it skips when there is no zip.
+says on a copy of `process-documentation`, checks `tools/list`, `whereami`, `list_models` and an
+`edit_model` on a Value Chain (the bundled change worker), and runs the zip's guard hook on a Read
+of a `.bpmn`; it skips when there is no zip.
 `DESIGNIQ_SMOKE_NODE=<path to node>` puts another Node first on the `PATH`, such as Node 20.
 
 ## What the guard does not cover
@@ -210,6 +214,7 @@ recent folders), and `windows-fs.test.ts` runs on Windows only. The design's
 | The two-process race and the stale-lock test | `race.test.ts` (two servers, one of each kind), `write-path.test.ts` and `lock.test.ts` (forked processes)                                                                                                                                         |
 | The two-conversation pin test                | `server.test.ts`                                                                                                                                                                                                                                   |
 | The guard's fail-closed test and its latency | `guard-fail-closed.test.ts`, `guard-latency.test.ts`                                                                                                                                                                                               |
+| G9: the server answers while an engine runs  | `engine-stall.test.ts` (pings while `edit_model` and `layout_model` change a board and a value chain near the size cap)                                                                                                                            |
 | The instruction-drift test                   | `server.test.ts` (against `tools/list`, the instructions, the plugin's skill and guard), `edit-notations.test.ts` (the notations Claude edits, named from the engine registry in every text), `guard-drift.test.ts`                                |
 | The bridge test                              | `apps/web/test/widget-bridge.test.ts`, `apps/web/test/widget-switch.test.ts` (what a switch and a create tell the model)                                                                                                                           |
 | Windows                                      | `test:portable` on `windows-latest` (`local-windows`), `windows-fs.test.ts` (a model held from PowerShell)                                                                                                                                         |
