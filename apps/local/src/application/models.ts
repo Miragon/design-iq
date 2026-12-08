@@ -65,10 +65,29 @@ import type { RepoContext } from "./context.ts";
 import { type IdsReader, readerOf } from "./outline-ids.ts";
 
 /**
+ * A model file larger than the size cap (from git or another tool): none of its
+ * saves could land, so no modeler opens it. Undefined within the cap, else the
+ * refusal, in the model's words and the widget's: the cap and the path, no word
+ * of the file.
+ */
+export function aboveCap(ctx: RepoContext, path: string, text: string): Refusal | undefined {
+  if (Buffer.byteLength(text, "utf8") <= ctx.store.maxBytes) return undefined;
+  const cap = `${Math.round(ctx.store.maxBytes / 1_000_000)} MB`;
+  return new Refusal(
+    "content/too-large",
+    `Refused: ${path} is larger than ${cap}, the most designIQ saves, so no modeler opens it. Never read or print ` +
+      "the file yourself.",
+    `This file is larger than ${cap}, the most designIQ saves, so the modeler does not open it.`,
+    { path },
+  );
+}
+
+/**
  * get_model_content: the file's text, for the widget only, without the Live Host's
  * `xml` alias, which no widget reads. With `maxBytes`, the part of the text that
  * starts at `from` (UTF-16 code units) and takes at most that many bytes as an
- * app-only answer carries it, and where the next part starts when one follows.
+ * app-only answer carries it, and where the next part starts when one follows. A
+ * file above the size cap is refused (aboveCap), not read in parts.
  */
 export async function readModel(
   ctx: RepoContext,
@@ -77,6 +96,8 @@ export async function readModel(
 ): Promise<LocalContentWire> {
   const stored = await ctx.store.read(ctx.repo, path);
   const text = stored.content;
+  const refused = aboveCap(ctx, stored.path, text);
+  if (refused) throw refused;
   const from = Math.min(part.from ?? 0, text.length);
   const end = part.maxBytes === undefined ? text.length : partEnd(text, from, part.maxBytes);
   return {

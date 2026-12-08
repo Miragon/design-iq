@@ -105,6 +105,8 @@ export type CheckOutcome =
   | { readonly ok: false; readonly refused: SaveRefusal; readonly findings?: readonly Finding[] };
 
 export interface ContentStore {
+  /** the size cap of a model file in UTF-8 bytes: no save or create takes a larger text */
+  readonly maxBytes: number;
   /** the content repository at `root` (a folder detection found): refuses one without a usable
    *  designiq.yml or whose models folder leaves the repository */
   open(root: string): ContentRepo;

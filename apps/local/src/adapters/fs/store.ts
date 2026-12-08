@@ -144,6 +144,11 @@ function conflictOf(path: string, current: string): ContentConflictWire {
 
 export class FileContentStore implements ContentStore {
   readonly #maxBytes: number;
+
+  /** the size cap (MAX_DOC_BYTES unless the options name another) */
+  get maxBytes(): number {
+    return this.#maxBytes;
+  }
   readonly #lock: LockOptions;
   readonly #platform: string;
   readonly #saveGate: SaveGate;

@@ -2,7 +2,9 @@
  * The open_* tools, one per MCP-App widget (MCP_APP_WIDGETS, named by mcpAppToolName
  * so the widget bundles run unchanged; docs/local-designiq-design.md#open-hint).
  *
- * Input {path, root?}. The model gets one header line and a hint, never the file's
+ * Input {path, root?}. A file above the size cap is refused (aboveCap of
+ * application/models.ts): none of its modeler's saves could land. The model gets
+ * one header line and a hint, never the file's
  * text: "Opened <path> (<notation>, N lines)." and then, worded per kind, per the
  * client's declared io.modelcontextprotocol/ui capability and per the connection the
  * client's name stands for, whether a modeler can show. Cowork and bridged routes
@@ -28,6 +30,7 @@ import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
+import { aboveCap } from "../application/models.ts";
 import { withArticle } from "../domain/article.ts";
 import type { Kind } from "../domain/folder.ts";
 import { Refusal } from "../domain/refusal.ts";
@@ -153,7 +156,11 @@ export function registerOpenTools(server: McpServer, tc: ToolContext, served: re
           );
         }
         // the text is read to count its lines and never leaves this function
-        const lines = lineCount((await inFolder(at, () => at.ctx.store.read(at.ctx.repo, path))).content);
+        const stored = await inFolder(at, () => at.ctx.store.read(at.ctx.repo, path));
+        // a file above the size cap: none of the modeler's saves could land
+        const tooLarge = aboveCap(at.ctx, path, stored.content);
+        if (tooLarge) throw tooLarge;
+        const lines = lineCount(stored.content);
         const declared = tc.uiDeclared();
         const client = tc.server.server.getClientVersion()?.name;
         const connection = connectionOf(client);

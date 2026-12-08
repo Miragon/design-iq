@@ -33,6 +33,7 @@ import { after, before, test } from "node:test";
 
 import { baseVersionOf } from "@designiq/content-core";
 import { readInParts, type TextPart } from "@designiq/mcp-kit";
+import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
 import { docCodecForPath } from "@designiq/notations/codecs";
 import { checkModel } from "@miragon/design-iq-validator";
 import { STDIO_DEFAULT_MAX_BUFFER_SIZE } from "@modelcontextprotocol/client";
@@ -450,4 +451,28 @@ test("the decision modeler's checks on a table whose answers would not fit one m
     assert.equal(answer.structured?.code, "answer/too-large", `${tool}: the code as data`);
     assert.ok(!answer.text.includes("xxxxxxxxxx"), `${tool}: no rule id`);
   }
+});
+
+test("a file above the size cap: its modeler is refused at open, and get_model_content refuses it in words instead of loading it in parts", async (t) => {
+  const path = "processes/above.owm";
+  const line = "component Thing [0.50, 0.50]\n";
+  const text = `title Above\n${line.repeat(Math.ceil((KIT_MAX_DOC_BYTES + 1_000) / line.length))}`;
+  writeFileSync(join(content, path), text);
+  const tool = MCP_APP_WIDGETS.find((w) => w.notation === "wardley")?.tool;
+  assert.ok(tool, "the Wardley modeler's open tool");
+
+  const open = await call(tool, { path });
+  t.diagnostic(`a Wardley map of ${mb(Buffer.byteLength(text))}: ${tool} answered ${open.answer.text.slice(0, 200)}`);
+  await stillOpen(tool);
+  assert.equal(open.answer.isError, true, "the open is refused");
+  assert.match(open.answer.text, /larger than 8 MB/, "says why");
+  assert.equal(open.answer.structured?.code, "content/too-large");
+
+  const read = await call("get_model_content", { path, notation: "wardley" });
+  t.diagnostic(`get_model_content answered ${read.bytes} bytes: ${read.answer.text.slice(0, 200)}`);
+  await stillOpen("get_model_content");
+  assert.equal(read.answer.isError, true, "the widget's read is refused, not answered in parts");
+  assert.ok(read.bytes < 4096, `the refusal took ${read.bytes} bytes`);
+  assert.match(read.answer.text, /larger than 8 MB/, "in words the widget shows");
+  assert.ok(!read.answer.text.includes("component Thing"), "no word of the file");
 });
