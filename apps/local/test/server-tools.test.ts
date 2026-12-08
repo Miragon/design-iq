@@ -613,6 +613,14 @@ function toyContextMap(): ModelEngine {
     const changed: string[] = [];
     ops.forEach((raw, i) => {
       const op = raw as { op?: unknown; name?: unknown };
+      if (op.op === "connect") {
+        throw new EngineRefusal("rule", `op ${i} (connect): one-relationship-per-pair: a pair has one`, "model", {
+          op: i,
+          rule: "one-relationship-per-pair",
+          ids: ["ctx_a", "ctx_b"],
+          send: { op: "set", id: "rel_a_b" },
+        });
+      }
       if (op.op !== "title" || typeof op.name !== "string") {
         throw new EngineRefusal("usage", TOY_REFUSAL(i, String(op.op)), "usage", { op: i });
       }
@@ -731,6 +739,15 @@ test("edit_model, describe_operations and layout_model through an injected engin
       TOY_REFUSAL(0, "add"),
       "an op the toy refuses: its words in structuredContent",
     );
+    assert.equal(refused.structured?.op, 0, "an op the toy refuses: its index in structuredContent");
+    assert.equal("rule" in (refused.structured ?? {}), false, "an op the toy refuses: no rule but for code rule");
+    const ruled = await local.call("edit_model", { path: CM, ops: [{ op: "connect" }] });
+    assert.equal(ruled.structured?.code, "context-map-edit/rule", "a rule the toy refuses on: its code");
+    assert.equal(ruled.structured?.op, 0, "a rule refusal: the op's index");
+    assert.equal(ruled.structured?.rule, "one-relationship-per-pair", "a rule refusal: the rule");
+    for (const key of ["ids", "send", "details"]) {
+      assert.equal(key in (ruled.structured ?? {}), false, `a rule refusal: no ${key} beside the op and the rule`);
+    }
     const named = "Duplicate ID check: unknown type of map, duplicate ID found";
     const renamed = await local.call("edit_model", { path: CM, ops: [{ op: "title", name: named }] });
     assert.deepEqual(

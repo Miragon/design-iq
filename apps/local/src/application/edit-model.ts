@@ -67,10 +67,29 @@ export interface EditEngines {
   readonly registry: EngineRegistry;
 }
 
+/** a rule id an engine refusal names: kebab words, with the rule's family before a slash or without one */
+const RULE = /^(?:[a-z0-9]+(?:-[a-z0-9]+)*\/)?[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/**
+ * What an engine refusal's details state as data, for its structuredContent
+ * (docs/local-designiq-phase-2.md, 3.4 and 3.6): the op's index and, where the
+ * code is `rule`, the rule, both also in its message. Nothing else of them: ids
+ * and a `send` skeleton are in the message's words only.
+ */
+function refusalFacts(e: AppError): Record<string, unknown> | undefined {
+  const op = e.details?.op;
+  const rule = e.code.endsWith("/rule") ? e.details?.rule : undefined;
+  const facts = {
+    ...(Number.isSafeInteger(op) && (op as number) >= 0 ? { op } : {}),
+    ...(typeof rule === "string" && rule.length <= 80 && RULE.test(rule) ? { rule } : {}),
+  };
+  return Object.keys(facts).length > 0 ? facts : undefined;
+}
+
 /**
  * `fn`, with an exposed engine error (AppError) turned into a Refusal in local
- * words without quoted source; `words`: the engine's (BPMN's engineText unless
- * named)
+ * words without quoted source, with its op and rule as facts; `words`: the
+ * engine's (BPMN's engineText unless named)
  */
 export async function asRefusal<T>(
   fn: () => Promise<T>,
@@ -80,7 +99,9 @@ export async function asRefusal<T>(
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof AppError && e.expose) throw new Refusal(e.code, words(e.message, ids));
+    if (e instanceof AppError && e.expose) {
+      throw new Refusal(e.code, words(e.message, ids), undefined, refusalFacts(e));
+    }
     throw e;
   }
 }
