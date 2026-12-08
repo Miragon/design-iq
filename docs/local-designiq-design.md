@@ -750,7 +750,7 @@ it), holding the pid, the process start time and the host name. A saver waits up
 refuses: "`<path>` is being saved by another designIQ process; try again." Every round of that
 wait checks the deadline and yields, so a lock that cannot be removed ends in the refusal, never
 in a busy loop. A lock is stale when its pid is gone on the same host, or when it is older than
-10 s; the holder refreshes it while the save gate runs. A folder or a symlink at the lock path
+10 s; the holder refreshes it while it works. A folder or a symlink at the lock path
 (a cloned repository can hold one) is no lock of designIQ's: it is never opened or taken over,
 and the save is refused at once. Nothing lstat finds at the path of a lock or a takeover marker is
 opened for a create: `O_EXCL` refuses a dangling symlink on POSIX, but Windows' create follows it
@@ -778,8 +778,14 @@ repository), so what a crash leaves behind does not end up in `git add .`. Cloud
 
 ### Compare-and-set
 
-Inside the lock: compare the file's sha256 with the caller's `baseVersion`; write a temporary file
-in the same folder (`O_EXCL`, the target's mode), fsync it, hash the target again and rename
+The [save gate](#save-gate) runs before the lock: designIQ local runs it in a worker thread, where
+a save's checks may wait for other work first, and a lock held meanwhile would hold off every
+other save of the file, which past the lock's 3 s is refused as held by "another designIQ process"
+that does not exist. Inside the lock the file is read again: when its bytes changed since the
+checks, a save whose `baseVersion` is not theirs is a conflict, and one whose `baseVersion` they
+are (the file changed back) is checked again on them, inside the lock. Then: compare the file's
+sha256 with the caller's `baseVersion`; write a temporary file in the same folder (`O_EXCL`, the
+target's mode), fsync it, hash the target again and rename
 (`replaceFile`, whose fsync and second hash are phase-1 options, off for the Live Host). The
 new version is the hash of the bytes written, never re-read after the rename. Versions are spelled
 as the Live Host's `baseVersionOf` (sha256, base64url), so the widgets compare them unchanged.
