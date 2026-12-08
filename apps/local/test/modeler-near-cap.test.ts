@@ -39,7 +39,13 @@ import { checkModel } from "@miragon/design-iq-validator";
 import { STDIO_DEFAULT_MAX_BUFFER_SIZE } from "@modelcontextprotocol/client";
 
 import { KIT_BOUND_MS, KIT_MAX_DOC_BYTES, kitBoundOn } from "../../../packages/model-engines/test/engine-kit.ts";
-import { APP_ANSWER_MAX_BYTES, CONTENT_PART_MAX_BYTES, requestMaxBytes } from "../src/domain/content-parts.ts";
+import {
+  APP_ANSWER_MAX_BYTES,
+  CONTENT_PART_MAX_BYTES,
+  PART_FRAME_BYTES,
+  requestMaxBytes,
+  twiceEscapedBytes,
+} from "../src/domain/content-parts.ts";
 import { exampleCopy, type Recorded, Session, type ToolAnswer } from "./mcp-session.ts";
 import { largeBoard, largeChain, largeDecision, longIdDecision, manyFindingsProcess, quotingName } from "./near-cap.ts";
 
@@ -261,6 +267,8 @@ test("a save over a stale version near the cap: the conflict without the file's 
   assert.ok(stale.bytes <= CONTENT_PART_MAX_BYTES, `the conflict took ${stale.bytes} bytes`);
   const conflict = JSON.parse(stale.answer.text) as Record<string, unknown>;
   assert.deepEqual(Object.keys(conflict).sort(), ["baseVersion", "conflict", "message", "ok", "path"], "the keys");
+  assert.match(String(conflict.message), /get_model_content/, "the message names the read that gets the text");
+  assert.ok(!String(conflict.message).includes("currentContent"), "and no field the answer leaves out");
   assert.equal(conflict.ok, false);
   assert.equal(conflict.conflict, true);
   assert.equal(conflict.path, BOARD);
@@ -522,4 +530,38 @@ test("G9 while the decision modeler's Checks card checks the decision table near
     if (tool === "analyze_decision") assert.equal(out.baseVersion, baseVersionOf(text), "the version analysed");
     assert.ok(longest < BOUND_MS, `${tool}: the server stood still ${Math.round(longest)} ms`);
   }
+});
+
+test("a test suite's conflict carries its YAML only while both copies (currentContent and currentYaml) fit one part", async (t) => {
+  // a suite whose YAML fits one part of get_model_content once, but not twice
+  const lines: string[] = [];
+  let yaml = "";
+  while (twiceEscapedBytes(yaml) < 3_000_000) {
+    for (let i = lines.length, end = i + 1_000; i < end; i++)
+      lines.push(
+        `  - name: Case ${i} of the middle suite\n    given: { customerSegment: standard, orderValue: ${i}, overdueInvoices: 0 }\n`,
+      );
+    yaml = `decision: credit-limit-check\ncases:\n${lines.join("")}`;
+  }
+  const once = twiceEscapedBytes(yaml) + PART_FRAME_BYTES;
+  assert.ok(once <= CONTENT_PART_MAX_BYTES, `precondition: one copy fits a part (${once})`);
+  assert.ok(once + twiceEscapedBytes(yaml) > CONTENT_PART_MAX_BYTES, "precondition: two copies do not");
+  writeFileSync(join(content, TESTS), yaml);
+  const { loaded } = await load(TESTED, "dmn");
+  const stale = await call("save_decision_tests", {
+    repo: loaded.repo,
+    path: TESTED,
+    cases: [{ name: "One", given: { customerSegment: "standard", orderValue: 1, overdueInvoices: 0 } }],
+    baseVersion: "stale",
+  });
+  t.diagnostic(`a test suite of ${mb(Buffer.byteLength(yaml))}: its conflict took ${stale.bytes} bytes`);
+  await stillOpen("save_decision_tests");
+  assert.equal(stale.answer.isError, false, "the conflict is an answer");
+  assert.ok(stale.bytes <= CONTENT_PART_MAX_BYTES, `the conflict took ${stale.bytes} bytes`);
+  const conflict = JSON.parse(stale.answer.text) as Record<string, unknown>;
+  assert.equal(conflict.conflict, true);
+  assert.equal(conflict.baseVersion, baseVersionOf(yaml), "the version on disk");
+  assert.equal(conflict.currentContent, undefined, "without the YAML: two copies would not fit one part");
+  assert.equal(conflict.currentYaml, undefined);
+  assert.ok(disk(TESTS) === yaml, "the suite on disk stays");
 });
