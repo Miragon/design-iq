@@ -1,17 +1,18 @@
 /**
  * The Value Chain layouter (docs/local-designiq-phase-2.md, PR 7a and 4.3): the
  * port of @miragon/value-chain-renderer 0.11.1's VcLayouter and append rules in
- * src/value-chain/, with the layout modes `tidy` and `repair`. The engine is
- * registered in tests only (its operations come with PR 7b): these tests run it
- * through the gate and the change loop with a registry of their own, and
- * ./engines does not hold it.
+ * src/value-chain/, with the layout modes `tidy`, `redraw` (PR 7b) and `repair`.
+ * These tests run the engine through the gate and the change loop with a
+ * registry of their own; ./engines holds it since PR 7b, with its operations
+ * (engine-kit-value-chain.test.ts).
  *
  * K-VC: `repair` on a modeler-made value chain gives its bytes back; a route that
  * does not reach its two elements is routed as the renderer routes it. The routes
  * and append slots below were read from the renderer's own VcLayouter and append
  * behaviour, run on the same documents; apps/web's engine-output.browser.test.ts
- * holds the engine's outputs (test/fixtures/engine-out/value-chain/, current by
- * the last test here) to the renderer's layoutConnection in the browser, on every
+ * holds the engine's outputs (test/fixtures/engine-out/value-chain/: the layouts
+ * here, current by the last test here, and the catalog examples of the kit test)
+ * to the renderer's layoutConnection in the browser, on every
  * renderer bump. LAYOUTS takes every branch of the rake there (SHAPES) and tidy's
  * re-routes (a moved element's routes, its siblings' rake), so a bump that moves
  * any of them fails it. What repair keeps or drops is the engine's own rule, not
@@ -942,11 +943,11 @@ test("the append rules: the slot the modeler gives a new element next to an elem
   );
 });
 
-// ── the engine in the change loop, registered in tests only ────────────────
+// ── the engine in the change loop ───────────────────────────────────────────
 
-test("layout_model's loop runs the engine from a registry of the test's own; ./engines does not hold it", async () => {
-  assert.equal(Object.hasOwn(ENGINES, "value-chain"), false, "not registered: its operations come with PR 7b");
-  assert.deepEqual(valueChainEngine.layoutModes, ["tidy", "repair"]);
+test("layout_model's loop runs the engine, which ./engines registers, with redraw among its modes", async () => {
+  assert.equal(ENGINES["value-chain"], valueChainEngine, "registered with its operations (PR 7b)");
+  assert.deepEqual(valueChainEngine.layoutModes, ["tidy", "redraw", "repair"]);
 
   const io = memoryIo(detached(PORTER));
   const out = await layoutModel(io, PATH, { mode: "repair" }, { registry: REGISTRY, words: KIT_WORDS });
@@ -963,20 +964,16 @@ test("layout_model's loop runs the engine from a registry of the test's own; ./e
   assert.ok(kept.ok && kept.unchanged, "a CRLF copy of porter is unchanged");
   assert.equal(crlf.writes, 0);
 
-  await assert.rejects(
-    layoutModel(memoryIo(PORTER), PATH, { mode: "redraw" }, { registry: REGISTRY, words: KIT_WORDS }),
-    (e: unknown) => e instanceof AppError && e.code === "layout-model/mode" && /tidy, repair/.test(e.message),
-  );
+  const redrawn = memoryIo(PORTER);
+  const drawn = await layoutModel(redrawn, PATH, { mode: "redraw" }, { registry: REGISTRY, words: KIT_WORDS });
+  assert.ok(drawn.ok && drawn.written, "redrawn and written");
 });
 
-test("the engine takes no operation yet: an empty batch normalizes, an operation is usage", async () => {
+test("an empty batch normalizes a foreign copy and keeps its routes", async () => {
   const io = memoryIo(FOREIGN);
   const out = await editModel(io, PATH, [], { registry: REGISTRY, words: KIT_WORDS });
   assert.ok(out.ok && out.written, "the foreign copy normalized");
   assert.deepEqual(routesOf(io.doc()), routesOf(FOREIGN));
-  const e = await refusal(PORTER, { kind: "apply", ops: [{ op: "title", name: "x" }] });
-  assert.equal(e.code, "value-chain-edit/usage");
-  assert.equal(e.status, 400);
 });
 
 // ── K13 ─────────────────────────────────────────────────────────────────────
@@ -1042,7 +1039,8 @@ const largeChain = (): string => (LARGE ??= large());
  * factor on it (kitBoundOn, 10 s). The figures print as diagnostics against G9
  * on the runner (kitBoundOn of 2 s); whether VC meets G9, and so whether it needs
  * the worker (docs/local-designiq-phase-2.md, section 5, "Worker fallback"), is
- * read from CI's before PR 7b registers the engine.
+ * read from CI's. PR 7b registers the engine with this bound kept: its kit's "K13
+ * timings" print the operations' costly cases and redraw beside these.
  */
 const K13_BOUND_MS = kitBoundOn(4_000);
 /** G9 on this runner, for the diagnostics */
@@ -1107,7 +1105,13 @@ const LAYOUTS: readonly { name: string; mode: ModelLayoutMode; text: string }[] 
   { name: "decimals", mode: "repair", text: DECIMALS },
   { name: "porter-overlapping", mode: "tidy", text: OVERLAPPING },
   { name: "siblings", mode: "tidy", text: SIBLINGS },
+  { name: "porter", mode: "redraw", text: PORTER },
+  { name: "order-to-cash", mode: "redraw", text: ORDER_TO_CASH },
+  { name: "shapes", mode: "redraw", text: SHAPES },
 ];
+
+/** the files of engine-out this test writes; engine-kit-value-chain.test.ts writes the examples' */
+const LAYOUT_FILE = /^(tidy|redraw|repair)-.+\.vc\.json$/;
 
 test("the engine's layouts for the browser layouter check are in engine-out, current", async () => {
   // a path, not the URL's pathname: on Windows that is "/D:/...", which node:fs reads as D:\D:\...
@@ -1119,11 +1123,17 @@ test("the engine's layouts for the browser layouter check are in engine-out, cur
     expected.set(`${l.mode}-${l.name}.vc.json`, out.text);
   }
   if (process.env.DESIGNIQ_ENGINE_OUT === "write") {
-    rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir, { recursive: true });
+    for (const name of readdirSync(dir)) if (LAYOUT_FILE.test(name)) rmSync(join(dir, name));
     for (const [name, t] of expected) writeFileSync(join(dir, name), t);
   }
-  assert.deepEqual(readdirSync(dir).sort(), [...expected.keys()].sort(), "one file per layout, no other");
+  assert.deepEqual(
+    readdirSync(dir)
+      .filter((name) => LAYOUT_FILE.test(name))
+      .sort(),
+    [...expected.keys()].sort(),
+    "one file per layout, no other",
+  );
   for (const [name, t] of expected) {
     assert.equal(readFileSync(join(dir, name), "utf8"), t, `${name} is current (DESIGNIQ_ENGINE_OUT=write)`);
   }

@@ -1,0 +1,220 @@
+{
+  "connections": [
+    {
+      "connectionType": "assignment",
+      "id": "assign-1",
+      "source": "step-capture",
+      "target": "org-sales",
+      "waypoints": [
+        {
+          "x": 220,
+          "y": 245
+        },
+        {
+          "x": 220,
+          "y": 290
+        }
+      ]
+    },
+    {
+      "connectionType": "assignment",
+      "id": "assign-2",
+      "source": "step-invoice",
+      "target": "org-finance",
+      "waypoints": [
+        {
+          "x": 755,
+          "y": 140
+        },
+        {
+          "x": 755,
+          "y": 185
+        }
+      ]
+    },
+    {
+      "connectionType": "hierarchy",
+      "id": "hier-1",
+      "source": "step-order",
+      "target": "step-capture",
+      "waypoints": [
+        {
+          "x": 130,
+          "y": 140
+        },
+        {
+          "x": 130,
+          "y": 215
+        },
+        {
+          "x": 170,
+          "y": 215
+        }
+      ]
+    },
+    {
+      "connectionType": "hierarchy",
+      "id": "hier-2",
+      "source": "step-order",
+      "target": "step-stock",
+      "waypoints": [
+        {
+          "x": 130,
+          "y": 140
+        },
+        {
+          "x": 130,
+          "y": 410
+        },
+        {
+          "x": 170,
+          "y": 410
+        }
+      ]
+    },
+    {
+      "connectionType": "sequence",
+      "id": "seq-1",
+      "source": "step-order",
+      "target": "step-credit",
+      "waypoints": [
+        {
+          "x": 220,
+          "y": 110
+        },
+        {
+          "x": 295,
+          "y": 110
+        }
+      ]
+    },
+    {
+      "connectionType": "sequence",
+      "id": "seq-2",
+      "source": "step-credit",
+      "target": "step-delivery",
+      "waypoints": [
+        {
+          "x": 425,
+          "y": 110
+        },
+        {
+          "x": 500,
+          "y": 110
+        }
+      ]
+    },
+    {
+      "connectionType": "sequence",
+      "id": "seq-3",
+      "source": "step-delivery",
+      "target": "step-invoice",
+      "waypoints": [
+        {
+          "x": 630,
+          "y": 110
+        },
+        {
+          "x": 705,
+          "y": 110
+        }
+      ]
+    }
+  ],
+  "elements": [
+    {
+      "bounds": {
+        "height": 60,
+        "width": 130,
+        "x": 690,
+        "y": 185
+      },
+      "elementType": "orgUnit",
+      "id": "org-finance",
+      "name": "Finance"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 130,
+        "x": 155,
+        "y": 290
+      },
+      "elementType": "orgUnit",
+      "id": "org-sales",
+      "name": "Sales"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 140,
+        "y": 185
+      },
+      "elementType": "step",
+      "id": "step-capture",
+      "name": "Capture order"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 265,
+        "y": 80
+      },
+      "elementType": "step",
+      "id": "step-credit",
+      "name": "Credit check"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 470,
+        "y": 80
+      },
+      "elementType": "step",
+      "id": "step-delivery",
+      "name": "Delivery"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 675,
+        "y": 80
+      },
+      "color": "hsl(150, 86%, 34%)",
+      "elementType": "step",
+      "id": "step-invoice",
+      "link": "billing-details",
+      "name": "Invoicing"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 180,
+        "x": 40,
+        "y": 80
+      },
+      "elementType": "step",
+      "id": "step-order",
+      "name": "Order handling"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 140,
+        "y": 380
+      },
+      "elementType": "step",
+      "id": "step-stock",
+      "name": "Check stock"
+    }
+  ],
+  "meta": {
+    "name": "Order to Cash"
+  },
+  "schemaVersion": 1
+}

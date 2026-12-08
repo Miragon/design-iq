@@ -902,6 +902,86 @@ test("edit_model on a Team Topology through the shipped engine: the N4 request, 
   assert.equal(disk(path), laidOut, "layout_model redraw: nothing written");
 });
 
+test("edit_model on a Value Chain through the shipped engine: N3's step and org unit, a splice, refusals, every layout", async () => {
+  const path = "processes/round-trip.vc.json";
+  const data = JSON.parse(fixture("packages/notations/test/fixtures/porter.vc.json")) as Record<string, unknown>;
+  writeFileSync(join(content, path), `${JSON.stringify({ ...data, "x-designiq-test": hide() }, null, 2)}\n`);
+
+  // N3 (docs/local-designiq-phase-2.md): "add Returns after Service and assign it the org unit Kundendienst"
+  const add = await plugin.call("edit_model", {
+    path,
+    ops: [
+      { op: "add", kind: "step", name: "Returns", after: "Service", as: "$returns" },
+      { op: "add", kind: "orgUnit", name: "Kundendienst", for: "$returns" },
+    ],
+  });
+  assert.equal(add.isError, false, "add: answered");
+  const added = add.structured as {
+    written: boolean;
+    notation: string;
+    created: string[];
+    aliases: string[];
+    drawing: string[];
+    notes: string[];
+  };
+  assert.equal(added.written, true, "add: saved");
+  assert.equal(added.notation, "value-chain", "add: the notation");
+  assert.deepEqual(
+    added.created,
+    [
+      'step step-returns "Returns"',
+      "sequence seq-service-returns: step-service -> step-returns",
+      'org unit org-kundendienst "Kundendienst"',
+      "assignment assign-returns-kundendienst: step-returns -> org-kundendienst",
+    ],
+    "add: created",
+  );
+  assert.deepEqual(added.aliases, ["$returns = step-returns"], "add: the alias");
+  assert.deepEqual(
+    added.drawing,
+    ["placed step-returns after step-service", "placed org-kundendienst below step-returns"],
+    "add: where they went",
+  );
+  assert.match(disk(path), /"x-designiq-test"/, "add: a foreign field survives");
+  const repaired = await plugin.call("layout_model", { path, mode: "repair" });
+  assert.equal(repaired.structured?.unchanged, true, "N3: a repair after it changes nothing");
+
+  const splice = await plugin.call("edit_model", {
+    path,
+    ops: [{ op: "add", kind: "step", name: "Quality", after: "step-operations" }],
+  });
+  const spliced = splice.structured as { removed: string[]; drawing: string[] };
+  assert.deepEqual(
+    spliced.removed,
+    ["sequence seq-2: step-operations -> step-outbound, replaced by seq-operations-quality and seq-quality-outbound"],
+    "a splice: the connection it replaced",
+  );
+  assert.ok(
+    spliced.drawing.includes("moved step-outbound right to make room for step-quality"),
+    "a splice: the chain right of it pushed",
+  );
+
+  const before = disk(path);
+  for (const [ops, code] of [
+    [[{ op: "connect", source: "step-inbound", target: "step-assembly", type: "sequence", id: "seq-1" }], "exists"],
+    [[{ op: "connect", source: "step-quality", target: "step-outbound" }], "not-allowed"],
+    [[{ op: "connect", source: "step-testing", target: "step-operations", type: "hierarchy" }], "cycle"],
+    [[{ op: "remove", ids: ["step-operations"] }], "has-sub-steps"],
+    [[{ op: "retype", id: "org-kundendienst", kind: "step" }], "kind"],
+    [[{ op: "add", kind: "step", name: "X", x: 10 }], "usage"],
+  ] as const) {
+    const refused = await plugin.call("edit_model", { path, ops: [...ops] });
+    assert.equal(refused.structured?.code, `value-chain-edit/${code}`, `${code}: refused`);
+  }
+  assert.equal(disk(path), before, "refused ops: the file is unchanged");
+
+  for (const mode of ["tidy", "redraw", "repair"]) {
+    const laid = await plugin.call("layout_model", { path, mode });
+    assert.equal(laid.isError, false, `layout_model ${mode}: answered`);
+    assert.equal(laid.structured?.notation, "value-chain", `layout_model ${mode}: the notation`);
+  }
+});
+
 test("edit_model: a warning the change adds keeps the id of the element the change created, on a dry run too", async () => {
   const path = "processes/created-ids.bpmn";
   writeFileSync(join(content, path), bpmnProcess("created-ids", "Created ids"));
@@ -1100,7 +1180,7 @@ test("edit_model, describe_operations and layout_model through an injected engin
   }
 });
 
-test("describe_operations: the BPMN, Context Map, board and Team Topology operations; notations without an engine say what to use", async () => {
+test("describe_operations: the BPMN, Context Map, board, Team Topology and Value Chain operations; notations without an engine say what to use", async () => {
   const bpmn = await plugin.call("describe_operations", { notation: "bpmn" });
   assert.equal(bpmn.structured?.engine, true, "bpmn: an engine");
   assert.match(bpmn.text, /^add\s+kind\*/m, "bpmn: the ops table");
@@ -1132,6 +1212,12 @@ test("describe_operations: the BPMN, Context Map, board and Team Topology operat
   assert.match(tt.text, /^connect\s+mode\*/m, "team-topology: the ops table");
   assert.match(tt.text, /team-topology-edit\/pair-broken/, "team-topology: its refusal codes");
   assert.ok(!/edit_process|get_process_outline|layout_process/.test(tt.text), "team-topology: local tool words");
+  const vc = await plugin.call("describe_operations", { notation: "value-chain" });
+  assert.equal(vc.structured?.engine, true, "value-chain: an engine");
+  assert.deepEqual(vc.structured?.layoutModes, ["tidy", "redraw", "repair"], "value-chain: its layout modes");
+  assert.match(vc.text, /^add\s+kind\*\(step\|orgUnit\)/m, "value-chain: the ops table");
+  assert.match(vc.text, /value-chain-edit\/has-sub-steps/, "value-chain: its refusal codes");
+  assert.ok(!/open_value_chain_modeler/.test(vc.text), "value-chain: no longer only the widget's");
   // a board's repair turns every arrow, the ones whose sides its author set included: its promise says so
   assert.match(
     board.text,

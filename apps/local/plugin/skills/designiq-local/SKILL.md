@@ -92,7 +92,7 @@ A model file is a file with a registered extension in the models folder that the
 | Event Storming | `edit_text`                                    | `open_event_storming_modeler`      |
 | Team Topology  | `edit_model` (`describe_operations` lists ops) | `open_team_topology_modeler`       |
 | Context Map    | `edit_model` (`describe_operations` lists ops) | `open_context_map_modeler`         |
-| Value Chain    | nothing yet                                    | `open_value_chain_modeler`         |
+| Value Chain    | `edit_model` (`describe_operations` lists ops) | `open_value_chain_modeler`         |
 | Markdown       | `edit_text`, or Edit                           | any editor                         |
 | Board          | `edit_model` (`describe_operations` lists ops) | a text editor, checked by validate |
 
@@ -102,8 +102,10 @@ A model file is a file with a registered extension in the models folder that the
 - `edit_model(path, ops[], dryRun?, baseVersion?, lint?)` applies operations that name ids or
   names, never coordinates. Try a larger change with `dryRun` first. An edit that adds
   validation errors is refused unless `lint` is `"warn"`.
-- A Context Map's strategic rules (one relationship per pair, roles that fit the pattern) refuse
-  a change whatever `lint` says; the refusal names the operation to send instead where one fits.
+- A Context Map's strategic rules (one relationship per pair, roles that fit the pattern) and a
+  Value Chain's rules (one connection of a type per pair, no hierarchy in a circle, a step removed
+  with its sub-steps) refuse a change whatever `lint` says; the refusal names the operation to
+  send instead where one fits.
 - A Team Topology's interaction sits on the two teams it connects, so a change that would part a
   pair, an x-as-a-service whose provider is not below, or a second interaction on a pair is
   refused, naming the operation to send instead where one fits. A team keeps its size (a platform

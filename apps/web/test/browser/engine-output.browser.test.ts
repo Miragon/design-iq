@@ -9,9 +9,10 @@
  * into the Team Topology renderer; it catches an import or export normalization only, as the
  * renderer has no seating function to compare the engine's seats with.
  *
- * The layouter check (PR 7a): every Value Chain the engine lays out
- * (packages/model-engines/test/fixtures/engine-out/value-chain/, which its layout test holds
- * current) is imported into the Value Chain renderer, and the renderer's own layouter
+ * The layouter check (PR 7a, PR 7b): every Value Chain the engine lays out or edits
+ * (packages/model-engines/test/fixtures/engine-out/value-chain/: its layout test holds the
+ * layout modes' files current, redraw's included, its kit test every catalog example's) is
+ * imported into the Value Chain renderer, and the renderer's own layouter
  * (VcLayouter.layoutConnection) routes every connection as the engine wrote it, at the format's
  * three decimals (as the canvas's own save writes a route); a failure lists every connection
  * that differs. The engine routes with a port of that layouter (E21 (c)); this check is the

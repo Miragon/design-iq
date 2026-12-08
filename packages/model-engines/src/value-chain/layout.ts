@@ -123,6 +123,9 @@ export interface Rake {
   readonly children: readonly VcShape[];
   /** whether they sit in a row: two or more at one height, or one under the parent's body */
   readonly inRow: boolean;
+  /** the top and the left edge of the children together: where a rake's bar runs, read once a parent */
+  readonly top: number;
+  readonly left: number;
 }
 
 /** the x range of a step's body, between its notch and its tip, inset on both sides */
@@ -151,7 +154,18 @@ export function inRow(children: readonly VcShape[], parent: VcShape): boolean {
 /** the rake under `parent`, read from its connections */
 export function rakeOf(parent: VcShape): Rake {
   const children = parent.outgoing.filter((c) => c.type === "hierarchy").map((c) => c.target);
-  return { children, inRow: inRow(children, parent) };
+  return { children, inRow: inRow(children, parent), ...corner(children) };
+}
+
+/** the top and the left edge of `children` together */
+function corner(children: readonly VcShape[]): { top: number; left: number } {
+  let top = Number.POSITIVE_INFINITY;
+  let left = Number.POSITIVE_INFINITY;
+  for (const c of children) {
+    top = Math.min(top, c.y);
+    left = Math.min(left, c.x);
+  }
+  return { top, left };
 }
 
 /**
@@ -203,17 +217,14 @@ function hierarchyWaypoints(parent: VcShape, child: VcShape, rake: Routing["rake
   const to = midOf(child);
   if (child.y >= parent.y + parent.height) {
     const own = rake(parent);
-    const children = own.children.length > 0 ? own.children : [child];
-    if (own.children.length > 0 ? own.inRow : inRow(children, parent)) {
-      return withoutRedundantPoints(connectPoints(from, to, "v:v"));
-    }
+    // the rake as the parent's connections draw it, else the child's own (a connection not on the parent yet)
+    const {
+      inRow: row,
+      top,
+      left,
+    } = own.children.length > 0 ? own : { inRow: inRow([child], parent), ...corner([child]) };
+    if (row) return withoutRedundantPoints(connectPoints(from, to, "v:v"));
     const bottom = parent.y + parent.height;
-    let top = Number.POSITIVE_INFINITY;
-    let left = Number.POSITIVE_INFINITY;
-    for (const c of children) {
-      top = Math.min(top, c.y);
-      left = Math.min(left, c.x);
-    }
     const bar = Math.max(bottom + RAKE_DROP, (bottom + top) / 2);
     const turn = from.x <= left - RAKE_CLEARANCE ? from.x : left - RAKE_INSET;
     return withoutRedundantPoints([from, { x: from.x, y: bar }, { x: turn, y: bar }, { x: turn, y: to.y }, to]);
