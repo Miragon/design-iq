@@ -443,7 +443,9 @@ and never sweeps: whatever lies there would still lie between the two, so the mo
 what it asks (in a Team Topology a team moves to face another; on a map or a board a line that
 said "below ctx_a" would name the wrong neighbour), and it is refused `no-room`, naming what lies
 there ("op 0 (move): team_discovery lies right of team_test_automation, where team_checkout would
-go; name another neighbour, or a person makes room in the Team Topology modeler"). A Context Map
+go; name another neighbour, or a person makes room in the Team Topology modeler"). The rule holds
+for a Team Topology note or flow as for a team, on purpose: a note moved below a team is about that
+team, and past a platform under it would sit next to the platform. A Context Map
 or Board refusal offers, as `send instead`, another side free as it is, where the op moves one
 element. `near` takes a side free as it is. The elements of one Context Map or Board move line up,
 the first next to the neighbour, each next one next to the one before ("moved ctx_b below ctx_a",

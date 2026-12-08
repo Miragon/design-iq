@@ -20,7 +20,9 @@
  * - **A move** shifts its elements as one into the slot next to the neighbour
  *   it names, never past it: what lies there would still lie between the two
  *   (no line could say the move did what it asked), so it is `no-room`, naming
- *   what lies there. A move into the place the elements have already changes
+ *   what lies there. So for a note or a flow as for a team: a note moved below a
+ *   team is about that team, and past a platform under it would sit next to the
+ *   platform. A move into the place the elements have already changes
  *   nothing and says nothing. An interaction seated on two of them follows, one
  *   seated on one of them is re-seated on its pair where the two still face
  *   each other, else the move is `pair-broken`.
