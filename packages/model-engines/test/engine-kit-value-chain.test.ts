@@ -383,6 +383,21 @@ const layout = (text: string, mode: ModelLayoutMode): Promise<Applied> => gate(S
 
 const boundsOf = (text: string): Map<string, { x: number; y: number }> =>
   new Map(doc(text).elements.map((e) => [e.id, { x: e.bounds.x, y: e.bounds.y }]));
+/** the pairs of elements whose boxes overlap (K7), by id */
+function overlapsOf(text: string): string[] {
+  const els = doc(text).elements;
+  const out: string[] = [];
+  for (const [i, a] of els.entries()) {
+    for (const b of els.slice(i + 1)) {
+      const p = a.bounds;
+      const q = b.bounds;
+      if (p.x < q.x + q.width && q.x < p.x + p.width && p.y < q.y + q.height && q.y < p.y + p.height) {
+        out.push(`${a.id} on ${b.id}`);
+      }
+    }
+  }
+  return out;
+}
 const connectionsOf = (text: string): string[] =>
   doc(text)
     .connections.map((c) => `${c.id} ${c.connectionType} ${c.source} -> ${c.target}`)
@@ -873,6 +888,106 @@ test("redraw: the sequence chain in a row, sub-steps under their parent, org uni
     ],
     "the successor highest up goes on in the row, the other starts a row below, right of their predecessor",
   );
+});
+
+test("a gap a removed step leaves stays open where closing it would put an element on one that stays, and the note says so", async () => {
+  const withOrgs = await apply(PORTER, [
+    { op: "add", kind: "orgUnit", name: "Logistics", for: "step-outbound" },
+    { op: "add", kind: "orgUnit", name: "Sales", for: "step-marketing" },
+  ]);
+  const out = await apply(withOrgs.text, [{ op: "remove", ids: ["step-outbound"], bridge: true }]);
+  assert.deepEqual(out.report.notes, [
+    "op 0 (remove): the gap step-outbound leaves stays open: closing it would put org-sales on step-assembly",
+  ]);
+  assert.deepEqual(out.report.format ?? [], [], "nothing moved");
+  assert.deepEqual(
+    boundsOf(out.text).get("step-marketing"),
+    boundsOf(withOrgs.text).get("step-marketing"),
+    "Marketing stays where it was",
+  );
+  assert.deepEqual(overlapsOf(out.text), [], "no element on another");
+  assert.equal((await layout(out.text, "repair")).unchanged, true, "every route as the canvas draws it");
+});
+
+test("a slot taken all the way down is no-room after 50 slots, naming what is in the way; a shorter obstacle is swept past", async () => {
+  const wall = (height: number): string =>
+    chain([step("step-a", 40, 40), { ...step("step-wall", 130, 100), bounds: { x: 130, y: 100, width: 160, height } }]);
+  const e = await refusal(wall(1_700), [{ op: "add", kind: "step", name: "X", under: "step-a" }]);
+  assert.equal(e.code, "value-chain-edit/no-room");
+  assert.equal(
+    e.message,
+    "op 0 (add): no free place for step-x under step-a within 50 slots down: step-x would lie on step-wall; " +
+      "move step-wall with edit_model first",
+  );
+  const past = await apply(wall(600), [{ op: "add", kind: "step", name: "X", under: "step-a" }]);
+  assert.deepEqual(past.report.format?.[0], "placed step-x under step-a, further down where it was free");
+  assert.deepEqual(boundsOf(past.text).get("step-x"), { x: 130, y: 715 }, "the first free slot below the obstacle");
+  assert.deepEqual(overlapsOf(past.text), []);
+});
+
+test("redraw: a head taller than the bodies before it in its row starts right of them", async () => {
+  const tall = chain(
+    [
+      step("step-a", 40, 40),
+      step("step-b", 400, 40, { bounds: { x: 400, y: 40, width: 160, height: 200 } }),
+      org("org-1", 40, 400),
+      org("org-2", 300, 400),
+    ],
+    [
+      conn("seq-1", "sequence", "step-a", "step-b"),
+      conn("assign-1", "assignment", "step-a", "org-1"),
+      conn("assign-2", "assignment", "step-a", "org-2"),
+    ],
+  );
+  const out = await layout(tall, "redraw");
+  const at = boundsOf(out.text);
+  assert.deepEqual(at.get("org-2"), { x: 205, y: 145 }, "the second org unit under step-a reaches past it");
+  assert.deepEqual(at.get("step-b"), { x: 380, y: 40 }, "step-b 45 right of org-2, not 45 right of step-a");
+  assert.deepEqual(overlapsOf(out.text), []);
+});
+
+test("redraw: no element on another and a fixed point, over seeded random value chains", async () => {
+  // a seeded linear congruential generator: the same chains on every run
+  let seed = 7;
+  const random = (): number => {
+    seed = (seed * 1_103_515_245 + 12_345) & 0x7fffffff;
+    return seed / 0x7fffffff;
+  };
+  const int = (lo: number, hi: number): number => lo + Math.floor(random() * (hi - lo + 1));
+  const box = (): DiagramElement["bounds"] => ({
+    x: int(-500, 2000),
+    y: int(-500, 2000),
+    width: int(20, 400),
+    height: int(10, 300),
+  });
+  const problems: string[] = [];
+  for (let round = 0; round < 200; round++) {
+    const steps = int(1, 12);
+    const orgs = int(0, 6);
+    const elements: DiagramElement[] = [
+      ...Array.from({ length: steps }, (_, i) => step(`step-${i}`, 0, 0, { bounds: box() })),
+      ...Array.from({ length: orgs }, (_, i) => ({ ...org(`org-${i}`, 0, 0), bounds: box() })),
+    ];
+    const connections: ChainConnection[] = [];
+    const pairs = new Set<string>();
+    for (let i = int(0, steps * 2); i > 0; i--) {
+      const type = (["sequence", "hierarchy", "assignment"] as const)[int(0, 2)]!;
+      let a = `step-${int(0, steps - 1)}`;
+      let b = type === "assignment" ? `org-${int(0, orgs - 1)}` : `step-${int(0, steps - 1)}`;
+      if ((type === "assignment" && orgs === 0) || a === b) continue;
+      if (type === "assignment" && random() < 0.3) [a, b] = [b, a];
+      const pair = `${type} ${[a, b].sort().join(" ")}`;
+      if (pairs.has(pair)) continue;
+      pairs.add(pair);
+      connections.push(conn(`c-${connections.length}`, type, a, b));
+    }
+    const text = chain(elements, connections);
+    const out = await layout(text, "redraw");
+    const on = overlapsOf(out.text);
+    if (on.length > 0) problems.push(`round ${round}: ${on.slice(0, 3).join(", ")}`);
+    if (!(await layout(out.text, "redraw")).unchanged) problems.push(`round ${round}: a redraw of the redraw moved`);
+  }
+  assert.deepEqual(problems, []);
 });
 
 test("the bounds: no op puts an element past the format's limit, and redraw keeps the drawing inside", async () => {
