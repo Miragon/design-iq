@@ -207,6 +207,22 @@ function large(): string {
   return map(Array.from({ length: n }, (_, i) => at(i)));
 }
 
+let LARGE: string | undefined;
+/** the large map, built once */
+const largeMap = (): string => (LARGE ??= large());
+
+/** K13's batch: an add the placement pass places, and a connect the rules check */
+const LARGE_OPS: Ops = [
+  { op: "add", kind: "generic", name: "Large", as: "$large" },
+  {
+    op: "connect",
+    pattern: "upstream-downstream",
+    upstream: "ctx_00000000",
+    downstream: "$large",
+    set: { downstreamRoles: ["ACL"] },
+  },
+];
+
 const SUBJECT: KitSubject = {
   engine: contextMapEngine,
   path: PATH,
@@ -244,10 +260,10 @@ const SUBJECT: KitSubject = {
       return serializeDocumentText({ ...doc, contexts: doc.contexts.filter((c) => c.id !== "ctx_billing") });
     },
   },
-  // K13: a provisional bound from a local measurement (docs/local-designiq-phase-2.md G9: a CI run fixes it).
-  // Measured: one gated attempt on this map (24,437 contexts, 7.6 MB) took 600 to 730 ms, an add 600 to 720 ms,
-  // tidy 210 ms and redraw 770 ms (Node 24, a 12 vCPU KVM VM); the bound is about three times the title's.
-  large: { text: large, ops: [{ op: "title", name: "Large" }], boundMs: 2_000 },
+  // K13 (docs/local-designiq-phase-2.md G9): one gated attempt that runs the rules and the placement, an add
+  // placed by default beside a context it connects to. The bound stays the plan's provisional 2 s until a CI
+  // run fixes it; the test "K13 timings" below prints what CI measures (Linux and Windows).
+  large: { text: largeMap, ops: LARGE_OPS, boundMs: 2_000 },
   provoke: {
     usage: { on: SMALL, ops: [{ op: "add", kind: "core", name: "Placed", x: 10 }] },
     "not-found": { on: SMALL, ops: [{ op: "set", id: "ctx_nowhere", set: { name: "x" } }] },
@@ -934,6 +950,37 @@ test("the engine reads back the text it writes: one the canvas would refuse is a
     (e: unknown) => e instanceof EngineRefusal && e.code === "unexpected-change" && e.category === "internal",
   );
   assert.equal(writeChanged(parsed(SMALL)), SMALL, "a map the canvas reads is written as the serializer writes it");
+});
+
+test("K13 timings: one gated attempt on the large map, by what it runs", async (t) => {
+  const text = largeMap();
+  const tasks: [string, GateTask][] = [
+    ["a title (no rules, no placement)", { kind: "apply", ops: [{ op: "title", name: "Large" }] }],
+    ["an add and a connect (rules and placement)", { kind: "apply", ops: LARGE_OPS }],
+    [
+      "a rule refusal (the batch again with the op to send instead)",
+      {
+        kind: "apply",
+        ops: [
+          { op: "connect", pattern: "partnership", between: ["ctx_00000000", "ctx_00000001"] },
+          { op: "connect", pattern: "upstream-downstream", upstream: "ctx_00000000", downstream: "ctx_00000001" },
+        ],
+      },
+    ],
+    ["tidy", { kind: "layout", mode: "tidy" }],
+    ["redraw", { kind: "layout", mode: "redraw" }],
+  ];
+  for (const [what, task] of tasks) {
+    const started = performance.now();
+    try {
+      await gate(SUBJECT, text, task, "warn");
+    } catch (e) {
+      assert.ok(e instanceof AppError && e.status < 500, `${what}: answered or refused, never an engine bug`);
+    }
+    const ms = Math.round(performance.now() - started);
+    t.diagnostic(`K13 ${process.platform}: ${what}: ${ms} ms`);
+    assert.ok(ms < SUBJECT.large.boundMs!, `${what}: ${ms} ms, the bound is ${SUBJECT.large.boundMs} ms`);
+  }
 });
 
 // ── the browser round trip's inputs ─────────────────────────────────────────
