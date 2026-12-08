@@ -179,6 +179,10 @@ test("a throw out of the thread: the same refusal, without the error's message; 
   const runner = new WorkerRunner({ workerUrl: CRASHING });
   const canary = `Q${randomBytes(12).toString("hex")}`;
   try {
+    // a thread that answered first: the one that throws, which the next task must not reuse
+    await titled(runner, "Before");
+    const first = runner.threadId;
+    assert.ok(first !== undefined, "a thread answered before the throw");
     const e = await thrown(() => titled(runner, "x", { path: "crash/throw.cm.json", text: `{"title": "${canary}"}` }));
     const data = appError(e);
     assert.equal(data.code, "model-engine/failed");
@@ -192,10 +196,8 @@ test("a throw out of the thread: the same refusal, without the error's message; 
       !JSON.stringify({ ...data, stack: (e as Error).stack }).includes(canary),
       "the canary stays in the thread",
     );
-    const first = runner.threadId;
-    await titled(runner, "After");
-    assert.ok(runner.threadId !== undefined, "a new thread answers");
-    assert.ok(first === undefined || runner.threadId !== first, "not the one that threw");
+    assert.deepStrictEqual(await titled(runner, "After"), await titled(new InlineRunner(ENGINES), "After"));
+    assert.ok(runner.threadId !== undefined && runner.threadId !== first, "a new thread, not the one that threw");
   } finally {
     await runner.close();
   }
