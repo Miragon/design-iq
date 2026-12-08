@@ -723,6 +723,20 @@ test("tidy and repair stay inside the format's coordinate limit", async () => {
   assert.match(e.message, /^tidy: no room right of or below step-b for step-c inside the value chain's bounds; /);
   const repaired = await layout(edge, "repair");
   assert.equal(repaired.unchanged, true, "repair moves nothing, so it needs no room");
+
+  // a route drawn anew into a step at the limit would end past it: no-room with a hint, not a
+  // read-back that turns it into an engine bug
+  const rim = chain(
+    [step("step-a", COORDINATE_LIMIT - 300, 0), step("step-b", COORDINATE_LIMIT, 0)],
+    [conn("seq-1", "sequence", "step-a", "step-b")],
+  );
+  const r = await refusal(rim, { kind: "layout", mode: "repair" });
+  assert.equal(r.code, "value-chain-edit/no-room");
+  assert.equal(r.status, 422);
+  assert.equal(
+    r.message,
+    "repair: the route of seq-1 would leave the value chain's bounds; move step-a or step-b with edit_model first",
+  );
 });
 
 // ── the words of a report ───────────────────────────────────────────────────
