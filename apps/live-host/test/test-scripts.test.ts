@@ -15,7 +15,8 @@
  * - What --test-force-exit was there for stays: a test that never ends is ended by --test-timeout,
  *   and a test file whose process something keeps alive after its last test (a server, a socket, a
  *   timer) fails, naming what holds it, instead of hanging the run (the exit guard,
- *   scripts/test-exit-guard.mjs).
+ *   scripts/test-exit-guard.mjs). A test file whose tests pass and that leaves nothing open still
+ *   passes, its process ending by itself, the guard silent.
  *
  * The runs below use model-engines' line, which is every package's, on fixtures in a temp folder.
  */
@@ -85,27 +86,32 @@ async function waitFor(done: () => boolean, ms: number): Promise<boolean> {
   return true;
 }
 
-// Ten results with a 9 KB diagnostic each and a failing last test: about 110 KB of reports to the
-// runner and 90 KB of lines from it, more than a pipe holds (64 KB on Linux) and less than a pipe
-// and a stream's buffer (64 KB more), so no write waits for the reader and none may be lost.
-const LINES_TEST = `import { writeFileSync } from "node:fs";
+// Ten passing results with a 9 KB diagnostic each, and nothing left open.
+const CLEAN_TEST = `import { writeFileSync } from "node:fs";
 import { test } from "node:test";
 
 if (process.env.STARTED) writeFileSync(process.env.STARTED, "");
 if (process.env.EXITED) process.once("exit", () => writeFileSync(process.env.EXITED, ""));
 for (let i = 1; i <= 10; i++) test(\`line \${i}\`, (t) => t.diagnostic(\`\${i} \`.padEnd(9000, "x")));
-test("the last test fails", () => {
+`;
+
+// CLEAN_TEST and a failing last test: about 110 KB of reports to the runner and 90 KB of lines
+// from it, more than a pipe holds (64 KB on Linux) and less than a pipe and a stream's buffer
+// (64 KB more), so no write waits for the reader and none may be lost.
+const LINES_TEST = `${CLEAN_TEST}test("the last test fails", () => {
   throw new Error("as it should");
 });
 `;
 
-/** what a run of LINES_TEST has to show: every result, the failure by its test's name, the counts */
-function assertEveryLine(out: string): void {
+/** what a run of LINES_TEST (or, with `failing` false, of CLEAN_TEST) has to show: every result,
+ *  the failure by its test's name, the counts */
+function assertEveryLine(out: string, failing = true): void {
   for (let i = 1; i <= 10; i++) assert.match(out, new RegExp(`^✔ line ${i} \\(`, "m"), `the result of line ${i}`);
-  assert.match(out, /^✖ the last test fails \(/m, "the failing test, by its name");
-  assert.match(out, /^ℹ tests 11$/m, "the summary counts every test");
+  if (failing) assert.match(out, /^✖ the last test fails \(/m, "the failing test, by its name");
+  else assert.doesNotMatch(out, /^✖/m, "no test fails");
+  assert.match(out, new RegExp(`^ℹ tests ${failing ? 11 : 10}$`, "m"), "the summary counts every test");
   assert.match(out, /^ℹ pass 10$/m);
-  assert.match(out, /^ℹ fail 1$/m);
+  assert.match(out, new RegExp(`^ℹ fail ${failing ? 1 : 0}$`, "m"));
 }
 
 /**
@@ -139,13 +145,17 @@ async function runWhileTheRunnerLags(args: string[]): Promise<{ code: number | n
 }
 
 /**
- * Runs LINES_TEST with the runner's output in a pipe a shell makes (64 KB on Linux), which is read
- * only once the runner has exited or 2 s have passed. A runner ended with process.exit() in that
- * time drops the lines the pipe could not take yet.
+ * Runs a fixture, LINES_TEST unless another is given, with the runner's output in a pipe a shell
+ * makes (64 KB on Linux), which is read only once the runner has exited or 2 s have passed. A
+ * runner ended with process.exit() in that time drops the lines the pipe could not take yet.
  */
-async function runUnread(args: string[]): Promise<{ code: number; out: string }> {
+async function runUnread(
+  args: string[],
+  fixture = LINES_TEST,
+  env: Record<string, string> = {},
+): Promise<{ code: number; out: string }> {
   const dir = tempDir("designiq-runner-unread-");
-  writeFileSync(join(dir, "lines.test.mjs"), LINES_TEST);
+  writeFileSync(join(dir, "lines.test.mjs"), fixture);
   const codeFile = join(dir, "code");
   const reader =
     "const fs = require('node:fs'), f = process.argv[1], t = Date.now();" +
@@ -163,7 +173,7 @@ async function runUnread(args: string[]): Promise<{ code: number; out: string }>
     ],
     {
       cwd: dir,
-      env: runnerEnv({ CODE: codeFile, READER_NODE: process.execPath, READER: reader }),
+      env: runnerEnv({ ...env, CODE: codeFile, READER_NODE: process.execPath, READER: reader }),
       stdio: ["ignore", "pipe", "pipe"],
     },
   );
@@ -201,6 +211,18 @@ test("every line of the runner reaches its reader, also when the reader lags", {
   assertEveryLine(run.out);
   assert.equal(run.code, 1, "the failing test fails the run");
 });
+
+test(
+  "a test file whose tests pass and that leaves nothing open passes the run, every line there, the guard silent",
+  { skip: NO_SIGSTOP },
+  async () => {
+    // 1 s of grace, not 10: a guard whose own timer kept the process alive fails the file after it
+    const run = await runUnread(runnerArgs(), CLEAN_TEST, { DESIGNIQ_TEST_GRACE_MS: "1000" });
+    assertEveryLine(run.out, false);
+    assert.doesNotMatch(run.out, /still running/, "the exit guard never fires");
+    assert.equal(run.code, 0, "the run passes");
+  },
+);
 
 test(
   "under --test-force-exit, which lost the lines, a failing test still failed the run and named its file",
