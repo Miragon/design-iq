@@ -83,13 +83,16 @@ const HIDDEN_TT = "processes/hidden-slots.tt";
 const HIDDEN_VC = "processes/hidden-slots.vc.json";
 /**
  * a file per notation whose type, kind, pattern or role list holds a long text with a canary past the outline's
- * cut at 120 characters (a file the schema model refuses can hold any text there), and the element its views open
+ * cut at 120 characters (a file the schema model refuses can hold any text there; a BPMN file can name a vendor
+ * attribute or an extension element with any text), the element its views open, the one view scope opens (the
+ * element's own when absent) and the text view find looks for
  */
-const LONG_FIELDS: Readonly<Record<string, string>> = {
-  "processes/long-types.tt": "team_checkout",
-  "processes/long-types.vc.json": "step-inbound",
-  "processes/long-patterns.cm.json": "rel_auth_cfp",
-  "processes/long-types.board": "n_odd",
+const LONG_FIELDS: Readonly<Record<string, { element: string; scope?: string; find?: string }>> = {
+  "processes/long-types.tt": { element: "team_checkout" },
+  "processes/long-types.vc.json": { element: "step-inbound" },
+  "processes/long-patterns.cm.json": { element: "rel_auth_cfp" },
+  "processes/long-types.board": { element: "n_odd" },
+  "processes/long-names.bpmn": { element: "Task_1", scope: "long_names", find: "longvalue" },
 };
 /** canaries in a BPMN element's vendor attribute and extension element, swept by their own test */
 const vendor = { attribute: canary(), value: canary(), body: canary() };
@@ -353,6 +356,26 @@ before(async () => {
     ]
       .map((line) => `${JSON.stringify(line)}\n`)
       .join(""),
+  );
+  // a BPMN task's vendor attribute, its extension elements (one with an attribute and a child) and a start event's
+  // only extension element, each named with 130 characters and a canary
+  const vendorName = (letter: string): string => `x:${letter.repeat(131)}${hide()}`;
+  write(
+    "processes/long-names.bpmn",
+    bpmnProcess("long_names", "Long names")
+      .replace("xmlns:bpmn=", 'xmlns:x="urn:designiq-test" xmlns:bpmn=')
+      .replace(
+        '<bpmn:task id="Task_1" name="Check order">',
+        () =>
+          `<bpmn:task id="Task_1" name="Check order" ${vendorName("a")}="longvalue"><bpmn:extensionElements>` +
+          `<${vendorName("e")} /><x:p ${vendorName("k")}="1"><${vendorName("c")} /></x:p></bpmn:extensionElements>`,
+      )
+      .replace(
+        '<bpmn:startEvent id="StartEvent_1" name="Order received">',
+        () =>
+          `<bpmn:startEvent id="StartEvent_1" name="Order received">` +
+          `<bpmn:extensionElements><${vendorName("o")} /></bpmn:extensionElements>`,
+      ),
   );
   const planted = Object.keys(BROKEN)
     .concat(Object.keys(LONG_FIELDS))
@@ -692,15 +715,15 @@ test("the DMN tools on a broken decision and on one with hidden slots answer wit
   assert.equal((await plugin.call("analyze_decision", { path: hiddenPath })).isError, false, "analyze: answered");
 });
 
-test("get_outline cuts a type, kind, pattern or role list a file writes as free text, in every view", async () => {
-  for (const [path, id] of Object.entries(LONG_FIELDS)) {
+test("get_outline cuts a type, kind, pattern, role list or vendor name a file writes as free text, in every view", async () => {
+  for (const [path, { element: id, scope, find }] of Object.entries(LONG_FIELDS)) {
     const label = `${notationOf(path)} ${path}`;
     for (const view of [
       undefined,
       { kind: "element", id },
       { kind: "around", id },
-      { kind: "scope", id },
-      { kind: "find", text: "x" },
+      { kind: "scope", id: scope ?? id },
+      { kind: "find", text: find ?? "x" },
     ]) {
       const answer = await plugin.call("get_outline", view ? { path, view } : { path });
       assert.equal(answer.isError, false, `${label} get_outline ${view?.kind ?? "overview"}: answered`);

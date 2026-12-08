@@ -1778,7 +1778,9 @@ Phase 1 ships these in CI:
   extension elements are in its outline by name only (`[x:note, ext: x:prop]` on a node line,
   `attrs: x:note` and `ext 0: x:prop (attributes value; a body)` in `view: "element"`), never with their values or
   bodies: bpmn-cli's lines spell those, so get_outline rewrites them from the engine's own view
-  data, and a line it could not rewrite is left out. The two bounded views are exempt the same
+  data, and a line it could not rewrite is left out. Each such name (an attribute's, an extension
+  element's type, its attributes' and children's) is a file's text too and is cut at 120
+  characters in every view. The two bounded views are exempt the same
   way as in the leak test: a canary inside the requested Markdown section (`view: "section"`) or
   on the requested element's own DSL line (`view: "element"`) may appear in that one result, and
   nowhere else.

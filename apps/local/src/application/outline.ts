@@ -182,13 +182,15 @@ async function bpmnOutline(
         (errors > 0 ? "; an edit saves only without errors unless lint is warn" : "");
   const label = byId("bpmn")?.label ?? "BPMN";
   const header = `${cut(wire.path, 300)} · ${label} · ${countsLine(counts)}`;
-  // a name longer than ITEM_TEXT_CAP is cut in every view but element, which shows it whole
-  const named = cutLongNames(withoutVendorValues(wire.outline, seen), seen);
+  // a vendor attribute's or an extension element's name longer than ITEM_TEXT_CAP is cut in every view, a name
+  // in every view but element, which shows it whole
+  const vendor = withoutVendorValues(wire.outline, seen);
+  const named = cutLongNames(vendor.text, seen);
   const lines = [
     versionLine(wire.baseVersion),
     gateLine,
     ...engineOutlineLines(named.text, known).map((l) => capLine(l, ELEMENT_TEXT_CAP)),
-    ...(named.cut ? [CUT_NOTE] : []),
+    ...(vendor.cut || named.cut ? [CUT_NOTE] : []),
   ];
   const fitted = fitBudget(header, lines, OUTLINE_BUDGET - reserved);
   return {
