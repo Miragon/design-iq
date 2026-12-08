@@ -133,7 +133,7 @@ async function layout(text: string, mode: ModelLayoutMode, ctx: EngineContext): 
       notes: [...(doc.canonical === text ? [] : [canonicalNote(LABEL), ...doc.notes]), ...laid.notes],
       ...(laid.format.length > 0 ? { format: laid.format } : {}),
     },
-    ids: { created: [], changed: [], removed: [] },
+    ids: { created: laid.ids?.created ?? [], changed: laid.ids?.changed ?? [], removed: [] },
   };
 }
 

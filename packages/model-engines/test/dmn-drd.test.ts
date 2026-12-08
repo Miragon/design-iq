@@ -126,6 +126,11 @@ const ANNOTATED = await canonicalOf(
 const EMPTY_DIAGRAM = await canonicalOf(
   CREDIT.replace(/(<dmndi:DMNDiagram id="DMNDiagram_credit_limit_check">)[\s\S]*?(<\/dmndi:DMNDiagram>)/, "$1$2"),
 );
+/** postage.dmn whose requirement of InputData_express has no id, so no edge draws it (dmn-js gives none on import) */
+const IDLESS = POSTAGE.replace('<informationRequirement id="Requirement_express">', "<informationRequirement>").replace(
+  /\s*<dmndi:DMNEdge id="Edge_express"[\s\S]*?<\/dmndi:DMNEdge>/,
+  "",
+);
 /** the decisions package's inline fixtures, none of them with a diagram; VERSAND is the lossy one */
 const { VERSAND: _lossy, ...INLINE } = decisionFixtures;
 const INLINE_TEXTS = Object.entries(INLINE as Record<string, unknown>).flatMap(([name, text]) =>
@@ -770,6 +775,42 @@ test("an edit on a file whose diagram draws nothing draws nothing either, with t
   assert.deepEqual(diFindings(laid.text), []);
   assert.deepEqual(undrawnElements(laid.text), []);
   assert.deepEqual(undrawnRequirements(laid.text), []);
+});
+
+test("a requirement without an id: every op keeps the safety net's place ids, and repair and redraw give it one and draw it", async () => {
+  assert.deepEqual(undrawnRequirements(IDLESS), ["InputData_express -> postage"]);
+  // the model graph names it by its place (req-<n>), which a requirement added or removed before it shifts
+  const batches: Ops[] = [
+    [{ op: "connect", source: "InputData_weight", target: "zone" }],
+    [{ op: "disconnect", source: "zone", target: "postage" }],
+    [{ op: "disconnect", source: "InputData_express", target: "postage" }],
+    [
+      { op: "remove", ids: ["Input_zone"], dropConditions: true },
+      { op: "remove", ids: ["zone"] },
+    ],
+  ];
+  for (const ops of batches) {
+    const out = await apply(IDLESS, ops, "warn");
+    assert.equal(out.unchanged, false, JSON.stringify(ops));
+  }
+  const tidy = await layout(IDLESS, "tidy", "warn");
+  assert.equal(tidy.unchanged, true, "tidy: nothing overlaps");
+  for (const mode of ["redraw", "repair"] as const) {
+    const out = await layout(IDLESS, mode, "warn");
+    assert.deepEqual(undrawnRequirements(out.text), [], `${mode}: the requirement is drawn`);
+    assert.match(
+      out.text,
+      /<informationRequirement id="InformationRequirement_express_postage">/,
+      `${mode}: it has an id now`,
+    );
+    assert.ok(out.report.format?.includes("drew requirement InputData_express -> postage"), mode);
+    assert.ok(
+      out.report.notes.some((n) => n === "gave 1 requirement an id, so the diagram can draw it"),
+      `${mode}: the note says why the file changed beside the diagram`,
+    );
+    for (const line of shown(out)) assert.ok(!/Requirement_/.test(line), `${mode}: no hidden id in: ${line}`);
+    assert.deepEqual(diFindings(out.text), [], mode);
+  }
 });
 
 // ── the behaviour step on a DRD op (PR 10) ──────────────────────────────────

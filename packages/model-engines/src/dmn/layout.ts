@@ -20,6 +20,9 @@
  *   association's edge that joins an element repair draws is routed again, so
  *   it reaches the shape the element now has. A file without a diagram, or one
  *   that draws nothing, gets a whole diagram (redraw's).
+ * - `redraw` and `repair` give a requirement without an id one (dmn-js gives
+ *   none on import, and an edge names its requirement by id): the safety net's
+ *   place ids of the requirements (`req-<n>`) are declared, with the new ids.
  *
  * A file with a decision service is refused (`unsupported`): its shape holds
  * decisions, which none of these modes keeps inside it.
@@ -30,6 +33,7 @@ import { type Rect, SWEEP_TRIES, TIDY_MOVES, walkApart } from "../kit/geometry.t
 import { cut } from "../kit/report.ts";
 import { Drawing, sideOf, SIZES, straightRoute } from "./diagram.ts";
 import { DRG_TYPES } from "./drd.ts";
+import { requirementId } from "./ids.ts";
 import { ends, GAP, type Pending, placeAll, Router, ROW_GAP } from "./place.ts";
 import type { AssociationElement, DefinitionsElement, Moddle, ModdleElement } from "./read.ts";
 
@@ -98,12 +102,41 @@ const associationLine = (n: number): string[] =>
     ? []
     : [n === 1 ? "re-routed 1 association of a text annotation" : `re-routed ${n} associations of text annotations`];
 
-export function tidy(
-  root: DefinitionsElement,
-  moddle: Moddle,
-  taken: Set<string>,
-  words: ToolWords,
-): { format: string[]; notes: string[] } {
+/** what a layout mode did: its format lines and notes, and the ids the safety net reads as changed */
+export interface Laid {
+  readonly format: string[];
+  readonly notes: string[];
+  readonly ids?: { readonly created: string[]; readonly changed: string[] };
+}
+
+/**
+ * Gives each requirement without an id one (`<kind>Requirement_<from>_<to>`),
+ * so an edge can draw it; answers its note and ids. The model graph names such
+ * a requirement by its place among the requirements (`req-<n>`), so every place
+ * id is declared changed, as an edit that adds or removes one declares them
+ * (apply.ts `fallbackIds`).
+ */
+function giveIds(router: Router, taken: Set<string>): Pick<Laid, "notes" | "ids"> {
+  const created: string[] = [];
+  for (const r of router.requirements) {
+    if (r.el.id) continue;
+    const id = requirementId(r.kind, r.from, r.to, (x) => taken.has(x));
+    taken.add(id);
+    r.el.id = id;
+    created.push(id);
+  }
+  if (created.length === 0) return { notes: [] };
+  return {
+    notes: [
+      created.length === 1
+        ? "gave 1 requirement an id, so the diagram can draw it"
+        : `gave ${created.length} requirements an id each, so the diagram can draw them`,
+    ],
+    ids: { created, changed: router.requirements.map((_, i) => `req-${i}`) },
+  };
+}
+
+export function tidy(root: DefinitionsElement, moddle: Moddle, taken: Set<string>, words: ToolWords): Laid {
   refuseServices(root);
   const drawing = Drawing.of(root, moddle, taken);
   if (drawing === undefined || !drawing.drawsAny) {
@@ -198,14 +231,11 @@ function depths(router: Router): Map<string, number> {
   return depth;
 }
 
-export function redraw(
-  root: DefinitionsElement,
-  moddle: Moddle,
-  taken: Set<string>,
-): { format: string[]; notes: string[] } {
+export function redraw(root: DefinitionsElement, moddle: Moddle, taken: Set<string>): Laid {
   refuseServices(root);
   const drawing = Drawing.ensure(root, moddle, taken);
   const router = new Router(root, drawing);
+  const given = giveIds(router, taken);
   const depth = depths(router);
   const rows: string[][] = [];
   for (const id of router.elements.keys()) (rows[depth.get(id) ?? 0] ??= []).push(id);
@@ -290,30 +320,15 @@ export function redraw(
     else if (routed?.changed) format.push(`re-routed requirement ${ends(r.from, r.to)}`);
   }
   format.push(...associationLine(routeAssociations(root, drawing)));
-  const notes = undrawnNote(router);
-  return { format, notes };
+  return { format, ...given };
 }
 
-/** the note on requirements without an id, which no edge can draw */
-function undrawnNote(router: Router): string[] {
-  const n = router.requirements.filter((r) => !r.el.id).length;
-  return n === 0
-    ? []
-    : [
-        `${n === 1 ? "1 requirement has" : `${n} requirements have`} no id, so no edge can draw it; the decision modeler gives one when it saves`,
-      ];
-}
-
-export function repair(
-  root: DefinitionsElement,
-  moddle: Moddle,
-  taken: Set<string>,
-  words: ToolWords,
-): { format: string[]; notes: string[] } {
+export function repair(root: DefinitionsElement, moddle: Moddle, taken: Set<string>, words: ToolWords): Laid {
   refuseServices(root);
   const drawing = Drawing.of(root, moddle, taken);
   if (drawing === undefined || !drawing.drawsAny) return redraw(root, moddle, taken);
   const router = new Router(root, drawing);
+  const given = giveIds(router, taken);
   const pending: Pending[] = [];
   for (const [id, { el, kind }] of router.elements)
     if (drawing.rectOf(el) === undefined) pending.push({ el, id, kind });
@@ -357,5 +372,5 @@ export function repair(
     }
   }
   format.push(...associationLine(routeAssociations(root, drawing, drew)));
-  return { format, notes: undrawnNote(router) };
+  return { format, ...given };
 }
