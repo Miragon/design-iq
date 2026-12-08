@@ -26,6 +26,7 @@
     "@miragon/bpmn-cli": "0.10.0",
     "@miragon/context-maps-schema-model": "0.5.1",
     "@miragon/design-iq-validator": "workspace:*",
+    "@miragon/team-topologies-schema-model": "0.23.0",
     "@miragon/value-chain-schema-model": "0.7.3",
     "dmn-moddle": "12.2.1",
     "feelin": "8.2.2",
