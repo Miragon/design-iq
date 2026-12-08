@@ -25,12 +25,13 @@
  *   enabling teams left, the complicated-subsystem teams right, the flows above,
  *   every interaction seated again, every annotation with what it is on. Where
  *   that drawing, every team at its size, would part a pair in columns where a
- *   platform works with a column, redraw draws once more with those platforms
- *   first in their row and each widened, in width only, to the far edge of every
- *   column it would not reach at its width (E19 (a)), so it lies under every
- *   column it works with (and those between them); a column left of where the
- *   row puts the platform (another platform lies below it) is `pair-broken`,
- *   naming both. A drawing that parts no pair is not drawn again.
+ *   platform serves a column (an x-as-a-service), redraw draws once more with
+ *   those platforms first in their row and each widened, in width only, to the
+ *   far edge of every column it serves and would not reach at its width (E19
+ *   (a)), so it lies under every column it serves (and those between them); a
+ *   column left of where the row puts the platform (another platform lies below
+ *   it) is `pair-broken`, naming both. A drawing that parts no pair is not
+ *   drawn again.
  *
  * No mode puts an element outside the engine's bounds (arrange.ts BOUND): it
  * refuses `no-room` instead.
@@ -368,7 +369,7 @@ export function tidy(doc: TtDocument, before: ReadonlyMap<string, InteractionEnd
 
 // ── redraw ──────────────────────────────────────────────────────────────────
 
-/** an interaction between a column above and the platform below it, as the ends before the mode read it */
+/** an x-as-a-service from a platform to the column above it, as the ends before the mode read it */
 interface ColumnWork {
   readonly interaction: string;
   readonly column: string;
@@ -377,17 +378,19 @@ interface ColumnWork {
 }
 
 /**
- * Each platform's interactions with the stream-aligned teams above it (the
- * column first in their ends, the platform second, not side by side), by the
- * platform's id, in the order of the interactions' ids
+ * Each platform's x-as-a-service interactions with the stream-aligned teams
+ * above it (the column first in their ends, the platform second, not side by
+ * side), by the platform's id, in the order of the interactions' ids: the
+ * columns it serves, toward which E19 (a) widens a platform, and no other
+ * interaction (a collaboration or a facilitating one widens nothing)
  */
 function columnWorks(doc: TtDocument, before: ReadonlyMap<string, InteractionEnds>): Map<string, ColumnWork[]> {
   const typeOf = new Map(doc.nodes.map((t) => [t.id, t.type]));
-  const sizeOf = new Map(doc.interactions.map((i) => [i.id, i.size]));
+  const served = new Map(doc.interactions.filter((i) => i.mode === "x-as-a-service").map((i) => [i.id, i.size]));
   const out = new Map<string, ColumnWork[]>();
   for (const id of [...before.keys()].sort(byIdOrder)) {
     const e = before.get(id)!;
-    const size = sizeOf.get(id);
+    const size = served.get(id);
     if (e.between === undefined || e.arrangement === "side-by-side" || size === undefined) continue;
     const [column, platform] = e.between;
     if (typeOf.get(column) !== "stream-aligned" || typeOf.get(platform) !== "platform") continue;
@@ -415,9 +418,9 @@ function snapshot(doc: TtDocument): () => void {
 /**
  * redraw: the detected arrangement drawn again, ordered so the pairs face each
  * other, every team at its size. Where that drawing would part a pair, and in
- * columns a platform works with a column, it is drawn once more with the
- * platforms that work with columns first in their row and each widened to reach
- * the columns it would not reach at its width (`draw`); a drawing that seats
+ * columns a platform serves a column, it is drawn once more with the platforms
+ * that serve columns first in their row and each widened to reach the columns
+ * it serves and would not reach at its width (`draw`); a drawing that seats
  * every pair at once is never drawn again, so it stays as it was.
  */
 export function redraw(doc: TtDocument, before: ReadonlyMap<string, InteractionEnds>): LayoutResult {
@@ -450,8 +453,8 @@ const cannotReach = (work: ColumnWork, platform: string, under: string | undefin
 
 /**
  * One drawing of redraw (see the header). `widen`, in columns: the platforms
- * that work with columns come first in their row, in the order of the first
- * column each works with. Where a platform's place in the row, at its width,
+ * that serve columns come first in their row, in the order of the first column
+ * each serves. Where a platform's place in the row, at its width,
  * would not keep a pair with a column (seated, or carried along with both its
  * teams) and does not reach that column, which lies right of it, the platform
  * grows to the right, in width only, as far as the far edge of each such
@@ -534,7 +537,7 @@ function draw(doc: TtDocument, before: ReadonlyMap<string, InteractionEnds>, wid
   const columnAt = new Map(streams.map((t, k) => [t.id, k]));
   const byColumn = (a: ColumnWork, b: ColumnWork): number =>
     columnAt.get(a.column)! - columnAt.get(b.column)! || byIdOrder(a.interaction, b.interaction);
-  /** the first column each platform works with, in the order they are drawn; none: after every one that does */
+  /** the first column each platform serves, in the order they are drawn; none: after every one that does */
   const firstColumn = new Map(
     [...withColumns].map(([id, list]) => [id, Math.min(...list.map((w) => columnAt.get(w.column)!))] as const),
   );

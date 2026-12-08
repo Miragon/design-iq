@@ -1169,6 +1169,47 @@ test("redraw widens a platform under a column it works with that its own width d
   assert.equal((await layout(out.text, "redraw")).unchanged, true, "a redraw of the redraw changes nothing");
 });
 
+test("redraw widens a platform only under a column it serves as x-as-a-service (E19 (a)): a collaboration or a facilitating one stays refused", async () => {
+  // redraw draws the columns 560 apart (the gap of the last two): team_p, 560 wide, then reaches team_a alone
+  for (const mode of ["x-as-a-service", "collaboration", "facilitating"] as const) {
+    const size = { collaboration: [112, 72], "x-as-a-service": [88, 78], facilitating: [84, 84] }[mode];
+    const at = (cx: number) => ({ mode, x: cx - size[0]! / 2, y: 323 - size[1]! / 2 });
+    const text = topology(
+      [
+        { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
+        { id: "team_b", type: "stream-aligned", x: 560, y: 200 },
+        { id: "team_c", type: "stream-aligned", x: 1360, y: 200 },
+        { id: "team_p", type: "platform", x: 240, y: 350, width: 560 },
+      ],
+      [
+        { id: "int_pa", ...at(360) },
+        { id: "int_pb", ...at(680) },
+      ],
+    );
+    assert.deepEqual(
+      pairs(parsed(text)),
+      new Map([
+        ["int_pa", "team_a|team_p"],
+        ["int_pb", "team_b|team_p"],
+      ]),
+      `${mode}: both seated on the platform`,
+    );
+    if (mode === "x-as-a-service") {
+      const out = await layout(text, "redraw");
+      assert.ok(out.report.format?.includes("widened team_p to reach team_b"), "x-as-a-service: widened");
+      assert.deepEqual(pairs(parsed(out.text)), pairs(parsed(text)), "x-as-a-service: every pair kept");
+      continue;
+    }
+    const e = await refusalOf(() => layout(text, "redraw"));
+    assert.equal(e.code, "team-topology-edit/pair-broken", `${mode}: refused`);
+    assert.equal(
+      e.message,
+      "redraw cannot seat int_pb on team_b and team_p in the columns it draws; tidy keeps the drawing instead",
+      `${mode}: refused as before, no platform widened`,
+    );
+  }
+});
+
 test("redraw puts a platform that works with columns first in its row, under them, before one that works with none", async () => {
   // team_spare lies left of the columns and works with no team; team_p works with both columns
   const text = topology(
