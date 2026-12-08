@@ -19,6 +19,11 @@ export function engineFor(registry: EngineRegistry, notation: string): ModelEngi
   return Object.hasOwn(registry, notation) ? registry[notation] : undefined;
 }
 
+/** the notations edit_model changes with `registry`: BPMN, then every registered engine's, in its order */
+export function editNotationsOf(registry: EngineRegistry): readonly string[] {
+  return ["bpmn", ...Object.keys(registry)];
+}
+
 /** the layout modes `notation` has: BPMN's, a registered engine's, or none */
 export function layoutModesOf(registry: EngineRegistry, notation: string): readonly string[] {
   if (notation === "bpmn") return BPMN_LAYOUT_MODES;

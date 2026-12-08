@@ -70,6 +70,7 @@ import {
   zipTime,
 } from "./build-files.ts";
 import { ICON_DIR, ICON_FILES } from "./icon.ts";
+import { KEYWORDS, LONG_DESCRIPTION } from "./manifest-text.ts";
 
 const WIDGETS_DIR = join(SERVER_DIR, "widgets");
 const BUNDLE_NAME = basename(OUT);
@@ -224,31 +225,6 @@ if (tools.length === 0) fail("the built server listed no tools");
 
 // ── 4. the manifest (0.3, spike 3's shape) ──────────────────────────────────
 
-/**
- * What Claude Desktop's extension page says about designIQ local, for its users: what
- * it does, where the models live, no network, the hard rule in plain words, where the
- * modelers show (docs/designiq-local.md says the same at more length).
- */
-const LONG_DESCRIPTION = [
-  "designIQ local lets Claude work with the models on your computer: BPMN processes, DMN decisions, Wardley " +
-    "Maps, Team Topologies, Event Storming boards, Context Maps, Value Chains and Markdown documents. Claude " +
-    "lists, explains and validates them, and edits processes, Wardley Maps, Event Storming boards and documents. " +
-    "Every notation but Markdown opens in a designIQ modeler, where you edit the model yourself.",
-  "Your models are files in a folder with a designiq.yml. designIQ local uses the folder of your session, a " +
-    "recent designIQ folder or a folder you name. When there is none, Claude offers to set up your designIQ " +
-    "workspace, ~/designIQ in your home folder (%USERPROFILE%\\designIQ on Windows), and does so once you say " +
-    "yes. Nothing is asked at install time.",
-  "designIQ local makes no network calls and needs no account, login or git. It never hands Claude a model " +
-    "file's whole text: Claude sees an outline (names, steps, connections), and when it asks, one section of a " +
-    "document or the lines of one element of a Wardley Map or Event Storming board. It changes a model through " +
-    "edits designIQ applies, while a modeler loads and saves the file itself.",
-  "The modelers show in Claude Desktop's Code tab, in the classic chat and in an incognito chat; in a new chat " +
-    "perhaps only after your next message. Reports say they do not show in some unified Chat or Cowork sessions, " +
-    "where the tools still work. On Windows designIQ local is a preview: designIQ's CI runs the tools' tests on " +
-    "Windows, and the modelers there are not checked yet. Ask Claude to call whereami to see what designIQ local " +
-    "sees.",
-].join("\n\n");
-
 const manifest = {
   $schema: MANIFEST_SCHEMA,
   manifest_version: "0.3",
@@ -278,20 +254,7 @@ const manifest = {
   },
   tools,
   tools_generated: false,
-  keywords: [
-    "designiq",
-    "modeling",
-    "process-modeling",
-    "local",
-    "bpmn",
-    "dmn",
-    "wardley-maps",
-    "team-topologies",
-    "event-storming",
-    "context-maps",
-    "value-chains",
-    "mcp-apps",
-  ],
+  keywords: KEYWORDS,
   license: "MIT",
   // no claude_desktop floor (D9): Desktop's versions were renumbered, and a wrong floor blocks installs;
   // no user_config: no folder is asked at install time

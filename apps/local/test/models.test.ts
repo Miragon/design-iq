@@ -12,9 +12,9 @@ import { test } from "node:test";
 import { baseVersionOf } from "@designiq/content-core";
 import { NOTATIONS } from "@designiq/notations";
 
-import { bpmnEditIo } from "../src/application/bpmn-io.ts";
 import type { RepoContext } from "../src/application/context.ts";
 import { getDecisionTests, runDecisionTests, saveDecisionTests } from "../src/application/decisions.ts";
+import { modelEditIo } from "../src/application/model-io.ts";
 import {
   createModel,
   listModels,
@@ -313,7 +313,7 @@ test("a model file that cannot be read (denied, busy) is listed without a name; 
 
 test("the op lane's content I/O: read, a compare-and-set write, a dry run, the model ids", async () => {
   const ctx = contextFor(makeRepo({ "processes/order.bpmn": bpmnProcess(), "processes/rules.dmn": "<x/>" }));
-  const io = bpmnEditIo(ctx);
+  const io = modelEditIo(ctx);
   const path = "processes/order.bpmn";
   const read = await io.read(path);
   assert.equal(read.content, bpmnProcess());

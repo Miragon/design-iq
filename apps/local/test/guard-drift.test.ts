@@ -1,9 +1,10 @@
 /**
  * The guard embeds what it cannot import (it has no dependencies, docs/local-designiq-design.md#guard-hook):
- * the notation registry's extensions and labels, the modeler tools' names and the
- * validator's sanitizing flag. This test holds them to @designiq/notations,
- * @designiq/mcp-kit/widgets and the validator's CLI, and the guard to node: builtins
- * and the syntax of Node 20.
+ * the notation registry's extensions and labels, the modeler tools' names, the
+ * notations edit_model changes and the validator's sanitizing flag. This test holds
+ * them to @designiq/notations, @designiq/mcp-kit/widgets,
+ * @designiq/model-engines/engines and the validator's CLI, and the guard to node:
+ * builtins and the syntax of Node 20.
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -12,6 +13,7 @@ import { builtinModules } from "node:module";
 import { test } from "node:test";
 
 import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
+import { EDIT_NOTATIONS } from "@designiq/model-engines/engines";
 import { NOTATIONS } from "@designiq/notations";
 import { CLI_USAGE } from "@miragon/design-iq-validator";
 
@@ -22,6 +24,8 @@ interface Tables {
   decisionTests: string;
   keyFile: string;
   validatorFlag: string;
+  editNotations: string[];
+  hints: Record<string, string>;
 }
 
 const tables = JSON.parse(execFileSync(GUARD_NODE, [GUARD, "--tables"], { encoding: "utf8" })) as Tables;
@@ -44,6 +48,16 @@ test("the validator flag the guard lets through is one the validator's CLI takes
 test("the guard names the open_* tool of every modeler widget, and none for a notation without one", () => {
   const tools = new Map(MCP_APP_WIDGETS.map((w) => [w.notation, w.tool]));
   for (const n of NOTATIONS) assert.equal(tables.notations[n.id]!.openTool, tools.get(n.id), `${n.id}: open tool`);
+});
+
+test("the guard's EDIT_NOTATIONS is the registry's, and its deny hint sends exactly those to edit_model", () => {
+  assert.deepEqual(tables.editNotations, [...EDIT_NOTATIONS]);
+  for (const n of NOTATIONS) {
+    const hint = tables.hints[n.id] ?? "";
+    assert.ok(hint.startsWith("Use "), `${n.id}: a hint`);
+    assert.equal(hint.includes("change it with edit_model"), EDIT_NOTATIONS.includes(n.id), `${n.id}: edit_model`);
+  }
+  assert.ok(tables.hints["decision-tests"]?.includes("run_decision_tests"), "decision tests: their own hint");
 });
 
 test("a decision's tests are the <stem>.tests.yaml the decisions package reads", () => {

@@ -1,0 +1,154 @@
+/**
+ * Which notations Claude edits, said the same way everywhere
+ * (docs/local-designiq-phase-2.md, "Shared lists come from the registry", G1):
+ * `edit_model` changes BPMN and every notation @designiq/model-engines/engines
+ * registers an engine for (EDIT_NOTATIONS), `edit_text` the text lane. The server
+ * instructions, the three op tool descriptions, the Claude Desktop extension's
+ * long description and what to use instead are generated from those lists; the
+ * skill's table and the guard's deny hints (through `--tables`) are held to them
+ * here, the guard's embedded list in guard-drift.test.ts. Each generated text is
+ * checked on today's list and on a longer one, so the generation is tested
+ * before the first engine lands.
+ */
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
+import { editNotationsOf } from "@designiq/model-engines";
+import { EDIT_NOTATIONS, ENGINES } from "@designiq/model-engines/engines";
+import { byId, NOTATIONS } from "@designiq/notations";
+import { templateFor } from "@designiq/notations/templates";
+
+import { LONG_DESCRIPTION, longDescriptionFor } from "../scripts/manifest-text.ts";
+import { insteadOf, modelsWord, modelWord } from "../src/domain/edit-lanes.ts";
+import { TEXT_LANE } from "../src/domain/text-edit/types.ts";
+import { editToolDescriptions } from "../src/mcp/edit-tools.ts";
+import { INSTRUCTIONS, instructionsFor } from "../src/mcp/instructions.ts";
+import { GUARD, GUARD_NODE } from "./guard-harness.ts";
+
+const SKILL = readFileSync(new URL("../plugin/skills/designiq-local/SKILL.md", import.meta.url), "utf8");
+
+/** a longer list than today's: every check holds for the generation, not only for BPMN */
+const LONGER = ["bpmn", "context-map", "board", "value-chain", "team-topology", "dmn"] as const;
+
+/** the guard's deny hint per notation (`--tables`) */
+const tables = JSON.parse(execFileSync(GUARD_NODE, [GUARD, "--tables"], { encoding: "utf8" })) as {
+  hints: Record<string, string>;
+};
+
+/** the "To change a model" paragraph of a set of instructions */
+const changeParagraph = (instructions: string): string =>
+  instructions.split("\n\n").find((p) => p.startsWith("To change a model")) ?? "";
+
+/** the text between `from` and the next `to` in `text` */
+function between(text: string, from: string, to: string, where: string): string {
+  const start = text.indexOf(from);
+  const end = text.indexOf(to, start + from.length);
+  assert.ok(start >= 0 && end >= 0, `${where}: the list of notations is where it was`);
+  return text.slice(start + from.length, end);
+}
+
+/** a list in words as its items: "a, b and c" or "a, b or c" */
+const items = (list: string): string[] => list.split(/, | and | or /);
+
+/**
+ * Where each op tool description names the notations edit_model changes: only
+ * that list, so the text lane's "Event Storming boards" never stands in for "boards"
+ */
+const OP_LISTS = {
+  edit_model: ["in this version ", " (describe_operations"],
+  describe_operations: ["for a notation (", "):"],
+  layout_model: ["a model's diagram (", ", in the modes"],
+} as const;
+
+/** the skill's "Change" table: notation id to its "You change it with" cell */
+function skillTable(): Map<string, string> {
+  const rows = SKILL.split("\n").filter((l) => /^\| [A-Z]/.test(l) && !l.startsWith("| Notation"));
+  const out = new Map<string, string>();
+  for (const row of rows) {
+    const [label, changeWith] = row
+      .split("|")
+      .slice(1, 3)
+      .map((c) => c.trim());
+    const notation = NOTATIONS.find((n) => n.label === label || n.label.startsWith(`${label} `));
+    if (notation !== undefined && changeWith !== undefined) out.set(notation.id, changeWith);
+  }
+  return out;
+}
+
+test("the registry: BPMN and every registered engine, each a registered notation with a template", () => {
+  assert.deepEqual(EDIT_NOTATIONS, editNotationsOf(ENGINES), "EDIT_NOTATIONS is the registry's");
+  assert.equal(EDIT_NOTATIONS[0], "bpmn", "BPMN first");
+  for (const notation of Object.keys(ENGINES)) {
+    assert.ok(byId(notation), `${notation}: a registered notation`);
+    assert.equal(ENGINES[notation]!.notation, notation, `${notation}: the engine's own notation`);
+    assert.ok(templateFor(notation, "x", "X") !== undefined, `${notation}: create_model has a template`);
+    assert.match(insteadOf(notation), /^edit_model changes it/, `${notation}: insteadOf sends it to edit_model`);
+  }
+});
+
+test("insteadOf: an engine notation is edit_model's, with where a person edits it", () => {
+  const modeler = (n: string): string | undefined => MCP_APP_WIDGETS.find((w) => w.notation === n)?.tool;
+  // BPMN keeps the sentence it has always had
+  assert.match(insteadOf("bpmn", LONGER), /^edit_model changes a BPMN 2\.0 process \(describe_operations/);
+  for (const notation of LONGER.filter((n) => n !== "bpmn")) {
+    const sentence = insteadOf(notation, LONGER);
+    assert.match(sentence, /^edit_model changes it \(describe_operations lists its operations\), and a person/);
+    const tool = modeler(notation);
+    if (tool) assert.ok(sentence.endsWith(`a person edits it in its modeler (${tool}).`), `${notation}: its modeler`);
+  }
+  assert.ok(insteadOf("board", LONGER).endsWith("a person edits it in a text editor."), "a board: a text editor");
+  // today's list, whichever engines it holds: edit_model's exactly for its notations
+  for (const notation of NOTATIONS.map((n) => n.id)) {
+    assert.equal(
+      insteadOf(notation).startsWith("edit_model"),
+      EDIT_NOTATIONS.includes(notation),
+      `${notation}: insteadOf names edit_model exactly when the registry has its engine`,
+    );
+  }
+  assert.match(insteadOf("wardley", LONGER), /^edit_text changes it/, "the text lane stays edit_text's");
+});
+
+test("the skill's table says edit_model for exactly the notations edit_model changes", () => {
+  const table = skillTable();
+  assert.deepEqual([...table.keys()].sort(), NOTATIONS.map((n) => n.id).sort(), "a row per notation");
+  const withEditModel = [...table].filter(([, cell]) => cell.includes("`edit_model`")).map(([n]) => n);
+  assert.deepEqual(withEditModel.sort(), [...EDIT_NOTATIONS].sort());
+  for (const n of TEXT_LANE) assert.ok(table.get(n)?.includes("`edit_text`"), `${n}: edit_text`);
+});
+
+test("G1: the instructions, the three descriptions, the skill, the guard and the long description name every engine notation as one Claude edits", () => {
+  for (const notations of [EDIT_NOTATIONS, LONGER]) {
+    const list = `${notations.length} notations`;
+    const paragraph = changeParagraph(notations === EDIT_NOTATIONS ? INSTRUCTIONS : instructionsFor(notations));
+    const opClause = between(paragraph, "To change a model, by notation: ", " with `edit_model`", "instructions");
+    assert.deepEqual(items(opClause), notations.map(modelWord), `instructions, ${list}: edit_model's notations`);
+    const descriptions = editToolDescriptions(notations);
+    for (const [tool, [from, to]] of Object.entries(OP_LISTS)) {
+      const named = between(descriptions[tool as keyof typeof OP_LISTS], from, to, tool);
+      assert.deepEqual(items(named), notations.map(modelsWord), `${tool}, ${list}: edit_model's notations`);
+    }
+    const long = notations === EDIT_NOTATIONS ? LONG_DESCRIPTION : longDescriptionFor(notations);
+    assert.deepEqual(
+      items(between(long, "and edits ", ". ", "the long description")),
+      [...notations, ...TEXT_LANE].map(modelsWord),
+      `the long description, ${list}: the models Claude edits`,
+    );
+  }
+  assert.equal(INSTRUCTIONS, instructionsFor(EDIT_NOTATIONS), "INSTRUCTIONS are today's list's");
+  assert.equal(LONG_DESCRIPTION, longDescriptionFor(EDIT_NOTATIONS), "LONG_DESCRIPTION is today's list's");
+  const table = skillTable();
+  for (const notation of EDIT_NOTATIONS) {
+    assert.ok(table.get(notation)?.includes("`edit_model`"), `the skill: ${notation} changes with edit_model`);
+    assert.ok(tables.hints[notation]?.includes("change it with edit_model"), `the guard: ${notation} to edit_model`);
+  }
+});
+
+test("the three edit tool descriptions together stay at or under 1,600 characters", () => {
+  for (const notations of [EDIT_NOTATIONS, LONGER]) {
+    const total = Object.values(editToolDescriptions(notations)).reduce((n, d) => n + d.length, 0);
+    assert.ok(total <= 1600, `${notations.length} notations: ${total} characters`);
+  }
+});

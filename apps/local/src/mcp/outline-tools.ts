@@ -99,7 +99,7 @@ export function registerOutlineTools(server: McpServer, tc: ToolContext): void {
         const note = outsideNote(at);
         const reserved = utf8Bytes(folder + note);
         const out = await inFolder(at, () =>
-          getOutline(at.ctx, deps.bpmnEngine, view !== undefined ? { path, view, reserved } : { path, reserved }),
+          getOutline(at.ctx, deps.engines.bpmn, view !== undefined ? { path, view, reserved } : { path, reserved }),
         );
         const text = afterVersion(out.text, folder) + note;
         return modelResult(text, { ...out, text, ...folderFacts(at), outsideRoots: at.outsideRoots });

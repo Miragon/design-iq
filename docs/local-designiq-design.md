@@ -835,6 +835,15 @@ refusal. Without the option, the Live Host's call sequence is unchanged.
 
 There is no `view: "source"` on any tool.
 
+**Layout modes.** `layout_model(path, mode)` takes one of three modes, and each makes the same
+promise in every notation that has it: `tidy` keeps the drawing and only removes overlaps and
+small gaps; `redraw` draws the whole diagram anew, so ids survive and positions do not; `repair`
+moves nothing that has a place and only draws, routes or seats what has none. A notation's engine
+says which modes it has (BPMN: `tidy` and `redraw`); `describe_operations` lists them with these
+promises (`LAYOUT_PROMISES` of `@designiq/model-engines`), and a mode the notation does not have is
+refused as `layout-model/mode`, naming the modes it has. The tool's description names the three
+promises once, so an engine that lands changes no description but its list of notations.
+
 **Annotations.** Every tool, the app-only ones included, has a `title` and explicit
 `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint` (false: the user's own
 disk, nothing outside), as a connector directory's review reads them. A tool that only reads is
@@ -987,6 +996,20 @@ registry is the package's `./engines` entry, which only designIQ local imports: 
 not load it (`pnpm arch`). BPMN is bpmn-cli as in ADR 0009 (exactly pinned 0.10.0, core only, in a
 worker thread) and comes in phase 1. Team Topology, Context Map, Value Chain, Board and DMN engines
 come in phase 2.
+
+For a registered engine, `describe_operations` answers its catalog as text (`catalogText`,
+`src/core/catalog.ts`: the ops table, kinds, placement words, id patterns, two examples, the
+refusal codes and the layout modes) in designIQ local's tool words; BPMN keeps its own text. A
+registered engine's report lines and refusals reach the model in its own words, never through the
+BPMN rewrites of `engine-words.ts` (only a platform finding the gate lists gets its rule's fixed
+message), and a refusal's structuredContent adds its `op` and, for the code `rule`, its `rule`. Every
+text that names the notations `edit_model` changes (the server instructions, the three op tool
+descriptions, the `.mcpb`'s long description, the guard's deny hints) takes them from the registry
+(`EDIT_NOTATIONS`), and `apps/local/test/edit-notations.test.ts` holds the plugin's skill to it.
+Every engine passes the engine kit (`test/engine-kit.ts`, the checks K1 to K15 of the
+[phase 2 plan](local-designiq-phase-2.md#7-engine-kit)) in its own
+`test/engine-kit-<notation>.test.ts`; `test/kit-collected.test.ts` fails when one is missing or
+when a test file sits where the test script does not look.
 
 ### DMN in phase 1
 

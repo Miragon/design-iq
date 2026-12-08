@@ -10,6 +10,8 @@
  * One registration function per tool group, each in its own file beside this one,
  * on the same ToolContext, in the order tools/list shows them.
  */
+import { editNotationsOf } from "@designiq/model-engines";
+import { ENGINES } from "@designiq/model-engines/engines";
 import { McpServer } from "@modelcontextprotocol/server";
 
 import { FolderState, ROOTS_TIMEOUT_MS, type RootsAnswer } from "../domain/folder.ts";
@@ -19,7 +21,7 @@ import { registerDecisionTools } from "./decision-tools.ts";
 import { registerEditTools } from "./edit-tools.ts";
 import { registerFolderTools } from "./folder-tools.ts";
 import { registerImportTools } from "./import-tools.ts";
-import { INSTRUCTIONS } from "./instructions.ts";
+import { instructionsFor } from "./instructions.ts";
 import { registerModelTools } from "./model-tools.ts";
 import { registerOpenTools } from "./open-tools.ts";
 import { registerOutlineTools } from "./outline-tools.ts";
@@ -43,7 +45,8 @@ export function createLocalServer(deps: ServerDeps): LocalServer {
       title: SERVER_TITLE,
       version: deps.version,
     },
-    { instructions: INSTRUCTIONS },
+    // the shipped registry's INSTRUCTIONS, unless a test hands in its own engines
+    { instructions: instructionsFor(editNotationsOf(deps.engines.registry ?? ENGINES)) },
   );
 
   const timeout = deps.rootsTimeoutMs ?? ROOTS_TIMEOUT_MS;

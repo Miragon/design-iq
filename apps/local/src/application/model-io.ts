@@ -1,8 +1,10 @@
 /**
- * The content I/O of @designiq/model-engines' BPMN use-cases (BpmnEditIo: read,
- * write, check, modelIds) over designIQ local's content store, so edit_model,
- * layout_model and the BPMN outline run the Live Host's read, compute and
- * compare-and-set loop on a file (ADR 0009, docs/local-designiq-design.md#op-lane).
+ * The content I/O of @designiq/model-engines' change loop (ModelEditIo: BPMN's
+ * read, write, check and modelIds, and refs, the listed models and the models
+ * folder an engine and the gate check references against) over designIQ local's
+ * content store, so edit_model, layout_model and the BPMN outline run the Live
+ * Host's read, compute and compare-and-set loop on a file (ADR 0009,
+ * docs/local-designiq-design.md#op-lane).
  *
  * What the loop hands on reaches the model (the change report, the save's
  * warnings and errors, a refusal), so everything it gets from here is sanitized:
@@ -15,7 +17,7 @@
  */
 import type { PutOutcome, SaveCheck, SaveRefusal } from "@designiq/content-core";
 import { AppError } from "@designiq/http-kit";
-import type { BpmnEditIo } from "@designiq/model-engines";
+import type { ModelEditIo } from "@designiq/model-engines";
 import type { Finding } from "@miragon/design-iq-validator";
 
 import { diagnosticLines } from "../domain/sanitize.ts";
@@ -43,7 +45,7 @@ function refusalOf(path: string, text: string, refused: SaveRefusal, findings?: 
   return { ok: false, code: refused.code, status: refused.status, message: r.message };
 }
 
-export function bpmnEditIo(ctx: RepoContext): BpmnEditIo {
+export function modelEditIo(ctx: RepoContext): ModelEditIo {
   return {
     async read(path) {
       const stored = await ctx.store.read(ctx.repo, path);
@@ -91,5 +93,7 @@ export function bpmnEditIo(ctx: RepoContext): BpmnEditIo {
       }
       return ids;
     },
+
+    refs: () => ctx.store.refContext(ctx.repo),
   };
 }

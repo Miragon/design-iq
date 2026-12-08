@@ -32,12 +32,16 @@
  *
  * The BPMN engine (one per process) starts its worker thread with the first BPMN
  * call and is ended when the client closes the connection or on SIGINT and SIGTERM.
+ * The registered engines of the other notations (@designiq/model-engines/engines)
+ * run inline, on this thread: a single-user stdio server.
  */
 import { homedir } from "node:os";
 import path, { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { WIDGET_FILES } from "@designiq/mcp-kit/widgets";
+import { InlineRunner } from "@designiq/model-engines";
+import { ENGINES } from "@designiq/model-engines/engines";
 import { BpmnEngine } from "@designiq/model-engines/node";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 
@@ -224,7 +228,7 @@ async function main(): Promise<void> {
     store: new FileContentStore({ platform: process.platform }),
     repoInit: fsRepoInit,
     importSource: fsImportSource({ caseInsensitive: caseInsensitive(process.platform) }),
-    bpmnEngine,
+    engines: { bpmn: bpmnEngine, runner: new InlineRunner(ENGINES) },
     ...(widgets ? { widgets } : {}),
     log,
     debug,

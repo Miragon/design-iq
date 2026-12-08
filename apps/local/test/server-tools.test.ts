@@ -24,11 +24,28 @@ import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { baseVersionOf } from "@designiq/content-core";
+import {
+  type BpmnEngineRunner,
+  type EngineOutput,
+  EngineRefusal,
+  type EngineRegistry,
+  InlineRunner,
+  type ModelEngine,
+} from "@designiq/model-engines";
+import { EDIT_NOTATIONS } from "@designiq/model-engines/engines";
+import { byExtension } from "@designiq/notations";
+import { Client } from "@modelcontextprotocol/client";
+import { InMemoryTransport } from "@modelcontextprotocol/server";
 
+import { fsFolderProbe } from "../src/adapters/fs/folder-probe.ts";
+import { fsImportSource } from "../src/adapters/fs/import-source.ts";
+import { fsRepoInit } from "../src/adapters/fs/repo-init.ts";
+import { FileContentStore } from "../src/adapters/fs/store.ts";
 import { rootIdOf } from "../src/domain/folder.ts";
 import { OUTLINE_BUDGET, SECTION_PAGE } from "../src/domain/outline/types.ts";
 import { ANSWER_LIMIT } from "../src/domain/text-edit/index.ts";
-import { canary } from "./fixtures.ts";
+import { createLocalServer } from "../src/mcp/create-server.ts";
+import { bpmnProcess, canary } from "./fixtures.ts";
 import {
   exampleCopy,
   FILE_SYNTAX,
@@ -559,6 +576,213 @@ test("layout_model: tidy and redraw on a BPMN process; expand only with redraw",
   assert.equal(large.isError, false, "large redraw dry run: answered");
   assert.ok(bytes(JSON.stringify(large.structured)) <= ANSWER_LIMIT, "large redraw: the report within 4 KB");
   assert.ok(bytes(large.text) <= ANSWER_LIMIT, "large redraw: the text within 4 KB");
+});
+
+test("layout_model: a mode the notation does not have is refused, naming the modes it has", async () => {
+  const before = disk(SUB);
+  const repair = await plugin.call("layout_model", { path: SUB, mode: "repair" });
+  assert.equal(repair.isError, true, "repair on BPMN: refused");
+  assert.equal(repair.structured?.code, "layout-model/mode", "repair on BPMN: the mode refusal");
+  assert.match(repair.text, /\btidy, redraw\b/, "repair on BPMN: it names BPMN's modes");
+  assert.equal(disk(SUB), before, "repair on BPMN: nothing written");
+});
+
+test("edit_model: a warning the change adds keeps the id of the element the change created, on a dry run too", async () => {
+  const path = "processes/created-ids.bpmn";
+  writeFileSync(join(content, path), bpmnProcess("created-ids", "Created ids"));
+  const ops = [
+    { op: "add", kind: "businessRuleTask", name: "Check credit", after: "Task_1", set: { calledDecision: "nope" } },
+  ];
+  // a dry run returns the same report as the edit: its ids come from the text the save gate is asked about
+  for (const dryRun of [true, false]) {
+    const what = dryRun ? "dry run" : "edit";
+    const before = disk(path);
+    const out = await plugin.call("edit_model", { path, ops, ...(dryRun ? { dryRun } : {}) });
+    assert.equal(out.isError, false, `${what}: a dangling decision is a warning`);
+    const { warnings, written } = out.structured as { warnings: string[]; written: boolean };
+    assert.equal(written, !dryRun, `${what}: written exactly when no dry run`);
+    if (dryRun) assert.equal(disk(path), before, `${what}: nothing written`);
+    assert.ok(
+      warnings.some((w) => w.startsWith("[design-iq] refs/dangling") && w.includes("(businessRuleTask_checkCredit)")),
+      `${what}: the added warning names the businessRuleTask the change created`,
+    );
+  }
+});
+
+/** a refusal of the toy in a registered engine's words: phrases the BPMN importer's warnings also use */
+const TOY_REFUSAL = (i: number, verb: string): string =>
+  `op ${i} (${verb}): unknown type ${verb}, the toy knows title only; send instead {"op":"title","name":"..."}`;
+
+/** a toy Context Map engine: `title` sets the map's title; its layout modes leave the map as it is */
+function toyContextMap(): ModelEngine {
+  const run = (text: string, ops: readonly unknown[]): EngineOutput => {
+    const doc = JSON.parse(text) as Record<string, unknown>;
+    const changed: string[] = [];
+    ops.forEach((raw, i) => {
+      const op = raw as { op?: unknown; name?: unknown };
+      if (op.op === "connect") {
+        throw new EngineRefusal("rule", `op ${i} (connect): one-relationship-per-pair: a pair has one`, "model", {
+          op: i,
+          rule: "one-relationship-per-pair",
+          ids: ["ctx_a", "ctx_b"],
+          send: { op: "set", id: "rel_a_b" },
+        });
+      }
+      if (op.op !== "title" || typeof op.name !== "string") {
+        throw new EngineRefusal("usage", TOY_REFUSAL(i, String(op.op)), "usage", { op: i });
+      }
+      doc.title = op.name;
+      changed.push(`title "${op.name}"`);
+    });
+    const out = `${JSON.stringify(doc, null, 2)}\n`;
+    return {
+      text: out,
+      unchanged: out === text,
+      report: { created: [], changed, removed: [], notes: [] },
+      ids: { created: [], changed: [], removed: [] },
+    };
+  };
+  return {
+    notation: "context-map",
+    catalog: {
+      ops: [{ op: "title", schema: { shape: { op: {}, name: {} } }, doc: "name*  the map's title" }],
+      kinds: {},
+      placement: [],
+      ids: [],
+      examples: [{ on: "template", ops: [{ op: "title", name: "Payments" }] }],
+      refusals: ["usage"],
+    },
+    layoutModes: ["tidy", "repair"],
+    apply: async (text, ops) => run(text, ops),
+    layout: async (text) => run(text, []),
+  };
+}
+
+/** designIQ local in this process on the copy, with `registry` as its engines, and a client */
+async function inProcess(registry: EngineRegistry): Promise<{
+  call(name: string, args: Record<string, unknown>): Promise<ToolAnswer>;
+  description(name: string): Promise<string>;
+  instructions(): string;
+  close(): Promise<void>;
+}> {
+  const bpmn: BpmnEngineRunner = { run: () => Promise.reject(new Error("no BPMN engine in this session")) };
+  const { server } = createLocalServer({
+    kind: "plugin",
+    version: "0.0.0-test",
+    env: { designiqRoot: content, cwd: tempDir("designiq-cwd-"), home: homeDir() },
+    probe: fsFolderProbe,
+    store: new FileContentStore(),
+    repoInit: fsRepoInit,
+    importSource: fsImportSource(),
+    engines: { bpmn, runner: new InlineRunner(registry), registry },
+    log: () => undefined,
+    runtime: { pid: 0, node: process.version, platform: "test", startedAt: "", kindSource: "test", envNames: [] },
+  });
+  const client = new Client({ name: "designiq-engine-test", version: "0.0.0" });
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverSide);
+  await client.connect(clientSide);
+  return {
+    async call(name, args) {
+      const r = await client.callTool({ name, arguments: args });
+      const raw = JSON.stringify(r);
+      const text = ((r.content ?? []) as Array<{ text?: string }>).map((c) => c.text ?? "").join("\n");
+      recorded.push({ where: `toy engine ${name}`, text: raw, decoded: text, visible: true });
+      return {
+        isError: r.isError === true,
+        text,
+        structured: r.structuredContent as Record<string, unknown> | undefined,
+        meta: r._meta as Record<string, unknown> | undefined,
+        raw,
+      };
+    },
+    async description(name) {
+      return (await client.listTools()).tools.find((t) => t.name === name)?.description ?? "";
+    },
+    instructions: () => client.getInstructions() ?? "",
+    close: () => client.close(),
+  };
+}
+
+test("edit_model, describe_operations and layout_model through an injected engine: a toy Context Map engine", async () => {
+  const local = await inProcess({ "context-map": toyContextMap() });
+  try {
+    const before = disk(CM);
+    const edited = await local.call("edit_model", { path: CM, ops: [{ op: "title", name: "Conference planner" }] });
+    assert.equal(edited.isError, false, "edit_model: answered");
+    const out = edited.structured as { written: boolean; notation: string; changed: string[]; layout?: unknown };
+    assert.equal(out.written, true, "edit_model: saved");
+    assert.equal(out.notation, "context-map", "edit_model: the notation");
+    assert.deepEqual(out.changed, ['title "Conference planner"'], "edit_model: the toy's report");
+    assert.equal("layout" in out, false, "edit_model: no layout score for an engine that has none");
+    assert.doesNotMatch(edited.text, /layout score/, "edit_model: no layout line");
+    assert.match(disk(CM), /"title": "Conference planner"/, "edit_model: on disk");
+    assert.notEqual(disk(CM), before, "edit_model: the file changed");
+
+    const described = await local.call("describe_operations", { notation: "context-map" });
+    assert.equal(described.structured?.engine, true, "describe_operations: an engine");
+    assert.deepEqual(described.structured?.layoutModes, ["tidy", "repair"], "describe_operations: the toy's modes");
+    assert.match(described.text, /^title\s+name\*/m, "describe_operations: the toy's ops table");
+    assert.match(
+      described.text,
+      /Layout modes \(layout_model\): tidy \(.*\); repair \(/,
+      "describe_operations: its modes",
+    );
+    assert.match(described.text, /context-map-edit\/usage/, "describe_operations: its refusal codes");
+
+    const repaired = await local.call("layout_model", { path: CM, mode: "repair" });
+    assert.equal(repaired.isError, false, "layout_model repair: answered");
+    assert.equal(repaired.structured?.unchanged, true, "layout_model repair: the toy's layout changes nothing");
+    const redraw = await local.call("layout_model", { path: CM, mode: "redraw" });
+    assert.equal(redraw.structured?.code, "layout-model/mode", "layout_model redraw: a mode the toy lacks");
+    assert.match(redraw.text, /\btidy, repair\b/, "layout_model redraw: names the toy's modes");
+
+    const refused = await local.call("edit_model", { path: CM, ops: [{ op: "add" }] });
+    assert.equal(refused.structured?.code, "context-map-edit/usage", "an op the toy refuses: its code");
+    // an engine's own words pass unchanged, even where they use a phrase of the BPMN importer's warnings
+    assert.ok(refused.text.startsWith(`${TOY_REFUSAL(0, "add")}\n`), "an op the toy refuses: its words, unchanged");
+    assert.equal(
+      String(refused.structured?.message).split("\n")[0],
+      TOY_REFUSAL(0, "add"),
+      "an op the toy refuses: its words in structuredContent",
+    );
+    assert.equal(refused.structured?.op, 0, "an op the toy refuses: its index in structuredContent");
+    assert.equal("rule" in (refused.structured ?? {}), false, "an op the toy refuses: no rule but for code rule");
+    const ruled = await local.call("edit_model", { path: CM, ops: [{ op: "connect" }] });
+    assert.equal(ruled.structured?.code, "context-map-edit/rule", "a rule the toy refuses on: its code");
+    assert.equal(ruled.structured?.op, 0, "a rule refusal: the op's index");
+    assert.equal(ruled.structured?.rule, "one-relationship-per-pair", "a rule refusal: the rule");
+    for (const key of ["ids", "send", "details"]) {
+      assert.equal(key in (ruled.structured ?? {}), false, `a rule refusal: no ${key} beside the op and the rule`);
+    }
+    const named = "Duplicate ID check: unknown type of map, duplicate ID found";
+    const renamed = await local.call("edit_model", { path: CM, ops: [{ op: "title", name: named }] });
+    assert.deepEqual(
+      (renamed.structured as { changed: string[] }).changed,
+      [`title "${named}"`],
+      "a name with such a phrase: unchanged",
+    );
+    const tt = await local.call("edit_model", { path: TT, ops: [{ op: "add" }] });
+    assert.equal(tt.structured?.code, "edit-model/no-engine", "team topology: still no engine");
+
+    for (const name of ["edit_model", "describe_operations", "layout_model"]) {
+      assert.match(await local.description(name), /Context Maps/, `${name}: its description names Context Maps`);
+    }
+    assert.match(local.instructions(), /a BPMN process or a Context Map with `edit_model`/, "the instructions too");
+  } finally {
+    await local.close();
+  }
+  // the shipped registry, whichever engines it holds: an engine exactly for EDIT_NOTATIONS
+  const shipped = [CM, TT, VC, BOARD, DMN].map((path) => ({ path, notation: byExtension(path)!.id }));
+  for (const { notation } of shipped) {
+    const described = await plugin.call("describe_operations", { notation });
+    assert.equal(described.structured?.engine, EDIT_NOTATIONS.includes(notation), `shipped, ${notation}: engine`);
+  }
+  const without = shipped.find(({ notation }) => !EDIT_NOTATIONS.includes(notation));
+  if (without !== undefined) {
+    const plain = await plugin.call("edit_model", { path: without.path, ops: [{ op: "title", name: "x" }] });
+    assert.equal(plain.structured?.code, "edit-model/no-engine", `shipped, ${without.notation}: no engine`);
+  }
 });
 
 test("describe_operations: the BPMN operations from the pinned engine; other notations say what to use", async () => {

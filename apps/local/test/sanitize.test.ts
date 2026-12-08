@@ -17,8 +17,8 @@ import { extractModelGraph } from "@designiq/notations/extract";
 import { templateFor } from "@designiq/notations/templates";
 import { checkModel } from "@miragon/design-iq-validator";
 
-import { bpmnEditIo } from "../src/application/bpmn-io.ts";
 import { runDecisionTests } from "../src/application/decisions.ts";
+import { modelEditIo } from "../src/application/model-io.ts";
 import { listModels, saveModelText } from "../src/application/models.ts";
 import { validateModels } from "../src/application/validate.ts";
 import { Refusal } from "../src/domain/refusal.ts";
@@ -259,7 +259,7 @@ test("the text lane's save and the op lane's write and check refuse without quot
     assert.ok(!leaks(refusal.message, c), `${path}: edit_text, the refusal`);
     assert.ok(leaks(refusal.widgetMessage, c), `${path}: precondition, the raw message quotes the file`);
   }
-  const io = bpmnEditIo(ctx);
+  const io = modelEditIo(ctx);
   const path = "processes/order.bpmn";
   const broken = fixtures(c)[path] ?? "";
   const base = (await ctx.store.read(ctx.repo, path)).baseVersion;

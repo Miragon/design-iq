@@ -79,6 +79,12 @@ says what to listen for and what a good model of that notation looks like.
   A save against an older read goes in when it changes other lines than the people did
   meanwhile (the result says `merged: true`); a save that reports a conflict means someone
   changed the same lines: read it again and apply your change to the new state.
+- **designIQ local is connected** (its tools include `whereami` and `edit_text`): it works
+  on the checkout on this computer. Change every model through its tools, never with your
+  own file tools (in Claude Code its guard denies them on model files): `edit_model` where
+  `describe_operations` lists operations for the notation, `edit_text` for Wardley Maps,
+  Event Storming boards and Markdown documents; a person changes the rest. Run its
+  `validate` after every change. What the next point says of a live session holds here too.
 - **No Live Host, a checkout only**: edit the files and run
   `npx @miragon/design-iq-validator@5 --root . --decisions` after every change (`--decisions` <!-- x-release-please-major -->
   also runs the test cases of every decision). This fits preparing and

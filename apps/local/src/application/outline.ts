@@ -36,9 +36,9 @@ import {
 } from "../domain/outline/index.ts";
 import { countsLine } from "../domain/outline/outline.ts";
 import { Refusal } from "../domain/refusal.ts";
-import { asRefusal } from "./bpmn.ts";
-import { bpmnEditIo } from "./bpmn-io.ts";
 import type { RepoContext } from "./context.ts";
+import { asRefusal } from "./edit-model.ts";
+import { modelEditIo } from "./model-io.ts";
 import { idsOf } from "./models.ts";
 
 export interface OutlineAnswer {
@@ -140,7 +140,7 @@ async function bpmnOutline(
   reserved: number,
 ): Promise<OutlineAnswer> {
   const request = bpmnRequest(path, view);
-  const io = bpmnEditIo(ctx);
+  const io = modelEditIo(ctx);
   // the engine reads the file through `io`: what it read gives the counts and the ids the sanitizer keeps
   let read: { path: string; content: string; baseVersion: string } | undefined;
   // and what it saw (show's view, find's hits) names the vendor attributes and extension elements
