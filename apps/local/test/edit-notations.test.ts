@@ -22,7 +22,7 @@ import { byId, NOTATIONS } from "@designiq/notations";
 import { templateFor } from "@designiq/notations/templates";
 
 import { LONG_DESCRIPTION, longDescriptionFor } from "../scripts/manifest-text.ts";
-import { insteadOf, modelsWord, modelWord } from "../src/domain/edit-lanes.ts";
+import { insteadOf, joinWords, modelerTool, modelsWord, modelWord } from "../src/domain/edit-lanes.ts";
 import { TEXT_LANE } from "../src/domain/text-edit/types.ts";
 import { editToolDescriptions } from "../src/mcp/edit-tools.ts";
 import { INSTRUCTIONS, instructionsFor } from "../src/mcp/instructions.ts";
@@ -144,6 +144,21 @@ test("G1: the instructions, the three descriptions, the skill, the guard and the
     assert.ok(table.get(notation)?.includes("`edit_model`"), `the skill: ${notation} changes with edit_model`);
     assert.ok(tables.hints[notation]?.includes("change it with edit_model"), `the guard: ${notation} to edit_model`);
   }
+});
+
+test("the extension's long description names every notation's models, and the ones no modeler opens", () => {
+  const first = LONG_DESCRIPTION.split("\n\n")[0]!;
+  assert.deepEqual(
+    items(between(first, "the models on your computer: ", ". ", "the long description")),
+    NOTATIONS.map((n) => modelsWord(n.id)),
+    "every registered notation's models, boards included",
+  );
+  const unopened = NOTATIONS.map((n) => n.id).filter((id) => modelerTool(id) === undefined);
+  assert.ok(unopened.includes("board") && unopened.includes("markdown"), "neither a board nor Markdown has a modeler");
+  assert.ok(
+    first.includes(`Every model but ${joinWords(unopened.map(modelsWord))} opens in a designIQ modeler`),
+    "the models no modeler opens, from the widget registry",
+  );
 });
 
 test("layout_model's description promises of repair what every engine's repair does, a board's turned arrows included", () => {
