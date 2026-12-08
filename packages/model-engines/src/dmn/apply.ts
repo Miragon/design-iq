@@ -1564,6 +1564,9 @@ export class DmnBatch {
     gone.add(el);
     this.readers?.drop(el);
     this.drd.erased.push(el);
+    // one this batch added is drawn by no one: the drawing pass draws what the file still has
+    const added = this.drd.added.findIndex((p) => p.el === el);
+    if (added !== -1) this.drd.added.splice(added, 1);
     this.release(el, (el as DecisionElement).variable);
     if (entry.kind === "decision") this.releaseLogic(el as DecisionElement);
     this.forget(entry);

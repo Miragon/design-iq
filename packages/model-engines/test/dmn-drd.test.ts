@@ -39,10 +39,12 @@ import { DmnModdle } from "dmn-moddle";
 import * as decisionFixtures from "../../decisions/test/fixtures.ts";
 import { dmnEngine } from "../src/dmn/engine.ts";
 import { CATALOG } from "../src/dmn/ops.ts";
+import { readBack } from "../src/dmn/read.ts";
 import {
   type Applied,
   type BehaviourDiff,
   editModel,
+  EngineRefusal,
   gatedApply,
   type GateTask,
   InlineRunner,
@@ -657,6 +659,51 @@ test("no DRD result names a requirement's, a shape's or an edge's id", async () 
       assert.ok(!/Requirement_|Shape_|Edge_|Diagram_/.test(line), `no hidden id in: ${line}`);
     }
   }
+});
+
+test("an element a batch adds and removes again is not drawn: the batch gives the file back (K6 within one batch)", async () => {
+  const batches: Ops[] = [
+    [
+      { op: "add", kind: "inputData", name: "Foo", as: "$f" },
+      { op: "remove", ids: ["$f"] },
+    ],
+    [
+      { op: "add", kind: "inputData", name: "Foo", as: "$f" },
+      { op: "connect", source: "$f", target: "postage" },
+      { op: "remove", ids: ["$f"] },
+    ],
+    [
+      { op: "add", kind: "decision", name: "Foo", expression: "1", as: "$f" },
+      { op: "connect", source: "zone", target: "$f" },
+      { op: "remove", ids: ["$f"] },
+    ],
+    [
+      { op: "add", kind: "knowledgeSource", name: "Foo", near: "postage", as: "$f" },
+      { op: "connect", source: "$f", target: "postage" },
+      { op: "remove", ids: ["$f"] },
+    ],
+    // one drawn near an element the batch removes again: neither is drawn
+    [
+      { op: "add", kind: "inputData", name: "Foo", as: "$f" },
+      { op: "add", kind: "inputData", name: "Bar", near: "$f", as: "$b" },
+      { op: "remove", ids: ["$f", "$b"] },
+    ],
+  ];
+  for (const [i, ops] of batches.entries()) {
+    const out = await apply(POSTAGE, ops);
+    assert.equal(out.text, POSTAGE, `batch ${i}: the file comes back as it was`);
+    assert.equal(out.unchanged, true, `batch ${i}: unchanged`);
+    assert.ok(!(out.report.format ?? []).some((l) => l.startsWith("drew ")), `batch ${i}: nothing drawn`);
+  }
+});
+
+test("the read-back refuses a reference to an element the written text does not have", async () => {
+  await readBack(POSTAGE);
+  const dangling = POSTAGE.replace('dmnElementRef="InputData_express"', 'dmnElementRef="InputData_gone"');
+  await assert.rejects(
+    readBack(dangling),
+    (e: unknown) => e instanceof EngineRefusal && e.code === "unexpected-change" && e.category === "internal",
+  );
 });
 
 // ── the behaviour step on a DRD op (PR 10) ──────────────────────────────────

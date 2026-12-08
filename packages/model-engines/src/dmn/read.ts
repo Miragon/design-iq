@@ -309,14 +309,19 @@ export async function readDmn(text: string): Promise<DmnRead> {
 
 /**
  * The text the engine wrote, read back as the decision modeler reads it: a
- * warning (an id it made twice, an element where the schema has none) is the
- * engine's bug, refused whatever lint says, never saved for the modeler to drop.
+ * warning (an id it made twice, an element where the schema has none, a
+ * reference to an element the text does not have) is the engine's bug, refused
+ * whatever lint says, never saved for the modeler to drop. The engine writes
+ * no reference to nothing: dmn-moddle leaves the input's out (a note of
+ * readDmn), so the text it writes has none of its own.
  */
 export async function readBack(text: string): Promise<void> {
   let ok: boolean;
   try {
     const read = await moddle().fromXML(text, "dmn:Definitions");
-    ok = read.rootElement !== undefined && read.warnings.every((w) => w.error === undefined);
+    ok =
+      read.rootElement !== undefined &&
+      read.warnings.every((w) => w.error === undefined && !UNRESOLVED.test(w.message ?? ""));
   } catch {
     ok = false;
   }
