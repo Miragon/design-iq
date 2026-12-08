@@ -193,10 +193,11 @@ behind `edit_model`, `describe_operations` and `layout_model` (`tidy`, `redraw` 
 `repair`), Team Topology's interaction warnings, and the engines and their gate in a worker thread.
 What the design called a conformance kit is the engine kit (K1 to K16), which every engine passes
 over its notation's template, the fixtures the plan names, a CRLF copy and a text near the size
-cap. Its last gate, the checks N0 to N8 only the user can run against a build, is still the
-user's to do. The design's [phases][d-phases] carry its pull requests with what each implements,
-the decisions in full and a [session check][d-session] of 41 tasks through the server. It shipped
-in these pull requests:
+cap; two DMN fixtures the engine refuses by design, the DMN 1.2 file and the decisions package's
+`VERSAND`, are its refusals `dmn-edit/unsupported` and `dmn-edit/lossy`. Its last gate, the
+checks N0 to N8 only the user can run against a build, is still the user's to do. The design's
+[phases][d-phases] carry its pull requests with what each implements, the decisions in full and a
+[session check][d-session] of 41 tasks through the server. It shipped in these pull requests:
 
 - [#504 docs(local): the plan of phase 2, Claude edits every notation](https://github.com/Miragon/design-iq/pull/504)
 - [#505 feat(notations, validator, local): Team Topology interaction ends and warnings](https://github.com/Miragon/design-iq/pull/505)

@@ -1803,11 +1803,13 @@ worker thread, the store's save gate and the outline ids of a large text in a se
 this section called a conformance kit is the engine kit (`packages/model-engines/test/engine-kit.ts`,
 the checks K1 to K16 of the plan's section 7, renamed because `@miragon/modeler-api` has a
 conformance kit of its own): one `engine-kit-<notation>.test.ts` per engine runs it over the
-notation's template, every fixture the plan names for it (the DMN 1.2 file, which the engine
-refuses, as K15's provocation of `dmn-edit/unsupported`), a CRLF copy and a synthetic text near
-the size cap, whose timing (K13) holds through `kitBoundOn`. Its last gate, the checks N0 to N8 of
-the plan's section 9, which only the user can run against a build, is still the user's to do;
-the [session check](#session-check) runs the same tasks through the server without a host.
+notation's template, every fixture the plan names for it, a CRLF copy and a synthetic text near
+the size cap, whose timing (K13) holds through `kitBoundOn`. Two DMN fixtures the engine refuses
+by design are its refusals instead: the DMN 1.2 file is K15's provocation of
+`dmn-edit/unsupported`, and the decisions package's inline fixture `VERSAND` (a rule id twice,
+which `dmn-moddle` drops) its provocation of `dmn-edit/lossy`. Its last gate, the checks N0 to N8
+of the plan's section 9, which only the user can run against a build, is still the user's to do;
+the [session check](#session-check) runs the tasks of N1 to N6 through the server without a host.
 
 **Later:** the engines upstream; the Live Host gets the generic tools in a PR of its own once they
 have proven themselves locally (decided 2026-12-03), which also decides whether its

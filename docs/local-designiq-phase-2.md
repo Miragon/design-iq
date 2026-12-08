@@ -1676,8 +1676,9 @@ tool yet" in the instructions and "phase 2" in `insteadOf` and a comment of the 
 whose two sentences are generated only for a shorter list than the registry's. Every engine's kit
 file already ran over the fixtures of section 7, the template, a CRLF copy and the text near the
 cap, with K13 through `kitBoundOn`, but DMN's, which ran the outline-leak file as K9's canaried text
-only: it is a fixture too now. The DMN 1.2 file stays K15's provocation of `dmn-edit/unsupported`,
-since the engine refuses it. `.github/workflows/validate.yml`'s step of the packages' tests on
+only: it is a fixture too now. The DMN 1.2 file stays K15's provocation of `dmn-edit/unsupported`
+and the inline fixture `VERSAND` (a rule id twice) its provocation of `dmn-edit/lossy`, since the
+engine refuses both. `.github/workflows/validate.yml`'s step of the packages' tests on
 `local-windows` is pinned command by command (`ci-workflows.test.ts`), the decisions' tests among
 them. The session check is `apps/local/scripts/session-check.ts` (`pnpm --filter
 @miragon/design-iq-local session-check`): 41 tasks over the nine notations through the stdio
