@@ -1687,12 +1687,22 @@ test("stdout carries the MCP protocol only, also while @designiq/decisions loads
   await answered(1);
   send({ jsonrpc: "2.0", method: "notifications/initialized" });
   send({ jsonrpc: "2.0", id: 2, method: "tools/list" });
-  send({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "validate", arguments: {} } });
+  // a DMN edit's dry run runs the decision's stored cases before and after it (PR 10), through @designiq/decisions
+  const raise = [{ op: "set", id: "Rule_key_account", set: { when: { Input_order_value: "<= 60000" } } }];
+  send({
+    jsonrpc: "2.0",
+    id: 3,
+    method: "tools/call",
+    params: { name: "edit_model", arguments: { path: DMN, ops: raise, dryRun: true } },
+  });
   await answered(3);
+  assert.match(stdout, /dmn-edit\/tests-would-fail/, "the DMN dry run: refused, a case turns red");
+  send({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "validate", arguments: {} } });
+  await answered(4);
   child.stdin.end();
   await new Promise((done) => child.once("exit", done));
   const lines = stdout.split("\n").filter((l) => l !== "");
-  assert.ok(lines.length >= 3, "three answers");
+  assert.ok(lines.length >= 4, "four answers");
   for (const [i, line] of lines.entries()) {
     let parsed: { jsonrpc?: unknown } | undefined;
     try {
@@ -1702,7 +1712,8 @@ test("stdout carries the MCP protocol only, also while @designiq/decisions loads
     }
     assert.equal(parsed?.jsonrpc, "2.0", `stdout line ${i + 1} is a JSON-RPC message`);
   }
-  assert.ok(!stdout.includes(canaries.bpmn) && !stdout.includes(canaries.dmn), "the validate answer holds no canary");
+  for (const c of [canaries.bpmn, canaries.dmn, canaries.tests])
+    assert.ok(!stdout.includes(c), "the answers hold no canary");
 });
 
 test("the server instructions name the tools it has and keep Claude's own tools off model files", async () => {

@@ -734,15 +734,34 @@ const ENGINE_EDITS: Readonly<Record<string, readonly Record<string, unknown>[]>>
     { op: "set", id: "team_a", set: { name: "Checkout renamed" } },
     { op: "add", kind: "annotation", text: "A new note", on: "int_ab" },
   ],
+  dmn: [
+    { op: "set", id: "discount", set: { name: "Discount renamed" } },
+    {
+      op: "add",
+      kind: "rule",
+      decision: "discount",
+      when: { Input_amount: ">= 50" },
+      then: { Output_discount: "0.05" },
+      after: "Rule_big",
+    },
+  ],
 };
 
 test("an edit and every layout of an engine notation's canary document answer without a canary, and outline cleanly", async () => {
   assert.deepEqual(Object.keys(ENGINE_EDITS).sort(), Object.keys(ENGINES).sort(), "an edit for every engine notation");
-  const documents: Record<string, { path: string; build: (k: string[]) => string; n: number }> = {
+  /**
+   * `shown`: the canaries in a slot the outline shows on purpose (the DMN knowledge source's name); `lint`: the
+   * DMN document's DI lacks shapes (dmn/di ERRORs it had before), so its edit saves with lint "warn"
+   */
+  const documents: Record<
+    string,
+    { path: string; build: (k: string[]) => string; n: number; shown?: readonly number[]; lint?: "warn" }
+  > = {
     "context-map": { path: "maps/canary.cm.json", build: contextMapWithCanaries, n: 6 },
     "value-chain": { path: "chains/canary.vc.json", build: valueChainWithCanaries, n: 6 },
     board: { path: "boards/canary.board", build: boardWithCanaries, n: 8 },
     "team-topology": { path: "teams/canary.tt", build: teamTopologyForEngine, n: 10 },
+    dmn: { path: "processes/discount.dmn", build: dmnWithCanaries, n: 27, shown: [8], lint: "warn" },
   };
   const engines: EditEngines = {
     bpmn: { run: () => Promise.reject(new Error("no BPMN here")) } as unknown as EditEngines["bpmn"],
@@ -756,10 +775,13 @@ test("an edit and every layout of an engine notation's canary document answer wi
     const k = canaries(doc.n);
     const root = makeRepo({ [doc.path]: doc.build(k) }, { models: doc.path.split("/")[0]! });
     const ctx = contextFor(root);
-    const answers = [await editModel(ctx, engines, { path: doc.path, ops: [...ops] })];
+    const answers = [
+      await editModel(ctx, engines, { path: doc.path, ops: [...ops], ...(doc.lint ? { lint: doc.lint } : {}) }),
+    ];
     for (const mode of ENGINES[notation]!.layoutModes) {
       answers.push(await layoutModel(ctx, engines, { path: doc.path, mode }));
     }
+    const named = new Set((doc.shown ?? []).map((i) => k[i]!));
     for (const [i, answer] of answers.entries()) {
       assert.ok(answer.ok, `${notation}: answer ${i} answered`);
       const shown = JSON.stringify(answer);
@@ -773,7 +795,12 @@ test("an edit and every layout of an engine notation's canary document answer wi
       path: doc.path,
       text: readFileSync(join(root, doc.path), "utf8"),
     };
-    found.push(...sweep(c, noCanary(c, k)));
+    found.push(
+      ...sweep(
+        c,
+        noCanary(c, k, (_view, canary) => named.has(canary)),
+      ),
+    );
   }
   assert.deepEqual(found, []);
 });

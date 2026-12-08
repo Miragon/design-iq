@@ -29,7 +29,10 @@ function changeParagraph(edit: readonly string[]): string {
   const byText = rest.filter((n) => n !== "dmn" && modelerTool(n) === undefined);
   const decisions = edit.includes("dmn")
     ? "A DMN decision is also tried with `simulate_decision`, `analyze_decision` and `run_decision_tests`; " +
-      "people edit its test cases in the modeler."
+      "people edit its test cases in the modeler. An edit that turns a stored test case red is refused, its dry " +
+      "run too, naming the case: show the user those lines, and only if they say yes send the same operations " +
+      "again with the accept op the refusal names (the case stays red until a person updates it). Never write a " +
+      "case's expected value yourself."
     : "A DMN decision is read with `get_outline` and tried with `simulate_decision`, `analyze_decision` and " +
       "`run_decision_tests`; people edit it and its test cases in the modeler.";
   const others = [

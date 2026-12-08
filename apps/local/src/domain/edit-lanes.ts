@@ -3,11 +3,11 @@
  * docs/local-designiq-design.md#per-notation, docs/local-designiq-phase-2.md):
  * the op lane (edit_model, layout_model, describe_operations) for BPMN through
  * bpmn-cli and for every notation @designiq/model-engines/engines registers an
- * engine for (EDIT_NOTATIONS); the text lane (edit_text) for Wardley Maps, Event
- * Storming boards and Markdown documents; DMN read, simulated and tested by Claude
- * and edited by a person until its engine lands; the other notations edited by a
- * person until theirs do. A tool asked for a notation it does not serve answers
- * with what to use instead.
+ * engine for (EDIT_NOTATIONS), DMN among them (a decision is also simulated and
+ * tested with the decision tools); the text lane (edit_text) for Wardley Maps,
+ * Event Storming boards and Markdown documents; the other notations edited by a
+ * person until their engines land. A tool asked for a notation it does not serve
+ * answers with what to use instead.
  *
  * Every text that names these lists (the server instructions, the tool
  * descriptions, the Claude Desktop extension's description, a refusal) takes

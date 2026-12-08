@@ -17,8 +17,7 @@
  * An `accept` op changes nothing: the output declares the cases it names
  * (`accepted`), and the change loop's behaviour step holds them to the cases the
  * change turns red (core/behaviour.ts). No layout mode yet: the requirements
- * diagram's ops and modes come with PR 11. Registered in tests only until DMN's
- * registry line in ./engines.
+ * diagram's ops and modes come with PR 11. Registered in ./engines (PR 10).
  */
 import type { EngineContext, EngineOutput, ModelEngine } from "../core/contract.ts";
 import { EngineRefusal } from "../core/contract.ts";

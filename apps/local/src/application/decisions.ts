@@ -12,6 +12,10 @@
  * without the `xml` dry run, which would invite the model to send XML):
  *   simulateStoredDecision  simulate_decision
  *   analyzeStoredDecision   analyze_decision
+ * and edit_model's behaviour diff (decisionBehaviour, the change loop's
+ * ModelEditIo.behaviour, docs/local-designiq-phase-2.md PR 10): the stored cases
+ * run on the decision before and after a change, in domain/decision-behaviour.ts's
+ * words.
  *
  * stdout is the MCP protocol: @designiq/decisions loads inferno, whose development
  * build announces itself with console.info, on stdout. So the package is loaded
@@ -23,10 +27,18 @@ import type * as CoreModule from "@designiq/decisions";
 import type * as GateModule from "@designiq/decisions/gate";
 import type * as SidecarModule from "@designiq/decisions/sidecar";
 import type * as TestsModule from "@designiq/decisions/tests";
+import type { BehaviourDiff } from "@designiq/model-engines";
 import { byExtension } from "@designiq/notations";
 import { type DerivedDecision, deriveDecision } from "@designiq/notations/derive";
 import { extractModelGraph } from "@designiq/notations/extract";
 
+import {
+  behaviourLines,
+  type CaseRun,
+  shapeOf,
+  type StoredCase,
+  UNREADABLE_TESTS,
+} from "../domain/decision-behaviour.ts";
 import { Refusal } from "../domain/refusal.ts";
 import { diagnosticLine, sanitizeFinding } from "../domain/sanitize.ts";
 import type { RepoContext } from "./context.ts";
@@ -191,4 +203,77 @@ export async function runDecisionTests(
     );
     throw new Refusal("decision/tests-invalid", `Refused: ${testsPath}: ${line}`);
   }
+}
+
+/** the decision view of a DMN text, or undefined when it does not read as one */
+function viewOf(dmnPath: string, text: string): DerivedDecision | undefined {
+  try {
+    const graph = extractModelGraph(dmnPath, text);
+    return graph?.notation === "dmn" ? deriveDecision(graph) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * edit_model's behaviour diff (ModelEditIo.behaviour): every stored case of the
+ * decision's test file run on `before` and on `after`, in words, or undefined for a
+ * path that is no decision and a decision without stored cases. A test file that
+ * does not read is one fixed line and no case (validate names its line). A text
+ * that does not read as DMN fails every case on it, so a case that passed before
+ * turns red.
+ */
+export async function decisionBehaviour(
+  ctx: RepoContext,
+  dmnPath: string,
+  before: string,
+  after: string,
+): Promise<BehaviourDiff | undefined> {
+  if (byExtension(dmnPath)?.id !== "dmn") return undefined;
+  const { tests } = await loadDecisions();
+  const stored = await ctx.store.readTests(ctx.repo, tests.testsPathFor(dmnPath));
+  if (stored === undefined) return undefined;
+  let suite: TestsModule.TestSuite;
+  try {
+    suite = tests.parseTestSuite(stored.content);
+  } catch {
+    return { lines: [UNREADABLE_TESTS], cases: [], newlyFailing: [] };
+  }
+  if (suite.cases.length === 0) return undefined;
+  const runs = (text: string): { runs: CaseRun[]; shapes: Map<string, string> } => {
+    const view = viewOf(dmnPath, text);
+    if (view === undefined) {
+      const run: CaseRun = { status: "fail", failures: [], unknownInputs: [], missingInputs: [], result: "" };
+      return { runs: suite.cases.map(() => run), shapes: new Map() };
+    }
+    const outcome = tests.runDecisionTests(view, suite);
+    return {
+      runs: outcome.cases.map((c) => ({
+        status: c.status,
+        failures: c.failures,
+        unknownInputs: c.unknownInputs,
+        missingInputs: c.missingInputs,
+        result: JSON.stringify([c.actual.value, c.actual.rules]),
+      })),
+      shapes: new Map(view.decisions.map((d) => [d.id, shapeOf(d)])),
+    };
+  };
+  const was = runs(before);
+  const is = runs(after);
+  const view = viewOf(dmnPath, after) ?? viewOf(dmnPath, before);
+  const main = suite.decision ?? (view ? tests.mainDecisionOf(view) : undefined) ?? "";
+  const cases: StoredCase[] = suite.cases.map((c) => ({
+    name: c.name,
+    expects: [
+      ...(c.expect && "value" in c.expect ? [main] : []),
+      ...Object.entries(c.expect?.decisions ?? {}).flatMap(([id, want]) => ("value" in want ? [id] : [])),
+    ],
+  }));
+  const { lines, newlyFailing } = behaviourLines({
+    cases,
+    before: was.runs,
+    after: is.runs,
+    shapes: { before: was.shapes, after: is.shapes },
+  });
+  return { lines, cases: cases.map((c) => c.name), newlyFailing };
 }

@@ -13,7 +13,8 @@
  * writeContent throws it) with a sanitized message, a dry run's refusal likewise.
  * A stale save is the loop's conflict (PutOutcome `ok: false`); the loop applies its
  * operations again to the newer text itself, so `merge` is not needed: this store
- * never merges.
+ * never merges. `behaviour` is a decision's stored test cases run before and after
+ * a change (application/decisions.ts), in words that quote no file either.
  */
 import type { PutOutcome, SaveCheck, SaveRefusal } from "@designiq/content-core";
 import { AppError } from "@designiq/http-kit";
@@ -22,6 +23,7 @@ import type { Finding } from "@miragon/design-iq-validator";
 
 import { diagnosticLines } from "../domain/sanitize.ts";
 import type { RepoContext } from "./context.ts";
+import { decisionBehaviour } from "./decisions.ts";
 import { gateRefusal, idsOf } from "./models.ts";
 
 /** the sanitized WARN and ERROR lines of a text's findings */
@@ -95,5 +97,7 @@ export function modelEditIo(ctx: RepoContext): ModelEditIo {
     },
 
     refs: () => ctx.store.refContext(ctx.repo),
+
+    behaviour: (path, before, after) => decisionBehaviour(ctx, path, before, after),
   };
 }

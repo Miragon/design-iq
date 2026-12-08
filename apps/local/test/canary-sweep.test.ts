@@ -173,13 +173,17 @@ before(async () => {
         `<bpmn:extensionElements><x:prop value="${vendor.value}">${vendor.body}</x:prop></bpmn:extensionElements>`,
     ),
   );
+  // a comment and a camunda attribute as well: the DMN engine's edit and dry run meet them (PR 10)
   write(
     "processes/hidden-slots.dmn",
     dmn
+      .replace("?>\n", () => `?>\n<!-- ${hide()} -->\n`)
       .replace(
         /<decision id="credit-limit-check" name="Credit limit check">/,
-        (m) =>
-          `${m}\n    <extensionElements><x:prop xmlns:x="urn:designiq-test" value="${hide()}">${hide()}</x:prop>` +
+        () =>
+          `<decision id="credit-limit-check" name="Credit limit check" ` +
+          `xmlns:camunda="http://camunda.org/schema/1.0/dmn" camunda:versionTag="${hide()}">` +
+          `\n    <extensionElements><x:prop xmlns:x="urn:designiq-test" value="${hide()}">${hide()}</x:prop>` +
           "</extensionElements>",
       )
       .replace(/<dc:Bounds /, () => `<dc:Bounds xmlns:x="urn:designiq-test" x:label="${hide()}" `),
@@ -448,6 +452,7 @@ test("edit_model and layout_model on a broken file of an engine notation are ref
   assert.ok(EDIT_NOTATIONS.includes("board"), "the broken board met its engine");
   assert.ok(EDIT_NOTATIONS.includes("team-topology"), "the broken Team Topology met its engine");
   assert.ok(EDIT_NOTATIONS.includes("value-chain"), "the broken Value Chain met its engine");
+  assert.ok(EDIT_NOTATIONS.includes("dmn"), "the broken decision met its engine");
   // a file that reads, canaries in a comment and in DI: an edit and a layout keep them out of the report
   for (const ops of [
     [{ op: "set", id: "Task_1", set: { name: "Check the order" } }],
@@ -458,6 +463,15 @@ test("edit_model and layout_model on a broken file of an engine notation are ref
   }
   const laid = await plugin.call("layout_model", { path: "processes/hidden-slots.bpmn", mode: "redraw" });
   assert.equal(laid.isError, false, "hidden slots bpmn layout_model: answered");
+  // a decision with hidden slots (a comment, a camunda attribute, an extension element, DI): a dry run and an edit
+  for (const dryRun of [true, false]) {
+    const answer = await plugin.call("edit_model", {
+      path: "processes/hidden-slots.dmn",
+      ops: [{ op: "set", id: "Rule_key_account", set: { annotation: "Key accounts first" } }],
+      dryRun,
+    });
+    assert.equal(answer.isError, false, `hidden slots dmn edit_model${dryRun ? " dry run" : ""}: answered`);
+  }
   // a Context Map with hidden slots: an edit and every layout mode, the final sweep checks their answers
   for (const ops of [
     [{ op: "set", id: "ctx_cfp", set: { name: "Call for papers" } }],

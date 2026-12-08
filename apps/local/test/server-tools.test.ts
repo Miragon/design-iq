@@ -989,6 +989,49 @@ test("edit_model on a Value Chain through the shipped engine: N3's step and org 
   }
 });
 
+test("edit_model on a DMN decision through the shipped engine: the example of 4.5 refused, its dry run alike, saved with accept, the red case in validate", async () => {
+  const path = "processes/round-trip.dmn";
+  const tests = "processes/round-trip.tests.yaml";
+  const raised = "Key account above the ceiling goes to a human";
+  writeFileSync(join(content, path), disk(DMN));
+  writeFileSync(join(content, tests), disk("processes/credit-limit-check.tests.yaml"));
+  const raise = [{ op: "set", id: "Rule_key_account", set: { when: { Input_order_value: "<= 60000" } } }];
+
+  const refused = await plugin.call("edit_model", { path, ops: raise });
+  assert.equal(refused.structured?.code, "dmn-edit/tests-would-fail", "without accept: refused");
+  assert.match(refused.text, new RegExp(`^- case 5 "${raised}" turns red: decision 'credit-limit-check'`, "m"));
+  assert.match(refused.text, /^Show the user these lines\. Only if they say yes, send the same operations again/m);
+  const dry = await plugin.call("edit_model", { path, ops: raise, dryRun: true });
+  assert.equal(dry.structured?.code, "dmn-edit/tests-would-fail", "the dry run: refused alike");
+  assert.equal(dry.text, refused.text, "in the same words");
+  assert.equal(disk(path), disk(DMN), "nothing written");
+
+  const accepted = [...raise, { op: "accept", failing: [raised] }];
+  const saved = await plugin.call("edit_model", { path, ops: accepted });
+  assert.equal(saved.isError, false, "with accept: answered");
+  const answer = saved.structured as { written: boolean; notation: string; changed: string[]; tests: string[] };
+  assert.equal(answer.written, true, "with accept: saved");
+  assert.equal(answer.notation, "dmn");
+  assert.deepEqual(answer.changed, ["rule Rule_key_account: Input_order_value <= 60000"]);
+  assert.deepEqual(answer.tests, [
+    "7 stored test cases, run on the decision before and after the change: 1 turns red",
+    `case 5 "${raised}" turns red: decision 'credit-limit-check': expected "manual-review", got "approve"; ` +
+      "decision 'credit-limit-check': expected rule(s) Rule_manual_review, got Rule_key_account",
+    `case 5 "${raised}" stays red, as accepted: the decision gate reports it as decision/test-failed until a ` +
+      "person updates the case in the decision modeler",
+  ]);
+  assert.match(saved.text, /^decision tests:\n- 7 stored test cases/m, "the text lists them");
+  assert.ok(!/layout score/.test(saved.text), "no layout score line");
+
+  const checked = await plugin.call("validate", { path });
+  const reported = (checked.structured?.diagnostics as Array<{ ruleId: string }>) ?? [];
+  assert.equal(reported.filter((d) => d.ruleId === "decision/test-failed").length, 1, "validate: the red case");
+
+  const laid = await plugin.call("layout_model", { path, mode: "tidy" });
+  assert.equal(laid.structured?.code, "layout-model/mode", "layout_model: no DMN mode yet");
+  assert.match(laid.text, /DMN has no layout modes in this version/);
+});
+
 test("edit_model: a warning the change adds keeps the id of the element the change created, on a dry run too", async () => {
   const path = "processes/created-ids.bpmn";
   writeFileSync(join(content, path), bpmnProcess("created-ids", "Created ids"));
@@ -1187,16 +1230,13 @@ test("edit_model, describe_operations and layout_model through an injected engin
   }
 });
 
-test("describe_operations: the BPMN, Context Map, board, Team Topology and Value Chain operations; notations without an engine say what to use", async () => {
+test("describe_operations: the BPMN, Context Map, board, Team Topology, Value Chain and DMN operations; notations without an engine say what to use", async () => {
   const bpmn = await plugin.call("describe_operations", { notation: "bpmn" });
   assert.equal(bpmn.structured?.engine, true, "bpmn: an engine");
   assert.match(bpmn.text, /^add\s+kind\*/m, "bpmn: the ops table");
   assert.match(bpmn.text, /Kinds: /, "bpmn: the kinds");
   assert.ok(!/edit_process|get_process_outline|layout_process/.test(bpmn.text), "bpmn: local tool words");
-  for (const [notation, points] of [
-    ["wardley", /edit_text/],
-    ["dmn", /simulate_decision/],
-  ] as const) {
+  for (const [notation, points] of [["wardley", /edit_text/]] as const) {
     const answer = await plugin.call("describe_operations", { notation });
     assert.equal(answer.structured?.engine, false, `${notation}: no engine yet`);
     assert.match(answer.text, points, `${notation}: what to use instead`);
@@ -1225,6 +1265,12 @@ test("describe_operations: the BPMN, Context Map, board, Team Topology and Value
   assert.match(vc.text, /^add\s+kind\*\(step\|orgUnit\)/m, "value-chain: the ops table");
   assert.match(vc.text, /value-chain-edit\/has-sub-steps/, "value-chain: its refusal codes");
   assert.ok(!/open_value_chain_modeler/.test(vc.text), "value-chain: no longer only the widget's");
+  const dmn = await plugin.call("describe_operations", { notation: "dmn" });
+  assert.equal(dmn.structured?.engine, true, "dmn: an engine");
+  assert.deepEqual(dmn.structured?.layoutModes, [], "dmn: no layout mode yet (the requirements diagram's come later)");
+  assert.match(dmn.text, /^accept\s+failing\*/m, "dmn: accept in the ops table");
+  assert.match(dmn.text, /dmn-edit\/tests-would-fail/, "dmn: its refusal codes");
+  assert.match(dmn.text, /Layout modes \(layout_model\): none\./, "dmn: no layout mode");
   // a board's repair turns every arrow, the ones whose sides its author set included: its promise says so
   assert.match(
     board.text,
