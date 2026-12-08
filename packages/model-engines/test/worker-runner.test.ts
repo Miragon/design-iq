@@ -6,7 +6,8 @@
  * other; a task's refusal or error is the one the inline run gives; a thread that
  * crashes or throws ends its task with a refusal in fixed words (never the
  * error's message, which may quote a model) and the next task starts a new one; a
- * task that cannot cross the thread is refused for its caller only; close ends
+ * task that cannot cross the thread is refused for its caller only, an answer
+ * that cannot cross back in fixed words, never as an altered copy; close ends
  * the thread and refuses what waits. The store's save gate (content-core's
  * contentGate) runs there too and answers as on the host's thread, its refs read
  * on the host and their failure the host's own error, where the gate asks.
@@ -35,6 +36,7 @@ import {
   type ToolWords,
 } from "../src/index.ts";
 import { WorkerRunner } from "../src/node.ts";
+import { errorOf, sendReply, type WorkerReply } from "../src/worker/wire.ts";
 
 const WORDS: ToolWords = {
   outline: "get_outline",
@@ -201,6 +203,32 @@ test("a throw out of the thread: the same refusal, without the error's message; 
   } finally {
     await runner.close();
   }
+});
+
+test("an answer that cannot cross back is refused in fixed words, never sent as an altered copy", () => {
+  const sent: WorkerReply[] = [];
+  // postMessage's own copy: structuredClone throws the DataCloneError postMessage throws
+  const send = (reply: WorkerReply): void => void sent.push(structuredClone(reply));
+  const refused = {
+    kind: "app",
+    code: "model-engine/failed",
+    message: "the model engine's answer could not cross its thread; nothing was written",
+    status: 500,
+    expose: true,
+  };
+  sendReply(send, { id: 1, result: { text: "x", unchanged: false, report: () => "a function" } });
+  assert.deepStrictEqual(sent.splice(0), [{ id: 1, error: refused }], "a result with a function in it");
+  sendReply(send, {
+    id: 2,
+    error: { kind: "app", code: "x", message: "y", status: 422, expose: true, details: { f: Symbol("s") } },
+  });
+  assert.deepStrictEqual(sent.splice(0), [{ id: 2, error: refused }], "an error with a symbol in its details");
+  const e = errorOf(refused as Parameters<typeof errorOf>[0]);
+  assert.ok(e instanceof AppError && e.code === "model-engine/failed", "the host throws it as an AppError");
+  // what copies goes as it is: a Map stays a Map, undefined stays a field
+  const plain: WorkerReply = { id: 3, result: { names: new Map([["a", 1]]), unset: undefined } };
+  sendReply(send, plain);
+  assert.deepStrictEqual(sent.splice(0), [plain]);
 });
 
 test("a task that cannot cross the thread is refused for its caller only", async () => {

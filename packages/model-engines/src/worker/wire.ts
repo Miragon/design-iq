@@ -108,3 +108,27 @@ export function errorOf(data: ErrorData): Error {
     }
   }
 }
+
+/**
+ * What the worker sends in place of an answer postMessage cannot copy (a function or a symbol in a result, or in an
+ * error's details): a fixed refusal, never an altered copy (JSON would drop the value and the host would get another
+ * answer than the inline run's), never the copy error's own message, which names the value.
+ */
+export const UNCOPYABLE: ErrorData = {
+  kind: "app",
+  code: "model-engine/failed",
+  message: "the model engine's answer could not cross its thread; nothing was written",
+  status: 500,
+  expose: true,
+};
+
+/** send `reply` through `send` (the port's postMessage); an answer it cannot copy goes as UNCOPYABLE, and when even
+ *  that cannot be sent, the throw ends the thread and the runner fails the task */
+export function sendReply(send: (reply: WorkerReply) => void, reply: WorkerReply): void {
+  if ("ready" in reply) return send(reply);
+  try {
+    send(reply);
+  } catch {
+    send({ id: reply.id, error: UNCOPYABLE });
+  }
+}

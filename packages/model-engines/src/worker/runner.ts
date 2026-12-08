@@ -21,8 +21,10 @@
  * an exit code or an error's class or code, never the error's message, which may
  * quote a model. A task's own refusal or error comes back as the one the inline
  * run gives (wire.ts). A task that cannot cross the thread (nested too deep) is
- * refused for its caller only. close ends the thread (designIQ local: when the
- * client closes the connection, on SIGINT and SIGTERM). No time limit and no
+ * refused for its caller only, and an answer that cannot cross back (a function
+ * in it) in fixed words (wire.ts UNCOPYABLE), never as an altered copy. close
+ * ends the thread (designIQ local: when the client closes the connection, on
+ * SIGINT and SIGTERM). No time limit and no
  * share per caller: the inline run had neither, and a host that serves several
  * callers adds them here.
  *

@@ -16,7 +16,7 @@ import { gatedApply } from "../core/gate.ts";
 import { engineFor } from "../core/registry.ts";
 import { InlineRunner } from "../core/runner.ts";
 import { ENGINES } from "../engines.ts";
-import { type ContentGateTask, errorData, REFS_FAILED, type WorkerReply, type WorkerTask } from "./wire.ts";
+import { type ContentGateTask, errorData, REFS_FAILED, sendReply, type WorkerReply, type WorkerTask } from "./wire.ts";
 
 const inline = new InlineRunner(ENGINES);
 
@@ -44,19 +44,8 @@ async function run(message: WorkerTask): Promise<unknown> {
   return gatedApply(text, { ...gate, engine, runner: inline });
 }
 
-/** post `reply`; what does not clone goes as JSON, and what does not even do that as an error */
-function post(reply: WorkerReply): void {
-  try {
-    parentPort?.postMessage(reply);
-  } catch (e) {
-    if (!("result" in reply)) throw e;
-    try {
-      parentPort?.postMessage({ id: reply.id, result: JSON.parse(JSON.stringify(reply.result)) as unknown });
-    } catch (again) {
-      parentPort?.postMessage({ id: reply.id, error: errorData(again) } satisfies WorkerReply);
-    }
-  }
-}
+/** post `reply` to the host */
+const post = (reply: WorkerReply): void => sendReply((r) => parentPort?.postMessage(r), reply);
 
 parentPort?.postMessage({ ready: true } satisfies WorkerReply);
 
