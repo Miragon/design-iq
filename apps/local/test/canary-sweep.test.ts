@@ -25,6 +25,8 @@ import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
+import { layoutModesOf } from "@designiq/model-engines";
+import { EDIT_NOTATIONS, ENGINES } from "@designiq/model-engines/engines";
 import { byExtension } from "@designiq/notations";
 
 import { rootIdOf } from "../src/domain/folder.ts";
@@ -65,6 +67,8 @@ const BROKEN: Record<string, string> = {};
 const VENDOR_BPMN = "processes/vendor-slots.bpmn";
 /** a decision whose requirements repeat an id that holds a canary */
 const REQUIREMENT_IDS = "processes/requirement-ids.dmn";
+/** a Context Map that reads, canaries where no result shows them */
+const HIDDEN_CM = "processes/hidden-slots.cm.json";
 /** canaries in a BPMN element's vendor attribute and extension element, swept by their own test */
 const vendor = { attribute: canary(), value: canary(), body: canary() };
 const vendorRecorded: Recorded[] = [];
@@ -196,8 +200,18 @@ before(async () => {
         ].join("\n    "),
       ),
   );
+  // a Context Map that reads, canaries in a position's note (the write drops it), a context's and a
+  // relationship's foreign field and the document's own
+  const map = JSON.parse(fixture("packages/notations/test/fixtures/conference.cm.json")) as {
+    contexts: Array<Record<string, unknown> & { position: Record<string, unknown> }>;
+    relationships: Array<Record<string, unknown>>;
+  };
+  map.contexts[0]!.position.note = hide();
+  map.contexts[1]!.color = hide();
+  map.relationships[0]!.routing = hide();
+  write(HIDDEN_CM, `${JSON.stringify({ ...map, author: hide() }, null, 2)}\n`);
   const planted = Object.keys(BROKEN)
-    .concat(["processes/hidden-slots.bpmn", "processes/hidden-slots.dmn", REQUIREMENT_IDS])
+    .concat(["processes/hidden-slots.bpmn", "processes/hidden-slots.dmn", REQUIREMENT_IDS, HIDDEN_CM])
     .map(disk)
     .join("\n");
   assert.ok(
@@ -320,18 +334,31 @@ test("edit_text on a broken file: an edit elsewhere saves and names the old prob
   assert.equal(disk("processes/broken.storm"), storm, "storm edit_text that breaks a line: nothing written");
 });
 
-test("edit_model and layout_model on a broken BPMN file are refused; other notations are refused unread", async () => {
+test("edit_model and layout_model on a broken file of an engine notation are refused unechoed; other notations unread", async () => {
   for (const path of Object.keys(BROKEN)) {
-    const label = `${notationOf(path)} ${path}`;
+    const notation = notationOf(path);
+    const label = `${notation} ${path}`;
     const before = disk(path);
     const edited = await plugin.call("edit_model", { path, ops: [{ op: "set", id: "Task_1", set: { name: "x" } }] });
     assert.equal(edited.isError, true, `${label} edit_model: refused`);
-    if (notationOf(path) === "bpmn") {
-      const laid = await plugin.call("layout_model", { path, mode: "tidy" });
-      assert.equal(laid.isError, true, `${label} layout_model: refused`);
+    if (EDIT_NOTATIONS.includes(notation)) {
+      if (notation !== "bpmn") {
+        assert.equal(
+          edited.structured?.code,
+          `${notation}-edit/parse`,
+          `${label} edit_model: the engine cannot read it`,
+        );
+      }
+      for (const mode of layoutModesOf(ENGINES, notation)) {
+        const laid = await plugin.call("layout_model", { path, mode });
+        assert.equal(laid.isError, true, `${label} layout_model ${mode}: refused`);
+      }
+    } else {
+      assert.equal(edited.structured?.code, "edit-model/no-engine", `${label} edit_model: no engine, unread`);
     }
     assert.equal(disk(path), before, `${label}: unchanged`);
   }
+  assert.ok(EDIT_NOTATIONS.includes("context-map"), "the broken Context Map met its engine");
   // a file that reads, canaries in a comment and in DI: an edit and a layout keep them out of the report
   for (const ops of [
     [{ op: "set", id: "Task_1", set: { name: "Check the order" } }],
@@ -342,6 +369,22 @@ test("edit_model and layout_model on a broken BPMN file are refused; other notat
   }
   const laid = await plugin.call("layout_model", { path: "processes/hidden-slots.bpmn", mode: "redraw" });
   assert.equal(laid.isError, false, "hidden slots bpmn layout_model: answered");
+  // a Context Map with hidden slots: an edit and every layout mode, the final sweep checks their answers
+  for (const ops of [
+    [{ op: "set", id: "ctx_cfp", set: { name: "Call for papers" } }],
+    [{ op: "add", kind: "supporting", name: "Reviews", near: "ctx_cfp" }],
+  ]) {
+    const answer = await plugin.call("edit_model", { path: HIDDEN_CM, ops });
+    assert.equal(answer.isError, false, "hidden slots context map edit_model: saved");
+  }
+  const cmModes = layoutModesOf(ENGINES, "context-map");
+  assert.ok(cmModes.length > 0, "hidden slots context map: the engine has layout modes");
+  for (const mode of cmModes) {
+    const answer = await plugin.call("layout_model", { path: HIDDEN_CM, mode });
+    assert.equal(answer.isError, false, `hidden slots context map layout_model ${mode}: answered`);
+  }
+  await plugin.call("get_outline", { path: HIDDEN_CM });
+  await plugin.call("validate", { path: HIDDEN_CM });
   const outlined = await plugin.call("get_outline", { path: "processes/hidden-slots.bpmn" });
   assert.equal(outlined.isError, false, "hidden slots bpmn get_outline: answered");
   for (const view of [

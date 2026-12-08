@@ -12,7 +12,8 @@
  * 4. checkModel before and after: an ERROR the change ADDED refuses
  *    `<notation>-edit/invalid-model` under lint "block" and is reported under
  *    "warn"; added findings become `[design-iq] <rule>: <message>` lines, except
- *    the rules the engine reports in its own words (catalog.ownRules);
+ *    the rules the engine reports in its own words (catalog.ownRules), whose
+ *    lines the engine's report carries as its `warnings` (they come first);
  * 5. the safety net: the model graphs before and after differ by exactly the ids
  *    the operations declare; any other difference is `unexpected-change`;
  * 6. a JSON notation's write that drops fields the operations did not ask for is
@@ -132,7 +133,7 @@ function undeclaredChanges(notation: string, before: string, after: string, decl
   return [...new Set([...a.keys(), ...b.keys()])].filter((id) => a.get(id) !== b.get(id) && !declared.has(id)).sort();
 }
 
-/** the engine's report in the wire's order, with the findings the change added */
+/** the engine's report in the wire's order, with the findings the change added: the engine's own words first */
 function reportOf(out: EngineOutput, warnings: string[], notes: string[]): ChangeReport {
   const r = out.report;
   return {
@@ -141,7 +142,7 @@ function reportOf(out: EngineOutput, warnings: string[], notes: string[]): Chang
     changed: [...r.changed],
     ...(r.renamed && Object.keys(r.renamed).length > 0 ? { renamed: { ...r.renamed } } : {}),
     removed: [...r.removed],
-    warnings,
+    warnings: [...(r.warnings ?? []), ...warnings],
     notes: [...r.notes, ...notes],
     ...(r.format?.length ? { format: [...r.format] } : {}),
   };

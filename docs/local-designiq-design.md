@@ -836,8 +836,8 @@ refusal. Without the option, the Live Host's call sequence is unchanged.
 There is no `view: "source"` on any tool.
 
 **Layout modes.** `layout_model(path, mode)` takes one of three modes, and each makes the same
-promise in every notation that has it: `tidy` keeps the drawing and only removes overlaps and
-small gaps; `redraw` draws the whole diagram anew, so ids survive and positions do not; `repair`
+promise in every notation that has it: `tidy` keeps the drawing and removes overlaps (BPMN's
+also small gaps); `redraw` draws the whole diagram anew, so ids survive and positions do not; `repair`
 moves nothing that has a place and only draws, routes or seats what has none. A notation's engine
 says which modes it has (BPMN: `tidy` and `redraw`); `describe_operations` lists them with these
 promises (`LAYOUT_PROMISES` of `@designiq/model-engines`), and a mode the notation does not have is
@@ -1250,7 +1250,7 @@ differs:
 | Wardley        | elements with evolution and visibility; one element's DSL line in `view: "element"` | `open_wardley_modeler`           | `edit_text`, phase 1; an op engine later            | in the widget                                                  |
 | Team Topology  | graph outline; interactions name their two teams in words, a team its neighbours    | `open_team_topology_modeler`     | `edit_model`, phase 2                               | in the widget                                                  |
 | Event Storming | graph outline; one element's DSL line in `view: "element"`                          | `open_event_storming_modeler`    | `edit_text`, phase 1; an op engine later            | in the widget                                                  |
-| Context Map    | graph outline                                                                       | `open_context_map_modeler`       | `edit_model`, phase 2 (may come earlier)            | in the widget                                                  |
+| Context Map    | graph outline                                                                       | `open_context_map_modeler`       | `edit_model`, phase 2 (the first engine)            | in the widget                                                  |
 | Value Chain    | graph outline                                                                       | `open_value_chain_modeler`       | `edit_model`, phase 2                               | in the widget                                                  |
 | Markdown       | section tree, one section's text per call, paged at 8 KB                            | none                             | `edit_text` per section, phase 1; Claude's own Edit | in any editor                                                  |
 | Board          | graph outline                                                                       | none                             | `edit_model`, phase 2                               | no designIQ editor (a text editor, checked only by `validate`) |

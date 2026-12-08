@@ -587,6 +587,108 @@ test("layout_model: a mode the notation does not have is refused, naming the mod
   assert.equal(disk(SUB), before, "repair on BPMN: nothing written");
 });
 
+test("edit_model on a Context Map through the shipped engine: add, set, a dry run, a refused op, a rule, a pinned conflict", async () => {
+  const path = "processes/round-trip.cm.json";
+  const data = JSON.parse(fixture("packages/notations/test/fixtures/conference.cm.json")) as Record<string, unknown>;
+  writeFileSync(join(content, path), `${JSON.stringify({ ...data, "x-designiq-test": hide() }, null, 2)}\n`);
+
+  const add = await plugin.call("edit_model", {
+    path,
+    ops: [
+      { op: "add", kind: "generic", name: "Payments", as: "$pay" },
+      {
+        op: "connect",
+        pattern: "customer-supplier",
+        upstream: "ctx_submission",
+        downstream: "$pay",
+        set: { downstreamRoles: ["ACL"] },
+      },
+    ],
+  });
+  assert.equal(add.isError, false, "add: answered");
+  const added = add.structured as {
+    written: boolean;
+    notation: string;
+    created: string[];
+    aliases: string[];
+    warnings: string[];
+    drawing: string[];
+    baseVersion: string;
+  };
+  assert.equal(added.written, true, "add: saved");
+  assert.equal(added.notation, "context-map", "add: the notation");
+  assert.deepEqual(
+    added.created,
+    [
+      'generic context ctx_payments "Payments"',
+      "customer-supplier relationship rel_submission_payments: ctx_submission upstream, ctx_payments downstream (ACL)",
+    ],
+    "add: created",
+  );
+  assert.deepEqual(added.aliases, ["$pay = ctx_payments"], "add: the alias");
+  assert.deepEqual(added.drawing, ["placed ctx_payments right of ctx_submission"], "add: where it went");
+  assert.ok(
+    added.warnings.some((w) => w.startsWith("protect-or-cooperate: rel_submission_payments: ")),
+    "add: the rule's warning, in the engine's words",
+  );
+  assert.equal(added.baseVersion, baseVersionOf(disk(path)), "add: the new version is the disk's");
+  assert.match(disk(path), /"x-designiq-test"/, "add: a foreign field survives");
+  const shown = await outline(plugin, path, { kind: "find", text: "Payments" });
+  assert.match(shown.text, /ctx_payments/, "add: the outline shows it");
+
+  const set = await plugin.call("edit_model", { path, ops: [{ op: "set", id: "Payments", set: { team: "Billing" } }] });
+  const setOut = set.structured as { changed: string[]; notes: string[] };
+  assert.deepEqual(setOut.changed, ["context ctx_payments: set team"], "set: changed");
+  assert.ok(setOut.notes.includes('"Payments" resolved to ctx_payments'), "set: the name resolved, in a note");
+
+  const before = disk(path);
+  const dry = await plugin.call("edit_model", {
+    path,
+    ops: [{ op: "add", kind: "supporting", name: "Refunds", near: "ctx_payments" }],
+    dryRun: true,
+  });
+  const dryOut = dry.structured as { written: boolean; dryRun: boolean; wouldSave: boolean; created: string[] };
+  assert.deepEqual([dryOut.written, dryOut.dryRun, dryOut.wouldSave], [false, true, true], "dry run: not written");
+  assert.deepEqual(dryOut.created, ['supporting context ctx_refunds "Refunds"'], "dry run: the same report as an edit");
+  assert.equal(disk(path), before, "dry run: the file is unchanged");
+
+  const unknown = await plugin.call("edit_model", {
+    path,
+    ops: [{ op: "set", id: "ctx_payment", set: { name: "x" } }],
+  });
+  assert.equal(unknown.isError, true, "not found: an error");
+  assert.equal(unknown.structured?.code, "context-map-edit/not-found", "not found: the engine's code");
+  assert.match(unknown.text, /candidates: ctx_payments/, "not found: the closest ids");
+  const ruled = await plugin.call("edit_model", {
+    path,
+    ops: [{ op: "connect", pattern: "upstream-downstream", upstream: "ctx_cfp", downstream: "ctx_submission" }],
+    lint: "warn",
+  });
+  assert.equal(ruled.structured?.code, "context-map-edit/rule", "a second relationship on a pair: refused under warn");
+  assert.equal(ruled.structured?.rule, "one-relationship-per-pair", "a rule refusal: the rule");
+  assert.match(ruled.text, /send instead \{"op":"set","id":"rel_cfp_submission"/, "a rule refusal: the op to send");
+  const placed = await plugin.call("edit_model", { path, ops: [{ op: "add", kind: "core", name: "X", x: 10 }] });
+  assert.equal(placed.structured?.code, "context-map-edit/usage", "a coordinate: usage");
+  assert.equal(disk(path), before, "refused ops: the file is unchanged");
+
+  const stale = await plugin.call("edit_model", {
+    path,
+    ops: [{ op: "title", name: "Conference" }],
+    baseVersion: baseVersionOf("an older text"),
+  });
+  assert.deepEqual([stale.structured?.ok, stale.structured?.conflict], [false, true], "pinned stale: conflict");
+  assert.equal(disk(path), before, "pinned stale: nothing written");
+
+  for (const mode of ["tidy", "redraw"]) {
+    const laid = await plugin.call("layout_model", { path, mode });
+    assert.equal(laid.isError, false, `layout_model ${mode}: answered`);
+    assert.equal(laid.structured?.notation, "context-map", `layout_model ${mode}: the notation`);
+  }
+  const repair = await plugin.call("layout_model", { path, mode: "repair" });
+  assert.equal(repair.structured?.code, "layout-model/mode", "layout_model repair: no Context Map mode");
+  assert.match(repair.text, /\btidy, redraw\b/, "layout_model repair: names the Context Map's modes");
+});
+
 test("edit_model: a warning the change adds keeps the id of the element the change created, on a dry run too", async () => {
   const path = "processes/created-ids.bpmn";
   writeFileSync(join(content, path), bpmnProcess("created-ids", "Created ids"));
@@ -785,7 +887,7 @@ test("edit_model, describe_operations and layout_model through an injected engin
   }
 });
 
-test("describe_operations: the BPMN operations from the pinned engine; other notations say what to use", async () => {
+test("describe_operations: the BPMN and Context Map operations; notations without an engine say what to use", async () => {
   const bpmn = await plugin.call("describe_operations", { notation: "bpmn" });
   assert.equal(bpmn.structured?.engine, true, "bpmn: an engine");
   assert.match(bpmn.text, /^add\s+kind\*/m, "bpmn: the ops table");
@@ -800,6 +902,12 @@ test("describe_operations: the BPMN operations from the pinned engine; other not
     assert.equal(answer.structured?.engine, false, `${notation}: no engine yet`);
     assert.match(answer.text, points, `${notation}: what to use instead`);
   }
+  const cm = await plugin.call("describe_operations", { notation: "context-map" });
+  assert.equal(cm.structured?.engine, true, "context-map: an engine");
+  assert.deepEqual(cm.structured?.layoutModes, ["tidy", "redraw"], "context-map: its layout modes");
+  assert.match(cm.text, /^connect\s+pattern\*/m, "context-map: the ops table");
+  assert.match(cm.text, /context-map-edit\/rule/, "context-map: its refusal codes");
+  assert.ok(!/edit_process|get_process_outline|layout_process/.test(cm.text), "context-map: local tool words");
 });
 
 // ── DMN ─────────────────────────────────────────────────────────────────────

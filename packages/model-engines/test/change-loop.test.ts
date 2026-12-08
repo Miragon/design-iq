@@ -491,6 +491,31 @@ test("an added WARN is a [design-iq] line, unless the engine reports its rule fa
   assert.deepEqual(own.change.warnings, []);
 });
 
+test("an engine's own warnings come first, in its words, and the gate's lines for other rules follow", async () => {
+  const self = [{ op: "relate", id: "rel_self", from: "ctx_payments", to: "ctx_payments" }];
+  const said = "no-self-relationship: rel_self: a context related to itself";
+  const base = toy(["context-map/semantics"]);
+  const wording: ModelEngine = {
+    ...base,
+    apply: async (text, ops, ctx) => {
+      const out = await base.apply(text, ops, ctx);
+      return { ...out, report: { ...out.report, warnings: [said] } };
+    },
+  };
+  const own = await editModel(memoryIo(map()), PATH, self, { registry: { "context-map": wording }, words: WORDS });
+  assert.ok(own.ok && own.written);
+  assert.deepEqual(own.change.warnings, [said], "the engine's line, and none of the gate's for its own rules");
+  const both = await editModel(memoryIo(map()), PATH, self, {
+    registry: { "context-map": { ...wording, catalog: { ...wording.catalog, ownRules: [] } } },
+    words: WORDS,
+  });
+  assert.ok(both.ok && both.written);
+  assert.deepEqual(both.change.warnings, [
+    said,
+    '[design-iq] context-map/semantics: relationship "rel_self": Connects a context to itself. (no-self-relationship)',
+  ]);
+});
+
 test("the listed models and the models folder reach checkModel: a board node naming where a model was is refs/stale-path", async () => {
   const io = memoryIo(board(), {
     refs: {

@@ -79,7 +79,8 @@ export function editToolDescriptions(edit: readonly string[]): {
   return {
     edit_model:
       "designIQ: change a model with operations on its element ids (get_outline lists them) instead of " +
-      `rewriting its file; in this version ${changed} (describe_operations lists the operations). One ` +
+      `rewriting its file; in this version ${changed} (call describe_operations once per notation before its ` +
+      "first edit). One " +
       "transaction: refused as a whole when an operation fails or the change adds a validation error (unless " +
       "lint is 'warn'); a file changed meanwhile gets the operations applied again (baseVersion makes it a " +
       "conflict). The answer lists what changed and the save's findings, never the file. " +
@@ -89,10 +90,10 @@ export function editToolDescriptions(edit: readonly string[]): {
       "layout modes; for another notation, what changes it instead (edit_text, the modeler).",
     layout_model:
       `designIQ: lay out a model's diagram (${changed}, in the modes describe_operations names); only the ` +
-      "geometry changes. 'tidy' keeps the drawing and only removes overlaps and small gaps; 'redraw' draws it " +
-      "anew (colours and ids survive, positions do not): only when asked, or for a model built from scratch; " +
-      "'repair' moves nothing that has a place and only draws, routes or seats what has none. edit_model lays " +
-      "out what it changes itself. Saved like edit_model.",
+      "geometry changes. 'tidy' keeps the drawing and removes overlaps (a BPMN process's small gaps too); " +
+      "'redraw' draws it anew (colours and ids survive, positions do not): only when asked, or for a model " +
+      "built from scratch; 'repair' moves nothing that has a place and only draws, routes or seats what has " +
+      "none. edit_model lays out what it changes itself. Saved like edit_model.",
   };
 }
 
