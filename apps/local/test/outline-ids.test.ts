@@ -532,3 +532,60 @@ test("validate sanitizes only the findings it returns, and answers as if it had 
   );
   assert.ok(count.searches <= DIAGNOSTICS_CAP, `one file: ${count.searches} findings searched for outline ids`);
 });
+
+// ── ids that are no strings ─────────────────────────────────────────────────
+
+test("an id that is no string is no outline id: validate answers, and no finding keeps one", async () => {
+  // the JSON notations' extractors pass a file's raw id on, so a number or an array reaches the graph; the old
+  // sanitizer threw on such an id (validate failed with a TypeError), the one case where the ids kept change
+  const json = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
+  const team = (id: unknown) => ({
+    id,
+    type: "stream-aligned",
+    label: "Team",
+    position: { x: 0, y: 0 },
+    size: { width: 100, height: 60 },
+  });
+  const step = (id: unknown) => ({
+    id,
+    elementType: "step",
+    name: "Step",
+    bounds: { x: 0, y: 0, width: 100, height: 60 },
+  });
+  const files: Record<string, [string, string]> = {
+    "processes/teams.tt": [
+      json({ version: 3, title: "Teams", nodes: [team("team-a"), team(5), team(["1"])], interactions: [], flows: [] }),
+      "team-a",
+    ],
+    "processes/chain.vc.json": [
+      json({
+        schemaVersion: 1,
+        meta: { name: "Chain" },
+        elements: [step("step-a"), step(7), step(["1"])],
+        connections: [],
+      }),
+      "step-a",
+    ],
+  };
+  const worker = new WorkerRunner();
+  const offThread = idsReader((path, text) => worker.graphIds(path, text), { threshold: 0 });
+  try {
+    for (const [path, [text, id]] of Object.entries(files)) {
+      const graph = extractModelGraph(path, text);
+      assert.ok(
+        graph?.nodes.some((n) => typeof n.id !== "string"),
+        `${path}: precondition, its graph carries an id that is no string`,
+      );
+      assert.deepStrictEqual([...idsOf(path, text)], [id], `${path}: its outline ids, read here`);
+      assert.deepStrictEqual([...(await offThread(path, text))], [id], `${path}: its outline ids, read in the worker`);
+    }
+  } finally {
+    await worker.close();
+  }
+  const ctx = contextFor(makeRepo(Object.fromEntries(Object.entries(files).map(([path, [text]]) => [path, text]))));
+  const out = await validateModels(ctx, { cap: 1_000 });
+  assert.ok(out.errors > 0, "the schema checks find the ids");
+  for (const d of out.diagnostics) {
+    for (const e of d.elements) assert.equal(typeof e, "string", `${d.file} ${d.ruleId}: an element kept is a string`);
+  }
+});

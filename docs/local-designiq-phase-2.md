@@ -1008,7 +1008,10 @@ and change. The sanitizer finds an id with `indexOf` and the same word bounds, 1
 and the sanitizer to the code they replace over the kit's fixtures, the outline-leak files and
 their CRLF and cut copies (more than 10,000 findings) and 20,000 seeded messages, and an edit, a
 dry run, a tidy, a validate and two saves of a board over the threshold answer the same with the
-worker as without. `server-thread.test.ts` pins it without a time bound: under Node's CPU profiler
+worker as without. One case changes on purpose: an id that is no string (a JSON notation's
+extractor passes a file's raw id on, so a Team Topology or a Value Chain can carry a number or an
+array as an id). The old sanitizer threw on it, so `validate` failed with a `TypeError`, and an
+array of one short string could be kept as an element; now such an id is no outline id. `server-thread.test.ts` pins it without a time bound: under Node's CPU profiler
 the server's thread holds no sample in `extractModelGraph` during an edit, a dry run and a tidy of
 a board over the threshold (904 samples of 0.1 ms before). The longest ping through local's stdio
 server per call, before / after (the probe, at a load of 0.5 to 1.5 before and 1 to 5 after):

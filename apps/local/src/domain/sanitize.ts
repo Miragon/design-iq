@@ -277,14 +277,18 @@ export function outlineIds(
   );
 }
 
-/** outlineIds of a graph given by its ids alone (@designiq/model-engines GraphIds, as the store's worker reads them) */
+/**
+ * outlineIds of a graph given by its ids alone (@designiq/model-engines GraphIds, as the store's worker reads them).
+ * Strings only: the JSON notations' extractors pass a file's raw id on, so a number or an array can reach the
+ * graph, and such an id is none the outline shows
+ */
 export function outlineIdsOf(
-  graph: { notation?: string; nodes: readonly string[]; edges: readonly string[] } | undefined,
+  graph: { notation?: string; nodes: readonly unknown[]; edges: readonly unknown[] } | undefined,
 ): Set<string> {
   const ids = new Set<string>();
   const edges = graph?.notation === "dmn" ? [] : (graph?.edges ?? []);
   for (const id of [...(graph?.nodes ?? []), ...edges]) {
-    if (id) ids.add(id);
+    if (typeof id === "string" && id !== "") ids.add(id);
   }
   return ids;
 }
