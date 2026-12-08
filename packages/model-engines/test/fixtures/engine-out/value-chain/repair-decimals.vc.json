@@ -1,0 +1,175 @@
+{
+  "connections": [
+    {
+      "connectionType": "assignment",
+      "id": "assign-q-q",
+      "source": "step-q",
+      "target": "org-q",
+      "waypoints": [
+        {
+          "x": 484,
+          "y": 100
+        },
+        {
+          "x": 495,
+          "y": 180
+        }
+      ]
+    },
+    {
+      "connectionType": "hierarchy",
+      "id": "hier-p-p1",
+      "source": "step-p",
+      "target": "step-p1",
+      "waypoints": [
+        {
+          "x": 120,
+          "y": 100
+        },
+        {
+          "x": 120,
+          "y": 150.002
+        },
+        {
+          "x": 35.1,
+          "y": 150.002
+        },
+        {
+          "x": 35.1,
+          "y": 230
+        },
+        {
+          "x": 90,
+          "y": 230
+        }
+      ]
+    },
+    {
+      "connectionType": "hierarchy",
+      "id": "hier-p-p2",
+      "source": "step-p",
+      "target": "step-p2",
+      "waypoints": [
+        {
+          "x": 120,
+          "y": 100
+        },
+        {
+          "x": 120,
+          "y": 150.002
+        },
+        {
+          "x": 35.1,
+          "y": 150.002
+        },
+        {
+          "x": 35.1,
+          "y": 330
+        },
+        {
+          "x": 90,
+          "y": 330
+        }
+      ]
+    },
+    {
+      "connectionType": "sequence",
+      "id": "seq-r-s",
+      "source": "step-r",
+      "target": "step-s",
+      "waypoints": [
+        {
+          "x": 850,
+          "y": 80
+        },
+        {
+          "x": 973,
+          "y": 98
+        }
+      ]
+    }
+  ],
+  "elements": [
+    {
+      "bounds": {
+        "height": 60,
+        "width": 130,
+        "x": 433.7,
+        "y": 180.006
+      },
+      "elementType": "orgUnit",
+      "id": "org-q",
+      "name": "org-q"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 40.125,
+        "y": 40.001
+      },
+      "elementType": "step",
+      "id": "step-p",
+      "name": "step-p"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 60.1,
+        "y": 200.002
+      },
+      "elementType": "step",
+      "id": "step-p1",
+      "name": "step-p1"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 60.1,
+        "y": 300.003
+      },
+      "elementType": "step",
+      "id": "step-p2",
+      "name": "step-p2"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 400.3,
+        "y": 40.001
+      },
+      "elementType": "step",
+      "id": "step-q",
+      "name": "step-q"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 700.1,
+        "y": 40.2
+      },
+      "elementType": "step",
+      "id": "step-r",
+      "name": "step-r"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 951.7,
+        "y": 77.35
+      },
+      "elementType": "step",
+      "id": "step-s",
+      "name": "step-s"
+    }
+  ],
+  "meta": {
+    "name": "Decimals"
+  },
+  "schemaVersion": 1
+}
