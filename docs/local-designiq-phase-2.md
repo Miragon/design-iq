@@ -855,7 +855,8 @@ texts, the browser round trips and Windows were counted.
 seam in one worker thread, `src/worker/change-worker.ts`, which loads the shipped registry itself (a
 function cannot cross the thread). Both paths are in the arch rule
 `model-engines-index-starts-no-thread`, the worker's also in `model-engines-index-loads-no-engine`
-(it imports `src/engines.ts`, which nothing loads by import from `'.'` or `./node`); the worker is a
+twice: it may import `src/engines.ts`, and nothing in `src/` may import it, so neither `'.'` nor
+`./node` loads an engine through it (depcruise checks direct edges only); the worker is a
 further bundle entry of `apps/local/scripts/build-mcpb.ts` (`server/change-worker.js`, in the
 `.mcpb` and the plugin zip) and `packages/model-engines/test/entries.test.ts` holds it next to its
 runner. They live in a folder of their own beside `src/bpmn/`, since the runner serves no BPMN. It

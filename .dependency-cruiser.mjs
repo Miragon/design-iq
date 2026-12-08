@@ -312,15 +312,16 @@ export default {
         "the DMN analysis) are the ./engines entry (src/engines.ts), the only module that imports an engine " +
         "folder. Nothing else in src imports engines.ts or an engine folder but the change worker " +
         "(src/worker/change-worker.ts), a thread's entry that WorkerRunner (./node) starts by URL with its " +
-        "first task, never by import; depcruise checks direct edges, so core/, bpmn/, kit/, " +
-        "worker/runner.ts, index.ts and node.ts stay clear of both.",
+        "first task, and nothing in src imports the change worker: depcruise checks direct edges, so an " +
+        "import of it would load every engine into ./node unseen. core/, bpmn/, kit/, worker/runner.ts, " +
+        "index.ts and node.ts stay clear of all three.",
       from: {
         path: "^packages/model-engines/src/",
         pathNot:
           "^packages/model-engines/src/(engines\\.ts$|worker/change-worker\\.ts$|(context-map|board|value-chain|team-topology|dmn)/)",
       },
       to: {
-        path: "^packages/model-engines/src/(engines\\.ts$|(context-map|board|value-chain|team-topology|dmn)/)",
+        path: "^packages/model-engines/src/(engines\\.ts$|worker/change-worker\\.ts$|(context-map|board|value-chain|team-topology|dmn)/)",
       },
     },
     {
