@@ -65,6 +65,35 @@ test("RectIndex answers rects whose grid cells lie past a safe integer, without 
   });
 });
 
+test("RectIndex answers a rect with no row of cells (a negative height beside a huge width) without walking its columns", () => {
+  // a board file may hold such a note; its cells from left to right once had an empty column each, walked one by one
+  const out = inChild(`
+    import { RectIndex } from ${JSON.stringify(GEOMETRY)};
+    const index = new RectIndex();
+    index.add({ x: 0, y: 0, width: 240, height: 96 }, "near");
+    index.add({ x: 100, y: 1000, width: 1e15, height: -600 }, "flat");
+    index.add({ x: 1000, y: 100, width: -600, height: 1e15 }, "thin");
+    const all = (r, margin) => index.all(r, margin).map((h) => h.value);
+    process.stderr.write(JSON.stringify({
+      flat: all({ x: 0, y: 0, width: 1e15, height: -600 }),
+      flatFirst: index.first({ x: 0, y: 0, width: 1e15, height: -600 })?.value ?? null,
+      thin: all({ x: 0, y: 0, width: -600, height: 1e15 }),
+      shrunk: all({ x: 10, y: 10, width: 1e15, height: 100 }, -600),
+      near: all({ x: 10, y: 10, width: 10, height: 10 }),
+      large: all({ x: -5000, y: -5000, width: 2e6, height: 2e6 }),
+    }));
+  `);
+  assert.deepEqual(out, {
+    // under no cell, so a walk meets neither; a query too large for the finest grid checks them, as it checks every rect
+    flat: [],
+    flatFirst: null,
+    thin: [],
+    shrunk: [],
+    near: ["near"],
+    large: ["near", "flat", "thin"],
+  });
+});
+
 // ── RectIndex against the index it replaced ─────────────────────────────────
 
 /** the old index's cell size, and the most cells it filed one rect under */

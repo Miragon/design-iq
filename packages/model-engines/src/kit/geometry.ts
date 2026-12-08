@@ -134,8 +134,8 @@ interface Grid {
  * than MAX_CELLS cells of the finest grid walks the first grid where it covers
  * at most MAX_CELLS instead, where the rects of the finer grids are filed too
  * from the first such query on. So no query walks more than MAX_CELLS cells of
- * a grid, and a grid that holds fewer rects than the cells a query covers there
- * is scanned instead.
+ * a grid (nor the columns of a span with no row), and a grid that holds fewer
+ * rects than the cells a query covers there is scanned instead.
  *
  * A rect whose cells a double cannot count one by one (a cell number past a safe
  * integer, where `x++` stays where it is), or that no grid takes, is filed under
@@ -177,8 +177,9 @@ export class RectIndex<T> {
   /**
    * the cells of `size` from `left` to `right` and from `top` to `bottom`, kept
    * in #x0 to #y1; answers how many (a negative width or height may give none,
-   * or a product of two negative counts), or NaN where a cell number is past a
-   * safe integer
+   * or a product of two negative counts: a span with no column or no row, which
+   * #file and #walk pass over at once, however many rows or columns it has), or
+   * NaN where a cell number is past a safe integer
    */
   #span(left: number, top: number, right: number, bottom: number, size: number): number {
     const x0 = Math.floor(left / size);
@@ -205,8 +206,9 @@ export class RectIndex<T> {
     return this.#span(r.x, r.y, r.x + r.width, r.y + r.height, size);
   }
 
-  /** files rect `i` in `cells` under the cells of the last #span */
+  /** files rect `i` in `cells` under the cells of the last #span: none where it has no column or no row */
   #file(cells: CellMap, i: number): void {
+    if (this.#x1 < this.#x0 || this.#y1 < this.#y0) return;
     for (let x = this.#x0; x <= this.#x1; x++) {
       for (let y = this.#y0; y <= this.#y1; y++) {
         const key = cellKey(x, y);
@@ -280,9 +282,9 @@ export class RectIndex<T> {
     } else if (!found.has(i) && overlaps(this.#query, this.#items[i]!.rect, this.#margin)) found.add(i);
   }
 
-  /** checks every rect in `cells` under the cells of the last #span */
+  /** checks every rect in `cells` under the cells of the last #span: none where it has no column or no row */
   #walk(cells: CellMap): void {
-    if (cells.size === 0) return;
+    if (cells.size === 0 || this.#x1 < this.#x0 || this.#y1 < this.#y0) return;
     for (let x = this.#x0; x <= this.#x1; x++) {
       for (let y = this.#y0; y <= this.#y1; y++) {
         const cell = cells.get(cellKey(x, y));

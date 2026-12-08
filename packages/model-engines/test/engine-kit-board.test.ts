@@ -16,6 +16,7 @@
  * A failing assertion names the fixture, the op or the id, never a canary.
  */
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -892,6 +893,45 @@ test("a new member grows its group, and the group pushes its neighbours out of i
     ["n_g"],
     "the group that grew, which the caller can move",
   );
+});
+
+test("a group that grows and pushes a neighbour answers at once beside a note of a negative height and a huge width", () => {
+  // in a child process the test stops: the push's grid of siblings once walked the columns of such a note's cells one
+  // by one, each of them with no row (a board file may hold the note, the strict reader takes any finite size)
+  const text = board({
+    n_g: group("G", 0, 0, 640, 420),
+    n_m: note(32, 64, "Member", { parent: "n_g" }),
+    n_right: note(720, 0, "Right"),
+    n_flat: note(0, 2_000, "Flat", { width: 1e15, height: -600 }),
+  });
+  const ops = [
+    { op: "add", kind: "note", text: "Third", in: "n_g" },
+    { op: "add", kind: "note", text: "Fourth", in: "n_g" },
+  ];
+  const engine = JSON.stringify(new URL("../src/board/engine.ts", import.meta.url).href);
+  const child = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "--eval",
+      `
+      const { boardEngine } = await import(${engine});
+      const ctx = { path: ${JSON.stringify(PATH)}, words: ${JSON.stringify(KIT_WORDS)} };
+      const out = await boardEngine.apply(${JSON.stringify(text)}, ${JSON.stringify(ops)}, ctx);
+      process.stderr.write(JSON.stringify(out.report.format));
+      `,
+    ],
+    { encoding: "utf8", timeout: 20_000 },
+  );
+  assert.equal(child.signal, null, "the child answered within 20 s");
+  assert.equal(child.status, 0, `the child ran to its end: ${child.stderr}`);
+  assert.deepEqual(JSON.parse(child.stderr.trimEnd().split("\n").at(-1)!), [
+    "placed n_note_third in n_g, in its next cell",
+    "grew n_g to hold n_note_third",
+    "placed n_note_fourth in n_g, in its next cell",
+    "grew n_g to hold n_note_fourth",
+    "moved n_right right to make room for n_g",
+  ]);
 });
 
 test("a neighbour hint in a group keeps out of its padding; near takes the first side free: right, below, left, above", async () => {
