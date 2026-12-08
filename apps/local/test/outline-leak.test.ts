@@ -11,7 +11,6 @@
  * failure names the fixture and the view, never a canary.
  */
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { test } from "node:test";
@@ -29,15 +28,22 @@ import { utf8Bytes } from "../src/domain/outline/budget.ts";
 import { outline } from "../src/domain/outline/index.ts";
 import { OUTLINE_BUDGET, type OutlineResult, type OutlineView, SECTION_PAGE } from "../src/domain/outline/types.ts";
 import { contextFor, makeRepo } from "./fixtures.ts";
+import {
+  boardWithCanaries,
+  BROKEN_DOCUMENTS,
+  canaries,
+  CANARY_DOCUMENTS,
+  type Case,
+  contextMapWithCanaries,
+  dmnWithCanaries,
+  json,
+  largeCases,
+  markdownWithCanaries,
+  teamTopologyForEngine,
+  valueChainWithCanaries,
+} from "./leak-models.ts";
 
 const REPO = join(import.meta.dirname, "..", "..", "..");
-
-interface Case {
-  readonly name: string;
-  readonly notation: string;
-  readonly path: string;
-  readonly text: string;
-}
 
 const SYNTAX = [
   "<dmn:",
@@ -255,385 +261,12 @@ test("the repository's other fixtures of every notation outline cleanly", () => 
 
 // ── canaries ────────────────────────────────────────────────────────────────
 
-/** `n` random canaries, never printed */
-const canaries = (n: number): string[] => Array.from({ length: n }, () => `cnry${randomBytes(8).toString("hex")}`);
-
 function noCanary(c: Case, planted: readonly string[], exempt?: (view: OutlineView, canary: string) => boolean) {
   return (view: OutlineView, result: OutlineResult): string[] => {
     const text = result.ok ? result.text : result.message;
     return planted.flatMap((canary, index) =>
       text.includes(canary) && !exempt?.(view, canary) ? [`${label(c, view)}: canary #${index} leaked`] : [],
     );
-  };
-}
-
-function dmnWithCanaries(k: string[]): string {
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<!-- ${k[0]} -->
-<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" xmlns:dmndi="https://www.omg.org/spec/DMN/20191111/DMNDI/" xmlns:dc="http://www.omg.org/spec/DMN/20180521/DC/" xmlns:di="http://www.omg.org/spec/DMN/20180521/DI/" xmlns:camunda="http://camunda.org/schema/1.0/dmn" id="Definitions_discount" name="Discount" namespace="http://example.com/${k[1]}" exporter="${k[2]}" exporterVersion="${k[3]}">
-  <extensionElements><camunda:meta value="${k[4]}">${k[5]}</camunda:meta></extensionElements>
-  <inputData id="InputData_amount" name="Amount" camunda:note="${k[6]}">
-    <variable id="Variable_${k[7]}" name="amount" typeRef="number" />
-  </inputData>
-  <knowledgeSource id="Source_1" name="${k[8]}"><type>${k[25]}</type></knowledgeSource>
-  <textAnnotation id="Annotation_1"><text>${k[9]}</text></textAnnotation>
-  <decision id="discount" name="Discount" camunda:versionTag="${k[10]}">
-    <extensionElements><camunda:property name="x" value="${k[11]}" /></extensionElements>
-    <variable id="Variable_discount" name="discount" typeRef="number" />
-    <informationRequirement id="IR_${k[12]}"><requiredInput href="#InputData_amount" /></informationRequirement>
-    <authorityRequirement id="AR_${k[26]}"><requiredAuthority href="#Source_1" /></authorityRequirement>
-    <!-- ${k[13]} -->
-    <decisionTable id="Table_${k[14]}" hitPolicy="FIRST" outputLabel="${k[15]}">
-      <input id="Input_amount" label="Amount" camunda:inputVariable="${k[16]}">
-        <inputExpression id="InputExpression_${k[17]}" typeRef="number"><text>amount</text></inputExpression>
-      </input>
-      <output id="Output_discount" name="discount" label="Discount" typeRef="number" />
-      <rule id="Rule_big">
-        <description>Big orders get ten percent</description>
-        <inputEntry id="UnaryTests_${k[18]}"><text>&gt;= 100</text></inputEntry>
-        <outputEntry id="LiteralExpression_${k[19]}"><text>0.1</text></outputEntry>
-        <annotationEntry><text>${k[20]}</text></annotationEntry>
-      </rule>
-      <rule id="Rule_rest">
-        <inputEntry id="UnaryTests_rest"><text>-</text></inputEntry>
-        <outputEntry id="LiteralExpression_rest"><text>0</text></outputEntry>
-      </rule>
-    </decisionTable>
-  </decision>
-  <dmndi:DMNDI>
-    <dmndi:DMNDiagram id="Diagram_${k[21]}" name="${k[22]}">
-      <dmndi:DMNShape id="Shape_${k[23]}" dmnElementRef="discount"><dc:Bounds height="80" width="180" x="160" y="100" /></dmndi:DMNShape>
-      <dmndi:DMNEdge id="Edge_${k[24]}" dmnElementRef="IR_${k[12]}"><di:waypoint x="1" y="2" /><di:waypoint x="3" y="4" /></dmndi:DMNEdge>
-    </dmndi:DMNDiagram>
-  </dmndi:DMNDI>
-</definitions>
-`;
-}
-
-function wardleyWithCanaries(k: string[]): string {
-  return `// ${k[0]}
-title Canary Map
-/* ${k[1]}
-   ${k[2]} */
-evolution ${k[3]}->Custom->Product->Commodity
-y-axis ${k[4]}->Hidden->Visible
-url Docs [https://example.com/${k[5]}]
-anchor User [0.95, 0.6] // ${k[6]}
-component Tea [0.63, 0.81] (build) /* ${k[7]} */
-component Kettle [0.43, 0.35] label [10, 20] // ${k[8]}
-component Docs Site [0.5, 0.5] url(Docs)
-pipeline Kettle [0.3, 0.65]
-evolve Kettle 0.62 // ${k[9]}
-note Standards matter [0.2, 0.3] // ${k[10]}
-annotation 1 [[0.4, 0.3], [0.5, 0.6]] Watch the kettle // ${k[11]}
-annotations [0.97, 0.7]
-pioneers [0.98, 0.05, 0.75, 0.3]
-line [[0.2, 0.2], [0.3, 0.35]] (dashed) // ${k[12]}
-size [1440, 900]
-style ${k[13]}
-${k[14]} is no statement at all
-User -> Tea // ${k[15]}
-Tea -> Kettle; boils /* ${k[16]} */
-Tea -> ${k[17]}
-`;
-}
-
-function stormWithCanaries(k: string[]): string {
-  return `// ${k[0]}
-title Canary Board
-style ${k[1]}
-level process
-/* ${k[2]} */
-event Order Placed [620, 300] // ${k[3]}
-command Place Order [240, 300] (color #ffcc00) /* ${k[4]} */
-actor Customer [80, 300] (on Place Order)
-note Remember this [80, 80] (size 200x100) // ${k[5]}
-line [[0, 0], [10, 10]] // ${k[6]}
-${k[7]} unknown words
-Customer -> Place Order // ${k[8]}
-Place Order -> Order Placed; places
-Place Order -> ${k[9]}
-/* a comment
-${k[10]}
-over lines */
-hotspot Late payment? [700, 500]
-`;
-}
-
-const json = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
-
-function teamTopologyWithCanaries(k: string[]): string {
-  return json({
-    version: 3,
-    title: "Canary topology",
-    $comment: k[0],
-    nodes: [
-      {
-        id: "team_a",
-        type: "stream-aligned",
-        label: "Checkout",
-        position: { x: 1, y: 2, [k[1]!]: 3 },
-        size: { width: 10, height: 10 },
-        fill: k[2],
-        stroke: k[3],
-        description: "Owns checkout.",
-      },
-      {
-        id: "team_b",
-        type: "platform",
-        label: "Platform",
-        position: { x: 5, y: 6 },
-        size: { width: 10, height: 10 },
-        "x-foreign": k[4],
-      },
-    ],
-    interactions: [
-      { id: "int_ab", mode: "x-as-a-service", position: { x: 3, y: 3 }, size: { width: 5, height: 5 }, fill: k[5] },
-    ],
-    flows: [
-      {
-        id: "flow_1",
-        label: "Flow of change",
-        position: { x: 0, y: 0 },
-        size: { width: 1, height: 1 },
-        extra: { note: k[6] },
-      },
-    ],
-    annotations: [
-      { id: "ann_1", text: "Visible note", position: { x: 0, y: 0 }, size: { width: 1, height: 1 }, attachedTo: k[7] },
-      { id: "ann_2", text: "On a team", position: { x: 0, y: 0 }, size: { width: 1, height: 1 }, attachedTo: "team_a" },
-    ],
-    [k[8]!]: { nested: k[9] },
-  });
-}
-
-/**
- * teamTopologyWithCanaries as the Team Topology engine reads it (G2): the same slots, a canary as
- * a key inside a position among them, but its fill and stroke canaries in foreign fields (no canary
- * is a hex colour, and the schema model refuses any other) and its geometry a topology every layout
- * mode lays out: a stream-aligned team over a platform, an x-as-a-service seated on the two, a flow
- * above and two notes beside them
- */
-function teamTopologyForEngine(k: string[]): string {
-  return json({
-    version: 3,
-    title: "Canary topology",
-    $comment: k[0],
-    nodes: [
-      {
-        id: "team_a",
-        type: "stream-aligned",
-        label: "Checkout",
-        position: { x: 240, y: 200, [k[1]!]: 3 },
-        size: { width: 240, height: 96 },
-        "x-fill": k[2],
-        "x-stroke": k[3],
-        description: "Owns checkout.",
-      },
-      {
-        id: "team_b",
-        type: "platform",
-        label: "Platform",
-        position: { x: 240, y: 350 },
-        size: { width: 380, height: 130 },
-        "x-foreign": k[4],
-      },
-    ],
-    interactions: [
-      {
-        id: "int_ab",
-        mode: "x-as-a-service",
-        position: { x: 316, y: 284 },
-        size: { width: 88, height: 78 },
-        "x-fill": k[5],
-      },
-    ],
-    flows: [
-      {
-        id: "flow_1",
-        label: "Flow of change",
-        position: { x: 240, y: 82 },
-        size: { width: 520, height: 64 },
-        extra: { note: k[6] },
-      },
-    ],
-    annotations: [
-      {
-        id: "ann_1",
-        text: "Visible note",
-        position: { x: 660, y: 200 },
-        size: { width: 200, height: 64 },
-        attachedTo: k[7],
-      },
-      {
-        id: "ann_2",
-        text: "On a team",
-        position: { x: 660, y: 290 },
-        size: { width: 200, height: 64 },
-        attachedTo: "team_a",
-      },
-    ],
-    [k[8]!]: { nested: k[9] },
-  });
-}
-
-function contextMapWithCanaries(k: string[]): string {
-  return json({
-    version: 1,
-    title: "Canary map",
-    author: k[0],
-    contexts: [
-      {
-        id: "ctx_a",
-        label: "Orders",
-        position: { x: 1, y: 2, note: k[1] },
-        size: { width: 3, height: 4 },
-        subdomainType: "core",
-        color: k[2],
-      },
-      {
-        id: "ctx_b",
-        label: "Billing",
-        position: { x: 5, y: 6 },
-        size: { width: 3, height: 4 },
-        subdomainType: "generic",
-        [k[3]!]: true,
-      },
-    ],
-    relationships: [
-      {
-        id: "rel_ab",
-        from: "ctx_a",
-        to: "ctx_b",
-        pattern: "customer-supplier",
-        upstreamRoles: ["OHS"],
-        waypoints: [{ x: 1, y: 2, tag: k[4] }],
-        routing: k[5],
-      },
-    ],
-  });
-}
-
-/**
- * a value chain the schema model reads (an edit and the layouts answer on it), canaries in a
- * connection's, an element's and the document's foreign keys, the document's meta and a step's
- * link, which no outline shows
- */
-function valueChainWithCanaries(k: string[]): string {
-  return json({
-    connections: [
-      {
-        connectionType: "sequence",
-        id: "seq-1",
-        source: "step-a",
-        target: "step-b",
-        waypoints: [
-          { x: 1, y: 2 },
-          { x: 3, y: 4 },
-        ],
-        style: k[0],
-      },
-    ],
-    elements: [
-      {
-        bounds: { height: 60, width: 130, x: 615, y: 200 },
-        elementType: "step",
-        id: "step-a",
-        name: "Order",
-        link: k[1],
-      },
-      {
-        bounds: { height: 60, width: 130, x: 15, y: 20 },
-        elementType: "step",
-        id: "step-b",
-        name: "Deliver",
-        fill: k[2],
-      },
-    ],
-    meta: { name: "Canary chain", author: k[3] },
-    schemaVersion: 1,
-    [k[4]!]: k[5],
-  });
-}
-
-function boardWithCanaries(k: string[]): string {
-  const lines = [
-    { format: "structured-model", meta: { title: "Canary board", version: 1, owner: k[0] }, version: 1 },
-    {
-      id: "e_1",
-      kind: "edge",
-      label: "shows",
-      source: "n_model",
-      sourceHandle: "right",
-      target: "n_note",
-      color: k[1],
-    },
-    { id: "g_1", kind: "node", text: "Discovery", type: "group", x: 0, y: 0, width: 800, height: 600, z: k[2] },
-    {
-      id: "n_model",
-      kind: "node",
-      type: "model",
-      file: "processes/order.bpmn",
-      parent: "g_1",
-      x: 10,
-      y: 20,
-      width: 300,
-      height: 200,
-      z: "a",
-    },
-    {
-      id: "n_note",
-      kind: "node",
-      type: "text",
-      text: "A visible note",
-      x: 400,
-      y: 20,
-      width: 200,
-      height: 100,
-      z: "b",
-      [k[3]!]: "x",
-    },
-    { id: "n_odd", kind: "comment", text: k[4] },
-    // keys the outline does not show for the node's type: it names a note by its text, a model node and an image by their file
-    {
-      id: "n_note_file",
-      kind: "node",
-      type: "text",
-      text: "Filed",
-      file: k[5],
-      x: 0,
-      y: 700,
-      width: 200,
-      height: 100,
-      z: "c",
-    },
-    { id: "n_model_text", kind: "node", type: "model", text: k[6], x: 300, y: 700, width: 200, height: 100, z: "d" },
-    { id: "n_image_text", kind: "node", type: "image", text: k[7], x: 600, y: 700, width: 200, height: 100, z: "e" },
-  ];
-  return `${lines.map((line) => JSON.stringify(line)).join("\n")}\n`;
-}
-
-function markdownWithCanaries(k: string[]): { text: string; sectionOf: Map<string, string> } {
-  const text = `# Canary guide
-<!-- ${k[0]} -->
-Intro text.
-
-## Install
-Run the thing. ${k[1]}
-
-## Diagram
-\`\`\`mermaid
-flowchart LR
-  A --> ${k[2]}
-\`\`\`
-`;
-  return {
-    text,
-    sectionOf: new Map([
-      [k[0]!, "s1"],
-      [k[1]!, "s2"],
-      [k[2]!, "s3"],
-    ]),
   };
 }
 
@@ -655,14 +288,7 @@ test("canaries in comments, DI, extension elements and unused attributes never r
       shown: new Set(shown.map((i) => k[i]!)),
     });
   };
-  // k[8] names the knowledge source, which the outline shows by its name
-  make("dmn", "processes/discount.dmn", dmnWithCanaries, 27, [8]);
-  make("wardley", "maps/canary.owm", wardleyWithCanaries, 18);
-  make("event-storming", "boards/canary.storm", stormWithCanaries, 11);
-  make("team-topology", "teams/canary.tt", teamTopologyWithCanaries, 10);
-  make("context-map", "maps/canary.cm.json", contextMapWithCanaries, 6);
-  make("value-chain", "chains/canary.vc.json", valueChainWithCanaries, 6);
-  make("board", "boards/canary.board", boardWithCanaries, 8);
+  for (const d of CANARY_DOCUMENTS) make(d.notation, d.path, d.build, d.n, d.shown);
   for (const { c, k, shown } of planted) {
     const overview = outline({ notation: c.notation, path: c.path, text: c.text, view: { kind: "overview" } });
     assert.ok(overview.ok, `${c.name}: the overview reads`);
@@ -825,48 +451,7 @@ test("a file broken on the canary's line is refused with a rule and a line, neve
     const k = canaries(n);
     broken.push({ c: { name: `broken ${notation}`, notation, path, text: build(k) }, k, unreadable });
   };
-  make("team-topology", "teams/broken.tt", (k) => `{\n  "version": 3,\n  "title": ${k[0]}\n}\n`, 1);
-  make(
-    "context-map",
-    "maps/broken.cm.json",
-    (k) => `{"version": 1, "contexts": [{"id": "a", "label": "${k[0]}" ${k[1]}]}`,
-    2,
-  );
-  make("value-chain", "chains/broken.vc.json", (k) => `{"elements": [{"id": "${k[0]}"}], ${k[1]}`, 2);
-  make("value-chain", "chains/truncated.vc.json", (k) => `{"elements": [{"id": "${k[0]}"`, 1);
-  make(
-    "dmn",
-    "processes/broken.dmn",
-    (k) =>
-      `<?xml version="1.0"?>\n<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/">\n  <decision id="d" ${k[0]}>\n</definitions>\n`,
-    1,
-  );
-  make("dmn", "processes/mismatch.dmn", (k) => `<definitions><decision id="d"></${k[0]}></definitions>`, 1);
-  make("dmn", "processes/not-dmn.dmn", (k) => `<other name="${k[0]}" />`, 1);
-  make("team-topology", "teams/array.tt", (k) => `["${k[0]}"]`, 1);
-  // lenient readers: such a line is skipped, the rest outlines
-  make(
-    "board",
-    "boards/broken.board",
-    (k) =>
-      `{"format":"structured-model","meta":{"title":"B","version":1},"version":1}\n{"id": ${k[0]}}\n{"id":"n_a","kind":"node","type":"text","text":"ok","x":0,"y":0,"width":1,"height":1,"z":"a"}\n`,
-    1,
-    false,
-  );
-  make(
-    "wardley",
-    "maps/broken.owm",
-    (k) => `title Broken\ncomponent ${k[0]} [0.5\ncomponent Fine [0.4, 0.4]\n`,
-    1,
-    false,
-  );
-  make(
-    "event-storming",
-    "boards/broken.storm",
-    (k) => `title Broken\nevent ${k[0]} [12, oops\nevent Fine [1, 2]\n`,
-    1,
-    false,
-  );
+  for (const d of BROKEN_DOCUMENTS) make(d.notation, d.path, d.build, d.n, d.unreadable);
   for (const { c, k, unreadable } of broken) {
     const result = outline({ notation: c.notation, path: c.path, text: c.text, view: { kind: "overview" } });
     if (unreadable) {
@@ -883,155 +468,6 @@ test("a file broken on the canary's line is refused with a rule and a line, neve
 });
 
 // ── large models ────────────────────────────────────────────────────────────
-
-const words = (i: number): string => `Element number ${i} with a reasonably long name`;
-const longText = (i: number): string => `Description ${i}: ${"lorem ipsum dolor sit amet ".repeat(30)}`;
-
-function largeCases(): Case[] {
-  const n = 400;
-  const range = Array.from({ length: n }, (_, i) => i);
-  const wardley = [
-    "title Large map",
-    ...range.map(
-      (i) => `component ${words(i)} [${(0.1 + (i % 80) / 100).toFixed(2)}, ${(0.05 + (i % 90) / 100).toFixed(2)}]`,
-    ),
-    ...range.slice(1).map((i) => `${words(i - 1)} -> ${words(i)}`),
-    ...range.slice(0, 60).map((i) => `annotation ${i + 1} [0.5, 0.5] ${longText(i)}`),
-  ].join("\n");
-  const storm = [
-    "title Large board",
-    ...range.map(
-      (i) => `${["event", "command", "policy", "aggregate"][i % 4]} ${words(i)} [${i * 10}, ${(i % 7) * 50}]`,
-    ),
-    ...range.slice(1).map((i) => `${words(i - 1)} -> ${words(i)}`),
-  ].join("\n");
-  const rules = range
-    .map(
-      (i) => `      <rule id="Rule_${i}">
-        <description>${longText(i)}</description>
-        <inputEntry id="In_${i}_a"><text>&gt;= ${i}</text></inputEntry>
-        <inputEntry id="In_${i}_b"><text>"segment-${i}"</text></inputEntry>
-        <outputEntry id="Out_${i}"><text>${i / 1000}</text></outputEntry>
-      </rule>`,
-    )
-    .join("\n");
-  const dmn = `<?xml version="1.0" encoding="UTF-8"?>
-<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="Definitions_large" name="Large" namespace="http://example.com/large">
-  <decision id="large" name="Large">
-    <decisionTable id="Table_large" hitPolicy="FIRST">
-      <input id="Input_amount" label="Amount"><inputExpression id="IE_a" typeRef="number"><text>amount</text></inputExpression></input>
-      <input id="Input_segment" label="Segment"><inputExpression id="IE_b" typeRef="string"><text>segment</text></inputExpression></input>
-      <output id="Output_rate" name="rate" label="Rate" typeRef="number" />
-${rules}
-    </decisionTable>
-  </decision>
-</definitions>
-`;
-  const tt = json({
-    version: 3,
-    title: "Large topology",
-    nodes: range.map((i) => ({
-      id: `team_${i}`,
-      type: "stream-aligned",
-      label: words(i),
-      position: { x: i, y: i },
-      size: { width: 1, height: 1 },
-      description: longText(i),
-    })),
-    interactions: range.slice(0, 100).map((i) => ({
-      id: `int_${i}`,
-      mode: "collaboration",
-      label: `talks ${i}`,
-      position: { x: i, y: i },
-      size: { width: 1, height: 1 },
-    })),
-    flows: [],
-  });
-  const cm = json({
-    version: 1,
-    title: "Large context map",
-    contexts: range.map((i) => ({
-      id: `ctx_${i}`,
-      label: words(i),
-      position: { x: i, y: i },
-      size: { width: 1, height: 1 },
-      subdomainType: "core",
-      description: longText(i),
-    })),
-    relationships: range.slice(1).map((i) => ({
-      id: `rel_${i}`,
-      from: `ctx_${i - 1}`,
-      to: `ctx_${i}`,
-      pattern: "upstream-downstream",
-      label: `feeds ${i}`,
-    })),
-  });
-  const vc = json({
-    connections: range.slice(1).map((i) => ({
-      connectionType: i % 2 ? "hierarchy" : "sequence",
-      id: `c-${i}`,
-      source: `el-${Math.floor(i / 2)}`,
-      target: `el-${i}`,
-    })),
-    elements: range.map((i) => ({
-      bounds: { height: 1, width: 1, x: i, y: i },
-      elementType: "step",
-      id: `el-${i}`,
-      name: words(i),
-    })),
-    meta: { name: "Large chain" },
-    schemaVersion: 1,
-  });
-  const board = [
-    JSON.stringify({ format: "structured-model", meta: { title: "Large board", version: 1 }, version: 1 }),
-    ...range.map((i) =>
-      JSON.stringify(
-        i % 3 === 0
-          ? {
-              id: `n_${String(i).padStart(4, "0")}`,
-              kind: "node",
-              type: "text",
-              text: longText(i),
-              x: i,
-              y: i,
-              width: 1,
-              height: 1,
-              z: "a",
-            }
-          : {
-              id: `n_${String(i).padStart(4, "0")}`,
-              kind: "node",
-              type: "model",
-              file: `processes/model-${i}.bpmn`,
-              x: i,
-              y: i,
-              width: 1,
-              height: 1,
-              z: "a",
-            },
-      ),
-    ),
-    ...range.slice(1).map((i) =>
-      JSON.stringify({
-        id: `e_${i}`,
-        kind: "edge",
-        source: `n_${String(i - 1).padStart(4, "0")}`,
-        target: `n_${String(i).padStart(4, "0")}`,
-      }),
-    ),
-  ].join("\n");
-  const markdown = range.map((i) => `${"#".repeat((i % 3) + 1)} ${words(i)}\n\n${longText(i)}\n`).join("\n");
-  return [
-    { name: "large wardley", notation: "wardley", path: "maps/large.owm", text: wardley },
-    { name: "large event-storming", notation: "event-storming", path: "boards/large.storm", text: storm },
-    { name: "large dmn", notation: "dmn", path: "processes/large.dmn", text: dmn },
-    { name: "large team-topology", notation: "team-topology", path: "teams/large.tt", text: tt },
-    { name: "large context-map", notation: "context-map", path: "maps/large.cm.json", text: cm },
-    { name: "large value-chain", notation: "value-chain", path: "chains/large.vc.json", text: vc },
-    { name: "large board", notation: "board", path: "boards/large.board", text: board },
-    { name: "large markdown", notation: "markdown", path: "docs/large.md", text: markdown },
-  ];
-}
 
 test("one large model per notation: its overview is cut to the budget and says what more there is", () => {
   const found: string[] = [];

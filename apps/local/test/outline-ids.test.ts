@@ -7,10 +7,19 @@
  * a reader that fails falls back to here. The sanitizer keeps exactly the ids it
  * kept before: a differential test against a copy of the old code (idsOf,
  * outlineIds and namedIds as they were at 325a7f3) over the engine kit's fixture
- * folders, the folders the outline-leak test sweeps, every template, a CRLF copy
- * and a broken copy of each, through the reader here and through the worker, and
- * the old namedIds against the new one over every fixture's findings, messages
- * that name its ids in every neighbourhood, and random messages.
+ * folder (packages/model-engines/test/fixtures), the folders the outline-leak
+ * test sweeps, every template, the outline-leak test's own documents (its canary
+ * documents, the files it breaks on a canary's line and its large model per
+ * notation, leak-models.ts), a CRLF copy and a copy cut in half of each, through
+ * the reader here and through the worker, and the old namedIds against the new
+ * one over every such text's findings, messages that name its ids in every
+ * neighbourhood, and random messages. One text near the size cap per notation
+ * Claude edits is held to the old ids too, read here and in the worker as the
+ * server reads it (its findings are the smaller texts' kinds: the word search
+ * does not depend on a text's size). The engine kit's own subjects are built in
+ * its test files, which run in their package: K16 holds the worker's graph ids
+ * of each to the inline read there. The one case where the ids kept change on
+ * purpose, an id that is no string, has its own test at the end.
  *
  * Whether the server's own thread still reads a model graph during a change is
  * server-thread.test.ts's, on the server's CPU profile.
@@ -29,6 +38,7 @@ import { extractModelGraph } from "@designiq/notations/extract";
 import { templateFor } from "@designiq/notations/templates";
 import { checkModel } from "@miragon/design-iq-validator";
 
+import { KIT_MAX_DOC_BYTES } from "../../../packages/model-engines/test/engine-kit.ts";
 import type { RepoContext } from "../src/application/context.ts";
 import { type EditEngines, editModel, layoutModel } from "../src/application/edit-model.ts";
 import { saveModelText } from "../src/application/models.ts";
@@ -37,6 +47,17 @@ import { validateModels } from "../src/application/validate.ts";
 import { Refusal } from "../src/domain/refusal.ts";
 import { DIAGNOSTICS_CAP, sanitizeFinding } from "../src/domain/sanitize.ts";
 import { bpmnProcess, contextFor, makeRepo } from "./fixtures.ts";
+import {
+  BROKEN_DOCUMENTS,
+  canaries,
+  CANARY_DOCUMENTS,
+  type Case,
+  LARGE,
+  largeCases,
+  markdownWithCanaries,
+  teamTopologyForEngine,
+  words,
+} from "./leak-models.ts";
 
 const REPO = join(import.meta.dirname, "..", "..", "..");
 
@@ -99,8 +120,9 @@ function walk(dir: string): string[] {
 }
 
 /**
- * The engine kit's fixture folders and the folders the outline-leak test sweeps (a `.cm` web fixture under a
- * `.cm.json` path, as the kit runs it), every notation's template, and a CRLF copy and a copy cut in half of each
+ * The engine kit's fixture folder and the folders the outline-leak test sweeps (a `.cm` web fixture under a
+ * `.cm.json` path, as the kit runs it), every notation's template, the outline-leak test's canary documents, broken
+ * files and large models, and a CRLF copy and a copy cut in half of each
  */
 function texts(): Text[] {
   const dirs = [
@@ -132,7 +154,14 @@ function texts(): Text[] {
     path: `processes/kit${byId(notation)!.extensions[0]}`,
     text: templateFor(notation, "kit", "Kit")!,
   }));
-  const base = [...files, ...templates];
+  const documents: Text[] = [
+    ...CANARY_DOCUMENTS.map((d) => ({ name: `canary ${d.notation}`, path: d.path, text: d.build(canaries(d.n)) })),
+    { name: "canary team-topology for the engine", path: "teams/engine.tt", text: teamTopologyForEngine(canaries(10)) },
+    { name: "canary markdown", path: "docs/guide.md", text: markdownWithCanaries(canaries(3)).text },
+    ...BROKEN_DOCUMENTS.map((d) => ({ name: `broken ${d.path}`, path: d.path, text: d.build(canaries(d.n)) })),
+    ...largeCases(),
+  ];
+  const base = [...files, ...templates, ...documents];
   for (const notation of ["bpmn", "dmn", "context-map", "board", "value-chain", "team-topology", "wardley"]) {
     assert.ok(
       base.some((t) => byExtension(t.path)?.id === notation),
@@ -162,6 +191,48 @@ test("differential: the outline ids of every text are the old code's, read here 
       assert.deepStrictEqual(await offThread(t.path, t.text), old, `${t.name}: through the worker`);
     }
     assert.ok(withIds > 50, `the texts name ids (${withIds} of ${TEXTS.length} do)`);
+  } finally {
+    await worker.close();
+  }
+});
+
+/** `build(n)` for the largest n whose text stays within 95 % of the size cap, by the bytes of one more element */
+function nearCap(build: (n: number) => Case): Case {
+  const bytes = (n: number): number => Buffer.byteLength(build(n).text);
+  const per = (bytes(800) - bytes(400)) / 400;
+  return build(Math.floor((KIT_MAX_DOC_BYTES * 0.95 - bytes(0)) / per));
+}
+
+/** a process of `n` named tasks in a row */
+const largeProcess = (n: number): Case => ({
+  name: "large bpmn",
+  notation: "bpmn",
+  path: "processes/large.bpmn",
+  text: bpmnProcess(
+    "large",
+    "Large",
+    Array.from(
+      { length: n },
+      (_, i) =>
+        `\n    <bpmn:task id="Task_n${i}" name="${words(i)}" />` +
+        `\n    <bpmn:sequenceFlow id="Flow_n${i}" sourceRef="Task_n${i}" targetRef="Task_n${i + 1}" />`,
+    ).join(""),
+  ),
+});
+
+test("differential: near the size cap, a text of each notation Claude edits has the old code's ids, here and in the worker", async () => {
+  const worker = new WorkerRunner();
+  // as the server reads them: a text this large in the worker
+  const reader = idsReader((path, text) => worker.graphIds(path, text));
+  try {
+    for (const build of [largeProcess, ...Object.keys(ENGINES).map((notation) => LARGE[notation]!)]) {
+      const t = nearCap(build);
+      assert.ok(t.text.length > IDS_OFF_THREAD_CHARS * 10, `${t.name}: near the cap (${t.text.length} characters)`);
+      const old = oldIdsOf(t.path, t.text);
+      assert.ok(old.size > 0, `${t.name}: its outline ids (${old.size})`);
+      assert.deepStrictEqual(idsOf(t.path, t.text), old, `${t.name}: idsOf`);
+      assert.deepStrictEqual(await reader(t.path, t.text), old, `${t.name}: through the worker`);
+    }
   } finally {
     await worker.close();
   }
