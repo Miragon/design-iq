@@ -16,8 +16,10 @@
  * - `repair` moves nothing that has a place: it draws every decision, input
  *   data, knowledge source and business knowledge model without a shape (as an
  *   edit draws a new one, place.ts) and every requirement without an edge, and
- *   re-routes the requirements beside a requirement it draws. A file without a
- *   diagram, or one that draws nothing, gets a whole diagram (redraw's).
+ *   re-routes the requirements beside a requirement it draws. An edge or an
+ *   association's edge that joins an element repair draws is routed again, so
+ *   it reaches the shape the element now has. A file without a diagram, or one
+ *   that draws nothing, gets a whole diagram (redraw's).
  *
  * A file with a decision service is refused (`unsupported`): its shape holds
  * decisions, which none of these modes keeps inside it.
@@ -327,20 +329,26 @@ export function repair(
         { ids: [cut(p.id), ...(anchor !== undefined ? [cut(anchor)] : [])] },
       ),
   );
-  const sides = new Map<string, Set<string>>();
+  // every requirement without an edge, and every one that joins an element repair drew: its edge, if it has one,
+  // ends where that element was not
+  const drew = new Set(pending.map((p) => p.id));
+  const sides = new Map<string, Set<string> | "all">();
   for (const r of router.requirements) {
-    if (!r.el.id || drawing.hasEdge(r.el)) continue;
+    if (!r.el.id || (drawing.hasEdge(r.el) && !drew.has(r.from) && !drew.has(r.to))) continue;
     const source = router.rect(r.from);
     const target = router.rect(r.to);
     if (source === undefined || target === undefined) continue;
     if (r.kind !== "information" || r.from === r.to) {
-      router.routeStraight(r);
-      format.push(`drew requirement ${ends(r.from, r.to)}`);
+      const routed = router.routeStraight(r);
+      if (routed?.drawn) format.push(`drew requirement ${ends(r.from, r.to)}`);
+      else if (routed?.changed) format.push(`re-routed requirement ${ends(r.from, r.to)}`);
       continue;
     }
-    let set = sides.get(r.to);
-    if (set === undefined) sides.set(r.to, (set = new Set()));
-    set.add(sideOf(source, target));
+    // into an element repair drew: every side of it; else the side the source lies on
+    const set = sides.get(r.to);
+    if (drew.has(r.to)) sides.set(r.to, "all");
+    else if (set === undefined) sides.set(r.to, new Set([sideOf(source, target)]));
+    else if (set !== "all") set.add(sideOf(source, target));
   }
   for (const [to, set] of sides) {
     for (const { r, drawn, changed } of router.routeInto(to, set)) {
@@ -348,5 +356,6 @@ export function repair(
       else if (changed) format.push(`re-routed requirement ${ends(r.from, r.to)}`);
     }
   }
+  format.push(...associationLine(routeAssociations(root, drawing, drew)));
   return { format, notes: undrawnNote(router) };
 }

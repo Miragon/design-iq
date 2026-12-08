@@ -105,6 +105,23 @@ const WITH_BKM = POSTAGE.replace(
   '<businessKnowledgeModel id="BKM_rates" name="Rates" />\n  <inputData id="InputData_country"',
 );
 
+/** postage.dmn without the shape of InputData_express, the edge of its requirement kept: repair routes that edge again */
+const DETACHED = POSTAGE.replace(/\s*<dmndi:DMNShape id="Shape_express"[\s\S]*?<\/dmndi:DMNShape>/, "");
+/** postage.dmn with a text annotation on zone: its association, the annotation's shape and the association's edge */
+const ANNOTATED = await canonicalOf(
+  POSTAGE.replace(
+    "<dmndi:DMNDI>",
+    '<textAnnotation id="Annotation_zone"><text>Zones by country</text></textAnnotation>\n' +
+      '<association id="Association_zone"><sourceRef href="#Annotation_zone" /><targetRef href="#zone" /></association>\n' +
+      "<dmndi:DMNDI>",
+  ).replace(
+    "</dmndi:DMNDiagram>",
+    '<dmndi:DMNShape id="Shape_annotation" dmnElementRef="Annotation_zone"><dc:Bounds height="45" width="100" x="0" y="257" /></dmndi:DMNShape>\n' +
+      '<dmndi:DMNEdge id="Edge_association" dmnElementRef="Association_zone"><di:waypoint x="100" y="280" /><di:waypoint x="160" y="280" /></dmndi:DMNEdge>\n' +
+      "</dmndi:DMNDiagram>",
+  ),
+);
+
 /** the decisions package's inline fixtures, none of them with a diagram; VERSAND is the lossy one */
 const { VERSAND: _lossy, ...INLINE } = decisionFixtures;
 const INLINE_TEXTS = Object.entries(INLINE as Record<string, unknown>).flatMap(([name, text]) =>
@@ -704,6 +721,29 @@ test("the read-back refuses a reference to an element the written text does not 
     readBack(dangling),
     (e: unknown) => e instanceof EngineRefusal && e.code === "unexpected-change" && e.category === "internal",
   );
+});
+
+test("repair routes again the edge of a requirement whose element it draws: the edge reaches the new shape", async () => {
+  const out = await layout(DETACHED, "repair");
+  const before = shapesOf(DETACHED);
+  const after = shapesOf(out.text);
+  for (const [id, shape] of before) assert.deepEqual(after.get(id), shape, `${id} stays where it is`);
+  const express = after.get("InputData_express")!;
+  const start = waypointsOf(out.text, "Requirement_express")[0]!;
+  assert.ok(
+    start.x >= express.x &&
+      start.x <= express.x + express.width &&
+      start.y >= express.y &&
+      start.y <= express.y + express.height,
+    `the edge starts on the shape it now has (${JSON.stringify(start)} on ${JSON.stringify(express)})`,
+  );
+  assert.ok(out.report.format?.some((l) => l.startsWith("drew InputData_express below postage")));
+  assert.ok(out.report.format?.includes("re-routed requirement InputData_express -> postage"));
+  assert.deepEqual(undrawnRequirements(out.text), []);
+  // the text annotation's association, too, follows an element repair draws
+  const annotated = ANNOTATED.replace(/\s*<dmndi:DMNShape id="Shape_zone"[\s\S]*?<\/dmndi:DMNShape>/, "");
+  const drawn = await layout(annotated, "repair");
+  assert.ok(drawn.report.format?.includes("re-routed 1 association of a text annotation"));
 });
 
 // ── the behaviour step on a DRD op (PR 10) ──────────────────────────────────
