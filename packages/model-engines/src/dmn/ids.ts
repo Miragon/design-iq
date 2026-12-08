@@ -8,14 +8,22 @@
  *   expression and allowed values `InputExpression_<column suffix>`,
  *   `InputValues_<column suffix>`, `OutputValues_<column suffix>`;
  * - a cell `UnaryTests_<rule suffix>_<column suffix>` (input) or
- *   `LiteralExpression_<rule suffix>_<column suffix>` (output).
+ *   `LiteralExpression_<rule suffix>_<column suffix>` (output);
+ * - a decision `Decision_<name>`, an input data `InputData_<name>`, a knowledge
+ *   source `KnowledgeSource_<name>` (PR 11), their variable `Variable_<suffix>`,
+ *   a new decision's table `DecisionTable_<suffix>` or literal expression
+ *   `LiteralExpression_<suffix>`;
+ * - a requirement `InformationRequirement_<from suffix>_<to suffix>`
+ *   (`AuthorityRequirement_`, `KnowledgeRequirement_`), its edge
+ *   `DMNEdge_<requirement suffix>`, an element's shape `DMNShape_<suffix>` and a
+ *   new diagram `DMNDiagram_<definitions suffix>`.
  *
  * A suffix is an id without its house prefix (`Rule_`, `Input_`, ...), as a
  * slug. Each part is at most PART_CAP characters, so a derived id never carries
  * the tail of a long id, which the outline cuts. A collision is numbered `_2`,
  * a slug that is empty numbered from 1. Only the ids of rules and columns
- * appear in a result: a cell's, an expression's and allowed values' ids are
- * ones the outline does not show.
+ * appear in a result: a cell's, an expression's, allowed values', a
+ * requirement's and the diagram's ids are ones the outline does not show.
  */
 import { freeId, slugOf } from "../kit/ids.ts";
 
@@ -39,7 +47,12 @@ function fromSlug(prefix: string, slug: string, taken: (id: string) => boolean):
 
 /** an id's suffix: the id without the house prefix it starts with, as a slug ("" when nothing is left) */
 const suffix = (id: string): string =>
-  part(id.replace(/^(?:Rule|Input|Output|Decision|DecisionTable|InputData|Definitions)_/, ""));
+  part(
+    id.replace(
+      /^(?:Rule|Input|Output|Decision|DecisionTable|InputData|Definitions|KnowledgeSource|BusinessKnowledgeModel|InformationRequirement|AuthorityRequirement|KnowledgeRequirement)_/,
+      "",
+    ),
+  );
 
 /** a rule's id: its annotation's first four words, else its decision's suffix and the smallest free number */
 export function ruleId(annotation: string | undefined, decision: string, taken: (id: string) => boolean): string {
@@ -69,3 +82,43 @@ export function cellId(kind: "input" | "output", rule: string, column: string, t
   const parts = [suffix(rule), suffix(column)].filter((p) => p !== "");
   return fromSlug(prefix, parts.join("_"), taken);
 }
+
+/** the house prefix of a new element of the requirements diagram, by its kind */
+const DRG_PREFIXES = {
+  decision: "Decision_",
+  inputData: "InputData_",
+  knowledgeSource: "KnowledgeSource_",
+} as const;
+
+/** a new decision's, input data's or knowledge source's id from its name */
+export const drgId = (kind: keyof typeof DRG_PREFIXES, name: string, taken: (id: string) => boolean): string =>
+  fromSlug(DRG_PREFIXES[kind], part(name), taken);
+
+/** the id of a new decision's table or literal expression */
+export const logicId = (
+  prefix: "DecisionTable_" | "LiteralExpression_",
+  decision: string,
+  taken: (id: string) => boolean,
+): string => fromSlug(prefix, suffix(decision), taken);
+
+/** a requirement's id: its kind and the suffixes of its ends */
+export function requirementId(
+  kind: "information" | "knowledge" | "authority",
+  from: string,
+  to: string,
+  taken: (id: string) => boolean,
+): string {
+  const prefix = {
+    information: "InformationRequirement_",
+    knowledge: "KnowledgeRequirement_",
+    authority: "AuthorityRequirement_",
+  }[kind];
+  return fromSlug(prefix, [suffix(from), suffix(to)].filter((p) => p !== "").join("_"), taken);
+}
+
+/** the id of the shape of an element, of the edge of a requirement, of a new diagram */
+export const diId = (
+  prefix: "DMNShape_" | "DMNEdge_" | "DMNDiagram_",
+  of: string,
+  taken: (id: string) => boolean,
+): string => fromSlug(prefix, suffix(of), taken);

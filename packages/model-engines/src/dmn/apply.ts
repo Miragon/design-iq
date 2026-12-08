@@ -27,16 +27,34 @@ import {
   literalProblems,
   tableProblems,
 } from "./cells.ts";
+import {
+  decisionReads,
+  type DrgKind,
+  lowerCamel,
+  requiredProperty,
+  type Requirement,
+  REQUIREMENT_LISTS,
+  REQUIREMENT_TYPES,
+  requirementKind,
+  requirementsHeldBy,
+  requirementsOf,
+  variableOf,
+} from "./drd.ts";
 import { isVariableName, renameVariable } from "./feel.ts";
-import { cellId, columnId, columnPartId, ruleId } from "./ids.ts";
+import { cellId, columnId, columnPartId, drgId, logicId, requirementId, ruleId } from "./ids.ts";
 import { ADD_KEYS, type AddKind, HINTS, SET_KEYS, UNSET_KEYS } from "./ops.ts";
+import { type DrdChanges, ends } from "./place.ts";
 import type {
+  AssociationElement,
   DecisionElement,
   DecisionRule,
+  DecisionServiceElement,
   DecisionTable,
   DefinitionsElement,
   FeelElement,
+  HrefElement,
   InputClause,
+  KnowledgeSourceElement,
   Moddle,
   ModdleElement,
   OutputClause,
@@ -49,6 +67,8 @@ export interface BatchResult {
   created: string[];
   changed: string[];
   removed: string[];
+  /** the engine's own warnings: a requirement removed that a column still reads */
+  warnings: string[];
   notes: string[];
   aliases: Record<string, string>;
   ids: { created: string[]; changed: string[]; removed: string[] };
@@ -172,6 +192,21 @@ function snapshotOf(table: DecisionTable): DecisionTableElement {
   };
 }
 
+/** how many requirements the file's DRG elements hold, of every kind and href, and whether one has no id */
+function requirementCount(root: DefinitionsElement): { count: number; idless: boolean } {
+  let count = 0;
+  let idless = false;
+  for (const el of root.drgElement ?? []) {
+    for (const list of Object.values(REQUIREMENT_LISTS)) {
+      for (const r of ((el as unknown as Record<string, unknown>)[list] ?? []) as RequirementElement[]) {
+        count++;
+        if (!r.id) idless = true;
+      }
+    }
+  }
+  return { count, idless };
+}
+
 /** a problem's identity: the same problem before and after the batch is the file's, not the batch's */
 const problemKey = (p: CellProblem): string => `${p.code}\u0000${p.what}\u0000${p.ids.join("\u0000")}`;
 
@@ -180,12 +215,17 @@ export class DmnBatch {
     created: [],
     changed: [],
     removed: [],
+    warnings: [],
     notes: [],
     aliases: {},
     ids: { created: [], changed: [], removed: [] },
   };
   /** whether an op changed what the decision analysis reads: a title alone does not */
   analysed = false;
+  /** what the ops changed of the requirements diagram: the drawing pass (place.ts) draws and erases it */
+  readonly drd: DrdChanges = { added: [], linked: [], unlinked: [], erased: [] };
+  /** whether an op added or removed a requirement: ids of requirements without one shift (see `fallbackIds`) */
+  requirementsChanged = false;
   private readonly index = new Map<string, Entry>();
   private readonly aliases = new Map<string, string>();
   private readonly touches: Touch[] = [];
@@ -199,10 +239,17 @@ export class DmnBatch {
   private readonly taken: Set<string>;
   private readonly moddle: Moddle;
 
+  /** how many requirements the file held before the batch, and whether one of them had no id */
+  private readonly requirementsBefore: number;
+  private readonly idlessBefore: boolean;
+
   constructor(root: DefinitionsElement, taken: Set<string>, moddle: Moddle) {
     this.root = root;
     this.taken = taken;
     this.moddle = moddle;
+    const before = requirementCount(root);
+    this.requirementsBefore = before.count;
+    this.idlessBefore = before.idless;
     for (const el of root.drgElement ?? []) {
       const kind = DRG_KINDS[el.$type];
       if (kind === undefined || !el.id) continue;
@@ -385,6 +432,12 @@ export class DmnBatch {
         case "title":
           this.title(op);
           break;
+        case "connect":
+          this.connect(op);
+          break;
+        case "disconnect":
+          this.disconnect(op);
+          break;
       }
     }
   }
@@ -463,6 +516,7 @@ export class DmnBatch {
         )}`,
       );
     }
+    if (kind === "decision" || kind === "inputData" || kind === "knowledgeSource") return this.addDrg(op, kind);
     if (kind === "input" && (v.label === undefined || v.expression === undefined)) {
       throw this.usage(op, "an input column needs label and expression");
     }
@@ -808,6 +862,18 @@ export class DmnBatch {
       this.changed(`${word} ${e}: name ${quoted(set.name)}`, entry.id);
     }
     if (typeof set.variable === "string") this.renameVariable(op, entry, set.variable);
+    if (entry.kind === "decision" || entry.kind === "inputData") this.setTypeRef(op, entry, set, unset);
+    if (entry.kind === "knowledgeSource") {
+      const source = el as KnowledgeSourceElement;
+      if (typeof set.sourceType === "string" && set.sourceType !== source.type) {
+        source.type = set.sourceType;
+        this.changed(`knowledgeSource ${e}: type ${quoted(set.sourceType)}`, entry.id);
+      }
+      if (unset.includes("sourceType") && source.type !== undefined) {
+        delete source.type;
+        this.changed(`knowledgeSource ${e}: type removed`, entry.id);
+      }
+    }
     if (entry.kind !== "decision") return;
     const decision = el as DecisionElement;
     if (typeof set.hitPolicy === "string" || typeof set.aggregation === "string" || unset.includes("aggregation")) {
@@ -1036,13 +1102,13 @@ export class DmnBatch {
       if (entry.kind === "rule") this.removeRule(op, entry);
       else if (entry.kind === "input" || entry.kind === "output")
         this.removeColumn(op, entry, v.dropConditions === true);
-      else {
+      else if (entry.kind === "businessKnowledgeModel") {
         throw this.usage(
           op,
-          `remove takes rules and columns; ${cut(entry.id)} is ${KIND_NOUNS[entry.kind]}, which goes with the requirements diagram's operations`,
+          `${cut(entry.id)} is a business knowledge model, which stays: remove takes rules, columns, decisions, input data and knowledge sources`,
           [entry.id],
         );
-      }
+      } else this.removeDrg(op, entry);
     }
   }
 
@@ -1116,6 +1182,348 @@ export class DmnBatch {
     const held = conditions > 0 ? `, with the ${plural(conditions, "condition")} it held` : "";
     this.out.removed.push(`${kind} ${cut(entry.id)} of decision ${d}${held}`);
     this.out.ids.removed.push(entry.id);
+  }
+
+  // ── the requirements diagram (PR 11) ─────────────────────────────────────
+
+  /** records that `op` changed what the analysis reads at a DRG element: a finding there is the op's */
+  private touchDrg(op: ParsedOp, el: ModdleElement): void {
+    if (el.$type === "dmn:Decision") {
+      this.touch(op, el as DecisionElement);
+      return;
+    }
+    const id = el.id ?? "";
+    if (!this.touches.some((t) => t.op === op.index && t.decision === id)) {
+      this.touches.push({
+        op: op.index,
+        verb: op.verb,
+        decision: id,
+        rules: new Set(),
+        columns: new Map(),
+        cells: new Set(),
+        hitPolicy: false,
+        literal: false,
+      });
+    }
+    this.analysed = true;
+  }
+
+  /** the DRG element `ref` names, or the usage refusal that it names none */
+  private drgEntry(op: ParsedOp, ref: string): Entry {
+    const entry = this.find(ref, op);
+    if (entry.kind === "rule" || entry.kind === "input" || entry.kind === "output") {
+      throw this.usage(
+        op,
+        `${cut(entry.id)} is ${KIND_NOUNS[entry.kind]}; ${op.verb} joins decisions, input data, knowledge sources and business knowledge models`,
+        [entry.id],
+      );
+    }
+    return entry;
+  }
+
+  /** the element of the file other than `except` whose variable or name `name` is, the way the analysis binds them */
+  private variableHolder(name: string, except?: ModdleElement): ModdleElement | undefined {
+    return (this.root.drgElement ?? []).find(
+      (drg) =>
+        drg !== except &&
+        drg.$type !== "dmn:KnowledgeSource" &&
+        drg.$type !== "dmn:DecisionService" &&
+        ((drg as DecisionElement).variable?.name === name || drg.name === name),
+    );
+  }
+
+  /** a new element's variable: the one given, checked, or the lowerCamel of its name, numbered where it is taken */
+  private newVariable(op: ParsedOp, given: unknown, name: string): string {
+    if (typeof given === "string") {
+      if (!isVariableName(given)) {
+        throw this.usage(op, "variable is a FEEL name of one word (letters, digits and _, no FEEL keyword)");
+      }
+      const other = this.variableHolder(given);
+      if (other !== undefined) {
+        throw new EngineRefusal(
+          "exists",
+          `${opAt(op.index, op.verb)}: ${variableWords(given)} is the variable or name of ${cut(other.id ?? "")}; give the variable a name no other element of the file has`,
+          "usage",
+          { op: op.index, ids: [cut(other.id ?? "")] },
+        );
+      }
+      return given;
+    }
+    const base = lowerCamel(name);
+    if (this.variableHolder(base) === undefined) return base;
+    for (let n = 2; ; n++) if (this.variableHolder(`${base}${n}`) === undefined) return `${base}${n}`;
+  }
+
+  private addDrg(op: ParsedOp, kind: "decision" | "inputData" | "knowledgeSource"): void {
+    const v = op.value;
+    if (typeof v.name !== "string") throw this.usage(op, `${KIND_NOUNS[kind]} needs a name`);
+    const name = v.name;
+    let logic: string | undefined;
+    if (kind === "decision") {
+      logic = (v.logic as string | undefined) ?? (v.expression !== undefined ? "literal" : "table");
+      if (logic === "literal" && v.expression === undefined) {
+        throw this.usage(op, "a decision of logic literal needs its expression");
+      }
+      if (logic !== "literal" && v.expression !== undefined) {
+        throw this.usage(op, "expression is a literal decision's; a decision table takes rules and columns");
+      }
+      if (logic !== "table" && v.hitPolicy !== undefined) throw this.usage(op, "hitPolicy goes with logic table");
+    }
+    const near = typeof v.near === "string" ? this.drgEntry(op, v.near).id : undefined;
+    const id = this.take(typeof v.id === "string" ? this.freeExplicit(op, v.id) : drgId(kind, name, this.isTaken));
+    let el: ModdleElement;
+    if (kind === "knowledgeSource") {
+      el = this.moddle.create<KnowledgeSourceElement>("dmn:KnowledgeSource", {
+        id,
+        name,
+        ...(typeof v.sourceType === "string" ? { type: v.sourceType } : {}),
+      });
+    } else {
+      const variable = this.moddle.create<VariableElement>("dmn:InformationItem", {
+        id: this.take(columnPartId("Variable_", id, this.isTaken)),
+        name: this.newVariable(op, v.variable, name),
+        ...(typeof v.typeRef === "string" ? { typeRef: v.typeRef } : {}),
+      });
+      if (kind === "inputData") {
+        el = this.moddle.create<ModdleElement & { variable: VariableElement }>("dmn:InputData", { id, name, variable });
+      } else {
+        const decision = this.moddle.create<DecisionElement>("dmn:Decision", { id, name, variable });
+        if (logic === "literal") {
+          decision.decisionLogic = this.moddle.create<FeelElement>("dmn:LiteralExpression", {
+            id: this.take(logicId("LiteralExpression_", id, this.isTaken)),
+            text: v.expression as string,
+          });
+        } else if (logic === "table") {
+          const output = this.moddle.create<OutputClause>("dmn:OutputClause", {
+            id: this.take(columnId("output", variable.name ?? name, this.isTaken)),
+            name: variable.name,
+            ...(typeof v.typeRef === "string" ? { typeRef: v.typeRef } : {}),
+          });
+          decision.decisionLogic = this.moddle.create<DecisionTable>("dmn:DecisionTable", {
+            id: this.take(logicId("DecisionTable_", id, this.isTaken)),
+            ...(typeof v.hitPolicy === "string" ? { hitPolicy: v.hitPolicy } : {}),
+            input: [],
+            output: [output],
+            rule: [],
+          });
+          if (output.id) {
+            this.index.set(output.id, { id: output.id, name: output.name, kind: "output", el: output, decision });
+          }
+        }
+        el = decision;
+      }
+    }
+    (this.root.drgElement ??= []).push(el);
+    this.index.set(id, { id, name, kind, el });
+    this.alias(v.as, id);
+    this.touchDrg(op, el);
+    this.drd.added.push({
+      el,
+      id,
+      kind,
+      ...(near !== undefined ? { near } : {}),
+      op: { index: op.index, verb: op.verb },
+    });
+    this.out.created.push(`${kind} ${cut(id)} ${quoted(name)}`);
+    this.out.ids.created.push(id);
+  }
+
+  /** the requirement `target` holds on `source`, of any kind */
+  private requirementBetween(source: Entry, target: Entry): Requirement | undefined {
+    return requirementsHeldBy(target.el).find((r) => r.from === source.id);
+  }
+
+  private connect(op: ParsedOp): void {
+    const source = this.drgEntry(op, op.value.source as string);
+    const target = this.drgEntry(op, op.value.target as string);
+    if (source.el === target.el) throw this.usage(op, `${cut(source.id)} cannot require itself`, [source.id]);
+    const kind = requirementKind(source.kind as DrgKind, target.kind as DrgKind);
+    if (kind === undefined) {
+      throw this.usage(
+        op,
+        `no requirement goes from ${KIND_NOUNS[source.kind]} to ${KIND_NOUNS[target.kind]} (${ends(source.id, target.id)}); the decision modeler joins neither way round`,
+        [source.id, target.id],
+      );
+    }
+    const there = this.requirementBetween(source, target);
+    if (there !== undefined) {
+      throw new EngineRefusal(
+        "exists",
+        `${opAt(op.index, op.verb)}: the ${there.kind} requirement ${ends(source.id, target.id)} is there already`,
+        "usage",
+        { op: op.index, ids: [cut(source.id), cut(target.id)] },
+      );
+    }
+    const id = this.take(requirementId(kind, source.id, target.id, this.isTaken));
+    const property = requiredProperty(kind, source.kind as DrgKind);
+    const el = this.moddle.create<RequirementElement>(REQUIREMENT_TYPES[kind], {
+      id,
+      [property]: this.moddle.create<HrefElement>("dmn:DMNElementReference", { href: `#${source.id}` }),
+    });
+    const holder = target.el as unknown as Record<string, RequirementElement[] | undefined>;
+    (holder[REQUIREMENT_LISTS[kind]] ??= []).push(el);
+    this.requirementsChanged = true;
+    this.touchDrg(op, target.el);
+    this.drd.linked.push({ el, kind, source: source.el, target: target.el });
+    this.out.created.push(`${kind} requirement ${ends(source.id, target.id)}`);
+    this.out.ids.created.push(id);
+    if (!this.out.ids.changed.includes(target.id)) this.out.ids.changed.push(target.id);
+  }
+
+  /** takes a requirement out of the element that holds it, its ids released */
+  private unlink(r: Requirement, source: ModdleElement | undefined): void {
+    const holder = r.holder as unknown as Record<string, RequirementElement[] | undefined>;
+    const list = REQUIREMENT_LISTS[r.kind];
+    holder[list] = (holder[list] ?? []).filter((x) => x !== r.el);
+    this.release(r.el, r.el.requiredDecision, r.el.requiredInput, r.el.requiredKnowledge, r.el.requiredAuthority);
+    this.requirementsChanged = true;
+    if (source !== undefined) this.drd.unlinked.push({ el: r.el, kind: r.kind, source, target: r.holder });
+    else this.drd.erased.push(r.el);
+  }
+
+  private disconnect(op: ParsedOp): void {
+    const source = this.drgEntry(op, op.value.source as string);
+    const target = this.drgEntry(op, op.value.target as string);
+    const r = this.requirementBetween(source, target);
+    if (r === undefined) {
+      if (op.value.ifExists === true) return;
+      throw new EngineRefusal(
+        "not-found",
+        `${opAt(op.index, op.verb)}: no requirement goes from ${cut(source.id)} to ${cut(target.id)}; get_outline names each one by its ends`,
+        "usage",
+        { op: op.index, ids: [cut(source.id), cut(target.id)] },
+      );
+    }
+    this.unlink(r, source.el);
+    this.touchDrg(op, target.el);
+    this.out.removed.push(`${r.kind} requirement ${ends(source.id, target.id)}`);
+    if (r.el.id) this.out.ids.removed.push(r.el.id);
+    if (!this.out.ids.changed.includes(target.id)) this.out.ids.changed.push(target.id);
+    const variable = variableOf(source.el);
+    if (target.kind === "decision" && variable !== undefined && decisionReads(target.el as DecisionElement, variable)) {
+      this.out.warnings.push(
+        `${opAt(op.index, op.verb)}: decision ${cut(target.id)} still reads ${cut(source.id)} (its variable ${variableWords(variable)}) in its cells; the diagram no longer shows that it does`,
+      );
+    }
+  }
+
+  /** the ids a decision's logic holds: its table's, columns', rules' and cells', or its literal expression's */
+  private releaseLogic(decision: DecisionElement): void {
+    const logic = decision.decisionLogic;
+    if (isTable(logic)) {
+      this.release(logic);
+      for (const c of logic.input ?? []) this.release(c, c.inputExpression, c.inputValues);
+      for (const c of logic.output ?? []) this.release(c, c.outputValues);
+      for (const rule of logic.rule ?? []) this.release(rule, ...(rule.inputEntry ?? []), ...(rule.outputEntry ?? []));
+    } else if (logic !== undefined) {
+      this.release(logic);
+    }
+  }
+
+  private removeDrg(op: ParsedOp, entry: Entry): void {
+    const el = entry.el;
+    const variable = entry.kind === "knowledgeSource" ? undefined : variableOf(el);
+    if (variable !== undefined) {
+      const readers = (this.root.drgElement ?? []).filter(
+        (d) => d !== el && d.$type === "dmn:Decision" && decisionReads(d as DecisionElement, variable),
+      );
+      if (readers.length > 0) {
+        const ids = readers.map((d) => d.id ?? "");
+        throw this.model(
+          "still-read",
+          op,
+          `${cut(entry.id)} is still read by decision${ids.length === 1 ? "" : "s"} ${idList(ids, 5)} (its variable ${variableWords(variable)}); remove or rewrite the cells that read it first, in the same batch`,
+          [entry.id, ...ids.slice(0, 5)],
+        );
+      }
+    }
+    const href = `#${entry.id}`;
+    const service = (this.root.drgElement ?? []).find((d) => {
+      if (d.$type !== "dmn:DecisionService") return false;
+      const s = d as DecisionServiceElement;
+      return [s.outputDecision, s.encapsulatedDecision, s.inputDecision, s.inputData].some((list) =>
+        (list ?? []).some((ref) => ref.href === href),
+      );
+    });
+    if (service !== undefined) {
+      throw this.usage(
+        op,
+        `${cut(entry.id)} is part of a decision service, which this version does not edit; remove it in the decision modeler`,
+        [entry.id],
+      );
+    }
+    // its own requirements go with it; those other elements hold on it are taken out of them
+    const own = requirementsHeldBy(el);
+    const others = requirementsOf(this.root).filter((r) => r.from === entry.id && r.holder !== el);
+    for (const r of own) this.unlink(r, undefined);
+    for (const r of others) {
+      this.unlink(r, el);
+      this.touchDrg(op, r.holder);
+      if (r.holder.id && !this.out.ids.changed.includes(r.holder.id)) this.out.ids.changed.push(r.holder.id);
+    }
+    // the associations of a text annotation that point at it
+    const associations = (this.root.artifact ?? []).filter((a) => {
+      if (a.$type !== "dmn:Association") return false;
+      const assoc = a as AssociationElement;
+      return assoc.sourceRef?.href === href || assoc.targetRef?.href === href;
+    });
+    if (associations.length > 0) {
+      const gone = new Set(associations);
+      this.root.artifact = (this.root.artifact ?? []).filter((a) => !gone.has(a));
+      for (const a of associations) {
+        this.release(a);
+        this.drd.erased.push(a);
+      }
+    }
+    this.root.drgElement = (this.root.drgElement ?? []).filter((d) => d !== el);
+    this.drd.erased.push(el);
+    this.release(el, (el as DecisionElement).variable);
+    if (entry.kind === "decision") this.releaseLogic(el as DecisionElement);
+    for (const [id, e] of this.index) if (e.el === el || e.decision === el) this.index.delete(id);
+    this.analysed = true;
+    const all = [...own, ...others];
+    const listed = all
+      .slice(0, 5)
+      .map((r) => ends(r.from, r.to))
+      .join(", ");
+    const more = all.length > 5 ? ` and ${all.length - 5} more` : "";
+    this.out.removed.push(
+      `${KIND_WORDS[entry.kind]} ${cut(entry.id)}${all.length > 0 ? `, with ${plural(all.length, "requirement")} (${listed}${more})` : ""}`,
+    );
+    this.out.ids.removed.push(entry.id, ...all.flatMap((r) => (r.el.id ? [r.el.id] : [])));
+  }
+
+  /** a decision's or an input data's typeRef: its variable's */
+  private setTypeRef(op: ParsedOp, entry: Entry, set: Record<string, unknown>, unset: string[]): void {
+    const el = entry.el as DecisionElement;
+    const word = KIND_WORDS[entry.kind];
+    if (typeof set.typeRef === "string" && set.typeRef !== el.variable?.typeRef) {
+      el.variable ??= this.moddle.create<VariableElement>("dmn:InformationItem", {
+        id: this.take(columnPartId("Variable_", entry.id, this.isTaken)),
+        name: el.name ?? entry.id,
+      });
+      el.variable.typeRef = set.typeRef;
+      this.touchDrg(op, el);
+      this.changed(`${word} ${cut(entry.id)}: typeRef ${cut(set.typeRef, 40)}`, entry.id);
+    }
+    if (unset.includes("typeRef") && el.variable?.typeRef !== undefined) {
+      delete el.variable.typeRef;
+      this.touchDrg(op, el);
+      this.changed(`${word} ${cut(entry.id)}: typeRef removed`, entry.id);
+    }
+  }
+
+  /**
+   * The ids the model graph gives requirements without an id of their own: a
+   * place in the file (`req-<n>`), which every requirement added or removed
+   * before it shifts. The safety net reads them as changed, so a batch that adds
+   * or removes a requirement in a file with such a requirement declares them.
+   */
+  fallbackIds(): string[] {
+    if (!this.requirementsChanged) return [];
+    const now = requirementCount(this.root);
+    if (!this.idlessBefore && !now.idless) return [];
+    return Array.from({ length: Math.max(now.count, this.requirementsBefore) }, (_, i) => `req-${i}`);
   }
 
   private title(op: ParsedOp): void {
