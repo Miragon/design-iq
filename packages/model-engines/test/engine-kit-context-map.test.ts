@@ -1006,6 +1006,34 @@ test("tidy takes a pile apart in one pass: every context at one spot, or 1 right
   }
 });
 
+test("tidy: a context takes on only the walk of one of its size, so a smaller one at its corner keeps its own", async () => {
+  // ctx_a goes right past the wide context, ctx_b takes its walk on from their corner and goes past ctx_a;
+  // ctx_c starts at that corner too, but is too small to reach the wide one there: it overlaps nothing and stays
+  const out = await gate(
+    SUBJECT,
+    map([
+      ctx("ctx_a", "A", 40, 40),
+      ctx("ctx_b", "B", 40, 40),
+      ctx("ctx_c", "C", 40, 40, { size: { width: 100, height: 50 } }),
+      ctx("ctx_wide", "Wide", 0, 120, { size: { width: 600, height: 50 } }),
+    ]),
+    { kind: "layout", mode: "tidy" },
+  );
+  assert.deepEqual(
+    parsed(out.text).contexts.map((c) => [c.id, c.position.x, c.position.y]),
+    [
+      ["ctx_a", 650, 40],
+      ["ctx_b", 900, 40],
+      ["ctx_c", 40, 40],
+      ["ctx_wide", 0, 120],
+    ],
+  );
+  assert.deepEqual(out.report.format, [
+    "moved ctx_a right, off its overlap with ctx_wide",
+    "moved ctx_b right, off its overlap with ctx_wide",
+  ]);
+});
+
 test("tidy moves a context at most 50 times: one that still overlaps is no-room", async () => {
   // every context 1 below the one before: each overlaps every one before it, one after another
   const column = (n: number): string => pileOf(n, (i) => ({ x: 40, y: 40 + i }));

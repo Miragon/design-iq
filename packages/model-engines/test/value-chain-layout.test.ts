@@ -753,6 +753,27 @@ test("tidy takes a pile apart in one pass: every element on top of the one befor
   }
 });
 
+test("tidy: a step that takes another's walk on went the ways that one went from there, and names them", async () => {
+  // step-b goes right off step-a, into step-e, and down off it; step-c starts where step-b did, takes its walk on
+  // in one step and goes down off step-b: it went right and down, as step-b did
+  const out = await layout(
+    chain([step("step-a", 100, 100), step("step-b", 250, 100), step("step-c", 250, 100), step("step-e", 420, 50)], []),
+    "tidy",
+  );
+  const bounds = boundsOf(out.text);
+  assert.deepEqual(
+    ["step-b", "step-c"].map((id) => [bounds.get(id)!.x, bounds.get(id)!.y]),
+    [
+      [305, 140],
+      [305, 230],
+    ],
+  );
+  assert.deepEqual(out.report.format, [
+    "moved step-b right and down, off its overlap with step-a",
+    "moved step-c right and down, off its overlap with step-a",
+  ]);
+});
+
 test("tidy takes a walk on for every step still to come that can come to its box, the leftmost of them too", async () => {
   // a column drawn too tight (each step 2 below the one before) and, after each of its steps in reading order,
   // a step of its size far right of it: the next step of its size starts right of every box the column passes,
