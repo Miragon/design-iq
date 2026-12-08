@@ -9,10 +9,10 @@
  * org unit, a splice that pushes the chain right, a re-splice, a new parent),
  * the refusals the rules give (not-allowed, cycle, has-sub-steps, kind), the
  * usage refusals of the hints, ids, redraw, the bounds, the read-back with its
- * attribution, K13's timings by what an attempt runs, and the browser layouter
- * check's inputs: the engine's output for every catalog example in
- * test/fixtures/engine-out/value-chain/ (example-N.vc.json), which this file
- * holds current (DESIGNIQ_ENGINE_OUT=write rewrites them) and
+ * attribution, the cap on a batch's bridges, K13's timings by what an attempt
+ * runs, and the browser layouter check's inputs: the engine's output for every
+ * catalog example in test/fixtures/engine-out/value-chain/ (example-N.vc.json),
+ * which this file holds current (DESIGNIQ_ENGINE_OUT=write rewrites them) and
  * apps/web/test/browser/engine-output.browser.test.ts routes with the renderer's
  * own layouter and exports with the same bytes.
  *
@@ -954,6 +954,96 @@ test("the move budget: a batch that would move more elements than it allows is n
     e.message,
     /^op \d+ \(add\): making room for step-many-\d+ would move more than 1,000,000 elements in this batch; split the batch or move elements apart first$/,
   );
+});
+
+// ── the bridges ─────────────────────────────────────────────────────────────
+
+/**
+ * Each hub a step between `preds` steps that precede it and `succs` steps that
+ * follow it, and step-anchor on no chain: a bridge around a hub joins every step
+ * before it to every step after it, preds times succs sequences.
+ */
+function bowtie(preds: number, succs: number, hubs: readonly string[] = ["step-hub"]): string {
+  const elements: DiagramElement[] = [step("step-anchor", 4_000, 40)];
+  const connections: ChainConnection[] = [];
+  const rows = Math.max(preds, succs, 1);
+  for (const [h, hub] of hubs.entries()) {
+    const top = 40 + h * (rows + 2) * 100;
+    elements.push(step(hub, 1_000, top));
+    for (let i = 0; i < preds; i++) {
+      elements.push(step(largeId(`${hub}-p`, i), 40, top + i * 100));
+      connections.push(conn(largeId(`seq-${hub}-p`, i), "sequence", largeId(`${hub}-p`, i), hub));
+    }
+    for (let i = 0; i < succs; i++) {
+      elements.push(step(largeId(`${hub}-s`, i), 2_000, top + i * 100));
+      connections.push(conn(largeId(`seq-${hub}-s`, i), "sequence", hub, largeId(`${hub}-s`, i)));
+    }
+  }
+  return chain(elements, connections, "Bowtie");
+}
+
+/** a bowtie near the size cap: about 9,000 steps before the hub and as many after it */
+function largeBowtie(): string {
+  const SAMPLE = 500;
+  const perPair = Buffer.byteLength(bowtie(SAMPLE, SAMPLE), "utf8") / SAMPLE;
+  return bowtie(Math.floor((KIT_MAX_DOC_BYTES * 0.93) / perPair), Math.floor((KIT_MAX_DOC_BYTES * 0.93) / perPair));
+}
+
+test("bridges: a remove or a move that would bridge more than 2,000 sequences in a batch is no-room, before any is made", async () => {
+  const over = bowtie(50, 50);
+  const removed = await refusal(over, [{ op: "remove", ids: ["step-hub"], bridge: true }]);
+  assert.equal(removed.code, "value-chain-edit/no-room");
+  assert.equal(
+    removed.message,
+    "op 0 (remove): bridging step-hub would add more than 2,000 sequences in this batch; remove step-hub without " +
+      "bridge and connect the steps that need it yourself",
+  );
+  const moved = await refusal(over, [{ op: "move", ids: ["step-hub"], after: "step-anchor" }]);
+  assert.equal(moved.code, "value-chain-edit/no-room");
+  assert.equal(
+    moved.message,
+    "op 0 (move): moving step-hub would add more than 2,000 sequences in this batch to bridge the chain it leaves; " +
+      "remove its sequences first and connect the steps that need it yourself",
+  );
+  // at the cap: 40 times 50 sequences are made
+  const at = await apply(bowtie(40, 50), [{ op: "remove", ids: ["step-hub"], bridge: true }]);
+  assert.equal(at.ids.created.length, 2_000, "2,000 bridges pass");
+  // the cap is the batch's: two hubs of 1,200 bridges each, in one remove or in two
+  const two = bowtie(30, 40, ["step-hub-a", "step-hub-b"]);
+  const one = await refusal(two, [{ op: "remove", ids: ["step-hub-a", "step-hub-b"], bridge: true }]);
+  assert.match(one.message, /^op 0 \(remove\): bridging step-hub-b would add more than 2,000 sequences in this batch/);
+  const apart = await refusal(two, [
+    { op: "remove", ids: ["step-hub-a"], bridge: true },
+    { op: "remove", ids: ["step-hub-b"], bridge: true },
+  ]);
+  assert.match(
+    apart.message,
+    /^op 1 \(remove\): bridging step-hub-b would add more than 2,000 sequences in this batch/,
+  );
+  assert.equal(
+    (await apply(two, [{ op: "remove", ids: ["step-hub-a"], bridge: true }])).ids.created.length,
+    1_200,
+    "one hub's bridges pass",
+  );
+});
+
+test("K13: a bridge near the cap that would add millions of sequences is refused under the bound", async (t) => {
+  const big = largeBowtie();
+  const bytes = Buffer.byteLength(big, "utf8");
+  assert.ok(bytes > KIT_MAX_DOC_BYTES * 0.9 && bytes <= KIT_MAX_DOC_BYTES, `near the cap: ${bytes} bytes`);
+  const bound = kitBoundOn(SUBJECT.large.boundMs!);
+  const tasks: [string, Ops][] = [
+    ["a hub removed with bridge", [{ op: "remove", ids: ["step-hub"], bridge: true }]],
+    ["a hub moved out of its chain", [{ op: "move", ids: ["step-hub"], after: "step-anchor" }]],
+  ];
+  for (const [what, ops] of tasks) {
+    const started = performance.now();
+    const e = await refusal(big, ops, "warn");
+    const ms = Math.round(performance.now() - started);
+    t.diagnostic(`K13 ${process.platform}: ${what}, refused at the bridge cap: ${ms} ms (G9 here: under ${G9_MS} ms)`);
+    assert.equal(e.code, "value-chain-edit/no-room", what);
+    assert.ok(ms < bound, `${what}: refused in ${ms} ms, the bound is ${bound} ms`);
+  }
 });
 
 // ── the browser layouter check's inputs ─────────────────────────────────────

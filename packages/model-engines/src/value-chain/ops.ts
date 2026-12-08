@@ -94,7 +94,7 @@ export const SPECS: readonly OpSpec[] = [
     }),
     doc:
       "ids* after before under  steps with their sub-steps and own org units: re-spliced after or before a step " +
-      "(its parents taken), or under a new parent; the chain each leaves is bridged",
+      "(its parents taken), or under a new parent; the chain each leaves is bridged, as remove's bridge",
   },
   {
     op: "remove",
@@ -106,7 +106,7 @@ export const SPECS: readonly OpSpec[] = [
     }),
     doc:
       "ids* bridge ifExists  elements with their connections, or connections; bridge joins a removed step's " +
-      "predecessors and successors with sequences and closes its gap",
+      "predecessors and successors with sequences (at most 2,000 a batch) and closes its gap",
   },
   {
     op: "title",

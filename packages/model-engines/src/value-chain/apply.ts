@@ -29,8 +29,10 @@
  * joins a removed step's predecessors and successors and closes its gap by
  * moving what starts right of it left, where that puts nothing on anything.
  *
- * No step scans every element more than a few times an op, and a batch moves at
- * most MOVE_BUDGET elements in all: past it, `no-room`, not a long wait. Pure.
+ * No step scans every element more than a few times an op, whether a pair has a
+ * connection is one look, a batch moves at most MOVE_BUDGET elements in all and
+ * its bridges add at most BRIDGE_CAP sequences, counted before any is made: past
+ * either, `no-room`, not a long wait. Pure.
  */
 import {
   connectionAllowed,
@@ -89,6 +91,12 @@ export const MOVE_BUDGET = 1_000_000;
 const INDEXED_GROUP = 8;
 /** the most ids an op to send instead may add */
 const SEND_CAP = 20;
+/**
+ * the most sequences the bridges of a batch may add (a remove with bridge, a step
+ * a move takes out of its chain): a bridge joins every step before a step to
+ * every step after it, so a step between many grows the file by their product
+ */
+export const BRIDGE_CAP = 2_000;
 
 const kindWords = (type: ElementType): string => (type === "step" ? "step" : "org unit");
 const withArticle = (type: ConnectionType): string => `${type === "assignment" ? "an" : "a"} ${type}`;
@@ -135,6 +143,42 @@ function removeFrom(list: VcRoute[], route: VcRoute): void {
   if (i >= 0) list.splice(i, 1);
 }
 
+/**
+ * The connections of a batch by their type and their two ends, each list in the
+ * canvas's order (by id): whether a pair has a connection of a type is one look,
+ * never a scan of a step's connections, however many it has.
+ */
+class Pairs {
+  readonly #by = new Map<ConnectionType, Map<VcShape, Map<VcShape, VcRoute[]>>>();
+
+  constructor(routes: Iterable<VcRoute>) {
+    for (const r of routes) this.add(r);
+  }
+
+  add(r: VcRoute): void {
+    let sources = this.#by.get(r.type);
+    if (sources === undefined) this.#by.set(r.type, (sources = new Map()));
+    let targets = sources.get(r.source);
+    if (targets === undefined) sources.set(r.source, (targets = new Map()));
+    const list = targets.get(r.target);
+    if (list === undefined) targets.set(r.target, [r]);
+    else insertById(list, r);
+  }
+
+  delete(r: VcRoute): void {
+    const targets = this.#by.get(r.type)?.get(r.source);
+    const list = targets?.get(r.target);
+    if (list === undefined) return;
+    removeFrom(list, r);
+    if (list.length === 0) targets!.delete(r.target);
+  }
+
+  /** the connections of `type` from `source` to `target`, by id */
+  between(type: ConnectionType, source: VcShape, target: VcShape): readonly VcRoute[] {
+    return this.#by.get(type)?.get(source)?.get(target) ?? [];
+  }
+}
+
 /** a format line, its words settled when the batch is done: a push collects every cause */
 interface Line {
   text: string | (() => string);
@@ -174,7 +218,11 @@ export class ChainBatch implements AddressSpace<Named> {
   readonly #raked = new Set<VcShape>();
   /** the op that made an element or a connection: what a finding on the output names */
   readonly #made = new Map<string, At>();
+  /** every connection by its type and ends */
+  readonly #pairs: Pairs;
   #moves = 0;
+  /** the sequences the batch's bridges add */
+  #bridged = 0;
   #last: At = { op: 0, verb: "batch" };
   #dirty = false;
 
@@ -185,6 +233,7 @@ export class ChainBatch implements AddressSpace<Named> {
     this.#passes = passes;
     for (const [id, s] of chain.shapes) this.#shapes.set(id, s);
     for (const r of chain.routes) this.#routes.set(r.id, r);
+    this.#pairs = new Pairs(chain.routes);
     for (const e of chain.doc.elements) this.#records.set(e.id, { ...e });
     for (const c of chain.doc.connections) this.#records.set(c.id, { ...c });
   }
@@ -432,6 +481,7 @@ export class ChainBatch implements AddressSpace<Named> {
     const route: VcRoute = { id: cid, type, source, target, waypoints: [] };
     this.#records.set(cid, { id: cid, connectionType: type, source: source.id, target: target.id, waypoints: [] });
     this.#routes.set(cid, route);
+    this.#pairs.add(route);
     insertById(source.outgoing, route);
     insertById(target.incoming, route);
     this.#fresh.add(cid);
@@ -446,6 +496,7 @@ export class ChainBatch implements AddressSpace<Named> {
   #unlink(route: VcRoute, line: string): void {
     this.#routes.delete(route.id);
     this.#records.delete(route.id);
+    this.#pairs.delete(route);
     removeFrom(route.source.outgoing, route);
     removeFrom(route.target.incoming, route);
     if (route.type === "hierarchy") this.#raked.add(route.source);
@@ -458,10 +509,27 @@ export class ChainBatch implements AddressSpace<Named> {
   /** `a -> b` of a connection */
   #ends = (r: VcRoute): string => `${cut(r.source.id)} -> ${cut(r.target.id)}`;
 
-  /** the connection of `type` on the pair that the renderer's VcRules counts as the same one */
+  /**
+   * the connection of `type` on the pair that the renderer's VcRules counts as
+   * the same one: from `a` to `b`, an assignment either way (`a`'s first)
+   */
   #existing(type: ConnectionType, a: VcShape, b: VcShape): VcRoute | undefined {
-    const pool = type === "assignment" ? [...a.outgoing, ...a.incoming] : a.outgoing;
-    return pool.find((r) => r.type === type && (r.target === b || r.source === b));
+    return (
+      this.#pairs.between(type, a, b)[0] ?? (type === "assignment" ? this.#pairs.between(type, b, a)[0] : undefined)
+    );
+  }
+
+  /** whether a sequence from `p` to `q` stays when the connections `goes` are gone */
+  #stays(p: VcShape, q: VcShape, goes: ReadonlySet<VcRoute>): boolean {
+    return this.#pairs.between("sequence", p, q).some((r) => !goes.has(r));
+  }
+
+  /**
+   * one more bridge for the batch: past BRIDGE_CAP, `refusal`, before any of the
+   * op's bridges is made
+   */
+  #bridge(refusal: () => EngineRefusal): void {
+    if (++this.#bridged > BRIDGE_CAP) throw refusal();
   }
 
   #parentsOf(s: VcShape): VcShape[] {
@@ -554,23 +622,41 @@ export class ChainBatch implements AddressSpace<Named> {
     }
   }
 
-  /** `s` out of its sequences, its predecessors joined to its successors */
+  /**
+   * `s` out of its sequences, its predecessors joined to its successors; the
+   * bridges counted against the batch's cap before any is made
+   */
   #cut(at: At, s: VcShape): void {
     const ins = s.incoming.filter((r) => r.type === "sequence");
     const outs = s.outgoing.filter((r) => r.type === "sequence");
     const preds = ins.map((r) => r.source).filter((p) => p !== s);
     const succs = outs.map((r) => r.target).filter((q) => q !== s);
-    for (const r of [...ins, ...outs]) {
+    const goes = new Set([...ins, ...outs]);
+    const bridges: [VcShape, VcShape][] = [];
+    const joined = new Map<VcShape, Set<VcShape>>();
+    for (const p of preds) {
+      for (const q of succs) {
+        if (p === q || joined.get(p)?.has(q) || this.#stays(p, q, goes)) continue;
+        this.#bridge(() =>
+          this.#refusal(
+            "no-room",
+            at,
+            `moving ${cut(s.id)} would add more than ${thousands(BRIDGE_CAP)} sequences in this batch to bridge the ` +
+              "chain it leaves; remove its sequences first and connect the steps that need it yourself",
+            [s.id],
+          ),
+        );
+        let to = joined.get(p);
+        if (to === undefined) joined.set(p, (to = new Set()));
+        to.add(q);
+        bridges.push([p, q]);
+      }
+    }
+    for (const r of goes) {
       if (this.#routes.get(r.id) === r)
         this.#unlink(r, `sequence ${cut(r.id)}: ${this.#ends(r)}, as ${cut(s.id)} moves`);
     }
-    for (const p of preds) {
-      for (const q of succs) {
-        if (p !== q && this.#existing("sequence", p, q) === undefined) {
-          this.#link(at, "sequence", p, q, `, bridging ${cut(s.id)}`);
-        }
-      }
-    }
+    for (const [p, q] of bridges) this.#link(at, "sequence", p, q, `, bridging ${cut(s.id)}`);
   }
 
   // ── the operations ──────────────────────────────────────────────────────────
@@ -918,17 +1004,31 @@ export class ChainBatch implements AddressSpace<Named> {
       const kids = s.outgoing.filter((r) => r.type === "hierarchy" && !doomed.has(r.target)).map((r) => r.target);
       if (kids.length > 0) throw this.#hasSubSteps(op, at, s, kids, doomed);
     }
-    // the bridges, read before anything goes; then the gaps the steps leave
+    // the bridges, read before anything goes and counted against the batch's cap; then the gaps the steps leave
     const steps = elements.filter((s) => s.type === "step");
     const bridges: [VcShape, VcShape, VcShape][] = [];
     if (bridge) {
-      const pairs = new Set<string>();
+      const goes = new Set(connections);
+      const joined = new Map<VcShape, Set<VcShape>>();
       for (const r of steps) {
-        for (const p of this.#walk(r, "back", doomed)) {
-          for (const q of this.#walk(r, "forward", doomed)) {
-            const key = `${p.id}\u0000${q.id}`;
-            if (p === q || pairs.has(key)) continue;
-            pairs.add(key);
+        const back = this.#walk(r, "back", doomed);
+        if (back.length === 0) continue;
+        const forward = this.#walk(r, "forward", doomed);
+        for (const p of back) {
+          for (const q of forward) {
+            if (p === q || joined.get(p)?.has(q) || this.#stays(p, q, goes)) continue;
+            this.#bridge(() =>
+              this.#refusal(
+                "no-room",
+                at,
+                `bridging ${cut(r.id)} would add more than ${thousands(BRIDGE_CAP)} sequences in this batch; ` +
+                  `remove ${cut(r.id)} without bridge and connect the steps that need it yourself`,
+                [r.id],
+              ),
+            );
+            let to = joined.get(p);
+            if (to === undefined) joined.set(p, (to = new Set()));
+            to.add(q);
             bridges.push([p, q, r]);
           }
         }
