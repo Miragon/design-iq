@@ -84,11 +84,15 @@ export interface KitSubject {
   readonly rename: (text: string) => Ops | undefined;
   /** K6 to K8: the boxes of a text */
   readonly boxes: (text: string) => readonly Box[];
-  /** K9: texts with canaries where no result may show them (positions, sizes, colours, foreign fields, ...) */
+  /**
+   * K9: texts with canaries where no result may show them (positions, sizes,
+   * colours, foreign fields, ...); no part of a canary KIT_CANARY_PART characters
+   * long may show either, so a canary repeats no such part of the engine's own words
+   */
   readonly canaried: readonly (KitText & { readonly canaries: readonly string[] })[];
   /** K9: a batch of `n` operations that applies to `text` */
   readonly batch: (text: string, n: number) => Ops;
-  /** K10: texts the engine cannot read, each with a canary */
+  /** K10: texts the engine cannot read, each with a canary (where the parser fails, as K9's) */
   readonly unreadable: readonly (KitText & { readonly canary: string })[];
   /** K12: operations on `on`, and a co-editor's change that makes them inapplicable (removes what they name) */
   readonly inapplicable: { readonly on: string; readonly ops: Ops; readonly coEdit: (text: string) => string };
@@ -320,8 +324,28 @@ function optionalOf(value: unknown): boolean | undefined {
 const refusalText = (e: unknown): string =>
   e instanceof AppError ? `${e.code}\n${e.message}\n${JSON.stringify(e.details ?? {})}` : String(e);
 
+/**
+ * K9, K10: the shortest part of a canary that counts as a leak. A parser's
+ * message quotes a few characters around the error (JSON.parse about ten on
+ * either side: `..." "title": DIQkitcana"...`), so a check for the whole canary
+ * misses it; every part of this length or longer is looked for.
+ */
+export const KIT_CANARY_PART = 8;
+
+/** every part of `canary` KIT_CANARY_PART characters long: a longer part holds one of them */
+const canaryParts = (canary: string): string[] =>
+  canary.length <= KIT_CANARY_PART
+    ? [canary]
+    : Array.from({ length: canary.length - KIT_CANARY_PART + 1 }, (_, i) => canary.slice(i, i + KIT_CANARY_PART));
+
 function assertNoLeak(where: string, shown: string, canaries: readonly string[]): void {
-  for (const c of canaries) assert.ok(!shown.includes(c), `${where}: a canary in what the host shows`);
+  for (const c of canaries) {
+    assert.ok(!shown.includes(c), `${where}: a canary in what the host shows`);
+    assert.ok(
+      !canaryParts(c).some((part) => shown.includes(part)),
+      `${where}: a part of a canary in what the host shows`,
+    );
+  }
   for (const syntax of KIT_FILE_SYNTAX) {
     const hit = typeof syntax === "string" ? shown.includes(syntax) : syntax.test(shown);
     assert.ok(!hit, `${where}: file syntax (${String(syntax)}) in what the host shows`);

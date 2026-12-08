@@ -2,7 +2,8 @@
  * The engine kit (engine-kit.ts) on a toy engine, before any real engine uses it:
  * every check runs and passes on the toy, and a toy with a bug fails the check
  * that is there to catch it (nondeterministic ids fail K4, an id a rename changes
- * fails K5, a context moved without a word fails K8).
+ * fails K5, a context moved without a word fails K8, a parse refusal that
+ * forwards the parser's message fails K10).
  *
  * The toy edits a Context Map (docs/local-designiq-phase-2.md, 4.1, much reduced):
  * `title`, `add` a context (right of a neighbour or of the map), `set` its name,
@@ -69,12 +70,18 @@ function serialize(doc: CmDoc): string {
   return `${JSON.stringify({ ...doc, contexts }, null, 2)}\n`;
 }
 
-function parse(text: string): CmDoc {
+/** the toy's reader; `leak`: a bug that forwards the parser's message, which quotes the file */
+function parse(text: string, leak = false): CmDoc {
   let doc: unknown;
   try {
     doc = JSON.parse(text);
-  } catch {
-    throw new EngineRefusal("parse", "the map does not read as a Context Map (validate names the line)", "model");
+  } catch (e) {
+    const parser = leak ? `: ${(e as Error).message}` : "";
+    throw new EngineRefusal(
+      "parse",
+      `the map does not read as a Context Map (validate names the line)${parser}`,
+      "model",
+    );
   }
   const d = doc as Partial<CmDoc> | null;
   if (d === null || typeof d !== "object" || !Array.isArray(d.contexts) || !Array.isArray(d.relationships)) {
@@ -90,6 +97,8 @@ interface Bugs {
   renameIds?: boolean;
   /** K8: an add moves a context the report does not name */
   silentMove?: boolean;
+  /** K10: a parse refusal forwards the parser's message, which quotes a few characters around the error */
+  parseLeak?: boolean;
 }
 
 const randomId = (): string => {
@@ -111,7 +120,7 @@ function toy(bugs: Bugs = {}): ModelEngine {
     );
 
   const run = (text: string, ops: readonly unknown[]): EngineOutput => {
-    const doc = parse(text);
+    const doc = parse(text, bugs.parseLeak);
     const canonical = serialize(doc) === text;
     const report = {
       created: [] as string[],
@@ -355,7 +364,7 @@ const FOREIGN = `${JSON.stringify(
 /** an overlap the toy's tidy pushes apart */
 const OVERLAPPING = map([context("ctx_a", "A", 40), context("ctx_b", "B", 100)]);
 
-const CANARY = "DIQkitcanary0000000000";
+const CANARY = "DIQkitcanary4f7c2b9e1d";
 const CANARIED = `${JSON.stringify(
   {
     version: 1,
@@ -455,7 +464,7 @@ for (const [name, check] of Object.entries(KIT)) {
   test(`${name} holds for the toy engine`, () => check(SUBJECT));
 }
 
-test("a toy with a bug fails the check there to catch it: K4, K5 and K8", async () => {
+test("a toy with a bug fails the check there to catch it: K4, K5, K8 and K10", async () => {
   await assert.rejects(KIT.K4!(subject(toy({ randomIds: true }))), /K4 example 0/, "random ids fail K4");
   await assert.rejects(
     KIT.K5!(subject(toy({ renameIds: true }))),
@@ -466,5 +475,10 @@ test("a toy with a bug fails the check there to catch it: K4, K5 and K8", async 
     KIT.K8!(subject(toy({ silentMove: true }))),
     /K8 example \d+: .* moved/,
     "a silent move fails K8",
+  );
+  await assert.rejects(
+    KIT.K10!(subject(toy({ parseLeak: true }))),
+    /K10 broken: a part of a canary in what the host shows/,
+    "a parse refusal that forwards the parser's message fails K10",
   );
 });
