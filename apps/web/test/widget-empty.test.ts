@@ -164,6 +164,8 @@ test("the empty card shows once an empty model landed, and goes away with the fi
   assert.deepEqual(chrome.empties, [true, false], "the first edit takes it away");
   engine.fire.dirty();
   assert.deepEqual(chrome.empties, [true, false], "once");
+  // the widget's teardown saves the edits: the autosave timer would keep the file's process alive
+  await lc.flushNow();
 });
 
 test("no empty card: a model with elements, an engine that cannot tell, the Live Host, a viewer", async () => {

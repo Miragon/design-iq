@@ -141,6 +141,8 @@ test("an unsaved edit: the probe asks nothing and reloads nothing; the next save
   assert.equal(t.bridge.loads.length, 1);
   assert.deepEqual(t.engine.imported, ["v1"], "the edit stays on the canvas");
   t.probe.stop();
+  // the widget's teardown saves it: the autosave timer, a minute, would keep the file's process alive
+  await t.lc.flushNow();
 });
 
 test("a save that lands while the question is out: its own version never reloads the canvas", async () => {
