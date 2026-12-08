@@ -10,15 +10,20 @@
  * group a slot left of or above the group's padding is no room: a group grows to
  * the right and down only, to hold what it holds plus 32, and pushes the nodes
  * it grows into out of its way (right, or down), which may grow their own group
- * in turn. Sizes are the canvas's defaults (model 800x540, note 280x160, group
- * 640x420); padding and the facing sides of an arrow are the canvas's
- * (board-renderer's helpers import yjs and React, F32, so they are ported).
+ * in turn, up to PUSHES pushes a change. Sizes are the canvas's defaults (model
+ * 800x540, note 280x160, group 640x420); padding and the facing sides of an
+ * arrow are the canvas's (board-renderer's helpers import yjs and React, F32, so
+ * they are ported).
  *
  * The two layout modes: `tidy` removes the overlaps among siblings, the innermost
  * groups first, pushing a node right of the one it overlaps in reading order, a
- * group grown to hold its members; `repair` turns every arrow to the sides its
- * ends face. Every node whose box changes is named in a format line, in ids and
- * words, never a number of the file.
+ * group grown to hold its members, up to HOPS hops in all; `repair` turns every
+ * arrow to the sides its ends face. Every node whose box changes is named in a
+ * format line, in ids and words, never a number of the file.
+ *
+ * The engine runs on the stdio server's own thread, so no step scans every
+ * sibling once per node it moves: a cascade of pushes files the siblings in a
+ * grid, tidy's kept boxes are indexed, and the budgets end a pile in no-room.
  */
 import { EngineRefusal } from "../core/contract.ts";
 import { blocker, overlaps, type Rect, RectIndex, type Size } from "../kit/geometry.ts";
@@ -47,6 +52,8 @@ const MARGIN = 32;
 const COLUMNS = 3;
 /** the pushes one change may make before it is no room */
 const PUSHES = 2_000;
+/** the hops tidy may make, every node's together, before it is no room: a pile of thousands on one spot */
+const HOPS = 1_000_000;
 
 /** the order `near` tries the sides in */
 export const NEAR: readonly SideHint[] = ["rightOf", "below", "leftOf", "above"];
@@ -63,6 +70,20 @@ export const SIDE_WORDS: Readonly<Record<SideHint, string>> = {
 export type Handle = "top" | "right" | "bottom" | "left";
 
 const centre = (r: Rect): { x: number; y: number } => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
+
+/** the largest of `values` (a loop: a group's members can outnumber what a spread call takes) */
+export function maxOf(values: Iterable<number>): number {
+  let max = Number.NEGATIVE_INFINITY;
+  for (const v of values) if (v > max) max = v;
+  return max;
+}
+
+/** the smallest of `values` */
+export function minOf(values: Iterable<number>): number {
+  let min = Number.POSITIVE_INFINITY;
+  for (const v of values) if (v < min) min = v;
+  return min;
+}
 
 /** the sides two boxes face, as the canvas draws an arrow it derives: across where the distance is longer */
 export function facing(source: Rect, target: Rect): { sourceHandle: Handle; targetHandle: Handle } {
@@ -98,13 +119,13 @@ export function contentSlot(doc: BoardDoc, size: Size, except?: string): { rect:
 export function cellSlot(doc: BoardDoc, group: string, size: Size, except?: string): Rect {
   const members = siblings(doc, group, except);
   if (members.length === 0) return { x: PAD.side, y: PAD.top, ...size };
-  const lastTop = Math.max(...members.map((m) => m.y));
+  const lastTop = maxOf(members.map((m) => m.y));
   const row = members.filter((m) => m.y < lastTop + size.height && m.y + m.height > lastTop);
   if (row.length < COLUMNS) {
-    const beside = { x: Math.max(...row.map((m) => m.x + m.width)) + CELL_GAP, y: lastTop, ...size };
+    const beside = { x: maxOf(row.map((m) => m.x + m.width)) + CELL_GAP, y: lastTop, ...size };
     if (blocker(beside, members) === undefined) return beside;
   }
-  return { x: PAD.side, y: Math.max(...members.map((m) => m.y + m.height)) + CELL_GAP, ...size };
+  return { x: PAD.side, y: maxOf(members.map((m) => m.y + m.height)) + CELL_GAP, ...size };
 }
 
 /** a slot on `side` of `anchor` in the anchor's group, swept until free; undefined when no slot of TRIES is */
@@ -146,6 +167,99 @@ const noRoomToGrow = (op: number | undefined, verb: string, group: string): Engi
     { ...(op !== undefined ? { op } : {}), ids: [cut(group)] },
   );
 
+/** the cell size of a sibling grid, and the most cells a box is filed under before every query checks it */
+const GRID_CELL = 512;
+const GRID_MAX_CELLS = 256;
+
+/**
+ * The members of one group (or of the top level), filed by the grid cells their
+ * boxes cover, so that a cascade of pushes looks at each pushed node's
+ * neighbourhood, not at every sibling. Kept current as a sibling moves.
+ */
+class SiblingGrid {
+  readonly #cells = new Map<string, Set<string>>();
+  readonly #oversized = new Set<string>();
+  readonly #boxes = new Map<string, Rect>();
+
+  constructor(doc: BoardDoc, parent: string | undefined) {
+    for (const id of doc.childrenOf(parent)) this.set(id, doc.rect(id));
+  }
+
+  /** the cells a box covers, or undefined for a box too large (or not finite) to file */
+  #keys(r: Rect): string[] | undefined {
+    const [x0, x1] = [Math.floor(r.x / GRID_CELL), Math.floor((r.x + r.width) / GRID_CELL)];
+    const [y0, y1] = [Math.floor(r.y / GRID_CELL), Math.floor((r.y + r.height) / GRID_CELL)];
+    if (!((x1 - x0 + 1) * (y1 - y0 + 1) <= GRID_MAX_CELLS)) return undefined;
+    const keys: string[] = [];
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) keys.push(`${x},${y}`);
+    return keys;
+  }
+
+  set(id: string, r: Rect): void {
+    const old = this.#boxes.get(id);
+    if (old !== undefined) {
+      this.#oversized.delete(id);
+      for (const key of this.#keys(old) ?? []) this.#cells.get(key)?.delete(id);
+    }
+    this.#boxes.set(id, r);
+    const keys = this.#keys(r);
+    if (keys === undefined) {
+      this.#oversized.add(id);
+      return;
+    }
+    for (const key of keys) {
+      const cell = this.#cells.get(key);
+      if (cell) cell.add(id);
+      else this.#cells.set(key, new Set([id]));
+    }
+  }
+
+  /** the siblings whose boxes overlap `r`, by id */
+  overlapping(r: Rect): string[] {
+    const found = new Set<string>();
+    const check = (id: string): void => {
+      if (!found.has(id) && overlaps(r, this.#boxes.get(id)!)) found.add(id);
+    };
+    for (const id of this.#oversized) check(id);
+    const keys = this.#keys(r);
+    if (keys === undefined) for (const id of this.#boxes.keys()) check(id);
+    else for (const key of keys) for (const id of this.#cells.get(key) ?? []) check(id);
+    return [...found].sort();
+  }
+}
+
+/**
+ * The siblings a mover overlaps, by id: a scan of the group's members while a
+ * level has a node or two to settle, a SiblingGrid once a cascade of pushes
+ * begins (or a level starts with many movers), so that no change scans every
+ * sibling once per pushed node.
+ */
+class Siblings {
+  readonly #doc: BoardDoc;
+  readonly #parent: string | undefined;
+  #grid: SiblingGrid | undefined;
+
+  constructor(doc: BoardDoc, parent: string | undefined, movers: number) {
+    this.#doc = doc;
+    this.#parent = parent;
+    if (movers > 4) this.#grid = new SiblingGrid(doc, parent);
+  }
+
+  overlapping(r: Rect): string[] {
+    if (this.#grid) return this.#grid.overlapping(r);
+    return this.#doc
+      .childrenOf(this.#parent)
+      .filter((id) => overlaps(r, this.#doc.rect(id)))
+      .sort();
+  }
+
+  /** a sibling pushed to its new box */
+  moved(id: string): void {
+    this.#grid ??= new SiblingGrid(this.#doc, this.#parent);
+    this.#grid.set(id, this.#doc.rect(id));
+  }
+}
+
 /**
  * After nodes of one group (or of the top level) moved or grew, from the boxes in
  * `before` (none for a node that is new there): the siblings they newly overlap
@@ -165,43 +279,80 @@ export function settle(
     const first = movers.keys().next().value;
     if (first === undefined) return;
     const parent = doc.parentOf(first);
+    const siblings = new Siblings(doc, parent, movers.size);
     const queue = [...movers.keys()];
     const was = new Map(movers);
     const moved = new Set(movers.keys());
-    while (queue.length > 0) {
-      const m = queue.shift()!;
+    // the pushed nodes queue up behind the movers; an index, since a cascade can queue thousands
+    for (let next = 0; next < queue.length; next++) {
+      const m = queue[next]!;
       const mr = doc.rect(m);
       const mb = was.get(m);
-      for (const s of [...doc.childrenOf(parent)].sort()) {
+      // a push moves a sibling off `mr`, so the siblings `mr` overlaps stay those it overlaps now
+      for (const s of siblings.overlapping(mr)) {
         if (s === m) continue;
         const sr = doc.rect(s);
-        if (!overlaps(mr, sr) || (mb !== undefined && overlaps(mb, sr))) continue;
+        if (mb !== undefined && overlaps(mb, sr)) continue;
         if (--budget < 0) throw noRoomToGrow(at.op, at.verb, parent ?? m);
         const right = mb === undefined ? sr.x >= mr.x : sr.x >= mb.x + mb.width;
         if (right) doc.moveTo(s, mr.x + mr.width + CELL_GAP, sr.y);
         else doc.moveTo(s, sr.x, mr.y + mr.height + CELL_GAP);
+        siblings.moved(s);
         format.push(`moved ${cut(s)} ${right ? "right" : "down"} to make room for ${cut(m)}`);
         was.set(s, sr);
         moved.add(s);
         queue.push(s);
       }
     }
-    if (parent === undefined || !doc.isGroup(parent)) return;
-    const box = doc.rect(parent);
-    let width = box.width;
-    let height = box.height;
-    let cause: string | undefined;
-    for (const id of moved) {
-      const r = doc.rect(id);
-      if (r.x + r.width + PAD.side > width || r.y + r.height + PAD.side > height) cause ??= id;
-      width = Math.max(width, r.x + r.width + PAD.side);
-      height = Math.max(height, r.y + r.height + PAD.side);
-    }
-    if (cause === undefined) return;
-    doc.resize(parent, width, height);
-    format.push(`grew ${cut(parent)} to hold ${cut(cause)}`);
-    movers = new Map([[parent, box]]);
+    const grown = grow(doc, parent, moved, format, (cause) => `grew ${cut(parent!)} to hold ${cut(cause)}`);
+    if (grown === undefined) return;
+    movers = new Map([[parent!, grown]]);
   }
+}
+
+/**
+ * A group grown, right and down only, to hold `members` plus its padding; the
+ * format line names the first member it grows for. Answers the group's box
+ * before it grew, or undefined when it holds them as it is (or is no group).
+ */
+function grow(
+  doc: BoardDoc,
+  group: string | undefined,
+  members: Iterable<string>,
+  format: string[],
+  line: (cause: string) => string,
+): Rect | undefined {
+  if (group === undefined || !doc.isGroup(group)) return undefined;
+  const box = doc.rect(group);
+  let width = box.width;
+  let height = box.height;
+  let cause: string | undefined;
+  for (const id of members) {
+    const r = doc.rect(id);
+    if (r.x + r.width + PAD.side > width || r.y + r.height + PAD.side > height) cause ??= id;
+    width = Math.max(width, r.x + r.width + PAD.side);
+    height = Math.max(height, r.y + r.height + PAD.side);
+  }
+  if (cause === undefined) return undefined;
+  doc.resize(group, width, height);
+  format.push(line(cause));
+  return box;
+}
+
+/**
+ * After nodes joined `group` where they lie on the board (an ungroup or a removed
+ * group gave them to it): nothing is pushed, since they stay where they were, but
+ * the group grows to hold them, and settles as any group that grew.
+ */
+export function hold(
+  doc: BoardDoc,
+  group: string | undefined,
+  members: readonly string[],
+  format: string[],
+  at: { op?: number; verb: string },
+): void {
+  const grown = grow(doc, group, members, format, (cause) => `grew ${cut(group!)} to hold ${cut(cause)}`);
+  if (grown !== undefined) settle(doc, new Map([[group!, grown]]), format, at);
 }
 
 const byReadingOrder =
@@ -220,6 +371,7 @@ const byReadingOrder =
  */
 export function tidy(doc: BoardDoc): string[] {
   const format: string[] = [];
+  let budget = HOPS;
   const depth = (id: string | undefined): number => (id === undefined ? 0 : 1 + doc.ancestorsOf(id).length);
   const parents = new Set<string | undefined>([undefined]);
   for (const id of doc.drawn()) {
@@ -232,29 +384,30 @@ export function tidy(doc: BoardDoc): string[] {
   for (const parent of ordered) {
     const kept = new RectIndex<string>();
     for (const id of [...doc.childrenOf(parent)].sort(byReadingOrder(doc))) {
+      // the hops on a box of its own, written once: integers, as moveTo writes them
+      let rect = doc.rect(id);
       let first: string | undefined;
       for (;;) {
-        const hit = kept.first(doc.rect(id))?.value;
+        const hit = kept.first(rect);
         if (hit === undefined) break;
-        first ??= hit;
-        const h = doc.rect(hit);
-        doc.moveTo(id, h.x + h.width + CELL_GAP, doc.rect(id).y);
+        if (--budget < 0) {
+          throw new EngineRefusal(
+            "no-room",
+            `too many overlaps to tidy in one pass (${cut(id)} among them); move nodes apart first`,
+            "model",
+            { ids: [cut(id)] },
+          );
+        }
+        first ??= hit.value;
+        rect = { ...rect, x: Math.round(hit.rect.x + hit.rect.width + CELL_GAP), y: Math.round(rect.y) };
       }
-      if (first !== undefined) format.push(`moved ${cut(id)} right, off its overlap with ${cut(first)}`);
-      kept.add(doc.rect(id), id);
+      if (first !== undefined) {
+        doc.moveTo(id, rect.x, rect.y);
+        format.push(`moved ${cut(id)} right, off its overlap with ${cut(first)}`);
+      }
+      kept.add(rect, id);
     }
-    if (parent === undefined || !doc.isGroup(parent)) continue;
-    const box = doc.rect(parent);
-    let width = box.width;
-    let height = box.height;
-    for (const id of doc.childrenOf(parent)) {
-      const r = doc.rect(id);
-      width = Math.max(width, r.x + r.width + PAD.side);
-      height = Math.max(height, r.y + r.height + PAD.side);
-    }
-    if (width === box.width && height === box.height) continue;
-    doc.resize(parent, width, height);
-    format.push(`grew ${cut(parent)} to hold its members`);
+    grow(doc, parent, doc.childrenOf(parent), format, () => `grew ${cut(parent!)} to hold its members`);
   }
   return format;
 }

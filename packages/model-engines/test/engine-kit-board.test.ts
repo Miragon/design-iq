@@ -39,6 +39,7 @@ import {
   KIT,
   KIT_MAX_DOC_BYTES,
   KIT_WORDS,
+  kitBoundOn,
   type KitFixture,
   type KitSubject,
   type Ops,
@@ -276,23 +277,66 @@ function named(text: string): { id: string; key: "name" | "text"; value: string 
   return undefined;
 }
 
-/** a board of notes in a grid, about 95 % of the size cap; every line of one length, so the count is exact */
-function large(): string {
+/** the notes of a large board in a row */
+const ROW = 200;
+
+/**
+ * A board of notes in a grid, about 95 % of the size cap with `extra` elements
+ * besides; every note's line of one length, so the count is exact. A note lies
+ * `column(c)` right of 100,000 in its row (360 apart by default; a note is 280
+ * wide), the rows 240 apart from 100,000 down, in `parent` if one is named.
+ */
+function large(
+  options: { column?: (c: number) => number; parent?: string; extra?: Record<string, Attrs> } = {},
+): string {
+  const { column = (c: number) => c * 360, parent, extra = {} } = options;
   const at = (i: number): [string, Attrs] => {
     const n = String(i).padStart(8, "0");
-    const [x, y] = [100_000 + (i % 200) * 360, 100_000 + Math.floor(i / 200) * 240];
-    return [`n_${n}`, note(x, y, `Note ${n} of the large board.`, { z: "a" })];
+    const [x, y] = [100_000 + column(i % ROW), 100_000 + Math.floor(i / ROW) * 240];
+    return [`n_${n}`, note(x, y, `Note ${n} of the large board.`, { z: "a", ...(parent ? { parent } : {}) })];
   };
-  const bytes = (n: number): number =>
-    Buffer.byteLength(board(Object.fromEntries(Array.from({ length: n }, (_, i) => at(i)))));
+  const notes = (n: number): Record<string, Attrs> => Object.fromEntries(Array.from({ length: n }, (_, i) => at(i)));
+  const bytes = (n: number): number => Buffer.byteLength(board({ ...extra, ...notes(n) }));
   const unit = bytes(2) - bytes(1);
   const n = Math.floor((KIT_MAX_DOC_BYTES * 0.95 - bytes(0)) / unit);
-  return board(Object.fromEntries(Array.from({ length: n }, (_, i) => at(i))));
+  return board({ ...extra, ...notes(n) });
 }
+
+/** `count` ids of a large board's grid notes, from note `from` on, `step` apart */
+const gridIds = (from: number, count: number, step: number): string[] =>
+  Array.from({ length: count }, (_, i) => `n_${String(from + i * step).padStart(8, "0")}`);
+
+/** the number of notes on a large board's grid */
+const gridNotes = (text: string): number => Object.keys(elementsOf(text)).filter((id) => /^n_\d{8}$/.test(id)).length;
 
 let LARGE: string | undefined;
 /** the large board, built once */
 const largeBoard = (): string => (LARGE ??= large());
+
+/** K13 timings: a group of one note, a row of notes packed right of it (10 apart), the grid far off */
+function largePackedRow(): string {
+  const row = Object.fromEntries(
+    Array.from({ length: 2_500 }, (_, i): [string, Attrs] => [
+      `n_row_${String(i).padStart(5, "0")}`,
+      note(650 + i * 290, 0, "Packed"),
+    ]),
+  );
+  return large({ extra: { n_g: group("G", 0, 0, 640, 420), n_m: note(32, 64, "Member", { parent: "n_g" }), ...row } });
+}
+
+/** K13 timings: every note of the grid in one group */
+const largeGroup = (): string => large({ parent: "n_all", extra: { n_all: group("All", 0, 0, 999_999, 999_999) } });
+
+/** K13 timings: a pile of notes on one spot, the grid far off */
+function largePile(): string {
+  const pile = Object.fromEntries(
+    Array.from({ length: 8_000 }, (_, i): [string, Attrs] => [
+      `n_pile_${String(i).padStart(5, "0")}`,
+      note(0, 0, "Pile"),
+    ]),
+  );
+  return large({ extra: pile });
+}
 
 /** K13's batch: a note placed right of the content, an arrow from the first note to it */
 const LARGE_OPS: Ops = [
@@ -342,11 +386,13 @@ const SUBJECT: KitSubject = {
     },
   },
   // K13: one gated attempt near the cap, a note placed and an arrow facing; "K13 timings" below prints the
-  // figures per runner. Not PR 3's 2 s: most of an attempt is the validator's, whose checkModel reads a board
-  // strictly and extracts its graph twice (its board check and its refs check), and the gate calls it before
-  // and after the change. On the 7.6 MB board an attempt took 2.4 to 4.0 s on a loaded 12-core VM that runs
-  // the Context Map's K13 at about 2.3 times its ubuntu-latest figures; scaled, about 1.1 to 1.7 s on
-  // ubuntu-latest and twice that on windows-latest, so 8 s leaves the slowest runner about twice its time.
+  // figures per runner, the costly placements and layouts included (a cascade of pushes, a group of every note
+  // ungrouped, 2,000 notes grouped or removed, tidy on overlapping notes and on a pile). Not PR 3's 2 s: most of
+  // an attempt is the validator's, whose checkModel reads a board strictly and extracts its graph twice (its
+  // board check and its refs check), and the gate calls it before and after the change. On the 7.6 MB board
+  // every attempt took 0.4 to 2.3 s on a 12-core VM that runs the Context Map's K13 at windows-latest's figure;
+  // a loaded run of the note and the arrow took 4.7 s there. 8 s, and kitBoundOn's 20 s on windows-latest,
+  // leave the slowest runner about twice its time.
   large: { text: largeBoard, ops: LARGE_OPS, boundMs: 8_000 },
   provoke: {
     usage: { on: SMALL, ops: [{ op: "add", kind: "note", text: "Placed", x: 10 }] },
@@ -846,27 +892,60 @@ test("ids: from the file, the name and the first words; numbered on a collision 
   assert.ok(!JSON.stringify(long.report).includes(TAIL[0]!), "a long id shows only cut");
 });
 
-test("K13 timings: one gated attempt on the large board, by what it runs", async (t) => {
-  const text = largeBoard();
-  const tasks: [string, GateTask][] = [
-    ["a title", { kind: "apply", ops: [{ op: "title", name: "Large" }] }],
-    ["a note and an arrow", { kind: "apply", ops: LARGE_OPS }],
+test("K13 timings: one gated attempt near the cap, by what it runs, the costly placements and layouts included", async (t) => {
+  const grid = largeBoard();
+  // an anchor in the grid's last full row with a note below it: its slot below is free only past that note
+  const lastFull = Math.floor(gridNotes(grid) / ROW) - 1;
+  const anchor = `n_${String((lastFull - 1) * ROW).padStart(8, "0")}`;
+  const tasks: [string, () => string, GateTask][] = [
+    ["a title", largeBoard, { kind: "apply", ops: [{ op: "title", name: "Large" }] }],
+    ["a note and an arrow", largeBoard, { kind: "apply", ops: LARGE_OPS }],
     [
-      "a note beside one (a sweep)",
-      { kind: "apply", ops: [{ op: "add", kind: "note", text: "Beside", below: "n_00000000" }] },
+      "a note beside one, swept past its neighbour to a free slot",
+      largeBoard,
+      { kind: "apply", ops: [{ op: "add", kind: "note", text: "Beside", below: anchor }] },
     ],
-    ["tidy", { kind: "layout", mode: "tidy" }],
-    ["repair", { kind: "layout", mode: "repair" }],
+    [
+      "a model in a group that grows into a packed row (pushes up to the budget)",
+      largePackedRow,
+      { kind: "apply", ops: [{ op: "add", kind: "model", file: "processes/order-to-cash.bpmn", in: "n_g" }] },
+    ],
+    ["ungroup a group of every note", largeGroup, { kind: "apply", ops: [{ op: "ungroup", id: "n_all" }] }],
+    [
+      "group the grid's first ten rows (2,000 notes)",
+      largeBoard,
+      { kind: "apply", ops: [{ op: "group", ids: gridIds(0, 10 * ROW, 1), name: "Rows" }] },
+    ],
+    [
+      "remove 2,000 notes in one op",
+      largeBoard,
+      { kind: "apply", ops: [{ op: "remove", ids: gridIds(0, 2_000, 10) }] },
+    ],
+    ["tidy, nothing overlaps", largeBoard, { kind: "layout", mode: "tidy" }],
+    [
+      "tidy, every second note overlaps the one before (half the notes move)",
+      () => large({ column: (c) => Math.floor(c / 2) * 720 + (c % 2) * 200 }),
+      { kind: "layout", mode: "tidy" },
+    ],
+    ["tidy, a pile of 8,000 notes on one spot (hops up to the budget)", largePile, { kind: "layout", mode: "tidy" }],
+    ["repair", largeBoard, { kind: "layout", mode: "repair" }],
   ];
-  for (const [what, task] of tasks) {
+  const bound = kitBoundOn(SUBJECT.large.boundMs!);
+  const slow: string[] = [];
+  for (const [what, text, task] of tasks) {
+    const input = text();
+    assert.ok(Buffer.byteLength(input) <= KIT_MAX_DOC_BYTES, `${what}: the board fits the size cap`);
     const started = performance.now();
+    let answer = "answered";
     try {
-      await gate(SUBJECT, text, task, "warn");
+      await gate(SUBJECT, input, task, "warn");
     } catch (e) {
       assert.ok(e instanceof AppError && e.status < 500, `${what}: answered or refused, never an engine bug`);
+      answer = `refused ${e.code}`;
     }
     const ms = Math.round(performance.now() - started);
-    t.diagnostic(`K13 ${process.platform}: ${what}: ${ms} ms`);
-    assert.ok(ms < SUBJECT.large.boundMs!, `${what}: ${ms} ms, the bound is ${SUBJECT.large.boundMs} ms`);
+    t.diagnostic(`K13 ${process.platform}: ${what}: ${ms} ms (${answer})`);
+    if (ms >= bound) slow.push(`${what}: ${ms} ms`);
   }
+  assert.deepEqual(slow, [], `every attempt under ${bound} ms`);
 });

@@ -29,7 +29,20 @@ import { type BoardDoc, firstLine, typeWord } from "./doc.ts";
 import { modelFile } from "./files.ts";
 import { arrowId, groupId, isReservedId, modelNodeId, noteId } from "./ids.ts";
 import { ADD_HINTS, MOVE_HINTS, type NodeKind, type SideHint } from "./ops.ts";
-import { cellSlot, contentSlot, facing, NEAR, PAD, settle, SIDE_WORDS, sideSlot, SIZES } from "./place.ts";
+import {
+  cellSlot,
+  contentSlot,
+  facing,
+  hold,
+  maxOf,
+  minOf,
+  NEAR,
+  PAD,
+  settle,
+  SIDE_WORDS,
+  sideSlot,
+  SIZES,
+} from "./place.ts";
 
 /** what a batch did, in lines, and the ids it declares */
 export interface BatchResult {
@@ -505,24 +518,25 @@ export class BoardBatch implements AddressSpace<Named> {
     // as on the canvas, a new group lies on the board, around nodes on the board, and holds no group
     const inner = members.find((m) => this.doc.isGroup(m));
     if (inner !== undefined) throw this.#usage(op, `${cut(inner)} is a group, and ${NO_NESTING}`, [inner]);
-    const held = members.find((m) => this.doc.parentOf(m) !== undefined);
-    if (held !== undefined) {
-      const holder = this.doc.parentOf(held)!;
+    const inGroup = members.find((m) => this.doc.parentOf(m) !== undefined);
+    if (inGroup !== undefined) {
+      const holder = this.doc.parentOf(inGroup)!;
       throw this.#usage(
         op,
-        `${cut(held)} lies in ${cut(holder)}, and ${NO_NESTING}; take the nodes out of it first (move with out)`,
-        [held, holder],
+        `${cut(inGroup)} lies in ${cut(holder)}, and ${NO_NESTING}; take the nodes out of it first (move with out)`,
+        [inGroup, holder],
       );
     }
     const boxes = members.map((m) => this.doc.rect(m));
-    const left = Math.min(...boxes.map((b) => b.x)) - PAD.side;
-    const top = Math.min(...boxes.map((b) => b.y)) - PAD.top;
-    const right = Math.max(...boxes.map((b) => b.x + b.width)) + PAD.side;
-    const bottom = Math.max(...boxes.map((b) => b.y + b.height)) + PAD.side;
+    const left = minOf(boxes.map((b) => b.x)) - PAD.side;
+    const top = minOf(boxes.map((b) => b.y)) - PAD.top;
+    const right = maxOf(boxes.map((b) => b.x + b.width)) + PAD.side;
+    const bottom = maxOf(boxes.map((b) => b.y + b.height)) + PAD.side;
     const rect = { x: left, y: top, width: right - left, height: bottom - top };
+    const held = new Set(members);
     const inTheWay = this.doc
       .childrenOf(undefined)
-      .filter((s) => !members.includes(s) && overlaps(rect, this.doc.rect(s)))
+      .filter((s) => !held.has(s) && overlaps(rect, this.doc.rect(s)))
       .sort();
     if (inTheWay.length > 0) {
       throw new EngineRefusal(
@@ -542,11 +556,12 @@ export class BoardBatch implements AddressSpace<Named> {
       ...rect,
       z: this.doc.zBehind(),
     });
-    for (const m of members) {
-      const r = this.doc.rect(m);
-      this.doc.setParent(m, id);
-      this.doc.moveTo(m, r.x - rect.x, r.y - rect.y);
-    }
+    this.doc.reparent(
+      members.map((m) => {
+        const r = this.doc.rect(m);
+        return { id: m, parent: id, x: r.x - rect.x, y: r.y - rect.y };
+      }),
+    );
     this.#alias(op, id);
     this.out.created.push(
       `group ${cut(id)} ${quoted(name)} around ${members.length} ${members.length === 1 ? "node" : "nodes"}`,
@@ -617,22 +632,24 @@ export class BoardBatch implements AddressSpace<Named> {
     }
   }
 
-  /** a node removed with its arrows; its members (a group's) to its own group, where they are on the board */
+  /**
+   * A node removed with its arrows; its members (a group's) to its own group, in
+   * one change, where they are on the board: nothing is pushed for them, and the
+   * group they join grows to hold them if it must.
+   */
   #removeNode(op: ParsedOp, id: string): void {
     const word = this.doc.kindWord(id);
     const name = this.doc.nameOf(id);
     const parent = this.doc.isDrawn(id) ? this.doc.parentOf(id) : undefined;
     const at = this.doc.isDrawn(id) ? this.doc.rect(id) : { x: 0, y: 0 };
     const members = this.doc.isDrawn(id) ? [...this.doc.childrenOf(id)].sort() : [];
-    const arrows = [...this.doc.elements]
-      .filter(([e, a]) => this.doc.isArrow(e) && (a.source === id || a.target === id))
-      .map(([e]) => e)
-      .sort();
-    for (const m of members) {
-      const r = this.doc.rect(m);
-      this.doc.setParent(m, parent);
-      this.doc.moveTo(m, r.x + at.x, r.y + at.y);
-    }
+    const arrows = this.doc.arrowsAt(id);
+    this.doc.reparent(
+      members.map((m) => {
+        const r = this.doc.rect(m);
+        return { id: m, parent, x: r.x + at.x, y: r.y + at.y };
+      }),
+    );
     this.doc.remove(id);
     this.out.removed.push(`${word} ${cut(id)}${name !== undefined ? ` ${quoted(name)}` : ""}`);
     this.out.ids.removed.push(id);
@@ -643,9 +660,7 @@ export class BoardBatch implements AddressSpace<Named> {
       this.out.ids.removed.push(e);
     }
     for (const m of members) this.out.format.push(`took ${cut(m)} out of ${cut(id)}, where it was`);
-    if (members.length > 0) {
-      settle(this.doc, new Map(members.map((m) => [m, undefined])), this.out.format, { op: op.index, verb: op.verb });
-    }
+    hold(this.doc, parent, members, this.out.format, { op: op.index, verb: op.verb });
   }
 
   #title(op: ParsedOp): void {
