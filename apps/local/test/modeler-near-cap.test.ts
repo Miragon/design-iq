@@ -13,8 +13,12 @@
  * modeler of designIQ local opens a board yet, but its JSON lines, dense in
  * quotes, go through the same app-only tools as every notation's. A save over a
  * stale version near the cap answers the conflict without the file's text, which
- * the widget then reads in parts. An answer that would still not fit (a decision's
- * test suite near the cap) is refused in words. The connection stays open
+ * the widget then reads in parts. A read whose answer would still not fit (a
+ * decision's test suite near the cap) is refused in words; a write whose answer
+ * would not fit (a save with more findings than one message holds, a test suite
+ * whose run lists every rule of a table with long rule ids) is written and
+ * answered with the first entries of its lists and the count of the rest, and
+ * the next save goes from the version it answered. The connection stays open
  * throughout.
  *
  * The measured sizes are printed as diagnostics: the file, what get_model_content
@@ -30,12 +34,13 @@ import { after, before, test } from "node:test";
 import { baseVersionOf } from "@designiq/content-core";
 import { readInParts, type TextPart } from "@designiq/mcp-kit";
 import { docCodecForPath } from "@designiq/notations/codecs";
+import { checkModel } from "@miragon/design-iq-validator";
 import { STDIO_DEFAULT_MAX_BUFFER_SIZE } from "@modelcontextprotocol/client";
 
 import { KIT_BOUND_MS, KIT_MAX_DOC_BYTES, kitBoundOn } from "../../../packages/model-engines/test/engine-kit.ts";
 import { APP_ANSWER_MAX_BYTES, CONTENT_PART_MAX_BYTES } from "../src/domain/content-parts.ts";
 import { exampleCopy, type Recorded, Session, type ToolAnswer } from "./mcp-session.ts";
-import { largeBoard, largeChain, largeDecision, quotingName } from "./near-cap.ts";
+import { largeBoard, largeChain, largeDecision, longIdDecision, manyFindingsProcess, quotingName } from "./near-cap.ts";
 
 const BOARD = "processes/large.board";
 const QUOTING = "processes/quoting.vc.json";
@@ -43,6 +48,9 @@ const CHAIN = "processes/large.vc.json";
 const DECISION = "processes/large.dmn";
 const TESTED = "processes/credit-limit-check.dmn";
 const TESTS = "processes/credit-limit-check.tests.yaml";
+const MANY = "processes/many.bpmn";
+const IDS = "processes/ids.dmn";
+const IDS_TESTS = "processes/ids.tests.yaml";
 /** G9 on this runner: the longest the server may stand still while it takes a save */
 const BOUND_MS = kitBoundOn(KIT_BOUND_MS);
 
@@ -302,4 +310,127 @@ test("an answer that would still not fit is refused in words: a decision's test 
   assert.equal(conflict.currentContent, undefined, "without the YAML, which the widget never reads");
   assert.equal(conflict.currentYaml, undefined);
   assert.ok(disk(TESTS) === yaml, "the suite on disk stays");
+});
+
+/** what the store's gate finds on `text`: the validator's ERROR and WARN messages, as a save reports them */
+function findingsOf(path: string, text: string): { errors: string[]; warnings: string[] } {
+  const findings = checkModel(text, { path }) ?? [];
+  return {
+    errors: findings.filter((f) => f.severity === "ERROR").map((f) => f.message),
+    warnings: findings.filter((f) => f.severity === "WARN").map((f) => f.message),
+  };
+}
+
+/** `kept` is the start of `all` */
+const startsWith = (kept: readonly unknown[], all: readonly unknown[]): boolean =>
+  kept.every((item, i) => JSON.stringify(item) === JSON.stringify(all[i]));
+
+test("a save whose findings would not fit one message: written, answered ok within the budget with the findings it leaves out counted, and saved again from the version it answered", async (t) => {
+  writeFileSync(join(content, MANY), manyFindingsProcess());
+  const { loaded } = await load(MANY, "bpmn");
+  const next = loaded.content.replace('name="Many"', 'name="Many, saved"');
+  assert.notEqual(next, loaded.content);
+  const expected = findingsOf(MANY, next);
+  const whole = Buffer.byteLength(
+    JSON.stringify({
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({ ok: true, path: MANY, baseVersion: baseVersionOf(next), ...expected }),
+        },
+      ],
+    }),
+  );
+  assert.ok(whole > APP_ANSWER_MAX_BYTES, `precondition: every finding listed takes ${whole} bytes`);
+  const args = { repo: loaded.repo, path: MANY, content: next, baseVersion: loaded.baseVersion, lint: "warn" };
+  const { value: saved, longest } = await pinging(() => call("save_model_content", args));
+  t.diagnostic(
+    `the process with many findings: ${mb(Buffer.byteLength(next))} on disk, ${expected.errors.length} errors and ` +
+      `${expected.warnings.length} warnings; the save's answer with every finding listed would take ${mb(whole)}, ` +
+      `it took ${saved.bytes} bytes; the longest ping ${Math.round(longest)} ms`,
+  );
+  await stillOpen("the save with many findings");
+  assert.equal(saved.answer.isError, false, `answered as a save, not an error: ${saved.answer.text.slice(0, 200)}`);
+  assert.ok(saved.bytes <= APP_ANSWER_MAX_BYTES, `the answer took ${saved.bytes} bytes`);
+  assert.ok(disk(MANY) === next, "the file holds the modeler's text");
+  const out = JSON.parse(saved.answer.text) as {
+    ok: boolean;
+    baseVersion: string;
+    warnings: string[];
+    errors?: string[];
+    omitted?: { errors: number; warnings: number };
+  };
+  assert.equal(out.ok, true, "reported as saved");
+  assert.equal(out.baseVersion, baseVersionOf(next), "the version of what was written");
+  assert.ok(out.omitted, "the findings it leaves out are counted");
+  assert.equal(
+    (out.errors ?? []).length + out.omitted.errors,
+    expected.errors.length,
+    "every error, listed or counted",
+  );
+  assert.equal(
+    out.warnings.length + out.omitted.warnings,
+    expected.warnings.length,
+    "every warning, listed or counted",
+  );
+  assert.ok(out.omitted.errors + out.omitted.warnings > 0, "some are left out");
+  assert.ok((out.errors ?? []).length + out.warnings.length > 0, "the first ones are listed");
+  assert.ok(startsWith(out.errors ?? [], expected.errors), "the errors listed are the first ones");
+  assert.ok(startsWith(out.warnings, expected.warnings), "the warnings listed are the first ones");
+
+  // the modeler's next autosave, from the version the save answered
+  const again = next.replace('name="Many, saved"', 'name="Many, saved again"');
+  const second = await call("save_model_content", { ...args, content: again, baseVersion: out.baseVersion });
+  await stillOpen("the second save");
+  assert.equal(second.answer.isError, false);
+  assert.equal((JSON.parse(second.answer.text) as { ok: boolean }).ok, true, "the next save lands, no conflict");
+  assert.ok(disk(MANY) === again);
+});
+
+test("a test suite saved beside a decision whose run would not fit one message: written, answered ok within the budget with the outcome's lists cut and counted, and saved again", async (t) => {
+  writeFileSync(join(content, IDS), longIdDecision());
+  const { loaded } = await load(IDS, "dmn");
+  const cases = [{ name: "One", given: { code: "v1" } }];
+  const { value: saved, longest } = await pinging(() =>
+    call("save_decision_tests", { repo: loaded.repo, path: IDS, cases, record: true }),
+  );
+  t.diagnostic(
+    `the decision with long rule ids: ${mb(Buffer.byteLength(disk(IDS)))} on disk; save_decision_tests answered ` +
+      `${saved.bytes} bytes; the longest ping ${Math.round(longest)} ms`,
+  );
+  await stillOpen("save_decision_tests");
+  assert.equal(saved.answer.isError, false, `answered as a save, not an error: ${saved.answer.text.slice(0, 200)}`);
+  assert.ok(saved.bytes <= APP_ANSWER_MAX_BYTES, `the answer took ${saved.bytes} bytes`);
+  const out = JSON.parse(saved.answer.text) as {
+    ok: boolean;
+    path: string;
+    baseVersion: string;
+    outcome: { passed: number; cases: unknown[]; coverage: unknown[]; uncoveredRules: string[] };
+    omitted?: { cases: number; coverage: number; uncoveredRules: number };
+  };
+  assert.equal(out.ok, true, "reported as saved");
+  assert.equal(out.path, IDS_TESTS);
+  const yaml = disk(IDS_TESTS);
+  assert.match(yaml, /name: One/, "the suite is written");
+  assert.equal(out.baseVersion, baseVersionOf(yaml), "the version of what was written");
+  assert.equal(out.outcome.passed, 1, "the counts stay");
+  assert.ok(out.omitted, "the lists it leaves out are counted");
+  const rules = out.outcome.coverage.length + out.omitted.coverage;
+  assert.ok(rules > 10_000, `every rule, listed or counted: ${rules}`);
+  assert.equal(out.outcome.uncoveredRules.length + out.omitted.uncoveredRules, rules - 1, "one rule decided");
+  assert.equal(out.outcome.cases.length + out.omitted.cases, 1);
+
+  const more = [...cases, { name: "Two", given: { code: "v2" } }];
+  const second = await call("save_decision_tests", {
+    repo: loaded.repo,
+    path: IDS,
+    cases: more,
+    baseVersion: out.baseVersion,
+    record: true,
+  });
+  await stillOpen("the second save_decision_tests");
+  assert.equal(second.answer.isError, false, `answered: ${second.answer.text.slice(0, 200)}`);
+  assert.ok(second.bytes <= APP_ANSWER_MAX_BYTES);
+  assert.equal((JSON.parse(second.answer.text) as { ok: boolean }).ok, true, "the next save lands, no conflict");
+  assert.match(disk(IDS_TESTS), /name: Two/);
 });

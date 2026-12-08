@@ -375,6 +375,26 @@ test("findings: the lifecycle's status is the pill label exactly — errors incl
   );
 });
 
+test("findings near the size cap (designIQ local): the counts include what the save left out, the popover lists the rest and says how many more", () => {
+  const findings = { errors: ["e1"], warnings: ["w1"], omitted: { errors: 9, warnings: 0 } };
+  assert.equal(savedStatus(findings), "Saved · 10 errors · 1 warning");
+  const view = syncView({ kind: "saved", mode: "autosave-local", findings });
+  assert.equal(view.tone, "danger");
+  const p = syncPopover(
+    { kind: "saved", mode: "autosave-local", findings },
+    { dirty: false, saving: false, editable: true, deepLink: false, local: true },
+  );
+  assert.deepEqual(
+    p.findings.map((f) => f.text),
+    ["e1", "w1"],
+  );
+  assert.match(p.footnote ?? "", /^9 more are not listed\. The save still landed/);
+  // only left-out warnings: still the warning tone
+  const warned = { errors: [], warnings: [], omitted: { errors: 0, warnings: 3 } };
+  assert.equal(savedStatus(warned), "Saved · 3 warnings");
+  assert.equal(syncView({ kind: "saved", findings: warned }).tone, "warning");
+});
+
 test("Save now follows the lifecycle's availability (setSaveButton): hidden when not visible, disabled when not enabled", () => {
   const ctx = { dirty: true, saving: false, editable: true, deepLink: true };
   const state = { kind: "unsaved", mode: "autosave-unavailable" } as const;

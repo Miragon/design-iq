@@ -13,8 +13,11 @@
  * - get_model_content answers a text in parts, each at most CONTENT_PART_MAX_BYTES
  *   on the wire: `partEnd` cuts the text where its twice-escaped bytes reach the
  *   budget, never between the two halves of a surrogate pair;
- * - no app-only answer takes more than APP_ANSWER_MAX_BYTES (the others are
- *   refused in words, a conflict is answered without the file's text);
+ * - no app-only answer takes more than APP_ANSWER_MAX_BYTES: a read's is refused
+ *   in words, a conflict is answered without the file's text, and the answer of
+ *   a write that was made lists only the first entries of its long lists
+ *   (`keepWithin`: a save's findings, the run of a saved test suite) and counts
+ *   the rest, so a written file is never reported as not saved;
  * - the server's own reader takes a request of `requestMaxBytes(cap)`: the save of
  *   any text within the cap, however its characters escape.
  */
@@ -94,4 +97,40 @@ export function partEnd(text: string, from: number, maxBytes: number): number {
     i += width;
   }
   return i;
+}
+
+const encoder = new TextEncoder();
+
+/**
+ * The bytes `value` takes as one entry of a list in an app-only answer: its JSON
+ * escaped once more, as the answer's text block carries it, and the comma after it.
+ */
+export function entryBytes(value: unknown): number {
+  return encoder.encode(JSON.stringify(JSON.stringify(value))).length - 1;
+}
+
+/**
+ * `lists` cut to what `budget` bytes of an app-only answer hold, in their order:
+ * each list keeps its first entries while they fit (entryBytes) and stops at the
+ * first one that does not; `omitted` counts what each list left out.
+ */
+export function keepWithin<L extends Readonly<Record<string, readonly unknown[]>>>(
+  lists: L,
+  budget: number,
+): { kept: { [K in keyof L]: L[K] }; omitted: { [K in keyof L]: number } } {
+  let left = budget;
+  const kept: Partial<Record<keyof L, readonly unknown[]>> = {};
+  const omitted: Partial<Record<keyof L, number>> = {};
+  for (const key of Object.keys(lists) as (keyof L & string)[]) {
+    const list = lists[key]!;
+    let n = 0;
+    for (; n < list.length; n++) {
+      const bytes = entryBytes(list[n]);
+      if (bytes > left) break;
+      left -= bytes;
+    }
+    kept[key] = list.slice(0, n);
+    omitted[key] = list.length - n;
+  }
+  return { kept: kept as { [K in keyof L]: L[K] }, omitted: omitted as { [K in keyof L]: number } };
 }

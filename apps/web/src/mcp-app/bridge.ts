@@ -27,15 +27,18 @@
  * app-only calls the Live Host does not register yet; after either the model
  * hears which file the widget shows now in one bounded line (switchReport).
  * Near the size cap it answers a model's text in parts (LocalContentWire.next),
- * which getModelContent joins, and a save's conflict without the text, which
- * the ports read in parts (core/ports.ts): an MCP client's stdio reader takes
- * 10 MiB in one message and closes the connection past it. The Live Host
- * answers the text whole, as before.
+ * which getModelContent joins, a save's conflict without the text, which
+ * the ports read in parts (core/ports.ts), and a save with more findings than
+ * one message holds with the first ones listed and the rest counted
+ * (SaveResult.omitted): an MCP client's stdio reader takes 10 MiB in one
+ * message and closes the connection past it. The Live Host answers the text
+ * whole, as before.
  */
 import type {
   LocalAppCallArgs,
   LocalContentArgs,
   LocalContentWire,
+  LocalSaveResultWire,
   ModelVersionWire,
   PutContentResultWire,
   TodoElementWire,
@@ -81,8 +84,9 @@ export interface SaveConflict {
   message: string;
 }
 
-export type SaveResult = ({ ok: true } & PutContentResultWire) | SaveConflict;
-// PutContentResultWire.errors carries ERROR findings on lint:"warn" saves
+export type SaveResult = ({ ok: true } & PutContentResultWire & Pick<LocalSaveResultWire, "omitted">) | SaveConflict;
+// PutContentResultWire.errors carries ERROR findings on lint:"warn" saves; designIQ local near the size cap
+// lists the first ones only and counts the rest (LocalSaveResultWire.omitted)
 
 /** the host-injected marker (mcp.ts replaces it); a raw marker means the file
  *  is served outside the Live Host (dev preview) — default to editable, with

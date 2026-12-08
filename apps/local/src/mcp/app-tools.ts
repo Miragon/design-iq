@@ -20,8 +20,12 @@
  * of at most CONTENT_PART_MAX_BYTES on the wire (`from`, `next`), which the widget
  * joins (readInParts of @designiq/mcp-kit); a conflict carries the file's text only
  * when it fits one such part (LocalSaveConflictWire), else the widget reads it in
- * parts; any other answer over APP_ANSWER_MAX_BYTES is refused in words. An MCP
- * client's stdio reader takes 10 MiB in one message and closes the connection past it.
+ * parts. A write's answer is never refused once it wrote: a save whose findings
+ * would pass APP_ANSWER_MAX_BYTES lists the first ones and counts the rest
+ * (LocalSaveResultWire.omitted), a saved test suite's run the same with its lists
+ * (`omitted`: cases, coverage, uncoveredRules); any other read's answer over
+ * APP_ANSWER_MAX_BYTES is refused in words. An MCP client's stdio reader takes 10
+ * MiB in one message and closes the connection past it.
  *
  * The modeler's "Open…" and "New …" take their own arguments (WidgetListModelsArgs,
  * WidgetCreateModelArgs: the key, `repo`, `root?` and the widget's `notation`, which
@@ -39,11 +43,14 @@ import type {
   LocalAppCallArgs,
   LocalContentArgs,
   LocalSaveConflictWire,
+  LocalSaveResultWire,
+  PutContentResultWire,
   WidgetCreateModelArgs,
   WidgetCreateModelWire,
   WidgetListModelsArgs,
   WidgetListModelsWire,
 } from "@designiq/contracts/live-host";
+import type { SaveTestsResult } from "@designiq/decisions/sidecar";
 import type { TestCase } from "@designiq/decisions/tests";
 import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
 import { byExtension, byId } from "@designiq/notations";
@@ -57,6 +64,7 @@ import { withArticle } from "../domain/article.ts";
 import {
   APP_ANSWER_MAX_BYTES,
   CONTENT_PART_MAX_BYTES,
+  keepWithin,
   PART_FRAME_BYTES,
   twiceEscapedBytes,
 } from "../domain/content-parts.ts";
@@ -182,6 +190,51 @@ const fitsOnePart = (text: string, copies = 1): boolean =>
 /** "8.39 MB" */
 const megabytes = (bytes: number): string => `${(bytes / 1_000_000).toFixed(2)} MB`;
 
+/** an answer fits one message of the connection */
+const fitsOneMessage = (answer: unknown): boolean => answerBytes(appResult(answer)) <= APP_ANSWER_MAX_BYTES;
+
+/**
+ * A save's answer once its text is written: the store's, or, when its findings
+ * would not fit one message, their first lines and the count of the rest. Never a
+ * refusal: the file is written, and the widget's next save goes from this version.
+ */
+function savedAnswer(out: { ok: true } & PutContentResultWire): LocalSaveResultWire {
+  if (fitsOneMessage(out)) return out;
+  const { errors = [], warnings } = out;
+  const omitted = { errors: errors.length, warnings: warnings.length };
+  const frame = answerBytes(appResult({ ...out, errors: [], warnings: [], omitted }));
+  const fitted = keepWithin({ errors, warnings }, APP_ANSWER_MAX_BYTES - frame);
+  return {
+    ...out,
+    ...(out.errors !== undefined ? { errors: fitted.kept.errors } : {}),
+    warnings: fitted.kept.warnings,
+    omitted: fitted.omitted,
+  };
+}
+
+/** save_decision_tests' answer once the suite is written: the run's lists cut as a save's findings are, and counted */
+type TestsSavedAnswer = { ok: true } & SaveTestsResult & {
+    omitted?: { uncoveredRules: number; cases: number; coverage: number };
+  };
+
+/**
+ * A test suite's save once it is written: as the sidecar answered, or, when the
+ * run of the suite would not fit one message, its counts and the first entries of
+ * its lists (the rules no case decided first), with the count of the rest. The
+ * decision widget reads the version and the path; it runs the suite again itself.
+ */
+function testsSavedAnswer(out: SaveTestsResult): TestsSavedAnswer {
+  const answer = { ok: true as const, ...out };
+  if (fitsOneMessage(answer)) return answer;
+  const { uncoveredRules, cases, coverage } = out.outcome;
+  const omitted = { uncoveredRules: uncoveredRules.length, cases: cases.length, coverage: coverage.length };
+  const frame = answerBytes(
+    appResult({ ...answer, outcome: { ...out.outcome, uncoveredRules: [], cases: [], coverage: [] }, omitted }),
+  );
+  const fitted = keepWithin({ uncoveredRules, cases, coverage }, APP_ANSWER_MAX_BYTES - frame);
+  return { ...answer, outcome: { ...out.outcome, ...fitted.kept }, omitted: fitted.omitted };
+}
+
 export function registerAppOnlyTools(
   server: McpServer,
   tc: ToolContext,
@@ -198,11 +251,16 @@ export function registerAppOnlyTools(
   const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
   const WRITE = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false } as const;
 
-  /** the key, then the call's own checks, then the handler, all under the app-only error policy */
+  /**
+   * The key, then the call's own checks, then the handler, all under the app-only error policy. A read's answer
+   * that would not fit one message is refused in words; a write's handler fits its own answer, because past the
+   * write a refusal would report a file that is written as not saved.
+   */
   const keyed = <A extends { widgetKey?: string }>(
     tool: string,
     check: (args: A) => void,
     fn: (args: A) => Promise<unknown>,
+    { write = false }: { write?: boolean } = {},
   ) =>
     guarded<A>(
       tool,
@@ -211,6 +269,7 @@ export function registerAppOnlyTools(
         checkKey(widgets, tool, args.widgetKey);
         check(args);
         const result = appResult(await fn(args));
+        if (write) return result;
         // past an MCP client's stdio reader the whole connection would close: refused in words instead
         const bytes = answerBytes(result);
         if (bytes > APP_ANSWER_MAX_BYTES) {
@@ -226,8 +285,8 @@ export function registerAppOnlyTools(
       { app: true, debug: deps.debug },
     );
   /** a call on one model: a path of another notation than the widget's is refused */
-  const app = <A extends AppArgs>(tool: string, fn: (args: A) => Promise<unknown>) =>
-    keyed<A>(tool, (a) => checkNotation(a.path, a.notation), fn);
+  const app = <A extends AppArgs>(tool: string, fn: (args: A) => Promise<unknown>, options?: { write?: boolean }) =>
+    keyed<A>(tool, (a) => checkNotation(a.path, a.notation), fn, options);
 
   registerAppTool(
     server,
@@ -287,7 +346,7 @@ export function registerAppOnlyTools(
         });
         if (out.ok) {
           deps.log(`saved ${out.path} in ${ctx.repo.root} from the modeler`);
-          return out;
+          return savedAnswer(out);
         }
         if (fitsOnePart(out.currentContent)) return out;
         // near the cap the widget reads the file's text in parts
@@ -297,6 +356,7 @@ export function registerAppOnlyTools(
           message: "the document changed since your last read; read it again with get_model_content and retry",
         } satisfies LocalSaveConflictWire;
       },
+      { write: true },
     ),
   );
 
@@ -350,28 +410,32 @@ export function registerAppOnlyTools(
       annotations: WRITE,
       _meta: meta(dmn),
     },
-    app("save_decision_tests", async (a: AppArgs & { cases: TestCase[]; baseVersion?: string; record?: boolean }) => {
-      const ctx = await tc.widgetRepo("save_decision_tests", { repo: a.repo, root: a.root, write: true });
-      const out = await saveDecisionTests(
-        ctx,
-        a.path,
-        { cases: a.cases },
-        {
-          ...(a.baseVersion !== undefined ? { baseVersion: a.baseVersion } : {}),
-          ...(a.record !== undefined ? { record: a.record } : {}),
-        },
-      );
-      if ("conflict" in out) {
-        const c = out.conflict;
-        // the widget reloads the suite on a conflict and never reads its YAML: near the cap it is left out
-        const yaml = fitsOnePart(c.currentContent, 2)
-          ? { currentContent: c.currentContent, currentYaml: c.currentContent }
-          : {};
-        return { ok: false, conflict: true, path: c.path, ...yaml, baseVersion: c.baseVersion, message: c.error };
-      }
-      deps.log(`saved ${out.path} in ${ctx.repo.root} from the decision modeler`);
-      return { ok: true, ...out };
-    }),
+    app(
+      "save_decision_tests",
+      async (a: AppArgs & { cases: TestCase[]; baseVersion?: string; record?: boolean }) => {
+        const ctx = await tc.widgetRepo("save_decision_tests", { repo: a.repo, root: a.root, write: true });
+        const out = await saveDecisionTests(
+          ctx,
+          a.path,
+          { cases: a.cases },
+          {
+            ...(a.baseVersion !== undefined ? { baseVersion: a.baseVersion } : {}),
+            ...(a.record !== undefined ? { record: a.record } : {}),
+          },
+        );
+        if ("conflict" in out) {
+          const c = out.conflict;
+          // the widget reloads the suite on a conflict and never reads its YAML: near the cap it is left out
+          const yaml = fitsOnePart(c.currentContent, 2)
+            ? { currentContent: c.currentContent, currentYaml: c.currentContent }
+            : {};
+          return { ok: false, conflict: true, path: c.path, ...yaml, baseVersion: c.baseVersion, message: c.error };
+        }
+        deps.log(`saved ${out.path} in ${ctx.repo.root} from the decision modeler`);
+        return testsSavedAnswer(out);
+      },
+      { write: true },
+    ),
   );
 
   registerAppTool(
@@ -444,6 +508,8 @@ export function registerAppOnlyTools(
           root: ctx.repo.root,
         } satisfies WidgetCreateModelWire;
       },
+      // a path and a folder: the answer fits one message
+      { write: true },
     ),
   );
 }

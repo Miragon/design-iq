@@ -12,6 +12,8 @@ import { MAX_DOC_BYTES } from "../src/adapters/fs/store.ts";
 import {
   APP_ANSWER_MAX_BYTES,
   CONTENT_PART_MAX_BYTES,
+  entryBytes,
+  keepWithin,
   partEnd,
   requestMaxBytes,
   twiceEscapedBytes,
@@ -111,4 +113,49 @@ test("the limits: a part well inside the 10 MiB of an SDK's stdio reader, every 
   // a control character takes six bytes in a request's JSON, the most any byte of a text takes
   assert.equal(Buffer.byteLength(JSON.stringify("\u0001")) - 2, 6);
   assert.ok(requestMaxBytes(MAX_DOC_BYTES) >= 6 * MAX_DOC_BYTES + 64 * 1024);
+});
+
+/** what a list takes in an app-only answer: its JSON escaped once more, without the brackets' quotes */
+const listBytes = (list: readonly unknown[]): number => Buffer.byteLength(JSON.stringify(JSON.stringify(list))) - 2;
+
+test("entryBytes: an entry of a list as the answer's text block carries it, with its comma", () => {
+  for (const entry of ['a "quoted" line\n', ...ALPHABET, { rule: "Rule_1", matchedBy: ['"x"'] }, 42, null]) {
+    // [a] takes 2 bytes of brackets and the entry; [a,a] one more entry and its comma
+    assert.equal(entryBytes(entry), listBytes([entry, entry]) - listBytes([entry]), JSON.stringify(entry));
+  }
+});
+
+test("keepWithin: each list keeps its first entries within the budget, in the lists' order, and counts the rest", () => {
+  const errors = ['e1 "quoted"', "e2", "e3"];
+  const warnings = ["w1", "w2"];
+  const all = keepWithin({ errors, warnings }, 1_000_000);
+  assert.deepEqual(all.kept, { errors, warnings });
+  assert.deepEqual(all.omitted, { errors: 0, warnings: 0 });
+
+  const two = entryBytes(errors[0]) + entryBytes(errors[1]);
+  const cut = keepWithin({ errors, warnings }, two + entryBytes("e3") - 1);
+  assert.deepEqual(cut.kept, { errors: errors.slice(0, 2), warnings: [] }, "e3 and w1 take one byte more than is left");
+  assert.deepEqual(cut.omitted, { errors: 1, warnings: 2 });
+
+  // a list stops at its first entry that does not fit; the next list may still take a smaller one
+  const long = "x".repeat(1_000);
+  const next = keepWithin({ errors: ["e1", long, "e3"], warnings: ["w1"] }, entryBytes("e1") + entryBytes("w1"));
+  assert.deepEqual(next.kept, { errors: ["e1"], warnings: ["w1"] });
+  assert.deepEqual(next.omitted, { errors: 2, warnings: 0 });
+
+  const none = keepWithin({ errors, warnings }, 0);
+  assert.deepEqual(none.kept, { errors: [], warnings: [] });
+  assert.deepEqual(none.omitted, { errors: 3, warnings: 2 });
+});
+
+test("keepWithin: what it keeps fits the budget on the wire, every kind of character included", () => {
+  const lines = Array.from(
+    { length: 400 },
+    (_, i) => `${ALPHABET[i % ALPHABET.length]} line ${i} ${ALPHABET.join("")}`,
+  );
+  for (const budget of [0, 10, 1_000, 5_000, 50_000]) {
+    const { kept, omitted } = keepWithin({ lines }, budget);
+    assert.equal(kept.lines.length + omitted.lines, lines.length);
+    assert.ok(listBytes(kept.lines) - 2 <= Math.max(0, budget - 1), `budget ${budget}: ${listBytes(kept.lines)}`);
+  }
 });

@@ -1013,6 +1013,17 @@ export interface LocalContentWire extends Omit<ContentWire, "content" | "xml"> {
   next?: number;
 }
 
+/** designIQ local (ADR 0010): the app-only `save_model_content` answer once the
+ *  text is written: the Live Host's {ok: true, ...PutContentResultWire}. A save
+ *  whose text is written is never answered as failed: when its findings would
+ *  not fit one message of the connection (an MCP client's stdio reader takes 10
+ *  MiB), the first ones are listed and `omitted` counts the rest */
+export interface LocalSaveResultWire extends PutContentResultWire {
+  ok: true;
+  /** the findings left out of `errors` and `warnings`; absent when every one is listed */
+  omitted?: { errors: number; warnings: number };
+}
+
 /** designIQ local (ADR 0010): the app-only `save_model_content` conflict. The
  *  Live Host's shape, but `currentContent` only when the answer still fits one
  *  part of get_model_content (LocalContentWire): near the size cap it is left out

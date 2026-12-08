@@ -904,6 +904,34 @@ test("setSync: dirty → saving → saved with findings; one warning toast per r
   assert.equal(chrome.toasts.at(-1)?.detail, "no start event", "errors lead");
 });
 
+test("designIQ local near the size cap: a save that lists only its first findings counts the rest in the pill, the status and the toast", async () => {
+  const { lc, engine, bridge, chrome } = setup({ live: null });
+  await lc.load({ repo: REPO, id: "a" });
+  bridge.onSave(async () => ({
+    ok: true,
+    path: "processes/a.owm",
+    baseVersion: "v2",
+    warnings: ["open sticky"],
+    errors: ["no start event"],
+    omitted: { errors: 27_981, warnings: 2 },
+  }));
+  engine.fire.dirty();
+  await tick(TIMING.autosaveMs * 4);
+  assert.deepEqual(chrome.sync.at(-1)?.findings, {
+    errors: ["no start event"],
+    warnings: ["open sticky"],
+    omitted: { errors: 27_981, warnings: 2 },
+  });
+  assert.equal(chrome.toasts.at(-1)?.title, "Saved with 27982 errors and 3 warnings");
+  assert.equal(chrome.toasts.at(-1)?.detail, "no start event");
+  assert.equal(chrome.status.at(-1), "Saved · 27982 errors · 3 warnings");
+  assert.equal(chrome.tooltips.at(-1), "no start event\nopen sticky\n27983 more are not listed.");
+  // the same counts again: no second toast; fewer listed but as many found is no rise either
+  engine.fire.dirty();
+  await tick(TIMING.autosaveMs * 4);
+  assert.equal(chrome.toasts.length, 1);
+});
+
 test("an explicit Save now toasts 'Saved'; in live mode it only says live already saves; a viewer ignores it", async () => {
   const a = setup({ live: null });
   await a.lc.load({ repo: REPO, id: "a" });

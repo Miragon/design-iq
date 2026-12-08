@@ -118,12 +118,28 @@ export const LIVE_TITLE = "Live — every edit syncs to everyone in this documen
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
 
+/** how many errors and warnings a save found: the lines listed and the ones
+ *  designIQ local left out near the size cap */
+function findingCounts(f: SyncState["findings"]): { errors: number; warnings: number } {
+  return {
+    errors: (f?.errors.length ?? 0) + (f?.omitted?.errors ?? 0),
+    warnings: (f?.warnings.length ?? 0) + (f?.omitted?.warnings ?? 0),
+  };
+}
+
 /** "2 errors · 1 warning" ("" without findings) */
 export function findingsSummary(f: SyncState["findings"], sep = " · "): string {
+  const n = findingCounts(f);
   const parts: string[] = [];
-  if (f?.errors.length) parts.push(plural(f.errors.length, "error"));
-  if (f?.warnings.length) parts.push(plural(f.warnings.length, "warning"));
+  if (n.errors) parts.push(plural(n.errors, "error"));
+  if (n.warnings) parts.push(plural(n.warnings, "warning"));
   return parts.join(sep);
+}
+
+/** "27983 more are not listed." when the save listed only its first findings, else undefined */
+export function findingsMore(f: SyncState["findings"]): string | undefined {
+  const more = (f?.omitted?.errors ?? 0) + (f?.omitted?.warnings ?? 0);
+  return more > 0 ? `${more} more are not listed.` : undefined;
 }
 
 export function syncView(state: SyncState, peers: readonly PeerLabel[] = []): SyncView {
@@ -153,10 +169,12 @@ export function syncView(state: SyncState, peers: readonly PeerLabel[] = []): Sy
       const aria = others > 0 ? `Live, ${plural(others, "other")} editing — show sync details` : view.ariaLabel;
       return { ...view, dot: "live", ariaLabel: aria, title: LIVE_TITLE };
     }
-    case "saved":
-      if (state.findings?.errors.length) return { ...view, tone: "danger", icon: "circle-exclamation-point" };
-      if (state.findings?.warnings.length) return { ...view, tone: "warning", icon: "triangle-exclamation-point" };
+    case "saved": {
+      const n = findingCounts(state.findings);
+      if (n.errors) return { ...view, tone: "danger", icon: "circle-exclamation-point" };
+      if (n.warnings) return { ...view, tone: "warning", icon: "triangle-exclamation-point" };
       return { ...view, icon: "check" };
+    }
     case "unsaved":
       return { ...view, dot: "dirty" };
     case "failed":
@@ -326,17 +344,21 @@ export function syncPopover(state: SyncState, ctx: PopoverContext): SyncPopover 
     case "reconnecting":
       lines.push("Live sync lost — reconnecting…");
       break;
-    case "saved":
+    case "saved": {
       if (note) lines.push(note);
       savedTime = time(state.savedAt);
       for (const text of state.findings?.errors ?? []) findings.push({ tone: "danger", text });
       for (const text of state.findings?.warnings ?? []) findings.push({ tone: "warning", text });
-      if (state.findings?.errors.length) {
+      const n = findingCounts(state.findings);
+      if (n.errors) {
         footnote = "The save still landed — findings never block it. The assistant in this chat sees them too.";
-      } else if (state.findings?.warnings.length) {
+      } else if (n.warnings) {
         footnote = "Warnings never block a save. The assistant in this chat sees them too.";
       }
+      const more = findingsMore(state.findings);
+      if (more && footnote) footnote = `${more} ${footnote}`;
       break;
+    }
     case "unsaved":
     case "saving":
     case "paused":

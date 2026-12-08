@@ -3,7 +3,9 @@
  * engine kit's K13 builds them: a board, a value chain and a decision table, each
  * the largest of its shape whose text stays within `share` of the cap. The
  * engine-stall test runs attempts on them; the modeler-near-cap test loads and
- * saves them through the modeler's app-only tools.
+ * saves them through the modeler's app-only tools. Two more whose answers grow
+ * past the file: a process whose findings take about three times its bytes, and
+ * a decision table whose long rule ids its analysis and its test runs list.
  */
 import assert from "node:assert/strict";
 
@@ -195,6 +197,93 @@ ${rules.join("\n")}
       </dmndi:DMNShape>
       <dmndi:DMNShape id="DMNShape_segment" dmnElementRef="InputData_segment">
         <dc:Bounds height="45" width="125" x="187" y="260" />
+      </dmndi:DMNShape>
+    </dmndi:DMNDiagram>
+  </dmndi:DMNDI>
+</definitions>
+`;
+    },
+    share,
+    1_000,
+  );
+}
+
+/** an id of `length` characters, distinct by `i` */
+const longId = (prefix: string, i: number, length: number): string => {
+  const head = `${prefix}${String(i).padStart(6, "0")}_`;
+  return `${head}${"x".repeat(Math.max(0, length - head.length))}`;
+};
+
+/**
+ * A process of tasks without DI or flows, whose ids take `idLength` characters,
+ * by default about 40 % of the size cap: every task is a validator finding or
+ * more, each naming its id, so the findings a save reports take more than the
+ * file itself (about 3 times its bytes on the wire).
+ */
+export function manyFindingsProcess(share = 0.4, idLength = 300): string {
+  return nearCap(
+    (n) => {
+      const tasks: string[] = [];
+      for (let i = 0; i < n; i++)
+        tasks.push(`    <bpmn:task id="${longId("Task_", i, idLength)}" name="Check order" />`);
+      return `<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" id="Definitions_many" targetNamespace="http://designiq.dev/bpmn/many">
+  <bpmn:process id="many" name="Many" isExecutable="false">
+${tasks.join("\n")}
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_many">
+    <bpmndi:BPMNPlane id="BPMNPlane_many" bpmnElement="many" />
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>
+`;
+    },
+    share,
+    1_000,
+  );
+}
+
+/**
+ * A decision table of rules on one input whose rule ids take `idLength`
+ * characters, by default about 95 % of the size cap: its analysis lists every
+ * rule id, and a run of its tests every rule twice (coverage, uncoveredRules),
+ * so either answer takes more than 10 MiB on the wire.
+ */
+export function longIdDecision(share = 0.95, idLength = 400): string {
+  return nearCap(
+    (n) => {
+      const rules: string[] = [];
+      for (let i = 0; i < n; i++) {
+        const id = String(i).padStart(6, "0");
+        rules.push(
+          [
+            `      <rule id="${longId("Rule_", i, idLength)}">`,
+            `        <inputEntry id="UnaryTests_${id}">`,
+            `          <text>"v${i}"</text>`,
+            "        </inputEntry>",
+            `        <outputEntry id="LiteralExpression_${id}">`,
+            `          <text>"ok"</text>`,
+            "        </outputEntry>",
+            "      </rule>",
+          ].join("\n"),
+        );
+      }
+      return `<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" xmlns:dmndi="https://www.omg.org/spec/DMN/20191111/DMNDI/" xmlns:dc="http://www.omg.org/spec/DMN/20180521/DC/" id="Definitions_ids" name="Ids" namespace="http://designiq.dev/dmn/ids">
+  <decision id="ids" name="Ids">
+    <decisionTable id="DecisionTable_ids" hitPolicy="FIRST">
+      <input id="Input_code" label="Code">
+        <inputExpression id="InputExpression_code" typeRef="string">
+          <text>code</text>
+        </inputExpression>
+      </input>
+      <output id="Output_result" name="result" typeRef="string" />
+${rules.join("\n")}
+    </decisionTable>
+  </decision>
+  <dmndi:DMNDI>
+    <dmndi:DMNDiagram id="DMNDiagram_ids">
+      <dmndi:DMNShape id="DMNShape_ids" dmnElementRef="ids">
+        <dc:Bounds height="80" width="180" x="160" y="100" />
       </dmndi:DMNShape>
     </dmndi:DMNDiagram>
   </dmndi:DMNDI>
