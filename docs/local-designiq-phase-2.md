@@ -827,13 +827,13 @@ accept   failing*[case names]
   (`REFUSAL_BYTES`, so its answer fits local's 4,096): the host's lines, each cut at 400
   characters, that do not fit are counted from the last one up, which is why the lines that say
   why come first. DMN has no layout mode yet, so `layout_model` on a decision says it has none.
-  The engine runs inline (G9 is the worker PR's): K13's gated attempts on a 7.7 MB table measured
-  9.3 s for a title, 18.2 s for a rule and a cell, 20.2 s for an input column and 1.8 s for a
-  refused cell on this Linux VM.
+  The engine runs in designIQ local's change worker like every registered engine (G9, section 5):
+  K13's gated attempts on a 7.7 MB table measured 9.3 s for a title, 18.2 s for a rule and a
+  cell, 20.2 s for an input column and 1.8 s for a refused cell on this Linux VM.
 - **As built (PR 10), the behaviour diff's cost:** the diff is the host's
   (`apps/local/src/application/decisions.ts`, `decisionBehaviour`) and runs on the server's thread,
-  outside the `ChangeRunner` seam, so the worker PR does not take it off that thread. It reads each
-  text's decision view once (a model graph, 0.6 s near the cap), the one after the change first,
+  outside the `ChangeRunner` seam, so the change worker does not take it off that thread. It reads
+  each text's decision view once (a model graph, 0.6 s near the cap), the one after the change first,
   and runs every stored case on both texts; @designiq/decisions' engine parses every FEEL text it
   evaluates, each time, so a case on the 14,000-rule K13 table took 0.5 s per text (7 cases 8.75 s
   in all, 50 cases 60 s, before the budget below). The review round found the first version read a

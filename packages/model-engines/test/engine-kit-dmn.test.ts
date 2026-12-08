@@ -433,7 +433,8 @@ const SUBJECT: KitSubject = {
   // after, and the gate validates both texts (each validation reads them with dmn-moddle again). On this
   // branch's development VM, which runs the Context Map's K13 about as fast as ubuntu-latest, one attempt took
   // the time the K13 timings print; the bound below leaves room for a loaded run, and the kit gives
-  // windows-latest its factor. PR 10 registers the engine inline; the worker PR runs the attempt off the event loop.
+  // windows-latest its factor. designIQ local runs the attempt in its change worker, off the server's thread
+  // (apps/local/test/engine-stall.test.ts holds G9 there).
   large: { text: () => LARGE, ops: LARGE_OPS, boundMs: 40_000 },
   provoke: {
     usage: { on: CREDIT_CANON, ops: [{ op: "add", kind: "rule", decision: "credit-limit-check", x: 10 }] },
