@@ -3,9 +3,11 @@
  * from their ModelGraph (@designiq/notations/extract). A document that misses
  * its schema can hold any JSON where an id, a name or a type belongs: only
  * strings and numbers are shown, never an object, each cut at ITEM_TEXT_CAP
- * where the line is built (itemLine, linkLine: a team's or an element's type,
- * a connection's type, a relationship's pattern and roles), and never what the
- * graph carries for the canvas (positions, sizes, colours). A Team Topology
+ * (an id, a name, a team's or an element's type where the line is built,
+ * itemLine and linkLine; a connection's type, a relationship's pattern, each
+ * role and its technology here, where the detail is built, the list of roles
+ * after MAX_ROLES), and never what the graph carries for the canvas
+ * (positions, sizes, colours). A Team Topology
  * interaction names the two teams it sits on or between in words, read from
  * the canvas by the extract (`extra.between`), never the geometry itself, and
  * its mode only when it is one of the notation's three: a file the schema
@@ -16,6 +18,7 @@ import { interactionMode } from "@designiq/notations/team-topology";
 
 import { cut } from "./budget.ts";
 import type { GraphModel, Item, Link } from "./graph.ts";
+import { ITEM_TEXT_CAP } from "./types.ts";
 
 export interface NotationOutline {
   readonly model: GraphModel;
@@ -133,6 +136,9 @@ export function teamTopologyModel(graph: ModelGraph): NotationOutline {
   };
 }
 
+/** a Context Map relationship's roles shown per end; the rest are counted ("+N more") */
+const MAX_ROLES = 8;
+
 export function contextMapModel(graph: ModelGraph): NotationOutline {
   const items: Item[] = graph.nodes.map((n) => {
     const name = str(n.name);
@@ -148,7 +154,13 @@ export function contextMapModel(graph: ModelGraph): NotationOutline {
     };
   });
   const roles = (value: unknown): string[] =>
-    Array.isArray(value) ? value.filter((r): r is string => typeof r === "string").map((r) => cut(r, 20)) : [];
+    Array.isArray(value) ? value.filter((r): r is string => typeof r === "string") : [];
+  /** a list of roles: each cut at 20 characters, the first MAX_ROLES, then "+N more" */
+  const roleList = (list: readonly string[]): string =>
+    list
+      .slice(0, MAX_ROLES)
+      .map((r) => cut(r, 20))
+      .join(", ") + (list.length > MAX_ROLES ? ` +${list.length - MAX_ROLES} more` : "");
   const links: Link[] = graph.edges.map((e) => {
     const upstream = roles(e.extra?.upstreamRoles);
     const downstream = roles(e.extra?.downstreamRoles);
@@ -156,9 +168,9 @@ export function contextMapModel(graph: ModelGraph): NotationOutline {
     const description = str(e.extra?.description);
     const label = str(e.name);
     const detail = [
-      str(e.kind) ?? "relationship",
-      ...(upstream.length > 0 ? [`upstream ${upstream.join(", ")}`] : []),
-      ...(downstream.length > 0 ? [`downstream ${downstream.join(", ")}`] : []),
+      cut(str(e.kind) ?? "relationship", ITEM_TEXT_CAP),
+      ...(upstream.length > 0 ? [`upstream ${roleList(upstream)}`] : []),
+      ...(downstream.length > 0 ? [`downstream ${roleList(downstream)}`] : []),
       ...(technology ? [`via "${cut(technology)}"`] : []),
     ].join(" · ");
     return {
@@ -194,7 +206,7 @@ export function valueChainModel(graph: ModelGraph): NotationOutline {
     id: idOf(e),
     from: str(e.from) ?? "",
     to: str(e.to) ?? "",
-    detail: str(e.kind) ?? "connection",
+    detail: cut(str(e.kind) ?? "connection", ITEM_TEXT_CAP),
   }));
   // a hierarchy connection puts a step under another: view scope lists them
   const holds = new Map<string, string[]>();

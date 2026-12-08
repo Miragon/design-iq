@@ -957,11 +957,13 @@ the BPMN engine shows on a node's line (a Zeebe job type, a script, a form, an a
 cells are such text: its row cuts each at 120 characters, and `view: "element"` on the rule shows
 each up to 1000, its cut note naming that bound and no other view (phase 2: an editing engine
 rewrites a cell whole, so Claude sees it whole first). Every other part of a graph outline's line
-(Wardley, Team Topology, Event Storming, Context Map, Value Chain, board) is cut at 120 characters
-in every view, `element` included: the id, what an element sits on or in, a link's ends, and the
-type and the detail, because a file the schema model refuses can write any text where a kind word
-belongs (a Team Topology team's type, a Value Chain element's or connection's type, a Context
-Map relationship's pattern and its list of roles, a board node's type).
+(Wardley, Team Topology, Event Storming, Context Map, Value Chain, board) that a file writes is
+cut at 120 characters in every view, `element` included: the id, what an element sits on or in,
+a link's ends, the type and each free-text part of a detail, because a file the schema model
+refuses can write any text where a kind word belongs (a Team Topology team's type, a Value Chain
+element's or connection's type, a Context Map relationship's pattern, each of its roles at 20
+characters and its list of roles after eight, a board node's type). A detail built from such
+parts is shown whole, so a long one of short parts keeps its last facts.
 A DMN outline also reads the knowledge sources and business knowledge models with their knowledge
 and authority requirements, names a requirement by its ends only, flags what the diagram does not
 draw ("not drawn") and says once when a file has no diagram at all.
