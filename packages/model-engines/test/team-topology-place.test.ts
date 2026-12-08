@@ -563,6 +563,47 @@ test("move: a seated interaction follows when both its teams move, is re-seated 
   assert.match(e.message, /^op 2 \(move\): the move would part int_checkout_fraud from team_checkout and team_fraud/);
 });
 
+test("the pair invariant: a placement that parts a pair it never touched is pair-broken, put on the op whose element comes between", () => {
+  // int_pa lies in the corridor between team_a and the platform far below it
+  const corridor = topology(
+    [
+      { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
+      { id: "team_p", type: "platform", x: 240, y: 600, width: 560 },
+      { id: "team_c", type: "stream-aligned", x: 1400, y: 200 },
+    ],
+    [{ id: "int_pa", mode: "x-as-a-service", x: 316, y: 350 }],
+  );
+  assert.equal(endsOf(parsed(corridor)).get("int_pa")?.seating, "corridor");
+  assert.deepEqual(pairs(parsed(corridor)), new Map([["int_pa", "team_a|team_p"]]));
+
+  // a new team above the platform lands in that corridor: int_pa would connect team_a and team_b
+  const added = refused(() =>
+    pass(
+      corridor,
+      [{ team: "team_b", type: "stream-aligned" }],
+      [{ kind: "add", id: "team_b", op: 3, hint: { side: "above", anchor: "team_p" } }],
+    ),
+  );
+  assert.equal(added.code, "pair-broken");
+  assert.equal(added.details.op, 3, "put on the op that placed team_b");
+  assert.equal(
+    added.message,
+    "op 3 (add): team_b would come between team_a and team_p and part int_pa from them; name another neighbour for team_b",
+  );
+  assert.deepEqual(added.details.ids, ["int_pa", "team_a", "team_p", "team_b"]);
+
+  // a move into the corridor: the same, put on the move
+  const moved = refused(() =>
+    pass(corridor, [], [{ kind: "move", ids: ["team_c"], op: 1, hint: { side: "above", anchor: "team_p" } }]),
+  );
+  assert.equal(moved.code, "pair-broken");
+  assert.equal(moved.details.op, 1);
+  assert.equal(
+    moved.message,
+    "op 1 (move): team_c would come between team_a and team_p and part int_pa from them; name another neighbour for the move",
+  );
+});
+
 test("connect: pair-exists, direction, an x-as-a-service side by side, and teams with a third between them", () => {
   const exists = refused(() =>
     pass(

@@ -284,8 +284,8 @@ export function placeAll(doc: TtDocument, requests: readonly PlaceRequest[], opt
   const pending = new Map<string, PlaceRequest & { kind: "add" }>();
   for (const r of requests) if (r.kind === "add" && !pending.has(r.id)) pending.set(r.id, r);
   const inProgress = new Set<string>();
-  /** the last request that moved each element: a pair the final check finds broken is put on it */
-  const touched = new Map<string, { op: number; verb: string }>();
+  /** the last request that placed or moved each element: a pair the final check finds broken is put on it */
+  const touched = new Map<string, PlaceRequest>();
 
   /** the interactions with ends, by the teams they sit on: the old ones and the new ones seated */
   const interactionsOf = (team: string): string[] => {
@@ -404,12 +404,12 @@ export function placeAll(doc: TtDocument, requests: readonly PlaceRequest[], opt
   function commit(p: Push, dir: "right" | "down", r: PlaceRequest): void {
     for (const [id, box] of p.moves) {
       scene.set(id, box);
-      touched.set(id, { op: r.op, verb: r.kind });
+      touched.set(id, r);
       format.push(`pushed ${cut(id)} ${dir === "right" ? "right of" : "below"} ${cut(p.by.get(id)!)}`);
     }
     for (const [id, box] of p.follows) {
       scene.set(id, box);
-      touched.set(id, { op: r.op, verb: r.kind });
+      touched.set(id, r);
       const [a, b] = pairOf(id)!;
       format.push(`moved ${cut(id)} with ${cut(a)} and ${cut(b)}`);
     }
@@ -435,7 +435,7 @@ export function placeAll(doc: TtDocument, requests: readonly PlaceRequest[], opt
       else if (kind === "team") placeTeam(r, scene.team(r.id)!);
       else if (kind === "flow") placeFlow(r);
       else placeAnnotation(r);
-      touched.set(r.id, { op: r.op, verb: r.kind });
+      touched.set(r.id, r);
     } finally {
       inProgress.delete(r.id);
     }
@@ -634,12 +634,12 @@ export function placeAll(doc: TtDocument, requests: readonly PlaceRequest[], opt
     for (const id of ids) {
       if (follow.has(id)) continue;
       scene.set(id, shifted(scene.box(id), dx, dy));
-      touched.set(id, { op: r.op, verb: r.kind });
+      touched.set(id, r);
       format.push(`moved ${cut(id)} ${SIDE_WORDS[side]} ${cut(anchor)}${further}`);
     }
     for (const i of [...follow].sort(byIdOrder)) {
       scene.set(i, shifted(scene.box(i), dx, dy));
-      touched.set(i, { op: r.op, verb: r.kind });
+      touched.set(i, r);
       const [a, b] = pairOf(i)!;
       format.push(`moved ${cut(i)} with ${cut(a)} and ${cut(b)}`);
     }
@@ -649,7 +649,7 @@ export function placeAll(doc: TtDocument, requests: readonly PlaceRequest[], opt
       if (!seat.ok) throw parted(r, i, pair, "the move");
       if (seat.rect.x !== scene.box(i).x || seat.rect.y !== scene.box(i).y) {
         scene.set(i, seat.rect);
-        touched.set(i, { op: r.op, verb: r.kind });
+        touched.set(i, r);
         format.push(`re-seated ${cut(i)} on ${cut(pair[0])} and ${cut(pair[1])}`);
       }
     }
@@ -766,7 +766,7 @@ export function placeAll(doc: TtDocument, requests: readonly PlaceRequest[], opt
       );
     }
     scene.set(r.id, seat.rect);
-    touched.set(r.id, { op: r.op, verb: r.kind });
+    touched.set(r.id, r);
     seated.set(r.id, [upper.id, lower.id]);
     format.push(`seated ${cut(r.id)} on ${cut(upper.id)} and ${cut(lower.id)}`);
   }
@@ -796,7 +796,7 @@ export function placeAll(doc: TtDocument, requests: readonly PlaceRequest[], opt
     }
     if (!tried.ok) throw parted(r, tried.interaction, tried.pair, what);
     scene.set(platform.id, wide);
-    touched.set(platform.id, { op: r.op, verb: r.kind });
+    touched.set(platform.id, r);
     format.push(`widened ${cut(platform.id)} to reach ${cut(team.id)}`);
     commit(tried.push, "down", r);
   }
@@ -962,11 +962,47 @@ export function placeAll(doc: TtDocument, requests: readonly PlaceRequest[], opt
   }
   if (broken.length > 0) {
     const first = broken.sort(byIdOrder)[0]!;
-    const pair = pairOf(first);
-    const by = [first, ...(pair ?? [])].map((id) => touched.get(id)).find((t) => t !== undefined);
-    const e = parted(by ? { op: by.op, kind: by.verb } : undefined, first, pair, "the placement");
+    const e = brokenPair(first, pairOf(first), after.get(first));
     const more = broken.length > 1 ? `; it would part ${idList(broken.slice(1), 3)} as well` : "";
     throw new EngineRefusal(e.code, `${e.message}${more}`, e.category, e.details);
   }
   return format;
+
+  /**
+   * `pair-broken` for `interaction`, which connected `pair` and would connect
+   * what `now` says, put on the request that caused it: the one that placed or
+   * moved an element that would come between the two (named, with a way out
+   * for that request), else the one that moved the interaction or one of its
+   * teams.
+   */
+  function brokenPair(
+    interaction: string,
+    pair: readonly [string, string] | undefined,
+    now: InteractionEnds | undefined,
+  ): EngineRefusal {
+    if (pair !== undefined) {
+      const come = [...(now?.between ?? []), ...(now?.overlaps ?? [])].filter(
+        (id) => !pair.includes(id) && touched.has(id),
+      );
+      const intruder = come[0];
+      if (intruder !== undefined) {
+        const r = touched.get(intruder)!;
+        const way =
+          r.kind === "add"
+            ? `name another neighbour for ${cut(r.id)}`
+            : r.kind === "move"
+              ? "name another neighbour for the move"
+              : `a person places the teams in ${MODELER}`;
+        return new EngineRefusal(
+          "pair-broken",
+          `${at(r)}${cut(intruder)} would come between ${cut(pair[0])} and ${cut(pair[1])} and part ` +
+            `${cut(interaction)} from them; ${way}`,
+          "model",
+          { ...opOf(r), ids: [interaction, ...pair, intruder].map((id) => cut(id)) },
+        );
+      }
+    }
+    const by = [interaction, ...(pair ?? [])].map((id) => touched.get(id)).find((t) => t !== undefined);
+    return parted(by, interaction, pair, "the placement");
+  }
 }
