@@ -231,6 +231,14 @@ A modeler belongs to the call that opened it. When you reload the chat, the mode
 model it was opened with again, not the one you switched to later. Your saved changes are in
 the files either way: open the other model again from the menu, or ask Claude to open it.
 
+### A large model
+
+A model file may hold up to 8 MB. Every model up to that size opens in its modeler and saves back:
+near the limit the modeler loads it in a few parts, which takes a moment longer, and when someone
+else saved it in the meantime, the card that asks what to do loads their version the same way. A
+decision's test file of several megabytes is too large for the decision modeler's Checks card,
+which says so.
+
 ## Update
 
 An installed extension does not update itself, and designIQ local makes no update check. To

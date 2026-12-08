@@ -1102,6 +1102,20 @@ cell meet each other on every query, so a map near the cap of 31,289 contexts of
 stacked 2 apart, takes 4.0 to 4.6 s gated (15.2 s with the old index), past G9. Cells shaped like
 such boxes would bound it; no engine's documents have asked for them yet.
 
+**A modeler near the cap** (a PR outside the split, after PR 10): the worker PR found that
+`get_model_content` of a board near the cap closed the stdio connection, so the engine-stall test
+built the board's text itself. An MCP SDK's stdio reader takes 10 MiB in one message and closes the
+connection past it (the client's and the server's, `@modelcontextprotocol/client` and `/server`
+2.4.0, and `@modelcontextprotocol/sdk` from 1.30.0 on); the answer held the text twice (`content`
+and the `xml` alias) and JSON in the text block escaped it twice: 3.16 bytes on the wire per byte
+of a board, 2.27 of a decision table, so the connection closed from a board of 3.3 MB on. designIQ
+local now answers the text in parts of at most 4 MiB without the alias, which the widget joins, a
+conflict near the cap without the text, which the widget then reads in parts, and any other
+app-only answer over 8 MiB as a refusal in words; its own stdio reader takes any save of a text
+within the cap. The Live Host's wire and tools stay as they are
+([design doc](local-designiq-design.md#app-only-tools), "Near the size cap"). The engine-stall
+test loads its board through `get_model_content` again.
+
 ---
 
 ## 6. Per PR

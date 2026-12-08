@@ -1204,11 +1204,53 @@ self-test; Claude relayed the declared hint on the user's Mac (2026-12-04).
 `visibility: ["app"]`, widget key required, `mcpb` kind only: `get_model_content`,
 `save_model_content`, `model_version`, and for the DMN widget `get_decision_tests` and
 `save_decision_tests` (they carry the YAML). They take the Live Host's names and wire shapes, so
-the real widgets run unchanged: `get_model_content` returns `ContentWire {repo, path, content,
-baseVersion}`; `save_model_content` returns `{ok: true, path, baseVersion, warnings, errors?}` or
-`{ok: false, conflict: true, path, currentContent, baseVersion, message}`. Spike 3's `text`,
-`version` and `currentVersion` are not kept. No model-visible tool has these names, and no
+the widgets read both servers alike: `get_model_content` returns `LocalContentWire {repo, path,
+content, baseVersion, next?}`, the Live Host's `ContentWire` without its `xml` alias and near the
+size cap in parts (below); `save_model_content` returns `{ok: true, path, baseVersion, warnings,
+errors?}` or `{ok: false, conflict: true, path, currentContent?, baseVersion, message}`. Spike 3's
+`text`, `version` and `currentVersion` are not kept. No model-visible tool has these names, and no
 description points the model to them.
+
+**Near the size cap.** An MCP SDK's stdio reader takes at most 10 MiB in one message and closes
+the connection past it (`ReadBuffer`, `STDIO_DEFAULT_MAX_BUFFER_SIZE`: in
+`@modelcontextprotocol/client` and `/server` 2.4.0, which designIQ local pins, and in
+`@modelcontextprotocol/sdk` from 1.30.0 on, which a host may run). An app-only answer is JSON in
+the text block of the JSON-RPC message, so a model's text in it is escaped twice: a quote takes 4
+bytes, a newline 3, a control character 7. With the text twice (`content` and the `xml` alias),
+the answer took 3.16 bytes on the wire per byte of a board near the cap, 2.78 of a value chain,
+2.41 of a BPMN process and 2.27 of a decision table (measured 2026-12-08 on the engine-stall
+test's models); the connection closed from a board of 3.3 MB on, a decision table of 4.6 MB.
+With the text once a board still took 1.58 bytes per byte, more than 10 MiB from 6.6 MB on, and
+base64 would take 4/3 of the cap, also past it. So:
+
+- `get_model_content` answers the text in parts of at most 4 MiB on the wire
+  (`CONTENT_PART_MAX_BYTES`, `apps/local/src/domain/content-parts.ts`): `next` says where the
+  next part starts, in UTF-16 code units, and the widget asks for it with `from` and the first
+  part's root id as `repo`; a part never ends between the two halves of a surrogate pair. The
+  widget joins the parts (`readInParts` of `@designiq/mcp-kit`, which `bridge.ts` and the tests
+  use); a part of another `baseVersion` than the first's means the file changed in between, and
+  the read starts over, at most three times. A board of 7.6 MB comes in three parts, about 0.4 s
+  on the test VM. A text that fits is one part without `next`, and the Live Host never sends one,
+  so its answers are read in one call as before.
+- A conflict carries `currentContent` only when the answer fits one part (`LocalSaveConflictWire`);
+  otherwise the widget's save reads the file's text in parts (`core/ports.ts`) and hands the
+  conflict card that text with its version. The test suite's conflict leaves out its YAML near the
+  cap; the decision widget reloads the suite on a conflict and never reads it.
+- Any other app-only answer over 8 MiB (`APP_ANSWER_MAX_BYTES`) is refused in words
+  (`answer/too-large`): a decision's test suite of several megabytes, whose answer holds its YAML
+  and its parsed cases.
+- The server's own stdio reader takes a request of six times the cap and a MiB
+  (`requestMaxBytes`): a save's text escaped once, every byte at most six (a control character).
+  A save near the cap took 1.05 to 1.20 bytes per byte (9.6 MB for a board at the cap); a value
+  chain whose names quote took 11.3 MB at 99 % of the cap, past the SDK's default, which closed
+  the connection.
+
+The plugin kind registers no app-only tool and serves no modeler, so only the `mcpb` kind is
+concerned. `apps/local/test/modeler-near-cap.test.ts` loads and saves a board (no designIQ local
+modeler opens one yet, but its JSON lines are the densest in quotes the same tools carry), a value
+chain, a decision table and the quoting value chain near the cap through the SDK's client, holds
+every answer to its budget and prints the sizes; the engine-stall test loads its board the same
+way.
 
 Two more are the modeler's own "Open…" and "New …" (B2, 2026-12-06), on the same terms: the key,
 the app-only error policy, the `mcpb` kind only. They carry no file text; they are app-only
