@@ -78,6 +78,12 @@ export interface KitSubject {
   readonly path: string;
   /** every fixture of the notation; the kit adds templateFor's text and a CRLF copy of the first canonical one */
   readonly fixtures: readonly KitFixture[];
+  /**
+   * whether templateFor's text is in the engine's canonical form (the default): a notation whose
+   * template a modeler's own writer would reformat (DMN: dmn-moddle drops the default hit policy and
+   * an unused namespace) says false, and K1 holds the template to the non-canonical text's rule
+   */
+  readonly templateCanonical?: boolean;
   /** K2: a `set` of an element's name to the name it has; undefined where the text has no element */
   readonly noop: (text: string) => Ops | undefined;
   /** K5: a `set` of an element's name to a new one; undefined where the text has no element */
@@ -174,7 +180,7 @@ export function templateOf(s: KitSubject): string {
 function texts(s: KitSubject): KitFixture[] {
   const first = s.fixtures.find((f) => f.canonical);
   return [
-    { name: "template", text: templateOf(s), canonical: true },
+    { name: "template", text: templateOf(s), canonical: s.templateCanonical ?? true },
     ...s.fixtures,
     ...(first ? [{ ...first, name: `${first.name} (CRLF)`, text: first.text.replaceAll("\n", "\r\n") }] : []),
   ];

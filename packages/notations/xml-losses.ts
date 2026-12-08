@@ -204,15 +204,41 @@ function inventory(xml: string): Inventory {
  * by a name (Element.kinds), one each: those of one name first, and each
  * matched by one of one name where it can, so an element two names match
  * stays for one only it can take.
+ *
+ * In linear time: each name's candidates are taken in their order, and a
+ * candidate once used stays used, so a name's search goes on where it last
+ * stopped. A text near the save gate's 8 MB holds tens of thousands of
+ * elements without an id (a decision table's texts), which a search from
+ * the first candidate on every time took minutes to pair.
  */
 function unmatched(before: Element[], after: Element[]): Element[] {
   const byKind = new Map<string, Element[]>();
-  for (const e of after) for (const kind of e.kinds) byKind.set(kind, [...(byKind.get(kind) ?? []), e]);
+  for (const e of after) {
+    for (const kind of e.kinds) {
+      const candidates = byKind.get(kind);
+      if (candidates) candidates.push(e);
+      else byKind.set(kind, [e]);
+    }
+  }
   for (const candidates of byKind.values()) candidates.sort((a, b) => a.kinds.length - b.kinds.length);
   const used = new Set<Element>();
+  /** per name, the index of its first candidate that may be unused: every one before it is used */
+  const next = new Map<string, number>();
+  const firstUnused = (kind: string): Element | undefined => {
+    const candidates = byKind.get(kind);
+    if (!candidates) return undefined;
+    let at = next.get(kind) ?? 0;
+    while (at < candidates.length && used.has(candidates[at]!)) at++;
+    next.set(kind, at);
+    return candidates[at];
+  };
   const lost: Element[] = [];
   for (const e of [...before].sort((a, b) => a.kinds.length - b.kinds.length)) {
-    const match = e.kinds.flatMap((kind) => byKind.get(kind) ?? []).find((candidate) => !used.has(candidate));
+    let match: Element | undefined;
+    for (const kind of e.kinds) {
+      match = firstUnused(kind);
+      if (match) break;
+    }
     if (match) used.add(match);
     else lost.push(e);
   }

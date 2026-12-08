@@ -188,6 +188,19 @@ function exponentIn(tree: FeelTree, text: string): string | undefined {
   return found;
 }
 
+/**
+ * What the decision analysis finds wrong with one FEEL text, by its codes: a
+ * text that does not parse (`feel-syntax`), else one that writes a number with
+ * an exponent (`feel-exponent`), else nothing. The same parse and the same walk
+ * as @designiq/decisions/analyze, so the engine can tell which cell a finding
+ * of the analysis is about.
+ */
+export function feelProblemOf(as: "unary" | "expression", text: string): "feel-syntax" | "feel-exponent" | undefined {
+  const tree = parsed(as, text);
+  if (!tree) return "feel-syntax";
+  return exponentIn(tree, text) === undefined ? undefined : "feel-exponent";
+}
+
 /** what to write instead of a number with an exponent, when it has a plain form */
 function plainNumber(literal: string): string {
   const number = Number(literal);
@@ -596,6 +609,7 @@ export function cellRefusal(problem: CellProblem, at?: { op: number; verb: strin
   const message = at ? `op ${at.op} (${at.verb}): ${problem.what}` : problem.what;
   return new EngineRefusal(problem.code, message, "model", {
     ...(at ? { op: at.op } : {}),
-    ids: [...problem.ids],
+    // cut as the outline cuts an id: a long one's tail is no part of a result
+    ids: problem.ids.map((id) => cut(id)),
   });
 }

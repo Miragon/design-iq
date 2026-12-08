@@ -722,10 +722,38 @@ accept   failing*[case names]
   non-empty result becomes a count ("the write would lose 2 parts of this file; validate names
   their lines"), never its list. `analyzeDecision` before and after, added ERRORs refuse, added
   WARNs are reported.
+- **As built (PR 9b):** the losses are checked when the file is read, as
+  `xmlLosses(text, toXML(fromXML(text)))`: a batch that removes a rule loses that rule's ids on
+  purpose, so the input against its own canonical write is what tells a loss from an op. A
+  non-empty result, or an element dmn-moddle leaves out with a warning (an unknown element, a
+  second element of an id, an id that is no XML id), is `dmn-edit/lossy` with the count ("the
+  file holds 5 parts the decision modeler does not keep (validate names them)"); an XML syntax
+  error is `parse`; a DMN 1.1 or 1.2 file is `unsupported`; dropped comments, a text where the
+  schema holds none and a reference to an element the file does not have (a shape's
+  `dmnElementRef`, which dmn-moddle leaves out) are notes with a count. The text the engine writes
+  is read back with dmn-moddle, and a warning there is `unexpected-change` (internal). An added
+  analysis ERROR is `dmn-edit/rule` with `details.rule` the analysis's code (`output-unnamed`), as
+  3.4 does for a rule set the engine does not own. The engine words every added finding again
+  from its code, decision, rule and column ids, the cell cut at 120 and, for `duplicate-rule`,
+  `rule-shadowed` and `requirement-unused`, the other element's id checked against the decision
+  view; two findings are the same one when these words are, so a column's new label makes no
+  finding new. The analysis names an input cell's column by its label, an input column's by its
+  label or place (`#2`) and an output's by its name or place, so a name can be another column's
+  too: the engine places a finding in the columns whose name matches and whose text has the
+  problem its code says (parsed as the analysis parses it), in the order the analysis checks
+  them. The cell checks of PR 9a run after the batch on what its ops touched, each table against
+  itself before the batch: a problem the file had stays the file's, one a later op of the batch
+  fixes is none, and a new one is refused in the words of the last op whose kind of change can
+  cause it (a cell's set, its rule's add, its column's add, its column's type for `cell-type`
+  and allowed values for `value-not-allowed`; for the hit policy's needs its set, an output
+  column's add, removal or allowed values; for `output-unnamed` an output column's add).
 - **A variable rename** (`set variable`) rewrites every FEEL `VariableName` node in input
   expressions, entries and literal expressions, not context keys or path segments, and reports
   the stored cases whose `given` no longer binds. `set name` never touches the variable (unlike
-  dmn-js's label edit).
+  dmn-js's label edit). As built (PR 9b): a cell that binds the name itself (`for`, `some`,
+  `every`, a parameter) stays as it is, counted in a note; a rename onto the variable or name of
+  another decision, input data or business knowledge model of the file is `exists`, since the
+  cells that read both would read one.
 - **DMNDI:** new elements get a shape in the row below their first reader; an information
   requirement edge is start, a point 20 before the end, end (the example file's shape). A file
   without DMNDI gets no shapes from an edit (partial DI would make every old element a `dmn/di`
@@ -827,10 +855,22 @@ bundle entry and to `packages/model-engines/test/entries.test.ts`); then the eng
 Map is measured (F23, and PR 3's CI: 518 ms on ubuntu-latest, 1,040 ms on windows-latest), and so is
 the Value Chain layout (PR 7a: `tidy` and `repair` near the cap, and `tidy` on a pile near the cap,
 0.9 to 1.4 s each on a machine where Context Map's K13 takes 0.8 to 1.05 s, about windows-latest's
-speed); an 8 MB DMN through `dmn-moddle` and the TT geometry are not. VC's K13 asserts 4 s, not
-G9's 2 s (windows-latest gets the kit's factor on either), so that a loaded run does not fail on it,
-and prints its figures: whether VC meets G9, and so whether PR 7b needs the worker first, is read
-from CI's figures before PR 7b registers the engine.
+speed); the TT geometry is not. VC's K13 asserts 4 s, not G9's 2 s (windows-latest gets the kit's
+factor on either), so that a loaded run does not fail on it, and prints its figures: whether VC
+meets G9, and so whether PR 7b needs the worker first, is read from CI's figures before PR 7b
+registers the engine.
+
+DMN is measured (PR 9b) and misses G9: one gated attempt on a 7.7 MB table of about 14,000 rules
+took 11.5 to 12.6 s for a rule added and a cell set, 13.2 to 15.2 s for an input column added and
+7.9 to 8.5 s for a title that touches no table (two runs after the review round, on a VM where
+Context Map's K13 takes 0.85 to 1.25 s); a refused cell, which writes nothing, took 1.3 to 1.6 s.
+The engine's part is 5.9 to 6.3 s (dmn-moddle's read and canonical write 1.2 to 1.3 s, the write
+0.55 s, the read back 0.6 s, the analysis before and after 1.7 to 1.9 s each, the ops and cell
+checks 0.05 s), the gate's about 6 s (the validator on both texts, 2.2 s each, which reads each
+with dmn-moddle again, and the model graphs, 0.6 s each). PR 9b's K13 asserts 40 s and prints
+these figures; it builds no worker, since the engine is registered in tests only. Whether a DMN
+attempt runs in a worker before PR 10 registers the engine is the next DMN PR's decision, read
+from CI's figures.
 
 **Tidy near the cap:** the Context Map and Value Chain tidy run on the kit's walk (`walkApart`),
 which moves an element at most 50 times and keeps a box only for an element still to come that
@@ -1198,6 +1238,25 @@ reported as a count; an analyzer finding reworded with its cell cut at 120;
 **Risks:** the first write reformats (82 of 115 lines on the example, F35); rule cells longer
 than 120 characters are rewritten whole, which PR 5 makes visible first.
 
+**As built:** `add` (rule, input, output), `set`, `move`, `remove` and `title`, which K11 and K12
+send to every engine. `set` also takes a literal expression decision's `expression`, and an input
+data's, a knowledge source's and a business knowledge model's `name`. `remove` of a decision, an
+input data or a knowledge source is `usage` until PR 11. A rule added without cells gets `-` in
+each input column and an empty output cell (the analysis reports `output-empty`); an op that writes
+into a rule whose cells do not match its columns is `arity`. K13 found two costs that grew with
+the square of a table: `xmlLosses` paired the elements without an id against each other (232 s on
+an 8 MB table, now 0.6 s) and the analysis compared every rule with every earlier one for
+shadowing (22 s, now about 2 s); both are fixed in their packages, the outcomes compared with the
+old code on random inputs. The review round found two more shapes of the shadowing search that
+grew with the square: a FIRST table whose first rules are general (20 inputs, 6,000 rules: 5.5 to
+8.4 s) and an ANY table whose overlapping rules agree (14,000 rules: 5.7 s). The search now keeps,
+per trie node, the first rule below it and, for ANY, the first rule with other outputs, and stops at
+the first rule that covers the new one (1.6 s and 0.6 s, a K13 test with bounds of 4 s and 2.5 s). The template is not in dmn-moddle's canonical form (it writes the
+default hit policy and an unused DI namespace), so the kit's subject says so
+(`templateCanonical: false`, an additive field) and K1 holds the template to the non-canonical
+rule. K-DMN holds: dmn-moddle's write of every example's output and of every fixture's first write
+is that text itself.
+
 ### PR 10: DMN behaviour diff and accept
 
 **Changes:** `io.behaviour` in local's `model-io.ts`, over the sidecar store and the decisions
@@ -1303,7 +1362,7 @@ synthetic fixture near `MAX_DOC_BYTES`. A `.cm` web fixture runs under a `.cm.js
 | K15   | Every refusal code in the catalog has a test that provokes it                                                                                                                                                                                                                                                            |
 | K-VC  | `repair` on modeler-made fixtures leaves the routes as stored; the renderer's `layoutConnection` gives the engine's waypoints (browser, 7a and 7b)                                                                                                                                                                       |
 | K-TT  | `interactionEnds` resolves every fixture interaction; pairs are kept under every op and mode; `repair` leaves `sample.tt`, `ride-hailing.tt` and `online-shop.tt` byte-identical; the N4 golden of 4.4                                                                                                                   |
-| K-DMN | `toXML(fromXML(x))` is a fixed point after one write (proposed, not measured)                                                                                                                                                                                                                                            |
+| K-DMN | `toXML(fromXML(x))` is a fixed point after one write (PR 9b: holds for every example's output and every fixture)                                                                                                                                                                                                         |
 | R     | Browser round trip for CM, VC and TT: the engine's output for every catalog example imports into its renderer and exports with the same bytes (PRs 3, 7b, 8b)                                                                                                                                                            |
 
 ---
