@@ -93,8 +93,9 @@ const MAX_CELLS = 256;
 
 /**
  * Rects filed by the grid cells they cover, so that a query on a large map looks
- * at its neighbourhood, not at every rect. A query answers the overlapping rect
- * that was added first, as a scan in insertion order would.
+ * at its neighbourhood, not at every rect. `first` answers the overlapping rect
+ * that was added first, as a scan in insertion order would; `all` every one, in
+ * that order.
  */
 export class RectIndex<T> {
   readonly #cells = new Map<string, number[]>();
@@ -127,27 +128,40 @@ export class RectIndex<T> {
     }
   }
 
-  /** the first rect added that overlaps `rect` (closer than `margin`), or undefined */
-  first(rect: Rect, margin = 0): { rect: Rect; value: T } | undefined {
+  /** calls `visit` with the index of every rect added that may overlap `rect` grown by `margin`, some more than once */
+  #candidates(rect: Rect, margin: number, visit: (i: number) => void): void {
     const grown = {
       x: rect.x - margin,
       y: rect.y - margin,
       width: rect.width + 2 * margin,
       height: rect.height + 2 * margin,
     };
-    let best = Number.POSITIVE_INFINITY;
-    const check = (i: number): void => {
-      if (i < best && overlaps(rect, this.#items[i]!.rect, margin)) best = i;
-    };
-    for (const i of this.#oversized) check(i);
+    for (const i of this.#oversized) visit(i);
     const s = this.#span(grown);
     if ((s.x1 - s.x0 + 1) * (s.y1 - s.y0 + 1) > MAX_CELLS) {
-      for (let i = 0; i < this.#items.length; i++) check(i);
+      for (let i = 0; i < this.#items.length; i++) visit(i);
     } else {
       for (let x = s.x0; x <= s.x1; x++) {
-        for (let y = s.y0; y <= s.y1; y++) for (const i of this.#cells.get(`${x},${y}`) ?? []) check(i);
+        for (let y = s.y0; y <= s.y1; y++) for (const i of this.#cells.get(`${x},${y}`) ?? []) visit(i);
       }
     }
+  }
+
+  /** the first rect added that overlaps `rect` (closer than `margin`), or undefined */
+  first(rect: Rect, margin = 0): { rect: Rect; value: T } | undefined {
+    let best = Number.POSITIVE_INFINITY;
+    this.#candidates(rect, margin, (i) => {
+      if (i < best && overlaps(rect, this.#items[i]!.rect, margin)) best = i;
+    });
     return Number.isFinite(best) ? this.#items[best] : undefined;
+  }
+
+  /** every rect added that overlaps `rect` (closer than `margin`), in the order they were added */
+  all(rect: Rect, margin = 0): { rect: Rect; value: T }[] {
+    const found = new Set<number>();
+    this.#candidates(rect, margin, (i) => {
+      if (!found.has(i) && overlaps(rect, this.#items[i]!.rect, margin)) found.add(i);
+    });
+    return [...found].sort((a, b) => a - b).map((i) => this.#items[i]!);
   }
 }
