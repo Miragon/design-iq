@@ -26,10 +26,19 @@
  * (widget_list_models, widget_create_model: "Open…" and "New …"), two more
  * app-only calls the Live Host does not register yet; after either the model
  * hears which file the widget shows now in one bounded line (switchReport).
+ * Near the size cap it answers a model's text in parts (LocalContentWire.next),
+ * which getModelContent joins, a save's conflict without the text, which
+ * the ports read in parts (core/ports.ts), and a save with more findings than
+ * one message holds with the first ones listed and the rest counted
+ * (SaveResult.omitted): an MCP client's stdio reader takes 10 MiB in one
+ * message and closes the connection past it. The Live Host answers the text
+ * whole, as before.
  */
 import type {
-  ContentWire,
   LocalAppCallArgs,
+  LocalContentArgs,
+  LocalContentWire,
+  LocalSaveResultWire,
   ModelVersionWire,
   PutContentResultWire,
   TodoElementWire,
@@ -43,7 +52,7 @@ import type {
 import type { TodoFieldValues, TodoType } from "@designiq/contracts/todo-types";
 import type { DecisionAnalysis } from "@designiq/decisions";
 import type { CaseOutcome, SuiteOutcome, TestCase, TestSuite } from "@designiq/decisions/tests";
-import { unwrapToolResult } from "@designiq/mcp-kit";
+import { readInParts, unwrapToolResult } from "@designiq/mcp-kit";
 import { App } from "@modelcontextprotocol/ext-apps";
 
 export type BootConfig = WidgetBootWire;
@@ -67,14 +76,17 @@ export interface SaveConflict {
   ok: false;
   conflict: true;
   path: string;
-  /** re-derive the edit against this and retry with the fresh baseVersion */
-  currentContent: string;
+  /** re-derive the edit against this and retry with the fresh baseVersion;
+   *  absent from designIQ local's conflict near the size cap
+   *  (LocalSaveConflictWire): read it with getModelContent */
+  currentContent?: string;
   baseVersion: string;
   message: string;
 }
 
-export type SaveResult = ({ ok: true } & PutContentResultWire) | SaveConflict;
-// PutContentResultWire.errors carries ERROR findings on lint:"warn" saves
+export type SaveResult = ({ ok: true } & PutContentResultWire & Pick<LocalSaveResultWire, "omitted">) | SaveConflict;
+// PutContentResultWire.errors carries ERROR findings on lint:"warn" saves; designIQ local near the size cap
+// lists the first ones only and counts the rest (LocalSaveResultWire.omitted)
 
 /** the host-injected marker (mcp.ts replaces it); a raw marker means the file
  *  is served outside the Live Host (dev preview) — default to editable, with
@@ -167,9 +179,30 @@ async function call<T>(app: App, name: string, args: Record<string, unknown>): P
  *  `call` adds): the root id once a read named it, else the open call's root */
 export type LocalContentRef = Omit<LocalAppCallArgs, "widgetKey">;
 
-/** the live text + baseVersion of a model of ANY notation */
-export const getModelContent = (app: App, ref: ModelRef | LocalContentRef): Promise<ContentWire> =>
-  call(app, "get_model_content", { ...ref });
+/** what a read answers the widget: the whole text and its version (the Live
+ *  Host's answer keeps its `xml` alias) */
+export type LoadedContent = Omit<LocalContentWire, "next">;
+
+/** the live text + baseVersion of a model of ANY notation. designIQ local
+ *  answers a text near the size cap in parts (LocalContentWire.next): each
+ *  later part is asked for with `from`, in the folder of the first part's root
+ *  id, and joined (readInParts, which starts over when the file changed in
+ *  between). The Live Host answers it whole, in one call as before */
+export const getModelContent = (app: App, ref: ModelRef | LocalContentRef): Promise<LoadedContent> =>
+  readInParts<LocalContentWire>((from, first) =>
+    call(
+      app,
+      "get_model_content",
+      from === undefined || first === undefined
+        ? { ...ref }
+        : ({
+            repo: first.repo,
+            path: first.path,
+            ...(ref.notation ? { notation: ref.notation } : {}),
+            from,
+          } satisfies Omit<LocalContentArgs, "widgetKey">),
+    ),
+  );
 
 /** designIQ local: the file's current version, polled by the change probe
  *  (core/change-probe.ts); `baseVersion` is null when the file is gone */

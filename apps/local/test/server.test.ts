@@ -442,15 +442,15 @@ test("rotate-key revokes the key of a running server and says that a restart ser
   assert.match(refused.text, /never read or print a model file yourself/);
 });
 
-test("the widget's read, save, conflict and version calls answer the Live Host's wire shapes", async () => {
+test("the widget's read, save, conflict and version calls answer the Live Host's wire shapes (the read without its xml alias)", async () => {
   const s = sessions.find((x) => x.label === "mcpb ui")!;
   const original = disk(content, BPMN);
   const first = await s.app<Record<string, unknown>>("get_model_content", { path: BPMN, notation: "bpmn" });
-  assert.deepEqual(Object.keys(first).sort(), ["baseVersion", "content", "path", "repo", "xml"], "ContentWire keys");
+  // the Live Host's ContentWire without its `xml` alias, which no widget reads; a model this small is one part
+  assert.deepEqual(Object.keys(first).sort(), ["baseVersion", "content", "path", "repo"], "LocalContentWire keys");
   assert.equal(first.repo, contentId, "ContentWire.repo is the root id");
   assert.equal(first.path, BPMN);
   assert.ok(first.content === original, "ContentWire.content is the file");
-  assert.ok(first.xml === original, "the xml alias");
   assert.ok(String(first.content).includes(canaries.bpmn), "precondition: the app-only read carries the canary");
   assert.equal(first.baseVersion, baseVersionOf(original), "baseVersion is the Live Host's token");
 

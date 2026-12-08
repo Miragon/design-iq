@@ -127,7 +127,7 @@ test("create_model never makes a second model of a notation with a file name ano
   );
 });
 
-test("get_model_content, save_model_content and model_version answer in the Live Host's shapes", async () => {
+test("get_model_content, save_model_content and model_version answer in the Live Host's shapes (the read without its xml alias)", async () => {
   const ctx = contextFor(makeRepo({ "processes/order.bpmn": bpmnProcess() }));
   const path = "processes/order.bpmn";
   const loaded = await readModel(ctx, path);
@@ -135,8 +135,29 @@ test("get_model_content, save_model_content and model_version answer in the Live
     repo: ctx.id,
     path,
     content: bpmnProcess(),
-    xml: bpmnProcess(),
     baseVersion: baseVersionOf(bpmnProcess()),
+  });
+  // in parts of at most so many bytes on the wire: the part from where the last one ended, and where the next starts
+  const text = bpmnProcess();
+  const first = await readModel(ctx, path, { maxBytes: 200 });
+  assert.ok(
+    first.next !== undefined && first.next > 0 && first.next < text.length,
+    "a part, and where the next starts",
+  );
+  const parts = [first.content];
+  for (let from: number | undefined = first.next; from !== undefined;) {
+    const part = await readModel(ctx, path, { from, maxBytes: 200 });
+    assert.equal(part.baseVersion, first.baseVersion);
+    parts.push(part.content);
+    from = part.next;
+  }
+  assert.ok(parts.length > 2, "several parts");
+  assert.equal(parts.join(""), text, "the parts are the text");
+  assert.deepEqual(await readModel(ctx, path, { from: text.length + 5, maxBytes: 200 }), {
+    repo: ctx.id,
+    path,
+    content: "",
+    baseVersion: first.baseVersion,
   });
   assert.deepEqual(await modelVersion(ctx, path), { repo: ctx.id, path, baseVersion: loaded.baseVersion });
 

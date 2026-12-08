@@ -44,6 +44,7 @@ import {
 } from "../domain/decision-behaviour.ts";
 import { Refusal } from "../domain/refusal.ts";
 import { diagnosticLine, sanitizeFinding } from "../domain/sanitize.ts";
+import type { DecisionReader } from "../ports/decision-reader.ts";
 import type { RepoContext } from "./context.ts";
 
 export interface DecisionsModules {
@@ -100,29 +101,63 @@ export function decisionTestsStore(ctx: RepoContext): SidecarModule.DecisionTest
   };
 }
 
+/** the decision view of a DMN text as the decision tools read it, null when it does not read as a decision */
+function readView(dmnPath: string, text: string): DerivedDecision | null {
+  let graph;
+  try {
+    graph = extractModelGraph(dmnPath, text);
+  } catch {
+    return null;
+  }
+  return graph && graph.notation === "dmn" ? deriveDecision(graph) : null;
+}
+
+/**
+ * A stored decision read on the calling thread: what the change worker does where
+ * src/server.ts hands it in (RepoContext.decisions, WorkerRunner.decisionView and
+ * decisionAnalysis), the same steps
+ */
+export const INLINE_DECISIONS: DecisionReader = {
+  view: async (path, text) => readView(path, text),
+  async analysis(path, text) {
+    const view = readView(path, text);
+    if (!view) return null;
+    const { core } = await loadDecisions();
+    return core.analyzeDecision(view);
+  },
+};
+
+/** the text of a .dmn of the repository, with its version */
+async function storedDmn(
+  ctx: RepoContext,
+  dmnPath: string,
+): Promise<{ text: string; path: string; baseVersion: string }> {
+  if (byExtension(dmnPath)?.id !== "dmn")
+    throw new Refusal("decision/not-dmn", `Refused: ${dmnPath} is not a DMN decision (.dmn).`);
+  const stored = await ctx.store.read(ctx.repo, dmnPath);
+  return { text: stored.content, path: stored.path, baseVersion: stored.baseVersion };
+}
+
+const unreadable = (dmnPath: string): Refusal =>
+  new Refusal("decision/unreadable", `Refused: ${dmnPath} does not read as DMN; validate says why.`);
+
 /** the decision view of a .dmn of the repository */
 async function decisionView(ctx: RepoContext, dmnPath: string): Promise<DerivedDecision> {
   return (await storedDecision(ctx, dmnPath)).view;
 }
 
-/** the decision view of a .dmn of the repository, with the version it was derived from */
+/**
+ * The decision view of a .dmn of the repository, with the version it was derived
+ * from: read where the context says (the change worker, off this thread), else here
+ */
 async function storedDecision(
   ctx: RepoContext,
   dmnPath: string,
 ): Promise<{ view: DerivedDecision; path: string; baseVersion: string }> {
-  if (byExtension(dmnPath)?.id !== "dmn")
-    throw new Refusal("decision/not-dmn", `Refused: ${dmnPath} is not a DMN decision (.dmn).`);
-  const stored = await ctx.store.read(ctx.repo, dmnPath);
-  let graph;
-  try {
-    graph = extractModelGraph(dmnPath, stored.content);
-  } catch {
-    graph = undefined;
-  }
-  if (!graph || graph.notation !== "dmn") {
-    throw new Refusal("decision/unreadable", `Refused: ${dmnPath} does not read as DMN; validate says why.`);
-  }
-  return { view: deriveDecision(graph), path: stored.path, baseVersion: stored.baseVersion };
+  const { text, path, baseVersion } = await storedDmn(ctx, dmnPath);
+  const view = await (ctx.decisions ?? INLINE_DECISIONS).view(dmnPath, text);
+  if (!view) throw unreadable(dmnPath);
+  return { view, path, baseVersion };
 }
 
 /**
@@ -142,14 +177,17 @@ export async function simulateStoredDecision(
 /**
  * analyze_decision (model-visible): the static checks that need no test data
  * and the value candidates per variable; the Live Host's answer without `xml`.
+ * The read and the analysis run where the context says (the change worker: near
+ * the size cap they take seconds), else here.
  */
 export async function analyzeStoredDecision(
   ctx: RepoContext,
   dmnPath: string,
 ): Promise<{ path: string; baseVersion: string } & CoreModule.DecisionAnalysis> {
-  const { view, path, baseVersion } = await storedDecision(ctx, dmnPath);
-  const { core } = await loadDecisions();
-  return { path, baseVersion, ...core.analyzeDecision(view) };
+  const { text, path, baseVersion } = await storedDmn(ctx, dmnPath);
+  const analysis = await (ctx.decisions ?? INLINE_DECISIONS).analysis(dmnPath, text);
+  if (!analysis) throw unreadable(dmnPath);
+  return { path, baseVersion, ...analysis };
 }
 
 /** get_decision_tests (app-only): the stored suite with its YAML and token, or exists: false */
@@ -211,8 +249,7 @@ export async function runDecisionTests(
 /** the decision view of a DMN text, or undefined when it does not read as one */
 function viewOf(dmnPath: string, text: string): DerivedDecision | undefined {
   try {
-    const graph = extractModelGraph(dmnPath, text);
-    return graph?.notation === "dmn" ? deriveDecision(graph) : undefined;
+    return readView(dmnPath, text) ?? undefined;
   } catch {
     return undefined;
   }

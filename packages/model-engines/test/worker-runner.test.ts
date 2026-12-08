@@ -10,7 +10,8 @@
  * that cannot cross back in fixed words, never as an altered copy; close ends
  * the thread and refuses what waits. The store's save gate (content-core's
  * contentGate) runs there too and answers as on the host's thread, its refs read
- * on the host and their failure the host's own error, where the gate asks.
+ * on the host and their failure the host's own error, where the gate asks; so
+ * does a stored decision a host's decision tools read, its view or its analysis.
  *
  * Byte for byte equality with the inline run over every engine's kit subject is
  * the engine kit's K16 (engine-kit.ts); the worker's file next to the runner and
@@ -18,11 +19,15 @@
  */
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { contentGate, type RefContext } from "@designiq/content-core";
+import { analyzeDecision } from "@designiq/decisions/analyze";
 import { AppError } from "@designiq/http-kit";
 import { docCodecForPath } from "@designiq/notations/codecs";
+import { deriveDecision } from "@designiq/notations/derive";
+import { extractModelGraph } from "@designiq/notations/extract";
 import { templateFor } from "@designiq/notations/templates";
 
 import { ENGINES } from "../src/engines.ts";
@@ -337,6 +342,25 @@ test("the save gate's refs: read on the host for a notation with references only
       await inlineGate(valid, BOARD, "block", counted),
       "the thread goes on",
     );
+  } finally {
+    await runner.close();
+  }
+});
+
+test("a stored decision in the thread: the view and the analysis the host's thread reads; null for a text that is no decision", async () => {
+  const path = "processes/credit-limit-check.dmn";
+  const text = readFileSync(
+    new URL("../../../process-documentation/processes/credit-limit-check.dmn", import.meta.url),
+    "utf8",
+  );
+  const view = deriveDecision(extractModelGraph(path, text)!);
+  const runner = new WorkerRunner();
+  try {
+    assert.deepStrictEqual(await runner.decisionView(path, text), view, "the view");
+    assert.deepStrictEqual(await runner.decisionAnalysis(path, text), analyzeDecision(view), "the analysis");
+    assert.ok(view.decisions.length > 0, "fixture: a decision with rules");
+    assert.equal(await runner.decisionView(path, "<definitions"), null, "a text that does not parse");
+    assert.equal(await runner.decisionAnalysis("processes/kit.cm.json", MAP), null, "a model of another notation");
   } finally {
     await runner.close();
   }

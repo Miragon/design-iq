@@ -3,7 +3,9 @@
  * docs/local-designiq-design.md#tools and #app-only-tools).
  *
  * App-only (the widget, key required; the only results that carry file text):
- *   readModel     get_model_content  → ContentWire {repo, path, content, xml, baseVersion}
+ *   readModel     get_model_content  → LocalContentWire {repo, path, content, baseVersion, next?}:
+ *                 the text, or the part of it that starts at `from` and takes at most
+ *                 `maxBytes` on the wire (domain/content-parts.ts)
  *   saveModel     save_model_content → {ok: true, …PutContentResultWire} or the conflict
  *   modelVersion  model_version      → ModelVersionWire
  *   listWidgetModels widget_list_models → WidgetListModelsWire (paths, notations, names,
@@ -23,7 +25,7 @@
  */
 import type { SaveRefusal } from "@designiq/content-core";
 import type {
-  ContentWire,
+  LocalContentWire,
   ModelVersionWire,
   PutContentResultWire,
   WidgetListModelsWire,
@@ -36,6 +38,7 @@ import { markdownSections } from "@designiq/notations/markdown";
 import { templateFor } from "@designiq/notations/templates";
 import { checkModel, type Finding } from "@miragon/design-iq-validator";
 
+import { partEnd } from "../domain/content-parts.ts";
 import {
   inListFolder,
   LIST_MODELS_CAP,
@@ -61,16 +64,48 @@ import type { Lint, ListedModel } from "../ports/content-store.ts";
 import type { RepoContext } from "./context.ts";
 import { type IdsReader, readerOf } from "./outline-ids.ts";
 
-/** get_model_content: the file's text, for the widget only */
-export async function readModel(ctx: RepoContext, path: string): Promise<ContentWire> {
+/**
+ * A model file larger than the size cap (from git or another tool): none of its
+ * saves could land, so no modeler opens it. Undefined within the cap, else the
+ * refusal, in the model's words and the widget's: the cap and the path, no word
+ * of the file.
+ */
+export function aboveCap(ctx: RepoContext, path: string, text: string): Refusal | undefined {
+  if (Buffer.byteLength(text, "utf8") <= ctx.store.maxBytes) return undefined;
+  const cap = `${Math.round(ctx.store.maxBytes / 1_000_000)} MB`;
+  return new Refusal(
+    "content/too-large",
+    `Refused: ${path} is larger than ${cap}, the most designIQ saves, so no modeler opens it. Never read or print ` +
+      "the file yourself.",
+    `This file is larger than ${cap}, the most designIQ saves, so the modeler does not open it.`,
+    { path },
+  );
+}
+
+/**
+ * get_model_content: the file's text, for the widget only, without the Live Host's
+ * `xml` alias, which no widget reads. With `maxBytes`, the part of the text that
+ * starts at `from` (UTF-16 code units) and takes at most that many bytes as an
+ * app-only answer carries it, and where the next part starts when one follows. A
+ * file above the size cap is refused (aboveCap), not read in parts.
+ */
+export async function readModel(
+  ctx: RepoContext,
+  path: string,
+  part: { from?: number; maxBytes?: number } = {},
+): Promise<LocalContentWire> {
   const stored = await ctx.store.read(ctx.repo, path);
-  // `xml` is the deprecated alias of `content` (#154) the widgets still accept
+  const text = stored.content;
+  const refused = aboveCap(ctx, stored.path, text);
+  if (refused) throw refused;
+  const from = Math.min(part.from ?? 0, text.length);
+  const end = part.maxBytes === undefined ? text.length : partEnd(text, from, part.maxBytes);
   return {
     repo: ctx.id,
     path: stored.path,
-    content: stored.content,
-    xml: stored.content,
+    content: from === 0 && end === text.length ? text : text.slice(from, end),
     baseVersion: stored.baseVersion,
+    ...(end < text.length ? { next: end } : {}),
   };
 }
 

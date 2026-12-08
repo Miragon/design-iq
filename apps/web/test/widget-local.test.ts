@@ -165,6 +165,144 @@ test("ports, local: the read names the root first and the root id once known, an
   assert.deepEqual(f.contexts, [`User saved ${PATH} in the modeler widget.`]);
 });
 
+/** designIQ local's get_model_content near the size cap: `text` in parts of `size`, the part that starts at `from` */
+function inParts(text: () => string, size: number, version: () => string) {
+  return (args: Record<string, unknown>) => {
+    const from = typeof args.from === "number" ? args.from : 0;
+    const all = text();
+    const end = Math.min(all.length, from + size);
+    return {
+      repo: ROOT,
+      path: args.path,
+      content: all.slice(from, end),
+      baseVersion: version(),
+      ...(end < all.length ? { next: end } : {}),
+    };
+  };
+}
+
+test("ports, local: a model near the cap comes in parts: the later parts name the root id the first one answered and where they start", async () => {
+  const f = fakeApp();
+  const widgetKey = canary();
+  bindWidgetKey(f.app, widgetKey);
+  const text = `${canary()}${canary()}${canary()}`;
+  f.reply(
+    "get_model_content",
+    inParts(
+      () => text,
+      40,
+      () => "v1",
+    ),
+  );
+  const ports = widgetPorts(f.app, { readonly: false, local: true, widgetKey }, { notation: "wardley" });
+  const read = await ports.bridge.load({ path: PATH, root: "/work/models" });
+  assert.ok(read.content === text, "the whole text");
+  assert.equal(read.repo, ROOT);
+  assert.equal(read.baseVersion, "v1");
+  assert.equal("next" in read, false, "the lifecycle never sees a part's `next`");
+  assert.deepEqual(
+    f.calls.map((c) => {
+      const { widgetKey: key, ...rest } = c.args;
+      assert.ok(key === widgetKey, "every part's call carries the key");
+      return rest;
+    }),
+    [
+      { path: PATH, root: "/work/models", notation: "wardley" },
+      { repo: ROOT, path: PATH, notation: "wardley", from: 40 },
+      { repo: ROOT, path: PATH, notation: "wardley", from: 80 },
+    ],
+  );
+});
+
+test("ports, local: a file that changes between two parts is read again from its start", async () => {
+  const f = fakeApp();
+  let text = "abcdefghij";
+  let version = "v1";
+  let calls = 0;
+  f.reply(
+    "get_model_content",
+    inParts(
+      () => text,
+      4,
+      () => {
+        // someone saves while the second part is asked for
+        if (++calls === 2) {
+          text = "ABCDEFGHIJKL";
+          version = "v2";
+        }
+        return version;
+      },
+    ),
+  );
+  const ports = widgetPorts(f.app, { readonly: false, local: true }, { notation: "wardley" });
+  const read = await ports.bridge.load({ path: PATH });
+  assert.equal(read.content, "ABCDEFGHIJKL");
+  assert.equal(read.baseVersion, "v2");
+  assert.deepEqual(
+    f.calls.map((c) => c.args.from),
+    [undefined, 4, undefined, 4, 8],
+  );
+});
+
+test("ports, local: a conflict without the file's text (near the cap): their version is read in parts, with its version", async () => {
+  const f = fakeApp();
+  const theirs = `${canary()}${canary()}`;
+  f.reply("save_model_content", (args) => ({
+    ok: false,
+    conflict: true,
+    path: args.path,
+    baseVersion: "b3",
+    message: "the document changed since your last read; re-derive your edit against currentContent and retry",
+  }));
+  f.reply(
+    "get_model_content",
+    inParts(
+      () => theirs,
+      20,
+      () => "b4",
+    ),
+  );
+  const ports = widgetPorts(f.app, { readonly: false, local: true }, { notation: "wardley" });
+  const result = await ports.bridge.save({ repo: ROOT, path: PATH }, "mine", "b1");
+  assert.equal(result.ok, false);
+  assert.ok(!result.ok && result.currentContent === theirs, "their version, whole");
+  assert.equal(result.baseVersion, "b4", "the version of the text read");
+  assert.deepEqual(
+    f.calls.map((c) => [c.name, c.args.repo, c.args.from]),
+    [
+      ["save_model_content", ROOT, undefined],
+      ["get_model_content", ROOT, undefined],
+      ["get_model_content", ROOT, 20],
+      ["get_model_content", ROOT, 40],
+    ],
+  );
+  assert.equal(f.calls[1]?.args.notation, "wardley", "the read names the widget's notation");
+});
+
+test("ports: a conflict that carries the file's text is passed on as it came, without a read", async () => {
+  for (const boot of [
+    { readonly: false, local: true },
+    { readonly: false, publicUrl: "https://designiq.example" },
+  ]) {
+    const f = fakeApp();
+    const conflict = {
+      ok: false,
+      conflict: true,
+      path: PATH,
+      currentContent: "theirs",
+      baseVersion: "b3",
+      message: "changed",
+    };
+    f.reply("save_model_content", () => conflict);
+    const ports = widgetPorts(f.app, boot, { notation: "wardley" });
+    assert.deepEqual(await ports.bridge.save({ repo: ROOT, path: PATH }, "mine", "b1"), conflict);
+    assert.deepEqual(
+      f.calls.map((c) => c.name),
+      ["save_model_content"],
+    );
+  }
+});
+
 test("ports, Live Host: the read and the report as before, a live port, no version port, no key", async () => {
   const f = fakeApp();
   f.reply("get_model_content", () => ({

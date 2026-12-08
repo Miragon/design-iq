@@ -69,7 +69,7 @@ import { roomName } from "@designiq/contracts/live";
 import { lossyMessage } from "@designiq/live-client/xml-losses";
 
 import type { LiveEngine, WidgetEngine } from "./engine.ts";
-import { findingsSummary, RESTING_STATUS, savedStatus, syncKindOf } from "./sync-view.ts";
+import { findingsMore, findingsSummary, RESTING_STATUS, savedStatus, syncKindOf } from "./sync-view.ts";
 
 /** tool input: the document to open. `id` resolves SERVER-side (the bridge
  *  adds the widget's notation, so a stem shared with a .bpmn opens THIS
@@ -99,6 +99,18 @@ export interface LoadedModel {
   content: string;
   baseVersion: string;
 }
+/** how many findings of each severity */
+export interface FindingCounts {
+  errors: number;
+  warnings: number;
+}
+/** a landed save's findings: the lines listed, and how many more there are
+ *  (designIQ local near the size cap lists the first ones only) */
+export interface SaveFindings {
+  errors: string[];
+  warnings: string[];
+  omitted?: FindingCounts;
+}
 export interface SaveOk {
   ok: true;
   path: string;
@@ -106,6 +118,9 @@ export interface SaveOk {
   warnings: string[];
   /** ERROR findings — present on lint:"warn" saves, where they inform */
   errors?: string[];
+  /** designIQ local near the size cap (LocalSaveResultWire): the findings the
+   *  answer left out of the two lists, counted */
+  omitted?: FindingCounts;
 }
 /** a retryable RESULT, never a throw (mcp.ts conflictResult) */
 export interface SaveConflict {
@@ -199,7 +214,7 @@ export interface SyncState {
   /** absent until an engine is mounted */
   mode?: SyncMode;
   /** the last landed save's findings — on `saved` only */
-  findings?: { errors: string[]; warnings: string[] };
+  findings?: SaveFindings;
   /** epoch ms of the last landed save */
   savedAt?: number;
   /** epoch ms of the next automatic retry — on `failed` only */
@@ -502,7 +517,7 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
   let goneCard = false; // its card is the one fileGone showed
   let failures = 0; // consecutive failed autosaves — indexes the backoff
   let retryAt: number | undefined;
-  let findings: { errors: string[]; warnings: string[] } | undefined;
+  let findings: SaveFindings | undefined;
   let findingsCount = 0; // a rise toasts once
   let savedAt: number | undefined;
   let inflight: Promise<void> | undefined; // the save in flight (flushNow / supersede wait on it)
@@ -663,10 +678,12 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
   /** non-blocking findings display — the pill, the popover rows, the status
    *  line (+ tooltip), and ONE warning toast when the count rises (true: it
    *  toasted). The words are sync-view's, so status and pill label match. */
-  function showFindings(errors: string[] | undefined, warnings: string[]): boolean {
-    const count = (errors?.length ?? 0) + warnings.length;
-    findings = count > 0 ? { errors: errors ?? [], warnings } : undefined;
-    chrome.setStatus(savedStatus(findings), [...(errors ?? []), ...warnings].join("\n"));
+  function showFindings(errors: string[] | undefined, warnings: string[], omitted?: FindingCounts): boolean {
+    const left = (omitted?.errors ?? 0) + (omitted?.warnings ?? 0);
+    const count = (errors?.length ?? 0) + warnings.length + left;
+    findings = count > 0 ? { errors: errors ?? [], warnings, ...(left > 0 ? { omitted } : {}) } : undefined;
+    const more = findingsMore(findings);
+    chrome.setStatus(savedStatus(findings), [...(errors ?? []), ...warnings, ...(more ? [more] : [])].join("\n"));
     const rose = count > findingsCount;
     if (rose && findings) {
       chrome.toast({
@@ -1197,7 +1214,7 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
       const recovered = failed; // the pill's way back from "Not saved" says "Saved"
       clearFailed();
       savedAt = Date.now();
-      const toasted = showFindings(result.errors, result.warnings);
+      const toasted = showFindings(result.errors, result.warnings, result.omitted);
       // one surface per transition: the findings toast or the recovering pill
       // already speaks for an explicit save
       if (o.successToast) chrome.toast(o.successToast);
