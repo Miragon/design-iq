@@ -91,7 +91,7 @@ A model file is a file with a registered extension in the models folder that the
 | Wardley Map    | `edit_text`                                    | `open_wardley_modeler`             |
 | Event Storming | `edit_text`                                    | `open_event_storming_modeler`      |
 | Team Topology  | nothing yet                                    | `open_team_topology_modeler`       |
-| Context Map    | nothing yet                                    | `open_context_map_modeler`         |
+| Context Map    | `edit_model` (`describe_operations` lists ops) | `open_context_map_modeler`         |
 | Value Chain    | nothing yet                                    | `open_value_chain_modeler`         |
 | Markdown       | `edit_text`, or Edit                           | any editor                         |
 | Board          | nothing yet                                    | a text editor, checked by validate |
@@ -102,9 +102,12 @@ A model file is a file with a registered extension in the models folder that the
 - `edit_model(path, ops[], dryRun?, baseVersion?, lint?)` applies operations that name ids or
   names, never coordinates. Try a larger change with `dryRun` first. An edit that adds
   validation errors is refused unless `lint` is `"warn"`.
-- `layout_model(path, mode)` lays out a BPMN diagram; only the geometry changes. `tidy` keeps the
-  drawing and removes overlaps and small gaps; `redraw` draws it anew, so use it only when the
-  user asks, or for a process built from scratch. `edit_model` lays out what it changes itself.
+- A Context Map's strategic rules (one relationship per pair, roles that fit the pattern) refuse
+  a change whatever `lint` says; the refusal names the operation to send instead where one fits.
+- `layout_model(path, mode)` lays out a BPMN process or a Context Map; only the geometry changes.
+  `tidy` keeps the drawing and removes overlaps and small gaps; `redraw` draws it anew, so use it
+  only when the user asks, or for a model built from scratch. `edit_model` lays out what it
+  changes itself.
 - `create_model(path, title)` makes a new model of any notation from a template.
 - DMN: `simulate_decision`, `analyze_decision` and `run_decision_tests` read and try a decision.
 - After any change, run `validate` and fix its errors first.

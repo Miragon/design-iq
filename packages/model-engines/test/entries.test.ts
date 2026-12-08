@@ -71,10 +71,11 @@ test("'.' and ./node load no engine: importing them in a fresh process resolves 
   assert.deepEqual(reported(run.stderr), []);
 });
 
-test("./engines resolves by the package's name: the registry, empty, and the notations edit_model changes", async () => {
+test("./engines resolves by the package's name: the registry and the notations edit_model changes", async () => {
   const engines = await import("@designiq/model-engines/engines");
-  assert.deepEqual(engines.ENGINES, {});
-  assert.deepEqual(engines.EDIT_NOTATIONS, ["bpmn"]);
+  assert.deepEqual(Object.keys(engines.ENGINES), ["context-map"]);
+  assert.equal(engines.ENGINES["context-map"]?.notation, "context-map");
+  assert.deepEqual(engines.EDIT_NOTATIONS, ["bpmn", "context-map"]);
 });
 
 test("withEngine forwards every method of ModelEditIo by name with its arguments, refs and behaviour included (an io of class methods)", async () => {

@@ -58,7 +58,7 @@ const items = (list: string): string[] => list.split(/, | and | or /);
  * that list, so the text lane's "Event Storming boards" never stands in for "boards"
  */
 const OP_LISTS = {
-  edit_model: ["in this version ", " (describe_operations"],
+  edit_model: ["in this version ", " (call describe_operations"],
   describe_operations: ["for a notation (", "):"],
   layout_model: ["a model's diagram (", ", in the modes"],
 } as const;
@@ -143,6 +143,16 @@ test("G1: the instructions, the three descriptions, the skill, the guard and the
   for (const notation of EDIT_NOTATIONS) {
     assert.ok(table.get(notation)?.includes("`edit_model`"), `the skill: ${notation} changes with edit_model`);
     assert.ok(tables.hints[notation]?.includes("change it with edit_model"), `the guard: ${notation} to edit_model`);
+  }
+});
+
+test("edit_model's description asks for describe_operations once per notation before its first edit", () => {
+  for (const notations of [EDIT_NOTATIONS, LONGER]) {
+    assert.match(
+      editToolDescriptions(notations).edit_model,
+      /call describe_operations once per notation before its first edit/,
+      `${notations.length} notations`,
+    );
   }
 });
 

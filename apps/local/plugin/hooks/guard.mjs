@@ -86,7 +86,7 @@ const NOTATIONS = {
  * @type {readonly string[]} the notations edit_model changes, embedded: BPMN and every
  * notation @designiq/model-engines/engines registers an engine for (EDIT_NOTATIONS)
  */
-const EDIT_NOTATIONS = ["bpmn"];
+const EDIT_NOTATIONS = ["bpmn", "context-map"];
 /** a decision's test suite, next to its .dmn */
 const DECISION_TESTS = ".tests.yaml";
 /** every registered extension, longest first (".vc.json" before a ".json") */
