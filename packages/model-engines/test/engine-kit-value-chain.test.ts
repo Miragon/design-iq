@@ -796,6 +796,13 @@ test("usage: hints a kind does not take, a link on an org unit, coordinates, a c
       [{ op: "add", kind: "step", name: "S", id: "vc-root" }],
       /^op 0 \(add\): the id vc-root is reserved by the modeler$/,
     ],
+    // an id no later op could name: one a reference reads as an alias, one that is blank in a line
+    [[{ op: "add", kind: "step", name: "S", id: "$step" }], /^op 0 \(add\): the id \$step starts with "\$"/],
+    [[{ op: "add", kind: "orgUnit", name: "O", for: "step-inbound", id: " \u0000" }], /^op 0 \(add\): the id is blank/],
+    [
+      [{ op: "connect", source: "step-inbound", target: "org-development", type: "assignment", id: "$assign" }],
+      /^op 0 \(connect\): the id \$assign starts with "\$"/,
+    ],
     [[{ op: "teleport", ids: ["step-inbound"] }], /^op 0 \(teleport\): no such operation/],
   ];
   for (const [ops, message] of cases) {
@@ -804,6 +811,11 @@ test("usage: hints a kind does not take, a link on an org unit, coordinates, a c
     assert.equal(e.status, 400);
     assert.match(e.message, message);
   }
+  // the connect above is refused for its id alone: with an id a later op can name it is answered
+  const own = await apply(PORTER, [
+    { op: "connect", source: "step-inbound", target: "org-development", type: "assignment", id: "assign-own" },
+  ]);
+  assert.deepEqual(own.report.created, ["assignment assign-own: step-inbound -> org-development"]);
 });
 
 test("set, title and remove: what each changes, the colour and the link by their keys, never their values", async () => {

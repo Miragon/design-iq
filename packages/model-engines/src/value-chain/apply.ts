@@ -47,6 +47,7 @@ import {
 import { EngineRefusal, type ToolWords } from "../core/contract.ts";
 import { type AddressSpace, type Named, resolve } from "../kit/address.ts";
 import { overlaps, type Rect, RectIndex, within } from "../kit/geometry.ts";
+import { explicitIdProblem } from "../kit/ids.ts";
 import type { Point } from "../kit/manhattan.ts";
 import type { ParsedOp } from "../kit/ops.ts";
 import { cut, idList, joinWords, opAt, quoted, whole } from "../kit/report.ts";
@@ -310,8 +311,10 @@ export class ChainBatch implements AddressSpace<Named> {
     this.out.aliases[as] = cut(id);
   }
 
-  /** an explicit id: free and not reserved by the canvas */
+  /** an explicit id: one a later op can name, free and not reserved by the canvas */
   #explicitId(at: At, id: string): string {
+    const problem = explicitIdProblem(id);
+    if (problem !== undefined) throw this.#usage(at, problem);
     if (isReservedId(id)) throw this.#usage(at, `the id ${cut(id)} is reserved by the modeler`);
     if (this.#records.has(id)) {
       throw new EngineRefusal(
