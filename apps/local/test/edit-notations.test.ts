@@ -132,7 +132,7 @@ test("G1: the instructions, the three descriptions, the skill, the guard and the
     const descriptions = editToolDescriptions(notations, laidOut(notations));
     for (const [tool, [from, to]] of Object.entries(OP_LISTS)) {
       const named = between(descriptions[tool as keyof typeof OP_LISTS], from, to, tool);
-      // layout_model: only the notations it lays out (DMN has no layout mode yet)
+      // layout_model: only the notations it lays out (every engine notation has a layout mode since PR 11)
       const expected = tool === "layout_model" ? laidOut(notations) : notations;
       assert.deepEqual(items(named), expected.map(modelsWord), `${tool}, ${list}: edit_model's notations`);
     }
@@ -178,14 +178,24 @@ test("the extension's long description names every notation's models, and the on
   );
 });
 
-test("layout_model's description names only the notations it lays out: DMN, which has no layout mode yet, stays out", () => {
+test("layout_model's description names only the notations it lays out: DMN, since its requirements diagram's modes, among them", () => {
   assert.ok(EDIT_NOTATIONS.includes("dmn"), "edit_model changes DMN");
-  assert.deepEqual(layoutModesOf(ENGINES, "dmn"), [], "DMN has no layout mode");
+  assert.deepEqual(
+    layoutModesOf(ENGINES, "dmn"),
+    ["tidy", "redraw", "repair"],
+    "DMN lays out its requirements diagram",
+  );
   const { layout_model, edit_model } = editToolDescriptions(EDIT_NOTATIONS, laidOut(EDIT_NOTATIONS));
-  assert.ok(!layout_model.includes(modelsWord("dmn")), "layout_model names no DMN decisions");
+  assert.ok(layout_model.includes(modelsWord("dmn")), "layout_model names DMN decisions");
   assert.ok(edit_model.includes(modelsWord("dmn")), "edit_model does");
   const registered = editToolDescriptions(EDIT_NOTATIONS);
-  assert.ok(!registered.layout_model.includes(modelsWord("dmn")), "nor by default: the registry's modes decide");
+  assert.ok(registered.layout_model.includes(modelsWord("dmn")), "by default too: the registry's modes decide");
+  // a notation without a layout mode stays out: the registry's modes decide, not the list of edit notations
+  const without = editToolDescriptions(
+    EDIT_NOTATIONS,
+    laidOut(EDIT_NOTATIONS).filter((n) => n !== "dmn"),
+  );
+  assert.ok(!without.layout_model.includes(modelsWord("dmn")), "a notation without modes is not named");
 });
 
 test("layout_model's description promises of repair what every engine's repair does, a board's turned arrows included", () => {

@@ -1027,9 +1027,13 @@ test("edit_model on a DMN decision through the shipped engine: the example of 4.
   const reported = (checked.structured?.diagnostics as Array<{ ruleId: string }>) ?? [];
   assert.equal(reported.filter((d) => d.ruleId === "decision/test-failed").length, 1, "validate: the red case");
 
-  const laid = await plugin.call("layout_model", { path, mode: "tidy" });
-  assert.equal(laid.structured?.code, "layout-model/mode", "layout_model: no DMN mode yet");
-  assert.match(laid.text, /DMN has no layout modes in this version/);
+  // the requirements diagram's layout modes (PR 11): the decision is drawn whole, so repair keeps its bytes, and a
+  // redraw lays it out by requirement depth, naming what it moved
+  const repaired = await plugin.call("layout_model", { path, mode: "repair" });
+  assert.equal(repaired.isError, false, "layout_model repair: answered");
+  const redrawn = await plugin.call("layout_model", { path, mode: "redraw" });
+  assert.equal(redrawn.isError, false, "layout_model redraw: answered");
+  assert.match(redrawn.text, /redrew credit-limit-check in row 1/, "layout_model redraw: the format names it");
 });
 
 test("edit_model: a warning the change adds keeps the id of the element the change created, on a dry run too", async () => {
@@ -1267,10 +1271,12 @@ test("describe_operations: the BPMN, Context Map, board, Team Topology, Value Ch
   assert.ok(!/open_value_chain_modeler/.test(vc.text), "value-chain: no longer only the widget's");
   const dmn = await plugin.call("describe_operations", { notation: "dmn" });
   assert.equal(dmn.structured?.engine, true, "dmn: an engine");
-  assert.deepEqual(dmn.structured?.layoutModes, [], "dmn: no layout mode yet (the requirements diagram's come later)");
+  assert.deepEqual(dmn.structured?.layoutModes, ["tidy", "redraw", "repair"], "dmn: the requirements diagram's modes");
   assert.match(dmn.text, /^accept\s+failing\*/m, "dmn: accept in the ops table");
+  assert.match(dmn.text, /^connect\s+source\* target\*/m, "dmn: connect in the ops table");
   assert.match(dmn.text, /dmn-edit\/tests-would-fail/, "dmn: its refusal codes");
-  assert.match(dmn.text, /Layout modes \(layout_model\): none\./, "dmn: no layout mode");
+  assert.match(dmn.text, /dmn-edit\/still-read/, "dmn: the requirements diagram's refusal codes");
+  assert.match(dmn.text, /Layout modes \(layout_model\): tidy \(/, "dmn: its layout modes");
   // a board's repair turns every arrow, the ones whose sides its author set included: its promise says so
   assert.match(
     board.text,

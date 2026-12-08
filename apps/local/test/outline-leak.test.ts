@@ -370,6 +370,9 @@ const ENGINE_EDITS: Readonly<Record<string, readonly Record<string, unknown>[]>>
       then: { Output_discount: "0.05" },
       after: "Rule_big",
     },
+    // the requirements diagram (PR 11): the knowledge source goes with its authority requirement, both next to
+    // canaries; every layout mode below then runs on what is left, repair included
+    { op: "remove", ids: ["Source_1"] },
   ],
 };
 

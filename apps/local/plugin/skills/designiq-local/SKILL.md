@@ -116,11 +116,17 @@ A model file is a file with a registered extension in the models folder that the
   drawing and removes overlaps (in a BPMN process also small gaps); `redraw` draws it anew, so use
   it only when the user asks, or for a model built from scratch. `edit_model` lays out what it
   changes itself. A board's arrangement is its author's: it has no `redraw`, and `repair` turns
-  its arrows to the sides their ends face.
+  its arrows to the sides their ends face. A DMN file's `repair` draws its requirements diagram
+  where it has none (a decision table written outside a modeler), and every element and
+  requirement it lacks.
 - A board shows a model of this repository by its path; a board or a Markdown document cannot
   be shown on one, groups do not nest (as on the canvas), and an image is not added with
   `edit_model`.
 - `create_model(path, title)` makes a new model of any notation from a template.
+- DMN: `edit_model` changes the tables and the requirements diagram: it adds decisions, input
+  data and knowledge sources, `connect` and `disconnect` add and remove the requirement between
+  two of them, and `remove` takes one with its requirements. An element a decision's cells still
+  read is not removed: remove or rewrite those cells first, in the same call.
 - DMN: `simulate_decision`, `analyze_decision` and `run_decision_tests` read and try a decision.
   Try a DMN edit with `dryRun` first: a change that turns a stored test case red is refused, its
   dry run too, naming the cases and the `accept` op to send. Show the user those lines and send
