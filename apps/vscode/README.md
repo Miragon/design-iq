@@ -151,7 +151,12 @@ its local principal (`LIVE_LOCAL_USER`) — no sign-in needed there.
 - The binding keeps an open document and its room converged, but the apply
   of a remote edit is asynchronous: a keystroke landing in exactly that few-ms
   window wins locally and can revert a peer's edit from the same instant. The
-  web app has no such window (Monaco edits are synchronous with Yjs).
+  web app has no such window (Monaco edits are synchronous with Yjs). An edit
+  of another extension (the Miragon BPMN Modeler's) that VS Code applies first
+  is merged with the peer's edit line by line, and so is a save. Where that
+  merge fails (both change the same lines, an insertion at the edge of the
+  other's change, or a change of very many lines), the document's text wins
+  whole, and peer edits it has not received yet are reverted with it.
 - No Explorer tree yet: models are opened through the picker, not browsed as
   a workspace folder.
 - A board cannot be edited in VS Code: it opens read-only, edits go through

@@ -4,7 +4,8 @@
  *
  *  - local → shared: every document change (typing, the Miragon modeler's
  *    WorkspaceEdits, a paste) is written into the Y.Text at once as a minimal
- *    diff (updateText, sync rule 2) — no waiting for a save; save is a no-op
+ *    diff (updateText, sync rule 2) — no waiting for a save; a save writes
+ *    only what the room lacks (typing ignored while a remote edit was applied)
  *  - shared → local: a remote transaction becomes ONE WorkspaceEdit replacing
  *    the changed middle (diffRegion), so the document keeps following the room
  *    while dirty — the spike relied on VS Code's auto-revert of CLEAN files,
@@ -20,9 +21,16 @@
  * change events are ignored — they ARE the inbound edit. A keystroke landing
  * in exactly that window shows up as a document version beyond our own edit;
  * the document is then pushed as a whole (minimal diff), so the person's text
- * wins and both sides converge. A remote edit in that same few-ms window can
- * be reverted for the peer — the accepted v1 cost, the web app's y-monaco
- * binding has no such window (Monaco edits are synchronous with Yjs).
+ * wins and both sides converge. An edit of another writer (an extension's
+ * WorkspaceEdit) that reaches VS Code first makes it refuse the inbound edit
+ * as stale: what that writer changed is merged into the room three ways
+ * (mergeTexts, against `mergeBase`) and the pull goes on, so neither change is
+ * lost. A save merges the same way. Where the merge fails (both changed the
+ * same lines, an insertion at the edge of the other's change, or more lines
+ * than mergeLines diffs) the document's text wins whole, as for typing, and
+ * remote changes it has not received yet are reverted with it: a merge keeps
+ * a change whole or not at all, since half of a canvas operation is a model
+ * nobody made.
  *
  * The room's text never replaces what the person typed and the room does not
  * have (M17). A binding whose session ended under its open document (a
@@ -36,7 +44,7 @@
  * cannot merge: the binding starts held and leaves both alone until the person
  * chose (follow with `mine`).
  */
-import { diffRegion, updateText } from "@designiq/live-client/text";
+import { applyHunks, diffRegion, mergeTexts, updateText } from "@designiq/live-client/text";
 import * as vscode from "vscode";
 import type * as Y from "yjs";
 
@@ -61,11 +69,18 @@ export class LiveBinding implements vscode.Disposable {
   private heldPending = false;
   /** whether the Live Host has every change of the room's session (its unsynced count is 0) */
   private readonly confirmed: () => boolean;
+  /** the last document text whose every change the room has: the base of a
+   *  three-way merge of what the document changed since */
+  private mergeBase: string;
+  /** the document's last texts: a save's snapshot is one of them, another
+   *  extension's write to the file is not */
+  private readonly recentTexts: string[] = [];
 
   constructor(doc: vscode.TextDocument, ytext: Y.Text, confirmed: () => boolean = () => true) {
     this.doc = doc;
     this.text = ytext;
     this.confirmed = confirmed;
+    this.mergeBase = doc.getText();
     this.subscription = vscode.workspace.onDidChangeTextDocument((e) => {
       if (e.document !== this.doc || this.applying || e.contentChanges.length === 0) return;
       this.push();
@@ -160,15 +175,67 @@ export class LiveBinding implements vscode.Disposable {
     this.state = "live";
     this.heldPending = false;
     if (mine) this.push();
-    else if (this.doc.getText() !== ytext.toString()) void this.pull();
-    else this.keepClean();
+    else {
+      this.mergeBase = this.doc.getText();
+      if (this.mergeBase !== ytext.toString()) void this.pull();
+      else this.keepClean();
+    }
   }
 
   /** local → shared: the whole document as a minimal diff */
   private push(): void {
     if (this.state === "choosing") return;
-    updateText(this.text, this.doc.getText(), LOCAL);
+    const text = this.doc.getText();
+    updateText(this.text, text, LOCAL);
+    this.mergeBase = text;
+    this.remember(text);
     this.keepClean();
+  }
+
+  private remember(text: string): void {
+    if (this.recentTexts.at(-1) === text) return;
+    this.recentTexts.push(text);
+    if (this.recentTexts.length > 4) this.recentTexts.shift();
+  }
+
+  /** the room's text with the document's line breaks: VS Code turns every
+   *  inserted line break into the document's own, so the two never match otherwise */
+  private roomText(): string {
+    const eol = this.doc.eol === vscode.EndOfLine.CRLF ? "\r\n" : "\n";
+    return this.text.toString().replace(/\r\n|\r|\n/g, eol);
+  }
+
+  /**
+   * A write of `content` to the document's file. A save (its snapshot is a
+   * text the document had): what the document changed since `mergeBase` goes
+   * into the room, merged with what arrived there and has not reached the
+   * document yet. The document's text, not the snapshot: VS Code takes the
+   * snapshot before the write, and a pull may land in between, so the snapshot
+   * can lack a remote change the document already has. Where the merge fails,
+   * the document's text wins whole, as typing does. Any other content is
+   * another extension's write (workspace.fs.writeFile): it replaces the
+   * room's text, and the document follows.
+   */
+  save(content: string): void {
+    if (content !== this.doc.getText() && !this.recentTexts.includes(content)) {
+      updateText(this.text, content);
+      return;
+    }
+    if (!this.mergeIntoRoom()) this.push();
+    else if (this.doc.getText() !== this.roomText()) void this.pull();
+  }
+
+  /** the document's changes since `mergeBase` merged into the room's text;
+   *  false where they change lines the room changed too */
+  private mergeIntoRoom(): boolean {
+    const text = this.doc.getText();
+    if (text === this.mergeBase) return true;
+    const hunks = mergeTexts(this.mergeBase, this.text.toString(), text);
+    if (!hunks) return false;
+    this.text.doc!.transact(() => applyHunks(this.text, hunks), LOCAL);
+    this.mergeBase = text;
+    this.remember(text);
+    return true;
   }
 
   /** shared → local: one replace of the changed middle; loops while remote
@@ -183,8 +250,9 @@ export class LiveBinding implements vscode.Disposable {
       for (let round = 0; round < 8 && !this.disposed && this.state === "live"; round++) {
         this.pendingRemote = false;
         const prev = this.doc.getText();
-        const next = this.text.toString();
+        const next = this.roomText();
         if (prev === next) break;
+        this.remember(prev);
         const { start, endPrev, endNext } = diffRegion(prev, next);
         const edit = new vscode.WorkspaceEdit();
         edit.replace(
@@ -194,24 +262,44 @@ export class LiveBinding implements vscode.Disposable {
         );
         const version = this.doc.version;
         const applied = await vscode.workspace.applyEdit(edit);
-        if (!applied) break; // closed or refused — the next remote change retries
+        if (!applied) {
+          if (this.disposed || this.doc.isClosed) break;
+          // refused as stale: another writer changed the document first, and its
+          // change event was ignored as the inbound edit. Its change goes into the
+          // room, then the next round pulls the room's text again
+          const written = this.doc.getText() !== this.mergeBase;
+          if (this.mergeIntoRoom()) {
+            // past the last round the room is still ahead: pull again then
+            if (written) this.pendingRemote = true;
+            continue;
+          }
+          this.applying = false;
+          this.pendingRemote = false; // the push below takes the room's text back too
+          this.push(); // the merge failed: the document's text wins
+          return;
+        }
         if (this.doc.version > version + 1) {
           // a local edit landed inside the apply window — the person's text
           // wins: push the document as it is now (folds the remote edit in)
           this.applying = false;
+          this.pendingRemote = false;
           this.push();
           return;
         }
+        this.mergeBase = this.doc.getText();
+        this.remember(this.mergeBase);
         if (!this.pendingRemote) break;
       }
     } finally {
       this.applying = false;
     }
     this.keepClean();
-    if (this.pendingRemote) void this.pull();
+    // held or disposed meanwhile: follow() pulls once it is live again
+    if (this.pendingRemote && !this.disposed && this.state === "live") void this.pull();
+    else this.pendingRemote = false;
   }
 
-  /** a live document does not stay dirty: save (a no-op write) once it settles
+  /** a live document does not stay dirty: save once it settles
    *  and the host has confirmed every change (settle calls again then); a held
    *  one stays unsaved: its changes are not in the room yet */
   private keepClean(): void {
@@ -221,6 +309,8 @@ export class LiveBinding implements vscode.Disposable {
     this.saveTimer = setTimeout(() => {
       this.saveTimer = undefined;
       if (this.disposed || this.state !== "live" || !this.doc.isDirty || this.doc.isClosed) return;
+      // a pull still on its way calls again once it is done
+      if (this.applying) return;
       if (this.confirmed()) void this.doc.save();
     }, SAVE_DEBOUNCE_MS);
   }
