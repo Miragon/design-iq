@@ -540,6 +540,7 @@ export class DmnBatch {
   ): void {
     const v = op.value;
     const d = decision.id ?? "";
+    this.wholeRules(op, table, kind, decision, "the new column's cells could not be told apart from the others");
     const words = (kind === "input" ? v.label : v.name) as string;
     const id = this.take(typeof v.id === "string" ? this.freeExplicit(op, v.id) : columnId(kind, words, this.isTaken));
     this.touchColumn(op, decision, id, "added");

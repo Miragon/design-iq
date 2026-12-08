@@ -635,6 +635,26 @@ test("last-output: the last output column stays; the last input column may go", 
   });
 });
 
+test("arity: no op writes a cell of a kind into a rule whose cells of that kind do not match the columns", async () => {
+  // Rule_small_order lacks an input cell: a new input column would put its cell in the wrong place
+  for (const ops of [
+    [{ op: "add", kind: "input", decision: "credit-limit-check", label: "Region", expression: "region", at: "first" }],
+    [{ op: "set", id: "Rule_small_order", set: { when: { Input_overdue: "0" } } }],
+    [{ op: "remove", ids: ["Input_overdue"], dropConditions: true }],
+  ] as Ops[]) {
+    const e = await refusal(SHORT_RULE, ops);
+    assert.equal(e.code, "dmn-edit/arity", JSON.stringify(ops));
+    assert.match(e.message, /^op 0 \((add|set|remove)\): rule Rule_small_order has 2 input cells, but the table/);
+  }
+  // its output cells match their columns: an output column goes in
+  const out = await applied(
+    SHORT_RULE,
+    [{ op: "add", kind: "output", decision: "credit-limit-check", name: "reason", fill: '"x"' }],
+    "warn",
+  );
+  assert.deepEqual(out.report.created, ['output Output_reason "reason" of decision credit-limit-check, column 2 of 2']);
+});
+
 test("still-tested: an input column a rule still tests goes only with dropConditions, which the report counts", async () => {
   const e = await refusal(CREDIT_CANON, [{ op: "remove", ids: ["Input_overdue"] }]);
   assert.equal(e.code, "dmn-edit/still-tested");
