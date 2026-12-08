@@ -200,7 +200,9 @@ export function valueChainModel(graph: ModelGraph): NotationOutline {
   const items: Item[] = graph.nodes.map((n) => {
     const type = str(n.type) ?? "element";
     const name = str(n.name);
-    return { id: idOf(n), type, block: VC_BLOCKS[type] ?? "other elements", ...(name ? { name } : {}) };
+    // an own key only: a type named after an object's prototype ("constructor", "toString") is another element
+    const block = Object.hasOwn(VC_BLOCKS, type) ? VC_BLOCKS[type]! : "other elements";
+    return { id: idOf(n), type, block, ...(name ? { name } : {}) };
   });
   const links: Link[] = graph.edges.map((e) => ({
     id: idOf(e),

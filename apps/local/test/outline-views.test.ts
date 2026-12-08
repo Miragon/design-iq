@@ -499,6 +499,27 @@ test("a detail's free-text parts are cut where they enter it: a pattern, a conne
   has(ok_(vc).lines, `  c1: s1 -> s2 ${cut(long)}`, "vc: a connection's type");
 });
 
+test("value chain: an element of a type an object's prototype names is listed among the other elements", () => {
+  const vc: Model = {
+    notation: "value-chain",
+    path: "chains/proto.vc.json",
+    text: JSON.stringify({
+      schemaVersion: 1,
+      meta: { name: "Proto" },
+      elements: [
+        { id: "a", elementType: "step", name: "Order", bounds: { x: 0, y: 0, width: 9, height: 9 } },
+        { id: "b", elementType: "constructor", name: "B", bounds: { x: 20, y: 0, width: 9, height: 9 } },
+        { id: "c", elementType: "toString", name: "C", bounds: { x: 40, y: 0, width: 9, height: 9 } },
+        { id: "d", elementType: "__proto__", name: "D", bounds: { x: 60, y: 0, width: 9, height: 9 } },
+      ],
+      connections: [],
+    }),
+  };
+  const { lines } = ok_(vc);
+  has(lines, "other elements (3):", "vc proto: the block");
+  for (const line of ['  constructor b "B"', '  toString c "C"', '  __proto__ d "D"']) has(lines, line, "vc proto");
+});
+
 test("value chain: steps, org units and connections; scope lists what a hierarchy holds", () => {
   const { lines } = ok("vc", { kind: "overview" });
   has(lines, "  hier-1: step-operations -> step-assembly hierarchy", "vc overview");
