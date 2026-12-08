@@ -15,7 +15,7 @@ import type { ModelEngine, ModelLayoutMode, ToolWords } from "./contract.ts";
 
 /** what each layout mode promises, for every notation that has it */
 export const LAYOUT_PROMISES: Readonly<Record<ModelLayoutMode, string>> = {
-  tidy: "keeps the drawing and only removes overlaps and small gaps",
+  tidy: "keeps the drawing and removes overlaps",
   redraw: "draws the whole diagram anew: ids survive, positions do not",
   repair: "moves nothing that has a place; it only draws, routes or seats what has none",
 };

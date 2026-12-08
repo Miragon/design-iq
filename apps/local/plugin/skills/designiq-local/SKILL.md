@@ -104,9 +104,10 @@ A model file is a file with a registered extension in the models folder that the
   validation errors is refused unless `lint` is `"warn"`.
 - A Context Map's strategic rules (one relationship per pair, roles that fit the pattern) refuse
   a change whatever `lint` says; the refusal names the operation to send instead where one fits.
-- `layout_model(path, mode)` lays out a BPMN process or a Context Map; only the geometry changes.
-  `tidy` keeps the drawing and removes overlaps and small gaps; `redraw` draws it anew, so use it
-  only when the user asks, or for a model built from scratch. `edit_model` lays out what it
+- `layout_model(path, mode)` lays out a model that `edit_model` changes, in the modes
+  `describe_operations` names for its notation; only the geometry changes. `tidy` keeps the
+  drawing and removes overlaps (in a BPMN process also small gaps); `redraw` draws it anew, so use
+  it only when the user asks, or for a model built from scratch. `edit_model` lays out what it
   changes itself.
 - `create_model(path, title)` makes a new model of any notation from a template.
 - DMN: `simulate_decision`, `analyze_decision` and `run_decision_tests` read and try a decision.

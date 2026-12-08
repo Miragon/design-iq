@@ -836,8 +836,8 @@ refusal. Without the option, the Live Host's call sequence is unchanged.
 There is no `view: "source"` on any tool.
 
 **Layout modes.** `layout_model(path, mode)` takes one of three modes, and each makes the same
-promise in every notation that has it: `tidy` keeps the drawing and only removes overlaps and
-small gaps; `redraw` draws the whole diagram anew, so ids survive and positions do not; `repair`
+promise in every notation that has it: `tidy` keeps the drawing and removes overlaps (BPMN's
+also small gaps); `redraw` draws the whole diagram anew, so ids survive and positions do not; `repair`
 moves nothing that has a place and only draws, routes or seats what has none. A notation's engine
 says which modes it has (BPMN: `tidy` and `redraw`); `describe_operations` lists them with these
 promises (`LAYOUT_PROMISES` of `@designiq/model-engines`), and a mode the notation does not have is
