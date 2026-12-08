@@ -174,6 +174,9 @@ export class LiveFileSystem implements vscode.FileSystemProvider {
   private generation = 0;
   /** open TextDocuments bound two-way to their room (live-binding.ts), by room */
   private readonly bindings = new Map<string, LiveBinding>();
+  /** the mtime stat last served for a room's file: a new session under a document
+   *  that stays open keeps it, so VS Code's next save does not see a newer file */
+  private readonly servedMtimes = new Map<string, number>();
   /** the rooms whose person is being asked which text stays (choose) */
   private readonly choosing = new Set<string>();
   private readonly emitter = new vscode.EventEmitter<vscode.FileChangeEvent[]>();
@@ -377,27 +380,33 @@ export class LiveFileSystem implements vscode.FileSystemProvider {
     }
 
     const ytext = session.content;
+    // a document already open on this uri (a session re-opened after sign-out
+    // or an auth failure, or an extension host restarted under it) gets its
+    // binding back, and the file an mtime no newer than the one VS Code holds:
+    // the one served last, or the oldest there is when this host served none
+    const openDoc = vscode.workspace.textDocuments.find((d) => d.uri.scheme === SCHEME && roomOf(d.uri) === name);
+    const served = this.servedMtimes.get(name);
     const doc: LiveDoc = {
       session,
       ytext,
       text: () => ytext.toString(),
-      mtime: Date.now(),
+      mtime: openDoc ? (served ?? 1) : Math.max(Date.now(), (served ?? 0) + 1),
       credential,
       online: true,
       unsynced: () => unconfirmed,
       waiters: new Set(),
     };
     ytext.observe(() => {
-      doc.mtime = Date.now();
       // a bound document follows the room itself (WorkspaceEdit); the Changed
-      // event would make VS Code re-read a CLEAN file on top of that
-      if (!this.bindings.has(name)) this.emitter.fire([{ type: vscode.FileChangeType.Changed, uri }]);
+      // event would make VS Code re-read a CLEAN file on top of that. Its mtime
+      // stays what VS Code read: a newer one without that event fails its next
+      // save as "File Modified Since" whenever the size differs too
+      if (this.bindings.has(name)) return;
+      doc.mtime = Math.max(Date.now(), doc.mtime + 1);
+      this.emitter.fire([{ type: vscode.FileChangeType.Changed, uri }]);
     });
     this.docs.set(name, doc);
     this.stateEmitter.fire();
-    // a document already open on this uri (a session re-opened after sign-out
-    // or an auth failure) gets its binding back
-    const openDoc = vscode.workspace.textDocuments.find((d) => d.uri.scheme === SCHEME && roomOf(d.uri) === name);
     if (openDoc) this.attach(name, openDoc, ytext);
     return doc;
   }
@@ -598,7 +607,10 @@ export class LiveFileSystem implements vscode.FileSystemProvider {
         permissions: vscode.FilePermission.Readonly,
       };
     }
-    return { type: vscode.FileType.File, ctime: 0, mtime: doc.mtime, size: doc.ytext.length };
+    // in bytes, as readFile serves the text: the UTF-16 length differs for any non-ASCII character
+    const size = new TextEncoder().encode(doc.ytext.toString()).byteLength;
+    this.servedMtimes.set(roomOf(uri), doc.mtime);
+    return { type: vscode.FileType.File, ctime: 0, mtime: doc.mtime, size };
   }
 
   readDirectory(): [string, vscode.FileType][] {

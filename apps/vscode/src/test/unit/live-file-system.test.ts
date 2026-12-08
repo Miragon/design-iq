@@ -717,6 +717,99 @@ test("a save ends once the host confirmed what it wrote, and fails when it does 
   await assert.rejects(ending, /its live session ended before the Live Host had every change/);
 });
 
+/** a stat of the room's file, as VS Code makes it before and after a save */
+async function statOf(fs: ReturnType<typeof fileSystem>["fs"]): Promise<{ mtime: number; size: number }> {
+  const { mtime, size } = await fs.stat(uri);
+  return { mtime, size };
+}
+const aMoment = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+test("a bound document's size is its text in UTF-8 bytes, as readFile serves it", async (t) => {
+  const { fs } = fileSystem();
+  resetAfter(t, fs);
+  const room = hostRoom('<task name="Prüfen" />');
+  const editor = textDocument(ROOM, '<task name="Prüfen" />');
+  vscode.workspace.textDocuments.push(editor);
+  const opening = fs.stat(uri);
+  const s = await session();
+  sync(s, room);
+  await opening;
+  const read = await fs.readFile(uri);
+  assert.equal((await statOf(fs)).size, read.byteLength);
+});
+
+test("a room change under a bound document keeps the mtime VS Code read: its next save is not refused as modified since", async (t) => {
+  const { fs } = fileSystem();
+  resetAfter(t, fs);
+  const room = hostRoom("<definitions />");
+  const editor = textDocument(ROOM, "<definitions />");
+  vscode.workspace.textDocuments.push(editor);
+  const opening = fs.stat(uri);
+  const s = await session();
+  sync(s, room);
+  await opening;
+  const read = await statOf(fs);
+  await aMoment();
+  s.content.doc!.transact(() => s.content.insert(s.content.length, " peer"), HOST);
+  await settle();
+  assert.equal((await statOf(fs)).mtime, read.mtime, "the binding brings the change to the document itself");
+  editor.type(" mine");
+  await aMoment();
+  assert.equal((await statOf(fs)).mtime, read.mtime, "nor does typing make the file newer than the document");
+});
+
+test("a new session under a document that stays open keeps the mtime VS Code read (a sign-in)", async (t) => {
+  const { fs } = fileSystem();
+  resetAfter(t, fs);
+  const room = hostRoom("<definitions />");
+  const editor = textDocument(ROOM, "<definitions />");
+  vscode.workspace.textDocuments.push(editor);
+  const opening = fs.stat(uri);
+  const s = await session();
+  sync(s, room);
+  await opening;
+  const read = await statOf(fs);
+  await aMoment();
+  await fs.signedIn(); // the session ends and the document stays open
+  editor.type(" held");
+  const binding = fs.bind(editor as never);
+  const next = await session();
+  sync(next, room);
+  await binding;
+  await settle();
+  assert.equal(next.content.toString(), "<definitions /> held");
+  assert.equal((await statOf(fs)).mtime, read.mtime, "VS Code's next save sees the file it read");
+});
+
+test("a document already open when the extension host starts gets a file no newer than the one VS Code read", async (t) => {
+  const { fs } = fileSystem();
+  resetAfter(t, fs);
+  const before = Date.now(); // VS Code read the file before this host started (a restart, a hot exit)
+  await aMoment();
+  const room = hostRoom("<definitions />");
+  const editor = textDocument(ROOM, "<definitions />");
+  vscode.workspace.textDocuments.push(editor);
+  const opening = fs.stat(uri);
+  const s = await session();
+  sync(s, room);
+  await opening;
+  assert.ok((await statOf(fs)).mtime <= before);
+});
+
+test("a room change under a document nobody has open makes the file newer, so VS Code reads it again", async (t) => {
+  const { fs } = fileSystem();
+  resetAfter(t, fs);
+  const room = hostRoom("<definitions />");
+  const opening = fs.stat(uri);
+  const s = await session();
+  sync(s, room);
+  await opening;
+  const read = await statOf(fs);
+  await aMoment();
+  s.content.doc!.transact(() => s.content.insert(s.content.length, " peer"), HOST);
+  assert.ok((await statOf(fs)).mtime > read.mtime);
+});
+
 test("a sign-out with nothing typed holds nothing: the document only waits for the sign-in", async (t) => {
   const { fs } = fileSystem(() => "");
   resetAfter(t, fs);
