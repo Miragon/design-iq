@@ -7,6 +7,11 @@ Status 2026-12-07. For the agents that implement the track. Code references poin
 commit `66441f3`, read in a checkout of that commit with a fresh `node_modules`.
 Package versions come from its `node_modules/.pnpm`.
 
+Shipped: PRs 1 to 12 of section 5, in the pull requests the design doc lists with what each
+implements ([Phases](local-designiq-design.md#phases)); PR 13 waits for ADR 0010's open question,
+and PR 14 is not built (E23 (a)). Still open is PR 12's gate: the checks N0 to N8 of section 9,
+which only the user can run.
+
 Revision 2 (2026-12-07), after a review of 31 points: every point was checked against that checkout
 before it was applied. Main changes: the engine kit's tests are collected by the package's test
 script; the guard hook, the tool descriptions and the user-facing texts move with the engines;
@@ -923,7 +928,7 @@ suffix>`, `LiteralExpression_<rule suffix>_<output suffix>`, `Input_`, `Output_`
 | **9b** | `feat(model-engines): DMN decision tables`                                                  | table ops, ids, the ids-in-results rule, `xmlLosses` as a count and `analyzeDecision` before and after; registered in tests only                                                                                                                                             | `main` after 3, 5 and 9a | 3 days                 | E2                       |
 | **10** | `feat(model-engines, local): DMN behaviour diff and accept`                                 | `io.behaviour` in local, `accept`, the `tests` lines, DMN in the registry and the guard, DMN's canary cases, DMN's texts and docs                                                                                                                                            | 9b                       | 3 days                 | E10                      |
 | **11** | `feat(model-engines): DMN requirements diagram`                                             | DRD ops, DMNDI placement, `tidy`, `redraw`, `repair` for DMN                                                                                                                                                                                                                 | 10                       | 3 days                 | E2 (cut if (a))          |
-| **12** | `test, docs: phase 2 closes`                                                                | the full kit with the timing bound, design doc and ADR 0010 phases, a scripted session check                                                                                                                                                                                 | `main` after all         | 2 days                 | user checks N0 to N8     |
+| **12** | `test, docs: phase 2 closes`                                                                | the full kit with the timing bound, design doc and ADR 0010 phases, a scripted session check; shipped, its gate (the user's checks N0 to N8) still open                                                                                                                      | `main` after all         | 2 days                 | user checks N0 to N8     |
 | 13     | `feat(local): record_decision_tests` (optional)                                             | a model-visible recording tool, tool count 30                                                                                                                                                                                                                                | 12                       | 1 to 2 days            | E11 and the ADR decision |
 | 14     | `feat(local): move_model and delete_model` (only under E23 (b))                             | file operations that rewrite boards and calls, tool count 31 (30 without PR 13)                                                                                                                                                                                              | `main` after 6           | 2 to 3 days (inferred) | E23                      |
 
@@ -1665,6 +1670,19 @@ a grep test limited to `apps/local/src`, `apps/local/plugin/skills` and `docs/de
 that finds no "phase 2" and no "no edit tool yet". The design doc and ADR 0010 keep the phrase by
 design; unrelated docs use it too (`docs/adr/0002-multi-tenant-cell-architecture.md:139`,
 `docs/mcp-app-widget-chrome.md:902`).
+
+**As built:** the grep is a G1 test in `apps/local/test/edit-notations.test.ts`; it found "no edit
+tool yet" in the instructions and "phase 2" in `insteadOf` and a comment of the decision tools,
+whose two sentences are generated only for a shorter list than the registry's. Every engine's kit
+file already ran over the fixtures of section 7, the template, a CRLF copy and the text near the
+cap, with K13 through `kitBoundOn`, but DMN's, which ran the outline-leak file as K9's canaried text
+only: it is a fixture too now. The DMN 1.2 file stays K15's provocation of `dmn-edit/unsupported`,
+since the engine refuses it. `.github/workflows/validate.yml`'s step of the packages' tests on
+`local-windows` is pinned command by command (`ci-workflows.test.ts`), the decisions' tests among
+them. The session check is `apps/local/scripts/session-check.ts` (`pnpm --filter
+@miragon/design-iq-local session-check`): 40 tasks over the nine notations through the stdio
+server, its result in the design doc ("Session check"). CLAUDE.md's map row for `apps/local/`
+already named what Claude edits, so it is as it was.
 
 ### PR 13 (optional): `record_decision_tests`
 

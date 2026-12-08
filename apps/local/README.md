@@ -9,9 +9,11 @@ guard hook, folder detection, CI tests) are [the design notes](../../docs/local-
 
 ## Status
 
-Phase 1 is built: the server in both kinds (`--kind plugin` for Claude Code, `--kind mcpb` for
-Claude Desktop), the Claude Code plugin `design-iq-local` in `plugin/` with its guard hook, and
-the `.mcpb`.
+Phases 1 and 2 are built: the server in both kinds (`--kind plugin` for Claude Code, `--kind mcpb`
+for Claude Desktop), the Claude Code plugin `design-iq-local` in `plugin/` with its guard hook, the
+`.mcpb`, and an edit tool for every notation ([per notation](#per-notation)). The checks N0 to N8
+of [phase 2's plan](../../docs/local-designiq-phase-2.md#9-checks-only-the-user-can-do), which a
+person runs with a build in Claude Code and Claude Desktop, are still open.
 
 The `.mcpb` is a release asset: from the first release that includes it, every designIQ release
 carries `design-iq-local.mcpb`, its `.sha256` and a build provenance attestation, under names
@@ -24,10 +26,42 @@ on Windows it is a preview: CI runs the tools' tests there (`local-windows`, bel
 Windows is claimed for until that job has run green, and the modelers are not checked yet (the
 checks W1 to W6 of the [Windows notes](../../docs/local-designiq-design.md#windows) are pending).
 CI builds it twice and runs its smoke test on Node 24 and 20 (`local-mcpb`), runs this suite on
-macOS (`local-macos`), and runs `test:portable` with the smoke test on that `.mcpb` on Windows
+macOS (`local-macos`), and runs `test:portable` with the smoke test on that `.mcpb` on Windows,
+with the tests of the notations, content-core, the model engines and the decisions
 (`local-windows`); all three jobs are advisory, not yet required checks. The design's
 [pending checks](../../docs/local-designiq-design.md#pending-checks) (the real Claude Desktop and
 Claude Code runs) are still open, and the package is not on npm (see [npm](#npm)).
+
+## Per notation
+
+Every notation gets `list_models`, `get_outline`, `validate` and `create_model`. Claude changes a
+model of every notation, never through its file's text:
+
+| Notation       | Claude changes it with                                                                                                                                                                                           | `layout_model`       | A person edits it in                      |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- | ----------------------------------------- |
+| BPMN           | `edit_model`, through bpmn-cli (ADR 0009)                                                                                                                                                                        | tidy, redraw         | `open_modeler`                            |
+| DMN            | `edit_model`: the decision tables (rules, columns, hit policy) and the requirements diagram (decisions, input data, knowledge sources, their requirements); a change runs the stored test cases before and after | tidy, redraw, repair | `open_decision_modeler`, its cases too    |
+| Context Map    | `edit_model`: contexts and relationships, a pattern's rules refused whatever `lint` says                                                                                                                         | tidy, redraw         | `open_context_map_modeler`                |
+| Board          | `edit_model`: model nodes by a listed path, notes, groups, arrows                                                                                                                                                | tidy, repair         | a text editor, checked only by `validate` |
+| Team Topology  | `edit_model`: teams, interactions seated on their two teams, flows, annotations                                                                                                                                  | tidy, redraw, repair | `open_team_topology_modeler`              |
+| Value Chain    | `edit_model`: steps spliced into their sequence, org units, connections                                                                                                                                          | tidy, redraw, repair | `open_value_chain_modeler`                |
+| Wardley Map    | `edit_text`: one exact replacement, its find from `get_outline`                                                                                                                                                  | none                 | `open_wardley_modeler`                    |
+| Event Storming | `edit_text`                                                                                                                                                                                                      | none                 | `open_event_storming_modeler`             |
+| Markdown       | `edit_text`, or Claude Code's own Edit                                                                                                                                                                           | none                 | any editor                                |
+
+`describe_operations` answers a notation's operations before Claude's first edit of it: for an
+engine its catalog (operations and keys, kinds, placement words, id patterns, two examples,
+refusal codes, layout modes), for the text lane what to use instead. `edit_model` names elements
+by id, `$alias` or unique name and neighbours, never coordinates, applies a batch as one change,
+takes `dryRun`, refuses a change that adds a validation error unless `lint` is `"warn"`, and
+answers what it created, changed, removed and placed, never the file. `layout_model`'s `tidy`
+removes overlaps, `redraw` draws the diagram anew and `repair` moves nothing that has a place; a
+board has no `redraw` (its arrangement is its author's), a Context Map no `repair`. A DMN change
+that turns a stored test case red is refused, its dry run too, until the batch names the case in
+`accept` after the user's yes; the case then stays red until a person updates it in the modeler.
+The engines are `@designiq/model-engines` (its `./engines` registry, which only this app loads,
+and the engine kit every engine passes); the [design notes](../../docs/local-designiq-design.md#op-lane)
+have the details.
 
 ## Layout
 
@@ -55,6 +89,7 @@ and `src/server.ts` is the only place that reads arguments and the environment.
 | `plugin/`                     | The Claude Code plugin `design-iq-local`: `.mcp.json`, the guard hook (`hooks/guard.mjs`), the skill                                                                                                                                                                                                                                                                                                                                                                      |
 | `scripts/build-mcpb.ts`       | The `.mcpb` build (`pnpm build:mcpb`): an esbuild bundle of `src/server.ts` for Node 20 with the BPMN worker as its own entry, the seven widgets from `apps/web/dist`, the icon, the manifest (its long description and keywords from `scripts/manifest-text.ts`), the reproducible pack                                                                                                                                                                                  |
 | `scripts/icon.ts`, `assets/`  | The `.mcpb`'s icon: `apps/web/public/favicon.svg` rasterized at 512, 64, 128 and 256 pixels (`pnpm build:icon` writes `assets/*.png`), until the brand owners provide a designIQ icon                                                                                                                                                                                                                                                                                     |
+| `scripts/session-check.ts`    | The scripted session check (`pnpm session-check`): 40 tasks of a user's session over the nine notations through the stdio server, on a copy of the example content, with times; no test script or CI job runs it                                                                                                                                                                                                                                                          |
 | `scripts/build-plugin-zip.ts` | The plugin zip (`pnpm build:plugin-zip`): `plugin/` with the `.mcpb`'s server bundled and started with `node`, for tests before npm; `scripts/build-files.ts` holds what both builds share                                                                                                                                                                                                                                                                                |
 
 ## Run it from the monorepo
@@ -234,3 +269,12 @@ recent folders), and `windows-fs.test.ts` runs on Windows only. The design's
 | The instruction-drift test                   | `server.test.ts` (against `tools/list`, the instructions, the plugin's skill and guard), `edit-notations.test.ts` (the notations Claude edits, named from the engine registry in every text), `guard-drift.test.ts`                                |
 | The bridge test                              | `apps/web/test/widget-bridge.test.ts`, `apps/web/test/widget-switch.test.ts` (what a switch and a create tell the model)                                                                                                                           |
 | Windows                                      | `test:portable` on `windows-latest` (`local-windows`), `windows-fs.test.ts` (a model held from PowerShell)                                                                                                                                         |
+
+`pnpm --filter @miragon/design-iq-local session-check` runs the scripted session check: every task
+of a user's session per notation (the outline, `describe_operations`, edits and a dry run, the
+layout modes, a refusal, `validate`, a read-back) through the real stdio server, on a copy of
+`process-documentation` with the kit's fixtures where it has no model, each answer checked for its
+result and for a canary of the model files. It prints a table of the tasks, results and times and
+exits 1 on a failure; `--verbose` adds every answer. No test script or CI job runs it, since its
+times depend on the machine; its last result is in the design's
+[session check](../../docs/local-designiq-design.md#session-check).
