@@ -5,16 +5,17 @@
  * centre line; one without goes right of its upstream (or its partner), the way
  * the modeler's autoPlace appends, else into the next free cell of the grid a CML
  * import lays out (3 columns, 320 by 220). A taken slot sweeps on by 30 (up for
- * `above`, down otherwise); a hint that finds no room in SWEEP_TRIES slots, or
- * none inside the schema model's bounds, is `no-room`. Nothing else moves:
- * relationships store no geometry.
+ * `above`, down otherwise); `near` takes the first side free as it is, else the
+ * first side a sweep frees (right, below, left, above). A hint that finds no room
+ * in SWEEP_TRIES slots, or none inside the schema model's bounds, is `no-room`.
+ * Nothing else moves: relationships store no geometry.
  *
  * And the two layout modes: `tidy` pushes overlapping contexts apart to the
  * right, in reading order; `redraw` lays the map out anew in layers by upstream
  * depth, left to right, partners in one layer. Every context that moved is named
  * in a format line, in words and ids cut as the outline cuts them, never a
- * number of the file; so is one whose
- * position or size the write rounds (the format keeps two decimals).
+ * number of the file; so is one whose position or size the write rounds (the
+ * format keeps two decimals).
  */
 import {
   type BoundedContext,
@@ -147,20 +148,25 @@ export function placeAll(doc: CmDocument, requests: readonly PlaceRequest[], fre
       return;
     }
     const others = obstacles(c.id);
-    // near: the first side that is free as it is, else a sweep from the right
-    const side: Side =
-      kind === "near"
-        ? (NEAR.find((s) => blocker(beside(rectOf(a), c.size, s, GAP), others, MARGIN) === undefined) ?? "rightOf")
-        : kind;
-    const found = slot(rectOf(a), c.size, side, others);
-    if (found === undefined) {
-      const other = NEAR.find((s) => s !== side && slot(rectOf(a), c.size, s, others));
+    const swept = new Map<Side, ReturnType<typeof slot>>();
+    /** the slot on a side, swept until free (each side swept once) */
+    const on = (s: Side): ReturnType<typeof slot> => {
+      if (!swept.has(s)) swept.set(s, slot(rectOf(a), c.size, s, others));
+      return swept.get(s);
+    };
+    // near: the first side free as it is, else the first side a sweep frees, in NEAR's order
+    const side: Side | undefined =
+      kind === "near" ? (NEAR.find((s) => on(s)?.swept === false) ?? NEAR.find((s) => on(s) !== undefined)) : kind;
+    const found = side === undefined ? undefined : on(side);
+    if (side === undefined || found === undefined) {
+      // another side with room, for a hint that named one side
+      const other = side === undefined ? undefined : NEAR.find((s) => s !== side && on(s) !== undefined);
       // the op to send instead names the anchor and the moved context: only ids a line shows whole
       const sendable = whole(anchor) && (request.verb === "add" || whole(c.id));
       const send = other && sendable ? { ...request.skeleton, [other]: anchor } : undefined;
       throw new EngineRefusal(
         "no-room",
-        `${opAt(request.op, request.verb)}: no room ${SIDE_WORDS[side]} ${cut(anchor)}; ` +
+        `${opAt(request.op, request.verb)}: no room ${side === undefined ? "near" : SIDE_WORDS[side]} ${cut(anchor)}; ` +
           (send ? `send instead ${JSON.stringify(send)}` : "move a neighbour first, or name another one"),
         "model",
         { op: request.op, ids: [cut(anchor)], ...(send ? { send } : {}) },

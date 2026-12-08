@@ -757,6 +757,35 @@ test("placement: a hint places next to its neighbour, a sweep finds room below, 
   assert.equal(twice.message, "op 0 (add): one placement hint at most (rightOf, leftOf, below, above or near)");
 });
 
+test("near: the first side free as it is, else the first a sweep frees, else no room near the neighbour", async () => {
+  const wall = { ...ctx("ctx_wall", "Wall", 260, -200), size: { width: 200, height: 4000 } };
+  const free = await apply(SMALL, [{ op: "add", kind: "core", name: "Near", near: "ctx_orders" }]);
+  assert.deepEqual(free.report.format, ["placed ctx_near near ctx_orders, below it"], "right is taken: below");
+  const swept = map([
+    ctx("ctx_a", "A", 0, 0),
+    wall,
+    ctx("ctx_below", "Below", 0, 160),
+    ctx("ctx_left", "Left", -250, 0),
+    ctx("ctx_above", "Above", 0, -160),
+  ]);
+  const out = await apply(swept, [{ op: "add", kind: "core", name: "Near", near: "ctx_a" }]);
+  assert.deepEqual(
+    out.report.format,
+    ["placed ctx_near near ctx_a, below it, further along where it was free"],
+    "no side is free as it is: the first side a sweep frees, in near's order",
+  );
+  const boxed = map([
+    ctx("ctx_a", "A", 0, 0),
+    wall,
+    { ...ctx("ctx_floor", "Floor", -2000, 160), size: { width: 4000, height: 2000 } },
+    { ...ctx("ctx_left", "Left", -700, -200), size: { width: 460, height: 4000 } },
+    { ...ctx("ctx_ceiling", "Ceiling", -2000, -2200), size: { width: 4000, height: 2150 } },
+  ]);
+  const e = await refusal(boxed, [{ op: "add", kind: "core", name: "Near", near: "ctx_a" }]);
+  assert.equal(e.code, "context-map-edit/no-room");
+  assert.equal(e.message, "op 0 (add): no room near ctx_a; move a neighbour first, or name another one");
+});
+
 test("connect ifAbsent: a pair that has a relationship keeps it, and the alias names it", async () => {
   const out = await apply(read(`${WEB}conference-planner.cm`), [
     {
