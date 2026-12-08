@@ -73,7 +73,7 @@ function prepare(): { content: string; canaries: string[] } {
     ["conference.cm.json", k[7]],
     ["porter.vc.json", k[8]],
   ] as const)
-    plant(file, (t) => t.replace("{", () => `{\n  "x-session-check": "${canary}",`));
+    plant(file, (t) => t.replace(/^\{/, () => `{\n  "x-session-check": "${canary}",`));
   // a board's meta key, in the order its canonical header sorts them
   plant("overview.board", (t) => {
     const [header, ...rest] = t.split("\n");
