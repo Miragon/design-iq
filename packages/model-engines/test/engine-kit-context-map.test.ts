@@ -19,6 +19,7 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { AppError } from "@designiq/http-kit";
 import {
@@ -630,7 +631,8 @@ test("layout: tidy separates overlaps and names what moved, redraw layers by ups
 const ENGINE_OUT = new URL("fixtures/engine-out/context-map/", import.meta.url);
 
 test("R: the engine's output for every catalog example is in engine-out, current", async () => {
-  const dir = ENGINE_OUT.pathname;
+  // a path, not the URL's pathname: on Windows that is "/D:/...", which node:fs reads as D:\D:\...
+  const dir = fileURLToPath(ENGINE_OUT);
   const expected = new Map<string, string>();
   for (const [i, ex] of contextMapEngine.catalog.examples.entries()) {
     const target =
