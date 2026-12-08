@@ -18,6 +18,22 @@ export function canary(): string {
   return `DIQ${randomBytes(9).toString("hex")}`;
 }
 
+/** a string canary() made: the leak checks look for it in part too */
+export const CANARY_FORM = /^DIQ[0-9a-f]{18}$/;
+
+/** how many characters in a row of a canary's random part are a leak of it */
+export const CANARY_FRAGMENT = 10;
+
+/**
+ * Every run of CANARY_FRAGMENT characters of a canary's random part (its hex digits
+ * after the prefix, here or in leak-models.ts): a copy cut short, a slice of it or a
+ * canary split in two by a line break still holds one of them
+ */
+export function canaryFragments(canary: string, length = CANARY_FRAGMENT): string[] {
+  const random = /[0-9a-f]*$/.exec(canary)![0];
+  return Array.from({ length: Math.max(0, random.length - length + 1) }, (_, i) => random.slice(i, i + length));
+}
+
 /** a content repository: `designiq.yml` naming `models`, plus `files` (repo-relative path → text or bytes) */
 export function makeRepo(
   files: Record<string, string | Uint8Array> = {},

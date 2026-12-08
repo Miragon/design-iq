@@ -11,7 +11,10 @@
  * input, so every refusal and every finding must arrive as rule id and line only.
  *
  * At the end: no model-visible result carries a canary or file syntax, and no stderr
- * line of either server carries a canary or a stack. The modeler's own results
+ * line of either server carries a canary or a stack. A canary counts in part too (leaks,
+ * canaryFragments): ten characters in a row of its random part, so a hidden text cut
+ * short, or split by a line break or an escape, is still a leak; the slots an outline
+ * shows on purpose (a name, a note) carry their canaries past the cut. The modeler's own results
  * (app-only) may carry the file; the server's log never does.
  *
  * The valid fixtures with canaries in comments, foreign fields and notes, and the
@@ -946,7 +949,9 @@ test("no model-visible result or stderr line carries a canary, file syntax or a 
   assert.deepEqual(leaks(notDmn, brackets), [], "coordinate brackets in a model-visible result");
   for (const s of sessions) {
     const secrets = [...hidden, ...Object.values(vendor)];
-    const bad = s.stderr.filter((line) => secrets.some((x) => line.includes(x)) || /^\s+at /.test(line));
+    // a line as a record of its own, so a canary in part is found there too
+    const lines = s.stderr.map((line, i) => ({ where: String(i), text: line, decoded: line, visible: true }));
+    const bad = [...leaks(lines, secrets), ...s.stderr.filter((line) => /^\s+at /.test(line))];
     assert.equal(bad.length, 0, `${s.label}: stderr carries a canary or a stack`);
   }
 });
