@@ -691,6 +691,10 @@ test("usage: a closed schema, coordinates, keys of another kind, a missing name,
     [[{ op: "add", kind: "enabling", name: "A", on: "team_fraud" }], /text and on are an annotation's/],
     [[{ op: "add", kind: "flow", name: "A", set: { description: "x" } }], /set is a team's/],
     [
+      [{ op: "add", kind: "annotation", text: "A note", on: "team_fraud", set: { description: "x" } }],
+      /set is a team's; an annotation takes text and on/,
+    ],
+    [
       [{ op: "add", kind: "annotation", text: "A note", on: "ann_fraud_handover" }],
       /notes a team, an interaction or a flow/,
     ],
@@ -798,6 +802,15 @@ test("ids: team_, int_, flow_ and ann_ from names and ends, a collision numbered
     { op: "add", kind: "annotation", text: "A note", on: "assoc_ann_x", id: "ann_x" },
   ]);
   assert.equal(connector.code, "team-topology-edit/usage", "an annotation whose connector's id is taken");
+  // a derived annotation id keeps its connector's id free: assoc_ann_fraud is a team's, so ann_fraud is no id
+  const derived = await apply(
+    topology([
+      { id: "team_fraud", type: "complicated-subsystem", x: 240, y: 200 },
+      { id: "assoc_ann_fraud", type: "stream-aligned", x: 600, y: 200 },
+    ]),
+    [{ op: "add", kind: "annotation", text: "A note", on: "team_fraud" }],
+  );
+  assert.deepEqual(derived.ids.created, ["ann_fraud_2"], "the next id whose connector's id is free");
   const explicit = await apply(SAMPLE, [{ op: "add", kind: "enabling", name: "A", id: "team_mine" }]);
   assert.deepEqual(explicit.ids.created, ["team_mine"]);
 });
@@ -849,6 +862,9 @@ test("set, retype, move, remove and title: what each changes, in lines of ids, k
   });
   const gone = await apply(SAMPLE, [{ op: "remove", ids: ["team_nowhere"], ifExists: true }]);
   assert.equal(gone.unchanged, true, "ifExists: nothing to remove is no change");
+  const titled = await apply(SAMPLE, [{ op: "title", name: parsed(SAMPLE).title }]);
+  assert.equal(titled.unchanged, true, "a title to the one it has is no change");
+  assert.deepEqual(titled.report.changed, [], "and no changed line");
 
   const moved = await apply(SAMPLE, [{ op: "move", ids: ["ann_fraud_handover"], below: "team_platform" }]);
   assert.deepEqual(moved.report.format, ["moved ann_fraud_handover below team_platform"]);
@@ -884,6 +900,80 @@ test("set, retype, move, remove and title: what each changes, in lines of ids, k
   }
   const alone = await refusal(pairsOf, [{ op: "move", ids: ["int_e_s", "team_e"], below: "team_p" }]);
   assert.equal(alone.code, "team-topology-edit/pair-broken", "an interaction moves only with both its teams");
+});
+
+test("one batch: a remove of a neighbour an earlier op names, a fresh team removed with its interaction, ifAbsent on the batch's own pair", async () => {
+  // an earlier add or move places next to what a later remove takes away, itself or along with a team
+  const added = await refusal(SAMPLE, [
+    { op: "add", kind: "enabling", name: "Security", rightOf: "team_fraud" },
+    { op: "remove", ids: ["team_fraud"] },
+  ]);
+  assert.equal(added.code, "team-topology-edit/usage");
+  assert.match(
+    added.message,
+    /^op 1 \(remove\): op 0 \(add\) places next to team_fraud; name another neighbour there, or remove team_fraud in an op before it$/,
+  );
+  const along = await refusal(SAMPLE, [
+    { op: "move", ids: ["ann_fraud_handover"], below: "int_checkout_fraud" },
+    { op: "remove", ids: ["team_fraud"] },
+  ]);
+  assert.equal(along.code, "team-topology-edit/usage");
+  assert.match(along.message, /^op 1 \(remove\): op 0 \(move\) places next to int_checkout_fraud;/);
+  // a team the batch added and connected goes with the interaction the batch made on it
+  const fresh = await apply(SAMPLE, [
+    { op: "add", kind: "stream-aligned", name: "Payments", as: "$payments" },
+    { op: "connect", mode: "x-as-a-service", provider: "team_platform", consumer: "$payments" },
+    { op: "remove", ids: ["$payments"] },
+  ]);
+  assert.deepEqual(fresh.report.removed, [
+    'stream-aligned team team_payments "Payments"',
+    "x-as-a-service interaction int_platform_payments, with team_payments",
+  ]);
+  assert.equal(fresh.text, SAMPLE, "nothing of the two is left");
+  // ifAbsent finds the interaction an earlier connect of the batch made on the pair
+  const again = await apply(SAMPLE, [
+    { op: "add", kind: "stream-aligned", name: "Payments", as: "$payments" },
+    { op: "connect", mode: "x-as-a-service", provider: "team_platform", consumer: "$payments" },
+    {
+      op: "connect",
+      mode: "x-as-a-service",
+      provider: "team_platform",
+      consumer: "$payments",
+      ifAbsent: true,
+      as: "$again",
+    },
+  ]);
+  assert.deepEqual(again.ids.created, ["team_payments", "int_platform_payments"]);
+  assert.deepEqual(again.report.aliases, { $payments: "team_payments", $again: "int_platform_payments" });
+  assert.ok(
+    again.report.notes.includes(
+      "int_platform_payments already connects team_platform and team_payments; connect added none (ifAbsent)",
+    ),
+    "the ifAbsent note names the batch's own interaction",
+  );
+});
+
+test("the net before a write: repair would seat an interaction past the engine's bounds, so it is no-room", async () => {
+  // the two teams overlap in a strip 20 wide at the bound: the seat's centre puts the interaction past it
+  const edge = topology(
+    [
+      { id: "team_a", type: "stream-aligned", x: BOUND - 240, y: 0 },
+      { id: "team_b", type: "platform", x: BOUND - 20, y: 150, width: 20 },
+    ],
+    [{ id: "int_ba", mode: "x-as-a-service", x: BOUND - 100, y: 84 }],
+  );
+  assert.equal(pairs(edge).get("int_ba"), "team_a|team_b", "seated on the two teams, off its centre");
+  for (const lint of ["block", "warn"] as const) {
+    let refused: unknown;
+    try {
+      await gate(SUBJECT, edge, { kind: "layout", mode: "repair" }, lint);
+    } catch (e) {
+      refused = e;
+    }
+    assert.ok(refused instanceof AppError, `repair, lint ${lint}: refused with the house AppError`);
+    assert.equal(refused.code, "team-topology-edit/no-room", `repair, lint ${lint}: no-room`);
+    assert.equal(refused.message, "repair would put int_ba outside the area the engine works in; nothing was changed");
+  }
 });
 
 test("a new team's place by type in a topology of lanes; a team is never resized", async () => {
