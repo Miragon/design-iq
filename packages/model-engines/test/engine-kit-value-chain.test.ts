@@ -37,6 +37,7 @@ import {
 } from "@miragon/value-chain-schema-model";
 
 import { type Applied, EngineRefusal, type GateTask, type ModelLayoutMode } from "../src/index.ts";
+import { cut } from "../src/kit/report.ts";
 import { valueChainEngine } from "../src/value-chain/engine.ts";
 import { writeChecked } from "../src/value-chain/read.ts";
 import {
@@ -152,6 +153,19 @@ const LONG_SEQ = `seq-${"c".repeat(150)}${TAIL[3]}`;
 const LONG_IDS = chain(
   [step(LONG_A, 40, 40), step(LONG_B, 100, 60), org(LONG_ORG, 300, 300)],
   [conn(LONG_SEQ, "sequence", LONG_A, LONG_B)],
+);
+
+/**
+ * A parent and a sub-step whose ids the outline cuts, each under or over a short
+ * one, with a canary in each hidden tail: the has-sub-steps refusal names them
+ * cut and offers no op to send instead, which would carry the whole id.
+ */
+const KIN_TAIL = Array.from({ length: 2 }, canary);
+const LONG_PARENT = `step-${"p".repeat(150)}${KIN_TAIL[0]}`;
+const LONG_KID = `step-${"k".repeat(150)}${KIN_TAIL[1]}`;
+const LONG_KIN = chain(
+  [step("step-parent", 40, 40), step(LONG_KID, 130, 145), step(LONG_PARENT, 600, 40), step("step-kid", 690, 145)],
+  [conn("hier-1", "hierarchy", "step-parent", LONG_KID), conn("hier-2", "hierarchy", LONG_PARENT, "step-kid")],
 );
 
 const SMALL = chain([step("step-orders", 40, 40), step("step-billing", 245, 40)], [], "Small");
@@ -290,6 +304,17 @@ const SUBJECT: KitSubject = {
         [{ op: "remove", ids: [LONG_A], bridge: true }],
         [{ op: "move", ids: [LONG_B], under: LONG_A }],
         [{ op: "retype", id: LONG_ORG, kind: "step" }],
+      ],
+    },
+    {
+      name: "long ids under a parent",
+      text: LONG_KIN,
+      canaries: KIN_TAIL,
+      batches: [
+        [{ op: "remove", ids: ["step-parent"] }],
+        [{ op: "remove", ids: ["step-parent"], bridge: true }],
+        [{ op: "remove", ids: [LONG_PARENT] }],
+        [{ op: "move", ids: ["step-parent"], under: LONG_KID }],
       ],
     },
   ],
@@ -638,6 +663,35 @@ test("the rules: not-allowed, cycle, has-sub-steps and kind, each naming its op,
   assert.deepEqual(kept.report.notes, [
     "seq-1 already connects step-inbound and step-operations as a sequence; connect added none (ifAbsent)",
   ]);
+});
+
+test("has-sub-steps offers the remove to send instead only with whole ids, and at most 20 of them", async () => {
+  const kid = await refusal(LONG_KIN, [{ op: "remove", ids: ["step-parent"] }]);
+  assert.equal(kid.code, "value-chain-edit/has-sub-steps");
+  assert.equal(kid.message, `op 0 (remove): step-parent has sub-steps (${cut(LONG_KID)}); remove them with it`);
+  assert.equal((kid.details as { send?: unknown }).send, undefined, "no op carrying the sub-step's whole id");
+  const parent = await refusal(LONG_KIN, [{ op: "remove", ids: [LONG_PARENT] }]);
+  assert.equal(parent.code, "value-chain-edit/has-sub-steps");
+  assert.equal(parent.message, `op 0 (remove): ${cut(LONG_PARENT)} has sub-steps (step-kid); remove them with it`);
+  assert.equal((parent.details as { send?: unknown }).send, undefined, "no op repeating the parent's whole id");
+  const brood = (n: number): string =>
+    chain(
+      [
+        step("step-parent", 40, 40),
+        ...Array.from({ length: n }, (_, i) => step(largeId("step-kid", i), 130, 145 + i * 90)),
+      ],
+      Array.from({ length: n }, (_, i) => conn(largeId("hier", i), "hierarchy", "step-parent", largeId("step-kid", i))),
+    );
+  for (const [n, offered] of [
+    [20, true],
+    [21, false],
+  ] as const) {
+    const e = await refusal(brood(n), [{ op: "remove", ids: ["step-parent"] }]);
+    assert.equal(e.code, "value-chain-edit/has-sub-steps", `${n} sub-steps`);
+    assert.equal(/; send instead /.test(e.message), offered, `${n} sub-steps: an op to send instead in the message`);
+    const send = (e.details as { send?: { ids: string[] } }).send;
+    assert.equal(send?.ids.length, offered ? n + 1 : undefined, `${n} sub-steps: the op to send instead`);
+  }
 });
 
 test("usage: hints a kind does not take, a link on an org unit, coordinates, a connection's fields; never zod's words", async () => {
