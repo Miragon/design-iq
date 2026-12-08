@@ -95,26 +95,32 @@ const MAX_CELLS = 256;
  * Rects filed by the grid cells they cover, so that a query on a large map looks
  * at its neighbourhood, not at every rect. `first` answers the overlapping rect
  * that was added first, as a scan in insertion order would; `all` every one, in
- * that order.
+ * that order. A rect that covers more than MAX_CELLS cells, or whose cells a
+ * double cannot count one by one (a cell number past a safe integer, where `x++`
+ * stays where it is), is filed under no cell and checked on every query; a query
+ * such as that looks at every rect.
  */
 export class RectIndex<T> {
   readonly #cells = new Map<string, number[]>();
   readonly #oversized: number[] = [];
   readonly #items: { rect: Rect; value: T }[] = [];
 
-  #span(r: Rect): { x0: number; x1: number; y0: number; y1: number } {
-    return {
+  /** the cells `r` covers, or undefined when they are too many to walk, or cannot be walked one by one */
+  #span(r: Rect): { x0: number; x1: number; y0: number; y1: number } | undefined {
+    const s = {
       x0: Math.floor(r.x / CELL),
       x1: Math.floor((r.x + r.width) / CELL),
       y0: Math.floor(r.y / CELL),
       y1: Math.floor((r.y + r.height) / CELL),
     };
+    if (![s.x0, s.x1, s.y0, s.y1].every(Number.isSafeInteger)) return undefined;
+    return (s.x1 - s.x0 + 1) * (s.y1 - s.y0 + 1) > MAX_CELLS ? undefined : s;
   }
 
   add(rect: Rect, value: T): void {
     const i = this.#items.push({ rect, value }) - 1;
     const s = this.#span(rect);
-    if ((s.x1 - s.x0 + 1) * (s.y1 - s.y0 + 1) > MAX_CELLS) {
+    if (s === undefined) {
       this.#oversized.push(i);
       return;
     }
@@ -138,7 +144,7 @@ export class RectIndex<T> {
     };
     for (const i of this.#oversized) visit(i);
     const s = this.#span(grown);
-    if ((s.x1 - s.x0 + 1) * (s.y1 - s.y0 + 1) > MAX_CELLS) {
+    if (s === undefined) {
       for (let i = 0; i < this.#items.length; i++) visit(i);
     } else {
       for (let x = s.x0; x <= s.x1; x++) {
