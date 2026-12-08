@@ -24,14 +24,41 @@ export const CANARY_FORM = /^DIQ[0-9a-f]{18}$/;
 /** how many characters in a row of a canary's random part are a leak of it */
 export const CANARY_FRAGMENT = 10;
 
+/** every run of `length` characters of `random`, a canary's random part */
+export function fragmentsOf(random: string, length = CANARY_FRAGMENT): string[] {
+  return Array.from({ length: Math.max(0, random.length - length + 1) }, (_, i) => random.slice(i, i + length));
+}
+
 /**
  * Every run of CANARY_FRAGMENT characters of a canary's random part (its hex digits
  * after the prefix, here or in leak-models.ts): a copy cut short, a slice of it or a
  * canary split in two by a line break still holds one of them
  */
 export function canaryFragments(canary: string, length = CANARY_FRAGMENT): string[] {
-  const random = /[0-9a-f]*$/.exec(canary)![0];
-  return Array.from({ length: Math.max(0, random.length - length + 1) }, (_, i) => random.slice(i, i + length));
+  return fragmentsOf(/[0-9a-f]*$/.exec(canary)![0], length);
+}
+
+/** `text` without escapes and without anything but letters and digits: a canary split by either is whole again */
+export const squeezed = (text: string): string =>
+  text
+    .replace(/\\[nrt"\\/]/g, "")
+    .replace(/[^0-9a-z]/gi, "")
+    .toLowerCase();
+
+/**
+ * Whether `text` holds `canary` whole or in part: one of its `fragments` (by default
+ * canaryFragments) in any case, also where a line break, an escape or other
+ * punctuation splits it. The pure leak checks' counterpart of leaks() (mcp-session.ts)
+ */
+export function holdsCanary(
+  text: string,
+  canary: string,
+  fragments: readonly string[] = canaryFragments(canary),
+): boolean {
+  if (text.includes(canary)) return true;
+  const lower = text.toLowerCase();
+  const flat = squeezed(text);
+  return fragments.some((f) => lower.includes(f) || flat.includes(f));
 }
 
 /** a content repository: `designiq.yml` naming `models`, plus `files` (repo-relative path → text or bytes) */

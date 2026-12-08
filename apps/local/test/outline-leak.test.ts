@@ -28,7 +28,7 @@ import { type EditEngines, editModel, layoutModel } from "../src/application/edi
 import { CUT_NOTE, utf8Bytes } from "../src/domain/outline/budget.ts";
 import { outline } from "../src/domain/outline/index.ts";
 import { OUTLINE_BUDGET, type OutlineResult, type OutlineView, SECTION_PAGE } from "../src/domain/outline/types.ts";
-import { canaryFragments, contextFor, makeRepo } from "./fixtures.ts";
+import { contextFor, holdsCanary, makeRepo } from "./fixtures.ts";
 import {
   boardWithCanaries,
   BROKEN_DOCUMENTS,
@@ -262,11 +262,14 @@ test("the repository's other fixtures of every notation outline cleanly", () => 
 
 // ── canaries ────────────────────────────────────────────────────────────────
 
+/** each canary of `planted` the result holds whole or in part (holdsCanary), unless `exempt` lets it show there */
 function noCanary(c: Case, planted: readonly string[], exempt?: (view: OutlineView, canary: string) => boolean) {
   return (view: OutlineView, result: OutlineResult): string[] => {
     const text = result.ok ? result.text : result.message;
     return planted.flatMap((canary, index) =>
-      text.includes(canary) && !exempt?.(view, canary) ? [`${label(c, view)}: canary #${index} leaked`] : [],
+      holdsCanary(text, canary) && !exempt?.(view, canary)
+        ? [`${label(c, view)}: canary #${index} leaked, whole or in part`]
+        : [],
     );
   };
 }
@@ -340,15 +343,6 @@ test("a Team Topology interaction's mode shows only as one of the notation's thr
   const element = outline({ notation: c.notation, path: c.path, text, view: { kind: "element", id: "a" } });
   assert.ok(element.ok && element.text.includes("uses x-as-a-service from b (s)"));
 });
-
-/** `text` with every canary of `planted` whole or in part (canaryFragments) named by its index, never by itself */
-function inPart(where: string, text: string, planted: readonly string[]): string[] {
-  return planted.flatMap((canary, index) =>
-    canaryFragments(canary).some((f) => text.includes(f))
-      ? [`${where}: canary #${index} leaked, whole or in part`]
-      : [],
-  );
-}
 
 /** a long text a file writes where a kind word belongs: 130 characters, then the canary */
 const pastTheCut = (canary: string): string => `${"x".repeat(130)}${canary}`;
@@ -455,7 +449,7 @@ test("a type, kind, pattern or role list a file writes as free text is cut at 12
       ...sweep(c, (view, result) => {
         const shown = result.ok ? result.text : result.message;
         return [
-          ...inPart(label(c, view), shown, k),
+          ...noCanary(c, k)(view, result),
           ...(/x{120}/.test(shown) ? [`${label(c, view)}: a text past its cut at 120`] : []),
         ];
       }),
@@ -542,7 +536,8 @@ test("an edit and every layout of an engine notation's canary document answer wi
       assert.ok(answer.ok, `${notation}: answer ${i} answered`);
       const shown = JSON.stringify(answer);
       for (const [index, canary] of k.entries()) {
-        if (shown.includes(canary)) found.push(`${notation} answer ${i}: canary #${index} leaked`);
+        if (holdsCanary(shown, canary))
+          found.push(`${notation} answer ${i}: canary #${index} leaked, whole or in part`);
       }
     }
     const c: Case = {

@@ -20,7 +20,7 @@ import { MCP_APP_WIDGETS, WIDGET_FILES } from "@designiq/mcp-kit/widgets";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 
-import { CANARY_FORM, CANARY_FRAGMENT, canaryFragments } from "./fixtures.ts";
+import { CANARY_FORM, CANARY_FRAGMENT, canaryFragments, squeezed } from "./fixtures.ts";
 import { tempDir } from "./temp-dir.ts";
 
 export const SERVER = fileURLToPath(new URL("../src/server.ts", import.meta.url));
@@ -259,13 +259,6 @@ export class Session {
     await this.client.close();
   }
 }
-
-/** `text` without escapes and without anything but letters and digits: a canary split by either is whole again */
-const squeezed = (text: string): string =>
-  text
-    .replace(/\\[nrt"\\/]/g, "")
-    .replace(/[^0-9a-z]/gi, "")
-    .toLowerCase();
 
 /** whether `text` holds one of `fragments` (canaryFragments), in any case: each run of hex digits, window by window */
 function holdsFragment(text: string, fragments: ReadonlySet<string>, length: number): boolean {

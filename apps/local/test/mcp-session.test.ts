@@ -2,12 +2,13 @@
  * The leak check the stdio tests share (mcp-session.ts leaks): it finds file
  * syntax where the model reads it, in a result's decoded text blocks, not only in
  * the JSON on the wire, where a quote inside a text block is escaped, and a
- * canary also in part (canaryFragments).
+ * canary also in part (canaryFragments); and its counterpart for the pure leak
+ * checks (fixtures.ts holdsCanary).
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { canary, CANARY_FRAGMENT, canaryFragments } from "./fixtures.ts";
+import { canary, CANARY_FRAGMENT, canaryFragments, fragmentsOf, holdsCanary } from "./fixtures.ts";
 import { FILE_SYNTAX, leaks, type Recorded } from "./mcp-session.ts";
 
 /** a tool result whose one text block is `text`, recorded as Session.call records it */
@@ -57,4 +58,25 @@ test("leaks finds a part of a canary: a cut copy, a slice, a canary split by a l
   assert.equal(fragments.length, 9);
   assert.ok(fragments.every((f) => f.length === CANARY_FRAGMENT && random.includes(f)));
   assert.deepEqual(canaryFragments("DIQ0123"), [], "a random part shorter than a fragment has none");
+});
+
+test("holdsCanary finds a part of a canary in a text: a cut copy, a slice, upper case, split by a line break", () => {
+  const c = canary();
+  const random = c.slice(3);
+  for (const [where, text] of [
+    ["whole", `task ${c}`],
+    ["cut copy", `title "${c.slice(0, 16)}…"`],
+    ["slice", `x ${random.slice(4, 14)} y`],
+    ["upper case", `note ${random.slice(2, 14).toUpperCase()}`],
+    ["line break", `${c.slice(0, 12)}\n${c.slice(12)}`],
+    ["escape", JSON.stringify(`${c.slice(0, 12)}\n${c.slice(12)}`)],
+  ] as const) {
+    assert.equal(holdsCanary(text, c), true, where);
+  }
+  assert.equal(holdsCanary(`x ${random.slice(0, 9)} y`, c), false, "nine characters");
+  assert.equal(holdsCanary(`task ${canary()}`, c), false, "another canary");
+  // a canary of letters (the text lane's) names its own random part
+  const letters = "Zqabcdefghijklmn";
+  assert.equal(holdsCanary("refused. Zqabcdefghijk…", letters, fragmentsOf(letters.slice(2))), true, "letters");
+  assert.equal(holdsCanary("refused. Zqabcdefghi…", letters, fragmentsOf(letters.slice(2))), false, "nine letters");
 });

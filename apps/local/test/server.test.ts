@@ -34,7 +34,7 @@ import { byId } from "@designiq/notations";
 import { FORM_UNSEEN_UNDER_MS } from "../src/domain/confirmation.ts";
 import { rootIdOf } from "../src/domain/folder.ts";
 import { INSTRUCTIONS } from "../src/mcp/instructions.ts";
-import { bpmnProcess, canary, makeRepo } from "./fixtures.ts";
+import { bpmnProcess, canary, holdsCanary, makeRepo } from "./fixtures.ts";
 import {
   APP_ONLY,
   type ElicitAnswer,
@@ -1855,7 +1855,7 @@ test("stdout carries the MCP protocol only, also while @designiq/decisions loads
     assert.equal(parsed?.jsonrpc, "2.0", `stdout line ${i + 1} is a JSON-RPC message`);
   }
   for (const c of [canaries.bpmn, canaries.dmn, canaries.tests])
-    assert.ok(!stdout.includes(c), "the answers hold no canary");
+    assert.ok(!holdsCanary(stdout, c), "the answers hold no canary, whole or in part");
 });
 
 test("the server instructions name the tools it has and keep Claude's own tools off model files", async () => {

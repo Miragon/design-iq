@@ -3,10 +3,11 @@
  * docs/local-designiq-design.md#ci-tests): random canaries sit where nothing
  * is meant to be shown (comments, a Wardley note, a line the reader cannot
  * read, Markdown prose, a code fence, a heading the edit leaves alone), and no
- * message, id or report of any outcome may carry one, `find` and `replace`
- * included. The new text itself goes to the host's write path, never to the
- * model, so it is not checked. A failure names the fixture and the case, never
- * the canary.
+ * message, id or report of any outcome may carry one, whole or in part (ten
+ * letters in a row of its random part, also split by an escape), `find` and
+ * `replace` included. The new text itself goes to the host's write path, never
+ * to the model, so it is not checked. A failure names the fixture and the case,
+ * never the canary.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -16,9 +17,13 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 
 import { applyTextEdit, type TextEditResult } from "../src/domain/text-edit/index.ts";
+import { fragmentsOf, holdsCanary } from "./fixtures.ts";
 
 /** a fresh random word of letters, so every DSL reads it as text */
 const canary = (): string => `Zq${[...randomBytes(14)].map((b) => String.fromCharCode(97 + (b % 26))).join("")}`;
+
+/** whether `shown` holds `secret` whole or in part: ten letters in a row of its random part (after "Zq") */
+const leaked = (shown: string, secret: string): boolean => holdsCanary(shown, secret, fragmentsOf(secret.slice(2)));
 
 interface Case {
   name: string;
@@ -41,7 +46,7 @@ function sweep(fixture: string, notation: string, text: string, secrets: readonl
     assert.equal(outcome, c.expect, `${fixture} / ${c.name}: unexpected outcome`);
     const shown = visible(result);
     for (const secret of secrets)
-      assert.ok(!shown.includes(secret), `${fixture} / ${c.name}: the answer carries file text`);
+      assert.ok(!leaked(shown, secret), `${fixture} / ${c.name}: the answer carries file text, whole or in part`);
   }
 }
 
