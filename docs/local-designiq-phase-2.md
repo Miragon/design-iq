@@ -951,7 +951,7 @@ stacked closer than a cell 0.15 to 0.8 s, where the old index took 0.25 to 4.4 s
 `kit-geometry.test.ts`, and a Context Map and a Board tidy of 5,000 such boxes at 0.22 s gated).
 One shape stays quadratic, as it was with the old index: thin boxes stacked closer than a coarse
 cell meet each other on every query, so a map near the cap of 31,289 contexts of 990,000 by 1,
-stacked 2 apart, takes 3.5 to 4.6 s gated (15.2 s with the old index), past G9. Cells shaped like
+stacked 2 apart, takes 4.0 to 4.6 s gated (15.2 s with the old index), past G9. Cells shaped like
 such boxes would bound it; no engine's documents have asked for them yet.
 
 ---
