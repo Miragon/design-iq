@@ -35,6 +35,9 @@
  *   connects the teams it connected, in the same order, or the batch is
  *   `pair-broken`; the gate's safety net checks the same on the model graph.
  *
+ * Nothing goes outside the engine's bounds (arrange.ts BOUND): a slot past them
+ * is no slot, a push past them no candidate.
+ *
  * Every line names ids cut as the outline cuts them, never a number of the file.
  */
 import { facing, type InteractionEnds } from "@designiq/notations/team-topology";
@@ -60,12 +63,14 @@ import {
   SIDE_WORDS,
   type Size,
   SWEEP_TRIES,
+  within,
 } from "../kit/geometry.ts";
 import { cut, idList, opAt, whole } from "../kit/report.ts";
 import {
   annotationSize,
   arrangementOf,
   bottom,
+  BOUND,
   boundsOf,
   type Direction,
   endsOf,
@@ -73,6 +78,7 @@ import {
   interactionSize,
   NOTE_GAP,
   ORIGIN,
+  outside,
   pairKey,
   rectOf,
   right,
@@ -83,6 +89,7 @@ import {
   stepPast,
   teamSize,
 } from "./arrange.ts";
+import { outsideRefusal } from "./read.ts";
 
 /** a neighbour hint: the side, and the element it names */
 export interface Anchor {
@@ -111,8 +118,9 @@ export interface PlaceOptions {
   readonly hints?: boolean;
 }
 
-/** how many elements one push may move before it is no candidate */
+/** how many elements one push may move before it is no candidate, and how many steps it may take */
 const MAX_PUSHED = 2_000;
+const MAX_PUSH_STEPS = 4 * MAX_PUSHED;
 
 /** the modeler, where a person does what the engine does not (resize a team) */
 const MODELER = "the Team Topology modeler";
@@ -328,13 +336,17 @@ export function placeAll(doc: TtDocument, requests: readonly PlaceRequest[], opt
    * What making room for `room` (the box of `cause`) toward `dir` would move:
    * every shape it covers, pushed past it, then whatever those cover in turn; an
    * interaction follows when both its teams move alike. A pair it would part,
-   * or an interaction it would cover, answers the interaction and its teams.
+   * or an interaction it would cover, answers the interaction and its teams; a
+   * push past the bounds, or one that moves too much, answers why.
    */
   function push(
     room: Rect,
     cause: string,
     dir: "right" | "down",
-  ): { ok: true; push: Push } | { ok: false; interaction?: string; pair?: readonly [string, string] | undefined } {
+  ):
+    | { ok: true; push: Push }
+    | { ok: false; why: "bound" | "count" }
+    | { ok: false; why: "pair"; interaction: string; pair: readonly [string, string] | undefined } {
     const moves = new Map<string, Rect>();
     const by = new Map<string, string>();
     const boxNow = (id: string): Rect => moves.get(id) ?? scene.box(id);
@@ -350,6 +362,7 @@ export function placeAll(doc: TtDocument, requests: readonly PlaceRequest[], opt
       room,
       cause,
     }));
+    let steps = 0;
     while (queue.length > 0) {
       const next = queue.shift()!;
       const current = boxNow(next.id);
@@ -358,13 +371,14 @@ export function placeAll(doc: TtDocument, requests: readonly PlaceRequest[], opt
         dir === "right"
           ? { ...current, x: Math.round(right(next.room) + NOTE_GAP) }
           : { ...current, y: Math.round(bottom(next.room) + NOTE_GAP) };
+      if (!within(moved, BOUND)) return { ok: false, why: "bound" };
       moves.set(next.id, moved);
       by.set(next.id, next.cause);
-      if (moves.size > MAX_PUSHED) return { ok: false };
+      if (moves.size > MAX_PUSHED || ++steps > MAX_PUSH_STEPS) return { ok: false, why: "count" };
       // an interaction the moved shape would cover, other than its own, would change its ends
       const own = new Set(scene.kind(next.id) === "team" ? interactionsOf(next.id) : []);
       for (const i of scene.hits(moved, (id, kind) => kind === "interaction" && !own.has(id))) {
-        return { ok: false, interaction: i, pair: pairOf(i) };
+        return { ok: false, why: "pair", interaction: i, pair: pairOf(i) };
       }
       for (const id of shapesOver(moved, next.id)) queue.push({ id, room: moved, cause: next.id });
     }
@@ -379,7 +393,7 @@ export function placeAll(doc: TtDocument, requests: readonly PlaceRequest[], opt
         const delta = (t: string, m: Rect | undefined) =>
           m ? { dx: m.x - scene.box(t).x, dy: m.y - scene.box(t).y } : { dx: 0, dy: 0 };
         const [da, db] = [delta(pair[0], a), delta(pair[1], b)];
-        if (!a || !b || da.dx !== db.dx || da.dy !== db.dy) return { ok: false, interaction: i, pair };
+        if (!a || !b || da.dx !== db.dx || da.dy !== db.dy) return { ok: false, why: "pair", interaction: i, pair };
         follows.set(i, shifted(scene.box(i), da.dx, da.dy));
       }
     }
@@ -506,7 +520,7 @@ export function placeAll(doc: TtDocument, requests: readonly PlaceRequest[], opt
       : { x: Math.round(lastBox.x), y: Math.round(bottom(lastBox) + arrangement.gap), width: w, height: h };
     const what = columns ? "the next column" : "the next lane";
     let past: string | undefined;
-    for (let i = 0; i < SWEEP_TRIES; i++) {
+    for (let i = 0; i < SWEEP_TRIES && within(slot, BOUND); i++) {
       const hits = scene.hits(slot);
       const tail =
         past === undefined
@@ -770,15 +784,17 @@ export function placeAll(doc: TtDocument, requests: readonly PlaceRequest[], opt
     const covered = scene.hits(wide, (id, kind) => kind === "interaction" && !own.has(id))[0];
     if (covered !== undefined) throw parted(r, covered, pairOf(covered), what);
     const tried = push(wide, platform.id, "down");
-    if (!tried.ok && tried.interaction === undefined) {
-      throw new EngineRefusal(
-        "no-room",
-        `${at(r)}${what} would push more than ${MAX_PUSHED} elements below it; a person resizes it in ${MODELER}`,
-        "model",
-        { ...opOf(r), ids: [cut(platform.id), cut(team.id)] },
-      );
+    if (!tried.ok && tried.why !== "pair") {
+      const much =
+        tried.why === "bound"
+          ? "would push what it covers outside the area the engine works in"
+          : `would push more than ${MAX_PUSHED} elements below it`;
+      throw new EngineRefusal("no-room", `${at(r)}${what} ${much}; a person resizes it in ${MODELER}`, "model", {
+        ...opOf(r),
+        ids: [cut(platform.id), cut(team.id)],
+      });
     }
-    if (!tried.ok) throw parted(r, tried.interaction!, tried.pair, what);
+    if (!tried.ok) throw parted(r, tried.interaction, tried.pair, what);
     scene.set(platform.id, wide);
     touched.set(platform.id, { op: r.op, verb: r.kind });
     format.push(`widened ${cut(platform.id)} to reach ${cut(team.id)}`);
@@ -890,6 +906,10 @@ export function placeAll(doc: TtDocument, requests: readonly PlaceRequest[], opt
   }
   // an element the batch added without a request of its own goes by its default
   for (const id of [...scene.unplaced].sort(byIdOrder)) placeAdd({ kind: "add", id, op: -1 });
+
+  // nothing outside the bounds: every slot and push above stops short of them, so this is a net
+  const far = outside(doc);
+  if (far !== undefined) throw outsideRefusal(far, "the placement");
 
   // the pair invariant: every interaction connects what it connected, in the same order
   const after = endsOf(doc);

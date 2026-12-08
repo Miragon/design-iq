@@ -7,12 +7,17 @@
  * write is. A text the schema model refuses is `parse`, without the parser's
  * message: it quotes the file (the hard rule of ADR 0010). A version 1 file whose
  * migration drops interactions (those without geometry, the old edges) is
- * `would-drop`: a write would lose them without a word. A text the engine wrote
- * and the schema model refuses is the engine's bug.
+ * `would-drop`: a write would lose them without a word. A topology with an
+ * element outside the engine's bounds (arrange.ts BOUND; the schema model takes
+ * any finite coordinate) is `no-room`: the engine places nothing there and
+ * changes nothing in it. A text the engine wrote and the schema model refuses is
+ * the engine's bug.
  */
 import { parseDocument, serializeDocument, type TtDocument } from "@miragon/team-topologies-schema-model";
 
 import { EngineRefusal } from "../core/contract.ts";
+import { cut } from "../kit/report.ts";
+import { outside } from "./arrange.ts";
 
 /** the version the schema model writes (DOCUMENT_VERSION) */
 export const WRITTEN_VERSION = 3;
@@ -35,7 +40,19 @@ const parseRefusal = (): EngineRefusal =>
 
 const placed = (v: unknown): boolean => v !== null && typeof v === "object" && "position" in v && "size" in v;
 
-/** the topology a text holds, or the parse or would-drop refusal */
+/** `no-room` for `id`, an element outside the engine's bounds: `what` would put it there, or the file has it there */
+export const outsideRefusal = (id: string, what?: string): EngineRefusal =>
+  new EngineRefusal(
+    "no-room",
+    what === undefined
+      ? `${cut(id)} lies outside the area the engine works in, so it changes nothing in this topology; ` +
+          "a person moves it in nearer the other elements in the Team Topology modeler, then this again"
+      : `${what} would put ${cut(id)} outside the area the engine works in; nothing was changed`,
+    "model",
+    { ids: [cut(id)] },
+  );
+
+/** the topology a text holds, or the parse, would-drop or no-room refusal */
 export function readTopology(text: string): ReadTopology {
   let raw: unknown;
   try {
@@ -59,6 +76,8 @@ export function readTopology(text: string): ReadTopology {
   }
   const parsed = parseDocument(raw);
   if (!parsed.ok) throw parseRefusal();
+  const far = outside(parsed.document);
+  if (far !== undefined) throw outsideRefusal(far);
   return { doc: parsed.document, version };
 }
 

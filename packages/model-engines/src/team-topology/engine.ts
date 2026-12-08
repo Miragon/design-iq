@@ -16,9 +16,9 @@ import type { EngineContext, EngineOutput, ModelEngine, ModelLayoutMode, OpCatal
 import { EngineRefusal } from "../core/contract.ts";
 import { canonicalNote, isCanonical } from "../kit/canonical.ts";
 import { cut, WORD_CAP } from "../kit/report.ts";
-import { endsOf } from "./arrange.ts";
+import { endsOf, outside } from "./arrange.ts";
 import { type LayoutResult, redraw, repair, rounded, tidy } from "./layout.ts";
-import { readTopology, versionNote, writeChanged, writeTopology } from "./read.ts";
+import { outsideRefusal, readTopology, versionNote, writeChanged, writeTopology } from "./read.ts";
 
 const LABEL = "Team Topology";
 
@@ -82,6 +82,9 @@ function layout(text: string, mode: ModelLayoutMode, ctx: EngineContext): Engine
   const before = endsOf(doc);
   const done: LayoutResult =
     mode === "tidy" ? tidy(doc, before, ctx.words) : mode === "redraw" ? redraw(doc, before) : repair(doc, before);
+  // a net: each mode stops short of the bounds (a note that follows what it is on included)
+  const far = outside(doc);
+  if (far !== undefined) throw outsideRefusal(far, mode);
   return answer(text, doc, [...notes, ...done.notes], done.format);
 }
 

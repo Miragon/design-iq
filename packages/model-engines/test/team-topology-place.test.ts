@@ -14,6 +14,8 @@
  * - The rules: the arrangement (columns, lanes, columns for a new file), a new
  *   team's place by type, hints, pushes never through a seated pair, a move's
  *   seated interactions, the connect refusals, E19 (a)'s limits.
+ * - The bounds: a file with an element outside them is no-room at once, and
+ *   nothing the engine places or lays out goes past them.
  * - The hard rule: no line or refusal carries a coordinate, a canary, or an id
  *   the outline cuts beyond what it shows.
  * - K13: the layouts and one placement on a topology near 8 MB, timed.
@@ -21,6 +23,7 @@
  * A failing assertion names the fixture, the request or the id, never a canary.
  */
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -48,7 +51,7 @@ import {
   type ModelEngine,
   type ModelLayoutMode,
 } from "../src/index.ts";
-import { arrangementOf, endsOf, rectOf } from "../src/team-topology/arrange.ts";
+import { arrangementOf, BOUND, endsOf, rectOf } from "../src/team-topology/arrange.ts";
 import { teamTopologyEngine } from "../src/team-topology/engine.ts";
 import {
   freshAnnotation,
@@ -844,6 +847,112 @@ test("repair re-seats an interaction off its seat, leaves one it cannot seat wit
   assert.deepEqual(fixed.report.format, ["re-seated int_pa on team_a and team_p"]);
   assert.deepEqual(boxes(parsed(fixed.text)).get("int_pa"), { x: 316, y: 284, width: 88, height: 78 });
   assert.deepEqual(parsed(fixed.text).nodes, parsed(offSeat).nodes, "no team moved");
+});
+
+// ── the bounds ──────────────────────────────────────────────────────────────
+
+/** whether every element of `doc` lies inside the engine's bounds, its far edges included */
+const inside = (doc: TtDocument): boolean =>
+  [...boxes(doc).values()].every(
+    (b) => b.x >= -BOUND && b.y >= -BOUND && b.x + b.width <= BOUND && b.y + b.height <= BOUND,
+  );
+
+test("bounds: an element past the engine's bounds is no-room for every mode and a placement, answered at once", () => {
+  // in a child process the test stops: a team at x 1e19 once held every mode in an endless walk of grid cells
+  const url = (path: string): string => JSON.stringify(new URL(path, import.meta.url).href);
+  const child = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "--eval",
+      `
+      const { teamTopologyEngine } = await import(${url("../src/team-topology/engine.ts")});
+      const { freshTeam, placeAll } = await import(${url("../src/team-topology/place.ts")});
+      const { readTopology } = await import(${url("../src/team-topology/read.ts")});
+      const codes = {};
+      const code = async (fn) => { try { await fn(); return "answered"; } catch (e) { return e.code ?? String(e); } };
+      for (const x of [1e19, 2e6, -1.5e6]) {
+        const text = JSON.stringify({ version: 3, title: "Far", nodes: [
+          { id: "team_a", type: "stream-aligned", label: "A", position: { x, y: 0 }, size: { width: 240, height: 96 } },
+          { id: "team_p", type: "platform", label: "P", position: { x, y: 150 }, size: { width: 380, height: 130 } },
+        ], interactions: [
+          { id: "int_pa", mode: "x-as-a-service", position: { x: x + 76, y: 84 }, size: { width: 88, height: 78 } },
+        ], flows: [], annotations: [] });
+        const ctx = { path: "kit/far.tt", words: { outline: "o", edit: "e", operations: "d", layout: "l" } };
+        for (const mode of ["tidy", "redraw", "repair"]) codes[x + " " + mode] = await code(() => teamTopologyEngine.layout(text, mode, ctx));
+        codes[x + " empty batch"] = await code(() => teamTopologyEngine.apply(text, [], ctx));
+        codes[x + " placement"] = await code(() => {
+          const { doc } = readTopology(text);
+          doc.nodes.push(freshTeam("team_new", "stream-aligned", "New"));
+          placeAll(doc, [{ kind: "add", id: "team_new", op: 0 }], { fresh: new Set(["team_new"]) });
+        });
+      }
+      process.stderr.write(JSON.stringify(codes));
+      `,
+    ],
+    { encoding: "utf8", timeout: 20_000 },
+  );
+  assert.equal(child.signal, null, "the child answered within 20 s");
+  assert.equal(child.status, 0, `the child ran to its end: ${child.stderr}`);
+  const codes = JSON.parse(child.stderr.trimEnd().split("\n").at(-1)!) as Record<string, string>;
+  for (const [what, code] of Object.entries(codes)) assert.equal(code, "no-room", `${what}: refused no-room`);
+  assert.equal(Object.keys(codes).length, 15);
+
+  const far = topology([
+    { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
+    { id: "team_far", type: "complicated-subsystem", x: 240, y: 2_000_000 },
+  ]);
+  const e = refused(() => readTopology(far));
+  assert.equal(e.code, "no-room");
+  assert.equal(e.category, "model");
+  assert.match(e.message, /^team_far lies outside the area the engine works in/);
+  assertClean("no-room on read", e.message);
+});
+
+test("bounds: no placement, tidy or redraw puts an element past the engine's bounds, whatever lint says", async () => {
+  const edge = BOUND - 300;
+  // the next column would end past the bound: no room, never a team past it
+  const row = topology([
+    { id: "team_a", type: "stream-aligned", x: edge - 320, y: 200 },
+    { id: "team_b", type: "stream-aligned", x: edge, y: 200 },
+  ]);
+  const column = refused(() =>
+    pass(row, [{ team: "team_c", type: "stream-aligned" }], [{ kind: "add", id: "team_c", op: 0 }]),
+  );
+  assert.equal(column.code, "no-room");
+  assert.match(column.message, /^op 0 \(add\): no room for team_c as the next column/);
+  const hint = refused(() =>
+    pass(
+      row,
+      [{ team: "team_c", type: "complicated-subsystem" }],
+      [{ kind: "add", id: "team_c", op: 0, hint: { side: "rightOf", anchor: "team_b" } }],
+    ),
+  );
+  assert.equal(hint.code, "no-room", "a hint past the bound");
+
+  // tidy and redraw at the bound: refused no-room, or every element inside it
+  const crowded = topology([
+    { id: "team_a", type: "stream-aligned", x: edge - 200, y: BOUND - 96 },
+    { id: "team_b", type: "stream-aligned", x: edge - 100, y: BOUND - 96 },
+    { id: "team_c", type: "stream-aligned", x: edge, y: BOUND - 96 },
+  ]);
+  for (const mode of ["tidy", "redraw"] as const) {
+    for (const lint of ["block", "warn"] as const) {
+      try {
+        const out = await layout(crowded, mode, "kit/edge.tt", lint);
+        assert.ok(inside(parsed(out.text)), `${mode}, lint ${lint}: every element inside the bounds`);
+      } catch (e) {
+        assert.ok(e instanceof AppError, `${mode}, lint ${lint}: refused`);
+        assert.equal(e.code, "team-topology-edit/no-room", `${mode}, lint ${lint}: no room inside the bounds`);
+      }
+    }
+  }
+  const redrawn = await refusalOf(() => layout(crowded, "redraw"));
+  assert.equal(
+    redrawn.code,
+    "team-topology-edit/no-room",
+    "three columns from the first one's place end past the bound",
+  );
 });
 
 // ── reading and writing ─────────────────────────────────────────────────────

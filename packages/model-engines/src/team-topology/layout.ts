@@ -19,16 +19,20 @@
  *   in lanes one a platform serves last), the platforms in a row below them, the
  *   enabling teams left, the complicated-subsystem teams right, the flows above,
  *   every interaction seated again, every annotation with what it is on.
+ *
+ * No mode puts an element outside the engine's bounds (arrange.ts BOUND): it
+ * refuses `no-room` instead.
  */
 import type { InteractionEnds } from "@designiq/notations/team-topology";
 import type { TeamNode, TeamType, TtDocument } from "@miragon/team-topologies-schema-model";
 
 import { EngineRefusal, type ToolWords } from "../core/contract.ts";
-import { type Rect, RectIndex, SWEEP_TRIES } from "../kit/geometry.ts";
+import { type Rect, RectIndex, SWEEP_TRIES, within } from "../kit/geometry.ts";
 import { cut, idList } from "../kit/report.ts";
 import {
   arrangementOf,
   bottom,
+  BOUND,
   boundsOf,
   COLUMN_GAP,
   type Direction,
@@ -87,6 +91,15 @@ function partedPairs(
 const pairWords = (pair: readonly [string, string] | undefined): string =>
   pair ? ` on ${cut(pair[0])} and ${cut(pair[1])}` : "";
 const alsoWords = (others: readonly string[]): string => (others.length > 0 ? `; so would ${idList(others, 3)}` : "");
+
+/** `no-room`: `mode` would put `id` outside the engine's bounds */
+const noRoomFor = (mode: string, id: string): EngineRefusal =>
+  new EngineRefusal(
+    "no-room",
+    `${mode} finds no room for ${cut(id)} inside the area the engine works in; a person moves the teams in ${MODELER}`,
+    "model",
+    { ids: [cut(id)] },
+  );
 
 // ── repair ──────────────────────────────────────────────────────────────────
 
@@ -218,6 +231,7 @@ export function tidy(doc: TtDocument, before: ReadonlyMap<string, InteractionEnd
       t.position = columns
         ? { x: Math.round(right(h) + SIDE_GAP), y: t.position.y }
         : { x: t.position.x, y: Math.round(bottom(h) + LANE_GAP) };
+      if (!within(rectOf(t), BOUND)) throw noRoomFor("tidy", t.id);
     }
     if (first !== undefined)
       format.push(`moved ${cut(t.id)} ${columns ? "right" : "down"}, off its overlap with ${cut(first)}`);
@@ -304,6 +318,7 @@ export function redraw(doc: TtDocument, before: ReadonlyMap<string, InteractionE
   let cursor = columns ? origin.x : origin.y;
   for (const [k, t] of streams.entries()) {
     const rect = columns ? { x: cursor, y: origin.y, ...t.size } : { x: origin.x, y: cursor, ...t.size };
+    if (!within(rect, BOUND)) throw noRoomFor("redraw", t.id);
     cursor = Math.round(columns ? right(rect) + gap : bottom(rect) + gap);
     put(t.id, rect);
     say(t, `redrew ${cut(t.id)} as ${columns ? "column" : "lane"} ${k + 1}`);

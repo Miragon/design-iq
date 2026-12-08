@@ -37,7 +37,7 @@ import {
   type TtDocument,
 } from "@miragon/team-topologies-schema-model";
 
-import { type Rect, type Size, SWEEP_TRIES } from "../kit/geometry.ts";
+import { type Rect, type Size, SWEEP_TRIES, within } from "../kit/geometry.ts";
 
 /** the gap between two columns, between two lanes, beside the stream-aligned teams, and above a platform */
 export const COLUMN_GAP = 80;
@@ -48,6 +48,14 @@ export const STACK_GAP = 54;
 export const NOTE_GAP = 40;
 /** where the first stream-aligned team of a topology goes */
 export const ORIGIN = { x: 240, y: 200 } as const;
+/**
+ * The engine's bounds: every element it reads or writes lies within plus or minus
+ * this on both axes, its far edges included. The Team Topology schema model takes
+ * any finite coordinate; the engine keeps the bound the Context Map schema model
+ * sets (MAX_COORDINATE), so its arithmetic stays exact in whole units and no
+ * placement or layout runs out toward a number it cannot step past.
+ */
+export const BOUND = 1_000_000;
 
 export type Orientation = "columns" | "lanes";
 
@@ -131,6 +139,14 @@ export function arrangementOf(teams: readonly TeamNode[]): Arrangement {
   }
   const rightmost = [...streams].sort((a, b) => right(rectOf(b)) - right(rectOf(a)) || byId(a, b))[0];
   return { orientation: "columns", members: rightmost ? [rightmost] : [], gap: COLUMN_GAP };
+}
+
+/** the first element of `doc` (teams, interactions, flows, annotations, each in the file's order) outside BOUND, or undefined */
+export function outside(doc: TtDocument): string | undefined {
+  for (const list of [doc.nodes, doc.interactions, doc.flows, doc.annotations]) {
+    for (const e of list) if (!within(rectOf(e), BOUND)) return e.id;
+  }
+  return undefined;
 }
 
 /** the size a new team, interaction, flow or annotation gets: the schema model's default */
@@ -220,8 +236,8 @@ export type Direction = "right" | "left" | "down" | "up";
 /**
  * `start`, or the first slot after it toward `dir` that `hits` finds free:
  * each next slot lies `gap` past the far edge of what covered the last one,
- * at most SWEEP_TRIES slots. `swept`: whether it had to move; `past`: what
- * covered the last slot it left.
+ * at most SWEEP_TRIES slots, none past BOUND (each next slot lies further out).
+ * `swept`: whether it had to move; `past`: what covered the last slot it left.
  */
 export function stepPast<T>(
   start: Rect,
@@ -232,6 +248,7 @@ export function stepPast<T>(
   let rect = start;
   let past: T | undefined;
   for (let i = 0; i < SWEEP_TRIES; i++) {
+    if (!within(rect, BOUND)) return undefined;
     const found = hits(rect);
     if (found.length === 0) return { rect, swept: i > 0, ...(past !== undefined ? { past } : {}) };
     const far = (b: Rect): number =>
