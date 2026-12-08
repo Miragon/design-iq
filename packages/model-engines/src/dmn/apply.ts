@@ -19,7 +19,14 @@ import { EngineRefusal } from "../core/contract.ts";
 import { type AddressSpace, type Named, resolve } from "../kit/address.ts";
 import type { ParsedOp } from "../kit/ops.ts";
 import { cut, idList, joinWords, opAt, quoted } from "../kit/report.ts";
-import { type CellProblem, cellRefusal, type DecisionTableElement, literalProblems, tableProblems } from "./cells.ts";
+import {
+  type CellCode,
+  type CellProblem,
+  cellRefusal,
+  type DecisionTableElement,
+  literalProblems,
+  tableProblems,
+} from "./cells.ts";
 import { isVariableName, renameVariable } from "./feel.ts";
 import { cellId, columnId, columnPartId, ruleId } from "./ids.ts";
 import { ADD_KEYS, type AddKind, HINTS, SET_KEYS, UNSET_KEYS } from "./ops.ts";
@@ -57,18 +64,43 @@ interface Entry extends Named {
   readonly decision?: DecisionElement;
 }
 
-/** what one op touched: the cell checks look there, and a new problem is that op's */
+/** what an op changed of a column: every cell (a column added), its expression, type, allowed values or name */
+type Aspect = "added" | "expression" | "typeRef" | "allowedValues" | "name";
+
+/** what one op touched: the cell checks look there, and a new problem is the op's whose kind of change causes it */
 interface Touch {
   readonly op: number;
   readonly verb: string;
   readonly decision: string;
+  /** the rules the op added, every cell of them */
   readonly rules: Set<string>;
-  readonly columns: Set<string>;
+  /** the columns the op changed, by id, with what of each */
+  readonly columns: Map<string, Set<Aspect>>;
   /** `rule column`: one cell */
   readonly cells: Set<string>;
   hitPolicy: boolean;
   literal: boolean;
 }
+
+/** what of a column causes a cell problem of each code (cells.ts): the cells a new column writes, its type, its allowed values */
+const CELL_CAUSES: Readonly<Record<CellCode, readonly Aspect[]>> = {
+  "feel-syntax": ["added"],
+  "cell-type": ["added", "typeRef"],
+  "value-not-allowed": ["added", "allowedValues"],
+  arity: ["added"],
+  "hit-policy": ["added", "allowedValues"],
+};
+/** what of a column causes a problem of its own text (its expression, its allowed values) */
+const COLUMN_CAUSES: readonly Aspect[] = ["added", "expression", "allowedValues"];
+/** what of a column causes a decision analysis finding on one of its cells, by the finding's code */
+const FINDING_CELL_CAUSES: Readonly<Record<string, readonly Aspect[]>> = {
+  "feel-syntax": ["added"],
+  "feel-exponent": ["added"],
+  "output-empty": ["added"],
+  "output-value-not-allowed": ["added", "allowedValues"],
+};
+/** what of a column causes a decision analysis finding on the column itself (its expression) */
+const FINDING_COLUMN_CAUSES: readonly Aspect[] = ["added", "expression"];
 
 /** the moddle types of the DRG elements an op may name */
 const DRG_KINDS: Readonly<Record<string, Kind>> = {
@@ -252,7 +284,7 @@ export class DmnBatch {
         verb: op.verb,
         decision: id,
         rules: new Set(),
-        columns: new Set(),
+        columns: new Map(),
         cells: new Set(),
         hitPolicy: false,
         literal: false,
@@ -264,6 +296,14 @@ export class DmnBatch {
     if (isLiteral(table) && !this.literalsBefore.has(id)) this.literalsBefore.set(id, table.text ?? "");
     this.analysed = true;
     return t;
+  }
+
+  /** records that `op` changed `aspect` of the column `id` of `decision` */
+  private touchColumn(op: ParsedOp, decision: DecisionElement, id: string, aspect: Aspect): void {
+    const columns = this.touch(op, decision).columns;
+    let aspects = columns.get(id);
+    if (aspects === undefined) columns.set(id, (aspects = new Set()));
+    aspects.add(aspect);
   }
 
   private changed(line: string, id: string | undefined): void {
@@ -474,7 +514,7 @@ export class DmnBatch {
     const d = decision.id ?? "";
     const words = (kind === "input" ? v.label : v.name) as string;
     const id = this.take(typeof v.id === "string" ? this.freeExplicit(op, v.id) : columnId(kind, words, this.isTaken));
-    const t = this.touch(op, decision);
+    this.touchColumn(op, decision, id, "added");
     const rules = table.rule ?? [];
     let at: number;
     let count: number;
@@ -543,7 +583,6 @@ export class DmnBatch {
       el: column,
       decision,
     });
-    t.columns.add(id);
     this.alias(v.as, id);
     this.out.created.push(
       `${kind} ${cut(id)} ${quoted(name ?? "")} of decision ${cut(d)}, column ${at + 1} of ${count}`,
@@ -635,9 +674,7 @@ export class DmnBatch {
     const decision = entry.decision!;
     const c = cut(entry.id);
     const word = KIND_WORDS[entry.kind];
-    const touched = (): void => {
-      this.touch(op, decision).columns.add(entry.id);
-    };
+    const touched = (aspect: Aspect): void => this.touchColumn(op, decision, entry.id, aspect);
     if (entry.kind === "input") {
       const column = entry.el as InputClause;
       const expression = (): FeelElement =>
@@ -651,17 +688,17 @@ export class DmnBatch {
         this.changed(`input ${c}: label ${quoted(set.label)}`, entry.id);
       }
       if (typeof set.expression === "string" && set.expression !== column.inputExpression?.text) {
-        touched();
+        touched("expression");
         expression().text = set.expression;
         this.changed(`input ${c}: expression ${cut(set.expression)}`, entry.id);
       }
       if (typeof set.typeRef === "string" && set.typeRef !== column.inputExpression?.typeRef) {
-        touched();
+        touched("typeRef");
         expression().typeRef = set.typeRef;
         this.changed(`input ${c}: typeRef ${cut(set.typeRef, 40)}`, entry.id);
       }
       if (typeof set.allowedValues === "string" && set.allowedValues !== column.inputValues?.text) {
-        touched();
+        touched("allowedValues");
         (column.inputValues ??= this.moddle.create<FeelElement>("dmn:UnaryTests", {
           id: this.take(columnPartId("InputValues_", entry.id, this.isTaken)),
           text: "",
@@ -674,12 +711,12 @@ export class DmnBatch {
         this.changed(`input ${c}: label removed`, entry.id);
       }
       if (unset.includes("typeRef") && column.inputExpression?.typeRef !== undefined) {
-        touched();
+        touched("typeRef");
         delete column.inputExpression.typeRef;
         this.changed(`input ${c}: typeRef removed`, entry.id);
       }
       if (unset.includes("allowedValues") && column.inputValues !== undefined) {
-        touched();
+        touched("allowedValues");
         delete column.inputValues;
         this.changed(`input ${c}: allowed values removed`, entry.id);
       }
@@ -687,7 +724,7 @@ export class DmnBatch {
     }
     const column = entry.el as OutputClause;
     if (typeof set.name === "string" && set.name !== column.name) {
-      touched();
+      touched("name");
       column.name = set.name;
       if (column.label === undefined) (entry as { name?: string }).name = set.name;
       this.changed(`${word} ${c}: name ${quoted(set.name)}`, entry.id);
@@ -698,12 +735,12 @@ export class DmnBatch {
       this.changed(`${word} ${c}: label ${quoted(set.label)}`, entry.id);
     }
     if (typeof set.typeRef === "string" && set.typeRef !== column.typeRef) {
-      touched();
+      touched("typeRef");
       column.typeRef = set.typeRef;
       this.changed(`${word} ${c}: typeRef ${cut(set.typeRef, 40)}`, entry.id);
     }
     if (typeof set.allowedValues === "string" && set.allowedValues !== column.outputValues?.text) {
-      touched();
+      touched("allowedValues");
       (column.outputValues ??= this.moddle.create<FeelElement>("dmn:UnaryTests", {
         id: this.take(columnPartId("OutputValues_", entry.id, this.isTaken)),
         text: "",
@@ -716,12 +753,12 @@ export class DmnBatch {
       this.changed(`${word} ${c}: label removed`, entry.id);
     }
     if (unset.includes("typeRef") && column.typeRef !== undefined) {
-      touched();
+      touched("typeRef");
       delete column.typeRef;
       this.changed(`${word} ${c}: typeRef removed`, entry.id);
     }
     if (unset.includes("allowedValues") && column.outputValues !== undefined) {
-      touched();
+      touched("allowedValues");
       delete column.outputValues;
       this.changed(`${word} ${c}: allowed values removed`, entry.id);
     }
@@ -1035,22 +1072,58 @@ export class DmnBatch {
 
   // ── the cell checks ───────────────────────────────────────────────────────
 
-  /** the op a problem is: the last one that touched its cell, its rule, its column or its hit policy */
+  /** whether `t` changed what of the column `id` `causes` names */
+  private static changedColumn(t: Touch, id: string, causes: readonly Aspect[]): boolean {
+    const aspects = t.columns.get(id);
+    return aspects !== undefined && causes.some((a) => aspects.has(a));
+  }
+
+  /** whether `t` changed an output column in what `causes` names */
+  private changedOutput(t: Touch, causes: readonly Aspect[]): boolean {
+    for (const id of t.columns.keys()) {
+      if (this.index.get(id)?.kind === "output" && DmnBatch.changedColumn(t, id, causes)) return true;
+    }
+    return false;
+  }
+
+  /** whether `t` added the rule `rule` or set one of its cells */
+  private static changedRule(t: Touch, rule: string): boolean {
+    if (t.rules.has(rule)) return true;
+    for (const cell of t.cells) if (cell.startsWith(`${rule}\u0000`)) return true;
+    return false;
+  }
+
+  /** the last of `decision`'s touches that `caused` holds for, else its last touch at all */
+  private lastOf(decision: string | undefined, caused: (t: Touch) => boolean): Touch | undefined {
+    const mine = this.touches.filter((t) => decision === undefined || t.decision === decision);
+    return mine.filter(caused).at(-1) ?? mine.at(-1) ?? this.touches.at(-1);
+  }
+
+  /**
+   * The op a cell problem is: the last one whose kind of change causes it. A
+   * cell's problem is the op's that set the cell, added its rule, or changed
+   * what of its column the problem's code checks against (a new column's
+   * cells, its type for cell-type, its allowed values for value-not-allowed);
+   * a column's own text the op's that added it or set that text; the hit
+   * policy's needs the op's that set the hit policy or the aggregation,
+   * removed an output column, added one or changed its allowed values; a
+   * literal expression the op's that set it.
+   */
   private causeOf(p: CellProblem, decision: string): Touch | undefined {
     const [, a, b] = p.ids;
-    const kindOf = (id: string | undefined): Kind | undefined => (id ? this.index.get(id)?.kind : undefined);
-    const mine = this.touches.filter((t) => t.decision === decision);
-    let candidates: Touch[];
     if (a !== undefined && b !== undefined) {
-      candidates = mine.filter((t) => t.cells.has(`${a}\u0000${b}`) || t.rules.has(a) || t.columns.has(b));
-    } else if (a !== undefined && kindOf(a) === "rule") {
-      candidates = mine.filter((t) => t.rules.has(a));
-    } else if (a !== undefined) {
-      candidates = mine.filter((t) => t.columns.has(a));
-    } else {
-      candidates = mine.filter((t) => t.hitPolicy || t.literal || t.columns.size > 0);
+      return this.lastOf(
+        decision,
+        (t) => t.cells.has(`${a}\u0000${b}`) || t.rules.has(a) || DmnBatch.changedColumn(t, b, CELL_CAUSES[p.code]),
+      );
     }
-    return (candidates.length > 0 ? candidates : mine).at(-1);
+    if (a !== undefined && this.index.get(a)?.kind === "rule")
+      return this.lastOf(decision, (t) => DmnBatch.changedRule(t, a));
+    if (a !== undefined) return this.lastOf(decision, (t) => DmnBatch.changedColumn(t, a, COLUMN_CAUSES));
+    if (p.code === "hit-policy") {
+      return this.lastOf(decision, (t) => t.hitPolicy || this.changedOutput(t, CELL_CAUSES["hit-policy"]));
+    }
+    return this.lastOf(decision, (t) => t.literal);
   }
 
   /**
@@ -1069,7 +1142,7 @@ export class DmnBatch {
       let hitPolicy = false;
       for (const t of mine) {
         for (const r of t.rules) rules.add(r);
-        for (const c of t.columns) columns.add(c);
+        for (const c of t.columns.keys()) columns.add(c);
         for (const cell of t.cells) rules.add(cell.split("\u0000")[0]!);
         hitPolicy ||= t.hitPolicy;
       }
@@ -1102,26 +1175,38 @@ export class DmnBatch {
     throw cellRefusal(first.problem, first.touch ? { op: first.touch.op, verb: first.touch.verb } : undefined);
   }
 
-  /** the decision ops last touched, by decision id, for the analysis's attribution */
-  lastTouch(decision: string | undefined): { op: number; verb: string } | undefined {
-    const mine = this.touches.filter((t) => decision === undefined || t.decision === decision);
-    const t = mine.at(-1) ?? this.touches.at(-1);
-    return t ? { op: t.op, verb: t.verb } : undefined;
-  }
-
-  /** the op that last touched a rule or a column, else the decision */
+  /**
+   * The op a decision analysis finding is, by the same rule as a cell
+   * problem's (causeOf): a cell's finding the op's that set the cell, added
+   * its rule or changed what of its column the code depends on; a column's the
+   * op's that added it or set its expression; a rule's the op's that added it
+   * or set one of its cells; output-unnamed the op's that added an output
+   * column; a literal expression's the op's that set it. A finding no op's
+   * kind of change explains is the last op's that touched its decision.
+   */
   touchOf(
+    code: string,
     decision: string | undefined,
     rule: string | undefined,
     column: string | undefined,
   ): { op: number; verb: string } | undefined {
-    const mine = this.touches.filter((t) => decision === undefined || t.decision === decision);
-    const hit = mine.filter(
-      (t) =>
-        (rule !== undefined && (t.rules.has(rule) || [...t.cells].some((c) => c.startsWith(`${rule}\u0000`)))) ||
-        (column !== undefined && t.columns.has(column)),
-    );
-    const t = hit.at(-1);
-    return t ? { op: t.op, verb: t.verb } : this.lastTouch(decision);
+    let caused: (t: Touch) => boolean;
+    if (rule !== undefined && column !== undefined) {
+      const causes = FINDING_CELL_CAUSES[code] ?? [];
+      caused = (t) =>
+        t.cells.has(`${rule}\u0000${column}`) || t.rules.has(rule) || DmnBatch.changedColumn(t, column, causes);
+    } else if (column !== undefined) {
+      caused = (t) => DmnBatch.changedColumn(t, column, FINDING_COLUMN_CAUSES);
+    } else if (rule !== undefined) {
+      caused = (t) => DmnBatch.changedRule(t, rule);
+    } else if (code === "output-unnamed") {
+      caused = (t) => this.changedOutput(t, ["added"]);
+    } else if (code === "feel-syntax" || code === "feel-exponent") {
+      caused = (t) => t.literal;
+    } else {
+      caused = () => false;
+    }
+    const t = this.lastOf(decision, caused);
+    return t ? { op: t.op, verb: t.verb } : undefined;
   }
 }

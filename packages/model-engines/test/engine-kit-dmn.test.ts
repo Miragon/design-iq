@@ -670,6 +670,68 @@ test("a refusal names the op that caused it, not the last op that touched its ta
   );
 });
 
+test("a refusal names the op whose kind of change caused it, though a later op touches the same rule, column or decision", async () => {
+  const cases: [string, string, Ops, string, RegExp][] = [
+    [
+      "a broken cell, then the column's allowed values",
+      CREDIT_CANON,
+      [
+        { op: "set", id: "Rule_key_account", set: { when: { Input_order_value: "<= ((" } } },
+        { op: "set", id: "Input_order_value", set: { allowedValues: ">= 0" } },
+      ],
+      "dmn-edit/feel-syntax",
+      /^op 0 \(set\): the cell of Rule_key_account in Input_order_value is no FEEL unary test/,
+    ],
+    [
+      "a column's new type, then its label and its allowed values",
+      CREDIT_CANON,
+      [
+        { op: "set", id: "Input_segment", set: { typeRef: "number" } },
+        { op: "set", id: "Input_segment", set: { label: "Segment" } },
+        { op: "set", id: "Input_segment", set: { allowedValues: '"blocked","key-account","standard","gold"' } },
+      ],
+      "dmn-edit/cell-type",
+      /^op 0 \(set\): the cell of Rule_blocked_customer in Input_segment tests a string/,
+    ],
+    [
+      "a hit policy that needs allowed values, then an input column",
+      POSTAGE,
+      [
+        { op: "set", id: "postage", set: { hitPolicy: "PRIORITY" } },
+        { op: "add", kind: "input", decision: "postage", label: "Insured", expression: "insured" },
+      ],
+      "dmn-edit/hit-policy",
+      /^op 0 \(set\): decision postage: hit policy PRIORITY ranks the rules/,
+    ],
+    [
+      "a second output beside an unnamed one, then the input's expression",
+      TEMPLATE,
+      [
+        { op: "add", kind: "output", decision: "kit", name: "second" },
+        { op: "set", id: "Input_1", set: { expression: "amount" } },
+      ],
+      "dmn-edit/rule",
+      /^op 0 \(add\): decision kit has several output columns and not all of them are named/,
+    ],
+    [
+      "a second output beside an unnamed one, then a rule",
+      TEMPLATE,
+      [
+        { op: "add", kind: "output", decision: "kit", name: "second" },
+        { op: "add", kind: "rule", decision: "kit", annotation: "Gold" },
+      ],
+      "dmn-edit/rule",
+      /^op 0 \(add\): decision kit has several output columns and not all of them are named/,
+    ],
+  ];
+  for (const [name, text, ops, code, message] of cases) {
+    const e = await refusal(text, ops);
+    assert.equal(e.code, code, name);
+    assert.match(e.message, message, name);
+    assert.equal((e.details as { op?: number }).op, 0, name);
+  }
+});
+
 test("the analysis before and after: an added ERROR is refused as rule with the analysis's code, an added WARN reported in the engine's words with its cell cut at 120", async () => {
   const e = await refusal(TEMPLATE, [{ op: "add", kind: "output", decision: "kit", name: "second" }]);
   assert.equal(e.code, "dmn-edit/rule");

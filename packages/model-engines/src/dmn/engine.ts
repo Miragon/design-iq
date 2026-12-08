@@ -67,7 +67,7 @@ export async function runBatch(
     step("analysis after");
     for (const { finding: f, line, place } of addedFindings(before, after)) {
       if (f.severity === "ERROR") {
-        const at = batch.touchOf(place.decision, place.rule, place.column);
+        const at = batch.touchOf(f.code, place.decision, place.rule, place.column);
         const ids = [place.decision, place.rule, place.column].filter((id): id is string => id !== undefined);
         throw new EngineRefusal("rule", at ? `${opAt(at.op, at.verb)}: ${line}` : line, "model", {
           ...(at ? { op: at.op } : {}),
