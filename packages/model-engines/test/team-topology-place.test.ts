@@ -1210,6 +1210,28 @@ test("redraw widens a platform only under a column it serves as x-as-a-service (
   }
 });
 
+test("redraw widens no platform that reaches its column at its width, even where a wider one would seat it (E19 (a))", async () => {
+  // redraw draws the columns 20 apart (the gap of the last two) and team_p first in the row: it reaches team_b by
+  // 20 there, and the seat on that overlap would touch team_a. E19 (a) widens only a platform that does not reach
+  // the team, so redraw refuses as it did before, and a person widens team_p in the modeler
+  const text = topology(
+    [
+      { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
+      { id: "team_b", type: "stream-aligned", x: 560, y: 200 },
+      { id: "team_d", type: "stream-aligned", x: 820, y: 200 },
+      { id: "team_p", type: "platform", x: 520, y: 350, width: 280 },
+    ],
+    [{ id: "int_pb", mode: "x-as-a-service", x: 636, y: 284 }],
+  );
+  assert.deepEqual(pairs(parsed(text)), new Map([["int_pb", "team_b|team_p"]]));
+  const e = await refusalOf(() => layout(text, "redraw"));
+  assert.equal(e.code, "team-topology-edit/pair-broken");
+  assert.equal(
+    e.message,
+    "redraw cannot seat int_pb on team_b and team_p in the columns it draws; tidy keeps the drawing instead",
+  );
+});
+
 test("redraw puts a platform that works with columns first in its row, under them, before one that works with none", async () => {
   // team_spare lies left of the columns and works with no team; team_p works with both columns
   const text = topology(

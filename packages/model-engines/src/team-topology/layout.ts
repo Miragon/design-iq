@@ -27,11 +27,11 @@
  *   that drawing, every team at its size, would part a pair in columns where a
  *   platform serves a column (an x-as-a-service), redraw draws once more with
  *   those platforms first in their row and each widened, in width only, to the
- *   far edge of every column it serves and would not reach at its width (E19
- *   (a)), so it lies under every column it serves (and those between them); a
- *   column left of where the row puts the platform (another platform lies below
- *   it) is `pair-broken`, naming both. A drawing that parts no pair is not
- *   drawn again.
+ *   far edge of every column it serves and would not reach at its width, where
+ *   that width seats them (E19 (a)), so it lies under every column it serves
+ *   (and those between them); a column left of where the row puts the platform
+ *   (another platform lies below it) is `pair-broken`, naming both. A drawing
+ *   that parts no pair is not drawn again.
  *
  * No mode puts an element outside the engine's bounds (arrange.ts BOUND): it
  * refuses `no-room` instead.
@@ -419,7 +419,7 @@ function snapshot(doc: TtDocument): () => void {
  * redraw: the detected arrangement drawn again, ordered so the pairs face each
  * other, every team at its size. Where that drawing would part a pair, and in
  * columns a platform serves a column, it is drawn once more with the platforms
- * that serve columns first in their row and each widened to reach the columns
+ * that serve columns first in their row and each widened to seat the columns
  * it serves and would not reach at its width (`draw`); a drawing that seats
  * every pair at once is never drawn again, so it stays as it was.
  */
@@ -458,10 +458,11 @@ const cannotReach = (work: ColumnWork, platform: string, under: string | undefin
  * would not keep a pair with a column (seated, or carried along with both its
  * teams) and does not reach that column, which lies right of it, the platform
  * grows to the right, in width only, as far as the far edge of each such
- * column (E19 (a), which widens only toward a team it does not reach); a pair
- * it reaches and cannot seat (the gap below a taller column) is left to the
- * final check. A column that lies left of where the row puts the platform
- * cannot be reached: `pair-broken`, naming the platform below it.
+ * column, where that width seats every one of those pairs (E19 (a), which
+ * widens only toward a team it does not reach, to seat it); a pair it reaches
+ * and cannot seat, or one no width seats (the gap below a taller column), is
+ * left to the final check. A column that lies left of where the row puts the
+ * platform cannot be reached: `pair-broken`, naming the platform below it.
  */
 function draw(doc: TtDocument, before: ReadonlyMap<string, InteractionEnds>, widen: boolean): LayoutResult {
   const { orientation, gap } = arrangementOf(doc.nodes);
@@ -560,11 +561,15 @@ function draw(doc: TtDocument, before: ReadonlyMap<string, InteractionEnds>, wid
   for (const t of row) {
     let rect = free(t.id, { x, y: Math.round(bottom(band) + STACK_GAP), ...t.size }, "right", COLUMN_GAP);
     const far = (withColumns.get(t.id) ?? []).filter((w) => !keeps(t, rect, w)).sort(byColumn);
-    // E19 (a): only toward a column it does not reach, right of it, as place.ts widens; a column it reaches
-    // but cannot seat (the gap below a taller column) is the final check's, as no width closes that
-    const reached = [...new Set(far.map((w) => w.column))].filter((c) => boxes.get(c)!.x >= right(rect));
+    // E19 (a): only toward a column it does not reach, right of it, as place.ts widens, and only to a width that
+    // seats every pair it widens for, as place.ts seats the x-as-a-service it widened for or refuses; a column
+    // it reaches but cannot seat, or one no width seats (the gap below a taller column), is the final check's
+    let reached = [...new Set(far.map((w) => w.column))].filter((c) => boxes.get(c)!.x >= right(rect));
     if (reached.length > 0) {
-      rect = { ...rect, width: Math.max(...reached.map((c) => right(boxes.get(c)!))) - rect.x };
+      const wide = { ...rect, width: Math.max(...reached.map((c) => right(boxes.get(c)!))) - rect.x };
+      const seats = far.filter((w) => reached.includes(w.column)).every((w) => keeps(t, wide, w));
+      if (seats) rect = wide;
+      else reached = [];
     }
     for (const w of far) {
       const column = boxes.get(w.column)!;

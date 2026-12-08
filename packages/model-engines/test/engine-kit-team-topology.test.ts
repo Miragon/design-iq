@@ -632,6 +632,22 @@ test("redraw widens no platform that reaches its column already: a seat the gap 
   assertClean("the gap refusal", shownOf(e));
 });
 
+test("redraw widens no platform whose width would not seat the column it serves: the gap below a taller column stays refused", async () => {
+  // the corridor fixture with Process Excellence as a column (120 by 200): the platform does not reach Customer
+  // Experience at its width, and widened under it, it would still lie further below it than an x-as-a-service reaches
+  const corridor = read("../../notations/test/fixtures/team-topology.corridor.tt");
+  const tall = await apply(corridor, [{ op: "retype", id: "team-process-excellence", kind: "stream-aligned" }]);
+  const e = await refusalOf(() => laid(tall.text, "redraw"));
+  assert.equal(e.code, "team-topology-edit/pair-broken");
+  assert.equal(
+    e.message,
+    "redraw cannot seat int-payments-cx on team-customer-experience and team-payments-platform in the columns it " +
+      "draws; tidy keeps the drawing instead",
+    "refused as before: a width that seats no pair is no widening",
+  );
+  assertClean("the widening that seats nothing", shownOf(e));
+});
+
 /**
  * Seeded random topologies the operations build, from the template, two columns
  * and sample.tt: columns, platforms, x-as-a-service from a platform to a column
