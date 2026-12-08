@@ -893,13 +893,20 @@ test("edit_model on a Team Topology through the shipped engine: the N4 request, 
     assert.equal(laid.isError, false, `layout_model ${mode}: answered`);
     assert.equal(laid.structured?.notation, "team-topology", `layout_model ${mode}: the notation`);
   }
-  // redraw draws the columns anew, every team at its size: the platform the request widened has no
-  // place under all its columns there, so the new x-as-a-service has no seat, and redraw says so (3.5)
+  // redraw draws the columns anew, every team at its size: the platform the request widened would reach
+  // two of its three columns there, so redraw widens it under the third, every interaction seated (3.5)
   const laidOut = disk(path);
   const redraw = await plugin.call("layout_model", { path, mode: "redraw" });
-  assert.equal(redraw.structured?.code, "team-topology-edit/pair-broken", "layout_model redraw: refused");
-  assert.match(redraw.text, /^redraw cannot seat int_platform_\w+ on team_\w+ and team_platform /, "and why");
-  assert.equal(disk(path), laidOut, "layout_model redraw: nothing written");
+  assert.equal(redraw.isError, false, "layout_model redraw: answered");
+  assert.equal(redraw.structured?.notation, "team-topology", "layout_model redraw: the notation");
+  const drawing = (redraw.structured as { drawing: string[] }).drawing;
+  assert.ok(drawing.includes("widened team_platform to reach team_checkout"), "layout_model redraw: widened, said");
+  assert.notEqual(disk(path), laidOut, "layout_model redraw: written");
+  assert.match(disk(path), /"x-designiq-test"/, "layout_model redraw: a foreign field survives");
+  const redrawn = disk(path);
+  const again = await plugin.call("layout_model", { path, mode: "redraw" });
+  assert.equal(again.isError, false, "layout_model redraw again: answered");
+  assert.equal(disk(path), redrawn, "layout_model redraw again: a redraw of the redraw changes nothing");
 });
 
 test("edit_model on a Value Chain through the shipped engine: N3's step and org unit, a splice, refusals, every layout", async () => {

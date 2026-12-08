@@ -1,8 +1,9 @@
 /**
  * The Team Topology layout modes (docs/local-designiq-phase-2.md, 3.5): what
- * `layout_model` does to a topology. No mode resizes a team, and after each
- * one every interaction connects the teams it connected, in the same order, or
- * the mode refuses `pair-broken` naming the first it would part. Pure.
+ * `layout_model` does to a topology. No mode resizes a team but a platform
+ * redraw widens, and after each one every interaction connects the teams it
+ * connected, in the same order, or the mode refuses `pair-broken` naming the
+ * first it would part. Pure.
  *
  * - **repair** moves no team: it re-seats every seated or corridor interaction
  *   on its pair by the measured rule (arrange.ts seatOf), where the seat lies on
@@ -22,17 +23,25 @@
  *   enabling team works with first, one with a complicated-subsystem team last;
  *   in lanes one a platform serves last), the platforms in a row below them, the
  *   enabling teams left, the complicated-subsystem teams right, the flows above,
- *   every interaction seated again, every annotation with what it is on.
+ *   every interaction seated again, every annotation with what it is on. Where
+ *   that drawing, every team at its size, would part a pair in columns where a
+ *   platform serves a column (an x-as-a-service), redraw draws once more with
+ *   those platforms first in their row and each widened, in width only, to the
+ *   far edge of every column it serves and would not reach at its width, where
+ *   that width seats them (E19 (a)), so it lies under every column it serves
+ *   (and those between them); a column left of where the row puts the platform
+ *   (another platform lies below it) is `pair-broken`, naming both. A drawing
+ *   that parts no pair is not drawn again.
  *
  * No mode puts an element outside the engine's bounds (arrange.ts BOUND): it
  * refuses `no-room` instead.
  */
-import type { InteractionEnds } from "@designiq/notations/team-topology";
+import type { Arrangement, InteractionEnds } from "@designiq/notations/team-topology";
 import type { TeamNode, TeamType, TtDocument } from "@miragon/team-topologies-schema-model";
 
 import { EngineRefusal, type ToolWords } from "../core/contract.ts";
-import { overlaps, type Rect, RectIndex, SWEEP_TRIES, within } from "../kit/geometry.ts";
-import { cut, idList } from "../kit/report.ts";
+import { overlaps, type Rect, RectIndex, type Size, SWEEP_TRIES, within } from "../kit/geometry.ts";
+import { cut, idList, joinWords } from "../kit/report.ts";
 import {
   arrangementOf,
   bottom,
@@ -360,8 +369,102 @@ export function tidy(doc: TtDocument, before: ReadonlyMap<string, InteractionEnd
 
 // ── redraw ──────────────────────────────────────────────────────────────────
 
-/** redraw: the detected arrangement drawn again, ordered so the pairs face each other */
+/** an x-as-a-service from a platform to the column above it, as the ends before the mode read it */
+interface ColumnWork {
+  readonly interaction: string;
+  readonly column: string;
+  readonly size: Size;
+  readonly arrangement: Arrangement | undefined;
+}
+
+/**
+ * Each platform's x-as-a-service interactions with the stream-aligned teams
+ * above it (the column first in their ends, the platform second, not side by
+ * side), by the platform's id, in the order of the interactions' ids: the
+ * columns it serves, toward which E19 (a) widens a platform, and no other
+ * interaction (a collaboration or a facilitating one widens nothing)
+ */
+function columnWorks(doc: TtDocument, before: ReadonlyMap<string, InteractionEnds>): Map<string, ColumnWork[]> {
+  const typeOf = new Map(doc.nodes.map((t) => [t.id, t.type]));
+  const served = new Map(doc.interactions.filter((i) => i.mode === "x-as-a-service").map((i) => [i.id, i.size]));
+  const out = new Map<string, ColumnWork[]>();
+  for (const id of [...before.keys()].sort(byIdOrder)) {
+    const e = before.get(id)!;
+    const size = served.get(id);
+    if (e.between === undefined || e.arrangement === "side-by-side" || size === undefined) continue;
+    const [column, platform] = e.between;
+    if (typeOf.get(column) !== "stream-aligned" || typeOf.get(platform) !== "platform") continue;
+    const list = out.get(platform) ?? [];
+    list.push({ interaction: id, column, size, arrangement: e.arrangement });
+    out.set(platform, list);
+  }
+  return out;
+}
+
+/** every element's position and size, as references: no mode changes one in place, so they bring the element back */
+function snapshot(doc: TtDocument): () => void {
+  const kept: [{ position: { x: number; y: number }; size: Size }, { x: number; y: number }, Size][] = [];
+  for (const list of [doc.nodes, doc.interactions, doc.flows, doc.annotations]) {
+    for (const e of list) kept.push([e, e.position, e.size]);
+  }
+  return () => {
+    for (const [e, position, size] of kept) {
+      e.position = position;
+      e.size = size;
+    }
+  };
+}
+
+/**
+ * redraw: the detected arrangement drawn again, ordered so the pairs face each
+ * other, every team at its size. Where that drawing would part a pair, and in
+ * columns a platform serves a column, it is drawn once more with the platforms
+ * that serve columns first in their row and each widened to seat the columns
+ * it serves and would not reach at its width (`draw`); a drawing that seats
+ * every pair at once is never drawn again, so it stays as it was.
+ */
 export function redraw(doc: TtDocument, before: ReadonlyMap<string, InteractionEnds>): LayoutResult {
+  const restore = snapshot(doc);
+  try {
+    return draw(doc, before, false);
+  } catch (e) {
+    if (!(e instanceof EngineRefusal) || e.code !== "pair-broken") throw e;
+    restore();
+    if (arrangementOf(doc.nodes).orientation !== "columns" || columnWorks(doc, before).size === 0) throw e;
+    return draw(doc, before, true);
+  }
+}
+
+/**
+ * `pair-broken`: `platform` cannot grow under `work`'s column, which lies left
+ * of where the row puts it; `under`: the platform that lies below that column
+ */
+const cannotReach = (work: ColumnWork, platform: string, under: string | undefined): EngineRefusal =>
+  new EngineRefusal(
+    "pair-broken",
+    `redraw cannot seat ${cut(work.interaction)} on ${cut(work.column)} and ${cut(platform)}: ` +
+      (under !== undefined
+        ? `${cut(under)} lies below ${cut(work.column)} in the row of platforms, so ${cut(platform)} cannot reach it`
+        : `the platforms before ${cut(platform)} in its row leave it no room below ${cut(work.column)}`) +
+      `; a person moves the platforms in ${MODELER}; tidy keeps the drawing instead`,
+    "model",
+    { ids: [work.interaction, work.column, platform, ...(under !== undefined ? [under] : [])].map((id) => cut(id)) },
+  );
+
+/**
+ * One drawing of redraw (see the header). `widen`, in columns: the platforms
+ * that serve columns come first in their row, in the order of the first column
+ * each serves. Where a platform's place in the row, at its width,
+ * would not keep a pair with a column (seated, or carried along with both its
+ * teams) and does not reach that column, which lies right of it, the platform
+ * grows to the right, in width only, as far as the far edge of each such
+ * column, where that width seats every one of those pairs (E19 (a), which
+ * widens only toward a team it does not reach, to seat it); a pair it reaches
+ * and cannot seat, or one no width seats (the gap below a taller column), is
+ * left to the final check. A column that lies left of where the row puts the
+ * platform cannot be reached: `pair-broken`, naming the platform below it.
+ */
+function draw(doc: TtDocument, before: ReadonlyMap<string, InteractionEnds>, widen: boolean): LayoutResult {
   const { orientation, gap } = arrangementOf(doc.nodes);
   const columns = orientation === "columns";
   const was = new Map<string, Rect>();
@@ -431,12 +534,57 @@ export function redraw(doc: TtDocument, before: ReadonlyMap<string, InteractionE
     a.position.y - b.position.y || a.position.x - b.position.x || byId(a, b);
 
   // the platforms in a row below them, left-aligned with the first column
+  const withColumns = widen && columns ? columnWorks(doc, before) : new Map<string, ColumnWork[]>();
+  const columnAt = new Map(streams.map((t, k) => [t.id, k]));
+  const byColumn = (a: ColumnWork, b: ColumnWork): number =>
+    columnAt.get(a.column)! - columnAt.get(b.column)! || byIdOrder(a.interaction, b.interaction);
+  /** the first column each platform serves, in the order they are drawn; none: after every one that does */
+  const firstColumn = new Map(
+    [...withColumns].map(([id, list]) => [id, Math.min(...list.map((w) => columnAt.get(w.column)!))] as const),
+  );
+  const row = ofType("platform").sort((a, b) => {
+    const [fa, fb] = [firstColumn.get(a.id) ?? Infinity, firstColumn.get(b.id) ?? Infinity];
+    return fa === fb ? byPlace(a, b) : fa - fb;
+  });
+  /** whether `t` at `rect` keeps `w`: seated on its seat, or carried along because the column moved as `t` did */
+  const keeps = (t: TeamNode, rect: Rect, w: ColumnWork): boolean => {
+    const column = boxes.get(w.column)!;
+    const [wasColumn, wasPlatform] = [was.get(w.column)!, was.get(t.id)!];
+    const alike =
+      column.x - wasColumn.x === rect.x - wasPlatform.x && column.y - wasColumn.y === rect.y - wasPlatform.y;
+    if (alike) return true;
+    const teamsAt = (r: Rect): string[] => [...placed.all(r).map((h) => h.value), ...(overlaps(r, rect) ? [t.id] : [])];
+    return seatOn({ id: w.column, box: column }, { id: t.id, box: rect }, w.size, teamsAt, w.arrangement).ok;
+  };
+  const laid: { id: string; rect: Rect }[] = [];
   let x = Math.round(band.x);
-  for (const t of ofType("platform").sort(byPlace)) {
-    const rect = free(t.id, { x, y: Math.round(bottom(band) + STACK_GAP), ...t.size }, "right", COLUMN_GAP);
+  for (const t of row) {
+    let rect = free(t.id, { x, y: Math.round(bottom(band) + STACK_GAP), ...t.size }, "right", COLUMN_GAP);
+    const far = (withColumns.get(t.id) ?? []).filter((w) => !keeps(t, rect, w)).sort(byColumn);
+    // E19 (a): only toward a column it does not reach, right of it, as place.ts widens, and only to a width that
+    // seats every pair it widens for, as place.ts seats the x-as-a-service it widened for or refuses; a column
+    // it reaches but cannot seat, or one no width seats (the gap below a taller column), is the final check's
+    let reached = [...new Set(far.map((w) => w.column))].filter((c) => boxes.get(c)!.x >= right(rect));
+    if (reached.length > 0) {
+      const wide = { ...rect, width: Math.max(...reached.map((c) => right(boxes.get(c)!))) - rect.x };
+      const seats = far.filter((w) => reached.includes(w.column)).every((w) => keeps(t, wide, w));
+      if (seats) rect = wide;
+      else reached = [];
+    }
+    for (const w of far) {
+      const column = boxes.get(w.column)!;
+      if (right(column) > rect.x || keeps(t, rect, w)) continue;
+      throw cannotReach(w, t.id, laid.find((q) => q.rect.x < right(column) && column.x < right(q.rect))?.id);
+    }
     x = Math.round(right(rect) + COLUMN_GAP);
     put(t.id, rect);
+    laid.push({ id: t.id, rect });
     say(t, `redrew ${cut(t.id)} below the stream-aligned teams`);
+    if (reached.length > 0) {
+      format.push(
+        `widened ${cut(t.id)} to reach ${reached.length <= 3 ? joinWords(reached.map((c) => cut(c))) : idList(reached, 3)}`,
+      );
+    }
   }
   const middle = (h: number): number => Math.round(band.y + band.height / 2 - h / 2);
   // the enabling teams left of them (beside the first lane in lanes), the complicated-subsystem teams right
@@ -459,7 +607,12 @@ export function redraw(doc: TtDocument, before: ReadonlyMap<string, InteractionE
     put(t.id, rect);
     say(t, `redrew ${cut(t.id)} right of the stream-aligned teams`);
   }
-  for (const t of doc.nodes) moveTo(t, boxes.get(t.id) ?? rectOf(t));
+  for (const t of doc.nodes) {
+    const box = boxes.get(t.id) ?? rectOf(t);
+    moveTo(t, box);
+    // a platform redraw widened (only when `widen`)
+    if (box.width !== t.size.width) t.size = { width: box.width, height: t.size.height };
+  }
 
   // the flows above the teams, left-aligned with the leftmost one
   const teamsBox = boundsOf(doc.nodes.map(rectOf)) ?? band;

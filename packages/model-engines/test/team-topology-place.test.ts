@@ -13,14 +13,17 @@
  *   online-shop.tt byte-identical; the N4 golden of 4.4 under E19 (a).
  * - The rules: the arrangement (columns, lanes, columns for a new file), a new
  *   team's place by type, hints, pushes never through a seated pair, a move's
- *   seated interactions, the connect refusals, E19 (a)'s limits.
+ *   seated interactions, the connect refusals, E19 (a)'s limits, and redraw's
+ *   platforms: first in their row, widened under the columns they serve, a
+ *   refusal naming the platform below a column another one cannot reach.
  * - The bounds: a file with an element outside them is no-room at once, and
  *   nothing the engine places or lays out goes past them.
  * - The hard rule: no line or refusal carries a coordinate, a canary, or an id
  *   the outline cuts beyond what it shows.
  * - K13: on topologies near 8 MB, each gated and timed: a placement with E19's
  *   widening and a push, a refusal that searches its hint, tidy and repair with
- *   work in every block, redraw drawing a whole topology and refusing one.
+ *   work in every block, redraw drawing a whole topology, widening every block's
+ *   platform (drawn twice) and refusing one.
  *
  * A failing assertion names the fixture, the request or the id, never a canary.
  */
@@ -311,7 +314,7 @@ test("K-TT: repair leaves sample.tt, ride-hailing.tt and online-shop.tt byte-ide
   }
 });
 
-test("K-TT: every layout mode keeps every pair of every fixture, resizes no team and names what moved", async () => {
+test("K-TT: every layout mode keeps every pair of every fixture, resizes no team but a platform redraw widens, and names what moved", async () => {
   for (const f of FIXTURES) {
     const before = parsed(f.text);
     for (const mode of MODES) {
@@ -328,7 +331,10 @@ test("K-TT: every layout mode keeps every pair of every fixture, resizes no team
       assert.deepEqual(pairs(after), pairs(before), `${mode} on ${f.name}: every interaction keeps its pair`);
       for (const t of after.nodes) {
         const was = before.nodes.find((n) => n.id === t.id)!;
-        assert.deepEqual(t.size, was.size, `${mode} on ${f.name}: ${t.id} keeps its size`);
+        // redraw widens a platform, never narrower, to reach a column it serves (the corridor fixture's)
+        const widened = mode === "redraw" && t.type === "platform" && t.size.width > was.size.width;
+        const size = widened ? { ...t.size, width: was.size.width } : t.size;
+        assert.deepEqual(size, was.size, `${mode} on ${f.name}: ${t.id} keeps its size`);
       }
       const added = [...teamOverlaps(after)].filter((p) => !teamOverlaps(before).has(p));
       assert.deepEqual(added, [], `${mode} on ${f.name}: no overlap of teams added`);
@@ -1142,6 +1148,243 @@ test("redraw refuses naming the pairs it cannot seat in the arrangement", async 
   assert.match(e.message, /^redraw cannot seat int_ac on team_a and team_c/);
 });
 
+test("redraw widens a platform under a column it serves that its own width does not reach: the corridor fixture", async () => {
+  const text = FIXTURES.find((f) => f.name === "team-topology.corridor.tt")!.text;
+  const before = parsed(text);
+  assert.equal(endsOf(before).get("int-payments-cx")?.seating, "corridor", "the platform only touches the column");
+  const out = await layout(text, "redraw", "kit/team-topology.corridor.tt", "warn");
+  const doc = parsed(out.text);
+  const at = boxes(doc);
+  assert.deepEqual(
+    at.get("team-payments-platform"),
+    { x: 320, y: 260, width: 620, height: 130 },
+    "54 below the columns, from the first column to the far edge of customer experience",
+  );
+  assert.deepEqual(at.get("int-payments-cx"), { x: 776, y: 194, width: 88, height: 78 }, "on its seat");
+  assert.ok(out.report.format?.includes("widened team-payments-platform to reach team-customer-experience"));
+  assert.deepEqual(pairs(doc), pairs(before), "every pair kept");
+  for (const [id, e] of endsOf(doc)) assert.equal(e.seating, "seated", `${id} seated`);
+  assert.deepEqual(teamOverlaps(doc), new Set(), "no team on another");
+  assertNamed("redraw on the corridor fixture", before, doc, out.report.format ?? []);
+  assert.equal((await layout(out.text, "redraw")).unchanged, true, "a redraw of the redraw changes nothing");
+});
+
+test("redraw widens a platform only under a column it serves as x-as-a-service (E19 (a)): a collaboration or a facilitating one stays refused", async () => {
+  // redraw draws the columns 560 apart (the gap of the last two): team_p, 560 wide, then reaches team_a alone
+  for (const mode of ["x-as-a-service", "collaboration", "facilitating"] as const) {
+    const size = { collaboration: [112, 72], "x-as-a-service": [88, 78], facilitating: [84, 84] }[mode];
+    const at = (cx: number) => ({ mode, x: cx - size[0]! / 2, y: 323 - size[1]! / 2 });
+    const text = topology(
+      [
+        { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
+        { id: "team_b", type: "stream-aligned", x: 560, y: 200 },
+        { id: "team_c", type: "stream-aligned", x: 1360, y: 200 },
+        { id: "team_p", type: "platform", x: 240, y: 350, width: 560 },
+      ],
+      [
+        { id: "int_pa", ...at(360) },
+        { id: "int_pb", ...at(680) },
+      ],
+    );
+    assert.deepEqual(
+      pairs(parsed(text)),
+      new Map([
+        ["int_pa", "team_a|team_p"],
+        ["int_pb", "team_b|team_p"],
+      ]),
+      `${mode}: both seated on the platform`,
+    );
+    if (mode === "x-as-a-service") {
+      const out = await layout(text, "redraw");
+      assert.ok(out.report.format?.includes("widened team_p to reach team_b"), "x-as-a-service: widened");
+      assert.deepEqual(pairs(parsed(out.text)), pairs(parsed(text)), "x-as-a-service: every pair kept");
+      continue;
+    }
+    const e = await refusalOf(() => layout(text, "redraw"));
+    assert.equal(e.code, "team-topology-edit/pair-broken", `${mode}: refused`);
+    assert.equal(
+      e.message,
+      "redraw cannot seat int_pb on team_b and team_p in the columns it draws; tidy keeps the drawing instead",
+      `${mode}: refused as before, no platform widened`,
+    );
+  }
+});
+
+test("redraw widens no platform that reaches its column at its width, even where a wider one would seat it (E19 (a))", async () => {
+  // redraw draws the columns 20 apart (the gap of the last two) and team_p first in the row: it reaches team_b by
+  // 20 there, and the seat on that overlap would touch team_a. E19 (a) widens only a platform that does not reach
+  // the team, so redraw refuses as it did before, and a person widens team_p in the modeler
+  const text = topology(
+    [
+      { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
+      { id: "team_b", type: "stream-aligned", x: 560, y: 200 },
+      { id: "team_d", type: "stream-aligned", x: 820, y: 200 },
+      { id: "team_p", type: "platform", x: 520, y: 350, width: 280 },
+    ],
+    [{ id: "int_pb", mode: "x-as-a-service", x: 636, y: 284 }],
+  );
+  assert.deepEqual(pairs(parsed(text)), new Map([["int_pb", "team_b|team_p"]]));
+  const e = await refusalOf(() => layout(text, "redraw"));
+  assert.equal(e.code, "team-topology-edit/pair-broken");
+  assert.equal(
+    e.message,
+    "redraw cannot seat int_pb on team_b and team_p in the columns it draws; tidy keeps the drawing instead",
+  );
+});
+
+test("redraw puts a platform that serves columns first in its row, under them, before one that serves none", async () => {
+  // team_spare lies left of the columns and serves no team; team_p serves both columns
+  const text = topology(
+    [
+      { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
+      { id: "team_b", type: "stream-aligned", x: 560, y: 200 },
+      { id: "team_spare", type: "platform", x: -300, y: 350 },
+      { id: "team_p", type: "platform", x: 240, y: 350, width: 560 },
+    ],
+    [
+      { id: "int_pa", mode: "x-as-a-service", x: 316, y: 284 },
+      { id: "int_pb", mode: "x-as-a-service", x: 636, y: 284 },
+    ],
+  );
+  assert.deepEqual(
+    pairs(parsed(text)),
+    new Map([
+      ["int_pa", "team_a|team_p"],
+      ["int_pb", "team_b|team_p"],
+    ]),
+  );
+  const out = await layout(text, "redraw");
+  const at = boxes(parsed(out.text));
+  assert.deepEqual(at.get("team_p"), { x: 240, y: 350, width: 560, height: 130 }, "where it was, its own size");
+  assert.deepEqual(at.get("team_spare"), { x: 880, y: 350, width: 380, height: 130 }, "after it in the row");
+  assert.deepEqual(out.report.format, ["redrew team_spare below the stream-aligned teams"]);
+  assert.equal((await layout(out.text, "redraw")).unchanged, true, "a redraw of the redraw changes nothing");
+});
+
+test("redraw draws a topology whose drawing at every team's size seats every pair once: the row of platforms keeps its order and widths", async () => {
+  // team_spare comes first in the row by its place and serves no column; team_p serves team_b. The drawing at
+  // every team's size seats int_pb, so redraw keeps it: the widened drawing would put team_p first and widen it
+  const text = topology(
+    [
+      { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
+      { id: "team_b", type: "stream-aligned", x: 560, y: 200 },
+      { id: "team_spare", type: "platform", x: 240, y: 350, width: 240 },
+      { id: "team_p", type: "platform", x: 560, y: 350, width: 240 },
+    ],
+    [{ id: "int_pb", mode: "x-as-a-service", x: 636, y: 285 }],
+  );
+  assert.deepEqual(pairs(parsed(text)), new Map([["int_pb", "team_b|team_p"]]));
+  const out = await layout(text, "redraw");
+  assert.deepEqual(out.report.format, ["re-seated int_pb on team_b and team_p"], "only the glyph one off its seat");
+  const at = boxes(parsed(out.text));
+  assert.deepEqual(at.get("team_spare"), { x: 240, y: 350, width: 240, height: 130 }, "first in the row, as it was");
+  assert.deepEqual(at.get("team_p"), { x: 560, y: 350, width: 240, height: 130 }, "second, at its own width");
+  assert.deepEqual(at.get("int_pb"), { x: 636, y: 284, width: 88, height: 78 }, "on its seat");
+});
+
+test("redraw never narrows a platform: one that reaches its column and cannot seat it keeps its width beside one it widens", async () => {
+  // team_t and team_d (200 high) make the row of columns taller than team_a, so team_p, under team_a and wider,
+  // lies further below it than an x-as-a-service reaches: int_pa stays in the corridor, as it was. team_q does
+  // not reach team_d in the row, so redraw widens it, and team_p keeps its width beside it
+  const text = topology(
+    [
+      { id: "team_t", type: "stream-aligned", x: 240, y: 200, height: 200 },
+      { id: "team_a", type: "stream-aligned", x: 860, y: 200 },
+      { id: "team_d", type: "stream-aligned", x: 1500, y: 200, height: 200 },
+      { id: "team_p", type: "platform", x: 240, y: 454, width: 920 },
+      { id: "team_q", type: "platform", x: 1500, y: 454, width: 200 },
+    ],
+    [
+      { id: "int_pa", mode: "x-as-a-service", x: 936, y: 336 },
+      { id: "int_qd", mode: "x-as-a-service", x: 1556, y: 388 },
+    ],
+  );
+  const before = parsed(text);
+  assert.equal(endsOf(before).get("int_pa")?.seating, "corridor", "int_pa floats between team_a and team_p");
+  const out = await layout(text, "redraw");
+  assert.deepEqual(out.report.format, [
+    "redrew team_a as column 2",
+    "redrew team_d as column 3",
+    "redrew team_q below the stream-aligned teams",
+    "widened team_q to reach team_d",
+    "re-seated int_qd on team_d and team_q",
+  ]);
+  const at = boxes(parsed(out.text));
+  assert.deepEqual(at.get("team_p"), { x: 240, y: 454, width: 920, height: 130 }, "team_p at its own width");
+  assert.deepEqual(at.get("team_q"), { x: 1240, y: 454, width: 520, height: 130 }, "team_q under team_d");
+  assert.deepEqual(pairs(parsed(out.text)), pairs(before), "every pair kept");
+});
+
+test("redraw widens no platform for a pair that moves with both its teams: team_p touches team_c2, int_pc2 stays on both", async () => {
+  // team_q does not reach team_d in the drawing at every team's size, so redraw draws again; team_p and team_c2
+  // stay where they are there, so int_pc2, on both across the edges they touch, keeps its pair as it stands
+  const text = topology(
+    [
+      { id: "team_c1", type: "stream-aligned", x: 240, y: 200 },
+      { id: "team_c2", type: "stream-aligned", x: 560, y: 200 },
+      { id: "team_d", type: "stream-aligned", x: 880, y: 200 },
+      { id: "team_p", type: "platform", x: 240, y: 350, width: 320 },
+      { id: "team_q", type: "platform", x: 880, y: 350, width: 200 },
+    ],
+    [
+      { id: "int_pc1", mode: "x-as-a-service", x: 316, y: 284 },
+      { id: "int_pc2", mode: "x-as-a-service", x: 516, y: 284 },
+      { id: "int_qd", mode: "x-as-a-service", x: 936, y: 284 },
+    ],
+  );
+  const before = parsed(text);
+  assert.equal(pairs(before).get("int_pc2"), "team_c2|team_p");
+  const out = await layout(text, "redraw");
+  assert.deepEqual(out.report.format, [
+    "redrew team_q below the stream-aligned teams",
+    "widened team_q to reach team_d",
+    "re-seated int_qd on team_d and team_q",
+  ]);
+  const at = boxes(parsed(out.text));
+  assert.deepEqual(at.get("team_p"), { x: 240, y: 350, width: 320, height: 130 }, "team_p as it was");
+  assert.deepEqual(at.get("int_pc2"), { x: 516, y: 284, width: 88, height: 78 }, "int_pc2 as it was");
+  assert.deepEqual(pairs(parsed(out.text)), pairs(before), "every pair kept");
+});
+
+test("redraw refuses, naming why, a platform whose column lies left of where the row puts it, under another platform", async () => {
+  // team_p serves team_a and team_c; team_q serves team_b. Redraw puts team_c (Fraud's partner) last, so
+  // team_b comes between team_a and team_c, and team_p, widened under both, lies below team_b as well
+  const text = topology(
+    [
+      { id: "team_a", type: "stream-aligned", x: 240, y: 202 },
+      { id: "team_c", type: "stream-aligned", x: 560, y: 202 },
+      { id: "team_f", type: "complicated-subsystem", x: 860, y: 175 },
+      { id: "team_b", type: "stream-aligned", x: 1090, y: 202 },
+      { id: "team_p", type: "platform", x: 240, y: 352, width: 560, height: 110 },
+      { id: "team_q", type: "platform", x: 1090, y: 352, height: 110 },
+    ],
+    [
+      { id: "int_pa", mode: "x-as-a-service", x: 316, y: 286 },
+      { id: "int_pc", mode: "x-as-a-service", x: 636, y: 286 },
+      { id: "int_cf", mode: "collaboration", x: 774, y: 214 },
+      { id: "int_qb", mode: "x-as-a-service", x: 1166, y: 286 },
+    ],
+  );
+  assert.deepEqual(
+    pairs(parsed(text)),
+    new Map([
+      ["int_pa", "team_a|team_p"],
+      ["int_pc", "team_c|team_p"],
+      ["int_cf", "team_c|team_f"],
+      ["int_qb", "team_b|team_q"],
+    ]),
+  );
+  const e = await refusalOf(() => layout(text, "redraw"));
+  assert.equal(e.code, "team-topology-edit/pair-broken");
+  assert.equal(
+    e.message,
+    "redraw cannot seat int_qb on team_b and team_q: team_p lies below team_b in the row of platforms, so team_q " +
+      "cannot reach it; a person moves the platforms in the Team Topology modeler; tidy keeps the drawing instead",
+  );
+  assert.deepEqual((e.details as { ids?: string[] }).ids, ["int_qb", "team_b", "team_q", "team_p"]);
+  assertClean("the platform refusal", `${e.code}\n${e.message}\n${JSON.stringify(e.details ?? {})}`);
+});
+
 test("repair re-seats an interaction off its seat, leaves one it cannot seat with a note, and moves no team", async () => {
   const corridor = topology(
     [
@@ -1622,6 +1865,65 @@ function drawable(): string {
   });
 }
 
+/** the blocks of the topology spread() builds: its columns, at the gap redraw reads, stay inside the bounds */
+const SPREAD_BLOCKS = 900;
+
+/**
+ * A topology near KIT_MAX_DOC_BYTES whose platforms redraw widens: one row of
+ * blocks, each three columns 20 apart over a platform that reaches all three at
+ * its own width, an x-as-a-service to each and a note below the platform; one
+ * more column 80 right of the last block. Redraw draws every column at the gap
+ * of the last two (80), so each platform reaches two of its columns at its own
+ * width: the first drawing parts a pair in every block, the second widens every
+ * platform under its third column. The descriptions bring it near the cap.
+ */
+function spread(): string {
+  return filled((words) => {
+    const doc = largeDoc();
+    const description = "Owns its stream of change end to end. ".repeat(words);
+    for (let c = 0; c < SPREAD_BLOCKS; c++) {
+      const at = (x: number, y: number, width: number, height: number) => ({
+        position: { x: c * 780 + x, y },
+        size: { width, height },
+      });
+      const column = (k: number) => ({
+        id: `team_c${k}_${c}`,
+        type: "stream-aligned",
+        label: `Column ${k} ${c}`,
+        ...at(240 + (k - 1) * 260, 202, 240, 96),
+        description,
+      });
+      doc.nodes.push(column(1), column(2), column(3), {
+        id: `team_p_${c}`,
+        type: "platform",
+        label: `Platform ${c}`,
+        ...at(240, 352, 600, 110),
+        description,
+      });
+      doc.interactions.push(
+        { id: `int_p1_${c}`, mode: "x-as-a-service", ...at(316, 286, 88, 78) },
+        { id: `int_p2_${c}`, mode: "x-as-a-service", ...at(576, 286, 88, 78) },
+        { id: `int_p3_${c}`, mode: "x-as-a-service", ...at(756, 286, 88, 78) },
+      );
+      doc.annotations.push({
+        id: `ann_${c}`,
+        text: "Self-service until the API is stable",
+        ...at(240, 502, 200, 64),
+        attachedTo: `team_p_${c}`,
+      });
+    }
+    doc.nodes.push({
+      id: "team_last",
+      type: "stream-aligned",
+      label: "Last",
+      position: { x: (SPREAD_BLOCKS - 1) * 780 + 1080, y: 202 },
+      size: { width: 240, height: 96 },
+      description,
+    });
+    return serializeDocument(doc);
+  });
+}
+
 /** an engine that applies a placement batch as the operations will: `fresh` added at their default size, then the pass */
 function placing(fresh: readonly Fresh[], requests: readonly PlaceRequest[]): ModelEngine {
   return {
@@ -1760,6 +2062,26 @@ test("K13 timings: a placement, a refusal that tries every hint, and the layouts
     gated(whole, { kind: "layout", mode: "redraw" }),
   );
   assert.equal(redrawn.unchanged, false, "redraw changed the text");
+
+  // the first drawing parts a pair in every block; the second widens every block's platform under its third column
+  const spreadText = spread();
+  nearTheCap("spread", spreadText);
+  assert.ok(
+    [...endsOf(parsed(spreadText)).values()].every((e) => e.seating === "seated"),
+    "spread: every interaction is seated before the redraw",
+  );
+  const widened = await timed("redraw, widening every block's platform (drawn twice)", () =>
+    gated(spreadText, { kind: "layout", mode: "redraw" }),
+  );
+  assert.deepEqual(
+    (widened.report.format ?? []).filter((line) => line.startsWith("widened ")),
+    Array.from({ length: SPREAD_BLOCKS }, (_, c) => `widened team_p_${c} to reach team_c3_${c}`),
+    "a line for every block's platform",
+  );
+  assert.ok(
+    [...endsOf(parsed(widened.text)).values()].every((e) => e.seating === "seated"),
+    "spread: every interaction is seated after the redraw",
+  );
 
   // the large topology's columns would reach past the bounds: redraw says so before it draws
   const noRoom = await timed("redraw, a topology whose columns pass the bounds (no-room)", () =>

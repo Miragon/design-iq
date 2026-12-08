@@ -6,7 +6,11 @@
  * with its canaries (a canary as a key inside a position, which the serializer
  * drops), a topology with long ids and a CRLF copy the kit adds; the whole kit
  * again under a .ttm.json path but K13. Beside the kit: the N4 golden of 4.4
- * through the operations, its refusal, the connect rules (not-facing,
+ * through the operations and redraw after it (the platform widened under every
+ * column), the widenings redraw does not make, redraw over seeded random
+ * topologies the operations build (where every pair has a seat, and over every
+ * operation, with what 3.5 says redraw does not draw whole yet counted), the side
+ * order, N4's refusal, the connect rules (not-facing,
  * pair-exists, direction), pair-broken, would-drop, the usage refusals, the ids,
  * references, what set, retype, move, remove and title report, K13's timings by
  * what an attempt runs, and the browser round trip's inputs: the engine's output
@@ -29,13 +33,14 @@ import {
   type InteractionMode,
   parseDocument,
   serializeDocument,
+  type TeamNode,
   type TeamType,
   type TtDocument,
 } from "@miragon/team-topologies-schema-model";
 
 import { type Applied, droppedFields, type GateTask } from "../src/index.ts";
 import { cut } from "../src/kit/report.ts";
-import { BOUND, endsOf, rectOf } from "../src/team-topology/arrange.ts";
+import { arrangementOf, BOUND, endsOf, rectOf } from "../src/team-topology/arrange.ts";
 import { teamTopologyEngine } from "../src/team-topology/engine.ts";
 import { INTERACTION_MODES, TEAM_KINDS } from "../src/team-topology/ops.ts";
 import {
@@ -476,6 +481,17 @@ async function refusal(text: string, ops: Ops, lint: "block" | "warn" = "block")
 const apply = (text: string, ops: Ops, lint: "block" | "warn" = "block"): Promise<Applied> =>
   gate(SUBJECT, text, { kind: "apply", ops }, lint);
 
+/** the AppError a gated call throws */
+async function refusalOf(fn: () => Promise<unknown>): Promise<AppError> {
+  try {
+    await fn();
+  } catch (e) {
+    assert.ok(e instanceof AppError, "refused with the house AppError");
+    return e;
+  }
+  assert.fail("refused");
+}
+
 /** each interaction's ends, `a|b` in reading order, or `-` for none */
 const pairs = (text: string): Map<string, string> =>
   new Map([...endsOf(parsed(text))].map(([id, e]) => [id, e.between ? e.between.join("|") : "-"]));
@@ -535,6 +551,481 @@ test("4.4: the N4 golden through the operations: Payments right of Fraud Detecti
   );
   assert.equal(endsOf(parsed(out.text)).get("int_platform_payments")?.provider, "team_platform");
   assert.deepEqual(findings(out.text), [], "the validator finds nothing on it");
+});
+
+const laid = (text: string, mode: "tidy" | "redraw" | "repair", lint: "block" | "warn" = "block"): Promise<Applied> =>
+  gate(SUBJECT, text, { kind: "layout", mode }, lint);
+
+type Area = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+
+/** the pairs of boxes of `text` that overlap: shapes among themselves, interactions among themselves, an interaction on anything but its two teams */
+function overlapsIn(text: string): string[] {
+  const doc = parsed(text);
+  const ends = endsOf(doc);
+  const shapes = [...doc.nodes, ...doc.flows, ...doc.annotations].map((e) => ({ id: e.id, box: rectOf(e) }));
+  const interactions = doc.interactions.map((e) => ({ id: e.id, box: rectOf(e) }));
+  const apart = (a: Area, b: Area): boolean =>
+    a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+  const out: string[] = [];
+  for (const list of [shapes, interactions]) {
+    for (const [k, a] of list.entries()) {
+      for (const b of list.slice(k + 1)) if (!apart(a.box, b.box)) out.push(`${a.id} on ${b.id}`);
+    }
+  }
+  for (const i of interactions) {
+    const own = new Set(ends.get(i.id)?.between ?? []);
+    for (const s of shapes) if (!own.has(s.id) && !apart(i.box, s.box)) out.push(`${i.id} on ${s.id}`);
+  }
+  return out;
+}
+
+test("4.4: redraw after the N4 golden: the platform widened under every column it serves, every interaction seated, a fixed point", async () => {
+  const n4 = await apply(SAMPLE, [
+    { op: "add", kind: "stream-aligned", name: "Payments", as: "$payments" },
+    { op: "connect", mode: "x-as-a-service", provider: "Cloud Platform", consumer: "$payments" },
+  ]);
+  const out = await laid(n4.text, "redraw");
+  // the columns stand as far apart as the last two did after N4 (Payments right of Fraud Detection), in the
+  // order of their partners: Discovery (the enabling team's) first, Checkout (Fraud Detection's) last
+  assert.deepEqual(out.report.format, [
+    "redrew team_payments as column 2",
+    "redrew team_checkout as column 3",
+    "widened team_platform to reach team_checkout",
+    "redrew team_fraud right of the stream-aligned teams",
+    "redrew flow_main above the teams",
+    "re-seated int_checkout_fraud on team_checkout and team_fraud",
+    "re-seated int_platform_checkout on team_checkout and team_platform",
+    "re-seated int_platform_payments on team_payments and team_platform",
+    "moved ann_fraud_handover with int_checkout_fraud",
+  ]);
+  const at = new Map(boxes(out.text).map((b) => [b.id, { x: b.x, y: b.y, width: b.width, height: b.height }]));
+  assert.deepEqual(at.get("team_discovery"), { x: 240, y: 202, width: 240, height: 96 }, "column 1 where it was");
+  assert.deepEqual(at.get("team_payments"), { x: 800, y: 202, width: 240, height: 96 }, "column 2");
+  assert.deepEqual(at.get("team_checkout"), { x: 1360, y: 202, width: 240, height: 96 }, "column 3");
+  assert.deepEqual(
+    at.get("team_platform"),
+    { x: 240, y: 352, width: 1360, height: 110 },
+    "the platform under all three columns, wider than N4 made it, never narrower",
+  );
+  assert.deepEqual(at.get("team_fraud"), { x: 1660, y: 175, width: 170, height: 150 }, "60 right of the columns");
+  assert.deepEqual(at.get("int_platform_checkout"), { x: 1436, y: 286, width: 88, height: 78 }, "on its seat");
+  assert.deepEqual(at.get("int_platform_payments"), { x: 876, y: 286, width: 88, height: 78 }, "on its seat");
+  assert.deepEqual(at.get("int_checkout_fraud"), { x: 1574, y: 214, width: 112, height: 72 }, "on its seat");
+  assert.deepEqual(pairs(out.text), pairs(n4.text), "every interaction keeps its pair");
+  for (const [id, e] of endsOf(parsed(out.text))) assert.equal(e.seating, "seated", `${id} is seated`);
+  assert.deepEqual(overlapsIn(out.text), [], "nothing on anything but an interaction on its two teams");
+  assert.deepEqual(findings(out.text), [], "the validator finds nothing on it");
+  assert.equal((await laid(out.text, "redraw")).unchanged, true, "a redraw of the redraw changes nothing");
+  // tidy and repair leave N4's drawing as it is
+  for (const mode of ["tidy", "repair"] as const) assert.equal((await laid(n4.text, mode)).unchanged, true, mode);
+});
+
+test("redraw widens no platform that reaches its column already: a seat the gap below a taller column keeps from it stays refused", async () => {
+  // Test Automation as a column (120 by 200) makes the row of columns taller than Discovery and Checkout, so the
+  // platform comes to lie further below them than an x-as-a-service reaches; at its width it still lies under both
+  const tall = await apply(SAMPLE, [{ op: "retype", id: "team_test_automation", kind: "stream-aligned" }]);
+  const e = await refusalOf(() => laid(tall.text, "redraw"));
+  assert.equal(e.code, "team-topology-edit/pair-broken");
+  assert.equal(
+    e.message,
+    "redraw cannot seat int_platform_checkout on team_checkout and team_platform in the columns it draws; " +
+      "tidy keeps the drawing instead",
+    "refused as before, no platform widened: width does not close a gap below a column",
+  );
+  assertClean("the gap refusal", shownOf(e));
+});
+
+test("redraw widens no platform whose width would not seat the column it serves: the gap below a taller column stays refused", async () => {
+  // the corridor fixture with Process Excellence as a column (120 by 200): the platform does not reach Customer
+  // Experience at its width, and widened under it, it would still lie further below it than an x-as-a-service reaches
+  const corridor = read("../../notations/test/fixtures/team-topology.corridor.tt");
+  const tall = await apply(corridor, [{ op: "retype", id: "team-process-excellence", kind: "stream-aligned" }]);
+  const e = await refusalOf(() => laid(tall.text, "redraw"));
+  assert.equal(e.code, "team-topology-edit/pair-broken");
+  assert.equal(
+    e.message,
+    "redraw cannot seat int-payments-cx on team-customer-experience and team-payments-platform in the columns it " +
+      "draws; tidy keeps the drawing instead",
+    "refused as before: a width that seats no pair is no widening",
+  );
+  assertClean("the widening that seats nothing", shownOf(e));
+});
+
+// ── redraw over seeded topologies the operations build ──────────────────────
+
+/** mulberry32 from `seed`: the same numbers on every run, in 32-bit steps that never lose a digit */
+function seeded(seed: number): { int: (lo: number, hi: number) => number; pick: (ids: readonly string[]) => string } {
+  let state = seed;
+  const random = (): number => {
+    state = (state + 0x6d2b79f5) | 0;
+    let r = Math.imul(state ^ (state >>> 15), 1 | state);
+    r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+    return ((r ^ (r >>> 14)) >>> 0) / 4_294_967_296;
+  };
+  const int = (lo: number, hi: number): number => lo + Math.floor(random() * (hi - lo + 1));
+  return { int, pick: (ids) => ids[int(0, ids.length - 1)] ?? "nothing" };
+}
+
+/** `id` as a word of `line` */
+const named = (line: string, id: string): boolean =>
+  new RegExp(`(^|[^A-Za-z0-9_$-])${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^A-Za-z0-9_-])`).test(line);
+
+/**
+ * What redraw's answer `out` on `text` breaks. `kept`: what every answer keeps,
+ * each pair, each team's size but a platform's width it widens (never
+ * narrower), every x-as-a-service to a column a platform was widened toward
+ * seated (no width that seats nothing), nothing on anything but an interaction
+ * on its two teams, a format line for what moved. `drawn`: what a topology
+ * redraw draws whole shows, every interaction seated and a redraw of it that
+ * changes nothing. `widened`: the platforms it widened.
+ */
+async function redrawBreaks(text: string, out: Applied): Promise<{ kept: string[]; drawn: string[]; widened: number }> {
+  const was = parsed(text);
+  const now = parsed(out.text);
+  const kept: string[] = [];
+  const drawn: string[] = [];
+  let widened = 0;
+  if (JSON.stringify([...pairs(out.text)]) !== JSON.stringify([...pairs(text)])) kept.push("a pair changed");
+  const ends = endsOf(now);
+  for (const team of now.nodes) {
+    const old = was.nodes.find((x) => x.id === team.id)!;
+    const wider = team.type === "platform" && team.size.width > old.size.width;
+    if (!wider && team.size.width !== old.size.width) kept.push(`${team.id} changed its width`);
+    if (team.size.height !== old.size.height) kept.push(`${team.id} changed its height`);
+    if (!wider) continue;
+    widened++;
+    // the columns beyond its own width, where redraw put it, are those it was widened toward: each one seated
+    const own = team.position.x + old.size.width;
+    for (const i of now.interactions) {
+      const e = ends.get(i.id);
+      const column = e?.between?.includes(team.id) ? e.between.find((id) => id !== team.id) : undefined;
+      if (i.mode !== "x-as-a-service" || column === undefined || e!.seating === "seated") continue;
+      const beyond = now.nodes.find((x) => x.id === column)!.position.x >= own;
+      if (beyond) kept.push(`${i.id} not seated, though ${team.id} widened toward ${column}`);
+    }
+  }
+  kept.push(...overlapsIn(out.text));
+  const format = out.report.format ?? [];
+  const before = new Map(boxes(text).map((b) => [b.id, `${b.x} ${b.y} ${b.width} ${b.height}`]));
+  for (const b of boxes(out.text)) {
+    if (before.get(b.id) === `${b.x} ${b.y} ${b.width} ${b.height}`) continue;
+    if (!format.some((line) => named(line, b.id))) kept.push(`${b.id} changed, unnamed`);
+  }
+  for (const [id, e] of ends) if (e.seating !== "seated") drawn.push(`${id} is ${e.seating}`);
+  try {
+    if (!(await laid(out.text, "redraw", "warn")).unchanged) drawn.push("a redraw of the redraw moved");
+  } catch (e) {
+    assert.ok(e instanceof AppError && e.status < 500, "a redraw of the redraw answered or refused, never a bug");
+    drawn.push(`a redraw of the redraw refused ${e.code}`);
+  }
+  return { kept, drawn, widened };
+}
+
+/**
+ * `rounds` walks of ten seeded batches each (`batchOf`), from `starts` in turn,
+ * every answered batch redrawn: `each` gets the redraw's answer, or its refusal
+ * (never a bug), with where it happened
+ */
+async function redrawWalk(
+  seed: number,
+  rounds: number,
+  starts: readonly (readonly [string, string])[],
+  batchOf: (doc: TtDocument, name: (k: number) => string, random: ReturnType<typeof seeded>) => Ops,
+  each: (where: string, text: string, redrawn: Applied | AppError) => Promise<void>,
+): Promise<{ batches: number; answered: number }> {
+  const random = seeded(seed);
+  const counts = { batches: 0, answered: 0 };
+  for (let round = 0; round < rounds; round++) {
+    const [startName, start] = starts[round % starts.length]!;
+    let text = start;
+    for (let step = 0; step < 10; step++) {
+      const where = `round ${round} (${startName}) step ${step}`;
+      counts.batches++;
+      const ops = batchOf(parsed(text), (k) => `T${round * 100 + step}x${k}`, random);
+      try {
+        text = (await apply(text, ops, "warn")).text;
+        counts.answered++;
+      } catch (e) {
+        assert.ok(e instanceof AppError && e.status < 500, `${where}: the batch answered or refused, never a bug`);
+        continue;
+      }
+      let redrawn: Applied | AppError;
+      try {
+        redrawn = await laid(text, "redraw", "warn");
+      } catch (e) {
+        assert.ok(e instanceof AppError && e.status < 500, `${where}: redraw answered or refused, never a bug`);
+        redrawn = e;
+      }
+      await each(where, text, redrawn);
+    }
+  }
+  return counts;
+}
+
+/** the template, two columns and sample.tt: where the walks start */
+async function walkStarts(): Promise<[string, string][]> {
+  const template = (await import("@designiq/notations/templates")).templateFor("team-topology", "kit", "Kit")!;
+  return [
+    ["the template", template],
+    ["two columns", SMALL],
+    ["sample.tt", SAMPLE],
+  ];
+}
+
+/**
+ * Seeded random topologies the operations build, from the template, two columns
+ * and sample.tt: columns, platforms, x-as-a-service from a platform to a column
+ * (E19 (a) widens the platform toward it), a new column served at once (N4's
+ * batch), notes, flows, names and removals of any element. Every layout of this
+ * family has a seat for every pair in redraw's drawing: one enabling and one
+ * complicated-subsystem team at most (sample.tt's), each beside the column it
+ * works with, columns of one height, and no interaction between two columns,
+ * whose seat would depend on the gap redraw reads from the last two columns. So
+ * after every answered batch redraw answers with every pair seated, nothing on
+ * anything else and a fixed point, or refuses no-room near the bounds;
+ * pair-broken is a failure here. The next test takes every operation.
+ */
+test("redraw after any answered batch of columns, platforms and x-as-a-service: every pair seated, no overlap, a fixed point, never pair-broken (seeded topologies, each pair with a seat)", async (t) => {
+  const batchOf = (doc: TtDocument, name: (k: number) => string, { int, pick }: ReturnType<typeof seeded>): Ops => {
+    const streams = doc.nodes.filter((x) => x.type === "stream-aligned").map((x) => x.id);
+    const platforms = doc.nodes.filter((x) => x.type === "platform").map((x) => x.id);
+    const teams = doc.nodes.map((x) => x.id);
+    const all = [...doc.nodes, ...doc.interactions, ...doc.flows, ...doc.annotations].map((e) => e.id);
+    const ops: Ops[number][] = [];
+    for (let k = int(1, 2); k > 0; k--) {
+      switch (int(0, 9)) {
+        case 0:
+        case 1:
+          ops.push({ op: "add", kind: "stream-aligned", name: name(k) });
+          break;
+        case 2:
+          ops.push({ op: "add", kind: "platform", name: name(k) });
+          break;
+        case 3:
+        case 4:
+          ops.push({ op: "connect", mode: "x-as-a-service", provider: pick(platforms), consumer: pick(streams) });
+          break;
+        case 5:
+          ops.push(
+            { op: "add", kind: "stream-aligned", name: name(k), as: `$s${k}` },
+            { op: "connect", mode: "x-as-a-service", provider: pick(platforms), consumer: `$s${k}` },
+          );
+          break;
+        case 6:
+          ops.push({ op: "add", kind: "annotation", text: `Note ${name(k)}`, on: pick(all) });
+          break;
+        case 7:
+          ops.push({ op: "add", kind: "flow", name: name(k) });
+          break;
+        case 8:
+          ops.push({ op: "set", id: pick(teams), set: { name: `${name(k)} renamed` } });
+          break;
+        default:
+          ops.push({ op: "remove", ids: [pick(all)] });
+      }
+    }
+    return ops;
+  };
+
+  const problems: string[] = [];
+  const counts = { redrawn: 0, widened: 0, noRoom: 0 };
+  const walked = await redrawWalk(23, 120, await walkStarts(), batchOf, async (where, text, redrawn) => {
+    if (redrawn instanceof AppError) {
+      if (redrawn.code === "team-topology-edit/no-room") counts.noRoom++;
+      else problems.push(`${where}: redraw refused ${redrawn.code}: ${redrawn.message}`);
+      return;
+    }
+    counts.redrawn++;
+    const { kept, drawn, widened } = await redrawBreaks(text, redrawn);
+    counts.widened += widened;
+    problems.push(...[...kept, ...drawn].map((line) => `${where}: ${line}`));
+  });
+  t.diagnostic(`redraw over random topologies: ${JSON.stringify({ ...walked, ...counts })}`);
+  assert.deepEqual(problems, []);
+  assert.ok(counts.redrawn > 500, "most batches end in a redraw to check");
+  assert.ok(counts.widened > 50, "redraw widens a platform under its columns in many of them");
+});
+
+/**
+ * The kind of topology redraw does not draw whole yet (docs/local-designiq-phase-2.md
+ * 3.5), each older than the widened platform, or undefined for none:
+ *
+ * - **the side order:** two enabling or two complicated-subsystem teams. Redraw
+ *   lays them out from the columns in the order they stand, the topmost and
+ *   then the leftmost first, so two at one height swap places on every redraw
+ *   and one can come between another and the column it works with;
+ * - **a taller column:** in columns, a column a platform serves is lower than
+ *   the tallest column. The platforms lie 54 below the tallest, so the
+ *   x-as-a-service to the lower one floats between the two;
+ * - **two columns:** an interaction between two stream-aligned teams, whose
+ *   seat depends on the gap redraw takes from the last two columns.
+ */
+function notDrawnWhole(doc: TtDocument): string | undefined {
+  const of = (type: TeamType): TeamNode[] => doc.nodes.filter((x) => x.type === type);
+  if (of("enabling").length >= 2 || of("complicated-subsystem").length >= 2) return "the side order";
+  const typeOf = new Map(doc.nodes.map((x) => [x.id, x.type]));
+  const ends = endsOf(doc);
+  const served = new Set(
+    doc.interactions
+      .filter((i) => i.mode === "x-as-a-service")
+      .flatMap((i) => ends.get(i.id)?.between ?? [])
+      .filter((id) => typeOf.get(id) === "stream-aligned"),
+  );
+  const streams = of("stream-aligned");
+  const tallest = Math.max(...streams.map((x) => x.size.height));
+  const columns = arrangementOf(doc.nodes).orientation === "columns";
+  if (columns && streams.some((x) => served.has(x.id) && x.size.height < tallest)) return "a taller column";
+  const between = [...ends.values()].some((e) => e.between?.every((id) => typeOf.get(id) === "stream-aligned"));
+  return between ? "two columns" : undefined;
+}
+
+/**
+ * The same over every operation of the engine, from the fixtures as well (the
+ * lanes of ride-hailing.tt, online-shop.tt, the corridor fixture): every team
+ * kind, every interaction mode between any two teams, set, retype, move, remove
+ * and title.
+ * Every answer keeps what an answer keeps (`redrawBreaks`'s `kept`). One that is
+ * not seated whole or not a fixed point is allowed only on a topology redraw
+ * does not draw whole yet (`notDrawnWhole`), counted by kind; on any other it
+ * is a failure. Many layouts of this family have no seat for a pair (an enabling
+ * team that works with two columns, an x-as-a-service side by side, a pair of
+ * two platforms), so pair-broken is counted, not failed: the test above holds it
+ * where every pair has a seat.
+ */
+test("redraw after any answered batch of every operation: every pair kept, no overlap, no team resized but a platform widened; drawn whole but where 3.5 says it does not yet (seeded topologies)", async (t) => {
+  const batchOf = (doc: TtDocument, name: (k: number) => string, { int, pick }: ReturnType<typeof seeded>): Ops => {
+    const of = (type: TeamType): string[] => doc.nodes.filter((x) => x.type === type).map((x) => x.id);
+    const [streams, platforms, enabling, subsystems] = [
+      of("stream-aligned"),
+      of("platform"),
+      of("enabling"),
+      of("complicated-subsystem"),
+    ];
+    const teams = doc.nodes.map((x) => x.id);
+    const all = [...doc.nodes, ...doc.interactions, ...doc.flows, ...doc.annotations].map((e) => e.id);
+    const ops: Ops[number][] = [];
+    for (let k = int(1, 2); k > 0; k--) {
+      switch (int(0, 16)) {
+        case 0:
+        case 1:
+          ops.push({ op: "add", kind: "stream-aligned", name: name(k) });
+          break;
+        case 2:
+          ops.push({ op: "add", kind: "platform", name: name(k) });
+          break;
+        case 3:
+          ops.push({ op: "add", kind: pick(["enabling", "complicated-subsystem"]), name: name(k) });
+          break;
+        case 4:
+        case 5:
+          ops.push({ op: "connect", mode: "x-as-a-service", provider: pick(platforms), consumer: pick(streams) });
+          break;
+        case 6:
+          ops.push(
+            { op: "add", kind: "stream-aligned", name: name(k), as: `$s${k}` },
+            { op: "connect", mode: "x-as-a-service", provider: pick(platforms), consumer: `$s${k}` },
+          );
+          break;
+        case 7:
+          ops.push({
+            op: "connect",
+            mode: pick(["collaboration", "facilitating"]),
+            between: [pick(teams), pick(teams)],
+          });
+          break;
+        case 8:
+          ops.push({ op: "connect", mode: "facilitating", between: [pick(enabling), pick(streams)] });
+          break;
+        case 9:
+          ops.push({ op: "connect", mode: "collaboration", between: [pick(streams), pick(subsystems)] });
+          break;
+        case 10:
+          ops.push({ op: "move", ids: [pick(teams)], [pick(["below", "above", "leftOf", "rightOf"])]: pick(teams) });
+          break;
+        case 11:
+          ops.push({ op: "retype", id: pick(teams), kind: pick(TEAM_KINDS) });
+          break;
+        case 12:
+          ops.push({ op: "add", kind: "annotation", text: `Note ${name(k)}`, on: pick(all) });
+          break;
+        case 13:
+          ops.push({ op: "add", kind: "flow", name: name(k) });
+          break;
+        case 14:
+          ops.push({ op: "set", id: pick(teams), set: { name: `${name(k)} renamed` } });
+          break;
+        case 15:
+          ops.push({ op: "title", name: `Topology ${name(k)}` });
+          break;
+        default:
+          ops.push({ op: "remove", ids: [pick(all)] });
+      }
+    }
+    return ops;
+  };
+  const starts: [string, string][] = [
+    ...(await walkStarts()),
+    ["ride-hailing.tt", RIDE_HAILING],
+    ["online-shop.tt", ONLINE_SHOP],
+    ["the corridor fixture", read("../../notations/test/fixtures/team-topology.corridor.tt")],
+  ];
+
+  const problems: string[] = [];
+  const counts = { redrawn: 0, widened: 0, drawnWhole: 0, pairBroken: 0, noRoom: 0 };
+  const notWhole: Record<string, number> = {};
+  const walked = await redrawWalk(37, 150, starts, batchOf, async (where, text, redrawn) => {
+    if (redrawn instanceof AppError) {
+      if (redrawn.code === "team-topology-edit/pair-broken") counts.pairBroken++;
+      else if (redrawn.code === "team-topology-edit/no-room") counts.noRoom++;
+      else problems.push(`${where}: redraw refused ${redrawn.code}: ${redrawn.message}`);
+      return;
+    }
+    counts.redrawn++;
+    const { kept, drawn, widened } = await redrawBreaks(text, redrawn);
+    counts.widened += widened;
+    problems.push(...kept.map((line) => `${where}: ${line}`));
+    if (drawn.length === 0) {
+      counts.drawnWhole++;
+      return;
+    }
+    const kind = notDrawnWhole(parsed(text));
+    if (kind === undefined) problems.push(...drawn.map((line) => `${where}: ${line}`));
+    else notWhole[kind] = (notWhole[kind] ?? 0) + 1;
+  });
+  t.diagnostic(`redraw over every operation: ${JSON.stringify({ ...walked, ...counts })}`);
+  t.diagnostic(`not drawn whole, by what 3.5 says redraw does not draw yet: ${JSON.stringify(notWhole)}`);
+  assert.deepEqual(problems, []);
+  assert.ok(counts.redrawn > 300, "many batches end in a redraw to check");
+  assert.ok(counts.drawnWhole > 10 * Object.values(notWhole).reduce((a, b) => a + b, 0), "most are drawn whole");
+  assert.ok(counts.widened > 20, "redraw widens a platform under its columns in some of them");
+});
+
+test("the side order (3.5): redraw lays two enabling teams in the order they stand, so they swap places, and one can come between the other and its column", async () => {
+  // two enabling teams that work with no team, at one height after a redraw: each redraw swaps them
+  const two = await apply(SMALL, [
+    { op: "add", kind: "enabling", name: "Coaching" },
+    { op: "add", kind: "enabling", name: "Security" },
+  ]);
+  const once = await laid(two.text, "redraw");
+  const twice = await laid(once.text, "redraw");
+  assert.deepEqual(twice.report.format, [
+    "redrew team_coaching left of the stream-aligned teams",
+    "redrew team_security left of the stream-aligned teams",
+  ]);
+  const at = (text: string, id: string) => boxes(text).find((b) => b.id === id)!.x;
+  assert.deepEqual([at(once.text, "team_coaching"), at(once.text, "team_security")], [-120, 60], "the first redraw");
+  assert.deepEqual([at(twice.text, "team_coaching"), at(twice.text, "team_security")], [60, -120], "swapped again");
+  // sample.tt with Security, placed left of Test Automation: redraw lays Security beside Discovery first, where
+  // Test Automation facilitates Discovery, so it refuses a topology whose every pair is seated
+  const security = await apply(SAMPLE, [{ op: "add", kind: "enabling", name: "Security" }]);
+  for (const [id, e] of endsOf(parsed(security.text))) assert.equal(e.seating, "seated", `${id} is seated`);
+  const e = await refusalOf(() => laid(security.text, "redraw"));
+  assert.equal(e.code, "team-topology-edit/pair-broken");
+  assert.equal(
+    e.message,
+    "redraw cannot seat int_testing_discovery on team_test_automation and team_discovery in the columns it draws; " +
+      "tidy keeps the drawing instead",
+  );
 });
 
 test("4.4: an x-as-a-service from the platform to Fraud Detection is not-facing, even under E19 (a)", async () => {

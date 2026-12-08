@@ -448,7 +448,7 @@ serializer rounds them. Everything that moved without being named by an op is re
 | context-map   | removes overlaps, keeps order, at most 50 moves a context                                            | layers by upstream depth, left to right; symmetric partners side by side; own code                                  | refused (relationships store no geometry)                                                                                                                                                                                                                                                                                                   |
 | board         | removes overlaps among siblings; groups grow                                                         | refused: "a board's arrangement is its author's" (E22)                                                              | re-picks arrow handles                                                                                                                                                                                                                                                                                                                      |
 | value-chain   | removes overlaps, at most 50 moves an element; re-routes what moved and its rakes                    | the sequence chain in a row, sub-steps under their parent, org units under their step                               | re-routes a connection whose route does not reach its two elements (an end more than 1 off its element's box), and the rake its parent draws with it, as the ported VcLayouter draws them; every other route stays as stored, so modeler-made files keep their bytes (K-VC), the older ones whose sequences end short of the notch included |
-| team-topology | separates overlapping teams without resizing, re-seats interactions; refuses when a pair would break | the detected arrangement (new files: columns), ordered so every pair faces; refuses naming the pairs it cannot seat | re-seats every seated or corridor interaction on its pair (interactions are elements with a position, `InteractionShape.position`, so each one that moves is named in `format`); moves no team                                                                                                                                              |
+| team-topology | separates overlapping teams without resizing, re-seats interactions; refuses when a pair would break | the detected arrangement (new files: columns), pairs facing, each platform widened under columns it serves; refuses | re-seats every seated or corridor interaction on its pair (interactions are elements with a position, `InteractionShape.position`, so each one that moves is named in `format`); moves no team                                                                                                                                              |
 | dmn           | removes shape overlaps                                                                               | layered requirements diagram by requirement depth                                                                   | draws every undrawn decision, input data, knowledge source and requirement; a file without DMNDI gets a whole diagram                                                                                                                                                                                                                       |
 
 `repair` moves no team, context, step, node, decision or input data that already has a place. It
@@ -462,6 +462,36 @@ validator's fixture end their sequences where an older modeler cropped them, sho
 today's layouter crops at, and K-VC keeps their bytes. So a route that still ends on its element's
 box but off its outline (a child moved by hand a few pixels) is kept as it is; `tidy` re-routes
 what it moves.
+
+TT `redraw` draws every team at its size first, the columns at the gap the last two columns keep
+(`arrangementOf`). Where that drawing would part a pair, and in columns a platform serves a column
+(an x-as-a-service with the column above it; a collaboration or a facilitating interaction widens
+nothing), it draws once more: those platforms come first in their row, in the order of the first
+column each serves, and a platform that does not reach a column it serves at its width, the column
+lying right of it, grows to the right, in width only and never narrower, to that column's far edge.
+That is E19 (a)'s widening: only toward a team the platform does not reach, and only where the wider
+platform then seats every x-as-a-service it grew for, as the placement pass seats the one it widened
+for or refuses. The platform then lies under every column it serves and under the columns between
+them. Each widening is a `format` line ("widened team_platform to reach team_checkout"). A column
+that lies left of where the row puts the platform (for instance under another platform that comes
+first in the row) cannot be reached: redraw refuses `pair-broken`, naming the platform that lies
+below that column. A pair the platform reaches and cannot seat, and one no width seats (the gap
+below a taller column), is left to the final check, which refuses as before. A drawing that parts no
+pair is never drawn again, so every redraw that answered before keeps its bytes, and `tidy` and
+`repair` are unchanged. After N4 on `sample.tt` redraw puts Discovery, Payments and Checkout 320
+apart (the gap Payments and Checkout keep after N4, Fraud Detection between them), widens the
+platform from 1120 to 1360 under all three, seats every interaction, and a second redraw changes
+nothing.
+
+What TT `redraw` does not draw whole yet, all of it older than the widened platform: two enabling or
+two complicated-subsystem teams are laid out from the columns in the order they stand, the topmost
+and then the leftmost first, so two at one height swap places on every redraw and one can come
+between another and the column it works with (`sample.tt` with a second enabling team is refused
+`pair-broken`, though every pair is seated). Below a taller column the platforms lie 54 below the
+tallest, so an x-as-a-service to a lower column floats in the corridor. An interaction between two
+columns sits by the gap redraw takes from the last two. Laying the side teams nearest the columns
+first, by the column each works with, would change answers redraw gives today, so it needs its own
+decision.
 
 `expand` and `collapse` outside BPMN are `layout-model/usage`.
 
