@@ -11,7 +11,10 @@
  * board's strict read, validator and canonical encoding, about a second near the
  * cap) was then the longest the host's thread stood still, so `contentGate` runs
  * it in a thread too. designIQ local runs that one on a second WorkerRunner, for
- * every save of its store, so a save never waits behind an attempt.
+ * every save of its store, so a save never waits behind an attempt. That one also
+ * reads the graph ids (`graphIds`, core/graph-ids.ts) of a large text the host
+ * sanitizes a change's findings with: near the cap, 0.15 to 0.9 s each, the
+ * longest step then left on the host's thread.
  *
  * BpmnEngine's lifecycle (bpmn/engine.ts), where it fits a single-user host: the
  * thread starts with the first task, not at import or construction, and every
@@ -44,6 +47,7 @@ import { byExtension } from "@designiq/notations";
 import { hasRefs } from "@designiq/notations/refs";
 
 import type { Applied, EngineOutput } from "../core/contract.ts";
+import type { GraphIds } from "../core/graph-ids.ts";
 import type { ChangeRunner, ChangeTask, GatedTask } from "../core/runner.ts";
 import { errorOf, REFS_FAILED, type WorkerReply, type WorkerTask } from "./wire.ts";
 
@@ -138,6 +142,11 @@ export class WorkerRunner implements ChangeRunner {
       if (failure && (e as { code?: unknown } | null)?.code === REFS_FAILED) throw failure.error;
       throw e;
     }
+  }
+
+  /** a text's graph ids, read in the worker as graphIdsOf reads them (undefined where its extractor reads none) */
+  graphIds(path: string, text: string): Promise<GraphIds | undefined> {
+    return this.#queue({ kind: "graph-ids", task: { path, text } }) as Promise<GraphIds | undefined>;
   }
 
   /** the worker thread's id while there is one (it starts with the first task) */

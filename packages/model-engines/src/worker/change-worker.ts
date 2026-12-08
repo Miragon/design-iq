@@ -1,7 +1,8 @@
 /**
  * The worker thread of the change worker (runner.ts): the shipped engines
- * (./engines ENGINES) and the gate around them, and a store's save gate, one
- * task at a time, no state between tasks. A gated task runs gatedApply itself,
+ * (./engines ENGINES) and the gate around them, a store's save gate and a
+ * text's graph ids (core/graph-ids.ts), one task at a time, no state between
+ * tasks. A gated task runs gatedApply itself,
  * with an InlineRunner over the registry here: the same steps in the same order
  * as on the host's thread. A save gate runs content-core's contentGate with the
  * path's codec, the refs the host read handed back where the gate asks. Every
@@ -13,6 +14,7 @@ import { contentGate } from "@designiq/content-core";
 import { docCodecForPath } from "@designiq/notations/codecs";
 
 import { gatedApply } from "../core/gate.ts";
+import { graphIdsOf } from "../core/graph-ids.ts";
 import { engineFor } from "../core/registry.ts";
 import { InlineRunner } from "../core/runner.ts";
 import { ENGINES } from "../engines.ts";
@@ -37,6 +39,7 @@ function saveGate({ text, path, lint, refs, refsFailed }: ContentGateTask): Retu
 async function run(message: WorkerTask): Promise<unknown> {
   if (message.kind === "run") return inline.run(message.task);
   if (message.kind === "content-gate") return saveGate(message.task);
+  if (message.kind === "graph-ids") return graphIdsOf(message.task.path, message.task.text);
   const { text, ...gate } = message.task;
   const engine = engineFor(ENGINES, gate.notation);
   // the inline runner's own words: the gate would get them from it
