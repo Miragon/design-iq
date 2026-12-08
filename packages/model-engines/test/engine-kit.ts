@@ -18,7 +18,7 @@
  */
 import assert from "node:assert/strict";
 
-import { baseVersionOf, type PutOutcome, type SaveCheck } from "@designiq/content-core";
+import { baseVersionOf, type PutOutcome, type RefContext, type SaveCheck } from "@designiq/content-core";
 import { AppError } from "@designiq/http-kit";
 import { byId } from "@designiq/notations";
 import { extractModelGraph } from "@designiq/notations/extract";
@@ -100,6 +100,8 @@ export interface KitSubject {
   readonly large: { readonly text: () => string; readonly ops: Ops; readonly boundMs?: number };
   /** K15: per refusal code of the catalog, a text and a batch that provoke it */
   readonly provoke: Readonly<Record<string, { readonly on: string; readonly ops: Ops }>>;
+  /** the listed models and the models folder every run is handed (EngineContext.refs): the board checks its model nodes against them */
+  readonly refs?: RefContext;
 }
 
 export type Check = (subject: KitSubject) => Promise<void>;
@@ -153,7 +155,11 @@ const NANOID = /(?:^|[_-])(?=[A-Za-z0-9_-]{21}$)(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/;
 
 const notationOf = (s: KitSubject): string => s.engine.notation;
 const registryOf = (s: KitSubject): EngineRegistry => ({ [notationOf(s)]: s.engine });
-const contextOf = (s: KitSubject): EngineContext => ({ path: s.path, words: KIT_WORDS });
+const contextOf = (s: KitSubject): EngineContext => ({
+  path: s.path,
+  ...(s.refs ? { refs: s.refs } : {}),
+  words: KIT_WORDS,
+});
 
 /** the notation's template */
 export function templateOf(s: KitSubject): string {
@@ -189,6 +195,7 @@ export function gate(s: KitSubject, text: string, task: GateTask, lint: Lint = "
     task,
     path: s.path,
     lint,
+    ...(s.refs ? { refs: s.refs } : {}),
     words: KIT_WORDS,
   });
 }
@@ -256,13 +263,18 @@ function memoryIo(
   return io;
 }
 
-/** an edit through the whole loop, on `io` */
+/** an edit through the whole loop, on `io`, which reads the subject's refs (its methods count on `io` itself) */
 const edit = (
   s: KitSubject,
   io: ReturnType<typeof memoryIo>,
   ops: Ops,
   options: { dryRun?: boolean; baseVersion?: string } = {},
-) => editModel(io, s.path, ops, { ...options, registry: registryOf(s), words: KIT_WORDS });
+) =>
+  editModel({ ...io, refs: async () => s.refs }, s.path, ops, {
+    ...options,
+    registry: registryOf(s),
+    words: KIT_WORDS,
+  });
 
 /** the ids of a text's model graph, nodes and edges */
 function graphIds(s: KitSubject, text: string): Set<string> {
