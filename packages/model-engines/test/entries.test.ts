@@ -130,7 +130,7 @@ test("withEngine forwards every method of ModelEditIo by name with its arguments
     }
     async behaviour(path: string, before: string, after: string): Promise<BehaviourDiff> {
       calls.push(`behaviour:${path}:${before}:${after}`);
-      return { lines: ["case A: was approve, now reject"], newlyFailing: ["case A"] };
+      return { lines: ['case 1 "A": was approve, now reject'], cases: ["A"], newlyFailing: [1] };
     }
   }
   const bound = withEngine(new ClassIo());
@@ -141,8 +141,9 @@ test("withEngine forwards every method of ModelEditIo by name with its arguments
   await bound.modelIds();
   assert.deepEqual(await bound.refs?.(), { modelsFolder: "maps" });
   assert.deepEqual(await bound.behaviour?.("b.dmn", "before", "after"), {
-    lines: ["case A: was approve, now reject"],
-    newlyFailing: ["case A"],
+    lines: ['case 1 "A": was approve, now reject'],
+    cases: ["A"],
+    newlyFailing: [1],
   });
   assert.deepEqual(calls, [
     "read:r.dmn",

@@ -52,6 +52,7 @@ export {
   type ModelEditResult,
 } from "./core/change.ts";
 export {
+  type AcceptedCase,
   type Applied,
   type BehaviourDiff,
   type BpmnChangeWire,

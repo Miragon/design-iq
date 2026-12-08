@@ -34,6 +34,7 @@ import { droppedFields } from "../src/core/fields.ts";
 import { ENGINES } from "../src/engines.ts";
 import {
   type Applied,
+  type BehaviourDiff,
   type BpmnEngineRunner,
   catalogText,
   type ChangeRunner,
@@ -58,6 +59,9 @@ import { WorkerRunner } from "../src/node.ts";
 
 /** a batch of operations, as a caller sends it */
 export type Ops = readonly Record<string, unknown>[];
+
+/** what a host reads of a change's effect on the stored behaviour (DMN: a decision's test cases), ModelEditIo.behaviour */
+export type KitBehaviour = (path: string, before: string, after: string) => Promise<BehaviourDiff | undefined>;
 
 /** a text the kit runs under a name; the name is what a failure says, never the text */
 export interface KitText {
@@ -117,8 +121,14 @@ export interface KitSubject {
   readonly inapplicable: { readonly on: string; readonly ops: Ops; readonly coEdit: (text: string) => string };
   /** K13: a synthetic text near KIT_MAX_DOC_BYTES, and one operation for it */
   readonly large: { readonly text: () => string; readonly ops: Ops; readonly boundMs?: number };
-  /** K15: per refusal code of the catalog, a text and a batch that provoke it */
-  readonly provoke: Readonly<Record<string, { readonly on: string; readonly ops: Ops }>>;
+  /**
+   * K15: per refusal code of the catalog, a text and a batch that provoke it; a code the loop's
+   * behaviour step gives (DMN: tests-would-fail) carries the host's `behaviour`, and its batch runs
+   * through the whole loop (kitEdit) instead of the gate alone
+   */
+  readonly provoke: Readonly<
+    Record<string, { readonly on: string; readonly ops: Ops; readonly behaviour?: KitBehaviour }>
+  >;
   /** the listed models and the models folder every run is handed (EngineContext.refs): the board checks its model nodes against them */
   readonly refs?: RefContext;
 }
@@ -239,7 +249,7 @@ async function thrown(fn: () => Promise<unknown>): Promise<unknown> {
 }
 
 /** a co-editor's in-memory document: the loop's io (bpmn-edit.test.ts's memoryIo) */
-function memoryIo(
+export function memoryIo(
   text: string,
   { conflicts = 0, coEdit = (t: string) => t }: { conflicts?: number; coEdit?: (t: string) => string } = {},
 ): ModelEditIo & { engine: BpmnEngineRunner; doc: () => string; writes: number; checks: number } {
@@ -300,6 +310,41 @@ const edit = (
     registry: registryOf(s),
     words: KIT_WORDS,
   });
+
+/**
+ * An edit through the whole loop on an in-memory document of `text` (a co-editor's
+ * when `conflicts` and `coEdit` say so), with the host's `behaviour` when given:
+ * the answer and the document's io, which counts its writes and checks
+ */
+export async function kitEdit(
+  s: KitSubject,
+  text: string,
+  ops: Ops,
+  options: {
+    dryRun?: boolean;
+    baseVersion?: string;
+    behaviour?: KitBehaviour;
+    conflicts?: number;
+    coEdit?: (t: string) => string;
+  } = {},
+): Promise<{ out: Awaited<ReturnType<typeof editModel>>; io: ReturnType<typeof memoryIo> }> {
+  const io = memoryIo(text, {
+    ...(options.conflicts !== undefined ? { conflicts: options.conflicts } : {}),
+    ...(options.coEdit ? { coEdit: options.coEdit } : {}),
+  });
+  const out = await editModel(
+    { ...io, refs: async () => s.refs, ...(options.behaviour ? { behaviour: options.behaviour } : {}) },
+    s.path,
+    ops,
+    {
+      ...(options.dryRun !== undefined ? { dryRun: options.dryRun } : {}),
+      ...(options.baseVersion !== undefined ? { baseVersion: options.baseVersion } : {}),
+      registry: registryOf(s),
+      words: KIT_WORDS,
+    },
+  );
+  return { out, io };
+}
 
 /** the ids of a text's model graph, nodes and edges */
 function graphIds(s: KitSubject, text: string): Set<string> {
@@ -738,7 +783,10 @@ const K15: Check = async (s) => {
   assert.deepEqual(Object.keys(s.provoke).sort(), [...refusals].sort(), "K15: a provocation per refusal code");
   for (const code of refusals) {
     const p = s.provoke[code]!;
-    const e = await thrown(() => gate(s, p.on, { kind: "apply", ops: p.ops }));
+    const behaviour = p.behaviour;
+    const e = await thrown(() =>
+      behaviour ? kitEdit(s, p.on, p.ops, { behaviour }) : gate(s, p.on, { kind: "apply", ops: p.ops }),
+    );
     assert.ok(e instanceof AppError, `K15 ${code}: refused`);
     assert.equal(e.code, `${notationOf(s)}-edit/${code}`, `K15 ${code}: the code`);
   }
