@@ -607,11 +607,20 @@ export function placeAll(doc: TtDocument, requests: readonly PlaceRequest[], opt
     }
     ensurePlaced(anchor);
     const moving = new Set(ids);
-    // an interaction moves only with both its teams
+    // an interaction moves only with both its teams; one on no pair only by hand
     for (const id of ids) {
       if (scene.kind(id) !== "interaction") continue;
       const pair = pairOf(id);
-      if (!pair || !moving.has(pair[0]) || !moving.has(pair[1])) throw parted(r, id, pair, "the move");
+      if (!pair) {
+        throw new EngineRefusal(
+          "pair-broken",
+          `${at(r)}${cut(id)} sits on no pair of teams, so the engine does not move it; a person places it in ` +
+            `${MODELER}, or remove it first`,
+          "model",
+          { ...opOf(r), ids: [cut(id)] },
+        );
+      }
+      if (!moving.has(pair[0]) || !moving.has(pair[1])) throw parted(r, id, pair, "the move");
     }
     const teams = ids.filter((id) => scene.kind(id) === "team");
     const follow = new Set<string>();
@@ -668,23 +677,28 @@ export function placeAll(doc: TtDocument, requests: readonly PlaceRequest[], opt
       arrangement,
     );
 
-  /** `pair-broken`: the change would part `interaction` from its teams */
+  /**
+   * `pair-broken`: the change would part `interaction` from its teams, or, for
+   * one that connected no pair (`pair` undefined), connect it to the teams `now`
+   * names, or change where it sits
+   */
   function parted(
     r: { readonly op: number; readonly kind: string } | undefined,
     interaction: string,
     pair: readonly [string, string] | undefined,
     what: string,
+    now?: readonly [string, string],
   ): EngineRefusal {
-    const teams = pair ? ` from ${cut(pair[0])} and ${cut(pair[1])}` : "";
-    const how = pair
-      ? `; move ${cut(pair[0])} and ${cut(pair[1])} together, or remove ${cut(interaction)} first`
-      : `; remove ${cut(interaction)} first, or move it in ${MODELER}`;
-    return new EngineRefusal(
-      "pair-broken",
-      `${r ? at(r) : ""}${what} would part ${cut(interaction)}${teams}${how}`,
-      "model",
-      { ...(r ? opOf(r) : {}), ids: [interaction, ...(pair ?? [])].map((id) => cut(id)) },
-    );
+    const i = cut(interaction);
+    const message = pair
+      ? `${what} would part ${i} from ${cut(pair[0])} and ${cut(pair[1])}; move ${cut(pair[0])} and ` +
+        `${cut(pair[1])} together, or remove ${i} first`
+      : `${what} would ${now ? `connect ${i} to ${cut(now[0])} and ${cut(now[1])}, which it did not connect` : `change the teams ${i} sits on, and it connects no pair`}; ` +
+        `a person places it in ${MODELER}, or remove it first`;
+    return new EngineRefusal("pair-broken", `${r ? at(r) : ""}${message}`, "model", {
+      ...(r ? opOf(r) : {}),
+      ids: [interaction, ...(pair ?? now ?? [])].map((id) => cut(id)),
+    });
   }
 
   // ── connects ────────────────────────────────────────────────────────────
@@ -980,29 +994,31 @@ export function placeAll(doc: TtDocument, requests: readonly PlaceRequest[], opt
     pair: readonly [string, string] | undefined,
     now: InteractionEnds | undefined,
   ): EngineRefusal {
-    if (pair !== undefined) {
-      const come = [...(now?.between ?? []), ...(now?.overlaps ?? [])].filter(
-        (id) => !pair.includes(id) && touched.has(id),
-      );
-      const intruder = come[0];
-      if (intruder !== undefined) {
-        const r = touched.get(intruder)!;
-        const way =
-          r.kind === "add"
-            ? `name another neighbour for ${cut(r.id)}`
-            : r.kind === "move"
-              ? "name another neighbour for the move"
-              : `a person places the teams in ${MODELER}`;
-        return new EngineRefusal(
-          "pair-broken",
-          `${at(r)}${cut(intruder)} would come between ${cut(pair[0])} and ${cut(pair[1])} and part ` +
-            `${cut(interaction)} from them; ${way}`,
-          "model",
-          { ...opOf(r), ids: [interaction, ...pair, intruder].map((id) => cut(id)) },
-        );
-      }
+    const come = [...(now?.between ?? []), ...(now?.overlaps ?? [])].filter(
+      (id) => !pair?.includes(id) && touched.has(id),
+    );
+    const intruder = come[0];
+    if (intruder !== undefined) {
+      const r = touched.get(intruder)!;
+      const way =
+        r.kind === "add"
+          ? `name another neighbour for ${cut(r.id)}`
+          : r.kind === "move"
+            ? "name another neighbour for the move"
+            : `a person places the teams in ${MODELER}`;
+      const i = cut(interaction);
+      const message =
+        pair !== undefined
+          ? `${cut(intruder)} would come between ${cut(pair[0])} and ${cut(pair[1])} and part ${i} from them; ${way}`
+          : `with ${cut(intruder)} where the placement puts it, ${i} would connect ` +
+            `${now?.between ? `${cut(now.between[0])} and ${cut(now.between[1])}` : "teams"}, which it did not ` +
+            `connect; ${way}, or a person places ${i} in ${MODELER}`;
+      return new EngineRefusal("pair-broken", `${at(r)}${message}`, "model", {
+        ...opOf(r),
+        ids: [interaction, ...(pair ?? now?.between ?? []), intruder].map((id) => cut(id)),
+      });
     }
     const by = [interaction, ...(pair ?? [])].map((id) => touched.get(id)).find((t) => t !== undefined);
-    return parted(by, interaction, pair, "the placement");
+    return parted(by, interaction, pair, "the placement", now?.between);
   }
 }

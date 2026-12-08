@@ -80,16 +80,27 @@ const moveTo = (e: { position: { x: number; y: number } }, rect: Rect): void => 
 function partedPairs(
   doc: TtDocument,
   before: ReadonlyMap<string, InteractionEnds>,
-): { first: string; pair: readonly [string, string] | undefined; others: string[] } | undefined {
+):
+  | {
+      first: string;
+      pair: readonly [string, string] | undefined;
+      now: readonly [string, string] | undefined;
+      others: string[];
+    }
+  | undefined {
   const after = endsOf(doc);
   const broken = [...before.keys()].filter((id) => !sameEnds(before.get(id), after.get(id))).sort(byIdOrder);
   if (broken.length === 0) return undefined;
   const [first, ...others] = broken as [string, ...string[]];
-  return { first, pair: before.get(first)?.between, others };
+  return { first, pair: before.get(first)?.between, now: after.get(first)?.between, others };
 }
 
 const pairWords = (pair: readonly [string, string] | undefined): string =>
   pair ? ` on ${cut(pair[0])} and ${cut(pair[1])}` : "";
+
+/** what a mode would do to an interaction that connected no pair: connect it to `now`, which it did not connect */
+const connectWords = (interaction: string, now: readonly [string, string] | undefined): string =>
+  `connect ${cut(interaction)} to ${now ? `${cut(now[0])} and ${cut(now[1])}` : "two teams"}, which it did not connect`;
 const alsoWords = (others: readonly string[]): string => (others.length > 0 ? `; so would ${idList(others, 3)}` : "");
 
 /** `no-room`: `mode` would put `id` outside the engine's bounds */
@@ -242,16 +253,16 @@ export function tidy(doc: TtDocument, before: ReadonlyMap<string, InteractionEnd
   const parted = partedPairs(doc, before);
   if (parted !== undefined) {
     const [a, b] = parted.pair ?? [];
-    const how =
+    const what =
       a !== undefined && b !== undefined
-        ? `; move ${cut(a)} or ${cut(b)} with ${words.edit} first, then tidy again`
-        : `; move it with ${words.edit} first, then tidy again`;
+        ? `part ${cut(parted.first)} from ${cut(a)} and ${cut(b)}; move ${cut(a)} or ${cut(b)} with ${words.edit} first`
+        : `${connectWords(parted.first, parted.now)}; a person places it in ${MODELER}, or remove it with ` +
+          `${words.edit} first`;
     throw new EngineRefusal(
       "pair-broken",
-      `tidy: separating the teams would part ${cut(parted.first)}${parted.pair ? ` from ${cut(parted.pair[0])} and ${cut(parted.pair[1])}` : ""}` +
-        `${how}${alsoWords(parted.others)}`,
+      `tidy: separating the teams would ${what}, then tidy again${alsoWords(parted.others)}`,
       "model",
-      { ids: [parted.first, ...(parted.pair ?? [])].map((id) => cut(id)) },
+      { ids: [parted.first, ...(parted.pair ?? parted.now ?? [])].map((id) => cut(id)) },
     );
   }
   return { format, notes: [] };
@@ -393,12 +404,17 @@ export function redraw(doc: TtDocument, before: ReadonlyMap<string, InteractionE
 
   const parted = partedPairs(doc, before);
   if (parted !== undefined) {
+    const what =
+      parted.pair !== undefined
+        ? `redraw cannot seat ${cut(parted.first)}${pairWords(parted.pair)} in the ${orientation} it draws`
+        : `redraw would ${connectWords(parted.first, parted.now)}; a person places it in ${MODELER}`;
     throw new EngineRefusal(
       "pair-broken",
-      `redraw cannot seat ${cut(parted.first)}${pairWords(parted.pair)} in the ${orientation} it draws` +
-        `${alsoWords(parted.others)}; tidy keeps the drawing instead`,
+      `${what}${alsoWords(parted.others)}; tidy keeps the drawing instead`,
       "model",
-      { ids: [parted.first, ...(parted.pair ?? [])].map((id) => cut(id)) },
+      {
+        ids: [parted.first, ...(parted.pair ?? parted.now ?? [])].map((id) => cut(id)),
+      },
     );
   }
   return { format, notes: [] };

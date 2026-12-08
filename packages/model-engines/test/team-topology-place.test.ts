@@ -879,6 +879,49 @@ test("tidy refuses when separating the teams would part a pair, naming it and th
   assert.match(e.message, /edit_model/, "the host's tool to move a team with first");
 });
 
+test("an interaction that connects no pair: a change that would connect it says so, and that a person places it", async () => {
+  // sample.tt with Checkout dragged 100 left onto Discovery: int_checkout_fraud sits on Fraud Detection alone
+  const dragged = parsed(SAMPLE);
+  dragged.nodes.find((t) => t.id === "team_checkout")!.position.x -= 100;
+  const text = serializeDocument(dragged);
+  assert.equal(endsOf(parsed(text)).get("int_checkout_fraud")?.seating, "unresolved");
+  const tidied = await refusalOf(() => layout(text, "tidy"));
+  assert.equal(tidied.code, "team-topology-edit/pair-broken");
+  assert.equal(
+    tidied.message,
+    "tidy: separating the teams would connect int_checkout_fraud to team_checkout and team_fraud, which it did not " +
+      "connect; a person places it in the Team Topology modeler, or remove it with edit_model first, then tidy again",
+  );
+
+  // a loose interaction right of team_a: the next column goes past it, and it would lie between the two
+  const loose = topology(
+    [{ id: "team_a", type: "stream-aligned", x: 240, y: 200 }],
+    [{ id: "int_u", mode: "collaboration", x: 600, y: 220 }],
+  );
+  assert.equal(endsOf(parsed(loose)).get("int_u")?.seating, "unresolved");
+  const placed = refused(() =>
+    pass(loose, [{ team: "team_b", type: "stream-aligned" }], [{ kind: "add", id: "team_b", op: 0 }]),
+  );
+  assert.equal(placed.code, "pair-broken");
+  assert.equal(placed.details.op, 0);
+  assert.equal(
+    placed.message,
+    "op 0 (add): with team_b where the placement puts it, int_u would connect team_a and team_b, which it did not " +
+      "connect; name another neighbour for team_b, or a person places int_u in the Team Topology modeler",
+  );
+
+  // an interaction on no pair moves only by hand
+  const moved = refused(() =>
+    pass(loose, [], [{ kind: "move", ids: ["int_u"], op: 2, hint: { side: "below", anchor: "team_a" } }]),
+  );
+  assert.equal(moved.code, "pair-broken");
+  assert.equal(
+    moved.message,
+    "op 2 (move): int_u sits on no pair of teams, so the engine does not move it; a person places it in the " +
+      "Team Topology modeler, or remove it first",
+  );
+});
+
 test("redraw: the detected arrangement, ordered so every pair faces; ride-hailing and online-shop come back as they are", async () => {
   for (const [name, text] of [
     ["ride-hailing.tt", RIDE_HAILING],
