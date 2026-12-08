@@ -33,6 +33,7 @@ import {
 
 import { boardEngine } from "../src/board/engine.ts";
 import { type Applied, catalogText, type GateTask } from "../src/index.ts";
+import { cut } from "../src/kit/report.ts";
 import {
   type Box,
   gate,
@@ -203,6 +204,41 @@ const LONG_IDS = board({
 });
 
 /**
+ * A group, its member, an arrow and two neighbours with ids longer than the
+ * outline shows, a canary in each tail: the member's arrow reaches a note at the
+ * left edge of the board's bounds (no room left of it, right of it free), and a
+ * second group, its row of cells full, sits at the bottom edge, where its next
+ * row cannot grow it. Its batches run every op whose line or
+ * refusal names such an id besides the op's own: a removal with arrows and
+ * members, an existing arrow, a neighbour hint's refusal, a growth refusal.
+ */
+const GROUPED_TAIL = Array.from({ length: 5 }, canary);
+const LONG_G = `n_${"g".repeat(150)}${GROUPED_TAIL[0]}`;
+const LONG_M = `n_${"m".repeat(150)}${GROUPED_TAIL[1]}`;
+const LONG_W = `n_${"w".repeat(150)}${GROUPED_TAIL[2]}`;
+const LONG_GE = `e_${"d".repeat(150)}${GROUPED_TAIL[3]}`;
+const LONG_H = `n_${"h".repeat(150)}${GROUPED_TAIL[4]}`;
+const LONG_GROUPED = board({
+  [LONG_G]: group("Orders", 0, 0, 640, 420),
+  [LONG_M]: note(32, 64, "Take the order", { parent: LONG_G }),
+  [LONG_W]: note(-1_000_000, 600, "Edge"),
+  [LONG_GE]: arrow(LONG_M, LONG_W, { sourceHandle: "left", targetHandle: "right" }),
+  [LONG_H]: group("Billing", 0, 999_560, 1000, 420),
+  n_h_1: note(32, 64, "Bill", { parent: LONG_H }),
+  n_h_2: note(344, 64, "Remind", { parent: LONG_H }),
+  n_h_3: note(656, 64, "Collect", { parent: LONG_H }),
+});
+const LONG_GROUPED_BATCHES: Ops[] = [
+  [{ op: "remove", ids: [LONG_G] }],
+  [{ op: "ungroup", id: LONG_G }],
+  [{ op: "remove", ids: [LONG_M] }],
+  [{ op: "connect", source: LONG_M, target: LONG_W, ifAbsent: true }],
+  [{ op: "add", kind: "note", text: "Beyond", leftOf: LONG_W }],
+  [{ op: "move", ids: [LONG_M], leftOf: LONG_W }],
+  [{ op: "add", kind: "note", text: "Next", in: LONG_H }],
+];
+
+/**
  * Keys a node of another type carries that the outline does not show for its
  * type (it names a model node and an image by their file, a note by its text):
  * a note with a file, a model node and an image with a text but no file
@@ -361,6 +397,7 @@ const SUBJECT: KitSubject = {
   canaried: [
     { name: "outline-leak", text: OUTLINE_LEAK, canaries: LEAK },
     { name: "long ids", text: LONG_IDS, canaries: TAIL },
+    { name: "long ids in a group", text: LONG_GROUPED, canaries: GROUPED_TAIL, batches: LONG_GROUPED_BATCHES },
     { name: "foreign names", text: FOREIGN_NAMES, canaries: FOREIGN_NAME, batches: FOREIGN_NAME_BATCHES },
   ],
   batch: (text, n): Ops => {
@@ -768,6 +805,12 @@ test("a backslash file resolves to the one listed model with a note; two matches
   const lexical = await apply(SMALL, [{ op: "add", kind: "model", file: "processes\\x.bpmn" }], bare);
   assert.equal(elementsOf(lexical.text).n_x_bpmn?.file, "processes/x.bpmn");
   assert.deepEqual(lexical.report.notes, ['"processes\\x.bpmn" resolved to processes/x.bpmn']);
+  // a path alone names no place outside the repository: absolute, a drive, or climbing out
+  for (const file of ["/srv/processes/x.bpmn", "C:/processes/x.bpmn", "processes/../../x.bpmn", "../x.bpmn"]) {
+    const outside = await refusal(SMALL, [{ op: "add", kind: "model", file }], bare);
+    assert.equal(outside.code, "board-edit/not-a-model", file);
+    assert.equal(outside.message, `op 0 (add): "${file}" is not a model file of a registered notation`);
+  }
 });
 
 test("group, ungroup and remove keep every member where it is on the board", async () => {
@@ -846,6 +889,66 @@ test("a new member grows its group, and the group pushes its neighbours out of i
     ["n_g"],
     "the group that grew, which the caller can move",
   );
+});
+
+test("a neighbour hint in a group keeps out of its padding; near takes the first side free: right, below, left, above", async () => {
+  // a group grows right and down only: left of or above its first member lies its padding, no room
+  const grouped = board({ n_g: group("G", 0, 0, 640, 420), n_m: note(32, 64, "Member", { parent: "n_g" }) });
+  for (const side of ["leftOf", "above"] as const) {
+    const e = await refusal(grouped, [{ op: "add", kind: "note", text: "Pad", [side]: "n_m" }]);
+    assert.equal(e.code, "board-edit/no-room", `${side}: the padding is no room`);
+    assert.equal(
+      e.message,
+      `op 0 (add): no room ${side === "leftOf" ? "left of" : "above"} n_m; send instead ` +
+        '{"op":"add","kind":"note","text":"Pad","rightOf":"n_m"}',
+    );
+  }
+
+  // each side taken as it is in turn, by a note 80 beyond the anchor
+  const blockers: Record<string, Attrs> = {
+    n_r: note(1360, 1000, "Right"),
+    n_b: note(1000, 1240, "Below"),
+    n_l: note(640, 1000, "Left"),
+    n_t: note(1000, 760, "Top"),
+  };
+  const expected = [
+    "right of it",
+    "below it",
+    "left of it",
+    "above it",
+    "right of it, further along where it was free",
+  ];
+  for (const [i, words] of expected.entries()) {
+    const taken = Object.fromEntries(Object.entries(blockers).slice(0, i));
+    const out = await apply(board({ n_a: note(1000, 1000, "A"), ...taken }), [
+      { op: "add", kind: "note", text: "Close", near: "n_a" },
+    ]);
+    assert.equal(out.report.format?.[0], `placed n_note_close near n_a, ${words}`, `${i} sides taken`);
+  }
+});
+
+test("a moved group turns its members' arrows; color plain stores none and removes a stored one", async () => {
+  // n_m's arrow leaves left for n_t; with its group below n_t it faces up
+  const text = board({
+    n_t: note(0, 0, "Target"),
+    n_g: group("G", 600, 0, 640, 420),
+    n_m: note(32, 64, "Member", { parent: "n_g" }),
+    e_m_t: arrow("n_m", "n_t", { sourceHandle: "left", targetHandle: "right" }),
+  });
+  const moved = await apply(text, [{ op: "move", ids: ["n_g"], below: "n_t" }]);
+  assert.deepEqual(moved.report.format, ["moved n_g below n_t", "turned e_m_t to face its ends: top to bottom"]);
+  const e = elementsOf(moved.text).e_m_t!;
+  assert.deepEqual([e.sourceHandle, e.targetHandle], ["top", "bottom"]);
+
+  const colored = board({ n_a: note(0, 0, "A", { color: "amber" }) });
+  const plain = await apply(colored, [
+    { op: "set", id: "n_a", set: { color: "plain" } },
+    { op: "add", kind: "note", text: "Plain", set: { color: "plain" } },
+  ]);
+  assert.deepEqual(plain.report.changed, ["note n_a: color plain"]);
+  const after = elementsOf(plain.text);
+  assert.ok(!("color" in after.n_a!), "set color plain removes the key");
+  assert.ok(!("color" in after.n_note_plain!), "add with color plain stores none");
 });
 
 test("no placement, push, growth or tidy reaches past the board's bounds, nor writes a number the canvas would not draw", async () => {
@@ -971,6 +1074,66 @@ test("ids: from the file, the name and the first words; numbered on a collision 
   const long = await apply(LONG_IDS, [{ op: "connect", source: LONG_A, target: LONG_B, as: "$e" }]);
   assert.deepEqual(long.ids.created, [`e_${"a".repeat(40)}_${"b".repeat(40)}`], "each end at most 40 characters");
   assert.ok(!JSON.stringify(long.report).includes(TAIL[0]!), "a long id shows only cut");
+});
+
+test("an id the outline cuts shows only as the outline shows it: removals, an existing arrow, a hint's refusal, growth", async () => {
+  const shown: string[] = [];
+  const answered = async (ops: Ops, text = LONG_GROUPED): Promise<Applied> => {
+    const out = await apply(text, ops);
+    shown.push(JSON.stringify(out.report));
+    return out;
+  };
+  const refused = async (ops: Ops, text = LONG_GROUPED): Promise<AppError> => {
+    const e = await refusal(text, ops);
+    shown.push(`${e.message}\n${JSON.stringify(e.details ?? {})}`);
+    return e;
+  };
+  const [g, m, w, ge, h] = [cut(LONG_G), cut(LONG_M), cut(LONG_W), cut(LONG_GE), cut(LONG_H)];
+
+  for (const ops of [[{ op: "remove", ids: [LONG_G] }], [{ op: "ungroup", id: LONG_G }]] satisfies Ops[]) {
+    const out = await answered(ops);
+    assert.deepEqual(out.report.removed, [`group ${g} "Orders"`], `${ops[0]!.op}: the group, cut`);
+    assert.deepEqual(out.report.format, [`took ${m} out of ${g}, where it was`], `${ops[0]!.op}: its member, cut`);
+  }
+  const member = await answered([{ op: "remove", ids: [LONG_M] }]);
+  assert.deepEqual(member.report.removed, [`note ${m} "Take the order"`, `arrow ${ge}, with ${m}`]);
+  const again = await answered([{ op: "connect", source: LONG_M, target: LONG_W, ifAbsent: true }]);
+  assert.deepEqual(again.report.notes, [`${ge} already connects ${m} to ${w}; connect added none (ifAbsent)`]);
+  // right of the edge note is free, but an op naming an id the line cuts is not one to send
+  for (const [ops, verb] of [
+    [[{ op: "add", kind: "note", text: "Beyond", leftOf: LONG_W }], "add"],
+    [[{ op: "move", ids: [LONG_M], leftOf: LONG_W }], "move"],
+  ] satisfies [Ops, string][]) {
+    const e = await refused(ops);
+    assert.equal(e.code, "board-edit/no-room");
+    assert.equal(e.message, `op 0 (${verb}): no room left of ${w}; move a neighbour first, or name another one`);
+    assert.equal((e.details as { send?: unknown }).send, undefined, `${verb}: no op to send`);
+  }
+  const grow = await refused([{ op: "add", kind: "note", text: "Next", in: LONG_H }]);
+  assert.equal(grow.message, `op 0 (add): no room for ${h} to grow inside the board's bounds; move nodes apart first`);
+  const row = Object.fromEntries(
+    Array.from({ length: 2_100 }, (_, i) => [
+      `n_row_${String(i).padStart(4, "0")}`,
+      note(650 + i * 290, 0, `Row ${i}`),
+    ]),
+  );
+  const packed = board({
+    [LONG_G]: group("Orders", 0, 0, 640, 420),
+    [LONG_M]: note(32, 64, "Take the order", { parent: LONG_G }),
+    ...row,
+  });
+  const pushed = await refused(
+    [{ op: "add", kind: "model", file: "processes/order-to-cash.bpmn", in: LONG_G }],
+    packed,
+  );
+  assert.equal(
+    pushed.message,
+    `op 0 (add): no room for ${g}: making room for it would push more than 2,000 nodes aside; move nodes apart first`,
+  );
+  for (const [i, text] of shown.entries()) {
+    for (const c of GROUPED_TAIL)
+      assert.ok(!text.includes(c.slice(0, 8)), `answer ${i}: no part of an id the outline hides`);
+  }
 });
 
 test("K13 timings: one gated attempt near the cap, by what it runs, the costly placements and layouts included", async (t) => {
