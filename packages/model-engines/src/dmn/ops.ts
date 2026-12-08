@@ -42,6 +42,7 @@ export const SET_KEYS: Readonly<Record<string, readonly string[]>> = {
   decision: ["name", "variable", "hitPolicy", "aggregation", "expression"],
   inputData: ["name", "variable"],
   knowledgeSource: ["name"],
+  businessKnowledgeModel: ["name"],
 };
 export const UNSET_KEYS: Readonly<Record<string, readonly string[]>> = {
   rule: ["annotation"],
@@ -50,6 +51,7 @@ export const UNSET_KEYS: Readonly<Record<string, readonly string[]>> = {
   decision: ["aggregation"],
   inputData: [],
   knowledgeSource: [],
+  businessKnowledgeModel: [],
 };
 /** the keys `add` takes for each kind */
 export const ADD_KEYS: Readonly<Record<AddKind, readonly string[]>> = {
@@ -114,8 +116,9 @@ export const SPECS: readonly OpSpec[] = [
     }),
     doc:
       "id* set{when then annotation | label expression typeRef allowedValues | name | name variable hitPolicy " +
-      "aggregation expression} unset[keys]  a rule; an input or output column; a decision (expression: a " +
-      "literal one's) or input data (variable: every FEEL name that reads it is rewritten)",
+      "aggregation expression} unset[keys]  a rule; an input or output column; a knowledge source or business " +
+      "knowledge model; a decision (expression: a literal one's) or input data (variable: every FEEL name that " +
+      "reads it is rewritten)",
   },
   {
     op: "move",

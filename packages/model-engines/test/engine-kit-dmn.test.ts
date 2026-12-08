@@ -587,6 +587,33 @@ test("set: a column, a decision, an input data and a rule's annotation; name nev
   );
 });
 
+test("set: a knowledge source's and a business knowledge model's name, nothing else of them", async () => {
+  const text = await canonicalOf(
+    CREDIT.replace(
+      '<decision id="credit-limit-check"',
+      '<businessKnowledgeModel id="Bkm_fee" name="Fee rules" />\n  <knowledgeSource id="Source_policy" name="Credit policy" />\n  <decision id="credit-limit-check"',
+    ),
+  );
+  const out = await applied(text, [
+    { op: "set", id: "Bkm_fee", set: { name: "Fees" } },
+    { op: "set", id: "Source_policy", set: { name: "Policy" } },
+  ]);
+  assert.deepEqual(out.report.changed, [
+    'businessKnowledgeModel Bkm_fee: name "Fees"',
+    'knowledgeSource Source_policy: name "Policy"',
+  ]);
+  const graph = extractModelGraph("dmn", out.text)!;
+  assert.equal(graph.nodes.find((n) => n.id === "Bkm_fee")?.name, "Fees");
+  for (const [id, takes] of [
+    ["Bkm_fee", "a business knowledge model takes name, not variable"],
+    ["Source_policy", "a knowledge source takes name, not variable"],
+  ] as const) {
+    const e = await refusal(text, [{ op: "set", id, set: { variable: "x" } }]);
+    assert.equal(e.code, "dmn-edit/usage", id);
+    assert.equal(e.message, `op 0 (set): ${takes}`, id);
+  }
+});
+
 test("last-output: the last output column stays; the last input column may go", async () => {
   const e = await refusal(CREDIT_CANON, [
     { op: "remove", ids: ["Rule_blocked_customer"] },
