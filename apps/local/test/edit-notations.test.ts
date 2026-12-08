@@ -8,12 +8,15 @@
  * skill's table and the guard's deny hints (through `--tables`) are held to them
  * here, the guard's embedded list in guard-drift.test.ts. Each generated text is
  * checked on today's list and on a longer one, so the generation is tested
- * before the first engine lands.
+ * before the first engine lands. G1's grep (PR 12) holds designIQ local's code,
+ * its skill and its users' page to words that call no engine future work.
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
 import { editNotationsOf, layoutModesOf } from "@designiq/model-engines";
@@ -150,6 +153,36 @@ test("G1: the instructions, the three descriptions, the skill, the guard and the
     assert.ok(table.get(notation)?.includes("`edit_model`"), `the skill: ${notation} changes with edit_model`);
     assert.ok(tables.hints[notation]?.includes("change it with edit_model"), `the guard: ${notation} to edit_model`);
   }
+});
+
+/** the repository's root, which the G1 grep names its places from */
+const REPO = fileURLToPath(new URL("../../../", import.meta.url));
+/**
+ * G1's grep: designIQ local's code, its skill and its users' page. The design doc
+ * and ADR 0010 keep "phase 2" as the phase's name, and other docs use the words for
+ * phases of their own, so the grep looks nowhere else.
+ */
+const G1_PLACES = ["apps/local/src", "apps/local/plugin/skills", "docs/designiq-local.md"];
+/** words that call an engine future work now that every notation has its edit tool */
+const FUTURE_WORDS = [/\bphase\s+2\b/i, /\bno\s+edit\s+tool\s+yet\b/i];
+
+/** every file below `path` (a file itself when it is one) */
+function filesBelow(path: string): string[] {
+  const full = join(REPO, path);
+  if (!statSync(full).isDirectory()) return [full];
+  return readdirSync(full, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile())
+    .map((e) => join(e.parentPath, e.name));
+}
+
+test('G1: designIQ local\'s code, its skill and its users\' page say neither "phase 2" nor "no edit tool yet"', () => {
+  const files = G1_PLACES.flatMap(filesBelow);
+  assert.ok(files.length > 50, `the grep reads designIQ local's sources (${files.length} files)`);
+  const hits = files.flatMap((file) => {
+    const text = readFileSync(file, "utf8");
+    return FUTURE_WORDS.filter((words) => words.test(text)).map((words) => `${relative(REPO, file)}: ${words.source}`);
+  });
+  assert.deepEqual(hits, [], "no text says an engine is still to come");
 });
 
 test("accept is said one way, in the instructions, the skill and the operations: only after a dry run and the user's yes, never an expected value", () => {

@@ -1,6 +1,6 @@
 /**
  * DMN (docs/local-designiq-design.md#dmn-in-phase-1): Claude reads, simulates,
- * analyzes and tests a decision, and since phase 2 changes it with edit_model
+ * analyzes and tests a decision, and changes it with edit_model
  * (docs/local-designiq-phase-2.md, 4.5); a person edits it and its test cases in
  * the decision modeler. The tools have the Live Host's names and answers (apps/live-host/src/
  * http/mcp.ts) without its `xml` dry run, which would invite the model to send XML:

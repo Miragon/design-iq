@@ -36,9 +36,7 @@ function changeParagraph(edit: readonly string[]): string {
     : "A DMN decision is read with `get_outline` and tried with `simulate_decision`, `analyze_decision` and " +
       "`run_decision_tests`; people edit it and its test cases in the modeler.";
   const others = [
-    ...(byModeler.length > 0
-      ? [`${joinWords(byModeler.map(modelsWord))} have no edit tool yet: people edit them in the modeler`]
-      : []),
+    ...(byModeler.length > 0 ? [`${joinWords(byModeler.map(modelsWord))} are edited by people, in the modeler`] : []),
     ...(byText.length > 0
       ? [`${joinWords(byText.map(modelWord), "or")} is edited in a text editor and checked with \`validate\``]
       : []),
