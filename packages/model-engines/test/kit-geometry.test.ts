@@ -12,7 +12,9 @@
  * the old one answered, over random rects of every size, from a point to far
  * past the engines' coordinate bounds, at those bounds, with fractions, with
  * the negative sizes a board file may hold and past a safe integer, every
- * query asked between the adds as an engine's walk asks it.
+ * query asked between the adds as an engine's walk asks it; with margins up to
+ * a coarse cell and edges within a margin of a coarse cell's edge, so that a
+ * query's margin counts in every grid.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -186,6 +188,16 @@ function random(seed: number): () => number {
   };
 }
 
+/** `x` a few roundings off: the double `steps` places from it in bit order (for a negative `x`, away from zero) */
+function ulps(x: number, steps: number): number {
+  const bits = new BigInt64Array(new Float64Array([x]).buffer);
+  bits[0]! += BigInt(steps);
+  return new Float64Array(bits.buffer)[0]!;
+}
+
+/** the cell widths of the finest grid and the next two coarser ones */
+const GRID_CELLS = [512, 8_192, 131_072] as const;
+
 /** the coordinate bound of the Context Map, Team Topology and Board engines, and the Value Chain's */
 const BOUND = 1_000_000;
 const VC_BOUND = 1_000_000_000;
@@ -226,6 +238,10 @@ function anyRect(rnd: () => number): Rect {
       // on a cell's edge, of the finest grid or a coarser one
       () => int(-64, 64) * 512,
       () => int(-64, 64) * 8_192,
+      // a near or a far edge within a margin of a coarse cell's edge, on either side, or a rounding off it
+      () => int(-64, 64) * GRID_CELLS[int(1, 2)]! + int(-64, 64),
+      () => int(-64, 64) * GRID_CELLS[int(1, 2)]! - size + int(-64, 64),
+      () => ulps(int(1, 64) * GRID_CELLS[int(1, 2)]! - size, int(-3, 3)),
       () => near() + 0.5,
       // past a safe integer of cells
       () =>
@@ -241,8 +257,67 @@ function anyRect(rnd: () => number): Rect {
 /** the values of a query's hits, in their order, as one string to compare */
 const values = (hits: readonly { value: number }[]): string => hits.map((h) => h.value).join(",");
 
-/** a margin as the engines pass one (none mostly, a placement's room), a fraction, or one no engine passes */
-const anyMargin = (rnd: () => number): number => [0, 0, 0, 32, 60, 0.5, -8][Math.floor(rnd() * 7)]!;
+/**
+ * a margin as the engines pass one (none mostly, a placement's room), a fraction, one no engine passes, or one on
+ * the scale of a coarse cell (a cell of a grid, half of one, a rounding off one): a query grown by it crosses the
+ * edges of coarse cells
+ */
+function anyMargin(rnd: () => number): number {
+  const margins = [0, 0, 0, 32, 60, 0.5, -8, 4_096, 8_192, 131_072];
+  const margin = margins[Math.floor(rnd() * (margins.length + 2))];
+  return margin ?? ulps(GRID_CELLS[1 + Math.floor(rnd() * 2)]!, 1 + Math.floor(rnd() * 3));
+}
+
+test("RectIndex grows a query by its margin in every grid: boxes past a coarse cell's edge, within the margin", () => {
+  // a box of 9,000 by 9,000 lies in the grid of cells of 8,192, a small one in the finest grid (and, for a large
+  // query, under that grid's coarse cells too); each lies past a coarse cell's edge from the query, closer than the
+  // margin: on the query's far side and on its near side, for a query of the finest grid and one too large for it
+  const MARGIN = 32;
+  const large = (x: number, y: number): Rect => ({ x, y, width: 9_000, height: 9_000 });
+  const small = (x: number, y: number): Rect => ({ x, y, width: 100, height: 100 });
+  const cases: [what: string, box: Rect, query: Rect][] = [
+    ["a small query, a large box right", large(8_202, 0), small(8_075, 100)],
+    ["a small query, a large box below", large(0, 8_202), small(100, 8_075)],
+    ["a small query, a large box left", large(-9_010, 0), small(0, 100)],
+    ["a small query, a large box above", large(0, -9_010), small(100, 0)],
+    ["a large query, a large box right", large(16_390, 0), large(7_364, 0)],
+    ["a large query, a large box below", large(0, 16_390), large(0, 7_364)],
+    ["a large query, a large box left", large(-9_010, 0), large(10, 0)],
+    ["a large query, a large box above", large(0, -9_010), large(0, 10)],
+    ["a large query, a small box right", small(16_390, 100), large(7_364, 0)],
+    ["a large query, a small box below", small(100, 16_390), large(0, 7_364)],
+    ["a large query, a small box left", small(-110, 100), large(10, 0)],
+    ["a large query, a small box above", small(100, -110), large(0, 10)],
+  ];
+  for (const [what, box, query] of cases) {
+    assert.ok(overlaps(query, box, MARGIN) && !overlaps(query, box), `${what}: closer than the margin, apart without`);
+    const flat = new FlatRectIndex<string>();
+    const index = new RectIndex<string>();
+    for (const [rect, value] of [
+      [large(40_000, 40_000), "far"],
+      [box, "box"],
+    ] as const) {
+      flat.add(rect, value);
+      index.add(rect, value);
+    }
+    assert.deepEqual(
+      index.all(query, MARGIN).map((h) => h.value),
+      ["box"],
+      `${what}: found within the margin`,
+    );
+    assert.deepEqual(
+      index.all(query, MARGIN).map((h) => h.value),
+      flat.all(query, MARGIN).map((h) => h.value),
+      `${what}: as the index it replaced`,
+    );
+    assert.equal(index.first(query, MARGIN)?.value, "box", `${what}: first`);
+    assert.deepEqual(
+      index.all(query).map((h) => h.value),
+      [],
+      `${what}: none without the margin`,
+    );
+  }
+});
 
 test("RectIndex answers every query as the index it replaced, over random rects of every size", () => {
   const ADDS = 800;
