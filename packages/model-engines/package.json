@@ -7,7 +7,7 @@
   "engines": {
     "node": ">=23.6"
   },
-  "//": "Three entries, all Node-only ('.' loads the validator, which reads node:fs, and http-kit, which loads node:crypto; rule model-engines-not-in-browser). '.' is DOM-free and starts no thread: the use-cases take content I/O, the BPMN engine (BpmnEngineRunner) and the engine registry handed in, so it loads no engine (src/core/: contract, findings, gate, fields, change, dispatch, registry, runner). ./node is the only entry that starts a thread: BpmnEngine (the worker_threads runner, which loads src/bpmn/engine-worker.ts by URL), withEngine and the use-cases bound to one shared engine. ./engines is the registry of the model engines (ENGINES, EDIT_NOTATIONS), the only module that imports an engine folder (src/context-map/); only designIQ local imports it. src/kit/ is pure, imports no engine and no host, and every engine after BPMN builds on it; zod and @miragon/context-maps-schema-model are pinned exactly, in lockstep with apps/web's renderer (the validator's pins test). CI-enforced: pnpm arch, rules model-engines-do-no-io, model-engines-index-starts-no-thread, model-engines-index-loads-no-engine, live-host-loads-no-engines, model-engines-stay-host-agnostic and one-bpmn-engine (nothing outside this package imports @miragon/bpmn-cli; the Live Host's tests share its exact pin). @designiq/notations is a dependency: the gate and the dispatch read its descriptors, doc codecs and model graphs.",
+  "//": "Three entries, all Node-only ('.' loads the validator, which reads node:fs, and http-kit, which loads node:crypto; rule model-engines-not-in-browser). '.' is DOM-free and starts no thread: the use-cases take content I/O, the BPMN engine (BpmnEngineRunner) and the engine registry handed in, so it loads no engine (src/core/: contract, findings, gate, fields, change, dispatch, registry, runner). ./node is the only entry that starts a thread: BpmnEngine (the worker_threads runner, which loads src/bpmn/engine-worker.ts by URL), withEngine and the use-cases bound to one shared engine. ./engines is the registry of the model engines (ENGINES, EDIT_NOTATIONS), the only module that imports an engine folder (src/context-map/); only designIQ local imports it. src/kit/ is pure, imports no engine and no host, and every engine after BPMN builds on it; zod and @miragon/context-maps-schema-model are pinned exactly, in lockstep with apps/web's renderer (the validator's pins test). CI-enforced: pnpm arch, rules model-engines-do-no-io, model-engines-index-starts-no-thread, model-engines-index-loads-no-engine, live-host-loads-no-engines, model-engines-stay-host-agnostic and one-bpmn-engine (nothing outside this package imports @miragon/bpmn-cli; the Live Host's tests share its exact pin). @designiq/notations is a dependency: the gate and the dispatch read its descriptors, doc codecs and model graphs. dmn-moddle and feelin are the DMN engine's (src/dmn/, not registered yet): its cell checks read a decision table as dmn-moddle reads it and parse its cells with feelin, both pinned exactly in lockstep with the dmn-moddle dmn-js-shared resolves and the feelin @designiq/decisions analyses with (packages/validator/test/schema-model-pins.test.ts).",
   "exports": {
     ".": "./src/index.ts",
     "./node": "./src/node.ts",
@@ -25,6 +25,8 @@
     "@miragon/bpmn-cli": "0.10.0",
     "@miragon/context-maps-schema-model": "0.5.1",
     "@miragon/design-iq-validator": "workspace:*",
+    "dmn-moddle": "12.2.1",
+    "feelin": "8.2.2",
     "zod": "4.6.7"
   },
   "devDependencies": {
