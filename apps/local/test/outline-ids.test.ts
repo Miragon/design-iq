@@ -35,8 +35,8 @@ import { saveModelText } from "../src/application/models.ts";
 import { eachOnce, IDS_OFF_THREAD_CHARS, idsOf, type IdsReader, idsReader } from "../src/application/outline-ids.ts";
 import { validateModels } from "../src/application/validate.ts";
 import { Refusal } from "../src/domain/refusal.ts";
-import { sanitizeFinding } from "../src/domain/sanitize.ts";
-import { contextFor, makeRepo } from "./fixtures.ts";
+import { DIAGNOSTICS_CAP, sanitizeFinding } from "../src/domain/sanitize.ts";
+import { bpmnProcess, contextFor, makeRepo } from "./fixtures.ts";
 
 const REPO = join(import.meta.dirname, "..", "..", "..");
 
@@ -451,4 +451,84 @@ test("edit_model, layout_model, validate and a save over the threshold: every ou
     );
     assert.ok(r.offThread.length > 0, `${what}: its outline ids came from the reader`);
   }
+});
+
+// ── validate's findings ─────────────────────────────────────────────────────
+
+/** a board of `n` model nodes that each name a model the repository does not have: `n` refs/dangling WARNs */
+function dangling(n: number): string {
+  const elements: Record<string, Record<string, unknown>> = {};
+  for (let i = 0; i < n; i++) {
+    const id = `m_${String(i).padStart(4, "0")}`;
+    elements[id] = {
+      kind: "node",
+      type: "model",
+      file: `processes/gone-${i}.bpmn`,
+      x: i,
+      y: 0,
+      width: 8,
+      height: 5,
+      z: "a",
+    };
+  }
+  return docCodecForPath(BOARD)!.encode({ elements, meta: { title: "Gone", version: 1 } });
+}
+
+/** a set of outline ids that counts how often the sanitizer searches a message for them (it iterates the set) */
+class Searched extends Set<string> {
+  readonly count: { searches: number };
+  constructor(ids: Iterable<string>, count: { searches: number }) {
+    super(ids);
+    this.count = count;
+  }
+  override [Symbol.iterator](): SetIterator<string> {
+    this.count.searches++;
+    return super[Symbol.iterator]();
+  }
+}
+
+test("validate sanitizes only the findings it returns, and answers as if it had sanitized them all", async () => {
+  const flows = Array.from(
+    { length: 30 },
+    (_, i) => `\n    <bpmn:sequenceFlow id="Flow_gone_${i}" sourceRef="Task_1" targetRef="Task_gone_${i}" />`,
+  ).join("");
+  const files = {
+    "processes/a-few.board": dangling(3),
+    "processes/many.board": dangling(150),
+    "processes/order.bpmn": bpmnProcess("order", "Order", flows),
+    "processes/teams.tt": templateFor("team-topology", "teams", "Teams")!,
+  };
+  const count = { searches: 0 };
+  const ctx: RepoContext = {
+    ...contextFor(makeRepo(files)),
+    ids: async (path, text) => new Searched(idsOf(path, text), count),
+  };
+
+  // every finding sanitized: what the answer of any cap is cut from
+  const all = await validateModels(ctx, { cap: Number.MAX_SAFE_INTEGER });
+  assert.ok(
+    all.errors >= 30 && all.warnings >= 150,
+    `ERRORs and WARNs in several files (${all.errors}, ${all.warnings})`,
+  );
+  assert.equal(all.diagnostics.length, all.errors + all.warnings, "uncapped: every finding");
+  for (const cap of [undefined, 0, 1, 2, 5, 29, 31, 40, 179, 1_000]) {
+    count.searches = 0;
+    const shown = cap ?? DIAGNOSTICS_CAP;
+    const out = await validateModels(ctx, cap === undefined ? {} : { cap });
+    assert.deepStrictEqual(
+      out,
+      { ...all, diagnostics: all.diagnostics.slice(0, shown), more: Math.max(0, all.diagnostics.length - shown) },
+      `validate, the cap ${shown}: the first ${shown} of every finding sanitized, ERRORs first`,
+    );
+    assert.ok(count.searches <= shown, `the cap ${shown}: ${count.searches} findings searched for outline ids`);
+  }
+
+  count.searches = 0;
+  const one = await validateModels(ctx, { path: "processes/many.board" });
+  assert.deepStrictEqual([one.warnings, one.diagnostics.length, one.more], [150, DIAGNOSTICS_CAP, 130]);
+  assert.ok(
+    one.diagnostics.every((d) => d.elements.length === 1),
+    "every finding shown keeps the model node it names",
+  );
+  assert.ok(count.searches <= DIAGNOSTICS_CAP, `one file: ${count.searches} findings searched for outline ids`);
 });

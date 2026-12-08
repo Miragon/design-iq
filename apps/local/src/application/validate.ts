@@ -4,8 +4,13 @@
  * gate of each .dmn (its FEEL analysis and its test cases, what the validator's
  * --decisions adds) and the repository's own findings (a models folder that is
  * not read, two files of one notation with the same stem). Model-visible, so every
- * finding is sanitized (domain/sanitize.ts: rule id, line, element ids the outline
- * shows, a fixed message) and the list is capped (DIAGNOSTICS_CAP, then "+N more").
+ * finding it shows is sanitized (domain/sanitize.ts: rule id, line, element ids the
+ * outline shows, a fixed message) and the list is capped (DIAGNOSTICS_CAP, then
+ * "+N more"). Only the findings it shows are sanitized: the rest are counted by
+ * their severity. Sanitizing a finding searches its message for every id the
+ * outline shows, which near the size cap are tens of thousands, so a model with
+ * thousands of findings held the server's thread for seconds (21 to 29 s for
+ * 5,000 findings on a 7.4 MB board) for the 20 it answers with.
  */
 import { byExtension } from "@designiq/notations";
 import { checkModel, type Finding } from "@miragon/design-iq-validator";
@@ -14,7 +19,7 @@ import { Refusal } from "../domain/refusal.ts";
 import { type Diagnostic, DIAGNOSTICS_CAP, type RawFinding, sanitizeFinding } from "../domain/sanitize.ts";
 import type { RepoContext } from "./context.ts";
 import { loadDecisions } from "./decisions.ts";
-import { readerOf } from "./outline-ids.ts";
+import { eachOnce, readerOf } from "./outline-ids.ts";
 
 export interface ValidateResult {
   /** the root id */
@@ -42,7 +47,7 @@ export async function validateModels(
 ): Promise<ValidateResult> {
   const listing = await ctx.store.list(ctx.repo);
   const context = { models: listing.models, modelsFolder: ctx.repo.models };
-  const sanitized: Diagnostic[] = [];
+  const shown = new Shown(opts.cap ?? DIAGNOSTICS_CAP);
   let checked = 0;
   let cases: { run: number; failed: number } | undefined;
 
@@ -71,7 +76,7 @@ export async function validateModels(
       });
     }
   }
-  for (const f of repoFindings) sanitized.push(sanitizeFinding(f));
+  for (const f of repoFindings) shown.add(f);
 
   for (const path of targets) {
     let text: string;
@@ -79,7 +84,7 @@ export async function validateModels(
       text = (await ctx.store.read(ctx.repo, path)).content;
     } catch (e) {
       if (!(e instanceof Refusal) || opts.path !== undefined) throw e;
-      sanitized.push(sanitizeFinding({ severity: "ERROR", ruleId: "content/unreadable", file: path, message: "" }));
+      shown.add({ severity: "ERROR", ruleId: "content/unreadable", file: path, message: "" });
       continue;
     }
     checked++;
@@ -90,26 +95,72 @@ export async function validateModels(
       found.push(...gate.findings);
       cases = { run: (cases?.run ?? 0) + gate.cases, failed: (cases?.failed ?? 0) + gate.failedCases };
     }
-    // the outline ids only where a finding may name them (outline-ids.ts: a large text's off the server's thread)
-    const ids = found.length > 0 ? await readerOf(ctx)(path, text) : undefined;
-    for (const f of found) sanitized.push(sanitizeFinding(f, { ids, text }));
+    const file = { path, text };
+    for (const f of found) shown.add(f, file);
   }
 
-  const ordered = [
-    ...sanitized.filter((d) => d.severity === "ERROR"),
-    ...sanitized.filter((d) => d.severity !== "ERROR"),
-  ];
-  const cap = opts.cap ?? DIAGNOSTICS_CAP;
+  // the outline ids only of a file a shown finding is of (outline-ids.ts: a large text's off the server's thread)
+  const read = eachOnce(readerOf(ctx));
+  const diagnostics: Diagnostic[] = [];
+  for (const { finding, file } of shown.findings()) {
+    diagnostics.push(sanitizeFinding(finding, file && { ids: await read(file.path, file.text), text: file.text }));
+  }
   return {
     repo: ctx.id,
     root: ctx.repo.root,
     checked,
-    errors: sanitized.filter((d) => d.severity === "ERROR").length,
-    warnings: sanitized.filter((d) => d.severity === "WARN").length,
-    diagnostics: ordered.slice(0, cap),
-    more: Math.max(0, ordered.length - cap),
+    errors: shown.errors,
+    warnings: shown.warnings,
+    diagnostics,
+    more: Math.max(0, shown.errors + shown.warnings - shown.cap),
     ...(cases ? { decisionCases: cases } : {}),
   };
+}
+
+/** a finding and the file it is of (none for the repository's own findings) */
+interface Pending {
+  readonly finding: RawFinding;
+  readonly file?: { readonly path: string; readonly text: string };
+}
+
+/**
+ * The findings validate shows, ERRORs first and at most `cap`, kept raw as they come and counted by severity as
+ * sanitizeFinding gives it (ERROR, anything else a WARN). The first `cap` ERRORs are shown whatever comes after
+ * them; a WARN only as long as the ERRORs leave it room. So at most `cap` findings (and the texts they are of) are
+ * held at any time, and only those are sanitized: the answer is the one every finding sanitized would give.
+ */
+class Shown {
+  readonly cap: number;
+  errors = 0;
+  warnings = 0;
+  readonly #errors: Pending[] = [];
+  readonly #warnings: Pending[] = [];
+
+  constructor(cap: number) {
+    this.cap = cap;
+  }
+
+  add(finding: RawFinding, file?: Pending["file"]): void {
+    const pending = file ? { finding, file } : { finding };
+    if (finding.severity === "ERROR") {
+      this.errors++;
+      if (this.#errors.length < this.cap) this.#errors.push(pending);
+      this.#warnings.length = Math.min(this.#warnings.length, this.#room());
+    } else {
+      this.warnings++;
+      if (this.#warnings.length < this.#room()) this.#warnings.push(pending);
+    }
+  }
+
+  /** the findings shown, in their order */
+  findings(): readonly Pending[] {
+    return [...this.#errors, ...this.#warnings];
+  }
+
+  /** how many WARNs the ERRORs leave room for */
+  #room(): number {
+    return Math.max(0, this.cap - this.#errors.length);
+  }
 }
 
 /** the decision gate of one .dmn, its test file read through the store (as the validator's decisionGateOf) */
