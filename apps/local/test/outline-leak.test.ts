@@ -515,6 +515,21 @@ function boardWithCanaries(k: string[]): string {
       [k[3]!]: "x",
     },
     { id: "n_odd", kind: "comment", text: k[4] },
+    // keys the outline does not show for the node's type: it names a note by its text, a model node and an image by their file
+    {
+      id: "n_note_file",
+      kind: "node",
+      type: "text",
+      text: "Filed",
+      file: k[5],
+      x: 0,
+      y: 700,
+      width: 200,
+      height: 100,
+      z: "c",
+    },
+    { id: "n_model_text", kind: "node", type: "model", text: k[6], x: 300, y: 700, width: 200, height: 100, z: "d" },
+    { id: "n_image_text", kind: "node", type: "image", text: k[7], x: 600, y: 700, width: 200, height: 100, z: "e" },
   ];
   return `${lines.map((line) => JSON.stringify(line)).join("\n")}\n`;
 }
@@ -568,7 +583,7 @@ test("canaries in comments, DI, extension elements and unused attributes never r
   make("team-topology", "teams/canary.tt", teamTopologyWithCanaries, 10);
   make("context-map", "maps/canary.cm.json", contextMapWithCanaries, 6);
   make("value-chain", "chains/canary.vc.json", valueChainWithCanaries, 6);
-  make("board", "boards/canary.board", boardWithCanaries, 5);
+  make("board", "boards/canary.board", boardWithCanaries, 8);
   for (const { c, k, shown } of planted) {
     const overview = outline({ notation: c.notation, path: c.path, text: c.text, view: { kind: "overview" } });
     assert.ok(overview.ok, `${c.name}: the overview reads`);
@@ -622,19 +637,23 @@ test("a Team Topology interaction's mode shows only as one of the notation's thr
 
 /**
  * G2 of docs/local-designiq-phase-2.md: one edit_model per engine notation on its
- * canary document, here the operations that rename one of its elements, and every
- * layout mode its engine has
+ * canary document, here the operations that rename one of its elements (on the
+ * board also the removal of the nodes whose keys of another type a removed line
+ * must not name), and every layout mode its engine has
  */
 const ENGINE_EDITS: Readonly<Record<string, readonly Record<string, unknown>[]>> = {
   "context-map": [{ op: "set", id: "ctx_a", set: { name: "Orders renamed" } }],
-  board: [{ op: "set", id: "n_note", set: { text: "A renamed note" } }],
+  board: [
+    { op: "set", id: "n_note", set: { text: "A renamed note" } },
+    { op: "remove", ids: ["n_note_file", "n_model_text", "n_image_text"] },
+  ],
 };
 
 test("an edit and every layout of an engine notation's canary document answer without a canary, and outline cleanly", async () => {
   assert.deepEqual(Object.keys(ENGINE_EDITS).sort(), Object.keys(ENGINES).sort(), "an edit for every engine notation");
   const documents: Record<string, { path: string; build: (k: string[]) => string; n: number }> = {
     "context-map": { path: "maps/canary.cm.json", build: contextMapWithCanaries, n: 6 },
-    board: { path: "boards/canary.board", build: boardWithCanaries, n: 5 },
+    board: { path: "boards/canary.board", build: boardWithCanaries, n: 8 },
   };
   const engines: EditEngines = {
     bpmn: { run: () => Promise.reject(new Error("no BPMN here")) } as unknown as EditEngines["bpmn"],

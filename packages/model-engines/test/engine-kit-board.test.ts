@@ -192,6 +192,31 @@ const LONG_IDS = board({
   [LONG_E]: arrow(LONG_A, LONG_B, { sourceHandle: "top", targetHandle: "top" }),
 });
 
+/**
+ * Keys a node of another type carries that the outline does not show for its
+ * type (it names a model node and an image by their file, a note by its text):
+ * a note with a file, a model node and an image with a text but no file
+ */
+const FOREIGN_NAME = Array.from({ length: 3 }, canary);
+const FOREIGN_NAMES = board({
+  n_note: note(0, 0, "Visible", { file: FOREIGN_NAME[0] }),
+  n_model: { ...note(400, 0, FOREIGN_NAME[1]!), type: "model" },
+  n_image: { ...note(800, 0, FOREIGN_NAME[2]!), type: "image" },
+  e_note_model: arrow("n_note", "n_model"),
+});
+/** the batches that name those nodes in a line: removed, moved, grouped, connected, set */
+const FOREIGN_NAME_BATCHES: Ops[] = [
+  [{ op: "remove", ids: ["n_note", "n_model", "n_image"] }],
+  [{ op: "remove", ids: ["n_note"] }],
+  [{ op: "remove", ids: ["n_model"] }],
+  [{ op: "remove", ids: ["n_image"] }],
+  [{ op: "move", ids: ["n_note", "n_model", "n_image"], below: "n_note" }],
+  [{ op: "group", ids: ["n_note", "n_model", "n_image"], name: "All" }],
+  [{ op: "connect", source: "n_image", target: "n_note", label: "shows" }],
+  [{ op: "set", id: "n_note", set: { text: "Seen", color: "blue" } }],
+  [{ op: "set", id: "n_model", set: { file: "processes/order-to-cash.bpmn" } }],
+];
+
 /** two notes of one name: a reference by that name is ambiguous */
 const TWINS = board({ n_a: note(0, 0, "Ask finance"), n_b: note(400, 0, "Ask finance") });
 /** a note right of n_a too tall for the sweep to pass: no room right of n_a */
@@ -283,6 +308,7 @@ const SUBJECT: KitSubject = {
   canaried: [
     { name: "outline-leak", text: OUTLINE_LEAK, canaries: LEAK },
     { name: "long ids", text: LONG_IDS, canaries: TAIL },
+    { name: "foreign names", text: FOREIGN_NAMES, canaries: FOREIGN_NAME, batches: FOREIGN_NAME_BATCHES },
   ],
   batch: (text, n): Ops => {
     const first = named(text);

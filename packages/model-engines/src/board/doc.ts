@@ -83,12 +83,28 @@ export class BoardDoc {
     return typeof type === "string" ? typeWord(type) : "node";
   }
 
-  /** what a reference by name finds: a model's or an image's file, a note's first line, a group's name, a label */
+  /**
+   * A node's or an arrow's name as the board's outline shows it, by its type
+   * (apps/local's boardModel): a model node or an image by its file only, a note
+   * by its text's first line only, a group or a node of another type by its file
+   * or else its text's first line (the board's graph name), an arrow by its label.
+   * A key the outline does not show for the type (a note's file, a model node's
+   * text) names nothing: no line shows it, no reference finds it.
+   */
   nameOf(id: string): string | undefined {
     const a = this.attrs(id);
+    const file = typeof a.file === "string" && a.file !== "" ? a.file : undefined;
+    const line = typeof a.text === "string" ? firstLine(a.text) : undefined;
     if (this.isArrow(id)) return typeof a.label === "string" && a.label !== "" ? a.label : undefined;
-    if (typeof a.file === "string" && a.file !== "") return a.file;
-    return typeof a.text === "string" ? firstLine(a.text) : undefined;
+    switch (a.type) {
+      case "model":
+      case "image":
+        return file;
+      case "text":
+        return line;
+      default:
+        return file ?? line;
+    }
   }
 
   /** the drawn nodes' groups and children, as projectBoard resolves a parent */
