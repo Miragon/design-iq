@@ -259,8 +259,13 @@ function refusalOf(root: string, path: string, intent: GateIntent, kind: "model"
 /** what a refusal says (message and facts) that it must not: an absolute path of this machine, an errno */
 function unsafeIn(refusal: Refusal, absolute: readonly string[]): string[] {
   const said = [refusal.message, ...Object.values(refusal.facts ?? {}).map(String)];
-  return [...absolute, "ENOENT", "ELOOP", "ENOTDIR"].filter((x) => said.some((s) => s.includes(x)));
+  return [...absolute, "ENOENT", "ELOOP", "ENOTDIR", "EACCES", "EPERM"].filter((x) => said.some((s) => s.includes(x)));
 }
+
+/** the refusal of a create through `link` on the way to `path`, a link that leads to no folder */
+const leadsNowhere = (link: string, path: string): string =>
+  `Refused: ${link} on the way to ${path} is a link that leads to no folder (its target is missing or out of ` +
+  "reach, or the links lead in a circle); nothing is created through it. Pass another path.";
 
 /**
  * A link to a file: a symbolic link, which Windows lets only an account with the privilege (or Developer Mode)
@@ -308,12 +313,7 @@ test("a create through a folder link that leads nowhere is refused as path/symli
       const refused = refusalOf(repo, path, "create", kind);
       assert.equal(refused.code, "path/symlink", `create ${kind} ${path}: code`);
       assert.deepEqual(refused.facts, { path, link }, `create ${kind} ${path}: facts`);
-      assert.equal(
-        refused.message,
-        `Refused: ${link} on the way to ${path} is a link that leads to no folder (its target is missing or out of ` +
-          "reach, or the links lead in a circle); nothing is created through it. Pass another path.",
-        `create ${kind} ${path}: message`,
-      );
+      assert.equal(refused.message, leadsNowhere(link, path), `create ${kind} ${path}: message`);
       assert.deepEqual(unsafeIn(refused, absolute), [], `create ${kind} ${path}: no absolute path, no errno`);
       // a read and a write find no such file, as ever
       for (const intent of ["read", "write"] as const) {
@@ -325,6 +325,50 @@ test("a create through a folder link that leads nowhere is refused as path/symli
   }
   assert.deepEqual(readdirSync(away), [], "nothing made where a link leads");
 });
+
+test(
+  "POSIX: a create through a folder link whose target this user may not reach is refused as path/symlink too",
+  {
+    skip:
+      process.platform === "win32" || process.getuid?.() === 0
+        ? "file modes do not keep this user out (Windows, root)"
+        : false,
+  },
+  (t) => {
+    // a link to a folder behind one this user may not search, and a link to a folder it may not search itself
+    const away = tempDir("designiq-shut-");
+    const root = makeRepo();
+    mkdirSync(join(away, "locked/inner"), { recursive: true });
+    mkdirSync(join(away, "closed"));
+    symlinkSync(join(away, "locked/inner"), join(root, "processes/locked"), "junction");
+    symlinkSync(join(away, "closed"), join(root, "processes/closed"), "junction");
+    for (const shut of ["locked", "closed"]) {
+      chmodSync(join(away, shut), 0o000);
+      t.after(() => chmodSync(join(away, shut), 0o755));
+    }
+    const cases: Array<[string, string]> = [
+      ["processes/locked/new.bpmn", "processes/locked"],
+      ["processes/locked/x/new.bpmn", "processes/locked"],
+      ["processes/closed/new.bpmn", "processes/closed"],
+    ];
+    const absolute = [root, away, realpathSync.native(root), realpathSync.native(away)];
+    for (const [model, link] of cases) {
+      for (const kind of ["model", "tests"] as const) {
+        const path = kind === "model" ? model : model.replace(/\.bpmn$/, ".tests.yaml");
+        const refused = refusalOf(root, path, "create", kind);
+        assert.equal(refused.code, "path/symlink", `create ${kind} ${path}: code`);
+        assert.deepEqual(refused.facts, { path, link }, `create ${kind} ${path}: facts`);
+        assert.equal(refused.message, leadsNowhere(link, path), `create ${kind} ${path}: message`);
+        assert.deepEqual(unsafeIn(refused, absolute), [], `create ${kind} ${path}: no absolute path, no errno`);
+        for (const intent of ["read", "write"] as const) {
+          const notFound = refusalOf(root, path, intent, kind);
+          assert.equal(notFound.code, "path/not-found", `${intent} ${kind} ${path}`);
+          assert.deepEqual(unsafeIn(notFound, absolute), [], `${intent} ${kind} ${path}: no absolute path, no errno`);
+        }
+      }
+    }
+  },
+);
 
 test("a link to a file on the way and a link that leads nowhere at the name keep their refusals; a read finds nothing", (t) => {
   const away = tempDir("designiq-gone-");

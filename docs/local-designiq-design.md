@@ -719,8 +719,9 @@ save would refuse. A second link that is still there (a scan held it longer, a c
 between) is designIQ's own: the next write removes temporary files of that name pattern beside the
 model that are the same file (device and inode) before it counts the links, so the model stays
 saveable; any other second link is still refused. When the deepest existing entry on a create's
-way is a link (a symlink, on Windows also a junction) whose target is gone, out of reach or a loop
-of links, the create is refused as `path/symlink`, naming the link by its repo-relative path
+way is a link (a symlink, on Windows also a junction) whose target is gone, out of reach (in a
+folder this user may not search, `EACCES` or `EPERM`) or a loop of links, or leads through a file,
+the create is refused as `path/symlink`, naming the link by its repo-relative path
 (facts `path` and `link`), never with the system's error, which would carry an absolute path and
 an errno; a link to a file there is `path/not-a-folder`, as a file is, and a link that leads
 nowhere at the name itself is `path/exists`. A read or a write through such a link finds no file
@@ -740,7 +741,8 @@ skeptic test, section G (2026-12-03). Drive-letter, NUL and `node_modules` paths
 in spike 3 but not tested; case, normalization and hard links are new. A link that leads nowhere
 on a create's way is tested through the gate and through `create_model` and `import_model` on the
 stdio server, with junctions for the folder links so the cases run on Windows too
-(`apps/local/test/path-gate.test.ts`, `apps/local/test/server.test.ts`).
+(`apps/local/test/path-gate.test.ts`, `apps/local/test/server.test.ts`); a link whose target this
+user may not search (`EACCES`), on POSIX only, where file modes keep a user out.
 
 ### Bytes are kept
 

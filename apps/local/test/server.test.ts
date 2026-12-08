@@ -14,6 +14,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -610,8 +611,21 @@ test("create_model and import_model through a link that leads nowhere: a refusal
     fileLinks = false;
     t.diagnostic("the links to a file are left out: on Windows they need a privilege this account lacks");
   }
+  // POSIX: links to a folder behind one this user may not search, and to one it may not search itself
+  const shut = tempDir("designiq-shut-");
+  const modes = process.platform !== "win32" && process.getuid?.() !== 0;
+  if (modes) {
+    mkdirSync(join(shut, "locked/inner"), { recursive: true });
+    mkdirSync(join(shut, "closed"));
+    symlinkSync(join(shut, "locked/inner"), join(root, "processes/locked"), "junction");
+    symlinkSync(join(shut, "closed"), join(root, "processes/closed"), "junction");
+    for (const folder of ["locked", "closed"]) {
+      chmodSync(join(shut, folder), 0o000);
+      t.after(() => chmodSync(join(shut, folder), 0o755));
+    }
+  } else t.diagnostic("the links out of reach are left out: file modes do not keep this user out (Windows, root)");
   const real = realpathSync.native(root);
-  const absolute = [root, real, away, realpathSync.native(away)];
+  const absolute = [root, real, away, realpathSync.native(away), shut, realpathSync.native(shut)];
   const s = await open("plugin links that lead nowhere", { kind: "plugin", env: { DESIGNIQ_ROOT: root } });
   const dl = tempDir("designiq-downloads-");
   writeFileSync(join(dl, "order.bpmn"), bpmnProcess());
@@ -627,7 +641,7 @@ test("create_model and import_model through a link that leads nowhere: a refusal
     return [own(r.text), own(String(message)), ...leaves(rest)];
   };
   const leaked = (strings: string[]): string[] =>
-    [...absolute, "ENOENT", "ELOOP", "ENOTDIR"].filter((x) => strings.some((v) => v.includes(x)));
+    [...absolute, "ENOENT", "ELOOP", "ENOTDIR", "EACCES", "EPERM"].filter((x) => strings.some((v) => v.includes(x)));
 
   /** tool, arguments, code, and the link the refusal names */
   type Case = [string, Record<string, unknown>, string, string | undefined];
@@ -654,6 +668,18 @@ test("create_model and import_model through a link that leads nowhere: a refusal
           ["create_model", { path: "processes/new.bpmn" }, "path/exists", undefined] satisfies Case,
         ]
       : []),
+    ...(modes
+      ? [
+          ["create_model", { path: "processes/locked/new.bpmn" }, "path/symlink", "processes/locked"] satisfies Case,
+          ["create_model", { path: "processes/closed/new.bpmn" }, "path/symlink", "processes/closed"] satisfies Case,
+          [
+            "import_model",
+            { source: join(dl, "order.bpmn"), path: "processes/locked/order.bpmn" },
+            "path/symlink",
+            "processes/locked",
+          ] satisfies Case,
+        ]
+      : []),
   ];
   for (const [tool, args, code, link] of cases) {
     const path = String(args.path);
@@ -674,9 +700,28 @@ test("create_model and import_model through a link that leads nowhere: a refusal
     assert.deepEqual(leaked(strings), [], `${tool} ${path}: no absolute path, no errno`);
   }
   assert.deepEqual(readdirSync(away), [], "nothing made where a link leads");
+  if (modes) {
+    for (const folder of ["locked", "closed"]) chmodSync(join(shut, folder), 0o755);
+    assert.deepEqual(
+      [...readdirSync(join(shut, "locked/inner")), ...readdirSync(join(shut, "closed"))],
+      [],
+      "nothing made where a link out of reach leads",
+    );
+  }
   assert.deepEqual(
     readdirSync(join(root, "processes")).sort(),
-    ["a", ...(fileLinks ? ["f"] : []), "gone", "l1", "l2", ...(fileLinks ? ["new.bpmn"] : []), "notes.md", "via-file"],
+    [
+      "a",
+      ...(modes ? ["closed"] : []),
+      ...(fileLinks ? ["f"] : []),
+      "gone",
+      "l1",
+      "l2",
+      ...(modes ? ["locked"] : []),
+      ...(fileLinks ? ["new.bpmn"] : []),
+      "notes.md",
+      "via-file",
+    ],
     "nothing written in the models folder",
   );
   assert.deepEqual(
