@@ -927,21 +927,32 @@ Chain and Team Topology placements. It had one quadratic shape left: a box that 
 every box kept. A Context Map near the cap of 31,000 contexts of 9,000 by 9,000 that do not
 overlap took 5.5 s for the pass and 8.7 s gated on that machine; on a loaded 12-core VM the same
 shape took 18.2 s gated as a Context Map, 21.0 s as a board, 11.6 s as a value chain and 5.9 s
-as a team topology. A PR of its own (an existing kit function) gave `RectIndex` a bound for
-large boxes: coarser grids, each with cells 16 times as wide as the one below; a box is filed in
-the first grid where it covers at most 256 cells, and a query too large for the finest grid
-walks the first grid where it covers at most 256, where the finer grids' boxes are filed too
-from the first such query on. A cell is keyed by a small integer, not a string, and a query
-builds no span object and calls no closure (PR 8a's shared candidate walk did both). Every
+as a team topology. A PR of its own (an existing kit function) gave `RectIndex` coarser grids,
+each with cells 16 times as wide as the one below; a box is filed in the first grid where it
+covers at most 256 cells, and a query too large for the finest grid walks the first grid where it
+covers at most 256, where the finer grids' boxes are filed too from the first such query on. A
+query checks no more boxes of a grid than the grid holds: thin boxes stacked closer than a cell
+lie under the same cells, each under many of them (a box of 2,000,000 by 1 under 245 cells of
+8,192), so where the cells a query covers hold more entries than the grid holds boxes, it scans
+the grid's boxes instead, in the finest grid only those its walk would meet. A span of cells with
+no row (a board note of a negative height and a huge width) is passed over at once, where the
+index walked its columns one by one. A cell is keyed by a small integer, not a string, and a
+query builds no span object and calls no closure (PR 8a's shared candidate walk did both). Every
 answer is the old index's (a differential test against a copy of it over random boxes of every
-size, at the bounds, with fractions, negative sizes and cells past a safe integer), and every
-engine's results stay byte-identical. On that VM the tidy pass on the 9,000 by 9,000 shape now
-takes 47 to 188 ms in each engine and a gated attempt 0.25 to 1.4 s, most of it reading and
-writing the text, under G9's 2 s (a K13 case in each engine's tests); the Context Map's pass
-on tight columns near the cap takes 0.20 to 0.22 s, where it took 0.29 to 0.35 s before (and as
-long with the index before PR 8a), and the same walk over boxes of mixed sizes, boxes of 10
-million at the Value Chain's scale or boxes 1 wide and 300,000 tall 22 to 300 ms, where it took
-3.5 to 8.3 s.
+size, at the bounds, with fractions, negative sizes, cells past a safe integer, margins up to a
+coarse cell and thin boxes crowding the cells), and every engine's results stay byte-identical.
+On that VM the tidy pass on the 9,000 by 9,000 shape now takes 47 to 188 ms in each engine and a
+gated attempt 0.25 to 1.4 s, most of it reading and writing the text, under G9's 2 s (a K13 case
+in each engine's tests); the Context Map's pass on tight columns near the cap takes 0.20 to
+0.25 s, where it took 0.29 to 0.35 s before (and as long with the index before PR 8a). The same
+walk over boxes of mixed sizes, boxes of 10 million at the Value Chain's scale or lines 1 wide
+and 300,000 tall takes 30 to 540 ms, where it took 3.7 to 5.9 s; over 5,000 to 10,000 thin boxes
+stacked closer than a cell 0.15 to 0.8 s, where the old index took 0.25 to 4.4 s (a timing case
+in `kit-geometry.test.ts`, and a Context Map and a Board tidy of 5,000 such boxes at 0.22 s
+gated). One shape stays quadratic, as it was with the old index: thin boxes stacked closer than
+a coarse cell meet each other on every query, so a map near the cap of 31,289 contexts of
+990,000 by 1, stacked 2 apart, takes 3.5 to 4.6 s gated (15.2 s with the old index), past G9.
+Cells shaped like such boxes would bound it; no engine's documents have asked for them yet.
 
 ---
 

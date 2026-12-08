@@ -22,6 +22,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { overlaps, type Rect, RectIndex } from "../src/kit/geometry.ts";
+import { KIT_BOUND_MS, kitBoundOn } from "./engine-kit.ts";
 
 const PACKAGE = join(import.meta.dirname, "..");
 const GEOMETRY = new URL("../src/kit/geometry.ts", import.meta.url).href;
@@ -374,4 +375,154 @@ test("RectIndex answers as the index it replaced where large boxes crowd small o
       index.add(next, i);
     }
   }
+});
+
+test("RectIndex answers as the index it replaced where thin boxes crowd the cells, stacked closer than a cell", () => {
+  // rows of thin boxes in one region, each stacked along its thin side closer than a cell of the grid it lies in
+  // (the finest or a coarser one), so that the cells a query covers hold far more entries than the grid holds
+  // boxes and the grid is scanned; among them small boxes, most of a negative size (in the finest grid, the scan
+  // checks only those its walk would meet); edges and lengths on a cell's edge or a rounding off it
+  for (let seed = 201; seed <= 212; seed++) {
+    const rnd = random(seed);
+    const int = (lo: number, hi: number): number => Math.floor(lo + rnd() * (hi - lo + 1));
+    const pick = <V>(...options: (() => V)[]): V => options[Math.floor(rnd() * options.length)]!();
+    const cell = (): number => GRID_CELLS[int(0, 2)]!;
+    const origin = (): number =>
+      pick(
+        () => int(-BOUND / 2, BOUND / 2),
+        () => cell() * int(-20, 20),
+        () => ulps(cell() * int(1, 20), int(-3, 3)),
+      );
+    const [ox, oy] = [origin(), origin()];
+    const row = (): ((k: number) => Rect) => {
+      const long = pick(
+        () => int(600, 130_000),
+        () => int(130_000, 2 * BOUND),
+        () => ulps(cell() * int(1, 20), int(-3, 3)),
+      );
+      const thin = pick(
+        () => 0,
+        () => 1,
+        () => int(1, 40),
+        () => 0.5,
+      );
+      const gap =
+        thin +
+        pick(
+          () => 0,
+          () => 1,
+          () => int(1, 600),
+          () => 0.25,
+        );
+      const [along, across] = [int(-20_000, 0), int(-2_000, 2_000)];
+      return rnd() < 0.5
+        ? (k) => ({ x: ox + along, y: oy + across + k * gap, width: long, height: thin })
+        : (k) => ({ x: ox + across + k * gap, y: oy + along, width: thin, height: long });
+    };
+    const side = (): number =>
+      pick(
+        () => -int(1, 400),
+        () => -int(1, 400),
+        () => int(0, 400),
+      );
+    const scattered = (): Rect => ({
+      x: ox + int(-20_000, 140_000),
+      y: oy + int(-20_000, 20_000),
+      width: side(),
+      height: side(),
+    });
+    const rows = Array.from({ length: int(1, 3) }, row);
+    const made = rows.map(() => 0);
+    const flat = new FlatRectIndex<number>();
+    const index = new RectIndex<number>();
+    const kept: Rect[] = [];
+    for (let i = 0; i < 500; i++) {
+      const r = int(0, rows.length);
+      const next = r < rows.length ? rows[r]!(made[r]!++) : scattered();
+      const queries = [next];
+      const k = kept[int(0, kept.length - 1)];
+      if (k !== undefined) {
+        const [w, h] = [Math.abs(k.width), Math.abs(k.height)];
+        queries.push({ ...k, x: ulps(k.x, int(-2, 2)), y: ulps(k.y + k.height, int(-2, 2)) });
+        // around a kept box, over a few cells of the finest grid
+        queries.push({ x: k.x - int(600, 1_200), y: k.y - int(600, 1_200), width: w + 2_400, height: h + 2_400 });
+        queries.push({
+          x: k.x + int(-9_000, 9_000),
+          y: k.y + int(-9_000, 9_000),
+          width: pick(
+            () => int(0, 600),
+            () => int(600, 300_000),
+            () => k.width,
+          ),
+          height: pick(
+            () => int(0, 600),
+            () => int(600, 300_000),
+            () => k.height,
+          ),
+        });
+      }
+      for (const q of queries) {
+        const margin = anyMargin(rnd);
+        const where = `seed ${seed}, add ${i}, query ${JSON.stringify(q)}, margin ${margin}`;
+        assert.equal(index.first(q, margin)?.value, flat.first(q, margin)?.value, `first: ${where}`);
+        assert.equal(values(index.all(q, margin)), values(flat.all(q, margin)), `all: ${where}`);
+      }
+      flat.add(next, i);
+      index.add(next, i);
+      kept.push(next);
+    }
+  }
+});
+
+// ── RectIndex's cost where thin boxes crowd its cells ───────────────────────
+
+/**
+ * Thin boxes stacked closer than a cell lie under the same cells, each under
+ * many of them: a box of 2,000,000 by 1 under 245 cells of 8,192, so a walk of
+ * those cells for the next box met each box kept 245 times, where a scan meets
+ * it once. A walk as tidy asks (a query for a box, then the box kept), none
+ * overlapping, timed against G9's 2 s with the figures printed: each takes a
+ * few hundred milliseconds on a loaded runner when no query costs more than a
+ * scan of the grids it asks.
+ */
+test("RectIndex checks thin boxes stacked closer than a cell at the cost of a scan at most, as tidy asks", (t) => {
+  const bound = kitBoundOn(KIT_BOUND_MS);
+  const shapes: [what: string, count: number, at: (i: number) => Rect][] = [
+    [
+      "boxes of 2,000,000 by 1, 2 apart (in cells of 8,192)",
+      5_000,
+      (i) => ({ x: -BOUND, y: i * 2, width: 2 * BOUND, height: 1 }),
+    ],
+    [
+      "boxes of 140,000 by 1, 1 apart (in cells of 8,192)",
+      10_000,
+      (i) => ({ x: -BOUND, y: i, width: 140_000, height: 1 }),
+    ],
+    [
+      "lines of 1 by 300,000, 2 apart (in cells of 8,192)",
+      10_000,
+      (i) => ({ x: -990_000 + i * 2, y: -500_000, width: 1, height: 300_000 }),
+    ],
+    [
+      "boxes of 130,000 by 1, 2 apart (in cells of 512)",
+      10_000,
+      (i) => ({ x: -990_000, y: -990_000 + i * 2, width: 130_000, height: 1 }),
+    ],
+  ];
+  const slow: string[] = [];
+  for (const [what, count, at] of shapes) {
+    const index = new RectIndex<number>();
+    let hits = 0;
+    const started = performance.now();
+    for (let i = 0; i < count; i++) {
+      const rect = at(i);
+      if (index.first(rect) !== undefined) hits++;
+      index.add(rect, i);
+    }
+    const ms = Math.round(performance.now() - started);
+    t.diagnostic(`${process.platform}: ${count} ${what}: ${ms} ms (under ${bound} ms)`);
+    assert.equal(hits, 0, `${what}: none overlaps another`);
+    if (ms >= bound) slow.push(`${what}: ${ms} ms`);
+  }
+  assert.deepEqual(slow, [], `every walk under ${bound} ms`);
 });

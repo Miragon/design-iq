@@ -134,8 +134,18 @@ interface Grid {
  * than MAX_CELLS cells of the finest grid walks the first grid where it covers
  * at most MAX_CELLS instead, where the rects of the finer grids are filed too
  * from the first such query on. So no query walks more than MAX_CELLS cells of
- * a grid (nor the columns of a span with no row), and a grid that holds fewer
- * rects than the cells a query covers there is scanned instead.
+ * a grid (nor the columns of a span with no row).
+ *
+ * Nor does a query check more rects of a grid than the grid holds. Thin boxes
+ * stacked closer than a cell lie under the same cells, each under many of them
+ * (a box of 2,000,000 by 1 under 245 cells of 8,192), so a walk of those cells
+ * would meet each of them many times: where the cells a query covers in a grid
+ * hold more entries between them than the grid holds rects (or are more than
+ * it holds), the grid's rects are scanned instead, each once. In the finest
+ * grid that scan checks only the rects its walk would meet, so that it answers
+ * as the walk does. Each grid then costs a query at most a count of MAX_CELLS
+ * cells and a scan of its rects, where the index with one grid checked every
+ * rect too large for it on every query.
  *
  * A rect whose cells a double cannot count one by one (a cell number past a safe
  * integer, where `x++` stays where it is), or that no grid takes, is filed under
@@ -294,14 +304,63 @@ export class RectIndex<T> {
   }
 
   /**
+   * whether the cells of the last #span hold at most `limit` entries in `cells`
+   * between them, a rect once for each of those cells it lies under: whether a
+   * #walk there checks no more rects than a scan of `limit`. A single cell does,
+   * and a span with no column or no row; a count stops as soon as it passes
+   * `limit`.
+   */
+  #few(cells: CellMap, limit: number): boolean {
+    const x0 = this.#x0;
+    const x1 = this.#x1;
+    const y0 = this.#y0;
+    const y1 = this.#y1;
+    if (x1 < x0 || y1 < y0 || (x0 === x1 && y0 === y1)) return true;
+    let entries = 0;
+    for (let x = x0; x <= x1; x++) {
+      for (let y = y0; y <= y1; y++) {
+        entries += cells.get(cellKey(x, y))?.length ?? 0;
+        if (entries > limit) return false;
+      }
+    }
+    return true;
+  }
+
+  /** whether rect `i` of the finest grid lies under a cell of the last #span there: whether a #walk there meets it */
+  #meets(i: number): boolean {
+    const r = this.#items[i]!.rect;
+    return (
+      Math.max(Math.floor(r.x / CELL), this.#x0) <= Math.min(Math.floor((r.x + r.width) / CELL), this.#x1) &&
+      Math.max(Math.floor(r.y / CELL), this.#y0) <= Math.min(Math.floor((r.y + r.height) / CELL), this.#y1)
+    );
+  }
+
+  /**
+   * checks the rects of the finest grid under the cells of the last #span there:
+   * by a #walk, or where those cells hold more entries than the grid holds rects,
+   * by a scan of the rects the walk would meet, each once
+   */
+  #walkFine(): void {
+    const fine = this.#grids[0]!;
+    if (this.#few(fine.cells, fine.members.length + this.#negative.length)) {
+      this.#walk(fine.cells);
+      return;
+    }
+    for (const i of fine.members) if (this.#meets(i)) this.#visit(i);
+    for (const i of this.#negative) if (this.#meets(i)) this.#visit(i);
+  }
+
+  /**
    * checks the members of `grid` that a query from `left` to `right` and from
    * `top` to `bottom` may overlap: those under its cells there, or every one
-   * where they are fewer than those cells
+   * where they are fewer than those cells, or than the entries those cells hold
    */
   #walkOrScan(grid: Grid, left: number, top: number, right: number, bottom: number): void {
-    if (grid.members.length === 0) return;
-    if (this.#span(left, top, right, bottom, grid.size) <= grid.members.length) this.#walk(grid.cells);
-    else for (const i of grid.members) this.#visit(i);
+    const members = grid.members;
+    if (members.length === 0) return;
+    if (this.#span(left, top, right, bottom, grid.size) <= members.length && this.#few(grid.cells, members.length)) {
+      this.#walk(grid.cells);
+    } else for (const i of members) this.#visit(i);
   }
 
   /**
@@ -329,7 +388,7 @@ export class RectIndex<T> {
     const bottom = q.y + q.height + margin;
     const grids = this.#grids;
     if (cells <= MAX_CELLS) {
-      this.#walk(grids[0]!.cells);
+      this.#walkFine();
       for (let level = 1; level < grids.length; level++) {
         const grid = grids[level]!;
         if (plain) this.#walkOrScan(grid, left, top, right, bottom);
@@ -349,7 +408,10 @@ export class RectIndex<T> {
     const under = this.#under(level);
     this.#walkOrScan(grid, left, top, right, bottom);
     this.#span(left, top, right, bottom, grid.size);
-    this.#walk(under);
+    let finer = 0;
+    for (let g = 0; g < level; g++) finer += grids[g]!.members.length;
+    if (this.#few(under, finer)) this.#walk(under);
+    else for (let g = 0; g < level; g++) for (const i of grids[g]!.members) this.#visit(i);
     for (let coarser = level + 1; coarser < grids.length; coarser++) {
       this.#walkOrScan(grids[coarser]!, left, top, right, bottom);
     }

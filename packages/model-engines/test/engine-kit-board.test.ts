@@ -1279,3 +1279,34 @@ test("K13: tidy near the cap on notes far larger than the index's cells, none ov
   assert.equal(out.unchanged, true, "no note overlaps another: tidy moves none");
   assert.ok(ms < bound, `${ms} ms, the bound is ${bound} ms`);
 });
+
+/**
+ * Tidy on notes that lie under the same cells of the kit's RectIndex without
+ * overlapping: 5,000 notes of 2,000,000 by 1 across the board's bounds, stacked
+ * 2 apart, each under 245 cells of 8,192 that the others lie under too. A query
+ * for the next one costs a scan of the notes kept at most: when it walked those
+ * cells it met each of them 245 times, and the gated attempt took 19 to 35 s on
+ * a loaded 12-core VM (0.7 s with the index before it had coarser grids, which
+ * scanned every such note).
+ */
+test("tidy on thin notes stacked closer than the index's cells: a query costs a scan at most", async (t) => {
+  const bound = kitBoundOn(KIT_BOUND_MS);
+  const COUNT = 5_000;
+  const notes = Object.fromEntries(
+    Array.from({ length: COUNT }, (_, i): [string, Attrs] => {
+      const n = String(i).padStart(8, "0");
+      return [`n_${n}`, note(-1_000_000, -1_000_000 + i * 2, `Note ${n}`, { width: 2_000_000, height: 1 })];
+    }),
+  );
+  const text = board(notes);
+  const bytes = Buffer.byteLength(text, "utf8");
+  const started = performance.now();
+  const out = await gate(SUBJECT, text, { kind: "layout", mode: "tidy" }, "warn");
+  const ms = Math.round(performance.now() - started);
+  t.diagnostic(
+    `${process.platform}: tidy on ${bytes} bytes of ${COUNT} notes of 2,000,000 by 1, 2 apart: ${ms} ms ` +
+      `(under ${bound} ms)`,
+  );
+  assert.equal(out.unchanged, true, "no note overlaps another: tidy moves none");
+  assert.ok(ms < bound, `${ms} ms, the bound is ${bound} ms`);
+});

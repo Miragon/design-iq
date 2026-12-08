@@ -1230,6 +1230,33 @@ test("K13: tidy near the cap on contexts far larger than the index's cells, none
   assert.ok(ms < bound, `${ms} ms, the bound is ${bound} ms`);
 });
 
+/**
+ * Tidy on contexts that lie under the same cells of the kit's RectIndex without
+ * overlapping: 5,000 contexts of 990,000 by 1, stacked 2 apart, each under 121
+ * cells of 8,192 that the others lie under too. A query for the next one costs a
+ * scan of the contexts kept at most: when it walked those cells it met each of
+ * them 121 times, and the gated attempt took 6.5 to 7.9 s on a loaded 12-core VM
+ * (0.34 s with the index before it had coarser grids, which scanned every such
+ * context). Near the cap the shape still checks each context against every one
+ * kept, as that index did: 3.5 to 4.6 s gated, past G9 (docs/local-designiq-phase-2.md,
+ * section 5, "Tidy near the cap").
+ */
+test("tidy on thin contexts stacked closer than the index's cells: a query costs a scan at most", async (t) => {
+  const bound = kitBoundOn(SUBJECT.large.boundMs!);
+  const COUNT = 5_000;
+  const text = pileOf(COUNT, (i) => ({ x: -990_000, y: -990_000 + i * 2 }), { width: 990_000, height: 1 });
+  const bytes = Buffer.byteLength(text, "utf8");
+  const started = performance.now();
+  const out = await gate(SUBJECT, text, { kind: "layout", mode: "tidy" }, "warn");
+  const ms = Math.round(performance.now() - started);
+  t.diagnostic(
+    `${process.platform}: tidy on ${bytes} bytes of ${COUNT} contexts of 990,000 by 1, 2 apart: ${ms} ms ` +
+      `(under ${bound} ms)`,
+  );
+  assert.equal(out.unchanged, true, "no context overlaps another: tidy moves none");
+  assert.ok(ms < bound, `${ms} ms, the bound is ${bound} ms`);
+});
+
 test("the engine reads back the text it writes: one the canvas would refuse is an engine bug, never a save", () => {
   const doc = parsed(SMALL);
   doc.contexts[0]!.position = { x: 2 * MAX_COORDINATE, y: 0 };
