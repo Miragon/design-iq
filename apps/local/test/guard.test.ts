@@ -65,6 +65,10 @@ test("a deny reason points to the designIQ local tools for the notation it names
   assert.ok(reason("processes/domains.cm.json").includes("edit_model"), "standard repo: Read domains.cm.json");
   assert.ok(reason("processes/wall.board").includes("edit_model"), "standard repo: Read wall.board names edit_model");
   assert.ok(!reason("processes/wall.board").includes("no editor"), "standard repo: Read wall.board, an editor now");
+  assert.ok(
+    reason("processes/chain.vc.json").includes("edit_model"),
+    "standard repo: Read chain.vc.json names edit_model",
+  );
   assert.ok(reason("processes/pricing.tests.yaml").includes("run_decision_tests"), "standard repo: Read tests.yaml");
   const write = call("Write", { file_path: at("processes/new.bpmn"), content: "x" });
   denied(write, "standard repo: Write a new processes/new.bpmn");

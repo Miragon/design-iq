@@ -514,6 +514,11 @@ function contextMapWithCanaries(k: string[]): string {
   });
 }
 
+/**
+ * a value chain the schema model reads (an edit and the layouts answer on it), canaries in a
+ * connection's, an element's and the document's foreign keys, the document's meta and a step's
+ * link, which no outline shows
+ */
 function valueChainWithCanaries(k: string[]): string {
   return json({
     connections: [
@@ -522,16 +527,20 @@ function valueChainWithCanaries(k: string[]): string {
         id: "seq-1",
         source: "step-a",
         target: "step-b",
-        waypoints: [{ x: 1, y: 2 }],
+        waypoints: [
+          { x: 1, y: 2 },
+          { x: 3, y: 4 },
+        ],
         style: k[0],
       },
     ],
     elements: [
       {
-        bounds: { height: 60, width: 130, x: 615, y: 200, note: k[1] },
+        bounds: { height: 60, width: 130, x: 615, y: 200 },
         elementType: "step",
         id: "step-a",
         name: "Order",
+        link: k[1],
       },
       {
         bounds: { height: 60, width: 130, x: 15, y: 20 },
@@ -713,6 +722,10 @@ test("a Team Topology interaction's mode shows only as one of the notation's thr
  */
 const ENGINE_EDITS: Readonly<Record<string, readonly Record<string, unknown>[]>> = {
   "context-map": [{ op: "set", id: "ctx_a", set: { name: "Orders renamed" } }],
+  "value-chain": [
+    { op: "set", id: "step-a", set: { name: "Order renamed" } },
+    { op: "add", kind: "step", name: "Ship", after: "step-a" },
+  ],
   board: [
     { op: "set", id: "n_note", set: { text: "A renamed note" } },
     { op: "remove", ids: ["n_note_file", "n_model_text", "n_image_text"] },
@@ -727,6 +740,7 @@ test("an edit and every layout of an engine notation's canary document answer wi
   assert.deepEqual(Object.keys(ENGINE_EDITS).sort(), Object.keys(ENGINES).sort(), "an edit for every engine notation");
   const documents: Record<string, { path: string; build: (k: string[]) => string; n: number }> = {
     "context-map": { path: "maps/canary.cm.json", build: contextMapWithCanaries, n: 6 },
+    "value-chain": { path: "chains/canary.vc.json", build: valueChainWithCanaries, n: 6 },
     board: { path: "boards/canary.board", build: boardWithCanaries, n: 8 },
     "team-topology": { path: "teams/canary.tt", build: teamTopologyForEngine, n: 10 },
   };

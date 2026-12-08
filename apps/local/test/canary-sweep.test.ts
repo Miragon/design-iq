@@ -73,6 +73,8 @@ const HIDDEN_CM = "processes/hidden-slots.cm.json";
 const HIDDEN_BOARD = "processes/hidden-slots.board";
 /** a Team Topology that reads, canaries where no result shows them */
 const HIDDEN_TT = "processes/hidden-slots.tt";
+/** a Value Chain that reads, canaries where no result shows them */
+const HIDDEN_VC = "processes/hidden-slots.vc.json";
 /** canaries in a BPMN element's vendor attribute and extension element, swept by their own test */
 const vendor = { attribute: canary(), value: canary(), body: canary() };
 const vendorRecorded: Recorded[] = [];
@@ -235,6 +237,20 @@ before(async () => {
     attachedTo: hide(),
   });
   write(HIDDEN_TT, `${JSON.stringify({ ...topology, author: hide() }, null, 2)}\n`);
+  // a Value Chain that reads, canaries in its meta, a step's colour and link, a connection's and an org unit's
+  // foreign field and the document's own
+  const chain = JSON.parse(fixture("packages/notations/test/fixtures/porter.vc.json")) as {
+    meta: Record<string, unknown>;
+    elements: Array<Record<string, unknown> & { id: string }>;
+    connections: Array<Record<string, unknown>>;
+  };
+  chain.meta.owner = hide();
+  const inbound = chain.elements.find((e) => e.id === "step-inbound")!;
+  inbound.color = hide();
+  inbound.link = hide();
+  chain.elements.find((e) => e.id === "org-development")![hide()] = true;
+  chain.connections[0]!.style = hide();
+  write(HIDDEN_VC, `${JSON.stringify({ ...chain, author: hide() }, null, 2)}\n`);
   // a board that reads, canaries in its meta, an arrow's and a note's foreign attribute (its key), a group's
   // z and an element of a kind the board does not know
   write(
@@ -280,6 +296,7 @@ before(async () => {
       HIDDEN_CM,
       HIDDEN_BOARD,
       HIDDEN_TT,
+      HIDDEN_VC,
     ])
     .map(disk)
     .join("\n");
@@ -430,6 +447,7 @@ test("edit_model and layout_model on a broken file of an engine notation are ref
   assert.ok(EDIT_NOTATIONS.includes("context-map"), "the broken Context Map met its engine");
   assert.ok(EDIT_NOTATIONS.includes("board"), "the broken board met its engine");
   assert.ok(EDIT_NOTATIONS.includes("team-topology"), "the broken Team Topology met its engine");
+  assert.ok(EDIT_NOTATIONS.includes("value-chain"), "the broken Value Chain met its engine");
   // a file that reads, canaries in a comment and in DI: an edit and a layout keep them out of the report
   for (const ops of [
     [{ op: "set", id: "Task_1", set: { name: "Check the order" } }],
@@ -503,6 +521,26 @@ test("edit_model and layout_model on a broken file of an engine notation are ref
   assert.equal(refused.structured?.code, "team-topology-edit/pair-exists", "hidden slots team topology: a refusal");
   await plugin.call("get_outline", { path: HIDDEN_TT });
   await plugin.call("validate", { path: HIDDEN_TT });
+  // a Value Chain with hidden slots: edits that splice, assign, re-splice, bridge and set, and every layout mode
+  for (const ops of [
+    [{ op: "set", id: "step-inbound", set: { name: "Inbound", color: "#335DE5" } }],
+    [{ op: "add", kind: "step", name: "Returns", after: "step-service", as: "$returns" }],
+    [{ op: "add", kind: "orgUnit", name: "Customer Service", for: "step-returns" }],
+    [{ op: "add", kind: "step", name: "Quality", after: "step-inbound" }],
+    [{ op: "move", ids: ["step-testing"], under: "step-assembly" }],
+    [{ op: "remove", ids: ["step-outbound"], bridge: true }],
+  ]) {
+    const answer = await plugin.call("edit_model", { path: HIDDEN_VC, ops });
+    assert.equal(answer.isError, false, "hidden slots value chain edit_model: saved");
+  }
+  const vcModes = layoutModesOf(ENGINES, "value-chain");
+  assert.ok(vcModes.length > 0, "hidden slots value chain: the engine has layout modes");
+  for (const mode of vcModes) {
+    const answer = await plugin.call("layout_model", { path: HIDDEN_VC, mode });
+    assert.equal(answer.isError, false, `hidden slots value chain layout_model ${mode}: answered`);
+  }
+  await plugin.call("get_outline", { path: HIDDEN_VC });
+  await plugin.call("validate", { path: HIDDEN_VC });
   const outlined = await plugin.call("get_outline", { path: "processes/hidden-slots.bpmn" });
   assert.equal(outlined.isError, false, "hidden slots bpmn get_outline: answered");
   for (const view of [
