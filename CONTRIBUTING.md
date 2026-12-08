@@ -40,13 +40,19 @@ pnpm test           # workspace tests
 pnpm build          # SPAs + extension bundle
 ```
 
-Each package's `test` script bounds every test to 5 minutes and ends a test file's process once
-its tests are done (`node --test --test-timeout=300000 --test-force-exit`): a test that waits
-for something that never comes, or a server or socket left open, fails instead of hanging the
-run. A test removes the temporary directories it makes, also when it fails: the packages whose
-tests make them have a `test/temp-dir.ts` whose `tempDir(prefix)` removes them when the test
-file's process exits. In those packages `pnpm lint` refuses a `mkdtemp` of the system's temp
-folder anywhere else (`no-restricted-syntax`, `eslint.config.js`).
+Each package's `test` script bounds every test to 5 minutes and preloads the exit guard into
+each test file's process
+(`node --test --test-timeout=300000 --import ../../scripts/test-exit-guard.mjs`): a test that
+waits for something that never comes fails after 5 minutes, and a test file whose process a
+server, a socket or a timer keeps alive 10 s after its last test fails, naming what holds it,
+instead of hanging the run. Otherwise a test file's process ends by itself, after everything it
+reported has reached the log; `--test-force-exit` ended it before that, and the log lost the
+last tests of a file and the runner's summary (`apps/live-host/test/test-scripts.test.ts`).
+Close what a test opens, in the test or in an `after` hook. A test removes the temporary
+directories it makes, also when it fails: the packages whose tests make them have a
+`test/temp-dir.ts` whose `tempDir(prefix)` removes them when the test file's process exits.
+In those packages `pnpm lint` refuses a `mkdtemp` of the system's temp folder anywhere else
+(`no-restricted-syntax`, `eslint.config.js`).
 
 A PR is expected green on all seven. If you edit **content** — the models under
 `process-documentation/` — `pnpm validate` must pass before you finish; incomplete BPMNDI, a
