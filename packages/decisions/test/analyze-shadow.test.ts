@@ -111,3 +111,69 @@ test("the shadow and duplicate findings are the pairwise comparison's: random ta
   }
   assert.ok(compared > 1_000, `${compared} findings compared`);
 });
+
+test("the shadow and duplicate findings are the pairwise comparison's on the tables the search prunes: the first rules general, an ANY table whose overlaps agree", () => {
+  let seed = 7;
+  const next = (): number => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), seed / 0x7fffffff);
+  const view = (hitPolicy: HitPolicy, columns: number, rules: { when: string[]; then: string[] }[]): DecisionView => ({
+    id: "d",
+    name: null,
+    variable: "d",
+    typeRef: "string",
+    kind: "decisionTable",
+    hitPolicy,
+    inputs: Array.from({ length: columns }, (_, n) => ({
+      id: `Input_${n}`,
+      label: `c${n}`,
+      expression: `c${n}`,
+      typeRef: "string",
+      inputValues: [],
+    })),
+    outputs: [{ id: "Output_1", name: "o", label: "o", typeRef: "string", outputValues: [] }],
+    rules: rules.map((r, n) => ({ id: `Rule_${n}`, ...r })),
+    requires: { inputData: [], decisions: [] },
+  });
+  // the first half general over "-" and one test, the second half that test throughout; the outputs agree or not
+  const generalFirst = (n: number, columns: number, outputs: readonly string[]) =>
+    Array.from({ length: n }, (_, i) => ({
+      when: Array.from({ length: columns }, () => (i < n / 2 ? (next() < 0.5 ? "-" : '"v"') : '"v"')),
+      then: [outputs[Math.floor(next() * outputs.length)]!],
+    }));
+  // a rule whose path matches deep and then fails, before the one that subsumes
+  const deadEnds = (n: number, columns: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      when: Array.from({ length: columns }, (_, c) =>
+        i < n / 3 ? (c === columns - 1 ? '"w"' : next() < 0.5 ? "-" : '"v"') : i < n / 2 ? "-" : '"v"',
+      ),
+      then: ['"x"'],
+    }));
+  const agreeing = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ when: [i < n / 2 ? "-" : '"b"', '"a"'], then: ['"same"'] }));
+  const tables: [string, DecisionView][] = [];
+  for (const policy of POLICIES) {
+    tables.push([`${policy}, general first, one output`, view(policy, 12, generalFirst(400, 12, ['"x"']))]);
+    tables.push([
+      `${policy}, general first, outputs differ`,
+      view(policy, 12, generalFirst(400, 12, ['"x"', '"y"', ' "x" '])),
+    ]);
+    tables.push([`${policy}, dead ends`, view(policy, 10, deadEnds(300, 10))]);
+    tables.push([`${policy}, overlaps agreeing`, view(policy, 2, agreeing(600))]);
+  }
+  for (const [name, decision] of tables) {
+    const derived: DerivedDecision = {
+      name: null,
+      decisions: [decision],
+      inputData: [],
+      stats: { decisions: 1, inputData: 0, rules: decision.rules.length },
+    };
+    const found = analyzeDecision(derived).findings.filter(
+      (f) => f.code === "duplicate-rule" || f.code === "rule-shadowed",
+    );
+    const expected = reference(decision);
+    assert.deepEqual(
+      found.map((f) => [f.code, f.rule, f.message.includes(`'${expected.find((e) => e.rule === f.rule)?.other}'`)]),
+      expected.map((e) => [e.code, e.rule, true]),
+      name,
+    );
+  }
+});

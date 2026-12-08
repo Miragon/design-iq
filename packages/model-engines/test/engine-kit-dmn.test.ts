@@ -24,6 +24,7 @@ import { test } from "node:test";
 
 import { analyzeDecision } from "@designiq/decisions/analyze";
 import { AppError } from "@designiq/http-kit";
+import type { DecisionView, DerivedDecision, HitPolicy } from "@designiq/notations/derive";
 import { extractModelGraph } from "@designiq/notations/extract";
 import { templateFor } from "@designiq/notations/templates";
 import { checkModel } from "@miragon/design-iq-validator";
@@ -1084,6 +1085,60 @@ test("the engine reads back what it writes: a text dmn-moddle reads with warning
   const doc = await readDmn(CREDIT_CANON);
   assert.equal(await writeDmn(doc.root), CREDIT_CANON);
   assert.ok(rootElement);
+});
+
+/** a decision view of one table: `inputs` input columns, one output, the rules given */
+function tableView(hitPolicy: HitPolicy, inputs: number, rules: { when: string[]; then: string[] }[]): DerivedDecision {
+  const decision: DecisionView = {
+    id: "d",
+    name: "D",
+    variable: "d",
+    typeRef: "string",
+    kind: "decisionTable",
+    hitPolicy,
+    inputs: Array.from({ length: inputs }, (_, n) => ({
+      id: `Input_${n}`,
+      label: `c${n}`,
+      expression: `c${n}`,
+      typeRef: "string",
+      inputValues: [],
+    })),
+    outputs: [{ id: "Output_x", name: "x", label: "", typeRef: "string", outputValues: [] }],
+    rules: rules.map((r, n) => ({ id: `Rule_${n}`, ...r })),
+    requires: { inputData: [], decisions: [] },
+  };
+  return {
+    name: null,
+    decisions: [decision],
+    inputData: [],
+    stats: { decisions: 1, inputData: 0, rules: rules.length },
+  };
+}
+
+test("K13: the analysis of a table whose first rules are general, and of an ANY table whose overlapping rules agree, stays within its bound", (t) => {
+  // the engine analyses a decision before and after each edit; its shadow check once walked every earlier rule
+  // that subsumes a later one (FIRST: the first half general, the second half specific; ANY: every overlap agrees)
+  let seed = 7;
+  const next = (): number => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), seed / 0x7fffffff);
+  const generalFirst = Array.from({ length: 6_000 }, (_, n) => ({
+    when: Array.from({ length: 20 }, () => (n < 3_000 ? (next() < 0.5 ? "-" : '"v"') : '"v"')),
+    then: ['"x"'],
+  }));
+  const agreeing = Array.from({ length: 14_000 }, (_, n) => ({
+    when: [n < 7_000 ? "-" : '"b"', '"a"'],
+    then: ['"same"'],
+  }));
+  for (const [what, view, boundMs] of [
+    ["FIRST, 20 inputs, 6,000 rules, the first half general", tableView("FIRST", 20, generalFirst), 4_000],
+    ["ANY, 2 inputs, 14,000 rules, every overlap agreeing", tableView("ANY", 2, agreeing), 2_500],
+  ] as const) {
+    const started = performance.now();
+    const { findings } = analyzeDecision(view);
+    const ms = Math.round(performance.now() - started);
+    t.diagnostic(`K13 ${process.platform}: the analysis of ${what}: ${ms} ms, ${findings.length} findings`);
+    const bound = kitBoundOn(boundMs);
+    assert.ok(ms < bound, `${what}: ${ms} ms, the bound is ${bound} ms`);
+  }
 });
 
 test("K13 timings: one gated attempt on a table near the cap, by step", async (t) => {

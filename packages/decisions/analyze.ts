@@ -150,84 +150,105 @@ function subsumes(general: string[], specific: string[]): boolean {
   });
 }
 
-/** two rows that produce literally the same result — ANY's legality condition
- *  (unlike an input test, an output entry has no "any", so compare verbatim) */
-function sameOutputs(a: string[], b: string[]): boolean {
-  if (a.length !== b.length) return false;
-  return a.every((entry, n) => entry.trim() === (b[n] ?? "").trim());
-}
-
 /** hit policies where an earlier rule makes a subsumed later one unreachable */
 const FIRST_WINS = new Set(["FIRST", "UNIQUE", "ANY"]);
 
-/** a trie node of the rules' input entries: one level per column, a rule's index at its last */
+/** a trie node of the rules' input entries: one level per column */
 interface EntryNode {
   /** the entries that test a value, by their trimmed text */
   readonly tests: Map<string, EntryNode>;
   /** the entries that accept anything ("-" or "") */
   any?: EntryNode;
-  /** the rules whose entries end here, in their order */
-  readonly rules: number[];
+  /** the first rule below this node (rules are added in their order), and its outputs */
+  readonly first: number;
+  readonly firstOutputs: string;
+  /** the first rule below this node whose outputs differ from the first's */
+  other?: number;
 }
 
-const entryNode = (): EntryNode => ({ tests: new Map(), rules: [] });
+/** a rule's entries with "-" and "" alike: two rules subsume each other when these are the same */
+const identityOf = (when: readonly string[]): string => JSON.stringify(when.map((e) => (isAny(e) ? null : e.trim())));
+/**
+ * A rule's outputs: two rules that produce literally the same result have the
+ * same, ANY's legality condition (unlike an input test, an output entry has no
+ * "any", so they compare verbatim)
+ */
+const outputsOf = (then: readonly string[]): string => JSON.stringify(then.map((e) => e.trim()));
 
 /**
- * Which earlier rules subsume a later one (subsumes), found without comparing
- * it to each of them: the earlier rules' input entries form a trie per arity,
- * and a later rule's search follows, column by column, the entries that
- * accept anything and the one that tests what it tests. A table near the save
- * gate's 8 MB holds some 20,000 rules, whose pairs took seconds to compare
- * (an editing engine analyses a decision before and after each edit).
+ * Which earlier rule subsumes a later one first (subsumes), found without
+ * comparing it to each of them: the earlier rules' input entries form a trie
+ * per arity, and a later rule's search follows, column by column, the entries
+ * that accept anything and the one that tests what it tests. Each node keeps
+ * the first rule below it, so the search goes depth first towards the
+ * smallest index and leaves a subtree whose first rule comes after the best
+ * found so far. Under ANY an earlier rule counts only when it is identical
+ * or has other outputs: the identical ones are a lookup of their own, and
+ * each node also keeps the first rule below it whose outputs differ from its
+ * first rule's, which bounds the search the same way. A table near the save
+ * gate's 8 MB holds some 20,000 rules, whose pairs took seconds to compare (an
+ * editing engine analyses a decision before and after each edit).
  */
 class EarlierRules {
   readonly #byArity = new Map<number, EntryNode>();
+  /** the first rule of each identity: the identical earlier rule ANY asks for */
+  readonly #identical = new Map<string, number>();
 
   /** adds the rule at `index`, after every rule before it */
-  add(when: readonly string[], index: number): void {
-    let node = this.#byArity.get(when.length);
-    if (!node) this.#byArity.set(when.length, (node = entryNode()));
+  add(when: readonly string[], then: readonly string[], index: number): void {
+    const outputs = outputsOf(then);
+    const identity = identityOf(when);
+    if (!this.#identical.has(identity)) this.#identical.set(identity, index);
+    const nodeAt = (node: EntryNode | undefined): EntryNode => {
+      if (node === undefined) return { tests: new Map(), first: index, firstOutputs: outputs };
+      if (node.other === undefined && node.firstOutputs !== outputs) node.other = index;
+      return node;
+    };
+    let node = nodeAt(this.#byArity.get(when.length));
+    this.#byArity.set(when.length, node);
     for (const entry of when) {
       if (isAny(entry)) {
-        node = node.any ??= entryNode();
+        node = node.any = nodeAt(node.any);
         continue;
       }
       const key = entry.trim();
-      let child = node.tests.get(key);
-      if (!child) node.tests.set(key, (child = entryNode()));
+      const child = nodeAt(node.tests.get(key));
+      node.tests.set(key, child);
       node = child;
     }
-    node.rules.push(index);
   }
 
-  /** the indexes of the rules added so far that subsume `when`, in their order */
-  *subsuming(when: readonly string[]): Generator<number> {
+  /**
+   * The smallest index of a rule added so far that subsumes `when`; with
+   * `then` (ANY), of one that is identical to it or has other outputs.
+   */
+  first(when: readonly string[], then?: readonly string[]): number | undefined {
     const root = this.#byArity.get(when.length);
-    if (!root) return;
-    let level = [root];
-    for (const entry of when) {
-      const key = entry.trim();
-      const next: EntryNode[] = [];
-      for (const node of level) {
-        if (node.any) next.push(node.any);
-        const test = node.tests.get(key);
-        if (test) next.push(test);
+    if (!root) return undefined;
+    const outputs = then === undefined ? undefined : outputsOf(then);
+    const bound = (node: EntryNode): number =>
+      outputs === undefined || node.firstOutputs !== outputs ? node.first : (node.other ?? Infinity);
+    let best = outputs === undefined ? Infinity : (this.#identical.get(identityOf(when)) ?? Infinity);
+    const keys = when.map((e) => e.trim());
+    const search = (node: EntryNode, depth: number): void => {
+      if (bound(node) >= best) return;
+      if (depth === keys.length) {
+        best = bound(node);
+        return;
       }
-      if (next.length === 0) return;
-      level = next;
-    }
-    // each node's rules in their order: merged, smallest index first
-    const heads = level.map(() => 0);
-    for (;;) {
-      let best = -1;
-      for (let n = 0; n < level.length; n++) {
-        const index = level[n]!.rules[heads[n]!];
-        if (index !== undefined && (best === -1 || index < level[best]!.rules[heads[best]!]!)) best = n;
+      const any = node.any;
+      const test = node.tests.get(keys[depth]!);
+      // the child whose first rule comes first, first: its search may leave the other one out
+      if (any && test && bound(test) < bound(any)) {
+        search(test, depth + 1);
+        search(any, depth + 1);
+        return;
       }
-      if (best === -1) return;
-      yield level[best]!.rules[heads[best]!]!;
-      heads[best] = heads[best]! + 1;
-    }
+      if (any) search(any, depth + 1);
+      if (test) search(test, depth + 1);
+    };
+    search(root, 0);
+    return best === Infinity ? undefined : best;
   }
 }
 
@@ -396,12 +417,13 @@ function analyzeTable(view: DecisionView, findings: DecisionFinding[]): void {
   for (let later = 0; later < view.rules.length; later++) {
     const rule = view.rules[later];
     if (!rule) continue;
-    // the earlier rules that subsume this one, in their order: what a check of every earlier rule finds
-    for (const earlier of earlierRules.subsuming(rule.when)) {
-      const before = view.rules[earlier];
-      if (!before) continue;
-      const identical = subsumes(rule.when, before.when);
-      if (identical) {
+    // the first earlier rule that subsumes this one: what a check of every earlier rule in order stops at.
+    // ANY is the one policy that EXISTS to allow overlapping rules: it is violated only when the overlapping
+    // rules disagree on the result. An agreeing overlap is well-formed DMN, so the search skips it for a real one.
+    const earlier = earlierRules.first(rule.when, policy === "ANY" ? rule.then : undefined);
+    const before = earlier === undefined ? undefined : view.rules[earlier];
+    if (before) {
+      if (subsumes(rule.when, before.when)) {
         findings.push({
           severity: "WARN",
           code: "duplicate-rule",
@@ -409,10 +431,6 @@ function analyzeTable(view: DecisionView, findings: DecisionFinding[]): void {
           ...at(rule.id),
         });
       } else if (FIRST_WINS.has(policy)) {
-        // ANY is the one policy that EXISTS to allow overlapping rules: it is
-        // violated only when the overlapping rules disagree on the result. An
-        // agreeing overlap is well-formed DMN — keep scanning for a real one.
-        if (policy === "ANY" && sameOutputs(before.then, rule.then)) continue;
         findings.push({
           severity: "WARN",
           code: "rule-shadowed",
@@ -423,9 +441,8 @@ function analyzeTable(view: DecisionView, findings: DecisionFinding[]): void {
           ...at(rule.id),
         });
       }
-      break; // one shadow per rule is enough to act on
     }
-    earlierRules.add(rule.when, later);
+    earlierRules.add(rule.when, rule.then, later);
   }
 }
 
