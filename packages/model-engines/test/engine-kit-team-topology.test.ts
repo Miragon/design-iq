@@ -6,7 +6,9 @@
  * with its canaries (a canary as a key inside a position, which the serializer
  * drops), a topology with long ids and a CRLF copy the kit adds; the whole kit
  * again under a .ttm.json path but K13. Beside the kit: the N4 golden of 4.4
- * through the operations, its refusal, the connect rules (not-facing,
+ * through the operations and redraw after it (the platform widened under every
+ * column), redraw over seeded random topologies the operations build, N4's
+ * refusal, the connect rules (not-facing,
  * pair-exists, direction), pair-broken, would-drop, the usage refusals, the ids,
  * references, what set, retype, move, remove and title report, K13's timings by
  * what an attempt runs, and the browser round trip's inputs: the engine's output
@@ -535,6 +537,202 @@ test("4.4: the N4 golden through the operations: Payments right of Fraud Detecti
   );
   assert.equal(endsOf(parsed(out.text)).get("int_platform_payments")?.provider, "team_platform");
   assert.deepEqual(findings(out.text), [], "the validator finds nothing on it");
+});
+
+const laid = (text: string, mode: "tidy" | "redraw" | "repair", lint: "block" | "warn" = "block"): Promise<Applied> =>
+  gate(SUBJECT, text, { kind: "layout", mode }, lint);
+
+type Area = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+
+/** the pairs of boxes of `text` that overlap: shapes among themselves, interactions among themselves, an interaction on anything but its two teams */
+function overlapsIn(text: string): string[] {
+  const doc = parsed(text);
+  const ends = endsOf(doc);
+  const shapes = [...doc.nodes, ...doc.flows, ...doc.annotations].map((e) => ({ id: e.id, box: rectOf(e) }));
+  const interactions = doc.interactions.map((e) => ({ id: e.id, box: rectOf(e) }));
+  const apart = (a: Area, b: Area): boolean =>
+    a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+  const out: string[] = [];
+  for (const list of [shapes, interactions]) {
+    for (const [k, a] of list.entries()) {
+      for (const b of list.slice(k + 1)) if (!apart(a.box, b.box)) out.push(`${a.id} on ${b.id}`);
+    }
+  }
+  for (const i of interactions) {
+    const own = new Set(ends.get(i.id)?.between ?? []);
+    for (const s of shapes) if (!own.has(s.id) && !apart(i.box, s.box)) out.push(`${i.id} on ${s.id}`);
+  }
+  return out;
+}
+
+test("4.4: redraw after the N4 golden: the platform widened under every column it works with, every interaction seated, a fixed point", async () => {
+  const n4 = await apply(SAMPLE, [
+    { op: "add", kind: "stream-aligned", name: "Payments", as: "$payments" },
+    { op: "connect", mode: "x-as-a-service", provider: "Cloud Platform", consumer: "$payments" },
+  ]);
+  const out = await laid(n4.text, "redraw");
+  // the columns stand as far apart as the last two did after N4 (Payments right of Fraud Detection), in the
+  // order of their partners: Discovery (the enabling team's) first, Checkout (Fraud Detection's) last
+  assert.deepEqual(out.report.format, [
+    "redrew team_payments as column 2",
+    "redrew team_checkout as column 3",
+    "widened team_platform to reach team_checkout",
+    "redrew team_fraud right of the stream-aligned teams",
+    "redrew flow_main above the teams",
+    "re-seated int_checkout_fraud on team_checkout and team_fraud",
+    "re-seated int_platform_checkout on team_checkout and team_platform",
+    "re-seated int_platform_payments on team_payments and team_platform",
+    "moved ann_fraud_handover with int_checkout_fraud",
+  ]);
+  const at = new Map(boxes(out.text).map((b) => [b.id, { x: b.x, y: b.y, width: b.width, height: b.height }]));
+  assert.deepEqual(at.get("team_discovery"), { x: 240, y: 202, width: 240, height: 96 }, "column 1 where it was");
+  assert.deepEqual(at.get("team_payments"), { x: 800, y: 202, width: 240, height: 96 }, "column 2");
+  assert.deepEqual(at.get("team_checkout"), { x: 1360, y: 202, width: 240, height: 96 }, "column 3");
+  assert.deepEqual(
+    at.get("team_platform"),
+    { x: 240, y: 352, width: 1360, height: 110 },
+    "the platform under all three columns, wider than N4 made it, never narrower",
+  );
+  assert.deepEqual(at.get("team_fraud"), { x: 1660, y: 175, width: 170, height: 150 }, "60 right of the columns");
+  assert.deepEqual(at.get("int_platform_checkout"), { x: 1436, y: 286, width: 88, height: 78 }, "on its seat");
+  assert.deepEqual(at.get("int_platform_payments"), { x: 876, y: 286, width: 88, height: 78 }, "on its seat");
+  assert.deepEqual(at.get("int_checkout_fraud"), { x: 1574, y: 214, width: 112, height: 72 }, "on its seat");
+  assert.deepEqual(pairs(out.text), pairs(n4.text), "every interaction keeps its pair");
+  for (const [id, e] of endsOf(parsed(out.text))) assert.equal(e.seating, "seated", `${id} is seated`);
+  assert.deepEqual(overlapsIn(out.text), [], "nothing on anything but an interaction on its two teams");
+  assert.deepEqual(findings(out.text), [], "the validator finds nothing on it");
+  assert.equal((await laid(out.text, "redraw")).unchanged, true, "a redraw of the redraw changes nothing");
+  // tidy and repair leave N4's drawing as it is
+  for (const mode of ["tidy", "repair"] as const) assert.equal((await laid(n4.text, mode)).unchanged, true, mode);
+});
+
+/**
+ * Seeded random topologies the operations build, from the template, two columns
+ * and sample.tt: columns, platforms, x-as-a-service from a platform to a column
+ * (E19 (a) widens the platform toward it), a new column served at once (N4's
+ * batch), notes, flows, names and removals of any element. Every layout of this
+ * family has a seat for every pair in redraw's drawing: one enabling and one
+ * complicated-subsystem team at most (sample.tt's), each beside the column it
+ * works with, and no interaction between two columns, whose seat would depend on
+ * the gap redraw reads from the last two columns. So after every answered batch
+ * redraw answers with every pair seated, nothing on anything else and a fixed
+ * point, or refuses no-room near the bounds; pair-broken is a failure here.
+ */
+test("redraw after any answered batch: every pair seated, no overlap, a fixed point; never pair-broken where it can seat (seeded topologies the operations build)", async (t) => {
+  // mulberry32, seeded: the same topologies on every run, in 32-bit steps that never lose a digit
+  let seed = 23;
+  const random = (): number => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let r = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+    return ((r ^ (r >>> 14)) >>> 0) / 4_294_967_296;
+  };
+  const int = (lo: number, hi: number): number => lo + Math.floor(random() * (hi - lo + 1));
+  const pick = (ids: readonly string[]): string => ids[int(0, ids.length - 1)] ?? "nothing";
+  const template = (await import("@designiq/notations/templates")).templateFor("team-topology", "kit", "Kit")!;
+  const starts: readonly (readonly [string, string])[] = [
+    ["the template", template],
+    ["two columns", SMALL],
+    ["sample.tt", SAMPLE],
+  ];
+  const word = (line: string, id: string): boolean =>
+    new RegExp(`(^|[^A-Za-z0-9_$-])${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^A-Za-z0-9_-])`).test(line);
+  const batchOf = (doc: TtDocument, n: number): Ops => {
+    const streams = doc.nodes.filter((x) => x.type === "stream-aligned").map((x) => x.id);
+    const platforms = doc.nodes.filter((x) => x.type === "platform").map((x) => x.id);
+    const teams = doc.nodes.map((x) => x.id);
+    const all = [...doc.nodes, ...doc.interactions, ...doc.flows, ...doc.annotations].map((e) => e.id);
+    const ops: Ops[number][] = [];
+    for (let k = int(1, 2); k > 0; k--) {
+      const name = `T${n}x${k}`;
+      switch (int(0, 9)) {
+        case 0:
+        case 1:
+          ops.push({ op: "add", kind: "stream-aligned", name });
+          break;
+        case 2:
+          ops.push({ op: "add", kind: "platform", name });
+          break;
+        case 3:
+        case 4:
+          ops.push({ op: "connect", mode: "x-as-a-service", provider: pick(platforms), consumer: pick(streams) });
+          break;
+        case 5:
+          ops.push(
+            { op: "add", kind: "stream-aligned", name, as: `$s${k}` },
+            { op: "connect", mode: "x-as-a-service", provider: pick(platforms), consumer: `$s${k}` },
+          );
+          break;
+        case 6:
+          ops.push({ op: "add", kind: "annotation", text: `Note ${name}`, on: pick(all) });
+          break;
+        case 7:
+          ops.push({ op: "add", kind: "flow", name });
+          break;
+        case 8:
+          ops.push({ op: "set", id: pick(teams), set: { name: `${name} renamed` } });
+          break;
+        default:
+          ops.push({ op: "remove", ids: [pick(all)] });
+      }
+    }
+    return ops;
+  };
+
+  const problems: string[] = [];
+  const counts = { batches: 0, answered: 0, refused: 0, redrawn: 0, widened: 0, noRoom: 0 };
+  for (let round = 0; round < 120; round++) {
+    const [startName, start] = starts[round % starts.length]!;
+    let text = start;
+    for (let step = 0; step < 10; step++) {
+      const where = `round ${round} (${startName}) step ${step}`;
+      counts.batches++;
+      const ops = batchOf(parsed(text), round * 100 + step);
+      try {
+        text = (await apply(text, ops, "warn")).text;
+        counts.answered++;
+      } catch (e) {
+        assert.ok(e instanceof AppError && e.status < 500, `${where}: the batch answered or refused, never a bug`);
+        counts.refused++;
+        continue;
+      }
+      let out: Applied;
+      try {
+        out = await laid(text, "redraw", "warn");
+      } catch (e) {
+        assert.ok(e instanceof AppError && e.status < 500, `${where}: redraw answered or refused, never a bug`);
+        if (e.code === "team-topology-edit/no-room") counts.noRoom++;
+        else problems.push(`${where}: redraw refused ${e.code}: ${e.message}`);
+        continue;
+      }
+      counts.redrawn++;
+      const was = parsed(text);
+      const now = parsed(out.text);
+      if (JSON.stringify([...pairs(out.text)]) !== JSON.stringify([...pairs(text)])) {
+        problems.push(`${where}: a pair changed`);
+      }
+      for (const [id, e] of endsOf(now)) if (e.seating !== "seated") problems.push(`${where}: ${id} is ${e.seating}`);
+      for (const pair of overlapsIn(out.text)) problems.push(`${where}: ${pair}`);
+      for (const team of now.nodes) {
+        const old = was.nodes.find((x) => x.id === team.id)!;
+        const wider = team.type === "platform" && team.size.width > old.size.width;
+        if (wider) counts.widened++;
+        if (!wider && team.size.width !== old.size.width) problems.push(`${where}: ${team.id} changed its width`);
+        if (team.size.height !== old.size.height) problems.push(`${where}: ${team.id} changed its height`);
+      }
+      const format = out.report.format ?? [];
+      const before = new Map(boxes(text).map((b) => [b.id, `${b.x} ${b.y} ${b.width} ${b.height}`]));
+      for (const b of boxes(out.text)) {
+        if (before.get(b.id) === `${b.x} ${b.y} ${b.width} ${b.height}`) continue;
+        if (!format.some((line) => word(line, b.id))) problems.push(`${where}: ${b.id} changed, unnamed`);
+      }
+      if (!(await laid(out.text, "redraw", "warn")).unchanged) problems.push(`${where}: a redraw of the redraw moved`);
+    }
+  }
+  t.diagnostic(`redraw over random topologies: ${JSON.stringify(counts)}`);
+  assert.deepEqual(problems, []);
+  assert.ok(counts.redrawn > 500, "most batches end in a redraw to check");
+  assert.ok(counts.widened > 50, "redraw widens a platform under its columns in many of them");
 });
 
 test("4.4: an x-as-a-service from the platform to Fraud Detection is not-facing, even under E19 (a)", async () => {
