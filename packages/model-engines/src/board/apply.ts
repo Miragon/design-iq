@@ -30,13 +30,16 @@ import { modelFile } from "./files.ts";
 import { arrowId, groupId, isReservedId, modelNodeId, noteId } from "./ids.ts";
 import { ADD_HINTS, MOVE_HINTS, type NodeKind, type SideHint } from "./ops.ts";
 import {
+  type At,
   cellSlot,
   contentSlot,
   facing,
   hold,
+  inBounds,
   maxOf,
   minOf,
   NEAR,
+  outOfBounds,
   PAD,
   settle,
   SIDE_WORDS,
@@ -356,6 +359,11 @@ export class BoardBatch implements AddressSpace<Named> {
     }
   }
 
+  /** the op a placement's refusal names */
+  #at(op: ParsedOp): At {
+    return { op: op.index, verb: op.verb };
+  }
+
   /** the op without its hints: the skeleton a no-room refusal completes with another side */
   #skeleton(op: ParsedOp, hints: readonly string[]): Record<string, unknown> {
     return Object.fromEntries(Object.entries(op.value).filter(([k]) => !hints.includes(k)));
@@ -398,6 +406,7 @@ export class BoardBatch implements AddressSpace<Named> {
     const type = TYPE_OF[kind];
     const size = SIZES[type];
     const slot = this.#slot(op, undefined, size, where, this.#skeleton(op, ADD_HINTS));
+    if (!inBounds(this.doc, slot.parent, slot.rect)) throw outOfBounds(this.#at(op), `for ${cut(id)}`, id);
     const color = (v.set as { color?: string } | undefined)?.color;
     this.doc.add(id, {
       kind: "node",
@@ -416,7 +425,7 @@ export class BoardBatch implements AddressSpace<Named> {
     this.out.created.push(`${this.doc.kindWord(id)} ${cut(id)} ${quoted(name)}`);
     this.out.ids.created.push(id);
     this.out.format.push(slot.line(id));
-    settle(this.doc, new Map([[id, undefined]]), this.out.format, { op: op.index, verb: op.verb });
+    settle(this.doc, new Map([[id, undefined]]), this.out.format, this.#at(op));
   }
 
   #connect(op: ParsedOp): void {
@@ -549,6 +558,7 @@ export class BoardBatch implements AddressSpace<Named> {
     }
     const name = v.name as string;
     const id = this.#take(groupId(name, this.#isTaken));
+    if (!inBounds(this.doc, undefined, rect)) throw outOfBounds(this.#at(op), `for ${cut(id)}`, id);
     this.doc.add(id, {
       kind: "node",
       type: "group",
@@ -568,7 +578,7 @@ export class BoardBatch implements AddressSpace<Named> {
     );
     this.out.ids.created.push(id);
     for (const m of members) this.out.format.push(`put ${cut(m)} into ${cut(id)}, where it was`);
-    settle(this.doc, new Map([[id, undefined]]), this.out.format, { op: op.index, verb: op.verb });
+    settle(this.doc, new Map([[id, undefined]]), this.out.format, this.#at(op));
   }
 
   #ungroup(op: ParsedOp): void {
@@ -602,13 +612,11 @@ export class BoardBatch implements AddressSpace<Named> {
       const from = this.doc.parentOf(id);
       const size = { width: before.width, height: before.height };
       const slot = this.#slot(op, id, size, where, { op: "move", ids: [id] });
+      if (!inBounds(this.doc, slot.parent, slot.rect)) throw outOfBounds(this.#at(op), `for ${cut(id)}`, id);
       if (slot.parent !== from) this.doc.setParent(id, slot.parent);
       this.doc.moveTo(id, slot.rect.x, slot.rect.y);
       this.out.format.push(slot.line(id));
-      settle(this.doc, new Map([[id, slot.parent === from ? before : undefined]]), this.out.format, {
-        op: op.index,
-        verb: op.verb,
-      });
+      settle(this.doc, new Map([[id, slot.parent === from ? before : undefined]]), this.out.format, this.#at(op));
     }
   }
 
@@ -660,7 +668,7 @@ export class BoardBatch implements AddressSpace<Named> {
       this.out.ids.removed.push(e);
     }
     for (const m of members) this.out.format.push(`took ${cut(m)} out of ${cut(id)}, where it was`);
-    hold(this.doc, parent, members, this.out.format, { op: op.index, verb: op.verb });
+    hold(this.doc, parent, members, this.out.format, this.#at(op));
   }
 
   #title(op: ParsedOp): void {

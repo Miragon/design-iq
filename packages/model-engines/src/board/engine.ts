@@ -7,7 +7,9 @@
  * moved are turned to the sides their ends face. The text it answers is the
  * strict reader's canonical form (read.ts), and a file that was not in it is
  * normalized with a note. The repository's models a model node may show come
- * from EngineContext.refs.
+ * from EngineContext.refs. Before the text is written, every node the canvas
+ * drew, and every one the change made, is checked to be one it still draws and
+ * to lie inside the board's bounds (checkWritten).
  *
  * Layout: `tidy` and `repair`. No `redraw` (E22): a board's arrangement is its
  * author's.
@@ -16,22 +18,48 @@ import type { EngineContext, EngineOutput, ModelEngine, ModelLayoutMode } from "
 import { EngineRefusal } from "../core/contract.ts";
 import { canonicalNote, isCanonical } from "../kit/canonical.ts";
 import { parseOps } from "../kit/ops.ts";
+import { cut } from "../kit/report.ts";
 import { BoardBatch } from "./apply.ts";
 import { BoardDoc } from "./doc.ts";
 import { CATALOG, FORMATS, MOVE_HINTS, SPECS } from "./ops.ts";
-import { tidy, turnArrows } from "./place.ts";
+import { inBounds, outOfBounds, tidy, turnArrows } from "./place.ts";
 import { readBoard, writeBoard } from "./read.ts";
 
 const LABEL = "Board";
+
+/** the nodes the canvas draws, by id */
+const drawnIds = (doc: BoardDoc): Set<string> => new Set([...doc.elements.keys()].filter((id) => doc.isDrawn(id)));
+
+/**
+ * The last net before a change is written, as the Context Map's read-back: a node
+ * the canvas drew before, or one the change made, that it would not draw now (a
+ * number past what JSON keeps, written as null) is an engine bug, refused
+ * `unexpected-change`; a node the change moved past the board's bounds by a path
+ * no placement checks (a member carried along with its group) is no room.
+ */
+function checkWritten(doc: BoardDoc, before: ReadonlySet<string>, created: readonly string[]): void {
+  for (const id of [...before, ...created]) {
+    if (!doc.elements.has(id) || doc.isDrawn(id) || doc.attrs(id).kind !== "node") continue;
+    throw new EngineRefusal(
+      "unexpected-change",
+      "the engine wrote a board node the canvas would not draw; nothing was written",
+      "internal",
+    );
+  }
+  const out = [...doc.moved()].filter((id) => !inBounds(doc, undefined, doc.abs(id))).sort();
+  if (out.length > 0) throw outOfBounds(undefined, `for ${cut(out[0]!)}`, out[0]!);
+}
 
 function run(text: string, raw: readonly unknown[], ctx: EngineContext): EngineOutput {
   const ops = parseOps(raw, SPECS, MOVE_HINTS, ctx.words.operations, FORMATS);
   const doc = new BoardDoc(readBoard(text));
   const canonical = isCanonical(text, writeBoard(doc.board));
+  const drawn = drawnIds(doc);
   const batch = new BoardBatch(doc, ctx.refs, ctx.words);
   batch.apply(ops);
   const r = batch.out;
   r.format.push(...turnArrows(doc, doc.moved(), batch.freshArrows));
+  checkWritten(doc, drawn, r.ids.created);
   const out = writeBoard(doc.board);
   return {
     text: out,
@@ -59,6 +87,7 @@ function layout(text: string, mode: ModelLayoutMode): EngineOutput {
   }
   const doc = new BoardDoc(readBoard(text));
   const canonical = isCanonical(text, writeBoard(doc.board));
+  const drawn = drawnIds(doc);
   let format: string[];
   if (mode === "tidy") {
     format = tidy(doc);
@@ -66,6 +95,7 @@ function layout(text: string, mode: ModelLayoutMode): EngineOutput {
   } else {
     format = turnArrows(doc, undefined, new Set());
   }
+  checkWritten(doc, drawn, []);
   const out = writeBoard(doc.board);
   return {
     text: out,

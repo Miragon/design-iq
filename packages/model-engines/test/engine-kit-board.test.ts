@@ -828,6 +828,67 @@ test("a new member grows its group, and the group pushes its neighbours out of i
   assert.deepEqual([e.n_right?.x, e.n_right?.y], [1208, 0], "right of the grown group");
 });
 
+test("no placement, push, growth or tidy reaches past the board's bounds, nor writes a number the canvas would not draw", async () => {
+  // a member of a hand-made board whose box sums past any number: a group grown for it would not be drawn
+  const overflow = board({
+    n_g: group("G", 0, 0, 640, 420),
+    n_far: note(1e308, 64, "Far", { parent: "n_g", width: 1e308 }),
+    n_near: note(32, 64, "Near", { parent: "n_g" }),
+  });
+  const grown = await refusal(overflow, { kind: "layout", mode: "tidy" });
+  assert.equal(grown.code, "board-edit/no-room", "tidy: no group grown past the bounds");
+  assert.equal(grown.message, "no room for n_g to grow inside the board's bounds; move nodes apart first");
+  const cell = await refusal(overflow, [{ op: "add", kind: "note", text: "Next", in: "n_g" }]);
+  assert.equal(cell.code, "board-edit/no-room", "add in: no cell past the bounds");
+  assert.equal(cell.message, "op 0 (add): no room for n_note_next inside the board's bounds; move nodes apart first");
+
+  // a note at the right edge of the bounds: right of it is out, below it is free
+  const edge = board({ n_edge: note(999_500, 0, "Edge") });
+  const right = await refusal(edge, [{ op: "add", kind: "note", text: "Beyond", rightOf: "n_edge" }]);
+  assert.equal(right.code, "board-edit/no-room");
+  assert.equal(
+    right.message,
+    'op 0 (add): no room right of n_edge; send instead {"op":"add","kind":"note","text":"Beyond","below":"n_edge"}',
+  );
+  const near = await apply(edge, [{ op: "add", kind: "note", text: "Close", near: "n_edge" }]);
+  assert.deepEqual(near.report.format, ["placed n_note_close near n_edge, below it"], "near takes a side inside");
+  const content = await refusal(edge, [{ op: "add", kind: "note", text: "Appended" }]);
+  assert.equal(content.code, "board-edit/no-room", "right of the content lies past the bounds");
+  assert.equal(
+    content.message,
+    "op 0 (add): no room for n_note_appended inside the board's bounds; move nodes apart first",
+  );
+
+  // a group that grows pushes a note at the edge past it
+  const pushed = board({
+    n_g: group("G", 998_800, 0, 640, 420),
+    n_m: note(32, 64, "Member", { parent: "n_g" }),
+    n_wall: note(999_500, 0, "Wall"),
+  });
+  const push = await refusal(pushed, [{ op: "add", kind: "model", file: "processes/order-to-cash.bpmn", in: "n_g" }]);
+  assert.equal(push.code, "board-edit/no-room", "no push past the bounds");
+  assert.equal(
+    push.message,
+    "op 0 (add): no room to push n_wall aside inside the board's bounds; move nodes apart first",
+  );
+
+  // tidy would hop a note off its overlap past the bounds
+  const hop = board({ n_a: note(999_500, 0, "A"), n_b: note(999_600, 0, "B") });
+  const tidied = await refusal(hop, { kind: "layout", mode: "tidy" });
+  assert.equal(tidied.code, "board-edit/no-room", "no hop past the bounds");
+  assert.equal(tidied.message, "no room to tidy n_b inside the board's bounds; move nodes apart first");
+
+  // a member a hand-made group does not hold, carried along with it past the bounds
+  const carried = board({
+    n_g: group("G", 0, 0, 640, 420),
+    n_m: note(999_000, 64, "Member", { parent: "n_g" }),
+    n_a: note(2_000, 0, "Anchor"),
+  });
+  const carry = await refusal(carried, [{ op: "move", ids: ["n_g"], rightOf: "n_a" }]);
+  assert.equal(carry.code, "board-edit/no-room", "no member carried past the bounds");
+  assert.equal(carry.message, "no room for n_m inside the board's bounds; move nodes apart first");
+});
+
 test("layout: tidy separates siblings bottom-up and groups grow; repair turns arrows; redraw is no mode", async () => {
   const tidy = await layout(OVERLAPPING, "tidy");
   assert.deepEqual(tidy.report.format, [

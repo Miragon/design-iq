@@ -24,10 +24,15 @@
  * The engine runs on the stdio server's own thread, so no step scans every
  * sibling once per node it moves: a cascade of pushes files the siblings in a
  * grid, tidy's kept boxes are indexed, and the budgets end a pile in no-room.
+ *
+ * No node goes past BOUND on either axis, as the Context Map's schema model
+ * bounds its map: a slot past it is taken, and a placement, push, growth or hop
+ * that would cross it is no room, so the engine never writes a number the canvas
+ * would not draw (a sum past what JSON keeps is written as null).
  */
 import { EngineRefusal } from "../core/contract.ts";
-import { blocker, overlaps, type Rect, RectIndex, type Size } from "../kit/geometry.ts";
-import { cut } from "../kit/report.ts";
+import { blocker, overlaps, type Rect, RectIndex, type Size, within } from "../kit/geometry.ts";
+import { cut, opAt } from "../kit/report.ts";
 import type { BoardDoc } from "./doc.ts";
 import type { SideHint } from "./ops.ts";
 
@@ -54,6 +59,36 @@ const COLUMNS = 3;
 const PUSHES = 2_000;
 /** the hops tidy may make, every node's together, before it is no room: a pile of thousands on one spot */
 const HOPS = 1_000_000;
+
+/** the board's bounds: every node's box lies within plus or minus this on both axes, its far edges included */
+export const BOUND = 1_000_000;
+
+/** where an op places or moves a node, as a refusal names it; none for a layout */
+export interface At {
+  readonly op?: number;
+  readonly verb: string;
+}
+
+/** the origin of a group's coordinates on the board: the top level's is the board's own */
+const originOf = (doc: BoardDoc, parent: string | undefined): { x: number; y: number } =>
+  parent === undefined ? { x: 0, y: 0 } : doc.abs(parent);
+
+/** whether a box in coordinates with origin `o` lies inside the board's bounds (NaN and Infinity do not) */
+const insideAt = (o: { x: number; y: number }, r: Rect): boolean => within({ ...r, x: o.x + r.x, y: o.y + r.y }, BOUND);
+
+/** whether a box in `parent`'s coordinates lies inside the board's bounds */
+export const inBounds = (doc: BoardDoc, parent: string | undefined, r: Rect): boolean =>
+  insideAt(originOf(doc, parent), r);
+
+/** no room inside the board's bounds: `what` for what ("for n_x", "to push n_x aside"), `id` the node it names */
+export const outOfBounds = (at: At | undefined, what: string, id: string): EngineRefusal =>
+  new EngineRefusal(
+    "no-room",
+    `${at?.op !== undefined ? `${opAt(at.op, at.verb)}: ` : ""}no room ${what} inside the board's bounds; move nodes ` +
+      "apart first",
+    "model",
+    { ...(at?.op !== undefined ? { op: at.op } : {}), ids: [cut(id)] },
+  );
 
 /** the order `near` tries the sides in */
 export const NEAR: readonly SideHint[] = ["rightOf", "below", "leftOf", "above"];
@@ -128,7 +163,10 @@ export function cellSlot(doc: BoardDoc, group: string, size: Size, except?: stri
   return { x: PAD.side, y: maxOf(members.map((m) => m.y + m.height)) + CELL_GAP, ...size };
 }
 
-/** a slot on `side` of `anchor` in the anchor's group, swept until free; undefined when no slot of TRIES is */
+/**
+ * A slot on `side` of `anchor` in the anchor's group, swept until free; a slot
+ * past the board's bounds is taken. Undefined when no slot of TRIES is free.
+ */
 export function sideSlot(
   doc: BoardDoc,
   anchor: string,
@@ -151,9 +189,12 @@ export function sideSlot(
   // in a group, a slot in its padding on the left or on top is no room: a group grows right and down only
   const inside = (r: Rect): boolean =>
     parent === undefined || !doc.isGroup(parent) || (r.x >= PAD.side && r.y >= PAD.top);
+  const origin = originOf(doc, parent);
   for (let i = 0; i < TRIES; i++) {
     const rect = { ...start, y: start.y + i * dy };
-    if (inside(rect) && blocker(rect, others, MARGIN) === undefined) return { rect, swept: i > 0 };
+    if (inside(rect) && insideAt(origin, rect) && blocker(rect, others, MARGIN) === undefined) {
+      return { rect, swept: i > 0 };
+    }
   }
   return undefined;
 }
@@ -267,12 +308,7 @@ class Siblings {
  * down), the group grown to hold every node that moved in it, and so on up to the
  * top level. Format lines for every push and every growth.
  */
-export function settle(
-  doc: BoardDoc,
-  before: ReadonlyMap<string, Rect | undefined>,
-  format: string[],
-  at: { op?: number; verb: string },
-): void {
+export function settle(doc: BoardDoc, before: ReadonlyMap<string, Rect | undefined>, format: string[], at: At): void {
   let movers = new Map(before);
   let budget = PUSHES;
   for (;;) {
@@ -280,6 +316,7 @@ export function settle(
     if (first === undefined) return;
     const parent = doc.parentOf(first);
     const siblings = new Siblings(doc, parent, movers.size);
+    const origin = originOf(doc, parent);
     const queue = [...movers.keys()];
     const was = new Map(movers);
     const moved = new Set(movers.keys());
@@ -295,8 +332,10 @@ export function settle(
         if (mb !== undefined && overlaps(mb, sr)) continue;
         if (--budget < 0) throw noRoomToGrow(at.op, at.verb, parent ?? m);
         const right = mb === undefined ? sr.x >= mr.x : sr.x >= mb.x + mb.width;
-        if (right) doc.moveTo(s, mr.x + mr.width + CELL_GAP, sr.y);
-        else doc.moveTo(s, sr.x, mr.y + mr.height + CELL_GAP);
+        const x = Math.round(right ? mr.x + mr.width + CELL_GAP : sr.x);
+        const y = Math.round(right ? sr.y : mr.y + mr.height + CELL_GAP);
+        if (!insideAt(origin, { ...sr, x, y })) throw outOfBounds(at, `to push ${cut(s)} aside`, s);
+        doc.moveTo(s, x, y);
         siblings.moved(s);
         format.push(`moved ${cut(s)} ${right ? "right" : "down"} to make room for ${cut(m)}`);
         was.set(s, sr);
@@ -304,7 +343,7 @@ export function settle(
         queue.push(s);
       }
     }
-    const grown = grow(doc, parent, moved, format, (cause) => `grew ${cut(parent!)} to hold ${cut(cause)}`);
+    const grown = grow(doc, parent, moved, format, (cause) => `grew ${cut(parent!)} to hold ${cut(cause)}`, at);
     if (grown === undefined) return;
     movers = new Map([[parent!, grown]]);
   }
@@ -313,7 +352,8 @@ export function settle(
 /**
  * A group grown, right and down only, to hold `members` plus its padding; the
  * format line names the first member it grows for. Answers the group's box
- * before it grew, or undefined when it holds them as it is (or is no group).
+ * before it grew, or undefined when it holds them as it is (or is no group). A
+ * group that would grow past the board's bounds is no room.
  */
 function grow(
   doc: BoardDoc,
@@ -321,6 +361,7 @@ function grow(
   members: Iterable<string>,
   format: string[],
   line: (cause: string) => string,
+  at: At | undefined,
 ): Rect | undefined {
   if (group === undefined || !doc.isGroup(group)) return undefined;
   const box = doc.rect(group);
@@ -334,6 +375,8 @@ function grow(
     height = Math.max(height, r.y + r.height + PAD.side);
   }
   if (cause === undefined) return undefined;
+  const grown = { ...box, width: Math.round(width), height: Math.round(height) };
+  if (!inBounds(doc, doc.parentOf(group), grown)) throw outOfBounds(at, `for ${cut(group)} to grow`, group);
   doc.resize(group, width, height);
   format.push(line(cause));
   return box;
@@ -349,9 +392,9 @@ export function hold(
   group: string | undefined,
   members: readonly string[],
   format: string[],
-  at: { op?: number; verb: string },
+  at: At,
 ): void {
-  const grown = grow(doc, group, members, format, (cause) => `grew ${cut(group!)} to hold ${cut(cause)}`);
+  const grown = grow(doc, group, members, format, (cause) => `grew ${cut(group!)} to hold ${cut(cause)}`, at);
   if (grown !== undefined) settle(doc, new Map([[group!, grown]]), format, at);
 }
 
@@ -383,6 +426,7 @@ export function tidy(doc: BoardDoc): string[] {
   );
   for (const parent of ordered) {
     const kept = new RectIndex<string>();
+    const origin = originOf(doc, parent);
     for (const id of [...doc.childrenOf(parent)].sort(byReadingOrder(doc))) {
       // the hops on a box of its own, written once: integers, as moveTo writes them
       let rect = doc.rect(id);
@@ -400,6 +444,7 @@ export function tidy(doc: BoardDoc): string[] {
         }
         first ??= hit.value;
         rect = { ...rect, x: Math.round(hit.rect.x + hit.rect.width + CELL_GAP), y: Math.round(rect.y) };
+        if (!insideAt(origin, rect)) throw outOfBounds(undefined, `to tidy ${cut(id)}`, id);
       }
       if (first !== undefined) {
         doc.moveTo(id, rect.x, rect.y);
@@ -407,7 +452,7 @@ export function tidy(doc: BoardDoc): string[] {
       }
       kept.add(rect, id);
     }
-    grow(doc, parent, doc.childrenOf(parent), format, () => `grew ${cut(parent!)} to hold its members`);
+    grow(doc, parent, doc.childrenOf(parent), format, () => `grew ${cut(parent!)} to hold its members`, undefined);
   }
   return format;
 }
