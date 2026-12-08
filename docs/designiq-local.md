@@ -3,8 +3,8 @@
 designIQ local lets Claude work with the models on your own computer, without a server, a login
 or git. It reads BPMN processes, DMN decisions, Wardley Maps, Team Topologies, Event Storming
 boards, Context Maps, Value Chains and Markdown documents as outlines, checks them, edits
-processes, Wardley Maps, Event Storming boards and documents, brings in a model file from elsewhere
-on your computer, and opens every notation but Markdown in a designIQ modeler, where you edit the
+processes, Context Maps, Wardley Maps, Event Storming boards and documents, brings in a model file
+from elsewhere on your computer, and opens every notation but Markdown in a designIQ modeler, where you edit the
 model yourself.
 
 It comes as a Claude Desktop extension, a file named `design-iq-local.mcpb` that every designIQ
@@ -18,7 +18,8 @@ release carries. It runs in the Node that Claude Desktop brings, so you install 
 - **designIQ local never hands Claude a model file's whole text.** Claude sees an outline
   (names, steps, connections, counts), and when it asks, one section of a document or the lines
   of one element of a Wardley Map or Event Storming board. It changes a model through edits that
-  designIQ applies to the file. The modelers load and save the file themselves, with a key that
+  designIQ applies to the file: operations on a process's or a Context Map's elements, exact
+  replacements in the others' text. The modelers load and save the file themselves, with a key that
   only they hold.
 - **Nothing to set up at install time.** designIQ local asks for no folder when you install it.
   It uses the folder of your session, a recent designIQ folder or one you name, and offers your
