@@ -619,6 +619,27 @@ test("connect: direction, an x-as-a-service side by side, a connect that is no p
   assert.equal(twice.code, "team-topology-edit/usage");
 });
 
+test("an interaction the batch connects and then sets to another mode gets that mode's size, as a connect in it would", async () => {
+  const direct = await apply(SAMPLE, [
+    { op: "add", kind: "stream-aligned", name: "Payments", as: "$payments" },
+    { op: "connect", mode: "x-as-a-service", provider: "team_platform", consumer: "$payments" },
+  ]);
+  const changed = await apply(SAMPLE, [
+    { op: "add", kind: "stream-aligned", name: "Payments", as: "$payments" },
+    { op: "connect", mode: "collaboration", between: ["team_platform", "$payments"], as: "$i" },
+    { op: "set", id: "$i", set: { mode: "x-as-a-service" } },
+  ]);
+  const size = (text: string) => parsed(text).interactions.find((i) => i.id === "int_platform_payments")?.size;
+  assert.deepEqual(size(changed.text), MODE_SIZE["x-as-a-service"], "the x-as-a-service's size");
+  assert.equal(changed.text, direct.text, "the same topology as the connect in that mode writes");
+  // one the topology had keeps its size, as the modeler's mode change does
+  const kept = await apply(SAMPLE, [{ op: "set", id: "int_checkout_fraud", set: { mode: "facilitating" } }]);
+  assert.deepEqual(
+    parsed(kept.text).interactions.find((i) => i.id === "int_checkout_fraud")?.size,
+    parsed(SAMPLE).interactions.find((i) => i.id === "int_checkout_fraud")?.size,
+  );
+});
+
 test("set and retype keep the connect rules: no x-as-a-service side by side, none with a platform above", async () => {
   const side = await refusal(SAMPLE, [{ op: "set", id: "int_checkout_fraud", set: { mode: "x-as-a-service" } }]);
   assert.equal(side.code, "team-topology-edit/not-facing");

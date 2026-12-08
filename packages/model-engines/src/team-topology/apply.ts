@@ -32,7 +32,7 @@ import { type AddressSpace, type Named, resolve } from "../kit/address.ts";
 import type { Side } from "../kit/geometry.ts";
 import type { ParsedOp } from "../kit/ops.ts";
 import { cut, joinWords, opAt, quoted } from "../kit/report.ts";
-import { endsOf, pairKey, sameEnds } from "./arrange.ts";
+import { endsOf, interactionSize, pairKey, sameEnds } from "./arrange.ts";
 import { annotationId, connectorOf, flowId, interactionId, reservedId, teamId } from "./ids.ts";
 import { type AddKind, type Hint, HINTS, SET_KEYS, UNSET_KEYS } from "./ops.ts";
 import { freshAnnotation, freshFlow, freshInteraction, freshTeam, placeAll, type PlaceRequest } from "./place.ts";
@@ -473,6 +473,8 @@ export class TopologyBatch implements AddressSpace<Named> {
           this.#modeRule(op, e.i, mode);
           parts.push(`mode ${e.i.mode} -> ${mode}`);
           e.i.mode = mode;
+          // one the batch connected takes the new mode's size, as a connect in it would; one the topology had keeps its own
+          if (this.#fresh.has(e.id)) e.i.size = interactionSize(mode);
         }
         named(e.i, "label", set.label);
         for (const key of ["fill", "stroke"]) field(e.i, key, set[key]);
