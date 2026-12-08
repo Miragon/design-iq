@@ -46,6 +46,8 @@ interface Step {
   if?: string;
   uses?: string;
   run?: string;
+  shell?: string;
+  "continue-on-error"?: boolean | string;
   env?: Record<string, string>;
   with?: Record<string, unknown>;
 }
@@ -588,6 +590,9 @@ test("validate.yml's local-windows runs the notations', content-core's, model-en
     "pnpm --filter @designiq/decisions test",
   ]);
   assert.equal(step!.if, "steps.reach.outputs.run == 'true'", "behind the reach gate");
+  // every command's failure fails the step: the job's bash (-eo pipefail), and nothing that lets a failure pass
+  assert.equal(step!.shell, undefined, "the job's shell, so a failing command stops the step");
+  assert.equal(step!["continue-on-error"], undefined, "a failing command fails the job");
 });
 
 test("validate.yml builds the .mcpb and runs designIQ local's suite on macOS for a change that reaches either", () => {
