@@ -1840,6 +1840,10 @@ erlauben. Jeder Check läuft mit dem Build vom Branch des genannten PRs (Plugin 
 1. Prompt: `Füge credit-limit-check eine Eingabe "Land" hinzu und verbinde sie mit der Entscheidung.`
 2. Prompt: `Öffne credit-limit-check im Decision-Modeler.` Erwartet im DRD: das neue Eingabefeld
    unter der Entscheidung, mit sichtbarem Pfeil.
+3. Steht das Eingabefeld stattdessen in der obersten Zeile neben der Entscheidung, hat Claude es
+   in einem Aufruf hinzugefügt und erst im nächsten verbunden: Eine Änderung ordnet ein neues
+   Element nur bei dem ein, womit derselbe Aufruf es verbindet (der Katalog und der Skill sagen
+   es Claude). Notiere, ob Claude die beiden Schritte getrennt geschickt hat.
 
 **N7 Nichts sickert durch (nach jedem Engine-PR, auch in Claude Desktop mit dem `.mcpb`)**
 

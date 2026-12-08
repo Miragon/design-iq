@@ -105,12 +105,12 @@ export const SPECS: readonly OpSpec[] = [
       "kind* decision id as when{column:cell} then{column:cell} annotation label expression name typeRef " +
       "allowedValues fill before after at(first|last) variable logic(table|literal|none) hitPolicy sourceType near  " +
       'rule (a cell left out is "-" or empty); input (label, expression); output (name; fill: each rule\'s cell); ' +
-      "decision, inputData, knowledgeSource (name; drawn below its first reader, or near)",
+      "decision, inputData, knowledgeSource (name; drawn by what the same call connects it to, or near)",
   },
   {
     op: "connect",
     schema: z.strictObject({ op: z.literal("connect"), source: ref, target: ref }),
-    doc: "source* target*  the requirement its ends take, as the decision modeler infers it",
+    doc: "source* target*  the requirement the decision modeler infers from its ends",
   },
   {
     op: "disconnect",

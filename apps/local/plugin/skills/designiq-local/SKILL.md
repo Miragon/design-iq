@@ -125,8 +125,10 @@ A model file is a file with a registered extension in the models folder that the
 - `create_model(path, title)` makes a new model of any notation from a template.
 - DMN: `edit_model` changes the tables and the requirements diagram: it adds decisions, input
   data and knowledge sources, `connect` and `disconnect` add and remove the requirement between
-  two of them, and `remove` takes one with its requirements. An element a decision's cells still
-  read is not removed: remove or rewrite those cells first, in the same call.
+  two of them, and `remove` takes one with its requirements. Send an element's `add` and its
+  `connect` in one call: it is drawn next to what it connects to, while one added alone goes to
+  the top row and stays there. An element a decision's cells still read is not removed: remove or
+  rewrite those cells first, in the same call.
 - DMN: `simulate_decision`, `analyze_decision` and `run_decision_tests` read and try a decision.
   Try a DMN edit with `dryRun` first: a change that turns a stored test case red is refused, its
   dry run too, naming the cases and the `accept` op to send. Show the user those lines and send
