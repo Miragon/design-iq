@@ -38,6 +38,7 @@ import {
   type Box,
   gate,
   KIT,
+  KIT_BOUND_MS,
   KIT_MAX_DOC_BYTES,
   KIT_WORDS,
   kitBoundOn,
@@ -1194,4 +1195,47 @@ test("K13 timings: one gated attempt near the cap, by what it runs, the costly p
     if (ms >= bound) slow.push(`${what}: ${ms} ms`);
   }
   assert.deepEqual(slow, [], `every attempt under ${bound} ms`);
+});
+
+/**
+ * K13 on notes far larger than the cells of the kit's RectIndex
+ * (docs/local-designiq-phase-2.md, section 5, "Tidy near the cap"): a board
+ * near the cap of notes of 9,000 by 9,000 (wider and taller than the 16 by 16
+ * cells of 512 the index files a box under in its finest grid), 10,000 apart in
+ * rows of 198 across the board's bounds, none overlapping. Tidy asks the index
+ * once a note and moves none, so the gated attempt answers the board unchanged
+ * and never reaches the validator: it is timed as the attempts above, under
+ * G9's 2 s, not the board's K13 bound (which leaves room for the validator).
+ * Before the index had a grid for large boxes, each such note was checked on
+ * every query and each query checked every note kept: 18.6 s for the pass and
+ * 18.4 s gated on a loaded 12-core VM.
+ */
+test("K13: tidy near the cap on notes far larger than the index's cells, none overlapping", async (t) => {
+  const bound = kitBoundOn(KIT_BOUND_MS);
+  const ROW_OF_LARGE = 198;
+  const notes = Object.fromEntries(
+    Array.from({ length: ROW_OF_LARGE * ROW_OF_LARGE }, (_, i): [string, Attrs] => {
+      const n = String(i).padStart(8, "0");
+      const [x, y] = [-990_000 + (i % ROW_OF_LARGE) * 10_000, -990_000 + Math.floor(i / ROW_OF_LARGE) * 10_000];
+      return [
+        `n_${n}`,
+        note(x, y, `Note ${n} of the large board, far larger than a cell of the kit's index.`, {
+          width: 9_000,
+          height: 9_000,
+        }),
+      ];
+    }),
+  );
+  const text = board(notes);
+  const bytes = Buffer.byteLength(text, "utf8");
+  assert.ok(bytes > KIT_MAX_DOC_BYTES * 0.9 && bytes <= KIT_MAX_DOC_BYTES, `near the cap: ${bytes} bytes`);
+  const started = performance.now();
+  const out = await gate(SUBJECT, text, { kind: "layout", mode: "tidy" }, "warn");
+  const ms = Math.round(performance.now() - started);
+  t.diagnostic(
+    `K13 ${process.platform}: tidy on ${bytes} bytes of ${Object.keys(notes).length} notes of 9,000 by 9,000: ` +
+      `${ms} ms (G9 here: under ${bound} ms)`,
+  );
+  assert.equal(out.unchanged, true, "no note overlaps another: tidy moves none");
+  assert.ok(ms < bound, `${ms} ms, the bound is ${bound} ms`);
 });

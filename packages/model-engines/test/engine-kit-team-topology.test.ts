@@ -42,6 +42,7 @@ import {
   type Box,
   gate,
   KIT,
+  KIT_BOUND_MS,
   KIT_FILE_SYNTAX,
   KIT_MAX_DOC_BYTES,
   kitBoundOn,
@@ -1196,6 +1197,58 @@ test("K13 timings: one gated attempt on the large topology, by what it runs", as
     const bound = kitBoundOn(K13_BOUND_MS);
     assert.ok(ms < bound, `${what}: ${ms} ms, the bound is ${bound} ms`);
   }
+});
+
+/**
+ * K13 on teams far larger than the cells of the kit's RectIndex
+ * (docs/local-designiq-phase-2.md, section 5, "Tidy near the cap"): a topology
+ * near the cap of stream-aligned teams of 9,000 by 9,000 (wider and taller than
+ * the 16 by 16 cells of 512 the index files a box under in its finest grid),
+ * 10,000 apart in rows of 198 across the engine's bounds, none overlapping and
+ * without interactions. Tidy asks the index once a team and moves none, so the
+ * gated attempt answers the topology unchanged; it is timed as the attempts
+ * above, under G9's 2 s. Before the index had a grid for large boxes, each such
+ * team was checked on every query and each query checked every team kept: 5.7 s
+ * for the engine's attempt and 5.1 s gated on a loaded 12-core VM.
+ */
+test("K13: tidy near the cap on teams far larger than the index's cells, none overlapping", async (t) => {
+  const bound = kitBoundOn(KIT_BOUND_MS);
+  const ROW_OF_LARGE = 198;
+  const build = (n: number): string =>
+    serializeDocument({
+      version: 3,
+      title: "Large",
+      nodes: Array.from({ length: n }, (_, i) => ({
+        id: `team_${String(i).padStart(8, "0")}`,
+        type: "stream-aligned" as const,
+        label: `Team ${i}`,
+        description: "A team of the large topology, far larger than a cell of the kit's index.",
+        position: {
+          x: -990_000 + (i % ROW_OF_LARGE) * 10_000,
+          y: -990_000 + Math.floor(i / ROW_OF_LARGE) * 10_000,
+        },
+        size: { width: 9_000, height: 9_000 },
+      })),
+      interactions: [],
+      flows: [],
+      annotations: [],
+    } as unknown as TtDocument);
+  const SAMPLE = 1_000;
+  const empty = Buffer.byteLength(build(0), "utf8");
+  const perTeam = (Buffer.byteLength(build(SAMPLE), "utf8") - empty) / SAMPLE;
+  const teams = Math.floor((KIT_MAX_DOC_BYTES * 0.95 - empty) / perTeam);
+  const text = build(teams);
+  const bytes = Buffer.byteLength(text, "utf8");
+  assert.ok(bytes > KIT_MAX_DOC_BYTES * 0.9 && bytes <= KIT_MAX_DOC_BYTES, `near the cap: ${bytes} bytes`);
+  const started = performance.now();
+  const out = await gate(SUBJECT, text, { kind: "layout", mode: "tidy" }, "warn");
+  const ms = Math.round(performance.now() - started);
+  t.diagnostic(
+    `K13 ${process.platform}: tidy on ${bytes} bytes of ${teams} teams of 9,000 by 9,000: ${ms} ms ` +
+      `(G9 here: under ${bound} ms)`,
+  );
+  assert.equal(out.unchanged, true, "no team overlaps another: tidy moves none");
+  assert.ok(ms < bound, `${ms} ms, the bound is ${bound} ms`);
 });
 
 // ── the browser round trip's inputs ─────────────────────────────────────────

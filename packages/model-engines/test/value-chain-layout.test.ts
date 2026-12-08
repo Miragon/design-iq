@@ -1093,6 +1093,51 @@ test("K13: tidy on a pile near the cap, one gated attempt", async (t) => {
   assert.ok(ms < K13_BOUND_MS, `tidy: ${ms} ms, the bound is ${K13_BOUND_MS} ms`);
 });
 
+/**
+ * K13 on steps far larger than the cells of the kit's RectIndex
+ * (docs/local-designiq-phase-2.md, section 5, "Tidy near the cap"): a value
+ * chain near the cap of steps of 9,000 by 9,000 (wider and taller than the 16 by
+ * 16 cells of 512 the index files a box under in its finest grid), 10,000 apart
+ * in rows of 198, none overlapping and none connected. Tidy asks the index once a
+ * step and moves none, so the gated attempt answers the chain unchanged; it is
+ * timed as the attempts above, under G9's 2 s. Before the index had a grid for
+ * large boxes, each such step was checked on every query and each query checked
+ * every step kept: 12.2 s for the pass and 17.7 s gated on a loaded 12-core VM.
+ */
+test("K13: tidy near the cap on steps far larger than the index's cells, none overlapping", async (t) => {
+  const ROW_OF_LARGE = 198;
+  const build = (n: number): string =>
+    chain(
+      Array.from({ length: n }, (_, i) => ({
+        ...step(
+          `step-${String(i).padStart(6, "0")}`,
+          40 + (i % ROW_OF_LARGE) * 10_000,
+          40 + Math.floor(i / ROW_OF_LARGE) * 10_000,
+          9_000,
+          9_000,
+        ),
+        name: `Step ${i} of the large chain`,
+      })),
+      [],
+      "Large",
+    );
+  const SAMPLE = 600;
+  const perStep = (Buffer.byteLength(build(SAMPLE), "utf8") - Buffer.byteLength(build(0), "utf8")) / SAMPLE;
+  const steps = Math.floor((KIT_MAX_DOC_BYTES * 0.95 - Buffer.byteLength(build(0), "utf8")) / perStep);
+  const big = build(steps);
+  const bytes = Buffer.byteLength(big, "utf8");
+  assert.ok(bytes > KIT_MAX_DOC_BYTES * 0.9 && bytes <= KIT_MAX_DOC_BYTES, `near the cap: ${bytes} bytes`);
+  const started = performance.now();
+  const out = await layout(big, "tidy", "warn");
+  const ms = Math.round(performance.now() - started);
+  t.diagnostic(
+    `K13 ${process.platform}: tidy on ${bytes} bytes of ${steps} steps of 9,000 by 9,000: ${ms} ms ` +
+      `(G9 here: under ${G9_MS} ms)`,
+  );
+  assert.equal(out.unchanged, true, "no step overlaps another: tidy moves none");
+  assert.ok(ms < G9_MS, `tidy: ${ms} ms, the bound is ${G9_MS} ms`);
+});
+
 // ── the browser layouter check's inputs ─────────────────────────────────────
 
 const ENGINE_OUT = new URL("fixtures/engine-out/value-chain/", import.meta.url);

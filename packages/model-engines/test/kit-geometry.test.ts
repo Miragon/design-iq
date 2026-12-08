@@ -5,11 +5,21 @@
  * Topology's) hands it such rects; a walk over their cells would never end and
  * hold the stdio server's thread for good, so each case runs in a child
  * process the test stops after a while.
+ *
+ * And RectIndex against the index it replaced (FlatRectIndex below, a copy of
+ * src/kit/geometry.ts's RectIndex as of 96f374d, which checked a rect larger
+ * than 256 of its cells on every query): every `first` and `all` answers what
+ * the old one answered, over random rects of every size, from a point to far
+ * past the engines' coordinate bounds, at those bounds, with fractions, with
+ * the negative sizes a board file may hold and past a safe integer, every
+ * query asked between the adds as an engine's walk asks it.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { test } from "node:test";
+
+import { overlaps, type Rect, RectIndex } from "../src/kit/geometry.ts";
 
 const PACKAGE = join(import.meta.dirname, "..");
 const GEOMETRY = new URL("../src/kit/geometry.ts", import.meta.url).href;
@@ -53,4 +63,211 @@ test("RectIndex answers rects whose grid cells lie past a safe integer, without 
     beyond: ["widest"],
     nothing: [],
   });
+});
+
+// ── RectIndex against the index it replaced ─────────────────────────────────
+
+/** the old index's cell size, and the most cells it filed one rect under */
+const FLAT_CELL = 512;
+const FLAT_MAX_CELLS = 256;
+
+/**
+ * RectIndex as of 96f374d (src/kit/geometry.ts), the answers the new one keeps:
+ * one grid of FLAT_CELL; a rect that covers more than FLAT_MAX_CELLS cells, or
+ * whose cells a double cannot count one by one, filed under no cell and checked
+ * on every query, and a query such as that looking at every rect.
+ */
+class FlatRectIndex<T> {
+  readonly #cells = new Map<string, number[]>();
+  readonly #oversized: number[] = [];
+  readonly #items: { rect: Rect; value: T }[] = [];
+
+  #span(r: Rect): { x0: number; x1: number; y0: number; y1: number } | undefined {
+    const s = {
+      x0: Math.floor(r.x / FLAT_CELL),
+      x1: Math.floor((r.x + r.width) / FLAT_CELL),
+      y0: Math.floor(r.y / FLAT_CELL),
+      y1: Math.floor((r.y + r.height) / FLAT_CELL),
+    };
+    if (![s.x0, s.x1, s.y0, s.y1].every(Number.isSafeInteger)) return undefined;
+    return (s.x1 - s.x0 + 1) * (s.y1 - s.y0 + 1) > FLAT_MAX_CELLS ? undefined : s;
+  }
+
+  add(rect: Rect, value: T): void {
+    const i = this.#items.push({ rect, value }) - 1;
+    const s = this.#span(rect);
+    if (s === undefined) {
+      this.#oversized.push(i);
+      return;
+    }
+    for (let x = s.x0; x <= s.x1; x++) {
+      for (let y = s.y0; y <= s.y1; y++) {
+        const key = `${x},${y}`;
+        const cell = this.#cells.get(key);
+        if (cell) cell.push(i);
+        else this.#cells.set(key, [i]);
+      }
+    }
+  }
+
+  #candidates(rect: Rect, margin: number, visit: (i: number) => void): void {
+    const grown = {
+      x: rect.x - margin,
+      y: rect.y - margin,
+      width: rect.width + 2 * margin,
+      height: rect.height + 2 * margin,
+    };
+    for (const i of this.#oversized) visit(i);
+    const s = this.#span(grown);
+    if (s === undefined) {
+      for (let i = 0; i < this.#items.length; i++) visit(i);
+    } else {
+      for (let x = s.x0; x <= s.x1; x++) {
+        for (let y = s.y0; y <= s.y1; y++) for (const i of this.#cells.get(`${x},${y}`) ?? []) visit(i);
+      }
+    }
+  }
+
+  first(rect: Rect, margin = 0): { rect: Rect; value: T } | undefined {
+    let best = Number.POSITIVE_INFINITY;
+    this.#candidates(rect, margin, (i) => {
+      if (i < best && overlaps(rect, this.#items[i]!.rect, margin)) best = i;
+    });
+    return Number.isFinite(best) ? this.#items[best] : undefined;
+  }
+
+  all(rect: Rect, margin = 0): { rect: Rect; value: T }[] {
+    const found = new Set<number>();
+    this.#candidates(rect, margin, (i) => {
+      if (!found.has(i) && overlaps(rect, this.#items[i]!.rect, margin)) found.add(i);
+    });
+    return [...found].sort((a, b) => a - b).map((i) => this.#items[i]!);
+  }
+}
+
+/** a seeded generator of numbers in [0, 1) (mulberry32), so a failure names a seed that repeats it */
+function random(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
+  };
+}
+
+/** the coordinate bound of the Context Map, Team Topology and Board engines, and the Value Chain's */
+const BOUND = 1_000_000;
+const VC_BOUND = 1_000_000_000;
+
+/** a rect of every size and place, as `rnd` picks them: the classes the old index and the new one treat apart */
+function anyRect(rnd: () => number): Rect {
+  const int = (lo: number, hi: number): number => Math.floor(lo + rnd() * (hi - lo + 1));
+  const pick = <V>(...options: (() => V)[]): V => options[Math.floor(rnd() * options.length)]!();
+  const extent = (): number =>
+    pick(
+      () => 0,
+      () => int(1, 64),
+      () => int(64, 2_048),
+      // about 16 cells of 512 a side: the finest grid's limit
+      () => int(7_000, 9_300),
+      () => int(2_048, 40_000),
+      () => int(40_000, 400_000),
+      () => int(400_000, 2 * BOUND),
+      () => int(2 * BOUND, 2 * VC_BOUND),
+      () => int(1, 2_000) + 0.25,
+      // a negative size: a board file may hold one
+      () => -int(1, 20_000),
+    );
+  const width = extent();
+  const height = extent();
+  const near = (): number => int(-30_000, 30_000);
+  const coordinate = (size: number): number =>
+    pick(
+      near,
+      near,
+      near,
+      () => int(-BOUND, BOUND),
+      // at the bound: a far edge on it, or a near edge on its other side
+      () => BOUND - size,
+      () => -BOUND,
+      () => int(-VC_BOUND, VC_BOUND),
+      () => VC_BOUND - size,
+      // on a cell's edge, of the finest grid or a coarser one
+      () => int(-64, 64) * 512,
+      () => int(-64, 64) * 8_192,
+      () => near() + 0.5,
+      // past a safe integer of cells
+      () =>
+        pick(
+          () => 5e18,
+          () => -1e19,
+          () => 1e300,
+        ),
+    );
+  return { x: coordinate(width), y: coordinate(height), width, height };
+}
+
+/** the values of a query's hits, in their order, as one string to compare */
+const values = (hits: readonly { value: number }[]): string => hits.map((h) => h.value).join(",");
+
+/** a margin as the engines pass one (none mostly, a placement's room), a fraction, or one no engine passes */
+const anyMargin = (rnd: () => number): number => [0, 0, 0, 32, 60, 0.5, -8][Math.floor(rnd() * 7)]!;
+
+test("RectIndex answers every query as the index it replaced, over random rects of every size", () => {
+  const ADDS = 800;
+  for (let seed = 1; seed <= 8; seed++) {
+    const rnd = random(seed);
+    const flat = new FlatRectIndex<number>();
+    const index = new RectIndex<number>();
+    let queries = 0;
+    for (let i = 0; i < ADDS; i++) {
+      // a few queries before each add, as a walk asks before it keeps a box, the box to add among them
+      const next = anyRect(rnd);
+      for (const q of [next, anyRect(rnd), anyRect(rnd)]) {
+        const margin = anyMargin(rnd);
+        const where = `seed ${seed}, add ${i}, query ${JSON.stringify(q)}, margin ${margin}`;
+        assert.equal(index.first(q, margin)?.value, flat.first(q, margin)?.value, `first: ${where}`);
+        assert.equal(values(index.all(q, margin)), values(flat.all(q, margin)), `all: ${where}`);
+        queries++;
+      }
+      flat.add(next, i);
+      index.add(next, i);
+    }
+    assert.equal(queries, 3 * ADDS);
+  }
+});
+
+test("RectIndex answers as the index it replaced where large boxes crowd small ones, at the bound", () => {
+  // a dense field near the origin: small boxes, boxes about the finest grid's limit, and boxes far larger, so
+  // that most queries find something and a large query meets many small boxes in its coarse cells
+  for (let seed = 101; seed <= 106; seed++) {
+    const rnd = random(seed);
+    const int = (lo: number, hi: number): number => Math.floor(lo + rnd() * (hi - lo + 1));
+    const flat = new FlatRectIndex<number>();
+    const index = new RectIndex<number>();
+    const box = (): Rect => {
+      const size = [() => int(1, 400), () => int(6_000, 12_000), () => int(20_000, 300_000)][int(0, 2)]!();
+      const other = [() => int(1, 400), () => size, () => int(6_000, 12_000)][int(0, 2)]!();
+      const edge = rnd() < 0.2;
+      return {
+        x: edge ? BOUND - size : int(-200_000, 200_000),
+        y: edge ? -BOUND : int(-200_000, 200_000),
+        width: size,
+        height: other,
+      };
+    };
+    for (let i = 0; i < 1_200; i++) {
+      const next = box();
+      for (const q of [next, box()]) {
+        const margin = anyMargin(rnd);
+        const where = `seed ${seed}, add ${i}, query ${JSON.stringify(q)}, margin ${margin}`;
+        assert.equal(index.first(q, margin)?.value, flat.first(q, margin)?.value, `first: ${where}`);
+        assert.equal(values(index.all(q, margin)), values(flat.all(q, margin)), `all: ${where}`);
+      }
+      flat.add(next, i);
+      index.add(next, i);
+    }
+  }
 });
