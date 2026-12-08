@@ -9,8 +9,8 @@
  * meantime.
  *
  * The server is started as the plugin starts it (node src/server.ts over stdio)
- * on a temp copy of process-documentation with a board and a value chain near the
- * size cap. While an attempt runs, the client pings it over and over; the longest
+ * on a temp copy of process-documentation with a board, a value chain and a
+ * decision table near the size cap. While an attempt runs, the client pings it over and over; the longest
  * round trip is the longest the server's event loop stood still. What the server
  * still does on its own thread (the read, the outline ids of the text before and
  * after, the write) is part of what is measured. The measured times are printed
@@ -41,6 +41,7 @@ import { exampleCopy, type Recorded, Session, type ToolAnswer } from "./mcp-sess
 
 const BOARD = "processes/large.board";
 const CHAIN = "processes/large.vc.json";
+const DECISION = "processes/large.dmn";
 /** G9 on this runner */
 const BOUND_MS = kitBoundOn(KIT_BOUND_MS);
 /** the client's pause between two pings */
@@ -148,6 +149,90 @@ function largeChain(): string {
   );
 }
 
+const SEGMENTS = ['"gold"', '"silver"', '"bronze"', '"gold","silver"'];
+
+/**
+ * A decision table of rules on three inputs, about 92 % of the size cap, written
+ * as dmn-moddle formats it (engine-kit-dmn.test.ts's large table): a rule added at
+ * its top and a cell set run dmn-moddle's read and write, the cell checks, the
+ * analysis before and after and the gate's validation of both texts. No stored
+ * test cases sit next to it, so the behaviour step runs none.
+ */
+function largeDecision(): string {
+  return nearCap(
+    (n) => {
+      const rules: string[] = [];
+      for (let i = 0; i < n; i++) {
+        const id = String(i).padStart(8, "0");
+        const entry = (tag: string, entryId: string, text: string): string =>
+          `        <${tag} id="${entryId}">\n          <text>${text}</text>\n        </${tag}>`;
+        rules.push(
+          [
+            `      <rule id="Rule_${id}">`,
+            `        <description>Rule ${i} of the large table.</description>`,
+            entry("inputEntry", `UnaryTests_${id}_segment`, SEGMENTS[i % SEGMENTS.length]!),
+            entry("inputEntry", `UnaryTests_${id}_amount`, `[${i}..${i + 10}]`),
+            entry("inputEntry", `UnaryTests_${id}_count`, i % 3 === 0 ? "-" : `&lt; ${i % 7}`),
+            entry("outputEntry", `LiteralExpression_${id}`, i % 2 === 0 ? '"approve"' : '"reject"'),
+            "      </rule>",
+          ].join("\n"),
+        );
+      }
+      return `<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" xmlns:dmndi="https://www.omg.org/spec/DMN/20191111/DMNDI/" xmlns:dc="http://www.omg.org/spec/DMN/20180521/DC/" id="Definitions_large" name="Large" namespace="http://designiq.dev/dmn/large">
+  <inputData id="InputData_segment" name="Segment">
+    <variable id="Variable_segment" name="segment" typeRef="string" />
+  </inputData>
+  <decision id="large" name="Large">
+    <variable id="Variable_large" name="result" typeRef="string" />
+    <informationRequirement id="InformationRequirement_segment">
+      <requiredInput href="#InputData_segment" />
+    </informationRequirement>
+    <decisionTable id="DecisionTable_large" hitPolicy="FIRST">
+      <input id="Input_segment" label="Segment">
+        <inputExpression id="InputExpression_segment" typeRef="string">
+          <text>segment</text>
+        </inputExpression>
+        <inputValues id="InputValues_segment">
+          <text>"gold","silver","bronze"</text>
+        </inputValues>
+      </input>
+      <input id="Input_amount" label="Amount">
+        <inputExpression id="InputExpression_amount" typeRef="number">
+          <text>amount</text>
+        </inputExpression>
+      </input>
+      <input id="Input_count" label="Count">
+        <inputExpression id="InputExpression_count" typeRef="number">
+          <text>count</text>
+        </inputExpression>
+      </input>
+      <output id="Output_result" name="result" typeRef="string">
+        <outputValues id="OutputValues_result">
+          <text>"approve","reject"</text>
+        </outputValues>
+      </output>
+${rules.join("\n")}
+    </decisionTable>
+  </decision>
+  <dmndi:DMNDI>
+    <dmndi:DMNDiagram id="DMNDiagram_large">
+      <dmndi:DMNShape id="DMNShape_large" dmnElementRef="large">
+        <dc:Bounds height="80" width="180" x="160" y="100" />
+      </dmndi:DMNShape>
+      <dmndi:DMNShape id="DMNShape_segment" dmnElementRef="InputData_segment">
+        <dc:Bounds height="45" width="125" x="187" y="260" />
+      </dmndi:DMNShape>
+    </dmndi:DMNDiagram>
+  </dmndi:DMNDI>
+</definitions>
+`;
+    },
+    0.92,
+    1_000,
+  );
+}
+
 const recorded: Recorded[] = [];
 /** the plugin's server: the attempts */
 let s: Session;
@@ -162,6 +247,7 @@ before(async () => {
   for (const [path, text] of [
     [BOARD, board],
     [CHAIN, largeChain()],
+    [DECISION, largeDecision()],
   ] as const) {
     const bytes = Buffer.byteLength(text);
     assert.ok(bytes > KIT_MAX_DOC_BYTES * 0.9 && bytes <= KIT_MAX_DOC_BYTES, `${path} lies near the cap`);
@@ -239,6 +325,25 @@ const CASES: [string, () => Promise<ToolAnswer>][] = [
   [
     "layout_model on the value chain: redraw lays it out anew",
     () => s.call("layout_model", { path: CHAIN, mode: "redraw" }),
+  ],
+  [
+    "edit_model on the decision table: a rule added at its top, a cell of the next one set",
+    () =>
+      s.call("edit_model", {
+        path: DECISION,
+        ops: [
+          {
+            op: "add",
+            kind: "rule",
+            decision: "large",
+            at: "first",
+            when: { Input_segment: '"gold"', Input_amount: "< 0" },
+            then: { Output_result: '"reject"' },
+            annotation: "Negative amounts are rejected",
+          },
+          { op: "set", id: "Rule_00000000", set: { when: { Input_amount: "[0..5]" } } },
+        ],
+      }),
   ],
 ];
 

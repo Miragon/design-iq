@@ -984,8 +984,11 @@ out its 3 s and was refused as `content/locked`); on a worker of their own 0.12 
 saved and one a conflict. The engine kit's K16 holds every registered engine in the worker to its inline
 run, byte for byte, and the save gate on what each attempt hands a save. What stays on the server's
 thread is the read and the outline ids of the text before and after (0.15 to 0.2 s each on the
-board). PR 10 adds a DMN file near the cap to the engine-stall test: its engine and every save gate
-run in the workers by then.
+board). PR 10 adds a decision table near the cap (7.4 MB) to the engine-stall test, a rule added at
+its top and a cell set: the call took 25 s, and the longest ping was 1.9 s at a load of 9 on the
+12-core VM (the bound 2 s). There the outline ids of the text before and after are the server's
+longest steps, 0.6 s each for a decision near the cap (`idsOf`: the model graph); moving them off
+its thread is a later PR's.
 
 DMN is measured (PR 9b) and misses G9: one gated attempt on a 7.7 MB table of about 14,000 rules
 took 11.5 to 12.6 s for a rule added and a cell set, 13.2 to 15.2 s for an input column added and
