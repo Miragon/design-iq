@@ -54,7 +54,7 @@ import {
 import { valueChainEngine } from "../src/value-chain/engine.ts";
 import { appendSlot } from "../src/value-chain/place.ts";
 import { chainOf, writeChanged, writeLaidOut } from "../src/value-chain/read.ts";
-import { KIT_BOUND_MS, KIT_MAX_DOC_BYTES, KIT_WORDS } from "./engine-kit.ts";
+import { KIT_BOUND_MS, KIT_MAX_DOC_BYTES, KIT_WORDS, kitBoundOn } from "./engine-kit.ts";
 
 const PATH = "kit/chain.vc.json";
 const REGISTRY = { "value-chain": valueChainEngine };
@@ -989,14 +989,17 @@ const largeChain = (): string => (LARGE ??= large());
  * was built on (a VM where Context Map's K13 takes 0.8 to 1.05 s, about as long as
  * on windows-latest in PR 3's CI run, 1,040 ms; 518 ms on ubuntu-latest) tidy and
  * repair took 0.9 to 1.1 s alone and 1.0 to 1.8 s with the package's other test
- * files running beside them, and tidy on the pile below 1.4 s. So near the cap a
- * layout may sit close to G9's 2 s on windows-latest, and a loaded run there would
- * miss it: the bound here is 4 s. The figures print as diagnostics; whether VC
- * meets G9, and so whether it needs the worker (docs/local-designiq-phase-2.md,
- * section 5, "Worker fallback"), is read from windows-latest's before PR 7b
- * registers the engine.
+ * files running beside them, and tidy on the pile below 1.4 s. So a loaded run
+ * may come close to G9's 2 s: the bound here is 4 s, and windows-latest, which
+ * runs these tests two to four times slower than ubuntu-latest, gets the kit's
+ * factor on it (kitBoundOn, 10 s). The figures print as diagnostics against G9
+ * on the runner (kitBoundOn of 2 s); whether VC meets G9, and so whether it needs
+ * the worker (docs/local-designiq-phase-2.md, section 5, "Worker fallback"), is
+ * read from CI's before PR 7b registers the engine.
  */
-const K13_BOUND_MS = 4_000;
+const K13_BOUND_MS = kitBoundOn(4_000);
+/** G9 on this runner, for the diagnostics */
+const G9_MS = kitBoundOn(KIT_BOUND_MS);
 
 test("K13: tidy and repair on a value chain near the cap, one gated attempt each", async (t) => {
   const big = largeChain();
@@ -1006,7 +1009,7 @@ test("K13: tidy and repair on a value chain near the cap, one gated attempt each
     const started = performance.now();
     const out = await layout(big, mode, "warn");
     const ms = Math.round(performance.now() - started);
-    t.diagnostic(`K13 ${process.platform}: ${mode} on ${bytes} bytes: ${ms} ms (G9: under ${KIT_BOUND_MS} ms on CI)`);
+    t.diagnostic(`K13 ${process.platform}: ${mode} on ${bytes} bytes: ${ms} ms (G9 here: under ${G9_MS} ms)`);
     assert.equal(out.unchanged, false, `${mode}: it moved or routed something`);
     assert.ok(ms < K13_BOUND_MS, `${mode}: ${ms} ms, the bound is ${K13_BOUND_MS} ms`);
   }
@@ -1036,9 +1039,7 @@ test("K13: tidy on a pile near the cap, one gated attempt", async (t) => {
   const started = performance.now();
   const out = await layout(big, "tidy", "warn");
   const ms = Math.round(performance.now() - started);
-  t.diagnostic(
-    `K13 ${process.platform}: tidy on a pile of ${bytes} bytes: ${ms} ms (G9: under ${KIT_BOUND_MS} ms on CI)`,
-  );
+  t.diagnostic(`K13 ${process.platform}: tidy on a pile of ${bytes} bytes: ${ms} ms (G9 here: under ${G9_MS} ms)`);
   const steps = [...boundsOf(out.text).values()].sort((a, b) => a.y - b.y);
   assert.ok(
     steps.every((b, i) => b.x === 100 && b.y === 100 + 90 * i),

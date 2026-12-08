@@ -811,9 +811,9 @@ Map is measured (F23, and PR 3's CI: 518 ms on ubuntu-latest, 1,040 ms on window
 the Value Chain layout (PR 7a: `tidy` and `repair` near the cap, and `tidy` on a pile near the cap,
 0.9 to 1.4 s each on a machine where Context Map's K13 takes 0.8 to 1.05 s, about windows-latest's
 speed); an 8 MB DMN through `dmn-moddle` and the TT geometry are not. VC's K13 asserts 4 s, not
-G9's 2 s, so that a loaded windows-latest run does not fail on it, and prints its figures: whether
-VC meets G9, and so whether PR 7b needs the worker first, is read from windows-latest's figures
-before PR 7b registers the engine.
+G9's 2 s (windows-latest gets the kit's factor on either), so that a loaded run does not fail on it,
+and prints its figures: whether VC meets G9, and so whether PR 7b needs the worker first, is read
+from CI's figures before PR 7b registers the engine.
 
 ---
 
