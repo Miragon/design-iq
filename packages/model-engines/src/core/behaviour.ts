@@ -5,15 +5,18 @@
  * change turns red refuses the edit and its dry run alike (`tests-would-fail`,
  * decision E10 (a)) unless the batch carries an `accept` op for exactly the cases
  * it turns red: an accept for a case that stays as it was is `not-failing`, one
- * for a case the decision does not have `not-found`. The refusal shows the host's
- * lines and the accept op to send, which the caller sends only after the user's
- * yes; nothing here ever writes an expected value. An accepted case stays red:
- * the report's `tests` lines say so, after the host's.
+ * for a case the decision does not have `not-found`. The refusal names every case
+ * it refuses by number, shows the host's lines and offers the accept op to send,
+ * for every case the change turns red, which the caller sends only after the
+ * user's yes; nothing here ever writes an expected value. A change that turns
+ * more than MAX_ACCEPT cases red offers no op: a person makes it. An accepted
+ * case stays red: the report's `tests` lines say so, after the host's.
  *
  * `accept` names a case by its name (trimmed) or by its number, 1 for the test
  * file's first case. Names are free text and may repeat: a name two cases share
  * is `ambiguous`, and the op the refusal offers names such a case, and one whose
- * name its line cuts, by its number.
+ * name its line cuts, by its number; every case, once its names make the op
+ * longer than OFFER_CAP.
  *
  * Words only: case numbers, names cut as the outline cuts a name, and the host's
  * lines, which name no file text either. The step runs inside the attempt, so a
@@ -25,12 +28,16 @@ import { cut, joinWords, opAt } from "../kit/report.ts";
 import type { Attempt, ModelEditIo } from "./change.ts";
 import type { AcceptedCase, Applied, BehaviourDiff, ChangeReport } from "./contract.ts";
 
-/** the cases a refusal lists by number and name, then how many more */
+/** the most cases one batch accepts: a change that turns more red is a person's to make, in the modeler */
+export const MAX_ACCEPT = 100;
+/** a refusal names up to this many of the cases it refuses by number and name, more by number only */
+const NAMED = 3;
+/** the cases a refusal of a name two cases share lists, then how many more */
 const LISTED = 10;
 /** the host's lines a refusal shows, then how many more */
 const LINES = 20;
-/** the cases the offered accept op names; more are sent by number without an offered op */
-const OFFERED = 50;
+/** the longest accept op, in UTF-8 bytes, a refusal offers with names; a longer one names every case by number */
+const OFFER_CAP = 800;
 
 export interface BehaviourRequest {
   /** the notation's descriptor id: the refusals' `<notation>-edit` */
@@ -47,13 +54,32 @@ const refusal = (code: string, message: string, status: number, details: Record<
 /** `case 5 "name"`: a case in a line */
 const caseWords = (cases: readonly string[], n: number): string => `case ${n} "${cut(cases[n - 1] ?? "")}"`;
 
-/** "case 5", "case 5 and 7", "case 1, 2 and 9 and 3 more": numbers in a line */
-function numberList(numbers: readonly number[]): string {
+/**
+ * Every number of `numbers` (ascending, each once) in a line: "case 5", "case 5 and 7", "case 1 to 7, 9
+ * and 12", three or more in a row as a range; "none" for none
+ */
+function numberWords(numbers: readonly number[]): string {
   if (numbers.length === 0) return "none";
-  const shown = numbers.slice(0, LISTED).map(String);
-  const more = numbers.length > LISTED ? ` and ${numbers.length - LISTED} more` : "";
-  return `case ${more === "" ? joinWords(shown) : shown.join(", ")}${more}`;
+  const parts: string[] = [];
+  for (let i = 0; i < numbers.length; i++) {
+    let j = i;
+    while (j + 1 < numbers.length && numbers[j + 1] === numbers[j]! + 1) j++;
+    if (j - i >= 2) {
+      parts.push(`${numbers[i]} to ${numbers[j]}`);
+      i = j;
+    } else parts.push(String(numbers[i]));
+  }
+  return `case ${joinWords(parts)}`;
 }
+
+/** the first LISTED numbers in a line, then how many more */
+const someNumbers = (numbers: readonly number[]): string =>
+  numbers.length > LISTED
+    ? `${numberWords(numbers.slice(0, LISTED))} and ${numbers.length - LISTED} more`
+    : numberWords(numbers);
+
+/** the UTF-8 length of `text` */
+const bytes = (text: string): number => new TextEncoder().encode(text).length;
 
 /** the numbers of the cases named `name`, trimmed as the test file's reader trims a name */
 const numbersNamed = (cases: readonly string[], name: string): number[] =>
@@ -92,7 +118,7 @@ function resolved(notation: string, accepted: readonly AcceptedCase[], diff: Beh
     if (numbers.length > 1) {
       throw refusal(
         `${notation}-edit/ambiguous`,
-        `${at}: ${numbers.length} stored test cases are named "${cut(a.case)}" (${numberList(numbers)}); name ` +
+        `${at}: ${numbers.length} stored test cases are named "${cut(a.case)}" (${someNumbers(numbers)}); name ` +
           "each by its number (1 is the test file's first case)",
         400,
         { op: a.op },
@@ -109,33 +135,67 @@ function sendable(cases: readonly string[], n: number): string | number {
   return name !== "" && cut(name) === name && numbersNamed(cases, name).length === 1 ? name : n;
 }
 
-/** the refusal of a change that turns cases red the batch does not accept */
-function wouldFail(notation: string, diff: BehaviourDiff, red: readonly number[]): AppError {
-  const count = red.length === 1 ? "1 stored test case" : `${red.length} stored test cases`;
-  const listed = red.slice(0, LISTED).map((n) => caseWords(diff.cases, n));
-  const more = red.length > LISTED ? ` and ${red.length - LISTED} more` : "";
+/** the accept op a refusal offers for the cases `red`: by name where `sendable` allows, by number once that is too long */
+function offered(cases: readonly string[], red: readonly number[]): { op: "accept"; failing: (string | number)[] } {
+  const named = { op: "accept" as const, failing: red.map((n) => sendable(cases, n)) };
+  return bytes(JSON.stringify(named)) <= OFFER_CAP ? named : { op: "accept", failing: [...red] };
+}
+
+/** the host's lines in a refusal, then how many more */
+function shown(diff: BehaviourDiff): string[] {
   const lines = diff.lines.slice(0, LINES).map((l) => `- ${l}`);
   if (diff.lines.length > LINES) lines.push(`- and ${diff.lines.length - LINES} more lines`);
-  const send = red.length <= OFFERED ? { op: "accept", failing: red.map((n) => sendable(diff.cases, n)) } : undefined;
+  return lines;
+}
+
+/**
+ * The refusal of a change that turns the cases `red` red, of which the batch does not accept `refused`: every
+ * refused case by number, the host's lines and the accept op for every case of `red`, in place of the batch's
+ * accept ops when it has some (`replacing`)
+ */
+function wouldFail(
+  notation: string,
+  diff: BehaviourDiff,
+  red: readonly number[],
+  refused: readonly number[],
+  replacing: boolean,
+): AppError {
+  const count = refused.length === 1 ? "1 stored test case" : `${refused.length} stored test cases`;
+  const listed =
+    refused.length <= NAMED ? joinWords(refused.map((n) => caseWords(diff.cases, n))) : numberWords(refused);
+  const send = offered(diff.cases, red);
   const stays =
     red.length === 1
       ? "the case stays red until a person updates it"
       : "the cases stay red until a person updates them";
-  const how = send
-    ? `send the same operations again with ${JSON.stringify(send)}`
-    : `send the same operations again with an accept op that names these ${red.length} cases by number (1 is ` +
-      "the test file's first case)";
+  const how = `send the same operations again ${replacing ? "with their accept ops replaced by" : "with"} ${JSON.stringify(send)}`;
   return refusal(
     `${notation}-edit/tests-would-fail`,
     [
-      `the change would turn ${count} red that the batch does not accept: ${listed.join(", ")}${more}; nothing was ` +
-        "written. The decision's tests:",
-      ...lines,
+      `the change would turn ${count} red that the batch does not accept: ${listed}; nothing was written. The ` +
+        "decision's tests:",
+      ...shown(diff),
       `Show the user these lines. Only if they say yes, ${how}: ${stays} in the decision modeler. Never change a ` +
         "case's expected value yourself.",
     ].join("\n"),
     422,
-    send ? { send } : {},
+    { send },
+  );
+}
+
+/** the refusal of a change that turns more cases red than one batch accepts: no op to send, a person makes it */
+function tooMany(notation: string, diff: BehaviourDiff, red: readonly number[]): AppError {
+  return refusal(
+    `${notation}-edit/tests-would-fail`,
+    [
+      `the change would turn ${red.length} stored test cases red, more than one batch accepts (${MAX_ACCEPT}); ` +
+        "nothing was written. The decision's tests:",
+      ...shown(diff),
+      "Show the user these lines: a person makes a change that turns this many cases red, in the decision " +
+        "modeler, where the cases are updated too. Never change a case's expected value yourself.",
+    ].join("\n"),
+    422,
+    {},
   );
 }
 
@@ -149,21 +209,22 @@ export async function behaviourStep(io: ModelEditIo, request: BehaviourRequest):
   const named = resolved(notation, accepted, diff);
   if (diff === undefined) return applied;
 
-  const red = new Set(diff.newlyFailing);
+  const red = [...new Set(diff.newlyFailing)].sort((a, b) => a - b);
+  if (red.length > MAX_ACCEPT) throw tooMany(notation, diff, red);
   for (const { op, n } of named) {
-    if (!red.has(n)) {
+    if (!red.includes(n)) {
       throw refusal(
         `${notation}-edit/not-failing`,
         `${opAt(op, "accept")}: ${caseWords(diff.cases, n)} does not turn red with this change; accept names ` +
-          `exactly the cases the change turns red (${numberList([...red].sort((a, b) => a - b))})`,
+          `exactly the cases the change turns red (${numberWords(red)})`,
         400,
         { op },
       );
     }
   }
   const taken = new Set(named.map((a) => a.n));
-  const refused = [...red].filter((n) => !taken.has(n)).sort((a, b) => a - b);
-  if (refused.length > 0) throw wouldFail(notation, diff, refused);
+  const refused = red.filter((n) => !taken.has(n));
+  if (refused.length > 0) throw wouldFail(notation, diff, red, refused, accepted.length > 0);
 
   const stays = [...taken]
     .sort((a, b) => a - b)

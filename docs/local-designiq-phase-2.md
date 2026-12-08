@@ -806,9 +806,14 @@ accept   failing*[case names]
   `string[]`), so a refusal names the accept op. The index form: a number counts from 1, the test
   file's first case; a name is matched trimmed, as the test file's reader trims it, and a name
   two cases share is `dmn-edit/ambiguous` ("2 stored test cases are named ... (case 5 and 7);
-  name each by its number"). `tests-would-fail` (422) lists the cases and the host's lines and
-  offers the op to send in its message and `details.send`, naming a case by its name when that is
-  unique and its line shows it whole, else by its number. An accept of a case the change does not
+  name each by its number"). `tests-would-fail` (422) names every case it refuses by number (three
+  or more in a row as a range, "case 1 to 7"; up to three by name too), shows the host's lines and
+  offers the op to send in its message and `details.send`. The op names every case the change turns
+  red, so a batch that accepts some of them gets it in place of its own accept ops; it names a case
+  by its name when that is unique and its line shows it whole, else by its number, and every case
+  by number once the names make the op longer than 800 bytes. A change that turns more than 100
+  cases red (`MAX_ACCEPT`) is refused with no op to send: a person makes it in the modeler, where
+  the cases are updated too. An accept of a case the change does not
   turn red is `dmn-edit/not-failing`, of a case the decision does not have (or of any case when it
   keeps none, or its test file does not read, which the refusal says) `dmn-edit/not-found`. A case counts as turned red when it did not fail before and
   fails after, so a case without an expected value that now gives a variable the decision no

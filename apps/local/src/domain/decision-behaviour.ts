@@ -29,7 +29,11 @@ const VARIABLE_CAP = 60;
 const FAILURES = 2;
 /** the cases a line lists by number, then how many more */
 const LISTED = 10;
-/** the cases that turn red, and those that turn green, a line each; then one line counts the rest */
+/**
+ * the cases that turn red, and those that turn green, a line each; then one line counts the rest, naming no
+ * tool: before a save (a refusal, a dry run) run_decision_tests runs the decision as stored, where none of it
+ * shows, and a refusal names every red case by number itself
+ */
 const CASE_LINES = 20;
 
 /** what a test file that does not read says: its rule and line are validate's to name */
@@ -157,16 +161,16 @@ export function behaviourLines(w: BehaviourWords): { lines: string[]; newlyFaili
     lines.push(`${caseWords(cases, n)} turns red: ${shown.join("; ")}${more}`);
   }
   if (red.length > CASE_LINES) {
-    lines.push(`${red.length - CASE_LINES} more cases turn red (run_decision_tests lists them)`);
+    lines.push(`${red.length - CASE_LINES} more cases turn red`);
   }
   for (const n of green.slice(0, CASE_LINES)) lines.push(`${caseWords(cases, n)} turns green`);
   if (green.length > CASE_LINES) {
-    lines.push(`${green.length - CASE_LINES} more cases turn green (run_decision_tests lists them)`);
+    lines.push(`${green.length - CASE_LINES} more cases turn green`);
   }
   if (moved > 0) {
     lines.push(
       `${verb(moved, "stored case without an expected value gives", "stored cases without an expected value give")} ` +
-        "another result after the change (run_decision_tests shows it)",
+        "another result after the change",
     );
   }
 

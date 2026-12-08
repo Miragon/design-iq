@@ -24,6 +24,7 @@ import { ENGINES } from "@designiq/model-engines/engines";
 import type { EditEngines } from "../src/application/edit-model.ts";
 import { editModel } from "../src/application/edit-model.ts";
 import { validateModels } from "../src/application/validate.ts";
+import { behaviourLines, type CaseRun } from "../src/domain/decision-behaviour.ts";
 import { Refusal } from "../src/domain/refusal.ts";
 import { canary, contextFor, makeRepo } from "./fixtures.ts";
 
@@ -197,9 +198,7 @@ test("a case without an expected value that gives another result is counted; a t
   const out = await edit(ctx, RAISE);
   assert.ok(out.ok && out.written, "nothing turns red: saved");
   assert.ok(
-    out.tests?.includes(
-      "1 stored case without an expected value gives another result after the change (run_decision_tests shows it)",
-    ),
+    out.tests?.includes("1 stored case without an expected value gives another result after the change"),
     "the pending case's new result is counted",
   );
 
@@ -230,4 +229,25 @@ test("a CRLF test file and a CRLF decision: the cases run the same, the decision
   assert.ok(out.ok && out.written);
   const text = readFileSync(join(root, DMN), "utf8");
   assert.ok(text.includes("\r\n") && !/[^\r]\n/.test(text), "CRLF kept");
+});
+
+test("the host's lines for many cases: what does not fit is counted, without pointing at a tool that shows the stored decision", () => {
+  const pass: CaseRun = { status: "pass", failures: [], unknownInputs: [], missingInputs: [], result: "a" };
+  const fail: CaseRun = { ...pass, status: "fail", failures: ["decision 'd': expected 1, got 2"], result: "b" };
+  const pending = (result: string): CaseRun => ({ ...pass, status: "pending", result });
+  // 25 cases turn red, 25 turn green, 2 without an expected value give another result
+  const cases = Array.from({ length: 52 }, (_, i) => ({ name: `Case ${i + 1}`, expects: ["d"] }));
+  const before = [...Array<CaseRun>(25).fill(pass), ...Array<CaseRun>(25).fill(fail), pending("a"), pending("a")];
+  const after = [...Array<CaseRun>(25).fill(fail), ...Array<CaseRun>(25).fill(pass), pending("b"), pending("b")];
+  const shapes = new Map([["d", "one value"]]);
+  const { lines, newlyFailing } = behaviourLines({ cases, before, after, shapes: { before: shapes, after: shapes } });
+  assert.deepEqual(
+    newlyFailing,
+    Array.from({ length: 25 }, (_, i) => i + 1),
+  );
+  assert.ok(lines.includes("5 more cases turn red"), "the red cases past the lines, counted");
+  assert.ok(lines.includes("5 more cases turn green"), "the green ones too");
+  assert.ok(lines.includes("2 stored cases without an expected value give another result after the change"));
+  // before a save (a refusal, a dry run) run_decision_tests runs the decision as stored, where none of this shows
+  assert.ok(!lines.some((l) => l.includes("run_decision_tests")), "no line points at run_decision_tests");
 });
