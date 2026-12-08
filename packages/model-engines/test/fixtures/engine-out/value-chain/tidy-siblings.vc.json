@@ -1,0 +1,110 @@
+{
+  "connections": [
+    {
+      "connectionType": "hierarchy",
+      "id": "hier-p-c1",
+      "source": "step-p",
+      "target": "step-c1",
+      "waypoints": [
+        {
+          "x": 120,
+          "y": 100
+        },
+        {
+          "x": 120,
+          "y": 130
+        },
+        {
+          "x": -25,
+          "y": 130
+        },
+        {
+          "x": -25,
+          "y": 190
+        },
+        {
+          "x": 30,
+          "y": 190
+        }
+      ]
+    },
+    {
+      "connectionType": "hierarchy",
+      "id": "hier-p-c2",
+      "source": "step-p",
+      "target": "step-c2",
+      "waypoints": [
+        {
+          "x": 120,
+          "y": 100
+        },
+        {
+          "x": 120,
+          "y": 130
+        },
+        {
+          "x": -25,
+          "y": 130
+        },
+        {
+          "x": -25,
+          "y": 270
+        },
+        {
+          "x": 250,
+          "y": 270
+        }
+      ]
+    }
+  ],
+  "elements": [
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 0,
+        "y": 160
+      },
+      "elementType": "step",
+      "id": "step-c1",
+      "name": "step-c1"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 220,
+        "y": 240
+      },
+      "elementType": "step",
+      "id": "step-c2",
+      "name": "step-c2"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 300,
+        "y": 150
+      },
+      "elementType": "step",
+      "id": "step-o",
+      "name": "step-o"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 40,
+        "y": 40
+      },
+      "elementType": "step",
+      "id": "step-p",
+      "name": "step-p"
+    }
+  ],
+  "meta": {
+    "name": "Siblings"
+  },
+  "schemaVersion": 1
+}

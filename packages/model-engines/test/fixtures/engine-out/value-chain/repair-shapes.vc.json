@@ -34,6 +34,250 @@
     },
     {
       "connectionType": "hierarchy",
+      "id": "hier-d-d1",
+      "source": "step-d",
+      "target": "step-d1",
+      "waypoints": [
+        {
+          "x": 220,
+          "y": 960
+        },
+        {
+          "x": 220,
+          "y": 970
+        },
+        {
+          "x": 15,
+          "y": 970
+        },
+        {
+          "x": 15,
+          "y": 1000
+        },
+        {
+          "x": 70,
+          "y": 1000
+        }
+      ]
+    },
+    {
+      "connectionType": "hierarchy",
+      "id": "hier-e-e1",
+      "source": "step-e",
+      "target": "step-e1",
+      "waypoints": [
+        {
+          "x": 480,
+          "y": 960
+        },
+        {
+          "x": 480,
+          "y": 1030
+        },
+        {
+          "x": 520,
+          "y": 1030
+        }
+      ]
+    },
+    {
+      "connectionType": "hierarchy",
+      "id": "hier-f-f1",
+      "source": "step-f",
+      "target": "step-f1",
+      "waypoints": [
+        {
+          "x": 780,
+          "y": 960
+        },
+        {
+          "x": 780,
+          "y": 1030
+        },
+        {
+          "x": 830,
+          "y": 1030
+        }
+      ]
+    },
+    {
+      "connectionType": "hierarchy",
+      "id": "hier-f-f2",
+      "source": "step-f",
+      "target": "step-f2",
+      "waypoints": [
+        {
+          "x": 780,
+          "y": 960
+        },
+        {
+          "x": 780,
+          "y": 1120
+        },
+        {
+          "x": 830,
+          "y": 1120
+        }
+      ]
+    },
+    {
+      "connectionType": "hierarchy",
+      "id": "hier-g-g1",
+      "source": "step-g",
+      "target": "step-g1",
+      "waypoints": [
+        {
+          "x": 1080,
+          "y": 960
+        },
+        {
+          "x": 1080,
+          "y": 980
+        },
+        {
+          "x": 1010,
+          "y": 980
+        },
+        {
+          "x": 1010,
+          "y": 1000
+        }
+      ]
+    },
+    {
+      "connectionType": "hierarchy",
+      "id": "hier-h-h1",
+      "source": "step-h",
+      "target": "step-h1",
+      "waypoints": [
+        {
+          "x": 1380,
+          "y": 960
+        },
+        {
+          "x": 1380,
+          "y": 980
+        },
+        {
+          "x": 1316,
+          "y": 980
+        },
+        {
+          "x": 1316,
+          "y": 1030
+        },
+        {
+          "x": 1371,
+          "y": 1030
+        }
+      ]
+    },
+    {
+      "connectionType": "hierarchy",
+      "id": "hier-m-m1",
+      "source": "step-m",
+      "target": "step-m1",
+      "waypoints": [
+        {
+          "x": 1680,
+          "y": 960
+        },
+        {
+          "x": 1680,
+          "y": 980
+        },
+        {
+          "x": 1640,
+          "y": 980
+        },
+        {
+          "x": 1640,
+          "y": 1000
+        }
+      ]
+    },
+    {
+      "connectionType": "hierarchy",
+      "id": "hier-m-m2",
+      "source": "step-m",
+      "target": "step-m2",
+      "waypoints": [
+        {
+          "x": 1680,
+          "y": 960
+        },
+        {
+          "x": 1680,
+          "y": 985
+        },
+        {
+          "x": 1860,
+          "y": 985
+        },
+        {
+          "x": 1860,
+          "y": 1010
+        }
+      ]
+    },
+    {
+      "connectionType": "hierarchy",
+      "id": "hier-n-n1",
+      "source": "step-n",
+      "target": "step-n1",
+      "waypoints": [
+        {
+          "x": 2080,
+          "y": 960
+        },
+        {
+          "x": 2080,
+          "y": 980
+        },
+        {
+          "x": 1935,
+          "y": 980
+        },
+        {
+          "x": 1935,
+          "y": 1030
+        },
+        {
+          "x": 1990,
+          "y": 1030
+        }
+      ]
+    },
+    {
+      "connectionType": "hierarchy",
+      "id": "hier-n-n2",
+      "source": "step-n",
+      "target": "step-n2",
+      "waypoints": [
+        {
+          "x": 2080,
+          "y": 960
+        },
+        {
+          "x": 2080,
+          "y": 980
+        },
+        {
+          "x": 1935,
+          "y": 980
+        },
+        {
+          "x": 1935,
+          "y": 1041
+        },
+        {
+          "x": 2210,
+          "y": 1041
+        }
+      ]
+    },
+    {
+      "connectionType": "hierarchy",
       "id": "hier-p-p1",
       "source": "step-p",
       "target": "step-p1",
@@ -255,6 +499,22 @@
           "y": 160
         }
       ]
+    },
+    {
+      "connectionType": "sequence",
+      "id": "seq-x-y",
+      "source": "step-x",
+      "target": "step-y",
+      "waypoints": [
+        {
+          "x": 2560,
+          "y": 930
+        },
+        {
+          "x": 2730,
+          "y": 930
+        }
+      ]
     }
   ],
   "elements": [
@@ -312,6 +572,193 @@
       "elementType": "step",
       "id": "step-c",
       "name": "step-c"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 140,
+        "y": 900
+      },
+      "elementType": "step",
+      "id": "step-d",
+      "name": "step-d"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 40,
+        "y": 970
+      },
+      "elementType": "step",
+      "id": "step-d1",
+      "name": "step-d1"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 400,
+        "y": 900
+      },
+      "elementType": "step",
+      "id": "step-e",
+      "name": "step-e"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 490,
+        "y": 1000
+      },
+      "elementType": "step",
+      "id": "step-e1",
+      "name": "step-e1"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 700,
+        "y": 900
+      },
+      "elementType": "step",
+      "id": "step-f",
+      "name": "step-f"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 800,
+        "y": 1000
+      },
+      "elementType": "step",
+      "id": "step-f1",
+      "name": "step-f1"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 800,
+        "y": 1090
+      },
+      "elementType": "step",
+      "id": "step-f2",
+      "name": "step-f2"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 1000,
+        "y": 900
+      },
+      "elementType": "step",
+      "id": "step-g",
+      "name": "step-g"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 930,
+        "y": 1000
+      },
+      "elementType": "step",
+      "id": "step-g1",
+      "name": "step-g1"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 1300,
+        "y": 900
+      },
+      "elementType": "step",
+      "id": "step-h",
+      "name": "step-h"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 1341,
+        "y": 1000
+      },
+      "elementType": "step",
+      "id": "step-h1",
+      "name": "step-h1"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 1600,
+        "y": 900
+      },
+      "elementType": "step",
+      "id": "step-m",
+      "name": "step-m"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 1560,
+        "y": 1000
+      },
+      "elementType": "step",
+      "id": "step-m1",
+      "name": "step-m1"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 1780,
+        "y": 1010
+      },
+      "elementType": "step",
+      "id": "step-m2",
+      "name": "step-m2"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 2000,
+        "y": 900
+      },
+      "elementType": "step",
+      "id": "step-n",
+      "name": "step-n"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 1960,
+        "y": 1000
+      },
+      "elementType": "step",
+      "id": "step-n1",
+      "name": "step-n1"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 2180,
+        "y": 1011
+      },
+      "elementType": "step",
+      "id": "step-n2",
+      "name": "step-n2"
     },
     {
       "bounds": {
@@ -466,6 +913,28 @@
       "elementType": "step",
       "id": "step-w1",
       "name": "step-w1"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 2400,
+        "y": 900
+      },
+      "elementType": "step",
+      "id": "step-x",
+      "name": "step-x"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 2700,
+        "y": 900
+      },
+      "elementType": "step",
+      "id": "step-y",
+      "name": "step-y"
     }
   ],
   "meta": {

@@ -12,7 +12,10 @@
  * behaviour, run on the same documents; apps/web's engine-output.browser.test.ts
  * holds the engine's outputs (test/fixtures/engine-out/value-chain/, current by
  * the last test here) to the renderer's layoutConnection in the browser, on every
- * renderer bump.
+ * renderer bump. LAYOUTS takes every branch of the rake there (SHAPES) and tidy's
+ * re-routes (a moved element's routes, its siblings' rake), so a bump that moves
+ * any of them fails it. What repair keeps or drops is the engine's own rule, not
+ * the renderer's: the goldens here hold it.
  *
  * A failing assertion names the fixture, the mode or the id, never a canary.
  */
@@ -126,7 +129,13 @@ const moved = (t: string, changes: Record<string, Partial<Bounds>>): string => {
  * notch and one down a slant, an assignment down into an ellipse and one from an
  * ellipse up a slant, a parent with two children on one row, one child under its
  * body, a rake of two stacked children, a child beside its parent, one above it
- * and one inside it.
+ * and one inside it. And every branch of the rake, at its edges: a child only 10
+ * below its parent (the bar at the least drop), a parent whose middle lies 10 left
+ * of its child or of its stacked children (the bar turns down under the parent),
+ * a single child whose middle lies on the edge of its parent's body (a row) and
+ * one just past either edge (a rake), two children whose tops lie 10 apart (a
+ * row) and 11 apart (stacked); and a sequence whose detached route has a
+ * bendpoint, which repair drops.
  */
 const SHAPES = chain(
   [
@@ -149,6 +158,31 @@ const SHAPES = chain(
     step("step-u1", 1100, 610),
     step("step-w", 1500, 700),
     step("step-w1", 1560, 720),
+    // a child 10 below its parent, off its body on the left
+    step("step-d", 140, 900),
+    step("step-d1", 40, 970),
+    // a child off its parent's body on the right, its left edge 10 right of the parent's middle
+    step("step-e", 400, 900),
+    step("step-e1", 490, 1000),
+    // stacked children right of the parent's middle
+    step("step-f", 700, 900),
+    step("step-f1", 800, 1000),
+    step("step-f2", 800, 1090),
+    // a child whose middle lies on the left edge of its parent's body, and one 1 past the right edge
+    step("step-g", 1000, 900),
+    step("step-g1", 930, 1000),
+    step("step-h", 1300, 900),
+    step("step-h1", 1341, 1000),
+    // two children 10 apart in height, and two 11 apart
+    step("step-m", 1600, 900),
+    step("step-m1", 1560, 1000),
+    step("step-m2", 1780, 1010),
+    step("step-n", 2000, 900),
+    step("step-n1", 1960, 1000),
+    step("step-n2", 2180, 1011),
+    // a sequence with a bendpoint
+    step("step-x", 2400, 900),
+    step("step-y", 2700, 900),
   ],
   [
     conn("seq-a-b", "sequence", "step-a", "step-b"),
@@ -163,6 +197,17 @@ const SHAPES = chain(
     conn("hier-t-t1", "hierarchy", "step-t", "step-t1"),
     conn("hier-u-u1", "hierarchy", "step-u", "step-u1"),
     conn("hier-w-w1", "hierarchy", "step-w", "step-w1"),
+    conn("hier-d-d1", "hierarchy", "step-d", "step-d1"),
+    conn("hier-e-e1", "hierarchy", "step-e", "step-e1"),
+    conn("hier-f-f1", "hierarchy", "step-f", "step-f1"),
+    conn("hier-f-f2", "hierarchy", "step-f", "step-f2"),
+    conn("hier-g-g1", "hierarchy", "step-g", "step-g1"),
+    conn("hier-h-h1", "hierarchy", "step-h", "step-h1"),
+    conn("hier-m-m1", "hierarchy", "step-m", "step-m1"),
+    conn("hier-m-m2", "hierarchy", "step-m", "step-m2"),
+    conn("hier-n-n1", "hierarchy", "step-n", "step-n1"),
+    conn("hier-n-n2", "hierarchy", "step-n", "step-n2"),
+    conn("seq-x-y", "sequence", "step-x", "step-y", [FAR[0]!, { x: 2650, y: 800 }, FAR[1]!]),
   ],
   "Shapes",
 );
@@ -233,6 +278,78 @@ const SHAPES_ROUTES: Record<string, [number, number][]> = {
     [1640, 680],
     [1640, 720],
   ],
+  // the bar at the least drop, 10 below the parent; it turns down 25 left of the child
+  "hier-d-d1": [
+    [220, 960],
+    [220, 970],
+    [15, 970],
+    [15, 1000],
+    [70, 1000],
+  ],
+  // the parent's middle 10 left of the child: straight down under it, no bar
+  "hier-e-e1": [
+    [480, 960],
+    [480, 1030],
+    [520, 1030],
+  ],
+  "hier-f-f1": [
+    [780, 960],
+    [780, 1030],
+    [830, 1030],
+  ],
+  "hier-f-f2": [
+    [780, 960],
+    [780, 1120],
+    [830, 1120],
+  ],
+  // on the body's edge: a row
+  "hier-g-g1": [
+    [1080, 960],
+    [1080, 980],
+    [1010, 980],
+    [1010, 1000],
+  ],
+  // 1 past the body's edge: a rake
+  "hier-h-h1": [
+    [1380, 960],
+    [1380, 980],
+    [1316, 980],
+    [1316, 1030],
+    [1371, 1030],
+  ],
+  // tops 10 apart: a row
+  "hier-m-m1": [
+    [1680, 960],
+    [1680, 980],
+    [1640, 980],
+    [1640, 1000],
+  ],
+  "hier-m-m2": [
+    [1680, 960],
+    [1680, 985],
+    [1860, 985],
+    [1860, 1010],
+  ],
+  // tops 11 apart: stacked
+  "hier-n-n1": [
+    [2080, 960],
+    [2080, 980],
+    [1935, 980],
+    [1935, 1030],
+    [1990, 1030],
+  ],
+  "hier-n-n2": [
+    [2080, 960],
+    [2080, 980],
+    [1935, 980],
+    [1935, 1041],
+    [2210, 1041],
+  ],
+  // its bendpoint dropped: tip to notch
+  "seq-x-y": [
+    [2560, 930],
+    [2730, 930],
+  ],
 };
 
 /** porter with Outbound Logistics over Operations, Assembly over Operations and Entwicklung over Testing */
@@ -241,6 +358,30 @@ const OVERLAPPING = moved(PORTER, {
   "step-assembly": { y: 170 },
   "org-development": { y: 360 },
 });
+
+/**
+ * A parent with two children on one row, each route as the renderer draws it,
+ * and a step over the second child: tidy moves that child down, and the rake
+ * under the parent turns from a row into a stack, its other child's route along.
+ */
+const SIBLINGS = chain(
+  [step("step-p", 40, 40), step("step-c1", 0, 160), step("step-c2", 220, 160), step("step-o", 300, 150)],
+  [
+    conn("hier-p-c1", "hierarchy", "step-p", "step-c1", [
+      { x: 120, y: 100 },
+      { x: 120, y: 130 },
+      { x: 80, y: 130 },
+      { x: 80, y: 160 },
+    ]),
+    conn("hier-p-c2", "hierarchy", "step-p", "step-c2", [
+      { x: 120, y: 100 },
+      { x: 120, y: 130 },
+      { x: 300, y: 130 },
+      { x: 300, y: 160 },
+    ]),
+  ],
+  "Siblings",
+);
 
 const routesOf = (t: string): Map<string, [number, number][]> =>
   new Map(doc(t).connections.map((c) => [c.id, c.waypoints.map((p): [number, number] => [p.x, p.y])]));
@@ -499,6 +640,38 @@ test("tidy keeps a sequence's bendpoints, as the modeler does when a step moves"
   ]);
 });
 
+test("tidy re-routes the rake under the parent of an element it moves: a sibling's route goes along", async () => {
+  assert.deepEqual(
+    routesOf((await layout(SIBLINGS, "repair")).text),
+    routesOf(SIBLINGS),
+    "the routes as the renderer draws them before",
+  );
+  const out = await layout(SIBLINGS, "tidy");
+  assert.deepEqual(boundsOf(out.text).get("step-c2"), { x: 220, y: 240, width: 160, height: 60 }, "down past the step");
+  assert.deepEqual(out.report.format, [
+    "moved step-c2 down, off its overlap with step-o",
+    "re-routed hier-p-c1 with the rake under step-p",
+    "re-routed hier-p-c2: step-c2 moved",
+  ]);
+  assert.deepEqual(Object.fromEntries(routesOf(out.text)), {
+    "hier-p-c1": [
+      [120, 100],
+      [120, 130],
+      [-25, 130],
+      [-25, 190],
+      [30, 190],
+    ],
+    "hier-p-c2": [
+      [120, 100],
+      [120, 130],
+      [-25, 130],
+      [-25, 270],
+      [250, 270],
+    ],
+  });
+  assert.equal((await layout(out.text, "tidy")).unchanged, true, "tidy is done in one pass");
+});
+
 test("tidy and repair stay inside the format's coordinate limit", async () => {
   const edge = chain(
     [
@@ -730,6 +903,7 @@ const LAYOUTS: readonly { name: string; mode: ModelLayoutMode; text: string }[] 
   { name: "order-to-cash-detached", mode: "repair", text: detached(ORDER_TO_CASH) },
   { name: "shapes", mode: "repair", text: SHAPES },
   { name: "porter-overlapping", mode: "tidy", text: OVERLAPPING },
+  { name: "siblings", mode: "tidy", text: SIBLINGS },
 ];
 
 test("the engine's layouts for the browser layouter check are in engine-out, current", async () => {
