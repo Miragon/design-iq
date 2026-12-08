@@ -8,7 +8,8 @@
  * `above`, down otherwise); `near` takes the first side free as it is, else the
  * first side a sweep frees (right, below, left, above). A hint that finds no room
  * in SWEEP_TRIES slots, or none inside the schema model's bounds, is `no-room`.
- * Nothing else moves: relationships store no geometry.
+ * A moved context that stands where its hint puts it changes nothing and gets no
+ * line. Nothing else moves: relationships store no geometry.
  *
  * And the two layout modes: `tidy` pushes overlapping contexts apart to the
  * right, in reading order, at most 50 moves a context; `redraw` lays the map out
@@ -173,6 +174,8 @@ export function placeAll(doc: CmDocument, requests: readonly PlaceRequest[], fre
         { op: request.op, ids: [cut(anchor)], ...(send ? { send } : {}) },
       );
     }
+    // a moved context that stands there already: nothing changes, and nothing is said
+    if (request.verb === "move" && found.rect.x === c.position.x && found.rect.y === c.position.y) return;
     put(c, found.rect);
     const where =
       kind === "near" ? `near ${cut(anchor)}, ${SIDE_WORDS[side]} it` : `${SIDE_WORDS[side]} ${cut(anchor)}`;

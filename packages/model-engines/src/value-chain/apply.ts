@@ -25,7 +25,8 @@
  * sub-step and an org unit. A slot still taken sweeps down by 30, at most 50
  * slots, else `no-room`; nothing goes past the format's bounds. `move` takes a
  * step with its sub-steps and the org units only they are assigned to, leaves
- * its chain (bridged) and goes in by the same rules; `remove` with `bridge`
+ * its chain (bridged) and goes in by the same rules (a step spliced in where it
+ * stands is "put" there, not "moved"); `remove` with `bridge`
  * joins a removed step's predecessors and successors and closes its gap by
  * moving what starts right of it left, where that puts nothing on anything.
  *
@@ -1015,10 +1016,16 @@ export class ChainBatch implements AddressSpace<Named> {
     const inGroup = new Set(group);
     if (hint !== "under") this.#push(at, hint === "after" ? anchor.x + anchor.width : anchor.x, box, s.id, inGroup);
     this.#spend(at, group.length, `moving ${cut(s.id)}`);
+    const was = { x: s.x, y: s.y };
     for (const m of group) this.#moveBy(m, dx, dy);
     const swept = this.#settle(at, group, where);
-    line.text = `moved ${cut(s.id)} ${where}${swept ? ", further down where it was free" : ""}`;
-    for (const m of group) if (m !== s) this.#line(`moved ${cut(m.id)} along with ${cut(s.id)}`);
+    if (s.x === was.x && s.y === was.y) {
+      // spliced in where it stands (its group moves as one): no line says it moved
+      line.text = `put ${cut(s.id)} ${where}, where it was`;
+    } else {
+      line.text = `moved ${cut(s.id)} ${where}${swept ? ", further down where it was free" : ""}`;
+      for (const m of group) if (m !== s) this.#line(`moved ${cut(m.id)} along with ${cut(s.id)}`);
+    }
 
     if (hint === "after") this.#spliceAfter(at, anchor, s);
     else if (hint === "before") this.#spliceBefore(at, anchor, s);

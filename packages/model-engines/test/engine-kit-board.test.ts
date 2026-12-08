@@ -994,6 +994,24 @@ test("a moved group turns its members' arrows; color plain stores none and remov
   assert.ok(!("color" in after.n_note_plain!), "add with color plain stores none");
 });
 
+test("a move that leaves a node where it is changes nothing and says only that", async () => {
+  // on overview.board the group stands above the Event Storming model, left of the note: where these hints put it
+  for (const ops of [
+    [{ op: "move", ids: ["n_group_order"], above: "n_order_to_cash_event_storming" }],
+    [{ op: "move", ids: ["n_group_order"], leftOf: "n_note_ask_finance_about_the" }],
+    [{ op: "move", ids: ["n_group_order"], near: "n_note_ask_finance_about_the" }],
+  ]) {
+    const out = await apply(OVERVIEW, ops);
+    assert.equal(out.unchanged, true, `${JSON.stringify(ops[0])}: nothing changed`);
+    assert.equal(out.report.format, undefined, `${JSON.stringify(ops[0])}: and no drawing line`);
+  }
+  // a member moved to the next cell of the group it is in, where it stands
+  const grouped = board({ n_g: group("G", 0, 0, 640, 420), n_m: note(32, 64, "Member", { parent: "n_g" }) });
+  const stays = await apply(grouped, [{ op: "move", ids: ["n_m"], in: "n_g" }]);
+  assert.equal(stays.unchanged, true, "in its own group's next cell: nothing changed");
+  assert.equal(stays.report.format, undefined, "in its own group's next cell: no drawing line");
+});
+
 test("no placement, push, growth or tidy reaches past the board's bounds, nor writes a number the canvas would not draw", async () => {
   // a member of a hand-made board whose box sums past any number: a group grown for it would not be drawn
   const overflow = board({

@@ -801,6 +801,19 @@ test("placement: a hint places next to its neighbour, a sweep finds room below, 
   assert.equal(twice.message, "op 0 (add): one placement hint at most (rightOf, leftOf, below, above or near)");
 });
 
+test("a move that leaves a context where it is changes nothing and says only that", async () => {
+  // ctx_b stands 50 right of ctx_a on its centre line: where rightOf, and near (right first), put it
+  const beside = map([ctx("ctx_a", "A", 40, 40), ctx("ctx_b", "B", 290, 40)]);
+  for (const hint of ["rightOf", "near"]) {
+    const out = await apply(beside, [{ op: "move", ids: ["ctx_b"], [hint]: "ctx_a" }]);
+    assert.equal(out.unchanged, true, `${hint}: nothing changed`);
+    assert.equal(out.report.format, undefined, `${hint}: and no drawing line`);
+  }
+  // one that moves says where it went
+  const moved = await apply(beside, [{ op: "move", ids: ["ctx_b"], below: "ctx_a" }]);
+  assert.deepEqual(moved.report.format, ["moved ctx_b below ctx_a"]);
+});
+
 test("near: the first side free as it is, else the first a sweep frees, else no room near the neighbour", async () => {
   const wall = { ...ctx("ctx_wall", "Wall", 260, -200), size: { width: 200, height: 4000 } };
   const free = await apply(SMALL, [{ op: "add", kind: "core", name: "Near", near: "ctx_orders" }]);

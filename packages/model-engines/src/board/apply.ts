@@ -8,7 +8,8 @@
  *
  * A model node's file is a model of the repository (files.ts, EngineContext.refs).
  * A group holds its members' boxes relative to its own; grouping, ungrouping and
- * removing a group keep every member where it is on the board. Groups do not
+ * removing a group keep every member where it is on the board. A move into the
+ * place a node has already changes nothing and gets no line. Groups do not
  * nest, as on the canvas (board-renderer's actions never put a group into a
  * group): no op puts a group into one or a new group around one or around nodes
  * that lie in one; a board written by hand that nests them is read, changed and
@@ -615,6 +616,8 @@ export class BoardBatch implements AddressSpace<Named> {
       const from = this.doc.parentOf(id);
       const size = { width: before.width, height: before.height };
       const slot = this.#slot(op, id, size, where, { op: "move", ids: [id] });
+      // a node that stands there already: nothing changes, and nothing is said
+      if (slot.parent === from && slot.rect.x === before.x && slot.rect.y === before.y) continue;
       if (!inBounds(this.doc, slot.parent, slot.rect)) throw outOfBounds(this.#at(op), `for ${cut(id)}`, id);
       if (slot.parent !== from) this.doc.setParent(id, slot.parent);
       this.doc.moveTo(id, slot.rect.x, slot.rect.y);
