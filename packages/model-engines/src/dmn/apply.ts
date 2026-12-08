@@ -31,10 +31,12 @@ import {
   decisionReads,
   type DrgKind,
   lowerCamel,
+  ReaderIndex,
   requiredProperty,
   type Requirement,
   REQUIREMENT_LISTS,
   REQUIREMENT_TYPES,
+  type RequirementKind,
   requirementKind,
   requirementsHeldBy,
   requirementsOf,
@@ -229,6 +231,26 @@ export class DmnBatch {
   private readonly index = new Map<string, Entry>();
   private readonly aliases = new Map<string, string>();
   private readonly touches: Touch[] = [];
+  /** each touch by its op and decision, and a decision's touches by its id: a lookup, never a walk of every touch */
+  private readonly touchAt = new Map<string, Touch>();
+  private readonly touchesOf = new Map<string, Touch[]>();
+  /** the ids `out.ids.changed` holds */
+  private readonly changedIds = new Set<string>();
+  /** each DRG element's place in the file: the order of the requirements on an element */
+  private readonly places = new Map<ModdleElement, number>();
+  /**
+   * What a remove reads, made when one first needs it and kept with the batch
+   * (an element removed costs time in its own requirements, never in all of
+   * the file's): the requirements by the element each requires, the
+   * associations by the element each joins, and the decisions that read a
+   * variable (made again after an op that adds or changes FEEL).
+   */
+  private sources: Map<string, Map<RequirementElement, Requirement>> | undefined;
+  private associationIndex: Map<string, AssociationElement[]> | undefined;
+  /** the associations the batch removed */
+  private readonly goneAssociations = new Set<ModdleElement>();
+  private readers: ReaderIndex | undefined;
+  private services: DecisionServiceElement[] | undefined;
   /** each table as it was before the first op that touched it, by decision id */
   private readonly before = new Map<string, DecisionTableElement>();
   /** each literal expression as it was before the first op that set it, by decision id */
@@ -250,6 +272,7 @@ export class DmnBatch {
     const before = requirementCount(root);
     this.requirementsBefore = before.count;
     this.idlessBefore = before.idless;
+    for (const [i, el] of (root.drgElement ?? []).entries()) this.places.set(el, i);
     for (const el of root.drgElement ?? []) {
       const kind = DRG_KINDS[el.$type];
       if (kind === undefined || !el.id) continue;
@@ -348,7 +371,18 @@ export class DmnBatch {
   /** the touch record of `op` on `decision`, made once */
   private touch(op: ParsedOp, decision: DecisionElement): Touch {
     const id = decision.id ?? "";
-    let t = this.touches.find((x) => x.op === op.index && x.decision === id);
+    const t = this.touchOn(op, id);
+    const table = decision.decisionLogic;
+    if (isTable(table) && !this.before.has(id)) this.before.set(id, snapshotOf(table));
+    if (isLiteral(table) && !this.literalsBefore.has(id)) this.literalsBefore.set(id, table.text ?? "");
+    this.analysed = true;
+    return t;
+  }
+
+  /** the touch record of `op` on the element `id`, made once */
+  private touchOn(op: ParsedOp, id: string): Touch {
+    const key = `${op.index}\u0000${id}`;
+    let t = this.touchAt.get(key);
     if (t === undefined) {
       t = {
         op: op.index,
@@ -361,12 +395,19 @@ export class DmnBatch {
         literal: false,
       };
       this.touches.push(t);
+      this.touchAt.set(key, t);
+      let mine = this.touchesOf.get(id);
+      if (mine === undefined) this.touchesOf.set(id, (mine = []));
+      mine.push(t);
     }
-    const table = decision.decisionLogic;
-    if (isTable(table) && !this.before.has(id)) this.before.set(id, snapshotOf(table));
-    if (isLiteral(table) && !this.literalsBefore.has(id)) this.literalsBefore.set(id, table.text ?? "");
-    this.analysed = true;
     return t;
+  }
+
+  /** declares the element `id` changed, once */
+  private markChanged(id: string | undefined): void {
+    if (!id || this.changedIds.has(id)) return;
+    this.changedIds.add(id);
+    this.out.ids.changed.push(id);
   }
 
   /** records that `op` changed `aspect` of the column `id` of `decision` */
@@ -379,7 +420,7 @@ export class DmnBatch {
 
   private changed(line: string, id: string | undefined): void {
     this.out.changed.push(line);
-    if (id && !this.out.ids.changed.includes(id)) this.out.ids.changed.push(id);
+    this.markChanged(id);
   }
 
   private alias(as: unknown, id: string): void {
@@ -416,6 +457,8 @@ export class DmnBatch {
 
   apply(ops: readonly ParsedOp[]): void {
     for (const op of ops) {
+      // an add or a set may write FEEL: the decisions that read a variable are looked up anew
+      if (op.verb === "add" || op.verb === "set") this.readers = undefined;
       switch (op.verb) {
         case "add":
           this.add(op);
@@ -976,7 +1019,7 @@ export class DmnBatch {
         rewritten += here;
         readers.push(decision.id ?? "");
         this.touch(op, decision);
-        if (decision.id && !this.out.ids.changed.includes(decision.id)) this.out.ids.changed.push(decision.id);
+        this.markChanged(decision.id);
       }
     }
     const tail =
@@ -1091,6 +1134,8 @@ export class DmnBatch {
   private remove(op: ParsedOp): void {
     const v = op.value;
     this.onceEach(op, v.ids as string[], "ids");
+    // the DRG elements and associations the op removes leave the file's lists together, once
+    const gone = new Set<ModdleElement>();
     for (const ref of v.ids as string[]) {
       let entry: Entry;
       try {
@@ -1108,8 +1153,12 @@ export class DmnBatch {
           `${cut(entry.id)} is a business knowledge model, which stays: remove takes rules, columns, decisions, input data and knowledge sources`,
           [entry.id],
         );
-      } else this.removeDrg(op, entry);
+      } else this.removeDrg(op, entry, gone);
     }
+    if (gone.size === 0) return;
+    this.root.drgElement = (this.root.drgElement ?? []).filter((d) => !gone.has(d));
+    if (this.root.artifact?.some((a) => gone.has(a)))
+      this.root.artifact = this.root.artifact.filter((a) => !gone.has(a));
   }
 
   /** an element's id and the ids of the parts it holds: free again once it is gone */
@@ -1192,19 +1241,7 @@ export class DmnBatch {
       this.touch(op, el as DecisionElement);
       return;
     }
-    const id = el.id ?? "";
-    if (!this.touches.some((t) => t.op === op.index && t.decision === id)) {
-      this.touches.push({
-        op: op.index,
-        verb: op.verb,
-        decision: id,
-        rules: new Set(),
-        columns: new Map(),
-        cells: new Set(),
-        hitPolicy: false,
-        literal: false,
-      });
-    }
+    this.touchOn(op, el.id ?? "");
     this.analysed = true;
   }
 
@@ -1314,6 +1351,7 @@ export class DmnBatch {
       }
     }
     (this.root.drgElement ??= []).push(el);
+    this.places.set(el, this.places.size);
     this.index.set(id, { id, name, kind, el });
     this.alias(v.as, id);
     this.touchDrg(op, el);
@@ -1362,12 +1400,13 @@ export class DmnBatch {
     });
     const holder = target.el as unknown as Record<string, RequirementElement[] | undefined>;
     (holder[REQUIREMENT_LISTS[kind]] ??= []).push(el);
+    this.fileRequirement({ el, kind, from: source.id, to: target.id, holder: target.el });
     this.requirementsChanged = true;
     this.touchDrg(op, target.el);
     this.drd.linked.push({ el, kind, source: source.el, target: target.el });
     this.out.created.push(`${kind} requirement ${ends(source.id, target.id)}`);
     this.out.ids.created.push(id);
-    if (!this.out.ids.changed.includes(target.id)) this.out.ids.changed.push(target.id);
+    this.markChanged(target.id);
   }
 
   /** takes a requirement out of the element that holds it, its ids released */
@@ -1375,6 +1414,7 @@ export class DmnBatch {
     const holder = r.holder as unknown as Record<string, RequirementElement[] | undefined>;
     const list = REQUIREMENT_LISTS[r.kind];
     holder[list] = (holder[list] ?? []).filter((x) => x !== r.el);
+    this.sources?.get(r.from)?.delete(r.el);
     this.release(r.el, r.el.requiredDecision, r.el.requiredInput, r.el.requiredKnowledge, r.el.requiredAuthority);
     this.requirementsChanged = true;
     if (source !== undefined) this.drd.unlinked.push({ el: r.el, kind: r.kind, source, target: r.holder });
@@ -1398,7 +1438,7 @@ export class DmnBatch {
     this.touchDrg(op, target.el);
     this.out.removed.push(`${r.kind} requirement ${ends(source.id, target.id)}`);
     if (r.el.id) this.out.ids.removed.push(r.el.id);
-    if (!this.out.ids.changed.includes(target.id)) this.out.ids.changed.push(target.id);
+    this.markChanged(target.id);
     const variable = variableOf(source.el);
     if (target.kind === "decision" && variable !== undefined && decisionReads(target.el as DecisionElement, variable)) {
       this.out.warnings.push(
@@ -1420,13 +1460,64 @@ export class DmnBatch {
     }
   }
 
-  private removeDrg(op: ParsedOp, entry: Entry): void {
+  /** the requirement `r`, filed by the element it requires once a remove has made the index */
+  private fileRequirement(r: Requirement): void {
+    if (this.sources === undefined) return;
+    let on = this.sources.get(r.from);
+    if (on === undefined) this.sources.set(r.from, (on = new Map()));
+    on.set(r.el, r);
+  }
+
+  /**
+   * The requirements elements other than `except` hold on the element `id`, in
+   * the file's order (the order of their holders, then of the kinds, then of
+   * the holder's list): the index is made with the first remove of the batch
+   * and kept as requirements come and go.
+   */
+  private requirementsOn(id: string, except: ModdleElement): Requirement[] {
+    if (this.sources === undefined) {
+      this.sources = new Map();
+      for (const r of requirementsOf(this.root)) this.fileRequirement(r);
+    }
+    const list = [...(this.sources.get(id)?.values() ?? [])].filter((r) => r.holder !== except);
+    if (list.length < 2) return list;
+    const kinds = Object.keys(REQUIREMENT_LISTS) as RequirementKind[];
+    const key = (r: Requirement): [number, number, number] => [
+      this.places.get(r.holder) ?? Number.MAX_SAFE_INTEGER,
+      kinds.indexOf(r.kind),
+      (((r.holder as unknown as Record<string, unknown>)[REQUIREMENT_LISTS[r.kind]] ?? []) as unknown[]).indexOf(r.el),
+    ];
+    const keys = new Map(list.map((r) => [r, key(r)]));
+    return list.sort((a, b) => {
+      const [x, y] = [keys.get(a)!, keys.get(b)!];
+      return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
+    });
+  }
+
+  /** the associations that join the element of `href`, in the file's order; the index is made once a batch */
+  private associationsOn(href: string): AssociationElement[] {
+    if (this.associationIndex === undefined) {
+      this.associationIndex = new Map();
+      for (const a of this.root.artifact ?? []) {
+        if (a.$type !== "dmn:Association") continue;
+        const assoc = a as AssociationElement;
+        for (const end of new Set([assoc.sourceRef?.href, assoc.targetRef?.href])) {
+          if (end === undefined) continue;
+          let list = this.associationIndex.get(end);
+          if (list === undefined) this.associationIndex.set(end, (list = []));
+          list.push(assoc);
+        }
+      }
+    }
+    return (this.associationIndex.get(href) ?? []).filter((a) => !this.goneAssociations.has(a));
+  }
+
+  private removeDrg(op: ParsedOp, entry: Entry, gone: Set<ModdleElement>): void {
     const el = entry.el;
     const variable = entry.kind === "knowledgeSource" ? undefined : variableOf(el);
     if (variable !== undefined) {
-      const readers = (this.root.drgElement ?? []).filter(
-        (d) => d !== el && d.$type === "dmn:Decision" && decisionReads(d as DecisionElement, variable),
-      );
+      this.readers ??= new ReaderIndex(this.root);
+      const readers = this.readers.readersOf(variable, el);
       if (readers.length > 0) {
         const ids = readers.map((d) => d.id ?? "");
         throw this.model(
@@ -1438,13 +1529,14 @@ export class DmnBatch {
       }
     }
     const href = `#${entry.id}`;
-    const service = (this.root.drgElement ?? []).find((d) => {
-      if (d.$type !== "dmn:DecisionService") return false;
-      const s = d as DecisionServiceElement;
-      return [s.outputDecision, s.encapsulatedDecision, s.inputDecision, s.inputData].some((list) =>
+    this.services ??= (this.root.drgElement ?? []).filter(
+      (d): d is DecisionServiceElement => d.$type === "dmn:DecisionService",
+    );
+    const service = this.services.find((s) =>
+      [s.outputDecision, s.encapsulatedDecision, s.inputDecision, s.inputData].some((list) =>
         (list ?? []).some((ref) => ref.href === href),
-      );
-    });
+      ),
+    );
     if (service !== undefined) {
       throw this.usage(
         op,
@@ -1454,32 +1546,27 @@ export class DmnBatch {
     }
     // its own requirements go with it; those other elements hold on it are taken out of them
     const own = requirementsHeldBy(el);
-    const others = requirementsOf(this.root).filter((r) => r.from === entry.id && r.holder !== el);
+    const others = this.requirementsOn(entry.id, el);
     for (const r of own) this.unlink(r, undefined);
     for (const r of others) {
       this.unlink(r, el);
       this.touchDrg(op, r.holder);
-      if (r.holder.id && !this.out.ids.changed.includes(r.holder.id)) this.out.ids.changed.push(r.holder.id);
+      this.markChanged(r.holder.id);
     }
     // the associations of a text annotation that point at it
-    const associations = (this.root.artifact ?? []).filter((a) => {
-      if (a.$type !== "dmn:Association") return false;
-      const assoc = a as AssociationElement;
-      return assoc.sourceRef?.href === href || assoc.targetRef?.href === href;
-    });
-    if (associations.length > 0) {
-      const gone = new Set(associations);
-      this.root.artifact = (this.root.artifact ?? []).filter((a) => !gone.has(a));
-      for (const a of associations) {
-        this.release(a);
-        this.drd.erased.push(a);
-      }
+    const associations = this.associationsOn(href);
+    for (const a of associations) {
+      gone.add(a);
+      this.goneAssociations.add(a);
+      this.release(a);
+      this.drd.erased.push(a);
     }
-    this.root.drgElement = (this.root.drgElement ?? []).filter((d) => d !== el);
+    gone.add(el);
+    this.readers?.drop(el);
     this.drd.erased.push(el);
     this.release(el, (el as DecisionElement).variable);
     if (entry.kind === "decision") this.releaseLogic(el as DecisionElement);
-    for (const [id, e] of this.index) if (e.el === el || e.decision === el) this.index.delete(id);
+    this.forget(entry);
     this.analysed = true;
     const all = [...own, ...others];
     const listed = all
@@ -1491,6 +1578,16 @@ export class DmnBatch {
       `${KIND_WORDS[entry.kind]} ${cut(entry.id)}${all.length > 0 ? `, with ${plural(all.length, "requirement")} (${listed}${more})` : ""}`,
     );
     this.out.ids.removed.push(entry.id, ...all.flatMap((r) => (r.el.id ? [r.el.id] : [])));
+  }
+
+  /** takes a removed DRG element out of the index, with the columns and rules of its table */
+  private forget(entry: Entry): void {
+    if (this.index.get(entry.id)?.el === entry.el) this.index.delete(entry.id);
+    const logic = (entry.el as DecisionElement).decisionLogic;
+    if (entry.kind !== "decision" || !isTable(logic)) return;
+    for (const part of [...(logic.input ?? []), ...(logic.output ?? []), ...(logic.rule ?? [])]) {
+      if (part.id && this.index.get(part.id)?.decision === entry.el) this.index.delete(part.id);
+    }
   }
 
   /** a decision's or an input data's typeRef: its variable's */

@@ -254,19 +254,22 @@ export class Drawing {
     return true;
   }
 
-  /** removes the shape or edge that draws `el`; the ids it frees are released into `release` */
-  erase(el: ModdleElement, release: (id: string | undefined) => void): void {
-    const shape = this.#shapes.get(el);
-    const edge = this.#edges.get(el);
-    if (shape === undefined && edge === undefined) return;
-    const gone = new Set([shape, edge]);
-    this.diagram.diagramElements = (this.diagram.diagramElements ?? []).filter((d) => !gone.has(d));
-    for (const d of [shape, edge]) {
-      if (d === undefined) continue;
-      release(d.id);
-      release(d.bounds?.id);
+  /**
+   * removes the shapes and edges that draw `elements`, in one pass over the
+   * diagram whatever their number; the ids they free are released into `release`
+   */
+  erase(elements: Iterable<ModdleElement>, release: (id: string | undefined) => void): void {
+    const gone = new Set<DiagramElement>();
+    for (const el of elements) {
+      for (const d of [this.#shapes.get(el), this.#edges.get(el)]) {
+        if (d === undefined) continue;
+        gone.add(d);
+        release(d.id);
+        release(d.bounds?.id);
+      }
+      this.#shapes.delete(el);
+      this.#edges.delete(el);
     }
-    this.#shapes.delete(el);
-    this.#edges.delete(el);
+    if (gone.size > 0) this.diagram.diagramElements = (this.diagram.diagramElements ?? []).filter((d) => !gone.has(d));
   }
 }

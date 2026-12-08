@@ -53,6 +53,8 @@ export class Router {
   readonly into = new Map<string, Requirement[]>();
   /** the requirements from an element, by its id */
   readonly from = new Map<string, Requirement[]>();
+  /** each requirement by its element */
+  readonly byElement = new Map<ModdleElement, Requirement>();
 
   constructor(root: DefinitionsElement, drawing: Drawing) {
     this.drawing = drawing;
@@ -62,6 +64,7 @@ export class Router {
     }
     this.requirements = requirementsOf(root).filter((r) => this.elements.has(r.from));
     for (const r of this.requirements) {
+      this.byElement.set(r.el, r);
       let into = this.into.get(r.to);
       if (into === undefined) this.into.set(r.to, (into = []));
       into.push(r);
@@ -378,8 +381,7 @@ export function drawChanges(
     if (set === undefined) sides.set(l.target.id, (set = new Set()));
     set.add(sideOf(source, target));
   }
-  for (const el of changes.erased) drawing.erase(el, release);
-  for (const l of changes.unlinked) drawing.erase(l.el, release);
+  drawing.erase([...changes.erased, ...changes.unlinked.map((l) => l.el)], release);
   const router = new Router(root, drawing);
   const format = placeAll(router, changes.added, (p, where, anchor) => {
     const op = p.op ?? { index: 0, verb: "add" };
@@ -394,7 +396,7 @@ export function drawChanges(
   const notes: string[] = [];
   const linked = new Set(changes.linked.map((l) => l.el));
   for (const l of changes.linked) {
-    const r = router.requirements.find((x) => x.el === l.el);
+    const r = router.byElement.get(l.el);
     if (r === undefined) continue;
     const missing = [r.from, r.to].find((id) => router.rect(id) === undefined);
     if (missing !== undefined) {

@@ -839,6 +839,32 @@ test("K13: repair draws most of a requirements diagram near the cap, the times p
   }
 });
 
+test("K13: one remove takes every input data of a requirements diagram near the cap, the times printed", async (t) => {
+  // a remove reads the requirements and the readers of a variable through indexes made once a batch; it once read
+  // every requirement and every decision's FEEL for each element it took, and the diagram once for each shape
+  const { n, text, bytes } = await nearCap((n) => largeDrd(n, { reads: false }));
+  const ids = Array.from({ length: n }, (_, i) => `InputData_${i}`);
+  const started = performance.now();
+  const out = await gatedApply(text, {
+    notation: "dmn",
+    engine: dmnEngine,
+    runner: new InlineRunner(REGISTRY),
+    task: { kind: "apply", ops: [{ op: "remove", ids }] },
+    path: PATH,
+    lint: "warn",
+    words: KIT_WORDS,
+  });
+  const ms = Math.round(performance.now() - started);
+  t.diagnostic(
+    `K13 ${process.platform}: ${n} decisions and input data, ${bytes} bytes: one remove of ${n} input data: ${ms} ms`,
+  );
+  assert.equal(out.ids.removed.length, n * 2, "each input data with its requirement");
+  assert.ok(!out.text.includes("<inputData"), "every input data gone");
+  assert.deepEqual(undrawnRequirements(out.text), []);
+  const bound = kitBoundOn(40_000);
+  assert.ok(ms < bound, `one remove of ${n} input data: ${ms} ms, the bound is ${bound} ms`);
+});
+
 test("K13: the decision view and the analysis of a requirements diagram of 7,000 decisions stay within their bound", (t) => {
   // the engine reads both before and after every edit; they once looked, for every decision, at every
   // requirement (the view) and every variable (the wiring), and for every variable at every decision (the profiles)

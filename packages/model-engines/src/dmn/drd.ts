@@ -149,3 +149,53 @@ export function decisionReads(decision: DecisionElement, name: string): boolean 
   for (const { text, as } of feelTextsOf(decision)) if (readsVariable(text, as, name)) return true;
   return false;
 }
+
+/** the words of a FEEL text the reader index files a decision under: runs of letters, digits and _ */
+const WORDS = /[\p{L}_][\p{L}\p{N}_]*/gu;
+/** a name's first word, where the name starts with one */
+const FIRST_WORD = /^[\p{L}_][\p{L}\p{N}_]*/u;
+
+/**
+ * The decisions that read a variable, found through the words their FEEL
+ * holds, so a batch that removes many elements reads every decision's FEEL
+ * once, not once for each element. A text that reads a name holds the name's
+ * first word whole: where its parse tree names the variable, the name starts
+ * a token, and where a broken text holds the name as a word (feel.ts
+ * readsVariable), no letter, digit or _ borders it. So the words narrow the
+ * decisions and `decisionReads` decides; a name that does not start with such a
+ * word is looked for in every decision. It holds the texts of the moment it is
+ * made: a batch makes a new one after an op that adds or changes FEEL, and
+ * drops a decision it removes.
+ */
+export class ReaderIndex {
+  readonly #byWord = new Map<string, DecisionElement[]>();
+  readonly #all: DecisionElement[] = [];
+  readonly #gone = new Set<ModdleElement>();
+
+  constructor(root: DefinitionsElement) {
+    for (const el of root.drgElement ?? []) {
+      if (el.$type !== "dmn:Decision") continue;
+      const decision = el as DecisionElement;
+      this.#all.push(decision);
+      const words = new Set<string>();
+      for (const { text } of feelTextsOf(decision)) for (const [word] of text.matchAll(WORDS)) words.add(word);
+      for (const word of words) {
+        let list = this.#byWord.get(word);
+        if (list === undefined) this.#byWord.set(word, (list = []));
+        list.push(decision);
+      }
+    }
+  }
+
+  /** a decision the batch removed: no reader any more */
+  drop(el: ModdleElement): void {
+    this.#gone.add(el);
+  }
+
+  /** the decisions other than `except` whose FEEL reads `name`, in the file's order */
+  readersOf(name: string, except: ModdleElement): DecisionElement[] {
+    const first = FIRST_WORD.exec(name.trim())?.[0];
+    const candidates = first === undefined ? this.#all : (this.#byWord.get(first) ?? []);
+    return candidates.filter((d) => d !== except && !this.#gone.has(d) && decisionReads(d, name));
+  }
+}
