@@ -32,6 +32,8 @@ import {
   InlineRunner,
   type ModelEngine,
 } from "@designiq/model-engines";
+import { EDIT_NOTATIONS } from "@designiq/model-engines/engines";
+import { byExtension } from "@designiq/notations";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 
@@ -770,11 +772,17 @@ test("edit_model, describe_operations and layout_model through an injected engin
   } finally {
     await local.close();
   }
-  // the shipped registry has no Context Map engine yet
-  const plain = await plugin.call("edit_model", { path: CM, ops: [{ op: "title", name: "x" }] });
-  assert.equal(plain.structured?.code, "edit-model/no-engine", "without the toy: no engine");
-  const described = await plugin.call("describe_operations", { notation: "context-map" });
-  assert.equal(described.structured?.engine, false, "without the toy: describe_operations says so");
+  // the shipped registry, whichever engines it holds: an engine exactly for EDIT_NOTATIONS
+  const shipped = [CM, TT, VC, BOARD, DMN].map((path) => ({ path, notation: byExtension(path)!.id }));
+  for (const { notation } of shipped) {
+    const described = await plugin.call("describe_operations", { notation });
+    assert.equal(described.structured?.engine, EDIT_NOTATIONS.includes(notation), `shipped, ${notation}: engine`);
+  }
+  const without = shipped.find(({ notation }) => !EDIT_NOTATIONS.includes(notation));
+  if (without !== undefined) {
+    const plain = await plugin.call("edit_model", { path: without.path, ops: [{ op: "title", name: "x" }] });
+    assert.equal(plain.structured?.code, "edit-model/no-engine", `shipped, ${without.notation}: no engine`);
+  }
 });
 
 test("describe_operations: the BPMN operations from the pinned engine; other notations say what to use", async () => {

@@ -100,7 +100,14 @@ test("insteadOf: an engine notation is edit_model's, with where a person edits i
     if (tool) assert.ok(sentence.endsWith(`a person edits it in its modeler (${tool}).`), `${notation}: its modeler`);
   }
   assert.ok(insteadOf("board", LONGER).endsWith("a person edits it in a text editor."), "a board: a text editor");
-  assert.doesNotMatch(insteadOf("context-map"), /^edit_model/, "today's list: no Context Map engine yet");
+  // today's list, whichever engines it holds: edit_model's exactly for its notations
+  for (const notation of NOTATIONS.map((n) => n.id)) {
+    assert.equal(
+      insteadOf(notation).startsWith("edit_model"),
+      EDIT_NOTATIONS.includes(notation),
+      `${notation}: insteadOf names edit_model exactly when the registry has its engine`,
+    );
+  }
   assert.match(insteadOf("wardley", LONGER), /^edit_text changes it/, "the text lane stays edit_text's");
 });
 
