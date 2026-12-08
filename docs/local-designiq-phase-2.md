@@ -1552,7 +1552,9 @@ read saves with a warning, and the change loop's behaviour step weighs it as it 
 edit. `remove` of a decision, an input data or a knowledge source takes its requirements, those
 on it, its associations, its shape and its edges; one a decision's cells still read is
 `still-read`, naming the element and its readers (the cells go first, in the same batch). A
-business knowledge model and a decision service are `usage`. `set` also takes a DRD element's
+business knowledge model and an element of a decision service are `usage`; a decision service is
+`not-found`, as `remove` takes none. A `remove` line names the associations of text annotations it
+takes along. `set` also takes a DRD element's
 `typeRef` and a knowledge source's `sourceType`. A requirement's id
 (`<kind>Requirement_<from>_<to>`) and a shape's or an edge's appear in no result: a line names a
 requirement by its ends (`zone -> postage`); the gate's `ids` carry the requirement ids for its
@@ -1568,13 +1570,20 @@ route (LayoutConnectionBehavior and DrdLayouter: the information requirements in
 grouped by the side their source lies on, sorted along it, each ending at an equal share of that
 side with a bend 20 before it; the others straight, cut at both boxes), and the requirements into
 a decision a batch joins or parts are routed again (`format`: "re-routed requirement a -> b"). A
-file without DMNDI gets no diagram from an edit, with the note that `layout_model` `repair` draws
-one. `tidy` walks the overlaps apart, moving a box right of what it overlaps, and routes again
-what moved; `redraw` lays out rows by requirement depth (a cycle broken at its smallest id), each
-element centred over what it requires; `repair` draws what has no shape below its first reader and
-every requirement without an edge, moves nothing that has a place, and draws the whole diagram
-where the file has none. The layout modes refuse a file with a decision service (`usage`), which
-this version does not draw.
+new element is placed by what the same batch connects it to, so the catalog's `add` line and the
+skill say to send an `add` and its `connect` in one call (an input data connected in a later call
+stays in the top row, N6). An element the same batch adds and removes is not drawn. A file without
+DMNDI, or one whose diagram draws none of its elements (the validator reads both alike), gets no
+diagram from an edit, with the note that `layout_model` `repair` draws one. `tidy` walks the
+overlaps apart, moving a box right of what it overlaps, and routes again what moved; `redraw` lays
+out rows by requirement depth (a cycle broken at its smallest id), each element centred over what
+it requires; `repair` draws what has no shape below its first reader and every requirement without
+an edge, routes again the edges and the associations' edges that join an element it draws, moves
+nothing that has a place, and draws the whole diagram where the file has none. `redraw` and
+`repair` give a requirement without an id one (`<kind>Requirement_<from>_<to>`; dmn-js gives none
+on import, and an edge names its requirement by id), with a note, and declare the requirements'
+place ids (`req-<n>`) changed for the safety net. The layout modes refuse a file with a decision
+service (`unsupported`, a `model` refusal, 422), which this version does not draw.
 
 K13 (`dmn-drd.test.ts`, 7,332 literal decisions each reading an input data of its own, drawn in
 rows of 100, 7.9 MB) first measured 32 to 46 s per gated DRD op near the cap, over the table's
@@ -1592,6 +1601,21 @@ analysis before and after); the rest is the gate's validator and model graphs on
 `engine-stall.test.ts` gains a `redraw` of such a diagram (G9): 21 s through designIQ local's
 change worker, the longest ping 1.0 s (the decision table's edit beside it: 0.9 s), within the
 2 s bound; the server still reads the outline ids of both texts on its own thread.
+
+The review round found two more costs that grew with the square of the diagram, both in the engine,
+and K13 had timed neither: `repair` of a diagram with most of it to draw looked at every waiting
+element again after each one it drew (327.7 s gated with one pair of 14,575 drawn, 7.6 MB), and
+one `remove` of many elements read every requirement and every decision's FEEL for each (155.0 s
+for 7,381 input data, 7.9 MB). `placeAll` now works from queues (an element waits on its first
+anchor and is looked at again once that is drawn), and a batch keeps what a remove reads (the
+requirements by the element each requires, the associations, the decisions by the words of their
+FEEL) as its ops go; the old and the new code gave the same output on 4,900 random diagrams and
+2,700 random batches. K13 gains both, through `kitBoundOn(40_000)`. On the PR's head, with the
+package's test files running side by side (load about 3): `repair` with one pair drawn 23.5 s,
+with every second pair drawn 17.1 s, the remove of 7,381 input data 9.8 s; the ops above 18.5 to
+24.4 s, the refusals 2.3 and 3.0 s, `redraw` 14.2 s, `tidy` and `repair` with nothing to change
+3.0 and 3.2 s. G9 holds: the `redraw` through the change worker took 21.5 s, the longest ping
+1.1 s.
 
 ### PR 12: phase 2 closes
 

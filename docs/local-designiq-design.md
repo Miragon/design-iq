@@ -1045,10 +1045,12 @@ knowledge sources, `connect` joins two of them with the requirement dmn-js would
 them, `disconnect` and `remove` take requirements away, and an element a decision's cells still
 read is not removed (`dmn-edit/still-read`) until the cells that read it go in the same batch. The
 engine draws what an edit adds in the file's DMNDI as dmn-js would (a row below the element's first
-reader, dmn-js's sizes and its routes, every requirement with its edge) and adds no diagram to a
-file that has none: `layout_model` with `repair` draws it whole. DMN's layout modes are `tidy`,
-`redraw` and `repair`; they refuse a file with a decision service, which this version does not
-draw.
+reader, dmn-js's sizes and its routes, every requirement with its edge), so an element's `add` and
+its `connect` go in one call, and adds no diagram to a file that has none or whose diagram draws
+nothing: `layout_model` with `repair` draws it whole. DMN's layout modes are `tidy`, `redraw` and
+`repair`; `repair` also routes again the edges that join what it draws, and it and `redraw` give a
+requirement without an id one, so its edge can be drawn. They refuse a file with a decision
+service, which this version does not draw.
 
 ### Import
 
