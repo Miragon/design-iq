@@ -272,6 +272,8 @@ const FIXTURES: KitFixture[] = [
   ...INLINE_FIXTURES,
   { name: "foreign", text: FOREIGN, canonical: false, foreign: true },
   { name: "no DMNDI", text: NO_DI, canonical: false },
+  // section 7's table: the outline-leak file is a fixture too, not only K9's canaried text
+  { name: "outline-leak", text: LEAK, canonical: false, foreign: true },
 ];
 
 // ── the hooks only DMN answers ─────────────────────────────────────────────
