@@ -11,11 +11,11 @@
  * Nothing else moves: relationships store no geometry.
  *
  * And the two layout modes: `tidy` pushes overlapping contexts apart to the
- * right, in reading order; `redraw` lays the map out anew in layers by upstream
- * depth, left to right, partners in one layer. Every context that moved is named
- * in a format line, in words and ids cut as the outline cuts them, never a
- * number of the file; so is one whose position or size the write rounds (the
- * format keeps two decimals).
+ * right, in reading order, at most 50 moves a context; `redraw` lays the map out
+ * anew in layers by upstream depth, left to right, partners in one layer. Every
+ * context that moved is named in a format line, in words and ids cut as the
+ * outline cuts them, never a number of the file; so is one whose position or
+ * size the write rounds (the format keeps two decimals).
  */
 import {
   type BoundedContext,
@@ -29,11 +29,12 @@ import {
   beside,
   blocker,
   type Rect,
-  RectIndex,
   type Side,
   SIDE_WORDS,
   type Size,
   sweep,
+  TIDY_MOVES,
+  walkApart,
   within,
 } from "../kit/geometry.ts";
 import { cut, opAt, whole } from "../kit/report.ts";
@@ -238,20 +239,21 @@ const byReadingOrder = (a: BoundedContext, b: BoundedContext): number =>
 
 /**
  * tidy: in reading order, a context that overlaps one already kept goes right
- * past it until it overlaps none; one that would go past the map's bounds is
- * `no-room`, and the caller moves it with an op first (`words`: the host's tools)
+ * past it until it overlaps none, on the kit's walk (walkApart): at most
+ * TIDY_MOVES moves a context (3.5's bound on a sweep), and a pile is taken apart
+ * in one step a context. One that still overlaps after them, or would go past
+ * the map's bounds, is `no-room`, and the caller moves it with an op first
+ * (`words`: the host's tools).
  */
 export function tidy(doc: CmDocument, words: ToolWords): string[] {
-  const kept = new RectIndex<BoundedContext>();
-  const format: string[] = [];
-  for (const c of [...doc.contexts].sort(byReadingOrder)) {
-    let first: string | undefined;
-    for (;;) {
-      const hit = kept.first(rectOf(c))?.value;
-      if (hit === undefined) break;
-      first ??= hit.id;
-      c.position = { x: Math.round(hit.position.x + hit.size.width + GAP), y: c.position.y };
-      if (!within(rectOf(c), BOUND)) {
+  const walked = walkApart([...doc.contexts].sort(byReadingOrder), {
+    rectOf,
+    put: (c, r) => {
+      c.position = { x: r.x, y: r.y };
+    },
+    move: (c, at, hit) => {
+      const to = { ...at, x: Math.round(hit.position.x + hit.size.width + GAP) };
+      if (!within(to, BOUND)) {
         throw new EngineRefusal(
           "no-room",
           `tidy: no room right of ${cut(hit.id)} for ${cut(c.id)} inside the map's bounds; move ${cut(c.id)} ` +
@@ -260,11 +262,18 @@ export function tidy(doc: CmDocument, words: ToolWords): string[] {
           { ids: [cut(c.id), cut(hit.id)] },
         );
       }
-    }
-    if (first !== undefined) format.push(`moved ${cut(c.id)} right, off its overlap with ${cut(first)}`);
-    kept.add(rectOf(c), c);
-  }
-  return format;
+      return { to, ways: 0 };
+    },
+    stuck: (c, hit) =>
+      new EngineRefusal(
+        "no-room",
+        `tidy: ${cut(c.id)} still overlaps ${cut(hit.id)} after ${TIDY_MOVES} moves right; move ${cut(c.id)} ` +
+          `with ${words.edit} (below or above a neighbour), then tidy again`,
+        "model",
+        { ids: [cut(c.id), cut(hit.id)] },
+      ),
+  });
+  return walked.map(({ item, first }) => `moved ${cut(item.id)} right, off its overlap with ${cut(first.id)}`);
 }
 
 /**
