@@ -8,13 +8,17 @@
  * them: on a schema model of its own it would write a map by other patterns
  * and roles than the canvas draws. Read from the lockfile, whatever apps/web
  * declares itself.
- * The model engines designIQ local edits a Context Map with
+ * The model engines designIQ local edits a Context Map or a Value Chain with
  * (@designiq/model-engines/engines) read and write it with the same schema model,
  * on the zod that schema model resolves: an engine on another one would write a
  * file the canvas reads differently (docs/local-designiq-phase-2.md, "Exact pins").
  * The model engines (@designiq/model-engines) read and write a decision with
  * dmn-moddle, so they pin the one dmn-js reads it with (through dmn-js-shared),
  * and check its FEEL cells with the feelin the decision analysis reads them with.
+ * The Value Chain engine routes a connection as the renderer's layouter does,
+ * which crops it at a shape with diagram-js's path-intersection: the engine pins
+ * the path-intersection that diagram-js resolves, or a route it writes would
+ * differ from the canvas's by a pixel where the two intersect a curve differently.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -66,7 +70,10 @@ test("apps/web's @miragon/context-maps-cml writes CML from the schema model its 
 });
 
 /** the schema models an engine of @designiq/model-engines reads and writes its notation with, and their renderers */
-const ENGINE_SCHEMA_MODELS = [["@miragon/context-maps-renderer", "@miragon/context-maps-schema-model"]] as const;
+const ENGINE_SCHEMA_MODELS = [
+  ["@miragon/context-maps-renderer", "@miragon/context-maps-schema-model"],
+  ["@miragon/value-chain-renderer", "@miragon/value-chain-schema-model"],
+] as const;
 
 /** the zod a schema model's snapshot resolves, as the lockfile has it */
 function zodOf(schemaModel: string, version: string): string {
@@ -98,4 +105,19 @@ test("@designiq/model-engines pins the dmn-moddle that apps/web's dmn-js reads a
 test("@designiq/model-engines checks FEEL cells with the feelin @designiq/decisions analyses them with", () => {
   assert.match(decisions.dependencies["feelin"] ?? "", /^\d+\.\d+\.\d+$/, "an exact pin");
   assert.equal(engines.dependencies["feelin"], decisions.dependencies["feelin"]);
+});
+
+test("the model engines pin the path-intersection that the diagram-js of apps/web's value-chain-renderer crops with", () => {
+  const renderer = "@miragon/value-chain-renderer";
+  const resolved = lock.importers["apps/web"]?.dependencies?.[renderer]?.version;
+  assert.ok(resolved, `apps/web resolves ${renderer}`);
+  const diagramJs = bare(lock.snapshots[`${renderer}@${resolved}`]?.dependencies?.["diagram-js"]);
+  assert.ok(diagramJs, `${renderer} resolves diagram-js`);
+  const version = bare(lock.snapshots[`diagram-js@${diagramJs}`]?.dependencies?.["path-intersection"]);
+  assert.ok(version, `diagram-js ${diagramJs} depends on path-intersection`);
+  assert.equal(
+    engines.dependencies["path-intersection"],
+    version,
+    "@designiq/model-engines pins path-intersection exactly",
+  );
 });
