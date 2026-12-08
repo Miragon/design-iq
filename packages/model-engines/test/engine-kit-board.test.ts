@@ -682,6 +682,8 @@ test("usage: a key the op does not take, a coordinate, a reference of the wrong 
     [SMALL, [{ op: "ungroup", id: "n_a" }], "op 0 (ungroup): n_a is a note; ungroup takes a group"],
     [NESTED, [{ op: "group", ids: ["n_free", "n_deep"], name: "Mixed" }], "op 0 (group): n_deep lies in n_inner"],
     [SMALL, [{ op: "add", kind: "note", text: "x", id: "__proto__" }], "op 0 (add): the id __proto__ is reserved"],
+    [SMALL, [{ op: "add", kind: "note", text: "x", id: "$n" }], 'op 0 (add): the id $n starts with "$"'],
+    [SMALL, [{ op: "add", kind: "note", text: "x", id: "  " }], "op 0 (add): the id is blank"],
   ];
   for (const [text, ops, start] of cases) {
     const e = await refusal(text, ops);

@@ -23,6 +23,7 @@ import { EngineRefusal, type ToolWords } from "../core/contract.ts";
 import { type AddressSpace, type Named, resolve } from "../kit/address.ts";
 import type { Rect, Size } from "../kit/geometry.ts";
 import { overlaps } from "../kit/geometry.ts";
+import { explicitIdProblem } from "../kit/ids.ts";
 import type { ParsedOp } from "../kit/ops.ts";
 import { cut, idList, joinWords, opAt, quoted, whole } from "../kit/report.ts";
 import { type BoardDoc, firstLine, typeWord } from "./doc.ts";
@@ -212,8 +213,10 @@ export class BoardBatch implements AddressSpace<Named> {
 
   readonly #isTaken = (id: string): boolean => this.#taken.has(id);
 
-  /** an explicit id: free, and not the one the board's format refuses */
+  /** an explicit id: one a later op can name, free, and not the one the board's format refuses */
   #explicitId(op: ParsedOp, id: string): string {
+    const problem = explicitIdProblem(id);
+    if (problem !== undefined) throw this.#usage(op, problem);
     if (isReservedId(id)) throw this.#usage(op, `the id ${cut(id)} is reserved by the board's format`);
     if (this.#taken.has(id)) {
       throw new EngineRefusal(

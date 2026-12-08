@@ -30,6 +30,7 @@ import {
 import { EngineRefusal } from "../core/contract.ts";
 import { type AddressSpace, type Named, resolve } from "../kit/address.ts";
 import type { Side } from "../kit/geometry.ts";
+import { explicitIdProblem } from "../kit/ids.ts";
 import type { ParsedOp } from "../kit/ops.ts";
 import { cut, joinWords, opAt, quoted } from "../kit/report.ts";
 import { endsOf, interactionSize, pairKey, sameEnds } from "./arrange.ts";
@@ -225,8 +226,10 @@ export class TopologyBatch implements AddressSpace<Named> {
     this.out.aliases[as] = cut(id);
   }
 
-  /** an explicit id: free, not reserved by the canvas, and no annotation connector's (nor its own connector's taken) */
+  /** an explicit id: one a later op can name, free, not reserved by the canvas, and no annotation connector's (nor its own connector's taken) */
   #explicitId(op: ParsedOp, id: string, annotation: boolean): string {
+    const problem = explicitIdProblem(id);
+    if (problem !== undefined) throw this.#usage(op, problem);
     if (reservedId(id)) throw this.#usage(op, `the id ${cut(id)} is reserved by the modeler`);
     const connector = connectorOf(id, (x) => this.#elements.get(x)?.kind === "annotation");
     if (connector !== undefined) {

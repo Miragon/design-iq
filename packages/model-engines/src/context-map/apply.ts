@@ -19,6 +19,7 @@ import {
 
 import { EngineRefusal } from "../core/contract.ts";
 import { type AddressSpace, type Named, resolve } from "../kit/address.ts";
+import { explicitIdProblem } from "../kit/ids.ts";
 import type { ParsedOp } from "../kit/ops.ts";
 import { cut, joinWords, opAt, quoted } from "../kit/report.ts";
 import { contextId, relationshipId } from "./ids.ts";
@@ -170,8 +171,12 @@ export class MapBatch implements AddressSpace<Named> {
     this.out.aliases[as] = cut(id);
   }
 
-  /** an explicit id: free and not reserved by the canvas */
+  /** an explicit id: one a later op can name, free and not reserved by the canvas */
   #explicitId(op: ParsedOp, id: string): string {
+    const problem = explicitIdProblem(id);
+    if (problem !== undefined) {
+      throw new EngineRefusal("usage", `${opAt(op.index, op.verb)}: ${problem}`, "usage", { op: op.index });
+    }
     if (isReservedId(id)) {
       throw new EngineRefusal(
         "usage",

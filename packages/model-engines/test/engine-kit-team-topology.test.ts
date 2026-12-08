@@ -871,6 +871,25 @@ test("ids: team_, int_, flow_ and ann_ from names and ends, a collision numbered
   assert.deepEqual(derived.ids.created, ["ann_fraud_2"], "the next id whose connector's id is free");
   const explicit = await apply(SAMPLE, [{ op: "add", kind: "enabling", name: "A", id: "team_mine" }]);
   assert.deepEqual(explicit.ids.created, ["team_mine"]);
+  // an id no later op could name: one a reference reads as an alias, one that is blank in a line
+  const unnamable: [Ops, RegExp][] = [
+    [[{ op: "add", kind: "enabling", name: "A", id: "$x" }], /^op 0 \(add\): the id \$x starts with "\$"/],
+    [[{ op: "add", kind: "annotation", text: "A", on: "team_fraud", id: "$x" }], /^op 0 \(add\): the id \$x starts/],
+    [[{ op: "add", kind: "flow", name: "A", id: " " }], /^op 0 \(add\): the id is blank/],
+    [[{ op: "add", kind: "enabling", name: "A", id: "\u0000\t" }], /^op 0 \(add\): the id is blank/],
+    [
+      [
+        { op: "remove", ids: ["int_checkout_fraud"] },
+        { op: "connect", mode: "collaboration", between: ["team_checkout", "team_fraud"], id: "$i" },
+      ],
+      /^op 1 \(connect\): the id \$i starts with "\$"/,
+    ],
+  ];
+  for (const [ops, words] of unnamable) {
+    const e = await refusal(SAMPLE, ops);
+    assert.equal(e.code, "team-topology-edit/usage", `${String(words)}: usage`);
+    assert.match(e.message, words);
+  }
 });
 
 test("set, retype, move, remove and title: what each changes, in lines of ids, kinds, names and keys", async () => {
