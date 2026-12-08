@@ -1029,8 +1029,61 @@ test("redraw: the detected arrangement, ordered so every pair faces; ride-hailin
   const at = boxes(doc);
   assert.deepEqual(at.get("team_fraud"), { x: 860, y: 175, width: 170, height: 150 }, "60 right of the columns");
   assert.deepEqual(at.get("team_discovery"), boxes(parsed(SAMPLE)).get("team_discovery"));
-  assert.ok((out.report.format ?? []).includes("redrew team_fraud right of the stream-aligned teams"));
+  assert.deepEqual(out.report.format, [
+    "redrew team_fraud right of the stream-aligned teams",
+    "redrew flow_main above the teams",
+    "re-seated int_checkout_fraud on team_checkout and team_fraud",
+    "moved ann_fraud_handover with int_checkout_fraud",
+  ]);
+  assert.deepEqual(at.get("int_checkout_fraud"), { x: 774, y: 214, width: 112, height: 72 }, "on its seat again");
+  assert.deepEqual(at.get("ann_fraud_handover"), { x: 825, y: 350, width: 200, height: 64 }, "with what it is on");
+  assert.deepEqual(at.get("flow_main"), { x: 60, y: 40, width: 980, height: 56 }, "54 above the teams");
   assertNamed("redraw on sample.tt", parsed(SAMPLE), doc, out.report.format ?? []);
+});
+
+test("redraw orders the lanes by partner: the one a platform serves goes last; a note a team would cover is swept off it", async () => {
+  // lanes at x 220: team_a over the narrower team_b; the platform serves team_a past team_b's end, across a corridor
+  const lanes = parsed(
+    topology(
+      [
+        { id: "team_a", type: "stream-aligned", x: 220, y: 150, width: 600 },
+        { id: "team_b", type: "stream-aligned", x: 220, y: 276, width: 300 },
+        { id: "team_platform", type: "platform", x: 600, y: 426, width: 220 },
+      ],
+      [{ id: "int_pa", mode: "x-as-a-service", x: 666, y: 297 }],
+    ),
+  );
+  lanes.annotations.push({
+    id: "ann_note",
+    text: "A note",
+    position: { x: 300, y: 300 },
+    size: { width: 200, height: 64 },
+  });
+  const text = serializeDocument(lanes);
+  assert.equal(arrangementOf(lanes.nodes).orientation, "lanes");
+  assert.equal(endsOf(lanes).get("int_pa")?.seating, "corridor");
+  assert.deepEqual(pairs(lanes), new Map([["int_pa", "team_a|team_platform"]]));
+  const out = await layout(text, "redraw");
+  assert.deepEqual(out.report.format, [
+    "redrew team_b as lane 1",
+    "redrew team_a as lane 2",
+    "redrew team_platform below the stream-aligned teams",
+    "re-seated int_pa on team_a and team_platform",
+    "moved ann_note down, off its overlap with team_a",
+  ]);
+  const doc = parsed(out.text);
+  const at = boxes(doc);
+  assert.deepEqual(at.get("team_b"), { x: 220, y: 150, width: 300, height: 96 }, "first: no platform serves it");
+  assert.deepEqual(at.get("team_a"), { x: 220, y: 276, width: 600, height: 96 }, "last, over the platform");
+  assert.deepEqual(at.get("team_platform"), { x: 220, y: 426, width: 220, height: 130 }, "54 below the lanes");
+  assert.equal(endsOf(doc).get("int_pa")?.seating, "seated", "seated on its pair now");
+  assert.deepEqual(pairs(doc), pairs(lanes), "every pair kept");
+  const note = at.get("ann_note")!;
+  assert.ok(
+    [...at].every(([id, box]) => id === "ann_note" || apart(note, box)),
+    "the note covers nothing after the redraw",
+  );
+  assertNamed("redraw in lanes", lanes, doc, out.report.format ?? []);
 });
 
 test("redraw refuses naming the pairs it cannot seat in the arrangement", async () => {
