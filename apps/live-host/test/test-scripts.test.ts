@@ -235,6 +235,56 @@ test(
   },
 );
 
+test("a worker thread a test starts runs as in production: no exit guard and no test harness of its own", () => {
+  const dir = tempDir("designiq-runner-worker-");
+  // a worker from a file, as the BPMN engine's: it loads the preloads of its parent's execArgv
+  writeFileSync(
+    join(dir, "worker.mjs"),
+    `import { parentPort } from "node:worker_threads";
+
+parentPort.postMessage(["beforeExit", "uncaughtException", "unhandledRejection"].map((e) => \`\${e} \${process.listenerCount(e)}\`));
+`,
+  );
+  writeFileSync(
+    join(dir, "worker.test.mjs"),
+    `import assert from "node:assert/strict";
+import { test } from "node:test";
+import { Worker } from "node:worker_threads";
+
+test("the worker's process events have no listener", async () => {
+  const worker = new Worker(new URL("./worker.mjs", import.meta.url));
+  const [listeners] = await Promise.all([
+    new Promise((done) => worker.once("message", done)),
+    new Promise((done) => worker.once("exit", done)),
+  ]);
+  assert.deepEqual(listeners, ["beforeExit 0", "uncaughtException 0", "unhandledRejection 0"]);
+});
+`,
+  );
+  const run = spawnSync(process.execPath, [...runnerArgs(), "worker.test.mjs"], {
+    cwd: dir,
+    env: runnerEnv(),
+    encoding: "utf8",
+    timeout: 60_000,
+  });
+  const out = `${run.stdout}${run.stderr}`;
+  assert.match(out, /^✔ the worker's process events have no listener \(/m, "node:test listens to none of them");
+  assert.equal(run.status, 0, "the run passes");
+  // run without the runner, the file prints one summary: its own, none for the worker
+  const direct = spawnSync(
+    process.execPath,
+    [
+      "--import",
+      pathToFileURL(join(REPO, "scripts/test-exit-guard.mjs")).href,
+      "--test-reporter=spec",
+      "worker.test.mjs",
+    ],
+    { cwd: dir, env: runnerEnv(), encoding: "utf8", timeout: 60_000 },
+  );
+  assert.deepEqual(direct.stdout.match(/^ℹ tests \d+$/gm), ["ℹ tests 1"], "one summary");
+  assert.equal(direct.status, 0);
+});
+
 test("a test file whose process something keeps alive after its last test fails the run, naming what holds it", () => {
   const dir = tempDir("designiq-runner-open-");
   writeFileSync(
