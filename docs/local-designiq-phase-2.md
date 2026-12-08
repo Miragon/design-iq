@@ -798,6 +798,13 @@ accept   failing*[case names]
   so the validator's decisions gate and the content repo's CI fail until a person updates the case
   in the decision modeler's Checks panel. Claude never writes an expected value, and the
   instructions say that Claude sends `accept` only after a dry run and the user's yes (E10).
+- **The save gate's line (as built, after the user's check N6.1):** the store's save gate runs
+  `checkModel` without the decision gate, so a decision's answer said "warnings the change added"
+  with an analysis WARN and "save gate: 0 errors, 0 warnings" below it, while `validate` reported
+  the WARN. The answer's gate line now names what it leaves out, "save gate (without the decision
+  analysis and the test cases, which validate adds)", and `save.validateAdds` says the same
+  (`VALIDATE_ADDS`, `apps/local/src/application/validate.ts`). The added WARN stays the engine's
+  line and is counted once; nothing runs the analysis again, and the gate refuses nothing new.
 - **As built (PR 10):** the step is `core/behaviour.ts`, run by the dispatch inside an edit's
   attempt after the gate (a layout has none), so an edit and its dry run refuse alike and a case
   a co-editor's change turns red on a re-applied attempt is a conflict. `BehaviourDiff` is

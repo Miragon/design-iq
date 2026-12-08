@@ -12,7 +12,8 @@
  * without an edit here.
  *
  * Model-visible: what changed (derived elements, edges, sections; the engine's
- * change lines), the save's sanitized findings, the new version and the folder it
+ * change lines), the save's sanitized findings (for a decision with what validate
+ * adds to the save gate, which their count leaves out), the new version and the folder it
  * acted on (folderLine). Never the file's text, before or after. Every write goes through the write path: path gate, lock,
  * compare-and-set, the save gate with lint "block" unless the caller says "warn".
  */
@@ -113,12 +114,18 @@ function listed(heading: string, items: readonly string[]): string[] {
   return items.length > 0 ? [`${heading}:`, ...items.map((i) => `- ${i}`)] : [];
 }
 
-/** the save gate's findings as lines */
-function saveLines(save: { warnings: readonly string[]; errors?: readonly string[] } | undefined): string[] {
+/**
+ * the save gate's findings as lines; its first names what validate checks besides
+ * (a decision's analysis and test cases), which its count leaves out
+ */
+function saveLines(
+  save: { warnings: readonly string[]; errors?: readonly string[]; validateAdds?: string } | undefined,
+): string[] {
   if (save === undefined) return [];
   const errors = save.errors ?? [];
+  const without = save.validateAdds !== undefined ? ` (without ${save.validateAdds}, which validate adds)` : "";
   return [
-    `save gate: ${count(errors.length, "error")}, ${count(save.warnings.length, "warning")}`,
+    `save gate${without}: ${count(errors.length, "error")}, ${count(save.warnings.length, "warning")}`,
     ...[...errors, ...save.warnings].map((l) => `- ${l}`),
   ];
 }

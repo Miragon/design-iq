@@ -21,6 +21,17 @@ import type { RepoContext } from "./context.ts";
 import { loadDecisions } from "./decisions.ts";
 import { eachOnce, readerOf } from "./outline-ids.ts";
 
+/**
+ * What validate checks of a model beyond the save gate, by notation, in words: the
+ * save gate runs the platform validator alone (checkModel), and validate adds the
+ * decision gate of a .dmn (decisionGate below: its analysis and its test cases). An
+ * edit's answer names it on the save gate's line (mcp/edit-tools.ts), so that line's
+ * count is not read as validate's.
+ */
+export const VALIDATE_ADDS: Readonly<Partial<Record<string, string>>> = {
+  dmn: "the decision analysis and the test cases",
+};
+
 export interface ValidateResult {
   /** the root id */
   repo: string;

@@ -18,7 +18,10 @@
  * text after it is the one the loop hands the save gate), read where
  * outline-ids.ts reads them: off the server's thread for a large text, while the
  * attempt and the save run. An engine refusal (an exposed AppError) becomes a
- * Refusal with the same treatment.
+ * Refusal with the same treatment. The save gate's findings name what validate
+ * checks besides (validate.ts VALIDATE_ADDS: a decision's analysis and test
+ * cases), which their count leaves out: a warning of the decision analysis that
+ * the change added is in the report's warnings, never in the gate's count.
  */
 import { AppError } from "@designiq/http-kit";
 import {
@@ -51,6 +54,7 @@ import { Refusal } from "../domain/refusal.ts";
 import type { RepoContext } from "./context.ts";
 import { modelEditIo } from "./model-io.ts";
 import { eachOnce, readerOf } from "./outline-ids.ts";
+import { VALIDATE_ADDS } from "./validate.ts";
 
 export { MAX_ATTEMPTS };
 
@@ -165,8 +169,11 @@ export type ChangeAnswer =
       tests?: string[];
       /** BPMN only: the layout score after the change, and before it */
       layout?: { score: number; before?: number };
-      /** the save gate's findings on the whole file, sanitized */
-      save?: { warnings: string[]; errors?: string[] };
+      /**
+       * the save gate's findings on the whole file, sanitized; `validateAdds`: what validate checks besides
+       * (VALIDATE_ADDS: a decision's analysis and test cases), which the gate's count leaves out
+       */
+      save?: { warnings: string[]; errors?: string[]; validateAdds?: string };
     }
   | { ok: false; conflict: true; path: string; attempts: number; message: string };
 
@@ -175,6 +182,7 @@ function answerOf(path: string, notation: string, out: ModelEditResult, ids: Rea
   const words = (text: string): string => wordsOf(text, ids);
   if (!out.ok) return { ok: false, conflict: true, path, attempts: out.attempts, message: words(out.message) };
   const c = out.change;
+  const validateAdds = VALIDATE_ADDS[notation];
   return fitLists({
     ok: true,
     path: out.path,
@@ -201,6 +209,7 @@ function answerOf(path: string, notation: string, out: ModelEditResult, ids: Rea
           save: {
             warnings: out.save.warnings.map(words),
             ...(out.save.errors?.length ? { errors: out.save.errors.map(words) } : {}),
+            ...(validateAdds !== undefined ? { validateAdds } : {}),
           },
         }
       : {}),
