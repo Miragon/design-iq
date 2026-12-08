@@ -1034,6 +1034,14 @@ test("tidy: a context takes on only the walk of one of its size, so a smaller on
   ]);
 });
 
+/**
+ * tidy's no-room for the context `stuck` of pileOf that still overlaps the context `hit` after 50 moves: move it,
+ * or redraw the map, which takes a pile apart in one call
+ */
+const stuckAfter50 = (stuck: number, hit: number): string =>
+  `tidy: ${pileId(stuck)} still overlaps ${pileId(hit)} after 50 moves right; move ${pileId(stuck)} with edit_model ` +
+  "(below or above a neighbour), then tidy again, or lay the whole map out anew with layout_model in mode redraw";
+
 test("tidy moves a context at most 50 times: one that still overlaps is no-room", async () => {
   // every context 1 below the one before: each overlaps every one before it, one after another
   const column = (n: number): string => pileOf(n, (i) => ({ x: 40, y: 40 + i }));
@@ -1041,16 +1049,14 @@ test("tidy moves a context at most 50 times: one that still overlaps is no-room"
     const e = await tidyRefusal(column(60), lint);
     assert.equal(e.code, "context-map-edit/no-room", `lint ${lint}`);
     assert.equal(e.status, 422, `lint ${lint}`);
-    assert.equal(
-      e.message,
-      `tidy: ${pileId(51)} still overlaps ${pileId(50)} after 50 moves right; move ${pileId(51)} with edit_model ` +
-        "(below or above a neighbour), then tidy again",
-      `lint ${lint}`,
-    );
+    assert.equal(e.message, stuckAfter50(51, 50), `lint ${lint}`);
   }
   // one context fewer: the last moves 50 times, right of the 50 before it
   const fifty = parsed((await gate(SUBJECT, column(51), { kind: "layout", mode: "tidy" })).text);
   assert.deepEqual(fifty.contexts.at(-1)!.position, { x: 40 + 250 * 50, y: 90 });
+  // the refusal's other way: redraw takes the column apart in one call, so tidy then finds nothing to move
+  const redrawn = await gate(SUBJECT, column(60), { kind: "layout", mode: "redraw" });
+  assert.equal((await gate(SUBJECT, redrawn.text, { kind: "layout", mode: "tidy" })).unchanged, true);
 });
 
 /** a pile near the size cap: as many contexts as fit in 95 % of it */
@@ -1089,8 +1095,7 @@ test("K13: tidy on a pile near the cap, one gated attempt each", async (t) => {
       "a tight slant, every context 1 right of the one before",
       (i: number) => ({ x: 40 + i, y: 40 }),
       DEFAULT_SIZE,
-      `tidy: ${pileId(200)} still overlaps ${pileId(101)} after 50 moves right; move ${pileId(200)} with ` +
-        "edit_model (below or above a neighbour), then tidy again",
+      stuckAfter50(200, 101),
     ],
     ["every context at one spot, each 1 by 1", () => ({ x: 40, y: 40 }), { width: 1, height: 1 }, pastTheBound(19_608)],
   ] as const) {

@@ -243,7 +243,9 @@ const byReadingOrder = (a: BoundedContext, b: BoundedContext): number =>
  * TIDY_MOVES moves a context (3.5's bound on a sweep), and a pile is taken apart
  * in one step a context. One that still overlaps after them, or would go past
  * the map's bounds, is `no-room`, and the caller moves it with an op first
- * (`words`: the host's tools).
+ * (`words`: the host's tools). One still overlapping after its moves sits in a
+ * pile too tight for tidy: its refusal offers redraw too, which lays such a map
+ * out in one call.
  */
 export function tidy(doc: CmDocument, words: ToolWords): string[] {
   const walked = walkApart([...doc.contexts].sort(byReadingOrder), {
@@ -270,7 +272,8 @@ export function tidy(doc: CmDocument, words: ToolWords): string[] {
       new EngineRefusal(
         "no-room",
         `tidy: ${cut(c.id)} still overlaps ${cut(hit.id)} after ${TIDY_MOVES} moves right; move ${cut(c.id)} ` +
-          `with ${words.edit} (below or above a neighbour), then tidy again`,
+          `with ${words.edit} (below or above a neighbour), then tidy again, or lay the whole map out anew with ` +
+          `${words.layout} in mode redraw`,
         "model",
         { ids: [cut(c.id), cut(hit.id)] },
       ),
