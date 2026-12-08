@@ -111,7 +111,8 @@ A model file is a file with a registered extension in the models folder that the
   changes itself. A board's arrangement is its author's: it has no `redraw`, and `repair` turns
   its arrows to the sides their ends face.
 - A board shows a model of this repository by its path; a board or a Markdown document cannot
-  be shown on one, and an image is not added with `edit_model`.
+  be shown on one, groups do not nest (as on the canvas), and an image is not added with
+  `edit_model`.
 - `create_model(path, title)` makes a new model of any notation from a template.
 - DMN: `simulate_decision`, `analyze_decision` and `run_decision_tests` read and try a decision.
 - After any change, run `validate` and fix its errors first.

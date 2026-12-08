@@ -8,10 +8,14 @@
  *
  * A model node's file is a model of the repository (files.ts, EngineContext.refs).
  * A group holds its members' boxes relative to its own; grouping, ungrouping and
- * removing a group keep every member where it is on the board. Elements the
- * outline does not show (a kind the board does not know, an arrow without its
- * ends) are never named, changed or removed; their ids stay taken, and so do the
- * ids an element names (a parent, an arrow's ends) that no element has.
+ * removing a group keep every member where it is on the board. Groups do not
+ * nest, as on the canvas (board-renderer's actions never put a group into a
+ * group): no op puts a group into one or a new group around one or around nodes
+ * that lie in one; a board written by hand that nests them is read, changed and
+ * laid out as it is. Elements the outline does not show (a kind the board does
+ * not know, an arrow without its ends) are never named, changed or removed; their
+ * ids stay taken, and so do the ids an element names (a parent, an arrow's ends)
+ * that no element has.
  */
 import type { RefContext } from "@designiq/content-core";
 
@@ -64,6 +68,9 @@ const TYPE_OF: Readonly<Record<"model" | "note" | "group", "model" | "text" | "g
   note: "text",
   group: "group",
 };
+
+/** the canvas's rule a refusal names: board-renderer's actions never put a group into a group */
+const NO_NESTING = "groups do not nest on a board's canvas";
 
 /** where an op places or moves a node */
 type Where =
@@ -147,6 +154,32 @@ export class BoardBatch implements AddressSpace<Named> {
     if (!this.doc.isGroup(id))
       throw this.#usage(op, `${cut(id)} is ${withArticle(this.doc.kindWord(id))}; ${does}`, [id]);
     return id;
+  }
+
+  /**
+   * A group placed by `where` stays on the board: `in` a group, or beside a node
+   * that lies in one, would nest it, which the canvas never does. `moved`: the
+   * group of a move (its name in the refusal), undefined for a new one.
+   */
+  #notNested(op: ParsedOp, where: Where, moved?: string): void {
+    if (where.kind === "in") {
+      throw this.#usage(
+        op,
+        moved === undefined
+          ? `a group goes on the board, not into ${cut(where.group)}, and ${NO_NESTING}`
+          : `${cut(moved)} is a group, and ${NO_NESTING}; move it beside a node on the board`,
+        moved === undefined ? [where.group] : [moved],
+      );
+    }
+    if (where.kind === "default" || where.kind === "out") return;
+    const parent = this.doc.parentOf(where.anchor);
+    if (parent !== undefined) {
+      throw this.#usage(
+        op,
+        `${cut(where.anchor)} lies in ${cut(parent)}, and ${NO_NESTING}; name a neighbour on the board`,
+        [where.anchor, parent],
+      );
+    }
   }
 
   #alias(op: ParsedOp, id: string): void {
@@ -336,6 +369,7 @@ export class BoardBatch implements AddressSpace<Named> {
     if (foreign.length > 0)
       throw this.#usage(op, `${withArticle(typeWord(TYPE_OF[kind]))} takes ${keys.takes}, not ${joinWords(foreign)}`);
     const where = this.#where(op, ADD_HINTS) ?? { kind: "default" };
+    if (kind === "group") this.#notNested(op, where);
     const file = kind === "model" ? modelFile(own, this.#refs, { op: op.index, verb: op.verb }) : undefined;
     if (file?.note !== undefined) this.out.notes.push(file.note);
     const id =
@@ -468,18 +502,16 @@ export class BoardBatch implements AddressSpace<Named> {
   #groupAround(op: ParsedOp): void {
     const v = op.value;
     const members = [...new Set((v.ids as string[]).map((ref) => this.#drawn(ref, op, "a group holds nodes")))];
-    const parent = this.doc.parentOf(members[0]!);
-    const elsewhere = members.find((m) => this.doc.parentOf(m) !== parent);
-    if (elsewhere !== undefined) {
-      const place = (m: string): string => {
-        const p = this.doc.parentOf(m);
-        return p === undefined ? "on the board" : `in ${cut(p)}`;
-      };
+    // as on the canvas, a new group lies on the board, around nodes on the board, and holds no group
+    const inner = members.find((m) => this.doc.isGroup(m));
+    if (inner !== undefined) throw this.#usage(op, `${cut(inner)} is a group, and ${NO_NESTING}`, [inner]);
+    const held = members.find((m) => this.doc.parentOf(m) !== undefined);
+    if (held !== undefined) {
+      const holder = this.doc.parentOf(held)!;
       throw this.#usage(
         op,
-        `the nodes lie in different places (${cut(members[0]!)} ${place(members[0]!)}, ${cut(elsewhere)} ` +
-          `${place(elsewhere)}); a group holds nodes of one place`,
-        [members[0]!, elsewhere],
+        `${cut(held)} lies in ${cut(holder)}, and ${NO_NESTING}; take the nodes out of it first (move with out)`,
+        [held, holder],
       );
     }
     const boxes = members.map((m) => this.doc.rect(m));
@@ -489,7 +521,7 @@ export class BoardBatch implements AddressSpace<Named> {
     const bottom = Math.max(...boxes.map((b) => b.y + b.height)) + PAD.side;
     const rect = { x: left, y: top, width: right - left, height: bottom - top };
     const inTheWay = this.doc
-      .childrenOf(parent)
+      .childrenOf(undefined)
       .filter((s) => !members.includes(s) && overlaps(rect, this.doc.rect(s)))
       .sort();
     if (inTheWay.length > 0) {
@@ -509,7 +541,6 @@ export class BoardBatch implements AddressSpace<Named> {
       text: name,
       ...rect,
       z: this.doc.zBehind(),
-      ...(parent !== undefined ? { parent } : {}),
     });
     for (const m of members) {
       const r = this.doc.rect(m);
@@ -551,6 +582,7 @@ export class BoardBatch implements AddressSpace<Named> {
       if (where.kind === "out" && this.doc.parentOf(id) === undefined) {
         throw this.#usage(op, `${cut(id)} lies in no group; out takes a node out of its group`, [id]);
       }
+      if (this.doc.isGroup(id)) this.#notNested(op, where, id);
       const before = this.doc.rect(id);
       const from = this.doc.parentOf(id);
       const size = { width: before.width, height: before.height };

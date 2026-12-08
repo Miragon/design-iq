@@ -588,7 +588,7 @@ test("usage: a key the op does not take, a coordinate, a reference of the wrong 
     [SMALL, [{ op: "move", ids: ["n_a"], rightOf: "n_a" }], "op 0 (move): n_a is not placed next to itself"],
     [SMALL, [{ op: "move", ids: ["e_a_b"], below: "n_a" }], "op 0 (move): e_a_b is an arrow"],
     [SMALL, [{ op: "ungroup", id: "n_a" }], "op 0 (ungroup): n_a is a note; ungroup takes a group"],
-    [NESTED, [{ op: "group", ids: ["n_deep", "n_free"], name: "Mixed" }], "op 0 (group): the nodes lie in"],
+    [NESTED, [{ op: "group", ids: ["n_free", "n_deep"], name: "Mixed" }], "op 0 (group): n_deep lies in n_inner"],
     [SMALL, [{ op: "add", kind: "note", text: "x", id: "__proto__" }], "op 0 (add): the id __proto__ is reserved"],
   ];
   for (const [text, ops, start] of cases) {
@@ -596,6 +596,54 @@ test("usage: a key the op does not take, a coordinate, a reference of the wrong 
     assert.equal(e.code, "board-edit/usage", `${start}: usage`);
     assert.ok(e.message.startsWith(start), `${start}: the message (${e.message})`);
   }
+});
+
+test("groups do not nest, as on the canvas: no op puts a group into a group or a new group around one", async () => {
+  const twoGroups = board({
+    n_g1: group("One", 0, 0, 640, 420),
+    n_g2: group("Two", 1000, 0, 640, 420),
+    n_m: note(32, 64, "Member", { parent: "n_g1" }),
+    n_top: note(0, 600, "Top"),
+  });
+  const nests = ", and groups do not nest on a board's canvas";
+  const cases: [string, Ops, string][] = [
+    [
+      twoGroups,
+      [{ op: "add", kind: "group", name: "Inner", in: "n_g1" }],
+      `op 0 (add): a group goes on the board, not into n_g1${nests}`,
+    ],
+    [
+      twoGroups,
+      [{ op: "add", kind: "group", name: "Inner", rightOf: "n_m" }],
+      `op 0 (add): n_m lies in n_g1${nests}; name a neighbour on the board`,
+    ],
+    [twoGroups, [{ op: "group", ids: ["n_top", "n_g2"], name: "Outer" }], `op 0 (group): n_g2 is a group${nests}`],
+    [
+      twoGroups,
+      [{ op: "group", ids: ["n_m"], name: "Inner" }],
+      `op 0 (group): n_m lies in n_g1${nests}; take the nodes out of it first (move with out)`,
+    ],
+    [
+      twoGroups,
+      [{ op: "move", ids: ["n_g2"], in: "n_g1" }],
+      `op 0 (move): n_g2 is a group${nests}; move it beside a node on the board`,
+    ],
+    [
+      twoGroups,
+      [{ op: "move", ids: ["n_g2"], below: "n_m" }],
+      `op 0 (move): n_m lies in n_g1${nests}; name a neighbour on the board`,
+    ],
+  ];
+  for (const [text, ops, message] of cases) {
+    const e = await refusal(text, ops);
+    assert.equal(e.code, "board-edit/usage", `${message}: usage`);
+    assert.equal(e.message, message);
+  }
+  // a group beside a node on the board, and a node into a group, are no nesting
+  const beside = await apply(twoGroups, [{ op: "move", ids: ["n_g2"], below: "n_top" }]);
+  assert.equal(elementsOf(beside.text).n_g2?.parent, undefined, "the group stays on the board");
+  const into = await apply(twoGroups, [{ op: "move", ids: ["n_top"], in: "n_g2" }]);
+  assert.equal(elementsOf(into.text).n_top?.parent, "n_g2", "a note goes into a group");
 });
 
 test("the board's strict reader takes every text the engine writes: after every op and every layout mode", async () => {

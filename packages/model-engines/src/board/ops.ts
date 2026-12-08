@@ -100,7 +100,7 @@ export const SPECS: readonly OpSpec[] = [
       name: z.string().min(1),
       as: alias.optional(),
     }),
-    doc: "ids* name* as  a group around nodes of one place (32 at the sides, 64 on top), behind every node",
+    doc: "ids* name* as  a group around nodes on the board (32 at the sides, 64 on top), behind every node; groups do not nest",
   },
   {
     op: "ungroup",
