@@ -21,6 +21,7 @@ import {
   type OutlineWire,
 } from "./bpmn/edit.ts";
 import { BpmnEngine } from "./bpmn/engine.ts";
+import type { ModelEditIo } from "./core/change.ts";
 
 export { BpmnEngine };
 
@@ -30,14 +31,22 @@ let shared: BpmnEngine | undefined;
 /** the one BpmnEngine of this process, with the default limits */
 const sharedBpmnEngine = (): BpmnEngine => (shared ??= new BpmnEngine());
 
-/** the io with the shared engine; its methods are called on `io` itself, so an io
- *  whose methods live on a class prototype keeps working (a spread would drop them) */
-function withEngine(io: BpmnEditIo): BpmnEditIo & { engine: BpmnEngine } {
+/**
+ * The io with the shared engine: every method of ModelEditIo forwarded by name,
+ * the optional refs and behaviour when the io has them. Each is called on `io`
+ * itself, so an io whose methods live on a class prototype keeps working (a
+ * spread would drop them).
+ */
+export function withEngine(io: ModelEditIo): ModelEditIo & { engine: BpmnEngine } {
   return {
     read: (path) => io.read(path),
     write: (path, body) => io.write(path, body),
     check: (path, body) => io.check(path, body),
     modelIds: () => io.modelIds(),
+    ...(io.refs ? { refs: () => io.refs!() } : {}),
+    ...(io.behaviour
+      ? { behaviour: (path: string, before: string, after: string) => io.behaviour!(path, before, after) }
+      : {}),
     engine: sharedBpmnEngine(),
   };
 }

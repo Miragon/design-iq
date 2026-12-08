@@ -1,26 +1,22 @@
 /**
  * Semantic BPMN editing on LIVE documents (ADR 0009): an agent sends operations
- * or a layout request instead of the whole XML, and @miragon/bpmn-cli — the
- * editing engine — computes the new XML, diagram included. The ordinary content
- * save (validation + CAS + minimal-diff write) stores it. Because the change is
- * semantic, a document that moved on between the read and the write is no
- * reason to give up: the change is applied again to the current text, up to
- * MAX_ATTEMPTS times — unless the caller pinned a baseVersion.
+ * or a layout request instead of the whole XML, and @miragon/bpmn-cli, the
+ * editing engine, computes the new XML, diagram included. The change loop every
+ * notation shares (core/change.ts) saves it through the ordinary content save and
+ * applies it again to a newer text on a concurrent change.
  *
- * Validation runs twice, on purpose: inside the engine's transaction the
- * platform validator (checkModel, the save gate's own check) refuses a change
- * that ADDS an error; the save then gates the whole document like every other
- * save. A dry run asks the save gate too (checkContent), so it never says ok
- * to a save the gate would refuse.
+ * BPMN's attempt runs the platform validator (checkModel, the save gate's own
+ * check) inside the engine's transaction, which refuses a change that ADDS an
+ * error; the loop's save then gates the whole document like every other save.
  *
  * Adapter implementations are injected (the content read/write/check of the
- * Live Host's application/content.ts), never imported — the use-cases only know
+ * Live Host's application/content.ts), never imported: the use-cases only know
  * the engine and the port they are handed. The engine is handed in too
  * (BpmnEngineRunner): this module starts no thread; ./node binds these
  * use-cases to one shared BpmnEngine.
  */
 import type { PutOutcome, SaveCheck } from "@designiq/content-core";
-import type { ContentWire, PutContentResultWire } from "@designiq/contracts/live-host";
+import type { ContentWire } from "@designiq/contracts/live-host";
 import { AppError } from "@designiq/http-kit";
 import {
   BpmnError,
@@ -35,9 +31,11 @@ import {
 } from "@miragon/bpmn-cli";
 import type { Finding as PlatformFinding } from "@miragon/design-iq-validator";
 
-import type { BpmnEngineRunner, ValidatorContext } from "./tasks.ts";
+import { type Attempt, type AttemptContext, changeModel, type ChangeResult, type ChangeTool } from "../core/change.ts";
+import type { BpmnChangeWire, Lint, ToolWords } from "../core/contract.ts";
+import type { BpmnEngineRunner } from "./tasks.ts";
 
-export type Lint = "block" | "warn";
+export type { BpmnChangeWire };
 
 export interface BpmnEditIo {
   read(path: string): Promise<Pick<ContentWire, "path" | "content" | "baseVersion">>;
@@ -51,9 +49,6 @@ export interface BpmnEditIo {
   modelIds(): Promise<ReadonlyMap<string, ReadonlySet<string>> | undefined>;
 }
 
-/** attempts in all (the first one and the re-applications on a concurrent change) before the tool reports a conflict */
-export const MAX_ATTEMPTS = 3;
-
 export interface ChangeOptions {
   /** compute and report, but do not save */
   dryRun?: boolean;
@@ -65,180 +60,41 @@ export interface ChangeOptions {
   owner?: string;
 }
 
-/** what a change did — the engine's report, never the XML */
-export interface BpmnChangeWire {
-  /** `userTask userTask_packGoods "Pack goods" - after Task_fulfill_order`, in the order of creation */
-  created: string[];
-  /** batch aliases ("as": "$name") → the final id */
-  aliases?: Record<string, string>;
-  /** `sequenceFlow Flow_to_invoice - Task_fulfill_order -> userTask_packGoods (was -> CallActivity_x)` */
-  changed: string[];
-  /** ids the change renamed: old → new (a flow whose id, in element-id-naming's form, named its old ends) */
-  renamed?: Record<string, string>;
-  removed: string[];
-  /** findings the change ADDED (`CODE element: message (hint)`); those the document already had are not repeated */
-  warnings: string[];
-  /** what the engine noted: where a node was spliced in, a re-application */
-  notes: string[];
-  /** what each format op (place, align, color, label, route, space, tidy, compact, order) did to the drawing */
-  format?: string[];
-  /** the layout score after the change, and before it: it counts layout problems (lower is better) */
-  layout: { score: number; before?: number };
-}
+/** a BPMN change's result: the loop's, with the engine's report and layout score */
+export type BpmnEditResult = ChangeResult<BpmnChangeWire>;
 
-export type BpmnEditResult =
-  | {
-      ok: true;
-      /** false on a dry run and when the change left the text as it was */
-      written: boolean;
-      /** the change left the document byte for byte as it was (nothing to save) */
-      unchanged?: true;
-      attempts: number;
-      path: string;
-      /** the document's token after the save (the one the change was computed on, when nothing was written) */
-      baseVersion: string;
-      change: BpmnChangeWire;
-      /** the save's findings for the whole document (save_bpmn_xml's warnings / errors) */
-      save?: Pick<PutContentResultWire, "warnings" | "errors">;
-      /** a dry run */
-      dryRun?: true;
-      /** a dry run: whether the save gate would take the result */
-      wouldSave?: boolean;
-      /** a dry run the save gate would refuse: why */
-      refused?: string;
-    }
-  | { ok: false; conflict: true; attempts: number; message: string };
+/** the Live Host's tool names: BPMN's texts are worded for them, and designIQ local translates them (engine-words.ts) */
+const BPMN_WORDS: ToolWords = {
+  outline: "get_process_outline",
+  edit: "edit_process",
+  operations: "edit_process's description",
+  layout: "layout_process",
+};
 
-/** the tool a change comes from — the refusal tells each how to go on */
-type Tool = "edit" | "layout";
-
-/** One read → compute → CAS write cycle, repeated on a conflict. */
-async function changeLive(
+/** one change on the shared loop: bpmn-cli's result as the loop's attempt, its refusals as `bpmn-edit/<code>` */
+function changeProcess(
   io: BpmnEditIo,
   path: string,
-  tool: Tool,
-  compute: (xml: string, validator: ValidatorContext) => Promise<EditResult>,
+  tool: ChangeTool,
+  compute: (xml: string, validator: AttemptContext) => Promise<EditResult>,
   options: ChangeOptions,
 ): Promise<BpmnEditResult> {
-  const modelIds = await io.modelIds();
-  let current = await io.read(path);
-  if (options.baseVersion !== undefined && options.baseVersion !== current.baseVersion) {
-    return conflict(1, "the document changed since your baseVersion; read it again and send operations for it");
-  }
-  for (let attempt = 1; ; attempt++) {
-    let edit: EditResult;
-    try {
-      edit = await engine(() => compute(current.content, engineOptions(current, modelIds, options)));
-    } catch (e) {
-      // the ops fitted the document the caller read; a co-editor's change made them fail
-      if (attempt > 1 && e instanceof AppError && e.status < 500) {
-        return conflict(
-          attempt,
-          "the document changed while this call ran and your operations no longer apply to it; read it again " +
-            `(get_process_outline) and send operations for the current version. The engine said: ${e.message}`,
-        );
-      }
-      throw e;
-    }
-    const change = changeOf(edit);
-    if (attempt > 1) {
-      change.notes.push(
-        `applied to a newer version of the document (attempt ${attempt}): someone changed it while this call ran`,
-      );
-    }
-    const base = { ok: true as const, attempts: attempt, path: current.path, change };
-    // nothing to save: no verdict to report, like the save itself would not run
-    if (edit.unchanged) {
+  return changeModel(
+    io,
+    path,
+    tool,
+    async (xml, context): Promise<Attempt<BpmnChangeWire>> => {
+      // design-iq's validator is built in the engine's worker from the context (engine-worker.ts)
+      const edit = await engine(() => compute(xml, context));
       return {
-        ...base,
-        written: false,
-        unchanged: true,
-        baseVersion: current.baseVersion,
-        ...(options.dryRun ? { dryRun: true as const } : {}),
+        text: edit.xml,
+        unchanged: edit.unchanged,
+        report: changeOf(edit),
+        preexisting: edit.preexisting.map((f) => `[${f.code}] ${f.message}`),
       };
-    }
-    if (options.dryRun) {
-      const verdict = await io.check(current.path, { content: edit.xml, lint: options.lint });
-      return {
-        ...base,
-        written: false,
-        baseVersion: current.baseVersion,
-        dryRun: true,
-        wouldSave: verdict.ok,
-        ...(verdict.ok
-          ? { save: { warnings: verdict.warnings, ...(verdict.errors ? { errors: verdict.errors } : {}) } }
-          : { refused: refusal(tool, verdict.code, verdict.message, edit) }),
-      };
-    }
-    let out: PutOutcome;
-    try {
-      out = await io.write(current.path, {
-        content: edit.xml,
-        baseVersion: current.baseVersion,
-        lint: options.lint,
-        // the engine re-applies its operations to a newer document itself (or a
-        // pinned call reports it): a line-wise merge must not stand in for that
-        merge: false,
-      });
-    } catch (e) {
-      if (e instanceof AppError && e.code === "content/invalid-model") {
-        // computed on a co-editor's newer version: its errors are not the caller's to repair
-        if (attempt > 1) {
-          return conflict(
-            attempt,
-            "the document changed while this call ran, and the save gate refuses the newer version with your " +
-              "operations applied; read it again (get_process_outline) before you go on. The save gate said: " +
-              e.message,
-          );
-        }
-        throw new AppError("bpmn-edit/invalid-model", refusal(tool, e.code, e.message, edit), {
-          status: 422,
-          expose: true,
-        });
-      }
-      throw e;
-    }
-    if (out.ok) {
-      const { warnings, errors } = out.result;
-      return {
-        ...base,
-        written: true,
-        baseVersion: out.result.baseVersion,
-        save: { warnings, ...(errors ? { errors } : {}) },
-      };
-    }
-    if (options.baseVersion !== undefined || attempt >= MAX_ATTEMPTS) {
-      return conflict(
-        attempt,
-        options.baseVersion !== undefined
-          ? "the document changed since your baseVersion; read it again and send operations for it"
-          : `the document kept changing during ${MAX_ATTEMPTS} attempts; send the same request again`,
-      );
-    }
-    current = { path: out.conflict.path, content: out.conflict.currentContent, baseVersion: out.conflict.baseVersion };
-  }
-}
-
-const conflict = (attempts: number, message: string): BpmnEditResult => ({
-  ok: false,
-  conflict: true,
-  attempts,
-  message,
-});
-
-/**
- * The engine's options for one attempt. The engine reads the platform from the
- * file's namespaces and runs its Camunda checks only on executable processes.
- * It has no copy of the save gate: design-iq's validator is the only check of
- * design-iq's rules inside it.
- */
-function engineOptions(
-  current: { path: string; content: string },
-  modelIds: ReadonlyMap<string, ReadonlySet<string>> | undefined,
-  options: ChangeOptions,
-): ValidatorContext {
-  // design-iq's validator is built in the engine's worker from these (engine-worker.ts)
-  return { path: current.path, modelIds, lint: options.lint ?? "block" };
+    },
+    { ...options, prefix: "bpmn-edit", words: BPMN_WORDS },
+  );
 }
 
 /** `ops`: bpmn-cli's batch (an array of {op, …}); checked by the engine */
@@ -248,12 +104,11 @@ export function editProcess(
   ops: unknown,
   options: ChangeOptions = {},
 ): Promise<BpmnEditResult> {
-  return changeLive(
+  return changeProcess(
     io,
     path,
     "edit",
-    (xml, validator) =>
-      engine(() => io.engine.run({ kind: "apply", xml, ops: ops as Operation[], validator }, options.owner)),
+    (xml, validator) => io.engine.run({ kind: "apply", xml, ops: ops as Operation[], validator }, options.owner),
     options,
   );
 }
@@ -278,7 +133,7 @@ export function layoutProcess(
   if (request.mode === "tidy" && (request.expand?.length || request.collapse?.length)) {
     throw usage("`expand` and `collapse` redraw the diagram: use them with mode 'redraw'");
   }
-  return changeLive(
+  return changeProcess(
     io,
     path,
     "layout",
@@ -436,27 +291,6 @@ function formatLine(f: FormatResult): string {
   ).flatMap(([what, ids]) => (ids?.length ? [`${what} ${ids.join(", ")}`] : []));
   const notes = (f.notes ?? []).map(toolWords);
   return `${f.op} #${f.index}: ${[...parts, ...notes].join("; ") || "nothing to do"}`;
-}
-
-/**
- * Why the save gate refuses the result. With lint "block" it refuses a model
- * with ANY error; the engine already refused errors the change would add, so
- * what is left was in the document before — say so, and how to go on.
- */
-function refusal(tool: Tool, code: string, message: string, edit: EditResult): string {
-  if (code !== "content/invalid-model") return message;
-  const old = edit.preexisting;
-  const listed =
-    old.length > 0
-      ? "the save gate refuses a model with errors (lint 'block'), and the document had these before your change " +
-        `(${tool === "edit" ? "your operations added none" : "the layout added none"}):\n` +
-        old.map((f) => `- [${f.code}] ${f.message}`).join("\n")
-      : message;
-  const repair =
-    tool === "edit"
-      ? "Repair them in the same call (add the operations that fix them)"
-      : "Repair them first (edit_process)";
-  return `${listed}\n${repair}, or pass lint 'warn' if the user wants to save the model with its errors.`;
 }
 
 /** runs the engine; its BpmnError becomes an AppError with an agent-readable message */

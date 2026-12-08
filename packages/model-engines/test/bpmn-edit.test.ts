@@ -9,7 +9,7 @@
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -438,7 +438,8 @@ test("pnpm arch fences the pinned engine's CLI, never its core (bpmn-cli-core-on
     bin: Record<string, string>;
     exports: Record<string, { types: string; default: string }>;
   };
-  const file = (relative: string) => join(dirname(manifest), relative);
+  // the fence names paths with "/", as depcruise reports them on every platform (Windows: local-windows)
+  const file = (relative: string) => join(dirname(manifest), relative).replaceAll(sep, "/");
   for (const relative of Object.values(pkg.bin)) {
     assert.match(file(relative), fence, relative);
   }

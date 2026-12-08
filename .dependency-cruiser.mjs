@@ -298,6 +298,33 @@ export default {
       },
     },
     {
+      name: "model-engines-index-loads-no-engine",
+      severity: "error",
+      comment:
+        "@designiq/model-engines' '.' and ./node take the engine registry as an argument (editModel, " +
+        "layoutModel) and load no engine: the engines and everything they load (schema models, dmn-moddle, " +
+        "the DMN analysis) are the ./engines entry (src/engines.ts), the only module that imports an engine " +
+        "folder. Nothing else in src imports engines.ts or an engine folder; depcruise checks direct edges, " +
+        "so core/, bpmn/, kit/, index.ts and node.ts stay clear of both.",
+      from: {
+        path: "^packages/model-engines/src/",
+        pathNot: "^packages/model-engines/src/(engines\\.ts$|(context-map|board|value-chain|team-topology|dmn)/)",
+      },
+      to: {
+        path: "^packages/model-engines/src/(engines\\.ts$|(context-map|board|value-chain|team-topology|dmn)/)",
+      },
+    },
+    {
+      name: "live-host-loads-no-engines",
+      severity: "error",
+      comment:
+        "The Live Host imports @designiq/model-engines' '.' and ./node only: the model engines of ./engines " +
+        "run in designIQ local until the Live Host's own PR gives them a worker (ADR 0010, " +
+        "docs/local-designiq-phase-2.md). A request thread of the Live Host must not run them inline.",
+      from: { path: "^apps/live-host/" },
+      to: { path: "^packages/model-engines/src/engines\\.ts$" },
+    },
+    {
       name: "model-engines-stay-host-agnostic",
       severity: "error",
       comment:

@@ -491,11 +491,12 @@ jobs:
         env:
           DESIGNIQ_SMOKE_REQUIRED: "1"
         run: pnpm --filter @miragon/design-iq-local test:portable
-      - name: The notations' and content-core's tests
+      - name: The notations', content-core's and model-engines' tests
         if: steps.reach.outputs.run == 'true'
         run: |
           pnpm --filter @designiq/notations test
           pnpm --filter @designiq/content-core test
+          pnpm --filter @designiq/model-engines test
 
   # The check the ruleset of main requires. It passes when every gate above passed, so they
   # run side by side and still hold a merge. A gate that has nothing to do for a change

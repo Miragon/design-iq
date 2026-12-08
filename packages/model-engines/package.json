@@ -3,14 +3,15 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "The model engines both designIQ servers share: BPMN on @miragon/bpmn-cli (ADR 0009), its edit, layout and outline use-cases with injected content I/O, the save gate as a validator inside the engine, the engine's errors in tool words, and the worker thread that runs the engine off the event loop. No logging (stdout is the stdio server's protocol).",
+  "description": "The model engines both designIQ servers share: BPMN on @miragon/bpmn-cli (ADR 0009), its edit, layout and outline use-cases with injected content I/O, the save gate as a validator inside the engine, the engine's errors in tool words, and the worker thread that runs the engine off the event loop; the shape every other notation's engine shares (core/: the contract, the change loop, the gate around an engine, the registry's shape, the runner seam, the dispatch of edit_model and layout_model), and the registry of those engines. No logging (stdout is the stdio server's protocol).",
   "engines": {
     "node": ">=23.6"
   },
-  "//": "Two entries, both Node-only ('.' loads the validator, which reads node:fs, and http-kit, which loads node:crypto; rule model-engines-not-in-browser). '.' is DOM-free and starts no thread: the use-cases take content I/O and the engine (BpmnEngineRunner) injected. ./node is the only entry that starts a thread: BpmnEngine (the worker_threads runner, which loads src/bpmn/engine-worker.ts by URL) and the use-cases bound to one shared engine. CI-enforced: pnpm arch, rules model-engines-do-no-io, model-engines-index-starts-no-thread, model-engines-stay-host-agnostic and one-bpmn-engine (nothing outside this package imports @miragon/bpmn-cli; the Live Host's tests share its exact pin). @designiq/notations is a dependency although only the tests import it: a workspace devDependency would need a hand-made link in apps/live-host/Dockerfile (scripts/check-docker-workspace-coverage.mjs).",
+  "//": "Three entries, all Node-only ('.' loads the validator, which reads node:fs, and http-kit, which loads node:crypto; rule model-engines-not-in-browser). '.' is DOM-free and starts no thread: the use-cases take content I/O, the BPMN engine (BpmnEngineRunner) and the engine registry handed in, so it loads no engine (src/core/: contract, findings, gate, fields, change, dispatch, registry, runner). ./node is the only entry that starts a thread: BpmnEngine (the worker_threads runner, which loads src/bpmn/engine-worker.ts by URL), withEngine and the use-cases bound to one shared engine. ./engines is the registry of the model engines (ENGINES, EDIT_NOTATIONS), the only module that imports an engine folder; only designIQ local imports it. CI-enforced: pnpm arch, rules model-engines-do-no-io, model-engines-index-starts-no-thread, model-engines-index-loads-no-engine, live-host-loads-no-engines, model-engines-stay-host-agnostic and one-bpmn-engine (nothing outside this package imports @miragon/bpmn-cli; the Live Host's tests share its exact pin). @designiq/notations is a dependency: the gate and the dispatch read its descriptors, doc codecs and model graphs.",
   "exports": {
     ".": "./src/index.ts",
-    "./node": "./src/node.ts"
+    "./node": "./src/node.ts",
+    "./engines": "./src/engines.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
