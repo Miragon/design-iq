@@ -264,6 +264,8 @@ export function tidy(doc: CmDocument, words: ToolWords): string[] {
       }
       return { to, ways: 0 };
     },
+    // a context moves only right: it keeps its row
+    lane: (r) => String(r.y),
     stuck: (c, hit) =>
       new EngineRefusal(
         "no-room",

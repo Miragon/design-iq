@@ -190,12 +190,19 @@ export interface TidyRules<T> {
   readonly put: (item: T, rect: Rect) => void;
   /**
    * where an element at `at` goes off `hit`, the first element kept that it
-   * overlaps there: it reads of the element only `at`, and its id for a refusal.
-   * Throws the engine's no-room where the element has none.
+   * overlaps there: a box of its size, never left of `at`, in its lane. It reads
+   * of the element only `at`, and its id for a refusal. Throws the engine's
+   * no-room where the element has none.
    */
   readonly move: (item: T, at: Rect, hit: T) => TidyMove;
   /** the engine's no-room for an element that still overlaps `hit` after TIDY_MOVES moves */
   readonly stuck: (item: T, hit: T) => Error;
+  /**
+   * what every move keeps of a box besides its size, where the engine's moves
+   * keep more (a Context Map's row): an element comes only to boxes of the lane
+   * it starts in
+   */
+  readonly lane?: (rect: Rect) => string;
 }
 
 /** an element tidy's walk moved: the element it overlapped where it was, and the ways it went */
@@ -214,8 +221,8 @@ interface Walk<T> {
   readonly ways: number;
 }
 
-/** a box as a walk passes it: the position and the size of the element */
-const boxKey = (r: Rect): string => `${r.x},${r.y},${r.width},${r.height}`;
+/** a box as a walk passes it, in its lane: where it is */
+const boxKey = (r: Rect): string => `${r.x},${r.y}`;
 
 /**
  * Tidy's walk: the elements in the order given (the engine's reading order),
@@ -233,47 +240,79 @@ const boxKey = (r: Rect): string => `${r.x},${r.y},${r.width},${r.height}`;
  * steps are not counted as its moves. A walk that comes to no such box (a pile
  * drawn on a diagonal, each element a little off the one before) goes one box at
  * a time, every move counted.
+ *
+ * Where a walk went on from a box is kept only while an element still to come
+ * can come to that box: one of its lane (its size, and what else the engine's
+ * moves keep) that starts left of it or at it, since no walk goes left. So a map
+ * whose walks no other element meets (tight columns side by side, each context
+ * moving past every one above it) keeps none and costs what its moves cost.
  */
-export function walkApart<T>(items: Iterable<T>, rules: TidyRules<T>): Walked<T>[] {
+export function walkApart<T>(items: readonly T[], rules: TidyRules<T>): Walked<T>[] {
+  /** the lane of a box: its size, and what else the engine's moves keep */
+  const laneOf = (r: Rect): string => `${r.width},${r.height},${rules.lane?.(r) ?? ""}`;
+  const lanes = items.map((item) => laneOf(rules.rectOf(item)));
+  /** for each element, the leftmost x an element after it in its lane starts at */
+  const reach = new Float64Array(items.length);
+  const leftmost = new Map<string, number>();
+  for (let i = items.length - 1; i >= 0; i--) {
+    const lane = lanes[i]!;
+    reach[i] = leftmost.get(lane) ?? Number.POSITIVE_INFINITY;
+    leftmost.set(lane, Math.min(reach[i]!, rules.rectOf(items[i]!).x));
+  }
   const kept = new RectIndex<T>();
-  const walks = new Map<string, Walk<T>>();
+  /** by lane, where the walks went on from the boxes they passed */
+  const walks = new Map<string, Map<string, Walk<T>>>();
   const walked: Walked<T>[] = [];
-  for (const item of items) {
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i]!;
+    const inLane = walks.get(lanes[i]!);
     let first: T | undefined;
     let ways = 0;
     let moves = 0;
-    /** the boxes the element passed, the element it overlapped at each and the ways it went on */
+    /**
+     * the boxes the element passed that an element still to come can come to
+     * (no walk goes left, so every box after the first of them is one too), the
+     * element it overlapped at each and the ways it went on
+     */
     const passed: { box: string; hit: T; ways: number }[] = [];
+    const from = reach[i]!;
+    let at = rules.rectOf(item);
     for (;;) {
-      const box = boxKey(rules.rectOf(item));
-      const walk = walks.get(box);
-      if (walk !== undefined) {
-        passed.push({ box, hit: walk.hit, ways: walk.ways });
+      /** the key of the box the element is at, where a walk may have passed it or one may come to it */
+      let box = inLane !== undefined || at.x >= from ? boxKey(at) : undefined;
+      const walk = box === undefined ? undefined : inLane?.get(box);
+      if (box !== undefined && walk !== undefined) {
+        if (at.x >= from) passed.push({ box, hit: walk.hit, ways: walk.ways });
         first ??= walk.hit;
         ways |= walk.ways;
         rules.put(item, walk.to);
+        at = rules.rectOf(item);
+        box = undefined;
       }
-      const at = rules.rectOf(item);
       const hit = kept.first(at)?.value;
       if (hit === undefined) break;
       first ??= hit;
       if (moves === TIDY_MOVES) throw rules.stuck(item, hit);
       const step = rules.move(item, at, hit);
-      passed.push({ box: boxKey(at), hit, ways: step.ways });
+      if (at.x >= from) passed.push({ box: box ?? boxKey(at), hit, ways: step.ways });
       ways |= step.ways;
       rules.put(item, step.to);
+      at = rules.rectOf(item);
       moves++;
     }
     // every box the element passed leads to where it ended, with the ways it went from there on
-    const end = rules.rectOf(item);
-    let on = 0;
-    for (let i = passed.length - 1; i >= 0; i--) {
-      const p = passed[i]!;
-      on |= p.ways;
-      walks.set(p.box, { to: end, hit: p.hit, ways: on });
+    if (passed.length > 0) {
+      let lane = inLane;
+      if (lane === undefined) walks.set(lanes[i]!, (lane = new Map()));
+      let on = 0;
+      for (let j = passed.length - 1; j >= 0; j--) {
+        const p = passed[j]!;
+        on |= p.ways;
+        lane.set(p.box, { to: at, hit: p.hit, ways: on });
+      }
     }
     if (first !== undefined) walked.push({ item, first, ways });
-    kept.add(end, item);
+    kept.add(at, item);
   }
   return walked;
 }

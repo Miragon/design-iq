@@ -753,6 +753,32 @@ test("tidy takes a pile apart in one pass: every element on top of the one befor
   }
 });
 
+test("tidy takes a walk on for every step still to come that can come to its box, the leftmost of them too", async () => {
+  // a column drawn too tight (each step 2 below the one before) and, after each of its steps in reading order,
+  // a step of its size far right of it: the next step of its size starts right of every box the column passes,
+  // but the column's next one left of them, so their walks are kept for it, and no step moves more than twice
+  const id = (k: number): string => `step-${String(k).padStart(3, "0")}`;
+  const elements = Array.from({ length: 60 }, (_, k) => [
+    step(id(k), 100, 100 + 2 * k),
+    step(`side-${String(k).padStart(3, "0")}`, 5_000 + 300 * k, 101 + 2 * k),
+  ]).flat();
+  const out = await layout(chain(elements, []), "tidy");
+  const bounds = boundsOf(out.text);
+  for (let k = 0; k < 60; k++) {
+    assert.deepEqual(
+      [bounds.get(id(k))!.x, bounds.get(id(k))!.y],
+      [100, 100 + 90 * k],
+      `${id(k)}: below the one before`,
+    );
+  }
+  // the first step a step overlaps where it starts: the first one, until it starts 60 below it
+  const first = (k: number): number => (2 * k < 60 ? 0 : Math.floor((2 * k - 60) / 90) + 1);
+  assert.deepEqual(
+    out.report.format,
+    Array.from({ length: 59 }, (_, k) => `moved ${id(k + 1)} down, off its overlap with ${id(first(k + 1))}`),
+  );
+});
+
 test("tidy moves an element at most 50 times: one that still overlaps is no-room", async () => {
   // every step 1 right of the one before: each overlaps every one before it, one after another
   const slanted = pile(60, (i) => ({ x: 100 + i, y: 100 }));

@@ -1081,6 +1081,73 @@ test("K13: tidy on a pile near the cap, one gated attempt each", async (t) => {
   }
 });
 
+/** the contexts of a tight column: each 1 below the one before */
+const COLUMN = 51;
+/** how far apart columns stand: a column's row, once tidied, is 50 * 250 + 200 wide */
+const COLUMN_SPREAD = 13_000;
+
+/**
+ * K13 on the costly path where tidy answers: a map near the cap in columns of
+ * 51 contexts, each 1 below the one before. Every context but the first of a
+ * column moves once past each one above it, the last 50 times (the most tidy
+ * gives), and ends in a row right of its column's first. The columns stand side
+ * by side, 150 in a row and rows of them below, or one below another at the same
+ * x, so no context comes to a box another one passed: every move is a step of
+ * its own, and the walk keeps none of them. One gated attempt each, timed as the
+ * piles above.
+ *
+ * Here the gate's work on 30,800 moved contexts costs more than the walk. On the
+ * machine this was built on, where the large map's attempts below take 0.5 to
+ * 1.2 s, each attempt took 1.1 to 1.2 s alone, as long as before tidy had its
+ * bound, and 1.4 to 2.1 s with the package's other test files running beside it
+ * (1.3 to 1.6 s before). So the bound leaves a loaded run room, 4 s as the Value
+ * Chain's K13 (windows-latest gets the kit's factor on it), and the figures print
+ * against G9's 2 s on the runner.
+ */
+test("K13: tidy near the cap where every context of a tight column moves, one gated attempt each", async (t) => {
+  const bound = kitBoundOn(4_000);
+  const g9 = kitBoundOn(SUBJECT.large.boundMs!);
+  for (const [what, corner] of [
+    [
+      "columns side by side",
+      (c: number) => ({ x: -990_000 + (c % 150) * COLUMN_SPREAD, y: -990_000 + Math.floor(c / 150) * 300 }),
+    ],
+    ["columns one below another", (c: number) => ({ x: 40, y: -990_000 + c * 200 })],
+  ] as const) {
+    await t.test(what, async (t) => {
+      const at = (i: number): { x: number; y: number } => {
+        const { x, y } = corner(Math.floor(i / COLUMN));
+        return { x, y: y + (i % COLUMN) };
+      };
+      const text = pileNearCap(at);
+      const bytes = Buffer.byteLength(text, "utf8");
+      assert.ok(bytes > KIT_MAX_DOC_BYTES * 0.9 && bytes <= KIT_MAX_DOC_BYTES, `near the cap: ${bytes} bytes`);
+      const started = performance.now();
+      const out = await gate(SUBJECT, text, { kind: "layout", mode: "tidy" }, "warn");
+      const ms = Math.round(performance.now() - started);
+      t.diagnostic(
+        `K13 ${process.platform}: tidy on ${bytes} bytes of tight ${what}: ${ms} ms (G9 here: under ${g9} ms)`,
+      );
+      const doc = parsed(out.text);
+      const expected = (i: number): { x: number; y: number } => {
+        const start = at(i);
+        return { x: start.x + 250 * (i % COLUMN), y: start.y };
+      };
+      assert.ok(
+        doc.contexts.every(
+          (c, i) => c.id === pileId(i) && c.position.x === expected(i).x && c.position.y === expected(i).y,
+        ),
+        "every context in a row right of its column's first",
+      );
+      const moved = doc.contexts.flatMap((_, i) =>
+        i % COLUMN === 0 ? [] : [`moved ${pileId(i)} right, off its overlap with ${pileId(i - (i % COLUMN))}`],
+      );
+      assert.deepEqual([...(out.report.format ?? [])].sort(), moved.sort(), "each named once, off its column's first");
+      assert.ok(ms < bound, `${ms} ms, the bound is ${bound} ms`);
+    });
+  }
+});
+
 test("the engine reads back the text it writes: one the canvas would refuse is an engine bug, never a save", () => {
   const doc = parsed(SMALL);
   doc.contexts[0]!.position = { x: 2 * MAX_COORDINATE, y: 0 };
