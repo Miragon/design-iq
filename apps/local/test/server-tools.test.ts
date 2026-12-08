@@ -1001,6 +1001,12 @@ test("describe_operations: the BPMN, Context Map and board operations; notations
   assert.match(board.text, /^group\s+ids\*/m, "board: the ops table");
   assert.match(board.text, /board-edit\/nested-board/, "board: its refusal codes");
   assert.ok(!/text editor/.test(board.text), "board: no longer only a text editor's");
+  // a board's repair turns every arrow, the ones whose sides its author set included: its promise says so
+  assert.match(
+    board.text,
+    /repair \(moves no node that has a place; [^)]*turns[^)]*\)/,
+    "board: repair's promise names the arrows it turns",
+  );
 });
 
 // ── DMN ─────────────────────────────────────────────────────────────────────

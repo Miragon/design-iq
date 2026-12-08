@@ -32,8 +32,17 @@ import {
 } from "@miragon/board-schema-model";
 
 import { boardEngine } from "../src/board/engine.ts";
-import { type Applied, type GateTask } from "../src/index.ts";
-import { type Box, gate, KIT, KIT_MAX_DOC_BYTES, type KitFixture, type KitSubject, type Ops } from "./engine-kit.ts";
+import { type Applied, catalogText, type GateTask } from "../src/index.ts";
+import {
+  type Box,
+  gate,
+  KIT,
+  KIT_MAX_DOC_BYTES,
+  KIT_WORDS,
+  type KitFixture,
+  type KitSubject,
+  type Ops,
+} from "./engine-kit.ts";
 
 const PATH = "processes/kit.board";
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -793,6 +802,12 @@ test("layout: tidy separates siblings bottom-up and groups grow; repair turns ar
   assert.deepEqual(boxes(repair.text), boxes(OVERLAPPING), "repair moves no node");
   assert.equal((await layout(OVERVIEW, "repair")).report.format?.length, 1, "the overview's hand-drawn arrow");
   assert.deepEqual(boardEngine.layoutModes, ["tidy", "repair"], "no redraw (E22)");
+  // repair turned e_ab, whose sides the file set: what describe_operations promises of repair says it may
+  assert.match(
+    catalogText(boardEngine, KIT_WORDS),
+    /Layout modes \(layout_model\): tidy \([^)]*\); repair \(moves no node that has a place; [^)]*\bturns\b[^)]*\)\.$/,
+    "describe_operations: repair's promise names the arrows it turns",
+  );
 });
 
 test("arrows: handles on the facing sides, ifAbsent keeps an arrow, a moved end turns its arrow", async () => {

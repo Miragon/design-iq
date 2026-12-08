@@ -92,8 +92,9 @@ export function editToolDescriptions(edit: readonly string[]): {
       `designIQ: lay out a model's diagram (${changed}, in the modes describe_operations names); only the ` +
       "geometry changes. 'tidy' keeps the drawing and removes overlaps (a BPMN process's small gaps too); " +
       "'redraw' draws it anew (colours and ids survive, positions do not): only when asked, or for a model " +
-      "built from scratch; 'repair' moves nothing that has a place and only draws, routes or seats what has " +
-      "none. edit_model lays out what it changes itself. Saved like edit_model.",
+      "built from scratch; 'repair' moves no node that has a place: it only draws what has none and re-routes, " +
+      "re-seats or turns what links nodes (a board's arrows). edit_model lays out what it changes itself. Saved " +
+      "like edit_model.",
   };
 }
 

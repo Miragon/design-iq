@@ -146,6 +146,14 @@ test("G1: the instructions, the three descriptions, the skill, the guard and the
   }
 });
 
+test("layout_model's description promises of repair what every engine's repair does, a board's turned arrows included", () => {
+  for (const notations of [EDIT_NOTATIONS, LONGER]) {
+    const { layout_model } = editToolDescriptions(notations);
+    assert.match(layout_model, /'repair' moves no node that has a place/, `${notations.length} notations`);
+    assert.match(layout_model, /'repair' [^.]*\bturns\b[^.]*\./, `${notations.length} notations: it turns links`);
+  }
+});
+
 test("edit_model's description asks for describe_operations once per notation before its first edit", () => {
   for (const notations of [EDIT_NOTATIONS, LONGER]) {
     assert.match(

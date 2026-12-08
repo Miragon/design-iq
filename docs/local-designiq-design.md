@@ -838,7 +838,8 @@ There is no `view: "source"` on any tool.
 **Layout modes.** `layout_model(path, mode)` takes one of three modes, and each makes the same
 promise in every notation that has it: `tidy` keeps the drawing and removes overlaps (BPMN's
 also small gaps); `redraw` draws the whole diagram anew, so ids survive and positions do not; `repair`
-moves nothing that has a place and only draws, routes or seats what has none. A notation's engine
+moves no node that has a place: it only draws what has none and re-routes, re-seats or turns what
+links nodes (a board's repair turns every arrow to the sides its ends face). A notation's engine
 says which modes it has (BPMN: `tidy` and `redraw`); `describe_operations` lists them with these
 promises (`LAYOUT_PROMISES` of `@designiq/model-engines`), and a mode the notation does not have is
 refused as `layout-model/mode`, naming the modes it has. The tool's description names the three
