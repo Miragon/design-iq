@@ -414,6 +414,23 @@ function behaviourOf(cases: readonly string[] = CREDIT_CASES, red = 5): Recorded
   return Object.assign(diff, { calls });
 }
 
+/**
+ * K17: every rule of credit-limit-check.dmn and every input column moved to each
+ * end and next to each other one: a move that leaves the order as it was among them
+ */
+const ORDER_MOVES = [
+  ["Rule_blocked_customer", "Rule_too_many_overdue", "Rule_key_account", "Rule_small_order", "Rule_manual_review"],
+  ["Input_segment", "Input_order_value", "Input_overdue"],
+].flatMap((ids): Ops[] =>
+  ids.flatMap((id) => [
+    [{ op: "move", ids: [id], at: "first" }],
+    [{ op: "move", ids: [id], at: "last" }],
+    ...ids
+      .filter((other) => other !== id)
+      .flatMap((other) => [[{ op: "move", ids: [id], before: other }], [{ op: "move", ids: [id], after: other }]]),
+  ]),
+);
+
 const SUBJECT: KitSubject = {
   engine: dmnEngine,
   path: PATH,
@@ -525,6 +542,7 @@ const SUBJECT: KitSubject = {
       }),
     },
   },
+  moves: [{ name: "credit-limit-check", text: CREDIT_CANON, batches: ORDER_MOVES }],
 };
 
 for (const [name, check] of Object.entries(KIT)) {

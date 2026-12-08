@@ -46,6 +46,7 @@ import {
   KIT,
   KIT_BOUND_MS,
   KIT_MAX_DOC_BYTES,
+  KIT_WORDS,
   kitBoundOn,
   type KitFixture,
   type KitSubject,
@@ -307,6 +308,17 @@ const fanOf = (kind: "out" | "in" | "orgs" | "kids"): string => {
   return text;
 };
 
+/** K17: a step right after Service, out of the chain: a move after Service splices it in where it stands */
+const UNCHAINED = await (async () => {
+  const ctx = { path: PATH, words: KIT_WORDS };
+  const added = await valueChainEngine.apply(
+    PORTER,
+    [{ op: "add", kind: "step", name: "X", after: "step-service" }],
+    ctx,
+  );
+  return (await valueChainEngine.apply(added.text, [{ op: "remove", ids: ["seq-service-x"] }], ctx)).text;
+})();
+
 const SUBJECT: KitSubject = {
   engine: valueChainEngine,
   path: PATH,
@@ -400,6 +412,13 @@ const SUBJECT: KitSubject = {
     "no-room": { on: AT_THE_BOUND, ops: [{ op: "add", kind: "step", name: "Past", after: "step-edge" }] },
     parse: { on: BROKEN, ops: [{ op: "title", name: "x" }] },
   },
+  moves: [
+    {
+      name: "a step out of its chain",
+      text: UNCHAINED,
+      batches: [[{ op: "move", ids: ["step-x"], after: "step-service" }]],
+    },
+  ],
 };
 
 for (const [name, check] of Object.entries(KIT)) {

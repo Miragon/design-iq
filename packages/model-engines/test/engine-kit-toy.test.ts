@@ -5,7 +5,8 @@
  * fails K5, a context moved without a word fails K8, a parse refusal that
  * forwards the parser's message fails K10, a removed context's line that names a
  * value no outline shows fails K9 once a canaried text's own batch removes it, a
- * tidy that says it moved a context it left where it was fails K17).
+ * tidy that says it moved a context it left where it was, or changed a map it
+ * left as it was, fails K17).
  *
  * The toy edits a Context Map (docs/local-designiq-phase-2.md, 4.1, much reduced):
  * `title`, `add` a context (right of a neighbour or of the map), `set` its name,
@@ -115,6 +116,8 @@ interface Bugs {
   removeLeak?: boolean;
   /** K17: tidy says it moved every context, also one it left where it was */
   idleMove?: boolean;
+  /** K17: tidy says it changed the map, also when it left every context where it was */
+  idleChange?: boolean;
 }
 
 const randomId = (): string => {
@@ -296,7 +299,13 @@ function toy(bugs: Bugs = {}): ModelEngine {
     return {
       text: out,
       unchanged: out === text,
-      report: { created: [], changed: [], removed: [], notes: [], ...(format.length > 0 ? { format } : {}) },
+      report: {
+        created: [],
+        changed: bugs.idleChange ? [`title "${doc.title}": tidied`] : [],
+        removed: [],
+        notes: [],
+        ...(format.length > 0 ? { format } : {}),
+      },
       ids: { created: [], changed: [], removed: [] },
     };
   };
@@ -520,8 +529,13 @@ test("a toy with a bug fails the check there to catch it: K4, K5, K8, K10 and K1
   );
   await assert.rejects(
     KIT.K17!(subject(toy({ idleMove: true }))),
-    /K17 tidy on .*: (an answer that changes nothing has no drawing line|"moved ctx_\w+ right, off an overlap" names ctx_\w+, whose box did not change)/,
+    /K17 tidy on .*: (an answer that changes nothing has no line of change|"moved ctx_\w+ right, off an overlap" names ctx_\w+, whose box did not change)/,
     "a line for a context that stayed fails K17",
+  );
+  await assert.rejects(
+    KIT.K17!(subject(toy({ idleChange: true }))),
+    /K17 tidy on .*: an answer that changes nothing has no line of change/,
+    "a changed line in an answer that changes nothing fails K17",
   );
 });
 
