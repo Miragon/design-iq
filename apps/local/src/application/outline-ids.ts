@@ -31,8 +31,10 @@ export type IdsReader = (path: string, text: string) => Promise<ReadonlySet<stri
 
 /**
  * A text of more characters than this has its ids read off the server's thread. Up to it a read here
- * takes at most about 20 ms (a process's, the costliest notation, about 0.1 µs a character), less
- * than waiting for the worker can take (to start, or behind a save it checks)
+ * takes under about 0.1 s: a process of bare tasks and a Wardley map are the densest, about 0.4 µs a
+ * character at a low load (75 and 71 ms at the threshold, 100 and 118 ms at a load of 9), a decision
+ * about 0.25 µs, an Event Storming board 0.1 µs, a board and the JSON notations under 0.05 µs. That is
+ * well within G9's 2 s, and less than waiting for the worker can take (to start, or behind a save it checks)
  */
 export const IDS_OFF_THREAD_CHARS = 200_000;
 
