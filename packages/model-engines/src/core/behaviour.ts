@@ -65,7 +65,11 @@ function resolved(notation: string, accepted: readonly AcceptedCase[], diff: Beh
   for (const a of accepted) {
     const at = opAt(a.op, "accept");
     if (diff === undefined || diff.cases.length === 0) {
-      throw refusal(`${notation}-edit/not-found`, `${at}: the decision has no stored test cases`, 400, { op: a.op });
+      const none =
+        diff?.unrun === "unreadable"
+          ? "the decision's test file does not read, so no stored test case can be accepted (validate names its line)"
+          : "the decision has no stored test cases";
+      throw refusal(`${notation}-edit/not-found`, `${at}: ${none}`, 400, { op: a.op });
     }
     if (typeof a.case === "number") {
       if (a.case > diff.cases.length) {

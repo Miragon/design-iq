@@ -182,4 +182,9 @@ export interface BehaviourDiff {
   readonly cases: readonly string[];
   /** the cases, by number, that pass before the change and fail after it */
   readonly newlyFailing: readonly number[];
+  /**
+   * Why the host ran no case, when it ran none (`lines` say it in its words): "unreadable", the test
+   * file does not read, so no case can turn red or be accepted (validate names its line)
+   */
+  readonly unrun?: "unreadable";
 }

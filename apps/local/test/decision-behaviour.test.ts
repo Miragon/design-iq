@@ -211,6 +211,15 @@ test("a case without an expected value that gives another result is counted; a t
     "the decision's test file does not read (validate names its line), so no stored case ran",
   ]);
   assert.ok(!JSON.stringify(read).includes(secret), "its text stays out");
+  // an accept then names a case of a file that does not read: it says so, not that the decision has no cases
+  const accept = await refused(edit(broken.ctx, [{ op: "accept", failing: [1] }]));
+  assert.equal(accept.code, "dmn-edit/not-found");
+  assert.equal(
+    accept.message,
+    "op 0 (accept): the decision's test file does not read, so no stored test case can be accepted (validate " +
+      "names its line)",
+  );
+  assert.ok(!accept.message.includes(secret), "its text stays out");
 });
 
 test("a CRLF test file and a CRLF decision: the cases run the same, the decision keeps CRLF", async () => {

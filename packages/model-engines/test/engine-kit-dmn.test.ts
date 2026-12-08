@@ -1763,6 +1763,24 @@ test("K15 through the loop: kitEdit runs a provocation with the host's behaviour
   assert.equal(io.writes, 1);
 });
 
+test("an accept when the decision's test file does not read says so", async () => {
+  const unreadable: KitBehaviour = async () => ({
+    lines: ["the decision's test file does not read (validate names its line), so no stored case ran"],
+    cases: [],
+    newlyFailing: [],
+    unrun: "unreadable",
+  });
+  const e = await refusedWith(loop(CREDIT, [...RAISE, { op: "accept", failing: [1] }], unreadable).run);
+  assert.equal(e.code, "dmn-edit/not-found");
+  assert.equal(
+    e.message,
+    "op 1 (accept): the decision's test file does not read, so no stored test case can be accepted (validate " +
+      "names its line)",
+  );
+  const plain = await loop(CREDIT, RAISE, unreadable).run;
+  assert.ok(plain.ok && plain.written, "without accept the change saves, as no case ran");
+});
+
 test("the DMN engine loads no inferno and prints nothing on stdout, also through an edit", () => {
   const script = `
     import { registerHooks } from "node:module";

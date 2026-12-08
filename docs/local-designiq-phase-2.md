@@ -810,7 +810,7 @@ accept   failing*[case names]
   offers the op to send in its message and `details.send`, naming a case by its name when that is
   unique and its line shows it whole, else by its number. An accept of a case the change does not
   turn red is `dmn-edit/not-failing`, of a case the decision does not have (or of any case when it
-  keeps none) `dmn-edit/not-found`. A case counts as turned red when it did not fail before and
+  keeps none, or its test file does not read, which the refusal says) `dmn-edit/not-found`. A case counts as turned red when it did not fail before and
   fails after, so a case without an expected value that now gives a variable the decision no
   longer reads counts too, as the decisions gate would fail it. designIQ local's lines
   (`apps/local/src/domain/decision-behaviour.ts`): a summary, a line per case that turns red (its

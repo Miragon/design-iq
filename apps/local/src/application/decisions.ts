@@ -237,7 +237,7 @@ export async function decisionBehaviour(
   try {
     suite = tests.parseTestSuite(stored.content);
   } catch {
-    return { lines: [UNREADABLE_TESTS], cases: [], newlyFailing: [] };
+    return { lines: [UNREADABLE_TESTS], cases: [], newlyFailing: [], unrun: "unreadable" };
   }
   if (suite.cases.length === 0) return undefined;
   const runs = (text: string): { runs: CaseRun[]; shapes: Map<string, string> } => {
