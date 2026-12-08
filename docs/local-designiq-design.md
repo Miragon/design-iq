@@ -999,7 +999,10 @@ come in phase 2.
 
 For a registered engine, `describe_operations` answers its catalog as text (`catalogText`,
 `src/core/catalog.ts`: the ops table, kinds, placement words, id patterns, two examples, the
-refusal codes and the layout modes) in designIQ local's tool words; BPMN keeps its own text. Every
+refusal codes and the layout modes) in designIQ local's tool words; BPMN keeps its own text. A
+registered engine's report lines and refusals reach the model in its own words, never through the
+BPMN rewrites of `engine-words.ts` (only a platform finding the gate lists gets its rule's fixed
+message), and a refusal's structuredContent adds its `op` and, for the code `rule`, its `rule`. Every
 text that names the notations `edit_model` changes (the server instructions, the three op tool
 descriptions, the `.mcpb`'s long description, the guard's deny hints) takes them from the registry
 (`EDIT_NOTATIONS`), and `apps/local/test/edit-notations.test.ts` holds the plugin's skill to it.
