@@ -585,21 +585,26 @@ test("layout_model: a mode the notation does not have is refused, naming the mod
   assert.equal(disk(SUB), before, "repair on BPMN: nothing written");
 });
 
-test("edit_model: a warning the change adds keeps the id of the element the change created", async () => {
+test("edit_model: a warning the change adds keeps the id of the element the change created, on a dry run too", async () => {
   const path = "processes/created-ids.bpmn";
   writeFileSync(join(content, path), bpmnProcess("created-ids", "Created ids"));
-  const out = await plugin.call("edit_model", {
-    path,
-    ops: [
-      { op: "add", kind: "businessRuleTask", name: "Check credit", after: "Task_1", set: { calledDecision: "nope" } },
-    ],
-  });
-  assert.equal(out.isError, false, "saved: a dangling decision is a warning");
-  const { warnings } = out.structured as { warnings: string[] };
-  assert.ok(
-    warnings.some((w) => w.startsWith("[design-iq] refs/dangling") && w.includes("(businessRuleTask_checkCredit)")),
-    "the added warning names the businessRuleTask the change created",
-  );
+  const ops = [
+    { op: "add", kind: "businessRuleTask", name: "Check credit", after: "Task_1", set: { calledDecision: "nope" } },
+  ];
+  // a dry run returns the same report as the edit: its ids come from the text the save gate is asked about
+  for (const dryRun of [true, false]) {
+    const what = dryRun ? "dry run" : "edit";
+    const before = disk(path);
+    const out = await plugin.call("edit_model", { path, ops, ...(dryRun ? { dryRun } : {}) });
+    assert.equal(out.isError, false, `${what}: a dangling decision is a warning`);
+    const { warnings, written } = out.structured as { warnings: string[]; written: boolean };
+    assert.equal(written, !dryRun, `${what}: written exactly when no dry run`);
+    if (dryRun) assert.equal(disk(path), before, `${what}: nothing written`);
+    assert.ok(
+      warnings.some((w) => w.startsWith("[design-iq] refs/dangling") && w.includes("(businessRuleTask_checkCredit)")),
+      `${what}: the added warning names the businessRuleTask the change created`,
+    );
+  }
 });
 
 /** a refusal of the toy in a registered engine's words: phrases the BPMN importer's warnings also use */
