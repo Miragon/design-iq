@@ -754,6 +754,43 @@ test("references: a $alias, an exact unique name with a note, the closest ids fo
   assert.match(twins.message, /candidates: team_checkout, team_checkout_eu/);
 });
 
+test("not-found among long ids: the closest ids in bounded time, from what the outline shows of each", async (t) => {
+  // 200 teams whose ids run past 4,000 characters (the outline shows 120 of each), and references that name none
+  const letters = (seed: number, n: number): string => {
+    let x = seed;
+    let out = "";
+    for (let i = 0; i < n; i++) {
+      x = (Math.imul(x, 1103515245) + 12345) >>> 0;
+      out += "abcdefghijklmnopqrstuvwxyz0123456789"[x % 36];
+    }
+    return out;
+  };
+  const ids = Array.from({ length: 200 }, (_, i) => `team_${letters(i + 1, 4_000)}`);
+  const text = topology(
+    ids.map((id, i) => ({
+      id,
+      type: "enabling" as const,
+      x: (i % 50) * 200,
+      y: Math.floor(i / 50) * 300,
+      label: `T${i}`,
+    })),
+  );
+  const cases: [string, string, string[]][] = [
+    ["a reference like none of them", `team_${letters(999, 4_000)}`, []],
+    ["one of them with its last character changed", `${ids[7]!.slice(0, -1)}!`, [cut(ids[7]!)]],
+  ];
+  for (const [what, ref, candidates] of cases) {
+    const started = performance.now();
+    const e = await refusal(text, [{ op: "set", id: ref, set: { name: "x" } }]);
+    const ms = Math.round(performance.now() - started);
+    t.diagnostic(`${process.platform}: not-found among 200 ids of 4,005 characters, ${what}: ${ms} ms`);
+    assert.equal(e.code, "team-topology-edit/not-found", `${what}: not-found`);
+    assert.deepEqual((e.details as { ids?: string[] }).ids ?? [], candidates, `${what}: the candidates`);
+    const bound = kitBoundOn(1_000);
+    assert.ok(ms < bound, `${what}: ${ms} ms, the bound is ${bound} ms`);
+  }
+});
+
 test("ids: team_, int_, flow_ and ann_ from names and ends, a collision numbered, a name without a Latin letter numbered", async () => {
   const out = await apply(SAMPLE, [
     { op: "add", kind: "enabling", name: "Security Enablement", as: "$sec" },
