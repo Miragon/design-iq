@@ -104,6 +104,20 @@ interface Outcome {
 /** a failure: what was expected of which call, never an answer's text */
 class Failed extends Error {}
 
+/**
+ * What `shown` (an answer, or a line on the server's stderr) carries that no model-visible result
+ * may: a planted canary or file syntax, in words that quote neither; undefined when it is clean.
+ * `ownLine`: a coordinate pair is allowed (the requested element's own DSL line).
+ */
+function leakIn(shown: string, planted: readonly string[], { ownLine = false } = {}): string | undefined {
+  if (planted.some((canary) => shown.includes(canary))) return "a model file's canary";
+  for (const needle of [...FILE_SYNTAX.filter((s) => !(ownLine && s === COORDINATES)), ...BOARD_SYNTAX]) {
+    if (typeof needle === "string" ? shown.includes(needle) : needle.test(shown))
+      return `file syntax (${String(needle)})`;
+  }
+  return undefined;
+}
+
 /** one task's calls through the session, each checked for its result and for what no answer may carry */
 class Run {
   calls = 0;
@@ -141,15 +155,9 @@ class Run {
     if (ms > this.slowest.ms) this.slowest = { tool, ms };
     const where = `call ${this.calls} (${tool})`;
     if (VERBOSE) this.log.push(`--- ${where}, ${Math.round(ms)} ms\n${answer.text}`);
-    const needles = [...this.planted, ...FILE_SYNTAX.filter((s) => !(ownLine && s === COORDINATES)), ...BOARD_SYNTAX];
     for (const shown of [answer.raw, answer.text]) {
-      for (const needle of needles) {
-        const hit = typeof needle === "string" ? shown.includes(needle) : needle.test(shown);
-        if (hit)
-          throw new Failed(
-            `${where}: the answer carries ${this.planted.includes(needle as string) ? "a model file's canary" : `file syntax (${String(needle)})`}`,
-          );
-      }
+      const leak = leakIn(shown, this.planted, { ownLine });
+      if (leak !== undefined) throw new Failed(`${where}: the answer carries ${leak}`);
     }
     try {
       expect(answer);
@@ -831,8 +839,11 @@ async function main(): Promise<void> {
     await session.close();
   }
   const total = performance.now() - started;
-  const stderr = session.stderr.join("\n");
-  const stderrLeak = planted.some((c) => stderr.includes(c));
+  // every line on the server's stderr, checked as an answer is (no element's own line there)
+  const stderrLeaks = session.stderr.flatMap((line, i) => {
+    const leak = leakIn(line, planted);
+    return leak === undefined ? [] : [`line ${i + 1} carries ${leak}`];
+  });
 
   if (VERBOSE)
     for (const [i, o] of outcomes.entries())
@@ -844,12 +855,13 @@ async function main(): Promise<void> {
   console.log(
     `${outcomes.length} tasks, ${outcomes.length - failed.length} passed, ${failed.length} failed; ` +
       `${calls} calls in ${seconds(total)}; ${recorded.length} answers checked for a canary of the ` +
-      `${planted.length} model files and for file syntax; the server's stderr ` +
-      `${stderrLeak ? "CARRIES a canary" : `(${session.stderr.length} lines) carries none`}.`,
+      `${planted.length} model files and for file syntax; the server's stderr (${session.stderr.length} lines), ` +
+      `checked for both, ${stderrLeaks.length > 0 ? `FAILS: ${stderrLeaks.length === 1 ? "1 line carries" : `${stderrLeaks.length} lines carry`} one` : "carries neither"}.`,
   );
   console.log(`Machine: ${machine(loadBefore)}.`);
   for (const o of failed) console.log(`FAIL ${o.task.notation}, ${o.task.name}: ${o.failure}`);
-  if (failed.length > 0 || stderrLeak) process.exitCode = 1;
+  for (const leak of stderrLeaks) console.log(`FAIL the server's stderr: ${leak}`);
+  if (failed.length > 0 || stderrLeaks.length > 0) process.exitCode = 1;
 }
 
 await main();
