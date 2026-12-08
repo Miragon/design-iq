@@ -274,7 +274,8 @@ recent folders), and `windows-fs.test.ts` runs on Windows only. The design's
 of a user's session per notation (the outline, `describe_operations`, edits and a dry run, the
 layout modes, a refusal, `validate`, a read-back) through the real stdio server, on a copy of
 `process-documentation` with the kit's fixtures where it has no model, each answer checked for its
-result and for a canary of the model files. It prints a table of the tasks, results and times and
-exits 1 on a failure; `--verbose` adds every answer. No test script or CI job runs it, since its
+result, and each answer and each line on the server's stderr for a canary of the model files and
+for file syntax. It prints a table of the tasks, results and times and exits 1 on a failure;
+`--verbose` adds every answer. No test script or CI job runs it, since its
 times depend on the machine; its last result is in the design's
 [session check](../../docs/local-designiq-design.md#session-check).
