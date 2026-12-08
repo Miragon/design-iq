@@ -381,6 +381,7 @@ chosen, the designIQ workspace and the recent folders.
 | The modeler says the model is gone                         | Its file was moved, renamed or deleted outside the modeler: open another model from the card, or put the file back ([A file that is gone](#a-file-that-is-gone)).                   |
 | A save says the file is open elsewhere                     | Windows: close the file in the other program, or wait a moment, and save again ([Windows](#a-file-another-program-has-open)).                                                       |
 | A save says Windows refused to create a file in its folder | Windows: Controlled folder access or the folder's permissions block new files there; move the models or allow Claude ([Windows](#microsoft-defender-and-controlled-folder-access)). |
+| A new model is refused for a link that leads nowhere       | A folder link on the way (a symbolic link, or a junction on Windows) leads to a folder that is gone: point it at a folder, remove it, or create the model in another folder.        |
 
 To report a problem, open an issue at
 [github.com/Miragon/design-iq/issues](https://github.com/Miragon/design-iq/issues) with the
