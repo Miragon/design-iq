@@ -51,6 +51,7 @@ import {
   KIT_FILE_SYNTAX,
   KIT_MAX_DOC_BYTES,
   kitBoundOn,
+  kitEdit,
   type KitFixture,
   type KitSubject,
   type Ops,
@@ -1469,6 +1470,77 @@ test("set, retype, move, remove and title: what each changes, in lines of ids, k
   }
   const alone = await refusal(pairsOf, [{ op: "move", ids: ["int_e_s", "team_e"], below: "team_p" }]);
   assert.equal(alone.code, "team-topology-edit/pair-broken", "an interaction moves only with both its teams");
+});
+
+test("a move says only what it did (N4.3 after N4.1): next to its neighbour, refused where another element lies, nothing at all where it stays", async () => {
+  const n4 = await apply(SAMPLE, [
+    { op: "add", kind: "stream-aligned", name: "Payments", as: "$payments" },
+    { op: "connect", mode: "x-as-a-service", provider: "team_platform", consumer: "$payments" },
+  ]);
+  const tail = "; name another neighbour, or a person makes room in the Team Topology modeler";
+
+  // Checkout lies right of Test Automation already, Discovery between them: the move cannot put it next to it
+  const right = await refusal(n4.text, [{ op: "move", ids: ["team_checkout"], rightOf: "team_test_automation" }]);
+  assert.equal(right.code, "team-topology-edit/no-room");
+  assert.equal(
+    right.message,
+    `op 0 (move): team_discovery lies right of team_test_automation, where team_checkout would go${tail}`,
+  );
+  // Test Automation lies left of Checkout already, Discovery between them: no "nothing changed" beside a line
+  const left = await refusal(n4.text, [{ op: "move", ids: ["team_test_automation"], leftOf: "team_checkout" }]);
+  assert.equal(left.code, "team-topology-edit/no-room");
+  assert.equal(
+    left.message,
+    `op 0 (move): team_discovery lies left of team_checkout, where team_test_automation would go${tail}`,
+  );
+  // a note too: the platform lies below Checkout
+  const note = await refusal(n4.text, [{ op: "move", ids: ["ann_fraud_handover"], below: "team_checkout" }]);
+  assert.equal(
+    note.message,
+    `op 0 (move): team_platform lies below team_checkout, where ann_fraud_handover would go${tail}`,
+  );
+
+  // past the area the engine works in there is no slot either
+  const edge = await apply(AT_THE_BOUND, [{ op: "add", kind: "stream-aligned", name: "Near", leftOf: "team_edge" }]);
+  const outside = await refusal(edge.text, [{ op: "move", ids: ["team_near"], rightOf: "team_edge" }]);
+  assert.equal(outside.code, "team-topology-edit/no-room");
+  assert.equal(
+    outside.message,
+    "op 0 (move): no room for team_near right of team_edge inside the area the engine works in; name another neighbour",
+  );
+
+  // Discovery stands next to Test Automation already: the move changes nothing and says only that
+  const stays = await apply(n4.text, [{ op: "move", ids: ["team_discovery"], rightOf: "team_test_automation" }]);
+  assert.equal(stays.unchanged, true, "nothing changed");
+  assert.equal(stays.report.format, undefined, "and no drawing line");
+  for (const dryRun of [false, true]) {
+    const { out, io } = await kitEdit(
+      SUBJECT,
+      n4.text,
+      [{ op: "move", ids: ["team_discovery"], rightOf: "team_test_automation" }],
+      { dryRun },
+    );
+    assert.ok(out.ok && out.unchanged, `${dryRun ? "a dry run" : "an edit"}: nothing would change`);
+    assert.equal(out.change.format, undefined, `${dryRun ? "a dry run" : "an edit"}: no drawing line`);
+    assert.equal(io.writes, 0, "nothing written");
+  }
+
+  // next to the neighbour it names: moved, and the line says where; the teams still do not face, and the connect says why
+  const moved = await apply(n4.text, [{ op: "move", ids: ["team_checkout"], rightOf: "team_discovery" }]);
+  assert.deepEqual(moved.report.format, [
+    "moved team_checkout right of team_discovery",
+    "re-seated int_checkout_fraud on team_checkout and team_fraud",
+    "re-seated int_platform_checkout on team_checkout and team_platform",
+  ]);
+  const facing = await refusal(n4.text, [
+    { op: "move", ids: ["team_checkout"], rightOf: "team_discovery" },
+    { op: "connect", mode: "facilitating", between: ["team_test_automation", "team_checkout"] },
+  ]);
+  assert.equal(facing.code, "team-topology-edit/not-facing");
+  assert.match(
+    facing.message,
+    /^op 1 \(connect\): team_test_automation and team_checkout do not face each other: team_discovery lies between them;/,
+  );
 });
 
 test("one batch: a remove of a neighbour an earlier op names, a fresh team removed with its interaction, ifAbsent on the batch's own pair", async () => {

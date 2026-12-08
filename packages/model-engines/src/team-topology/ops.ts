@@ -141,8 +141,8 @@ export const SPECS: readonly OpSpec[] = [
     op: "move",
     schema: z.strictObject({ op: z.literal("move"), ids: z.array(ref).min(1), ...hints }),
     doc:
-      "ids* below above leftOf rightOf  next to a neighbour (one hint); the interactions on moved teams follow " +
-      "or are re-seated",
+      "ids* below above leftOf rightOf  next to a neighbour (one hint), refused where another element lies; the " +
+      "interactions on moved teams follow or are re-seated",
   },
   {
     op: "remove",
