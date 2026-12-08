@@ -17,6 +17,7 @@ import {
   type ChainConnection,
   COORDINATE_LIMIT,
   type DiagramElement,
+  documentIssues,
   parseDocumentJSON,
   serializeDocument,
   type ValueChainDocument,
@@ -24,6 +25,7 @@ import {
 
 import { EngineRefusal } from "../core/contract.ts";
 import type { Point } from "../kit/manhattan.ts";
+import { cut, opAt } from "../kit/report.ts";
 import type { VcRoute, VcShape } from "./layout.ts";
 
 /** the value chain a text holds, or the parse refusal */
@@ -60,6 +62,62 @@ export function writeChanged(doc: ValueChainDocument): string {
     );
   }
   return text;
+}
+
+/** the op that made an element or a connection of a batch's output, where one did */
+export type Culprit = (id: string) => { readonly op: number; readonly verb: string } | undefined;
+
+/** the id of the first element or connection the schema model finds at fault in `raw`, if it names one */
+function faultAt(raw: unknown): string | undefined {
+  const lists = raw as { elements?: { id?: unknown }[]; connections?: { id?: unknown }[] };
+  for (const issue of documentIssues(raw)) {
+    const [list, index] = issue.path;
+    if (typeof index !== "number") continue;
+    const item =
+      list === "elements" ? lists.elements?.[index] : list === "connections" ? lists.connections?.[index] : undefined;
+    if (typeof item?.id === "string") return item.id;
+  }
+  return undefined;
+}
+
+/**
+ * The canonical text of a value chain a batch of operations changed, read back as
+ * the canvas reads it (writeChanged for a batch). The operations hold the rules
+ * (connectionAllowed, no self connection, ids free and not reserved) before they
+ * change anything, so a text the schema model refuses is a rule they missed: its
+ * finding names the element or connection at fault, and where an op made that
+ * one (`culprit`), the refusal is that op's `not-allowed`, in the engine's words
+ * (the schema model's message quotes the file); else it is an engine bug,
+ * `unexpected-change`. Never saved for the canvas to fail on later.
+ */
+export function writeChecked(doc: ValueChainDocument, culprit: Culprit): string {
+  const text = serializeDocument(doc);
+  try {
+    parseDocumentJSON(text);
+    return text;
+  } catch {
+    // named below, in the engine's own words
+  }
+  let at: string | undefined;
+  try {
+    at = faultAt(JSON.parse(text));
+  } catch {
+    at = undefined;
+  }
+  const cause = at === undefined ? undefined : culprit(at);
+  if (at !== undefined && cause !== undefined) {
+    throw new EngineRefusal(
+      "not-allowed",
+      `${opAt(cause.op, cause.verb)}: the value chain it writes breaks the format's rules at ${cut(at)}; nothing was changed`,
+      "model",
+      { op: cause.op, ids: [cut(at)] },
+    );
+  }
+  throw new EngineRefusal(
+    "unexpected-change",
+    "the engine wrote a Value Chain text the modeler would refuse; nothing was written",
+    "internal",
+  );
 }
 
 /** whether `n` is a coordinate the schema model reads: finite, within plus or minus its limit */

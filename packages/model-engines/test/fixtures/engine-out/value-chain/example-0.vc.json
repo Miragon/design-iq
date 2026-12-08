@@ -1,0 +1,122 @@
+{
+  "connections": [
+    {
+      "connectionType": "assignment",
+      "id": "assign-inbound-logistics-warehouse",
+      "source": "step-inbound-logistics",
+      "target": "org-warehouse",
+      "waypoints": [
+        {
+          "x": 120,
+          "y": 100
+        },
+        {
+          "x": 120,
+          "y": 145
+        }
+      ]
+    },
+    {
+      "connectionType": "assignment",
+      "id": "assign-operations-warehouse",
+      "source": "step-operations",
+      "target": "org-warehouse",
+      "waypoints": [
+        {
+          "x": 266,
+          "y": 100
+        },
+        {
+          "x": 163,
+          "y": 153
+        }
+      ]
+    },
+    {
+      "connectionType": "hierarchy",
+      "id": "hier-operations-assembly",
+      "source": "step-operations",
+      "target": "step-assembly",
+      "waypoints": [
+        {
+          "x": 325,
+          "y": 100
+        },
+        {
+          "x": 325,
+          "y": 175
+        },
+        {
+          "x": 365,
+          "y": 175
+        }
+      ]
+    },
+    {
+      "connectionType": "sequence",
+      "id": "seq-inbound-logistics-operations",
+      "source": "step-inbound-logistics",
+      "target": "step-operations",
+      "waypoints": [
+        {
+          "x": 200,
+          "y": 70
+        },
+        {
+          "x": 275,
+          "y": 70
+        }
+      ]
+    }
+  ],
+  "elements": [
+    {
+      "bounds": {
+        "height": 60,
+        "width": 130,
+        "x": 55,
+        "y": 145
+      },
+      "elementType": "orgUnit",
+      "id": "org-warehouse",
+      "name": "Warehouse"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 335,
+        "y": 145
+      },
+      "elementType": "step",
+      "id": "step-assembly",
+      "name": "Assembly"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 40,
+        "y": 40
+      },
+      "elementType": "step",
+      "id": "step-inbound-logistics",
+      "name": "Inbound Logistics"
+    },
+    {
+      "bounds": {
+        "height": 60,
+        "width": 160,
+        "x": 245,
+        "y": 40
+      },
+      "elementType": "step",
+      "id": "step-operations",
+      "name": "Operations"
+    }
+  ],
+  "meta": {
+    "name": "Kit"
+  },
+  "schemaVersion": 1
+}

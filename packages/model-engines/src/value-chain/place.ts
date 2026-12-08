@@ -6,7 +6,7 @@
  *   (VcAutoPlaceBehavior): a step in sequence goes right of its source, an org
  *   unit below it, a sub-step below its parent, right of the last child where the
  *   children sit in a row, else below the lowest; past what is in the way it
- *   sweeps down by 30. PR 7b's operations place with it.
+ *   sweeps down by 30. The operations (apply.ts) place with its middle and sweep.
  * - `tidy`: in reading order (top to bottom, then left to right), an element that
  *   overlaps one already kept moves right or down past it, whichever is shorter,
  *   until it overlaps none, at most 50 times (else no-room; a pile is taken apart
@@ -35,7 +35,7 @@ import { byId, type Chain, threeDecimals } from "./read.ts";
 // ── the append rules ────────────────────────────────────────────────────────
 
 /** the gap after a step in sequence, and below a step to its org unit or first child */
-const APPEND_GAP = 45;
+export const APPEND_GAP = 45;
 /** how far right of its parent's middle a first child's middle goes, past half their widths */
 const FIRST_CHILD_OFFSET = 10;
 /** the gap after the last child of a row */
@@ -43,9 +43,9 @@ const ROW_GAP = 20;
 /** the gap below the lowest child of a stack */
 const STACK_GAP = 30;
 /** how far a taken slot sweeps down, how many slots it tries, and the room it keeps around it */
-const SWEEP_STEP = 30;
-const SWEEP_TRIES = 50;
-const SWEEP_MARGIN = 10;
+export const SWEEP_STEP = 30;
+export const SWEEP_TRIES = 50;
+export const SWEEP_MARGIN = 10;
 
 /** the child that reaches furthest right: the first of them where several do */
 function rightmost(children: readonly VcShape[]): VcShape {
@@ -62,7 +62,7 @@ function lowest(children: readonly VcShape[]): VcShape {
 }
 
 /** where the new element's middle goes before a sweep (desiredPosition) */
-function desired(source: VcShape, type: ConnectionType, size: Size): { x: number; y: number } {
+export function appendMiddle(source: VcShape, type: ConnectionType, size: Size): { x: number; y: number } {
   if (type === "sequence") {
     return { x: source.x + source.width + APPEND_GAP + size.width / 2, y: source.y + source.height / 2 };
   }
@@ -92,7 +92,7 @@ function desired(source: VcShape, type: ConnectionType, size: Size): { x: number
  * shape at a middle (half the size rounded).
  */
 export function appendSlot(chain: Chain, source: VcShape, type: ConnectionType, size: Size): Point {
-  const middle = desired(source, type, size);
+  const middle = appendMiddle(source, type, size);
   const shapes = [...chain.shapes.values()];
   for (let i = 0; i < SWEEP_TRIES; i++) {
     const box = {
@@ -115,7 +115,7 @@ export function appendSlot(chain: Chain, source: VcShape, type: ConnectionType, 
 /** how far outside its element a route's end may lie and still reach it */
 const REACH = 1;
 
-const rectOf = (s: VcShape): Rect => ({ x: s.x, y: s.y, width: s.width, height: s.height });
+export const rectOf = (s: VcShape): Rect => ({ x: s.x, y: s.y, width: s.width, height: s.height });
 
 /** whether `p` lies on `s`'s box, give or take REACH */
 const reaches = (p: Point | undefined, s: VcShape): boolean =>
@@ -125,11 +125,11 @@ const reaches = (p: Point | undefined, s: VcShape): boolean =>
   p.y >= s.y - REACH &&
   p.y <= s.y + s.height + REACH;
 
-const samePoints = (a: readonly Point[], b: readonly Point[]): boolean =>
+export const samePoints = (a: readonly Point[], b: readonly Point[]): boolean =>
   a.length === b.length && a.every((p, i) => p.x === b[i]!.x && p.y === b[i]!.y);
 
-/** a route at the format's three decimals, inside its bounds, else no-room in the caller's words */
-function settled(route: VcRoute, points: readonly Point[], mode: string, words: ToolWords): Point[] {
+/** a route at the format's three decimals, inside its bounds, else no-room in the caller's words (`mode`: where) */
+export function settled(route: VcRoute, points: readonly Point[], mode: string, words: ToolWords): Point[] {
   const out = points.map((p) => ({ x: threeDecimals(p.x), y: threeDecimals(p.y) }));
   if (out.some((p) => Math.abs(p.x) > COORDINATE_LIMIT || Math.abs(p.y) > COORDINATE_LIMIT)) {
     const [source, target] = [cut(route.source.id), cut(route.target.id)];
@@ -172,7 +172,7 @@ const TIDY_GAP_DOWN = 30;
 const RIGHT = 1;
 const DOWN = 2;
 
-const byReadingOrder = (a: VcShape, b: VcShape): number => a.y - b.y || a.x - b.x || byId(a, b);
+export const byReadingOrder = (a: VcShape, b: VcShape): number => a.y - b.y || a.x - b.x || byId(a, b);
 
 /**
  * tidy (see the header), on the kit's walk (walkApart): an element moves right

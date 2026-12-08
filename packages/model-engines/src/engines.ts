@@ -13,12 +13,14 @@ import { boardEngine } from "./board/engine.ts";
 import { contextMapEngine } from "./context-map/engine.ts";
 import { editNotationsOf, type EngineRegistry } from "./core/registry.ts";
 import { teamTopologyEngine } from "./team-topology/engine.ts";
+import { valueChainEngine } from "./value-chain/engine.ts";
 
 /** the registered engines, by notation id */
 export const ENGINES: EngineRegistry = {
   "context-map": contextMapEngine,
   board: boardEngine,
   "team-topology": teamTopologyEngine,
+  "value-chain": valueChainEngine,
 };
 
 /** the notations edit_model changes: BPMN and every registered engine's */
