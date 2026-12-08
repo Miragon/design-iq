@@ -280,10 +280,13 @@ export interface ChangeReport {
 /** unchanged wire */
 export type BpmnChangeWire = ChangeReport & { layout: { score: number; before?: number } };
 
+/** the findings of the engine's own rules (catalog.ownRules) the change added, in its words; the gate puts them first */
+export type EngineReport = Omit<ChangeReport, "warnings" | "tests" | "layout"> & { warnings?: string[] };
+
 export interface EngineOutput {
   readonly text: string; // to io.check / io.write only
   readonly unchanged: boolean; // canonical(after) === canonical(before)
-  readonly report: Omit<ChangeReport, "warnings" | "tests" | "layout">;
+  readonly report: EngineReport;
   /** ids the ops declare, for the safety net */
   readonly ids: { created: string[]; changed: string[]; removed: string[] };
   readonly accepted?: readonly string[]; // DMN `accept`
