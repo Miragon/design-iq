@@ -71,7 +71,7 @@
     "bundle": "esbuild src/extension.ts --bundle --platform=node --format=cjs --external:vscode --outfile=out/extension.js",
     "package": "pnpm bundle && node scripts/package.mjs",
     "typecheck": "tsc -p .",
-    "test": "node --test --test-timeout=300000 --test-force-exit src/test/unit/*.test.ts",
+    "test": "node --test --test-timeout=300000 --import ../../scripts/test-exit-guard.mjs src/test/unit/*.test.ts",
     "test:e2e": "pnpm compile && esbuild src/test/e2e.ts --bundle --platform=node --format=cjs --external:vscode --outfile=out/test-e2e.js && node src/test/runTest.mts",
     "test:e2e:auth": "pnpm compile && esbuild src/test/e2e-auth.ts --bundle --platform=node --format=cjs --external:vscode --outfile=out/test-e2e-auth.js && node src/test/runTest.mts auth"
   },

@@ -5,7 +5,7 @@
  * `_meta` may bind the root id (ADR 0010, design notes "Widget changes" 2).
  */
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { after, test, type TestContext } from "node:test";
 
 import type { WidgetChrome } from "../src/mcp-app/chrome/contracts.ts";
 import type { ModelInput, StateCard } from "../src/mcp-app/core/lifecycle.ts";
@@ -20,6 +20,11 @@ interface FakeWiredApp {
   ontoolinput?: (params: { arguments?: Record<string, unknown> }) => void;
   ontoolresult?: (result: { _meta?: Record<string, unknown>; isError?: boolean; content?: unknown[] }) => void;
   connect(): Promise<void>;
+}
+
+/** wireApp's no-input timer (8 s) as a mock: a real one would keep the file's process alive 8 s after its last test */
+function noInputTimerMocked(t: TestContext): void {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
 }
 
 async function wire(local: boolean, loaded = true) {
@@ -50,7 +55,8 @@ async function wire(local: boolean, loaded = true) {
   return { app, status, states, inputs, opened, refused: () => refused };
 }
 
-test("Live Host: an input without repo is the no-repo card; the tool result is not listened to", async () => {
+test("Live Host: an input without repo is the no-repo card; the tool result is not listened to", async (t) => {
+  noInputTimerMocked(t);
   const w = await wire(false);
   w.app.ontoolinput?.({ arguments: { path: "processes/a.bpmn" } });
   assert.deepEqual(w.status, ["Missing tool input (repo)"]);
@@ -61,7 +67,8 @@ test("Live Host: an input without repo is the no-repo card; the tool result is n
   assert.equal(w.app.ontoolresult, undefined);
 });
 
-test("local: {path, root} opens without a repo; a missing path is the no-input card; the open result binds the root id", async () => {
+test("local: {path, root} opens without a repo; a missing path is the no-input card; the open result binds the root id", async (t) => {
+  noInputTimerMocked(t);
   const w = await wire(true);
   w.app.ontoolinput?.({ arguments: { path: "maps/tea.owm", root: "/work/models", repo: "spoofed" } });
   assert.deepEqual(w.inputs, [{ path: "maps/tea.owm", root: "/work/models" }]);
@@ -74,7 +81,8 @@ test("local: {path, root} opens without a repo; a missing path is the no-input c
   assert.equal(w.refused(), 0);
 });
 
-test("local: a refused open stops the load and shows why; a later input loads nothing", async () => {
+test("local: a refused open stops the load and shows why; a later input loads nothing", async (t) => {
+  noInputTimerMocked(t);
   const w = await wire(true);
   // the input arrives first (ext-apps sends it before the result): its load is under way
   w.app.ontoolinput?.({ arguments: { path: "processes/order-to-cash.bpmn" } });

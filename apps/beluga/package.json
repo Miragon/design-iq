@@ -13,7 +13,7 @@
     "start": "electron .",
     "dev": "pnpm build && electron .",
     "package": "pnpm build && electron-builder --dir",
-    "test": "node --test --test-timeout=300000 --test-force-exit test/*.test.ts",
+    "test": "node --test --test-timeout=300000 --import ../../scripts/test-exit-guard.mjs test/*.test.ts",
     "test:e2e": "pnpm build && install-electron && node test/e2e/listen.e2e.ts",
     "test:e2e:agent": "pnpm build && install-electron && node test/e2e/agent-start.e2e.ts",
     "typecheck": "tsc --noEmit"

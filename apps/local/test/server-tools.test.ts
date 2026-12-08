@@ -1380,10 +1380,11 @@ test("the BPMN engine: its worker URL is injectable, and the server ends with th
       const timer = setInterval(() => {
         if (stdout.split("\n").some((l) => l.includes(`"id":${id}`))) {
           clearInterval(timer);
+          clearTimeout(deadline); // a pending deadline would keep the file's process alive a minute
           done();
         }
       }, 50);
-      setTimeout(() => (clearInterval(timer), fail(new Error(`no answer to request ${id}`))), 60_000);
+      const deadline = setTimeout(() => (clearInterval(timer), fail(new Error(`no answer to request ${id}`))), 60_000);
     });
   send({
     jsonrpc: "2.0",

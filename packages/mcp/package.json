@@ -56,7 +56,7 @@
     "start": "node server.ts",
     "build": "tsdown",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --test-timeout=300000 --test-force-exit test/*.test.ts"
+    "test": "node --test --test-timeout=300000 --import ../../scripts/test-exit-guard.mjs test/*.test.ts"
   },
   "dependencies": {
     "@miragon/board-schema-model": "0.2.0",

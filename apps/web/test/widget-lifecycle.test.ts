@@ -1517,6 +1517,10 @@ test("a failed save ends with its round trip: the conflict clears it, Load their
   await tick(TIMING.autosaveMs * 2);
   assert.equal(chrome.kinds().at(-1), "failed");
   assert.match(chrome.toasts.at(-1)?.detail ?? "", /trying again in 0 s\.$/);
+  // the save lands at last: a retry left armed (retryMs[2] is a minute) would keep the file's process alive
+  bridge.onSave(async (n) => ({ ok: true, path: "processes/a.owm", baseVersion: `b${n}`, warnings: [] }));
+  await lc.flushNow();
+  assert.equal(lc.state().failed, false);
 });
 
 test("supersede after a failed save: no 'trying again' toast stays under the superseded card", async () => {
