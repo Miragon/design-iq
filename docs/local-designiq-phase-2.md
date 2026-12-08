@@ -824,6 +824,16 @@ G9's 2 s (windows-latest gets the kit's factor on either), so that a loaded run 
 and prints its figures: whether VC meets G9, and so whether PR 7b needs the worker first, is read
 from CI's figures before PR 7b registers the engine.
 
+**Tidy near the cap:** the Context Map and Value Chain tidy run on the kit's walk (`walkApart`),
+which moves an element at most 50 times and keeps a box only for an element still to come that
+can reach it; on that machine the Context Map's tidy of a pile, a slant or tight columns near the
+cap takes 0.2 to 1.2 s a gated attempt. One shape is still quadratic in every tidy on the kit's
+`RectIndex` (Context Map, Value Chain, Board): a box that covers more than 256 of its cells (512
+by 512 each) is checked on every query, and a query for such a box checks every box kept. A
+Context Map near the cap of 31,000 contexts of 9,000 by 9,000 that do not overlap takes 5.5 s for
+the pass and 8.7 s gated, as before tidy had its bound. `RectIndex` gets a bound for large boxes
+in a PR of its own (an existing kit function), with a K13 case for such a map.
+
 ---
 
 ## 6. Per PR
