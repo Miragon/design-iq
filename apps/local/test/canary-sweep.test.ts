@@ -69,6 +69,8 @@ const VENDOR_BPMN = "processes/vendor-slots.bpmn";
 const REQUIREMENT_IDS = "processes/requirement-ids.dmn";
 /** a Context Map that reads, canaries where no result shows them */
 const HIDDEN_CM = "processes/hidden-slots.cm.json";
+/** a board that reads, canaries where no result shows them */
+const HIDDEN_BOARD = "processes/hidden-slots.board";
 /** canaries in a BPMN element's vendor attribute and extension element, swept by their own test */
 const vendor = { attribute: canary(), value: canary(), body: canary() };
 const vendorRecorded: Recorded[] = [];
@@ -210,8 +212,45 @@ before(async () => {
   map.contexts[1]!.color = hide();
   map.relationships[0]!.routing = hide();
   write(HIDDEN_CM, `${JSON.stringify({ ...map, author: hide() }, null, 2)}\n`);
+  // a board that reads, canaries in its meta, an arrow's and a note's foreign attribute (its key), a group's
+  // z and an element of a kind the board does not know
+  write(
+    HIDDEN_BOARD,
+    `${[
+      { format: "structured-model", meta: { title: "Hidden slots", version: 1, owner: hide() }, version: 1 },
+      { id: "e_1", kind: "edge", source: "n_model", target: "n_note", sourceHandle: "top", color: hide() },
+      { id: "n_group", kind: "node", type: "group", text: "Discovery", x: 0, y: 0, width: 800, height: 600, z: hide() },
+      {
+        id: "n_model",
+        kind: "node",
+        type: "model",
+        file: "processes/order-to-cash.bpmn",
+        parent: "n_group",
+        x: 32,
+        y: 64,
+        width: 300,
+        height: 200,
+        z: "b",
+      },
+      {
+        id: "n_note",
+        kind: "node",
+        type: "text",
+        text: "Ask finance",
+        x: 900,
+        y: 20,
+        width: 200,
+        height: 100,
+        z: "c",
+        [hide()]: 1,
+      },
+      { id: "n_odd", kind: "comment", text: hide() },
+    ]
+      .map((line) => JSON.stringify(line))
+      .join("\n")}\n`,
+  );
   const planted = Object.keys(BROKEN)
-    .concat(["processes/hidden-slots.bpmn", "processes/hidden-slots.dmn", REQUIREMENT_IDS, HIDDEN_CM])
+    .concat(["processes/hidden-slots.bpmn", "processes/hidden-slots.dmn", REQUIREMENT_IDS, HIDDEN_CM, HIDDEN_BOARD])
     .map(disk)
     .join("\n");
   assert.ok(
@@ -359,6 +398,7 @@ test("edit_model and layout_model on a broken file of an engine notation are ref
     assert.equal(disk(path), before, `${label}: unchanged`);
   }
   assert.ok(EDIT_NOTATIONS.includes("context-map"), "the broken Context Map met its engine");
+  assert.ok(EDIT_NOTATIONS.includes("board"), "the broken board met its engine");
   // a file that reads, canaries in a comment and in DI: an edit and a layout keep them out of the report
   for (const ops of [
     [{ op: "set", id: "Task_1", set: { name: "Check the order" } }],
@@ -385,6 +425,25 @@ test("edit_model and layout_model on a broken file of an engine notation are ref
   }
   await plugin.call("get_outline", { path: HIDDEN_CM });
   await plugin.call("validate", { path: HIDDEN_CM });
+  // a board with hidden slots: edits that place, group and connect, and every layout mode
+  for (const ops of [
+    [{ op: "set", id: "n_note", set: { text: "Ask finance about the limit" } }],
+    [{ op: "add", kind: "note", text: "Check the limit", near: "n_note", as: "$check" }],
+    [{ op: "add", kind: "model", file: "processes/credit-limit-check.dmn", in: "n_group" }],
+    [{ op: "group", ids: ["n_note"], name: "Questions" }],
+    [{ op: "connect", source: "n_model", target: "n_credit_limit_check_dmn", label: "decides" }],
+  ]) {
+    const answer = await plugin.call("edit_model", { path: HIDDEN_BOARD, ops });
+    assert.equal(answer.isError, false, "hidden slots board edit_model: saved");
+  }
+  const boardModes = layoutModesOf(ENGINES, "board");
+  assert.ok(boardModes.length > 0, "hidden slots board: the engine has layout modes");
+  for (const mode of boardModes) {
+    const answer = await plugin.call("layout_model", { path: HIDDEN_BOARD, mode });
+    assert.equal(answer.isError, false, `hidden slots board layout_model ${mode}: answered`);
+  }
+  await plugin.call("get_outline", { path: HIDDEN_BOARD });
+  await plugin.call("validate", { path: HIDDEN_BOARD });
   const outlined = await plugin.call("get_outline", { path: "processes/hidden-slots.bpmn" });
   assert.equal(outlined.isError, false, "hidden slots bpmn get_outline: answered");
   for (const view of [

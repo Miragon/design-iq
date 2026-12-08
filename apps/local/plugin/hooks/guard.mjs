@@ -86,7 +86,7 @@ const NOTATIONS = {
  * @type {readonly string[]} the notations edit_model changes, embedded: BPMN and every
  * notation @designiq/model-engines/engines registers an engine for (EDIT_NOTATIONS)
  */
-const EDIT_NOTATIONS = ["bpmn", "context-map"];
+const EDIT_NOTATIONS = ["bpmn", "context-map", "board"];
 /** a decision's test suite, next to its .dmn */
 const DECISION_TESTS = ".tests.yaml";
 /** every registered extension, longest first (".vc.json" before a ".json") */
@@ -1090,8 +1090,6 @@ function hintFor(notation) {
       return 'Use the designIQ local tools: read it with get_outline (view "element" shows one element\'s own line, the exact find for edit_text), change it with edit_text, check it with validate.';
     case "markdown":
       return 'Use get_outline (view "section", one section per call) or a Read with offset and limit, change it with Edit or edit_text, check it with validate.';
-    case "board":
-      return "Use the designIQ local tools: read it with get_outline, check it with validate; designIQ has no editor for a board yet.";
     default: {
       const tool = NOTATIONS[notation]?.openTool;
       return `Use the designIQ local tools: read it with get_outline, check it with validate; a person edits it in its modeler${tool ? ` (${tool})` : ""}.`;

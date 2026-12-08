@@ -94,7 +94,7 @@ A model file is a file with a registered extension in the models folder that the
 | Context Map    | `edit_model` (`describe_operations` lists ops) | `open_context_map_modeler`         |
 | Value Chain    | nothing yet                                    | `open_value_chain_modeler`         |
 | Markdown       | `edit_text`, or Edit                           | any editor                         |
-| Board          | nothing yet                                    | a text editor, checked by validate |
+| Board          | `edit_model` (`describe_operations` lists ops) | a text editor, checked by validate |
 
 - `edit_text(path, find, replace, baseVersion?)` replaces one exact, unique match. Take `find`
   from `get_outline` (view `element` or `section`); never guess a file's text. A refusal gives
@@ -108,7 +108,11 @@ A model file is a file with a registered extension in the models folder that the
   `describe_operations` names for its notation; only the geometry changes. `tidy` keeps the
   drawing and removes overlaps (in a BPMN process also small gaps); `redraw` draws it anew, so use
   it only when the user asks, or for a model built from scratch. `edit_model` lays out what it
-  changes itself.
+  changes itself. A board's arrangement is its author's: it has no `redraw`, and `repair` turns
+  its arrows to the sides their ends face.
+- A board shows a model of this repository by its path; a board or a Markdown document cannot
+  be shown on one, groups do not nest (as on the canvas), and an image is not added with
+  `edit_model`.
 - `create_model(path, title)` makes a new model of any notation from a template.
 - DMN: `simulate_decision`, `analyze_decision` and `run_decision_tests` read and try a decision.
 - After any change, run `validate` and fix its errors first.

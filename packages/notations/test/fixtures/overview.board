@@ -1,0 +1,10 @@
+{"format":"structured-model","meta":{"title":"Order to cash overview","version":1},"version":1}
+{"id":"e_8a1b2c3d4e5f6","kind":"edge","label":"calls","source":"n_order_to_cash_bpmn","sourceHandle":"bottom","target":"n_invoice_handling_bpmn","targetHandle":"top"}
+{"id":"e_order_to_cash_bpmn_credit_limit_check_dmn","kind":"edge","label":"decides","source":"n_order_to_cash_bpmn","sourceHandle":"right","target":"n_credit_limit_check_dmn","targetHandle":"left"}
+{"file":"images/landscape.png","height":300,"id":"n_3f9c1a7b2d4e5","kind":"node","type":"image","width":400,"x":1776,"y":240,"z":"z"}
+{"file":"processes/credit-limit-check.dmn","height":540,"id":"n_credit_limit_check_dmn","kind":"node","parent":"n_group_order","type":"model","width":800,"x":864,"y":64,"z":"r"}
+{"height":636,"id":"n_group_order","kind":"node","text":"Order","type":"group","width":1696,"x":0,"y":0,"z":"8"}
+{"file":"processes/subprocesses/invoice-handling.bpmn","height":540,"id":"n_invoice_handling_bpmn","kind":"node","type":"model","width":800,"x":880,"y":716,"z":"x"}
+{"color":"amber","height":160,"id":"n_note_ask_finance_about_the","kind":"node","text":"Ask finance about the limit\n\nThe credit limit changes every quarter.","type":"text","width":280,"x":1776,"y":0,"z":"y"}
+{"file":"processes/order-to-cash.bpmn","height":540,"id":"n_order_to_cash_bpmn","kind":"node","parent":"n_group_order","type":"model","width":800,"x":32,"y":64,"z":"i"}
+{"file":"processes/order-to-cash.storm","height":540,"id":"n_order_to_cash_event_storming","kind":"node","type":"model","width":800,"x":0,"y":716,"z":"v"}

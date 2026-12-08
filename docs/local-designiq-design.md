@@ -838,7 +838,8 @@ There is no `view: "source"` on any tool.
 **Layout modes.** `layout_model(path, mode)` takes one of three modes, and each makes the same
 promise in every notation that has it: `tidy` keeps the drawing and removes overlaps (BPMN's
 also small gaps); `redraw` draws the whole diagram anew, so ids survive and positions do not; `repair`
-moves nothing that has a place and only draws, routes or seats what has none. A notation's engine
+moves no node that has a place: it only draws what has none and re-routes, re-seats or turns what
+links nodes (a board's repair turns every arrow to the sides its ends face). A notation's engine
 says which modes it has (BPMN: `tidy` and `redraw`); `describe_operations` lists them with these
 promises (`LAYOUT_PROMISES` of `@designiq/model-engines`), and a mode the notation does not have is
 refused as `layout-model/mode`, naming the modes it has. The tool's description names the three
@@ -1253,7 +1254,7 @@ differs:
 | Context Map    | graph outline                                                                       | `open_context_map_modeler`       | `edit_model`, phase 2 (the first engine)            | in the widget                                                  |
 | Value Chain    | graph outline                                                                       | `open_value_chain_modeler`       | `edit_model`, phase 2                               | in the widget                                                  |
 | Markdown       | section tree, one section's text per call, paged at 8 KB                            | none                             | `edit_text` per section, phase 1; Claude's own Edit | in any editor                                                  |
-| Board          | graph outline                                                                       | none                             | `edit_model`, phase 2                               | no designIQ editor (a text editor, checked only by `validate`) |
+| Board          | graph outline                                                                       | none                             | `edit_model`, phase 2 (no `redraw`)                 | no designIQ editor (a text editor, checked only by `validate`) |
 
 A Team Topology file names no ends for an interaction: it is a shape placed between the teams it
 relates. The outline reads them from where it sits (`@designiq/notations/team-topology`, the
@@ -1381,7 +1382,11 @@ breaks the one-engine-per-file CSS scoping; a read-only Markdown widget with mer
 6 MB (inferred). Both stay readable through `get_outline` and editable through `edit_text`
 (Markdown) or, from phase 2, `edit_model` (board). Seven of nine notations have a modeler widget.
 In phase 1 a board can be read, validated and created but not edited through designIQ local: it
-has no widget and no engine, and the guard hook denies Claude's own tools on it.
+has no widget and no engine, and the guard hook denies Claude's own tools on it. From phase 2
+its engine (`@designiq/model-engines`, `src/board/`) changes it: model nodes by a listed path,
+notes, groups and arrows, `tidy` and `repair` but no `redraw`, since a board's arrangement is its
+author's. A person still has no designIQ editor for a board here, only a text editor that
+`validate` checks.
 
 ## Code layout
 

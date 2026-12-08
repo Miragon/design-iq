@@ -718,6 +718,9 @@ importers:
       '@designiq/notations':
         specifier: workspace:*
         version: link:../notations
+      '@miragon/board-schema-model':
+        specifier: 0.2.0
+        version: 0.2.0
       '@miragon/bpmn-cli':
         specifier: 0.10.0
         version: 0.10.0

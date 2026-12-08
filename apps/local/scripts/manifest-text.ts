@@ -2,13 +2,17 @@
  * What Claude Desktop's extension page says about designIQ local (the .mcpb
  * manifest's long_description and keywords), for its users: what it does, where
  * the models live, no network, the hard rule in plain words, where the modelers
- * show (docs/designiq-local.md says the same at more length). Which models Claude
- * edits comes from the engine registry and the text lane (src/domain/edit-lanes.ts),
- * so an engine that lands is named here without an edit;
+ * show (docs/designiq-local.md says the same at more length). Which models there
+ * are comes from the notation registry, which open in a modeler from the widget
+ * registry, and which Claude edits from the engine registry and the text lane
+ * (src/domain/edit-lanes.ts), so a notation, a modeler or an engine that lands is
+ * named here without an edit;
  * test/edit-notations.test.ts holds it to them. A module of its own, so the test
  * reads it without running the build (build-mcpb.ts).
  */
-import { EDIT_NOTATIONS, joinWords, modelsWord } from "../src/domain/edit-lanes.ts";
+import { NOTATIONS } from "@designiq/notations";
+
+import { EDIT_NOTATIONS, joinWords, modelerTool, modelsWord } from "../src/domain/edit-lanes.ts";
 import { TEXT_LANE } from "../src/domain/text-edit/types.ts";
 
 /** what the long description says after which models Claude edits */
@@ -28,14 +32,18 @@ const REST = [
     "sees.",
 ];
 
+/** every registered notation's models, and those no designIQ modeler opens (Markdown documents and boards) */
+const ALL = NOTATIONS.map((n) => n.id);
+const UNOPENED = ALL.filter((id) => modelerTool(id) === undefined);
+
 /** the long description for an edit_model that changes `edit` (the registry's EDIT_NOTATIONS, or a test's) */
 export const longDescriptionFor = (edit: readonly string[]): string =>
   [
-    "designIQ local lets Claude work with the models on your computer: BPMN processes, DMN decisions, Wardley " +
-      "Maps, Team Topologies, Event Storming boards, Context Maps, Value Chains and Markdown documents. Claude " +
+    `designIQ local lets Claude work with the models on your computer: ${joinWords(ALL.map(modelsWord))}. Claude ` +
       // the models Claude changes: edit_model's and edit_text's
       `lists, explains and validates them, and edits ${joinWords([...edit, ...TEXT_LANE].map(modelsWord))}. ` +
-      "Every notation but Markdown opens in a designIQ modeler, where you edit the model yourself.",
+      `Every model but ${joinWords(UNOPENED.map(modelsWord))} opens in a designIQ modeler, where you edit the ` +
+      "model yourself.",
     ...REST,
   ].join("\n\n");
 

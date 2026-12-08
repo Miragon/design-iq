@@ -228,8 +228,9 @@ export async function gatedApply(text: string, request: GateRequest): Promise<Ap
 
   // a JSON notation's serializer may drop what it does not know. Not a
   // structured notation's: the board's codec writes back every key its strict
-  // reader took, so a key a board's write lacks is its engine's own (PR 6 of
-  // docs/local-designiq-phase-2.md decides how its gate sees that)
+  // reader took, and the Board engine changes only a node's place, group and z,
+  // an arrow's sides and what an op names (engine kit K11 holds every other
+  // key), so a board's write needs no note
   const notes: string[] = [];
   if (descriptor?.mediaKind === "json" && descriptor.docShape === "text") {
     const note = droppedFieldsNote(droppedFields(json(input), json(out.text), declared), descriptor.label);

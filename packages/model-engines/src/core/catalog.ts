@@ -13,11 +13,17 @@ import { byId } from "@designiq/notations";
 
 import type { ModelEngine, ModelLayoutMode, ToolWords } from "./contract.ts";
 
-/** what each layout mode promises, for every notation that has it */
+/**
+ * what each layout mode promises, for every notation that has it; repair's holds
+ * for each engine's: it draws a DMN element without a shape, re-routes a Value
+ * Chain's connections, re-seats a Team Topology's interactions and turns a
+ * board's arrows (the ones whose sides the author set too), and moves no node
+ */
 export const LAYOUT_PROMISES: Readonly<Record<ModelLayoutMode, string>> = {
   tidy: "keeps the drawing and removes overlaps",
   redraw: "draws the whole diagram anew: ids survive, positions do not",
-  repair: "moves nothing that has a place; it only draws, routes or seats what has none",
+  repair:
+    "moves no node that has a place; it only draws what has none and re-routes, re-seats or turns what links nodes",
 };
 
 /** how many of the catalog's examples the text shows */
