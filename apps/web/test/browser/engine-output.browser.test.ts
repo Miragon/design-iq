@@ -7,6 +7,13 @@
  * same way: an engine's change and a person's later save in the modeler differ by their edits
  * only.
  *
+ * The layouter check (PR 7a): every Value Chain the engine lays out
+ * (packages/model-engines/test/fixtures/engine-out/value-chain/, which its layout test holds
+ * current) is imported into the Value Chain renderer, and the renderer's own layouter
+ * (VcLayouter.layoutConnection) routes every connection exactly as the engine wrote it. The
+ * engine routes with a port of that layouter (E21 (c)); this check is the port's drift guard on
+ * every renderer bump.
+ *
  * The files are read as fixtures, as this folder's other fixtures are: apps/web may not import
  * @designiq/model-engines, its tests included (pnpm arch, model-engines-not-in-browser).
  */
@@ -14,7 +21,7 @@ import type { CollaborativeModeler } from "@miragon/modeler-api";
 import { attachedHost } from "@miragon/modeler-api/conformance";
 import { afterEach, describe, expect, test } from "vitest";
 
-import { MIRAGON_RENDERERS } from "../../src/notations/miragon/index.ts";
+import { MIRAGON_RENDERERS, type MiragonModeler } from "../../src/notations/miragon/index.ts";
 
 /** the engines' output by notation: the spec id, and the files the kit writes for it */
 const ENGINE_OUT: Record<string, Record<string, string>> = {
@@ -25,7 +32,28 @@ const ENGINE_OUT: Record<string, Record<string, string>> = {
   }),
 };
 
+/** the Value Chains the engine laid out, for the layouter check */
+const LAID_OUT: Record<string, string> = import.meta.glob(
+  "../../../../packages/model-engines/test/fixtures/engine-out/value-chain/*.vc.json",
+  { query: "?raw", import: "default", eager: true },
+);
+
 const mounted: { modeler: CollaborativeModeler; host: HTMLElement }[] = [];
+
+/** a Miragon renderer of `id`, mounted on a host of its own and imported with `text` */
+async function mount(id: string, text: string): Promise<MiragonModeler> {
+  const spec = MIRAGON_RENDERERS.find((s) => s.id === id);
+  if (spec === undefined) throw new Error(`no Miragon renderer spec '${id}'`);
+  const renderer = await spec.load();
+  const host = attachedHost(800, 600);
+  host.classList.add(spec.canvasClassName);
+  const modeler = renderer.create({ fitOnImport: false });
+  mounted.push({ modeler, host });
+  modeler.attachTo(host);
+  const result = await modeler.importText(text);
+  expect(result.warnings).toEqual([]);
+  return modeler;
+}
 
 afterEach(() => {
   for (const { modeler, host } of mounted.splice(0)) {
@@ -42,18 +70,44 @@ for (const [id, files] of Object.entries(ENGINE_OUT)) {
     for (const [path, text] of Object.entries(files)) {
       const name = path.slice(path.lastIndexOf("/") + 1);
       test(`${name}: imported and exported, the same bytes`, async () => {
-        const spec = MIRAGON_RENDERERS.find((s) => s.id === id);
-        if (spec === undefined) throw new Error(`no Miragon renderer spec '${id}'`);
-        const renderer = await spec.load();
-        const host = attachedHost(800, 600);
-        host.classList.add(spec.canvasClassName);
-        const modeler = renderer.create({ fitOnImport: false });
-        mounted.push({ modeler, host });
-        modeler.attachTo(host);
-        const result = await modeler.importText(text);
-        expect(result.warnings).toEqual([]);
+        const modeler = await mount(id, text);
         expect(modeler.exportText()).toBe(text);
       });
     }
   });
 }
+
+/** a connection on the Value Chain canvas, as its layouter reads it */
+interface CanvasConnection {
+  readonly id: string;
+  readonly vcType?: string;
+  readonly waypoints?: readonly { x: number; y: number }[];
+}
+
+describe("the value-chain engine's routes are the renderer's own layouter's", () => {
+  test("the engine laid out at least two value chains", () => {
+    expect(Object.keys(LAID_OUT).length).toBeGreaterThanOrEqual(2);
+  });
+  for (const [path, text] of Object.entries(LAID_OUT)) {
+    const name = path.slice(path.lastIndexOf("/") + 1);
+    test(`${name}: layoutConnection routes every connection as the engine wrote it`, async () => {
+      const modeler = await mount("value-chain", text);
+      const layouter = modeler.diagram.get("layouter") as {
+        layoutConnection(connection: CanvasConnection): { x: number; y: number }[];
+      };
+      const registry = modeler.diagram.get("elementRegistry") as {
+        filter(fn: (element: CanvasConnection) => boolean): CanvasConnection[];
+      };
+      const connections = registry.filter((e) => Array.isArray(e.waypoints) && typeof e.vcType === "string");
+      expect(connections.length).toBe((JSON.parse(text) as { connections: unknown[] }).connections.length);
+      const xy = (points: readonly { x: number; y: number }[]) => points.map(({ x, y }) => ({ x, y }));
+      for (const connection of connections) {
+        expect({ id: connection.id, waypoints: xy(layouter.layoutConnection(connection)) }).toEqual({
+          id: connection.id,
+          waypoints: xy(connection.waypoints ?? []),
+        });
+      }
+      expect(modeler.exportText()).toBe(text);
+    });
+  }
+});
