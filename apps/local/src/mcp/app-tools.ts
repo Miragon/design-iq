@@ -71,7 +71,7 @@ import {
 import { Refusal } from "../domain/refusal.ts";
 import type { ToolContext, WidgetDeps } from "./context.ts";
 import { guarded } from "./errors.ts";
-import { answerBytes, appResult, type ToolResult } from "./results.ts";
+import { answerBytes, appResult, tooLarge, type ToolResult } from "./results.ts";
 import type { ServedWidget } from "./widgets.ts";
 
 const OPEN_TOOLS = MCP_APP_WIDGETS.map((w) => w.tool).join(", ");
@@ -187,9 +187,6 @@ function inFormWords(e: unknown, path: string): unknown {
 const fitsOnePart = (text: string, copies = 1): boolean =>
   copies * twiceEscapedBytes(text) + PART_FRAME_BYTES <= CONTENT_PART_MAX_BYTES;
 
-/** "8.39 MB" */
-const megabytes = (bytes: number): string => `${(bytes / 1_000_000).toFixed(2)} MB`;
-
 /** an answer fits one message of the connection */
 const fitsOneMessage = (answer: unknown): boolean => answerBytes(appResult(answer)) <= APP_ANSWER_MAX_BYTES;
 
@@ -274,11 +271,7 @@ export function registerAppOnlyTools(
         const bytes = answerBytes(result);
         if (bytes > APP_ANSWER_MAX_BYTES) {
           deps.log(`${tool}: an answer of ${bytes} bytes refused, the most is ${APP_ANSWER_MAX_BYTES}`);
-          throw new Refusal(
-            "answer/too-large",
-            `${tool}: the answer is too large for one message of this connection (${megabytes(bytes)}, at most ` +
-              `${megabytes(APP_ANSWER_MAX_BYTES)}).`,
-          );
+          throw tooLarge(tool, bytes);
         }
         return result;
       },

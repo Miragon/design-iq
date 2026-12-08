@@ -12,9 +12,15 @@
  * `structuredContent`: Desktop is reported to strip it on the way to a view, and a
  * copy of a file's text there would only double what crosses the wire. A text in
  * that JSON is escaped twice on the wire (domain/content-parts.ts), and no app-only
- * answer may take more than APP_ANSWER_MAX_BYTES (mcp/app-tools.ts).
+ * answer may take more than APP_ANSWER_MAX_BYTES (mcp/app-tools.ts), nor the
+ * answers of the decision tools the decision modeler calls too (mcp/decision-tools.ts):
+ * past an MCP client's stdio reader (10 MiB) the whole connection would close, so a
+ * read's answer that would not fit is refused in words (`tooLarge`).
  */
 import type { CallToolResult } from "@modelcontextprotocol/server";
+
+import { APP_ANSWER_MAX_BYTES } from "../domain/content-parts.ts";
+import { Refusal } from "../domain/refusal.ts";
 
 export type ToolResult = CallToolResult;
 
@@ -49,6 +55,21 @@ export function appResult(payload: unknown): ToolResult {
 /** the bytes a result takes in its JSON-RPC message, without the envelope: what an MCP client's stdio reader counts */
 export function answerBytes(result: ToolResult): number {
   return Buffer.byteLength(JSON.stringify(result));
+}
+
+/** "8.39 MB" */
+export const megabytes = (bytes: number): string => `${(bytes / 1_000_000).toFixed(2)} MB`;
+
+/**
+ * The refusal of a read's answer of `bytes` that would not fit one message of the
+ * connection (more than APP_ANSWER_MAX_BYTES): sizes and the tool's name only.
+ */
+export function tooLarge(tool: string, bytes: number): Refusal {
+  return new Refusal(
+    "answer/too-large",
+    `${tool}: the answer is too large for one message of this connection (${megabytes(bytes)}, at most ` +
+      `${megabytes(APP_ANSWER_MAX_BYTES)}).`,
+  );
 }
 
 /** an app-only failure: the text the widget shows its user */

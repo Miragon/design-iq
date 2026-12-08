@@ -244,11 +244,11 @@ ${tasks.join("\n")}
 
 /**
  * A decision table of rules on one input whose rule ids take `idLength`
- * characters, by default about 95 % of the size cap: its analysis lists every
+ * characters, by default about 97 % of the size cap: its analysis lists every
  * rule id, and a run of its tests every rule twice (coverage, uncoveredRules),
  * so either answer takes more than 10 MiB on the wire.
  */
-export function longIdDecision(share = 0.95, idLength = 400): string {
+export function longIdDecision(share = 0.97, idLength = 600): string {
   return nearCap(
     (n) => {
       const rules: string[] = [];

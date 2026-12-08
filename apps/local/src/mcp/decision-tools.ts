@@ -14,6 +14,10 @@
  * Host's answer), so the text is the answer's JSON and structuredContent repeats
  * it, with the folder it came from (`root`, and `via: "e"` for a folder rule e
  * chose). `repo` resolves like a widget's read: the folder the modeler loaded from.
+ * An answer that would not fit one message of the connection (more than
+ * APP_ANSWER_MAX_BYTES: a table near the size cap whose long rule ids the
+ * analysis and a run list) is refused in words, as an app-only read is: past an
+ * MCP client's stdio reader the whole connection, the modeler's too, would close.
  * @designiq/decisions loads on the first call, behind the stdout guard.
  */
 import type { TestCase } from "@designiq/decisions/tests";
@@ -22,11 +26,12 @@ import { z } from "zod";
 
 import type { RepoContext } from "../application/context.ts";
 import { analyzeStoredDecision, runDecisionTests, simulateStoredDecision } from "../application/decisions.ts";
+import { APP_ANSWER_MAX_BYTES } from "../domain/content-parts.ts";
 import type { ResolvedRepo, ToolContext } from "./context.ts";
 import { guarded } from "./errors.ts";
 import { rootArg } from "./folder-tools.ts";
 import { folderFacts, inFolder, pathArg } from "./model-tools.ts";
-import { modelResult, type ToolResult } from "./results.ts";
+import { answerBytes, modelResult, tooLarge, type ToolResult } from "./results.ts";
 
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
 
@@ -82,7 +87,13 @@ export function registerDecisionTools(server: McpServer, tc: ToolContext): void 
   ): Promise<ToolResult> => {
     const at = await repoOf(tool, a);
     const payload = { ...(await inFolder(at, () => work(at.ctx))), ...folderFacts(at) };
-    return modelResult(JSON.stringify(payload), payload);
+    const result = modelResult(JSON.stringify(payload), payload);
+    const bytes = answerBytes(result);
+    if (bytes > APP_ANSWER_MAX_BYTES) {
+      deps.log(`${tool}: an answer of ${bytes} bytes refused, the most is ${APP_ANSWER_MAX_BYTES}`);
+      throw tooLarge(tool, bytes);
+    }
+    return result;
   };
 
   server.registerTool(

@@ -415,8 +415,9 @@ test("a test suite saved beside a decision whose run would not fit one message: 
   assert.equal(out.baseVersion, baseVersionOf(yaml), "the version of what was written");
   assert.equal(out.outcome.passed, 1, "the counts stay");
   assert.ok(out.omitted, "the lists it leaves out are counted");
-  const rules = out.outcome.coverage.length + out.omitted.coverage;
-  assert.ok(rules > 10_000, `every rule, listed or counted: ${rules}`);
+  const rules = disk(IDS).split("<rule ").length - 1;
+  assert.equal(out.outcome.coverage.length + out.omitted.coverage, rules, "every rule, listed or counted");
+  assert.ok(out.omitted.coverage + out.omitted.uncoveredRules > 0, "some are left out");
   assert.equal(out.outcome.uncoveredRules.length + out.omitted.uncoveredRules, rules - 1, "one rule decided");
   assert.equal(out.outcome.cases.length + out.omitted.cases, 1);
 
@@ -433,4 +434,20 @@ test("a test suite saved beside a decision whose run would not fit one message: 
   assert.ok(second.bytes <= APP_ANSWER_MAX_BYTES);
   assert.equal((JSON.parse(second.answer.text) as { ok: boolean }).ok, true, "the next save lands, no conflict");
   assert.match(disk(IDS_TESTS), /name: Two/);
+});
+
+test("the decision modeler's checks on a table whose answers would not fit one message: analyze_decision and run_decision_tests refused in words, the connection open", async (t) => {
+  writeFileSync(join(content, IDS), longIdDecision());
+  const { loaded } = await load(IDS, "dmn");
+  for (const tool of ["analyze_decision", "run_decision_tests"]) {
+    // as the Checks card calls them: the root id the read answered and the path
+    const { answer, bytes } = await call(tool, { repo: loaded.repo, path: IDS });
+    t.diagnostic(`${tool} on the table with long rule ids: ${bytes} bytes, ${answer.text.slice(0, 160)}`);
+    await stillOpen(tool);
+    assert.equal(answer.isError, true, `${tool}: refused`);
+    assert.ok(bytes < 4096, `${tool}: the refusal took ${bytes} bytes`);
+    assert.match(answer.text, /too large for one message of this connection/, `${tool}: says why`);
+    assert.equal(answer.structured?.code, "answer/too-large", `${tool}: the code as data`);
+    assert.ok(!answer.text.includes("xxxxxxxxxx"), `${tool}: no rule id`);
+  }
 });
