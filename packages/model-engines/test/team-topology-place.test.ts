@@ -504,6 +504,32 @@ test("a push moves what lies beyond the new column and names it; it never parts 
   assert.deepEqual(boxes(past.doc).get("team_c"), boxes(parsed(seated)).get("team_c"), "team_c stays");
 });
 
+test("a refused batch leaves the document as it was: a push the batch made before the refusal included", () => {
+  const { doc } = readTopology(
+    topology([
+      { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
+      { id: "team_b", type: "stream-aligned", x: 560, y: 200 },
+      { id: "team_c", type: "complicated-subsystem", x: 880, y: 173 },
+    ]),
+  );
+  doc.nodes.push(freshTeam("team_d", "stream-aligned", "team_d"));
+  doc.interactions.push(freshInteraction("int_cd", "x-as-a-service"));
+  const was = boxes(structuredClone(doc));
+  // team_d pushes team_c right, then the x-as-a-service between them side by side is refused
+  const e = refused(() =>
+    placeAll(
+      doc,
+      [
+        { kind: "add", id: "team_d", op: 0 },
+        { kind: "connect", id: "int_cd", op: 1, ends: ["team_c", "team_d"] },
+      ],
+      { fresh: new Set(["team_d", "int_cd"]) },
+    ),
+  );
+  assert.equal(e.code, "not-facing");
+  assert.deepEqual(boxes(doc), was, "no element moved: team_c where it was, team_d and int_cd not placed");
+});
+
 test("a new team's place by type: enabling left, complicated-subsystem right, platform below, flow on top, a note beside", () => {
   const { format, doc } = pass(
     SAMPLE,

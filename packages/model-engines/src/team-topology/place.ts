@@ -78,7 +78,6 @@ import {
   interactionSize,
   NOTE_GAP,
   ORIGIN,
-  outside,
   pairKey,
   rectOf,
   right,
@@ -168,27 +167,57 @@ type Element = TeamNode | InteractionShape | FlowShape | TextAnnotation;
 
 const byIdOrder = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
+/** an element of the scene, and its kind */
+interface Entry {
+  readonly kind: Kind;
+  readonly e: Element;
+}
+
 /**
  * The elements of a topology and their boxes. The boxes at the start sit in a
  * RectIndex; an element that moves (or is placed) is kept apart, so a query
- * looks at the index and at the few that moved.
+ * looks at the index and at the few that moved. The pass changes no element:
+ * the boxes it gives sit in the scene until `commit` writes them, so a fork
+ * (sharing the elements and the index, keeping boxes of its own) tries a
+ * request without copying the topology.
  */
 class Scene {
-  readonly #elements = new Map<string, { kind: Kind; e: Element }>();
-  readonly #index = new RectIndex<string>();
-  readonly #changed = new Map<string, Rect>();
+  readonly #elements: ReadonlyMap<string, Entry>;
+  readonly #index: RectIndex<string>;
+  readonly #changed: Map<string, Rect>;
   readonly unplaced: Set<string>;
 
-  constructor(doc: TtDocument, fresh: ReadonlySet<string>) {
+  constructor(
+    elements: ReadonlyMap<string, Entry>,
+    index: RectIndex<string>,
+    changed: Map<string, Rect>,
+    unplaced: Set<string>,
+  ) {
+    this.#elements = elements;
+    this.#index = index;
+    this.#changed = changed;
+    this.unplaced = unplaced;
+  }
+
+  /** the scene of `doc`, where the elements of `fresh` have no place yet */
+  static of(doc: TtDocument, fresh: ReadonlySet<string>): Scene {
+    const elements = new Map<string, Entry>();
     const add = (kind: Kind, list: readonly Element[]): void => {
-      for (const e of list) this.#elements.set(e.id, { kind, e });
+      for (const e of list) elements.set(e.id, { kind, e });
     };
     add("team", doc.nodes);
     add("interaction", doc.interactions);
     add("flow", doc.flows);
     add("annotation", doc.annotations);
-    this.unplaced = new Set([...fresh].filter((id) => this.#elements.has(id)));
-    for (const [id, { e }] of this.#elements) if (!this.unplaced.has(id)) this.#index.add(rectOf(e), id);
+    const unplaced = new Set([...fresh].filter((id) => elements.has(id)));
+    const index = new RectIndex<string>();
+    for (const [id, { e }] of elements) if (!unplaced.has(id)) index.add(rectOf(e), id);
+    return new Scene(elements, index, new Map(), unplaced);
+  }
+
+  /** a scene to try requests in: the same elements and index, a copy of the boxes given so far */
+  fork(): Scene {
+    return new Scene(this.#elements, this.#index, new Map(this.#changed), new Set(this.unplaced));
   }
 
   has(id: string): boolean {
@@ -199,17 +228,26 @@ class Scene {
     return this.#elements.get(id)?.kind;
   }
 
+  /** the element as the file has it (its box: `box`) */
   element(id: string): Element | undefined {
     return this.#elements.get(id)?.e;
   }
 
+  /** a team with the box the pass gave it */
   team(id: string): TeamNode | undefined {
     const found = this.#elements.get(id);
-    return found?.kind === "team" ? (found.e as TeamNode) : undefined;
+    return found?.kind === "team" ? this.#view(found.e as TeamNode) : undefined;
+  }
+
+  #view<T extends Element>(e: T): T {
+    const box = this.#changed.get(e.id);
+    return box === undefined
+      ? e
+      : { ...e, position: { x: box.x, y: box.y }, size: { width: box.width, height: box.height } };
   }
 
   box(id: string): Rect {
-    return rectOf(this.#elements.get(id)!.e);
+    return this.#changed.get(id) ?? rectOf(this.#elements.get(id)!.e);
   }
 
   placed(id: string): boolean {
@@ -230,28 +268,102 @@ class Scene {
 
   /** gives `id` the box `rect` (a place, a move, a platform's new width) */
   set(id: string, rect: Rect): void {
-    const { e } = this.#elements.get(id)!;
-    e.position = { x: rect.x, y: rect.y };
-    e.size = { width: rect.width, height: rect.height };
     this.#changed.set(id, { ...rect });
     this.unplaced.delete(id);
   }
 
-  /** the placed teams */
+  /** the elements the pass gave a box, with it */
+  changed(): ReadonlyMap<string, Rect> {
+    return this.#changed;
+  }
+
+  /** the placed teams, with their boxes */
   teams(): TeamNode[] {
     const out: TeamNode[] = [];
     for (const [id, { kind, e }] of this.#elements)
-      if (kind === "team" && !this.unplaced.has(id)) out.push(e as TeamNode);
+      if (kind === "team" && !this.unplaced.has(id)) out.push(this.#view(e as TeamNode));
     return out;
   }
 
-  /** the placed elements that are no interaction (teams, flows, annotations) */
+  /** the boxes of the placed elements that are no interaction (teams, flows, annotations) */
   shapes(): Rect[] {
     const out: Rect[] = [];
-    for (const [id, { kind, e }] of this.#elements)
-      if (kind !== "interaction" && !this.unplaced.has(id)) out.push(rectOf(e));
+    for (const [id, { kind }] of this.#elements)
+      if (kind !== "interaction" && !this.unplaced.has(id)) out.push(this.box(id));
     return out;
   }
+
+  /** writes every box the pass gave into its element */
+  commit(): void {
+    for (const [id, box] of this.#changed) {
+      const { e } = this.#elements.get(id)!;
+      e.position = { x: box.x, y: box.y };
+      e.size = { width: box.width, height: box.height };
+    }
+  }
+}
+
+/**
+ * Whether an extent crosses any of `intervals` with some width: a union of
+ * them, sorted, looked up by binary search. A pair of intervals that only
+ * touch merges, so an extent of no width on the seam crosses it too: more to
+ * look at, never less.
+ */
+function crossesAny(intervals: (readonly [number, number])[]): (from: number, to: number) => boolean {
+  const merged: [number, number][] = [];
+  for (const [start, end] of [...intervals].sort((a, b) => a[0] - b[0])) {
+    const last = merged.at(-1);
+    if (last && start <= last[1]) last[1] = Math.max(last[1], end);
+    else merged.push([start, end]);
+  }
+  return (from, to) => {
+    let lo = 0;
+    let hi = merged.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (merged[mid]![1] > from) hi = mid;
+      else lo = mid + 1;
+    }
+    return lo < merged.length && merged[lo]![0] < to;
+  };
+}
+
+/**
+ * The ends, after the pass, of the interactions among `ids` whose ends it may
+ * have changed: those it gave a box, and those whose extent across or along
+ * crosses a team it placed or moved, where the team stood or stands now.
+ * interactionEnds reads an interaction's ends from the teams crossing those
+ * two extents alone, so every other interaction keeps the ends it had. Those
+ * are read on the teams as the pass leaves them, the others are not read.
+ */
+function endsAfter(doc: TtDocument, scene: Scene, ids: ReadonlySet<string>): Map<string, InteractionEnds> {
+  const changed = scene.changed();
+  const xs: (readonly [number, number])[] = [];
+  const ys: (readonly [number, number])[] = [];
+  for (const t of doc.nodes) {
+    const now = changed.get(t.id);
+    if (now === undefined) continue;
+    for (const r of [now, rectOf(t)]) {
+      xs.push([r.x, right(r)]);
+      ys.push([r.y, bottom(r)]);
+    }
+  }
+  const across = crossesAny(xs);
+  const along = crossesAny(ys);
+  const affected = doc.interactions.filter((i) => {
+    if (!ids.has(i.id)) return false;
+    const box = scene.box(i.id);
+    return changed.has(i.id) || across(box.x, right(box)) || along(box.y, bottom(box));
+  });
+  const view = <T extends TeamNode | InteractionShape>(e: T): T => {
+    const box = scene.box(e.id);
+    return { ...e, position: { x: box.x, y: box.y }, size: { width: box.width, height: box.height } };
+  };
+  return endsOf({
+    ...doc,
+    nodes: doc.nodes.filter((t) => scene.placed(t.id)).map(view),
+    interactions: affected.map(view),
+  });
 }
 
 const sideOf = (side: Side): Direction =>
@@ -271,11 +383,19 @@ const opOf = (r: { readonly op: number }): { op?: number } => (r.op >= 0 ? { op:
 
 /**
  * The placement pass: every request in op order. Answers the format lines;
- * mutates `doc` (positions, a platform's width). Throws the EngineRefusal of the
- * first request it cannot place.
+ * changes `doc` (positions, a platform's width) once every request is placed.
+ * Throws the EngineRefusal of the first request it cannot place, `doc` as it
+ * was.
  */
 export function placeAll(doc: TtDocument, requests: readonly PlaceRequest[], options: PlaceOptions): string[] {
-  const scene = new Scene(doc, options.fresh);
+  const scene = Scene.of(doc, options.fresh);
+  const format = pass(doc, scene, requests, options);
+  scene.commit();
+  return format;
+}
+
+/** the pass on `scene` (the boxes of `doc`'s elements, given or not yet): what placeAll answers, `doc` unchanged */
+function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], options: PlaceOptions): string[] {
   const before = options.before ?? endsOf(doc, options.fresh);
   const hints = options.hints ?? true;
   const format: string[] = [];
@@ -287,10 +407,31 @@ export function placeAll(doc: TtDocument, requests: readonly PlaceRequest[], opt
   /** the last request that placed or moved each element: a pair the final check finds broken is put on it */
   const touched = new Map<string, PlaceRequest>();
 
+  /** the interactions the topology had, by the teams they connected, and the first by id on each pair */
+  let byTeam: Map<string, string[]> | undefined;
+  let byPair: Map<string, string> | undefined;
+  function indexBefore(): { byTeam: Map<string, string[]>; byPair: Map<string, string> } {
+    if (byTeam === undefined || byPair === undefined) {
+      byTeam = new Map();
+      byPair = new Map();
+      for (const [id, e] of before) {
+        if (!scene.has(id) || e.between === undefined) continue;
+        for (const team of new Set(e.between)) {
+          const list = byTeam.get(team);
+          if (list) list.push(id);
+          else byTeam.set(team, [id]);
+        }
+        const key = pairKey(...e.between);
+        const first = byPair.get(key);
+        if (first === undefined || byIdOrder(id, first) < 0) byPair.set(key, id);
+      }
+    }
+    return { byTeam, byPair };
+  }
+
   /** the interactions with ends, by the teams they sit on: the old ones and the new ones seated */
   const interactionsOf = (team: string): string[] => {
-    const out: string[] = [];
-    for (const [id, e] of before) if (scene.has(id) && e.between?.includes(team)) out.push(id);
+    const out = [...(indexBefore().byTeam.get(team) ?? [])];
     for (const [id, pair] of seated) if (pair.includes(team)) out.push(id);
     return out.sort(byIdOrder);
   };
@@ -723,16 +864,14 @@ export function placeAll(doc: TtDocument, requests: readonly PlaceRequest[], opt
     }
     // a second interaction on a pair
     const key = pairKey(p, q);
-    for (const [id, e] of [...before].sort(([x], [y]) => byIdOrder(x, y))) {
-      if (!scene.has(id) || e.between === undefined || pairKey(...e.between) !== key) continue;
-      throw pairExists(r, id, e.between, interaction.mode);
-    }
+    const existing = indexBefore().byPair.get(key);
+    if (existing !== undefined) throw pairExists(r, existing, before.get(existing)!.between!, interaction.mode);
     for (const [id, pair] of seated) if (pairKey(...pair) === key) throw pairExists(r, id, pair, interaction.mode);
 
     // E19 (a): a platform below a stream-aligned team it does not reach widens toward it
     if (xaas && a.type === "platform" && b.type === "stream-aligned") widen(r, a, b);
 
-    const face = facing(rectOf(a), rectOf(b));
+    const face = facing(scene.box(p), scene.box(q));
     if (face === undefined) throw notFacing(r, p, q, interaction.mode, "do not face each other");
     const [upper, lower] = face.aFirst ? [a, b] : [b, a];
     if (xaas && face.arrangement === "side-by-side") {
@@ -899,10 +1038,10 @@ export function placeAll(doc: TtDocument, requests: readonly PlaceRequest[], opt
     const ends = new Map([...before, ...endsOfSeated()]);
     for (const [mover, side, anchor] of tries) {
       if (!whole(mover) || !whole(anchor)) continue;
-      const copy = structuredClone(doc);
       try {
-        placeAll(
-          copy,
+        pass(
+          doc,
+          scene.fork(),
           [
             { kind: "move", ids: [mover], op: 0, hint: { side, anchor } },
             { kind: "connect", id: r.id, op: 1, ends: r.ends },
@@ -963,13 +1102,18 @@ export function placeAll(doc: TtDocument, requests: readonly PlaceRequest[], opt
   for (const id of [...scene.unplaced].sort(byIdOrder)) placeAdd({ kind: "add", id, op: -1 });
 
   // nothing outside the bounds: every slot and push above stops short of them, so this is a net
-  const far = outside(doc);
-  if (far !== undefined) throw outsideRefusal(far, "the placement");
+  const changed = scene.changed();
+  for (const list of [doc.nodes, doc.interactions, doc.flows, doc.annotations]) {
+    for (const e of list) {
+      const box = changed.get(e.id);
+      if (box !== undefined && !within(box, BOUND)) throw outsideRefusal(e.id, "the placement");
+    }
+  }
 
   // the pair invariant: every interaction connects what it connected, in the same order
-  const after = endsOf(doc);
+  const after = endsAfter(doc, scene, new Set([...[...before.keys()].filter((id) => scene.has(id)), ...seated.keys()]));
   const broken: string[] = [];
-  for (const [id, e] of before) if (scene.has(id) && !sameEnds(e, after.get(id))) broken.push(id);
+  for (const [id, e] of before) if (after.has(id) && !sameEnds(e, after.get(id))) broken.push(id);
   for (const [id, between] of seated) {
     const e = after.get(id);
     if (e?.seating !== "seated" || e.between?.[0] !== between[0] || e.between?.[1] !== between[1]) broken.push(id);
