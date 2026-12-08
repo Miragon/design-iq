@@ -88,87 +88,290 @@ export function sweep(
   return undefined;
 }
 
-/** the cell size of a RectIndex, and the most cells one rect is filed under before it is checked on every query */
+/** the cell size of a RectIndex's finest grid, and the most cells one rect is filed under in any of its grids */
 const CELL = 512;
 const MAX_CELLS = 256;
+/**
+ * how many times wider each grid's cells are than those of the grid below it: a
+ * power of two, so a coarser grid's cell number is a finer one's divided down
+ * exactly, and a rect too large for one grid covers a few cells of the next
+ */
+const COARSER = 16;
+/** the coarsest grid's level: cells of 512 * 16^8, about 2.2e12, far wider than any engine's bounds */
+const TOP = 8;
+/** cell numbers within this on both axes key a cell by a small integer, with no string to build */
+const SMALL_CELL = 16_384;
+
+type CellMap = Map<number | string, number[]>;
+
+/** a cell's key in a grid's map */
+const cellKey = (x: number, y: number): number | string =>
+  x > -SMALL_CELL && x < SMALL_CELL && y > -SMALL_CELL && y < SMALL_CELL ? x * (2 * SMALL_CELL) + y : `${x},${y}`;
+
+/** one grid of a RectIndex */
+interface Grid {
+  /** the width of its cells */
+  readonly size: number;
+  /** the rects filed in this grid, by the cells they cover */
+  readonly cells: CellMap;
+  /** the rects filed in this grid but those with a negative width or height, in the order they were added */
+  readonly members: number[];
+  /** the members of every finer grid, by this grid's cells: made on the first query that needs it, then kept */
+  under?: CellMap;
+}
 
 /**
  * Rects filed by the grid cells they cover, so that a query on a large map looks
  * at its neighbourhood, not at every rect. `first` answers the overlapping rect
  * that was added first, as a scan in insertion order would; `all` every one, in
- * that order. A rect that covers more than MAX_CELLS cells, or whose cells a
- * double cannot count one by one (a cell number past a safe integer, where `x++`
- * stays where it is), is filed under no cell and checked on every query; a query
- * such as that looks at every rect.
+ * that order.
+ *
+ * A rect is filed in the finest grid (cells of CELL) if it covers at most
+ * MAX_CELLS of its cells, else in the first coarser grid (cells COARSER times
+ * as wide as the one below) where it does: a large box lies in a few cells of a
+ * grid of its size, and a query meets it there. A query walks its cells in the
+ * finest grid and in each coarser one that holds a rect; one that covers more
+ * than MAX_CELLS cells of the finest grid walks the first grid where it covers
+ * at most MAX_CELLS instead, where the rects of the finer grids are filed too
+ * from the first such query on. So no query walks more than MAX_CELLS cells of
+ * a grid, and a grid that holds fewer rects than the cells a query covers there
+ * is scanned instead.
+ *
+ * A rect whose cells a double cannot count one by one (a cell number past a safe
+ * integer, where `x++` stays where it is), or that no grid takes, is filed under
+ * no cell and checked on every query; a query such as that looks at every rect.
+ * A rect with a negative width or height (a board file may hold one) gets the
+ * answers the index gave it when it had one grid: it is found through its cells
+ * of the finest grid alone, and a query of one checks every rect too large for
+ * that grid.
  */
 export class RectIndex<T> {
-  readonly #cells = new Map<string, number[]>();
-  readonly #oversized: number[] = [];
   readonly #items: { rect: Rect; value: T }[] = [];
+  /** the grids by level, the finest first; a coarser one is made when a rect or a query first needs it */
+  readonly #grids: Grid[] = [{ size: CELL, cells: new Map(), members: [] }];
+  /** the rects filed in no grid, checked on every query */
+  readonly #anywhere: number[] = [];
+  /** the rects of the finest grid with a negative width or height */
+  readonly #negative: number[] = [];
+  /** how many grids have their `under` map */
+  #unders = 0;
+  /** the cells of the last #span */
+  #x0 = 0;
+  #x1 = 0;
+  #y0 = 0;
+  #y1 = 0;
+  /** the query being answered: its rect and margin, the first hit so far and, for `all`, every hit */
+  #query: Rect = { x: 0, y: 0, width: 0, height: 0 };
+  #margin = 0;
+  #best = Number.POSITIVE_INFINITY;
+  #found: Set<number> | undefined;
 
-  /** the cells `r` covers, or undefined when they are too many to walk, or cannot be walked one by one */
-  #span(r: Rect): { x0: number; x1: number; y0: number; y1: number } | undefined {
-    const s = {
-      x0: Math.floor(r.x / CELL),
-      x1: Math.floor((r.x + r.width) / CELL),
-      y0: Math.floor(r.y / CELL),
-      y1: Math.floor((r.y + r.height) / CELL),
-    };
-    if (![s.x0, s.x1, s.y0, s.y1].every(Number.isSafeInteger)) return undefined;
-    return (s.x1 - s.x0 + 1) * (s.y1 - s.y0 + 1) > MAX_CELLS ? undefined : s;
+  /** grid `level`, made (with every grid below it) if it is not yet */
+  #grid(level: number): Grid {
+    while (this.#grids.length <= level) {
+      this.#grids.push({ size: CELL * COARSER ** this.#grids.length, cells: new Map(), members: [] });
+    }
+    return this.#grids[level]!;
+  }
+
+  /**
+   * the cells of `size` from `left` to `right` and from `top` to `bottom`, kept
+   * in #x0 to #y1; answers how many (a negative width or height may give none,
+   * or a product of two negative counts), or NaN where a cell number is past a
+   * safe integer
+   */
+  #span(left: number, top: number, right: number, bottom: number, size: number): number {
+    const x0 = Math.floor(left / size);
+    const x1 = Math.floor(right / size);
+    const y0 = Math.floor(top / size);
+    const y1 = Math.floor(bottom / size);
+    if (!(
+      Number.isSafeInteger(x0) &&
+      Number.isSafeInteger(x1) &&
+      Number.isSafeInteger(y0) &&
+      Number.isSafeInteger(y1)
+    )) {
+      return Number.NaN;
+    }
+    this.#x0 = x0;
+    this.#x1 = x1;
+    this.#y0 = y0;
+    this.#y1 = y1;
+    return (x1 - x0 + 1) * (y1 - y0 + 1);
+  }
+
+  /** the cells of `size` that rect `r` covers (see #span) */
+  #spanOf(r: Rect, size: number): number {
+    return this.#span(r.x, r.y, r.x + r.width, r.y + r.height, size);
+  }
+
+  /** files rect `i` in `cells` under the cells of the last #span */
+  #file(cells: CellMap, i: number): void {
+    for (let x = this.#x0; x <= this.#x1; x++) {
+      for (let y = this.#y0; y <= this.#y1; y++) {
+        const key = cellKey(x, y);
+        const cell = cells.get(key);
+        if (cell) cell.push(i);
+        else cells.set(key, [i]);
+      }
+    }
+  }
+
+  /** files member `i` of grid `level` in the `under` map of every coarser grid that has one */
+  #fileUnder(level: number, i: number): void {
+    if (this.#unders === 0) return;
+    const r = this.#items[i]!.rect;
+    for (let g = level + 1; g < this.#grids.length; g++) {
+      const grid = this.#grids[g]!;
+      if (grid.under === undefined) continue;
+      this.#spanOf(r, grid.size);
+      this.#file(grid.under, i);
+    }
+  }
+
+  /** the `under` map of grid `level`, made from the members of every finer grid if it is not yet */
+  #under(level: number): CellMap {
+    const grid = this.#grids[level]!;
+    if (grid.under !== undefined) return grid.under;
+    const under: CellMap = new Map();
+    for (let g = 0; g < level; g++) {
+      for (const i of this.#grids[g]!.members) {
+        this.#spanOf(this.#items[i]!.rect, grid.size);
+        this.#file(under, i);
+      }
+    }
+    grid.under = under;
+    this.#unders++;
+    return under;
   }
 
   add(rect: Rect, value: T): void {
     const i = this.#items.push({ rect, value }) - 1;
-    const s = this.#span(rect);
-    if (s === undefined) {
-      this.#oversized.push(i);
+    const negative = !(rect.width >= 0 && rect.height >= 0);
+    const cells = this.#spanOf(rect, CELL);
+    if (cells <= MAX_CELLS) {
+      const fine = this.#grids[0]!;
+      this.#file(fine.cells, i);
+      if (negative) this.#negative.push(i);
+      else {
+        fine.members.push(i);
+        this.#fileUnder(0, i);
+      }
       return;
     }
-    for (let x = s.x0; x <= s.x1; x++) {
-      for (let y = s.y0; y <= s.y1; y++) {
-        const key = `${x},${y}`;
-        const cell = this.#cells.get(key);
-        if (cell) cell.push(i);
-        else this.#cells.set(key, [i]);
+    if (!negative && !Number.isNaN(cells)) {
+      for (let level = 1; level <= TOP; level++) {
+        if (this.#spanOf(rect, CELL * COARSER ** level) > MAX_CELLS) continue;
+        const grid = this.#grid(level);
+        this.#file(grid.cells, i);
+        grid.members.push(i);
+        this.#fileUnder(level, i);
+        return;
+      }
+    }
+    this.#anywhere.push(i);
+  }
+
+  /** checks rect `i` against the query */
+  #visit(i: number): void {
+    const found = this.#found;
+    if (found === undefined) {
+      if (i < this.#best && overlaps(this.#query, this.#items[i]!.rect, this.#margin)) this.#best = i;
+    } else if (!found.has(i) && overlaps(this.#query, this.#items[i]!.rect, this.#margin)) found.add(i);
+  }
+
+  /** checks every rect in `cells` under the cells of the last #span */
+  #walk(cells: CellMap): void {
+    if (cells.size === 0) return;
+    for (let x = this.#x0; x <= this.#x1; x++) {
+      for (let y = this.#y0; y <= this.#y1; y++) {
+        const cell = cells.get(cellKey(x, y));
+        if (cell !== undefined) for (const i of cell) this.#visit(i);
       }
     }
   }
 
-  /** calls `visit` with the index of every rect added that may overlap `rect` grown by `margin`, some more than once */
-  #candidates(rect: Rect, margin: number, visit: (i: number) => void): void {
-    const grown = {
-      x: rect.x - margin,
-      y: rect.y - margin,
-      width: rect.width + 2 * margin,
-      height: rect.height + 2 * margin,
-    };
-    for (const i of this.#oversized) visit(i);
-    const s = this.#span(grown);
-    if (s === undefined) {
-      for (let i = 0; i < this.#items.length; i++) visit(i);
-    } else {
-      for (let x = s.x0; x <= s.x1; x++) {
-        for (let y = s.y0; y <= s.y1; y++) for (const i of this.#cells.get(`${x},${y}`) ?? []) visit(i);
-      }
+  /**
+   * checks the members of `grid` that a query from `left` to `right` and from
+   * `top` to `bottom` may overlap: those under its cells there, or every one
+   * where they are fewer than those cells
+   */
+  #walkOrScan(grid: Grid, left: number, top: number, right: number, bottom: number): void {
+    if (grid.members.length === 0) return;
+    if (this.#span(left, top, right, bottom, grid.size) <= grid.members.length) this.#walk(grid.cells);
+    else for (const i of grid.members) this.#visit(i);
+  }
+
+  /**
+   * checks every rect added that may overlap the query, some more than once. In
+   * the finest grid the query covers the cells of its rect grown by the margin,
+   * as the index walked them when it had one grid; in a coarser one the cells
+   * from its near edges less the margin to its far edges plus the margin, summed
+   * as `overlaps` sums them: a member it overlaps (by that test) then shares a
+   * cell with it, in floating point too, as long as no size and no margin is
+   * negative. A query with one is answered as the one-grid index answered it.
+   */
+  #ask(): void {
+    const q = this.#query;
+    const margin = this.#margin;
+    const left = q.x - margin;
+    const top = q.y - margin;
+    for (const i of this.#anywhere) this.#visit(i);
+    const cells = this.#span(left, top, left + (q.width + 2 * margin), top + (q.height + 2 * margin), CELL);
+    if (Number.isNaN(cells)) {
+      for (let i = 0; i < this.#items.length; i++) this.#visit(i);
+      return;
     }
+    const plain = q.width >= 0 && q.height >= 0 && margin >= 0;
+    const right = q.x + q.width + margin;
+    const bottom = q.y + q.height + margin;
+    const grids = this.#grids;
+    if (cells <= MAX_CELLS) {
+      this.#walk(grids[0]!.cells);
+      for (let level = 1; level < grids.length; level++) {
+        const grid = grids[level]!;
+        if (plain) this.#walkOrScan(grid, left, top, right, bottom);
+        else for (const i of grid.members) this.#visit(i);
+      }
+      return;
+    }
+    // too large for the finest grid: the first grid where it covers at most MAX_CELLS cells, with the finer
+    // grids' members filed there too
+    let level = 1;
+    while (level <= TOP && !(this.#span(left, top, right, bottom, CELL * COARSER ** level) <= MAX_CELLS)) level++;
+    if (!plain || level > TOP) {
+      for (let i = 0; i < this.#items.length; i++) this.#visit(i);
+      return;
+    }
+    const grid = this.#grid(level);
+    const under = this.#under(level);
+    this.#walkOrScan(grid, left, top, right, bottom);
+    this.#span(left, top, right, bottom, grid.size);
+    this.#walk(under);
+    for (let coarser = level + 1; coarser < grids.length; coarser++) {
+      this.#walkOrScan(grids[coarser]!, left, top, right, bottom);
+    }
+    for (const i of this.#negative) this.#visit(i);
   }
 
   /** the first rect added that overlaps `rect` (closer than `margin`), or undefined */
   first(rect: Rect, margin = 0): { rect: Rect; value: T } | undefined {
-    let best = Number.POSITIVE_INFINITY;
-    this.#candidates(rect, margin, (i) => {
-      if (i < best && overlaps(rect, this.#items[i]!.rect, margin)) best = i;
-    });
-    return Number.isFinite(best) ? this.#items[best] : undefined;
+    this.#query = rect;
+    this.#margin = margin;
+    this.#best = Number.POSITIVE_INFINITY;
+    this.#found = undefined;
+    this.#ask();
+    return Number.isFinite(this.#best) ? this.#items[this.#best] : undefined;
   }
 
   /** every rect added that overlaps `rect` (closer than `margin`), in the order they were added */
   all(rect: Rect, margin = 0): { rect: Rect; value: T }[] {
     const found = new Set<number>();
-    this.#candidates(rect, margin, (i) => {
-      if (!found.has(i) && overlaps(rect, this.#items[i]!.rect, margin)) found.add(i);
-    });
+    this.#query = rect;
+    this.#margin = margin;
+    this.#found = found;
+    this.#ask();
+    this.#found = undefined;
     return [...found].sort((a, b) => a - b).map((i) => this.#items[i]!);
   }
 }

@@ -920,12 +920,28 @@ are built before PR 10 registers DMN, so a DMN attempt and its save run there fr
 **Tidy near the cap:** the Context Map and Value Chain tidy run on the kit's walk (`walkApart`),
 which moves an element at most 50 times and keeps a box only for an element still to come that
 can reach it; on that machine the Context Map's tidy of a pile, a slant or tight columns near the
-cap takes 0.2 to 1.2 s a gated attempt. One shape is still quadratic in every tidy on the kit's
-`RectIndex` (Context Map, Value Chain, Board): a box that covers more than 256 of its cells (512
-by 512 each) is checked on every query, and a query for such a box checks every box kept. A
-Context Map near the cap of 31,000 contexts of 9,000 by 9,000 that do not overlap takes 5.5 s for
-the pass and 8.7 s gated, as before tidy had its bound. `RectIndex` gets a bound for large boxes
-in a PR of its own (an existing kit function), with a K13 case for such a map.
+cap takes 0.2 to 1.2 s a gated attempt. Every tidy asks the kit's `RectIndex` (the Context Map
+and Value Chain through the walk, the Board and Team Topology on their own), and so do the Value
+Chain and Team Topology placements. It had one quadratic shape left: a box that covers more than
+256 of its cells (512 by 512 each) was checked on every query, and a query for such a box checked
+every box kept. A Context Map near the cap of 31,000 contexts of 9,000 by 9,000 that do not
+overlap took 5.5 s for the pass and 8.7 s gated on that machine; on a loaded 12-core VM the same
+shape took 18.2 s gated as a Context Map, 21.0 s as a board, 11.6 s as a value chain and 5.9 s
+as a team topology. A PR of its own (an existing kit function) gave `RectIndex` a bound for
+large boxes: coarser grids, each with cells 16 times as wide as the one below; a box is filed in
+the first grid where it covers at most 256 cells, and a query too large for the finest grid
+walks the first grid where it covers at most 256, where the finer grids' boxes are filed too
+from the first such query on. A cell is keyed by a small integer, not a string, and a query
+builds no span object and calls no closure (PR 8a's shared candidate walk did both). Every
+answer is the old index's (a differential test against a copy of it over random boxes of every
+size, at the bounds, with fractions, negative sizes and cells past a safe integer), and every
+engine's results stay byte-identical. On that VM the tidy pass on the 9,000 by 9,000 shape now
+takes 47 to 188 ms in each engine and a gated attempt 0.25 to 1.4 s, most of it reading and
+writing the text, under G9's 2 s (a K13 case in each engine's tests); the Context Map's pass
+on tight columns near the cap takes 0.20 to 0.22 s, where it took 0.29 to 0.35 s before (and as
+long with the index before PR 8a), and the same walk over boxes of mixed sizes, boxes of 10
+million at the Value Chain's scale or boxes 1 wide and 300,000 tall 22 to 300 ms, where it took
+3.5 to 8.3 s.
 
 ---
 
