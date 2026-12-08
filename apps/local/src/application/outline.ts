@@ -39,7 +39,7 @@ import { Refusal } from "../domain/refusal.ts";
 import type { RepoContext } from "./context.ts";
 import { asRefusal } from "./edit-model.ts";
 import { modelEditIo } from "./model-io.ts";
-import { idsOf } from "./models.ts";
+import { eachOnce, readerOf } from "./outline-ids.ts";
 
 export interface OutlineAnswer {
   path: string;
@@ -140,7 +140,9 @@ async function bpmnOutline(
   reserved: number,
 ): Promise<OutlineAnswer> {
   const request = bpmnRequest(path, view);
-  const io = modelEditIo(ctx);
+  // the outline ids of what the engine read, for the save gate's lines and the outline's own: read once
+  const ids = eachOnce(readerOf(ctx));
+  const io = modelEditIo(ctx, ids);
   // the engine reads the file through `io`: what it read gives the counts and the ids the sanitizer keeps
   let read: { path: string; content: string; baseVersion: string } | undefined;
   // and what it saw (show's view, find's hits) names the vendor attributes and extension elements
@@ -167,6 +169,7 @@ async function bpmnOutline(
     ),
   );
   const text = read?.content ?? "";
+  const known = await ids(path, text);
   const counts = bpmnCounts(path, text);
   const gate = wire.saveGate;
   const errors = gate && "errors" in gate ? (gate.errors?.length ?? 0) : 0;
@@ -184,7 +187,7 @@ async function bpmnOutline(
   const lines = [
     versionLine(wire.baseVersion),
     gateLine,
-    ...engineOutlineLines(named.text, idsOf(path, text)).map((l) => capLine(l, ELEMENT_TEXT_CAP)),
+    ...engineOutlineLines(named.text, known).map((l) => capLine(l, ELEMENT_TEXT_CAP)),
     ...(named.cut ? [CUT_NOTE] : []),
   ];
   const fitted = fitBudget(header, lines, OUTLINE_BUDGET - reserved);

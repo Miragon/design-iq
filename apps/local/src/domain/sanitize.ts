@@ -179,16 +179,30 @@ export function positionOf(message: string, text?: string): { line?: number; col
   return {};
 }
 
-const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** a character that continues an id as a word: next to one, an id is part of a longer word */
+const WORD = /[A-Za-z0-9_-]/;
 
-/** the ids of `ids` the message names as whole words, in the order they appear */
+/** where the message first names `id` as a whole word (not next to a WORD character), or -1 */
+function wordAt(message: string, id: string): number {
+  for (let at = message.indexOf(id); at !== -1; at = message.indexOf(id, at + 1)) {
+    const end = at + id.length;
+    if ((at === 0 || !WORD.test(message[at - 1]!)) && (end === message.length || !WORD.test(message[end]!))) return at;
+  }
+  return -1;
+}
+
+/**
+ * The ids of `ids` the message names as whole words, in the order they appear. Asked of every id the
+ * outline shows, which near the size cap are tens of thousands: a search per id, not a pattern built
+ * per id (that took the server's thread a second and more for 20 findings on a board near the cap)
+ */
 function namedIds(message: string, ids: ReadonlySet<string> | undefined): string[] {
   if (ids === undefined || ids.size === 0) return [];
   const found: Array<[number, string]> = [];
   for (const id of ids) {
     if (id === "") continue;
-    const at = new RegExp(`(?:^|[^A-Za-z0-9_-])(${escape(id)})(?=$|[^A-Za-z0-9_-])`).exec(message);
-    if (at) found.push([at.index + at[0].length - id.length, id]);
+    const at = wordAt(message, id);
+    if (at !== -1) found.push([at, id]);
   }
   // a longer id that holds a shorter one at the same place wins
   found.sort((a, b) => a[0] - b[0] || b[1].length - a[1].length);
@@ -258,10 +272,23 @@ export function outlineIds(
       }
     | undefined,
 ): Set<string> {
+  return outlineIdsOf(
+    graph && { notation: graph.notation, nodes: graph.nodes.map((n) => n.id), edges: graph.edges.map((e) => e.id) },
+  );
+}
+
+/**
+ * outlineIds of a graph given by its ids alone (@designiq/model-engines GraphIds, as the store's worker reads them).
+ * Strings only: the JSON notations' extractors pass a file's raw id on, so a number or an array can reach the
+ * graph, and such an id is none the outline shows
+ */
+export function outlineIdsOf(
+  graph: { notation?: string; nodes: readonly unknown[]; edges: readonly unknown[] } | undefined,
+): Set<string> {
   const ids = new Set<string>();
   const edges = graph?.notation === "dmn" ? [] : (graph?.edges ?? []);
-  for (const item of [...(graph?.nodes ?? []), ...edges]) {
-    if (item.id) ids.add(item.id);
+  for (const id of [...(graph?.nodes ?? []), ...edges]) {
+    if (typeof id === "string" && id !== "") ids.add(id);
   }
   return ids;
 }

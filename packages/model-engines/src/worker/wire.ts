@@ -1,7 +1,7 @@
 /**
  * What crosses the thread boundary of the change worker (runner.ts and its
  * thread, change-worker.ts), as plain data: a task (the engine's alone, the
- * whole gated attempt, or a store's save gate), the worker's answers, and an error as data that becomes
+ * whole gated attempt, a store's save gate, or a text's graph ids), the worker's answers, and an error as data that becomes
  * the same error again on the host's side. An AppError (a gate refusal, an
  * engine refusal the gate turned into one) and an EngineRefusal keep their class
  * and every field; any other error keeps its class name and message, which the
@@ -27,15 +27,22 @@ export interface ContentGateTask {
   readonly refsFailed?: true;
 }
 
+/** a text's graph ids (core/graph-ids.ts graphIdsOf) at `path` */
+export interface GraphIdsTask {
+  readonly path: string;
+  readonly text: string;
+}
+
 /** the code of what the worker throws where the save gate asks for refs the host could not read */
 export const REFS_FAILED = "model-engine/refs-failed";
 
-/** one task for the worker: the engine's alone (ChangeRunner.run), the gated attempt (ChangeRunner.gated) or a
- *  store's save gate (WorkerRunner.contentGate) */
+/** one task for the worker: the engine's alone (ChangeRunner.run), the gated attempt (ChangeRunner.gated), a
+ *  store's save gate (WorkerRunner.contentGate) or a text's graph ids (WorkerRunner.graphIds) */
 export type WorkerTask =
   | { kind: "run"; task: ChangeTask }
   | { kind: "gated"; task: GatedTask }
-  | { kind: "content-gate"; task: ContentGateTask };
+  | { kind: "content-gate"; task: ContentGateTask }
+  | { kind: "graph-ids"; task: GraphIdsTask };
 
 /** an error, as data */
 export type ErrorData =

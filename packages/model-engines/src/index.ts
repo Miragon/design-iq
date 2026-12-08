@@ -7,7 +7,9 @@
  * engine shares: the contract (ModelEngine, its output, its refusals), the change
  * loop, the gate a host runs around an engine, the registry's shape and the
  * runner seam, editModel and layoutModel, which dispatch a path to BPMN or to
- * the engine a registry holds for its notation, and an engine's catalog as text.
+ * the engine a registry holds for its notation, an engine's catalog as text, and
+ * a text's model graph by its ids (graphIdsOf), which a host keeps in a finding
+ * it sanitizes.
  * The engines themselves are the './engines' entry, which this one never loads.
  *
  * This entry is DOM-free and starts no thread: content I/O (BpmnEditIo,
@@ -80,5 +82,6 @@ export {
 export { type DroppedFields, droppedFields, droppedFieldsNote } from "./core/fields.ts";
 export { addedFindings, countedKey, sameProblem } from "./core/findings.ts";
 export { gatedApply, type GateRequest, type GateTask, lf, refusalError } from "./core/gate.ts";
+export { type GraphIds, graphIdsOf } from "./core/graph-ids.ts";
 export { editNotationsOf, engineFor, type EngineRegistry, layoutModesOf } from "./core/registry.ts";
 export { type ChangeRunner, type ChangeTask, type GatedTask, InlineRunner } from "./core/runner.ts";

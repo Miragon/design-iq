@@ -12,7 +12,7 @@
  * K16 runs the same attempts through the worker runner designIQ local runs the
  * engines on (WorkerRunner of ./node, which loads the shipped registry, ENGINES, in
  * its thread) and holds its answers to the inline ones, byte for byte, the store's
- * save gate on what a save then gets included.
+ * save gate on what a save then gets and the graph's ids a host reads included.
  *
  * What a host adds on top stays the host's to test: designIQ local's fitLists
  * and its ANSWER_LIMIT, its store's line endings and its sanitizer have their own
@@ -47,6 +47,7 @@ import {
   type EngineRegistry,
   gatedApply,
   type GateTask,
+  graphIdsOf,
   InlineRunner,
   lf,
   type Lint,
@@ -816,8 +817,9 @@ async function outcome(fn: () => Promise<unknown>): Promise<unknown> {
  * an empty batch, a rename and every layout mode of every text, every catalog
  * example, every provocation, every unreadable text and the text near the cap.
  * The store's save gate (content-core's contentGate) on what a save then gets,
- * each attempt's new text and each unreadable text, answers as inline too.
- * The worker runs the shipped engines (./engines ENGINES), so the subject's
+ * each attempt's new text and each unreadable text, answers as inline too, and
+ * so do the graph's ids (graphIdsOf) of every text and every new text, which a
+ * host reads off its thread to sanitize a change's findings. The worker runs the shipped engines (./engines ENGINES), so the subject's
  * engine is the one registered for its notation.
  */
 const K16: Check = async (s) => {
@@ -863,6 +865,14 @@ const K16: Check = async (s) => {
             contentGate(offered, { path: s.path, lint: c.lint, codec: docCodecForPath(s.path), refs }),
           ),
           `K16 ${c.name}: the save gate in the worker is the inline one`,
+        );
+      }
+      // what a host reads to sanitize the findings of a change: the graph's ids of the text and of its new text
+      for (const text of offered !== undefined && offered !== c.text ? [c.text, offered] : [c.text]) {
+        assert.deepStrictEqual(
+          await worker.graphIds(s.path, text),
+          graphIdsOf(s.path, text),
+          `K16 ${c.name}: the graph's ids in the worker are the inline ones`,
         );
       }
       const ctx = contextOf(s);
