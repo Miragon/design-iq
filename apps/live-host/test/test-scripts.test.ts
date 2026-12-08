@@ -16,7 +16,9 @@
  *   and a test file whose process something keeps alive after its last test (a server, a socket, a
  *   timer) fails, naming what holds it, instead of hanging the run (the exit guard,
  *   scripts/test-exit-guard.mjs). A test file whose tests pass and that leaves nothing open still
- *   passes, its process ending by itself, the guard silent.
+ *   passes, its process ending by itself, the guard silent. Its last test is the last one that ran,
+ *   also one registered after an await at module level (on a Node whose node:test reports a test's
+ *   start), and the guard stays out of the worker threads a test starts.
  *
  * The runs below use model-engines' line, which is every package's, on fixtures in a temp folder.
  */
@@ -186,6 +188,27 @@ async function runUnread(
 
 const NO_SIGSTOP = process.platform === "win32" && "no SIGSTOP and no sh on Windows";
 
+/** whether the Node that runs this file reports each test's start and end on node:test's tracing
+ *  channel `node.test` (Node 24 and 26 do, Node 22 does not), which the exit guard follows */
+function nodeTestIsTraced(): boolean {
+  const probe = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `import { tracingChannel } from "node:diagnostics_channel";
+import { test } from "node:test";
+
+let seen = false;
+tracingChannel("node.test").subscribe({ start: () => (seen = true) });
+test("probe", () => {});
+process.once("exit", () => process.stderr.write(\`traced: \${seen}\`));`,
+    ],
+    { env: runnerEnv(), encoding: "utf8", timeout: 60_000 },
+  );
+  return probe.stderr.includes("traced: true");
+}
+
 test("every package runs its tests with one line: each test bounded to 5 minutes, the exit guard, no --test-force-exit", () => {
   const scripts = testScripts();
   assert.ok(scripts.length >= 19, `the node --test scripts found: ${scripts.map((s) => s.where).join(", ")}`);
@@ -309,6 +332,51 @@ test("passes, and leaves a server listening", async () => {
   assert.match(out, /open\.test\.mjs: still running 200 ms after its last test, held open by .*TCPServerWrap/);
   assert.equal(run.status, 1, "the run fails instead of passing");
   assert.ok(Date.now() - started < 30_000, "and ends instead of hanging");
+});
+
+test("a test registered after a module-level await runs to its end, and what it leaves open still fails the file", (t) => {
+  if (!nodeTestIsTraced()) {
+    // there the grace counts from the first time the file's tests were all done (CONTRIBUTING.md)
+    t.skip("this Node's node:test reports no test's start");
+    return;
+  }
+  const dir = tempDir("designiq-runner-late-");
+  writeFileSync(
+    join(dir, "late.test.mjs"),
+    `import { createServer } from "node:net";
+import { test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+
+test("registered first", () => {});
+await sleep(50);
+test("registered after a module-level await, running past the grace", async () => {
+  await sleep(1500);
+  if (process.env.LEAVE_OPEN) await new Promise((done) => createServer().listen(0, "127.0.0.1", done));
+});
+`,
+  );
+  const run = (env: Record<string, string>) => {
+    const done = spawnSync(process.execPath, [...runnerArgs(), "late.test.mjs"], {
+      cwd: dir,
+      env: runnerEnv({ DESIGNIQ_TEST_GRACE_MS: "500", ...env }),
+      encoding: "utf8",
+      timeout: 60_000,
+    });
+    return { code: done.status, out: `${done.stdout}${done.stderr}` };
+  };
+  const late = /^✔ registered after a module-level await, running past the grace \(/m;
+
+  const clean = run({});
+  assert.match(clean.out, /^✔ registered first \(/m);
+  assert.match(clean.out, late, "the late test ran to its end");
+  assert.match(clean.out, /^ℹ tests 2$/m);
+  assert.doesNotMatch(clean.out, /still running/, "the guard did not end the process while the late test ran");
+  assert.equal(clean.code, 0, "the run passes");
+
+  const open = run({ LEAVE_OPEN: "1" });
+  assert.match(open.out, late);
+  assert.match(open.out, /late\.test\.mjs: still running 500 ms after its last test, held open by .*TCPServerWrap/);
+  assert.equal(open.code, 1, "the server the late test left open fails the file");
 });
 
 test("a test that never ends is still ended by the timeout, also while it holds a server open", () => {

@@ -48,8 +48,11 @@ server, a socket or a timer keeps alive 10 s after its last test fails, naming w
 instead of hanging the run. Otherwise a test file's process ends by itself, after everything it
 reported has reached the log; `--test-force-exit` ended it before that, and the log lost the
 last tests of a file and the runner's summary (`apps/live-host/test/test-scripts.test.ts`).
-Close what a test opens, in the test or in an `after` hook. A test removes the temporary
-directories it makes, also when it fails: the packages whose tests make them have a
+Close what a test opens, in the test or in an `after` hook. The last test is the last one that
+ran, also one a file registers after an `await` at module level, on Node 24 and 26; on Node 22,
+whose `node:test` does not report a test's start, the 10 s start once the tests registered
+before such an `await` are done, so there register every test before it. A test removes the
+temporary directories it makes, also when it fails: the packages whose tests make them have a
 `test/temp-dir.ts` whose `tempDir(prefix)` removes them when the test file's process exits.
 In those packages `pnpm lint` refuses a `mkdtemp` of the system's temp folder anywhere else
 (`no-restricted-syntax`, `eslint.config.js`).

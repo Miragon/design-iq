@@ -13,6 +13,13 @@
  * the guard ends such a process as a failure, naming what holds it open. A test that never ends is
  * ended by --test-timeout first, and then by the guard if it left something open.
  *
+ * The last test is the last one that ran. node:test runs the root's after hooks once the tests a
+ * file registered so far are done, which can be before a test the file registers after an await at
+ * module level. Where node:test reports each test's start and end on its tracing channel
+ * `node.test` (Node 24 and 26), the guard follows them: a test that starts stops the grace, and it
+ * starts again once no test runs. Where it does not (Node 22), the grace starts with the root's
+ * after hooks, so there a test registered after such an await counts as one after the last test.
+ *
  * The guard is the test file's process's, not its worker threads': a worker from a file inherits
  * this preload with its parent's execArgv, and node:test loaded there would start a harness of its
  * own in the worker (its listeners on the worker's process events, a summary of no tests), so the
@@ -29,6 +36,7 @@ if (isMainThread) await guard();
 
 /** arms the guard in a test file's process */
 async function guard() {
+  const { tracingChannel } = await import("node:diagnostics_channel");
   const { after } = await import("node:test");
 
   // what every test file's process holds anyway, its own stdout and stderr, left out of the names
@@ -44,20 +52,52 @@ async function guard() {
     return open.join(", ") || "nothing it can name";
   }
 
-  // a root hook: it runs once the file's last test is done
+  /** ends the process as a failure, after what it reported and the reason */
+  function fail() {
+    const file = relative(process.cwd(), process.argv[1] ?? "") || "a test file";
+    const open = openResources();
+    const untraced = traced
+      ? ""
+      : " (this Node reports no test's start, so a test registered after an await at module level may still run)";
+    process.exitCode = 1;
+    // what the process reported before, then this line, and only then the exit
+    process.stdout.write("", () => {
+      process.stderr.write(
+        `${file}: still running ${GRACE_MS} ms after its last test, held open by ${open}${untraced}: ` +
+          "a test leaves something open (close it in the test or in an after hook); the process ends as a failure\n",
+        () => process.exit(1),
+      );
+    });
+  }
+
+  let timer;
+  /** (re)starts the grace */
+  function arm() {
+    clearTimeout(timer);
+    timer = setTimeout(fail, GRACE_MS).unref();
+  }
+
+  // the tests running now, the root among them while its hooks run; not the suites: one that a name
+  // pattern leaves out reports its start and never its end
+  const running = new Set();
+  let traced = false;
+  let done = false;
+  tracingChannel("node.test").subscribe({
+    start(test) {
+      if (test.type !== "test") return;
+      traced = true;
+      running.add(test);
+      clearTimeout(timer);
+    },
+    end(test) {
+      // a test whose hook failed before it ran reports its end alone
+      if (running.delete(test) && done && running.size === 0) arm();
+    },
+  });
+
+  // a root hook: node:test runs it once the tests the file registered so far are done
   after(() => {
-    setTimeout(() => {
-      const file = relative(process.cwd(), process.argv[1] ?? "") || "a test file";
-      const open = openResources();
-      process.exitCode = 1;
-      // what the process reported before, then this line, and only then the exit
-      process.stdout.write("", () => {
-        process.stderr.write(
-          `${file}: still running ${GRACE_MS} ms after its last test, held open by ${open}: ` +
-            "a test leaves something open (close it in the test or in an after hook); the process ends as a failure\n",
-          () => process.exit(1),
-        );
-      });
-    }, GRACE_MS).unref();
+    done = true;
+    if (!traced) arm();
   });
 }
