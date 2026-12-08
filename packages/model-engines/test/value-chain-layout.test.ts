@@ -709,6 +709,69 @@ test("tidy re-routes the rake under the parent of an element it moves: a sibling
   assert.equal((await layout(out.text, "tidy")).unchanged, true, "tidy is done in one pass");
 });
 
+/** `n` steps, the i-th at `at(i)`, each in sequence after the one before, its route on both */
+const pile = (n: number, at: (i: number) => { x: number; y: number }, name = "Pile"): string => {
+  const id = (i: number): string => `step-${String(i).padStart(6, "0")}`;
+  const elements: DiagramElement[] = [];
+  const connections: ChainConnection[] = [];
+  for (let i = 0; i < n; i++) {
+    const { x, y } = at(i);
+    elements.push({ ...step(id(i), x, y), name: `Step ${i} of the pile` });
+    if (i > 0) {
+      connections.push(
+        conn(`seq-${String(i).padStart(6, "0")}`, "sequence", id(i - 1), id(i), [
+          { x: x + 80, y: y + 30 },
+          { x: x + 81, y: y + 30 },
+        ]),
+      );
+    }
+  }
+  return chain(elements, connections, name);
+};
+
+test("tidy takes a pile apart in one pass: every element on top of the one before, one after another", async () => {
+  // every step at one spot, and every step 20 below the one before (a column drawn too tight)
+  for (const [name, gap, last] of [
+    ["one spot", 0, "step-000000"],
+    ["a tight column", 20, "step-000026"],
+  ] as const) {
+    const out = await layout(
+      pile(120, (i) => ({ x: 100, y: 100 + gap * i })),
+      "tidy",
+    );
+    const bounds = boundsOf(out.text);
+    for (let i = 0; i < 120; i++) {
+      const b = bounds.get(`step-${String(i).padStart(6, "0")}`)!;
+      assert.deepEqual([b.x, b.y], [100, 100 + 90 * i], `${name}: step ${i} 30 below the one before`);
+    }
+    const format = out.report.format ?? [];
+    assert.equal(format[0], "moved step-000001 down, off its overlap with step-000000", name);
+    // the first step a step overlapped where it started
+    assert.equal(format[118], `moved step-000119 down, off its overlap with ${last}`, name);
+    assert.equal(format.length, 119 + 119, `${name}: every step but the first moved, every route re-routed`);
+    assert.equal((await layout(out.text, "tidy")).unchanged, true, `${name}: done in one pass`);
+  }
+});
+
+test("tidy moves an element at most 50 times: one that still overlaps is no-room", async () => {
+  // every step 1 right of the one before: each overlaps every one before it, one after another
+  const slanted = pile(60, (i) => ({ x: 100 + i, y: 100 }));
+  const e = await refusal(slanted, { kind: "layout", mode: "tidy" });
+  assert.equal(e.code, "value-chain-edit/no-room");
+  assert.equal(e.status, 422);
+  assert.equal(
+    e.message,
+    "tidy: step-000051 still overlaps step-000050 after 50 moves right or down; move step-000051 with edit_model, " +
+      "then tidy again",
+  );
+  // one step fewer: the last moves 50 times, below the 50 before it
+  const fifty = await layout(
+    pile(51, (i) => ({ x: 100 + i, y: 100 })),
+    "tidy",
+  );
+  assert.deepEqual(boundsOf(fifty.text).get("step-000050"), { x: 150, y: 4600, width: 160, height: 60 });
+});
+
 test("tidy and repair stay inside the format's coordinate limit", async () => {
   const edge = chain(
     [
@@ -929,19 +992,55 @@ const largeChain = (): string => (LARGE ??= large());
  * it. G9's 2 s would leave a loaded windows-latest run no room, so the bound here
  * is 4 s; the figures print as diagnostics, and G9 is read from them on CI.
  */
+const K13_BOUND_MS = 4_000;
+
 test("K13: tidy and repair on a value chain near the cap, one gated attempt each", async (t) => {
   const big = largeChain();
   const bytes = Buffer.byteLength(big, "utf8");
   assert.ok(bytes > KIT_MAX_DOC_BYTES * 0.9 && bytes <= KIT_MAX_DOC_BYTES, `near the cap: ${bytes} bytes`);
-  const BOUND_MS = 4_000;
   for (const mode of ["tidy", "repair"] as const) {
     const started = performance.now();
     const out = await layout(big, mode, "warn");
     const ms = Math.round(performance.now() - started);
     t.diagnostic(`K13 ${process.platform}: ${mode} on ${bytes} bytes: ${ms} ms (G9: under ${KIT_BOUND_MS} ms on CI)`);
     assert.equal(out.unchanged, false, `${mode}: it moved or routed something`);
-    assert.ok(ms < BOUND_MS, `${mode}: ${ms} ms, the bound is ${BOUND_MS} ms`);
+    assert.ok(ms < K13_BOUND_MS, `${mode}: ${ms} ms, the bound is ${K13_BOUND_MS} ms`);
   }
+});
+
+/** a pile near the size cap: every step at one spot, each in sequence after the one before */
+function largePile(): string {
+  const SAMPLE = 600;
+  const perStep =
+    Buffer.byteLength(
+      pile(SAMPLE, () => ({ x: 100, y: 100 }), "Large pile"),
+      "utf8",
+    ) / SAMPLE;
+  return pile(Math.floor((KIT_MAX_DOC_BYTES * 0.93) / perStep), () => ({ x: 100, y: 100 }), "Large pile");
+}
+
+/**
+ * K13 on the worst file tidy meets: a hand-written or imported value chain with
+ * every element at one spot, near the cap. Every element moves below the one
+ * before it and every route is drawn anew, in one gated attempt under the same
+ * bound.
+ */
+test("K13: tidy on a pile near the cap, one gated attempt", async (t) => {
+  const big = largePile();
+  const bytes = Buffer.byteLength(big, "utf8");
+  assert.ok(bytes > KIT_MAX_DOC_BYTES * 0.9 && bytes <= KIT_MAX_DOC_BYTES, `near the cap: ${bytes} bytes`);
+  const started = performance.now();
+  const out = await layout(big, "tidy", "warn");
+  const ms = Math.round(performance.now() - started);
+  t.diagnostic(
+    `K13 ${process.platform}: tidy on a pile of ${bytes} bytes: ${ms} ms (G9: under ${KIT_BOUND_MS} ms on CI)`,
+  );
+  const steps = [...boundsOf(out.text).values()].sort((a, b) => a.y - b.y);
+  assert.ok(
+    steps.every((b, i) => b.x === 100 && b.y === 100 + 90 * i),
+    "every step 30 below the one before",
+  );
+  assert.ok(ms < K13_BOUND_MS, `tidy: ${ms} ms, the bound is ${K13_BOUND_MS} ms`);
 });
 
 // ── the browser layouter check's inputs ─────────────────────────────────────

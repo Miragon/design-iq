@@ -9,7 +9,8 @@
  *   sweeps down by 30. PR 7b's operations place with it.
  * - `tidy`: in reading order (top to bottom, then left to right), an element that
  *   overlaps one already kept moves right or down past it, whichever is shorter,
- *   until it overlaps none; then every connection on a moved element, and every
+ *   until it overlaps none, at most 50 times (else no-room; a pile is taken apart
+ *   in one step an element); then every connection on a moved element, and every
  *   rake under the parent of one, is routed as the canvas routes it when an
  *   element moves (a sequence keeps its bendpoints).
  * - `repair`: moves nothing. A connection whose route reaches its two elements
@@ -25,7 +26,7 @@
 import { type ConnectionType, COORDINATE_LIMIT, type ValueChainDocument } from "@miragon/value-chain-schema-model";
 
 import { EngineRefusal, type ToolWords } from "../core/contract.ts";
-import { type Rect, RectIndex, type Size, within } from "../kit/geometry.ts";
+import { type Rect, RectIndex, type Size, SWEEP_TRIES as KIT_SWEEP_TRIES, within } from "../kit/geometry.ts";
 import type { Point } from "../kit/manhattan.ts";
 import { cut } from "../kit/report.ts";
 import { inRow, layoutConnection, rakeOf, routing, type VcRoute, type VcShape } from "./layout.ts";
@@ -167,16 +168,42 @@ function rakesOf(shapes: Iterable<VcShape>): Set<VcRoute> {
 /** the gap tidy leaves right of an element it moves past, and below one */
 const TIDY_GAP_RIGHT = 45;
 const TIDY_GAP_DOWN = 30;
+/** the moves tidy gives one element at most: 3.5's bound on a sweep, the kit's */
+const TIDY_MOVES = KIT_SWEEP_TRIES;
 
 const byReadingOrder = (a: VcShape, b: VcShape): number => a.y - b.y || a.x - b.x || byId(a, b);
 
+/** where the walk of an element went on from a box it passed: where it ended, and how it got there */
+interface Walk {
+  readonly x: number;
+  readonly y: number;
+  /** the element it overlapped at that box */
+  readonly hit: string;
+  /** whether it moved right, or down, from that box on */
+  readonly right: boolean;
+  readonly down: boolean;
+}
+
+/** a box as a walk passes it: the position and the size of the element */
+const boxOf = (s: VcShape): string => `${s.x},${s.y},${s.width},${s.height}`;
+
 /**
- * tidy (see the header): an element that has no room right of or below what it
- * overlaps inside the format's bounds is `no-room`, and the caller moves it
- * with an op first (`words`: the host's tools)
+ * tidy (see the header). An element moves at most TIDY_MOVES times (3.5's bound
+ * on a sweep): one that still overlaps, or has no room right of or below what it
+ * overlaps inside the format's bounds, is `no-room`, and the caller moves it with
+ * an op first (`words`: the host's tools).
+ *
+ * An element that comes to a box an earlier element of its size passed takes
+ * that element's walk on from there in one step: the elements kept before that
+ * one were added first, so each of them is still the first an element on that
+ * walk overlaps, and the walk is the same up to where that one ended, where it
+ * overlaps that one. So a pile (every element at one spot, or a column drawn too
+ * tight) is taken apart in one step an element, with the result of moving one box
+ * at a time; those steps are not counted as its moves.
  */
 export function tidy(chain: Chain, words: ToolWords): Pass {
   const kept = new RectIndex<VcShape>();
+  const walks = new Map<string, Walk>();
   const format: string[] = [];
   const named = new Set<string>();
   const moved = new Set<VcShape>();
@@ -184,10 +211,31 @@ export function tidy(chain: Chain, words: ToolWords): Pass {
     let first: string | undefined;
     let right = false;
     let down = false;
+    let moves = 0;
+    /** the boxes s passed, the element it overlapped at each and the way it went on */
+    const passed: { box: string; hit: string; right: boolean; down: boolean }[] = [];
     for (;;) {
+      const walk = walks.get(boxOf(s));
+      if (walk !== undefined) {
+        passed.push({ box: boxOf(s), hit: walk.hit, right: walk.right, down: walk.down });
+        first ??= walk.hit;
+        right ||= walk.right;
+        down ||= walk.down;
+        s.x = walk.x;
+        s.y = walk.y;
+      }
       const hit = kept.first(rectOf(s))?.value;
       if (hit === undefined) break;
       first ??= hit.id;
+      if (moves === TIDY_MOVES) {
+        throw new EngineRefusal(
+          "no-room",
+          `tidy: ${cut(s.id)} still overlaps ${cut(hit.id)} after ${TIDY_MOVES} moves right or down; ` +
+            `move ${cut(s.id)} with ${words.edit}, then tidy again`,
+          "model",
+          { ids: [cut(s.id), cut(hit.id)] },
+        );
+      }
       const across = { ...rectOf(s), x: Math.round(hit.x + hit.width + TIDY_GAP_RIGHT) };
       const below = { ...rectOf(s), y: Math.round(hit.y + hit.height + TIDY_GAP_DOWN) };
       const options = across.x - s.x <= below.y - s.y ? [across, below] : [below, across];
@@ -201,10 +249,22 @@ export function tidy(chain: Chain, words: ToolWords): Pass {
           { ids: [cut(s.id), cut(hit.id)] },
         );
       }
-      if (to.x !== s.x) right = true;
-      if (to.y !== s.y) down = true;
+      const step = { box: boxOf(s), hit: hit.id, right: to.x !== s.x, down: to.y !== s.y };
+      passed.push(step);
+      right ||= step.right;
+      down ||= step.down;
       s.x = to.x;
       s.y = to.y;
+      moves++;
+    }
+    // every box s passed leads to where s ended, with the ways s went from there on
+    let onRight = false;
+    let onDown = false;
+    for (let i = passed.length - 1; i >= 0; i--) {
+      const p = passed[i]!;
+      onRight ||= p.right;
+      onDown ||= p.down;
+      walks.set(p.box, { x: s.x, y: s.y, hit: p.hit, right: onRight, down: onDown });
     }
     if (first !== undefined) {
       const where = right && down ? "right and down" : right ? "right" : "down";
