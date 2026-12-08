@@ -1902,73 +1902,76 @@ E20 and E23 ("the user's" below); every other one holds as the plan recommended.
 ## Session check
 
 `apps/local/scripts/session-check.ts` plays the sessions of phase 2 through the real stdio server
-(the Claude Code kind, driven as `apps/local/test/mcp-session.ts` drives it): 40 tasks over the
-nine notations, each the calls a user's session makes (the outline, `describe_operations`,
-`edit_model` batches and a dry run, every layout mode, `validate`, a refusal the notation must
-give, a read-back), most of them the user's checks N1 to N6 of the plan. It runs on a copy of
-`process-documentation` in the system's temp folder, with `sample.tt`, `conference.cm.json`,
-`porter.vc.json`, `overview.board` and `tea.owm` of `packages/notations/test/fixtures/` beside the
-example's models, and creates a board and a Markdown document with `create_model`. Every model file
-it copies carries a canary where no outline shows it (a comment, a foreign field, a board's meta),
-and every answer and every line on the server's stderr is checked for a canary and for file
-syntax. It prints the table below with the machine and its load, and exits 1 on a failure. No test
-script and no CI job runs it: its times depend on the machine.
+(the Claude Code kind, driven as `apps/local/test/mcp-session.ts` drives it): 41 tasks over the
+nine notations, which together make the calls a user's session makes of each (the outline,
+`describe_operations`, `edit_model` batches and a dry run, every layout mode, `validate`, a
+refusal the notation must give, a read-back; for Wardley, Event Storming and Markdown `edit_text`,
+with `edit_model` and `layout_model` refused), most of them the user's checks N1 to N6 of the
+plan. It runs on a copy of `process-documentation` in the system's temp folder, with `sample.tt`,
+`conference.cm.json`, `porter.vc.json`, `overview.board` and `tea.owm` of
+`packages/notations/test/fixtures/` beside the example's models, and creates a board and a
+Markdown document with `create_model`. Every model file it copies carries a canary where no
+outline shows it (a comment, a foreign field, a board's meta), and every answer and every line on
+the server's stderr is checked for a canary and for file syntax. It prints the table below with
+the machine and its load, and exits 1 on a failure. No test script and no CI job runs it: its
+times depend on the machine.
 
 ```sh
 pnpm --filter @miragon/design-iq-local session-check            # --verbose prints every answer
 ```
 
 Its result with PR 12 on 2026-12-08, on the shared development VM (Linux 7.0 x64, 12 cores of a KVM
-processor, 23 GB, Node 24.23.0, a load average of 2.0 before and after): 40 of 40 tasks passed,
-84 calls in 2.58 to 2.62 s over three runs, no canary and no file syntax in any answer or stderr
-line. The first call starts the BPMN engine's worker thread (0.73 to 0.77 s) and the first edit of
-a registered engine the change worker (0.51 to 0.52 s); every other call took at most 0.21 s. The
-folder's last `validate` reports the case the DMN task accepted (`decision/test-failed`), N1's ACL
-warning and, on each process, the comment that carries its canary (`bpmn/comment`). The times of
-the first run:
+processor, 23 GB, Node 24.23.0, a load average of 1.3 before and 1.4 after): 41 of 41 tasks
+passed, 92 calls in 2.40 to 2.47 s over three runs, no canary and no file syntax in any answer or
+stderr line. The first call starts the BPMN engine's worker thread (0.69 to 0.71 s) and the first
+edit of a registered engine the change worker (0.48 to 0.52 s); every other call took at most
+0.17 s. The folder's last `validate` reports the case the DMN task accepted
+(`decision/test-failed`), N1's ACL warning and, on each process, the comment that carries its
+canary (`bpmn/comment`). The times of the first run:
 
-| #   | Notation       | Task                                                    | Calls | Result | Time   | Slowest call        |
-| --- | -------------- | ------------------------------------------------------- | ----- | ------ | ------ | ------------------- |
-| 1   | BPMN           | outline and operations                                  | 2     | pass   | 776 ms | get_outline 769 ms  |
-| 2   | BPMN           | a task added after a dry run                            | 2     | pass   | 298 ms | edit_model 188 ms   |
-| 3   | BPMN           | layout: tidy, redraw                                    | 2     | pass   | 151 ms | layout_model 104 ms |
-| 4   | BPMN           | refused: an unknown id, the mode repair                 | 2     | pass   | 35 ms  | edit_model 32 ms    |
-| 5   | BPMN           | validate and read back                                  | 2     | pass   | 68 ms  | get_outline 36 ms   |
-| 6   | DMN            | operations                                              | 2     | pass   | 11 ms  | get_outline 10 ms   |
-| 7   | DMN DRD        | an input data added and connected (N6)                  | 2     | pass   | 513 ms | edit_model 508 ms   |
-| 8   | DMN DRD        | layout: tidy, redraw, repair                            | 3     | pass   | 53 ms  | layout_model 36 ms  |
-| 9   | DMN DRD        | refused: removing an input data a column reads          | 1     | pass   | 10 ms  | edit_model 10 ms    |
-| 10  | DMN DRD        | disconnected and removed, validate                      | 3     | pass   | 127 ms | edit_model 49 ms    |
-| 11  | DMN table      | a rule's annotation, the cases stay green               | 1     | pass   | 36 ms  | edit_model 36 ms    |
-| 12  | DMN table      | refused: a cell that does not parse                     | 1     | pass   | 11 ms  | edit_model 11 ms    |
-| 13  | DMN table      | a red case: dry run, accept, run the tests (N5)         | 4     | pass   | 109 ms | edit_model 40 ms    |
-| 14  | Context Map    | outline and operations                                  | 2     | pass   | 3 ms   | get_outline 3 ms    |
-| 15  | Context Map    | a context, customer-supplier with an ACL (N1)           | 1     | pass   | 21 ms  | edit_model 21 ms    |
-| 16  | Context Map    | refused: a second relationship on a pair                | 1     | pass   | 6 ms   | edit_model 6 ms     |
-| 17  | Context Map    | layout: tidy, redraw; repair refused                    | 3     | pass   | 14 ms  | layout_model 8 ms   |
-| 18  | Context Map    | validate and read back                                  | 2     | pass   | 11 ms  | validate 8 ms       |
-| 19  | Board          | created, a group with two models, an arrow, a note (N2) | 3     | pass   | 21 ms  | edit_model 13 ms    |
-| 20  | Board          | refused: the board on itself                            | 1     | pass   | 3 ms   | edit_model 3 ms     |
-| 21  | Board          | layout: tidy, repair; redraw refused                    | 3     | pass   | 6 ms   | layout_model 3 ms   |
-| 22  | Board          | overview.board: a note's colour, read back              | 4     | pass   | 12 ms  | edit_model 7 ms     |
-| 23  | Team Topology  | outline and operations                                  | 2     | pass   | 5 ms   | get_outline 4 ms    |
-| 24  | Team Topology  | a team that uses the platform (N4)                      | 1     | pass   | 24 ms  | edit_model 24 ms    |
-| 25  | Team Topology  | refused: teams that do not face each other              | 1     | pass   | 7 ms   | edit_model 7 ms     |
-| 26  | Team Topology  | layout: repair, tidy, redraw                            | 3     | pass   | 18 ms  | layout_model 10 ms  |
-| 27  | Team Topology  | validate and read back                                  | 2     | pass   | 8 ms   | validate 6 ms       |
-| 28  | Value Chain    | outline and operations                                  | 2     | pass   | 2 ms   | get_outline 1 ms    |
-| 29  | Value Chain    | a step after Service with its org unit (N3)             | 2     | pass   | 26 ms  | edit_model 23 ms    |
-| 30  | Value Chain    | refused: a hierarchy in a circle                        | 1     | pass   | 4 ms   | edit_model 4 ms     |
-| 31  | Value Chain    | layout: tidy, redraw                                    | 2     | pass   | 14 ms  | layout_model 11 ms  |
-| 32  | Value Chain    | validate and read back                                  | 2     | pass   | 6 ms   | validate 5 ms       |
-| 33  | Wardley        | no engine: describe_operations, edit_model refused      | 2     | pass   | 2 ms   | edit_model 1 ms     |
-| 34  | Wardley        | an element's line from the outline, replaced            | 3     | pass   | 37 ms  | edit_text 22 ms     |
-| 35  | Wardley        | refused: a find that is not there; validate             | 2     | pass   | 4 ms   | validate 3 ms       |
-| 36  | Event Storming | an element's line from the outline, replaced            | 2     | pass   | 24 ms  | edit_text 20 ms     |
-| 37  | Event Storming | refused: a find that occurs more than once; validate    | 2     | pass   | 5 ms   | edit_text 3 ms      |
-| 38  | Markdown       | created, a paragraph added, its section read back       | 4     | pass   | 9 ms   | edit_text 3 ms      |
-| 39  | Markdown       | refused: edit_model; validate                           | 2     | pass   | 2 ms   | validate 1 ms       |
-| 40  | Folder         | validate: the accepted case red, the known warnings     | 2     | pass   | 78 ms  | list_models 43 ms   |
+| #   | Notation       | Task                                                                       | Calls | Result | Time   | Slowest call       |
+| --- | -------------- | -------------------------------------------------------------------------- | ----- | ------ | ------ | ------------------ |
+| 1   | BPMN           | outline and operations                                                     | 2     | pass   | 703 ms | get_outline 698 ms |
+| 2   | BPMN           | a task added after a dry run                                               | 2     | pass   | 256 ms | edit_model 170 ms  |
+| 3   | BPMN           | layout: tidy, redraw                                                       | 2     | pass   | 130 ms | layout_model 88 ms |
+| 4   | BPMN           | refused: an unknown id, the mode repair                                    | 2     | pass   | 38 ms  | edit_model 35 ms   |
+| 5   | BPMN           | validate and read back                                                     | 2     | pass   | 67 ms  | get_outline 37 ms  |
+| 6   | DMN            | operations                                                                 | 2     | pass   | 10 ms  | get_outline 9 ms   |
+| 7   | DMN DRD        | an input data added and connected (N6)                                     | 2     | pass   | 527 ms | edit_model 523 ms  |
+| 8   | DMN DRD        | layout: tidy, redraw, repair                                               | 3     | pass   | 57 ms  | layout_model 39 ms |
+| 9   | DMN DRD        | refused: removing an input data a column reads                             | 1     | pass   | 9 ms   | edit_model 9 ms    |
+| 10  | DMN DRD        | disconnected and removed, validate                                         | 3     | pass   | 130 ms | edit_model 50 ms   |
+| 11  | DMN table      | a rule's annotation, the cases stay green, read back                       | 2     | pass   | 40 ms  | edit_model 37 ms   |
+| 12  | DMN table      | refused: a cell that does not parse                                        | 1     | pass   | 12 ms  | edit_model 12 ms   |
+| 13  | DMN table      | a red case: dry run, accept, run the tests (N5)                            | 4     | pass   | 106 ms | edit_model 41 ms   |
+| 14  | Context Map    | outline and operations                                                     | 2     | pass   | 3 ms   | get_outline 2 ms   |
+| 15  | Context Map    | a context, customer-supplier with an ACL (N1)                              | 1     | pass   | 20 ms  | edit_model 20 ms   |
+| 16  | Context Map    | refused: a second relationship on a pair                                   | 1     | pass   | 5 ms   | edit_model 5 ms    |
+| 17  | Context Map    | layout: tidy, redraw; repair refused                                       | 3     | pass   | 10 ms  | layout_model 6 ms  |
+| 18  | Context Map    | validate and read back                                                     | 2     | pass   | 7 ms   | validate 5 ms      |
+| 19  | Board          | created, a group with two models, an arrow, a note (N2)                    | 3     | pass   | 18 ms  | edit_model 12 ms   |
+| 20  | Board          | refused: the board on itself                                               | 1     | pass   | 2 ms   | edit_model 2 ms    |
+| 21  | Board          | layout: tidy, repair; redraw refused                                       | 3     | pass   | 5 ms   | layout_model 3 ms  |
+| 22  | Board          | overview.board: a note's colour, read back                                 | 4     | pass   | 12 ms  | edit_model 7 ms    |
+| 23  | Team Topology  | outline and operations                                                     | 2     | pass   | 4 ms   | get_outline 4 ms   |
+| 24  | Team Topology  | a team that uses the platform (N4)                                         | 1     | pass   | 22 ms  | edit_model 22 ms   |
+| 25  | Team Topology  | refused: teams that do not face each other                                 | 1     | pass   | 7 ms   | edit_model 7 ms    |
+| 26  | Team Topology  | layout: repair, tidy, redraw                                               | 3     | pass   | 15 ms  | layout_model 8 ms  |
+| 27  | Team Topology  | validate and read back                                                     | 2     | pass   | 6 ms   | validate 5 ms      |
+| 28  | Value Chain    | outline and operations                                                     | 2     | pass   | 2 ms   | get_outline 1 ms   |
+| 29  | Value Chain    | a step after Service with its org unit (N3)                                | 2     | pass   | 23 ms  | edit_model 20 ms   |
+| 30  | Value Chain    | refused: a hierarchy in a circle                                           | 1     | pass   | 3 ms   | edit_model 3 ms    |
+| 31  | Value Chain    | layout: tidy, redraw                                                       | 2     | pass   | 12 ms  | layout_model 10 ms |
+| 32  | Value Chain    | validate and read back                                                     | 2     | pass   | 6 ms   | validate 5 ms      |
+| 33  | Wardley        | no engine: describe_operations; edit_model, layout_model refused           | 3     | pass   | 2 ms   | edit_model 1 ms    |
+| 34  | Wardley        | an element's line from the outline, replaced                               | 3     | pass   | 39 ms  | edit_text 22 ms    |
+| 35  | Wardley        | refused: a find that is not there; validate                                | 2     | pass   | 3 ms   | validate 2 ms      |
+| 36  | Event Storming | no engine: describe_operations; edit_model, layout_model refused           | 3     | pass   | 2 ms   | edit_model 1 ms    |
+| 37  | Event Storming | an element's line from the outline, replaced, read back                    | 3     | pass   | 23 ms  | edit_text 18 ms    |
+| 38  | Event Storming | refused: a find that occurs more than once; validate                       | 2     | pass   | 5 ms   | edit_text 3 ms     |
+| 39  | Markdown       | created, a paragraph added, its section read back                          | 4     | pass   | 9 ms   | edit_text 3 ms     |
+| 40  | Markdown       | no engine: describe_operations; edit_model, layout_model refused; validate | 4     | pass   | 3 ms   | validate 1 ms      |
+| 41  | Folder         | validate: the accepted case red, the known warnings                        | 2     | pass   | 65 ms  | validate 33 ms     |
 
 ## CI tests
 

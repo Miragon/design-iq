@@ -1,8 +1,9 @@
 /**
  * The scripted session check of designIQ local (docs/local-designiq-phase-2.md, PR 12): a list
- * of tasks per notation, each the calls a user's session makes (the outline, describe_operations,
- * edit_model batches and dry runs, layout_model's modes, validate, a refusal the notation must
- * give, a read-back), run against the real stdio server as test/mcp-session.ts drives it
+ * of tasks per notation, which together make the calls a user's session makes of it (the outline,
+ * describe_operations, edit_model batches and dry runs, layout_model's modes, validate, a refusal
+ * the notation must give, a read-back; for a notation of the text lane edit_text, with edit_model
+ * and layout_model refused), run against the real stdio server as test/mcp-session.ts drives it
  * (node src/server.ts --kind plugin, the Claude Code kind, which serves the model-visible tools
  * only). It runs on a copy of the example content (process-documentation, in the system's temp
  * folder, removed on exit), with the kit's fixtures where the example has no model of a notation:
@@ -249,6 +250,20 @@ const MD = path("notes.md");
 const CHECK_STOCK = [{ op: "add", kind: "userTask", name: "Check stock", after: "Task_validate_order", as: "$check" }];
 const RAISE = [{ op: "set", id: "Rule_key_account", set: { when: { Input_order_value: "<= 60000" } } }];
 const RED_CASE = "Key account above the ceiling goes to a human";
+const SMALL_ORDER = "Small orders of punctual payers pass.";
+/** an op batch for a notation without an engine, refused before it is read */
+const TITLE = [{ op: "title", name: "x" }];
+
+/** a text-lane notation: describe_operations names edit_text, and edit_model and layout_model refuse its model */
+async function noEngine(s: Run, notation: string, model: string): Promise<void> {
+  await s.call("describe_operations", { notation }, both(operations(false, []), says("edit_text")));
+  await s.call("edit_model", { path: model, ops: TITLE }, both(refused("edit-model/no-engine"), says("edit_text")));
+  await s.call(
+    "layout_model",
+    { path: model, mode: "tidy" },
+    both(refused("edit-model/no-engine"), says("layout_model", "edit_text")),
+  );
+}
 
 const TASKS: readonly Task[] = [
   // BPMN: the example's process
@@ -377,15 +392,20 @@ const TASKS: readonly Task[] = [
   },
   {
     notation: "DMN table",
-    name: "a rule's annotation, the cases stay green",
+    name: "a rule's annotation, the cases stay green, read back",
     run: async (s) => {
       await s.call(
         "edit_model",
         {
           path: DMN,
-          ops: [{ op: "set", id: "Rule_small_order", set: { annotation: "Small orders of punctual payers pass." } }],
+          ops: [{ op: "set", id: "Rule_small_order", set: { annotation: SMALL_ORDER } }],
         },
         both(saved, says("every verdict stays")),
+      );
+      await s.call(
+        "get_outline",
+        { path: DMN },
+        says(/Rule_small_order [^\n]*· Small orders of punctual payers pass\./),
       );
     },
   },
@@ -676,15 +696,8 @@ const TASKS: readonly Task[] = [
   // Wardley: the text lane on tea.owm
   {
     notation: "Wardley",
-    name: "no engine: describe_operations, edit_model refused",
-    run: async (s) => {
-      await s.call("describe_operations", { notation: "wardley" }, both(operations(false, []), says("edit_text")));
-      await s.call(
-        "edit_model",
-        { path: OWM, ops: [{ op: "title", name: "Tea" }] },
-        both(refused("edit-model/no-engine"), says("edit_text")),
-      );
-    },
+    name: "no engine: describe_operations; edit_model, layout_model refused",
+    run: async (s) => noEngine(s, "wardley", OWM),
   },
   {
     notation: "Wardley",
@@ -716,16 +729,25 @@ const TASKS: readonly Task[] = [
   // Event Storming: the text lane on the example's board
   {
     notation: "Event Storming",
-    name: "an element's line from the outline, replaced",
+    name: "no engine: describe_operations; edit_model, layout_model refused",
+    run: async (s) => noEngine(s, "event-storming", STORM),
+  },
+  {
+    notation: "Event Storming",
+    name: "an element's line from the outline, replaced, read back",
     run: async (s) => {
-      const element = await s.call(
+      const view = { kind: "element", id: "read_order_status" };
+      const element = await s.call("get_outline", { path: STORM, view }, ok, { ownLine: true });
+      const find = dslLine(element, "readmodel Order Status [");
+      const replace = find.replace(/\[[^\]]+\]/, "[620, 140]");
+      assert.notEqual(replace, find, "the line has a place to change");
+      await s.call("edit_text", { path: STORM, find, replace }, ok);
+      await s.call(
         "get_outline",
-        { path: STORM, view: { kind: "element", id: "read_order_status" } },
-        ok,
+        { path: STORM, view },
+        (a) => assert.equal(dslLine(a, "readmodel Order Status ["), replace, "the line reads as replaced"),
         { ownLine: true },
       );
-      const find = dslLine(element, "readmodel Order Status [");
-      await s.call("edit_text", { path: STORM, find, replace: find.replace(/\[[^\]]+\]/, "[620, 140]") }, ok);
     },
   },
   {
@@ -754,9 +776,9 @@ const TASKS: readonly Task[] = [
   },
   {
     notation: "Markdown",
-    name: "refused: edit_model; validate",
+    name: "no engine: describe_operations; edit_model, layout_model refused; validate",
     run: async (s) => {
-      await s.call("edit_model", { path: MD, ops: [{ op: "title", name: "x" }] }, refused("edit-model/no-engine"));
+      await noEngine(s, "markdown", MD);
       await s.call("validate", { path: MD }, validated(0));
     },
   },

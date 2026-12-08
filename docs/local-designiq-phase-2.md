@@ -1680,7 +1680,7 @@ only: it is a fixture too now. The DMN 1.2 file stays K15's provocation of `dmn-
 since the engine refuses it. `.github/workflows/validate.yml`'s step of the packages' tests on
 `local-windows` is pinned command by command (`ci-workflows.test.ts`), the decisions' tests among
 them. The session check is `apps/local/scripts/session-check.ts` (`pnpm --filter
-@miragon/design-iq-local session-check`): 40 tasks over the nine notations through the stdio
+@miragon/design-iq-local session-check`): 41 tasks over the nine notations through the stdio
 server, its result in the design doc ("Session check"). CLAUDE.md's map row for `apps/local/`
 already named what Claude edits, so it is as it was.
 
