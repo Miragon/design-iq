@@ -6,7 +6,13 @@
  * its ModelGraph into a GraphModel; nothing here reads a file.
  *
  * One line grammar, bpmn-cli's: `<type> <id> "<name>" <details>`, free text
- * after " · ", cut to ITEM_TEXT_CAP characters (view element shows more).
+ * after " · ". Every part of a line is cut: the type, the id, the name, the
+ * detail, what an element is on or in, a link's ends and id at ITEM_TEXT_CAP
+ * characters, the free text and a link's label at the cap the view gives
+ * (ITEM_TEXT_CAP, view element ELEMENT_TEXT_CAP): a file the schema model
+ * refuses can write any text where a kind word belongs (a Team Topology team's
+ * type, a Value Chain element's or connection's type, a Context Map pattern and
+ * its roles, a board node's type). A cut ends in "…", the outline then in CUT_NOTE.
  */
 import { closestElements } from "@designiq/notations/elements";
 
@@ -16,12 +22,13 @@ import { ITEM_TEXT_CAP, type OutlineResult, type OutlineView } from "./types.ts"
 
 export interface Item {
   readonly id: string;
-  /** the notation's element type, as find matches it */
+  /** the notation's element type, as find matches it; can be a file's free text (itemLine cuts it) */
   readonly type: string;
   /** the overview block it is listed in; absent: counted, not listed */
   readonly block?: string;
   readonly name?: string;
-  /** derived and short ("evo 0.62 vis 0.40 (product)", "collaboration"): never file syntax */
+  /** derived and short ("evo 0.62 vis 0.40 (product)", "collaboration"): never file syntax, but it can name a
+   *  file's text (a team, a model), so itemLine cuts it as a whole too */
   readonly detail?: string;
   /** free text (a description, a note, an annotation) */
   readonly text?: string;
@@ -38,7 +45,8 @@ export interface Link {
   readonly to: string;
   /** a label the author wrote: free text */
   readonly label?: string;
-  /** derived and short: the kind and its decoration ("flow", "customer-supplier · upstream OHS") */
+  /** derived and short: the kind and its decoration ("flow", "customer-supplier · upstream OHS"); the kind
+   *  and the roles can be a file's free text, so linkLine cuts it as a whole */
   readonly detail?: string;
   /** free text (a description) */
   readonly text?: string;
@@ -94,20 +102,22 @@ export interface ViewContext {
   readonly refuse: Refuse;
 }
 
+/** an element's line: every part cut at ITEM_TEXT_CAP, its free text (when `withText`) at `cap` */
 export function itemLine(item: Item, cap: number = ITEM_TEXT_CAP, withText = true): string {
-  const parts = [item.type, cut(item.id, ITEM_TEXT_CAP)];
+  const parts = [cut(item.type, ITEM_TEXT_CAP), cut(item.id, ITEM_TEXT_CAP)];
   if (item.name) parts.push(`"${cut(item.name, ITEM_TEXT_CAP)}"`);
-  if (item.detail) parts.push(item.detail);
+  if (item.detail) parts.push(cut(item.detail, ITEM_TEXT_CAP));
   if (item.on) parts.push(`on ${cut(item.on, ITEM_TEXT_CAP)}`);
   if (item.in) parts.push(`in ${cut(item.in, ITEM_TEXT_CAP)}`);
   const line = parts.join(" ");
   return withText && item.text ? `${line} · ${cut(item.text, cap)}` : line;
 }
 
+/** a link's line: its id, ends and detail cut at ITEM_TEXT_CAP, its label and free text at `cap` */
 export function linkLine(link: Link, cap: number = ITEM_TEXT_CAP): string {
   const parts = [`${cut(link.from, ITEM_TEXT_CAP)} -> ${cut(link.to, ITEM_TEXT_CAP)}`];
   if (link.label) parts.push(`(${cut(link.label, cap)})`);
-  if (link.detail) parts.push(link.detail);
+  if (link.detail) parts.push(cut(link.detail, ITEM_TEXT_CAP));
   const line = (link.id ? `${cut(link.id, ITEM_TEXT_CAP)}: ` : "") + parts.join(" ");
   return link.text ? `${line} · ${cut(link.text, cap)}` : line;
 }
@@ -211,8 +221,9 @@ const plural = (n: number, [singular, many]: readonly [string, string]): string 
 function overview(model: GraphModel, ctx: ViewContext): OutlineResult {
   const blocks: Block[] = [];
   if (model.title !== null || model.titleDetail) {
-    const title = model.title !== null ? `title "${cut(model.title)}"` : "";
-    blocks.push({ head: [[title, model.titleDetail].filter(Boolean).join(" · ")], body: [] });
+    const title = model.title !== null ? `title "${cut(model.title, ITEM_TEXT_CAP)}"` : "";
+    const detail = model.titleDetail ? cut(model.titleDetail, ITEM_TEXT_CAP) : "";
+    blocks.push({ head: [[title, detail].filter(Boolean).join(" · ")], body: [] });
   }
   for (const spec of model.blocks) {
     const items = model.items.filter((item) => item.block === spec.key);

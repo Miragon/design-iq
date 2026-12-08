@@ -2,8 +2,10 @@
  * The graph outlines of Team Topology, Context Map, Value Chain and Board,
  * from their ModelGraph (@designiq/notations/extract). A document that misses
  * its schema can hold any JSON where an id, a name or a type belongs: only
- * strings and numbers are shown, never an object, and never what the graph
- * carries for the canvas (positions, sizes, colours). A Team Topology
+ * strings and numbers are shown, never an object, each cut at ITEM_TEXT_CAP
+ * where the line is built (itemLine, linkLine: a team's or an element's type,
+ * a connection's type, a relationship's pattern and roles), and never what the
+ * graph carries for the canvas (positions, sizes, colours). A Team Topology
  * interaction names the two teams it sits on or between in words, read from
  * the canvas by the extract (`extra.between`), never the geometry itself, and
  * its mode only when it is one of the notation's three: a file the schema

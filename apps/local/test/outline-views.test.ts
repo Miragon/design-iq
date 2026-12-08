@@ -10,10 +10,18 @@ import { test } from "node:test";
 import { NOTATIONS } from "@designiq/notations";
 
 import { withArticle } from "../src/domain/article.ts";
-import { utf8Bytes } from "../src/domain/outline/budget.ts";
+import { cut, ELEMENT_TEXT_CAP, utf8Bytes } from "../src/domain/outline/budget.ts";
+import { type Item, itemLine, type Link, linkLine } from "../src/domain/outline/graph.ts";
 import { fitBudget, outline } from "../src/domain/outline/index.ts";
 import { jsonErrorOffset } from "../src/domain/outline/json-error.ts";
-import { OUTLINE_BUDGET, type OutlineResult, type OutlineView, SECTION_PAGE } from "../src/domain/outline/types.ts";
+import {
+  ITEM_TEXT_CAP,
+  OUTLINE_BUDGET,
+  type OutlineResult,
+  type OutlineView,
+  SECTION_PAGE,
+} from "../src/domain/outline/types.ts";
+import { canary, canaryFragments } from "./fixtures.ts";
 
 const REPO = join(import.meta.dirname, "..", "..", "..");
 const fixture = (path: string): string => readFileSync(join(REPO, path), "utf8");
@@ -415,6 +423,49 @@ test("board: a file its strict reader refuses still outlines, with the line it f
   const result = run(model, { kind: "overview" });
   assert.ok(result.ok, "board strict: outlines");
   assert.ok(result.ok && /^! board\/parse line \d+: /m.test(result.text), "board strict: names the line");
+});
+
+test("itemLine and linkLine cut every part a file writes at ITEM_TEXT_CAP, the free text at the cap they are given", () => {
+  // a canary past the cut of each part: the free text's after ELEMENT_TEXT_CAP, the element view's cap
+  const k: Record<string, string> = {};
+  const long = (part: string, free = false): string => {
+    k[part] = canary();
+    return `${part} ${"x".repeat(free ? ELEMENT_TEXT_CAP : ITEM_TEXT_CAP)}${k[part]}`;
+  };
+  const item: Item = {
+    id: long("id"),
+    type: long("type"),
+    name: long("name"),
+    detail: long("detail"),
+    text: long("text", true),
+    on: long("on"),
+    in: long("in"),
+  };
+  const link: Link = {
+    id: long("link id"),
+    from: long("from"),
+    to: long("to"),
+    label: long("label", true),
+    detail: long("link detail"),
+    text: long("link text", true),
+  };
+  const part = (text: string | undefined): string => cut(text!, ITEM_TEXT_CAP);
+  for (const cap of [ITEM_TEXT_CAP, ELEMENT_TEXT_CAP]) {
+    const head = `${part(item.type)} ${part(item.id)} "${part(item.name)}" ${part(item.detail)} on ${part(item.on)} in ${part(item.in)}`;
+    // compared without a diff, which would print the canaries
+    assert.ok(itemLine(item, cap, false) === head, `itemLine at ${cap}, without the text`);
+    assert.ok(itemLine(item, cap) === `${head} · ${cut(item.text!, cap)}`, `itemLine at ${cap}`);
+    assert.ok(
+      linkLine(link, cap) ===
+        `${part(link.id)}: ${part(link.from)} -> ${part(link.to)} (${cut(link.label!, cap)}) ${part(link.detail)} · ${cut(link.text!, cap)}`,
+      `linkLine at ${cap}`,
+    );
+    for (const line of [itemLine(item, cap), linkLine(link, cap)]) {
+      for (const [name, c] of Object.entries(k)) {
+        assert.ok(!canaryFragments(c).some((f) => line.includes(f)), `the ${name}'s text past its cut, at ${cap}`);
+      }
+    }
+  }
 });
 
 // ── DMN ─────────────────────────────────────────────────────────────────────

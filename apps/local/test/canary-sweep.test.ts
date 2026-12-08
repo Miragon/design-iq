@@ -81,6 +81,16 @@ const HIDDEN_BOARD = "processes/hidden-slots.board";
 const HIDDEN_TT = "processes/hidden-slots.tt";
 /** a Value Chain that reads, canaries where no result shows them */
 const HIDDEN_VC = "processes/hidden-slots.vc.json";
+/**
+ * a file per notation whose type, kind, pattern or role list holds a long text with a canary past the outline's
+ * cut at 120 characters (a file the schema model refuses can hold any text there), and the element its views open
+ */
+const LONG_FIELDS: Readonly<Record<string, string>> = {
+  "processes/long-types.tt": "team_checkout",
+  "processes/long-types.vc.json": "step-inbound",
+  "processes/long-patterns.cm.json": "rel_auth_cfp",
+  "processes/long-types.board": "n_odd",
+};
 /** canaries in a BPMN element's vendor attribute and extension element, swept by their own test */
 const vendor = { attribute: canary(), value: canary(), body: canary() };
 const vendorRecorded: Recorded[] = [];
@@ -314,7 +324,38 @@ before(async () => {
       .map((line) => JSON.stringify(line))
       .join("\n")}\n`,
   );
+  // the long fields: 130 characters of text, then the canary; a role list whose 41st role is one
+  const long = (): string => `${"x".repeat(130)}${hide()}`;
+  const types = JSON.parse(fixture("packages/notations/test/fixtures/sample.tt")) as {
+    nodes: Array<Record<string, unknown>>;
+  };
+  types.nodes[0]!.type = long();
+  write("processes/long-types.tt", `${JSON.stringify(types, null, 2)}\n`);
+  const steps = JSON.parse(fixture("packages/notations/test/fixtures/porter.vc.json")) as {
+    elements: Array<Record<string, unknown> & { id: string }>;
+    connections: Array<Record<string, unknown>>;
+  };
+  steps.elements.find((e) => e.id === "step-inbound")!.elementType = long();
+  steps.connections[0]!.connectionType = long();
+  write("processes/long-types.vc.json", `${JSON.stringify(steps, null, 2)}\n`);
+  const patterns = JSON.parse(fixture("packages/notations/test/fixtures/conference.cm.json")) as {
+    relationships: Array<Record<string, unknown>>;
+  };
+  patterns.relationships[0]!.pattern = long();
+  patterns.relationships[1]!.upstreamRoles = [...Array.from({ length: 40 }, () => "OHS"), hide()];
+  write("processes/long-patterns.cm.json", `${JSON.stringify(patterns, null, 2)}\n`);
+  write(
+    "processes/long-types.board",
+    [
+      { format: "structured-model", meta: { title: "Long types", version: 1 }, version: 1 },
+      { id: "n_group", kind: "node", type: "group", text: "Discovery", x: 0, y: 0, width: 800, height: 600, z: "a" },
+      { id: "n_odd", kind: "node", type: long(), parent: "n_group", x: 1, y: 2, width: 3, height: 4, z: "b" },
+    ]
+      .map((line) => `${JSON.stringify(line)}\n`)
+      .join(""),
+  );
   const planted = Object.keys(BROKEN)
+    .concat(Object.keys(LONG_FIELDS))
     .concat([
       "processes/hidden-slots.bpmn",
       "processes/hidden-slots.dmn",
@@ -649,6 +690,27 @@ test("the DMN tools on a broken decision and on one with hidden slots answer wit
   });
   assert.equal(sim.isError, false, "simulate on a decision with hidden slots: answered");
   assert.equal((await plugin.call("analyze_decision", { path: hiddenPath })).isError, false, "analyze: answered");
+});
+
+test("get_outline cuts a type, kind, pattern or role list a file writes as free text, in every view", async () => {
+  for (const [path, id] of Object.entries(LONG_FIELDS)) {
+    const label = `${notationOf(path)} ${path}`;
+    for (const view of [
+      undefined,
+      { kind: "element", id },
+      { kind: "around", id },
+      { kind: "scope", id },
+      { kind: "find", text: "x" },
+    ]) {
+      const answer = await plugin.call("get_outline", view ? { path, view } : { path });
+      assert.equal(answer.isError, false, `${label} get_outline ${view?.kind ?? "overview"}: answered`);
+      if (view === undefined || view.kind === "element") {
+        // not assert.match: its failure would print the text, canary and all
+        assert.ok(answer.text.includes("…"), `${label} get_outline ${view?.kind ?? "overview"}: a cut text`);
+      }
+    }
+    await plugin.call("validate", { path });
+  }
 });
 
 test("validate names a DMN requirement by its ends, never by its own id, even in a finding about that id", async () => {
