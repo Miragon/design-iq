@@ -11,12 +11,23 @@ export const NAME_CAP = 120;
 /** a caller's free word (an unknown verb or key) in a refusal: cut short, one line */
 export const WORD_CAP = 40;
 
-/** `text` in at most `cap` characters, on one line */
+/**
+ * `text` in at most `cap` characters, on one line, cut as designIQ local's outline
+ * cuts a name or an id (apps/local/src/domain/outline/budget.ts): white space
+ * folded to one space, then the first `cap - 1` code points and "…". So a line
+ * shows of an id read from a file what the outline shows of it, never its tail;
+ * a control character left after the cut becomes a space, one for one.
+ */
 export function cut(text: string, cap: number = NAME_CAP): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  const points = Array.from(flat);
+  const shown = points.length <= cap ? flat : `${points.slice(0, Math.max(1, cap - 1)).join("")}…`;
   // eslint-disable-next-line no-control-regex -- control characters are what this removes
-  const line = text.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ");
-  return line.length > cap ? `${line.slice(0, cap - 1)}…` : line;
+  return shown.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ");
 }
+
+/** whether a line shows `id` whole: only then may an op skeleton a refusal offers name it */
+export const whole = (id: string): boolean => cut(id) === id;
 
 /** a name in a line: quoted and cut */
 export const quoted = (name: string): string => `"${cut(name)}"`;

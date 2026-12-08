@@ -18,7 +18,7 @@ import {
 } from "@miragon/context-maps-schema-model";
 
 import { EngineRefusal, type RefusalDetails } from "../core/contract.ts";
-import { cut, opAt } from "../kit/report.ts";
+import { cut, opAt, whole } from "../kit/report.ts";
 
 /** who a finding is the doing of: the op that touched its relationship last, and that op's verb */
 export interface Attribution {
@@ -61,7 +61,7 @@ interface Worded {
 function errorWords(f: SemanticFinding, op: number, doc: CmDocument, attribution: Attribution): Worded {
   const r = relationshipOf(doc, f.relationshipId);
   const id = cut(f.relationshipId ?? "");
-  const ids = f.relationshipId === undefined ? [] : [f.relationshipId];
+  const ids = f.relationshipId === undefined ? [] : [id];
   switch (f.rule) {
     case "unique-ids":
       return { words: "two elements of the map share an id", ids };
@@ -72,7 +72,8 @@ function errorWords(f: SemanticFinding, op: number, doc: CmDocument, attribution
       );
       const other = others[0];
       const words = `${cut(r.from)} and ${cut(r.to)} already have ${others.map((o) => cut(o.id)).join(", ")}`;
-      if (other === undefined) return { words, ids };
+      // an op to send instead names the other relationship, so only one whose id a line shows whole
+      if (other === undefined || !whole(other.id)) return { words, ids: others.map((o) => cut(o.id)) };
       const sameWay = other.from === r.from || other.pattern === r.pattern;
       const send: Record<string, unknown> = {
         op: "set",
@@ -84,7 +85,7 @@ function errorWords(f: SemanticFinding, op: number, doc: CmDocument, attribution
         },
       };
       const offered = sameWay && attribution.passes?.(send, op) === true;
-      return { words, ids: others.map((o) => o.id), ...(offered ? { send } : {}) };
+      return { words, ids: others.map((o) => cut(o.id)), ...(offered ? { send } : {}) };
     }
     case "endpoints-on-map":
       return { words: `${id} names a context that is not on the map`, ids };

@@ -4,7 +4,7 @@
  * resolves with a note (`"Payments" resolved to ctx_payments`). Several elements
  * of that name are `ambiguous`, with their ids; none is `not-found`, with up to
  * five ids closest to the reference. A refusal names the caller's reference and
- * the notation's ids, nothing else of the file. Pure.
+ * the notation's ids, each cut as the outline cuts it, nothing else of the file. Pure.
  */
 import { EngineRefusal } from "../core/contract.ts";
 import { cut, idList, opAt, quoted } from "./report.ts";
@@ -86,10 +86,12 @@ export function resolve<T extends Named>(ref: string, at: At, space: AddressSpac
     }
     const element = space.byId(id);
     if (element === undefined) {
-      throw new EngineRefusal("not-found", `${where}: ${cut(ref)} named ${id}, which an earlier op removed`, "usage", {
-        op: at.op,
-        ids: [id],
-      });
+      throw new EngineRefusal(
+        "not-found",
+        `${where}: ${cut(ref)} named ${cut(id)}, which an earlier op removed`,
+        "usage",
+        { op: at.op, ids: [cut(id)] },
+      );
     }
     return { element };
   }
@@ -97,14 +99,14 @@ export function resolve<T extends Named>(ref: string, at: At, space: AddressSpac
   if (byId !== undefined) return { element: byId };
   const named: T[] = [];
   for (const element of space.all()) if (element.name === ref) named.push(element);
-  if (named.length === 1) return { element: named[0]!, note: `${quoted(ref)} resolved to ${named[0]!.id}` };
+  if (named.length === 1) return { element: named[0]!, note: `${quoted(ref)} resolved to ${cut(named[0]!.id)}` };
   if (named.length > 1) {
     const ids = named.map((e) => e.id).sort();
     throw new EngineRefusal(
       "ambiguous",
       `${where}: ${quoted(ref)} names ${named.length} elements; candidates: ${idList(ids)}`,
       "usage",
-      { op: at.op, ids: ids.slice(0, 10) },
+      { op: at.op, ids: ids.slice(0, 10).map((id) => cut(id)) },
     );
   }
   const candidates = closestIds(
@@ -115,8 +117,8 @@ export function resolve<T extends Named>(ref: string, at: At, space: AddressSpac
   );
   throw new EngineRefusal(
     "not-found",
-    `${where}: no ${space.what} ${cut(ref)}${candidates.length > 0 ? `; candidates: ${candidates.join(", ")}` : ""}`,
+    `${where}: no ${space.what} ${cut(ref)}${candidates.length > 0 ? `; candidates: ${idList(candidates)}` : ""}`,
     "usage",
-    { op: at.op, ...(candidates.length > 0 ? { ids: candidates } : {}) },
+    { op: at.op, ...(candidates.length > 0 ? { ids: candidates.map((id) => cut(id)) } : {}) },
   );
 }

@@ -2,8 +2,8 @@
  * A batch of Context Map operations on a map (docs/local-designiq-phase-2.md,
  * 4.1): the model ops in their order, then the placement pass (place.ts), then
  * the schema model's rules around the whole batch (rules.ts). Every op reports
- * in lines of ids, kind words, names and key names; every element it touches is
- * declared for the gate's safety net. An id never changes: a rename is a name,
+ * in lines of ids (cut as the outline cuts them), kind words, names and key
+ * names; every element it touches is declared, whole, for the gate's safety net. An id never changes: a rename is a name,
  * a reverse swaps a relationship's ends and keeps its id.
  */
 import {
@@ -130,7 +130,7 @@ export class MapBatch implements AddressSpace<Named> {
     if (e.kind !== "context") {
       throw new EngineRefusal("usage", `${opAt(op.index, op.verb)}: ${cut(e.id)} is a relationship; ${does}`, "usage", {
         op: op.index,
-        ids: [e.id],
+        ids: [cut(e.id)],
       });
     }
     return e.c;
@@ -141,7 +141,7 @@ export class MapBatch implements AddressSpace<Named> {
     if (e.kind !== "relationship") {
       throw new EngineRefusal("usage", `${opAt(op.index, op.verb)}: ${cut(e.id)} is a context; ${does}`, "usage", {
         op: op.index,
-        ids: [e.id],
+        ids: [cut(e.id)],
       });
     }
     return e.r;
@@ -155,7 +155,7 @@ export class MapBatch implements AddressSpace<Named> {
     const as = op.value.as;
     if (typeof as !== "string") return;
     this.aliases.set(as, id);
-    this.out.aliases[as] = id;
+    this.out.aliases[as] = cut(id);
   }
 
   /** an explicit id: free and not reserved by the canvas */
@@ -177,7 +177,7 @@ export class MapBatch implements AddressSpace<Named> {
         "usage",
         {
           op: op.index,
-          ids: [id],
+          ids: [cut(id)],
         },
       );
     }
@@ -262,7 +262,7 @@ export class MapBatch implements AddressSpace<Named> {
       ...(hint ? { hint: { kind: hint.kind, anchor: hint.anchor.id } } : {}),
       skeleton,
     });
-    this.out.created.push(`${contextWords(c)} ${id} ${quoted(name)}`);
+    this.out.created.push(`${contextWords(c)} ${cut(id)} ${quoted(name)}`);
     this.out.ids.created.push(id);
   }
 
@@ -293,7 +293,9 @@ export class MapBatch implements AddressSpace<Named> {
       );
       if (existing !== undefined) {
         this.#alias(op, existing.id);
-        this.out.notes.push(`${existing.id} already relates ${from.id} and ${to.id}; connect added none (ifAbsent)`);
+        this.out.notes.push(
+          `${cut(existing.id)} already relates ${cut(from.id)} and ${cut(to.id)}; connect added none (ifAbsent)`,
+        );
         return;
       }
     }
@@ -315,7 +317,7 @@ export class MapBatch implements AddressSpace<Named> {
     this.#elements.set(id, { kind: "relationship", id, r });
     this.#touch(op, id);
     this.#alias(op, id);
-    this.out.created.push(`${pattern} relationship ${id}: ${endsWords(r)}`);
+    this.out.created.push(`${pattern} relationship ${cut(id)}: ${endsWords(r)}`);
     this.out.ids.created.push(id);
   }
 
@@ -332,7 +334,7 @@ export class MapBatch implements AddressSpace<Named> {
         `${opAt(op.index, op.verb)}: ${cut(e.id)} is a ${e.kind}; set takes ${joinWords([...allowed])} for it` +
           `${e.kind === "context" ? " (unset all but name)" : " (unset all but pattern)"}`,
         "usage",
-        { op: op.index, ids: [e.id] },
+        { op: op.index, ids: [cut(e.id)] },
       );
     }
     const target = (e.kind === "context" ? e.c : e.r) as unknown as Record<string, unknown>;
@@ -380,7 +382,7 @@ export class MapBatch implements AddressSpace<Named> {
     if (parts.length === 0) return;
     this.#touch(op, e.id);
     this.out.changed.push(
-      `${e.kind === "context" ? "context" : `${e.r.pattern} relationship`} ${e.id}: ${parts.join("; ")}`,
+      `${e.kind === "context" ? "context" : `${e.r.pattern} relationship`} ${cut(e.id)}: ${parts.join("; ")}`,
     );
     this.out.ids.changed.push(e.id);
   }
@@ -392,7 +394,7 @@ export class MapBatch implements AddressSpace<Named> {
     if (was === kind) return;
     setOptional(c, "subdomainType", kind === "context" ? undefined : kind);
     this.#touch(op, c.id);
-    this.out.changed.push(`context ${c.id}: ${was} -> ${kind}`);
+    this.out.changed.push(`context ${cut(c.id)}: ${was} -> ${kind}`);
     this.out.ids.changed.push(c.id);
   }
 
@@ -402,7 +404,7 @@ export class MapBatch implements AddressSpace<Named> {
     [r.from, r.to] = [r.to, r.from];
     this.#touch(op, r.id);
     this.out.changed.push(
-      `${r.pattern} relationship ${r.id}: ${endsWords(r)} (ends swapped${isSymmetricPattern(r.pattern) ? "" : ", roles as stored"})`,
+      `${r.pattern} relationship ${cut(r.id)}: ${endsWords(r)} (ends swapped${isSymmetricPattern(r.pattern) ? "" : ", roles as stored"})`,
     );
     this.out.ids.changed.push(r.id);
   }
@@ -420,9 +422,14 @@ export class MapBatch implements AddressSpace<Named> {
     for (const ref of op.value.ids as string[]) {
       const c = this.#context(ref, op, "a relationship has no position of its own");
       if (c.id === hint.anchor.id) {
-        throw new EngineRefusal("usage", `${opAt(op.index, op.verb)}: ${c.id} is not placed next to itself`, "usage", {
-          op: op.index,
-        });
+        throw new EngineRefusal(
+          "usage",
+          `${opAt(op.index, op.verb)}: ${cut(c.id)} is not placed next to itself`,
+          "usage",
+          {
+            op: op.index,
+          },
+        );
       }
       this.#requests.push({
         id: c.id,
@@ -448,7 +455,7 @@ export class MapBatch implements AddressSpace<Named> {
         this.doc.contexts = this.doc.contexts.filter((x) => x !== c);
         this.#elements.delete(c.id);
         this.#fresh.delete(c.id);
-        this.out.removed.push(`${contextWords(c)} ${c.id} ${quoted(c.label)}`);
+        this.out.removed.push(`${contextWords(c)} ${cut(c.id)} ${quoted(c.label)}`);
         this.out.ids.removed.push(c.id);
         const taken = this.doc.relationships
           .filter((r) => r.from === c.id || r.to === c.id)
@@ -456,14 +463,14 @@ export class MapBatch implements AddressSpace<Named> {
         this.doc.relationships = this.doc.relationships.filter((r) => r.from !== c.id && r.to !== c.id);
         for (const r of taken) {
           this.#elements.delete(r.id);
-          this.out.removed.push(`relationship ${r.id}, with ${c.id}`);
+          this.out.removed.push(`relationship ${cut(r.id)}, with ${cut(c.id)}`);
           this.out.ids.removed.push(r.id);
         }
       } else {
         const r = e.r;
         this.doc.relationships = this.doc.relationships.filter((x) => x !== r);
         this.#elements.delete(r.id);
-        this.out.removed.push(`${r.pattern} relationship ${r.id}`);
+        this.out.removed.push(`${r.pattern} relationship ${cut(r.id)}`);
         this.out.ids.removed.push(r.id);
       }
       this.#touch(op, e.id);

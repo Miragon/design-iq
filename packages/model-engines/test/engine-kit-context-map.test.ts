@@ -33,7 +33,7 @@ import {
 
 import { contextMapEngine } from "../src/context-map/engine.ts";
 import { ruleOutcome } from "../src/context-map/rules.ts";
-import { type Applied, EngineRefusal } from "../src/index.ts";
+import { type Applied, EngineRefusal, type GateTask } from "../src/index.ts";
 import { type Box, gate, KIT, KIT_MAX_DOC_BYTES, type KitFixture, type KitSubject, type Ops } from "./engine-kit.ts";
 
 const PATH = "kit/map.cm.json";
@@ -118,6 +118,20 @@ const OUTLINE_LEAK = `${JSON.stringify(
 )}\n`;
 
 const SMALL = map([ctx("ctx_orders", "Orders", 40, 40), ctx("ctx_billing", "Billing", 300, 40)]);
+/**
+ * Ids longer than the outline shows (it cuts an id at 120 characters, apps/local's
+ * outline/graph.ts), each with a canary in the tail it hides; the contexts overlap,
+ * so tidy and redraw move them. A report or refusal may name these ids only as the
+ * outline shows them.
+ */
+const TAIL = Array.from({ length: 3 }, canary);
+const LONG_A = `ctx_${"a".repeat(150)}${TAIL[0]}`;
+const LONG_B = `ctx_${"b".repeat(150)}${TAIL[1]}`;
+const LONG_REL = `rel_${"c".repeat(150)}${TAIL[2]}`;
+const LONG_IDS = map(
+  [ctx(LONG_A, "Orders", 40, 40), ctx(LONG_B, "Billing", 100, 60)],
+  [{ id: LONG_REL, from: LONG_A, to: LONG_B, pattern: "upstream-downstream" }],
+);
 /** two contexts with one name: a reference by that name is ambiguous */
 const TWINS = map([ctx("ctx_orders", "Orders", 40, 40), ctx("ctx_orders_eu", "Orders", 300, 40)]);
 /** a context right of ctx_a too tall for the sweep to pass: no room right of ctx_a */
@@ -196,7 +210,10 @@ const SUBJECT: KitSubject = {
     return c ? [{ op: "set", id: c.id, set: { name: `${c.label} renamed` } }] : undefined;
   },
   boxes,
-  canaried: [{ name: "outline-leak", text: OUTLINE_LEAK, canaries: LEAK }],
+  canaried: [
+    { name: "outline-leak", text: OUTLINE_LEAK, canaries: LEAK },
+    { name: "long ids", text: LONG_IDS, canaries: TAIL },
+  ],
   batch: (text, n): Ops => {
     const c = firstContext(text);
     return Array.from({ length: n }, (_, i) =>
@@ -510,6 +527,70 @@ test("references: a $alias, an exact unique name with a note, the closest ids fo
   assert.equal(twins.message, 'op 0 (set): "Orders" names 2 elements; candidates: ctx_orders, ctx_orders_eu');
   const alias = await refusal(CONFERENCE, [{ op: "move", ids: ["$later"], below: "ctx_cfp" }]);
   assert.equal(alias.code, "context-map-edit/not-found");
+});
+
+test("an id the outline cuts shows only as the outline shows it: in every line, refusal, alias and derived id", async () => {
+  const shown: string[] = [];
+  const answer = async (text: string, task: GateTask): Promise<Applied | undefined> => {
+    try {
+      const out = await gate(SUBJECT, text, task);
+      shown.push(JSON.stringify(out.report));
+      return out;
+    } catch (e) {
+      assert.ok(e instanceof AppError, "refused with the house AppError");
+      shown.push(`${e.message}\n${JSON.stringify(e.details ?? {})}`);
+      return undefined;
+    }
+  };
+  const ops = (...list: Ops): GateTask => ({ kind: "apply", ops: list });
+  const created = await answer(
+    LONG_IDS,
+    ops(
+      { op: "add", kind: "core", name: "Payments", as: "$p" },
+      { op: "connect", pattern: "upstream-downstream", upstream: "Orders", downstream: "$p" },
+    ),
+  );
+  assert.ok(created, "an add next to a long id and a connect from it are saved");
+  const derived = created.ids.created.find((id) => id.startsWith("rel_"))!;
+  assert.ok(derived.length <= 120, "a relationship id derived from long ends stays within what the outline shows");
+  await answer(LONG_IDS, ops({ op: "remove", ids: [LONG_B] }));
+  await answer(LONG_IDS, ops({ op: "set", id: LONG_A, set: { name: "Ordering" } }));
+  await answer(LONG_IDS, ops({ op: "reverse", id: LONG_REL }));
+  await answer(LONG_IDS, ops({ op: "move", ids: ["Billing"], below: "Orders" }));
+  await answer(
+    LONG_IDS,
+    ops(
+      {
+        op: "connect",
+        pattern: "upstream-downstream",
+        upstream: "Orders",
+        downstream: "Billing",
+        ifAbsent: true,
+        as: "$r",
+      },
+      { op: "remove", ids: ["$r"] },
+      { op: "set", id: "$r", set: { label: "gone" } },
+    ),
+  );
+  await answer(
+    LONG_IDS,
+    ops({ op: "connect", pattern: "customer-supplier", upstream: "Orders", downstream: "Billing" }),
+  );
+  await answer(LONG_IDS, ops({ op: "set", id: `${LONG_A.slice(0, -1)}x`, set: { name: "x" } }));
+  const walled = map([
+    ctx(LONG_A, "A", 0, 0),
+    { ...ctx("ctx_wall", "Wall", 260, -200), size: { width: 200, height: 4000 } },
+  ]);
+  await answer(walled, ops({ op: "add", kind: "generic", name: "Squeezed", rightOf: LONG_A }));
+  for (const mode of ["tidy", "redraw"] as const) await answer(LONG_IDS, { kind: "layout", mode });
+  for (const [i, text] of shown.entries()) {
+    for (const c of TAIL) assert.ok(!text.includes(c.slice(0, 8)), `answer ${i}: no part of an id the outline hides`);
+  }
+  const broken = map([ctx("ctx_line\nbreak", "Orders", 40, 40)]);
+  const out = await apply(broken, [{ op: "set", id: "Orders", set: { team: "Checkout" } }]);
+  for (const line of [...out.report.changed, ...out.report.notes]) {
+    assert.ok(!/[\n\r]/.test(line), "an id with a line break stays on one line");
+  }
 });
 
 test("ids: ctx_ and rel_ from names and ends, a collision numbered, a name without a Latin letter numbered", async () => {

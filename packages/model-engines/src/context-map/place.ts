@@ -11,14 +11,15 @@
  * And the two layout modes: `tidy` pushes overlapping contexts apart to the
  * right, in reading order; `redraw` lays the map out anew in layers by upstream
  * depth, left to right, partners in one layer. Every context that moved is named
- * in a format line, in words, never a number of the file; so is one whose
+ * in a format line, in words and ids cut as the outline cuts them, never a
+ * number of the file; so is one whose
  * position or size the write rounds (the format keeps two decimals).
  */
 import { type BoundedContext, type CmDocument, isSymmetricPattern } from "@miragon/context-maps-schema-model";
 
 import { EngineRefusal } from "../core/contract.ts";
 import { beside, blocker, type Rect, RectIndex, type Side, SIDE_WORDS, sweep } from "../kit/geometry.ts";
-import { opAt } from "../kit/report.ts";
+import { cut, opAt, whole } from "../kit/report.ts";
 import type { Hint } from "./ops.ts";
 
 /** a new context's size: every subdomain type's default */
@@ -83,12 +84,14 @@ export function placeAll(doc: CmDocument, requests: readonly PlaceRequest[], fre
       const found = sweep(beside(rectOf(a), c.size, "rightOf", GAP), obstacles(c.id), step("rightOf"), MARGIN);
       if (found) {
         put(c, found.rect);
-        format.push(`placed ${c.id} right of ${anchor}${found.swept ? ", further along where it was free" : ""}`);
+        format.push(
+          `placed ${cut(c.id)} right of ${cut(anchor)}${found.swept ? ", further along where it was free" : ""}`,
+        );
         return;
       }
     }
     put(c, gridCell(obstacles(c.id), c.size));
-    format.push(`placed ${c.id} in the next free cell of the map's grid`);
+    format.push(`placed ${cut(c.id)} in the next free cell of the map's grid`);
   };
 
   /** a request with a hint: next to its anchor, swept until free, else no-room */
@@ -104,7 +107,7 @@ export function placeAll(doc: CmDocument, requests: readonly PlaceRequest[], fre
     if (unplaced.has(anchor)) {
       // the anchor waits on this context: it has no place yet to be next to
       put(c, gridCell(obstacles(c.id), c.size));
-      format.push(`placed ${c.id} in the next free cell of the map's grid; ${anchor} had no place yet`);
+      format.push(`placed ${cut(c.id)} in the next free cell of the map's grid; ${cut(anchor)} had no place yet`);
       return;
     }
     const others = obstacles(c.id);
@@ -116,19 +119,22 @@ export function placeAll(doc: CmDocument, requests: readonly PlaceRequest[], fre
     const found = sweep(beside(rectOf(a), c.size, side, GAP), others, step(side), MARGIN);
     if (found === undefined) {
       const other = NEAR.find((s) => s !== side && sweep(beside(rectOf(a), c.size, s, GAP), others, step(s), MARGIN));
-      const send = other ? { ...request.skeleton, [other]: anchor } : undefined;
+      // the op to send instead names the anchor and the moved context: only ids a line shows whole
+      const sendable = whole(anchor) && (request.verb === "add" || whole(c.id));
+      const send = other && sendable ? { ...request.skeleton, [other]: anchor } : undefined;
       throw new EngineRefusal(
         "no-room",
-        `${opAt(request.op, request.verb)}: no room ${SIDE_WORDS[side]} ${anchor}; ` +
+        `${opAt(request.op, request.verb)}: no room ${SIDE_WORDS[side]} ${cut(anchor)}; ` +
           (send ? `send instead ${JSON.stringify(send)}` : "move a neighbour first, or name another one"),
         "model",
-        { op: request.op, ids: [anchor], ...(send ? { send } : {}) },
+        { op: request.op, ids: [cut(anchor)], ...(send ? { send } : {}) },
       );
     }
     put(c, found.rect);
-    const where = kind === "near" ? `near ${anchor}, ${SIDE_WORDS[side]} it` : `${SIDE_WORDS[side]} ${anchor}`;
+    const where =
+      kind === "near" ? `near ${cut(anchor)}, ${SIDE_WORDS[side]} it` : `${SIDE_WORDS[side]} ${cut(anchor)}`;
     const verb = request.verb === "add" ? "placed" : "moved";
-    format.push(`${verb} ${c.id} ${where}${found.swept ? ", further along where it was free" : ""}`);
+    format.push(`${verb} ${cut(c.id)} ${where}${found.swept ? ", further along where it was free" : ""}`);
   };
 
   function place(id: string, request = pending.get(id)): void {
@@ -199,7 +205,7 @@ export function tidy(doc: CmDocument): string[] {
       first ??= hit.id;
       c.position = { x: Math.round(hit.position.x + hit.size.width + GAP), y: c.position.y };
     }
-    if (first !== undefined) format.push(`moved ${c.id} right, off its overlap with ${first}`);
+    if (first !== undefined) format.push(`moved ${cut(c.id)} right, off its overlap with ${cut(first)}`);
     kept.add(rectOf(c), c);
   }
   return format;
@@ -298,7 +304,7 @@ export function redraw(doc: CmDocument): string[] {
         const c = byId.get(id)!;
         const moved = c.position.x !== x || c.position.y !== y;
         c.position = { x, y };
-        if (moved) format.push(`redrew ${id} in layer ${l + 1}`);
+        if (moved) format.push(`redrew ${cut(id)} in layer ${l + 1}`);
         y = Math.round(y + c.size.height + ROW_GAP);
         width = Math.max(width, c.size.width);
       }
@@ -319,7 +325,7 @@ export function rounded(doc: CmDocument): string[] {
     const sized = [c.size.width, c.size.height].some((n) => twoDecimals(n) !== n);
     if (!moved && !sized) continue;
     const what = moved && sized ? "position and size" : moved ? "position" : "size";
-    format.push(`rounded ${c.id}'s ${what} to two decimals, as the format writes it`);
+    format.push(`rounded ${cut(c.id)}'s ${what} to two decimals, as the format writes it`);
   }
   return format;
 }
