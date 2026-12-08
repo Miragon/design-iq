@@ -814,6 +814,67 @@ test("a move that leaves a context where it is changes nothing and says only tha
   assert.deepEqual(moved.report.format, ["moved ctx_b below ctx_a"]);
 });
 
+test("a move goes next to its neighbour or is refused naming what lies there, never a few points along", async () => {
+  /** the contexts' places, by id */
+  const places = (text: string): Record<string, string> =>
+    Object.fromEntries(parsed(text).contexts.map((c) => [c.id, `${c.position.x},${c.position.y}`]));
+  const refused = async (text: string, ops: Ops, message: string): Promise<void> => {
+    const e = await refusal(text, ops);
+    assert.equal(e.code, "context-map-edit/no-room", `${JSON.stringify(ops[0])}: the code`);
+    assert.equal(e.message, message, `${JSON.stringify(ops[0])}: what it says`);
+  };
+  // ctx_c lies below ctx_a, ctx_b below it already: the move cannot put ctx_b next to ctx_a
+  for (const y of [360, 340]) {
+    await refused(
+      map([ctx("ctx_a", "A", 40, 40), ctx("ctx_c", "C", 40, 200), ctx("ctx_b", "B", 40, y)]),
+      [{ op: "move", ids: ["ctx_b"], below: "ctx_a" }],
+      'op 0 (move): ctx_c lies below ctx_a, where ctx_b would go; send instead {"op":"move","ids":["ctx_b"],' +
+        '"rightOf":"ctx_a"}',
+    );
+  }
+  await refused(
+    map([ctx("ctx_a", "A", 40, 600), ctx("ctx_c", "C", 40, 440), ctx("ctx_b", "B", 40, 270)]),
+    [{ op: "move", ids: ["ctx_b"], above: "ctx_a" }],
+    'op 0 (move): ctx_c lies above ctx_a, where ctx_b would go; send instead {"op":"move","ids":["ctx_b"],' +
+      '"rightOf":"ctx_a"}',
+  );
+  await refused(
+    map([ctx("ctx_a", "A", 40, 40), ctx("ctx_c", "C", 290, 40), ctx("ctx_b", "B", 290, 180)]),
+    [{ op: "move", ids: ["ctx_b"], rightOf: "ctx_a" }],
+    'op 0 (move): ctx_c lies right of ctx_a, where ctx_b would go; send instead {"op":"move","ids":["ctx_b"],' +
+      '"below":"ctx_a"}',
+  );
+  // near: no side free as it is, and a sweep would put ctx_b past what lies there
+  const ringed = map([
+    ctx("ctx_a", "A", 0, 0),
+    ctx("ctx_r", "R", 250, 0),
+    ctx("ctx_d", "D", 0, 160),
+    ctx("ctx_l", "L", -250, 0),
+    ctx("ctx_u", "U", 0, -160),
+    ctx("ctx_b", "B", 900, 900),
+  ]);
+  await refused(
+    ringed,
+    [{ op: "move", ids: ["ctx_b"], near: "ctx_a" }],
+    "op 0 (move): no room near ctx_a; move a neighbour first, or name another one",
+  );
+  // an add still finds room further along, and says so
+  const added = await apply(ringed, [{ op: "add", kind: "core", name: "New", below: "ctx_a" }]);
+  assert.deepEqual(added.report.format, ["placed ctx_new below ctx_a, further along where it was free"]);
+
+  // several contexts line up: the first next to the neighbour, each next one next to the one before
+  const far = [ctx("ctx_a", "A", 40, 40), ctx("ctx_b", "B", 900, 900), ctx("ctx_c", "C", 1200, 1200)];
+  const row = await apply(map(far), [{ op: "move", ids: ["ctx_b", "ctx_c"], below: "ctx_a" }]);
+  assert.deepEqual(row.report.format, ["moved ctx_b below ctx_a", "moved ctx_c below ctx_b"]);
+  assert.deepEqual(places(row.text), { ctx_a: "40,40", ctx_b: "40,200", ctx_c: "40,360" });
+  // one the line-up cannot put next to the one before is refused, naming what lies there
+  await refused(
+    map([...far, ctx("ctx_z", "Z", 40, 360)]),
+    [{ op: "move", ids: ["ctx_b", "ctx_c"], below: "ctx_a" }],
+    "op 0 (move): ctx_z lies below ctx_b, where ctx_c would go; name another neighbour, or move it first",
+  );
+});
+
 test("near: the first side free as it is, else the first a sweep frees, else no room near the neighbour", async () => {
   const wall = { ...ctx("ctx_wall", "Wall", 260, -200), size: { width: 200, height: 4000 } };
   const free = await apply(SMALL, [{ op: "add", kind: "core", name: "Near", near: "ctx_orders" }]);

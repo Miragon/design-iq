@@ -1015,7 +1015,8 @@ from `view: "element"` (Wardley, Event Storming) and `view: "section"` (Markdown
 ### Op lane
 
 One `ModelEngine` per notation, registered by notation id like `DERIVERS`. Ops name ids or unique
-names and neighbours, never coordinates; new ids are readable and deterministic, never nanoid. The
+names and neighbours, never coordinates, and a `move` beside a neighbour puts what it moves next to
+it or is refused, naming what lies there; new ids are readable and deterministic, never nanoid. The
 contract is code in `@designiq/model-engines` (`src/core/contract.ts`): an engine's `apply` and
 `layout` take the text and answer an `EngineOutput` (the new text, a `ChangeReport` of lines, the
 ids its operations declare) or throw an `EngineRefusal`; the gate makes it `Applied`. The host

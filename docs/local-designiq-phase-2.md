@@ -437,15 +437,21 @@ serializer rounds them. Everything that moved without being named by an op is re
 `format`, in words.
 
 A `format` line says only what changed (engine kit K17): a move into the place an element has
-already changes nothing and has no line, so its answer says "nothing changed" alone. A Team
-Topology `move` takes the slot next to the neighbour it names and never sweeps: whatever lies
-there would still lie between the two, so the move could not do what it asks (a team moves to face
-another), and it is refused `no-room`, naming what lies there ("op 0 (move): team_discovery lies
-right of team_test_automation, where team_checkout would go; name another neighbour, or a person
-makes room in the Team Topology modeler"). An `add` with a hint still sweeps, and so do the other
-engines' moves: their line says so ("further along where it was free", in a Value Chain "further
-down"). A Value Chain step a `move` splices into its chain where it stands is "put" there, not
-"moved".
+already changes nothing and has no line, so its answer says "nothing changed" alone. A `move` with
+a neighbour hint (Context Map, Board, Team Topology) takes the slot next to the neighbour it names
+and never sweeps: whatever lies there would still lie between the two, so the move could not do
+what it asks (in a Team Topology a team moves to face another; on a map or a board a line that
+said "below ctx_a" would name the wrong neighbour), and it is refused `no-room`, naming what lies
+there ("op 0 (move): team_discovery lies right of team_test_automation, where team_checkout would
+go; name another neighbour, or a person makes room in the Team Topology modeler"). A Context Map
+or Board refusal offers, as `send instead`, another side free as it is, where the op moves one
+element. `near` takes a side free as it is. The elements of one Context Map or Board move line up,
+the first next to the neighbour, each next one next to the one before ("moved ctx_b below ctx_a",
+"moved ctx_c below ctx_b"); a Team Topology move shifts its elements as one. An `add` with a hint
+still sweeps and its line says so ("further along where it was free"), and so does a Board `out`,
+whose place right of the group is the engine's, not a neighbour's. A Value Chain `move` re-splices
+its step and sweeps its box down where a slot is taken ("further down where it was free"); a step
+it splices in where it stands is "put" there, not "moved".
 
 | Notation      | Default slot                                                                                               | Hints                                    | Moves others?                                                                           | Sizes                                                                                |
 | ------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
@@ -539,7 +545,8 @@ connect  pattern*  customer-supplier|upstream-downstream: upstream* downstream*
 set      id* set{...} unset[...]      a pattern change sanitises roles as the modeler's setPattern
 retype   id* kind*(core|supporting|generic|context)
 reverse  id*                          swaps the ends; roles stay as stored (swapEnds)
-move     ids* rightOf leftOf below above near
+move     ids* rightOf leftOf below above near   next to the neighbour, else no-room naming what
+                                                lies there; several line up, each next to the last
 remove   ids* ifExists                a context takes its relationships (listed)
 title    name*
 ```
@@ -582,7 +589,8 @@ connect  source* target* label id as ifAbsent      an arrow; handles on the faci
 set      id* set{text color (note) | name (group) | label (arrow) | file (model: retarget)}
 group    ids* name* as      a group around nodes on the board (padding 32 at the sides, 64 on top)
 ungroup  id*                members keep their place on the board
-move     ids* in out rightOf leftOf below above near
+move     ids* in out rightOf leftOf below above near   beside the neighbour, else no-room naming
+                                                   what lies there; several line up
 remove   ids* ifExists      a node's arrows go with it; a removed group's members stay
 title    name*
 ```

@@ -443,8 +443,10 @@ export class MapBatch implements AddressSpace<Named> {
         { op: op.index },
       );
     }
-    for (const ref of op.value.ids as string[]) {
-      const c = this.#context(ref, op, "a relationship has no position of its own");
+    const contexts = (op.value.ids as string[]).map((ref) =>
+      this.#context(ref, op, "a relationship has no position of its own"),
+    );
+    for (const c of contexts) {
       if (c.id === hint.anchor.id) {
         throw new EngineRefusal(
           "usage",
@@ -455,12 +457,18 @@ export class MapBatch implements AddressSpace<Named> {
           },
         );
       }
+    }
+    // the contexts line up on a side: the first next to the neighbour, each next one next to the one before
+    const movers = [...new Set(contexts.map((c) => c.id))];
+    for (const [i, id] of movers.entries()) {
+      const anchor = i === 0 || hint.kind === "near" ? hint.anchor.id : movers[i - 1]!;
       this.#requests.push({
-        id: c.id,
+        id,
         op: op.index,
         verb: "move",
-        hint: { kind: hint.kind, anchor: hint.anchor.id },
-        skeleton: { op: "move", ids: [c.id] },
+        hint: { kind: hint.kind, anchor },
+        // another side for this context alone is the op to send instead only where the op moves it alone
+        ...(movers.length === 1 ? { skeleton: { op: "move", ids: [id] } } : {}),
       });
     }
   }

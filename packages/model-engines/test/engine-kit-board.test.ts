@@ -1012,6 +1012,61 @@ test("a move that leaves a node where it is changes nothing and says only that",
   assert.equal(stays.report.format, undefined, "in its own group's next cell: no drawing line");
 });
 
+test("a move goes next to its neighbour or is refused naming what lies there, never a few points along", async () => {
+  const refused = async (text: string, ops: Ops, message: string): Promise<void> => {
+    const e = await refusal(text, ops);
+    assert.equal(e.code, "board-edit/no-room", `${JSON.stringify(ops[0])}: the code`);
+    assert.equal(e.message, message, `${JSON.stringify(ops[0])}: what it says`);
+  };
+  // n_c lies below n_a, n_b below it already: the move cannot put n_b next to n_a
+  await refused(
+    board({ n_a: note(0, 0, "A"), n_c: note(0, 240, "C"), n_b: note(0, 500, "B") }),
+    [{ op: "move", ids: ["n_b"], below: "n_a" }],
+    'op 0 (move): n_c lies below n_a, where n_b would go; send instead {"op":"move","ids":["n_b"],"rightOf":"n_a"}',
+  );
+  await refused(
+    board({ n_a: note(0, 0, "A"), n_c: note(360, 0, "C"), n_b: note(360, 210, "B") }),
+    [{ op: "move", ids: ["n_b"], rightOf: "n_a" }],
+    'op 0 (move): n_c lies right of n_a, where n_b would go; send instead {"op":"move","ids":["n_b"],"below":"n_a"}',
+  );
+  // near: no side free as it is, and a sweep would put n_b past what lies there
+  const ringed = board({
+    n_a: note(0, 0, "A"),
+    n_r: note(360, 0, "R"),
+    n_d: note(0, 240, "D"),
+    n_l: note(-360, 0, "L"),
+    n_u: note(0, -240, "U"),
+    n_b: note(2000, 2000, "B"),
+  });
+  await refused(
+    ringed,
+    [{ op: "move", ids: ["n_b"], near: "n_a" }],
+    "op 0 (move): no room near n_a; move a neighbour first, or name another one",
+  );
+  // an add still finds room further along, and says so
+  const added = await apply(ringed, [{ op: "add", kind: "note", text: "New", below: "n_a" }]);
+  assert.deepEqual(added.report.format, ["placed n_note_new below n_a, further along where it was free"]);
+
+  // several nodes line up: the first next to the neighbour, each next one next to the one before
+  const far = { n_a: note(0, 0, "A"), n_b: note(2000, 2000, "B"), n_c: note(3000, 3000, "C") };
+  const row = await apply(board(far), [{ op: "move", ids: ["n_b", "n_c"], below: "n_a" }]);
+  assert.deepEqual(row.report.format, ["moved n_b below n_a", "moved n_c below n_b"]);
+  const after = elementsOf(row.text);
+  assert.deepEqual(
+    ["n_b", "n_c"].map((id) => [after[id]!.x, after[id]!.y]),
+    [
+      [0, 240],
+      [0, 480],
+    ],
+  );
+  // one the line-up cannot put next to the one before is refused, naming what lies there
+  await refused(
+    board({ ...far, n_z: note(0, 480, "Z") }),
+    [{ op: "move", ids: ["n_b", "n_c"], below: "n_a" }],
+    "op 0 (move): n_z lies below n_b, where n_c would go; name another neighbour, or move it first",
+  );
+});
+
 test("no placement, push, growth or tidy reaches past the board's bounds, nor writes a number the canvas would not draw", async () => {
   // a member of a hand-made board whose box sums past any number: a group grown for it would not be drawn
   const overflow = board({
