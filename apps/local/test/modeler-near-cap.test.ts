@@ -503,3 +503,23 @@ test("G9 while the server reads a request as large as its reader takes: every pi
   assert.match(value.text, /widget key does not match/, "read whole, then refused for its key");
   assert.ok(longest < BOUND_MS, `the server stood still ${Math.round(longest)} ms while it read the request`);
 });
+
+test("G9 while the decision modeler's Checks card checks the decision table near the cap: analyze_decision and run_decision_tests read it off the server's thread, every ping within the bound", async (t) => {
+  const { loaded } = await load(DECISION, "dmn");
+  const text = disk(DECISION);
+  for (const tool of ["analyze_decision", "run_decision_tests"]) {
+    // as the card calls them: the root id the read answered and the path
+    const started = performance.now();
+    const { value, longest, pings } = await pinging(() => call(tool, { repo: loaded.repo, path: DECISION }));
+    t.diagnostic(
+      `${tool} on the decision table near the cap (${mb(Buffer.byteLength(text))}): ${value.bytes} bytes in ` +
+        `${Math.round(performance.now() - started)} ms; the longest ping ${Math.round(longest)} ms of ${pings} ` +
+        `(the bound: ${BOUND_MS} ms)`,
+    );
+    await stillOpen(tool);
+    assert.equal(value.answer.isError, false, `${tool}: ${value.answer.text.slice(0, 200)}`);
+    const out = JSON.parse(value.answer.text) as { baseVersion?: string };
+    if (tool === "analyze_decision") assert.equal(out.baseVersion, baseVersionOf(text), "the version analysed");
+    assert.ok(longest < BOUND_MS, `${tool}: the server stood still ${Math.round(longest)} ms`);
+  }
+});

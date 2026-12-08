@@ -15,6 +15,9 @@
  * reads the graph ids (`graphIds`, core/graph-ids.ts) of a large text the host
  * sanitizes a change's findings with: near the cap, 0.15 to 0.9 s each, the
  * longest step then left on the host's thread.
+ * A stored decision its decision tools read (`decisionView`, `decisionAnalysis`:
+ * about a second to read a table near the cap, one more to analyse it) runs
+ * there too.
  *
  * BpmnEngine's lifecycle (bpmn/engine.ts), where it fits a single-user host: the
  * thread starts with the first task, not at import or construction, and every
@@ -42,8 +45,10 @@
 import { Worker } from "node:worker_threads";
 
 import type { contentGate, RefContext } from "@designiq/content-core";
+import type { DecisionAnalysis } from "@designiq/decisions/analyze";
 import { AppError } from "@designiq/http-kit";
 import { byExtension } from "@designiq/notations";
+import type { DerivedDecision } from "@designiq/notations/derive";
 import { hasRefs } from "@designiq/notations/refs";
 
 import type { Applied, EngineOutput } from "../core/contract.ts";
@@ -147,6 +152,27 @@ export class WorkerRunner implements ChangeRunner {
   /** a text's graph ids, read in the worker as graphIdsOf reads them (undefined where its extractor reads none) */
   graphIds(path: string, text: string): Promise<GraphIds | undefined> {
     return this.#queue({ kind: "graph-ids", task: { path, text } }) as Promise<GraphIds | undefined>;
+  }
+
+  /**
+   * A stored decision's view, read in the worker as a host's decision tools read it
+   * (extractModelGraph, deriveDecision): near the size cap the read takes most of a
+   * second. Null when the text does not read as a decision.
+   */
+  decisionView(path: string, text: string): Promise<DerivedDecision | null> {
+    return this.#queue({ kind: "decision", task: { path, text, read: "view" } }) as Promise<DerivedDecision | null>;
+  }
+
+  /**
+   * A stored decision's analysis (@designiq/decisions/analyze on its view), in the
+   * worker: near the size cap the read and the analysis take seconds. Null when the
+   * text does not read as a decision.
+   */
+  decisionAnalysis(path: string, text: string): Promise<DecisionAnalysis | null> {
+    return this.#queue({
+      kind: "decision",
+      task: { path, text, read: "analysis" },
+    }) as Promise<DecisionAnalysis | null>;
   }
 
   /** the worker thread's id while there is one (it starts with the first task) */

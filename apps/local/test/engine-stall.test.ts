@@ -53,7 +53,7 @@ const BOUND_MS = kitBoundOn(KIT_BOUND_MS);
 const PING_GAP_MS = 10;
 
 /** the machine's load while a case ran, for its diagnostic (the 1-minute average; 0 where the OS has none) */
-const load = (): string => `the load ${loadavg()[0]!.toFixed(1)} on ${availableParallelism()} cores`;
+const machineLoad = (): string => `the load ${loadavg()[0]!.toFixed(1)} on ${availableParallelism()} cores`;
 
 const recorded: Recorded[] = [];
 /** the plugin's server: the attempts */
@@ -174,7 +174,7 @@ for (const [what, call] of CASES) {
     const { answer, ms, longest, pings } = await whileRunning(call);
     t.diagnostic(
       `G9 ${process.platform}: ${what}: ${Math.round(ms)} ms, the longest ping ${Math.round(longest)} ms ` +
-        `of ${pings} (the bound: ${BOUND_MS} ms; ${load()})`,
+        `of ${pings} (the bound: ${BOUND_MS} ms; ${machineLoad()})`,
     );
     assert.equal(answer.isError, false, `${what}: answered (${String(answer.structured?.code ?? "")})`);
     assert.equal(answer.structured?.written, true, `${what}: written`);
@@ -223,7 +223,7 @@ test("G9: a modeler's save of the board near the cap leaves the server's thread 
   t.diagnostic(
     `G9 ${process.platform}: save_model_content of the board: ${Math.round(ms)} ms, the longest ping ` +
       `${Math.round(longest)} ms of ${pings}, ${Math.round(stood)} ms in all (the bound: ${BOUND_MS} ms, and in all ` +
-      `under half the save's time; ${load()})`,
+      `under half the save's time; ${machineLoad()})`,
   );
   assert.equal(answer.isError, false, "the save answered");
   assert.equal((JSON.parse(answer.text) as Saved).ok, true, "the board is saved");
@@ -266,7 +266,7 @@ test("G9: while attempts on the board queue, two saves of another model answer w
   t.diagnostic(
     `G9 ${process.platform}: two saves of ${BPMN} behind three attempts on the board: ` +
       `${saves.map((x) => Math.round(x.ms)).join(" and ")} ms, answered at ${Math.round(savedAt)} ms; the attempts ` +
-      `done at ${editsDone.map(Math.round).join(", ")} ms (the bound: ${BOUND_MS} ms; ${load()})`,
+      `done at ${editsDone.map(Math.round).join(", ")} ms (the bound: ${BOUND_MS} ms; ${machineLoad()})`,
   );
   for (const [i, { answer, ms }] of saves.entries()) {
     assert.equal(answer.isError, false, `save ${i + 1} answered without an error (no content/locked)`);

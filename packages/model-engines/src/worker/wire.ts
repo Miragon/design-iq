@@ -1,7 +1,8 @@
 /**
  * What crosses the thread boundary of the change worker (runner.ts and its
  * thread, change-worker.ts), as plain data: a task (the engine's alone, the
- * whole gated attempt, a store's save gate, or a text's graph ids), the worker's answers, and an error as data that becomes
+ * whole gated attempt, a store's save gate, a text's graph ids, or a stored
+ * decision read for a host's decision tools), the worker's answers, and an error as data that becomes
  * the same error again on the host's side. An AppError (a gate refusal, an
  * engine refusal the gate turned into one) and an EngineRefusal keep their class
  * and every field; any other error keeps its class name and message, which the
@@ -33,16 +34,30 @@ export interface GraphIdsTask {
   readonly text: string;
 }
 
+/**
+ * A stored decision, read in the worker for a host's decision tools: the DMN text
+ * at `path` as its decision view (`read: "view"`, the tools that run it) or as the
+ * view's analysis (`read: "analysis"`, @designiq/decisions/analyze). The answer is
+ * null when the text does not read as a decision.
+ */
+export interface DecisionTask {
+  readonly path: string;
+  readonly text: string;
+  readonly read: "view" | "analysis";
+}
+
 /** the code of what the worker throws where the save gate asks for refs the host could not read */
 export const REFS_FAILED = "model-engine/refs-failed";
 
 /** one task for the worker: the engine's alone (ChangeRunner.run), the gated attempt (ChangeRunner.gated), a
- *  store's save gate (WorkerRunner.contentGate) or a text's graph ids (WorkerRunner.graphIds) */
+ *  store's save gate (WorkerRunner.contentGate), a text's graph ids (WorkerRunner.graphIds) or a stored
+ *  decision (WorkerRunner.decisionView, decisionAnalysis) */
 export type WorkerTask =
   | { kind: "run"; task: ChangeTask }
   | { kind: "gated"; task: GatedTask }
   | { kind: "content-gate"; task: ContentGateTask }
-  | { kind: "graph-ids"; task: GraphIdsTask };
+  | { kind: "graph-ids"; task: GraphIdsTask }
+  | { kind: "decision"; task: DecisionTask };
 
 /** an error, as data */
 export type ErrorData =

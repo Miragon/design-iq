@@ -25,6 +25,7 @@ import type { FolderAnswer, FolderEnv, FolderPlaces, FolderProbe, FolderState, K
 import { usable } from "../domain/folder.ts";
 import { Refusal } from "../domain/refusal.ts";
 import type { ContentStore } from "../ports/content-store.ts";
+import type { DecisionReader } from "../ports/decision-reader.ts";
 import type { ImportSource } from "../ports/import-source.ts";
 import type { RepoInit } from "../ports/repo-init.ts";
 import { errorCode, type Log } from "./errors.ts";
@@ -95,6 +96,12 @@ export interface ServerDeps {
    * worker); without it, every text's on the server's thread
    */
   readonly outlineIds?: IdsReader;
+  /**
+   * Where a stored decision is read for the decision tools: its view and its analysis
+   * (src/server.ts: the change worker that runs the store's save gate, off this
+   * thread); on this thread without one (a test)
+   */
+  readonly decisions?: DecisionReader;
   /** the mcpb kind's widgets and key; absent in the plugin kind, which registers neither */
   readonly widgets?: WidgetDeps;
   /** one line on stderr, prefixed */
@@ -179,6 +186,7 @@ export function createToolContext(server: McpServer, deps: ServerDeps, folders: 
     repo: deps.store.open(root),
     id,
     ...(deps.outlineIds ? { ids: deps.outlineIds } : {}),
+    ...(deps.decisions ? { decisions: deps.decisions } : {}),
   });
 
   const canElicit = (): boolean => {

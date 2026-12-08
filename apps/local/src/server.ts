@@ -41,7 +41,8 @@
  * save gate on every save in another one (a second WorkerRunner on the same
  * worker script), started with the first save, so that a save never waits behind
  * an attempt. That second one also reads the outline ids of a large text a
- * change, a save or validate sanitizes findings with (application/outline-ids.ts).
+ * change, a save or validate sanitizes findings with (application/outline-ids.ts),
+ * and the decision tools read a stored decision there (its view, its analysis).
  * An attempt or a save near the size cap does not keep this thread from answering
  * (docs/local-designiq-phase-2.md, G9). All three are ended when the client
  * closes the connection or on SIGINT and SIGTERM.
@@ -257,6 +258,12 @@ async function main(): Promise<void> {
       platform: process.platform,
       gate: (text, request) => saveGates.contentGate(text, request),
     }),
+    // a stored decision the decision tools read, on the save gate's thread: near the cap its read takes most of a
+    // second and its analysis more, which the decision modeler asks for on every load and after its saves (G9)
+    decisions: {
+      view: (path, text) => saveGates.decisionView(path, text),
+      analysis: (path, text) => saveGates.decisionAnalysis(path, text),
+    },
     repoInit: fsRepoInit,
     importSource: fsImportSource({ caseInsensitive: caseInsensitive(process.platform) }),
     engines: { bpmn: bpmnEngine, runner: changeRunner, registry: ENGINES },

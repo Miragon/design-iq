@@ -1,24 +1,38 @@
 /**
  * The worker thread of the change worker (runner.ts): the shipped engines
- * (./engines ENGINES) and the gate around them, a store's save gate and a
- * text's graph ids (core/graph-ids.ts), one task at a time, no state between
- * tasks. A gated task runs gatedApply itself,
- * with an InlineRunner over the registry here: the same steps in the same order
- * as on the host's thread. A save gate runs content-core's contentGate with the
- * path's codec, the refs the host read handed back where the gate asks. Every
- * answer and every error goes back as plain data (wire.ts).
+ * (./engines ENGINES) and the gate around them, a store's save gate, a text's
+ * graph ids (core/graph-ids.ts) and a stored decision for a host's decision
+ * tools, one task at a time, no state between tasks. A gated task runs
+ * gatedApply itself, with an InlineRunner over the registry here: the same steps
+ * in the same order as on the host's thread. A save gate runs content-core's
+ * contentGate with the path's codec, the refs the host read handed back where
+ * the gate asks. A stored decision is read as the host reads it
+ * (extractModelGraph, deriveDecision) and analysed with
+ * @designiq/decisions/analyze, the analysis without the simulator, which prints
+ * nothing on stdout. Every answer and every error goes back as plain data (wire.ts).
  */
 import { parentPort } from "node:worker_threads";
 
 import { contentGate } from "@designiq/content-core";
+import { analyzeDecision, type DecisionAnalysis } from "@designiq/decisions/analyze";
 import { docCodecForPath } from "@designiq/notations/codecs";
+import { type DerivedDecision, deriveDecision } from "@designiq/notations/derive";
+import { extractModelGraph, type ModelGraph } from "@designiq/notations/extract";
 
 import { gatedApply } from "../core/gate.ts";
 import { graphIdsOf } from "../core/graph-ids.ts";
 import { engineFor } from "../core/registry.ts";
 import { InlineRunner } from "../core/runner.ts";
 import { ENGINES } from "../engines.ts";
-import { type ContentGateTask, errorData, REFS_FAILED, sendReply, type WorkerReply, type WorkerTask } from "./wire.ts";
+import {
+  type ContentGateTask,
+  type DecisionTask,
+  errorData,
+  REFS_FAILED,
+  sendReply,
+  type WorkerReply,
+  type WorkerTask,
+} from "./wire.ts";
 
 const inline = new InlineRunner(ENGINES);
 
@@ -36,10 +50,25 @@ function saveGate({ text, path, lint, refs, refsFailed }: ContentGateTask): Retu
   });
 }
 
+/** a stored decision as a host's decision tools read it: its view or the view's analysis, null for a text that
+ *  does not read as a decision */
+function storedDecision({ path, text, read }: DecisionTask): DerivedDecision | DecisionAnalysis | null {
+  let graph: ModelGraph | undefined;
+  try {
+    graph = extractModelGraph(path, text);
+  } catch {
+    return null;
+  }
+  if (!graph || graph.notation !== "dmn") return null;
+  const view = deriveDecision(graph);
+  return read === "analysis" ? analyzeDecision(view) : view;
+}
+
 async function run(message: WorkerTask): Promise<unknown> {
   if (message.kind === "run") return inline.run(message.task);
   if (message.kind === "content-gate") return saveGate(message.task);
   if (message.kind === "graph-ids") return graphIdsOf(message.task.path, message.task.text);
+  if (message.kind === "decision") return storedDecision(message.task);
   const { text, ...gate } = message.task;
   const engine = engineFor(ENGINES, gate.notation);
   // the inline runner's own words: the gate would get them from it
