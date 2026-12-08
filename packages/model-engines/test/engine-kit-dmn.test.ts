@@ -1793,6 +1793,7 @@ const caseNames = (count: number, length?: number): string[] =>
   );
 const range = (from: number, to: number, step = 1): number[] =>
   Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, i) => from + i * step);
+const utf8 = (text: string): number => Buffer.byteLength(text, "utf8");
 
 test("tests-would-fail names every case it refuses by number, and offers the accept op by numbers once names do not fit", async () => {
   // 120 cases, the 60 even ones turn red
@@ -1869,6 +1870,21 @@ test("tests-would-fail: a change that turns more cases red than one batch accept
     loop(CREDIT, [...RAISE, { op: "accept", failing: red }], turning(cases, red)).run,
   );
   assert.equal(accepting.code, "dmn-edit/tests-would-fail", "an accept of all of them is refused alike");
+});
+
+test("tests-would-fail stays within its bytes: 50 red cases with names of 119 characters, every number kept", async () => {
+  const cases = caseNames(50, 119);
+  const red = range(1, 50);
+  const e = await refusedWith(loop(CREDIT, RAISE, turning(cases, red, ["a shape line ".repeat(20)])).run);
+  assert.equal(e.code, "dmn-edit/tests-would-fail");
+  assert.ok(utf8(e.message) <= 3_200, `the message has ${utf8(e.message)} bytes`);
+  const lines = e.message.split("\n");
+  assert.match(lines[0]!, /: case 1 to 50; nothing was written/, "every number");
+  assert.equal(lines[1], "- 50 stored test cases, run on the decision before and after the change: 50 turn red");
+  assert.ok(lines[2]!.startsWith("- a shape line"), "the host's lines in their order");
+  assert.match(lines.at(-2)!, /^- and \d+ more lines$/, "then how many lines did not fit");
+  assert.match(lines.at(-1)!, /^Show the user these lines\. .*\{"op":"accept","failing":\[1,2,3,/, "and the op");
+  for (const line of lines) assert.ok(Array.from(line).length <= 1_000, "no line runs on");
 });
 
 test("an accept when the decision's test file does not read says so", async () => {

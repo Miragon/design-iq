@@ -24,8 +24,10 @@ import { ENGINES } from "@designiq/model-engines/engines";
 import type { EditEngines } from "../src/application/edit-model.ts";
 import { editModel } from "../src/application/edit-model.ts";
 import { validateModels } from "../src/application/validate.ts";
+import { ANSWER_LIMIT } from "../src/domain/answer.ts";
 import { behaviourLines, type CaseRun } from "../src/domain/decision-behaviour.ts";
 import { Refusal } from "../src/domain/refusal.ts";
+import { refusalResult } from "../src/mcp/results.ts";
 import { canary, contextFor, makeRepo } from "./fixtures.ts";
 
 const REPO = new URL("../../../", import.meta.url);
@@ -250,4 +252,51 @@ test("the host's lines for many cases: what does not fit is counted, without poi
   assert.ok(lines.includes("2 stored cases without an expected value give another result after the change"));
   // before a save (a refusal, a dry run) run_decision_tests runs the decision as stored, where none of this shows
   assert.ok(!lines.some((l) => l.includes("run_decision_tests")), "no line points at run_decision_tests");
+});
+
+/** a test file of `count` cases like case 5 (a key account above the ceiling), each named `Case <n> ` filled to `length` */
+function manyCases(count: number, length: number): string {
+  const cases = Array.from(
+    { length: count },
+    (_, i) =>
+      `  - name: ${`Case ${i + 1} `.padEnd(length, "x")}\n` +
+      "    given: { customerSegment: key-account, orderValue: 50001, overdueInvoices: 0 }\n" +
+      "    expect:\n      value: manual-review\n      rules: [Rule_manual_review]\n",
+  );
+  return `decision: credit-limit-check\ncases:\n${cases.join("")}`;
+}
+
+test("a refusal for many red cases with long names stays within its bytes, names every case by number and keeps the lines that say why", async () => {
+  const utf8 = (text: string): number => new TextEncoder().encode(text).length;
+  const { ctx, disk } = repo(manyCases(50, 119));
+  for (const dryRun of [false, true]) {
+    const e = await refused(edit(ctx, RAISE, { dryRun }));
+    assert.equal(e.code, "dmn-edit/tests-would-fail");
+    assert.ok(utf8(e.message) <= 3_200, `the message has ${utf8(e.message)} bytes`);
+    const answer = refusalResult(e.code, e.message, e.facts);
+    const size = utf8(JSON.stringify(answer.structuredContent));
+    assert.ok(size <= ANSWER_LIMIT, `the structured answer has ${size} bytes`);
+    assert.match(
+      e.message,
+      /^the change would turn 50 stored test cases red that the batch does not accept: case 1 to 50; /,
+    );
+    assert.match(
+      e.message,
+      /\{"op":"accept","failing":\[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50\]\}/,
+    );
+    assert.match(e.message, /^- and \d+ more lines$/m, "the lines that do not fit, counted");
+  }
+  assert.equal(disk(), CREDIT, "nothing written");
+
+  // a second output: every case turns red, and the line that says why comes before the cases' own
+  const output = [
+    { op: "add", kind: "output", decision: "credit-limit-check", name: "limit", typeRef: "number", fill: "0" },
+  ];
+  const shape = await refused(edit(ctx, output));
+  assert.ok(utf8(shape.message) <= 3_200, `the message has ${utf8(shape.message)} bytes`);
+  assert.match(
+    shape.message.split("\n")[2] ?? "",
+    /^- decision credit-limit-check gives an object of 2 outputs after the change, one value before it/,
+    "the shape line right after the summary",
+  );
 });

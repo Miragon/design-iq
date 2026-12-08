@@ -19,8 +19,10 @@
  * longer than OFFER_CAP.
  *
  * Words only: case numbers, names cut as the outline cuts a name, and the host's
- * lines, which name no file text either. The step runs inside the attempt, so a
- * case a co-editor's change turns red on a re-applied attempt is a conflict.
+ * lines, which name no file text either. A refusal's message stays within
+ * REFUSAL_BYTES: the host's lines that do not fit are counted. The step runs
+ * inside the attempt, so a case a co-editor's change turns red on a re-applied
+ * attempt is a conflict.
  */
 import { AppError } from "@designiq/http-kit";
 
@@ -34,8 +36,15 @@ export const MAX_ACCEPT = 100;
 const NAMED = 3;
 /** the cases a refusal of a name two cases share lists, then how many more */
 const LISTED = 10;
-/** the host's lines a refusal shows, then how many more */
-const LINES = 20;
+/**
+ * A refusal's message stays within this many UTF-8 bytes, so its answer fits a host's answer limit
+ * (designIQ local: 4,096 bytes of JSON) with its code and facts: the host's lines that do not fit are
+ * counted, from the last one up. Every other part has a bound of its own (at most MAX_ACCEPT numbers,
+ * OFFER_CAP), which leaves the lines at least about 1,200 bytes.
+ */
+export const REFUSAL_BYTES = 3_200;
+/** a host's line in a refusal is cut to this many characters */
+const LINE_CAP = 400;
 /** the longest accept op, in UTF-8 bytes, a refusal offers with names; a longer one names every case by number */
 const OFFER_CAP = 800;
 
@@ -141,11 +150,22 @@ function offered(cases: readonly string[], red: readonly number[]): { op: "accep
   return bytes(JSON.stringify(named)) <= OFFER_CAP ? named : { op: "accept", failing: [...red] };
 }
 
-/** the host's lines in a refusal, then how many more */
-function shown(diff: BehaviourDiff): string[] {
-  const lines = diff.lines.slice(0, LINES).map((l) => `- ${l}`);
-  if (diff.lines.length > LINES) lines.push(`- and ${diff.lines.length - LINES} more lines`);
-  return lines;
+/**
+ * A refusal's message: its first line, the host's lines (each cut at LINE_CAP) as many as fit REFUSAL_BYTES
+ * in their order, then how many more, and its last line
+ */
+function message(head: string, lines: readonly string[], tail: string): string {
+  const all = lines.map((l) => `- ${cut(l, LINE_CAP)}`);
+  let room = REFUSAL_BYTES - bytes(head) - bytes(tail) - 2;
+  if (all.reduce((n, l) => n + bytes(l) + 1, 0) <= room) return [head, ...all, tail].join("\n");
+  room -= bytes(`- and ${all.length} more lines`) + 1;
+  const kept: string[] = [];
+  for (const l of all) {
+    room -= bytes(l) + 1;
+    if (room < 0) break;
+    kept.push(l);
+  }
+  return [head, ...kept, `- and ${all.length - kept.length} more lines`, tail].join("\n");
 }
 
 /**
@@ -171,13 +191,13 @@ function wouldFail(
   const how = `send the same operations again ${replacing ? "with their accept ops replaced by" : "with"} ${JSON.stringify(send)}`;
   return refusal(
     `${notation}-edit/tests-would-fail`,
-    [
+    message(
       `the change would turn ${count} red that the batch does not accept: ${listed}; nothing was written. The ` +
         "decision's tests:",
-      ...shown(diff),
+      diff.lines,
       `Show the user these lines. Only if they say yes, ${how}: ${stays} in the decision modeler. Never change a ` +
         "case's expected value yourself.",
-    ].join("\n"),
+    ),
     422,
     { send },
   );
@@ -187,13 +207,13 @@ function wouldFail(
 function tooMany(notation: string, diff: BehaviourDiff, red: readonly number[]): AppError {
   return refusal(
     `${notation}-edit/tests-would-fail`,
-    [
+    message(
       `the change would turn ${red.length} stored test cases red, more than one batch accepts (${MAX_ACCEPT}); ` +
         "nothing was written. The decision's tests:",
-      ...shown(diff),
+      diff.lines,
       "Show the user these lines: a person makes a change that turns this many cases red, in the decision " +
         "modeler, where the cases are updated too. Never change a case's expected value yourself.",
-    ].join("\n"),
+    ),
     422,
     {},
   );

@@ -818,11 +818,14 @@ accept   failing*[case names]
   keeps none, or its test file does not read, which the refusal says) `dmn-edit/not-found`. A case counts as turned red when it did not fail before and
   fails after, so a case without an expected value that now gives a variable the decision no
   longer reads counts too, as the decisions gate would fail it. designIQ local's lines
-  (`apps/local/src/domain/decision-behaviour.ts`): a summary, a line per case that turns red (its
-  first two failures, cut at 120) or green, a count of the cases without an expected value whose
-  result moves, the variables no stored case gives or the decision no longer reads, and a result
-  shape that moves under a stored expected value; a test file that does not read is one fixed
-  line. DMN has no layout mode yet, so `layout_model` on a decision says it has none. The engine
+  (`apps/local/src/domain/decision-behaviour.ts`): a summary; what moves the cases (the variables no
+  stored case gives or the decision no longer reads, a result shape that moves under a stored
+  expected value); a line per case that turns red (its first two failures, cut at 120) or green, 20
+  of each, then a count; and a count of the cases without an expected value whose result moves. A
+  test file that does not read is one fixed line. A refusal's message stays within 3,200 bytes
+  (`REFUSAL_BYTES`, so its answer fits local's 4,096): the host's lines, each cut at 400
+  characters, that do not fit are counted from the last one up, which is why the lines that say
+  why come first. DMN has no layout mode yet, so `layout_model` on a decision says it has none. The engine
   runs inline (G9 is the worker PR's): K13's gated attempts on a 7.7 MB table measured 9.3 s for a
   title, 18.2 s for a rule and a cell, 20.2 s for an input column and 1.8 s for a refused cell on
   this Linux VM, and the behaviour diff adds two model graphs (0.8 s each there) and the suite's

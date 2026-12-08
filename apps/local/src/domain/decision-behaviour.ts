@@ -127,10 +127,11 @@ function newVariables(
 
 /**
  * The lines, and the cases by number that pass (or wait for an expected value)
- * before the change and fail after it: a summary, a line per case that turns
- * red or green, the cases without an expected value whose result moves, the
- * variables the decision newly reads or no longer reads, and the result shapes
- * that move under a stored expected value.
+ * before the change and fail after it: a summary; what moves the cases (the
+ * variables the decision newly reads or no longer reads, the result shapes that
+ * move under a stored expected value), first, since a refusal keeps its first
+ * lines; a line per case that turns red or green; the cases without an expected
+ * value whose result moves.
  */
 export function behaviourLines(w: BehaviourWords): { lines: string[]; newlyFailing: number[] } {
   const { cases, before, after } = w;
@@ -154,6 +155,34 @@ export function behaviourLines(w: BehaviourWords): { lines: string[]; newlyFaili
     `${verb(cases.length, "stored test case", "stored test cases")}, run on the decision before and after the ` +
       `change: ${verdicts.length > 0 ? verdicts.join(", ") : "every verdict stays"}`,
   ];
+
+  // why cases move, before the cases themselves: a refusal that fits its bytes keeps its first lines
+  for (const [v, numbers] of newVariables(before, after, (r) => r.missingInputs)) {
+    const name = cut(v, VARIABLE_CAP);
+    lines.push(
+      numbers.length === cases.length
+        ? `no stored case gives ${name}, which the decision reads after the change`
+        : `${caseNumbers(numbers)} ${numbers.length === 1 ? "gives" : "give"} no ${name}, which the decision ` +
+            "reads after the change",
+    );
+  }
+  for (const [v, numbers] of newVariables(before, after, (r) => r.unknownInputs)) {
+    lines.push(
+      `${caseNumbers(numbers)} ${numbers.length === 1 ? "gives" : "give"} ${cut(v, VARIABLE_CAP)}, which the ` +
+        "decision no longer reads",
+    );
+  }
+  const expected = new Set(cases.flatMap((c) => c.expects));
+  for (const id of [...expected].sort()) {
+    const was = w.shapes.before.get(id);
+    const is = w.shapes.after.get(id);
+    if (was === undefined || is === undefined || was === is) continue;
+    lines.push(
+      `decision ${cut(id, NAME_CAP)} gives ${is} after the change, ${was} before it: a stored expected value of it ` +
+        "compares against the new shape",
+    );
+  }
+
   for (const n of red.slice(0, CASE_LINES)) {
     const failures = after[n - 1]?.failures ?? [];
     const shown = failures.slice(0, FAILURES).map((f) => cut(f, FAILURE_CAP));
@@ -171,33 +200,6 @@ export function behaviourLines(w: BehaviourWords): { lines: string[]; newlyFaili
     lines.push(
       `${verb(moved, "stored case without an expected value gives", "stored cases without an expected value give")} ` +
         "another result after the change",
-    );
-  }
-
-  for (const [v, numbers] of newVariables(before, after, (r) => r.missingInputs)) {
-    const name = cut(v, VARIABLE_CAP);
-    lines.push(
-      numbers.length === cases.length
-        ? `no stored case gives ${name}, which the decision reads after the change`
-        : `${caseNumbers(numbers)} ${numbers.length === 1 ? "gives" : "give"} no ${name}, which the decision ` +
-            "reads after the change",
-    );
-  }
-  for (const [v, numbers] of newVariables(before, after, (r) => r.unknownInputs)) {
-    lines.push(
-      `${caseNumbers(numbers)} ${numbers.length === 1 ? "gives" : "give"} ${cut(v, VARIABLE_CAP)}, which the ` +
-        "decision no longer reads",
-    );
-  }
-
-  const expected = new Set(cases.flatMap((c) => c.expects));
-  for (const id of [...expected].sort()) {
-    const was = w.shapes.before.get(id);
-    const is = w.shapes.after.get(id);
-    if (was === undefined || is === undefined || was === is) continue;
-    lines.push(
-      `decision ${cut(id, NAME_CAP)} gives ${is} after the change, ${was} before it: a stored expected value of it ` +
-        "compares against the new shape",
     );
   }
   return { lines, newlyFailing: red };
