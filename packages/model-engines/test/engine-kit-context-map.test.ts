@@ -261,8 +261,10 @@ const SUBJECT: KitSubject = {
     },
   },
   // K13 (docs/local-designiq-phase-2.md G9): one gated attempt that runs the rules and the placement, an add
-  // placed by default beside a context it connects to. The bound stays the plan's provisional 2 s until a CI
-  // run fixes it; the test "K13 timings" below prints what CI measures (Linux and Windows).
+  // placed by default beside a context it connects to. The bound is set from the first CI run of PR 3 (the
+  // test "K13 timings" below prints the figures): every attempt on the 7.7 MB map took at most 518 ms on
+  // ubuntu-latest and 1,040 ms on windows-latest (the add and connect 470 and 842 ms), so 2 s leaves the
+  // slowest runner about twice its time.
   large: { text: largeMap, ops: LARGE_OPS, boundMs: 2_000 },
   provoke: {
     usage: { on: SMALL, ops: [{ op: "add", kind: "core", name: "Placed", x: 10 }] },
