@@ -75,8 +75,9 @@ export const MAX_DOC_BYTES = 8_000_000;
 /**
  * The content checks of a save (step 4): content-core's contentGate with the
  * path's codec, its refs read only if the checks ask for them. On this thread by
- * default; designIQ local's server hands the store the change worker's
- * (@designiq/model-engines/node WorkerRunner.contentGate), which answers the same.
+ * default; designIQ local's server hands the store a change worker's of its own
+ * (@designiq/model-engines/node WorkerRunner.contentGate, a thread beside the
+ * attempts' so a save never waits behind one), which answers the same.
  */
 export type SaveGate = (
   text: string,

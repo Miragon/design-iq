@@ -33,10 +33,12 @@
  * The BPMN engine (one per process) starts its worker thread with the first BPMN
  * call; the registered engines of the other notations (@designiq/model-engines/engines)
  * and the gate around them run in a worker thread of their own (WorkerRunner, the
- * change worker), and so does the store's save gate on every save, the worker
- * started with the first of them, so an attempt or a save near the size cap does
- * not keep this thread from answering (docs/local-designiq-phase-2.md, G9). Both
- * are ended when the client closes the connection or on SIGINT and SIGTERM.
+ * change worker), started with the first change of such a model, and the store's
+ * save gate on every save in another one (a second WorkerRunner on the same
+ * worker script), started with the first save, so that a save never waits behind
+ * an attempt. An attempt or a save near the size cap does not keep this thread
+ * from answering (docs/local-designiq-phase-2.md, G9). All three are ended when
+ * the client closes the connection or on SIGINT and SIGTERM.
  */
 import { homedir } from "node:os";
 import path, { dirname, join, resolve } from "node:path";
@@ -189,10 +191,11 @@ async function main(): Promise<void> {
   // one engine per process; its worker thread starts with the first BPMN call
   const engineWorker = opts.engineWorker ?? BUNDLED_ENGINE_WORKER;
   const bpmnEngine = new BpmnEngine(engineWorker ? { workerUrl: pathToFileURL(resolve(engineWorker)) } : {});
-  // the registered engines and their gate: one worker thread, started with the first change of such a model
-  const changeRunner = new WorkerRunner(
-    BUNDLED_CHANGE_WORKER ? { workerUrl: pathToFileURL(BUNDLED_CHANGE_WORKER) } : {},
-  );
+  // the registered engines and their gate: one worker thread, started with the first change of such a model;
+  // the store's save gate: another one, started with the first save, so a save never waits behind an attempt
+  const changeWorker = BUNDLED_CHANGE_WORKER ? { workerUrl: pathToFileURL(BUNDLED_CHANGE_WORKER) } : {};
+  const changeRunner = new WorkerRunner(changeWorker);
+  const saveGates = new WorkerRunner(changeWorker);
   let closing = false;
   const closeEngine = async (): Promise<void> => {
     if (closing) return;
@@ -200,6 +203,7 @@ async function main(): Promise<void> {
     await Promise.all([
       bpmnEngine.close().catch((e: unknown) => log(unexpectedLine("BPMN engine close", e))),
       changeRunner.close().catch((e: unknown) => log(unexpectedLine("model engine close", e))),
+      saveGates.close().catch((e: unknown) => log(unexpectedLine("save gate close", e))),
     ]);
   };
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
@@ -239,10 +243,10 @@ async function main(): Promise<void> {
       caseInsensitive: caseInsensitive(process.platform),
       recents: fsRecents(stateFile(placesInput), log, { platform: process.platform }),
     },
-    // the save gate in the change worker too: near the cap it is a board's longest step on this thread (G9)
+    // the save gate off this thread too: near the cap it is a board's longest step on it (G9)
     store: new FileContentStore({
       platform: process.platform,
-      gate: (text, request) => changeRunner.contentGate(text, request),
+      gate: (text, request) => saveGates.contentGate(text, request),
     }),
     repoInit: fsRepoInit,
     importSource: fsImportSource({ caseInsensitive: caseInsensitive(process.platform) }),

@@ -18,11 +18,13 @@
  * factor.
  *
  * A second server, started as Claude Desktop starts it (--kind mcpb, a modeler
- * shown), takes a modeler's save. Its content checks run in the worker thread
- * too (src/server.ts hands the store the worker's gate): a modeler's save of the
- * board near the cap leaves the server's thread free (the pings' round trips add
- * up to under half the save's time; with the checks on the server's thread they
- * were nearly all of it).
+ * shown), takes the modelers' saves. Their content checks run in a worker thread
+ * of their own, beside the attempts' (src/server.ts hands the store that one's
+ * gate): a modeler's save of the board near the cap leaves the server's thread
+ * free (the pings' round trips add up to under half the save's time; with the
+ * checks on the server's thread they were nearly all of it), and while attempts
+ * queue up on the board, two saves of another model answer within G9's bound,
+ * one saved and one a conflict, before the attempts are done.
  *
  * A failing assertion names the case and the times, never a file's text.
  */
@@ -302,4 +304,45 @@ test("G9: a modeler's save of the board near the cap leaves the server's thread 
     `the server stood still for ${Math.round(stood)} ms of the save's ${Math.round(ms)} ms: its checks ran on ` +
       "the server's thread",
   );
+});
+
+test("G9: while attempts on the board queue, two saves of another model answer within the bound: one saved, one a conflict", async (t) => {
+  // the saves' worker is up: a save before what is measured
+  const first = await desk.app<Loaded>("get_model_content", { path: BPMN });
+  const warmed = await save(first, BPMN, first.content.replace("?>", "?>\n<!-- warm -->"));
+  assert.equal(warmed.isError, false, "a first save answered");
+
+  const started = performance.now();
+  const edits = [1, 2, 3].map((i) =>
+    desk
+      .call("edit_model", { path: BOARD, ops: [{ op: "add", kind: "note", text: `Queued ${i}` }] })
+      .then(() => performance.now() - started),
+  );
+  // the first attempt runs, the other two wait for it
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  const read = await desk.app<Loaded>("get_model_content", { path: BPMN });
+  const sent = performance.now();
+  const saves = await Promise.all(
+    [1, 2].map((i) =>
+      save(read, BPMN, read.content.replace("<!-- warm -->", `<!-- saved ${i} -->`)).then((answer) => ({
+        answer,
+        ms: performance.now() - sent,
+      })),
+    ),
+  );
+  const savedAt = performance.now() - started;
+  const editsDone = await Promise.all(edits);
+  t.diagnostic(
+    `G9 ${process.platform}: two saves of ${BPMN} behind three attempts on the board: ` +
+      `${saves.map((x) => Math.round(x.ms)).join(" and ")} ms, answered at ${Math.round(savedAt)} ms; the attempts ` +
+      `done at ${editsDone.map(Math.round).join(", ")} ms (the bound: ${BOUND_MS} ms)`,
+  );
+  for (const [i, { answer, ms }] of saves.entries()) {
+    assert.equal(answer.isError, false, `save ${i + 1} answered without an error (no content/locked)`);
+    assert.ok(ms < BOUND_MS, `save ${i + 1} took ${Math.round(ms)} ms, the bound is ${BOUND_MS} ms`);
+  }
+  const outcomes = saves.map(({ answer }) => JSON.parse(answer.text) as Saved);
+  assert.equal(outcomes.filter((o) => o.ok).length, 1, "one save is written");
+  assert.equal(outcomes.filter((o) => !o.ok && o.conflict === true).length, 1, "the other one is a conflict");
+  assert.ok(savedAt < Math.max(...editsDone), "the saves answered while attempts on the board still ran");
 });
