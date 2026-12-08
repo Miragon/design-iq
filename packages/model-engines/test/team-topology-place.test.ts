@@ -51,6 +51,7 @@ import {
   type ModelEngine,
   type ModelLayoutMode,
 } from "../src/index.ts";
+import { cut } from "../src/kit/report.ts";
 import { arrangementOf, BOUND, endsOf, rectOf } from "../src/team-topology/arrange.ts";
 import { teamTopologyEngine } from "../src/team-topology/engine.ts";
 import {
@@ -177,7 +178,7 @@ function teamOverlaps(doc: TtDocument): Set<string> {
 const names = (line: string, id: string): boolean =>
   new RegExp(`(^|[^A-Za-z0-9_$-])${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^A-Za-z0-9_-])`).test(line);
 
-/** K8 for a change: every element whose box changed is new or named in a format line */
+/** K8 for a change: every element whose box changed is new or named in a format line, as far as a line shows its id */
 function assertNamed(
   where: string,
   before: TtDocument,
@@ -189,9 +190,10 @@ function assertNamed(
   for (const [id, box] of boxes(after)) {
     if (fresh.has(id) || !was.has(id)) continue;
     if (JSON.stringify(was.get(id)) === JSON.stringify(box)) continue;
+    const shown = cut(id);
     assert.ok(
-      format.some((line) => names(line, id)),
-      `${where}: ${id} moved and a format line names it`,
+      format.some((line) => (shown === id ? names(line, id) : line.includes(shown))),
+      `${where}: ${shown} moved and a format line names it`,
     );
   }
 }
@@ -1327,6 +1329,95 @@ test("no line or refusal carries a coordinate, a canary, or more of an id than t
     ),
   );
   assertClean("a refusal", `${e.message}\n${JSON.stringify(e.details)}`, k);
+});
+
+test("the hard rule on every line the placement writes: pushes, widening, pair-exists, direction, no-room, the version note", async () => {
+  const k = Array.from({ length: 8 }, () => `Q${randomBytes(12).toString("hex")}`);
+  const long = (prefix: string, fill: string, i: number): string => `${prefix}${fill.repeat(150)}${k[i]}`;
+  const [a, b, c, n, p, i, j] = [
+    long("team_", "a", 0),
+    long("team_", "b", 1),
+    long("team_", "c", 2),
+    long("team_", "n", 3),
+    long("team_", "p", 4),
+    long("int_", "i", 5),
+    long("int_", "j", 6),
+  ] as [string, string, string, string, string, string, string];
+  const shown = (out: { format: string[] }): string => out.format.join("\n");
+  const refusal = (e: EngineRefusal): string => `${e.message}\n${JSON.stringify(e.details)}`;
+
+  // a push: the new column moves the complicated-subsystem team beyond it
+  const row = topology([
+    { id: a, type: "stream-aligned", x: 240, y: 200 },
+    { id: b, type: "stream-aligned", x: 560, y: 200 },
+    { id: c, type: "complicated-subsystem", x: 880, y: 173 },
+  ]);
+  const pushed = pass(row, [{ team: n, type: "stream-aligned" }], [{ kind: "add", id: n, op: 0 }]);
+  assert.equal(pushed.format.length, 2, "placed, and pushed");
+  assert.match(pushed.format[1]!, /^pushed team_c+… right of team_n+…$/);
+  assertClean("a push", shown(pushed), k);
+
+  // E19 (a): the platform widens toward the team it serves
+  const narrow = topology([
+    { id: a, type: "stream-aligned", x: 240, y: 202 },
+    { id: p, type: "platform", x: 560, y: 352 },
+  ]);
+  const widened = pass(
+    narrow,
+    [{ interaction: j, mode: "x-as-a-service" }],
+    [{ kind: "connect", id: j, op: 0, ends: [p, a] }],
+  );
+  assert.match(widened.format[0]!, /^widened team_p+… to reach team_a+…$/);
+  assertClean("a widening", shown(widened), k);
+
+  // pair-exists with another mode: the set names an id the outline cuts, so it is not offered
+  const stacked = topology(
+    [
+      { id: a, type: "stream-aligned", x: 240, y: 200 },
+      { id: p, type: "platform", x: 240, y: 350, width: 560 },
+    ],
+    [{ id: i, mode: "x-as-a-service", x: 316, y: 284 }],
+  );
+  const exists = refused(() =>
+    pass(
+      stacked,
+      [{ interaction: "int_new", mode: "collaboration" }],
+      [{ kind: "connect", id: "int_new", op: 0, ends: [a, p] }],
+    ),
+  );
+  assert.equal(exists.code, "pair-exists");
+  assert.equal(exists.details.send, undefined, "no skeleton with a cut id");
+  assertClean("pair-exists", refusal(exists), k);
+
+  // direction: the provider above the team it would serve
+  const upside = topology([
+    { id: b, type: "stream-aligned", x: 240, y: 100 },
+    { id: c, type: "complicated-subsystem", x: 240, y: 250 },
+  ]);
+  const direction = refused(() =>
+    pass(upside, [{ interaction: j, mode: "x-as-a-service" }], [{ kind: "connect", id: j, op: 0, ends: [b, c] }]),
+  );
+  assert.equal(direction.code, "direction");
+  assertClean("direction", refusal(direction), k);
+
+  // no-room: a neighbour at the bound
+  const edge = topology([{ id: a, type: "stream-aligned", x: BOUND - 300, y: 200 }]);
+  const noRoom = refused(() =>
+    pass(edge, [{ team: n, type: "enabling" }], [{ kind: "add", id: n, op: 0, hint: { side: "rightOf", anchor: a } }]),
+  );
+  assert.equal(noRoom.code, "no-room");
+  assertClean("no-room", refusal(noRoom), k);
+
+  // the version note: a version the modeler does not write is not named
+  const odd = JSON.stringify({
+    ...JSON.parse(topology([{ id: "team_x", type: "stream-aligned", x: 240, y: 200 }])),
+    version: k[7],
+  });
+  const noted = await layout(odd, "repair");
+  assert.deepEqual(noted.report.notes, [
+    "the file was a Team Topology without a version the modeler writes; this write makes it version 3, as the modeler does",
+  ]);
+  assertClean("the version note", JSON.stringify(noted.report), k);
 });
 
 // ── K13 ─────────────────────────────────────────────────────────────────────
