@@ -699,8 +699,11 @@ test("the change loop's behaviour step runs on a DRD op that changes what a deci
 
 // ── K13: a requirements diagram near the size cap ───────────────────────────
 
-/** a requirements diagram of `n` decisions, each reading an input data of its own, drawn in rows of 100 */
-function largeDrd(n: number): string {
+/**
+ * A requirements diagram of `n` decisions, each requiring an input data of its own, drawn in rows of 100: the
+ * pairs `drawn` names (every one by default), each decision reading its input data unless `reads` is false
+ */
+function largeDrd(n: number, opts: { drawn?: (i: number) => boolean; reads?: boolean } = {}): string {
   const drg: string[] = [];
   const di: string[] = [];
   for (let i = 0; i < n; i++) {
@@ -710,8 +713,9 @@ function largeDrd(n: number): string {
       `<inputData id="InputData_${i}" name="Input ${i}"><variable id="Variable_in_${i}" name="in${i}" typeRef="number" /></inputData>`,
       `<decision id="Decision_${i}" name="Decision ${i}"><variable id="Variable_d_${i}" name="d${i}" typeRef="number" />` +
         `<informationRequirement id="InformationRequirement_${i}"><requiredInput href="#InputData_${i}" /></informationRequirement>` +
-        `<literalExpression id="LiteralExpression_${i}"><text>in${i} * 2</text></literalExpression></decision>`,
+        `<literalExpression id="LiteralExpression_${i}"><text>${opts.reads === false ? "2" : `in${i} * 2`}</text></literalExpression></decision>`,
     );
+    if (opts.drawn?.(i) === false) continue;
     di.push(
       `<dmndi:DMNShape id="DMNShape_d_${i}" dmnElementRef="Decision_${i}"><dc:Bounds height="80" width="180" x="${x}" y="${y}" /></dmndi:DMNShape>`,
       `<dmndi:DMNShape id="DMNShape_in_${i}" dmnElementRef="InputData_${i}"><dc:Bounds height="45" width="125" x="${x + 27}" y="${y + 160}" /></dmndi:DMNShape>`,
@@ -727,13 +731,25 @@ ${di.join("\n")}
 </definitions>`;
 }
 
-test("K13: each costly DRD op and each layout mode on a requirements diagram near the cap, the times printed", async (t) => {
-  const one = Buffer.byteLength(await canonicalOf(largeDrd(1)), "utf8");
-  const unit = (Buffer.byteLength(await canonicalOf(largeDrd(101)), "utf8") - one) / 100;
-  const n = Math.floor((KIT_MAX_DOC_BYTES * 0.95 - one) / unit);
-  const text = await canonicalOf(largeDrd(n));
-  const bytes = Buffer.byteLength(text, "utf8");
+/** the largest diagram of `build` within 95 % of the cap, in canonical form, with its pairs and bytes */
+async function nearCap(build: (n: number) => string): Promise<{ n: number; text: string; bytes: number }> {
+  const one = Buffer.byteLength(await canonicalOf(build(1)), "utf8");
+  const unit = (Buffer.byteLength(await canonicalOf(build(101)), "utf8") - one) / 100;
+  let n = Math.floor((KIT_MAX_DOC_BYTES * 0.95 - one) / unit);
+  let text = await canonicalOf(build(n));
+  let bytes = Buffer.byteLength(text, "utf8");
+  if (bytes > KIT_MAX_DOC_BYTES) {
+    // the ids grow by a digit on the way: a guess past the cap is scaled down to 95 % of it
+    n = Math.floor((n * KIT_MAX_DOC_BYTES * 0.95) / bytes);
+    text = await canonicalOf(build(n));
+    bytes = Buffer.byteLength(text, "utf8");
+  }
   assert.ok(bytes > KIT_MAX_DOC_BYTES * 0.9 && bytes <= KIT_MAX_DOC_BYTES, `near the cap: ${bytes} bytes`);
+  return { n, text, bytes };
+}
+
+test("K13: each costly DRD op and each layout mode on a requirements diagram near the cap, the times printed", async (t) => {
+  const { n, text, bytes } = await nearCap((n) => largeDrd(n));
   /** each task, and the refusal it gets (none: it is answered) */
   const tasks: [string, GateTask, string?][] = [
     [
@@ -792,6 +808,34 @@ test("K13: each costly DRD op and each layout mode on a requirements diagram nea
     t.diagnostic(`K13 ${process.platform}: ${n} decisions and input data, ${bytes} bytes: ${what}: ${ms} ms`);
     assert.equal(code, refused, `${what}: ${refused ?? "answered"}`);
     assert.ok(ms < bound, `${what}: ${ms} ms, the bound is ${bound} ms`);
+  }
+});
+
+test("K13: repair draws most of a requirements diagram near the cap, the times printed", async (t) => {
+  // repair draws each waiting element once its anchor is drawn; it once looked at every waiting element again for
+  // each one it drew
+  const cases: [string, (n: number) => string][] = [
+    ["one decision and its input data drawn", (n) => largeDrd(n, { drawn: (i) => i === 0 })],
+    ["every second pair drawn", (n) => largeDrd(n, { drawn: (i) => i % 2 === 0 })],
+  ];
+  const bound = kitBoundOn(40_000);
+  for (const [what, build] of cases) {
+    const { n, text, bytes } = await nearCap(build);
+    const started = performance.now();
+    const out = await gatedApply(text, {
+      notation: "dmn",
+      engine: dmnEngine,
+      runner: new InlineRunner(REGISTRY),
+      task: { kind: "layout", mode: "repair" },
+      path: PATH,
+      lint: "warn",
+      words: KIT_WORDS,
+    });
+    const ms = Math.round(performance.now() - started);
+    t.diagnostic(`K13 ${process.platform}: ${n} decisions and input data, ${bytes} bytes: repair, ${what}: ${ms} ms`);
+    assert.deepEqual(undrawnElements(out.text), [], `${what}: every element drawn`);
+    assert.deepEqual(undrawnRequirements(out.text), [], `${what}: every requirement drawn`);
+    assert.ok(ms < bound, `repair, ${what}: ${ms} ms, the bound is ${bound} ms`);
   }
 });
 

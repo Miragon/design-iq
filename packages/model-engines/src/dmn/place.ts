@@ -140,10 +140,54 @@ interface Anchor {
   readonly side: "below" | "above";
 }
 
+/** a min-heap of numbers: the pending elements to draw, by their place in the batch */
+class Queue {
+  readonly #items: number[] = [];
+
+  get size(): number {
+    return this.#items.length;
+  }
+
+  push(n: number): void {
+    const a = this.#items;
+    let i = a.push(n) - 1;
+    while (i > 0) {
+      const parent = (i - 1) >> 1;
+      if (a[parent]! <= n) break;
+      a[i] = a[parent]!;
+      i = parent;
+    }
+    a[i] = n;
+  }
+
+  pop(): number | undefined {
+    const a = this.#items;
+    const first = a[0];
+    const last = a.pop();
+    if (last === undefined || a.length === 0) return first;
+    let i = 0;
+    for (;;) {
+      const l = 2 * i + 1;
+      if (l >= a.length) break;
+      const c = l + 1 < a.length && a[l + 1]! < a[l]! ? l + 1 : l;
+      if (a[c]! >= last) break;
+      a[i] = a[c]!;
+      i = c;
+    }
+    a[i] = last;
+    return first;
+  }
+}
+
 /**
- * Draws every pending element (see the header), in the order given, an element
- * whose anchor is pending itself after it; answers the format lines. `refusal`
- * words the no-room of an element.
+ * Draws every pending element (see the header) in rounds: each round in the
+ * order given, an element whose first anchor is drawn when its turn comes,
+ * the others in a later round. Where a round draws nothing (every one waits for
+ * another), the first that no waiting element reads goes first, at its first
+ * drawn anchor. Each element is looked at when its anchor is drawn, never
+ * again for every other one drawn (a queue of the waiting ones), so a diagram
+ * repair draws whole near the size cap takes one pass. Answers the format
+ * lines; `refusal` words the no-room of an element.
  */
 export function placeAll(
   router: Router,
@@ -161,19 +205,20 @@ export function placeAll(
   }
   const waiting = new Set(pending.map((p) => p.id));
   const drawn = (id: string): boolean => !waiting.has(id) && router.rect(id) !== undefined;
-  /** the anchors a pending element may take, in order: near, its first reader, the first element it requires */
-  const candidates = (p: Pending): Anchor[] => {
+  const requires = (a: string, b: string): boolean => (router.into.get(a) ?? []).some((r) => r.from === b);
+  // the anchors each pending element may take, in order: near, its first reader, the first element it requires;
+  // each one waits or has a shape, so the list holds while the pass draws
+  const anchors = pending.map((p): Anchor[] => {
     const out: Anchor[] = [];
-    const requires = (a: string, b: string): boolean => (router.into.get(a) ?? []).some((r) => r.from === b);
     if (p.near !== undefined) {
       out.push({ id: p.near, side: requires(p.id, p.near) && !requires(p.near, p.id) ? "above" : "below" });
     }
-    const reader = (router.from.get(p.id) ?? []).map((r) => r.to).find((id) => id !== p.id);
+    const reader = (router.from.get(p.id) ?? []).find((r) => r.to !== p.id)?.to;
     if (reader !== undefined) out.push({ id: reader, side: "below" });
-    const required = (router.into.get(p.id) ?? []).map((r) => r.from).find((id) => id !== p.id);
+    const required = (router.into.get(p.id) ?? []).find((r) => r.from !== p.id)?.from;
     if (required !== undefined) out.push({ id: required, side: "above" });
     return out.filter((a) => waiting.has(a.id) || router.rect(a.id) !== undefined);
-  };
+  });
   const place = (p: Pending, anchor: Anchor | undefined): void => {
     const size = SIZES[p.kind];
     let found: { rect: Rect; swept: boolean } | undefined;
@@ -189,13 +234,19 @@ export function placeAll(
     } else {
       where = `${anchor.side} ${cut(anchor.id)}`;
       const a = router.rect(anchor.id)!;
-      const kin = (anchor.side === "below" ? router.into.get(anchor.id) : router.from.get(anchor.id)) ?? [];
-      const row = kin
-        .map((r) => (anchor.side === "below" ? r.from : r.to))
-        .filter((id) => id !== p.id && drawn(id) && router.elements.get(id)?.kind === p.kind)
-        .map((id) => router.rect(id)!)
-        .find((r) => (anchor.side === "below" ? r.y >= a.y + a.height : r.y + r.height <= a.y));
-      const y = row?.y ?? (anchor.side === "below" ? a.y + a.height + ROW_GAP : a.y - ROW_GAP - size.height);
+      const below = anchor.side === "below";
+      // the row: the first element of the new one's kind drawn on that side of the anchor, among its kin
+      let row: Rect | undefined;
+      for (const r of (below ? router.into.get(anchor.id) : router.from.get(anchor.id)) ?? []) {
+        const id = below ? r.from : r.to;
+        if (id === p.id || router.elements.get(id)?.kind !== p.kind || !drawn(id)) continue;
+        const rect = router.rect(id)!;
+        if (below ? rect.y >= a.y + a.height : rect.y + rect.height <= a.y) {
+          row = rect;
+          break;
+        }
+      }
+      const y = row?.y ?? (below ? a.y + a.height + ROW_GAP : a.y - ROW_GAP - size.height);
       const x0 = Math.round(a.x + a.width / 2 - size.width / 2);
       for (let i = 0; i < SWEEP_TRIES && found === undefined; i++) {
         const step = Math.ceil(i / 2) * (i % 2 === 1 ? 1 : -1);
@@ -211,27 +262,68 @@ export function placeAll(
     waiting.delete(p.id);
     format.push(`drew ${cut(p.id)} ${where}${found.swept ? ", further along where it was free" : ""}`);
   };
-  let left = [...pending];
-  while (left.length > 0) {
-    const next: Pending[] = [];
-    for (const p of left) {
-      const first = candidates(p)[0];
-      if (first === undefined) place(p, undefined);
-      else if (drawn(first.id)) place(p, first);
-      else next.push(p);
+
+  const index = new Map(pending.map((p, i) => [p.id, i]));
+  const done = pending.map(() => false);
+  let left = pending.length;
+  /** the pending elements that wait for an element to be drawn, by its id: each on its first anchor */
+  const waiters = new Map<string, number[]>();
+  /** how many requirements lead from each pending element to another that waits: its waiting readers */
+  const readers = pending.map(
+    (p) => (router.from.get(p.id) ?? []).filter((r) => r.to !== p.id && waiting.has(r.to)).length,
+  );
+  /** the pending elements no waiting element reads: the first of them goes first where every one waits */
+  const unread = new Queue();
+  for (const [i, n] of readers.entries()) if (n === 0) unread.push(i);
+  /** this round's elements to draw, and the next round's: those whose anchor is drawn after their turn */
+  let round = new Queue();
+  let later = new Queue();
+  for (const [i, list] of anchors.entries()) {
+    const first = list[0];
+    if (first === undefined || drawn(first.id)) {
+      round.push(i);
+      continue;
     }
-    if (next.length === left.length) {
-      // every one waits for another: the first that no pending element reads goes first, at its first drawn anchor
-      const readers = (p: Pending) => (router.from.get(p.id) ?? []).some((r) => waiting.has(r.to) && r.to !== p.id);
-      const p = next.find((x) => !readers(x)) ?? next[0]!;
-      place(
-        p,
-        candidates(p).find((a) => drawn(a.id)),
-      );
-      left = next.filter((x) => x !== p);
-    } else {
-      left = next;
+    let wait = waiters.get(first.id);
+    if (wait === undefined) waiters.set(first.id, (wait = []));
+    wait.push(i);
+  }
+  /** draws element `i` at `anchor` on the turn `turn` of its round (-1: before the round's first) */
+  const draw = (i: number, anchor: Anchor | undefined, turn: number): void => {
+    const p = pending[i]!;
+    place(p, anchor);
+    done[i] = true;
+    left--;
+    for (const r of router.into.get(p.id) ?? []) {
+      const j = r.from === p.id ? undefined : index.get(r.from);
+      if (j !== undefined && !done[j] && --readers[j]! === 0) unread.push(j);
     }
+    for (const w of waiters.get(p.id) ?? []) if (!done[w]) (w > turn ? round : later).push(w);
+    waiters.delete(p.id);
+  };
+  let lowest = 0;
+  while (left > 0) {
+    const i = round.pop();
+    if (i !== undefined) {
+      if (!done[i]) draw(i, anchors[i]![0], i);
+      continue;
+    }
+    if (later.size > 0) {
+      [round, later] = [later, round];
+      continue;
+    }
+    // every one waits for another: the first that no waiting element reads goes first, at its first drawn anchor
+    let first = unread.pop();
+    while (first !== undefined && done[first]) first = unread.pop();
+    if (first === undefined) {
+      while (done[lowest]) lowest++;
+      first = lowest;
+    }
+    draw(
+      first,
+      anchors[first]!.find((a) => drawn(a.id)),
+      -1,
+    );
   }
   return format;
 }
