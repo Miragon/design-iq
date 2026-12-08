@@ -534,7 +534,7 @@ add      kind*(model|note|group) id as in(group) rightOf leftOf below above near
            model: file*   note: text* set{color(plain|amber|green|blue|red)}   group: name*
 connect  source* target* label id as ifAbsent      an arrow; handles on the facing sides
 set      id* set{text color (note) | name (group) | label (arrow) | file (model: retarget)}
-group    ids* name* as      a group around existing nodes (padding 32 at the sides, 64 on top)
+group    ids* name* as      a group around nodes on the board (padding 32 at the sides, 64 on top)
 ungroup  id*                members keep their place on the board
 move     ids* in out rightOf leftOf below above near
 remove   ids* ifExists      a node's arrows go with it; a removed group's members stay
@@ -552,6 +552,15 @@ title    name*
   coordinates relative to their group. New nodes go on top in z, a new group behind everything
   (`fractionalIndexBetween`). `nearestSide` and the group padding are ported, because
   board-renderer's helpers import yjs and React (F32).
+- **Groups do not nest**, as on the canvas (board-renderer's actions never put a group into a
+  group): no op puts a group into one, or a new group around one or around nodes in one
+  (`board-edit/usage`). A hand-made board that nests them is read, changed and laid out as it is.
+- **Bounds and budgets:** no node's box goes past 1,000,000 on either axis, the Context Map schema
+  model's bound. A slot past it counts as taken, so `near` takes another side; a placement, push,
+  growth or tidy hop past it is `board-edit/no-room`. One change pushes at most 2,000 nodes and
+  tidy hops at most 1,000,000 times, else `no-room` (the engine runs on the server's own thread).
+  Before the text is written the engine checks that every node the canvas drew, and every new
+  one, is still one it draws (else `unexpected-change`, internal).
 - **Ids:** `n_<stem>_<notation word>` for model nodes (`n_order_to_cash_bpmn`), `n_group_<slug>`,
   `n_note_<first 4 words>`, `e_<source suffix>_<target suffix>`.
 - **A board's strict reader** (`parseBoardText`) can name a repeated id, a header's version and
