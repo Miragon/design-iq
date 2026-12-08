@@ -48,9 +48,11 @@ test("leaks finds a part of a canary: a cut copy, a slice, a canary split by a l
     result("escape", `${c.slice(0, 12)}\\n${c.slice(12)}`),
     result("nine characters", `x ${random.slice(0, 9)} y`),
     result("another canary", `task ${canary()}`),
+    // a record with no decoded text (a stderr line, raw JSON): only its own text is searched, in any case
+    { where: "raw upper case", text: `note ${random.slice(2, 14).toUpperCase()}`, visible: true },
     result("app only", `${c.slice(0, 16)}…`, false),
   ];
-  const found = ["whole", "cut copy", "slice", "upper case", "line break", "escape"];
+  const found = ["whole", "cut copy", "slice", "upper case", "line break", "escape", "raw upper case"];
   assert.deepEqual(leaks(recorded, [c]), found);
   assert.deepEqual(leaks(recorded, [c], true), [...found, "app only"]);
   // what it looks for: every run of 10 characters of the random part
