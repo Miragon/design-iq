@@ -1,11 +1,11 @@
 /**
  * The Team Topology arrangement and placement (src/team-topology/,
  * docs/local-designiq-phase-2.md 4.4 and PR 8a): K-TT of section 7 and the rules
- * the placement pass and the layout modes keep. The engine is registered in tests
- * only (no line in src/engines.ts until its operations land, PR 8b): the layout
- * modes run through the gate on a registry of this engine alone, the placement
- * pass on a document a test changes as the operations will (a team or an
- * interaction added at the schema model's default size, then placed).
+ * the placement pass and the layout modes keep. The layout modes run through the
+ * gate on a registry of this engine alone, the placement pass on a document a
+ * test changes as the operations do (a team or an interaction added at the
+ * schema model's default size, then placed); the operations themselves, and the
+ * engine kit on them, are engine-kit-team-topology.test.ts's (PR 8b).
  *
  * - K-TT: interactionEnds resolves every fixture interaction; every layout mode
  *   keeps every pair on every fixture (the validator's fixture also under a
@@ -1340,10 +1340,12 @@ test("write: a version 2 file becomes version 3 with a note; the engine reads ba
   );
 });
 
-test("the engine takes no operations yet: an empty batch normalizes, any operation is usage", async () => {
+test("the engine's operations: an empty batch normalizes, an operation applies, one it does not know is usage", async () => {
   const empty = await gate(SAMPLE, { kind: "apply", ops: [] });
   assert.equal(empty.unchanged, true);
-  const e = await refusalOf(() => gate(SAMPLE, { kind: "apply", ops: [{ op: "title", name: "x" }] }));
+  const titled = await gate(SAMPLE, { kind: "apply", ops: [{ op: "title", name: "x" }] });
+  assert.deepEqual(titled.report.changed, ['title "x"']);
+  const e = await refusalOf(() => gate(SAMPLE, { kind: "apply", ops: [{ op: "rename", id: "team_fraud" }] }));
   assert.equal(e.code, "team-topology-edit/usage");
   assert.deepEqual(teamTopologyEngine.layoutModes, ["tidy", "redraw", "repair"]);
 });

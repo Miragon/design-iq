@@ -407,6 +407,76 @@ function teamTopologyWithCanaries(k: string[]): string {
   });
 }
 
+/**
+ * teamTopologyWithCanaries as the Team Topology engine reads it (G2): the same slots, a canary as
+ * a key inside a position among them, but its fill and stroke canaries in foreign fields (no canary
+ * is a hex colour, and the schema model refuses any other) and its geometry a topology every layout
+ * mode lays out: a stream-aligned team over a platform, an x-as-a-service seated on the two, a flow
+ * above and two notes beside them
+ */
+function teamTopologyForEngine(k: string[]): string {
+  return json({
+    version: 3,
+    title: "Canary topology",
+    $comment: k[0],
+    nodes: [
+      {
+        id: "team_a",
+        type: "stream-aligned",
+        label: "Checkout",
+        position: { x: 240, y: 200, [k[1]!]: 3 },
+        size: { width: 240, height: 96 },
+        "x-fill": k[2],
+        "x-stroke": k[3],
+        description: "Owns checkout.",
+      },
+      {
+        id: "team_b",
+        type: "platform",
+        label: "Platform",
+        position: { x: 240, y: 350 },
+        size: { width: 380, height: 130 },
+        "x-foreign": k[4],
+      },
+    ],
+    interactions: [
+      {
+        id: "int_ab",
+        mode: "x-as-a-service",
+        position: { x: 316, y: 284 },
+        size: { width: 88, height: 78 },
+        "x-fill": k[5],
+      },
+    ],
+    flows: [
+      {
+        id: "flow_1",
+        label: "Flow of change",
+        position: { x: 240, y: 82 },
+        size: { width: 520, height: 64 },
+        extra: { note: k[6] },
+      },
+    ],
+    annotations: [
+      {
+        id: "ann_1",
+        text: "Visible note",
+        position: { x: 660, y: 200 },
+        size: { width: 200, height: 64 },
+        attachedTo: k[7],
+      },
+      {
+        id: "ann_2",
+        text: "On a team",
+        position: { x: 660, y: 290 },
+        size: { width: 200, height: 64 },
+        attachedTo: "team_a",
+      },
+    ],
+    [k[8]!]: { nested: k[9] },
+  });
+}
+
 function contextMapWithCanaries(k: string[]): string {
   return json({
     version: 1,
@@ -647,6 +717,10 @@ const ENGINE_EDITS: Readonly<Record<string, readonly Record<string, unknown>[]>>
     { op: "set", id: "n_note", set: { text: "A renamed note" } },
     { op: "remove", ids: ["n_note_file", "n_model_text", "n_image_text"] },
   ],
+  "team-topology": [
+    { op: "set", id: "team_a", set: { name: "Checkout renamed" } },
+    { op: "add", kind: "annotation", text: "A new note", on: "int_ab" },
+  ],
 };
 
 test("an edit and every layout of an engine notation's canary document answer without a canary, and outline cleanly", async () => {
@@ -654,6 +728,7 @@ test("an edit and every layout of an engine notation's canary document answer wi
   const documents: Record<string, { path: string; build: (k: string[]) => string; n: number }> = {
     "context-map": { path: "maps/canary.cm.json", build: contextMapWithCanaries, n: 6 },
     board: { path: "boards/canary.board", build: boardWithCanaries, n: 8 },
+    "team-topology": { path: "teams/canary.tt", build: teamTopologyForEngine, n: 10 },
   };
   const engines: EditEngines = {
     bpmn: { run: () => Promise.reject(new Error("no BPMN here")) } as unknown as EditEngines["bpmn"],

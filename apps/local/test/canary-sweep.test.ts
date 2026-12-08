@@ -71,6 +71,8 @@ const REQUIREMENT_IDS = "processes/requirement-ids.dmn";
 const HIDDEN_CM = "processes/hidden-slots.cm.json";
 /** a board that reads, canaries where no result shows them */
 const HIDDEN_BOARD = "processes/hidden-slots.board";
+/** a Team Topology that reads, canaries where no result shows them */
+const HIDDEN_TT = "processes/hidden-slots.tt";
 /** canaries in a BPMN element's vendor attribute and extension element, swept by their own test */
 const vendor = { attribute: canary(), value: canary(), body: canary() };
 const vendorRecorded: Recorded[] = [];
@@ -212,6 +214,27 @@ before(async () => {
   map.contexts[1]!.color = hide();
   map.relationships[0]!.routing = hide();
   write(HIDDEN_CM, `${JSON.stringify({ ...map, author: hide() }, null, 2)}\n`);
+  // a Team Topology that reads, canaries in a position's key (the write drops it), a team's, an
+  // interaction's and a flow's foreign field, the document's own and an annotation's attachedTo that names
+  // nothing
+  const topology = JSON.parse(fixture("packages/notations/test/fixtures/sample.tt")) as {
+    nodes: Array<Record<string, unknown> & { position: Record<string, unknown> }>;
+    interactions: Array<Record<string, unknown>>;
+    flows: Array<Record<string, unknown>>;
+    annotations: Array<Record<string, unknown>>;
+  };
+  topology.nodes[0]!.position[hide()] = 1;
+  topology.nodes[1]!["x-colour"] = hide();
+  topology.interactions[0]!.routing = hide();
+  topology.flows[0]!.extra = { note: hide() };
+  topology.annotations.push({
+    id: "ann_hidden",
+    text: "A note on nothing",
+    position: { x: 1100, y: 60 },
+    size: { width: 200, height: 64 },
+    attachedTo: hide(),
+  });
+  write(HIDDEN_TT, `${JSON.stringify({ ...topology, author: hide() }, null, 2)}\n`);
   // a board that reads, canaries in its meta, an arrow's and a note's foreign attribute (its key), a group's
   // z and an element of a kind the board does not know
   write(
@@ -250,7 +273,14 @@ before(async () => {
       .join("\n")}\n`,
   );
   const planted = Object.keys(BROKEN)
-    .concat(["processes/hidden-slots.bpmn", "processes/hidden-slots.dmn", REQUIREMENT_IDS, HIDDEN_CM, HIDDEN_BOARD])
+    .concat([
+      "processes/hidden-slots.bpmn",
+      "processes/hidden-slots.dmn",
+      REQUIREMENT_IDS,
+      HIDDEN_CM,
+      HIDDEN_BOARD,
+      HIDDEN_TT,
+    ])
     .map(disk)
     .join("\n");
   assert.ok(
@@ -399,6 +429,7 @@ test("edit_model and layout_model on a broken file of an engine notation are ref
   }
   assert.ok(EDIT_NOTATIONS.includes("context-map"), "the broken Context Map met its engine");
   assert.ok(EDIT_NOTATIONS.includes("board"), "the broken board met its engine");
+  assert.ok(EDIT_NOTATIONS.includes("team-topology"), "the broken Team Topology met its engine");
   // a file that reads, canaries in a comment and in DI: an edit and a layout keep them out of the report
   for (const ops of [
     [{ op: "set", id: "Task_1", set: { name: "Check the order" } }],
@@ -444,6 +475,34 @@ test("edit_model and layout_model on a broken file of an engine notation are ref
   }
   await plugin.call("get_outline", { path: HIDDEN_BOARD });
   await plugin.call("validate", { path: HIDDEN_BOARD });
+  // a Team Topology with hidden slots: every layout mode while the file still holds every canary (the
+  // first write drops the one in a position), then edits that place, seat, widen, note and detach
+  const ttModes = layoutModesOf(ENGINES, "team-topology");
+  assert.ok(ttModes.length > 0, "hidden slots team topology: the engine has layout modes");
+  for (const mode of ttModes) {
+    const answer = await plugin.call("layout_model", { path: HIDDEN_TT, mode });
+    assert.equal(answer.isError, false, `hidden slots team topology layout_model ${mode}: answered`);
+  }
+  for (const ops of [
+    [{ op: "set", id: "team_checkout", set: { name: "Checkout" } }],
+    [
+      { op: "add", kind: "stream-aligned", name: "Payments", as: "$payments" },
+      { op: "connect", mode: "x-as-a-service", provider: "team_platform", consumer: "$payments" },
+    ],
+    [{ op: "add", kind: "annotation", text: "Owns the fraud rules", on: "team_fraud" }],
+    [{ op: "set", id: "ann_hidden", set: { on: "flow_main" } }],
+    [{ op: "remove", ids: ["int_checkout_fraud"] }],
+  ]) {
+    const answer = await plugin.call("edit_model", { path: HIDDEN_TT, ops });
+    assert.equal(answer.isError, false, "hidden slots team topology edit_model: saved");
+  }
+  const refused = await plugin.call("edit_model", {
+    path: HIDDEN_TT,
+    ops: [{ op: "connect", mode: "collaboration", between: ["team_discovery", "team_platform"] }],
+  });
+  assert.equal(refused.structured?.code, "team-topology-edit/pair-exists", "hidden slots team topology: a refusal");
+  await plugin.call("get_outline", { path: HIDDEN_TT });
+  await plugin.call("validate", { path: HIDDEN_TT });
   const outlined = await plugin.call("get_outline", { path: "processes/hidden-slots.bpmn" });
   assert.equal(outlined.isError, false, "hidden slots bpmn get_outline: answered");
   for (const view of [

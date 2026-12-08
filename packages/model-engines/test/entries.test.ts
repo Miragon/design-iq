@@ -93,10 +93,11 @@ test("'.' and ./node load no DMN engine code: importing them resolves no src/dmn
 
 test("./engines resolves by the package's name: the registry and the notations edit_model changes", async () => {
   const engines = await import("@designiq/model-engines/engines");
-  assert.deepEqual(Object.keys(engines.ENGINES), ["context-map", "board"]);
+  assert.deepEqual(Object.keys(engines.ENGINES), ["context-map", "board", "team-topology"]);
   assert.equal(engines.ENGINES["context-map"]?.notation, "context-map");
   assert.equal(engines.ENGINES.board?.notation, "board");
-  assert.deepEqual(engines.EDIT_NOTATIONS, ["bpmn", "context-map", "board"]);
+  assert.equal(engines.ENGINES["team-topology"]?.notation, "team-topology");
+  assert.deepEqual(engines.EDIT_NOTATIONS, ["bpmn", "context-map", "board", "team-topology"]);
 });
 
 test("withEngine forwards every method of ModelEditIo by name with its arguments, refs and behaviour included (an io of class methods)", async () => {

@@ -541,7 +541,8 @@ test("edit_model on a BPMN process: add a task, rename one, a dry run, a refused
   assert.equal(storm.structured?.code, "edit-model/no-engine", "event storming: no engine in phase 1");
   assert.match(storm.text, /edit_text/, "event storming: points to edit_text");
   const tt = await plugin.call("edit_model", { path: TT, ops: [{ op: "add" }] });
-  assert.match(tt.text, /open_team_topology_modeler/, "team topology: points to its modeler");
+  assert.equal(tt.structured?.code, "team-topology-edit/usage", "team topology: its engine reads the ops");
+  assert.doesNotMatch(tt.text, /open_team_topology_modeler/, "team topology: no longer only its modeler's");
 });
 
 test("edit_model: an engine that cannot read or would drop content says so without quoting the file", async () => {
@@ -777,6 +778,130 @@ test("edit_model on a board through the shipped engine: models of the repository
   assert.match(redraw.text, /\btidy, repair\b/, "layout_model redraw: names the board's modes");
 });
 
+test("edit_model on a Team Topology through the shipped engine: the N4 request, a dry run, the rules, a pinned conflict, layouts", async () => {
+  const path = "processes/round-trip.tt";
+  const data = JSON.parse(fixture("packages/notations/test/fixtures/sample.tt")) as Record<string, unknown>;
+  writeFileSync(join(content, path), `${JSON.stringify({ ...data, "x-designiq-test": hide() }, null, 2)}\n`);
+
+  // the request every user tries first (docs/local-designiq-phase-2.md 4.4): Payments, using the platform
+  const add = await plugin.call("edit_model", {
+    path,
+    ops: [
+      { op: "add", kind: "stream-aligned", name: "Payments", as: "$payments" },
+      { op: "connect", mode: "x-as-a-service", provider: "Cloud Platform", consumer: "$payments" },
+    ],
+  });
+  assert.equal(add.isError, false, "add: answered");
+  const added = add.structured as {
+    written: boolean;
+    notation: string;
+    created: string[];
+    aliases: string[];
+    notes: string[];
+    drawing: string[];
+    warnings: string[];
+    baseVersion: string;
+  };
+  assert.equal(added.written, true, "add: saved");
+  assert.equal(added.notation, "team-topology", "add: the notation");
+  assert.deepEqual(
+    added.created,
+    [
+      'stream-aligned team team_payments "Payments"',
+      "x-as-a-service interaction int_platform_payments: team_platform provides to team_payments",
+    ],
+    "add: created",
+  );
+  assert.deepEqual(added.aliases, ["$payments = team_payments"], "add: the alias");
+  assert.ok(added.notes.includes('"Cloud Platform" resolved to team_platform'), "add: the name resolved, in a note");
+  assert.deepEqual(
+    added.drawing,
+    [
+      "placed team_payments as the next column, right of team_fraud, the first slot that parts no seated pair",
+      "widened team_platform to reach team_payments",
+      "pushed ann_fraud_handover below team_platform",
+      "seated int_platform_payments on team_payments and team_platform",
+    ],
+    "add: where it went, and what moved",
+  );
+  assert.deepEqual(added.warnings, [], "add: no finding");
+  assert.equal(added.baseVersion, baseVersionOf(disk(path)), "add: the new version is the disk's");
+  assert.match(disk(path), /"x-designiq-test"/, "add: a foreign field survives");
+  const shown = await outline(plugin, path, { kind: "element", id: "team_payments" });
+  assert.match(shown.text, /x-as-a-service from team_platform/, "add: the outline shows the new interaction");
+
+  const before = disk(path);
+  const dry = await plugin.call("edit_model", {
+    path,
+    ops: [{ op: "add", kind: "annotation", text: "New in Q3", on: "team_payments" }],
+    dryRun: true,
+  });
+  const dryOut = dry.structured as { written: boolean; dryRun: boolean; wouldSave: boolean; created: string[] };
+  assert.deepEqual([dryOut.written, dryOut.dryRun, dryOut.wouldSave], [false, true, true], "dry run: not written");
+  assert.deepEqual(
+    dryOut.created,
+    ['annotation ann_payments "New in Q3" on team_payments'],
+    "dry run: the same report as an edit",
+  );
+  assert.equal(disk(path), before, "dry run: the file is unchanged");
+
+  for (const [ops, code, says] of [
+    [
+      [{ op: "connect", mode: "x-as-a-service", provider: "team_platform", consumer: "team_test_automation" }],
+      "team-topology-edit/not-facing",
+      /team_platform and team_test_automation do not face each other/,
+    ],
+    [
+      [{ op: "connect", mode: "collaboration", between: ["team_checkout", "team_fraud"] }],
+      "team-topology-edit/pair-exists",
+      /int_checkout_fraud already connects team_checkout and team_fraud/,
+    ],
+    [
+      [{ op: "retype", id: "team_checkout", kind: "platform" }],
+      "team-topology-edit/direction",
+      /team_checkout sits above team_platform/,
+    ],
+    [
+      [{ op: "move", ids: ["team_fraud"], below: "team_platform" }],
+      "team-topology-edit/pair-broken",
+      /would part int_checkout_fraud from team_checkout and team_fraud/,
+    ],
+    [[{ op: "add", kind: "enabling", name: "X", x: 10 }], "team-topology-edit/usage", /positions are computed/],
+    [
+      [{ op: "set", id: "team_paymets", set: { name: "x" } }],
+      "team-topology-edit/not-found",
+      /candidates: team_payments/,
+    ],
+  ] as const) {
+    const refused = await plugin.call("edit_model", { path, ops, lint: "warn" });
+    assert.equal(refused.isError, true, `${code}: refused`);
+    assert.equal(refused.structured?.code, code, `${code}: the engine's code`);
+    assert.match(refused.text, says, `${code}: what it says`);
+  }
+  assert.equal(disk(path), before, "refused ops: the file is unchanged");
+
+  const stale = await plugin.call("edit_model", {
+    path,
+    ops: [{ op: "title", name: "Online shop" }],
+    baseVersion: baseVersionOf("an older text"),
+  });
+  assert.deepEqual([stale.structured?.ok, stale.structured?.conflict], [false, true], "pinned stale: conflict");
+  assert.equal(disk(path), before, "pinned stale: nothing written");
+
+  for (const mode of ["tidy", "repair"]) {
+    const laid = await plugin.call("layout_model", { path, mode });
+    assert.equal(laid.isError, false, `layout_model ${mode}: answered`);
+    assert.equal(laid.structured?.notation, "team-topology", `layout_model ${mode}: the notation`);
+  }
+  // redraw draws the columns anew, every team at its size: the platform the request widened has no
+  // place under all its columns there, so the new x-as-a-service has no seat, and redraw says so (3.5)
+  const laidOut = disk(path);
+  const redraw = await plugin.call("layout_model", { path, mode: "redraw" });
+  assert.equal(redraw.structured?.code, "team-topology-edit/pair-broken", "layout_model redraw: refused");
+  assert.match(redraw.text, /^redraw cannot seat int_platform_\w+ on team_\w+ and team_platform /, "and why");
+  assert.equal(disk(path), laidOut, "layout_model redraw: nothing written");
+});
+
 test("edit_model: a warning the change adds keeps the id of the element the change created, on a dry run too", async () => {
   const path = "processes/created-ids.bpmn";
   writeFileSync(join(content, path), bpmnProcess("created-ids", "Created ids"));
@@ -975,7 +1100,7 @@ test("edit_model, describe_operations and layout_model through an injected engin
   }
 });
 
-test("describe_operations: the BPMN, Context Map and board operations; notations without an engine say what to use", async () => {
+test("describe_operations: the BPMN, Context Map, board and Team Topology operations; notations without an engine say what to use", async () => {
   const bpmn = await plugin.call("describe_operations", { notation: "bpmn" });
   assert.equal(bpmn.structured?.engine, true, "bpmn: an engine");
   assert.match(bpmn.text, /^add\s+kind\*/m, "bpmn: the ops table");
@@ -1001,6 +1126,12 @@ test("describe_operations: the BPMN, Context Map and board operations; notations
   assert.match(board.text, /^group\s+ids\*/m, "board: the ops table");
   assert.match(board.text, /board-edit\/nested-board/, "board: its refusal codes");
   assert.ok(!/text editor/.test(board.text), "board: no longer only a text editor's");
+  const tt = await plugin.call("describe_operations", { notation: "team-topology" });
+  assert.equal(tt.structured?.engine, true, "team-topology: an engine");
+  assert.deepEqual(tt.structured?.layoutModes, ["tidy", "redraw", "repair"], "team-topology: its layout modes");
+  assert.match(tt.text, /^connect\s+mode\*/m, "team-topology: the ops table");
+  assert.match(tt.text, /team-topology-edit\/pair-broken/, "team-topology: its refusal codes");
+  assert.ok(!/edit_process|get_process_outline|layout_process/.test(tt.text), "team-topology: local tool words");
   // a board's repair turns every arrow, the ones whose sides its author set included: its promise says so
   assert.match(
     board.text,

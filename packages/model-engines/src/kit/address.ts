@@ -3,11 +3,12 @@
  * id, a `$alias` an earlier op gave with "as", or an exact unique name, which
  * resolves with a note (`"Payments" resolved to ctx_payments`). Several elements
  * of that name are `ambiguous`, with their ids; none is `not-found`, with up to
- * five ids closest to the reference. A refusal names the caller's reference and
- * the notation's ids, each cut as the outline cuts it, nothing else of the file. Pure.
+ * five ids closest to the reference, a search bounded by the work it does. A
+ * refusal names the caller's reference and the notation's ids, each cut as the
+ * outline cuts it, nothing else of the file. Pure.
  */
 import { EngineRefusal } from "../core/contract.ts";
-import { cut, idList, opAt, quoted } from "./report.ts";
+import { cut, idList, NAME_CAP, opAt, quoted } from "./report.ts";
 
 /** an element a reference may name: its id and, where it has one, its name */
 export interface Named {
@@ -33,8 +34,16 @@ export interface At {
 /** how many of the closest ids a not-found refusal offers */
 const CANDIDATES = 5;
 
-/** the edit distance of two strings (Levenshtein), at most `limit + 1` */
-function distance(a: string, b: string, limit: number): number {
+/**
+ * the most cells of the distance table one search fills: an id of every
+ * element of a topology near the size cap, compared whole, fits it; ids of
+ * NAME_CAP characters fit it some hundreds of times; past it the search ends
+ * with the candidates it found so far
+ */
+export const SEARCH_CELLS = 8_000_000;
+
+/** the edit distance of two strings (Levenshtein), at most `limit + 1`; `work.cells` counts the cells it fills */
+function distance(a: string, b: string, limit: number, work: { cells: number }): number {
   if (Math.abs(a.length - b.length) > limit) return limit + 1;
   let previous = Array.from({ length: b.length + 1 }, (_, j) => j);
   for (let i = 1; i <= a.length; i++) {
@@ -45,18 +54,31 @@ function distance(a: string, b: string, limit: number): number {
       row.push(value);
       best = Math.min(best, value);
     }
+    work.cells += b.length;
     if (best > limit) return limit + 1;
     previous = row;
   }
   return previous[b.length]!;
 }
 
-/** up to CANDIDATES ids closest to `ref`, closest first, then by id */
+/** what the search compares of a reference or an id: its first NAME_CAP characters, the most the outline shows of an id */
+const shown = (text: string): string => text.slice(0, NAME_CAP).toLowerCase();
+
+/**
+ * Up to CANDIDATES ids closest to `ref`, closest first, then by id. The search
+ * compares what the outline shows of each (its first NAME_CAP characters) and
+ * fills at most about SEARCH_CELLS cells of the distance table; past them it
+ * ends with what it found, so one mistyped reference among long ids answers at
+ * once.
+ */
 export function closestIds(ref: string, ids: Iterable<string>): string[] {
-  const limit = Math.max(3, Math.ceil(ref.length / 2));
+  const wanted = shown(ref);
+  const limit = Math.max(3, Math.ceil(wanted.length / 2));
   const scored: [number, string][] = [];
+  const work = { cells: 0 };
   for (const id of ids) {
-    const d = distance(ref.toLowerCase(), id.toLowerCase(), limit);
+    if (work.cells >= SEARCH_CELLS) break;
+    const d = distance(wanted, shown(id), limit, work);
     if (d <= limit) scored.push([d, id]);
   }
   return scored

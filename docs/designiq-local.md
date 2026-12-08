@@ -3,9 +3,9 @@
 designIQ local lets Claude work with the models on your own computer, without a server, a login
 or git. It reads BPMN processes, DMN decisions, Wardley Maps, Team Topologies, Event Storming
 boards, Context Maps, Value Chains, Markdown documents and boards as outlines, checks them, edits
-processes, Context Maps, boards, Wardley Maps, Event Storming boards and documents, brings in a
-model file from elsewhere on your computer, and opens every notation but Markdown and boards in a
-designIQ modeler, where you edit the model yourself.
+processes, Team Topologies, Context Maps, boards, Wardley Maps, Event Storming boards and
+documents, brings in a model file from elsewhere on your computer, and opens every notation but
+Markdown and boards in a designIQ modeler, where you edit the model yourself.
 
 It comes as a Claude Desktop extension, a file named `design-iq-local.mcpb` that every designIQ
 release carries. It runs in the Node that Claude Desktop brings, so you install nothing else.
@@ -18,9 +18,10 @@ release carries. It runs in the Node that Claude Desktop brings, so you install 
 - **designIQ local never hands Claude a model file's whole text.** Claude sees an outline
   (names, steps, connections, counts), and when it asks, one section of a document or the lines
   of one element of a Wardley Map or Event Storming board. It changes a model through edits that
-  designIQ applies to the file: operations on the elements of a process, a Context Map or a board,
-  exact replacements in the text of a Wardley Map, an Event Storming board or a Markdown document. The
-  modelers load and save the file themselves, with a key that only they hold.
+  designIQ applies to the file: operations on the elements of a process, a Team Topology, a
+  Context Map or a board, exact replacements in the text of a Wardley Map, an Event Storming board
+  or a Markdown document. The modelers load and save the file themselves, with a key that only
+  they hold.
 - **Nothing to set up at install time.** designIQ local asks for no folder when you install it.
   It uses the folder of your session, a recent designIQ folder or one you name, and offers your
   designIQ workspace when there is none ([First steps](#first-steps)).

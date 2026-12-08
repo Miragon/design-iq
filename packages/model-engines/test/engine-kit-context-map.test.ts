@@ -737,6 +737,15 @@ test("ids: ctx_ and rel_ from names and ends, a collision numbered, a name witho
   assert.equal(reserved.code, "context-map-edit/usage");
   const taken = await refusal(SMALL, [{ op: "add", kind: "core", name: "X", id: "ctx_billing" }]);
   assert.equal(taken.code, "context-map-edit/exists");
+  // an id no later op could name: one a reference reads as an alias, one that is blank in a line
+  for (const [id, words] of [
+    ["$ctx", /^op 0 \(add\): the id \$ctx starts with "\$"/],
+    [" \u0000", /^op 0 \(add\): the id is blank/],
+  ] as const) {
+    const e = await refusal(SMALL, [{ op: "add", kind: "core", name: "X", id }]);
+    assert.equal(e.code, "context-map-edit/usage", `${String(words)}: usage`);
+    assert.match(e.message, words);
+  }
 });
 
 test("set, retype, reverse, remove and title: what each changes, a pattern sanitizing its roles like the modeler", async () => {

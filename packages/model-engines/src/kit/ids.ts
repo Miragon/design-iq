@@ -4,10 +4,26 @@
  * (processIdFromName, with its `-` swapped for the notation's separator), a
  * collision numbered `_2`, `_3`; a name without a Latin letter or digit gets the
  * prefix plus the smallest free number (`ctx_1`), never the bare prefix. Every
- * id is checked by the notation's own rule (its reserved ids) before it is taken.
- * Pure.
+ * id is checked by the notation's own rule (its reserved ids) before it is taken;
+ * an explicit id also by explicitIdProblem, the same for every engine. Pure.
  */
 import { processIdFromName } from "@designiq/notations";
+
+import { cut } from "./report.ts";
+
+/**
+ * Why an op's explicit id cannot be the id of a new element, or undefined when
+ * it can: one that starts with "$" is read as an alias by every later reference
+ * (kit/address.ts), and one that is blank as a line shows it (white space or
+ * control characters only) shows as nothing; no later op could name either.
+ */
+export function explicitIdProblem(id: string): string | undefined {
+  if (id.startsWith("$")) {
+    return `the id ${cut(id)} starts with "$", which a reference reads as an alias; name another id or none`;
+  }
+  if (cut(id).trim() === "") return "the id is blank; name another id or none";
+  return undefined;
+}
 
 /** the slug of a name with `separator` between its words; "" for a name without a Latin letter or digit */
 export const slugOf = (name: string, separator = "_"): string => processIdFromName(name).replaceAll("-", separator);

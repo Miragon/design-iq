@@ -90,7 +90,7 @@ A model file is a file with a registered extension in the models folder that the
 | DMN            | nothing; try it with the decision tools below  | `open_decision_modeler`            |
 | Wardley Map    | `edit_text`                                    | `open_wardley_modeler`             |
 | Event Storming | `edit_text`                                    | `open_event_storming_modeler`      |
-| Team Topology  | nothing yet                                    | `open_team_topology_modeler`       |
+| Team Topology  | `edit_model` (`describe_operations` lists ops) | `open_team_topology_modeler`       |
 | Context Map    | `edit_model` (`describe_operations` lists ops) | `open_context_map_modeler`         |
 | Value Chain    | nothing yet                                    | `open_value_chain_modeler`         |
 | Markdown       | `edit_text`, or Edit                           | any editor                         |
@@ -104,6 +104,11 @@ A model file is a file with a registered extension in the models folder that the
   validation errors is refused unless `lint` is `"warn"`.
 - A Context Map's strategic rules (one relationship per pair, roles that fit the pattern) refuse
   a change whatever `lint` says; the refusal names the operation to send instead where one fits.
+- A Team Topology's interaction sits on the two teams it connects, so a change that would part a
+  pair, an x-as-a-service whose provider is not below, or a second interaction on a pair is
+  refused, naming the operation to send instead where one fits. A team keeps its size (a platform
+  only widens to reach a stream-aligned team it serves); where no place fits, a person moves or
+  resizes it in `open_team_topology_modeler`.
 - `layout_model(path, mode)` lays out a model that `edit_model` changes, in the modes
   `describe_operations` names for its notation; only the geometry changes. `tidy` keeps the
   drawing and removes overlaps (in a BPMN process also small gaps); `redraw` draws it anew, so use
