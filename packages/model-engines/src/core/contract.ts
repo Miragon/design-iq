@@ -66,13 +66,21 @@ export interface ChangeReport {
 /** the BPMN change on the wire, unchanged: a ChangeReport with its layout score */
 export type BpmnChangeWire = ChangeReport & { layout: { score: number; before?: number } };
 
+/**
+ * An engine's report: a ChangeReport without the lines the host adds (tests,
+ * layout). `warnings` are the findings of the engine's own rules (catalog.ownRules)
+ * the change added, in its own words; the gate puts the validator's other added
+ * findings after them.
+ */
+export type EngineReport = Omit<ChangeReport, "warnings" | "tests" | "layout"> & { warnings?: string[] };
+
 /** an engine's answer to one batch or layout request */
 export interface EngineOutput {
   /** the new text: to the save gate and the write only */
   readonly text: string;
   /** the engine's own verdict; the gate decides from the text after LF normalization (core/gate.ts) */
   readonly unchanged: boolean;
-  readonly report: Omit<ChangeReport, "warnings" | "tests" | "layout">;
+  readonly report: EngineReport;
   /** the ids the operations declare: the safety net allows a change to exactly these */
   readonly ids: { created: string[]; changed: string[]; removed: string[] };
   /** DMN `accept`: the stored cases the caller lets fail */

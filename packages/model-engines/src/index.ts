@@ -58,6 +58,7 @@ export {
   type EngineContext,
   type EngineOutput,
   EngineRefusal,
+  type EngineReport,
   type Lint,
   type ModelEngine,
   type ModelLayoutMode,
