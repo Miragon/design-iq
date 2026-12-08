@@ -27,7 +27,16 @@ import {
   type ModelLayoutMode,
   type OpSchema,
 } from "../src/index.ts";
-import { type Box, KIT, KIT_MAX_DOC_BYTES, type KitSubject, type Ops } from "./engine-kit.ts";
+import {
+  type Box,
+  KIT,
+  KIT_BOUND_MS,
+  KIT_MAX_DOC_BYTES,
+  KIT_SLOW_RUNNER_FACTOR,
+  kitBoundOn,
+  type KitSubject,
+  type Ops,
+} from "./engine-kit.ts";
 
 const PATH = "kit/conference.cm.json";
 
@@ -481,4 +490,14 @@ test("a toy with a bug fails the check there to catch it: K4, K5, K8 and K10", a
     /K10 broken: a part of a canary in what the host shows/,
     "a parse refusal that forwards the parser's message fails K10",
   );
+});
+
+test("a timing bound gives windows-latest the slow runner's factor, and holds G9's bound elsewhere", () => {
+  assert.equal(KIT_SLOW_RUNNER_FACTOR, 2.5);
+  assert.equal(kitBoundOn(KIT_BOUND_MS, "win32"), 5_000);
+  assert.equal(kitBoundOn(KIT_BOUND_MS, "linux"), KIT_BOUND_MS);
+  assert.equal(kitBoundOn(KIT_BOUND_MS, "darwin"), KIT_BOUND_MS);
+  assert.equal(kitBoundOn(4_000, "win32"), 10_000);
+  // this runner's own platform by default
+  assert.equal(kitBoundOn(KIT_BOUND_MS), kitBoundOn(KIT_BOUND_MS, process.platform));
 });
