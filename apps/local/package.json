@@ -19,7 +19,7 @@
     "build:icon": "node scripts/build-icon.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-timeout=300000 --import ../../scripts/test-exit-guard.mjs test/*.test.ts",
-    "test:portable": "node --test --test-timeout=300000 --import ../../scripts/test-exit-guard.mjs test/folder.test.ts test/path-gate.test.ts test/lock.test.ts test/create-file.test.ts test/write-path.test.ts test/widget-key.test.ts test/race.test.ts test/models.test.ts test/server.test.ts test/server-tools.test.ts test/places.test.ts test/recents.test.ts test/line-endings.test.ts test/import.test.ts test/widget-models.test.ts test/list-cap.test.ts test/engine-stall.test.ts test/decision-behaviour.test.ts \"test/windows-*.test.ts\" test/mcpb-smoke.test.ts"
+    "test:portable": "node --test --test-timeout=300000 --import ../../scripts/test-exit-guard.mjs test/folder.test.ts test/path-gate.test.ts test/lock.test.ts test/create-file.test.ts test/write-path.test.ts test/widget-key.test.ts test/race.test.ts test/models.test.ts test/server.test.ts test/server-tools.test.ts test/places.test.ts test/recents.test.ts test/line-endings.test.ts test/import.test.ts test/widget-models.test.ts test/list-cap.test.ts test/engine-stall.test.ts test/outline-ids.test.ts test/server-thread.test.ts test/decision-behaviour.test.ts \"test/windows-*.test.ts\" test/mcpb-smoke.test.ts"
   },
   "dependencies": {
     "@designiq/content-core": "workspace:*",
