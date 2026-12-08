@@ -20,12 +20,16 @@ import { test } from "node:test";
 
 import { InlineRunner } from "@designiq/model-engines";
 import { ENGINES } from "@designiq/model-engines/engines";
+import { deriveDecision } from "@designiq/notations/derive";
+import { extractModelGraph } from "@designiq/notations/extract";
 
+import { KIT_MAX_DOC_BYTES, kitBoundOn } from "../../../packages/model-engines/test/engine-kit.ts";
+import { decisionBehaviour } from "../src/application/decisions.ts";
 import type { EditEngines } from "../src/application/edit-model.ts";
 import { editModel } from "../src/application/edit-model.ts";
 import { validateModels } from "../src/application/validate.ts";
 import { ANSWER_LIMIT } from "../src/domain/answer.ts";
-import { behaviourLines, type CaseRun } from "../src/domain/decision-behaviour.ts";
+import { BEHAVIOUR_BUDGET, behaviourLines, type CaseRun, caseWeight } from "../src/domain/decision-behaviour.ts";
 import { Refusal } from "../src/domain/refusal.ts";
 import { refusalResult } from "../src/mcp/results.ts";
 import { canary, contextFor, makeRepo } from "./fixtures.ts";
@@ -299,4 +303,157 @@ test("a refusal for many red cases with long names stays within its bytes, names
     /^- decision credit-limit-check gives an object of 2 outputs after the change, one value before it/,
     "the shape line right after the summary",
   );
+});
+
+// ── the budget (K13 for the behaviour step) ────────────────────────────────
+
+/** a test file of `count` cases like case 4 (a key account at the ceiling, approved) */
+const approvedCases = (count: number): string =>
+  `decision: credit-limit-check\ncases:\n${Array.from(
+    { length: count },
+    (_, i) =>
+      `  - name: Case ${i + 1}\n    given: { customerSegment: key-account, orderValue: 50000, overdueInvoices: 0 }\n` +
+      "    expect:\n      value: approve\n",
+  ).join("")}`;
+
+test("the behaviour step's budget: stored cases whose runs exceed it refuse the edit and its dry run, never a save unchecked", async () => {
+  const view = deriveDecision(extractModelGraph(DMN, CREDIT)!);
+  const weight = caseWeight(view);
+  assert.ok(weight > 0, "the example decision has FEEL to run");
+  // the cases run on the text before and after the change: just over the budget, and at it
+  const over = Math.floor(BEHAVIOUR_BUDGET / (2 * weight)) + 1;
+  const { ctx, disk } = repo(approvedCases(over));
+  for (const dryRun of [false, true]) {
+    const e = await refused(edit(ctx, RAISE, { dryRun }));
+    assert.equal(e.code, "dmn-edit/tests-too-large", `dry run ${dryRun}: refused`);
+    assert.match(
+      e.message,
+      new RegExp(
+        `^the change was not checked against the decision's stored test cases, so nothing was written: the ${over} ` +
+          "stored test cases, run on the decision before and after the change, weigh at least [\\d,]+, more than " +
+          "designIQ local runs for one change \\(800,000; a case's run weighs 1,000 and the characters of FEEL it " +
+          "reads\\)\\. A person makes this change in the decision modeler, whose checks run the cases\\.$",
+      ),
+    );
+  }
+  const accepting = await refused(edit(ctx, [...RAISE, { op: "accept", failing: [1] }]));
+  assert.equal(accepting.code, "dmn-edit/tests-too-large", "an accept does not get past it");
+  assert.equal(disk(), CREDIT, "nothing written");
+
+  const at = repo(approvedCases(over - 1));
+  const out = await edit(at.ctx, RAISE);
+  assert.ok(out.ok && out.written, "at the budget: the cases run, and the edit saves");
+  assert.match(
+    out.tests?.[0] ?? "",
+    new RegExp(`^${over - 1} stored test cases, run on the decision before and after`),
+  );
+});
+
+/** a FIRST table like the engine kit's K13 table: `n` rules of three input cells and one output cell */
+function largeTable(n: number, first = "[0..10]"): string {
+  const segments = ['"gold"', '"silver"', '"bronze"', '"gold","silver"'];
+  const rules = Array.from({ length: n }, (_, i) => {
+    const id = String(i).padStart(8, "0");
+    return (
+      `<rule id="Rule_${id}"><description>Rule ${i} of the large table.</description>` +
+      `<inputEntry id="UnaryTests_${id}_segment"><text>${segments[i % segments.length]}</text></inputEntry>` +
+      `<inputEntry id="UnaryTests_${id}_amount"><text>${i === 0 ? first : `[${i}..${i + 10}]`}</text></inputEntry>` +
+      `<inputEntry id="UnaryTests_${id}_count"><text>${i % 3 === 0 ? "-" : `&lt; ${i % 7}`}</text></inputEntry>` +
+      `<outputEntry id="LiteralExpression_${id}"><text>${i % 2 === 0 ? '"approve"' : '"reject"'}</text></outputEntry></rule>`
+    );
+  });
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="Definitions_large" name="Large" namespace="http://designiq.dev/dmn/large">
+  <decision id="large" name="Large">
+    <variable id="Variable_large" name="result" typeRef="string" />
+    <decisionTable id="DecisionTable_large" hitPolicy="FIRST">
+      <input id="Input_segment" label="Segment"><inputExpression id="InputExpression_segment" typeRef="string"><text>segment</text></inputExpression></input>
+      <input id="Input_amount" label="Amount"><inputExpression id="InputExpression_amount" typeRef="number"><text>amount</text></inputExpression></input>
+      <input id="Input_count" label="Count"><inputExpression id="InputExpression_count" typeRef="number"><text>count</text></inputExpression></input>
+      <output id="Output_result" name="result" typeRef="string" />
+      ${rules.join("\n")}
+    </decisionTable>
+  </decision>
+</definitions>`;
+}
+
+/** a table of `n` rules whose one input cell lists `width` strings: the costliest FEEL per character measured */
+function listTable(n: number, width: number): string {
+  const rules = Array.from({ length: n }, (_, i) => {
+    const list = Array.from({ length: width }, (_v, k) => `"v${i}_${k}"`).join(",");
+    return `<rule id="Rule_${i}"><inputEntry id="U_${i}"><text>${list}</text></inputEntry><outputEntry id="L_${i}"><text>"x${i}"</text></outputEntry></rule>`;
+  });
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="Definitions_list" name="List" namespace="http://designiq.dev/dmn/list">
+  <decision id="large" name="List"><variable id="Variable_list" name="result" typeRef="string" />
+    <decisionTable id="DecisionTable_list" hitPolicy="FIRST">
+      <input id="Input_s" label="S"><inputExpression id="InputExpression_s" typeRef="string"><text>segment</text></inputExpression></input>
+      <output id="Output_r" name="result" typeRef="string" />
+      ${rules.join("\n")}
+    </decisionTable>
+  </decision>
+</definitions>`;
+}
+
+/** `cases` stored cases of the large tables: a gold segment, an amount deep in the table */
+const deepCases = (cases: number, amount: number): string =>
+  `decision: large\ncases:\n${Array.from(
+    { length: cases },
+    (_, i) => `  - name: Case ${i + 1}\n    given: { segment: gold, amount: ${amount + (i % 10)}, count: 0 }\n`,
+  ).join("")}`;
+
+test("K13 timings: the behaviour step near the size cap is refused by its budget, and a decision at its budget runs, within their bounds", async (t) => {
+  const path = "processes/large.dmn";
+  const timed = async (what: string, before: string, after: string, tests: string, boundMs: number) => {
+    const root = makeRepo({ [path]: before, "processes/large.tests.yaml": tests });
+    const started = performance.now();
+    const diff = await decisionBehaviour(contextFor(root), path, before, after);
+    const ms = Math.round(performance.now() - started);
+    const bound = kitBoundOn(boundMs);
+    t.diagnostic(
+      `K13 ${process.platform}: the behaviour step, ${what} (${Buffer.byteLength(before)} bytes): ${ms} ms, the ` +
+        `bound ${bound} ms`,
+    );
+    assert.ok(ms < bound, `${what}: ${ms} ms, the bound is ${bound} ms`);
+    return diff;
+  };
+
+  // near the cap: the text after the change alone exceeds the budget, so the text before it is never read
+  const per = Buffer.byteLength(largeTable(2_000)) - Buffer.byteLength(largeTable(1_000));
+  const n = Math.floor(((KIT_MAX_DOC_BYTES * 0.95 - Buffer.byteLength(largeTable(0))) / per) * 1_000);
+  const near = await timed(
+    "7 cases on a table near the cap",
+    largeTable(n),
+    largeTable(n, "[0..5]"),
+    deepCases(7, n - 20),
+    4_000,
+  );
+  assert.equal(near?.unrun, "budget", "near the cap: over the budget");
+
+  // at the budget: 7 cases on the largest table they may run on, before and after the change
+  const tableWeight = (rules: number): number =>
+    caseWeight(deriveDecision(extractModelGraph(path, largeTable(rules))!));
+  let fits = Math.floor((BEHAVIOUR_BUDGET / 14 / (tableWeight(2_000) - tableWeight(1_000))) * 1_000);
+  while (14 * tableWeight(fits) > BEHAVIOUR_BUDGET) fits--;
+  const atBudget = await timed(
+    `7 cases on ${fits} rules, at the budget`,
+    largeTable(fits),
+    largeTable(fits, "[0..5]"),
+    deepCases(7, fits - 20),
+    4_000,
+  );
+  assert.equal(atBudget?.unrun, undefined, "at the budget: the cases ran");
+  // and on long lists, the FEEL that costs most per character: 3 cases on as many rules as the budget takes
+  const listWeight = (rules: number): number =>
+    caseWeight(deriveDecision(extractModelGraph(path, listTable(rules, 500))!));
+  let listRules = Math.floor(BEHAVIOUR_BUDGET / 6 / (listWeight(2) - listWeight(1)));
+  while (6 * listWeight(listRules) > BEHAVIOUR_BUDGET) listRules--;
+  const lists = await timed(
+    `3 cases on ${listRules} rules of 500 strings each, at the budget`,
+    listTable(listRules, 500),
+    listTable(listRules, 499),
+    deepCases(3, 0),
+    4_000,
+  );
+  assert.equal(lists?.unrun, undefined, "the lists: the cases ran");
 });

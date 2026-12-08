@@ -33,8 +33,11 @@ import { type DerivedDecision, deriveDecision } from "@designiq/notations/derive
 import { extractModelGraph } from "@designiq/notations/extract";
 
 import {
+  BEHAVIOUR_BUDGET,
   behaviourLines,
   type CaseRun,
+  caseWeight,
+  overBudget,
   shapeOf,
   type StoredCase,
   UNREADABLE_TESTS,
@@ -222,6 +225,12 @@ function viewOf(dmnPath: string, text: string): DerivedDecision | undefined {
  * does not read is one fixed line and no case (validate names its line). A text
  * that does not read as DMN fails every case on it, so a case that passed before
  * turns red.
+ *
+ * Bounded (BEHAVIOUR_BUDGET): the cases times the FEEL each run reads, of both
+ * texts; over it, no case runs and the change is refused (unrun "budget"). Each
+ * text is read once, the one after the change first, so near the size cap, where
+ * that one alone exceeds the budget, the text before it is never read. A change
+ * that leaves the text as it was (an accept alone) runs the cases once.
  */
 export async function decisionBehaviour(
   ctx: RepoContext,
@@ -240,8 +249,22 @@ export async function decisionBehaviour(
     return { lines: [UNREADABLE_TESTS], cases: [], newlyFailing: [], unrun: "unreadable" };
   }
   if (suite.cases.length === 0) return undefined;
-  const runs = (text: string): { runs: CaseRun[]; shapes: Map<string, string> } => {
-    const view = viewOf(dmnPath, text);
+  const names = suite.cases.map((c) => c.name);
+  const same = before === after;
+  const over = (weight: number): BehaviourDiff => ({
+    lines: [overBudget(suite.cases.length, weight)],
+    cases: names,
+    newlyFailing: [],
+    unrun: "budget",
+  });
+  const afterView = viewOf(dmnPath, after);
+  let weight = suite.cases.length * caseWeight(afterView);
+  if (weight > BEHAVIOUR_BUDGET) return over(weight);
+  const beforeView = same ? afterView : viewOf(dmnPath, before);
+  if (!same) weight += suite.cases.length * caseWeight(beforeView);
+  if (weight > BEHAVIOUR_BUDGET) return over(weight);
+
+  const runs = (view: DerivedDecision | undefined): { runs: CaseRun[]; shapes: Map<string, string> } => {
     if (view === undefined) {
       const run: CaseRun = { status: "fail", failures: [], unknownInputs: [], missingInputs: [], result: "" };
       return { runs: suite.cases.map(() => run), shapes: new Map() };
@@ -258,9 +281,9 @@ export async function decisionBehaviour(
       shapes: new Map(view.decisions.map((d) => [d.id, shapeOf(d)])),
     };
   };
-  const was = runs(before);
-  const is = runs(after);
-  const view = viewOf(dmnPath, after) ?? viewOf(dmnPath, before);
+  const was = runs(beforeView);
+  const is = same ? was : runs(afterView);
+  const view = afterView ?? beforeView;
   const main = suite.decision ?? (view ? tests.mainDecisionOf(view) : undefined) ?? "";
   const cases: StoredCase[] = suite.cases.map((c) => ({
     name: c.name,
@@ -275,5 +298,5 @@ export async function decisionBehaviour(
     after: is.runs,
     shapes: { before: was.shapes, after: is.shapes },
   });
-  return { lines, cases: cases.map((c) => c.name), newlyFailing };
+  return { lines, cases: names, newlyFailing };
 }

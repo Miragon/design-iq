@@ -184,7 +184,9 @@ export interface BehaviourDiff {
   readonly newlyFailing: readonly number[];
   /**
    * Why the host ran no case, when it ran none (`lines` say it in its words): "unreadable", the test
-   * file does not read, so no case can turn red or be accepted (validate names its line)
+   * file does not read, so no case can turn red or be accepted (validate names its line); "budget", the
+   * cases' runs on the decision before and after the change exceed what the host runs for one change,
+   * so the change is refused `tests-too-large`, never saved unchecked
    */
-  readonly unrun?: "unreadable";
+  readonly unrun?: "unreadable" | "budget";
 }

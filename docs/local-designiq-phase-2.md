@@ -813,11 +813,12 @@ accept   failing*[case names]
   by its name when that is unique and its line shows it whole, else by its number, and every case
   by number once the names make the op longer than 800 bytes. A change that turns more than 100
   cases red (`MAX_ACCEPT`) is refused with no op to send: a person makes it in the modeler, where
-  the cases are updated too. An accept of a case the change does not
-  turn red is `dmn-edit/not-failing`, of a case the decision does not have (or of any case when it
-  keeps none, or its test file does not read, which the refusal says) `dmn-edit/not-found`. A case counts as turned red when it did not fail before and
-  fails after, so a case without an expected value that now gives a variable the decision no
-  longer reads counts too, as the decisions gate would fail it. designIQ local's lines
+  the cases are updated too. An accept of a case the change does not turn red is
+  `dmn-edit/not-failing`, of a case the decision does not have (or of any case when it keeps none,
+  or its test file does not read, which the refusal says) `dmn-edit/not-found`. A case counts as
+  turned red when it did not fail before and fails after, so a case without an expected value that
+  now gives a variable the decision no longer reads counts too, as the decisions gate would fail
+  it. designIQ local's lines
   (`apps/local/src/domain/decision-behaviour.ts`): a summary; what moves the cases (the variables no
   stored case gives or the decision no longer reads, a result shape that moves under a stored
   expected value); a line per case that turns red (its first two failures, cut at 120) or green, 20
@@ -825,11 +826,27 @@ accept   failing*[case names]
   test file that does not read is one fixed line. A refusal's message stays within 3,200 bytes
   (`REFUSAL_BYTES`, so its answer fits local's 4,096): the host's lines, each cut at 400
   characters, that do not fit are counted from the last one up, which is why the lines that say
-  why come first. DMN has no layout mode yet, so `layout_model` on a decision says it has none. The engine
-  runs inline (G9 is the worker PR's): K13's gated attempts on a 7.7 MB table measured 9.3 s for a
-  title, 18.2 s for a rule and a cell, 20.2 s for an input column and 1.8 s for a refused cell on
-  this Linux VM, and the behaviour diff adds two model graphs (0.8 s each there) and the suite's
-  runs.
+  why come first. DMN has no layout mode yet, so `layout_model` on a decision says it has none.
+  The engine runs inline (G9 is the worker PR's): K13's gated attempts on a 7.7 MB table measured
+  9.3 s for a title, 18.2 s for a rule and a cell, 20.2 s for an input column and 1.8 s for a
+  refused cell on this Linux VM.
+- **As built (PR 10), the behaviour diff's cost:** the diff is the host's
+  (`apps/local/src/application/decisions.ts`, `decisionBehaviour`) and runs on the server's thread,
+  outside the `ChangeRunner` seam, so the worker PR does not take it off that thread. It reads each
+  text's decision view once (a model graph, 0.6 s near the cap), the one after the change first,
+  and runs every stored case on both texts; @designiq/decisions' engine parses every FEEL text it
+  evaluates, each time, so a case on the 14,000-rule K13 table took 0.5 s per text (7 cases 8.75 s
+  in all, 50 cases 60 s, before the budget below). The review round found the first version read a
+  third model graph and ran unbounded, up to `MAX_ATTEMPTS` times. Now it has a budget
+  (`BEHAVIOUR_BUDGET`, 800,000): the stored cases times what one case's run weighs (1,000, plus
+  the characters of FEEL it may read and 4 per text), of both texts, or of one when the change
+  left the text as it was. Over it no case runs, and the change is refused
+  `dmn-edit/tests-too-large`, its dry run too, never saved unchecked (E10). Near the cap the text
+  after the change alone exceeds it, so the text before it is never read. K13 times the step
+  (`apps/local/test/decision-behaviour.test.ts`, a bound of 4 s through `kitBoundOn`): near the cap
+  1.3 s (refused), 7 cases on 1,188 rules at the budget 1.4 s, 3 cases on 28 rules of 500 strings
+  each at the budget 1.2 s, at a load of 16 on the 12-core VM. Running the step in the worker's
+  task, where its budget could grow, is a later PR's.
 - **Ids** are a new scheme in the example file's style (inferred, not its convention): the file
   itself does not follow one rule. `Rule_key_account`'s annotation starts "Key accounts are
   approved up to" (`credit-limit-check.dmn:61-62`), so a slug of its first words would be

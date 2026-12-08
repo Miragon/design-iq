@@ -10,7 +10,10 @@
  * for every case the change turns red, which the caller sends only after the
  * user's yes; nothing here ever writes an expected value. A change that turns
  * more than MAX_ACCEPT cases red offers no op: a person makes it. An accepted
- * case stays red: the report's `tests` lines say so, after the host's.
+ * case stays red: the report's `tests` lines say so, after the host's. A host
+ * that cannot run the cases within its budget says so (`unrun` "budget"), and
+ * the change is refused `tests-too-large`, its dry run too, never saved
+ * unchecked.
  *
  * `accept` names a case by its name (trimmed) or by its number, 1 for the test
  * file's first case. Names are free text and may repeat: a name two cases share
@@ -219,6 +222,21 @@ function tooMany(notation: string, diff: BehaviourDiff, red: readonly number[]):
   );
 }
 
+/**
+ * The refusal of a change the host could not check: running the stored cases on the decision before and after
+ * it exceeds the host's budget. Never a save unchecked (E10): a person makes the change in the modeler.
+ */
+function tooLarge(notation: string, diff: BehaviourDiff): AppError {
+  const why = cut(diff.lines.join("; "), LINE_CAP * 2);
+  return refusal(
+    `${notation}-edit/tests-too-large`,
+    `the change was not checked against the decision's stored test cases, so nothing was written: ${why}. A ` +
+      "person makes this change in the decision modeler, whose checks run the cases.",
+    422,
+    {},
+  );
+}
+
 /** the gate's attempt, checked against the decision's stored test cases (see the header) */
 export async function behaviourStep(io: ModelEditIo, request: BehaviourRequest): Promise<Attempt<ChangeReport>> {
   const { notation, path, before, applied } = request;
@@ -226,6 +244,7 @@ export async function behaviourStep(io: ModelEditIo, request: BehaviourRequest):
   // nothing changed and nothing accepted: no case can move, the host is not asked
   if (applied.unchanged && accepted.length === 0) return applied;
   const diff = await io.behaviour?.(path, before, applied.unchanged ? before : applied.text);
+  if (diff?.unrun === "budget") throw tooLarge(notation, diff);
   const named = resolved(notation, accepted, diff);
   if (diff === undefined) return applied;
 

@@ -478,6 +478,17 @@ const SUBJECT: KitSubject = {
       ],
       behaviour: behaviourOf(),
     },
+    // a host whose budget the stored cases' runs exceed
+    "tests-too-large": {
+      on: CREDIT_CANON,
+      ops: RAISE,
+      behaviour: async () => ({
+        lines: ["the stored cases are more than one change may run"],
+        cases: CREDIT_CASES,
+        newlyFailing: [],
+        unrun: "budget",
+      }),
+    },
   },
 };
 
@@ -1903,6 +1914,33 @@ test("an accept when the decision's test file does not read says so", async () =
   );
   const plain = await loop(CREDIT, RAISE, unreadable).run;
   assert.ok(plain.ok && plain.written, "without accept the change saves, as no case ran");
+});
+
+test("tests-too-large: a host that cannot run the stored cases within its budget refuses the edit and its dry run, never saves unchecked", async () => {
+  const over: KitBehaviour = async () => ({
+    lines: ["7 stored test cases on this decision, before and after the change, are more than one change may run"],
+    cases: CREDIT_CASES,
+    newlyFailing: [],
+    unrun: "budget",
+  });
+  for (const [dryRun, ops] of [
+    [false, RAISE],
+    [true, RAISE],
+    [false, [...RAISE, { op: "accept", failing: [5] }]],
+  ] as const) {
+    const edit = loop(CREDIT, ops, over, { dryRun });
+    const e = await refusedWith(edit.run);
+    assert.equal(e.code, "dmn-edit/tests-too-large", `dry run ${dryRun}: refused`);
+    assert.equal(e.status, 422);
+    assert.equal(
+      e.message,
+      "the change was not checked against the decision's stored test cases, so nothing was written: 7 stored " +
+        "test cases on this decision, before and after the change, are more than one change may run. A person " +
+        "makes this change in the decision modeler, whose checks run the cases.",
+    );
+    assert.equal(edit.io.writes, 0);
+    assert.equal(edit.io.checks, 0);
+  }
 });
 
 test("the DMN engine loads no inferno and prints nothing on stdout, also through an edit", () => {

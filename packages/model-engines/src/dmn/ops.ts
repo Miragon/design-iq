@@ -228,5 +228,6 @@ export const CATALOG: OpCatalog = {
     "rule",
     "tests-would-fail",
     "not-failing",
+    "tests-too-large",
   ],
 };
