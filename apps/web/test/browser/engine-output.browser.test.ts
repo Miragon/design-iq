@@ -5,7 +5,9 @@
  * holds current) is imported into the Context Map renderer as designIQ mounts it, and its export
  * gives the same bytes back. So the canvas opens what the engine writes, and would write it the
  * same way: an engine's change and a person's later save in the modeler differ by their edits
- * only.
+ * only. The Team Topology engine's output (engine-out/team-topology/, PR 8b) takes the same trip
+ * into the Team Topology renderer; it catches an import or export normalization only, as the
+ * renderer has no seating function to compare the engine's seats with.
  *
  * The layouter check (PR 7a): every Value Chain the engine lays out
  * (packages/model-engines/test/fixtures/engine-out/value-chain/, which its layout test holds
@@ -27,6 +29,11 @@ import { MIRAGON_RENDERERS, type MiragonModeler } from "../../src/notations/mira
 /** the engines' output by notation: the spec id, and the files the kit writes for it */
 const ENGINE_OUT: Record<string, Record<string, string>> = {
   "context-map": import.meta.glob("../../../../packages/model-engines/test/fixtures/engine-out/context-map/*.cm.json", {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  }),
+  "team-topology": import.meta.glob("../../../../packages/model-engines/test/fixtures/engine-out/team-topology/*.tt", {
     query: "?raw",
     import: "default",
     eager: true,
