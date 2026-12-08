@@ -813,6 +813,43 @@ test("a requirement without an id: every op keeps the safety net's place ids, an
   }
 });
 
+test("remove takes the associations of a text annotation with the element; tidy and redraw route them again", async () => {
+  const out = await apply(
+    ANNOTATED,
+    [
+      { op: "remove", ids: ["Input_zone"], dropConditions: true },
+      { op: "remove", ids: ["zone"] },
+    ],
+    "warn",
+  );
+  assert.equal(
+    out.report.removed[1],
+    "decision zone, with 2 requirements (InputData_country -> zone, zone -> postage) and 1 association of a text annotation",
+  );
+  assert.ok(!out.text.includes("Association_zone") && !out.text.includes("Edge_association"), "association gone");
+  assert.ok(out.text.includes('dmnElementRef="Annotation_zone"'), "the annotation stays, with its shape");
+  assert.deepEqual(errors(out.text), []);
+  const tidy = await layout(
+    ANNOTATED.replace(
+      /(<dmndi:DMNShape id="Shape_zone" dmnElementRef="zone">\s*<dc:Bounds height="80" width="180") x="160" y="240"/,
+      '$1 x="320" y="100"',
+    ),
+    "tidy",
+  );
+  assert.ok(tidy.report.format?.includes("re-routed 1 association of a text annotation"), "tidy");
+  const redraw = await layout(ANNOTATED, "redraw");
+  assert.ok(redraw.report.format?.includes("redrew a text annotation below the diagram"), "redraw: the annotation");
+  assert.ok(redraw.report.format?.includes("re-routed 1 association of a text annotation"), "redraw: its association");
+  const zone = shapesOf(redraw.text).get("zone")!;
+  const end = /<dmndi:DMNEdge id="Edge_association"[\s\S]*?<\/dmndi:DMNEdge>/.exec(redraw.text)?.[0] ?? "";
+  const last = [...end.matchAll(/<di:waypoint x="([^"]*)" y="([^"]*)"/g)].at(-1)!;
+  const p = { x: Number(last[1]), y: Number(last[2]) };
+  assert.ok(
+    p.x >= zone.x && p.x <= zone.x + zone.width && p.y >= zone.y && p.y <= zone.y + zone.height,
+    "the association ends on zone where redraw put it",
+  );
+});
+
 // ── the behaviour step on a DRD op (PR 10) ──────────────────────────────────
 
 test("the change loop's behaviour step runs on a DRD op that changes what a decision reads", async () => {

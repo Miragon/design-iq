@@ -1577,8 +1577,18 @@ export class DmnBatch {
       .map((r) => ends(r.from, r.to))
       .join(", ");
     const more = all.length > 5 ? ` and ${all.length - 5} more` : "";
+    const parts = [
+      ...(all.length > 0 ? [`${plural(all.length, "requirement")} (${listed}${more})`] : []),
+      ...(associations.length === 0
+        ? []
+        : [
+            associations.length === 1
+              ? "1 association of a text annotation"
+              : `${associations.length} associations of text annotations`,
+          ]),
+    ];
     this.out.removed.push(
-      `${KIND_WORDS[entry.kind]} ${cut(entry.id)}${all.length > 0 ? `, with ${plural(all.length, "requirement")} (${listed}${more})` : ""}`,
+      `${KIND_WORDS[entry.kind]} ${cut(entry.id)}${parts.length > 0 ? `, with ${parts.join(" and ")}` : ""}`,
     );
     this.out.ids.removed.push(entry.id, ...all.flatMap((r) => (r.el.id ? [r.el.id] : [])));
   }
