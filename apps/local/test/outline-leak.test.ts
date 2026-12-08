@@ -627,12 +627,14 @@ test("a Team Topology interaction's mode shows only as one of the notation's thr
  */
 const ENGINE_EDITS: Readonly<Record<string, readonly Record<string, unknown>[]>> = {
   "context-map": [{ op: "set", id: "ctx_a", set: { name: "Orders renamed" } }],
+  board: [{ op: "set", id: "n_note", set: { text: "A renamed note" } }],
 };
 
 test("an edit and every layout of an engine notation's canary document answer without a canary, and outline cleanly", async () => {
   assert.deepEqual(Object.keys(ENGINE_EDITS).sort(), Object.keys(ENGINES).sort(), "an edit for every engine notation");
   const documents: Record<string, { path: string; build: (k: string[]) => string; n: number }> = {
     "context-map": { path: "maps/canary.cm.json", build: contextMapWithCanaries, n: 6 },
+    board: { path: "boards/canary.board", build: boardWithCanaries, n: 5 },
   };
   const engines: EditEngines = {
     bpmn: { run: () => Promise.reject(new Error("no BPMN here")) } as unknown as EditEngines["bpmn"],

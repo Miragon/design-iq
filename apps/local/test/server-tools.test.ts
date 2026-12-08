@@ -689,6 +689,94 @@ test("edit_model on a Context Map through the shipped engine: add, set, a dry ru
   assert.match(repair.text, /\btidy, redraw\b/, "layout_model repair: names the Context Map's modes");
 });
 
+test("edit_model on a board through the shipped engine: models of the repository, a group, an arrow, refusals, layouts", async () => {
+  const path = "processes/round-trip.board";
+  // a board saved with CRLF line endings, a canary in its meta
+  writeFileSync(join(content, path), BOARD_TEXT(hide()).replaceAll("\n", "\r\n"));
+
+  const add = await plugin.call("edit_model", {
+    path,
+    ops: [
+      { op: "group", ids: ["n_model"], name: "Order", as: "$order" },
+      { op: "add", kind: "model", file: DMN, in: "$order", as: "$decision" },
+      { op: "connect", source: "n_model", target: "$decision", label: "decides" },
+      { op: "add", kind: "model", file: "processes\\order-to-cash.storm", below: "$order" },
+    ],
+  });
+  assert.equal(add.isError, false, "add: answered");
+  const added = add.structured as {
+    written: boolean;
+    notation: string;
+    created: string[];
+    aliases: string[];
+    notes: string[];
+    drawing: string[];
+    baseVersion: string;
+  };
+  assert.equal(added.written, true, "add: saved");
+  assert.equal(added.notation, "board", "add: the notation");
+  assert.deepEqual(
+    added.created,
+    [
+      'group n_group_order "Order" around 1 node',
+      'model node n_credit_limit_check_dmn "processes/credit-limit-check.dmn"',
+      'arrow e_model_credit_limit_check_dmn: n_model -> n_credit_limit_check_dmn "decides"',
+      'model node n_order_to_cash_event_storming "processes/order-to-cash.storm"',
+    ],
+    "add: created",
+  );
+  assert.deepEqual(added.aliases, ["$order = n_group_order", "$decision = n_credit_limit_check_dmn"], "add: aliases");
+  assert.ok(
+    added.notes.includes('"processes\\order-to-cash.storm" resolved to processes/order-to-cash.storm'),
+    "add: a backslash path resolved to the listed model, in a note",
+  );
+  assert.ok(added.drawing.includes("put n_model into n_group_order, where it was"), "add: the member kept its place");
+  assert.equal(added.baseVersion, baseVersionOf(disk(path)), "add: the new version is the disk's");
+  assert.ok(!disk(path).includes("\r"), "add: a board is written as its codec writes it, with LF");
+  assert.match(disk(path), /"extra":/, "add: a key the board's meta holds survives");
+  const shown = await outline(plugin, path, { kind: "find", text: "credit" });
+  assert.match(shown.text, /n_credit_limit_check_dmn/, "add: the outline shows it");
+
+  const before = disk(path);
+  const dry = await plugin.call("edit_model", {
+    path,
+    ops: [{ op: "add", kind: "note", text: "Ask finance", near: "n_note", set: { color: "amber" } }],
+    dryRun: true,
+  });
+  const dryOut = dry.structured as { written: boolean; dryRun: boolean; wouldSave: boolean; created: string[] };
+  assert.deepEqual([dryOut.written, dryOut.dryRun, dryOut.wouldSave], [false, true, true], "dry run: not written");
+  assert.deepEqual(dryOut.created, ['note n_note_ask_finance "Ask finance"'], "dry run: the same report as an edit");
+  assert.equal(disk(path), before, "dry run: the file is unchanged");
+
+  // the repository's models come from the store: a file that is none, a board, a Markdown document
+  for (const [file, code, says] of [
+    ["processes/order-to-csh.bpmn", "board-edit/not-a-model", /candidates: processes\/order-to-cash\.bpmn/],
+    [BOARD, "board-edit/nested-board", /a board cannot be shown on a board/],
+    [GUIDE, "board-edit/cannot-show", /a board cannot show/],
+  ] as const) {
+    const refused = await plugin.call("edit_model", { path, ops: [{ op: "add", kind: "model", file }] });
+    assert.equal(refused.structured?.code, code, `${file}: ${code}`);
+    assert.match(refused.text, says, `${file}: what it says`);
+  }
+  const cycle = await plugin.call("edit_model", {
+    path,
+    ops: [{ op: "move", ids: ["n_group_order"], in: "n_group_order" }],
+  });
+  assert.equal(cycle.structured?.code, "board-edit/group-cycle", "a group into itself: group-cycle");
+  const image = await plugin.call("edit_model", { path, ops: [{ op: "add", kind: "image", file: "images/a.png" }] });
+  assert.equal(image.structured?.code, "board-edit/unsupported", "an image: unsupported");
+  assert.equal(disk(path), before, "refused ops: the file is unchanged");
+
+  for (const mode of ["tidy", "repair"]) {
+    const laid = await plugin.call("layout_model", { path, mode });
+    assert.equal(laid.isError, false, `layout_model ${mode}: answered`);
+    assert.equal(laid.structured?.notation, "board", `layout_model ${mode}: the notation`);
+  }
+  const redraw = await plugin.call("layout_model", { path, mode: "redraw" });
+  assert.equal(redraw.structured?.code, "layout-model/mode", "layout_model redraw: no board mode (E22)");
+  assert.match(redraw.text, /\btidy, repair\b/, "layout_model redraw: names the board's modes");
+});
+
 test("edit_model: a warning the change adds keeps the id of the element the change created, on a dry run too", async () => {
   const path = "processes/created-ids.bpmn";
   writeFileSync(join(content, path), bpmnProcess("created-ids", "Created ids"));
@@ -887,7 +975,7 @@ test("edit_model, describe_operations and layout_model through an injected engin
   }
 });
 
-test("describe_operations: the BPMN and Context Map operations; notations without an engine say what to use", async () => {
+test("describe_operations: the BPMN, Context Map and board operations; notations without an engine say what to use", async () => {
   const bpmn = await plugin.call("describe_operations", { notation: "bpmn" });
   assert.equal(bpmn.structured?.engine, true, "bpmn: an engine");
   assert.match(bpmn.text, /^add\s+kind\*/m, "bpmn: the ops table");
@@ -896,7 +984,6 @@ test("describe_operations: the BPMN and Context Map operations; notations withou
   for (const [notation, points] of [
     ["wardley", /edit_text/],
     ["dmn", /simulate_decision/],
-    ["board", /text editor/],
   ] as const) {
     const answer = await plugin.call("describe_operations", { notation });
     assert.equal(answer.structured?.engine, false, `${notation}: no engine yet`);
@@ -908,6 +995,12 @@ test("describe_operations: the BPMN and Context Map operations; notations withou
   assert.match(cm.text, /^connect\s+pattern\*/m, "context-map: the ops table");
   assert.match(cm.text, /context-map-edit\/rule/, "context-map: its refusal codes");
   assert.ok(!/edit_process|get_process_outline|layout_process/.test(cm.text), "context-map: local tool words");
+  const board = await plugin.call("describe_operations", { notation: "board" });
+  assert.equal(board.structured?.engine, true, "board: an engine");
+  assert.deepEqual(board.structured?.layoutModes, ["tidy", "repair"], "board: its layout modes, no redraw (E22)");
+  assert.match(board.text, /^group\s+ids\*/m, "board: the ops table");
+  assert.match(board.text, /board-edit\/nested-board/, "board: its refusal codes");
+  assert.ok(!/text editor/.test(board.text), "board: no longer only a text editor's");
 });
 
 // ── DMN ─────────────────────────────────────────────────────────────────────
