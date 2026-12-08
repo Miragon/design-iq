@@ -20,7 +20,7 @@ import {
 import { EngineRefusal, type RefusalDetails } from "../core/contract.ts";
 import { cut, opAt, whole } from "../kit/report.ts";
 
-/** who a finding is the doing of: the op that touched its relationship last, and that op's verb */
+/** who a finding is the doing of: the op that caused it (apply.ts, MapBatch.rules), and that op's verb */
 export interface Attribution {
   op(finding: SemanticFinding): number;
   verb(op: number): string;

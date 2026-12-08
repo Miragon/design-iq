@@ -76,6 +76,14 @@ function setOptional<T extends object, K extends keyof T>(target: T, key: K, val
 
 const unique = <T>(list: readonly T[]): T[] => [...new Set(list)];
 
+/** the rules the schema model files as errors on a relationship's id, pair or ends: its connect's doing */
+const MADE_RULES: ReadonlySet<string> = new Set([
+  "unique-ids",
+  "one-relationship-per-pair",
+  "endpoints-on-map",
+  "no-self-relationship",
+]);
+
 /** a context's or a relationship's field, by the op's key ("technology" is the file's implementationTechnology) */
 const FIELD: Readonly<Record<string, string>> = { name: "label", technology: "implementationTechnology" };
 const fieldOf = (key: string): string => FIELD[key] ?? key;
@@ -87,8 +95,12 @@ export class MapBatch implements AddressSpace<Named> {
   readonly #elements = new Map<string, Element>();
   readonly #fresh = new Set<string>();
   readonly #requests: PlaceRequest[] = [];
-  /** the last op that touched an element: a rule finding is that op's doing */
+  /** the last op that changed a context: a finding on a relationship no op made or changed is that op's doing */
   readonly #touched = new Map<string, number>();
+  /** the op that made a relationship (its connect): a finding on its pair or its ends is that op's doing */
+  readonly #made = new Map<string, number>();
+  /** the last op that set a relationship's pattern or roles (its connect included): a role finding is its doing */
+  readonly #roled = new Map<string, number>();
   readonly #verbs: string[] = [];
   readonly out: BatchResult = {
     created: [],
@@ -315,7 +327,8 @@ export class MapBatch implements AddressSpace<Named> {
     }
     this.doc.relationships.push(r);
     this.#elements.set(id, { kind: "relationship", id, r });
-    this.#touch(op, id);
+    this.#made.set(id, op.index);
+    this.#roled.set(id, op.index);
     this.#alias(op, id);
     this.out.created.push(`${pattern} relationship ${cut(id)}: ${endsWords(r)}`);
     this.out.ids.created.push(id);
@@ -341,7 +354,10 @@ export class MapBatch implements AddressSpace<Named> {
     const parts: string[] = [];
     const setKeys: string[] = [];
     const removed: string[] = [];
+    /** whether the op changed the relationship's pattern or roles, the fields its role rules look at */
+    let roled = false;
     if (e.kind === "relationship" && typeof set.pattern === "string" && set.pattern !== e.r.pattern) {
+      roled = true;
       const was = e.r.pattern;
       e.r.pattern = set.pattern as RelationshipPattern;
       const dropped = sanitize(e.r, e.r.pattern);
@@ -356,6 +372,7 @@ export class MapBatch implements AddressSpace<Named> {
         if (before === JSON.stringify(list)) continue;
         if (list.length === 0) delete target[field];
         else target[field] = list;
+        roled = true;
         parts.push(`${key === "upstreamRoles" ? "upstream" : "downstream"} roles ${list.join(", ") || "none"}`);
         continue;
       }
@@ -376,11 +393,13 @@ export class MapBatch implements AddressSpace<Named> {
       if (target[field] === undefined) continue;
       delete target[field];
       removed.push(key);
+      if (key === "upstreamRoles" || key === "downstreamRoles") roled = true;
     }
     if (setKeys.length > 0) parts.push(`set ${setKeys.join(", ")}`);
     if (removed.length > 0) parts.push(`removed ${removed.join(", ")}`);
     if (parts.length === 0) return;
-    this.#touch(op, e.id);
+    if (e.kind === "context") this.#touch(op, e.id);
+    else if (roled) this.#roled.set(e.id, op.index);
     this.out.changed.push(
       `${e.kind === "context" ? "context" : `${e.r.pattern} relationship`} ${cut(e.id)}: ${parts.join("; ")}`,
     );
@@ -401,8 +420,8 @@ export class MapBatch implements AddressSpace<Named> {
   #reverse(op: ParsedOp): void {
     const r = this.#relationship(op.value.id as string, op, "reverse takes a relationship");
     if (r.from === r.to) return;
+    // the ends swap, the roles stay: no rule the schema model files as an error looks at which end is which
     [r.from, r.to] = [r.to, r.from];
-    this.#touch(op, r.id);
     this.out.changed.push(
       `${r.pattern} relationship ${cut(r.id)}: ${endsWords(r)} (ends swapped${isSymmetricPattern(r.pattern) ? "" : ", roles as stored"})`,
     );
@@ -490,15 +509,25 @@ export class MapBatch implements AddressSpace<Named> {
     this.out.format.push(...placeAll(this.doc, requests, this.#fresh));
   }
 
-  /** the rules around the batch: the warning lines it adds, or its rule refusal */
+  /**
+   * The rules around the batch: the warning lines it adds, or its rule refusal,
+   * which names the op that caused the finding: a finding on a relationship's
+   * pair, ends or id is its connect's doing, a role finding the last op that set
+   * its pattern or roles (a label, a description or a reverse changes none of
+   * what the rules look at); a relationship no op made or changed points to the
+   * last op on one of its contexts, a finding without one to the batch's last op.
+   */
   rules(before: ValidationReport, passes?: Attribution["passes"]): void {
     const last = Math.max(0, this.#verbs.length - 1);
     const attribution: Attribution = {
       op: (f: SemanticFinding) => {
-        if (f.relationshipId === undefined) return last;
-        const direct = this.#touched.get(f.relationshipId);
-        if (direct !== undefined) return direct;
-        const r = this.doc.relationships.find((x) => x.id === f.relationshipId);
+        const id = f.relationshipId;
+        if (id === undefined) return last;
+        const made = this.#made.get(id);
+        const roled = this.#roled.get(id);
+        const cause = MADE_RULES.has(f.rule) ? (made ?? roled) : (roled ?? made);
+        if (cause !== undefined) return cause;
+        const r = this.doc.relationships.find((x) => x.id === id);
         return (r && (this.#touched.get(r.to) ?? this.#touched.get(r.from))) ?? last;
       },
       verb: (op) => this.#verbs[op] ?? "batch",

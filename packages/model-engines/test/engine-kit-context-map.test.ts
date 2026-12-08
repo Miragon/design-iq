@@ -417,6 +417,77 @@ test("every rule the schema model files as an error refuses, whatever lint says;
   ]);
 });
 
+test("a rule refusal names the op that caused it: the connect for a pair, the last role change for a role", async () => {
+  const cases: [string, Ops, RegExp][] = [
+    [
+      "a later label set after a connect with CF",
+      [
+        {
+          op: "connect",
+          pattern: "customer-supplier",
+          upstream: "ctx_auth",
+          downstream: "ctx_schedule",
+          set: { downstreamRoles: ["CF"] },
+          as: "$r",
+        },
+        { op: "set", id: "$r", set: { label: "sessions" } },
+      ],
+      /^op 0 \(connect\): customer-vs-conformist: /,
+    ],
+    [
+      "a later description set after a second relationship on a pair",
+      [
+        { op: "connect", pattern: "upstream-downstream", upstream: "ctx_cfp", downstream: "ctx_submission", as: "$r" },
+        { op: "title", name: "Conference" },
+        { op: "set", id: "$r", set: { description: "proposals" } },
+      ],
+      /^op 0 \(connect\): one-relationship-per-pair: /,
+    ],
+    [
+      "a role set between two label sets",
+      [
+        { op: "connect", pattern: "customer-supplier", upstream: "ctx_auth", downstream: "ctx_schedule", as: "$r" },
+        { op: "set", id: "$r", set: { label: "sessions" } },
+        { op: "set", id: "$r", set: { downstreamRoles: ["CF"] } },
+        { op: "set", id: "$r", set: { technology: "REST" } },
+      ],
+      /^op 2 \(set\): customer-vs-conformist: /,
+    ],
+    [
+      "a role set, then a reverse and a label set",
+      [
+        { op: "connect", pattern: "customer-supplier", upstream: "ctx_auth", downstream: "ctx_schedule", as: "$r" },
+        { op: "set", id: "$r", set: { upstreamRoles: ["OHS"] } },
+        { op: "reverse", id: "$r" },
+        { op: "set", id: "$r", set: { label: "sessions" } },
+      ],
+      /^op 1 \(set\): generic-vs-custom-service: /,
+    ],
+    [
+      "a role added beside a stored one, then a description set",
+      [
+        {
+          op: "connect",
+          pattern: "upstream-downstream",
+          upstream: "ctx_auth",
+          downstream: "ctx_schedule",
+          set: { downstreamRoles: ["ACL"] },
+          as: "$r",
+        },
+        { op: "set", id: "$r", set: { downstreamRoles: ["ACL", "CF"] } },
+        { op: "set", id: "$r", set: { description: "sessions" } },
+      ],
+      /^op 1 \(set\): protect-or-conform: /,
+    ],
+  ];
+  for (const [what, ops, start] of cases) {
+    const e = await refusal(CONFERENCE, ops);
+    assert.equal(e.code, "context-map-edit/rule", `${what}: a rule refusal`);
+    assert.match(e.message, start, `${what}: the op that caused it`);
+    assert.doesNotMatch(e.message, /send instead/, `${what}: no op to send instead, as none would pass in its place`);
+  }
+});
+
 test("the rule split follows the schema model: each of its errors refuses, each of its warnings is a line", () => {
   const base: CmDocument = parsed(
     map(
