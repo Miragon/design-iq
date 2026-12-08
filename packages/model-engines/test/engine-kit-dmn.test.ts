@@ -31,10 +31,10 @@ import { checkModel } from "@miragon/design-iq-validator";
 import { DmnModdle } from "dmn-moddle";
 
 import * as decisionFixtures from "../../decisions/test/fixtures.ts";
-import { addedFindings, analysisOf } from "../src/dmn/analysis.ts";
+import { addedFindings, analysisOf, findingWords } from "../src/dmn/analysis.ts";
 import { dmnEngine, runBatch } from "../src/dmn/engine.ts";
-import { readDmn, writeDmn } from "../src/dmn/read.ts";
-import { type Applied, type GateTask } from "../src/index.ts";
+import { readBack, readDmn, writeDmn } from "../src/dmn/read.ts";
+import { type Applied, EngineRefusal, type GateTask } from "../src/index.ts";
 import {
   type Box,
   gate,
@@ -1227,6 +1227,73 @@ test("the engine reads back what it writes: a text dmn-moddle reads with warning
   const doc = await readDmn(CREDIT_CANON);
   assert.equal(await writeDmn(doc.root), CREDIT_CANON);
   assert.ok(rootElement);
+  await readBack(CREDIT_CANON);
+  // an id twice, an element the schema has no place for, no DMN at all: an engine bug, refused whatever lint says
+  for (const [name, text] of [
+    ["an id twice", CREDIT_CANON.replace('<rule id="Rule_small_order">', '<rule id="Rule_key_account">')],
+    ["an unknown element", CREDIT_CANON.replace("<decisionTable ", "<decisionTabel />\n    <decisionTable ")],
+    ["no XML", "just text"],
+  ] as const) {
+    assert.notEqual(text, CREDIT_CANON, name);
+    await assert.rejects(
+      readBack(text),
+      (e: unknown) =>
+        e instanceof EngineRefusal &&
+        e.code === "unexpected-change" &&
+        e.category === "internal" &&
+        e.message === "the engine wrote a DMN text the decision modeler would not read whole; nothing was written",
+      name,
+    );
+  }
+});
+
+test("an output column's removal checks what the hit policy needs of the columns left", async () => {
+  // PRIORITY ranks by the output columns' allowed values; Output_b is the one column that has any
+  const text = await tableWith(
+    `<input id="Input_1" label="A"><inputExpression id="InputExpression_1" typeRef="number"><text>a</text></inputExpression></input>
+      <output id="Output_a" name="a" typeRef="string" />
+      <output id="Output_b" name="b" typeRef="string"><outputValues id="OutputValues_b"><text>"x","y"</text></outputValues></output>`,
+    `<rule id="Rule_1"><inputEntry id="UnaryTests_1"><text>1</text></inputEntry><outputEntry id="LiteralExpression_1a"><text>"p"</text></outputEntry><outputEntry id="LiteralExpression_1b"><text>"x"</text></outputEntry></rule>`,
+  );
+  const priority = text.replace('hitPolicy="FIRST"', 'hitPolicy="PRIORITY"');
+  assert.notEqual(priority, text);
+  const e = await refusal(priority, [{ op: "remove", ids: ["Output_b"] }]);
+  assert.equal(e.code, "dmn-edit/hit-policy");
+  assert.equal(
+    e.message,
+    "op 0 (remove): decision kit: hit policy PRIORITY ranks the rules by the allowed values of the output columns, and no output column has any",
+  );
+  // under FIRST nothing ranks by them: the column goes
+  const out = await applied(text, [{ op: "remove", ids: ["Output_b"] }]);
+  assert.deepEqual(out.report.removed, ["output Output_b of decision kit"]);
+});
+
+test("a finding names a second element only by an id of the decision view, whatever else its message quotes", () => {
+  const view = tableView("FIRST", 1, [
+    { when: ['"a"'], then: ['"x"'] },
+    { when: ['"a"'], then: ['"y"'] },
+  ]);
+  const stray = canary();
+  for (const [code, message, line] of [
+    [
+      "duplicate-rule",
+      `rule 'Rule_1' tests exactly the same inputs as '${stray}' and as 'Rule_0'`,
+      "rule Rule_1 of decision d tests exactly the same inputs as the earlier Rule_0 (duplicate-rule)",
+    ],
+    [
+      "rule-shadowed",
+      `rule 'Rule_1' is unreachable: '${stray}', the earlier 'Rule_0', matches whenever it does`,
+      "rule Rule_1 of decision d can never fire: the earlier Rule_0 matches whenever it does (rule-shadowed)",
+    ],
+    [
+      "duplicate-rule",
+      `rule 'Rule_1' tests exactly the same inputs as '${stray}'`,
+      "rule Rule_1 of decision d tests exactly the same inputs as an earlier rule (duplicate-rule)",
+    ],
+  ] as const) {
+    const words = findingWords({ severity: "WARN", code, message, decision: "d", rule: "Rule_1" }, view);
+    assert.equal(words.line, line, message);
+  }
 });
 
 /** a decision view of one table: `inputs` input columns, one output, the rules given */
