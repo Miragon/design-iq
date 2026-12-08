@@ -69,10 +69,14 @@ test("apps/web's @miragon/context-maps-cml writes CML from the schema model its 
   );
 });
 
-/** the schema models an engine of @designiq/model-engines reads and writes its notation with, and their renderers */
+/**
+ * the schema models an engine of @designiq/model-engines reads and writes its notation with, their renderers,
+ * and whether the schema model resolves a zod the engines must share (the board's takes none)
+ */
 const ENGINE_SCHEMA_MODELS = [
-  ["@miragon/context-maps-renderer", "@miragon/context-maps-schema-model"],
-  ["@miragon/value-chain-renderer", "@miragon/value-chain-schema-model"],
+  ["@miragon/context-maps-renderer", "@miragon/context-maps-schema-model", true],
+  ["@miragon/value-chain-renderer", "@miragon/value-chain-schema-model", true],
+  ["@miragon/board-renderer", "@miragon/board-schema-model", false],
 ] as const;
 
 /** the zod a schema model's snapshot resolves, as the lockfile has it */
@@ -84,11 +88,12 @@ function zodOf(schemaModel: string, version: string): string {
   return zod;
 }
 
-for (const [renderer, schemaModel] of ENGINE_SCHEMA_MODELS) {
-  test(`the model engines pin the ${schemaModel} that apps/web's ${renderer} draws with, and its zod`, () => {
+for (const [renderer, schemaModel, withZod] of ENGINE_SCHEMA_MODELS) {
+  test(`the model engines pin the ${schemaModel} that apps/web's ${renderer} draws with${withZod ? ", and its zod" : ""}`, () => {
     const version = schemaModelOf(renderer, schemaModel);
     assert.equal(engines.dependencies[schemaModel], version, `@designiq/model-engines pins ${schemaModel} exactly`);
-    assert.equal(engines.dependencies.zod, zodOf(schemaModel, version), "@designiq/model-engines pins its zod");
+    if (withZod)
+      assert.equal(engines.dependencies.zod, zodOf(schemaModel, version), "@designiq/model-engines pins its zod");
   });
 }
 
