@@ -143,6 +143,13 @@ function removeFrom(list: VcRoute[], route: VcRoute): void {
   if (i >= 0) list.splice(i, 1);
 }
 
+/** `list` without the routes in `gone`, in place and in its order: one pass however many go */
+function keep(list: VcRoute[], gone: ReadonlySet<VcRoute>): void {
+  let kept = 0;
+  for (const r of list) if (!gone.has(r)) list[kept++] = r;
+  list.length = kept;
+}
+
 /**
  * The connections of a batch by their type and their two ends, each list in the
  * canvas's order (by id): whether a pair has a connection of a type is one look,
@@ -494,15 +501,33 @@ export class ChainBatch implements AddressSpace<Named> {
   }
 
   #unlink(route: VcRoute, line: string): void {
-    this.#routes.delete(route.id);
-    this.#records.delete(route.id);
-    this.#pairs.delete(route);
-    removeFrom(route.source.outgoing, route);
-    removeFrom(route.target.incoming, route);
-    if (route.type === "hierarchy") this.#raked.add(route.source);
-    this.named.add(route.id);
-    this.out.removed.push(line);
-    this.out.ids.removed.push(route.id);
+    this.#unlinkAll([[route, line]]);
+  }
+
+  /**
+   * connections gone at once, each with its line, in their order: every list of
+   * a shape they leave is filtered once, so a step loses thousands of
+   * connections in one pass, not in a splice each
+   */
+  #unlinkAll(gone: readonly (readonly [VcRoute, string])[]): void {
+    if (gone.length === 0) return;
+    const routes = new Set<VcRoute>();
+    const sources = new Set<VcShape>();
+    const targets = new Set<VcShape>();
+    for (const [route, line] of gone) {
+      this.#routes.delete(route.id);
+      this.#records.delete(route.id);
+      this.#pairs.delete(route);
+      if (route.type === "hierarchy") this.#raked.add(route.source);
+      this.named.add(route.id);
+      this.out.removed.push(line);
+      this.out.ids.removed.push(route.id);
+      routes.add(route);
+      sources.add(route.source);
+      targets.add(route.target);
+    }
+    for (const s of sources) keep(s.outgoing, routes);
+    for (const t of targets) keep(t.incoming, routes);
     this.#dirty = true;
   }
 
@@ -567,10 +592,13 @@ export class ChainBatch implements AddressSpace<Named> {
     const other = (r: VcRoute, end: VcShape): VcShape => (r.source === end ? r.target : r.source);
     const assignments = (e: VcShape): VcRoute[] =>
       [...e.outgoing, ...e.incoming].filter((r) => r.type === "assignment");
+    // each org unit judged once: one assigned to thousands of the steps is not read again for each of them
+    const judged = new Set<VcShape>();
     for (const st of steps) {
       for (const r of assignments(st)) {
         const o = other(r, st);
-        if (o.type !== "orgUnit" || inGroup.has(o)) continue;
+        if (o.type !== "orgUnit" || judged.has(o)) continue;
+        judged.add(o);
         if (assignments(o).every((q) => inGroup.has(other(q, o)))) {
           inGroup.add(o);
           orgs.push(o);
@@ -590,9 +618,12 @@ export class ChainBatch implements AddressSpace<Named> {
     const replaced = outs.map(
       (o) => [o, this.#existing("sequence", n, o.target) ?? this.#link(at, "sequence", n, o.target)] as const,
     );
-    for (const [o, r] of replaced) {
-      this.#unlink(o, `sequence ${cut(o.id)}: ${this.#ends(o)}, replaced by ${cut(first.id)} and ${cut(r.id)}`);
-    }
+    this.#unlinkAll(
+      replaced.map(
+        ([o, r]) =>
+          [o, `sequence ${cut(o.id)}: ${this.#ends(o)}, replaced by ${cut(first.id)} and ${cut(r.id)}`] as const,
+      ),
+    );
     this.#adopt(at, n, this.#parentsOf(x));
   }
 
@@ -606,19 +637,25 @@ export class ChainBatch implements AddressSpace<Named> {
       (i) => [i, this.#existing("sequence", i.source, n) ?? this.#link(at, "sequence", i.source, n)] as const,
     );
     const last = this.#existing("sequence", n, y) ?? this.#link(at, "sequence", n, y);
-    for (const [i, r] of replaced) {
-      this.#unlink(i, `sequence ${cut(i.id)}: ${this.#ends(i)}, replaced by ${cut(r.id)} and ${cut(last.id)}`);
-    }
+    this.#unlinkAll(
+      replaced.map(
+        ([i, r]) =>
+          [i, `sequence ${cut(i.id)}: ${this.#ends(i)}, replaced by ${cut(r.id)} and ${cut(last.id)}`] as const,
+      ),
+    );
     this.#adopt(at, n, this.#parentsOf(y));
   }
 
   /** `s` under exactly `parents`: hierarchy connections from others removed, from new ones made */
   #adopt(at: At, s: VcShape, parents: readonly VcShape[], why = ""): void {
-    for (const r of s.incoming.filter((q) => q.type === "hierarchy")) {
-      if (!parents.includes(r.source)) this.#unlink(r, `hierarchy ${cut(r.id)}: ${this.#ends(r)}${why}`);
-    }
+    const wanted = new Set(parents);
+    this.#unlinkAll(
+      s.incoming
+        .filter((r) => r.type === "hierarchy" && !wanted.has(r.source))
+        .map((r) => [r, `hierarchy ${cut(r.id)}: ${this.#ends(r)}${why}`] as const),
+    );
     for (const p of parents) {
-      if (!s.incoming.some((r) => r.type === "hierarchy" && r.source === p)) this.#link(at, "hierarchy", p, s);
+      if (this.#existing("hierarchy", p, s) === undefined) this.#link(at, "hierarchy", p, s);
     }
   }
 
@@ -652,10 +689,11 @@ export class ChainBatch implements AddressSpace<Named> {
         bridges.push([p, q]);
       }
     }
-    for (const r of goes) {
-      if (this.#routes.get(r.id) === r)
-        this.#unlink(r, `sequence ${cut(r.id)}: ${this.#ends(r)}, as ${cut(s.id)} moves`);
-    }
+    this.#unlinkAll(
+      [...goes]
+        .filter((r) => this.#routes.get(r.id) === r)
+        .map((r) => [r, `sequence ${cut(r.id)}: ${this.#ends(r)}, as ${cut(s.id)} moves`] as const),
+    );
     for (const [p, q] of bridges) this.#link(at, "sequence", p, q, `, bridging ${cut(s.id)}`);
   }
 
@@ -1137,7 +1175,7 @@ export class ChainBatch implements AddressSpace<Named> {
     this.out.removed.push(`${kindWords(s.type)} ${cut(s.id)} ${quoted(this.#nameOf(s.id) ?? "")}`);
     this.out.ids.removed.push(s.id);
     const routes = [...new Set([...s.outgoing, ...s.incoming])].sort(byId);
-    for (const r of routes) this.#unlink(r, `${r.type} ${cut(r.id)}, with ${cut(s.id)}`);
+    this.#unlinkAll(routes.map((r) => [r, `${r.type} ${cut(r.id)}, with ${cut(s.id)}`] as const));
     this.#shapes.delete(s.id);
     this.#records.delete(s.id);
     this.#raked.delete(s);

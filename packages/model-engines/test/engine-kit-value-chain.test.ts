@@ -267,6 +267,46 @@ const MANY_OPS: Ops = Array.from({ length: 100 }, (_, i) => ({
   after: largeId("step", 0),
 }));
 
+/**
+ * step-hub with as many others on one side as fit near the cap (about 16,000):
+ * `out` its successors, `in` its predecessors, `orgs` org units assigned to it,
+ * `kids` its sub-steps, all in a grid right of it and below. What a splice next
+ * to a large fan replaces, what a redraw lays out under one step, what a rake
+ * under one parent draws.
+ */
+function fan(kind: "out" | "in" | "orgs" | "kids"): string {
+  const build = (n: number): string => {
+    const elements: DiagramElement[] = [step("step-hub", 40, 40)];
+    const connections: ChainConnection[] = [];
+    for (let i = 0; i < n; i++) {
+      const x = 300 + (i % 100) * 220;
+      const y = 140 + Math.floor(i / 100) * 100;
+      const id = largeId(kind === "orgs" ? "org" : "step", i);
+      elements.push(kind === "orgs" ? org(id, x, y) : step(id, x, y));
+      connections.push(
+        kind === "out"
+          ? conn(largeId("seq", i), "sequence", "step-hub", id)
+          : kind === "in"
+            ? conn(largeId("seq", i), "sequence", id, "step-hub")
+            : kind === "orgs"
+              ? conn(largeId("assign", i), "assignment", "step-hub", id)
+              : conn(largeId("hier", i), "hierarchy", "step-hub", id),
+      );
+    }
+    return chain(elements, connections, "Fan");
+  };
+  const SAMPLE = 1_000;
+  const perElement = Buffer.byteLength(build(SAMPLE), "utf8") / SAMPLE;
+  return build(Math.floor((KIT_MAX_DOC_BYTES * 0.93) / perElement));
+}
+
+const FANS = new Map<string, string>();
+const fanOf = (kind: "out" | "in" | "orgs" | "kids"): string => {
+  let text = FANS.get(kind);
+  if (text === undefined) FANS.set(kind, (text = fan(kind)));
+  return text;
+};
+
 const SUBJECT: KitSubject = {
   engine: valueChainEngine,
   path: PATH,
@@ -338,11 +378,12 @@ const SUBJECT: KitSubject = {
     },
   },
   // K13 (docs/local-designiq-phase-2.md G9): one gated attempt that pushes nearly every element of the large
-  // chain right and routes their connections anew, the costliest op. PR 7a set the Value Chain's bound at 4 s
-  // (kitBoundOn: 10 s on windows-latest), so that a loaded run does not fail on it; PR 7b keeps it: on the VM
-  // it was built on, this attempt, a move before the first step and redraw took 1.5 to 1.9 s alone and up to
-  // 2.6 s with the package's other test files beside them. The test "K13 timings" below prints the figures
-  // against G9's 2 s.
+  // chain right and routes their connections anew. PR 7a set the Value Chain's bound at 4 s (kitBoundOn: 10 s
+  // on windows-latest), so that a loaded run does not fail on it; PR 7b keeps it: on the VM it was built on,
+  // the costliest attempts near the cap ("K13 timings" below: this one, a move before the first step, redraw,
+  // a splice next to a fan of 16,000 sequences, three in one batch, a rake of 16,000 sub-steps drawn anew, a
+  // redraw of 16,000 org units under one step) took 1.5 to 2.1 s alone and up to 2.6 s with the package's
+  // other test files beside them. "K13 timings" prints the figures against G9's 2 s.
   large: { text: largeChain, ops: LARGE_OPS, boundMs: 4_000 },
   provoke: {
     usage: { on: SMALL, ops: [{ op: "add", kind: "step", name: "Placed", x: 10 }] },
@@ -1074,26 +1115,60 @@ test("layout modes: tidy, redraw and repair, and nothing else", async () => {
 const G9_MS = kitBoundOn(KIT_BOUND_MS);
 
 test("K13 timings: one gated attempt near the cap for each costly op, and redraw", async (t) => {
-  // tidy and repair print theirs in value-chain-layout.test.ts, the move budget in its own test below; the
-  // cheap ops (a title, an org unit, a connect) cost the read, the write and the gate, which these include
-  const big = largeChain();
-  const bytes = Buffer.byteLength(big, "utf8");
-  assert.ok(bytes > KIT_MAX_DOC_BYTES * 0.9 && bytes <= KIT_MAX_DOC_BYTES, `near the cap: ${bytes} bytes`);
-  const tasks: [string, GateTask][] = [
-    ["a step after the first (nearly every element pushed, its routes drawn)", { kind: "apply", ops: LARGE_OPS }],
+  // tidy and repair print theirs in value-chain-layout.test.ts, the move budget and the bridge cap in their own
+  // tests below; the cheap ops (a title, an org unit, a connect) cost the read, the write and the gate, which
+  // these include
+  const after = (anchor: string, name: string): Record<string, unknown> => ({
+    op: "add",
+    kind: "step",
+    name,
+    after: anchor,
+  });
+  const tasks: [string, () => string, GateTask][] = [
+    [
+      "a step after the first (nearly every element pushed, its routes drawn)",
+      largeChain,
+      { kind: "apply", ops: LARGE_OPS },
+    ],
     [
       "a step removed with bridge (its gap checked against every element)",
+      largeChain,
       { kind: "apply", ops: [{ op: "remove", ids: [largeId("step", 1)], bridge: true }] },
     ],
     [
       "a step moved before the first (a re-splice and a push)",
+      largeChain,
       { kind: "apply", ops: [{ op: "move", ids: [largeId("step", 3)], before: largeId("step", 0) }] },
     ],
-    ["redraw", { kind: "layout", mode: "redraw" }],
+    ["redraw", largeChain, { kind: "layout", mode: "redraw" }],
+    [
+      "a step after a step with a successor fan (each of its sequences replaced)",
+      () => fanOf("out"),
+      { kind: "apply", ops: [after("step-hub", "Fan")] },
+    ],
+    [
+      "three steps after it, one after another, in one batch (the fan replaced three times)",
+      () => fanOf("out"),
+      { kind: "apply", ops: [after("step-hub", "Fan 1"), after("step-fan-1", "Fan 2"), after("step-fan-2", "Fan 3")] },
+    ],
+    [
+      "a step before a step with a predecessor fan",
+      () => fanOf("in"),
+      { kind: "apply", ops: [{ op: "add", kind: "step", name: "Fan", before: "step-hub" }] },
+    ],
+    [
+      "a sub-step under a step with a sub-step fan (its whole rake drawn anew)",
+      () => fanOf("kids"),
+      { kind: "apply", ops: [{ op: "add", kind: "step", name: "Fan", under: "step-hub" }] },
+    ],
+    ["redraw of a step with an org unit fan", () => fanOf("orgs"), { kind: "layout", mode: "redraw" }],
   ];
   const bound = kitBoundOn(SUBJECT.large.boundMs!);
   const slow: string[] = [];
-  for (const [what, task] of tasks) {
+  for (const [what, text, task] of tasks) {
+    const big = text();
+    const bytes = Buffer.byteLength(big, "utf8");
+    assert.ok(bytes > KIT_MAX_DOC_BYTES * 0.9 && bytes <= KIT_MAX_DOC_BYTES, `${what}: near the cap, ${bytes} bytes`);
     const started = performance.now();
     let answer = "answered";
     try {
