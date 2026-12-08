@@ -18,7 +18,9 @@
  *   nothing the engine places or lays out goes past them.
  * - The hard rule: no line or refusal carries a coordinate, a canary, or an id
  *   the outline cuts beyond what it shows.
- * - K13: the layouts and one placement on a topology near 8 MB, timed.
+ * - K13: on topologies near 8 MB, each gated and timed: a placement with E19's
+ *   widening and a push, a refusal that searches its hint, tidy and repair with
+ *   work in every block, redraw drawing a whole topology and refusing one.
  *
  * A failing assertion names the fixture, the request or the id, never a canary.
  */
@@ -63,7 +65,7 @@ import {
   type PlaceRequest,
 } from "../src/team-topology/place.ts";
 import { readTopology, writeChanged } from "../src/team-topology/read.ts";
-import { KIT_FILE_SYNTAX, KIT_MAX_DOC_BYTES, KIT_WORDS } from "./engine-kit.ts";
+import { KIT_FILE_SYNTAX, KIT_MAX_DOC_BYTES, KIT_WORDS, kitBoundOn } from "./engine-kit.ts";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 const WEB = "../../../apps/web/test/browser/fixtures/team-topology/";
@@ -1501,172 +1503,264 @@ test("the hard rule on every line the placement writes: pushes, widening, pair-e
 
 // ── K13 ─────────────────────────────────────────────────────────────────────
 
+/** the blocks in a row of the large topology: more columns than rows, so it reads as columns, as a new file does */
+const LARGE_PER_ROW = 400;
+
+/** that a large text lies near the cap: within 10 % of it, never past it */
+function nearTheCap(what: string, text: string): void {
+  const bytes = Buffer.byteLength(text, "utf8");
+  assert.ok(bytes > KIT_MAX_DOC_BYTES * 0.9 && bytes <= KIT_MAX_DOC_BYTES, `${what}: the text lies near the cap`);
+}
+
+/** `build(n)` for the largest n (blocks, or words of a description) that keeps the text under 95 % of the cap */
+function filled(build: (n: number) => string): string {
+  const unit = Buffer.byteLength(build(2), "utf8") - Buffer.byteLength(build(1), "utf8");
+  return build(1 + Math.floor((KIT_MAX_DOC_BYTES * 0.95 - Buffer.byteLength(build(1), "utf8")) / unit));
+}
+
+const largeDoc = (): TtDocument & { nodes: unknown[]; interactions: unknown[]; annotations: unknown[] } => ({
+  version: 3,
+  title: "Large",
+  nodes: [],
+  interactions: [],
+  flows: [],
+  annotations: [],
+});
+
 /**
- * A topology near KIT_MAX_DOC_BYTES: rows of blocks, each two columns over a
- * platform, an enabling team left and a complicated-subsystem team right, four
- * seated interactions and a note; the last block of the first row has room on
- * its right, where a new column goes.
+ * A topology near KIT_MAX_DOC_BYTES in columns: rows of LARGE_PER_ROW blocks,
+ * each two stream-aligned columns over a platform, an enabling team left and a
+ * complicated-subsystem team right, four seated interactions and a note right
+ * of the platform. The last block of the first row has room on its right, where
+ * a new column goes. `drift`: `overlap` drags every complicated-subsystem team
+ * 10 onto the column beside it (a tidy separates all of them), `offSeat` moves
+ * every x-as-a-service under a second column 4 off its seat (a repair re-seats
+ * all of them).
  */
-function large(): string {
-  const block = (r: number, c: number) => {
+function large(drift: { overlap?: boolean; offSeat?: boolean } = {}): string {
+  const block = (doc: ReturnType<typeof largeDoc>, r: number, c: number): void => {
     const ox = c * 1600;
     const oy = r * 700;
     const id = (s: string) => `${s}_${r}_${c}`;
-    return {
-      nodes: [
-        {
-          id: id("team_d"),
-          type: "stream-aligned",
-          label: `Discovery ${r} ${c}`,
-          position: { x: ox + 240, y: oy + 202 },
-          size: { width: 240, height: 96 },
-          description: "Owns search and browsing end to end.",
-        },
-        {
-          id: id("team_c"),
-          type: "stream-aligned",
-          label: `Checkout ${r} ${c}`,
-          position: { x: ox + 560, y: oy + 202 },
-          size: { width: 240, height: 96 },
-          description: "Owns the checkout journey end to end.",
-        },
-        {
-          id: id("team_f"),
-          type: "complicated-subsystem",
-          label: `Fraud ${r} ${c}`,
-          position: { x: ox + 860, y: oy + 175 },
-          size: { width: 170, height: 150 },
-        },
-        {
-          id: id("team_p"),
-          type: "platform",
-          label: `Platform ${r} ${c}`,
-          position: { x: ox + 240, y: oy + 352 },
-          size: { width: 560, height: 110 },
-        },
-        {
-          id: id("team_t"),
-          type: "enabling",
-          label: `Testing ${r} ${c}`,
-          position: { x: ox + 60, y: oy + 150 },
-          size: { width: 120, height: 200 },
-        },
-      ],
-      interactions: [
-        {
-          id: id("int_cf"),
-          mode: "collaboration",
-          position: { x: ox + 774, y: oy + 214 },
-          size: { width: 112, height: 72 },
-        },
-        {
-          id: id("int_pc"),
-          mode: "x-as-a-service",
-          position: { x: ox + 636, y: oy + 286 },
-          size: { width: 88, height: 78 },
-        },
-        {
-          id: id("int_pd"),
-          mode: "x-as-a-service",
-          position: { x: ox + 316, y: oy + 286 },
-          size: { width: 88, height: 78 },
-        },
-        {
-          id: id("int_td"),
-          mode: "facilitating",
-          position: { x: ox + 168, y: oy + 208 },
-          size: { width: 84, height: 84 },
-        },
-      ],
-      annotations: [
-        {
-          id: id("ann"),
-          text: "Collaboration until the rules are stable",
-          position: { x: ox + 830, y: oy + 500 },
-          size: { width: 200, height: 64 },
-          attachedTo: id("int_cf"),
-        },
-      ],
-    };
+    const at = (x: number, y: number, width: number, height: number) => ({
+      position: { x: ox + x, y: oy + y },
+      size: { width, height },
+    });
+    const stream = (s: string, label: string, x: number) => ({
+      id: id(s),
+      type: "stream-aligned",
+      label: `${label} ${r} ${c}`,
+      ...at(x, 202, 240, 96),
+      description: `Owns ${label.toLowerCase()} end to end.`,
+    });
+    doc.nodes.push(
+      stream("team_d", "Discovery", 240),
+      stream("team_c", "Checkout", 560),
+      {
+        id: id("team_f"),
+        type: "complicated-subsystem",
+        label: `Fraud ${r} ${c}`,
+        ...at(drift.overlap ? 790 : 860, 175, 170, 150),
+      },
+      { id: id("team_p"), type: "platform", label: `Platform ${r} ${c}`, ...at(240, 352, 560, 110) },
+      { id: id("team_t"), type: "enabling", label: `Testing ${r} ${c}`, ...at(60, 150, 120, 200) },
+    );
+    doc.interactions.push(
+      { id: id("int_cf"), mode: "collaboration", ...at(774, 214, 112, 72) },
+      { id: id("int_pc"), mode: "x-as-a-service", ...at(drift.offSeat ? 640 : 636, 286, 88, 78) },
+      { id: id("int_pd"), mode: "x-as-a-service", ...at(316, 286, 88, 78) },
+      { id: id("int_td"), mode: "facilitating", ...at(168, 208, 84, 84) },
+    );
+    doc.annotations.push({
+      id: id("ann"),
+      text: "Collaboration until the rules are stable",
+      ...at(830, 350, 200, 64),
+      attachedTo: id("int_cf"),
+    });
   };
-  const build = (n: number): string => {
-    const doc = {
-      version: 3,
-      title: "Large",
-      nodes: [] as unknown[],
-      interactions: [] as unknown[],
-      flows: [],
-      annotations: [] as unknown[],
-    };
-    const columns = 40;
-    for (let i = 0; i < n; i++) {
-      const b = block(Math.floor(i / columns), i % columns);
-      doc.nodes.push(...b.nodes);
-      doc.interactions.push(...b.interactions);
-      doc.annotations.push(...b.annotations);
-    }
-    return serializeDocument(doc as TtDocument);
-  };
-  const unit = Buffer.byteLength(build(2), "utf8") - Buffer.byteLength(build(1), "utf8");
-  const n = Math.floor((KIT_MAX_DOC_BYTES * 0.95 - Buffer.byteLength(build(0), "utf8")) / unit);
-  return build(n);
+  return filled((n) => {
+    const doc = largeDoc();
+    for (let i = 0; i < n; i++) block(doc, Math.floor(i / LARGE_PER_ROW), i % LARGE_PER_ROW);
+    return serializeDocument(doc);
+  });
 }
 
-/** K13's placement, gated as the operations will be: the next column of the first row and an x-as-a-service to it */
-const placing: ModelEngine = {
-  ...teamTopologyEngine,
-  apply: async (text: string, _ops: readonly unknown[], _ctx: EngineContext): Promise<EngineOutput> => {
-    const { doc } = readTopology(text);
-    doc.nodes.push(freshTeam("team_new", "stream-aligned", "New"));
-    doc.interactions.push(freshInteraction("int_new", "x-as-a-service"));
-    const format = placeAll(
-      doc,
-      [
-        { kind: "add", id: "team_new", op: 0 },
-        { kind: "connect", id: "int_new", op: 1, ends: ["team_p_0_39", "team_new"] },
-      ],
-      { fresh: new Set(["team_new", "int_new"]) },
-    );
-    const out = writeChanged(doc);
-    return {
-      text: out,
-      unchanged: false,
-      report: { created: ["team_new", "int_new"], changed: [], removed: [], notes: [], format },
-      ids: { created: ["team_new", "int_new"], changed: [], removed: [] },
-    };
-  },
-};
-
-test("K13 timings: the layouts and one placement on a topology near 8 MB, each gated", async (t) => {
-  const text = large();
-  const bytes = Buffer.byteLength(text, "utf8");
-  assert.ok(bytes > KIT_MAX_DOC_BYTES * 0.9 && bytes <= KIT_MAX_DOC_BYTES, "the text lies near the cap");
-  // the bound of PR 3 (engine-kit-context-map.test.ts): 2 s, about twice the slowest runner's time there
-  const bound = 2_000;
-  const tasks: [string, GateTask, ModelEngine][] = [
-    ["tidy", { kind: "layout", mode: "tidy" }, teamTopologyEngine],
-    ["repair", { kind: "layout", mode: "repair" }, teamTopologyEngine],
-    ["redraw", { kind: "layout", mode: "redraw" }, teamTopologyEngine],
-    ["a column and an x-as-a-service (placement and E19)", { kind: "apply", ops: [] }, placing],
-  ];
-  for (const [what, task, engine] of tasks) {
-    const started = performance.now();
-    try {
-      const out = await gatedApply(text, {
-        notation: "team-topology",
-        engine,
-        runner: new InlineRunner({ "team-topology": engine }),
-        task,
-        path: "kit/large.tt",
-        lint: "warn",
-        words: KIT_WORDS,
+/**
+ * A topology near KIT_MAX_DOC_BYTES that redraw draws whole inside the bounds:
+ * one row of blocks, each two stream-aligned columns over their platform with
+ * an x-as-a-service to each and a note; the descriptions bring it near the cap.
+ */
+function drawable(): string {
+  const BLOCKS = 1_000;
+  return filled((words) => {
+    const doc = largeDoc();
+    const description = "Owns its stream of change end to end. ".repeat(words);
+    for (let c = 0; c < BLOCKS; c++) {
+      const at = (x: number, y: number, width: number, height: number) => ({
+        position: { x: c * 960 + x, y },
+        size: { width, height },
       });
-      if (engine === placing) assert.equal(out.unchanged, false, `${what}: it changed the large text`);
-    } catch (e) {
-      assert.ok(e instanceof AppError && e.status < 500, `${what}: answered or refused, never an engine bug`);
+      doc.nodes.push(
+        { id: `team_d_${c}`, type: "stream-aligned", label: `Discovery ${c}`, ...at(240, 202, 240, 96), description },
+        { id: `team_c_${c}`, type: "stream-aligned", label: `Checkout ${c}`, ...at(560, 202, 240, 96), description },
+        { id: `team_p_${c}`, type: "platform", label: `Platform ${c}`, ...at(240, 352, 560, 110), description },
+      );
+      doc.interactions.push(
+        { id: `int_pc_${c}`, mode: "x-as-a-service", ...at(636, 286, 88, 78) },
+        { id: `int_pd_${c}`, mode: "x-as-a-service", ...at(316, 286, 88, 78) },
+      );
+      doc.annotations.push({
+        id: `ann_${c}`,
+        text: "Self-service until the API is stable",
+        ...at(830, 350, 200, 64),
+        attachedTo: `int_pc_${c}`,
+      });
     }
+    return serializeDocument(doc);
+  });
+}
+
+/** an engine that applies a placement batch as the operations will: `fresh` added at their default size, then the pass */
+function placing(fresh: readonly Fresh[], requests: readonly PlaceRequest[]): ModelEngine {
+  return {
+    ...teamTopologyEngine,
+    apply: async (text: string, _ops: readonly unknown[], _ctx: EngineContext): Promise<EngineOutput> => {
+      const { doc } = readTopology(text);
+      const ids: string[] = [];
+      for (const f of fresh) {
+        if ("team" in f) doc.nodes.push(freshTeam(f.team, f.type, f.label ?? f.team));
+        else if ("interaction" in f) doc.interactions.push(freshInteraction(f.interaction, f.mode));
+        else assert.fail("K13 places teams and interactions");
+        ids.push("team" in f ? f.team : f.interaction);
+      }
+      const format = placeAll(doc, requests, { fresh: new Set(ids) });
+      return {
+        text: writeChanged(doc),
+        unchanged: false,
+        report: { created: ids, changed: [], removed: [], notes: [], format },
+        ids: { created: ids, changed: [], removed: [] },
+      };
+    },
+  };
+}
+
+/** one line of the format for each of the `blocks` blocks of a large topology, with that block's ids */
+function everyBlock(format: readonly string[] | undefined, blocks: number, line: (block: string) => string): void {
+  assert.equal(format?.length, blocks, "a line for every block");
+  const seen = new Set<string>();
+  for (const l of format ?? []) {
+    const block = /_(\d+_\d+)\b/.exec(l)?.[1];
+    assert.ok(block !== undefined && !seen.has(block), "each line names a block of its own");
+    seen.add(block);
+    assert.equal(l, line(block), "the block's line");
+  }
+}
+
+/**
+ * K13's bound (docs/local-designiq-phase-2.md G9), with the kit's factor for
+ * windows-latest (kitBoundOn). PR 3 set 2 s from the Context Map's slowest CI
+ * runner, about twice its time. A Team Topology attempt does more on a text of
+ * that size: the schema model's parse, and the ends of the interactions read
+ * by the engine, the validator and the safety net. With the whole suite
+ * running, its slowest attempt took 1,503 ms on the machine this was written
+ * on, where the Context Map's took 928 ms; 2 s would leave a loaded run there
+ * no room. The bound is about twice that time.
+ */
+const K13_BOUND_MS = 3_000;
+
+test("K13 timings: a placement, a refusal that tries every hint, and the layouts on topologies near 8 MB, each gated", async (t) => {
+  const text = large();
+  const overlapping = large({ overlap: true });
+  const offSeat = large({ offSeat: true });
+  const whole = drawable();
+  for (const [what, x] of [
+    ["large", text],
+    ["overlapping", overlapping],
+    ["off seat", offSeat],
+    ["drawable", whole],
+  ] as const)
+    nearTheCap(what, x);
+  const blocks = parsed(text).nodes.length / 5;
+  const last = `${LARGE_PER_ROW - 1}`;
+  const timed = async <T>(what: string, run: () => Promise<T>): Promise<T> => {
+    const started = performance.now();
+    const out = await run();
     const ms = Math.round(performance.now() - started);
     t.diagnostic(`K13 ${process.platform}: ${what}: ${ms} ms`);
+    const bound = kitBoundOn(K13_BOUND_MS);
     assert.ok(ms < bound, `${what}: ${ms} ms, the bound is ${bound} ms`);
-  }
+    return out;
+  };
+  const gated = (on: string, task: GateTask, engine: ModelEngine = teamTopologyEngine) =>
+    gatedApply(on, {
+      notation: "team-topology",
+      engine,
+      runner: new InlineRunner({ "team-topology": engine }),
+      task,
+      path: "kit/large.tt",
+      lint: "warn",
+      words: KIT_WORDS,
+    });
+
+  // the next column of the first row, and an x-as-a-service to it from the platform below, which widens (E19 (a))
+  const column = placing(
+    [
+      { team: "team_new", type: "stream-aligned" },
+      { interaction: "int_new", mode: "x-as-a-service" },
+    ],
+    [
+      { kind: "add", id: "team_new", op: 0 },
+      { kind: "connect", id: "int_new", op: 1, ends: [`team_p_0_${last}`, "team_new"] },
+    ],
+  );
+  const placed = await timed("a new column and an x-as-a-service to it (placement, E19, a push)", () =>
+    gated(text, { kind: "apply", ops: [] }, column),
+  );
+  assert.equal(placed.unchanged, false, "the placement changed the text");
+  assert.deepEqual(placed.report.format, [
+    `placed team_new as the next column, right of team_f_0_${last}, the first slot that parts no seated pair`,
+    `widened team_p_0_${last} to reach team_new`,
+    `pushed ann_0_${last} below team_p_0_${last}`,
+    `seated int_new on team_new and team_p_0_${last}`,
+  ]);
+
+  // a connect the rules refuse: each hint tried in a fork of the pass; the eighth, the last, passes and is offered
+  const far = placing(
+    [
+      { team: "team_new", type: "stream-aligned" },
+      { interaction: "int_new", mode: "collaboration" },
+    ],
+    [
+      { kind: "add", id: "team_new", op: 0 },
+      { kind: "connect", id: "int_new", op: 1, ends: ["team_new", "team_d_0_0"] },
+    ],
+  );
+  const refusal = await timed("a not-facing refusal whose hint is the last of eight tried", () =>
+    refusalOf(() => gated(text, { kind: "apply", ops: [] }, far)),
+  );
+  assert.equal(refusal.code, "team-topology-edit/not-facing");
+  assert.deepEqual(refusal.details?.send, { op: "move", ids: ["team_new"], above: "team_d_0_0" });
+
+  const tidied = await timed("tidy, separating every block's overlap", () =>
+    gated(overlapping, { kind: "layout", mode: "tidy" }),
+  );
+  assert.equal(tidied.unchanged, false, "tidy changed the text");
+  everyBlock(tidied.report.format, blocks, (b) => `moved team_f_${b} right, off its overlap with team_c_${b}`);
+
+  const repaired = await timed("repair, re-seating every block's x-as-a-service", () =>
+    gated(offSeat, { kind: "layout", mode: "repair" }),
+  );
+  assert.equal(repaired.unchanged, false, "repair changed the text");
+  everyBlock(repaired.report.format, blocks, (b) => `re-seated int_pc_${b} on team_c_${b} and team_p_${b}`);
+
+  const redrawn = await timed("redraw, a topology it draws whole", () =>
+    gated(whole, { kind: "layout", mode: "redraw" }),
+  );
+  assert.equal(redrawn.unchanged, false, "redraw changed the text");
+
+  // the large topology's columns would reach past the bounds: redraw says so before it draws
+  const noRoom = await timed("redraw, a topology whose columns pass the bounds (no-room)", () =>
+    refusalOf(() => gated(text, { kind: "layout", mode: "redraw" })),
+  );
+  assert.equal(noRoom.code, "team-topology-edit/no-room");
 });
