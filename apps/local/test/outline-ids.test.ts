@@ -19,7 +19,10 @@
  * does not depend on a text's size). The engine kit's own subjects are built in
  * its test files, which run in their package: K16 holds the worker's graph ids
  * of each to the inline read there. The one case where the ids kept change on
- * purpose, an id that is no string, has its own test at the end.
+ * purpose, an id that is no string, has its own test at the end. An edit, a dry
+ * run, a tidy, a validate and two saves of a board over the threshold answer the
+ * same with the server's reader (a large text's ids read in a change worker) as
+ * with every text read here.
  *
  * Whether the server's own thread still reads a model graph during a change is
  * server-thread.test.ts's, on the server's CPU profile.
@@ -29,7 +32,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { test } from "node:test";
 
-import { InlineRunner } from "@designiq/model-engines";
+import { type GraphIds, graphIdsOf, InlineRunner } from "@designiq/model-engines";
 import { ENGINES } from "@designiq/model-engines/engines";
 import { WorkerRunner } from "@designiq/model-engines/node";
 import { byExtension, byId } from "@designiq/notations";
@@ -382,17 +385,20 @@ function board(n: number): string {
   return codec.encode({ elements, meta: { title: "Large", version: 1 } });
 }
 
-/** a reader that records what it is asked: here (inline) or off the thread */
-function recording(threshold: number) {
+/**
+ * A reader that records what it is asked: here (inline) or off the thread, where `read` reads (the worker's
+ * graphIds, or by default graphIdsOf here, what that worker runs)
+ */
+function recording(
+  threshold: number,
+  read: (path: string, text: string) => Promise<GraphIds | undefined> = async (path, text) => graphIdsOf(path, text),
+) {
   const inline: number[] = [];
   const offThread: number[] = [];
   const reader = idsReader(
     async (path, text) => {
       offThread.push(text.length);
-      const graph = extractModelGraph(path, text);
-      return (
-        graph && { notation: graph.notation, nodes: graph.nodes.map((n) => n.id), edges: graph.edges.map((e) => e.id) }
-      );
+      return read(path, text);
     },
     {
       threshold,
@@ -441,8 +447,8 @@ const ENGINES_HERE: EditEngines = {
 };
 
 /**
- * The same call in a fresh repository holding `files`, once with `reader` and once with the server's default: its
- * answer or its refusal, the repository's root and id in it made the same
+ * The same call in a fresh repository holding `files`, once with `reader` and once without one (every text read
+ * here): its answer or its refusal, the repository's root and id in it made the same
  */
 async function both<T>(
   files: Record<string, string>,
@@ -468,7 +474,7 @@ async function both<T>(
   };
 }
 
-test("edit_model, layout_model, validate and a save over the threshold: every outline id read goes to the reader", async () => {
+test("edit_model, layout_model, validate and a save over the threshold: every outline id read goes to the worker", async () => {
   const text = board(2_500);
   assert.ok(text.length > IDS_OFF_THREAD_CHARS, "the board lies over the threshold");
   const threshold = IDS_OFF_THREAD_CHARS;
@@ -511,16 +517,22 @@ test("edit_model, layout_model, validate and a save over the threshold: every ou
       },
     ],
   ];
-  for (const [what, call] of calls) {
-    const r = recording(threshold);
-    const { withReader, withDefault } = await both({ [BOARD]: text }, r.reader, call);
-    assert.deepStrictEqual(withReader, withDefault, `${what}: the same answer as with the server's default`);
-    assert.deepStrictEqual(
-      r.inline.filter((chars) => chars > threshold),
-      [],
-      `${what}: no large text read here`,
-    );
-    assert.ok(r.offThread.length > 0, `${what}: its outline ids came from the reader`);
+  // the server's reader: a large text's ids read in a change worker (src/server.ts), against every text read here
+  const worker = new WorkerRunner();
+  try {
+    for (const [what, call] of calls) {
+      const r = recording(threshold, (path, text) => worker.graphIds(path, text));
+      const { withReader, withDefault } = await both({ [BOARD]: text }, r.reader, call);
+      assert.deepStrictEqual(withReader, withDefault, `${what}: the same answer as with every text read here`);
+      assert.deepStrictEqual(
+        r.inline.filter((chars) => chars > threshold),
+        [],
+        `${what}: no large text read here`,
+      );
+      assert.ok(r.offThread.length > 0, `${what}: its outline ids came from the worker`);
+    }
+  } finally {
+    await worker.close();
   }
 });
 
