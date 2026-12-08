@@ -116,6 +116,18 @@ export const KIT_WORDS: ToolWords = {
 export const KIT_MAX_DOC_BYTES = 8_000_000;
 /** K13: one attempt near the cap (docs/local-designiq-phase-2.md, G9: proposed, fixed by the first engine) */
 export const KIT_BOUND_MS = 2_000;
+/**
+ * windows-latest runs these tests two to four times slower than ubuntu-latest and twice as slow
+ * from one run to the next: the Context Map engine's title attempt on the large map took 1,040 ms
+ * on PR 3's first run and 2,147 ms on PR 9a's. A timing bound there gets this factor; on Linux
+ * and macOS it holds as set (G9's 2 s for K13).
+ */
+export const KIT_SLOW_RUNNER_FACTOR = 2.5;
+
+/** the bound a timing test holds on `platform` (this runner's by default) */
+export function kitBoundOn(ms: number, platform: NodeJS.Platform = process.platform): number {
+  return platform === "win32" ? ms * KIT_SLOW_RUNNER_FACTOR : ms;
+}
 /** K9: a host cuts a line longer than this (apps/local/src/domain/answer.ts LINE_CAP) */
 export const KIT_LINE_CAP = 400;
 /** K14: the rendered catalog of a notation stays at most this long */
@@ -654,7 +666,7 @@ const K13: Check = async (s) => {
   const out = await gate(s, text, { kind: "apply", ops: s.large.ops }, "warn");
   const ms = performance.now() - started;
   assert.equal(out.unchanged, false, "K13: the operation changed the large text");
-  const bound = s.large.boundMs ?? KIT_BOUND_MS;
+  const bound = kitBoundOn(s.large.boundMs ?? KIT_BOUND_MS);
   assert.ok(ms < bound, `K13: one attempt near the cap took ${Math.round(ms)} ms, the bound is ${bound} ms`);
 };
 
