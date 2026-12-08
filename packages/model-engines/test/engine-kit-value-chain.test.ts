@@ -46,6 +46,7 @@ import {
   KIT,
   KIT_BOUND_MS,
   KIT_MAX_DOC_BYTES,
+  KIT_WORDS,
   kitBoundOn,
   type KitFixture,
   type KitSubject,
@@ -307,6 +308,17 @@ const fanOf = (kind: "out" | "in" | "orgs" | "kids"): string => {
   return text;
 };
 
+/** K17: a step right after Service, out of the chain: a move after Service splices it in where it stands */
+const UNCHAINED = await (async () => {
+  const ctx = { path: PATH, words: KIT_WORDS };
+  const added = await valueChainEngine.apply(
+    PORTER,
+    [{ op: "add", kind: "step", name: "X", after: "step-service" }],
+    ctx,
+  );
+  return (await valueChainEngine.apply(added.text, [{ op: "remove", ids: ["seq-service-x"] }], ctx)).text;
+})();
+
 const SUBJECT: KitSubject = {
   engine: valueChainEngine,
   path: PATH,
@@ -400,6 +412,13 @@ const SUBJECT: KitSubject = {
     "no-room": { on: AT_THE_BOUND, ops: [{ op: "add", kind: "step", name: "Past", after: "step-edge" }] },
     parse: { on: BROKEN, ops: [{ op: "title", name: "x" }] },
   },
+  moves: [
+    {
+      name: "a step out of its chain",
+      text: UNCHAINED,
+      batches: [[{ op: "move", ids: ["step-x"], after: "step-service" }]],
+    },
+  ],
 };
 
 for (const [name, check] of Object.entries(KIT)) {
@@ -621,6 +640,16 @@ test("move re-splices a step before another, with its sub-steps and org units; u
   const already = await apply(PORTER, [{ op: "move", ids: ["step-outbound"], after: "step-operations" }]);
   assert.equal(already.unchanged, true, "a step already after its neighbour stays");
   assert.deepEqual(already.report.notes, ["op 0 (move): step-outbound follows step-operations already; nothing moved"]);
+});
+
+test("a move that splices a step in where it stands says it stayed: no line says it moved", async () => {
+  // a step right after Service, out of the chain: a move after Service puts it in the chain where it is
+  const added = await apply(PORTER, [{ op: "add", kind: "step", name: "X", after: "step-service" }]);
+  const loose = await apply(added.text, [{ op: "remove", ids: ["seq-service-x"] }]);
+  const out = await apply(loose.text, [{ op: "move", ids: ["step-x"], after: "step-service" }]);
+  assert.deepEqual(out.report.created, ["sequence seq-service-x: step-service -> step-x"]);
+  assert.deepEqual(out.report.format, ["put step-x after step-service, where it was"]);
+  assert.deepEqual(boundsOf(out.text).get("step-x"), boundsOf(loose.text).get("step-x"), "where it was");
 });
 
 test("the rules: not-allowed, cycle, has-sub-steps and kind, each naming its op, with an op to send instead where one passes", async () => {

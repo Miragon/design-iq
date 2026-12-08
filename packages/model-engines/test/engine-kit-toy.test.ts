@@ -4,7 +4,9 @@
  * that is there to catch it (nondeterministic ids fail K4, an id a rename changes
  * fails K5, a context moved without a word fails K8, a parse refusal that
  * forwards the parser's message fails K10, a removed context's line that names a
- * value no outline shows fails K9 once a canaried text's own batch removes it).
+ * value no outline shows fails K9 once a canaried text's own batch removes it, a
+ * tidy that says it moved a context it left where it was, or changed a map it
+ * left as it was, fails K17).
  *
  * The toy edits a Context Map (docs/local-designiq-phase-2.md, 4.1, much reduced):
  * `title`, `add` a context (right of a neighbour or of the map), `set` its name,
@@ -112,6 +114,10 @@ interface Bugs {
   parseLeak?: boolean;
   /** K9: a removed context's line names its fill, a value no outline shows */
   removeLeak?: boolean;
+  /** K17: tidy says it moved every context, also one it left where it was */
+  idleMove?: boolean;
+  /** K17: tidy says it changed the map, also when it left every context where it was */
+  idleChange?: boolean;
 }
 
 const randomId = (): string => {
@@ -285,7 +291,7 @@ function toy(bugs: Bugs = {}): ModelEngine {
         ) {
           c.position.x += GAP;
         }
-        if (c.position.x !== before) format.push(`moved ${c.id} right, off an overlap`);
+        if (c.position.x !== before || bugs.idleMove) format.push(`moved ${c.id} right, off an overlap`);
         placed.push(c);
       }
     }
@@ -293,7 +299,13 @@ function toy(bugs: Bugs = {}): ModelEngine {
     return {
       text: out,
       unchanged: out === text,
-      report: { created: [], changed: [], removed: [], notes: [], ...(format.length > 0 ? { format } : {}) },
+      report: {
+        created: [],
+        changed: bugs.idleChange ? [`title "${doc.title}": tidied`] : [],
+        removed: [],
+        notes: [],
+        ...(format.length > 0 ? { format } : {}),
+      },
       ids: { created: [], changed: [], removed: [] },
     };
   };
@@ -498,7 +510,7 @@ test("K9 runs a canaried text's own batches: a leak only they provoke fails it",
   );
 });
 
-test("a toy with a bug fails the check there to catch it: K4, K5, K8 and K10", async () => {
+test("a toy with a bug fails the check there to catch it: K4, K5, K8, K10 and K17", async () => {
   await assert.rejects(KIT.K4!(subject(toy({ randomIds: true }))), /K4 example 0/, "random ids fail K4");
   await assert.rejects(
     KIT.K5!(subject(toy({ renameIds: true }))),
@@ -514,6 +526,16 @@ test("a toy with a bug fails the check there to catch it: K4, K5, K8 and K10", a
     KIT.K10!(subject(toy({ parseLeak: true }))),
     /K10 broken: a part of a canary in what the host shows/,
     "a parse refusal that forwards the parser's message fails K10",
+  );
+  await assert.rejects(
+    KIT.K17!(subject(toy({ idleMove: true }))),
+    /K17 tidy on .*: (an answer that changes nothing has no line of change|"moved ctx_\w+ right, off an overlap" names ctx_\w+, whose box did not change)/,
+    "a line for a context that stayed fails K17",
+  );
+  await assert.rejects(
+    KIT.K17!(subject(toy({ idleChange: true }))),
+    /K17 tidy on .*: an answer that changes nothing has no line of change/,
+    "a changed line in an answer that changes nothing fails K17",
   );
 });
 

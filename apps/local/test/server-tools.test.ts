@@ -862,9 +862,14 @@ test("edit_model on a Team Topology through the shipped engine: the N4 request, 
       /team_checkout sits above team_platform/,
     ],
     [
-      [{ op: "move", ids: ["team_fraud"], below: "team_platform" }],
+      [{ op: "move", ids: ["team_fraud"], leftOf: "team_test_automation" }],
       "team-topology-edit/pair-broken",
       /would part int_checkout_fraud from team_checkout and team_fraud/,
+    ],
+    [
+      [{ op: "move", ids: ["team_fraud"], below: "team_platform" }],
+      "team-topology-edit/no-room",
+      /ann_fraud_handover lies below team_platform, where team_fraud would go/,
     ],
     [[{ op: "add", kind: "enabling", name: "X", x: 10 }], "team-topology-edit/usage", /positions are computed/],
     [
@@ -907,6 +912,107 @@ test("edit_model on a Team Topology through the shipped engine: the N4 request, 
   const again = await plugin.call("layout_model", { path, mode: "redraw" });
   assert.equal(again.isError, false, "layout_model redraw again: answered");
   assert.equal(disk(path), redrawn, "layout_model redraw again: a redraw of the redraw changes nothing");
+});
+
+test("edit_model on a Team Topology: a move says only what it did (N4.3 after N4.1), refused in words where it cannot", async () => {
+  const path = "processes/moves.tt";
+  writeFileSync(join(content, path), fixture("packages/notations/test/fixtures/sample.tt"));
+  const n4 = await plugin.call("edit_model", {
+    path,
+    ops: [
+      { op: "add", kind: "stream-aligned", name: "Payments", as: "$payments" },
+      { op: "connect", mode: "x-as-a-service", provider: "team_platform", consumer: "$payments" },
+    ],
+  });
+  assert.equal(n4.structured?.written, true, "N4.1: saved");
+  const saved = disk(path);
+  const version = baseVersionOf(saved);
+  /** an answer's lines without the folder line that ends it */
+  const lines = (answer: ToolAnswer): string[] => {
+    const all = answer.text.split("\n");
+    assert.match(all.at(-1) ?? "", /^Folder: /, "the answer ends with its folder");
+    return all.slice(0, -1);
+  };
+  const tail = "; name another neighbour, or a person makes room in the Team Topology modeler";
+
+  for (const dryRun of [false, true]) {
+    const run = dryRun ? "a dry run" : "an edit";
+    // (a) Checkout lies right of Test Automation already, Discovery between them: refused, not moved 20 points
+    const right = await plugin.call("edit_model", {
+      path,
+      ops: [{ op: "move", ids: ["team_checkout"], rightOf: "team_test_automation" }],
+      dryRun,
+    });
+    assert.equal(right.isError, true, `${run} (a): refused`);
+    assert.equal(right.structured?.code, "team-topology-edit/no-room", `${run} (a): the code`);
+    assert.deepEqual(
+      lines(right),
+      [`op 0 (move): team_discovery lies right of team_test_automation, where team_checkout would go${tail}`],
+      `${run} (a): what it says`,
+    );
+    // (b) Test Automation lies left of Checkout already, Discovery between them: refused, no line beside "nothing changed"
+    const left = await plugin.call("edit_model", {
+      path,
+      ops: [{ op: "move", ids: ["team_test_automation"], leftOf: "team_checkout" }],
+      dryRun,
+    });
+    assert.equal(left.isError, true, `${run} (b): refused`);
+    assert.equal(left.structured?.code, "team-topology-edit/no-room", `${run} (b): the code`);
+    assert.deepEqual(
+      lines(left),
+      [`op 0 (move): team_discovery lies left of team_checkout, where team_test_automation would go${tail}`],
+      `${run} (b): what it says`,
+    );
+    // a move that leaves Discovery where it stands, next to Test Automation: it says only that nothing changed
+    const stays = await plugin.call("edit_model", {
+      path,
+      ops: [{ op: "move", ids: ["team_discovery"], rightOf: "team_test_automation" }],
+      dryRun,
+    });
+    assert.equal(stays.isError, false, `${run}: a move that changes nothing is answered`);
+    assert.deepEqual(
+      lines(stays),
+      [
+        dryRun
+          ? `Dry run on ${path} (Team Topology): dry run, nothing would change, baseVersion ${version}.`
+          : `Edited ${path} (Team Topology): nothing changed, nothing saved, baseVersion ${version}.`,
+      ],
+      `${run}: nothing changed, and no drawing line`,
+    );
+    assert.deepEqual((stays.structured as { drawing: string[] }).drawing, [], `${run}: no drawing line as data`);
+  }
+  assert.equal(disk(path), saved, "no move wrote anything");
+});
+
+test("edit_model on a DMN decision: a move that leaves the rows in their order says only that nothing moved", async () => {
+  const path = "processes/idle-move.dmn";
+  writeFileSync(join(content, path), disk(DMN));
+  const move = [{ op: "move", ids: ["Rule_small_order"], at: "last" }];
+  // the first move writes the decision in its canonical form, Small Order last
+  const first = await plugin.call("edit_model", { path, ops: move });
+  assert.equal(first.structured?.written, true, "the first move: saved");
+  const saved = disk(path);
+  const version = baseVersionOf(saved);
+  for (const dryRun of [false, true]) {
+    const run = dryRun ? "a dry run" : "an edit";
+    const again = await plugin.call("edit_model", { path, ops: move, dryRun });
+    assert.equal(again.isError, false, `${run}: answered`);
+    const all = again.text.split("\n");
+    assert.match(all.at(-1) ?? "", /^Folder: /, "the answer ends with its folder");
+    assert.deepEqual(
+      all.slice(0, -1),
+      [
+        dryRun
+          ? `Dry run on ${path} (DMN): dry run, nothing would change, baseVersion ${version}.`
+          : `Edited ${path} (DMN): nothing changed, nothing saved, baseVersion ${version}.`,
+        "notes:",
+        "- op 0 (move): rule Rule_small_order of decision credit-limit-check is row 5 of 5 already; nothing moved",
+      ],
+      `${run}: nothing changed, and no changed line beside it`,
+    );
+    assert.deepEqual((again.structured as { changed: string[] }).changed, [], `${run}: no changed line as data`);
+  }
+  assert.equal(disk(path), saved, "the second move wrote nothing");
 });
 
 test("edit_model on a Value Chain through the shipped engine: N3's step and org unit, a splice, refusals, every layout", async () => {

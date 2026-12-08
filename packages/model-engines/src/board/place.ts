@@ -4,9 +4,12 @@
  * board's top-level content, top-aligned, 80 away (the first one at the board's
  * origin); `in` a group takes the group's next cell, row by row (three a row,
  * from 32 in and 64 down, 32 apart); a neighbour hint puts the node beside its
- * neighbour, in the neighbour's group, 80 away and aligned with it, a taken slot
- * swept on by 40 (up for `above`, down otherwise), `near` taking the first side
- * free as it is, else the first a sweep frees (right, below, left, above). In a
+ * neighbour, in the neighbour's group, 80 away and aligned with it, a new node's
+ * taken slot swept on by 40 (up for `above`, down otherwise), `near` taking the
+ * first side free as it is, else the first a sweep frees (right, below, left,
+ * above). A move never sweeps past a neighbour (nextTo): past what lies there, the
+ * node would stand next to that instead, so a taken slot is no room, naming what
+ * lies there. In a
  * group a slot left of or above the group's padding is no room: a group grows to
  * the right and down only, to hold what it holds plus 32, and pushes the nodes
  * it grows into out of its way (right, or down), which may grow their own group
@@ -163,6 +166,28 @@ export function cellSlot(doc: BoardDoc, group: string, size: Size, except?: stri
   return { x: PAD.side, y: maxOf(members.map((m) => m.y + m.height)) + CELL_GAP, ...size };
 }
 
+/** the slot on `side` of `anchor`'s box, GAP away and aligned with it */
+function besideOf(a: Rect, size: Size, side: SideHint): Rect {
+  return side === "rightOf"
+    ? { x: a.x + a.width + GAP, y: a.y, ...size }
+    : side === "leftOf"
+      ? { x: a.x - GAP - size.width, y: a.y, ...size }
+      : side === "below"
+        ? { x: a.x, y: a.y + a.height + GAP, ...size }
+        : { x: a.x, y: a.y - GAP - size.height, ...size };
+}
+
+/**
+ * Whether a box in `parent`'s coordinates is a place for a node: inside the
+ * board's bounds, and in a group not in its padding on the left or on top (a
+ * group grows right and down only)
+ */
+function placeIn(doc: BoardDoc, parent: string | undefined): (r: Rect) => boolean {
+  const origin = originOf(doc, parent);
+  const group = parent !== undefined && doc.isGroup(parent);
+  return (r) => (!group || (r.x >= PAD.side && r.y >= PAD.top)) && insideAt(origin, r);
+}
+
 /**
  * A slot on `side` of `anchor` in the anchor's group, swept until free; a slot
  * past the board's bounds is taken. Undefined when no slot of TRIES is free.
@@ -174,29 +199,40 @@ export function sideSlot(
   side: SideHint,
   except?: string,
 ): { rect: Rect; swept: boolean } | undefined {
-  const a = doc.rect(anchor);
   const parent = doc.parentOf(anchor);
   const others = siblings(doc, parent, except);
-  const start: Rect =
-    side === "rightOf"
-      ? { x: a.x + a.width + GAP, y: a.y, ...size }
-      : side === "leftOf"
-        ? { x: a.x - GAP - size.width, y: a.y, ...size }
-        : side === "below"
-          ? { x: a.x, y: a.y + a.height + GAP, ...size }
-          : { x: a.x, y: a.y - GAP - size.height, ...size };
+  const start = besideOf(doc.rect(anchor), size, side);
   const dy = side === "above" ? -STEP : STEP;
-  // in a group, a slot in its padding on the left or on top is no room: a group grows right and down only
-  const inside = (r: Rect): boolean =>
-    parent === undefined || !doc.isGroup(parent) || (r.x >= PAD.side && r.y >= PAD.top);
-  const origin = originOf(doc, parent);
+  const fits = placeIn(doc, parent);
   for (let i = 0; i < TRIES; i++) {
     const rect = { ...start, y: start.y + i * dy };
-    if (inside(rect) && insideAt(origin, rect) && blocker(rect, others, MARGIN) === undefined) {
-      return { rect, swept: i > 0 };
-    }
+    if (fits(rect) && blocker(rect, others, MARGIN) === undefined) return { rect, swept: i > 0 };
   }
   return undefined;
+}
+
+/**
+ * A move's slot on `side` of `anchor` in the anchor's group: the one next to it
+ * as it is, never swept. Undefined where a node lies there (`taken` gets the ids,
+ * in id order), or where the slot is no place (past the bounds, in a group's
+ * padding: `taken` stays empty).
+ */
+export function nextTo(
+  doc: BoardDoc,
+  anchor: string,
+  size: Size,
+  side: SideHint,
+  except: string,
+  taken: string[],
+): { rect: Rect; swept: boolean } | undefined {
+  const parent = doc.parentOf(anchor);
+  const rect = besideOf(doc.rect(anchor), size, side);
+  if (!placeIn(doc, parent)(rect)) return undefined;
+  for (const id of doc.childrenOf(parent)) {
+    if (id !== except && overlaps(rect, doc.rect(id), MARGIN)) taken.push(id);
+  }
+  taken.sort((x, y) => (x < y ? -1 : x > y ? 1 : 0));
+  return taken.length === 0 ? { rect, swept: false } : undefined;
 }
 
 /**

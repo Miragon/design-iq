@@ -4,11 +4,16 @@
  * op order. A context with a hint goes 50 to that side of its neighbour, on its
  * centre line; one without goes right of its upstream (or its partner), the way
  * the modeler's autoPlace appends, else into the next free cell of the grid a CML
- * import lays out (3 columns, 320 by 220). A taken slot sweeps on by 30 (up for
- * `above`, down otherwise); `near` takes the first side free as it is, else the
- * first side a sweep frees (right, below, left, above). A hint that finds no room
- * in SWEEP_TRIES slots, or none inside the schema model's bounds, is `no-room`.
- * Nothing else moves: relationships store no geometry.
+ * import lays out (3 columns, 320 by 220). A new context's taken slot sweeps on by
+ * 30 (up for `above`, down otherwise); `near` takes the first side free as it is,
+ * else the first side a sweep frees (right, below, left, above). A hint that finds
+ * no room in SWEEP_TRIES slots, or none inside the schema model's bounds, is
+ * `no-room`. A move never sweeps: past what lies next to the neighbour, the
+ * context would stand next to that instead, so a taken slot is `no-room`, naming
+ * what lies there (`near`: no side free as it is). The contexts of one move line
+ * up, each next to the one before (apply.ts). A moved context that stands where
+ * its hint puts it changes nothing and gets no line. Nothing else moves:
+ * relationships store no geometry.
  *
  * And the two layout modes: `tidy` pushes overlapping contexts apart to the
  * right, in reading order, at most 50 moves a context; `redraw` lays the map out
@@ -28,6 +33,7 @@ import { EngineRefusal, type ToolWords } from "../core/contract.ts";
 import {
   beside,
   blocker,
+  overlaps,
   type Rect,
   type Side,
   SIDE_WORDS,
@@ -37,7 +43,7 @@ import {
   walkApart,
   within,
 } from "../kit/geometry.ts";
-import { cut, opAt, whole } from "../kit/report.ts";
+import { cut, idList, opAt, whole } from "../kit/report.ts";
 import type { Hint } from "./ops.ts";
 
 /** a new context's size: every subdomain type's default */
@@ -63,9 +69,12 @@ export interface PlaceRequest {
   readonly op: number;
   readonly verb: "add" | "move";
   readonly hint?: { readonly kind: Hint; readonly anchor: string };
-  /** the op skeleton a no-room refusal offers with another side */
-  readonly skeleton: Record<string, unknown>;
+  /** the op skeleton a no-room refusal offers with another side; none where no op of one context would do */
+  readonly skeleton?: Record<string, unknown>;
 }
+
+/** how many ids a refusal names of what lies in a slot before it counts the rest */
+const FEW = 3;
 
 const rectOf = (c: BoundedContext): Rect => ({ x: c.position.x, y: c.position.y, ...c.size });
 
@@ -74,6 +83,25 @@ const step = (side: Side): { dx: number; dy: number } => ({ dx: 0, dy: side === 
 /** a slot next to `anchor` on `side`, swept until free, inside the bounds */
 const slot = (anchor: Rect, size: Size, side: Side, others: readonly Rect[]) =>
   sweep(beside(anchor, size, side, GAP), others, step(side), MARGIN, BOUND);
+
+/**
+ * A move's slot: the one next to `anchor` on `side` as it is, never swept. Undefined
+ * where a context lies there (`taken` gets its ids, in id order) or the slot lies
+ * past the bounds (`taken` stays empty)
+ */
+function nextTo(
+  anchor: Rect,
+  size: Size,
+  side: Side,
+  others: readonly BoundedContext[],
+  taken: string[],
+): { rect: Rect; swept: boolean } | undefined {
+  const rect = beside(anchor, size, side, GAP);
+  if (!within(rect, BOUND)) return undefined;
+  for (const o of others) if (overlaps(rect, rectOf(o), MARGIN)) taken.push(o.id);
+  taken.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return taken.length === 0 ? { rect, swept: false } : undefined;
+}
 
 /** no free place on the whole map inside its bounds for a context of a request */
 const noRoomOnMap = (c: BoundedContext, request: PlaceRequest | undefined): EngineRefusal =>
@@ -97,8 +125,10 @@ export function placeAll(doc: CmDocument, requests: readonly PlaceRequest[], fre
   const format: string[] = [];
   const pending = new Map(requests.filter((r) => r.verb === "add").map((r) => [r.id, r]));
 
-  const obstacles = (except: string): Rect[] =>
-    doc.contexts.filter((c) => c.id !== except && !unplaced.has(c.id)).map(rectOf);
+  /** the contexts placed, but `except` */
+  const placed = (except: string): BoundedContext[] =>
+    doc.contexts.filter((c) => c.id !== except && !unplaced.has(c.id));
+  const obstacles = (except: string): Rect[] => placed(except).map(rectOf);
 
   const put = (c: BoundedContext, rect: Rect): void => {
     c.position = { x: rect.x, y: rect.y };
@@ -130,7 +160,7 @@ export function placeAll(doc: CmDocument, requests: readonly PlaceRequest[], fre
     format.push(`placed ${cut(c.id)} in the next free cell of the map's grid`);
   };
 
-  /** a request with a hint: next to its anchor, swept until free, else no-room */
+  /** a request with a hint: next to its anchor, a new context swept until free, else no-room */
   const placeHinted = (request: PlaceRequest, c: BoundedContext): void => {
     const { kind, anchor } = request.hint!;
     const a = byId.get(anchor);
@@ -148,11 +178,21 @@ export function placeAll(doc: CmDocument, requests: readonly PlaceRequest[], fre
       format.push(`placed ${cut(c.id)} in the next free cell of the map's grid; ${cut(anchor)} had no place yet`);
       return;
     }
-    const others = obstacles(c.id);
+    const others = placed(c.id);
+    const move = request.verb === "move";
     const swept = new Map<Side, ReturnType<typeof slot>>();
-    /** the slot on a side, swept until free (each side swept once) */
+    /** what lies next to the anchor on a side, where a move would go */
+    const lying = new Map<Side, string[]>();
+    /** the slot on a side: a new context's swept until free, a moved one's as it is (each side looked at once) */
     const on = (s: Side): ReturnType<typeof slot> => {
-      if (!swept.has(s)) swept.set(s, slot(rectOf(a), c.size, s, others));
+      if (!swept.has(s)) {
+        const taken: string[] = [];
+        swept.set(
+          s,
+          move ? nextTo(rectOf(a), c.size, s, others, taken) : slot(rectOf(a), c.size, s, others.map(rectOf)),
+        );
+        lying.set(s, taken);
+      }
       return swept.get(s);
     };
     // near: the first side free as it is, else the first side a sweep frees, in NEAR's order
@@ -164,7 +204,24 @@ export function placeAll(doc: CmDocument, requests: readonly PlaceRequest[], fre
       const other = side === undefined ? undefined : NEAR.find((s) => s !== side && on(s) !== undefined);
       // the op to send instead names the anchor and the moved context: only ids a line shows whole
       const sendable = whole(anchor) && (request.verb === "add" || whole(c.id));
-      const send = other && sendable ? { ...request.skeleton, [other]: anchor } : undefined;
+      const send = other && sendable && request.skeleton ? { ...request.skeleton, [other]: anchor } : undefined;
+      const taken = side === undefined ? [] : (lying.get(side) ?? []);
+      if (side !== undefined && taken.length > 0) {
+        // a move: what lies next to the neighbour would still lie between the two past it
+        const them = taken.length === 1 ? "it" : "them";
+        throw new EngineRefusal(
+          "no-room",
+          `${opAt(request.op, request.verb)}: ${idList(taken, FEW, "and")} ${taken.length === 1 ? "lies" : "lie"} ` +
+            `${SIDE_WORDS[side]} ${cut(anchor)}, where ${cut(c.id)} would go; ` +
+            (send ? `send instead ${JSON.stringify(send)}` : `name another neighbour, or move ${them} first`),
+          "model",
+          {
+            op: request.op,
+            ids: [c.id, anchor, ...taken.slice(0, FEW)].map((id) => cut(id)),
+            ...(send ? { send } : {}),
+          },
+        );
+      }
       throw new EngineRefusal(
         "no-room",
         `${opAt(request.op, request.verb)}: no room ${side === undefined ? "near" : SIDE_WORDS[side]} ${cut(anchor)}; ` +
@@ -173,6 +230,8 @@ export function placeAll(doc: CmDocument, requests: readonly PlaceRequest[], fre
         { op: request.op, ids: [cut(anchor)], ...(send ? { send } : {}) },
       );
     }
+    // a moved context that stands there already: nothing changes, and nothing is said
+    if (request.verb === "move" && found.rect.x === c.position.x && found.rect.y === c.position.y) return;
     put(c, found.rect);
     const where =
       kind === "near" ? `near ${cut(anchor)}, ${SIDE_WORDS[side]} it` : `${SIDE_WORDS[side]} ${cut(anchor)}`;

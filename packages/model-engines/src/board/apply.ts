@@ -8,7 +8,8 @@
  *
  * A model node's file is a model of the repository (files.ts, EngineContext.refs).
  * A group holds its members' boxes relative to its own; grouping, ungrouping and
- * removing a group keep every member where it is on the board. Groups do not
+ * removing a group keep every member where it is on the board. A move into the
+ * place a node has already changes nothing and gets no line. Groups do not
  * nest, as on the canvas (board-renderer's actions never put a group into a
  * group): no op puts a group into one or a new group around one or around nodes
  * that lie in one; a board written by hand that nests them is read, changed and
@@ -40,6 +41,7 @@ import {
   maxOf,
   minOf,
   NEAR,
+  nextTo,
   outOfBounds,
   PAD,
   settle,
@@ -283,14 +285,15 @@ export class BoardBatch implements AddressSpace<Named> {
   /**
    * The box and the group a node of `size` goes to: by its hint, or right of the
    * board's content. `id`: the node, which a slot leaves out of the obstacles (a
-   * move); `skeleton`: the op a no-room refusal offers with another side.
+   * move, whose slot next to a neighbour is never swept: nextTo); `skeleton`: the
+   * op a no-room refusal offers with another side, none where no op would do.
    */
   #slot(
     op: ParsedOp,
     id: string | undefined,
     size: Size,
     where: Where,
-    skeleton: Record<string, unknown>,
+    skeleton: Record<string, unknown> | undefined,
   ): { rect: Rect; parent: string | undefined; line: (id: string) => string } {
     const verb = op.verb === "add" ? "placed" : "moved";
     switch (where.kind) {
@@ -329,8 +332,18 @@ export class BoardBatch implements AddressSpace<Named> {
       default: {
         const anchor = where.anchor;
         const swept = new Map<SideHint, ReturnType<typeof sideSlot>>();
+        /** what lies next to the anchor on a side, where a move would go */
+        const lying = new Map<SideHint, string[]>();
+        /** the slot on a side: a new node's swept until free, a moved one's as it is (each side looked at once) */
         const on = (s: SideHint): ReturnType<typeof sideSlot> => {
-          if (!swept.has(s)) swept.set(s, sideSlot(this.doc, anchor, size, s, id));
+          if (!swept.has(s)) {
+            const taken: string[] = [];
+            swept.set(
+              s,
+              id === undefined ? sideSlot(this.doc, anchor, size, s) : nextTo(this.doc, anchor, size, s, id, taken),
+            );
+            lying.set(s, taken);
+          }
           return swept.get(s);
         };
         const side: SideHint | undefined =
@@ -342,7 +355,24 @@ export class BoardBatch implements AddressSpace<Named> {
           const other = side === undefined ? undefined : NEAR.find((s) => s !== side && on(s) !== undefined);
           // the op to send instead names the neighbour and the moved node: only ids a line shows whole
           const sendable = whole(anchor) && (id === undefined || whole(id));
-          const send = other && sendable ? { ...skeleton, [other]: anchor } : undefined;
+          const send = other && sendable && skeleton ? { ...skeleton, [other]: anchor } : undefined;
+          const taken = side === undefined ? [] : (lying.get(side) ?? []);
+          if (side !== undefined && id !== undefined && taken.length > 0) {
+            // a move: what lies next to the neighbour would still lie between the two past it
+            const them = taken.length === 1 ? "it" : "them";
+            throw new EngineRefusal(
+              "no-room",
+              `${opAt(op.index, op.verb)}: ${idList(taken, 3, "and")} ${taken.length === 1 ? "lies" : "lie"} ` +
+                `${SIDE_WORDS[side]} ${cut(anchor)}, where ${cut(id)} would go; ` +
+                (send ? `send instead ${JSON.stringify(send)}` : `name another neighbour, or move ${them} first`),
+              "model",
+              {
+                op: op.index,
+                ids: [id, anchor, ...taken.slice(0, 3)].map((n) => cut(n)),
+                ...(send ? { send } : {}),
+              },
+            );
+          }
           throw new EngineRefusal(
             "no-room",
             `${opAt(op.index, op.verb)}: no room ${side === undefined ? "near" : SIDE_WORDS[side]} ${cut(anchor)}; ` +
@@ -590,14 +620,25 @@ export class BoardBatch implements AddressSpace<Named> {
   }
 
   #move(op: ParsedOp): void {
-    const where = this.#where(op, MOVE_HINTS);
-    if (where === undefined) throw this.#usage(op, `move names where, with one of ${joinWords(MOVE_HINTS, "or")}`);
-    for (const ref of op.value.ids as string[]) {
+    const hint = this.#where(op, MOVE_HINTS);
+    if (hint === undefined) throw this.#usage(op, `move names where, with one of ${joinWords(MOVE_HINTS, "or")}`);
+    const refs = op.value.ids as string[];
+    /** the node moved before this one: the nodes line up on a side, each next to the one before */
+    let previous: string | undefined;
+    const moved = new Set<string>();
+    for (const ref of refs) {
       const id = this.#drawn(ref, op, "an arrow has no place of its own (connect or remove it)");
-      const target = "group" in where ? where.group : "anchor" in where ? where.anchor : undefined;
-      if (target !== undefined && target === id && where.kind !== "in") {
+      // a node named twice moves once
+      if (moved.has(id)) continue;
+      moved.add(id);
+      if ("anchor" in hint && hint.anchor === id)
         throw this.#usage(op, `${cut(id)} is not placed next to itself`, [id]);
-      }
+      const where: Where =
+        previous !== undefined && "anchor" in hint && hint.kind !== "near"
+          ? { kind: hint.kind, anchor: previous }
+          : hint;
+      previous = id;
+      const target = "group" in where ? where.group : "anchor" in where ? where.anchor : undefined;
       if (target !== undefined && (target === id || this.doc.ancestorsOf(target).includes(id))) {
         throw new EngineRefusal(
           "group-cycle",
@@ -614,7 +655,10 @@ export class BoardBatch implements AddressSpace<Named> {
       const before = this.doc.rect(id);
       const from = this.doc.parentOf(id);
       const size = { width: before.width, height: before.height };
-      const slot = this.#slot(op, id, size, where, { op: "move", ids: [id] });
+      // another side for this node alone is the op to send instead only where the op moves it alone
+      const slot = this.#slot(op, id, size, where, refs.length === 1 ? { op: "move", ids: [id] } : undefined);
+      // a node that stands there already: nothing changes, and nothing is said
+      if (slot.parent === from && slot.rect.x === before.x && slot.rect.y === before.y) continue;
       if (!inBounds(this.doc, slot.parent, slot.rect)) throw outOfBounds(this.#at(op), `for ${cut(id)}`, id);
       if (slot.parent !== from) this.doc.setParent(id, slot.parent);
       this.doc.moveTo(id, slot.rect.x, slot.rect.y);

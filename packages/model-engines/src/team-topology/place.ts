@@ -15,11 +15,17 @@
  *   pair: a push that would move one team of a seated pair and not the other is
  *   no candidate, and the team goes on to the next slot past what is in the way.
  *   Every other placement, and every neighbour hint (below, above, leftOf,
- *   rightOf), sweeps on past what is in the way instead; after SWEEP_TRIES slots
- *   it is `no-room`.
- * - **A move** shifts its elements as one; an interaction seated on two of them
- *   follows, one seated on one of them is re-seated on its pair where the two
- *   still face each other, else the move is `pair-broken`.
+ *   rightOf) of an add, sweeps on past what is in the way instead; after
+ *   SWEEP_TRIES slots it is `no-room`.
+ * - **A move** shifts its elements as one into the slot next to the neighbour
+ *   it names, never past it: what lies there would still lie between the two
+ *   (no line could say the move did what it asked), so it is `no-room`, naming
+ *   what lies there. So for a note or a flow as for a team: a note moved below a
+ *   team is about that team, and past a platform under it would sit next to the
+ *   platform. A move into the place the elements have already changes
+ *   nothing and says nothing. An interaction seated on two of them follows, one
+ *   seated on one of them is re-seated on its pair where the two still face
+ *   each other, else the move is `pair-broken`.
  * - **A new interaction** is seated on its two teams by the measured rule
  *   (arrange.ts seatOf). It must sit on exactly those two (`not-facing`), on a
  *   pair no interaction connects yet (`pair-exists`); an x-as-a-service's
@@ -380,6 +386,9 @@ const sizeOf = (r: Rect): Size => ({ width: r.width, height: r.height });
 /** where a line points: `op 3 (connect): `, or nothing for an element the batch added with no request of its own */
 const at = (r: { readonly op: number; readonly kind: string }): string => (r.op >= 0 ? `${opAt(r.op, r.kind)}: ` : "");
 const opOf = (r: { readonly op: number }): { op?: number } => (r.op >= 0 ? { op: r.op } : {});
+
+/** how many ids a line names before it counts the rest ("a, b and c", "a, b, c and 2 more") */
+const FEW = 3;
 
 /**
  * The placement pass: every request in op order. Answers the format lines;
@@ -775,17 +784,28 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
     }
     const group = boundsOf(ids.map((id) => scene.box(id)))!;
     const skip = new Set([...ids, ...follow, ...reseat]);
-    const start = beside(scene.box(anchor), sizeOf(group), side, hintGap(side));
-    const found = sweepPast(start, sideOf(side), hintGap(side), skip);
-    if (found === undefined) throw noRoom(r, ids[0]!, `${SIDE_WORDS[side]} ${cut(anchor)}`);
-    const dx = found.rect.x - group.x;
-    const dy = found.rect.y - group.y;
-    const further = found.swept ? ", further along where it was free" : "";
+    // next to the neighbour or nowhere: past what lies there, it would still lie between the two
+    const slot = beside(scene.box(anchor), sizeOf(group), side, hintGap(side));
+    if (!within(slot, BOUND)) {
+      throw new EngineRefusal(
+        "no-room",
+        `${at(r)}no room for ${idList(ids, FEW, "and")} ${SIDE_WORDS[side]} ${cut(anchor)} inside the area the engine works ` +
+          "in; name another neighbour",
+        "model",
+        { ...opOf(r), ids: [...ids, anchor].map((id) => cut(id)) },
+      );
+    }
+    const taken = scene.hits(slot, (id) => !skip.has(id));
+    if (taken.length > 0) throw liesThere(r, ids, side, anchor, taken);
+    const dx = slot.x - group.x;
+    const dy = slot.y - group.y;
+    // where it stands already: nothing changes, and nothing is said
+    if (dx === 0 && dy === 0) return;
     for (const id of ids) {
       if (follow.has(id)) continue;
       scene.set(id, shifted(scene.box(id), dx, dy));
       touched.set(id, r);
-      format.push(`moved ${cut(id)} ${SIDE_WORDS[side]} ${cut(anchor)}${further}`);
+      format.push(`moved ${cut(id)} ${SIDE_WORDS[side]} ${cut(anchor)}`);
     }
     for (const i of [...follow].sort(byIdOrder)) {
       scene.set(i, shifted(scene.box(i), dx, dy));
@@ -803,6 +823,29 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
         format.push(`re-seated ${cut(i)} on ${cut(pair[0])} and ${cut(pair[1])}`);
       }
     }
+  }
+
+  /**
+   * `no-room`: `taken` lies on `side` of `anchor`, where the move would put
+   * `ids`; named by its teams, flows and notes, or by its interactions when
+   * nothing else lies there
+   */
+  function liesThere(
+    r: PlaceRequest,
+    ids: readonly string[],
+    side: Side,
+    anchor: string,
+    taken: readonly string[],
+  ): EngineRefusal {
+    const shapes = taken.filter((id) => scene.kind(id) !== "interaction");
+    const named = shapes.length > 0 ? shapes : taken;
+    return new EngineRefusal(
+      "no-room",
+      `${at(r)}${idList(named, FEW, "and")} ${named.length === 1 ? "lies" : "lie"} ${SIDE_WORDS[side]} ${cut(anchor)}, where ` +
+        `${idList(ids, FEW, "and")} would go; name another neighbour, or a person makes room in ${MODELER}`,
+      "model",
+      { ...opOf(r), ids: [...ids, anchor, ...named.slice(0, FEW)].map((id) => cut(id)) },
+    );
   }
 
   /** the teams placed where `rect` lies */

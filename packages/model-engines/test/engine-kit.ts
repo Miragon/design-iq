@@ -13,6 +13,9 @@
  * engines on (WorkerRunner of ./node, which loads the shipped registry, ENGINES, in
  * its thread) and holds its answers to the inline ones, byte for byte, the store's
  * save gate on what a save then gets and the graph's ids a host reads included.
+ * K17 holds the lines to what changed: a drawing line that says an element moved
+ * names one whose box moved, and an answer that changes nothing has no line of
+ * change, a move sent again where it put what it moves included.
  *
  * What a host adds on top stays the host's to test: designIQ local's fitLists
  * and its ANSWER_LIMIT, its store's line endings and its sanitizer have their own
@@ -56,6 +59,7 @@ import {
   type ModelEngine,
   type ToolWords,
 } from "../src/index.ts";
+import { cut } from "../src/kit/report.ts";
 import { WorkerRunner } from "../src/node.ts";
 
 /** a batch of operations, as a caller sends it */
@@ -132,6 +136,14 @@ export interface KitSubject {
   >;
   /** the listed models and the models folder every run is handed (EngineContext.refs): the board checks its model nodes against them */
   readonly refs?: RefContext;
+  /**
+   * K17: moves of the notation's own, on texts of its own, besides a move of each
+   * box next to each other one: where a move changes an element's order, not its
+   * box (DMN: rules and columns), or where a move into the place an element has
+   * is reachable on a text made for it only (Value Chain: a step that stands
+   * after another, out of its chain)
+   */
+  readonly moves?: readonly (KitText & { readonly batches: readonly Ops[] })[];
 }
 
 export type Check = (subject: KitSubject) => Promise<void>;
@@ -566,12 +578,25 @@ const K6: Check = async (s) => {
   assert.ok(ran > 0, "K6: an example adds without moving anything else");
 };
 
-/** the outputs K7 and K8 look at: every example on its target, every layout mode on every text */
-async function changes(s: KitSubject): Promise<{ where: string; before: string; out: Applied }[]> {
-  const out: { where: string; before: string; out: Applied }[] = [];
+/** an answer K7, K8 and K17 look at; `steps`: the ops of its batch, 1 for a layout mode */
+interface Change {
+  readonly where: string;
+  readonly before: string;
+  readonly out: Applied;
+  readonly steps: number;
+}
+
+/** the outputs K7, K8 and K17 look at: every example on its target, every layout mode on every text */
+async function changes(s: KitSubject): Promise<Change[]> {
+  const out: Change[] = [];
   for (const [i, ex] of s.engine.catalog.examples.entries()) {
     const text = targetOf(s, ex.on);
-    out.push({ where: `example ${i}`, before: lf(text), out: await gate(s, text, { kind: "apply", ops: ex.ops }) });
+    out.push({
+      where: `example ${i}`,
+      before: lf(text),
+      out: await gate(s, text, { kind: "apply", ops: ex.ops }),
+      steps: ex.ops.length,
+    });
   }
   for (const f of texts(s)) {
     for (const mode of s.engine.layoutModes) {
@@ -583,7 +608,7 @@ async function changes(s: KitSubject): Promise<{ where: string; before: string; 
         if (e instanceof AppError && e.status < 500) continue;
         throw e;
       }
-      out.push({ where: `${mode} on ${f.name}`, before: lf(f.text), out: laid });
+      out.push({ where: `${mode} on ${f.name}`, before: lf(f.text), out: laid, steps: 1 });
     }
   }
   return out;
@@ -891,6 +916,110 @@ const K16: Check = async (s) => {
   }
 };
 
+/** K17: at most this many elements of a text move, each next to each other one: a large fixture stays quick */
+const KIT_MOVERS = 14;
+
+/**
+ * The words a drawing line opens with when it says that an element's place, size
+ * or route changed, and the element it names, cut as the line cuts it: "moved
+ * team_a right of team_b", "re-seated int_a_b on ...", "rounded ctx_a's position
+ * ...", "grew n_group to hold n_a". A line that says an element stayed ("put n_a
+ * into n_group, where it was") opens with another word.
+ */
+const MOVED_LINE =
+  /^(?:moved|pushed|placed|re-seated|seated|widened|redrew|drew|re-routed|rounded|grew) (\S+?)(?:'s)?(?=[ ,;]|$)/;
+
+/** whether a schema value takes an id (a string) */
+const takesId = (value: unknown): boolean =>
+  (value as { safeParse?: (v: unknown) => { success: boolean } }).safeParse?.("kit_id").success === true;
+
+/**
+ * K17's moves on `text`: each of its first KIT_MOVERS elements by id next to each
+ * other one, by every neighbour key of the catalog's `move` that takes an id;
+ * none for an engine without a move
+ */
+function movesOn(s: KitSubject, text: string): Ops[] {
+  const move = s.engine.catalog.ops.find((o) => o.op === "move");
+  if (move === undefined) return [];
+  const keys = Object.keys(move.schema.shape).filter(
+    (k) => k !== "ids" && s.engine.catalog.placement.includes(k) && takesId(move.schema.shape[k]),
+  );
+  const ids = [...new Set(s.boxes(text).map((b) => b.id))].sort().slice(0, KIT_MOVERS);
+  return ids.flatMap((id) =>
+    ids
+      .filter((anchor) => anchor !== id)
+      .flatMap((anchor) => keys.map((k) => [{ op: "move", ids: [id], [k]: anchor }])),
+  );
+}
+
+/** a move on a text through the gate, or undefined where the engine refuses it; one it fails on (a 500) throws */
+async function moved(s: KitSubject, text: string, ops: Ops): Promise<Applied | undefined> {
+  try {
+    return await gate(s, text, { kind: "apply", ops }, "warn");
+  } catch (e) {
+    if (e instanceof AppError && e.status < 500) return undefined;
+    throw e;
+  }
+}
+
+/**
+ * K17: a line says only what changed. An answer that leaves the text as it was
+ * has no line of change (created, changed, removed or format), and every format
+ * line of a one-step answer (one op, or a layout mode) that says an element moved
+ * (MOVED_LINE) names a new element or one whose box changed: over every example,
+ * every layout mode, a move of each element next to each other one by every
+ * neighbour key of the catalog's move (movesOn) on every text and every canaried
+ * one (their ids past the cut included), the subject's own moves, and each of
+ * these moves sent again on what it gave, where the element stands already. A
+ * line names an id as the outline cuts it. In a batch of more ops a later op may
+ * put an element back where an earlier one took it from, each line saying its
+ * own op, so there only the first holds. A move the engine refuses is no answer;
+ * one it fails on (a 500) fails the check.
+ */
+const K17: Check = async (s) => {
+  const answers = await changes(s);
+  const moves = [
+    ...[...texts(s), ...s.canaried].map((f) => ({ ...f, batches: movesOn(s, f.text) })),
+    ...(s.moves ?? []).map((m) => ({ ...m, name: `${m.name} (own moves)` })),
+  ];
+  for (const f of moves) {
+    for (const ops of f.batches) {
+      const where = `${JSON.stringify(ops[0])} on ${f.name}`;
+      const out = await moved(s, f.text, ops);
+      if (out === undefined) continue;
+      answers.push({ where, before: lf(f.text), out, steps: ops.length });
+      if (out.unchanged) continue;
+      // the same move again, where it put what it moves
+      const again = await moved(s, out.text, ops);
+      if (again !== undefined)
+        answers.push({ where: `${where}, again`, before: out.text, out: again, steps: ops.length });
+    }
+  }
+  assert.ok(answers.length > 0, "K17: the engine answers something to check");
+  for (const c of answers) {
+    const format = c.out.report.format ?? [];
+    if (c.out.unchanged) {
+      const { created, changed, removed } = c.out.report;
+      assert.deepEqual(
+        { created, changed, removed, format },
+        { created: [], changed: [], removed: [], format: [] },
+        `K17 ${c.where}: an answer that changes nothing has no line of change`,
+      );
+    }
+    if (c.steps !== 1) continue;
+    const before = new Map(s.boxes(c.before).map((b) => [b.id, boxKey(b)]));
+    const after = new Map(s.boxes(c.out.text).map((b) => [b.id, boxKey(b)]));
+    // a line names an id as the outline cuts it
+    const byLine = new Map([...before.keys()].map((id) => [cut(id), id]));
+    for (const line of format) {
+      const named = MOVED_LINE.exec(line)?.[1];
+      const id = named === undefined ? undefined : (byLine.get(named) ?? named);
+      if (id === undefined || !before.has(id) || c.out.ids.created.includes(id)) continue;
+      assert.notEqual(after.get(id), before.get(id), `K17 ${c.where}: "${line}" names ${id}, whose box did not change`);
+    }
+  }
+};
+
 /** every check of the kit, by its number */
 export const KIT: Readonly<Record<string, Check>> = {
   K1,
@@ -909,4 +1038,5 @@ export const KIT: Readonly<Record<string, Check>> = {
   K14,
   K15,
   K16,
+  K17,
 };

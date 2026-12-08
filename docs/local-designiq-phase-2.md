@@ -436,6 +436,28 @@ their attached shapes). Obstacles are visited in id order; coordinates are integ
 serializer rounds them. Everything that moved without being named by an op is reported in
 `format`, in words.
 
+A `format` line says only what changed (engine kit K17): a move into the place an element has
+already changes nothing and has no line, so its answer says "nothing changed" alone. A `move` with
+a neighbour hint (Context Map, Board, Team Topology) takes the slot next to the neighbour it names
+and never sweeps: whatever lies there would still lie between the two, so the move could not do
+what it asks (in a Team Topology a team moves to face another; on a map or a board a line that
+said "below ctx_a" would name the wrong neighbour), and it is refused `no-room`, naming what lies
+there ("op 0 (move): team_discovery lies right of team_test_automation, where team_checkout would
+go; name another neighbour, or a person makes room in the Team Topology modeler"). The rule holds
+for a Team Topology note or flow as for a team, on purpose: a note moved below a team is about that
+team, and past a platform under it would sit next to the platform. A Context Map
+or Board refusal offers, as `send instead`, another side free as it is, where the op moves one
+element. `near` takes a side free as it is. The elements of one Context Map or Board move line up,
+the first next to the neighbour, each next one next to the one before ("moved ctx_b below ctx_a",
+"moved ctx_c below ctx_b"); a Team Topology move shifts its elements as one. An `add` with a hint
+still sweeps and its line says so ("further along where it was free"), and so does a Board `out`,
+whose place right of the group is the engine's, not a neighbour's. A Value Chain `move` re-splices
+its step and sweeps its box down where a slot is taken ("further down where it was free"); a step
+it splices in where it stands is "put" there, not "moved". A DMN `move` of rules or columns says
+the same of its `changed` lines: one that leaves them in their order changes nothing and a note
+says so ("op 0 (move): rule Rule_small_order of decision credit-limit-check is row 5 of 5 already;
+nothing moved"), and a moved rule or column that keeps its place has no line.
+
 | Notation      | Default slot                                                                                               | Hints                                    | Moves others?                                                                           | Sizes                                                                                |
 | ------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | Context Map   | right of its upstream (+50, same centre line); else the next cell of the CML grid (3 columns, 320 by 220)  | `rightOf leftOf below above near`        | no (sweep +30 in y)                                                                     | 200x110                                                                              |
@@ -528,7 +550,8 @@ connect  pattern*  customer-supplier|upstream-downstream: upstream* downstream*
 set      id* set{...} unset[...]      a pattern change sanitises roles as the modeler's setPattern
 retype   id* kind*(core|supporting|generic|context)
 reverse  id*                          swaps the ends; roles stay as stored (swapEnds)
-move     ids* rightOf leftOf below above near
+move     ids* rightOf leftOf below above near   next to the neighbour, else no-room naming what
+                                                lies there; several line up, each next to the last
 remove   ids* ifExists                a context takes its relationships (listed)
 title    name*
 ```
@@ -571,7 +594,8 @@ connect  source* target* label id as ifAbsent      an arrow; handles on the faci
 set      id* set{text color (note) | name (group) | label (arrow) | file (model: retarget)}
 group    ids* name* as      a group around nodes on the board (padding 32 at the sides, 64 on top)
 ungroup  id*                members keep their place on the board
-move     ids* in out rightOf leftOf below above near
+move     ids* in out rightOf leftOf below above near   beside the neighbour, else no-room naming
+                                                   what lies there; several line up
 remove   ids* ifExists      a node's arrows go with it; a removed group's members stay
 title    name*
 ```
@@ -648,7 +672,8 @@ connect  mode*  collaboration|facilitating: between*[a,b]
          id as ifAbsent set{label}
 set      id* set{name description (team) | mode label (interaction) | text on (annotation) | fill stroke} unset[...]
 retype   id* kind*(a team type)
-move     ids* below above leftOf rightOf    seated interactions follow; a breaking pair refuses
+move     ids* below above leftOf rightOf    next to the neighbour, else no-room naming what lies there;
+                                            seated interactions follow; a breaking pair refuses
 remove   ids* ifExists    a team takes its interactions (listed); annotations on it are detached
 title    name*
 ```
@@ -1690,6 +1715,7 @@ synthetic fixture near `MAX_DOC_BYTES`. A `.cm` web fixture runs under a `.cm.js
 | K14   | Catalog equals parser: every documented key is in the zod schema and the reverse; the rendered text is at most 3,000 characters                                                                                                                                                                                          |
 | K15   | Every refusal code in the catalog has a test that provokes it                                                                                                                                                                                                                                                            |
 | K16   | The worker runner (`WorkerRunner`) answers as the inline run, byte for byte: the gated attempt and the engine's task alone, on every text's empty batch, rename and layout modes, every example, provocation and unreadable text and the text near the cap                                                               |
+| K17   | A line says only what changed: an answer that changes nothing has no line of change, and a drawing line of a one-op answer or a layout that says an element moved names a new one or one whose box changed (examples, layouts, each element moved next to each other one, a subject's own moves, each move sent again)   |
 | K-VC  | `repair` on modeler-made fixtures leaves the routes as stored; the renderer's `layoutConnection` gives the engine's waypoints (browser, 7a and 7b)                                                                                                                                                                       |
 | K-TT  | `interactionEnds` resolves every fixture interaction; pairs are kept under every op and mode; `repair` leaves `sample.tt`, `ride-hailing.tt` and `online-shop.tt` byte-identical; the N4 golden of 4.4                                                                                                                   |
 | K-DMN | `toXML(fromXML(x))` is a fixed point after one write (PR 9b: holds for every example's output and every fixture)                                                                                                                                                                                                         |

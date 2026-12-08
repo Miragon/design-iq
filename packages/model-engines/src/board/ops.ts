@@ -116,7 +116,9 @@ export const SPECS: readonly OpSpec[] = [
       out: z.literal(true).optional(),
       ...sides,
     }),
-    doc: "ids* in out rightOf leftOf below above near  nodes into a group, out of theirs (out: true) or beside one",
+    doc:
+      "ids* in out rightOf leftOf below above near  nodes into a group, out of theirs (out: true) or beside one, " +
+      "refused where another node lies; several line up, each beside the one before",
   },
   {
     op: "remove",

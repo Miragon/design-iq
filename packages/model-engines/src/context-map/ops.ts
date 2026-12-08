@@ -154,7 +154,9 @@ export const SPECS: readonly OpSpec[] = [
   {
     op: "move",
     schema: z.strictObject({ op: z.literal("move"), ids: z.array(ref).min(1), ...hints }),
-    doc: "ids* rightOf leftOf below above near  contexts next to a neighbour (one hint)",
+    doc:
+      "ids* rightOf leftOf below above near  contexts next to a neighbour (one hint), refused where another context " +
+      "lies; several line up, each next to the one before",
   },
   {
     op: "remove",

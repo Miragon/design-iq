@@ -41,7 +41,7 @@ import type { TeamNode, TeamType, TtDocument } from "@miragon/team-topologies-sc
 
 import { EngineRefusal, type ToolWords } from "../core/contract.ts";
 import { overlaps, type Rect, RectIndex, type Size, SWEEP_TRIES, within } from "../kit/geometry.ts";
-import { cut, idList, joinWords } from "../kit/report.ts";
+import { cut, idList } from "../kit/report.ts";
 import {
   arrangementOf,
   bottom,
@@ -581,9 +581,7 @@ function draw(doc: TtDocument, before: ReadonlyMap<string, InteractionEnds>, wid
     laid.push({ id: t.id, rect });
     say(t, `redrew ${cut(t.id)} below the stream-aligned teams`);
     if (reached.length > 0) {
-      format.push(
-        `widened ${cut(t.id)} to reach ${reached.length <= 3 ? joinWords(reached.map((c) => cut(c))) : idList(reached, 3)}`,
-      );
+      format.push(`widened ${cut(t.id)} to reach ${idList(reached, 3, "and")}`);
     }
   }
   const middle = (h: number): number => Math.round(band.y + band.height / 2 - h / 2);

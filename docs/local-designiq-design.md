@@ -1015,7 +1015,8 @@ from `view: "element"` (Wardley, Event Storming) and `view: "section"` (Markdown
 ### Op lane
 
 One `ModelEngine` per notation, registered by notation id like `DERIVERS`. Ops name ids or unique
-names and neighbours, never coordinates; new ids are readable and deterministic, never nanoid. The
+names and neighbours, never coordinates, and a `move` beside a neighbour puts what it moves next to
+it or is refused, naming what lies there; new ids are readable and deterministic, never nanoid. The
 contract is code in `@designiq/model-engines` (`src/core/contract.ts`): an engine's `apply` and
 `layout` take the text and answer an `EngineOutput` (the new text, a `ChangeReport` of lines, the
 ids its operations declare) or throw an `EngineRefusal`; the gate makes it `Applied`. The host
@@ -1039,7 +1040,7 @@ message), and a refusal's structuredContent adds its `op` and, for the code `rul
 text that names the notations `edit_model` changes (the server instructions, the three op tool
 descriptions, the `.mcpb`'s long description, the guard's deny hints) takes them from the registry
 (`EDIT_NOTATIONS`), and `apps/local/test/edit-notations.test.ts` holds the plugin's skill to it.
-Every engine passes the engine kit (`test/engine-kit.ts`, the checks K1 to K15 of the
+Every engine passes the engine kit (`test/engine-kit.ts`, the checks K1 to K17 of the
 [phase 2 plan](local-designiq-phase-2.md#7-engine-kit)) in its own
 `test/engine-kit-<notation>.test.ts`; `test/kit-collected.test.ts` fails when one is missing or
 when a test file sits where the test script does not look.
@@ -1410,7 +1411,12 @@ the pair it connects: a change that would part one, a second interaction on a pa
 x-as-a-service whose provider is not below is refused (`team-topology-edit/pair-broken`,
 `pair-exists`, `direction`, `not-facing`), with an op to send instead where one would pass. No team
 is resized, except a platform that widens to reach a stream-aligned team an x-as-a-service of the
-same batch connects it to; a change that needs a resize is a person's, in the widget.
+same batch connects it to; a change that needs a resize is a person's, in the widget. A `move` puts
+its elements next to the neighbour it names or is refused (`team-topology-edit/no-room`), naming what
+lies there, as that would still lie between the two; a move into the place a team has already
+changes nothing and its answer says only that. A note or a flow moves by the same rule on purpose: a
+note moved below a team is about that team, and past a platform under it would sit next to the
+platform.
 
 ## Widget changes
 
