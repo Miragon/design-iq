@@ -16,15 +16,19 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { test } from "node:test";
 
+import { InlineRunner } from "@designiq/model-engines";
+import { ENGINES } from "@designiq/model-engines/engines";
 import { byExtension, byId } from "@designiq/notations";
 import { deriveDecision } from "@designiq/notations/derive";
 import { extractModelGraph } from "@designiq/notations/extract";
 import { markdownSections } from "@designiq/notations/markdown";
 import { templateFor } from "@designiq/notations/templates";
 
+import { type EditEngines, editModel, layoutModel } from "../src/application/edit-model.ts";
 import { utf8Bytes } from "../src/domain/outline/budget.ts";
 import { outline } from "../src/domain/outline/index.ts";
 import { OUTLINE_BUDGET, type OutlineResult, type OutlineView, SECTION_PAGE } from "../src/domain/outline/types.ts";
+import { contextFor, makeRepo } from "./fixtures.ts";
 
 const REPO = join(import.meta.dirname, "..", "..", "..");
 
@@ -614,6 +618,54 @@ test("a Team Topology interaction's mode shows only as one of the notation's thr
   assert.ok(overview.ok && overview.text.includes("x-as-a-service: b provides to a"));
   const element = outline({ notation: c.notation, path: c.path, text, view: { kind: "element", id: "a" } });
   assert.ok(element.ok && element.text.includes("uses x-as-a-service from b (s)"));
+});
+
+/**
+ * G2 of docs/local-designiq-phase-2.md: one edit_model per engine notation on its
+ * canary document, here the operations that rename one of its elements, and every
+ * layout mode its engine has
+ */
+const ENGINE_EDITS: Readonly<Record<string, readonly Record<string, unknown>[]>> = {
+  "context-map": [{ op: "set", id: "ctx_a", set: { name: "Orders renamed" } }],
+};
+
+test("an edit and every layout of an engine notation's canary document answer without a canary, and outline cleanly", async () => {
+  assert.deepEqual(Object.keys(ENGINE_EDITS).sort(), Object.keys(ENGINES).sort(), "an edit for every engine notation");
+  const documents: Record<string, { path: string; build: (k: string[]) => string; n: number }> = {
+    "context-map": { path: "maps/canary.cm.json", build: contextMapWithCanaries, n: 6 },
+  };
+  const engines: EditEngines = {
+    bpmn: { run: () => Promise.reject(new Error("no BPMN here")) } as unknown as EditEngines["bpmn"],
+    runner: new InlineRunner(ENGINES),
+    registry: ENGINES,
+  };
+  const found: string[] = [];
+  for (const [notation, ops] of Object.entries(ENGINE_EDITS)) {
+    const doc = documents[notation];
+    assert.ok(doc, `${notation}: a canary document`);
+    const k = canaries(doc.n);
+    const root = makeRepo({ [doc.path]: doc.build(k) }, { models: doc.path.split("/")[0]! });
+    const ctx = contextFor(root);
+    const answers = [await editModel(ctx, engines, { path: doc.path, ops: [...ops] })];
+    for (const mode of ENGINES[notation]!.layoutModes) {
+      answers.push(await layoutModel(ctx, engines, { path: doc.path, mode }));
+    }
+    for (const [i, answer] of answers.entries()) {
+      assert.ok(answer.ok, `${notation}: answer ${i} answered`);
+      const shown = JSON.stringify(answer);
+      for (const [index, canary] of k.entries()) {
+        if (shown.includes(canary)) found.push(`${notation} answer ${i}: canary #${index} leaked`);
+      }
+    }
+    const c: Case = {
+      name: `canary ${notation} after an edit and a layout`,
+      notation,
+      path: doc.path,
+      text: readFileSync(join(root, doc.path), "utf8"),
+    };
+    found.push(...sweep(c, noCanary(c, k)));
+  }
+  assert.deepEqual(found, []);
 });
 
 test("a Markdown canary shows only in the page of the section that holds it", () => {
