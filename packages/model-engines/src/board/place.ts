@@ -199,13 +199,18 @@ export function sideSlot(
   return undefined;
 }
 
-/** no room to grow a group or push a node: a change that would push without end */
-const noRoomToGrow = (op: number | undefined, verb: string, group: string): EngineRefusal =>
+/**
+ * No room for `cause`, the mover a cascade of pushes began with (a new node, a
+ * moved one, a group that grew), when making room for it would take more than
+ * PUSHES pushes: it names the node the caller can move, never a pushed one.
+ */
+const tooManyPushes = (at: At, cause: string): EngineRefusal =>
   new EngineRefusal(
     "no-room",
-    `${op !== undefined ? `op ${op} (${verb}): ` : ""}no room for ${cut(group)} to grow; move nodes apart first`,
+    `${at.op !== undefined ? `${opAt(at.op, at.verb)}: ` : ""}no room for ${cut(cause)}: making room for it would ` +
+      `push more than ${PUSHES.toLocaleString("en-US")} nodes aside; move nodes apart first`,
     "model",
-    { ...(op !== undefined ? { op } : {}), ids: [cut(group)] },
+    { ...(at.op !== undefined ? { op: at.op } : {}), ids: [cut(cause)] },
   );
 
 /** the cell size of a sibling grid, and the most cells a box is filed under before every query checks it */
@@ -320,6 +325,8 @@ export function settle(doc: BoardDoc, before: ReadonlyMap<string, Rect | undefin
     const queue = [...movers.keys()];
     const was = new Map(movers);
     const moved = new Set(movers.keys());
+    // the mover each pushed node makes room for, at the cascade's start: what a refusal names
+    const cause = new Map(queue.map((m) => [m, m]));
     // the pushed nodes queue up behind the movers; an index, since a cascade can queue thousands
     for (let next = 0; next < queue.length; next++) {
       const m = queue[next]!;
@@ -330,7 +337,7 @@ export function settle(doc: BoardDoc, before: ReadonlyMap<string, Rect | undefin
         if (s === m) continue;
         const sr = doc.rect(s);
         if (mb !== undefined && overlaps(mb, sr)) continue;
-        if (--budget < 0) throw noRoomToGrow(at.op, at.verb, parent ?? m);
+        if (--budget < 0) throw tooManyPushes(at, cause.get(m)!);
         const right = mb === undefined ? sr.x >= mr.x : sr.x >= mb.x + mb.width;
         const x = Math.round(right ? mr.x + mr.width + CELL_GAP : sr.x);
         const y = Math.round(right ? sr.y : mr.y + mr.height + CELL_GAP);
@@ -340,6 +347,7 @@ export function settle(doc: BoardDoc, before: ReadonlyMap<string, Rect | undefin
         format.push(`moved ${cut(s)} ${right ? "right" : "down"} to make room for ${cut(m)}`);
         was.set(s, sr);
         moved.add(s);
+        cause.set(s, cause.get(m)!);
         queue.push(s);
       }
     }

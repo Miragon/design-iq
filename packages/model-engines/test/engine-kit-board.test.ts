@@ -826,6 +826,26 @@ test("a new member grows its group, and the group pushes its neighbours out of i
   assert.deepEqual([e.n_g?.width, e.n_g?.height], [1176, 636], "the group holds it");
   assert.deepEqual([e.n_below?.x, e.n_below?.y], [0, 668], "below the grown group");
   assert.deepEqual([e.n_right?.x, e.n_right?.y], [1208, 0], "right of the grown group");
+
+  // a row of more notes than one change pushes: refused for the node that began the cascade, not a pushed note
+  const row = Object.fromEntries(
+    Array.from({ length: 2_100 }, (_, i) => [
+      `n_row_${String(i).padStart(4, "0")}`,
+      note(650 + i * 290, 0, `Row ${i}`),
+    ]),
+  );
+  const packed = board({ n_g: group("G", 0, 0, 640, 420), n_m: note(32, 64, "Member", { parent: "n_g" }), ...row });
+  const pushed = await refusal(packed, [{ op: "add", kind: "model", file: "processes/order-to-cash.bpmn", in: "n_g" }]);
+  assert.equal(pushed.code, "board-edit/no-room");
+  assert.equal(
+    pushed.message,
+    "op 0 (add): no room for n_g: making room for it would push more than 2,000 nodes aside; move nodes apart first",
+  );
+  assert.deepEqual(
+    (pushed.details as { ids?: string[] }).ids,
+    ["n_g"],
+    "the group that grew, which the caller can move",
+  );
 });
 
 test("no placement, push, growth or tidy reaches past the board's bounds, nor writes a number the canvas would not draw", async () => {
