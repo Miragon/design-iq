@@ -160,6 +160,77 @@ function sameOutputs(a: string[], b: string[]): boolean {
 /** hit policies where an earlier rule makes a subsumed later one unreachable */
 const FIRST_WINS = new Set(["FIRST", "UNIQUE", "ANY"]);
 
+/** a trie node of the rules' input entries: one level per column, a rule's index at its last */
+interface EntryNode {
+  /** the entries that test a value, by their trimmed text */
+  readonly tests: Map<string, EntryNode>;
+  /** the entries that accept anything ("-" or "") */
+  any?: EntryNode;
+  /** the rules whose entries end here, in their order */
+  readonly rules: number[];
+}
+
+const entryNode = (): EntryNode => ({ tests: new Map(), rules: [] });
+
+/**
+ * Which earlier rules subsume a later one (subsumes), found without comparing
+ * it to each of them: the earlier rules' input entries form a trie per arity,
+ * and a later rule's search follows, column by column, the entries that
+ * accept anything and the one that tests what it tests. A table near the save
+ * gate's 8 MB holds some 20,000 rules, whose pairs took seconds to compare
+ * (an editing engine analyses a decision before and after each edit).
+ */
+class EarlierRules {
+  readonly #byArity = new Map<number, EntryNode>();
+
+  /** adds the rule at `index`, after every rule before it */
+  add(when: readonly string[], index: number): void {
+    let node = this.#byArity.get(when.length);
+    if (!node) this.#byArity.set(when.length, (node = entryNode()));
+    for (const entry of when) {
+      if (isAny(entry)) {
+        node = node.any ??= entryNode();
+        continue;
+      }
+      const key = entry.trim();
+      let child = node.tests.get(key);
+      if (!child) node.tests.set(key, (child = entryNode()));
+      node = child;
+    }
+    node.rules.push(index);
+  }
+
+  /** the indexes of the rules added so far that subsume `when`, in their order */
+  *subsuming(when: readonly string[]): Generator<number> {
+    const root = this.#byArity.get(when.length);
+    if (!root) return;
+    let level = [root];
+    for (const entry of when) {
+      const key = entry.trim();
+      const next: EntryNode[] = [];
+      for (const node of level) {
+        if (node.any) next.push(node.any);
+        const test = node.tests.get(key);
+        if (test) next.push(test);
+      }
+      if (next.length === 0) return;
+      level = next;
+    }
+    // each node's rules in their order: merged, smallest index first
+    const heads = level.map(() => 0);
+    for (;;) {
+      let best = -1;
+      for (let n = 0; n < level.length; n++) {
+        const index = level[n]!.rules[heads[n]!];
+        if (index !== undefined && (best === -1 || index < level[best]!.rules[heads[best]!]!)) best = n;
+      }
+      if (best === -1) return;
+      yield level[best]!.rules[heads[best]!]!;
+      heads[best] = heads[best]! + 1;
+    }
+  }
+}
+
 function analyzeTable(view: DecisionView, findings: DecisionFinding[]): void {
   const at = (rule?: string, column?: string): Pick<DecisionFinding, "decision" | "rule" | "column"> => ({
     decision: view.id,
@@ -321,12 +392,14 @@ function analyzeTable(view: DecisionView, findings: DecisionFinding[]): void {
 
   // shadowing / duplicates — only where subsumption is certain
   const policy = view.hitPolicy ?? "UNIQUE";
+  const earlierRules = new EarlierRules();
   for (let later = 0; later < view.rules.length; later++) {
     const rule = view.rules[later];
     if (!rule) continue;
-    for (let earlier = 0; earlier < later; earlier++) {
+    // the earlier rules that subsume this one, in their order: what a check of every earlier rule finds
+    for (const earlier of earlierRules.subsuming(rule.when)) {
       const before = view.rules[earlier];
-      if (!before || !subsumes(before.when, rule.when)) continue;
+      if (!before) continue;
       const identical = subsumes(rule.when, before.when);
       if (identical) {
         findings.push({
@@ -352,6 +425,7 @@ function analyzeTable(view: DecisionView, findings: DecisionFinding[]): void {
       }
       break; // one shadow per rule is enough to act on
     }
+    earlierRules.add(rule.when, later);
   }
 }
 
