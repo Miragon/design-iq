@@ -21,7 +21,7 @@ import { EDIT_NOTATIONS, ENGINES } from "@designiq/model-engines/engines";
 import { byId, NOTATIONS } from "@designiq/notations";
 import { templateFor } from "@designiq/notations/templates";
 
-import { LONG_DESCRIPTION } from "../scripts/manifest-text.ts";
+import { LONG_DESCRIPTION, longDescriptionFor } from "../scripts/manifest-text.ts";
 import { insteadOf, modelsWord, modelWord } from "../src/domain/edit-lanes.ts";
 import { TEXT_LANE } from "../src/domain/text-edit/types.ts";
 import { editToolDescriptions } from "../src/mcp/edit-tools.ts";
@@ -41,6 +41,27 @@ const tables = JSON.parse(execFileSync(GUARD_NODE, [GUARD, "--tables"], { encodi
 /** the "To change a model" paragraph of a set of instructions */
 const changeParagraph = (instructions: string): string =>
   instructions.split("\n\n").find((p) => p.startsWith("To change a model")) ?? "";
+
+/** the text between `from` and the next `to` in `text` */
+function between(text: string, from: string, to: string, where: string): string {
+  const start = text.indexOf(from);
+  const end = text.indexOf(to, start + from.length);
+  assert.ok(start >= 0 && end >= 0, `${where}: the list of notations is where it was`);
+  return text.slice(start + from.length, end);
+}
+
+/** a list in words as its items: "a, b and c" or "a, b or c" */
+const items = (list: string): string[] => list.split(/, | and | or /);
+
+/**
+ * Where each op tool description names the notations edit_model changes: only
+ * that list, so the text lane's "Event Storming boards" never stands in for "boards"
+ */
+const OP_LISTS = {
+  edit_model: ["in this version ", " (describe_operations"],
+  describe_operations: ["for a notation (", "):"],
+  layout_model: ["a model's diagram (", ", in the modes"],
+} as const;
 
 /** the skill's "Change" table: notation id to its "You change it with" cell */
 function skillTable(): Map<string, string> {
@@ -93,26 +114,28 @@ test("the skill's table says edit_model for exactly the notations edit_model cha
 
 test("G1: the instructions, the three descriptions, the skill, the guard and the long description name every engine notation as one Claude edits", () => {
   for (const notations of [EDIT_NOTATIONS, LONGER]) {
+    const list = `${notations.length} notations`;
     const paragraph = changeParagraph(notations === EDIT_NOTATIONS ? INSTRUCTIONS : instructionsFor(notations));
-    const opClause = paragraph.slice(0, paragraph.indexOf("with `edit_model`"));
-    assert.ok(opClause.length > 0, "the paragraph names edit_model");
+    const opClause = between(paragraph, "To change a model, by notation: ", " with `edit_model`", "instructions");
+    assert.deepEqual(items(opClause), notations.map(modelWord), `instructions, ${list}: edit_model's notations`);
     const descriptions = editToolDescriptions(notations);
-    for (const notation of notations) {
-      assert.ok(opClause.includes(modelWord(notation)), `instructions: ${notation} changes with edit_model`);
-      for (const [tool, description] of Object.entries(descriptions)) {
-        assert.ok(description.includes(modelsWord(notation)), `${tool}: names ${notation}`);
-      }
+    for (const [tool, [from, to]] of Object.entries(OP_LISTS)) {
+      const named = between(descriptions[tool as keyof typeof OP_LISTS], from, to, tool);
+      assert.deepEqual(items(named), notations.map(modelsWord), `${tool}, ${list}: edit_model's notations`);
     }
+    const long = notations === EDIT_NOTATIONS ? LONG_DESCRIPTION : longDescriptionFor(notations);
+    assert.deepEqual(
+      items(between(long, "and edits ", ". ", "the long description")),
+      [...notations, ...TEXT_LANE].map(modelsWord),
+      `the long description, ${list}: the models Claude edits`,
+    );
   }
   assert.equal(INSTRUCTIONS, instructionsFor(EDIT_NOTATIONS), "INSTRUCTIONS are today's list's");
+  assert.equal(LONG_DESCRIPTION, longDescriptionFor(EDIT_NOTATIONS), "LONG_DESCRIPTION is today's list's");
   const table = skillTable();
   for (const notation of EDIT_NOTATIONS) {
     assert.ok(table.get(notation)?.includes("`edit_model`"), `the skill: ${notation} changes with edit_model`);
     assert.ok(tables.hints[notation]?.includes("change it with edit_model"), `the guard: ${notation} to edit_model`);
-  }
-  const edits = /\band edits ([^.]+)\./.exec(LONG_DESCRIPTION)?.[1] ?? "";
-  for (const notation of [...EDIT_NOTATIONS, ...TEXT_LANE]) {
-    assert.ok(edits.includes(modelsWord(notation)), `the long description: Claude edits ${notation}`);
   }
 });
 
