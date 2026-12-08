@@ -6,8 +6,9 @@
  * DMN tools and the save gate (edit_text's save, and the modeler's save_model_content
  * in the mcpb kind), the modeler's "Open…" and "New …" (widget_list_models,
  * widget_create_model), plus fixtures that read but carry canaries in extension
- * elements, unused attributes and DI. Parsers quote their input, so every refusal and every
- * finding must arrive as rule id and line only.
+ * elements, unused attributes and DI, and a decision's test file with canaries past the cut of a
+ * case name and a given key (edit_model's behaviour lines name its cases). Parsers quote their
+ * input, so every refusal and every finding must arrive as rule id and line only.
  *
  * At the end: no model-visible result carries a canary or file syntax, and no stderr
  * line of either server carries a canary or a stack. The modeler's own results
@@ -67,6 +68,8 @@ const BROKEN: Record<string, string> = {};
 const VENDOR_BPMN = "processes/vendor-slots.bpmn";
 /** a decision whose requirements repeat an id that holds a canary */
 const REQUIREMENT_IDS = "processes/requirement-ids.dmn";
+/** the stored test cases of processes/hidden-slots.dmn, canaries where no result shows them */
+const HIDDEN_TESTS = "processes/hidden-slots.tests.yaml";
 /** a Context Map that reads, canaries where no result shows them */
 const HIDDEN_CM = "processes/hidden-slots.cm.json";
 /** a board that reads, canaries where no result shows them */
@@ -188,6 +191,22 @@ before(async () => {
       )
       .replace(/<dc:Bounds /, () => `<dc:Bounds xmlns:x="urn:designiq-test" x:label="${hide()}" `),
   );
+  // its stored test cases, canaries in a comment, past the cut of case 5's name (the case the sweep's edit turns
+  // red) and past the cut of a given key no column reads (a case that fails before and after every change)
+  const tests = fixture("process-documentation/processes/credit-limit-check.tests.yaml");
+  const raised = "  - name: Key account above the ceiling goes to a human\n";
+  assert.ok(tests.includes(raised), "fixture: case 5 of the example's test file");
+  write(
+    HIDDEN_TESTS,
+    `# ${hide()}\n` +
+      tests.replace(
+        raised,
+        () => `  - name: ${`Key account above the ceiling goes to a human ${"x".repeat(90)}`}${hide()}\n`,
+      ) +
+      "\n  - name: A key no column reads\n" +
+      `    given: { customerSegment: standard, orderValue: 1000, overdueInvoices: 0, k${"x".repeat(130)}${hide()}: 1 }\n` +
+      "    expect:\n      value: approve\n",
+  );
   // a requirement's own id, used twice: dmn/ids quotes it, and the outline names a requirement by its ends only
   const requirement = (kind: string, ref: string, href: string, id: string): string =>
     `<${kind} id="${id}"><${ref} href="${href}" /></${kind}>`;
@@ -296,6 +315,7 @@ before(async () => {
     .concat([
       "processes/hidden-slots.bpmn",
       "processes/hidden-slots.dmn",
+      HIDDEN_TESTS,
       REQUIREMENT_IDS,
       HIDDEN_CM,
       HIDDEN_BOARD,
@@ -471,6 +491,20 @@ test("edit_model and layout_model on a broken file of an engine notation are ref
       dryRun,
     });
     assert.equal(answer.isError, false, `hidden slots dmn edit_model${dryRun ? " dry run" : ""}: answered`);
+  }
+  // a change that turns case 5 red: refused, then with accept a dry run and an edit; the behaviour lines name
+  // the cases by number and cut name, never a canary of the test file
+  const raise = [{ op: "set", id: "Rule_key_account", set: { when: { Input_order_value: "<= 60000" } } }];
+  const red = await plugin.call("edit_model", { path: "processes/hidden-slots.dmn", ops: raise });
+  assert.equal(red.structured?.code, "dmn-edit/tests-would-fail", "hidden slots dmn: a case turns red, refused");
+  assert.match(red.text, /\{"op":"accept","failing":\[5\]\}/, "hidden slots dmn: the cut name by its number");
+  for (const dryRun of [true, false]) {
+    const answer = await plugin.call("edit_model", {
+      path: "processes/hidden-slots.dmn",
+      ops: [...raise, { op: "accept", failing: [5] }],
+      dryRun,
+    });
+    assert.equal(answer.isError, false, `hidden slots dmn accept${dryRun ? " dry run" : ""}: answered`);
   }
   // a Context Map with hidden slots: an edit and every layout mode, the final sweep checks their answers
   for (const ops of [
